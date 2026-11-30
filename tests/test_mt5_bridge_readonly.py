@@ -388,6 +388,57 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         self.assertGreater(reply["server_time_ms"], 0)
         self.fake_mt5.order_send.assert_not_called()
 
+    def test_demo_daily_loss_override_is_explicit_default_off_and_real_cannot_use_it(self):
+        self.fake_mt5.history_deals_get.return_value = [types.SimpleNamespace(profit=-300, commission=0, swap=0, fee=0)]
+        request = self.demo_request(direct=True, confirmed=True, intent_id="demoOverride12345678")
+        blocked = self.bridge.handle_order(request)
+        self.assertIn("daily-loss limit reached", blocked["message"])
+        # String flags do not authorize a bypass.
+        blocked = self.bridge.handle_order({**request, "demo_daily_loss_override": "true"})
+        self.assertIn("daily-loss limit reached", blocked["message"])
+        self.fake_mt5.order_send.assert_not_called()
+        filled = self.bridge.handle_order({**request, "demo_daily_loss_override": True})
+        self.assertEqual(filled["type"], "filled", filled)
+        self.fake_mt5.order_send.assert_called_once()
+        # Verified REAL account always enforces its normal cap, even with a forged override.
+        self.fake_mt5.order_send.reset_mock()
+        self.fake_mt5.account_info.return_value.trade_mode = self.fake_mt5.ACCOUNT_TRADE_MODE_REAL
+        real = {**request, "environment": "real", "intent_id": "realOverride12345678"}
+        rejected = self.bridge.handle_order({**real, "demo_daily_loss_override": True})
+        self.assertIn("DEMO-only", rejected["message"])
+        rejected = self.bridge.handle_order(real)
+        self.assertIn("REAL daily-loss limit reached", rejected["message"])
+        self.fake_mt5.order_send.assert_not_called()
+
+    def test_demo_override_does_not_bypass_unknown_pnl_margin_or_account_mode(self):
+        request = self.demo_request(direct=True, confirmed=True, intent_id="demoOverride23456789", demo_daily_loss_override=True)
+        self.fake_mt5.history_deals_get.return_value = None
+        reply = self.bridge.handle_order(request)
+        self.assertIn("P/L could not be verified", reply["message"])
+        self.fake_mt5.history_deals_get.return_value = [types.SimpleNamespace(profit=-300)]
+        self.fake_mt5.order_calc_margin.return_value = 99999
+        reply = self.bridge.handle_order(request)
+        self.assertIn("margin", reply["message"].lower())
+        self.fake_mt5.account_info.return_value.trade_mode = self.fake_mt5.ACCOUNT_TRADE_MODE_REAL
+        reply = self.bridge.handle_order(request)
+        self.assertIn("account mode does not match", reply["message"])
+        self.fake_mt5.order_send.assert_not_called()
+
+    def test_demo_preview_override_is_bound_to_confirmation_and_never_allowed_for_real(self):
+        req = self.demo_request(demo_daily_loss_override=True)
+        self.fake_mt5.history_deals_get.return_value = [types.SimpleNamespace(profit=-300)]
+        preview = self.bridge.handle_order_preview(req)
+        self.assertEqual(preview["type"], "order_preview", preview)
+        self.assertTrue(preview["demo_daily_loss_override"])
+        self.fake_mt5.history_deals_get.return_value = []
+        reply = self.bridge.handle_order({**req, "demo_daily_loss_override": False,
+            "preview_id": preview["preview_id"], "confirmed": True, "intent_id": "demoOverride34567890"})
+        self.assertIn("changed since preview", reply["message"])
+        self.fake_mt5.account_info.return_value.trade_mode = self.fake_mt5.ACCOUNT_TRADE_MODE_REAL
+        reply = self.bridge.handle_order_preview({**req, "environment": "real"})
+        self.assertIn("DEMO-only", reply["message"])
+        self.fake_mt5.order_send.assert_not_called()
+
     def test_m15_history_is_read_only_and_uses_mt5_tick_volume(self):
         self.fake_mt5.TIMEFRAME_M1 = 1
         self.fake_mt5.TIMEFRAME_M5 = 5

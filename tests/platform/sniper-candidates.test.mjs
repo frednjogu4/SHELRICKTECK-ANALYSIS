@@ -80,6 +80,7 @@ test('actual Sniper entry skips closed forex, then supervises and fills the next
     automationSnapshotCheck: () => ({ ok: true }),
     sniperExecConfig: { ...DEFAULT_SNIPER_CONFIG, sizingMode: 'fixed_lots', pauseOnHighImpactNews: false },
     sniperRuntime: { canStartAutoEntry: () => ({ ok: true }), beginAutoEntry() {}, finishAutoEntry() {}, executedSignals: new Set() },
+    demoDailyLossOverrideActive: () => false,
     checkSniperMt5Size, sniperMarketAllowed, isTradingSessionAllowed: () => ({ ok: true }),
     bySym: { 'EUR/GBP': { c: 'forex' }, 'BTC/USD': { c: 'crypto' } },
     marketStatus: inst => {
@@ -161,6 +162,7 @@ test('actual Sniper entry skips closed forex, then supervises and fills the next
   const uncertain = await trySniperCandidates([candidates[2], candidates[0]], { canContinue: () => true, attempt: execute });
   assert.equal(uncertain.status, 'halted');
   assert.equal(uncertain.skipped.length, 0, 'an uncertain submission is never a size skip');
+  ctx.demoDailyLossOverrideActive = () => true;
   ctx.sniperExecConfig.autoProfitCloseEnabled = true;
   ctx.sniperExecConfig.netTargetPrimary = true;
   ctx.state.broker = { account: { net_target_close_supported: true } };
@@ -169,6 +171,7 @@ test('actual Sniper entry skips closed forex, then supervises and fills the next
   ctx.bridge.quoteBridge = async () => ({ quotes: [{ bid: 100, ask: 101, time: Date.now()/1000, contract_size: 1, volume_min: 0.01, volume_max: 100, volume_step: 0.01 }] });
   ctx.bridge.placeBridgeOrder = async order => { submitted.push(order); return { type: 'filled', ticket: 2 }; };
   assert.equal((await execute(candidates[2])).status, 'filled');
+  assert.equal(submitted[0].demoDailyLossOverride, true, 'Sniper forwards only the explicitly approved DEMO session override');
   assert.equal(submitted[0].sl, 95, 'signal stop-loss is retained');
   assert.equal(submitted[0].tp, 0, 'only explicit net-target-first opt-in omits price TP1 on a new entry');
   submitted.length = 0;

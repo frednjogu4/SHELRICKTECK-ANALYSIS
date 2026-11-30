@@ -2509,6 +2509,7 @@ async function placeMt5ManualOrder({I,amt,sl,tp}){
   }
   const demo=acct.demo,environment=demo?'demo':'real',environmentLabel=demo?'DEMO':'REAL';
   const identityKey=getActiveBrokerIdentity().authKey;
+  const demoDailyLossOverride=demoDailyLossOverrideActive();
   const intendedSide=state.side;
   const orderKind=($('#orderTypeSelect')?.value||'MARKET').toUpperCase();
   const explicitLotsRaw=parseFloat($('#orderLots')?.value||'');
@@ -2521,7 +2522,7 @@ async function placeMt5ManualOrder({I,amt,sl,tp}){
   const cleanTp=Number.isFinite(tp)&&tp>0?tp:0;
   const sizingButton=$('#placeOrderBtn');
   if(sizingButton?.disabled)return;
-  const sizingInputs=()=>JSON.stringify(['#orderAmount','#orderLots','#orderEntryPrice','#orderSL','#orderTP'].map(id=>$(id)?.value));
+  const sizingInputs=()=>JSON.stringify([...['#orderAmount','#orderLots','#orderEntryPrice','#orderSL','#orderTP'].map(id=>$(id)?.value),demoDailyLossOverrideActive()]);
   const sizingSnapshot=sizingInputs();
   let ticketSize=null;
   if(sizingButton)sizingButton.disabled=true;
@@ -2579,7 +2580,7 @@ async function placeMt5ManualOrder({I,amt,sl,tp}){
   try{
     if(directOneClick){
       const intentId=Date.now().toString(36)+Math.random().toString(36).slice(2,16);
-      const result=await bridge.placeBridgeOrder({environment,symbol:I.s.replace('/',''),side:state.side,volume:amt,lots:explicitLots,strictMinVolume,maxSlippagePoints,sl:cleanSl,tp:cleanTp,
+      const result=await bridge.placeBridgeOrder({environment,symbol:I.s.replace('/',''),side:state.side,volume:amt,lots:explicitLots,strictMinVolume,demoDailyLossOverride,maxSlippagePoints,sl:cleanSl,tp:cleanTp,
         direct:true,intentId,manualConfirmed:true});
       if(result.type!=='filled'||result.demo!==demo||result.environment!==environment)throw new Error('The bridge did not verify a fill on the expected '+environmentLabel+' account. Inspect MT5 positions/history before retrying.');
       if(typeof recordPlatformAudit==='function')recordPlatformAudit('MANUAL_ORDER','MT5_'+state.side,{symbol:I.s,ticket:result.ticket,lots:result.lots,price:result.price,environment});
@@ -2589,7 +2590,7 @@ async function placeMt5ManualOrder({I,amt,sl,tp}){
       await refreshMt5Snapshot(false);
       return;
     }
-    const preview=await bridge.previewBridgeOrder({environment,symbol:I.s.replace('/',''),side:state.side,volume:amt,lots:explicitLots,strictMinVolume,sl,tp});
+    const preview=await bridge.previewBridgeOrder({environment,symbol:I.s.replace('/',''),side:state.side,volume:amt,lots:explicitLots,strictMinVolume,demoDailyLossOverride,sl,tp});
     if(preview.environment!==environment||preview.demo!==demo||preview.manual_only!==true)throw new Error('The MT5 preview does not match the verified account mode; no order was sent. Reconnect and inspect the terminal account.');
     if(preview.side!==intendedSide||!Number.isFinite(Number(preview.lots))||Math.abs(Number(preview.lots)-ticketSize.lots)>1e-8)throw new Error('The bridge preview does not match the selected direction/lot size. No order sent. Update the local bridge and review a fresh ticket.');
     const risk=fmtAcctMoney(preview.risk_amount,preview.currency);
@@ -2603,7 +2604,8 @@ async function placeMt5ManualOrder({I,amt,sl,tp}){
       +'Actual notional exposure ≈ '+fmtMoney(preview.exposure)+' (not required margin or maximum loss)\n'
       +'Current '+(preview.side==='BUY'?'ask':'bid')+' '+fmtPx(preview.price,I.d)+' · stop '+fmtPx(preview.sl,I.d)+' · target '+fmtPx(preview.tp,I.d)+'\n'
       +'Buffered estimated stop risk '+risk+' ('+Number(preview.risk_pct).toFixed(2)+'% of equity) · target estimate '+reward+' · R:R '+Number(preview.rr).toFixed(2)+' · margin '+margin+'\n\n'
-      +'Bridge hard limits (preview mode): maximum 0.5% buffered stop-risk per order, 2% account daily loss, one open position, minimum 1.2 reward:risk, and 80% free-margin ceiling. Quote and limits are rechecked by the local MT5 bridge at send time. Preview expires in 30 seconds.\n'
+      +(demoDailyLossOverride?'DEMO daily-loss cap override is ON for this order. Other limits remain active.\n':'')
+      +'Bridge hard limits (preview mode): maximum 0.5% buffered stop-risk per order, 2% account daily loss (except explicit DEMO override), one open position, minimum 1.2 reward:risk, and 80% free-margin ceiling. Quote and limits are rechecked by the local MT5 bridge at send time. Preview expires in 30 seconds.\n'
       +'Close positions anytime from Open Positions, Portfolio → Live MT5 positions, or MetaTrader 5. Market orders may slip and a stop does not guarantee the final loss.';
     if(btn)btn.textContent='Waiting for '+environmentLabel+' confirmation…';
     const confirmed=await askConfirm('Confirm Exness '+environmentLabel+' order',details,'Place '+environmentLabel+' order');
@@ -2613,7 +2615,7 @@ async function placeMt5ManualOrder({I,amt,sl,tp}){
       ||($('#orderTypeSelect')?.value||'MARKET').toUpperCase()!==orderKind)throw new Error('Account or ticket changed during confirmation. No order sent; review again.');
     if(btn)btn.textContent='Sending '+environmentLabel+' order…';
     const intentId=Date.now().toString(36)+Math.random().toString(36).slice(2,16);
-    const result=await bridge.placeBridgeOrder({environment,symbol:I.s.replace('/',''),side:state.side,volume:amt,lots:explicitLots,strictMinVolume,maxSlippagePoints,sl:cleanSl,tp:cleanTp,
+    const result=await bridge.placeBridgeOrder({environment,symbol:I.s.replace('/',''),side:state.side,volume:amt,lots:explicitLots,strictMinVolume,demoDailyLossOverride,maxSlippagePoints,sl:cleanSl,tp:cleanTp,
       previewId:preview.preview_id,intentId,manualConfirmed:true});
     if(result.type!=='filled'||result.demo!==demo||result.environment!==environment)throw new Error('The bridge did not verify a fill on the expected '+environmentLabel+' account. Inspect MT5 positions/history before retrying.');
     if(typeof recordPlatformAudit==='function')recordPlatformAudit('MANUAL_ORDER','MT5_'+state.side,{symbol:I.s,ticket:result.ticket,lots:result.lots,price:result.price,environment});
@@ -7319,6 +7321,7 @@ async function loadPipelineFlow(){
  * ============================================================================ */
 
 const sniperRuntime = createSniperRuntime();
+let mt5DemoDailyLossOverrideKey = null; // Session-only, never persisted or inherited by another account.
 let profitTargetWatcherBusy = false;
 const profitTargetCloseAttempts = new Set();
 const SNIPER_CFG_STORAGE_KEY = 'aurum_sniper_v2';
@@ -7427,6 +7430,37 @@ function getActiveBrokerIdentity() {
   return { connected: false, broker: null, brokerLabel: 'Disconnected', accountId: null, environment: null, authKey: null };
 }
 
+function demoDailyLossOverrideActive(ident = getActiveBrokerIdentity()) {
+  return ident.connected === true && ident.broker === 'mt5' && ident.environment === 'demo'
+    && Boolean(ident.authKey) && mt5DemoDailyLossOverrideKey === ident.authKey;
+}
+function paintDemoDailyLossOverride() {
+  const ident=getActiveBrokerIdentity();
+  const eligible=ident.connected && ident.broker==='mt5' && ident.environment==='demo';
+  if(!eligible || mt5DemoDailyLossOverrideKey!==ident.authKey)mt5DemoDailyLossOverrideKey=null;
+  $$('[data-demo-loss-override]').forEach(input=>{
+    input.checked=demoDailyLossOverrideActive(ident);
+    input.disabled=!eligible;
+    input.closest('label')?.classList.toggle('hidden',!eligible);
+  });
+}
+async function changeDemoDailyLossOverride(event) {
+  const input=event.target,ident={...getActiveBrokerIdentity()};
+  const wantOn=input.checked;
+  input.checked=false;
+  if(!wantOn){mt5DemoDailyLossOverrideKey=null;paintDemoDailyLossOverride();return;}
+  if(!ident.connected || ident.broker!=='mt5' || ident.environment!=='demo' || !ident.authKey){paintDemoDailyLossOverride();return;}
+  const confirmed=await askConfirm('DEMO testing override',
+    'Temporarily skip the MT5 bridge daily-loss cap for DEMO account '+ident.accountId+'? New orders may continue after large DEMO losses. REAL accounts and other sizing, margin, drawdown and workspace loss checks are unchanged. This does not place an order or arm Sniper. Resets on reload/account change.',
+    'Enable DEMO override');
+  const current=getActiveBrokerIdentity();
+  if(confirmed && current.connected && current.broker==='mt5' && current.environment==='demo' && current.authKey===ident.authKey){
+    mt5DemoDailyLossOverrideKey=ident.authKey;
+    recordPlatformAudit('DEMO_RISK_OVERRIDE','BRIDGE_DAILY_LOSS_BYPASS',{account:ident.accountId,environment:'demo'});
+  }
+  paintDemoDailyLossOverride();
+}
+
 function automationSnapshotCheck() {
   return checkAutomationSnapshot({ ...getActiveBrokerIdentity(), snapshotAt: state.mt5LastSnapshotAt,
     snapshotFailed: state.mt5SnapshotFailed, positions: state.mt5LivePositions });
@@ -7450,6 +7484,7 @@ function isSniperExecutionArmedNow() {
 
 /* ---------- 1. Permanently Visible Live Account Status Top Bar (Section 3) ---------- */
 function updateAccountTopBar() {
+  paintDemoDailyLossOverride();
   const ident = getActiveBrokerIdentity();
   const dot = $('#topBarBrokerDot');
   const txt = $('#topBarBrokerText');
@@ -8279,6 +8314,7 @@ async function executeSupervisedSniperEntry(candidate) {
         volume: usdSize,
         lots: lotSize,
         strictMinVolume: sniperExecConfig.strictMinVolume,
+        demoDailyLossOverride: demoDailyLossOverrideActive(ident),
         maxSlippagePoints: sniperExecConfig.maxSlippagePoints,
         sl: Number(freshSig.stop_loss) || 0,
         tp: sniperExecConfig.autoProfitCloseEnabled && sniperExecConfig.netTargetPrimary ? 0 : Number(freshSig.tp1) || 0,
@@ -8971,6 +9007,7 @@ try {
   initNotificationCentreUi();
   initTradingViewCommandCentreUi();
   initManualTicketEnhancements();
+  $$('[data-demo-loss-override]').forEach(input=>input.addEventListener('change',changeDemoDailyLossOverride));
   initMtfConfluenceUi();
   initSniperAndProfitTargetEngine();
   initSpecialistViewsAndSettingsNav();
