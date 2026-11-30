@@ -1491,6 +1491,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
                 <input type="checkbox" id="strictMinLotChk" checked>
                 <span>Never increase lots automatically</span>
               </label>
+              <label class="row tiny hidden" style="gap:7px;margin-bottom:10px"><input type="checkbox" data-demo-loss-override> DEMO only: bypass bridge daily-loss cap (this session)</label>
               <label class="field"><span>Contract duration (Deriv paths)</span>
                 <select class="input mono" id="orderDuration">
                   <option value="">Auto — safe default per symbol</option>
@@ -2212,6 +2213,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
             </label>
             <label class="field" style="margin:0"><span>Entry cooldown (sec)</span><input class="input mono sm" id="sniperCooldownSec" type="number" min="10" max="3600" step="5" value="60"></label>
           </div>
+          <label class="row tiny hidden" style="gap:7px;margin-top:10px"><input type="checkbox" data-demo-loss-override> DEMO only: bypass bridge daily-loss cap (this session). Other Sniper limits still apply.</label>
           <div class="notice warn tiny" id="sniperSizingHelp" role="status" aria-live="polite" style="margin-top:12px">MT5 sizes trades in lots. USD notional exposure, required margin, maximum loss and the net-profit target are different amounts. Broker minimums and margin checks cannot be bypassed.</div>
           <div class="row between wrap" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-soft);gap:10px">
             <label class="row tiny" style="gap:7px;cursor:pointer">

@@ -343,6 +343,7 @@ export function previewBridgeOrder(o) {
   const payload = { type: 'preview_order', environment: o.environment, symbol: o.symbol, side: o.side, volume: o.volume, sl: o.sl, tp: o.tp };
   if (Number.isFinite(Number(o.lots)) && Number(o.lots) > 0) payload.lots = Number(o.lots);
   if (o.strictMinVolume) payload.strict_min_volume = true;
+  if (o.environment === 'demo' && o.demoDailyLossOverride === true) payload.demo_daily_loss_override = true;
   return frame(payload);
 }
 export function placeBridgeOrder(o) {
@@ -356,6 +357,7 @@ export function placeBridgeOrder(o) {
   if (Number.isFinite(Number(o.lots)) && Number(o.lots) > 0) payload.lots = Number(o.lots);
   if (o.strictMinVolume) payload.strict_min_volume = true;
   if (Number.isFinite(Number(o.maxSlippagePoints)) && Number(o.maxSlippagePoints) > 0) payload.max_slippage_points = Math.round(Number(o.maxSlippagePoints));
+  if (o.environment === 'demo' && o.demoDailyLossOverride === true) payload.demo_daily_loss_override = true;
   return frame(payload);
 }
 export function closeBridgeOrder(o) {

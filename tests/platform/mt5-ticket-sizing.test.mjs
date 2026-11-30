@@ -17,7 +17,7 @@ function setup(){
     freshManualMt5Quote:async()=>({...live}),checkMt5OrderSize,
     askConfirm:async(...args)=>{confirms.push(args);return true;},toast:(...args)=>toasts.push(args),
     save(){},syncOneClickUI(){},renderSizePlan(){},refreshTicketSupervisorBanner(){},
-    isCloudflareReadonlyMode:()=>false,
+    isCloudflareReadonlyMode:()=>false,demoDailyLossOverrideActive:()=>false,
     bridge:{placeBridgeOrder:async o=>{sent.push(o);return{type:'filled',demo:true,environment:'demo',lots:o.lots,ticket:1,price:1424.26};},
       placeBridgePendingOrder:async o=>{sent.push(o);return{type:'pending_placed',ticket:2,lots:o.lots};}},
     notify(){},refreshMt5Snapshot:async()=>true,fmtPx:String,fmtMoney:String,fmtAcctMoney:String,

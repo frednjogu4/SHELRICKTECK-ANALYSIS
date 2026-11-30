@@ -597,6 +597,7 @@ def handle_account(_msg):
     return {
         "type": "account",
         "net_target_close_supported": True,
+        "demo_daily_loss_override_supported": True,
         "balance": ai.balance,
         "equity": ai.equity,
         "margin": getattr(ai, "margin", 0.0),
@@ -683,6 +684,9 @@ def _mt5_order_plan(msg):
     account, problem = _mt5_manual_account_gate(environment)
     if problem:
         return None, problem
+    demo_daily_loss_override = msg.get("demo_daily_loss_override") is True
+    if demo_daily_loss_override and environment != "demo":
+        return None, "Daily-loss override is DEMO-only; REAL account loss protection remains enforced. No order was sent."
     requested_symbol = str(msg.get("symbol") or "").strip()
     symbol = resolve_symbol(requested_symbol)
     if not symbol:
@@ -797,9 +801,10 @@ def _mt5_order_plan(msg):
     if daily_net is None:
         return None, "Today's broker-reported account P/L could not be verified; no order was sent."
     daily_limit = equity * MT5_MAX_DAILY_LOSS_PCT / 100
-    if daily_net <= -daily_limit:
+    if daily_net <= -daily_limit and not demo_daily_loss_override:
         return None, f"{env_label} daily-loss limit reached ({MT5_MAX_DAILY_LOSS_PCT:.1f}% of equity); no order was sent."
     return {
+        "demo_daily_loss_override": demo_daily_loss_override,
         "symbol": symbol, "side": side, "requested_usd": requested_usd,
         "lots": lots, "raw_lots": raw_lots, "exposure": exposure,
         "price": price, "sl": norm_price(info, sl), "tp": norm_price(info, tp),
@@ -824,7 +829,7 @@ def handle_order_preview(msg):
                 _MT5_PREVIEWS.pop(key, None)
         _MT5_PREVIEWS[preview_id] = {"created": now, "plan": plan}
     return {"type": "order_preview", "preview_id": preview_id,
-            **{key: plan[key] for key in ("symbol", "side", "requested_usd", "lots", "exposure", "price", "sl", "tp", "risk_amount", "risk_pct", "reward_amount", "rr", "margin", "currency", "equity", "environment", "demo")},
+            **{key: plan[key] for key in ("symbol", "side", "requested_usd", "lots", "exposure", "price", "sl", "tp", "risk_amount", "risk_pct", "reward_amount", "rr", "margin", "currency", "equity", "environment", "demo", "demo_daily_loss_override")},
             "max_open_positions": MT5_MAX_OPEN_POSITIONS,
             "max_risk_pct": MT5_MAX_RISK_PCT,
             "max_daily_loss_pct": MT5_MAX_DAILY_LOSS_PCT,
@@ -841,6 +846,9 @@ def _mt5_direct_order_plan(msg):
     account, problem = _mt5_manual_account_gate(environment)
     if problem:
         return None, problem
+    demo_daily_loss_override = msg.get("demo_daily_loss_override") is True
+    if demo_daily_loss_override and environment != "demo":
+        return None, "Daily-loss override is DEMO-only; REAL account loss protection remains enforced. No order was sent."
     requested_symbol = str(msg.get("symbol") or "").strip()
     symbol = resolve_symbol(requested_symbol)
     if not symbol:
@@ -961,9 +969,10 @@ def _mt5_direct_order_plan(msg):
     if daily_net is None:
         return None, "Today's broker-reported account P/L could not be verified; no order was sent."
     daily_limit = equity * MT5_DIRECT_MAX_DAILY_LOSS_PCT / 100
-    if daily_net <= -daily_limit:
+    if daily_net <= -daily_limit and not demo_daily_loss_override:
         return None, f"{env_label} daily-loss limit reached ({MT5_DIRECT_MAX_DAILY_LOSS_PCT:.1f}% of equity); no order was sent."
     return {
+        "demo_daily_loss_override": demo_daily_loss_override,
         "symbol": symbol, "side": side, "requested_usd": requested_usd,
         "lots": lots, "exposure": exposure, "price": price,
         "sl": norm_price(info, sl) if sl > 0 else 0.0,
@@ -1004,7 +1013,7 @@ def handle_order(msg):
                 preview = _MT5_PREVIEWS.pop(preview_id, None)
             if not preview or time.time() - preview["created"] > 30:
                 return {**err("Order preview expired; review a fresh quote and confirm again. No order was sent.")}
-            request_msg = {key: msg.get(key) for key in ("symbol", "side", "volume", "sl", "tp", "environment", "lots", "strict_min_volume")}
+            request_msg = {key: msg.get(key) for key in ("symbol", "side", "volume", "sl", "tp", "environment", "lots", "strict_min_volume", "demo_daily_loss_override")}
             plan, problem = _mt5_order_plan(request_msg)
             if problem:
                 return {**err(problem)}
@@ -1012,6 +1021,7 @@ def handle_order(msg):
             if (plan["environment"] != old["environment"] or plan["symbol"] != old["symbol"] or plan["side"] != old["side"]
                     or plan["lots"] != old["lots"] or plan["sl"] != old["sl"] or plan["tp"] != old["tp"]
                     or plan["requested_usd"] != old["requested_usd"]
+                    or plan["demo_daily_loss_override"] != old["demo_daily_loss_override"]
                     or abs(plan["price"] - old["price"]) > max(plan["point"] * 20, old["point"] * 20)
                     or abs(plan["risk_amount"] - old["risk_amount"]) > max(old["risk_amount"] * 0.05, 0.01)):
                 return {**err("Order mode, size, stop/target, quote, or risk changed since preview; review a fresh quote and confirm again. No order was sent.")}
