@@ -32,6 +32,19 @@ class LocalUpdatePackageParityTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_runtime_credentials_logs_and_user_data_are_excluded(self):
+        import importlib.util
+        spec=importlib.util.spec_from_file_location('package_policy',ROOT/'scripts'/'refresh_local_update_packages.py')
+        module=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        for relative in ('bridge/bridge_token.txt','bridge/terminal_path.txt','server/data/store.json','server/logs/errors.log','bridge/.env.local','server/private.sqlite'):
+            self.assertTrue(module.runtime_private_member(relative),relative)
+        for package in PACKAGES:
+            with zipfile.ZipFile(ROOT/package) as archive:
+                for name in archive.namelist():
+                    relative='/'.join(name.split('/')[1:])
+                    self.assertFalse(module.runtime_private_member(relative),name)
+
     def test_zip_entries_use_windows_explorer_compatible_dos_headers(self):
         for package in PACKAGES:
             prefix = Path(package).stem + "/"

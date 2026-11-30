@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { createStore } from '../lib/store.js';
-import { createApp, configFromEnv } from '../app.js';
+import { createApp, configFromEnv, authenticatedFetch as fetch } from './helpers/authenticated-api.mjs';
 
 const markets = [
   { code: 'frxEURUSD', name: 'EUR/USD', market: 'forex', submarket: 'major_pairs', subgroup: 'major_pairs', symbolType: 'forex', pipSize: 0.0001, open: true, suspended: false },

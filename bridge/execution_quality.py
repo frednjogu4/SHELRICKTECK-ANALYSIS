@@ -1,12 +1,15 @@
 """Protected entry policy. Pure arithmetic; no terminal, orders or credentials."""
 import math
 
-POLICY_VERSION = 'protected-entry-v1'
-MAX_RISK_PCT = 0.25
-MAX_DAILY_LOSS_PCT = 1.0
-MIN_NET_RR = 1.5
-MAX_SPREAD_STOP_RATIO = 0.20
-MAX_ENTRY_DRIFT_R = 0.25
+import json
+from pathlib import Path
+POLICY = json.loads(Path(__file__).with_name('entry_policy.json').read_text(encoding='utf-8'))
+POLICY_VERSION = POLICY['version']
+MAX_RISK_PCT = POLICY['maxRiskPct']
+MAX_DAILY_LOSS_PCT = POLICY['maxDailyLossPct']
+MIN_NET_RR = POLICY['minNetRR']
+MAX_SPREAD_STOP_RATIO = POLICY['maxSpreadStopRatio']
+MAX_ENTRY_DRIFT_R = POLICY['maxEntryDriftR']
 
 
 def evaluate_quality(*, side, bid, ask, entry, sl, tp, equity, loss, reward,

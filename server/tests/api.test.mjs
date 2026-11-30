@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { createStore, todayKey } from '../lib/store.js';
-import { createApp, configFromEnv } from '../app.js';
+import { createApp, configFromEnv, authenticatedFetch as fetch } from './helpers/authenticated-api.mjs';
 import { runDeterministicAnalysis } from '../lib/analyzer.js';
 import { localDecision } from '../lib/localdecision.js';
 import { closedCandleSets } from '../lib/closedcandles.js';
@@ -456,16 +456,15 @@ test('deriv classic order on loopback succeeds in real mode by default and respe
   }
 });
 
-test('history is per-user', async () => {
+test('spoofed user headers cannot partition or change authenticated local identity', async () => {
   const a = await (await get('/api/signals/history', { 'x-aurum-user': 'alice' })).json();
   const b = await (await get('/api/signals/history', { 'x-aurum-user': 'bob' })).json();
-  assert.equal(a.signals.length, 0);
-  assert.equal(b.signals.length, 0);
+  assert.deepEqual(a.signals, b.signals);
   await post('/api/signals/analyze', { symbol: 'ETH/USD' }, { 'x-aurum-user': 'alice' });
   const a2 = await (await get('/api/signals/history', { 'x-aurum-user': 'alice' })).json();
   const b2 = await (await get('/api/signals/history', { 'x-aurum-user': 'bob' })).json();
-  assert.equal(a2.signals.length, 1);
-  assert.equal(b2.signals.length, 0);
+  assert.equal(a2.signals.length, a.signals.length+1);
+  assert.deepEqual(a2.signals,b2.signals);
 });
 
 test('usage endpoint reports today spend under cap', async () => {

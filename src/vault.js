@@ -1,38 +1,23 @@
 /* ================================================================
- * AURUM — AI key vault (browser localStorage).
- * Keys are entered in Settings, stay on this device, and ride along
+ * AURUM — AI key vault (tab memory only).
+ * Keys are entered in Settings, expire when the page closes, and ride along
  * API calls as x-ai-* headers. Server env keys also work (header then
  * simply omitted). Never logged, never exported.
  * ================================================================ */
 
+// Deliberately memory-only. Remove old plaintext copies without copying them
+// into another persistent store. Re-enter transient keys or prefer server env.
 const KEY = 'aurum_aikeys';
-
-export function getKeys() {
-  try {
-    const raw = localStorage.getItem(KEY);
-    const v = raw ? JSON.parse(raw) : {};
-    return { claude: v.claude || '', openai: v.openai || '', perplexity: v.perplexity || '' };
-  } catch (e) {
-    return { claude: '', openai: '', perplexity: '' };
-  }
+let keys = { claude: '', openai: '', perplexity: '' };
+try { localStorage.removeItem(KEY); } catch { /* storage unavailable */ }
+export function getKeys() { return { ...keys }; }
+export function setKeys(input) {
+  keys = Object.fromEntries(['claude','openai','perplexity'].map(k => [k, String(input?.[k] || '').trim()]));
+  try { localStorage.removeItem(KEY); } catch { /* storage unavailable */ }
+  return getKeys();
 }
-
-export function setKeys(keys) {
-  const clean = {
-    claude: String(keys.claude || '').trim(),
-    openai: String(keys.openai || '').trim(),
-    perplexity: String(keys.perplexity || '').trim()
-  };
-  try { localStorage.setItem(KEY, JSON.stringify(clean)); } catch (e) { /* private mode */ }
-  return clean;
-}
-
-export function clearKeys() { try { localStorage.removeItem(KEY); } catch (e) { /* noop */ } }
-
-export function hasAnyKey() {
-  const k = getKeys();
-  return Boolean(k.claude || k.openai || k.perplexity);
-}
+export function clearKeys() { keys = { claude:'',openai:'',perplexity:'' }; try { localStorage.removeItem(KEY); } catch {} }
+export function hasAnyKey() { return Object.values(keys).some(Boolean); }
 
 /** Headers for fetch() — only include keys that exist. */
 export function keyHeaders() {

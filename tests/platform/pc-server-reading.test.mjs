@@ -26,7 +26,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createApp, configFromEnv } from '../../server/app.js';
+import { createApp, configFromEnv, authenticatedFetch as fetch } from '../../server/tests/helpers/authenticated-api.mjs';
 import { createStore } from '../../server/lib/store.js';
 import { createReadOnlyWorker } from '../../cloudflare/worker.js';
 import { buildDerivReading, resumedReading, SCAN_TIMEFRAMES, SCAN_CANDLES } from '../../src/hostedscan.js';

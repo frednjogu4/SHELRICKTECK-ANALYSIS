@@ -1,3 +1,4 @@
+import { requestAuthorized } from './lib/localsecurity.js';
 /* ================================================================
  * AURUM — /api/deriv proxy (HTTP routes + WebSocket relay).
  *
@@ -199,13 +200,14 @@ export function createDerivRouter({ conn, config }) {
 /* ================================================================
  * WS relay at /api/deriv — transparent, token-less, forget-safe.
  * ================================================================ */
-export function attachDerivWs(httpServer, conn) {
+export function attachDerivWs(httpServer, conn, config = {}) {
   const wss = new WebSocketServer({ noServer: true });
 
   httpServer.on('upgrade', (req, socket, head) => {
     let pathname = '';
     try { pathname = new URL(req.url, 'http://x').pathname; } catch { /* noop */ }
     if (pathname !== '/api/deriv') { socket.destroy(); return; }
+    if (!requestAuthorized(req, config)) { socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n'); return; }
     wss.handleUpgrade(req, socket, head, (client) => wss.emit('connection', client, req));
   });
 

@@ -159,6 +159,7 @@ if exist "%~dp0..\server\server.js" goto local_backend
 goto fallback_backend
 :local_backend
 echo        Local backend found -- checking the Express API on loopback...
+set "AURUM_LOCAL_API_TOKEN=%AURUM_BRIDGE_TOKEN%"
 call "%~dp0..\START_LOCAL_API.bat"
 if errorlevel 1 (
   echo [X] Local API did not start. The bridge will NOT fall back to Railway.

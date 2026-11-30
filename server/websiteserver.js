@@ -59,7 +59,7 @@ function proxyApi(req, res) {
   req.on('end', () => {
     const body = Buffer.concat(chunks);
     const upstream = new URL(req.url, `http://${API.host}:${API.port}`);
-    const headers = { ...req.headers, host: `${API.host}:${API.port}` };
+    const headers = { ...req.headers }; // preserve same-origin loopback Host for session bootstrap
     delete headers['content-length'];
     if (body.length) headers['content-length'] = body.length;
     fetch(upstream, { method: req.method, headers, body: body.length ? body : undefined })
@@ -99,6 +99,6 @@ const server = createServer(async (req, res) => {
   res.end(out.body);
 });
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`[aurum-website] serving dist/ on http://0.0.0.0:${PORT} (proxy /api -> :${API.port})`);
+server.listen(PORT, process.env.WEBSITE_HOST || '127.0.0.1', () => {
+  console.log(`[aurum-website] serving dist/ on http://${process.env.WEBSITE_HOST || '127.0.0.1'}:${PORT} (proxy /api -> :${API.port})`);
 });

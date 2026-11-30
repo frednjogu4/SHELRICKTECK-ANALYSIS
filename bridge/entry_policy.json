@@ -1,0 +1,12 @@
+{
+  "version": "protected-entry-v1",
+  "maxRiskPct": 0.25,
+  "maxDailyLossPct": 1.0,
+  "minNetRR": 1.5,
+  "maxSpreadStopRatio": 0.2,
+  "maxEntryDriftR": 0.25,
+  "maxFreeMarginFraction": 0.8,
+  "maxQuoteAgeSeconds": 60,
+  "maxSignalAgeSeconds": 300,
+  "maxAccountExposure": 1
+}

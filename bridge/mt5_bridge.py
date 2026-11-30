@@ -28,7 +28,7 @@ broker's min/max/step (logged so nothing is silent). Exness symbol suffixes
 
 Requirements:  pip install -r requirements.txt   (Windows: MetaTrader5)
 Run:           python mt5_bridge.py
-Security:      binds the LAN (AURUM_BRIDGE_HOST, default 0.0.0.0). Origin gate
+Security:      binds the LAN (AURUM_BRIDGE_HOST, default 127.0.0.1). Origin gate
 """
 
 import asyncio
@@ -45,9 +45,9 @@ import time
 
 from risklimits import validate_open_positions
 from marketmeta import market_category
-from localapiauth import api_proxy_authorized
+from localapiauth import api_proxy_authorized, local_request_allowed
 
-from execution_quality import evaluate_quality, POLICY_VERSION, MAX_DAILY_LOSS_PCT
+from execution_quality import evaluate_quality, POLICY_VERSION, MAX_DAILY_LOSS_PCT, MAX_RISK_PCT, POLICY
 
 # Must be configured explicitly for the broker account, including explicit zero
 # for a verified commission-free account. An absent estimate never means zero.
@@ -59,7 +59,7 @@ except ValueError:
     QUALITY_FEE_PER_LOT = None
     QUALITY_SLIPPAGE_POINTS = float("nan")
 
-HOST = os.environ.get("AURUM_BRIDGE_HOST", "0.0.0.0")
+HOST = os.environ.get("AURUM_BRIDGE_HOST", "127.0.0.1")
 PORT = 8787
 MAGIC = 234000  # our orders' magic number
 # Exness real/demo manual-only execution (1-click direct or preview-confirmed)
@@ -67,15 +67,16 @@ MAGIC = 234000  # our orders' magic number
 # The local bridge independently verifies the selected account mode, quote,
 # volume, equity, margin, daily loss and open positions before each send.
 MT5_AUTH_TEST_MODE = os.environ.get("AURUM_MT5_AUTH_TEST_MODE", "").strip() == "1"
+AUTOMATION_REPAIR_LOCK = True
 MT5_MANUAL_ORDER_EXECUTION_ENABLED = not MT5_AUTH_TEST_MODE
 MT5_MANUAL_CLOSE_ENABLED = not MT5_AUTH_TEST_MODE
-MT5_MAX_OPEN_POSITIONS = 1
+MT5_MAX_OPEN_POSITIONS = POLICY["maxAccountExposure"]
 MT5_DIRECT_MAX_OPEN_POSITIONS = int(os.environ.get("AURUM_MT5_DIRECT_MAX_OPEN_POSITIONS", "10"))
-MT5_MAX_RISK_PCT = 0.25
-MT5_MAX_DAILY_LOSS_PCT = 1.0
+MT5_MAX_RISK_PCT = MAX_RISK_PCT
+MT5_MAX_DAILY_LOSS_PCT = MAX_DAILY_LOSS_PCT
 MT5_DIRECT_MAX_DAILY_LOSS_PCT = float(os.environ.get("AURUM_MT5_DIRECT_MAX_DAILY_LOSS_PCT", "20.0"))
 MT5_MIN_REWARD_RISK = 1.2
-MT5_MAX_TICK_AGE_SECONDS = 60
+MT5_MAX_TICK_AGE_SECONDS = POLICY["maxQuoteAgeSeconds"]
 _ORDER_LOCK = threading.Lock()  # serialize fresh position-check + order_send across WS/HTTP clients
 _MT5_PREVIEW_LOCK = threading.Lock()
 _MT5_PREVIEWS = {}  # short-lived server-side order preview, keyed by an unguessable id
@@ -128,7 +129,7 @@ def _account_environment(trade_mode):
 _NEED_AUTH = ("order", "preview_order", "close", "positions", "pending_orders", "place_pending", "cancel_pending", "deals_history", "account", "quote", "search", "symbols", "history")
 _BRIDGE_TOKEN = os.environ.get("AURUM_BRIDGE_TOKEN", "").strip()
 _LOCAL_API_AUTH = os.environ.get("AURUM_LOCAL_API_AUTH", "").strip() == "1"
-_LOCAL_API_TOKEN = os.environ.get("AURUM_LOCAL_API_TOKEN", "").strip()
+_LOCAL_API_TOKEN = (os.environ.get("AURUM_LOCAL_API_TOKEN", "") or _BRIDGE_TOKEN).strip()
 if _LOCAL_API_AUTH and not _LOCAL_API_TOKEN:
     sys.exit("Local API auth is required but its local token is missing. Re-run SETUP_AND_RUN_LOCAL.bat.")
 BRIDGE_BUNDLE = "21a"  # Exness MT5-local adapter build
@@ -138,7 +139,14 @@ def _ip_is_local(ip):
     if not ip:
         return False
     ip = str(ip).lower()
-    return ip in ("127.0.0.1", "::1", "localhost") or ip.startswith("127.")
+    if ip == 'localhost':
+        return True
+    import ipaddress
+    try:
+        address=ipaddress.ip_address(ip)
+        return address.is_loopback or bool(getattr(address,'ipv4_mapped',None) and address.ipv4_mapped.is_loopback)
+    except ValueError:
+        return False
 
 
 def _token_ok(msg, remote=False):
@@ -150,7 +158,7 @@ def _token_ok(msg, remote=False):
         return str(msg.get("token") or "") == _BRIDGE_TOKEN
     if remote:
         return False  # remote access is NEVER allowed without a shared secret
-    return True  # local bridge, no token configured: keep one-click on the PC
+    return False  # execution requires an installation token even on loopback
 
 
 def _origin_allowed(origin):
@@ -159,38 +167,16 @@ def _origin_allowed(origin):
     trying to reach the local bridge - WebSocket has no CORS, so reject it."""
     if not origin:
         return True
-    o = origin.strip().lower()
-    if o == "null" or o.startswith("file://"):
-        return True  # page opened from disk on this machine (app.html double-click)
     from urllib.parse import urlparse
     try:
-        host = (urlparse(origin).hostname or "").lower()
-    except Exception:
-        return False
-    if not host:
-        return False
-    if host in ("127.0.0.1", "localhost", "::1"):
-        return True
-    allow = [h.strip().lower() for h in os.environ.get("AURUM_BRIDGE_ALLOWED_ORIGINS", "").split(",") if h.strip()]
-
-    def _as_host(x):
-        # entries may be hostnames ("aurum-staging.up.railway.app") OR full URLs
-        # ("https://4100-xxx.e2b.app") -- compare by host either way (20g).
-        if "://" not in x:
-            x = "http://" + x
-        try:
-            return (urlparse(x).hostname or "").lower()
-        except Exception:
-            return ""
-    if host in [_as_host(a) for a in allow]:
-        return True
-    # pages served from the PC's own LAN address (http://192.168.x.x:8788/app)
-    try:
-        import ipaddress
-        ip = ipaddress.ip_address(host)
-        return bool(ip.is_private or ip.is_loopback or ip.is_link_local)
+        parsed = urlparse(origin)
+        if parsed.scheme not in ('http', 'https') or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment:
+            return False
     except ValueError:
         return False
+    defaults = {"http://127.0.0.1:8788", "http://localhost:8788", "http://127.0.0.1:8787", "http://localhost:8787", "http://127.0.0.1:5173", "http://localhost:5173"}
+    allowed = defaults | {x.strip() for x in os.environ.get("AURUM_BRIDGE_ALLOWED_ORIGINS", "").split(',') if x.strip()}
+    return origin in allowed
 
 
 def _symbol_norm(name):
@@ -705,7 +691,7 @@ def handle_account(_msg):
         "entry_quality_policy": POLICY_VERSION,
         "entry_fee_configured": QUALITY_FEE_PER_LOT is not None and math.isfinite(QUALITY_FEE_PER_LOT) and QUALITY_FEE_PER_LOT >= 0,
         "journal_account_key": _journal_account_key(),
-        "net_target_close_supported": True,
+        "net_target_close_supported": not AUTOMATION_REPAIR_LOCK,
         "demo_daily_loss_override_supported": True,
         "balance": ai.balance,
         "equity": ai.equity,
@@ -789,6 +775,8 @@ def _mt5_daily_net():
 def _protected_entry(msg, account, info, tick, side, lots, entry, sl, tp):
     """Apply identically to preview, direct, final-send and pending entries."""
     try:
+        if AUTOMATION_REPAIR_LOCK and str(msg.get("intent_id") or "").startswith("snp_"):
+            return None, "Automated entries are disabled during platform repair. No order sent."
         if not (sl > 0 and tp > 0):
             return None, "Protected entry requires broker-side stop-loss AND take-profit. No order sent."
         if QUALITY_FEE_PER_LOT is None or not math.isfinite(QUALITY_FEE_PER_LOT) or QUALITY_FEE_PER_LOT < 0:
@@ -806,7 +794,7 @@ def _protected_entry(msg, account, info, tick, side, lots, entry, sl, tp):
             return None, "Protection is too close for broker stop distance plus spread. No order sent."
         action = mt5.ORDER_TYPE_BUY if side == "BUY" else mt5.ORDER_TYPE_SELL
         margin = mt5.order_calc_margin(action, info.name, lots, entry)
-        if margin is None or not math.isfinite(float(margin)) or float(margin)<0 or float(margin)>float(account.margin_free)*0.8:
+        if margin is None or not math.isfinite(float(margin)) or float(margin)<0 or float(margin)>float(account.margin_free)*POLICY["maxFreeMarginFraction"]:
             return None, "Protected entry margin exceeds 80% of free margin or is unknown. No order sent."
         direction = 1 if side == "BUY" else -1
         action = mt5.ORDER_TYPE_BUY if side == "BUY" else mt5.ORDER_TYPE_SELL
@@ -1343,6 +1331,8 @@ def handle_close(msg):
         pos = next((p for p in positions if int(getattr(p, "ticket", -1)) == ticket), None)
         if pos is None:
             return {**err(f"MT5 position #{ticket} is not open (already closed or settled).")}
+        if msg.get("net_target_usd") is not None and AUTOMATION_REPAIR_LOCK:
+            return {**err("Automatic net-target closures are disabled during platform repair; use a deliberate manual exit.")}
         if msg.get("net_target_usd") is not None:
             try:
                 target = float(msg["net_target_usd"])
@@ -2211,10 +2201,12 @@ def _opener():
 
 _PROXY_FORWARD_HEADERS = (
     "X-Deriv-Pat",
-    "X-Aurum-User",
+    "X-Deriv-Appid",
+    "X-Ai-Claude",
+    "X-Ai-Openai",
+    "X-Ai-Perplexity",
     "X-Aurum-Diag-Key",
     "X-Aurum-Session",
-    "Authorization",
 )
 
 def _proxy_api(method, path, body, ctype, fwd_headers=None):
@@ -2224,16 +2216,26 @@ def _proxy_api(method, path, body, ctype, fwd_headers=None):
     t = time.time()
     try:
         import urllib.request as u
+        from urllib.parse import urlparse
+        upstream = urlparse(UPSTREAM)
+        if upstream.scheme != 'http' or not _ip_is_local(upstream.hostname) or upstream.username or upstream.password:
+            raise ValueError('Local API upstream must be loopback HTTP')
+        class NoRedirect(u.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                return None
+        proxy_opener = u.build_opener(u.ProxyHandler({}), NoRedirect())
         req = u.Request(UPSTREAM.rstrip("/") + path, data=body if body else None, method=method)
         req.add_header("Content-Type", ctype or "application/json")
         req.add_header("Accept", "application/json")
+        if _LOCAL_API_TOKEN:
+            req.add_header("X-Aurum-Local-Api-Token", _LOCAL_API_TOKEN)
         if fwd_headers:
             for hk in _PROXY_FORWARD_HEADERS:
                 hv = fwd_headers.get(hk) or fwd_headers.get(hk.lower())
                 if hv:
                     req.add_header(hk, str(hv))
         try:
-            with _opener().open(req, timeout=15) as r:
+            with proxy_opener.open(req, timeout=15) as r:
                 st, ct, data = r.status, r.headers.get("Content-Type", "application/json"), r.read()
         except ue.HTTPError as e:
             st, ct = e.code, e.headers.get("Content-Type", "application/json")
@@ -2241,11 +2243,11 @@ def _proxy_api(method, path, body, ctype, fwd_headers=None):
                 data = e.read()
             except Exception:
                 data = b'{"error":"upstream error"}'
-        log.info("api %s %s -> %s in %.2fs", method, path, st, time.time() - t)
+        log.info("local API response status=%s elapsed=%.2fs", st, time.time() - t)
         return st, ct, data
     except Exception as e:
-        log.error("api %s %s FAILED in %.2fs: %s", method, path, time.time() - t, e)
-        return 502, "application/json", ('{"error":"bridge proxy: %s"}' % e).encode()
+        log.error("local API proxy failed; exception details suppressed")
+        return 502, "application/json", b'{"error":"local API unavailable"}'
 
 def _load_app():
     try:
@@ -2422,10 +2424,12 @@ def _update_check(force=False):
 
 def _http_answer(path, hdrs):
     """Non-websocket HTTP: local app, /api proxy, or the UP text."""
-    common = [("Access-Control-Allow-Origin", "*"),
-              ("Access-Control-Allow-Private-Network", "true"),
-              ("Access-Control-Allow-Headers", "*"),
-              ("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")]
+    origin = hdrs.get("Origin") or hdrs.get("origin")
+    common = [("Vary", "Origin"), ("Access-Control-Allow-Headers", "content-type,x-aurum-local-api-token,x-aurum-session"), ("Access-Control-Allow-Methods", "GET, POST, OPTIONS")]
+    if origin and not _origin_allowed(origin):
+        return 403, [("Content-Type", "application/json")], b'{"error":"untrusted_origin"}'
+    if origin:
+        common.append(("Access-Control-Allow-Origin", origin))
     clean_path = (path or "/").split("?", 1)[0]
     if clean_path.rstrip("/") == "/bridge" and (hdrs.get("method") or "GET").upper() == "POST":
         reply = _http_bridge_command(hdrs.get("__body"), hdrs.get("__peer"), hdrs.get("__sid") or "")
@@ -2459,6 +2463,12 @@ def _http_bridge_command(body, peer, sid=""):
     kind = msg.get("type")
     remote = not _ip_is_local((peer or ("",))[0])
     sid = str(sid or msg.get("_sid") or "")[:64] or "anon"
+    if sid not in _HTTP_SESSIONS and len(_HTTP_SESSIONS) >= 512:
+        for key, value in list(_HTTP_SESSIONS.items()):
+            if _t.time()-value.get("t",0)>3600:
+                _HTTP_SESSIONS.pop(key,None)
+        if len(_HTTP_SESSIONS)>=512:
+            return {**err("Local session limit reached; close unused sessions and retry later."),"id":mid}
     st = _HTTP_SESSIONS.setdefault(sid, {"authed": False, "fails": 0, "t": _t.time()})
     if len(_HTTP_SESSIONS) > 512:
         for k in [k for k, v in _HTTP_SESSIONS.items() if _t.time() - v.get("t", 0) > 43200]:
@@ -2473,7 +2483,7 @@ def _http_bridge_command(body, peer, sid=""):
         st["authed"] = False
         if st.get("fails", 0) >= 5:
             return {**err("Too many failed logins in this HTTP session; reconnect explicitly."), "id": mid}
-    if kind in ("login", "diagnostics") and not _token_ok(msg, remote):
+    if (kind in ("login", "diagnostics") or kind in _NEED_AUTH) and not _token_ok(msg, remote):
         return {**err("bridge token rejected - copy the local secret from bridge_token.txt into the Bridge token field on your device"), "id": mid}
     if kind in _NEED_AUTH and not st.get("authed"):
         return {"id": mid, "type": "error", "code": "auth_required",
@@ -2512,6 +2522,7 @@ async def _bridge_http(*args):
                 except Exception:
                     body = None
             st, hdrs, data = _http_answer(path, {"method": getattr(req, "method", "GET"),
+                                                 "Origin": req.headers.get("Origin"),
                                                  "content-type": req.headers.get("Content-Type"),
                                                  "x-aurum-local-api-token": req.headers.get("X-Aurum-Local-Api-Token") or "",
                                                  "x-deriv-pat": req.headers.get("X-Deriv-Pat") or "",
@@ -2561,7 +2572,8 @@ def _start_http_app(port=8788):
                 if _ao and _origin_allowed(_ao):
                     self.send_header("Access-Control-Allow-Origin", _ao)
                 self.send_header("Access-Control-Allow-Private-Network", "true")
-                self.send_header("Access-Control-Allow-Headers", "*")
+                self.send_header("Vary", "Origin")
+                self.send_header("Access-Control-Allow-Headers", "content-type,x-aurum-local-api-token,x-aurum-session")
                 self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
                 for k, v in (extra or []):
                     self.send_header(k, v)
@@ -2697,10 +2709,25 @@ def _start_http_app(port=8788):
                 self._ws_send(reply)
         def _do(self):
             try:
+                origin = self.headers.get("Origin")
+                from urllib.parse import urlparse
+                try:
+                    host = urlparse("http://" + str(self.headers.get("Host") or "")).hostname
+                except ValueError:
+                    host = ""
+                if (not _ip_is_local(host) and os.environ.get("AURUM_BRIDGE_ALLOW_LAN") != "1") or (origin and not _origin_allowed(origin)) or self.headers.get("Sec-Fetch-Site") == "cross-site":
+                    self._send(403, "application/json", b'{"error":"untrusted_host_or_origin"}')
+                    return
+                if self.command == "OPTIONS":
+                    self._send(204, "text/plain", b"")
+                    return
                 if (self.headers.get("Upgrade") or "").lower() == "websocket":
                     self._ws()
                     return
                 path = (self.path or "/").split("?", 1)[0]
+                if (path.startswith('/api/') or path in ('/bridge','/local-config')) and not local_request_allowed(self.client_address[0]):
+                    self._send(429, 'application/json', b'{"error":"local_rate_limited"}', [('Retry-After','60')])
+                    return
                 if path == "/ready" and (self.command or "GET").upper() == "GET":
                     self._send(200, "text/plain; charset=utf-8", b"AURUM local app bridge ready", [("Cache-Control", "no-store")])
                     return
@@ -2735,6 +2762,9 @@ def _start_http_app(port=8788):
                     return
                 if path.rstrip("/") == "/bridge" and (self.command or "GET").upper() == "POST":
                     n = int(self.headers.get("Content-Length") or 0)
+                    if n < 0 or n > 524288:
+                        self._send(413, "text/plain", b"request too large")
+                        return
                     body = self.rfile.read(n) if n else b""
                     reply = _http_bridge_command(body, self.client_address, self.headers.get("X-Aurum-Session") or "")
                     self._send(200, "application/json; charset=utf-8", json.dumps(reply).encode())
@@ -2745,6 +2775,9 @@ def _start_http_app(port=8788):
                         self._send(403, "application/json; charset=utf-8", b'{"error":"local API access requires the bridge token"}')
                         return
                     n = int(self.headers.get("Content-Length") or 0)
+                    if n < 0 or n > 524288:
+                        self._send(413, "text/plain", b"request too large")
+                        return
                     body = self.rfile.read(n) if n else None
                     st, ct, data = _proxy_api(self.command, self.path or path, body, self.headers.get("Content-Type"), self.headers)
                     self._send(st, ct, data)
@@ -2830,16 +2863,16 @@ def _start_http_app(port=8788):
                 self._send(200, "text/plain; charset=utf-8", _up_txt().encode())
             except Exception as e:
                 try:
-                    self._send(500, "text/plain; charset=utf-8", str(e).encode())
+                    self._send(500, "text/plain; charset=utf-8", b"local request failed; details suppressed")
                 except Exception:
                     pass
         def do_GET(self): self._do()
         def do_POST(self): self._do()
         def do_PUT(self): self._do()
         def do_DELETE(self): self._do()
-        def do_OPTIONS(self): self._send(204, "text/plain", b"")
+        def do_OPTIONS(self): self._do()
         def log_message(self, fmt, *args):
-            log.info("http " + (fmt % args))
+            log.info("local HTTP response completed")
     try:
         srv = ThreadingHTTPServer((HOST, port), H)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -2881,6 +2914,8 @@ async def _self_test():
 
 
 async def main():
+    if not _ip_is_local(HOST) and (os.environ.get("AURUM_BRIDGE_ALLOW_LAN") != "1" or not _BRIDGE_TOKEN):
+        raise RuntimeError("LAN binding requires explicit AURUM_BRIDGE_ALLOW_LAN=1 and a configured bridge token")
     # Keep the local workspace available even if MT5 is closed or the IPC
     # attachment fails. MT5 read-only requests return an explicit terminal error;
     # the static app and other analysis do not depend on a broker login.

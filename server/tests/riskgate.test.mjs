@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { evaluateRisk, bossVerdict, CHECK } from '../lib/riskgate.js';
 
 const L = { maxStakeUsd: 5, maxOpenTrades: 10, dailyLossLimitUsd: 20 };
-const base = { limits: L, stake: 2, opens: 0, dayPnl: 0, killSwitch: false, venue: 'mt5', entry: 100, sl: 99, tp: 102, marketHours: true, newsBlocked: false, newsEvidenceTrusted: true };
+const base = { limits: L, stake: 2, opens: 0, dayPnl: 0, killSwitch: false, venue: 'mt5', side:'BUY',pendingOrders:0,brokerEvidenceTrusted:true,equity:10000,freeMargin:1000,requiredMargin:10,bid:100,ask:100.01,quoteTsMs:Date.now(),estimatedRisk:10,netRR:2, entry: 100, sl: 99, tp: 102, marketHours: true, newsBlocked: false, newsEvidenceTrusted: true };
 
 test('evaluateRisk: full plan passes -> APPROVED, every check PASSED', () => {
   const r = evaluateRisk(base);
@@ -18,7 +18,7 @@ test('evaluateRisk: MISSING DATA is UNKNOWN and BLOCKS (never counts as passed)'
   const r = evaluateRisk({ ...base, rr: undefined, entry: undefined, sl: undefined, tp: undefined, marketHours: undefined, newsBlocked: undefined });
   assert.equal(r.verdict, 'BLOCKED');
   const names = r.checks.filter(c => c.status === CHECK.UNKNOWN).map(c => c.name).sort();
-  assert.deepEqual(names, ['market_hours', 'news_event', 'reward_to_risk']);
+  assert.deepEqual(names, ['broker_protection', 'market_hours', 'news_event', 'reward_to_risk']);
   assert.match(r.reason, /UNKNOWN/);
 });
 
@@ -79,4 +79,18 @@ test('evaluateRisk: client-style newsBlocked=false without server trust remains 
   const news = r.checks.find(c => c.name === 'news_event');
   assert.equal(news.status, CHECK.UNKNOWN);
   assert.equal(r.verdict, 'BLOCKED');
+});
+
+for (const field of ['dayPnl','opens','equity','freeMargin','requiredMargin','bid','ask','quoteTsMs','sl','tp','marketHours','newsBlocked','killSwitch']) {
+  test(`missing/malformed ${field} is never approved`,()=>{
+    for(const value of [undefined,null,NaN,Infinity,'',false]) {
+      if(value===false && ['killSwitch','newsBlocked'].includes(field))continue;
+      const report=evaluateRisk({...base,[field]:value});
+      assert.equal(report.approved,false,`${field}=${value}`);
+    }
+  });
+}
+test('explicit rr never substitutes for absent CFD protection or trusted snapshot',()=>{
+  assert.equal(evaluateRisk({...base,sl:null,tp:null,rr:10}).approved,false);
+  assert.equal(evaluateRisk({...base,brokerEvidenceTrusted:false}).approved,false);
 });

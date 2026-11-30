@@ -1,3 +1,4 @@
+import { localFetch, setLocalSessionReady } from './localfetch.js';
 /* ================================================================
  * AURUM Workspace — application entry
  * REAL DATA ONLY: Exness-first MT5 candles for signals with clearly-labelled
@@ -59,6 +60,7 @@ else initCommandCentre();
 const $  = (s,r)=> (r||document).querySelector(s);
 const $$ = (s,r)=> Array.from((r||document).querySelectorAll(s));
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const AUTOMATION_REPAIR_LOCK = true;
 let executionJournalRows=[];
 let sniperRuntimeStatus = 'Waiting for the next signal scan. No order has been placed.';
 
@@ -346,7 +348,8 @@ async function hydrateLoopbackBridgeToken(){
     try{sessionStorage.setItem('aurum_local_api_token',token);}catch(_e){}
   }catch(_e){}
 }
-void hydrateLoopbackBridgeToken();
+const localBridgeHydration=hydrateLoopbackBridgeToken();
+if(location.port==='8788' && ['127.0.0.1','localhost','[::1]'].includes(location.hostname))setLocalSessionReady(localBridgeHydration);
 function api(path,{method='GET',body,headers={},timeoutMs=0}={}){
   if(typeof fetch!=='function')return Promise.reject(new Error('fetch unavailable'));
   const request=()=>{
@@ -358,7 +361,7 @@ function api(path,{method='GET',body,headers={},timeoutMs=0}={}){
       const proxyToken=localApiProxyToken();
       if(proxyToken)reqHeaders['x-aurum-local-api-token']=proxyToken;
     }
-    return fetch(path,{method,headers:reqHeaders,body:body?JSON.stringify(body):undefined,signal:sig});
+    return localFetch(path,{method,headers:reqHeaders,body:body?JSON.stringify(body):undefined,signal:sig});
   };
   if(/^\/api\/deriv(?:\/|$)/.test(String(path||''))){
     return isCloudflareHostedApp().then((hosted)=>{
@@ -3952,7 +3955,7 @@ function loadKeysUI(){
 $('#aiKeysSave').onclick=()=>{
   setKeys({claude:$('#aiClaudeKey').value,openai:$('#aiOpenaiKey').value,perplexity:$('#aiPerpKey').value});
   loadKeysUI(); azFetchBudget();
-  toast('Keys saved',hasAnyKey()?'AI engines will be used on the next analysis.':'No keys stored — technical mode only.','ok');
+  toast('Tab-only keys',hasAnyKey()?'AI keys stay in memory until this page closes. Prefer server environment secrets.':'No tab keys — server environment keys or technical mode.','ok');
 };
 $('#aiKeysClear').onclick=()=>{ clearKeys(); loadKeysUI(); toast('Keys cleared','All AI keys removed from this browser.'); };
 function refreshNotifBtn(){
@@ -7350,7 +7353,7 @@ const AUDIT_STORAGE_KEY = 'aurum_audit_trail_v2';
 function loadSniperExecConfig() {
   try {
     const raw = localStorage.getItem(SNIPER_CFG_STORAGE_KEY);
-    return normalizeSniperConfig(raw ? JSON.parse(raw) : {});
+    return normalizeSniperConfig({...raw ? JSON.parse(raw) : {},execEnabled:false,autoProfitCloseEnabled:false,authorizedKey:''});
   } catch {
     return normalizeSniperConfig({});
   }
@@ -7471,7 +7474,7 @@ async function changeDemoDailyLossOverride(event) {
   if(!wantOn){mt5DemoDailyLossOverrideKey=null;paintDemoDailyLossOverride();return;}
   if(!ident.connected || ident.broker!=='mt5' || ident.environment!=='demo' || !ident.authKey){paintDemoDailyLossOverride();return;}
   const confirmed=await askConfirm('DEMO testing override',
-    'Temporarily skip the MT5 bridge daily-loss cap for DEMO account '+ident.accountId+'? New orders may continue after large DEMO losses. REAL accounts and other sizing, margin, drawdown and workspace loss checks are unchanged. This does not place an order or arm Sniper. Resets on reload/account change.',
+    'This legacy DEMO preference cannot bypass the protected 1% daily-loss cap on account '+ident.accountId+'. Other bridge protections remain mandatory. It does not place an order or arm Sniper. Resets on reload/account change.',
     'Enable DEMO override');
   const current=getActiveBrokerIdentity();
   if(confirmed && current.connected && current.broker==='mt5' && current.environment==='demo' && current.authKey===ident.authKey){
@@ -7496,6 +7499,7 @@ function paintSniperRuntimeStatus() {
 }
 
 function isSniperExecutionArmedNow() {
+  if(AUTOMATION_REPAIR_LOCK)return false;
   if (isCloudflareReadonlyMode() || sniperExecConfig.emergencyHalted || !sniperExecConfig.execEnabled) return false;
   const ident = getActiveBrokerIdentity();
   if (!ident.connected || !ident.authKey) return false;
@@ -7547,11 +7551,11 @@ function updateAccountTopBar() {
     if (mlEl) mlEl.textContent = '—';
     if (opEl) { opEl.textContent = '—'; opEl.className = 'v'; }
     if (dpEl) { dpEl.textContent = '—'; dpEl.className = 'v'; }
-    if (cntEl) cntEl.textContent = '0 / 0';
+    if (cntEl) cntEl.textContent = '— / —';
     if (syncEl) syncEl.textContent = 'Sync: Disconnected · no sample balance shown';
   } else {
-    const syncAgeSec = ident.syncTsSec ? Math.max(0, Math.floor(Date.now() / 1000) - ident.syncTsSec) : 0;
-    const isStale = syncAgeSec > 45;
+    const syncAgeSec = ident.syncTsSec ? Math.max(0, Math.floor(Date.now() / 1000) - ident.syncTsSec) : null;
+    const isStale = syncAgeSec===null || syncAgeSec > 45;
     if (dot) dot.className = isStale ? 'dot warn' : 'dot live';
     if (txt) txt.textContent = `${ident.brokerLabel} · ${ident.accountId}`;
     if (modeBadge) {
@@ -7582,8 +7586,8 @@ function updateAccountTopBar() {
     }
     if (cntEl) cntEl.textContent = `${openCount} / ${pendCount}`;
     if (syncEl) {
-      const iso = new Date((ident.syncTsSec || Math.floor(Date.now() / 1000)) * 1000).toISOString().slice(11, 19);
-      syncEl.textContent = isStale ? `STALE (${syncAgeSec}s ago · ${iso} UTC)` : `Synced ${iso} UTC`;
+      const iso = ident.syncTsSec ? new Date(ident.syncTsSec * 1000).toISOString().slice(11, 19) : null;
+      syncEl.textContent = iso===null ? 'Sync: UNKNOWN — no broker timestamp' : isStale ? `STALE (${syncAgeSec}s ago · ${iso} UTC)` : `Synced ${iso} UTC`;
     }
     // Verify account lock if Sniper was armed for a different account
     if (sniperExecConfig.execEnabled && sniperExecConfig.authorizedKey !== ident.authKey) {
@@ -7878,7 +7882,7 @@ function refreshTicketSupervisorBanner() {
   const I = bySym[sym];
   const ident = getActiveBrokerIdentity();
   const env = getOrStampEnvelopeForSymbol(sym);
-  const mktOpen = I ? marketStatus(I).open : true;
+  const mktOpen = I ? marketStatus(I).open : null;
   const reqUsd = parseFloat($('#orderAmount')?.value || '10') || 10;
   const reqLots = parseFloat($('#orderLots')?.value || '') || null;
   const strictMin = Boolean($('#strictMinLotChk')?.checked);
@@ -7902,17 +7906,18 @@ function refreshTicketSupervisorBanner() {
     marketOpen: mktOpen,
     liveBid: I?.bid ?? I?.p ?? null,
     liveAsk: I?.ask ?? I?.p ?? null,
-    quoteTsMs: I?.tickAt || (I?.p != null ? Date.now() : null),
+    quoteTsMs: I?.tickAt || null,
     freeMargin: ident.freeMargin,
     requestedLots: reqLots,
     requestedUsd: effectiveRequestedUsd,
     strictMinVolume: strictMin,
-    openPositionsCount: ident.broker === 'mt5' ? (state.mt5LivePositions?.length || 0) : (state.positions?.length || 0),
-    maxConcurrentPositions: 25,
-    dailyRealizedPl: ident.dailyRealizedPl || 0,
+    openPositionsCount: ident.broker === 'mt5' ? (state.mt5LivePositions?.length ?? null) : (state.positions?.length ?? null),
+    maxConcurrentPositions: 1,
+    dailyRealizedPl: ident.dailyRealizedPl,
     maxDailyLossUsd: typeof lossGuardLimit === 'function' ? lossGuardLimit() : 0,
     currentDrawdownPct,
     totalOpenExposureUsd,
+    newsEvidenceTrusted: false, // no authenticated, fresh calendar-clearance contract yet
     highImpactNewsActive: newsWin.active,
     highImpactEventTitle: newsWin.title,
     requireSignalValidation: false,
@@ -8185,6 +8190,7 @@ function triggerEmergencyStopAll(sourceLabel = 'UI Button') {
 
 async function executeSupervisedSniperEntry(candidate) {
   const ident = getActiveBrokerIdentity();
+  if (AUTOMATION_REPAIR_LOCK) return {status:'halted',reason:'Automation disabled during platform repair.'};
   if (!ident.connected || !isSniperExecutionArmedNow()) return { status: 'halted' };
   if(ident.broker==='mt5'&&(state.broker?.account?.entry_quality_policy!=='protected-entry-v1'||state.broker?.account?.entry_fee_configured!==true))return {status:'halted',reason:'Updated protected MT5 bridge and verified fee configuration required. No order sent.'};
   if (!automationSnapshotCheck().ok) { atStatusUI('wait', 'Automation paused', automationSnapshotCheck().reason); return { status: 'halted' }; }
@@ -8301,7 +8307,7 @@ async function executeSupervisedSniperEntry(candidate) {
       maxConcurrentPositions: sniperExecConfig.maxConcurrentPositions,
       dailyTradesCount: atSession?.entries || 0,
       maxDailyTrades: sniperExecConfig.maxDailyTrades,
-      dailyRealizedPl: ident.dailyRealizedPl || 0,
+      dailyRealizedPl: ident.dailyRealizedPl,
       maxDailyLossUsd: sniperExecConfig.maxDailyLossUsd,
       dailyProfitTargetUsd: sniperExecConfig.dailyProfitTargetUsd,
       currentDrawdownPct,
@@ -8311,7 +8317,8 @@ async function executeSupervisedSniperEntry(candidate) {
       duplicateSignalIds: sniperRuntime.executedSignals,
       openSymbols,
       preventSameSymbolDuplicate: sniperExecConfig.preventDuplicateSymbol,
-      highImpactNewsActive: newsWin.active,
+      newsEvidenceTrusted: false, // no authenticated, fresh calendar-clearance contract yet
+    highImpactNewsActive: newsWin.active,
       highImpactEventTitle: newsWin.title,
       requireSignalValidation: true,
     });
@@ -8402,6 +8409,7 @@ async function executeSupervisedSniperEntry(candidate) {
 }
 
 async function runDynamicProfitTargetWatcher() {
+  if (AUTOMATION_REPAIR_LOCK) return;
   if (profitTargetWatcherBusy || !sniperExecConfig.autoProfitCloseEnabled || sniperExecConfig.emergencyHalted || isCloudflareReadonlyMode()) return;
   const ident = getActiveBrokerIdentity();
   if (!ident.connected || sniperExecConfig.authorizedKey !== ident.authKey) return;
@@ -8517,6 +8525,7 @@ function initSniperAndProfitTargetEngine() {
 
   $('#sniperExecToggle')?.addEventListener('change', (e) => {
     const wantOn = e.target.checked;
+    if(wantOn && AUTOMATION_REPAIR_LOCK){e.target.checked=false;sniperExecConfig.execEnabled=false;saveSniperExecConfig();toast('Repair safety lock','Automated entries are disabled pending owner acceptance.','warn');return;}
     const ident = getActiveBrokerIdentity();
     if (wantOn) {
       if (isCloudflareReadonlyMode()) {
@@ -8554,9 +8563,10 @@ function initSniperAndProfitTargetEngine() {
     sniperExecConfig.netTargetPrimary=Boolean(e.target.checked);
     saveSniperExecConfig();
     recordPlatformAudit('PROFIT_TARGET_CONFIG','NEW_ENTRY_EXIT_MODE',{netTargetPrimary:sniperExecConfig.netTargetPrimary});
-    toast('New Sniper entries',e.target.checked?'With Auto-Close ON: keep signal SL and use the monetary net target instead of price TP1. Existing SL/TP are unchanged.':'New entries use signal SL and TP1; net target may still close earlier.','ok');
+    toast('New Sniper entries','Broker SL and TP are always retained. Automatic closure is disabled during repair.','ok');
   });
   $('#autoProfitCloseChk')?.addEventListener('change', (e) => {
+    if(e.target.checked && AUTOMATION_REPAIR_LOCK){e.target.checked=false;sniperExecConfig.autoProfitCloseEnabled=false;saveSniperExecConfig();toast('Repair safety lock','Automatic closures are disabled. Existing broker SL/TP and manual exits are unchanged.','warn');return;}
     if (e.target.checked) {
       const ident = getActiveBrokerIdentity();
       const readiness = automationSnapshotCheck();

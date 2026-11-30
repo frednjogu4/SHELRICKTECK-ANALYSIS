@@ -1,3 +1,5 @@
+import { budgetedAiCall } from './lib/aibudget.js';
+import { localSecurity, localSecurityConfig } from './lib/localsecurity.js';
 /* ================================================================
  * AURUM — Express app (factory for testability)
  *   POST /api/signals/analyze   { symbol, force?, withNews? } -> decision JSON
@@ -11,7 +13,7 @@
  * Deriv/Yahoo analysis fallback is used. No simulation; unavailable data fails closed.
  * AI keys: server env (ANTHROPIC/OPENAI/PERPLEXITY_API_KEY) or per-request
  * x-ai-* headers from the Settings vault. Budget DAILY_BUDGET_USD shared.
- * Identity: `x-aurum-user` header (default 'local') until Supabase Auth.
+ * Identity: authenticated local operator; client identity headers are ignored.
  * ================================================================ */
 
 import express from 'express';
@@ -46,6 +48,7 @@ import { todayKey } from './lib/store.js';
 
 export function configFromEnv(env = process.env) {
   return {
+    ...localSecurityConfig(env),
     apiKey: env.ANTHROPIC_API_KEY || '',
     openaiKey: env.OPENAI_API_KEY || '',
     perplexityKey: env.PERPLEXITY_API_KEY || '',
@@ -113,10 +116,10 @@ function resumedAnswer(symbol, source, latestCandleTime, closed) {
 export function createApp({ store, config, feed, derivConn = null, patDeps = {} }) {
   const app = express();
   const analysisCache = new Map();
-  app.set('trust proxy', 1); /* behind the Railway LB: req.ip = real client so per-IP rate limits key correctly */
+  app.set('trust proxy', false); /* behind the Railway LB: req.ip = real client so per-IP rate limits key correctly */
   const dataFeed = feed || { fetchCandles: derivFetchCandles, symbols: DERIV_SYMBOLS };
   const marketFeed = feed || { fetchCandlesByCode: derivFetchCandlesByCode, fetchActiveSymbols: derivFetchActiveSymbols, fetchTickByCode: derivFetchTickByCode };
-  app.use(express.json({ limit: '512kb' }));
+
 
   /* ---- security headers (audit finding: none were present) ---- */
   app.use((req, res, next) => {
@@ -133,17 +136,10 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
     next();
   });
 
-  /* permissive CORS: the single-file export runs from file:// and this
-     is a local single-user tool. Revisit when it becomes multi-host. */
-  app.use((req, res, next) => {
-    res.set('Access-Control-Allow-Origin', config.corsOrigin || '*');
-    res.set('Access-Control-Allow-Headers', 'content-type,x-aurum-user,x-ai-claude,x-ai-openai,x-ai-perplexity,x-deriv-pat,x-deriv-appid');
-    res.set('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
-    if (req.method === 'OPTIONS') return res.sendStatus(204);
-    next();
-  });
+  app.use(localSecurity(config));
+  app.use(express.json({ limit: '512kb' }));
 
-  const userOf = (req) => String(req.get('x-aurum-user') || 'local').slice(0, 64);
+  const userOf = (req) => req.operatorId || 'local';
   const aiKeysOf = (req) => ({
     claude: req.get('x-ai-claude') || '',
     openai: req.get('x-ai-openai') || '',
@@ -170,7 +166,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
       const patterns = detectPatterns(window);
       res.json({ symbol, granularity, bars: window.length, patterns, candles: window, candle_close_confirmed: true, source: 'deriv-candles', ts: Date.now() });
     } catch (e) {
-      res.status(502).json({ error: 'patterns_data_unavailable', detail: String(e.message || e).slice(0, 160) });
+      res.status(502).json({ error: 'patterns_data_unavailable', detail: 'Provider request failed; sensitive details suppressed.' });
     }
   });
 
@@ -189,7 +185,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
       const study = studyPatterns(candles, { holdBars, keys });
       res.json(Object.assign({ symbol, granularity, source: 'deriv-candles', ts: Date.now(), meta: PATTERN_META }, study));
     } catch (e) {
-      res.status(502).json({ error: 'study_data_unavailable', detail: String(e.message || e).slice(0, 160) });
+      res.status(502).json({ error: 'study_data_unavailable', detail: 'Provider request failed; sensitive details suppressed.' });
     }
   });
 
@@ -217,7 +213,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
         const out = runBacktest({ candles, symbol });
         res.json(Object.assign({ granularity, source: 'deriv-candles', ts: Date.now() }, out));
       } catch (e) {
-        res.status(502).json({ error: 'backtest_data_unavailable', detail: String(e.message || e).slice(0, 160) });
+        res.status(502).json({ error: 'backtest_data_unavailable', detail: 'Provider request failed; sensitive details suppressed.' });
       }
     });
 
@@ -251,7 +247,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
       const candles = await dataFeed.fetchCandles(symbol, granularity, 400);
       const out = evaluateSetups({ symbol, candles, granularity, category, sessionStartUTC });
       res.json(Object.assign({ symbol, granularity, category, sessionStartUTC, source: 'deriv-candles', analysis_only: true, ts: Date.now() }, out));
-    })().catch((e) => res.status(502).json({ error: 'setups_data_unavailable', detail: String(e.message || e).slice(0, 160) }));
+    })().catch((e) => res.status(502).json({ error: 'setups_data_unavailable', detail: 'Provider request failed; sensitive details suppressed.' }));
   });
   app.post('/api/setups/backtest', setupsRL, (req, res) => {
     if (!setupsGuard(req, res)) return;
@@ -274,7 +270,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
         sessionStartUTC
       });
       res.json(Object.assign({ symbol, granularity, category, source: 'deriv-candles', analysis_only: true, ts: Date.now() }, out));
-    })().catch((e) => res.status(502).json({ error: 'setups_backtest_data_unavailable', detail: String(e.message || e).slice(0, 160) }));
+    })().catch((e) => res.status(502).json({ error: 'setups_backtest_data_unavailable', detail: 'Provider request failed; sensitive details suppressed.' }));
   });
 
   const BOOT_ID = crypto.randomBytes(8).toString('hex'); /* changes on every (re)start — lets the UI detect stale tabs */
@@ -331,7 +327,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
           candleSets = cleanSuppliedCandleSets(supplied);
           dataSource = 'Exness MT5 local candles';
         } catch (e) {
-          return res.status(400).json({ error: 'invalid_exness_candles', detail: String(e.message || e).slice(0, 160) });
+          return res.status(400).json({ error: 'invalid_exness_candles', detail: 'Provider request failed; sensitive details suppressed.' });
         }
       } else {
         try {
@@ -343,7 +339,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
           if (!m1?.length || !m5?.length || !h1?.length) throw new Error('empty candles');
           candleSets = { m1, m5, h1 };
         } catch (e) {
-          return res.status(502).json({ error: 'live_data_unavailable', detail: String(e.message || e).slice(0, 160) });
+          return res.status(502).json({ error: 'live_data_unavailable', detail: 'Provider request failed; sensitive details suppressed.' });
         }
       }
 
@@ -383,9 +379,8 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
         const perpKey = reqKeys.perplexity || config.perplexityKey;
         if (perpKey) {
           try {
-            const brief = await newsBriefViaPerplexity(symbol, perpKey, config.perplexityModel, Math.min(config.timeoutMs, 20000));
+            const brief = await budgetedAiCall({store,config,session:user,model:config.perplexityModel,endpoint:'/api/news',engine:'perplexity',promptBytes:1000},()=>newsBriefViaPerplexity(symbol, perpKey, config.perplexityModel, Math.min(config.timeoutMs, 20000)));
             newsBrief = brief.text;
-            store.recordUsage({ user: 'local', session: user, model: brief.model, tokens_in: brief.tokens_in, tokens_out: brief.tokens_out, cost: (brief.tokens_in + brief.tokens_out) / 1e6, endpoint: '/api/news', engine: 'perplexity' });
           } catch { newsBrief = ''; }
         }
       }
@@ -522,7 +517,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
 
       res.json(Object.assign({}, payload, { meta: fullMeta }));
     } catch (e) {
-      res.status(500).json({ error: String(e.message || e) });
+      res.status(500).json({ error: 'analysis_unavailable', detail:'Internal details suppressed.' });
     }
   });
 
@@ -615,7 +610,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
           ts: Date.now()
         };
       } catch (e) {
-        return { symbol, error: 'FEED_ERROR', detail: String(e.message || e).slice(0, 120) };
+        return { symbol, error: 'FEED_ERROR', detail: 'Provider request failed; sensitive details suppressed.' };
       }
     }));
     res.json({ results: out.filter(Boolean), feed: 'deriv-public', ts: Date.now() });
@@ -630,7 +625,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
       const markets = await marketFeed.fetchActiveSymbols();
       res.json({ markets, source: 'Deriv public active_symbols', data_status: 'live_catalogue', ts: Date.now() });
     } catch (e) {
-      res.status(502).json({ error: 'deriv_catalog_unavailable', detail: String(e.message || e).slice(0, 120) });
+      res.status(502).json({ error: 'deriv_catalog_unavailable', detail: 'Provider request failed; sensitive details suppressed.' });
     }
   });
   app.post('/api/markets/deriv/candles', marketRL, async (req, res) => {
@@ -648,7 +643,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
       if (!Array.isArray(candles) || candles.length < 50) return res.status(502).json({ error: 'insufficient_history', got: candles?.length ?? 0 });
       res.json({ code, name: market.name, market: market.market, candles, source: 'Deriv public candles', data_status: 'live', ts: Date.now() });
     } catch (e) {
-      res.status(502).json({ error: 'deriv_market_history_unavailable', detail: String(e.message || e).slice(0, 120) });
+      res.status(502).json({ error: 'deriv_market_history_unavailable', detail: 'Provider request failed; sensitive details suppressed.' });
     }
   });
   app.post('/api/markets/deriv/tick', marketRL, async (req, res) => {
@@ -662,7 +657,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
       const tick = await marketFeed.fetchTickByCode(code);
       res.json({ code, name: market.name, quote: tick.quote, epoch: tick.epoch, source: 'Deriv public tick', data_status: 'live', ts: Date.now() });
     } catch (e) {
-      res.status(502).json({ error: 'deriv_market_tick_unavailable', detail: String(e.message || e).slice(0, 120) });
+      res.status(502).json({ error: 'deriv_market_tick_unavailable', detail: 'Provider request failed; sensitive details suppressed.' });
     }
   });
 
@@ -678,7 +673,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
       if (req.body?.candleSets != null) {
         if (req.body.dataSource !== 'Exness MT5 local candles') return res.status(400).json({ error: 'invalid_candle_source' });
         try { candleSets = cleanSuppliedCandleSets(req.body.candleSets); dataSource = 'Exness MT5 local candles'; }
-        catch (e) { return res.status(400).json({ error: 'invalid_exness_candles', detail: String(e.message || e).slice(0, 160) }); }
+        catch (e) { return res.status(400).json({ error: 'invalid_exness_candles', detail: 'Provider request failed; sensitive details suppressed.' }); }
       } else {
         const [m1, m5, h1] = await Promise.all([
           dataFeed.fetchCandles(symbol, GRAN['1m'], 120),
@@ -706,12 +701,12 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
       pipeline.charts.dataSource = dataSource;
       res.json({ ok: true, pipeline, data_source: dataSource, candle_close: closed.close, candle_current: closed.current });
     } catch (e) {
-      res.status(502).json({ error: 'pipeline_failed', detail: String(e.message || e).slice(0, 160) });
+      res.status(502).json({ error: 'pipeline_failed', detail: 'Provider request failed; sensitive details suppressed.' });
     }
   });
   const derivPatOf = (req) => String(req.get('x-deriv-pat') || req.body?.pat || '').trim();
   /* secrets never appear in logs — mask to shape only */
-  const maskSecret = (v) => { const t = String(v || ''); return t ? (t.slice(0, 3) + '…(' + t.length + ' chars)') : '(none)'; };
+  const maskSecret = (v) => v ? '[REDACTED]' : '(none)';
   const derivLog = (event, fields) => log.info('deriv.audit', Object.assign({ event }, fields));
   /* App ID for account calls: per-session header -> body -> server env (never hard-coded). */
   const derivAppOf = (req) => String(req.get('x-deriv-appid') || req.body?.appId || process.env.DERIV_APP_ID || '').trim();
@@ -826,7 +821,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
       res.json({ ok: true, sid: sess.sid, accounts: sess.accounts, primary: sess.primary, environment: sess.environment, limits: derivLimits(), user: u });
     } catch (e) {
       derivLog('session_fail', { app_id: maskSecret(appId), code: e.code || 'unknown' });
-      res.status(e.code === 'bad_pat' ? 401 : 502).json({ error: 'pat_session_failed', detail: String(e.message || e) });
+      res.status(e.code === 'bad_pat' ? 401 : 502).json({ error: 'pat_session_failed', detail: e.code==='bad_pat'?'Deriv rejected authentication: Invalid token or missing authorization. Verify the token and scopes locally.':'Broker/provider request failed; details suppressed.' });
     }
   });
 
@@ -846,7 +841,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
       out.checks.rest_accounts = { ok: true, accounts: sess.accounts.map((a) => ({ account_id: String(a.account_id).slice(0, 3) + '…', account_type: a.account_type, balance: a.balance, currency: a.currency, status: a.status })) };
       patApi.drop(sess.sid); /* probe session discarded immediately */
     } catch (e) {
-      out.checks.rest_accounts = { ok: false, code: e.code || 'rest_error', detail: String(e.message || e).slice(0, 300) };
+      out.checks.rest_accounts = { ok: false, code: e.code || 'rest_error', detail: 'Provider request failed; sensitive details suppressed.' };
     }
     /* 2) public WS reachability (feed) — no auth */
     out.checks.public_ws = await new Promise((resolve) => {
@@ -855,8 +850,8 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
         const t = setTimeout(() => { try { ws.close(); } catch (e) {} resolve({ ok: false, detail: 'timeout' }); }, 6000);
         ws.on('open', () => { ws.send(JSON.stringify({ ping: 1 })); });
         ws.on('message', () => { clearTimeout(t); try { ws.close(); } catch (e) {} resolve({ ok: true }); });
-        ws.on('error', (e) => { clearTimeout(t); resolve({ ok: false, detail: String(e.message || e).slice(0, 120) }); });
-      } catch (e) { resolve({ ok: false, detail: String(e.message || e).slice(0, 120) }); }
+        ws.on('error', (e) => { clearTimeout(t); resolve({ ok: false, detail: 'Provider request failed; sensitive details suppressed.' }); });
+      } catch (e) { resolve({ ok: false, detail: 'Provider request failed; sensitive details suppressed.' }); }
     });
     /* 3) scope hints per Deriv docs */
     if (out.checks.rest_accounts && out.checks.rest_accounts.ok === false && /403|scope/i.test(out.checks.rest_accounts.detail || '')) {
@@ -880,8 +875,8 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
     const report = evaluateRisk({
       limits: L,
       stake,
-      opens: patRisk.opens.get(u) || 0,
-      dayPnl: patDayPnl(u),
+      opens: undefined, // app counters are not broker account evidence
+      dayPnl: undefined,
       killSwitch: isTradingKilled(),
       venue: String(req.body?.venue || 'mt5'),
       rr: req.body?.rr,
@@ -978,7 +973,8 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
       ticketCtx.set(tid, { accountId: String(accountId || ''), derivSymbol: code, side, amount: stake });
       res.json({ ok: true, ticket: { id: tid, symbol, side, amount: stake, duration: quote.duration, duration_unit: quote.duration_unit }, quote: { payout: quote.payout, stake, currency: quote.currency, duration: quote.duration, duration_unit: quote.duration_unit, clamped: !!quote.clamped, requested: quote.requested, lineup_note: quote.lineup_note, ranges: quote.ranges } });
     } catch (e) {
-      let detail = String(e.message || e);
+      if(e.code==='unsupported_crypto_contract')return res.status(502).json({error:'unsupported_contract',detail:'Deriv new options API offers no Rise/Fall contracts for crypto. Use the MT5 bridge for supported CFDs.'});
+      let detail = /duration/i.test(String(e.message || e)) ? 'Contract duration unavailable.' : 'Broker quote unavailable; sensitive details suppressed.';
       if (/duration/i.test(detail)) detail += ' — pick another duration in the trade ticket (Deriv offers different ranges per symbol; forex usually starts at 15 minutes).';
       res.status(502).json({ error: 'pat_quote_failed', detail });
     }
@@ -991,7 +987,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
     try {
       res.json({ ok: true, accounts: await patApi.listAccounts(sid) });
     } catch (e) {
-      res.status(502).json({ error: 'pat_refresh_failed', detail: String(e.message || e) });
+      res.status(502).json({ error: 'pat_refresh_failed', detail: 'Broker/provider request failed; details suppressed.' });
     }
   });
 
@@ -1009,7 +1005,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
       derivLog('confirm_fresh_quote', { ticket: '…' + ticketId.slice(-6), payout: freshQuote.payout, duration: freshQuote.duration + freshQuote.duration_unit });
       res.json({ ok: true, order, requoted: true, fresh: { payout: freshQuote.payout, duration: freshQuote.duration, duration_unit: freshQuote.duration_unit } });
     } catch (e) {
-      res.status(502).json({ error: 'pat_buy_failed', detail: String(e.message || e) });
+      res.status(502).json({ error: 'pat_buy_failed', detail: 'Broker/provider request failed; details suppressed.' });
     }
   });
 
@@ -1023,7 +1019,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
     try {
       res.json({ ok: true, contract: await patApi.contractStatus(sid, accountId, contractId) });
     } catch (e) {
-      res.status(502).json({ error: 'contract_status_failed', detail: String(e.message || e) });
+      res.status(502).json({ error: 'contract_status_failed', detail: 'Broker/provider request failed; details suppressed.' });
     }
   });
 
@@ -1034,7 +1030,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
     try {
       res.json({ ok: true, contracts: await patApi.portfolio(sid, accountId) });
     } catch (e) {
-      res.status(502).json({ error: 'portfolio_failed', detail: String(e.message || e) });
+      res.status(502).json({ error: 'portfolio_failed', detail: 'Broker/provider request failed; details suppressed.' });
     }
   });
 
@@ -1056,7 +1052,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
       if (Number.isFinite(result.price)) patBookPnl(u, result.price - Number(req.body?.stake || 0));
       res.json({ ok: true, result: { contract_id: contractId, sold_for: result.price } });
     } catch (e) {
-      res.status(502).json({ error: 'pat_close_failed', detail: String(e.message || e) });
+      res.status(502).json({ error: 'pat_close_failed', detail: 'Broker/provider request failed; details suppressed.' });
     }
   });
 
@@ -1067,7 +1063,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
     try {
       res.json({ ok: true, contract: await derivContractStatus(pat, derivAppOf(req), contractId) });
     } catch (e) {
-      res.status(400).json({ error: 'deriv_status_failed', detail: String(e.message || e) });
+      res.status(400).json({ error: 'deriv_status_failed', detail: 'Broker/provider request failed; details suppressed.' });
     }
   });
 
@@ -1079,22 +1075,21 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
     const k = aiKeysOf(req);
     const keys = {
       engine: String(req.body?.engine || 'auto'),
-      perplexity: k.perplexity || config.perplexityKey || '',
-      claude: k.claude || config.claudeKey || '',
-      openai: k.openai || config.openaiKey || '',
+      perplexity: config.perplexityKey || k.perplexity || '',
+      claude: config.apiKey || k.claude || '',
+      openai: config.openaiKey || k.openai || '',
       perplexityModel: config.perplexityModel,
-      claudeModel: config.defaultModel,
+      claudeModel: config.model,
       openaiModel: 'gpt-4o-mini'
     };
     if (!keys.perplexity && !keys.claude && !keys.openai) {
       return res.status(400).json({ error: 'no_ai_key', hint: 'Add ANY of: Perplexity, Claude (Anthropic) or ChatGPT (OpenAI) key in Settings.' });
     }
     try {
-      const brief = await newsBriefAny(symbol, keys, config.timeoutMs);
-      store.recordUsage({ user: 'local', session: user, model: brief.model, tokens_in: brief.tokens_in, tokens_out: brief.tokens_out, cost: (brief.tokens_in + brief.tokens_out) / 1e6, endpoint: '/api/news/expectations', engine: brief.engine });
+      const brief = await newsBriefAny(symbol, keys, config.timeoutMs, {store,config,session:user,endpoint:'/api/news/expectations'});
       res.json({ symbol, ts: Date.now(), brief: brief.text, engine: brief.engine, model: brief.model });
     } catch (e) {
-      const friendly = e && e.friendly ? e.message : String(e.message || e).slice(0, 160);
+      const friendly = e?.code==='ai_budget_blocked'?'AI budget exhausted; technical mode remains available.':'AI provider unavailable; sensitive details suppressed.';
       res.status(502).json({ error: 'brief_unavailable', detail: friendly });
     }
   });
@@ -1188,7 +1183,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
       const r = await waSend(text);
       res.json({ ok: true, id: r && r.messages && r.messages[0] && r.messages[0].id ? 'sent' : 'sent' });
     } catch (e) {
-      res.status(502).json({ error: 'wa_send_failed', detail: String(e.message || e).slice(0, 160) });
+      res.status(502).json({ error: 'wa_send_failed', detail: 'Provider request failed; sensitive details suppressed.' });
     }
   });
 
@@ -1209,6 +1204,11 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
     res.json(Object.assign({}, stats, { cap: config.dailyBudgetUsd }));
   });
 
+  app.use((error, req, res, next) => {
+    if (res.headersSent) return next(error);
+    const status = error?.type === 'entity.too.large' ? 413 : error instanceof SyntaxError ? 400 : 500;
+    res.status(status).json({error: status===400?'invalid_json':status===413?'request_too_large':'internal_error'});
+  });
   app.locals.derivConn = derivConn;
   return app;
 }

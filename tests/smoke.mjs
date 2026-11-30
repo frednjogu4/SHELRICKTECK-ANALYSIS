@@ -359,7 +359,7 @@ async function run() {
   check('no password section', !$('#openPw'));
   $('#aiClaudeKey').value = 'sk-ant-test'; click($('#aiKeysSave'));
   check('key saved status', $('#aiKeyStatus').textContent.includes('key'), $('#aiKeyStatus').textContent);
-  check('key in storage', (JSON.parse(window.localStorage.getItem('aurum_aikeys')) || {}).claude === 'sk-ant-test');
+  check('AI key never persisted', window.localStorage.getItem('aurum_aikeys') === null);
   check('budget pill', $('#aiBudgetTxt').textContent.includes('$'), $('#aiBudgetTxt').textContent);
   check('notif btn state', $('#notifBtn').textContent.length > 0, $('#notifBtn').textContent);
 
@@ -708,7 +708,7 @@ async function run() {
       const wjs = readFileSync(join(root, 'server', 'lib', 'wa.js'), 'utf8');
       check('wa cloud api: env-only creds, never logged, honest unconfigured + server auto feed', wjs.includes('WA_PHONE_NUMBER_ID') && wjs.includes('waAutoFeed') && wjs.includes('to_masked') && srcApp.includes('/api/wa/push') && srcApp.includes('wa_not_configured'));
     }
-    check('brief failover: engine errors translated human, tries next engine', srcApp.includes("e.friendly ? e.message") || srcApp.includes('e.friendly') && readFileSync(join(root,'server/lib/decision.js'),'utf8').includes('translateAiError'));
+    check('brief failover uses safe translated engine errors and suppresses raw provider details', srcApp.includes('AI provider unavailable; sensitive details suppressed.') && readFileSync(join(root,'server/lib/decision.js'),'utf8').includes('translateAiError'));
     }
     check('sniper Active mode: 30s scans, own-position gate, preset chips', srcMain2.includes('AT_INTERVAL=30000') && srcMain2.includes('flags&&p.flags.at') && srcMain2.includes('atModeRow'));
   }
@@ -827,7 +827,7 @@ async function run() {
     const audBjs = readFileSync(join(root, 'src', 'bridge.js'), 'utf8');
     const am = (s) => srcMain2.includes(s);
     check('audit C1: App-ID check accepts letters (forbidden digits-only regression removed)', audApp.includes('A-Za-z0-9._~-]{1,64}') && !audApp.includes('/^\\d{1,10}$/.test(appId)'));
-    check('audit H2: trust proxy set - per-IP rate limits key on the real client behind Railway', audApp.includes("app.set('trust proxy', 1)"));
+    check('audit H2: local API ignores spoofable forwarded IP headers', audApp.includes("app.set('trust proxy', false)"));
     check('audit H3: Deriv server dedupe remains and Exness REAL/DEMO intents are cached to avoid a second send', audLim.includes("error: 'duplicate_request'") && audApp.includes("dedupeBody({ name: 'deriv-order' })") && audBrg.includes('if intent_id in _MT5_ORDER_REPLIES:') && audBrg.includes('_MT5_ORDER_REPLIES[intent_id] = reply') && audBjs.includes('intent_id: o.intentId'));
     check('audit C2: bridge needs per-connection login before order/close/positions + rejects cross-origin ws on both ports + optional AURUM_BRIDGE_TOKEN', audBrg.includes('auth_required') && (audBrg.match(/_origin_allowed/g) || []).length >= 4 && audBrg.includes('login required on this connection first') && audBrg.includes('AURUM_BRIDGE_TOKEN') && (audBrg.match(/_NEED_AUTH/g) || []).length >= 3);
     check('audit C3: demo preview and fills expose broker-calculated lots, notional, buffered risk and margin', audBrg.includes('"effective_notional"') && audBrg.includes('"risk_amount"') && audBrg.includes('"margin"') && audBrg.includes('"exposure"'));
@@ -842,9 +842,9 @@ async function run() {
     const xb = readFileSync(join(root, 'bridge', 'mt5_bridge.py'), 'utf8');
     const xj = readFileSync(join(root, 'src', 'bridge.js'), 'utf8');
     const xbat = readFileSync(join(root, 'bridge', 'SETUP_AND_RUN.bat'), 'utf8');
-    check('20b: bridge listens on the LAN (AURUM_BRIDGE_HOST, default 0.0.0.0) on both servers', xb.includes('AURUM_BRIDGE_HOST') && xb.includes('ThreadingHTTPServer((HOST, port), H)') && xb.includes('websockets.serve(handler, HOST, PORT'));
+    check('20b: bridge defaults to loopback on both servers', xb.includes('AURUM_BRIDGE_HOST", "127.0.0.1') && xb.includes('ThreadingHTTPServer((HOST, port), H)') && xb.includes('websockets.serve(handler, HOST, PORT'));
     check('20b: remote peers need a bridge token; loopback stays one-click; no hard non-local reject', xb.includes('_token_ok(msg, is_remote)') && xb.includes('remote access is NEVER allowed without a shared secret') && xb.includes('def _ip_is_local') && !xb.includes('rejecting non-local connection'));
-    check('20b: origin gate allows LAN + AURUM_BRIDGE_ALLOWED_ORIGINS, still rejects public web pages', xb.includes('AURUM_BRIDGE_ALLOWED_ORIGINS') && xb.includes('is_private or ip.is_loopback or ip.is_link_local'));
+    check('20b: bridge uses explicit exact-origin allowlist, no blanket LAN-origin permission', xb.includes('AURUM_BRIDGE_ALLOWED_ORIGINS') && xb.includes('return origin in allowed') && !xb.includes('is_private or ip.is_loopback or ip.is_link_local'));
     const setupBat21a=readFileSync(join(root, 'bridge', 'SETUP_AND_RUN.bat'), 'utf8');
     check('21a: bridge prints local PC address, uses token only as environment config, never echoes token values', xb.includes('def _up_txt') && xb.includes('On a PHONE/tablet') && xb.includes('value is intentionally not printed') && xb.includes('bridge_token.txt') && !xb.includes('" % _BRIDGE_TOKEN') && xb.includes('ALLOW python on Private networks') && setupBat21a.includes('AURUM_LOCAL_API_TOKEN=%AURUM_BRIDGE_TOKEN%') && !/echo[^\r\n]*%AURUM_BRIDGE_TOKEN%/i.test(setupBat21a) && !/echo[^\r\n]*%AURUM_LOCAL_API_TOKEN%/i.test(setupBat21a));
     check('20b: client auto-points at the PC LAN address and demands a token cross-device', xj.includes('isLoopback') && xj.includes("ws://'+h+':8787") && xj.includes('another device'));
@@ -857,7 +857,7 @@ async function run() {
     const yc = readFileSync(join(root, 'bridge', 'mt5_bridge.py'), 'utf8');
     const yj = readFileSync(join(root, 'src', 'bridge.js'), 'utf8');
     const ybat = readFileSync(join(root, 'bridge', 'SETUP_AND_RUN.bat'), 'utf8');
-    check('20c: local file pages (app.html double-click) and opaque origins accepted at the bridge', yc.includes('o == "null" or o.startswith("file://")'));
+    check('20c: opaque and file origins cannot access sensitive bridge routes', !yc.includes('o == "null" or o.startswith("file://")') && yc.includes("parsed.scheme not in ('http', 'https')"));
     check('20c: startup self-test proves the bridge answers on this PC and says when the browser is at fault', yc.includes('def _self_test') && yc.includes('SELF-TEST PASSED') && yc.includes('BROWSER is blocking'));
     check('20c: failed-login throttle kicks brute-forcers on both ports', (yc.match(/login_fails/g) || []).length >= 4 && yc.includes('too many failed logins'));
     check('20c: stale (localhost only) log gone; banner teaches the 4s diagnosis', !yc.includes('(localhost only)') && yc.includes('no answer in 4s') && yc.includes('not the app.html file'));
@@ -1053,7 +1053,7 @@ async function run() {
     check('20u: bridge serializes Exness orders and rechecks live MT5 positions immediately before send', py.includes('_ORDER_LOCK = threading.Lock()') && order.includes('with _ORDER_LOCK:') && order.indexOf('validate_open_positions') >= 0 && order.indexOf('validate_open_positions') < order.indexOf('mt5.order_send(request)'));
     check('20u: MT5 position gate fails closed and cannot exceed the existing 10-position cap', pyRisk.includes('MAX_MT5_OPEN_POSITIONS = 10') && pyRisk.includes('if positions is None:') && pyRisk.includes('limit = min(requested, MAX_MT5_OPEN_POSITIONS)'));
     check('20u: demo client sends only the fresh preview id and explicit manual-confirmation intent', client.includes("type: 'preview_order'") && client.includes('preview_id: o.previewId') && client.includes('intent_id: o.intentId') && client.includes('confirmed: true') && main.includes('previewId:preview.preview_id') && main.includes('manualConfirmed:true'));
-    check('20u: Exness demo risk stays local and requires fresh broker positions and history before preview/send', py.includes('MT5_MAX_OPEN_POSITIONS = 1') && py.includes('positions = mt5.positions_get()') && py.includes('_mt5_daily_net()') && py.includes('history_deals_get(start, now)') && !main.includes("api('/api/risk/gate'"));
+    check('20u: Exness demo risk stays local and requires fresh broker positions and history before preview/send', py.includes('MT5_MAX_OPEN_POSITIONS = POLICY["maxAccountExposure"]') && JSON.parse(readFileSync(join(root,'bridge/entry_policy.json'),'utf8')).maxAccountExposure===1 && py.includes('positions = mt5.positions_get()') && py.includes('_mt5_daily_net()') && py.includes('history_deals_get(start, now)') && !main.includes("api('/api/risk/gate'"));
     check('20u: Exness close cannot decrement an unrelated or already-closed reservation', server.includes("reservation.status !== 'committed'") && server.includes("error: 'reservation_not_committed'"));
   }
 

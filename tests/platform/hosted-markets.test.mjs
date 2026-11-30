@@ -35,7 +35,7 @@ import { runDeterministicAnalysis } from '../../server/lib/analyzer.js';
 import { localDecision } from '../../server/lib/localdecision.js';
 import { closedCandleSets } from '../../src/closedcandles.js';
 import { CALENDAR_URL, HEADLINE_SOURCES } from '../../cloudflare/news.js';
-import { createApp, configFromEnv } from '../../server/app.js';
+import { createApp, configFromEnv, authenticatedFetch as fetch } from '../../server/tests/helpers/authenticated-api.mjs';
 import { createStore } from '../../server/lib/store.js';
 import { STATE_TIMEFRAMES, STATE_CANDLES, STATE_MEASURED_TEXT, eatMoment } from '../../src/marketstate.js';
 

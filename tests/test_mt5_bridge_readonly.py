@@ -47,6 +47,7 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         b._MT5_ORDER_REPLIES.clear()
         b._MT5_CLOSE_REPLIES.clear()
         b._MT5_ORDER_UNCERTAIN = False
+        b.AUTOMATION_REPAIR_LOCK = True
         b.QUALITY_FEE_PER_LOT = 0.0
         b.QUALITY_SLIPPAGE_POINTS = 0.0
         m.orders_get = Mock(return_value=[])
@@ -312,6 +313,7 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         return req
 
     def test_guarded_close_rechecks_current_net_including_costs_before_sending(self):
+        self.bridge.AUTOMATION_REPAIR_LOCK = False  # isolated mocked algorithm regression, not production configuration
         pos = self.target_position()
         self.fake_mt5.positions_get.return_value = [pos]
         self.fake_mt5.history_deals_get.return_value = [types.SimpleNamespace(commission=-0.3, fee=0)]
@@ -330,6 +332,7 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         self.fake_mt5.order_send.assert_called_once()
 
     def test_unknown_costs_cannot_trigger_target_close_or_fabricate_zero_fees(self):
+        self.bridge.AUTOMATION_REPAIR_LOCK = False  # isolated mocked algorithm regression, not production configuration
         self.fake_mt5.positions_get.return_value = [self.target_position()]
         self.fake_mt5.history_deals_get.return_value = None
         skipped = self.bridge.handle_close(self.target_close_request())
@@ -341,6 +344,7 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         self.fake_mt5.order_send.assert_not_called()
 
     def test_guarded_close_rejects_invalid_targets_and_uncertain_execution(self):
+        self.bridge.AUTOMATION_REPAIR_LOCK = False  # isolated mocked algorithm regression, not production configuration
         self.fake_mt5.positions_get.return_value = [self.target_position()]
         for target in (0, -1, float("nan"), float("inf"), "bad"):
             reply = self.bridge.handle_close(self.target_close_request(net_target_usd=target))
@@ -351,6 +355,7 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         self.fake_mt5.order_send.assert_not_called()
 
     def test_partial_close_pauses_further_automatic_target_closes(self):
+        self.bridge.AUTOMATION_REPAIR_LOCK = False  # isolated mocked algorithm regression, not production configuration
         self.fake_mt5.positions_get.return_value = [self.target_position()]
         self.fake_mt5.order_send.return_value.retcode = self.fake_mt5.TRADE_RETCODE_DONE_PARTIAL
         reply = self.bridge.handle_close(self.target_close_request())
@@ -360,8 +365,14 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         self.bridge.handle_close(self.target_close_request(intent_id="secondTarget1234567890"))
         self.fake_mt5.order_send.assert_called_once()
 
+    def test_repair_lock_blocks_automatic_closes_without_broker_send(self):
+        self.fake_mt5.positions_get.return_value = [self.target_position()]
+        reply = self.bridge.handle_close(self.target_close_request())
+        self.assertIn('disabled during platform repair', reply['message'])
+        self.fake_mt5.order_send.assert_not_called()
+
     def test_account_advertises_guarded_target_support_and_positions_fail_closed(self):
-        self.assertTrue(self.bridge.handle_account({})["net_target_close_supported"])
+        self.assertFalse(self.bridge.handle_account({})["net_target_close_supported"])
         self.fake_mt5.positions_get.return_value = None
         self.assertEqual(self.bridge.handle_positions({})["type"], "error")
 

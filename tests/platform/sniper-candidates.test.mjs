@@ -74,7 +74,7 @@ test('actual Sniper entry skips closed forex, then supervises and fills the next
   const entry = main.slice(main.indexOf('async function executeSupervisedSniperEntry'), main.indexOf('\nasync function runDynamicProfitTargetWatcher'));
   const submitted = [], supervised = [], audits = [];
   const ident = { connected: true, broker: 'mt5', authKey: 'mt5:123:demo', environment: 'demo', accountId: '123', equity: 100 };
-  const ctx = {
+  const ctx = {AUTOMATION_REPAIR_LOCK:false,
     recordConfirmedExecution(){},executionSignalContext:()=>null,
     getActiveBrokerIdentity: () => ident,
     isSniperExecutionArmedNow: () => true,

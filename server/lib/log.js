@@ -13,7 +13,7 @@ export function redact(value) {
   if (typeof value === 'object') {
     const out = {};
     for (const [k, v] of Object.entries(value)) {
-      out[k] = /token|password|secret|api_?key/i.test(k) && typeof v === 'string' && v ? '[REDACTED]' : redact(v);
+      out[k] = /token|password|secret|api_?key|authorization|cookie|x-ai-|^pat$/i.test(k) && v != null && v !== '' ? '[REDACTED]' : redact(v);
     }
     return out;
   }

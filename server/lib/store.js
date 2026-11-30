@@ -24,10 +24,11 @@ export function createStore(filePath = join(process.cwd(), 'server', 'data', 'st
   if (existsSync(filePath)) {
     try {
       const parsed = JSON.parse(readFileSync(filePath, 'utf8'));
+      if (!parsed || typeof parsed!=='object' || (parsed.signals!=null&&!Array.isArray(parsed.signals)) || (parsed.usage!=null&&!Array.isArray(parsed.usage))) throw new Error('invalid store structure');
       if (Array.isArray(parsed.signals)) data.signals = parsed.signals;
       if (Array.isArray(parsed.usage)) data.usage = parsed.usage;
     } catch (e) {
-      /* corrupt file: start fresh rather than crash the server */
+      throw new Error('Local data store could not be read safely. Original file was not changed. Back it up and restore a verified copy before restarting.');
     }
   }
 

@@ -1,3 +1,4 @@
+import ENTRY_POLICY from '../bridge/entry_policy.json' with { type: 'json' };
 /* ================================================================
  * SHELRICKTECH — Signal Freshness, 7-Timeframe Confluence,
  * AI Market Intelligence & Independent AI Trade Supervisor.
@@ -446,7 +447,7 @@ export function getSignalValidityState(envelope, { nowMs = Date.now(), clockOffs
   if (remainingMs <= 0) {
     return { valid: false, status: 'EXPIRED', remainingSec: 0, countdownText: '00:00 (EXPIRED)', reason: `Signal expired at ${new Date(envelope.expiresAtMs).toISOString().slice(11, 19)} UTC.` };
   }
-  if (quoteTsMs != null && syncNow - quoteTsMs > maxQuoteAgeMs) {
+  if (quoteTsMs != null && (syncNow - quoteTsMs > maxQuoteAgeMs || quoteTsMs > syncNow + 5000)) {
     return { valid: false, status: 'STALE', remainingSec, countdownText: `${mm}:${ss} (STALE QUOTE)`, reason: `Live broker quote is stale (${Math.round((syncNow - quoteTsMs) / 1000)}s old > ${Math.round(maxQuoteAgeMs / 1000)}s limit).` };
   }
   const execPx = envelope.signal === 'BUY' ? (liveAsk ?? liveBid) : (liveBid ?? liveAsk);
@@ -497,14 +498,14 @@ export function evaluateTradeSupervisor(ctx = {}) {
     activeAccountId = null,
     expectedEnvironment = null,
     activeEnvironment = null,
-    marketOpen = true,
+    marketOpen = null,
     liveBid = null,
     liveAsk = null,
     quoteTsMs = null,
     nowMs = Date.now(),
     clockOffsetMs = 0,
     maxQuoteAgeMs = 30_000,
-    maxSpreadRatio = 0.35, // spread <= 35% of stop distance when SL present
+    maxSpreadRatio = ENTRY_POLICY.maxSpreadStopRatio, // spread <= 35% of stop distance when SL present
     freeMargin = null,
     requiredMargin = null,
     requestedLots = null,
@@ -512,11 +513,11 @@ export function evaluateTradeSupervisor(ctx = {}) {
     requestedUsd = null,
     brokerMinNotionalUsd = null,
     strictMinVolume = false,
-    openPositionsCount = 0,
+    openPositionsCount = null,
     maxConcurrentPositions = 5,
     dailyTradesCount = 0,
     maxDailyTrades = 20,
-    dailyRealizedPl = 0,
+    dailyRealizedPl = null,
     maxDailyLossUsd = 0,
     dailyProfitTargetUsd = 0,
     currentDrawdownPct = 0,
@@ -557,7 +558,7 @@ export function evaluateTradeSupervisor(ctx = {}) {
   push('accountIdentity', 'PASSED', `${activeBroker.toUpperCase()} · ${(activeEnvironment || 'verified').toUpperCase()}`);
 
   // 2. Market status & fresh executable quote
-  if (!marketOpen) {
+  if (marketOpen === false) {
     push('marketStatus', 'FAILED', `${symbol || 'Market'} is currently closed.`);
     return { verdict: 'REJECTED', reasons: [`${symbol || 'Market'} is currently closed.`], checks };
   }
@@ -567,7 +568,7 @@ export function evaluateTradeSupervisor(ctx = {}) {
     push('quoteFreshness', 'FAILED', 'No live executable quote from selected feed/broker.');
     return { verdict: 'STALE SIGNAL', reasons: ['No live executable quote is available; order blocked.'], checks };
   }
-  if (quoteTsMs != null && syncNow - quoteTsMs > maxQuoteAgeMs) {
+  if (quoteTsMs != null && (syncNow - quoteTsMs > maxQuoteAgeMs || quoteTsMs > syncNow + 5000)) {
     const msg = `Quote is stale (${Math.round((syncNow - quoteTsMs) / 1000)}s old > ${Math.round(maxQuoteAgeMs / 1000)}s max).`;
     push('quoteFreshness', 'FAILED', msg);
     return { verdict: 'STALE SIGNAL', reasons: [msg], checks };
@@ -641,8 +642,8 @@ export function evaluateTradeSupervisor(ctx = {}) {
     push('positionSizing', 'FAILED', msg);
     return { verdict: 'REJECTED', reasons: [msg], checks };
   }
-  if (Number.isFinite(freeMargin) && Number.isFinite(requiredMargin) && requiredMargin > freeMargin * 0.95) {
-    const msg = `Insufficient free margin: required $${requiredMargin.toFixed(2)} exceeds 95% of free margin ($${freeMargin.toFixed(2)}).`;
+  if (Number.isFinite(freeMargin) && Number.isFinite(requiredMargin) && requiredMargin > freeMargin * ENTRY_POLICY.maxFreeMarginFraction) {
+    const msg = `Insufficient free margin: required $${requiredMargin.toFixed(2)} exceeds 80% of free margin ($${freeMargin.toFixed(2)}).`;
     push('marginCheck', 'FAILED', msg);
     return { verdict: 'REJECTED', reasons: [msg], checks };
   }
@@ -693,8 +694,25 @@ export function evaluateTradeSupervisor(ctx = {}) {
   }
   push('economicEventGuard', 'PASSED', 'No active high-impact news embargo.');
 
+  const unknown=[];
+  if(!activeAccountId || !['real','demo'].includes(activeEnvironment))unknown.push('verified account identity/mode');
+  if(typeof marketOpen!=='boolean')unknown.push('market status');
+  if(!Number.isFinite(quoteTsMs))unknown.push('quote timestamp');
+  if(!Number.isInteger(openPositionsCount)||openPositionsCount<0)unknown.push('broker open positions');
+  if(!Number.isFinite(dailyRealizedPl))unknown.push('daily realized P/L');
+  if(ctx.newsEvidenceTrusted!==true)unknown.push('verified scheduled-news evidence');
+  if(activeBroker==='mt5'){
+    if(!Number.isFinite(freeMargin)||freeMargin<=0||!Number.isFinite(requiredMargin)||requiredMargin<0)unknown.push('broker margin calculation');
+    if(!ctx.brokerQuality || ctx.brokerQuality.policy!==ENTRY_POLICY.version || ctx.brokerQuality.ok!==true)unknown.push('protected broker cost/risk preview');
+  }
+  if(unknown.length){
+    const msg='UNKNOWN — missing '+unknown.join(', ')+'. Broker authorization is still required.';
+    push('mandatoryEvidence','UNKNOWN',msg);
+    return {verdict:'WAIT',executionAuthorized:false,reasons:[msg],checks};
+  }
+
   return {
-    verdict: 'APPROVED',
+    verdict: 'APPROVED',executionAuthorized:false,policyVersion:ENTRY_POLICY.version,
     reasons: ['All account, quote freshness, signal direction, spread, sizing, margin, exposure, and news-window checks passed.'],
     checks,
   };

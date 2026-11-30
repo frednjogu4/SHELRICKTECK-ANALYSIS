@@ -194,6 +194,7 @@ export function onBridgeStatus(cb) { statusCbs.add(cb); cb(st, { account }); ret
    When that happens the same commands ride POST /bridge instead. */
 let httpBase = null;
 let httpSid = null;
+let httpToken = '';
 function httpUrlFrom(wsUrl) { return String(wsUrl || '').replace(/^ws/i, 'http').replace(/\/$/, ''); }
 function newSid() { return 's' + Math.random().toString(36).slice(2, 12); }
 function responseError(m) {
@@ -211,7 +212,7 @@ function httpFrame(msg) {
     const r = await fetch(httpBase + '/bridge', Object.assign({
       method: 'POST', cache: 'no-store', redirect: 'error',
       headers: { 'content-type': 'application/json', 'x-aurum-session': httpSid },
-      body: JSON.stringify(Object.assign({ id, _sid: httpSid }, msg))
+      body: JSON.stringify(Object.assign({ id, _sid: httpSid, token:httpToken }, msg))
     }, ctl));
     const m = await r.json();
     if (m && m.type === 'error') throw responseError(m);
@@ -267,7 +268,7 @@ export function connectBridge(url, input) {
       settled = true;
       clearTimeout(t);
       creds = null;
-      httpBase = null; httpSid = null;
+      httpBase = null; httpSid = null;httpToken='';
       const ws = sock; sock = null; account = null;
       if (ws) { ws.onclose = null; try { ws.close(); } catch (_) {} }
       setStatus('error', error.message);
@@ -281,7 +282,7 @@ export function connectBridge(url, input) {
       if (!usedHttp && !loginSent && !error.bridgeResponse) {
         const ws = sock; sock = null;
         if (ws) { ws.onclose = null; try { ws.close(); } catch (_) {} }
-        usedHttp = true; httpBase = httpUrlFrom(url); httpSid = newSid();
+        usedHttp = true; httpBase = httpUrlFrom(url); httpSid = newSid();httpToken=creds.token || '';
         loginSeq(); return;
       }
       finishError(error);
@@ -309,7 +310,7 @@ export function connectBridge(url, input) {
     };
     t = setTimeout(() => finishError(new Error('MT5 authentication time-out; outcome unverified. Check the terminal before retrying.')), 25000);
     if (creds.transport === 'http' || typeof WebSocket === 'undefined') {
-      usedHttp = true; httpBase = httpUrlFrom(url); httpSid = newSid(); loginSeq(); return;
+      usedHttp = true; httpBase = httpUrlFrom(url); httpSid = newSid();httpToken=creds.token || ''; loginSeq(); return;
     }
     try { sock = new WebSocket(url); } catch (e) { fail(e); return; }
     const ws = sock;
@@ -337,7 +338,7 @@ export function disconnectBridge(reason) {
   connectGeneration++;
   pending.forEach((p) => { clearTimeout(p.timer); p.reject(new Error(reason || 'disconnected')); });
   pending.clear();
-  httpBase = null; httpSid = null;
+  httpBase = null; httpSid = null;httpToken='';
   if (sock) { try { sock.close(); } catch (e) { /* noop */ } }
   sock = null;
   account = null;
