@@ -301,7 +301,7 @@ export function connectBridge(url, input) {
           login:maskAccountId(res.account || creds.login), server:res.server || creds.server, terminal:res.terminal || '',
           leverage:res.leverage || null, environment:res.environment || null,
           demo:res.environment === 'demo' ? true : res.environment === 'real' ? false : null,
-          tradeMode:res.trade_mode ?? null, readOnly:res.read_only !== false,
+          tradeMode:res.trade_mode ?? null, readOnly:res.read_only !== false, journal_account_key:res.journal_account_key, entry_quality_policy:res.entry_quality_policy,entry_fee_configured:res.entry_fee_configured,
           diagnostics:res.diagnostics || null};
         settled = true; clearTimeout(t); creds = null;
         setStatus('connected'); resolve(account);
@@ -355,6 +355,7 @@ export function previewBridgeOrder(o) {
   if (!verifiedOrderEnvironment(o?.environment)) return Promise.reject(new Error('MT5 account mode does not match the explicitly selected REAL or DEMO preview. Reconnect and verify the account; no order was sent.'));
   const payload = { type: 'preview_order', environment: o.environment, symbol: o.symbol, side: o.side, volume: o.volume, sl: o.sl, tp: o.tp };
   if (Number.isFinite(Number(o.lots)) && Number(o.lots) > 0) payload.lots = Number(o.lots);
+  if (o.signalContext) payload.signal_context = o.signalContext;
   if (o.strictMinVolume) payload.strict_min_volume = true;
   if (o.environment === 'demo' && o.demoDailyLossOverride === true) payload.demo_daily_loss_override = true;
   return frame(payload);
@@ -368,6 +369,7 @@ export function placeBridgeOrder(o) {
   const payload = { type: 'order', environment: o.environment, symbol: o.symbol, side: o.side, volume: o.volume, sl, tp,
     preview_id: o.previewId, direct, intent_id: o.intentId, confirmed: true };
   if (Number.isFinite(Number(o.lots)) && Number(o.lots) > 0) payload.lots = Number(o.lots);
+  if (o.signalContext) payload.signal_context = o.signalContext;
   if (o.strictMinVolume) payload.strict_min_volume = true;
   if (Number.isFinite(Number(o.maxSlippagePoints)) && Number(o.maxSlippagePoints) > 0) payload.max_slippage_points = Math.round(Number(o.maxSlippagePoints));
   if (o.environment === 'demo' && o.demoDailyLossOverride === true) payload.demo_daily_loss_override = true;
@@ -401,6 +403,7 @@ export function placeBridgePendingOrder(o) {
     sl, tp, intent_id: o.intentId, confirmed: true
   };
   if (Number.isFinite(Number(o.lots)) && Number(o.lots) > 0) payload.lots = Number(o.lots);
+  if (o.signalContext) payload.signal_context = o.signalContext;
   if (o.strictMinVolume) payload.strict_min_volume = true;
   return frame(payload);
 }

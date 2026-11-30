@@ -46,6 +46,7 @@ import { buildScheduledNewsAlerts } from './schedulednews.js';
 import { initCommandCentre } from './commandcentre.js';
 import { buildExposureReconcile, renderExposureReconcile } from './exposurereconcile.js';
 import { computeMultiTimeframeConfluence, stampSignalEnvelope, getSignalValidityState, evaluateTradeSupervisor, buildMarketIntelligenceBrief, evaluateSingleTimeframe, resampleCandles } from './supervisor.js';
+import { JOURNAL_KEY, confirmedEntry, appendEntry, reconcileEntries, journalStats, journalCsv } from './executionjournal.js';
 import { checkMt5OrderSize, inspectMt5Quote } from './mt5sizing.js';
 import { signalNotificationFields, notificationSignalCandidates } from './notificationsignals.js';
 import { checkSniperMt5Size, sniperSizingGuidance, sniperMarketAllowed, trySniperCandidates, sniperScanBatch, checkAutomationSnapshot, DEFAULT_SNIPER_CONFIG, normalizeSniperConfig, buildAccountAuthKey, isTradingSessionAllowed, checkHighImpactNewsWindow, evaluatePositionProfitTarget, createSniperRuntime, PROFIT_TARGET_PRESETS } from './sniperengine.js';
@@ -58,6 +59,7 @@ else initCommandCentre();
 const $  = (s,r)=> (r||document).querySelector(s);
 const $$ = (s,r)=> Array.from((r||document).querySelectorAll(s));
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+let executionJournalRows=[];
 let sniperRuntimeStatus = 'Waiting for the next signal scan. No order has been placed.';
 
 /* ---------- formatting (null-safe: no data renders as '—') ---------- */
@@ -835,6 +837,7 @@ async function connectMt5(url,login,password,server,token){
   const diagnostics=$('#mt5AuthDiagnostics');if(diagnostics)diagnostics.textContent=JSON.stringify(account.diagnostics||{},null,2);
   mt5SnapshotEpoch++;
   state.broker={type:'mt5',account};
+  mt5DealsHistoryCache=[];executionJournalRows=[];
   state.cfdSpec=null;
   goldMt5SymbolCache={name:'',at:0};
   state.mt5LivePositions=null; state.mt5LastSnapshotAt=null; state.mt5SnapshotFailed=false;
@@ -865,6 +868,7 @@ async function refreshMt5Snapshot(showToast=false){
     state.broker.account=Object.assign({},a,{
       balance:acct.balance,equity:acct.equity,margin:acct.margin,margin_free:acct.margin_free,
       net_target_close_supported:acct.net_target_close_supported===true,
+      entry_quality_policy:acct.entry_quality_policy,journal_account_key:acct.journal_account_key,entry_fee_configured:acct.entry_fee_configured,
       margin_level:acct.margin_level,profit:acct.profit,daily_realized_pl:acct.daily_realized_pl,
       open_positions_count:acct.open_positions_count,pending_orders_count:acct.pending_orders_count,ts:acct.ts,
       currency:acct.currency||a.currency,leverage:acct.leverage||a.leverage||null,
@@ -2500,12 +2504,28 @@ function beWinRateText(stake,payout){
     lg.addEventListener('change',()=>{ let v=Number(lg.value); if(!Number.isFinite(v)||v<0)v=25; state.settings.lossGuard=v; save(); lg.value=v;
       toast('Daily loss guard',v>0?('Orders stand down at \u2212'+fmtMoney(v)+' closed losses in a day.'):'Guard disabled \u2014 server-side caps remain the only backstop.','ok'); }); } }
 
+function recordConfirmedExecution(fill, signal=null){
+  const entry=confirmedEntry(fill,signal);if(!entry)return;
+  try{
+    const old=JSON.parse(localStorage.getItem(JOURNAL_KEY)||'[]');
+    localStorage.setItem(JOURNAL_KEY,JSON.stringify(appendEntry(Array.isArray(old)?old:[],entry)));
+  }catch(_){toast('Journal not saved','Broker fill is confirmed, but local storage is unavailable. Inspect MT5 history; do not resend.','warn');}
+}
+function executionSignalContext(envelope){
+  if(!envelope)return null;
+  return {side:envelope.signal,entry:envelope.entry,stop_loss:envelope.stop_loss,
+    issued_at:Number(envelope.generatedAtMs)/1000,expires_at:Number(envelope.expiresAtMs)/1000,invalidated:Boolean(envelope.invalidatedReason)};
+}
+
 async function placeMt5ManualOrder({I,amt,sl,tp}){
   const acct=state.broker?.account;
   if(state.broker?.type!=="mt5"||!acct||!['demo','real'].includes(acct.environment)||acct.demo!==(acct.environment==='demo')){
     toast('Verified Exness account required','MT5 must explicitly verify whether the connected account is REAL or DEMO before app orders are available.','warn');
     return;
   }
+  if(acct.entry_quality_policy!=='protected-entry-v1'||acct.entry_fee_configured!==true){toast('Protected bridge required','Update/restart the local MT5 bridge and configure verified round-trip fees before opening new entries. No order sent.','warn');return;}
+  const newsGate=checkHighImpactNewsWindow(getActiveCalendarList(),I.s,{beforeMin:15,afterMin:15});
+  if(newsGate.active){toast('WAIT — high-impact news',String(newsGate.title||'A scheduled release is inside the entry exclusion window.')+' No order sent.','warn');return;}
   const demo=acct.demo,environment=demo?'demo':'real',environmentLabel=demo?'DEMO':'REAL';
   const identityKey=getActiveBrokerIdentity().authKey;
   const demoDailyLossOverride=demoDailyLossOverrideActive();
@@ -2519,9 +2539,15 @@ async function placeMt5ManualOrder({I,amt,sl,tp}){
   const strictMinVolume=Boolean($('#strictMinLotChk')?.checked);
   const cleanSl=Number.isFinite(sl)&&sl>0?sl:0;
   const cleanTp=Number.isFinite(tp)&&tp>0?tp:0;
+  const linkedSignal=$('#linkEntrySignal')?.checked?getOrStampEnvelopeForSymbol(I.s):null;
+  if($('#linkEntrySignal')?.checked&&(!linkedSignal||linkedSignal.signal!==intendedSide)){
+    toast('WAIT — no matching signal','No valid direction-matched signal is available. Manual-unattributed trading requires explicitly unchecking signal linking. No order sent.','warn');return;
+  }
+  if(linkedSignal&&(linkedSignal.source!=='Exness MT5 local candles'||linkedSignal.fallback)){toast('WAIT — wrong signal venue','MT5 entries require a signal calculated from the connected Exness candles, not a fallback feed.','warn');return;}
+  const signalContext=executionSignalContext(linkedSignal);
   const sizingButton=$('#placeOrderBtn');
   if(sizingButton?.disabled)return;
-  const sizingInputs=()=>JSON.stringify([...['#orderAmount','#orderLots','#orderEntryPrice','#orderSL','#orderTP'].map(id=>$(id)?.value),demoDailyLossOverrideActive()]);
+  const sizingInputs=()=>JSON.stringify([...['#orderAmount','#orderLots','#orderEntryPrice','#orderSL','#orderTP'].map(id=>$(id)?.value),demoDailyLossOverrideActive(),Boolean($('#linkEntrySignal')?.checked)]);
   const sizingSnapshot=sizingInputs();
   let ticketSize=null;
   if(sizingButton)sizingButton.disabled=true;
@@ -2542,6 +2568,8 @@ async function placeMt5ManualOrder({I,amt,sl,tp}){
   } finally {if(sizingButton)sizingButton.disabled=false;}
 
 
+  if(cleanSl<=0||cleanTp<=0){toast('Protected entry required','Every new MT5 entry requires broker-side stop-loss AND take-profit. No order sent.','warn');return;}
+
   if(orderKind!=='MARKET'){
     const entryPrice=parseFloat($('#orderEntryPrice')?.value||'');
     if(!Number.isFinite(entryPrice)||entryPrice<=0){
@@ -2554,7 +2582,7 @@ async function placeMt5ManualOrder({I,amt,sl,tp}){
       const intentId=Date.now().toString(36)+Math.random().toString(36).slice(2,16);
       const pendRes=await bridge.placeBridgePendingOrder({
         environment,symbol:I.s.replace('/',''),orderType:orderKind,entryPrice,volume:amt,
-        lots:explicitLots,strictMinVolume,sl:cleanSl,tp:cleanTp,intentId,manualConfirmed:true
+        lots:explicitLots,strictMinVolume,signalContext,sl:cleanSl,tp:cleanTp,intentId,manualConfirmed:true
       });
       if(pendRes.type!=='pending_placed')throw new Error(pendRes.message||'MT5 pending order was not confirmed.');
       if(typeof recordPlatformAudit==='function')recordPlatformAudit('MANUAL_PENDING',orderKind,{symbol:I.s,ticket:pendRes.ticket,lots:pendRes.lots,entryPrice:pendRes.entry_price,environment});
@@ -2569,8 +2597,8 @@ async function placeMt5ManualOrder({I,amt,sl,tp}){
   }
 
   const directOneClick=!!state.settings.oneClick&&!isCloudflareReadonlyMode();
-  if(!directOneClick&&(cleanSl<=0||cleanTp<=0)){
-    toast('Stop and target required',environmentLabel+' preview orders require both a valid stop-loss and take-profit (or enable 1-click live execution for optional SL/TP); no order was sent.','warn');
+  if(cleanSl<=0||cleanTp<=0){
+    toast('Stop and target required',environmentLabel+' preview orders require both a valid stop-loss and take-profit (including 1-click execution); no order was sent.','warn');
     return;
   }
   const btn=$('#placeOrderBtn');
@@ -2579,9 +2607,10 @@ async function placeMt5ManualOrder({I,amt,sl,tp}){
   try{
     if(directOneClick){
       const intentId=Date.now().toString(36)+Math.random().toString(36).slice(2,16);
-      const result=await bridge.placeBridgeOrder({environment,symbol:I.s.replace('/',''),side:state.side,volume:amt,lots:explicitLots,strictMinVolume,demoDailyLossOverride,maxSlippagePoints,sl:cleanSl,tp:cleanTp,
+      const result=await bridge.placeBridgeOrder({environment,symbol:I.s.replace('/',''),side:state.side,volume:amt,lots:explicitLots,strictMinVolume,signalContext,demoDailyLossOverride,maxSlippagePoints,sl:cleanSl,tp:cleanTp,
         direct:true,intentId,manualConfirmed:true});
       if(result.type!=='filled'||result.demo!==demo||result.environment!==environment)throw new Error('The bridge did not verify a fill on the expected '+environmentLabel+' account. Inspect MT5 positions/history before retrying.');
+      recordConfirmedExecution(result,linkedSignal);
       if(typeof recordPlatformAudit==='function')recordPlatformAudit('MANUAL_ORDER','MT5_'+state.side,{symbol:I.s,ticket:result.ticket,lots:result.lots,price:result.price,environment});
       const riskSuffix=result.estimated_buffered_risk!=null?(' · buffered risk '+fmtAcctMoney(result.estimated_buffered_risk,result.currency)):'';
       toast(environmentLabel+' order filled',state.side+' '+I.s+' · MT5 ticket '+result.ticket+' · '+result.lots+' lots @ '+fmtPx(result.price,I.d)+riskSuffix,'ok');
@@ -2589,7 +2618,8 @@ async function placeMt5ManualOrder({I,amt,sl,tp}){
       await refreshMt5Snapshot(false);
       return;
     }
-    const preview=await bridge.previewBridgeOrder({environment,symbol:I.s.replace('/',''),side:state.side,volume:amt,lots:explicitLots,strictMinVolume,demoDailyLossOverride,sl,tp});
+    const preview=await bridge.previewBridgeOrder({environment,symbol:I.s.replace('/',''),side:state.side,volume:amt,lots:explicitLots,strictMinVolume,signalContext,demoDailyLossOverride,sl,tp});
+    const gateStatus=$('#entryQualityStatus');if(gateStatus)gateStatus.textContent='TRADE READY at this preview only — broker checks rerun at send. No profit probability implied.';
     if(preview.environment!==environment||preview.demo!==demo||preview.manual_only!==true)throw new Error('The MT5 preview does not match the verified account mode; no order was sent. Reconnect and inspect the terminal account.');
     if(preview.side!==intendedSide||!Number.isFinite(Number(preview.lots))||Math.abs(Number(preview.lots)-ticketSize.lots)>1e-8)throw new Error('The bridge preview does not match the selected direction/lot size. No order sent. Update the local bridge and review a fresh ticket.');
     const risk=fmtAcctMoney(preview.risk_amount,preview.currency);
@@ -2604,7 +2634,7 @@ async function placeMt5ManualOrder({I,amt,sl,tp}){
       +'Current '+(preview.side==='BUY'?'ask':'bid')+' '+fmtPx(preview.price,I.d)+' · stop '+fmtPx(preview.sl,I.d)+' · target '+fmtPx(preview.tp,I.d)+'\n'
       +'Buffered estimated stop risk '+risk+' ('+Number(preview.risk_pct).toFixed(2)+'% of equity) · target estimate '+reward+' · R:R '+Number(preview.rr).toFixed(2)+' · margin '+margin+'\n\n'
       +(demoDailyLossOverride?'DEMO daily-loss cap override is ON for this order. Other limits remain active.\n':'')
-      +'Bridge hard limits (preview mode): maximum 0.5% buffered stop-risk per order, 2% account daily loss (except explicit DEMO override), one open position, minimum 1.2 reward:risk, and 80% free-margin ceiling. Quote and limits are rechecked by the local MT5 bridge at send time. Preview expires in 30 seconds.\n'
+      +'Protected limits: maximum 0.25% estimated risk including cost reserves, 1% realized daily loss, one account-wide position/pending entry, net estimated reward:risk at least 1.5, spread at most 20% of stop distance. Unknown fee configuration blocks entries. DEMO override cannot bypass these protections. Quote and limits are rechecked by the local MT5 bridge at send time. Preview expires in 30 seconds.\n'
       +'Close positions anytime from Open Positions, Portfolio → Live MT5 positions, or MetaTrader 5. Market orders may slip and a stop does not guarantee the final loss.';
     if(btn)btn.textContent='Waiting for '+environmentLabel+' confirmation…';
     const confirmed=await askConfirm('Confirm Exness '+environmentLabel+' order',details,'Place '+environmentLabel+' order');
@@ -2614,15 +2644,17 @@ async function placeMt5ManualOrder({I,amt,sl,tp}){
       ||($('#orderTypeSelect')?.value||'MARKET').toUpperCase()!==orderKind)throw new Error('Account or ticket changed during confirmation. No order sent; review again.');
     if(btn)btn.textContent='Sending '+environmentLabel+' order…';
     const intentId=Date.now().toString(36)+Math.random().toString(36).slice(2,16);
-    const result=await bridge.placeBridgeOrder({environment,symbol:I.s.replace('/',''),side:state.side,volume:amt,lots:explicitLots,strictMinVolume,demoDailyLossOverride,maxSlippagePoints,sl:cleanSl,tp:cleanTp,
+    const result=await bridge.placeBridgeOrder({environment,symbol:I.s.replace('/',''),side:state.side,volume:amt,lots:explicitLots,strictMinVolume,signalContext,demoDailyLossOverride,maxSlippagePoints,sl:cleanSl,tp:cleanTp,
       previewId:preview.preview_id,intentId,manualConfirmed:true});
     if(result.type!=='filled'||result.demo!==demo||result.environment!==environment)throw new Error('The bridge did not verify a fill on the expected '+environmentLabel+' account. Inspect MT5 positions/history before retrying.');
+    recordConfirmedExecution(result,linkedSignal);
     if(typeof recordPlatformAudit==='function')recordPlatformAudit('MANUAL_ORDER','MT5_'+state.side,{symbol:I.s,ticket:result.ticket,lots:result.lots,price:result.price,environment});
     toast(environmentLabel+' order filled',state.side+' '+I.s+' · MT5 ticket '+result.ticket+' · '+result.lots+' lots · buffered risk '+fmtAcctMoney(result.estimated_buffered_risk,result.currency),'ok');
     notify('Exness '+environmentLabel+' order filled',state.side+' '+I.s+' · MT5 ticket '+result.ticket+' · '+result.lots+' lots.',{tag:'mt5-manual-order',kind:'ok',broker:'MT5',accountMode:environmentLabel,symbol:I.s,direction:state.side,status:'EXECUTED'});
     await refreshMt5Snapshot(false);
   }catch(e){
     const message=String(e.message||e);
+    const gateStatus=$('#entryQualityStatus');if(gateStatus)gateStatus.textContent='WAIT / NOT SENT: '+message;
     const uncertain=/uncertain|partial or pending/i.test(message);
     const title=uncertain?environmentLabel+' order outcome uncertain':environmentLabel+' order not sent';
     toast(title,message,'err');
@@ -7725,8 +7757,12 @@ function getOrStampEnvelopeForSymbol(sym) {
   const scan = state.mktScan?.[sym];
   if (!scan || scan.error) return null;
   const I = bySym[sym];
+  const observed=Number(scan.generatedAtMs||scan.ts);
+  if(!Number.isFinite(observed)||observed<=0)return null;
+  const issuedAt=observed<1e11?observed*1000:observed;
+  const scanIdentity=JSON.stringify([scan.signal,scan.entry,scan.stop_loss,scan.tp1,scan.source,issuedAt]);
   const prev = activeSignalEnvelopes[sym];
-  if (prev && prev.signal === scan.signal && prev.entry === scan.entry) {
+  if (prev && prev.scanIdentity===scanIdentity) {
     return prev;
   }
   if (prev && (prev.signal === 'BUY' || prev.signal === 'SELL') && scan.signal !== prev.signal) {
@@ -7734,6 +7770,8 @@ function getOrStampEnvelopeForSymbol(sym) {
   }
   const env = stampSignalEnvelope({
     symbol: sym,
+    scanIdentity,generatedAtMs:issuedAt,expiresAtMs:issuedAt+300000,source:scan.source,fallback:scan.fallback===true,
+    strategyVersion:String(scan.model||"closed-mtf-v1"),
     signal: scan.signal,
     confidence: scan.confidence,
     entry: scan.entry,
@@ -8076,7 +8114,7 @@ function syncSniperUiControls() {
   const ident = getActiveBrokerIdentity();
   if ($('#sniperExecToggle')) $('#sniperExecToggle').checked = armed;
   if ($('#autoProfitCloseChk')) $('#autoProfitCloseChk').checked = Boolean(sniperExecConfig.autoProfitCloseEnabled);
-  if ($('#sniperNetTargetPrimary')) $('#sniperNetTargetPrimary').checked = Boolean(sniperExecConfig.netTargetPrimary);
+  if ($('#sniperNetTargetPrimary')) $('#sniperNetTargetPrimary').checked = false;
   const ptStatus=$('#profitTargetStatus');
   if(ptStatus)ptStatus.textContent=sniperExecConfig.autoProfitCloseEnabled ? 'Auto-close ON · checks fresh MT5 net P&L about every 2s while this app stays running. SL/TP can close first; fills may differ from target.' : 'Auto-close OFF · setting a target alone does not authorize closing.';
   if ($('#netProfitTargetInput')) $('#netProfitTargetInput').value = Number(sniperExecConfig.netProfitTargetUsd).toFixed(2);
@@ -8148,6 +8186,7 @@ function triggerEmergencyStopAll(sourceLabel = 'UI Button') {
 async function executeSupervisedSniperEntry(candidate) {
   const ident = getActiveBrokerIdentity();
   if (!ident.connected || !isSniperExecutionArmedNow()) return { status: 'halted' };
+  if(ident.broker==='mt5'&&(state.broker?.account?.entry_quality_policy!=='protected-entry-v1'||state.broker?.account?.entry_fee_configured!==true))return {status:'halted',reason:'Updated protected MT5 bridge and verified fee configuration required. No order sent.'};
   if (!automationSnapshotCheck().ok) { atStatusUI('wait', 'Automation paused', automationSnapshotCheck().reason); return { status: 'halted' }; }
   const cdCheck = sniperRuntime.canStartAutoEntry(sniperExecConfig.cooldownSec);
   if (!cdCheck.ok) {
@@ -8180,6 +8219,9 @@ async function executeSupervisedSniperEntry(candidate) {
       atStatusUI('wait', 'No fresh signal', freshSig?.error || 'Signal refresh returned no result.');
       sniperRuntime.finishAutoEntry(false);
       return { status: 'skipped', reason: freshSig?.error || 'No fresh signal.' };
+    }
+    if(ident.broker==='mt5'&&(freshSig.source!=='Exness MT5 local candles'||freshSig.fallback)){
+      sniperRuntime.finishAutoEntry(false);return {status:'skipped',reason:'MT5 execution requires connected Exness-candle analysis; fallback signals are analysis-only.'};
     }
     state.mktScan[sym] = freshSig;
     const envelope = getOrStampEnvelopeForSymbol(sym);
@@ -8288,12 +8330,6 @@ async function executeSupervisedSniperEntry(candidate) {
     }
     if (!isSniperExecutionArmedNow() || getActiveBrokerIdentity().authKey !== ident.authKey || !automationSnapshotCheck().ok) throw new Error('Account authorization or live snapshot changed during analysis. No order sent.');
     if (ident.broker === 'mt5') {
-      if(sniperExecConfig.autoProfitCloseEnabled && sniperExecConfig.netTargetPrimary
-        && (!(Number.isFinite(Number(freshSig.stop_loss)) && Number(freshSig.stop_loss)>0)
-          || state.broker?.account?.net_target_close_supported!==true)) {
-        sniperRuntime.finishAutoEntry(false);
-        return {status:'skipped',reason:'Net-target-first entries require a valid signal SL and updated MT5 bridge. No order sent.'};
-      }
       const intentId = 'snp_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 14);
       const fill = await bridge.placeBridgeOrder({
         environment: ident.environment,
@@ -8305,12 +8341,14 @@ async function executeSupervisedSniperEntry(candidate) {
         demoDailyLossOverride: demoDailyLossOverrideActive(ident),
         maxSlippagePoints: sniperExecConfig.maxSlippagePoints,
         sl: Number(freshSig.stop_loss) || 0,
-        tp: sniperExecConfig.autoProfitCloseEnabled && sniperExecConfig.netTargetPrimary ? 0 : Number(freshSig.tp1) || 0,
+        tp: Number(freshSig.tp1) || 0,
+        signalContext: executionSignalContext(envelope),
         direct: true,
         intentId,
         manualConfirmed: true,
       });
       if (fill?.type !== 'filled') throw new Error(fill?.message || 'MT5 Sniper fill was not confirmed.');
+      recordConfirmedExecution(fill,envelope);
       if (atSession) atSession.entries = (atSession.entries || 0) + 1;
       sniperRuntime.finishAutoEntry(true, envelope?.signalId);
       recordPlatformAudit('SNIPER_EXECUTION', 'MT5_FILLED', { symbol: sym, side: freshSig.signal, ticket: fill.ticket, lots: fill.lots, price: fill.price, environment: ident.environment });
@@ -8661,9 +8699,13 @@ async function refreshAndRenderPendingOrders() {
 }
 
 async function renderUnifiedTradeHistory(syncBroker = false) {
+  if(!syncBroker)renderExecutionJournal();
   if (syncBroker && state.broker?.type === 'mt5') {
+    const historyIdentity=getActiveBrokerIdentity().authKey;
     const res = await bridge.bridgeDealsHistory(30).catch(() => null);
+    if(getActiveBrokerIdentity().authKey!==historyIdentity)return;
     if (res && Array.isArray(res.deals)) {
+      renderExecutionJournal(res);
       const entryCostsByPos = new Map();
       for (const d of res.deals) {
         if (d.entry_kind === 'IN' && Number(d.position_id) > 0) {
@@ -9017,6 +9059,7 @@ try {
 
 /* Authentication controls: mode changes never reuse a password/session. */
 function clearMt5AuthView(){
+  mt5DealsHistoryCache=[];executionJournalRows=[];
   mt5SnapshotEpoch++;
   if(state.broker?.type==='mt5'){state.broker=null;state.balance=null;}
   state.connections.mt5=false;state.mt5LivePositions=null;state.mt5LastSnapshotAt=null;state.mt5SnapshotFailed=true;
@@ -9043,6 +9086,27 @@ bridge.onBridgeStatus((status)=>{
   if((status==='not_running'||status==='error')&&state.broker?.type==='mt5')clearMt5AuthView();
   connUI();
 });
+
+function renderExecutionJournal(history=null){
+  const box=$('#executionJournalSummary');if(!box)return;
+  let saved=[];try{saved=JSON.parse(localStorage.getItem(JOURNAL_KEY)||'[]');}catch(_){}
+  const account=state.broker?.type==='mt5'?state.broker.account:null;
+  if(!account?.journal_account_key){box.textContent='Connect an updated local MT5 bridge and sync broker history. No profitability claim is made.';executionJournalRows=[];return;}
+  executionJournalRows=reconcileEntries(Array.isArray(saved)?saved:[],{deals:history?.deals||[],
+    truncated:history?.truncated===true,openPositions:history?state.mt5LivePositions:null,
+    accountKey:history?.journal_account_key||account.journal_account_key,environment:account.environment});
+  if(history&&history.journal_account_key!==account.journal_account_key){box.textContent='Account changed during history sync; sync again.';executionJournalRows=[];return;}
+  const groups=new Map();
+  for(const row of executionJournalRows){const key=[row.symbol,row.side,row.strategyVersion||'manual',row.timeframe||'manual',row.currency].join(' | ');if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row);}
+  const display=rows=>{const st=journalStats(rows);return `${st.count} complete closed positions · ${st.unverified} open/partial/unverified · observed win rate ${st.winRate===null?'unknown':(st.winRate*100).toFixed(1)+'%'} · average win/loss ${st.averageWin===null?'unknown':st.averageWin.toFixed(2)} / ${st.averageLoss===null?'unknown':st.averageLoss.toFixed(2)} · profit factor ${st.profitFactor===null?'not estimable':st.profitFactor.toFixed(2)} · net expectancy ${st.expectancy===null?'unknown':st.expectancy.toFixed(2)} per position · mean R ${st.meanR===null?'unknown':st.meanR.toFixed(2)} · max closed-sample drawdown ${st.maxDrawdown.toFixed(2)} · longest loss streak ${st.maxLossStreak}. ${st.evidence}`;};
+  // Never aggregate different currencies, markets, directions or strategy versions.
+  box.textContent=groups.size?[...groups].map(([key,rows])=>key+'\n'+display(rows)).join('\n\n'):'No linked confirmed app entries yet. Manual entries are marked unattributed; missing costs/history are never scored as zero.';
+}
+const executionJournalExport=$('#executionJournalExport');
+if(executionJournalExport)executionJournalExport.onclick=()=>{
+  const blob=new Blob([journalCsv(executionJournalRows)],{type:'text/csv;charset=utf-8'});
+  const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='execution-quality-journal.csv';link.click();URL.revokeObjectURL(url);
+};
 
 /* Startup marker for the guard script in index.html: reaching this line means
    the whole module evaluated without throwing. Keep it the LAST statement. */

@@ -12,8 +12,8 @@ function setup(){
   els['#orderAmount'].value='1';els['#orderTypeSelect'].value='MARKET';
   const ident={broker:'mt5',connected:true,authKey:'demo:123',accountId:'123',environment:'demo'};
   const sent=[],toasts=[],confirms=[];
-  const ctx={$:id=>els[id],getActiveBrokerIdentity:()=>ident,
-    state:{chart:{sym:'XAU/USD'},side:'BUY',broker:{type:'mt5',account:{environment:'demo',demo:true}},settings:{oneClick:true}},
+  const ctx={checkHighImpactNewsWindow:()=>({active:false}),getActiveCalendarList:()=>[],recordConfirmedExecution(){},executionSignalContext:()=>null,$:id=>els[id],getActiveBrokerIdentity:()=>ident,
+    state:{chart:{sym:'XAU/USD'},side:'BUY',broker:{type:'mt5',account:{environment:'demo',demo:true,entry_quality_policy:'protected-entry-v1',entry_fee_configured:true}},settings:{oneClick:true}},
     freshManualMt5Quote:async()=>({...live}),checkMt5OrderSize,
     askConfirm:async(...args)=>{confirms.push(args);return true;},toast:(...args)=>toasts.push(args),
     save(){},syncOneClickUI(){},renderSizePlan(){},refreshTicketSupervisorBanner(){},
@@ -60,9 +60,9 @@ test('manual market and pending orders reject $1 notional locally, without any s
     assert.equal(els['#placeOrderBtn'].disabled,false);
   }
 });
-test('explicit broker-valid lots override USD for a user-initiated direct market order, without modifying lots',async()=>{
+test('explicit broker-valid lots with protective SL/TP override USD without modifying lots',async()=>{
   const {ctx,els,sent}=setup();els['#orderLots'].value='0.01';
-  await vm.runInNewContext('('+manual+')',ctx)({I:{s:'XAU/USD'},amt:1,sl:0,tp:0});
+  await vm.runInNewContext('('+manual+')',ctx)({I:{s:'XAU/USD'},amt:1,sl:1424,tp:1425});
   assert.equal(sent.length,1);
   assert.equal(sent[0].lots,0.01);
   assert.equal(sent[0].volume,1);

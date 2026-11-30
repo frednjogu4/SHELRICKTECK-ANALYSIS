@@ -47,6 +47,9 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         b._MT5_ORDER_REPLIES.clear()
         b._MT5_CLOSE_REPLIES.clear()
         b._MT5_ORDER_UNCERTAIN = False
+        b.QUALITY_FEE_PER_LOT = 0.0
+        b.QUALITY_SLIPPAGE_POINTS = 0.0
+        m.orders_get = Mock(return_value=[])
         b.MT5_MANUAL_ORDER_EXECUTION_ENABLED = True
         b.MT5_MANUAL_CLOSE_ENABLED = True
         m.ACCOUNT_TRADE_MODE_DEMO = 0
@@ -70,7 +73,7 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         m.symbol_info = Mock(return_value=types.SimpleNamespace(
             name="US30Cash", visible=True, trade_mode=4, volume_min=0.01, volume_max=100.0,
             volume_step=0.01, trade_contract_size=1.0, point=0.01,
-            digits=2, trade_stops_level=0, trade_filling_mode=0
+            digits=2, trade_stops_level=0, trade_filling_mode=0, expiration_mode=4
         ))
         m.symbol_info_tick = Mock(return_value=types.SimpleNamespace(bid=100.0, ask=100.0, time=int(time.time())))
         m.symbols_get = Mock(return_value=[])
@@ -105,7 +108,7 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         self.fake_mt5.account_info.return_value.trade_mode = self.fake_mt5.ACCOUNT_TRADE_MODE_REAL
         direct_real = self.bridge.handle_order({
             "environment": "real", "symbol": "EURUSD", "side": "BUY", "volume": 100.0,
-            "sl": 0, "tp": 0, "direct": True, "confirmed": True,
+            "sl": 99.9, "tp": 100.3, "direct": True, "confirmed": True,
             "intent_id": "oneClickReal12345678",
         })
         self.assertEqual(direct_real["type"], "filled", direct_real)
@@ -114,14 +117,14 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         self.assertFalse(direct_real["demo"])
         self.fake_mt5.order_send.assert_called_once()
         sent = self.fake_mt5.order_send.call_args.args[0]
-        self.assertEqual(sent["sl"], 0.0)
-        self.assertEqual(sent["tp"], 0.0)
+        self.assertEqual(sent["sl"], 99.9)
+        self.assertEqual(sent["tp"], 100.3)
         self.assertIn("AURUM-1C-REAL-", sent["comment"])
 
         # Replay of same intent_id returns cached fill without resending
         replay = self.bridge.handle_order({
             "environment": "real", "symbol": "EURUSD", "side": "BUY", "volume": 100.0,
-            "sl": 0, "tp": 0, "direct": True, "confirmed": True,
+            "sl": 99.9, "tp": 100.3, "direct": True, "confirmed": True,
             "intent_id": "oneClickReal12345678",
         })
         self.assertEqual(replay, direct_real)
@@ -130,7 +133,7 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         # Wrong account mode (requesting demo on a REAL terminal) is rejected without sending
         wrong_mode = self.bridge.handle_order({
             "environment": "demo", "symbol": "EURUSD", "side": "BUY", "volume": 100.0,
-            "sl": 0, "tp": 0, "direct": True, "confirmed": True,
+            "sl": 99.9, "tp": 100.3, "direct": True, "confirmed": True,
             "intent_id": "oneClickWrongMode123",
         })
         self.assertEqual(wrong_mode["type"], "error")
@@ -228,7 +231,7 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         reply = self.bridge.handle_order_preview(self.demo_request(volume=100.0))
         self.assertEqual(reply["type"], "error")
         self.assertNotIn("Broker minimum size", reply["message"])
-        self.assertIn("caps it at 0.5%", reply["message"])
+        self.assertIn("caps it at 0.25%", reply["message"])
         self.assertIn("No order was sent", reply["message"])
         self.fake_mt5.order_send.assert_not_called()
 
@@ -398,8 +401,9 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         self.assertIn("daily-loss limit reached", blocked["message"])
         self.fake_mt5.order_send.assert_not_called()
         filled = self.bridge.handle_order({**request, "demo_daily_loss_override": True})
-        self.assertEqual(filled["type"], "filled", filled)
-        self.fake_mt5.order_send.assert_called_once()
+        self.assertEqual(filled["type"], "error", filled)
+        self.assertIn("Protected daily-loss", filled["message"])
+        self.fake_mt5.order_send.assert_not_called()
         # Verified REAL account always enforces its normal cap, even with a forged override.
         self.fake_mt5.order_send.reset_mock()
         self.fake_mt5.account_info.return_value.trade_mode = self.fake_mt5.ACCOUNT_TRADE_MODE_REAL
@@ -407,14 +411,14 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         rejected = self.bridge.handle_order({**real, "demo_daily_loss_override": True})
         self.assertIn("DEMO-only", rejected["message"])
         rejected = self.bridge.handle_order(real)
-        self.assertIn("REAL daily-loss limit reached", rejected["message"])
+        self.assertIn("Protected daily-loss limit reached", rejected["message"])
         self.fake_mt5.order_send.assert_not_called()
 
     def test_demo_override_does_not_bypass_unknown_pnl_margin_or_account_mode(self):
         request = self.demo_request(direct=True, confirmed=True, intent_id="demoOverride23456789", demo_daily_loss_override=True)
         self.fake_mt5.history_deals_get.return_value = None
         reply = self.bridge.handle_order(request)
-        self.assertIn("P/L could not be verified", reply["message"])
+        self.assertIn("P/L is unverifiable", reply["message"])
         self.fake_mt5.history_deals_get.return_value = [types.SimpleNamespace(profit=-300)]
         self.fake_mt5.order_calc_margin.return_value = 99999
         reply = self.bridge.handle_order(request)
@@ -426,7 +430,7 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
 
     def test_demo_preview_override_is_bound_to_confirmation_and_never_allowed_for_real(self):
         req = self.demo_request(demo_daily_loss_override=True)
-        self.fake_mt5.history_deals_get.return_value = [types.SimpleNamespace(profit=-300)]
+        self.fake_mt5.history_deals_get.return_value = []
         preview = self.bridge.handle_order_preview(req)
         self.assertEqual(preview["type"], "order_preview", preview)
         self.assertTrue(preview["demo_daily_loss_override"])
@@ -540,7 +544,7 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         self.fake_mt5.positions_get.return_value = [types.SimpleNamespace(ticket=1)]
         full = self.bridge.handle_order_preview(self.demo_request())
         self.assertEqual(full["type"], "error")
-        self.assertIn("open positions", full["message"])
+        self.assertIn("one account-wide position", full["message"])
         self.fake_mt5.order_send.assert_not_called()
 
     def test_excessive_risk_daily_loss_stale_quotes_and_missing_history_block(self):
@@ -565,7 +569,7 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         self.fake_mt5.history_deals_get.return_value = None
         unknown = self.bridge.handle_order_preview(self.demo_request())
         self.assertEqual(unknown["type"], "error")
-        self.assertIn("could not be verified", unknown["message"])
+        self.assertIn("unverifiable", unknown["message"])
         self.fake_mt5.order_send.assert_not_called()
 
     def test_partial_or_pending_result_is_uncertain_and_never_retried(self):
@@ -690,6 +694,8 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         self.fake_mt5.ORDER_TIME_GTC = 0
         self.fake_mt5.ORDER_FILLING_RETURN = 2
         self.fake_mt5.order_send.return_value = types.SimpleNamespace(retcode=10008, order=8801, comment="placed")
+        self.fake_mt5.positions_get.return_value = []
+        self.fake_mt5.symbol_info.return_value.expiration_mode = 4
         placed = self.bridge.handle_place_pending({
             "confirmed": True, "environment": "demo", "intent_id": "pendIntent_1234567890",
             "symbol": "XAUUSD", "order_type": "BUY_LIMIT", "entry_price": 2630.0,

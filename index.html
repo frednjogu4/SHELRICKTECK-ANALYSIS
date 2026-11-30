@@ -1491,13 +1491,16 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
                   <input class="input mono" id="orderSlippage" type="number" min="1" max="100" step="1" value="20">
                 </label>
               </div>
+              <div id="entryQualityStatus" class="hint" role="status">Directional bias is not trade-ready. A fresh protected broker gate must pass. Calendar restrictions apply when release data is available; no calendar data is not proof of no news.</div>
+              <div class="notice warn tiny">Protected MT5 entries: SL + TP required, risk ≤0.25%, daily loss ≤1%, one position/pending entry, estimated net R:R ≥1.5. Configure verified round-trip fees per lot on the local bridge; unknown fees block entries. These are safeguards, not profit guarantees.</div>
               <div class="notice warn tiny" id="mt5TicketSizingHelp" role="status" aria-live="polite">MT5: starts at 0.01 lots. Adjust as needed; broker limits apply.</div>
               <button type="button" class="btn sm ghost hidden" id="reviewMt5MinSizeBtn" style="margin:8px 0 12px">Review broker minimum lots (no order)</button>
               <label class="row tiny" style="gap:7px;margin-bottom:10px;cursor:pointer">
                 <input type="checkbox" id="strictMinLotChk" checked>
                 <span>Never increase lots automatically</span>
               </label>
-              <label class="row tiny hidden" style="gap:7px;margin-bottom:10px"><input type="checkbox" data-demo-loss-override> DEMO only: bypass bridge daily-loss cap (this session)</label>
+              <label class="row tiny" style="gap:7px;margin-bottom:10px"><input type="checkbox" id="linkEntrySignal" checked> Link current signal: require a fresh matching entry. Uncheck only for manual-unattributed trading.</label>
+              <label class="row tiny hidden" style="gap:7px;margin-bottom:10px"><input type="checkbox" data-demo-loss-override> Legacy DEMO cap override (cannot bypass protected 1% limit)</label>
               <label class="field"><span>Contract duration (Deriv paths)</span>
                 <select class="input mono" id="orderDuration">
                   <option value="">Auto — safe default per symbol</option>
@@ -2169,7 +2172,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
               </label>
             </div>
             <div class="hint" id="profitTargetStatus" role="status" aria-live="polite">Auto-close OFF · setting a target alone does not authorize closing.</div>
-            <label class="row tiny" style="gap:7px;margin-top:8px"><input type="checkbox" id="sniperNetTargetPrimary">New MT5 Sniper entries: keep signal SL, use net target instead of price TP1 (Auto-Close must be ON).</label>
+            <label class="row tiny" style="gap:7px;margin-top:8px"><input type="checkbox" id="sniperNetTargetPrimary" disabled title="Protected entries always retain broker-side SL and TP; existing positions are not changed">Protected entries always retain broker SL and TP1. Optional net-target exits may close earlier; existing positions are unchanged.</label>
             <div class="hint">Existing SL/TP are unchanged and may close earlier. Selected markets are rechecked every 30s while monitoring is ON; entries still require Arm Sniper Execution.</div>
           </div>
 
@@ -2219,7 +2222,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
             </label>
             <label class="field" style="margin:0"><span>Entry cooldown (sec)</span><input class="input mono sm" id="sniperCooldownSec" type="number" min="10" max="3600" step="5" value="60"></label>
           </div>
-          <label class="row tiny hidden" style="gap:7px;margin-top:10px"><input type="checkbox" data-demo-loss-override> DEMO only: bypass bridge daily-loss cap (this session). Other Sniper limits still apply.</label>
+          <label class="row tiny hidden" style="gap:7px;margin-top:10px"><input type="checkbox" data-demo-loss-override> Legacy DEMO cap override (cannot bypass protected 1% limit). Other Sniper limits still apply.</label>
           <div class="notice warn tiny" id="sniperSizingHelp" role="status" aria-live="polite" style="margin-top:12px">MT5 sizes trades in lots. USD notional exposure, required margin, maximum loss and the net-profit target are different amounts. Broker minimums and margin checks cannot be bypassed.</div>
           <div class="row between wrap" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-soft);gap:10px">
             <label class="row tiny" style="gap:7px;cursor:pointer">
@@ -2418,7 +2421,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
         <div class="view-head">
           <div>
             <h1>Trade History &amp; Performance Analytics</h1>
-            <p class="sub">Broker-confirmed MT5 deals, Deriv settled contracts &amp; workspace journal — net of commissions, swaps and fees.</p>
+            <p class="sub">Execution rows can include partial exits and mixed sources. Use the separate complete-position journal below to assess strategy evidence, not these row-level totals.</p>
           </div>
           <div class="row wrap" style="gap:8px">
             <button class="btn ghost sm" type="button" id="histSyncBrokerBtn">Sync Broker History</button>
@@ -2426,11 +2429,15 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           </div>
         </div>
         <div class="grid c4" style="margin-bottom:14px">
-          <div class="kpi"><div class="label">Closed Trades</div><div class="value" id="thCount">0</div><div class="delta">Verified executions</div></div>
+          <div class="kpi"><div class="label">Closed execution rows</div><div class="value" id="thCount">0</div><div class="delta">Verified executions</div></div>
           <div class="kpi"><div class="label">Win Rate</div><div class="value" id="thWinRate">—</div><div class="delta">Profitable closes</div></div>
           <div class="kpi"><div class="label">Profit Factor</div><div class="value" id="thProfitFactor">—</div><div class="delta">Gross wins ÷ gross losses</div></div>
           <div class="kpi"><div class="label">Net Realized P&amp;L</div><div class="value" id="thNetPl">$0.00</div><div class="delta">After fees &amp; swaps</div></div>
         </div>
+        <div class="card" style="margin-bottom:14px"><h3>Execution-quality journal · observed results, not a forecast</h3>
+          <p class="hint">Broker-confirmed app entries only. Complete position outcomes include raw entry/exit fees once; partial, multi-entry, reversal, missing-cost and truncated history stay unverified. Groups remain separate by account, mode, symbol, direction, strategy version and currency. Risk includes estimated cost reserves; stops can slip. No win-rate guarantee.</p>
+          <pre id="executionJournalSummary" style="white-space:pre-wrap">Sync broker history to reconcile local entries.</pre>
+          <button type="button" class="btn ghost sm" id="executionJournalExport">Export execution journal CSV</button></div>
         <div class="card flush">
           <div class="tbl-wrap">
             <table class="tbl">

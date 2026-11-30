@@ -75,6 +75,7 @@ test('actual Sniper entry skips closed forex, then supervises and fills the next
   const submitted = [], supervised = [], audits = [];
   const ident = { connected: true, broker: 'mt5', authKey: 'mt5:123:demo', environment: 'demo', accountId: '123', equity: 100 };
   const ctx = {
+    recordConfirmedExecution(){},executionSignalContext:()=>null,
     getActiveBrokerIdentity: () => ident,
     isSniperExecutionArmedNow: () => true,
     automationSnapshotCheck: () => ({ ok: true }),
@@ -88,8 +89,8 @@ test('actual Sniper entry skips closed forex, then supervises and fills the next
       return marketStatus(inst, Date.parse('2026-11-28T12:00:00Z'));
     },
     recordPlatformAudit: (...args) => audits.push(args), updateNotificationStatusBySignal() {},
-    scanSignalsPreferred: async () => [{ confidence: 90, signal: 'BUY', stop_loss: 95, tp1: 110 }],
-    state: { mktScan: {}, mt5LivePositions: [] },
+    scanSignalsPreferred: async () => [{ source:'Exness MT5 local candles',confidence: 90, signal: 'BUY', stop_loss: 95, tp1: 110 }],
+    state: {broker:{account:{entry_quality_policy:'protected-entry-v1',entry_fee_configured:true}}, mktScan: {}, mt5LivePositions: [] },
     getOrStampEnvelopeForSymbol: () => ({ signalId: 'test-signal' }),
     bridge: { quoteBridge: async () => ({ quotes: [{ bid: 100, ask: 101, time: Date.now() / 1000, contract_size: 1, volume_min: 0.01, volume_max: 100, volume_step: 0.01 }] }),
       placeBridgeOrder: async order => { submitted.push(order); return { type: 'filled', ticket: 1 }; } },
@@ -147,7 +148,7 @@ test('actual Sniper entry skips closed forex, then supervises and fills the next
   ctx.sniperExecConfig.marketScope = 'ALL';
   ctx.sniperExecConfig.sizingMode = 'fixed_usd';
   ctx.sniperExecConfig.fixedUsd = 2;
-  ctx.scanSignalsPreferred = async ([symbol]) => { ctx.quoteSymbol = symbol; return [{ confidence: 90, signal: 'SELL' }]; };
+  ctx.scanSignalsPreferred = async ([symbol]) => { ctx.quoteSymbol = symbol; return [{ source:'Exness MT5 local candles',confidence: 90, signal: 'SELL' }]; };
   ctx.bridge.quoteBridge = async () => ({ quotes: [{ bid: 2189.25, ask: 2190, time: Date.now()/1000,
     contract_size: ctx.quoteSymbol === 'EUR/GBP' ? 100 : 0.01, volume_min: 0.01, volume_max: 100, volume_step: 0.01 }] });
   const sized = await trySniperCandidates([candidates[0], candidates[2]], { canContinue: () => true, attempt: execute });
@@ -165,15 +166,15 @@ test('actual Sniper entry skips closed forex, then supervises and fills the next
   ctx.demoDailyLossOverrideActive = () => true;
   ctx.sniperExecConfig.autoProfitCloseEnabled = true;
   ctx.sniperExecConfig.netTargetPrimary = true;
-  ctx.state.broker = { account: { net_target_close_supported: true } };
+  ctx.state.broker = { account: { net_target_close_supported: true,entry_quality_policy:"protected-entry-v1",entry_fee_configured:true } };
   ctx.sniperExecConfig.sizingMode = 'fixed_lots';
-  ctx.scanSignalsPreferred = async () => [{ confidence: 90, signal: 'BUY', stop_loss: 95, tp1: 110 }];
+  ctx.scanSignalsPreferred = async () => [{ source:'Exness MT5 local candles',confidence: 90, signal: 'BUY', stop_loss: 95, tp1: 110 }];
   ctx.bridge.quoteBridge = async () => ({ quotes: [{ bid: 100, ask: 101, time: Date.now()/1000, contract_size: 1, volume_min: 0.01, volume_max: 100, volume_step: 0.01 }] });
   ctx.bridge.placeBridgeOrder = async order => { submitted.push(order); return { type: 'filled', ticket: 2 }; };
   assert.equal((await execute(candidates[2])).status, 'filled');
   assert.equal(submitted[0].demoDailyLossOverride, true, 'Sniper forwards only the explicitly approved DEMO session override');
   assert.equal(submitted[0].sl, 95, 'signal stop-loss is retained');
-  assert.equal(submitted[0].tp, 0, 'only explicit net-target-first opt-in omits price TP1 on a new entry');
+  assert.equal(submitted[0].tp, 110, 'protected entries retain TP1 even if a legacy net-target-only setting is stored');
   submitted.length = 0;
   ctx.sniperExecConfig.autoProfitCloseEnabled = false;
   assert.equal((await execute(candidates[2])).status, 'filled');
@@ -181,8 +182,8 @@ test('actual Sniper entry skips closed forex, then supervises and fills the next
   submitted.length = 0;
   ctx.sniperExecConfig.autoProfitCloseEnabled = true;
   ctx.state.broker.account.net_target_close_supported = false;
-  assert.equal((await execute(candidates[2])).status, 'skipped', 'old bridge cannot open net-target-only exits');
-  assert.equal(submitted.length, 0);
+  assert.equal((await execute(candidates[2])).status, 'filled', 'price TP is always retained; legacy target-only setting cannot omit it');
+  assert.equal(submitted[0].tp,110);
   assert.doesNotMatch(main, /marketStatus\(I\.c,/);
   assert.match(main, /trySniperCandidates\(sigs,/);
 });

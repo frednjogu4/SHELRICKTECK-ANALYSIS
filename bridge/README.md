@@ -48,3 +48,46 @@ For phone access, keep the phone on the same private Wi-Fi/LAN, open the PC addr
 - If the app on this PC looks different from the website, the files in this folder are older than the website. `app.html` and the `pwa` folder are the page itself (a copy of the website's build, made by `npm run build`; do not edit them here). See "Bringing the PC app up to date" in the main `README.md`: replace the whole package folder, close the **Fredrick AURUM Local API** window, run `START_ALL_LOCAL.bat` again and reload the app (a plain reload is enough: the bridge revalidates `app.html`, and Settings -> Build & delivery shows which release is running).
 
 Bundle name: `FREDRICK_EXNESS_BRIDGE.zip` (local Exness bridge; manually confirmed REAL/DEMO order path).
+
+
+## Protected new entries (protected-entry-v1)
+
+The local bridge now enforces the same cost/risk gate on market previews,
+direct entries, final send-time checks and pending placements. No new order
+may omit broker SL/TP. Existing positions, cancellation and manual closes are
+not modified by this policy. App automation remains OFF until separately armed.
+
+Use `START_PROTECTED_LOCAL.bat` to supply your verified **round-trip fee per lot
+in account USD**, including explicit `0` only for a commission-free account.
+This non-secret estimate sets `AURUM_MT5_ROUND_TRIP_FEE_PER_LOT` for this process.
+Normal setup may also inherit it from your local environment. Missing/negative/
+nonfinite fees block entries; the app never silently assumes zero. The default
+additional slippage reserve is 2 broker points, adjustable locally with
+`AURUM_MT5_QUALITY_SLIPPAGE_POINTS`. These are estimates, not guaranteed costs;
+slippage, gaps, variable fees and overnight swaps can exceed them. Broker-price
+spread is conservatively reserved again rather than advertised as an exact fee.
+
+Protected limits cannot be raised by the old DEMO override or direct-order path:
+estimated stop risk ≤0.25% equity, realized daily loss <1% of current equity,
+net estimated reward/risk ≥1.5, spread ≤20% of stop distance, one account-wide
+open position OR pending entry. The gate blocks entries if exposure/history
+cannot be verified. It does not silently resize lots or stretch targets.
+Pending entries require broker-supported specified expiry and expire within
+five minutes (earlier if the linked signal expires). Broker-triggered execution
+is not an app-side revalidation at trigger time; gaps/stops can still slip.
+
+Linked signals require connected Exness-candle analysis, original signal time,
+matching direction, valid SL/TP and entry drift ≤0.25R. Fallback data stays
+analysis-only for MT5 signal-linked execution. Manual-unattributed trades
+require explicitly unchecking signal linking and still pass the broker gate.
+
+The History page has a **local execution-quality journal** and CSV export.
+It stores allowlisted confirmed app fills in this browser, not credentials;
+account identity is salted/hashed in the bridge. Sync broker history to score
+complete single-entry closed positions from raw deal cash flows. Partial,
+scale-in, reversal, truncated and unknown-cost outcomes remain unverified.
+A cleared browser, changed bridge secret, missing history or another device
+will not magically recover attribution. Pending fills not returned as market
+fills are not automatically attributed. Do not treat legacy execution-row
+metrics or a small sample as strategy validation. Test DEMO first; no profit
+is promised, and this change does not establish why previous trades lost.

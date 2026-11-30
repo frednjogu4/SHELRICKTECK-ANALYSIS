@@ -47,6 +47,18 @@ from risklimits import validate_open_positions
 from marketmeta import market_category
 from localapiauth import api_proxy_authorized
 
+from execution_quality import evaluate_quality, POLICY_VERSION, MAX_DAILY_LOSS_PCT
+
+# Must be configured explicitly for the broker account, including explicit zero
+# for a verified commission-free account. An absent estimate never means zero.
+_QUALITY_FEE_TEXT = os.environ.get("AURUM_MT5_ROUND_TRIP_FEE_PER_LOT", "").strip()
+try:
+    QUALITY_FEE_PER_LOT = float(_QUALITY_FEE_TEXT) if _QUALITY_FEE_TEXT else None
+    QUALITY_SLIPPAGE_POINTS = float(os.environ.get("AURUM_MT5_QUALITY_SLIPPAGE_POINTS", "2"))
+except ValueError:
+    QUALITY_FEE_PER_LOT = None
+    QUALITY_SLIPPAGE_POINTS = float("nan")
+
 HOST = os.environ.get("AURUM_BRIDGE_HOST", "0.0.0.0")
 PORT = 8787
 MAGIC = 234000  # our orders' magic number
@@ -59,8 +71,8 @@ MT5_MANUAL_ORDER_EXECUTION_ENABLED = not MT5_AUTH_TEST_MODE
 MT5_MANUAL_CLOSE_ENABLED = not MT5_AUTH_TEST_MODE
 MT5_MAX_OPEN_POSITIONS = 1
 MT5_DIRECT_MAX_OPEN_POSITIONS = int(os.environ.get("AURUM_MT5_DIRECT_MAX_OPEN_POSITIONS", "10"))
-MT5_MAX_RISK_PCT = 0.5
-MT5_MAX_DAILY_LOSS_PCT = 2.0
+MT5_MAX_RISK_PCT = 0.25
+MT5_MAX_DAILY_LOSS_PCT = 1.0
 MT5_DIRECT_MAX_DAILY_LOSS_PCT = float(os.environ.get("AURUM_MT5_DIRECT_MAX_DAILY_LOSS_PCT", "20.0"))
 MT5_MIN_REWARD_RISK = 1.2
 MT5_MAX_TICK_AGE_SECONDS = 60
@@ -496,6 +508,9 @@ def _handle_login(msg):
     return {
         "type": "logged",
         "authentication_result": "MT5 account authenticated successfully.",
+        "entry_quality_policy": POLICY_VERSION,
+        "entry_fee_configured": QUALITY_FEE_PER_LOT is not None and math.isfinite(QUALITY_FEE_PER_LOT) and QUALITY_FEE_PER_LOT >= 0,
+        "journal_account_key": _journal_account_key(),
         "read_only": not bool(getattr(ai, "trade_allowed", False)),
         "trade_allowed": bool(getattr(ai, "trade_allowed", False)),
         "balance": ai.balance,
@@ -687,6 +702,9 @@ def handle_account(_msg):
         pending_count = 0
     return {
         "type": "account",
+        "entry_quality_policy": POLICY_VERSION,
+        "entry_fee_configured": QUALITY_FEE_PER_LOT is not None and math.isfinite(QUALITY_FEE_PER_LOT) and QUALITY_FEE_PER_LOT >= 0,
+        "journal_account_key": _journal_account_key(),
         "net_target_close_supported": True,
         "demo_daily_loss_override_supported": True,
         "balance": ai.balance,
@@ -766,6 +784,57 @@ def _mt5_daily_net():
                    + float(getattr(deal, "fee", 0) or 0) for deal in deals)
     except (TypeError, ValueError, OverflowError):
         return None
+
+
+def _protected_entry(msg, account, info, tick, side, lots, entry, sl, tp):
+    """Apply identically to preview, direct, final-send and pending entries."""
+    try:
+        if not (sl > 0 and tp > 0):
+            return None, "Protected entry requires broker-side stop-loss AND take-profit. No order sent."
+        if QUALITY_FEE_PER_LOT is None or not math.isfinite(QUALITY_FEE_PER_LOT) or QUALITY_FEE_PER_LOT < 0:
+            return None, "Configure AURUM_MT5_ROUND_TRIP_FEE_PER_LOT for this account (explicit 0 only if verified commission-free). Unknown fees block entries. No order sent."
+        if not math.isfinite(QUALITY_SLIPPAGE_POINTS) or QUALITY_SLIPPAGE_POINTS < 0:
+            return None, "The configured slippage reserve is invalid. No order sent."
+        now = time.time()
+        if not -5 <= now-float(tick.time) <= MT5_MAX_TICK_AGE_SECONDS:
+            return None, "No fresh broker tick for protected entry. No order sent."
+        bid, ask, point = float(tick.bid), float(tick.ask), float(info.point)
+        if point <= 0 or not math.isfinite(point):
+            return None, "Broker point unavailable. No order sent."
+        min_distance = max(point, int(getattr(info, "trade_stops_level", 0) or 0)*point)+(ask-bid)
+        if min(abs(entry-sl), abs(tp-entry))+max(point*1e-6, abs(entry)*1e-12) < min_distance:
+            return None, "Protection is too close for broker stop distance plus spread. No order sent."
+        action = mt5.ORDER_TYPE_BUY if side == "BUY" else mt5.ORDER_TYPE_SELL
+        margin = mt5.order_calc_margin(action, info.name, lots, entry)
+        if margin is None or not math.isfinite(float(margin)) or float(margin)<0 or float(margin)>float(account.margin_free)*0.8:
+            return None, "Protected entry margin exceeds 80% of free margin or is unknown. No order sent."
+        direction = 1 if side == "BUY" else -1
+        action = mt5.ORDER_TYPE_BUY if side == "BUY" else mt5.ORDER_TYPE_SELL
+        loss = mt5.order_calc_profit(action, info.name, lots, entry, sl)
+        reward = mt5.order_calc_profit(action, info.name, lots, entry, tp)
+        spread = mt5.order_calc_profit(action, info.name, lots, entry, entry-direction*(ask-bid))
+        slip = mt5.order_calc_profit(action, info.name, lots, entry, entry-direction*point*QUALITY_SLIPPAGE_POINTS)
+        quality = evaluate_quality(side=side, bid=bid, ask=ask, entry=entry, sl=sl, tp=tp,
+            equity=float(account.equity), loss=loss, reward=reward,
+            spread_cost=abs(spread) if spread is not None else None,
+            slippage_cost=abs(slip) if slip is not None else None,
+            fees=QUALITY_FEE_PER_LOT*lots, signal=msg.get("signal_context"), now=now)
+        if not quality['ok']:
+            return None, quality['reason']
+        pending = mt5.orders_get() if hasattr(mt5, "orders_get") else None
+        positions = mt5.positions_get()
+        if pending is None or positions is None:
+            return None, "Open/pending exposure is unverifiable. No order sent."
+        if len(pending) or len(positions):
+            return None, "Protected entry permits one account-wide position or pending entry at a time. No order sent."
+        daily = _mt5_daily_net()
+        if daily is None or not math.isfinite(daily):
+            return None, "Today's net broker P/L is unverifiable. No order sent."
+        if daily <= -float(account.equity)*MAX_DAILY_LOSS_PCT/100:
+            return None, "Protected daily-loss limit reached (1.0% of current equity); DEMO bypass cannot override this policy. No order sent."
+        return quality, None
+    except (ValueError, TypeError, AttributeError, OverflowError, ZeroDivisionError):
+        return None, "Protected entry quote, cost or risk calculation unavailable. No order sent."
 
 
 def _mt5_order_plan(msg):
@@ -878,7 +947,7 @@ def _mt5_order_plan(msg):
         risk_pct = buffered_risk / equity * 100
         rr = reward / abs(loss)
         if risk_pct > MT5_MAX_RISK_PCT + 1e-9:
-            return None, f"Estimated buffered stop risk is {risk_pct:.3f}% of {env_label} equity; this {env_label} path caps it at {MT5_MAX_RISK_PCT:.1f}%. No order was sent."
+            return None, f"Estimated buffered stop risk is {risk_pct:.3f}% of {env_label} equity; this {env_label} path caps it at {MT5_MAX_RISK_PCT:.2f}%. No order was sent."
         if rr < MT5_MIN_REWARD_RISK:
             return None, f"Reward-to-risk is {rr:.2f}; the {env_label} path requires at least {MT5_MIN_REWARD_RISK:.1f}. No order was sent."
         if margin > free_margin * 0.8:
@@ -886,6 +955,9 @@ def _mt5_order_plan(msg):
     except (TypeError, ValueError, OverflowError, AttributeError, ZeroDivisionError):
         return None, "Live quote, account equity, broker sizing, or stop-risk estimate could not be verified; no order was sent."
 
+    quality, problem = _protected_entry(msg, account, info, tick, side, lots, price, sl, tp)
+    if problem:
+        return None, problem
     positions = mt5.positions_get()
     open_gate = validate_open_positions(positions, MT5_MAX_OPEN_POSITIONS)
     if not open_gate["ok"]:
@@ -897,12 +969,13 @@ def _mt5_order_plan(msg):
     if daily_net <= -daily_limit and not demo_daily_loss_override:
         return None, f"{env_label} daily-loss limit reached ({MT5_MAX_DAILY_LOSS_PCT:.1f}% of equity); no order was sent."
     return {
+        "quality": quality,
         "demo_daily_loss_override": demo_daily_loss_override,
         "symbol": symbol, "side": side, "requested_usd": requested_usd,
         "lots": lots, "raw_lots": raw_lots, "exposure": exposure,
         "price": price, "sl": norm_price(info, sl), "tp": norm_price(info, tp),
-        "risk_amount": buffered_risk, "risk_pct": risk_pct, "reward_amount": reward,
-        "rr": rr, "margin": margin, "currency": str(account.currency),
+        "risk_amount": quality["initial_risk"], "risk_pct": quality["risk_pct"], "reward_amount": quality["net_reward"],
+        "rr": quality["net_rr"], "margin": margin, "currency": str(account.currency),
         "equity": equity, "daily_net": daily_net, "daily_limit": daily_limit,
         "point": price_point, "trade_mode": trade_mode,
         "environment": environment, "demo": environment == "demo",
@@ -920,14 +993,14 @@ def handle_order_preview(msg):
         for key in list(_MT5_PREVIEWS):
             if now - _MT5_PREVIEWS[key]["created"] > 30:
                 _MT5_PREVIEWS.pop(key, None)
-        _MT5_PREVIEWS[preview_id] = {"created": now, "plan": plan}
+        _MT5_PREVIEWS[preview_id] = {"created": now, "plan": plan, "signal_context": msg.get("signal_context")}
     return {"type": "order_preview", "preview_id": preview_id,
             **{key: plan[key] for key in ("symbol", "side", "requested_usd", "lots", "exposure", "price", "sl", "tp", "risk_amount", "risk_pct", "reward_amount", "rr", "margin", "currency", "equity", "environment", "demo", "demo_daily_loss_override")},
             "max_open_positions": MT5_MAX_OPEN_POSITIONS,
             "max_risk_pct": MT5_MAX_RISK_PCT,
             "max_daily_loss_pct": MT5_MAX_DAILY_LOSS_PCT,
             "min_reward_risk": MT5_MIN_REWARD_RISK,
-            "manual_only": True}
+            "quality": plan["quality"], "manual_only": True}
 
 
 def _mt5_direct_order_plan(msg):
@@ -1054,6 +1127,9 @@ def _mt5_direct_order_plan(msg):
     except (TypeError, ValueError, OverflowError, AttributeError, ZeroDivisionError):
         return None, "Live quote, account equity, or broker margin/sizing could not be verified; no order was sent."
 
+    quality, problem = _protected_entry(msg, account, info, tick, side, lots, price, sl, tp)
+    if problem:
+        return None, problem
     positions = mt5.positions_get()
     open_gate = validate_open_positions(positions, MT5_DIRECT_MAX_OPEN_POSITIONS)
     if not open_gate["ok"]:
@@ -1065,12 +1141,13 @@ def _mt5_direct_order_plan(msg):
     if daily_net <= -daily_limit and not demo_daily_loss_override:
         return None, f"{env_label} daily-loss limit reached ({MT5_DIRECT_MAX_DAILY_LOSS_PCT:.1f}% of equity); no order was sent."
     return {
+        "quality": quality,
         "demo_daily_loss_override": demo_daily_loss_override,
         "symbol": symbol, "side": side, "requested_usd": requested_usd,
         "lots": lots, "exposure": exposure, "price": price,
         "sl": norm_price(info, sl) if sl > 0 else 0.0,
         "tp": norm_price(info, tp) if tp > 0 else 0.0,
-        "risk_amount": buffered_risk, "risk_pct": risk_pct, "rr": rr,
+        "risk_amount": quality["initial_risk"], "risk_pct": quality["risk_pct"], "rr": quality["net_rr"],
         "margin": margin, "currency": str(account.currency),
         "equity": equity, "point": price_point, "trade_mode": trade_mode,
         "environment": environment, "demo": environment == "demo",
@@ -1106,7 +1183,9 @@ def handle_order(msg):
                 preview = _MT5_PREVIEWS.pop(preview_id, None)
             if not preview or time.time() - preview["created"] > 30:
                 return {**err("Order preview expired; review a fresh quote and confirm again. No order was sent.")}
-            request_msg = {key: msg.get(key) for key in ("symbol", "side", "volume", "sl", "tp", "environment", "lots", "strict_min_volume", "demo_daily_loss_override")}
+            if msg.get("signal_context") != preview["signal_context"]:
+                return {**err("Signal context changed since preview; review again. No order sent.")}
+            request_msg = {key: msg.get(key) for key in ("symbol", "side", "volume", "sl", "tp", "environment", "lots", "strict_min_volume", "demo_daily_loss_override", "signal_context")}
             plan, problem = _mt5_order_plan(request_msg)
             if problem:
                 return {**err(problem)}
@@ -1134,6 +1213,9 @@ def handle_order(msg):
             send_price = float(tick.ask if plan["side"] == "BUY" else tick.bid)
             if not math.isfinite(send_price) or send_price <= 0 or abs(send_price - plan["price"]) > float(info.point) * 20:
                 return {**err(f"{env_label} quote moved beyond the confirmation tolerance; preview and confirm again. No order was sent.")}
+            quality, quality_problem = _protected_entry(msg, account, info, tick, plan["side"], plan["lots"], send_price, plan["sl"], plan["tp"])
+            if quality_problem:
+                return {**err(quality_problem)}
             order_type = mt5.ORDER_TYPE_BUY if plan["side"] == "BUY" else mt5.ORDER_TYPE_SELL
             actual_margin = mt5.order_calc_margin(order_type, plan["symbol"], plan["lots"], send_price)
             if actual_margin is None or not math.isfinite(float(actual_margin)):
@@ -1187,7 +1269,7 @@ def handle_order(msg):
         elif result.retcode == getattr(mt5, "TRADE_RETCODE_DONE", -1):
             exec_px = float(getattr(result, "price", send_price) or send_price)
             log.info("%s fill: %s %s %.2f lots @ %s ticket=%s", env_label, plan["side"], plan["symbol"], plan["lots"], exec_px, result.order)
-            reply = {"type": "filled", "ticket": result.order, "deal": getattr(result, "deal", None), "price": exec_px,
+            reply = {"type": "filled", "quality": quality, "journal_account_key": _journal_account_key(), "sl": plan["sl"], "tp": plan["tp"], "ticket": result.order, "deal": getattr(result, "deal", None), "entry_deal_id": str(getattr(result, "deal", "") or ""), "price": exec_px,
                      "requested_price": send_price, "slippage": round(exec_px - send_price, 6),
                      "execution_ts": int(time.time()), "margin": round(float(actual_margin), 2),
                      "broker_comment": str(getattr(result, "comment", "") or ""),
@@ -1356,7 +1438,7 @@ def handle_positions(_msg):
         fee = net["fee"] if net else None
         out.append(
             {
-                "ticket": p.ticket,
+                "ticket": p.ticket, "position_key": str(p.ticket),
                 "symbol": p.symbol,
                 "side": "BUY" if p.type == mt5.POSITION_TYPE_BUY else "SELL",
                 "volume": p.volume,
@@ -1453,6 +1535,7 @@ def handle_place_pending(msg):
         tick = mt5.symbol_info_tick(symbol)
         if info is None or tick is None:
             return {**err("Symbol specifications or live tick unavailable; no pending order was sent.")}
+        pending_sent = False
         try:
             entry_price = float(msg.get("entry_price"))
             raw_sl = msg.get("sl")
@@ -1502,6 +1585,14 @@ def handle_place_pending(msg):
                 lots = usd_to_lots(info, entry_price, req_usd)
             if lots <= 0:
                 raise ValueError
+            quality, problem = _protected_entry(msg, account, info, tick, "BUY" if is_buy else "SELL", lots, entry_price, norm_price(info, sl), norm_price(info, tp))
+            if problem:
+                return {**err(problem)}
+            if not int(getattr(info, "expiration_mode", 0) or 0) & 4:
+                return {**err("Broker does not verify specified-time expiry for this symbol; protected pending entry is blocked.")}
+            expiration = int(min(time.time()+300, float(msg["signal_context"]["expires_at"]) if msg.get("signal_context") else time.time()+300))
+            if expiration <= time.time()+5:
+                return {**err("Signal expires too soon for a pending order. No order sent.")}
             req = {
                 "action": getattr(mt5, "TRADE_ACTION_PENDING", 5),
                 "symbol": symbol,
@@ -1512,16 +1603,27 @@ def handle_place_pending(msg):
                 "tp": norm_price(info, tp) if tp > 0 else 0.0,
                 "magic": MAGIC,
                 "comment": "AURUM-PEND-" + env_label + "-" + intent_id[:6],
-                "type_time": getattr(mt5, "ORDER_TIME_GTC", 0),
+                "type_time": getattr(mt5, "ORDER_TIME_SPECIFIED", 2), "expiration": expiration,
                 "type_filling": fillings_for(info)[0],
             }
+            pending_sent = True
             result = mt5.order_send(req)
-        except Exception as exc:
-            return {**err(f"Pending order validation/send failed: {exc}")}
+        except Exception:
+            if pending_sent:
+                _MT5_ORDER_UNCERTAIN = True
+                reply = {**err("Pending order outcome is uncertain. Inspect MT5 orders/positions/history; no retry was made. New entries are halted until bridge restart after reconciliation.")}
+                _MT5_ORDER_REPLIES[intent_id] = reply
+                return reply
+            return {**err("Pending order validation failed; no order sent.")}
+        if result is None or getattr(result, "retcode", None) == getattr(mt5, "TRADE_RETCODE_DONE_PARTIAL", 10010):
+            _MT5_ORDER_UNCERTAIN = True
+            reply = {**err("Pending order outcome is uncertain or partial. Inspect MT5; no retry was made.")}
+            _MT5_ORDER_REPLIES[intent_id] = reply
+            return reply
         placed_codes = tuple(c for c in (getattr(mt5, "TRADE_RETCODE_DONE", 10009), getattr(mt5, "TRADE_RETCODE_PLACED", 10008)) if c is not None)
         if result is not None and getattr(result, "retcode", None) in placed_codes:
             reply = {
-                "type": "pending_placed",
+                "type": "pending_placed", "expires_at": expiration,
                 "ticket": int(getattr(result, "order", 0) or 0),
                 "symbol": symbol,
                 "order_type": order_kind,
@@ -1570,6 +1672,11 @@ def handle_cancel_pending(msg):
         return {**err(f"Pending order #{ticket} cancel failed (retcode={getattr(result, 'retcode', None)}): {getattr(result, 'comment', '')}.")}
 
 
+def _journal_account_key():
+    import hashlib
+    return hashlib.sha256((str(_LOCKED_LOGIN)+"|"+str(_LOCKED_SERVER)+"|"+_BRIDGE_TOKEN).encode()).hexdigest()[:32]
+
+
 def handle_deals_history(msg):
     """Return broker-confirmed MT5 execution deals (including commission, swap, fee, net profit)."""
     identity_error = _locked_identity_error()
@@ -1592,7 +1699,8 @@ def handle_deals_history(msg):
     for d in all_deals:
         pos_id = int(getattr(d, "position_id", 0) or 0)
         if pos_id > 0 and getattr(d, "entry", 1) == 0:
-            acc = entry_costs_by_pos.setdefault(pos_id, {"commission": 0.0, "swap": 0.0, "fee": 0.0})
+            acc = entry_costs_by_pos.setdefault(pos_id, {"commission": 0.0, "swap": 0.0, "fee": 0.0, "volume": 0.0})
+            acc["volume"] += float(getattr(d, "volume", 0.0) or 0.0)
             acc["commission"] += float(getattr(d, "commission", 0.0) or 0.0)
             acc["swap"] += float(getattr(d, "swap", 0.0) or 0.0)
             acc["fee"] += float(getattr(d, "fee", 0.0) or 0.0)
@@ -1609,11 +1717,13 @@ def handle_deals_history(msg):
         swap = float(getattr(d, "swap", 0.0) or 0.0)
         fee = float(getattr(d, "fee", 0.0) or 0.0)
         entry_acc = entry_costs_by_pos.get(pos_id) if (pos_id > 0 and entry_flag != 0) else None
-        total_comm = comm + (entry_acc["commission"] if entry_acc else 0.0)
-        total_swap = swap + (entry_acc["swap"] if entry_acc else 0.0)
-        total_fee = fee + (entry_acc["fee"] if entry_acc else 0.0)
+        share = min(1.0, float(getattr(d, "volume", 0.0) or 0.0)/entry_acc["volume"]) if entry_acc and entry_acc["volume"] > 0 else 0.0
+        total_comm = comm + (entry_acc["commission"]*share if entry_acc else 0.0)
+        total_swap = swap + (entry_acc["swap"]*share if entry_acc else 0.0)
+        total_fee = fee + (entry_acc["fee"]*share if entry_acc else 0.0)
         out.append({
             "deal": int(getattr(d, "ticket", 0) or 0),
+            "deal_id": str(getattr(d, "ticket", "") or ""), "position_key": str(pos_id),
             "order": int(getattr(d, "order", 0) or 0),
             "position_id": pos_id,
             "symbol": sym,
@@ -1622,6 +1732,7 @@ def handle_deals_history(msg):
             "volume": float(getattr(d, "volume", 0.0) or 0.0),
             "price": float(getattr(d, "price", 0.0) or 0.0),
             "profit": gross,
+            "raw_commission": comm, "raw_swap": swap, "raw_fee": fee,
             "commission": total_comm,
             "swap": total_swap,
             "fee": total_fee,
@@ -1632,7 +1743,7 @@ def handle_deals_history(msg):
             "reason": str(getattr(d, "reason", "") or ""),
         })
     out.reverse()
-    return {"type": "deals_history", "deals": out, "days": days, "ts": int(time.time())}
+    return {"type": "deals_history", "deals": out, "journal_account_key": _journal_account_key(), "truncated": len(all_deals) > 300, "days": days, "ts": int(time.time())}
 
 
 def handle_quote(msg):
