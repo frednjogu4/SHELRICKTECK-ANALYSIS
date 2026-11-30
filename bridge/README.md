@@ -117,3 +117,24 @@ plaintext AI key copies in localStorage are removed, not migrated elsewhere.
 
 Full audit, acceptance blockers and test evidence: `docs/PLATFORM_AUDIT.md` in
 the repository. Automated test success does not verify a Windows MT5 connection.
+
+## Read-only permission diagnosis (no trading required)
+
+A warning about **MT5 terminal trading permission** refers to the terminal's
+Algo Trading/programmatic flag, not the application's automation toggle.
+The Automation → Exness / MT5 broker card now shows terminal permission,
+external Python API restriction, account trading/programmatic permissions,
+broker connectivity, bound identity and observation freshness independently.
+Missing evidence is UNKNOWN; cached/busy/failed evidence is not a current pass.
+Use **Refresh permissions only** on an existing authenticated connection; that
+button does not login, initialize MT5, change settings, or submit/retry an order.
+It sends no bridge request while disconnected.
+
+For owner-only verification with **all bridge execution disabled**, stop the
+existing bridge first, start `START_MT5_AUTH_TEST.bat`, and authenticate explicitly
+on your own PC if required. `verify_mt5_auth.py` prints allowlisted permission
+fields after its existing consent/hidden-password procedure. Never share your
+password or bridge token. Inspect local MT5 settings and broker/account access;
+do not enable permissions simply to clear a warning. Terminal permission ON is
+not authorization to trade and never enables application automation. Full
+findings and limitations: `docs/MT5_PERMISSION_DIAGNOSTIC.md` in the repository.

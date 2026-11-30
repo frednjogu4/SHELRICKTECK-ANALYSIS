@@ -504,3 +504,6 @@ export async function diagnoseBridge(url, token, creds) {
   }
   return steps;
 }
+
+/** Read-only: uses the existing authenticated transport; no login or order retry. */
+export function bridgeDiagnostics() { return frame({ type: 'diagnostics' }); }

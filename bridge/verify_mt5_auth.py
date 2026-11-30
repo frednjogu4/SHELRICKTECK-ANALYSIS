@@ -54,6 +54,14 @@ def verify():
         'package_version', 'terminal_path_configured', 'configured_terminal_exists',
         'terminal_initialized', 'terminal_connected', 'status', 'step', 'last_error_code',
         'environment', 'last_success', 'auth_test_mode', 'execution_enabled')}
+    # Nested evidence is projected to primitive allowlisted fields, never raw replies.
+    permissions = result.get('diagnostics', {}).get('permissions', {})
+    report['permissions'] = {key: permissions.get(key) for key in (
+        'schema', 'observed_at', 'age_seconds', 'freshness', 'status',
+        'terminal_connected', 'identity_verified', 'terminal_trade_allowed',
+        'terminal_tradeapi_disabled', 'account_trade_allowed', 'account_trade_expert',
+        'app_automated_entries', 'app_automatic_position_management', 'entry_authorized')
+        if isinstance(permissions.get(key), (str, int, float, bool, type(None)))}
     report['read_only'] = result.get('read_only') if success else None
     print(('PASS' if success else 'FAIL') + ': owner-local authentication ' + ('verified' if success else 'not verified'))
     print(json.dumps(report, indent=2))

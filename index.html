@@ -2255,6 +2255,11 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
               <div><h3>Exness / MT5 bridge</h3><div class="sub">Local bridge &middot; run next to MT5</div></div>
             </div>
             <div class="status-line" id="mt5Status"><span class="dot off"></span> Not connected</div>
+            <details open><summary>Read-only MT5 permission diagnostics</summary>
+              <pre id="mt5PermissionStatus" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px">UNKNOWN — connect explicitly to obtain local MT5 evidence. Terminal permission is separate from app automation.</pre>
+              <button class="btn ghost sm" id="mt5PermissionRefresh" type="button">Refresh permissions only (no login / orders)</button>
+              <p class="hint">If restricted, inspect MT5 locally: broker connection, Algo Trading and Tools → Options → Expert Advisors → external Python API restriction; account trade_allowed / trade_expert may reflect investor access or broker policy. Do not change settings just to clear a warning. This diagnostic never changes them.</p>
+            </details>
             <label class="field" style="margin:0"><span>Bridge URL</span><input class="input" id="mt5Url" placeholder="ws://127.0.0.1:8787" title="From a phone/tablet: use the PC address the bridge window prints, e.g. ws://192.168.1.10:8787">
               <div class="hint">If it says unreachable: (1) is the black bridge window open with "listening"? (2) the cloud page may be blocked from reaching your PC — the guaranteed path is the bridge's own app: <a id="openLocalMode" href="http://127.0.0.1:8788/app" target="_blank" rel="noopener" style="color:var(--brand);font-weight:700">Open the local trading app (Exness works there) ↗</a>. To allow the cloud page instead: padlock → Site settings → Insecure content → Allow, and allow Local-network access, then reload.</div></label>
             <label class="field" style="margin:0"><span>Account mode</span><select class="input" id="mt5AccountMode" data-mt5-account-mode required><option value="">Select REAL or DEMO</option><option value="real">REAL</option><option value="demo">DEMO</option></select></label>

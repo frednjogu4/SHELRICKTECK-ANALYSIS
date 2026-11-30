@@ -11,6 +11,7 @@ import { INSTRUMENTS, INSTRUMENT_MAP, WATCHLIST_DEFAULTS, DERIV_CODE_MAP } from 
 import { createSignalTracker, describeLive, liveConfidence } from './signalrun.js';
 import { validateTradePlan, hasCompleteTradePlan } from './bestpick.js';
 import * as bridgeMod from './bridge.js';
+import { formatMt5Permissions } from './mt5permissions.js';
 import { readMt5Identity, saveMt5Identity, forgetMt5Identity } from './mt5identity.js';
 import { marketStatus, typicalActiveWindow, MARKET_HOURS_NOTE } from '../server/lib/markethours.js';
 import * as feed from './marketdata.js';
@@ -834,10 +835,12 @@ async function connectMt5(url,login,password,server,token){
   ['exnessPass','mt5Pass'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
   const result=$('#mt5AuthResult');
   if(result)result.textContent=account.diagnostics?.auth_test_mode?'MT5 account authenticated successfully. AUTH TEST MODE: all bridge execution disabled.':account.readOnly
-    ?'Account authenticated; read-only/broker trading permission disabled. Investor credentials are one possible cause.'
+    ?'Account authenticated; one or more MT5 permission flags are restricted or unverified. See read-only permission diagnostics.'
     :'MT5 account authenticated successfully. '+String(account.environment||'').toUpperCase();
   const last=$('#mt5LastSuccess');if(last)last.textContent='Last successful connection: '+new Date().toLocaleString();
   const diagnostics=$('#mt5AuthDiagnostics');if(diagnostics)diagnostics.textContent=JSON.stringify(account.diagnostics||{},null,2);
+  mt5PermissionReport=account.diagnostics?.permissions||null;
+  mt5PermissionRefreshFailed=false;
   mt5SnapshotEpoch++;
   state.broker={type:'mt5',account};
   mt5DealsHistoryCache=[];executionJournalRows=[];
@@ -849,7 +852,7 @@ async function connectMt5(url,login,password,server,token){
       exposure, so P/L is identical at any leverage — leverage only changes
       how much margin is locked. Show the real numbers where you connect. */
     const lv=account&&account.leverage;
-    if(lv&&!account.readOnly&&!account.diagnostics?.auth_test_mode)toast(account?.environment==='demo'?'Exness DEMO account verified':account?.environment==='real'?'Exness REAL account verified':'Exness account mode unverified','MT5 reports leverage 1:'+lv+'; leverage never multiplies your P/L in this app. Manual live ('+(account?.environment==='demo'?'DEMO':'REAL')+') 1-click order execution and in-app position closing are active on this local bridge. Automated Sniper entries remain disabled.','ok');
+    if(lv&&!account.readOnly&&!account.diagnostics?.auth_test_mode)toast(account?.environment==='demo'?'Exness DEMO account verified':account?.environment==='real'?'Exness REAL account verified':'Exness account mode unverified','MT5 reports leverage 1:'+lv+'; leverage never multiplies your P/L in this app. Authentication and permission flags do not authorize an order. Fresh risk checks and explicit per-order confirmation remain required. App automated entries and automatic position management remain disabled.','ok');
   }
   state.balance=account.balance!=null?Number(account.balance):null;
   state.connections.mt5=true; save();
@@ -859,6 +862,32 @@ async function connectMt5(url,login,password,server,token){
 }
 
 let mt5SyncBusy=false, mt5SnapshotEpoch=0;
+let mt5PermissionReport=null, mt5PermissionRefreshFailed=false, mt5PermissionBusy=false;
+function paintMt5Permissions(){
+  const node=$('#mt5PermissionStatus');
+  if(node)node.textContent=formatMt5Permissions(mt5PermissionReport,{
+    connected:state.broker?.type==='mt5'&&bridge.bridgeStatus().status==='connected',
+    refreshFailed:mt5PermissionRefreshFailed
+  });
+}
+async function refreshMt5Permissions(){
+  if(mt5PermissionBusy)return;
+  if(state.broker?.type!=='mt5'||bridge.bridgeStatus().status!=='connected'){paintMt5Permissions();return;}
+  const epoch=mt5SnapshotEpoch;
+  mt5PermissionBusy=true;
+  try{
+    const reply=await bridge.bridgeDiagnostics();
+    if(epoch!==mt5SnapshotEpoch)return;
+    if(reply?.type!=='diagnostics')throw new Error('Permission diagnostic unavailable');
+    mt5PermissionReport=reply.diagnostics?.permissions||null;
+    mt5PermissionRefreshFailed=false;
+  }catch(_error){if(epoch===mt5SnapshotEpoch)mt5PermissionRefreshFailed=true;}
+  finally{mt5PermissionBusy=false;paintMt5Permissions();}
+}
+const mt5PermissionRefresh=$('#mt5PermissionRefresh');
+if(mt5PermissionRefresh)mt5PermissionRefresh.onclick=()=>void refreshMt5Permissions();
+setInterval(paintMt5Permissions,1000);
+paintMt5Permissions();
 async function refreshMt5Snapshot(showToast=false){
   if(state.broker?.type!=='mt5'||mt5SyncBusy)return false;
   const epoch=mt5SnapshotEpoch;
@@ -883,6 +912,7 @@ async function refreshMt5Snapshot(showToast=false){
     if(typeof updateAccountTopBar==='function')updateAccountTopBar();
     updateSessionInfo(); updateKpis(); updatePortfolioLive();
     refreshMt5SizePlan();
+    void refreshMt5Permissions();
     if(state.view==='overview')renderOverview();
     if(state.view==='positions' && typeof renderUnifiedOpenPositions==='function')renderUnifiedOpenPositions();
     if(showToast)toast('MT5 refreshed',(state.mt5LivePositions||[]).length+' live position(s) · balance/equity from the connected terminal.','ok');
@@ -1031,7 +1061,7 @@ $('#exnessForm').onsubmit=async e=>{
     const connectedAccount=await connectMt5(($('#mt5Url')||{}).value||bridge.localBridgeWs(),login,password,server,($('#mt5Token')||{}).value||'');
     err.style.display='none';
     showApp('Exness','mt5');
-    if(!connectedAccount.readOnly&&!connectedAccount.diagnostics?.auth_test_mode)notify(connectedAccount?.environment==='demo'?'Exness DEMO account verified':connectedAccount?.environment==='real'?'Exness REAL account verified':'Exness account mode unverified',connectedAccount?.environment==='demo'?'Manual DEMO 1-click live order execution and in-app position closing are active on this local bridge.':connectedAccount?.environment==='real'?'Manual REAL 1-click live order execution and in-app position closing are active on this local bridge. Automated Sniper entries remain disabled.':'MT5 did not verify REAL or DEMO mode; app order entry remains blocked.','ok');
+    if(!connectedAccount.readOnly&&!connectedAccount.diagnostics?.auth_test_mode)notify(connectedAccount?.environment==='demo'?'Exness DEMO account verified':connectedAccount?.environment==='real'?'Exness REAL account verified':'Exness account mode unverified','Account authenticated. Permission flags are not execution authorization; fresh risk checks and explicit per-order confirmation remain required. App automation remains disabled.','ok');
   }catch(ex){
     const m=String(ex.message||ex);
     const result=$('#mt5AuthResult');if(result)result.textContent=m;

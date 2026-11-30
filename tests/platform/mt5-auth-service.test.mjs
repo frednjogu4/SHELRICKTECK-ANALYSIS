@@ -84,3 +84,17 @@ test('diagnostics cannot transmit credentials to a public or lookalike private h
     assert.equal(sent.length,0);assert.equal(http.length,0);
   },()=>logged);
 });
+
+test('permission refresh sends diagnostics only on the existing authenticated transport',async()=>{
+  await harness(async(b,sent,http)=>{
+    await b.connectBridge('ws://127.0.0.1:8788',creds);
+    sent.length=0;
+    const result=await b.bridgeDiagnostics();
+    assert.equal(result.type,'diagnostics');
+    assert.equal(sent.length,1);
+    assert.equal(sent[0].type,'diagnostics');
+    assert.equal(sent[0].password,undefined);
+    assert.equal(sent[0].login,undefined);
+    assert.equal(http.length,0);
+  },m=>m.type==='auth'?{type:'auth_ok'}:m.type==='diagnostics'?{type:'diagnostics',diagnostics:{permissions:{freshness:'CURRENT'}}}:logged);
+});

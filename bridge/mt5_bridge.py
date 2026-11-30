@@ -43,6 +43,7 @@ import sys
 import threading
 import time
 
+from permissionstatus import permission_snapshot, permission_report
 from risklimits import validate_open_positions
 from marketmeta import market_category
 from localapiauth import api_proxy_authorized, local_request_allowed
@@ -90,6 +91,8 @@ _AUTH_REQUEST_LOCK = threading.Lock()
 _AUTH_LAST = {"status": "not_authenticated", "step": None, "last_error_code": None, "last_success": None}
 _MT5_LOGIN_TIMEOUT_MS = 10000
 _AUTH_SNAPSHOT = {"terminal": None, "account": None}
+_PERMISSION_SNAPSHOT = {}
+_PERMISSION_REFRESH_STATE = "UNKNOWN"
 
 try:
     import MetaTrader5 as mt5
@@ -338,35 +341,75 @@ def _bound_to_another_account(login, server):
         return _LOCKED_LOGIN is not None and (_LOCKED_LOGIN != login or (_LOCKED_SERVER or "").casefold() != server.casefold())
 
 
-def _auth_diagnostics():
+def _auth_diagnostics(refresh_state=None):
     """Allowlisted primitives only; no credentials, full paths or raw connector exceptions."""
-    terminal = _AUTH_SNAPSHOT.get("terminal")
     ai = _AUTH_SNAPSHOT.get("account")
     path = globals().get("_CONFIGURED_MT5_PATH", "")
+    permissions = _permission_diagnostics(refresh_state)
+    current = permissions["freshness"] == "CURRENT"
     return {
         **_AUTH_LAST,
         "package_available": True,
         "package_version": str(getattr(mt5, "__version__", "unknown")),
         "terminal_path_configured": bool(path),
         "configured_terminal_exists": os.path.isfile(path) if path else None,
-        "terminal_initialized": terminal is not None,
-        "terminal_connected": bool(getattr(terminal, "connected", False)) if terminal else None,
-        "account_available": ai is not None,
+        "terminal_initialized": permissions["terminal_available"] if current else None,
+        "terminal_connected": permissions["terminal_connected"] if current else None,
+        "account_available": permissions["account_available"] if current else None,
         "environment": _account_environment(getattr(ai, "trade_mode", None)) if ai else None,
         "server": _LOCKED_SERVER,
         "auth_test_mode": MT5_AUTH_TEST_MODE,
         "execution_enabled": MT5_MANUAL_ORDER_EXECUTION_ENABLED and MT5_MANUAL_CLOSE_ENABLED,
+        "execution_enabled_meaning": "Bridge capability only, not permission or authorization",
+        "permissions": permissions,
     }
 
 
+def _permission_diagnostics(refresh_state=None):
+    return permission_report(_PERMISSION_SNAPSHOT, now=time.time(),
+                             refresh_state=refresh_state or _PERMISSION_REFRESH_STATE,
+                             automation_locked=AUTOMATION_REPAIR_LOCK)
+
+
+def _record_permission_snapshot(terminal, account):
+    global _PERMISSION_SNAPSHOT, _PERMISSION_REFRESH_STATE
+    # Compare identity without returning or storing raw identifiers in this report.
+    verified = bool(account is not None and _LOCKED_LOGIN is not None
+                    and getattr(account, "login", None) == _LOCKED_LOGIN
+                    and str(getattr(account, "server", "")).casefold() == str(_LOCKED_SERVER).casefold()
+                    and "exness" in str(getattr(account, "company", "")).casefold())
+    _PERMISSION_SNAPSHOT = permission_snapshot(terminal, account, observed_at=time.time(),
+                                               identity_verified=verified)
+    _PERMISSION_REFRESH_STATE = "CURRENT"
+
+
 def handle_diagnostics(_msg):
-    if not _AUTH_REQUEST_LOCK.locked() and not _ATTACH_LOCK.locked():
-        _AUTH_SNAPSHOT["terminal"] = mt5.terminal_info()
-        _AUTH_SNAPSHOT["account"] = mt5.account_info() if _AUTH_SNAPSHOT["terminal"] else None
-    return {"type": "diagnostics", "diagnostics": _auth_diagnostics()}
+    global _PERMISSION_REFRESH_STATE
+    # Nonblocking acquisition prevents check-then-read races with login/attach.
+    # Never initialize, login, change settings, or replay an execution request here.
+    if not _AUTH_REQUEST_LOCK.acquire(blocking=False):
+        return {"type": "diagnostics", "diagnostics": _auth_diagnostics(refresh_state="BUSY")}
+    try:
+        if not _ATTACH_LOCK.acquire(blocking=False):
+            _PERMISSION_REFRESH_STATE = "BUSY"
+        else:
+            try:
+                terminal = mt5.terminal_info()
+                account = mt5.account_info() if terminal is not None else None
+                _AUTH_SNAPSHOT.update(terminal=terminal, account=account)
+                _record_permission_snapshot(terminal, account)
+            except Exception:
+                # Raw connector exceptions can include credentials or paths.
+                _PERMISSION_REFRESH_STATE = "REFRESH_FAILED"
+            finally:
+                _ATTACH_LOCK.release()
+        return {"type": "diagnostics", "diagnostics": _auth_diagnostics()}
+    finally:
+        _AUTH_REQUEST_LOCK.release()
 
 
 def handle_login(msg):
+    global _PERMISSION_SNAPSHOT, _PERMISSION_REFRESH_STATE
     # HTTP threads and both WS listeners must never race a terminal account switch.
     if not _AUTH_REQUEST_LOCK.acquire(blocking=False):
         return {**err(_attach_busy_message() or "An MT5 authentication request is already in progress; wait before reconnecting."),
@@ -374,6 +417,8 @@ def handle_login(msg):
     try:
         try:
             _AUTH_SNAPSHOT.update(terminal=None, account=None)
+            _PERMISSION_SNAPSHOT = {}
+            _PERMISSION_REFRESH_STATE = "UNKNOWN"
             reply = _handle_login(msg)
             if reply.get("type") == "error" and "step" not in reply:
                 failure = _ATTACH_FAILURE or {}
@@ -391,6 +436,11 @@ def handle_login(msg):
                           last_error_code=reply.get("mt5_code", reply.get("code")))
         if reply.get("type") == "logged":
             _AUTH_LAST["last_success"] = int(time.time())
+            _record_permission_snapshot(_AUTH_SNAPSHOT.get("terminal"), _AUTH_SNAPSHOT.get("account"))
+            reply["account_trade_allowed"] = _permission_diagnostics()["account_trade_allowed"]
+            flags_on = _permission_diagnostics()["status"] == "FLAGS_ON_NOT_AUTHORIZATION"
+            reply["read_only"] = not flags_on
+            reply["trade_allowed"] = flags_on
         reply["diagnostics"] = _auth_diagnostics()
         return reply
     finally:
@@ -742,7 +792,7 @@ def _mt5_manual_account_gate(expected_environment=None):
     if not bool(getattr(terminal, "connected", False)):
         return None, "MT5 is not connected to Exness; no order was sent."
     if not bool(getattr(terminal, "trade_allowed", False)):
-        return None, "MT5 terminal trading permission is off. Enable it only if you intend to place this manually confirmed order; app automation remains disabled. No order was sent."
+        return None, "MT5 terminal trading permission is off or unavailable. This terminal Algo Trading/programmatic flag is separate from application automation; app automation remains disabled. Refresh permission diagnostics and review MT5 locally; no setting was changed and no manually confirmed order was sent."
     try:
         equity = float(account.equity)
         free_margin = float(account.margin_free)

@@ -188,5 +188,120 @@ class AuthenticationTests(unittest.TestCase):
         self.assertFalse(b.MT5_MANUAL_CLOSE_ENABLED)
 
 
+
+
+class PermissionDiagnosticsTests(unittest.TestCase):
+    tearDown = AuthenticationTests.tearDown
+    # Inherit the established mock-only connector fixture and no-order teardown.
+    def setUp(self):
+        AuthenticationTests.setUp(self)
+        self.terminal.tradeapi_disabled = False
+        self.account.trade_expert = True
+        self.bridge._LOCKED_LOGIN = self.account.login
+        self.bridge._LOCKED_SERVER = self.account.server
+
+    def diagnostic(self):
+        result = self.bridge.handle_diagnostics({})['diagnostics']
+        self.mt5.login.assert_not_called()
+        self.mt5.initialize.assert_not_called()
+        self.mt5.shutdown.assert_not_called()
+        return result['permissions']
+
+    def test_permission_flags_on_are_not_authorization(self):
+        before = (vars(self.account).copy(), vars(self.terminal).copy())
+        report = self.diagnostic()
+        self.assertEqual(report['status'], 'FLAGS_ON_NOT_AUTHORIZATION')
+        self.assertEqual(report['freshness'], 'CURRENT')
+        self.assertFalse(report['entry_authorized'])
+        self.assertTrue(report['diagnostic_only'])
+        self.assertEqual(report['app_automated_entries'], 'DISABLED_DURING_REPAIR')
+        self.assertEqual(report['app_automatic_position_management'], 'DISABLED_DURING_REPAIR')
+        self.assertEqual(before, (vars(self.account), vars(self.terminal)))
+
+    def test_each_independent_restriction_is_explained(self):
+        cases = [(self.terminal, 'trade_allowed', False, 'TERMINAL_TRADE_PERMISSION_OFF'),
+                 (self.terminal, 'tradeapi_disabled', True, 'PYTHON_API_DISABLED'),
+                 (self.account, 'trade_allowed', False, 'ACCOUNT_TRADE_RESTRICTED'),
+                 (self.account, 'trade_expert', False, 'ACCOUNT_PROGRAMMATIC_RESTRICTED'),
+                 (self.terminal, 'connected', False, 'BROKER_DISCONNECTED')]
+        for obj, name, value, code in cases:
+            with self.subTest(code=code):
+                previous = getattr(obj, name)
+                setattr(obj, name, value)
+                report = self.diagnostic()
+                self.assertEqual(report['blockers'], [code])
+                self.assertEqual(report['status'], 'BLOCKED')
+                self.assertFalse(report['entry_authorized'])
+                setattr(obj, name, previous)
+
+    def test_missing_optional_fields_stay_unknown(self):
+        del self.terminal.tradeapi_disabled
+        del self.account.trade_expert
+        report = self.diagnostic()
+        self.assertIsNone(report['terminal_tradeapi_disabled'])
+        self.assertIsNone(report['account_trade_expert'])
+        self.assertEqual(report['status'], 'UNKNOWN')
+
+    def test_no_terminal_or_account_never_looks_ready(self):
+        self.mt5.terminal_info.return_value = None
+        report = self.diagnostic()
+        self.assertFalse(report['terminal_available'])
+        self.assertIsNone(report['terminal_connected'])
+        self.assertNotEqual(report['status'], 'FLAGS_ON_NOT_AUTHORIZATION')
+        self.mt5.account_info.assert_not_called()
+
+    def test_old_snapshot_is_stale_not_current_permission(self):
+        with patch.object(self.bridge.time, 'time', return_value=1000):
+            self.diagnostic()
+        with patch.object(self.bridge.time, 'time', return_value=1046):
+            report = self.bridge._auth_diagnostics()
+        self.assertEqual(report['permissions']['freshness'], 'STALE')
+        self.assertEqual(report['permissions']['status'], 'UNKNOWN')
+        self.assertIsNone(report['terminal_connected'])
+        self.assertTrue(all(c['status'] == 'UNKNOWN' for c in report['permissions']['checks']))
+
+    def test_busy_login_and_attach_never_read_cached_flags_as_current(self):
+        self.diagnostic()
+        for lock in (self.bridge._AUTH_REQUEST_LOCK, self.bridge._ATTACH_LOCK):
+            self.mt5.terminal_info.reset_mock()
+            with lock:
+                report = self.diagnostic()
+            self.assertEqual(report['freshness'], 'BUSY')
+            self.assertEqual(report['status'], 'UNKNOWN')
+            self.mt5.terminal_info.assert_not_called()
+        self.assertEqual(self.diagnostic()['freshness'], 'CURRENT')
+
+    def test_connector_exception_retains_timestamp_but_invalidates_permission(self):
+        original = self.diagnostic()
+        for method in (self.mt5.terminal_info, self.mt5.account_info):
+            method.side_effect = RuntimeError('SECRET password full-private-path')
+            result = self.bridge.handle_diagnostics({})
+            report = result['diagnostics']['permissions']
+            self.assertEqual(report['freshness'], 'REFRESH_FAILED')
+            self.assertEqual(report['observed_at'], original['observed_at'])
+            self.assertEqual(report['status'], 'UNKNOWN')
+            self.assertNotIn('SECRET', json.dumps(result))
+            self.assertIsNone(result['diagnostics']['terminal_connected'])
+            method.side_effect = None
+
+    def test_changed_account_identity_is_not_verified(self):
+        self.account.login += 1
+        report = self.diagnostic()
+        self.assertFalse(report['identity_verified'])
+        self.assertIn('IDENTITY_UNVERIFIED', report['blockers'])
+        self.assertNotIn(str(self.account.login), json.dumps(report))
+
+    def test_login_aggregate_permissions_include_terminal_and_api(self):
+        for attribute, value in [('trade_allowed', False), ('tradeapi_disabled', True)]:
+            old = getattr(self.terminal, attribute)
+            setattr(self.terminal, attribute, value)
+            result = self.bridge.handle_login(self.request)
+            self.assertEqual(result['type'], 'logged')
+            self.assertTrue(result['read_only'])
+            self.assertFalse(result['trade_allowed'])
+            self.assertTrue(result['account_trade_allowed'])
+            setattr(self.terminal, attribute, old)
+
+
 if __name__ == '__main__':
     unittest.main()
