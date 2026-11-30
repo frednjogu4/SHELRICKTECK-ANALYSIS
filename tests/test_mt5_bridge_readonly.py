@@ -64,7 +64,7 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         m.account_info = Mock(return_value=types.SimpleNamespace(
             login=43210, server="ExnessDemoServer", company="Exness (KE) Limited",
             currency="USD", trade_mode=0, equity=1000.0, balance=1000.0,
-            margin_free=1000.0, leverage=100
+            margin_free=1000.0, leverage=100, trade_allowed=True
         ))
         m.terminal_info = Mock(return_value=types.SimpleNamespace(connected=True, trade_allowed=True))
         m.symbol_info = Mock(return_value=types.SimpleNamespace(

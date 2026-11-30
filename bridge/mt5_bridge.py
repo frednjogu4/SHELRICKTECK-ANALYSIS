@@ -54,8 +54,9 @@ MAGIC = 234000  # our orders' magic number
 # and manual position closing. Automated Sniper/bot entries remain blocked.
 # The local bridge independently verifies the selected account mode, quote,
 # volume, equity, margin, daily loss and open positions before each send.
-MT5_MANUAL_ORDER_EXECUTION_ENABLED = True
-MT5_MANUAL_CLOSE_ENABLED = True
+MT5_AUTH_TEST_MODE = os.environ.get("AURUM_MT5_AUTH_TEST_MODE", "").strip() == "1"
+MT5_MANUAL_ORDER_EXECUTION_ENABLED = not MT5_AUTH_TEST_MODE
+MT5_MANUAL_CLOSE_ENABLED = not MT5_AUTH_TEST_MODE
 MT5_MAX_OPEN_POSITIONS = 1
 MT5_DIRECT_MAX_OPEN_POSITIONS = int(os.environ.get("AURUM_MT5_DIRECT_MAX_OPEN_POSITIONS", "10"))
 MT5_MAX_RISK_PCT = 0.5
@@ -72,6 +73,10 @@ _MT5_ORDER_UNCERTAIN = False  # ambiguous/partial MT5 outcome halts further app 
 _LOGIN_LOCK = threading.RLock()  # one account/server identity shared by PC + phone clients
 _LOCKED_LOGIN = None  # in-memory numeric login; never logged or returned
 _LOCKED_SERVER = None
+_AUTH_REQUEST_LOCK = threading.Lock()
+_AUTH_LAST = {"status": "not_authenticated", "step": None, "last_error_code": None, "last_success": None}
+_MT5_LOGIN_TIMEOUT_MS = 10000
+_AUTH_SNAPSHOT = {"terminal": None, "account": None}
 
 try:
     import MetaTrader5 as mt5
@@ -301,8 +306,8 @@ def _last_error():
 # failure (_ATTACH_FAILURE) and handle_login() reports that.
 #
 # The account. initialize() without an account attaches to the account
-# MetaTrader 5 is logged in to, and MetaTrader 5 answers "Authorization failed"
-# (-6) when it is logged in to none. initialize() also takes an account
+# MetaTrader 5 is logged in to. An attach can answer "Authorization failed"
+# (-6), for example when a saved terminal session cannot authorize. initialize() also takes an account
 # (login, password, server) and MetaTrader 5 then logs in to it as part of the
 # attach (MetaQuotes' documentation of initialize()). A login brings exactly
 # those three, so when the attach without an account is answered with -6,
@@ -310,17 +315,10 @@ def _last_error():
 # At bridge start there is no account to give: that attach stays as it was.
 _ATTACH_LOCK = threading.Lock()  # one initialize() at a time: bridge start, websocket and HTTP logins alike
 _ATTACH_FAILURE = None  # why the last attach failed (dict); None after a successful attach
-# The app waits 8 s for the answer to a login (src/bridge.js) and repeats a
-# failed login once over HTTP straight away. An attach asked for by a login
-# therefore gets 5 s, and the repeat gets the same answer without a second try.
-#
-# The attach with the account has to fit into the same answer, and when it
-# succeeds MetaTrader's own login() still follows it. So it ends 4 s after the
-# login began to attach. An attach without the account that came first in the
-# same login has used part of that; when under 2 s are left, the attach with
-# the account is not begun: the login is answered "not logged in", and the
-# next login (the app's repeat, at once) starts with the account. That repeat
-# is no second attempt at the same thing, so it is not held back.
+# Login replies have a 20 s browser budget, longer than a bounded attach
+# (5 s) plus login (10 s). A broker rejection or uncertain result is NEVER
+# automatically replayed over HTTP. A later owner-initiated login may resume
+# an account-aware attach that could not fit into the first attach budget.
 _LOGIN_ATTACH_WAIT_MS = 5000
 _START_ATTACH_WAIT_MS = 60000  # MetaTrader5.initialize() default; a terminal that was only just started needs it
 _ACCOUNT_ATTACH_END_MS = 4000  # the attach with the account ends this long after the login began to attach
@@ -342,23 +340,89 @@ def _bound_to_another_account(login, server):
         return _LOCKED_LOGIN is not None and (_LOCKED_LOGIN != login or (_LOCKED_SERVER or "").casefold() != server.casefold())
 
 
+def _auth_diagnostics():
+    """Allowlisted primitives only; no credentials, full paths or raw connector exceptions."""
+    terminal = _AUTH_SNAPSHOT.get("terminal")
+    ai = _AUTH_SNAPSHOT.get("account")
+    path = globals().get("_CONFIGURED_MT5_PATH", "")
+    return {
+        **_AUTH_LAST,
+        "package_available": True,
+        "package_version": str(getattr(mt5, "__version__", "unknown")),
+        "terminal_path_configured": bool(path),
+        "configured_terminal_exists": os.path.isfile(path) if path else None,
+        "terminal_initialized": terminal is not None,
+        "terminal_connected": bool(getattr(terminal, "connected", False)) if terminal else None,
+        "account_available": ai is not None,
+        "environment": _account_environment(getattr(ai, "trade_mode", None)) if ai else None,
+        "server": _LOCKED_SERVER,
+        "auth_test_mode": MT5_AUTH_TEST_MODE,
+        "execution_enabled": MT5_MANUAL_ORDER_EXECUTION_ENABLED and MT5_MANUAL_CLOSE_ENABLED,
+    }
+
+
+def handle_diagnostics(_msg):
+    if not _AUTH_REQUEST_LOCK.locked() and not _ATTACH_LOCK.locked():
+        _AUTH_SNAPSHOT["terminal"] = mt5.terminal_info()
+        _AUTH_SNAPSHOT["account"] = mt5.account_info() if _AUTH_SNAPSHOT["terminal"] else None
+    return {"type": "diagnostics", "diagnostics": _auth_diagnostics()}
+
+
 def handle_login(msg):
+    # HTTP threads and both WS listeners must never race a terminal account switch.
+    if not _AUTH_REQUEST_LOCK.acquire(blocking=False):
+        return {**err(_attach_busy_message() or "An MT5 authentication request is already in progress; wait before reconnecting."),
+                "code": "AUTH_BUSY", "step": "login"}
+    try:
+        try:
+            _AUTH_SNAPSHOT.update(terminal=None, account=None)
+            reply = _handle_login(msg)
+            if reply.get("type") == "error" and "step" not in reply:
+                failure = _ATTACH_FAILURE or {}
+                reply.update(step="initialize", mt5_code=failure.get("code"),
+                             code="TERMINAL_NOT_FOUND" if failure.get("kind") == "missing" else "INITIALIZATION_FAILED")
+        except Exception:
+            # Connector exceptions may contain arguments, including the password.
+            reply = {**err("MT5 connector failed during authentication. Check the local terminal and retry explicitly."),
+                     "code": "CONNECTOR_ERROR", "step": _AUTH_LAST.get("step") or "terminal"}
+        if reply.get("type") == "error":
+            reply["message"] = _without_account(reply.get("message", ""),
+                                                  (msg.get("login", ""), msg.get("password", ""), ""))
+        _AUTH_LAST.update(status="authenticated" if reply.get("type") == "logged" else "failed",
+                          step=reply.get("step", "verified" if reply.get("type") == "logged" else "terminal"),
+                          last_error_code=reply.get("mt5_code", reply.get("code")))
+        if reply.get("type") == "logged":
+            _AUTH_LAST["last_success"] = int(time.time())
+        reply["diagnostics"] = _auth_diagnostics()
+        return reply
+    finally:
+        _AUTH_REQUEST_LOCK.release()
+
+
+def _handle_login(msg):
     """Login with STEP-DIAGNOSTICS: every failure says exactly which step broke
     (terminal attach vs credentials) plus MT5's own error code, so the app can
     show a real fix instead of a generic 'bridge unreachable'."""
     global _LOCKED_LOGIN, _LOCKED_SERVER
-    try:
-        login = int(msg.get("login") or 0)
-    except (TypeError, ValueError):
-        return {**err("login must be a numeric account number")}
-    password = msg.get("password") or ""
-    server = (msg.get("server") or "").strip()
-    if not password:
-        return {**err("MT5 password required; an investor/read-only password permits viewing only, while manual order sending requires MT5 trade permission.")}
-    if not login:
-        return {**err("account number required")}
-    if not server:
-        return {**err("exact Exness MT5 server is required; get it from the Exness Personal Area and enter it locally")}
+    _AUTH_LAST["step"] = "validation"
+    raw_login = msg.get("login")
+    # Never round a float, accept signs/exponents or coerce booleans to an account.
+    text_login = str(raw_login).strip() if isinstance(raw_login, (str, int)) and not isinstance(raw_login, bool) else ""
+    if not re.fullmatch(r"[0-9]{1,20}", text_login) or not 0 < int(text_login) <= 9223372036854775807:
+        return {**err("Verify the MT5 account number: enter digits only, without spaces or formatting."), "code": "INVALID_LOGIN", "step": "validation"}
+    login = int(text_login)
+    password = msg.get("password")
+    server_value = msg.get("server")
+    server = server_value.strip() if isinstance(server_value, str) else ""
+    if not isinstance(password, str) or not password:
+        return {**err("MT5 password required; an investor/read-only password permits viewing only, while manual order sending requires MT5 trade permission."), "code": "PASSWORD_REQUIRED", "step": "validation"}
+    if not server or len(server) > 128 or any(ord(c) < 32 for c in server):
+        return {**err("Exact Exness MT5 server is required; get it from the Exness Personal Area and enter it locally."), "code": "SERVER_REQUIRED", "step": "validation"}
+    expected = msg.get("environment")
+    if expected is not None and expected not in ("real", "demo"):
+        return {**err("Select REAL or DEMO explicitly."), "code": "INVALID_MODE", "step": "validation"}
+    _AUTH_LAST["selected_server"] = _without_account(server, (text_login, password, server))
+    _AUTH_LAST["step"] = "terminal"
     # attach_terminal() initializes MT5 once at bridge startup. Re-initializing
     # the same terminal here can return RES_E_AUTH_FAILED (-6) even though the
     # bridge already has a valid IPC connection. Reuse it; only initialize if
@@ -367,11 +431,12 @@ def handle_login(msg):
     if busy:
         return {**err(busy)}
     term = mt5.terminal_info()
+    _AUTH_SNAPSHOT["terminal"] = term
     if term is None:
         # The attach may give MetaTrader 5 the account of this login. A bridge that is bound to
         # another account says so first, before MetaTrader 5 is asked to log in to this one.
         if _bound_to_another_account(login, server):
-            return {**err(_BOUND_ELSEWHERE)}
+            return {**err(_BOUND_ELSEWHERE), "code": "IDENTITY_BOUND", "step": "verification"}
         if not attach_terminal((login, password, server)):
             busy = _attach_busy_message()
             if busy or _ATTACH_FAILURE is not None:
@@ -380,35 +445,59 @@ def handle_login(msg):
         term = mt5.terminal_info()
         if term is None:
             code, desc = _last_error()
-            return {**err(_app_safe(f"MT5 terminal not responding (step terminal, code {code}: {desc}). Start MetaTrader 5 and keep it open."))}
+            return {**err(_app_safe(f"MT5 terminal not responding (step terminal, code {code}: {desc}). Start MetaTrader 5 and keep it open.")), "code": "TERMINAL_UNAVAILABLE", "step": "terminal", "mt5_code": code}
     else:
+        configured = globals().get("_CONFIGURED_MT5_PATH", "")
+        actual_path = getattr(term, "path", "")
+        if configured and actual_path:
+            import ntpath
+            expected_dir = ntpath.normcase(ntpath.normpath(ntpath.dirname(configured)))
+            if expected_dir != ntpath.normcase(ntpath.normpath(str(actual_path))):
+                return {**err("The attached terminal is not the configured MT5 installation. Close duplicate terminals and restart this bridge with the correct terminal_path.txt."), "code": "TERMINAL_MISMATCH", "step": "terminal"}
         log.info("reusing the MT5 terminal already attached at bridge startup")
     if not term.trade_allowed:
         log.info("terminal reports read-only trade permissions; compatible with this verification build")
     with _LOGIN_LOCK:
         if _bound_to_another_account(login, server):
-            return {**err(_BOUND_ELSEWHERE)}
-        ok = mt5.login(login, password=password, server=server)
+            return {**err(_BOUND_ELSEWHERE), "code": "IDENTITY_BOUND", "step": "verification"}
+        _AUTH_LAST["step"] = "login"
+        ok = mt5.login(login, password=password, server=server, timeout=_MT5_LOGIN_TIMEOUT_MS)
         if not ok:
             code, desc = _last_error()
-            return {**err(_app_safe(f"MT5 rejected the credentials (step login, code {code}: {desc}). Check the account number, MT5 password, and exact Exness MT5 server in your Exness Personal Area."))}
+            return {**err(_app_safe(f"MT5 authorization failed (step login, code {code}: {desc}). Verify the MT5 account number, trading password, exact broker server and selected terminal. Code -6 alone does not identify which input or terminal condition failed.")),
+                    "code": "AUTHORIZATION_FAILED", "step": "login", "mt5_code": code}
+        _AUTH_LAST["step"] = "verification"
         ai = mt5.account_info()
+        _AUTH_SNAPSHOT["account"] = ai
         if ai is None:
             code, desc = _last_error()
-            return {**err(_app_safe(f"Logged in but account info unavailable (step account, code {code}: {desc})"))}
+            return {**err(_app_safe(f"Logged in but account info unavailable (step account, code {code}: {desc})")), "code": "ACCOUNT_UNAVAILABLE", "step": "account", "mt5_code": code}
+        if int(getattr(ai, "login", 0) or 0) != login:
+            return {**err("MT5 returned a different account. Connection rejected; no account data authorized."), "code": "ACCOUNT_MISMATCH", "step": "verification"}
+        actual_environment = _account_environment(getattr(ai, "trade_mode", None))
+        if expected is not None and actual_environment != expected:
+            return {**err("Selected REAL/DEMO mode does not match the authenticated MT5 account. No account data authorized."), "code": "MODE_MISMATCH", "step": "verification"}
+        # terminal_info from before login may refer to another session; refresh it.
+        term = mt5.terminal_info()
+        _AUTH_SNAPSHOT.update(terminal=term, account=ai)
+        if term is None or not bool(getattr(term, "connected", False)):
+            return {**err("MT5 terminal is not connected to the broker after login. Check connectivity and reconnect explicitly."), "code": "NETWORK_DISCONNECTED", "step": "verification"}
         actual_server = str(getattr(ai, "server", "")).strip()
         company = str(getattr(ai, "company", "")).strip()
         if actual_server.casefold() != server.casefold():
             log.error("MT5 login server mismatch; refusing to authorize this connection")
-            return {**err("MT5 reported a different server than the exact Exness server entered. Connection refused; verify the server in your Exness Personal Area.")}
+            return {**err("The selected MT5 server does not match the authenticated account. Verify the exact server in Exness Personal Area."), "code": "SERVER_MISMATCH", "step": "verification"}
         if "exness" not in company.casefold():
             log.error("MT5 company identity is missing or not Exness; refusing to authorize this connection")
-            return {**err("MT5 did not verify an Exness company identity for this account. Connection refused; confirm you selected the Exness terminal and account.")}
+            return {**err("MT5 did not verify an Exness company identity for this account. Connection refused; confirm you selected the Exness terminal and account."), "code": "BROKER_MISMATCH", "step": "verification"}
         if _LOCKED_LOGIN is None:
             _LOCKED_LOGIN, _LOCKED_SERVER = int(ai.login), actual_server
     log.info("logged in: account ending %s (%s)", _mask_account(ai.login)[-4:], ai.currency)
     return {
         "type": "logged",
+        "authentication_result": "MT5 account authenticated successfully.",
+        "read_only": not bool(getattr(ai, "trade_allowed", False)),
+        "trade_allowed": bool(getattr(ai, "trade_allowed", False)),
         "balance": ai.balance,
         "equity": ai.equity,
         "margin_free": ai.margin_free,
@@ -559,6 +648,8 @@ def _attach_failure_message():
 
 def _locked_identity_error():
     """Ensure shared PC/phone clients still see the one verified Exness account/server."""
+    if _AUTH_REQUEST_LOCK.locked():
+        return "MT5 authentication is in progress; account access and execution are paused."
     with _LOGIN_LOCK:
         if _LOCKED_LOGIN is None or not _LOCKED_SERVER:
             return "No verified Exness account is bound to this bridge yet; authenticate locally first."
@@ -642,6 +733,8 @@ def _mt5_manual_account_gate(expected_environment=None):
         return None, "Selected account mode does not match the currently verified MT5 account; no order was sent. Reconnect and review the account label."
     if str(getattr(account, "currency", "")).upper() != "USD":
         return None, "Manual MT5 order sizing currently requires a USD-denominated account; no order was sent."
+    if not bool(getattr(account, "trade_allowed", False)):
+        return None, "MT5 account is read-only or broker trading permission is disabled; no order was sent."
     if not bool(getattr(terminal, "connected", False)):
         return None, "MT5 is not connected to Exness; no order was sent."
     if not bool(getattr(terminal, "trade_allowed", False)):
@@ -1684,6 +1777,7 @@ def handle_history(msg):
 
 HANDLERS = {
     "login": handle_login,
+    "diagnostics": handle_diagnostics,
     "preview_order": handle_order_preview,
     "order": handle_order,
     "close": handle_close,
@@ -1737,7 +1831,9 @@ async def handler(ws, path=None):
                 else:
                     await ws.send(json.dumps({**err("bridge token rejected - copy the local secret from bridge_token.txt into the Bridge token field on your device"), "id": mid}))
                 continue
-            if kind == "login" and not _token_ok(msg, is_remote):
+            if kind == "login":
+                authed = False
+            if kind in ("login", "diagnostics") and not _token_ok(msg, is_remote):
                 reply = {**err("bridge token rejected - use the same local secret from bridge_token.txt (or the AURUM_BRIDGE_TOKEN environment setting) in the Bridge token field")}
             elif kind in _NEED_AUTH and not authed:
                 reply = {"type": "error", "code": "auth_required",
@@ -1765,8 +1861,8 @@ async def handler(ws, path=None):
                         if reply.get("type") == "error":
                             log.warning("%s -> error: %s", kind, reply.get("message"))
                     except Exception as e:  # never crash the socket on one bad frame
-                        log.exception("handler failed")
-                        reply = {**err(f"internal error: {e}")}
+                        log.error("bridge handler failed; connector exception details suppressed")
+                        reply = {**err("Internal bridge error; inspect terminal configuration locally.")}
             reply["id"] = mid
             await ws.send(json.dumps(reply))
     except websockets.exceptions.ConnectionClosed:
@@ -1779,7 +1875,10 @@ _CONFIGURED_MT5_PATH = os.environ.get("AURUM_MT5_PATH", "").strip()
 CANDIDATE_PATHS = [_CONFIGURED_MT5_PATH] if _CONFIGURED_MT5_PATH else [None]
 
 def _wants_account(failure):
-    """True when MetaTrader 5 itself answered an attach with 'Authorization failed' (-6): no account is logged in."""
+    """An attach authorization failure permits one account-aware initialize attempt.
+
+    It does not establish the cause of -6 or prove the password is wrong.
+    """
     if not failure or failure.get("kind") != "mt5":
         return False
     return failure.get("code") == -6 or "authorization" in str(failure.get("text") or "").lower()
@@ -2259,7 +2358,11 @@ def _http_bridge_command(body, peer, sid=""):
     if kind == "auth":
         return ({"id": mid, "type": "auth_ok"} if _token_ok(msg, remote)
                 else {**err("bridge token rejected - copy the local secret from bridge_token.txt into the Bridge token field on your device"), "id": mid})
-    if kind == "login" and not _token_ok(msg, remote):
+    if kind == "login":
+        st["authed"] = False
+        if st.get("fails", 0) >= 5:
+            return {**err("Too many failed logins in this HTTP session; reconnect explicitly."), "id": mid}
+    if kind in ("login", "diagnostics") and not _token_ok(msg, remote):
         return {**err("bridge token rejected - copy the local secret from bridge_token.txt into the Bridge token field on your device"), "id": mid}
     if kind in _NEED_AUTH and not st.get("authed"):
         return {"id": mid, "type": "error", "code": "auth_required",
@@ -2275,7 +2378,7 @@ def _http_bridge_command(body, peer, sid=""):
                 if not st["authed"]:
                     st["fails"] = st.get("fails", 0) + 1
         except Exception as e:
-            reply = {**err("internal error: %s" % e)}
+            reply = {**err("Internal bridge error; inspect terminal configuration locally.")}
     reply["id"] = mid
     return reply
 
@@ -2447,7 +2550,9 @@ def _start_http_app(port=8788):
                     else:
                         self._ws_send({**err("bridge token rejected - copy the local secret from bridge_token.txt into the Bridge token field on your device"), "id": mid})
                     continue
-                if kind == "login" and not _token_ok(msg, not _ip_is_local((getattr(self, "client_address", ("",)) or ("",))[0])):
+                if kind == "login":
+                    self._authed = False
+                if kind in ("login", "diagnostics") and not _token_ok(msg, not _ip_is_local((getattr(self, "client_address", ("",)) or ("",))[0])):
                     self._login_fails = getattr(self, "_login_fails", 0) + 1
                     if self._login_fails >= 5:
                         self._ws_send({**err("too many failed logins on this connection - closing")})
@@ -2475,8 +2580,8 @@ def _start_http_app(port=8788):
                         if reply.get("type") == "error":
                             log.warning("%s -> error: %s", kind, reply.get("message"))
                     except Exception as e:
-                        log.exception("handler failed")
-                        reply = {**err("internal error: %s" % e)}
+                        log.error("bridge handler failed; connector exception details suppressed")
+                        reply = {**err("Internal bridge error; inspect terminal configuration locally.")}
                 reply["id"] = mid
                 self._ws_send(reply)
         def _do(self):

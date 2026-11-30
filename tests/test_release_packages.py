@@ -12,8 +12,8 @@ class LocalUpdatePackageParityTests(unittest.TestCase):
     def test_update_archives_ship_the_canonical_page_and_manual_execution_bridge(self):
         page = (ROOT / "dist" / "index.html").read_bytes()
         bridge = (ROOT / "bridge" / "mt5_bridge.py").read_bytes()
-        self.assertIn(b"MT5_MANUAL_ORDER_EXECUTION_ENABLED = True", bridge)
-        self.assertIn(b"MT5_MANUAL_CLOSE_ENABLED = True", bridge)
+        self.assertIn(b"MT5_MANUAL_ORDER_EXECUTION_ENABLED = not MT5_AUTH_TEST_MODE", bridge)
+        self.assertIn(b"MT5_MANUAL_CLOSE_ENABLED = not MT5_AUTH_TEST_MODE", bridge)
         digest = hashlib.sha256(page).hexdigest().encode()
         for package in PACKAGES:
             prefix = Path(package).stem + "/"

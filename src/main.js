@@ -284,27 +284,15 @@ const patStore={
 /* Delete legacy persistent backups without disturbing this tab's active session. */
 try{ localStorage.removeItem('aurum_pat_bk'); localStorage.removeItem('aurum_appid_bk'); localStorage.removeItem('aurum_remember'); }catch(e){}
 const MT5_SESSION_KEY='aurum_mt5_session';
-function readMt5Session(){
-  try{ const v=JSON.parse(sessionStorage.getItem(MT5_SESSION_KEY)||'null'); return v&&typeof v==='object'?v:null; }catch(e){ return null; }
-}
-function saveMt5Session(value){
-  try{ sessionStorage.setItem(MT5_SESSION_KEY,JSON.stringify({
-    login:String(value.login||'').trim(), password:String(value.password||''),
-    server:String(value.server||'').trim(), token:String(value.token||'').trim(),
-    url:String(value.url||'').trim()
-  })); }catch(e){}
-}
+/* MT5 passwords must not survive refresh in browser storage. Purge legacy
+   plaintext snapshots; credentials live only in the current form/request. */
+try{sessionStorage.removeItem(MT5_SESSION_KEY);}catch(_){}
 function clearMt5Session(){ try{ sessionStorage.removeItem(MT5_SESSION_KEY); sessionStorage.removeItem('aurum_local_api_token'); }catch(e){} }
 function restoreBrokerCredentialFields(){
   const appId=patStore.getAppId(), pat=patStore.get();
   ['derivAppId','derivApp'].forEach(id=>{const e=document.getElementById(id);if(e&&appId)e.value=appId;});
   ['derivPat','derivToken'].forEach(id=>{const e=document.getElementById(id);if(e&&pat)e.value=pat;});
-  const m=readMt5Session(); if(!m)return;
-  [['exnessLogin','mt5Login','login'],['exnessServer','mt5Server','server'],['exnessPass','mt5Pass','password'],['mt5Token','mt5Token','token'],['mt5Url','mt5Url','url']].forEach(([a,b,key])=>{
-    let value=String(m[key]||'');
-    if(key==='url'&&value)value=bridge.normalizeBridgeUrl(value);
-    [a,b].forEach(id=>{const e=document.getElementById(id);if(e&&value)e.value=value;});
-  });
+
 }
 restoreBrokerCredentialFields();
 
@@ -829,13 +817,22 @@ async function httpsLocalGuard(url){
   });
 }
 async function connectMt5(url,login,password,server,token){
+  const selectedMode=($('#exnessAccountMode')||{}).value||'';
+  if(!['real','demo'].includes(selectedMode))throw new Error('Select REAL or DEMO explicitly before connecting.');
   if(!String(server||'').trim())throw new Error('Enter the exact Exness MT5 server shown in the Exness Personal Area.');
+  sniperExecConfig.execEnabled=false;sniperExecConfig.autoProfitCloseEnabled=false;saveSniperExecConfig();
+  if(typeof disableAutoTrade==='function')disableAutoTrade('off','MT5 authentication requires fresh execution authorization');
   if(!(await httpsLocalGuard(url))) throw new Error('Stopped on purpose: press Connect in the LOCAL trading app (the tab that just opened — http://127.0.0.1:8788/app). That path always works.');
   const health=await bridge.healthBridge(url,token);
   if(!health.ok){ toast('Bridge not available',health.message,'err'); throw new Error(health.message); }
-  const account=await bridge.connectBridge(health.url||url,{login,password,server:server||'',token,transport:health.transport||''});
-  /* Session-only vault: reconnect after refresh, never persist to localStorage. */
-  saveMt5Session({login,password,server,token,url:health.url||url});
+  const account=await bridge.connectBridge(health.url||url,{login,password,server:server||'',token,environment:selectedMode,transport:health.transport||''});
+  ['exnessPass','mt5Pass'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
+  const result=$('#mt5AuthResult');
+  if(result)result.textContent=account.diagnostics?.auth_test_mode?'MT5 account authenticated successfully. AUTH TEST MODE: all bridge execution disabled.':account.readOnly
+    ?'Account authenticated; read-only/broker trading permission disabled. Investor credentials are one possible cause.'
+    :'MT5 account authenticated successfully. '+String(account.environment||'').toUpperCase();
+  const last=$('#mt5LastSuccess');if(last)last.textContent='Last successful connection: '+new Date().toLocaleString();
+  const diagnostics=$('#mt5AuthDiagnostics');if(diagnostics)diagnostics.textContent=JSON.stringify(account.diagnostics||{},null,2);
   mt5SnapshotEpoch++;
   state.broker={type:'mt5',account};
   state.cfdSpec=null;
@@ -846,7 +843,7 @@ async function connectMt5(url,login,password,server,token){
       exposure, so P/L is identical at any leverage — leverage only changes
       how much margin is locked. Show the real numbers where you connect. */
     const lv=account&&account.leverage;
-    if(lv)toast(account?.environment==='demo'?'Exness DEMO account verified':account?.environment==='real'?'Exness REAL account verified':'Exness account mode unverified','MT5 reports leverage 1:'+lv+'; leverage never multiplies your P/L in this app. Manual live ('+(account?.environment==='demo'?'DEMO':'REAL')+') 1-click order execution and in-app position closing are active on this local bridge. Automated Sniper entries remain disabled.','ok');
+    if(lv&&!account.readOnly&&!account.diagnostics?.auth_test_mode)toast(account?.environment==='demo'?'Exness DEMO account verified':account?.environment==='real'?'Exness REAL account verified':'Exness account mode unverified','MT5 reports leverage 1:'+lv+'; leverage never multiplies your P/L in this app. Manual live ('+(account?.environment==='demo'?'DEMO':'REAL')+') 1-click order execution and in-app position closing are active on this local bridge. Automated Sniper entries remain disabled.','ok');
   }
   state.balance=account.balance!=null?Number(account.balance):null;
   state.connections.mt5=true; save();
@@ -1027,9 +1024,11 @@ $('#exnessForm').onsubmit=async e=>{
     const connectedAccount=await connectMt5(($('#mt5Url')||{}).value||bridge.localBridgeWs(),login,password,server,($('#mt5Token')||{}).value||'');
     err.style.display='none';
     showApp('Exness','mt5');
-    notify(connectedAccount?.environment==='demo'?'Exness DEMO account verified':connectedAccount?.environment==='real'?'Exness REAL account verified':'Exness account mode unverified',connectedAccount?.environment==='demo'?'Manual DEMO 1-click live order execution and in-app position closing are active on this local bridge.':connectedAccount?.environment==='real'?'Manual REAL 1-click live order execution and in-app position closing are active on this local bridge. Automated Sniper entries remain disabled.':'MT5 did not verify REAL or DEMO mode; app order entry remains blocked.','ok');
+    if(!connectedAccount.readOnly&&!connectedAccount.diagnostics?.auth_test_mode)notify(connectedAccount?.environment==='demo'?'Exness DEMO account verified':connectedAccount?.environment==='real'?'Exness REAL account verified':'Exness account mode unverified',connectedAccount?.environment==='demo'?'Manual DEMO 1-click live order execution and in-app position closing are active on this local bridge.':connectedAccount?.environment==='real'?'Manual REAL 1-click live order execution and in-app position closing are active on this local bridge. Automated Sniper entries remain disabled.':'MT5 did not verify REAL or DEMO mode; app order entry remains blocked.','ok');
   }catch(ex){
     const m=String(ex.message||ex);
+    const result=$('#mt5AuthResult');if(result)result.textContent=m;
+    const diagnostics=$('#mt5AuthDiagnostics');if(diagnostics)diagnostics.textContent=JSON.stringify(ex.diagnostics||{},null,2);
     const onPc=/localhost|127\.0\.0\.1/.test(location.hostname);
     { const ol=document.getElementById('openLocalMode'); if(ol)ol.classList.toggle('hidden',onPc); } /* already local -> the link is pointless */
     const httpsLead=(location.protocol==='https:'&&!onPc)?'<b>This HTTPS app is blocked by the browser from opening the PC\'s local bridge socket — the bridge itself is fine.</b> Guaranteed path: on the PC open <span class=\'mono\'>http://127.0.0.1:8788/app</span> — or double-click the <b>“Fredrick TRADING (local app)”</b> desktop icon that SETUP_AND_RUN.bat creates — and connect there. ':'';
@@ -1047,9 +1046,9 @@ $('#exnessForm').onsubmit=async e=>{
   const g=(id)=>{const el=document.getElementById(id); return el?String(el.value||'').trim():'';};
   const url=g('mt5Url')||bridge.localBridgeWs();
   const token=g('mt5Token');
-  const login=g('mt5Login'), password=g('mt5Pass'), server=g('mt5Server');
+  const login=g('mt5Login'), password=String(($('#mt5Pass')||{}).value||''), server=g('mt5Server');
   try{
-    const steps=await bridge.diagnoseBridge(url, token, (login&&password)?{login,password,server}:null);
+    const steps=await bridge.diagnoseBridge(url, token, (login&&password)?{login,password,server,environment:g('mt5AccountMode')}:null);
     box.innerHTML=steps.map(s=>'<div class="tiny" style="margin:4px 0;line-height:1.5"><b style="color:'+(s.ok===true?'#3ecf8e':s.ok===false?'#ff6b6b':'#999')+'">'+(s.ok===true?'✓':s.ok===false?'✗':'ℹ')+'</b> <b>'+escHtml(s.name)+'</b> — <span class="faint">'+escHtml(s.detail)+'</span></div>').join('')+'<div class="tiny faint" style="margin-top:6px">Send back the first ✗ line (or a screenshot) — every red line has a known fix.</div>';
   }catch(e){ box.innerHTML='<div class="tiny">'+escHtml(String(e.message||e))+'</div>'; }
 }); }
@@ -3694,6 +3693,7 @@ function connUI(){
     const el=$(sel); if(!el)return;
     el.classList.toggle('on',on);
     let label=on?'Connected · live session':'Not connected';
+    if(k==='mt5'&&on){const a=bridge.bridgeStatus().account;label='Connected · '+String(a?.environment||'unverified').toUpperCase()+(a?.diagnostics?.auth_test_mode?' · AUTH TEST — execution OFF':a?.readOnly?' · READ-ONLY':' · authenticated');}
     if(k==='mt5'&&bridge.bridgeStatus().status==='connecting')label='Bridge connecting…';
     if(k==='mt5'&&bridge.bridgeStatus().status==='error')label='Bridge error — is it running?';
     el.innerHTML='<span class="dot '+(on?'live':'off')+'"></span> '+label;
@@ -3748,6 +3748,7 @@ $$('.conn-btn').forEach(btn=>btn.onclick=async()=>{
     }
     connUI(); updateSessionInfo(); updateTradeHeader(); updateKpis();
   }catch(e){
+    if(k==='mt5'){const result=$('#mt5AuthResult');if(result)result.textContent=String(e.message||e);const diag=$('#mt5AuthDiagnostics');if(diag)diag.textContent=JSON.stringify(e.diagnostics||{},null,2);}
     toast('Connection failed',String(e.message||e),'err');
     connUI();
   }finally{ btn.disabled=false; btn.textContent=old; }
@@ -6991,22 +6992,9 @@ applyTheme();
         toast('Exness stays local','Cloudflare staging does not read saved Exness credentials or contact the PC bridge. Open the local app at http://127.0.0.1:8788/app.','warn');
         return;
       }
-      const m=readMt5Session();
-      if(!m||!m.login||!m.password||!m.server){ store.del('session'); return; }
-      const err=$('#authErr');
-      if(err){err.textContent='Restoring your Exness connection…';err.style.display='block';}
-      connectMt5(m.url||bridge.localBridgeWs(),m.login,m.password,m.server,m.token||'')
-        .then(()=>{
-          sessLog.add('restored','Exness reconnected from this browser tab');
-          if(err)err.style.display='none';
-          showApp(s.name||'Exness','mt5');
-        })
-        .catch(e=>{
-          state.connections.mt5=false; save();
-          const tab=$('#authTabMt5');if(tab)tab.click();
-          if(err){err.textContent='Could not restore Exness connection: '+String(e.message||e)+'. Your details remain only in this browser tab; check that the PC bridge and MT5 terminal are running, then connect again.';err.style.display='block';}
-          $('#authScreen').classList.remove('hidden');
-        });
+      store.del('session');clearMt5Session();
+      const tab=$('#authTabMt5');if(tab)tab.click();
+      const err=$('#authErr');if(err){err.textContent='Reconnect Exness explicitly. MT5 passwords are not saved across refresh.';err.style.display='block';}
     };
     void restoreMt5();
     return;
@@ -9024,6 +9012,37 @@ try {
 } catch (initErr) {
   console.error('Institutional controller init error:', initErr);
 }
+
+
+
+/* Authentication controls: mode changes never reuse a password/session. */
+function clearMt5AuthView(){
+  mt5SnapshotEpoch++;
+  if(state.broker?.type==='mt5'){state.broker=null;state.balance=null;}
+  state.connections.mt5=false;state.mt5LivePositions=null;state.mt5LastSnapshotAt=null;state.mt5SnapshotFailed=true;
+  sniperExecConfig.execEnabled=false;sniperExecConfig.autoProfitCloseEnabled=false;saveSniperExecConfig();
+  if(typeof disableAutoTrade==='function')disableAutoTrade('off','MT5 account disconnected or mode changed');
+  updateAccountTopBar();updateSessionInfo();updateKpis();
+}
+document.querySelectorAll('[data-mt5-password-toggle]').forEach(button=>{button.onclick=()=>{
+  const field=document.getElementById(button.dataset.mt5PasswordToggle);if(!field)return;
+  field.type=field.type==='password'?'text':'password';button.textContent=field.type==='password'?'Show password':'Hide password';
+};});
+document.querySelectorAll('[data-mt5-account-mode]').forEach(select=>{select.onchange=()=>{
+  document.querySelectorAll('[data-mt5-account-mode]').forEach(other=>{other.value=select.value;});
+  bridge.disconnectBridge('account mode changed');clearMt5Session();clearMt5AuthView();
+  ['exnessPass','mt5Pass','exnessLogin','mt5Login','exnessServer','mt5Server'].forEach(id=>{const field=document.getElementById(id);if(field)field.value='';});
+};});
+const mt5AuthDisconnect=document.getElementById('mt5AuthDisconnect');
+if(mt5AuthDisconnect)mt5AuthDisconnect.onclick=()=>{bridge.disconnectBridge('owner disconnected');clearMt5Session();clearMt5AuthView();
+  ['exnessPass','mt5Pass'].forEach(id=>{const field=document.getElementById(id);if(field)field.value='';});
+  const result=document.getElementById('mt5AuthResult');if(result)result.textContent='Disconnected. Trading disarmed.';
+};
+
+bridge.onBridgeStatus((status)=>{
+  if((status==='not_running'||status==='error')&&state.broker?.type==='mt5')clearMt5AuthView();
+  connUI();
+});
 
 /* Startup marker for the guard script in index.html: reaching this line means
    the whole module evaluated without throwing. Keep it the LAST statement. */

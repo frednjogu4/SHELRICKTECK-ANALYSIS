@@ -1732,7 +1732,7 @@ function bridgeMarket(symbol, { name, level, digits }) {
 }
 /* `markets` is keyed by the name the application asks the bridge for. */
 const exnessBridge = (markets) => (frame) => {
-  const account = { balance: 1000, equity: 1000, margin_free: 1000, currency: 'USD', leverage: 100 };
+  const account = { balance: 1000, equity: 1000, margin_free: 1000, currency: 'USD', leverage: 100, environment:'demo', read_only:false };
   const market = (asked) => Object.values(markets).find((entry) => entry && entry.known && (markets[asked] === entry || entry.name === asked)) || null;
   if (frame.type === 'ping') return { type: 'pong' };
   if (frame.type === 'login') return { type: 'logged', account: '10000001', server: frame.server, ...account };
@@ -1754,6 +1754,8 @@ const exnessBridge = (markets) => (frame) => {
 };
 async function connectExness(app) {
   await app.open('settings');
+  app.doc.getElementById('exnessAccountMode').value = 'demo';
+  app.doc.getElementById('mt5AccountMode').value = 'demo';
   app.doc.getElementById('mt5Login').value = '10000001';
   app.doc.getElementById('mt5Server').value = 'Written-By-The-Test';
   app.doc.getElementById('mt5Pass').value = 'written by the test';
