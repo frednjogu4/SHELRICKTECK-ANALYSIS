@@ -341,6 +341,26 @@ def _bound_to_another_account(login, server):
         return _LOCKED_LOGIN is not None and (_LOCKED_LOGIN != login or (_LOCKED_SERVER or "").casefold() != server.casefold())
 
 
+def _binding_diagnostics(requested_login=None, requested_server=None):
+    """Authenticated local diagnostic only; never returns a full account id."""
+    if not _LOGIN_LOCK.acquire(blocking=False):
+        return {"bound": None, "busy": True}
+    try:
+        bound = _LOCKED_LOGIN is not None
+        return {
+            "bound": bound,
+            "account_masked": _mask_account(_LOCKED_LOGIN) if bound else None,
+            "server": _LOCKED_SERVER if bound else None,
+            "requested_account_matches": (_LOCKED_LOGIN == requested_login)
+                if bound and requested_login is not None else None,
+            "requested_server_matches": (str(_LOCKED_SERVER or "").casefold() == requested_server.casefold())
+                if bound and requested_server is not None else None,
+            "scope": "Bridge process lifetime; browser disconnect does not release identity",
+        }
+    finally:
+        _LOGIN_LOCK.release()
+
+
 def _auth_diagnostics(refresh_state=None):
     """Allowlisted primitives only; no credentials, full paths or raw connector exceptions."""
     ai = _AUTH_SNAPSHOT.get("account")
@@ -362,6 +382,7 @@ def _auth_diagnostics(refresh_state=None):
         "execution_enabled": MT5_MANUAL_ORDER_EXECUTION_ENABLED and MT5_MANUAL_CLOSE_ENABLED,
         "execution_enabled_meaning": "Bridge capability only, not permission or authorization",
         "permissions": permissions,
+        "binding": _binding_diagnostics(),
     }
 
 
@@ -442,6 +463,8 @@ def handle_login(msg):
             reply["read_only"] = not flags_on
             reply["trade_allowed"] = flags_on
         reply["diagnostics"] = _auth_diagnostics()
+        if reply.get("code") == "IDENTITY_BOUND":
+            reply["diagnostics"]["binding"] = _binding_diagnostics(int(msg["login"]), str(msg["server"]).strip())
         return reply
     finally:
         _AUTH_REQUEST_LOCK.release()

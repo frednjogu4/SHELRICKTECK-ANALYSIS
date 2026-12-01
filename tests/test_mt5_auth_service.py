@@ -158,6 +158,34 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(self.bridge.handle_login(self.request)['type'], 'logged')
         self.assertEqual(self.mt5.login.call_count, 3)
 
+    def test_binding_mismatch_is_masked_and_never_switches_or_retries(self):
+        self.bridge._LOCKED_LOGIN = self.account.login
+        self.bridge._LOCKED_SERVER = self.account.server
+        for changes, matches in [({'login':str(self.account.login+1)}, (False, True)),
+                                 ({'server':'Exness-Other'}, (True, False))]:
+            for terminal in (self.terminal, None):
+                self.mt5.terminal_info.return_value = terminal
+                reply = self.bridge.handle_login(dict(self.request, **changes))
+                self.assertEqual(reply['code'], 'IDENTITY_BOUND')
+                evidence = reply['diagnostics']['binding']
+                self.assertEqual((evidence['requested_account_matches'], evidence['requested_server_matches']), matches)
+                self.assertEqual(evidence['account_masked'], '••••3456')
+                self.assertNotIn(str(self.account.login), json.dumps(reply))
+                self.assertNotIn(self.request['password'], json.dumps(reply))
+                self.assertEqual(self.bridge._LOCKED_LOGIN, self.account.login)
+                self.mt5.login.assert_not_called()
+                self.mt5.initialize.assert_not_called()
+                self.mt5.shutdown.assert_not_called()
+
+    def test_binding_diagnostic_without_login_never_rebinds(self):
+        self.bridge._LOCKED_LOGIN = self.account.login
+        self.bridge._LOCKED_SERVER = self.account.server
+        reply = self.bridge.handle_diagnostics({})
+        self.assertEqual(reply['diagnostics']['binding']['account_masked'], '••••3456')
+        self.assertIsNone(reply['diagnostics']['binding']['requested_account_matches'])
+        self.assertNotIn(str(self.account.login), json.dumps(reply))
+        self.mt5.login.assert_not_called()
+
     def test_concurrent_auth_does_not_replay(self):
         self.bridge._AUTH_REQUEST_LOCK.acquire()
         try:

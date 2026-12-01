@@ -138,3 +138,31 @@ password or bridge token. Inspect local MT5 settings and broker/account access;
 do not enable permissions simply to clear a warning. Terminal permission ON is
 not authorization to trade and never enables application automation. Full
 findings and limitations: `docs/MT5_PERMISSION_DIAGNOSTIC.md` in the repository.
+
+## Bound-account mismatch and browser password manager
+
+A bridge process keeps its first verified account/server binding until it exits.
+Disconnecting or refreshing a browser does not release that binding. An
+`IDENTITY_BOUND` reply now includes a masked bound-account suffix, bound server,
+and separate account/server match indicators in the existing local auth UI.
+These are authenticated local diagnostics; no full account id or password is
+returned, no binding is cleared and no login retry is performed.
+
+If you do not know which account is bound, compare the displayed suffix/server
+with MT5 and the broker Personal Area locally. To keep it, use that exact pair
+on all clients. Only if you intentionally need another identity: inspect/manage
+existing positions in MT5 first, disconnect app clients, stop the old bridge,
+then restart one bridge using `START_MT5_AUTH_TEST.bat` and explicitly authenticate.
+Do not close positions just to clear a login error, bypass the identity guard,
+or run competing bridges. Automation and automatic position management stay OFF.
+
+The MT5 login fields now supply standard username/current-password autocomplete
+hints. Chrome/Edge may offer password saving/autofill with your consent; the app
+cannot guarantee or force a save prompt. On your own trusted PC you may manage
+an entry for `http://127.0.0.1:8788` through your browser password manager if no
+prompt appears. Verify the account, exact server and REAL/DEMO mode after autofill
+and click Connect explicitly. Saving a password never authorizes execution.
+No app-managed plaintext persistence or automatic credential submission was added.
+The Forget app-saved details action does not delete browser password-manager
+entries: remove those separately in browser settings. Do not use saving on a
+shared PC or expose the local bridge publicly.
