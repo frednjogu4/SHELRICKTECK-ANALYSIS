@@ -109,18 +109,11 @@ export function localBridgeWs(){
   return 'ws://127.0.0.1:8787';
 }
 function unreachableMsg(url, how) {
-  let https = false;
-  try { https = typeof location !== 'undefined' && location.protocol === 'https:' && /^ws:\/\//.test(url); } catch (e) {}
-  const base = 'Bridge not reachable at ' + url + ' (' + how + ').';
-  if (https) {
-    let org = 'this site';
-    try { org = String(location.origin || 'this site'); } catch (e) {}
-    return base + ' THREE possible causes: (1) the bridge window is not running — start it with SETUP_AND_RUN.bat and wait for "listening on ws://127.0.0.1:8787"; (2) the browser is asking for LOCAL NETWORK permission — look for an "Allow … local network" bubble near the address bar, click Allow, then retry; or (3) the bridge IS running but this HTTPS page is blocked from opening a local ws:// connection — test http://127.0.0.1:8787 in a tab (it should say "AURUM bridge is UP"), then click the padlock → Site settings → Insecure content → Allow, reload, and retry. GUARANTEED ALTERNATIVE (local mode): with the bridge window running, open http://127.0.0.1:8788/app — the full workspace AND the trading socket served by the bridge itself on that one port (the URL fields auto-point there), nothing for the browser to block.'
-      + ' DIAGNOSE: look at the bridge window right now — if NO "client connected" line appeared when you clicked Connect, the browser never delivered the connection (the bridge is NOT crashing): click any "Allow local network" bubble, pause VPN/proxy/antivirus web-shield, allow Insecure content for this site, and retry. If a "client connected" line DID appear and you still see this, the bridge refused THIS page\'s origin — add ' + org + ' to the AURUM_BRIDGE_ALLOWED_ORIGINS line in SETUP_AND_RUN.bat (keep aurum-staging.up.railway.app in the list), close the bridge window, run the bat again, and retry.';
-  }
-  return base + (/no answer|timeout/i.test(String(how))
-    ? ' DIAGNOSE: look at the bridge window right now — if NO "client connected" line appeared, the browser never reached the bridge (the bridge is NOT crashing). Fix: open http://127.0.0.1:8788/app in Chrome or Edge (do not double-click app.html, do not use the installed https app), click any "Allow local network" bubble near the address bar, and pause VPN/proxy/antivirus web-shield while testing. If a "client connected" line DID appear, re-extract the latest FREDRICK_EXNESS_BRIDGE.zip.'
-    : ' Start the bridge process next to MetaTrader 5 first (SETUP_AND_RUN.bat).');
+  return 'No validated bridge response at '+url+' ('+how+'). '+
+    'Check the intended AURUM bridge console and port 8788; start START_ALL_LOCAL.bat from the matching installation. '+
+    'A served page does not prove the trading socket is healthy, and this does not establish whether MT5 is online. '+
+    'Browser local-network permission, an incorrect address, another process or mixed-content restrictions are possible causes, not proven. '+
+    'Use http://127.0.0.1:8788/app on the trading PC to test. Do not disable browser security globally.';
 }
 
 /** Health preflight (audit Task 3.1): classifies unreachable vs running. */
@@ -133,8 +126,8 @@ function healthOnce(url, token) {
     ws.onopen = () => { try { ws.send(JSON.stringify({ id: 'h1', type: 'ping' })); } catch (e) {} };
     ws.onmessage = (ev) => {
       let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
-      if (m.id === 'h1') {
-        if (m.type === 'error') done({ ok: false, state: 'protocol', message: 'Bridge reachable but answered the health ping with an error: ' + (m.message || 'unknown') });
+      if (m && m.id === 'h1') {
+        if (m.type !== 'pong') done({ ok: false, state: 'protocol', message: 'Local service did not return a valid bridge health pong. ' + (m.type === 'error' ? (m.message || '') : '') });
         else done({ ok: true, state: 'running', message: 'Bridge running at ' + url + '.' });
       }
     };
@@ -156,17 +149,17 @@ export function healthBridge(url, token) {
     else if (u.hostname === 'localhost') cands.push(url.replace('localhost', '127.0.0.1'));
   } catch (e) {}
   return (async () => {
-    let last = null;
+    let last = null, protocolFailure = null;
     for (const cand of cands) {
       const r = await healthOnce(cand, token);
       if (r.ok) return Object.assign(r, { url: cand });
-      last = r;
+      last = r;if(r.state==='protocol')protocolFailure={...r,url:cand};
     }
     if (await httpHealthProbe(url)) {
       return { ok: true, state: 'running', transport: 'http', url,
-        message: 'Bridge answering over plain HTTP at ' + httpUrlFrom(url) + ' — the websocket upgrade is being intercepted (VPN/proxy/antivirus web-shield). Commands will ride HTTP automatically.' };
+        message: 'Bridge answering over plain HTTP at ' + httpUrlFrom(url) + ' — the WebSocket health check did not succeed; its cause is unverified. Account commands can use HTTP, but protected DEMO Sniper requires an authenticated persistent WebSocket.' };
     }
-    return Object.assign(last || { ok: false, state: 'unreachable', message: 'Bridge not reachable.' }, { url });
+    return protocolFailure || Object.assign(last || { ok: false, state: 'unreachable', message: 'Bridge not reachable.' }, { url });
   })();
 }
 
@@ -202,6 +195,7 @@ function responseError(m) {
   error.bridgeResponse = true;
   error.code = m.code || null;
   error.diagnostics = m.diagnostics || null;
+  error.step = m.step || null;
   return error;
 }
 const MT5_AUTH_RESPONSE_MS = 20000;
@@ -236,7 +230,7 @@ function frame(msg) {
   return new Promise((resolve, reject) => {
     if (!sock || sock.readyState !== 1) { if (httpBase) { httpFrame(msg).then(resolve, reject); return; } reject(new Error('bridge not connected')); return; }
     const id = 'r' + reqSeq++;
-    pending.set(id, { resolve, reject, timer: setTimeout(() => { pending.delete(id); reject(new Error('bridge timeout')); }, msg.type === 'login' ? MT5_AUTH_RESPONSE_MS : msg.type?.startsWith('sniper_') ? 30000 : 8000) });
+    pending.set(id, { resolve, reject, timer: setTimeout(() => { pending.delete(id); reject(Object.assign(new Error(msg.type==='login'?'MT5 authentication time-out; outcome unverified. Check the terminal before retrying.':'Bridge response timed out; outcome unverified.'),{code:msg.type==='login'?'AUTH_TIMEOUT':'BRIDGE_RESPONSE_TIMEOUT',step:msg.type==='login'?'login':'response'})); }, msg.type === 'login' ? MT5_AUTH_RESPONSE_MS : msg.type?.startsWith('sniper_') ? 30000 : 8000) });
     sock.send(JSON.stringify(Object.assign({ id }, msg)));
   });
 }
@@ -285,11 +279,12 @@ export function connectBridge(url, input) {
         usedHttp = true; httpBase = httpUrlFrom(url); httpSid = newSid();httpToken=creds.token || '';
         loginSeq(); return;
       }
+      if(!error.code&&!error.bridgeResponse){error.code=loginSent?'LOGIN_OUTCOME_UNVERIFIED':'BRIDGE_TRANSPORT_UNAVAILABLE';error.step=loginSent?'login':'transport';}
       finishError(error);
     };
     const loginSeq = async () => {
       try {
-        if (creds.token) await frame({type:'auth', token:creds.token});
+        if (creds.token) await frame({type:'auth', token:creds.token}).catch(error=>{if(error.bridgeResponse&&!error.code)error.code='BRIDGE_TOKEN_REJECTED';throw error;});
         if (generation !== connectGeneration || settled) throw new Error('Connection attempt cancelled.');
         loginSent = true;
         const res = await frame({type:'login', login:String(creds.login), password:creds.password,
@@ -297,7 +292,7 @@ export function connectBridge(url, input) {
         if (generation !== connectGeneration || settled) throw new Error('Connection attempt cancelled.');
         if (!res || res.type !== 'logged') throw responseError(res || {message:'MT5 did not confirm authentication.'});
         if (creds.environment && res.environment !== creds.environment)
-          throw responseError({message:'Authenticated account mode does not match the selected REAL/DEMO mode.'});
+          throw responseError({code:'MODE_MISMATCH',step:'verification',message:'Authenticated account mode does not match the selected REAL/DEMO mode.'});
         account = {balance:res.balance, equity:res.equity, margin_free:res.margin_free, currency:res.currency,
           login:maskAccountId(res.account || creds.login), server:res.server || creds.server, terminal:res.terminal || '',
           leverage:res.leverage || null, environment:res.environment || null,
@@ -308,7 +303,7 @@ export function connectBridge(url, input) {
         setStatus('connected'); resolve(account);
       } catch (e) { fail(e instanceof Error ? e : new Error('MT5 authentication failed.')); }
     };
-    t = setTimeout(() => finishError(new Error('MT5 authentication time-out; outcome unverified. Check the terminal before retrying.')), 25000);
+    t = setTimeout(() => finishError(Object.assign(new Error(loginSent?'MT5 authentication time-out; outcome unverified. Check the terminal before retrying.':'No verified trading connection was established; no MT5 login was submitted.'),{code:loginSent?'AUTH_TIMEOUT':'BRIDGE_TRANSPORT_UNAVAILABLE',step:loginSent?'login':'transport'})), 25000);
     if (creds.transport === 'http' || typeof WebSocket === 'undefined') {
       usedHttp = true; httpBase = httpUrlFrom(url); httpSid = newSid();httpToken=creds.token || ''; loginSeq(); return;
     }

@@ -937,13 +937,16 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
 
       <div id="authPaneMt5" class="hidden">
       <form id="exnessForm" autocomplete="on">
-        <div class="hint">Broker: Exness · authenticated local Windows MT5 bridge only</div>
+        <div class="hint">Broker: Exness · authenticated local Windows MT5 bridge only. REAL is read-only; protected Sniper requires DEMO.</div>
+        <div class="hint">Page build: <code id="mt5AuthBuild">checking…</code> · <a href="/build.json" target="_blank" rel="noopener">served build details</a></div>
+        <button class="btn ghost sm" type="button" id="mt5AuthHealth">Check local connection (no login)</button>
+        <div class="hint" id="mt5AuthHealthResult" role="status">Health checks do not authenticate an account or authorize orders.</div>
         <label class="field"><span>Account mode</span><select class="input" id="exnessAccountMode" data-mt5-account-mode required><option value="">Select REAL or DEMO</option><option value="real">REAL</option><option value="demo">DEMO</option></select></label>
         <label class="field"><span>Exness MT5 account login</span>
           <input class="input" id="exnessLogin" name="mt5-username" autocomplete="section-exness username" type="text" inputmode="numeric" pattern="[0-9]{1,20}" required placeholder="account number">
         </label>
         <label class="field"><span>MT5 account password</span>
-          <input class="input" id="exnessPass" name="mt5-password" type="password" autocomplete="section-exness current-password" required placeholder="trading password for manual REAL/DEMO orders; investor is view-only"><button class="btn ghost sm" type="button" data-mt5-password-toggle="exnessPass">Show password</button>
+          <input class="input" id="exnessPass" name="mt5-password" type="password" autocomplete="section-exness current-password" required placeholder="MT5 password stays local; REAL execution is locked"><button class="btn ghost sm" type="button" data-mt5-password-toggle="exnessPass">Show password</button>
         </label>
         <label class="field"><span>Exact Exness MT5 server (required)</span>
           <input class="input" id="exnessServer" type="text" required placeholder="exact server name from Exness Personal Area">
@@ -2271,7 +2274,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
             <label class="field" style="margin:0"><span>Account mode</span><select class="input" id="mt5AccountMode" data-mt5-account-mode required><option value="">Select REAL or DEMO</option><option value="real">REAL</option><option value="demo">DEMO</option></select></label>
             <label class="field" style="margin:0"><span>Account login</span><input class="input" id="mt5Login" name="mt5-broker-username" autocomplete="section-mt5-broker username" inputmode="numeric" pattern="[0-9]{1,20}" required placeholder="account number"></label>
             <label class="field" style="margin:0"><span>MT5 server (enter exact server for this account)</span><input class="input" id="mt5Server" required placeholder="copy the exact server from Exness Personal Area"></label>
-            <label class="field" style="margin:0"><span>MT5 account password</span><input class="input" type="password" autocomplete="section-mt5-broker current-password" name="mt5-broker-password" id="mt5Pass" required placeholder="trading password for manual REAL/DEMO orders; investor is view-only"><button class="btn ghost sm" type="button" data-mt5-password-toggle="mt5Pass">Show password</button></label>
+            <label class="field" style="margin:0"><span>MT5 account password</span><input class="input" type="password" autocomplete="section-mt5-broker current-password" name="mt5-broker-password" id="mt5Pass" required placeholder="MT5 password stays local; REAL execution is locked"><button class="btn ghost sm" type="button" data-mt5-password-toggle="mt5Pass">Show password</button></label>
             <label class="field" style="margin:0"><span>Bridge token <span class="faint">(required when configured, including on this PC)</span></span><input class="input" type="password" autocomplete="off" id="mt5Token" placeholder="shared secret — use local bridge_token.txt"><div class="hint">When the bridge has a token configured, it is required on every device. Use the token from the running installation's local bridge_token.txt; it stays in this browser tab only and is also required for phone access to the local analysis API.</div></label>
             <button class="btn primary conn-btn" data-conn="mt5">Connect Exness locally</button>
             <div class="hint">The app never persists MT5 passwords. Your browser password manager may save/autofill with your approval. Refresh requires explicit authentication; account-mode changes clear credential inputs.</div>

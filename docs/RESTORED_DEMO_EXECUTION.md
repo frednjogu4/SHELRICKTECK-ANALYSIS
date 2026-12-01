@@ -41,3 +41,13 @@ Timeouts, disconnects, partial or mismatched acknowledgements must not be treate
 Automated tests use mocks and local-only network guards. They cover fresh/stale identity, REAL rejection, authorization/STOP races, news signing/coverage/freshness, broker/risk/fee validation, durable deduplication, unknown outcomes, owned-ticket targets and target revocation. Separate adapter tests exercise the actual restored HTML controls and main-file adapter.
 
 The owner-only Windows integration tests are opt-in and skipped here; a skip is **not broker acceptance**. This sandbox cannot prove Windows startup/DPAPI, an actual MT5 login, provider entitlement/completeness, broker fills or realized returns. No remote-PC modification, main merge or staging/production deployment is included.
+
+## Connection screenshot follow-up
+
+The reported screenshots show an older Sniper card without the repaired review/execute/history controls, conflicting broker/Sniper status, and a later REAL-mode sign-in with generic bridge-down advice. They do not reveal the underlying MT5 error or prove which folder owns port 8788.
+
+The connection follow-up removes keyword-based error replacement (e.g. `blocked`, `closed`, `timeout`), preserves typed backend codes/stages, distinguishes submitted-login uncertainty from transport failure and requires a real health `pong`. Sign-in now exposes the page build and a **Check local connection (no login)** button. This button sends health pings only, never filled-in credentials, broker login or orders. Health success does not authenticate MT5 or authorize Sniper. REAL verification remains read-only; DEMO must match the terminal's actual DEMO account.
+
+Use the downloaded repair ZIP explicitly, not the default main-branch updater. `START_HERE_LOCAL_PACKAGE.txt` includes PowerShell commands selecting the local ZIP via `AURUM_UPDATE_ZIP_URL`, an explicit existing installation target, a dry-run, and installation without automatic restart. Preserve the owner's data/journal and verify `/build.json` against the ZIP manifest after starting the intended installation. Do not clear all site data, kill unrelated processes or change terminal permissions to mask the problem. A hard refresh does not replace an old process running from a different folder.
+
+If owner-PC connection still fails, the next needed evidence is only the build ID and reviewed exact error code/message. Never request or publish account credentials or unredacted screenshots. Actual Windows connectivity remains unverified in this sandbox.

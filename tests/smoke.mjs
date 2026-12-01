@@ -637,7 +637,7 @@ async function run() {
     check('armed survives reloads: boot resume + heal re-arm + no force-clear', srcMain2.includes('resumeAutoTrade') && srcMain2.includes('if(atCfg().on)resumeAutoTrade()') && !srcMain2.includes('saved-on but never armed this session'));
     check('risk-brakes selector inside the sniper card', (()=>{ const card=doc.querySelector('#autoTradeCard'), sel=doc.getElementById('atBrakes'); return !!(card&&sel&&card.contains(sel)); })());
     const bjs = readFileSync(join(root, 'src', 'bridge.js'), 'utf8');
-    check('bridge guidance: distinguishes not-running vs browser mixed-content block', bjs.includes('Insecure content') && bjs.includes('THREE possible causes') && bjs.includes('LOCAL NETWORK permission') && html.includes('padlock &rarr; Site settings') || html.includes('padlock → Site settings'));
+    check('bridge guidance: reports unverified causes without security bypass advice', bjs.includes('possible causes, not proven') && bjs.includes('Do not disable browser security globally') && bjs.includes('START_ALL_LOCAL.bat'));
     check('charts follow the DEVICE timezone (no hardcoded UTC axis)', tvjs.includes('resolvedOptions().timeZone') && (tvjs.match(/timezone: userTz\(\)/g) || []).length >= 2 && !tvjs.includes("timezone: 'Etc/UTC'"));
     check('chart view states times follow the device clock', html.includes('your device clock'));
     const rawHtml = readFileSync(join(root, 'index.html'), 'utf8');
@@ -912,7 +912,7 @@ async function run() {
     const batB = readFileSync(join(root, 'bridge', 'SETUP_AND_RUN.bat'), 'utf8');
     const srcBridge = readFileSync(join(root, 'src', 'bridge.js'), 'utf8');
     check('20g: bridge answers the auth preflight on BOTH sockets (auth_ok / token rejected)', (pyB.match(/"type": "auth_ok"/g) || []).length >= 2 && pyB.includes('bridge token rejected'));
-    check('20g: https app failure leads with the guaranteed local-app path', srcMain2.includes('httpsLead') && srcMain2.includes('Fredrick TRADING (local app)'));
+    check('20g: sign-in preserves typed MT5 errors instead of masking them as bridge-down', srcMain2.includes('formatMt5ConnectionError') && srcMain2.includes('err.textContent=display.text') && !srcMain2.includes('httpsLead'));
     check('20g: SETUP_AND_RUN.bat creates the desktop local-app shortcut', batB.includes('Fredrick TRADING (local app)') && batB.includes('CreateShortcut'));
     check('20g: client auth preflight contract unchanged (type auth carries the token)', srcBridge.includes("type:'auth', token:creds.token") && srcBridge.includes('if (creds.token) await frame'));
   }
