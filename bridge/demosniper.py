@@ -126,7 +126,16 @@ class DemoSniper:
             self.targets.clear()
             raise Rejected('DEMO_ACCOUNT_REJECTED', problem)
         terminal = b['mt5'].terminal_info()
-        if getattr(terminal, 'tradeapi_disabled', None) is not False or getattr(account, 'trade_expert', None) is not True:
+        # Defense in depth: the coordinator independently requires every MT5
+        # permission flag, even though the lower-level manual-order gate also
+        # checks terminal/account trade_allowed. Missing values are NOT permission.
+        permission_flags = (
+            getattr(terminal, 'trade_allowed', None) is True,
+            getattr(terminal, 'tradeapi_disabled', None) is False,
+            getattr(account, 'trade_allowed', None) is True,
+            getattr(account, 'trade_expert', None) is True,
+        )
+        if not all(permission_flags):
             self.arm=None
             self.targets.clear()
             raise Rejected('MT5_API_PERMISSION_UNVERIFIED')
