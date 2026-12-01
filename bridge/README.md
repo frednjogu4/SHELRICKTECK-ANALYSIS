@@ -1,3 +1,11 @@
+# Identity repair release 21b-identity-repair.1
+
+**Current release: all financial execution and automatic management are OFF.**
+See [IDENTITY_REPAIR.md](IDENTITY_REPAIR.md) before running any launcher/updater.
+Use `inspect_bridge.py` for read-only Windows inspection; no automatic restart
+or account rebind is authorized. Historical execution instructions below do not
+override this repair release lock.
+
 # AURUM ↔ Exness MT5 local bridge — manual REAL/DEMO orders
 
 This bridge runs on the Windows PC that has the official Exness MetaTrader 5 terminal. It gives the local AURUM app access to account details, positions, quotes, verified symbols, and candle history. It can also create a short-lived order preview and send one **manually confirmed** market order on a broker-verified REAL or DEMO account, subject to local risk checks. Every order requires explicit authorization; Sniper entries and automatic profit closures are repair-locked OFF. Deliberate manual exits/cancels remain available under their existing guards. No connection to an account has been made from this workspace, and this guide does not authorize any trade.

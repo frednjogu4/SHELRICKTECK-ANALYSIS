@@ -20,6 +20,7 @@ import importlib.util
 import inspect
 import json
 import logging
+import ntpath
 import os
 import re
 import sys
@@ -60,6 +61,7 @@ class StandInTerminal(types.ModuleType):
 
     def initialize(self, *args, **kwargs):
         self.calls.append(("initialize", args, kwargs))
+        self.path = ntpath.dirname(args[0]) if args else ""
         if "timeout" in kwargs and not self.takes_timeout:
             raise TypeError("'timeout' is an invalid keyword argument for initialize()")
         if self.while_initializing is not None:
@@ -91,7 +93,7 @@ class StandInTerminal(types.ModuleType):
         self.calls.append(("terminal_info", (), {}))
         if self.attached and self.silent_after_attach is None:
             self.error = (1, "Success")
-            return types.SimpleNamespace(connected=True, trade_allowed=False, name="MetaTrader 5 EXNESS")
+            return types.SimpleNamespace(connected=True, trade_allowed=False, name="MetaTrader 5 EXNESS", path=getattr(self, "path", ""))
         self.error = self.silent_after_attach or (-10004, "No IPC connection")
         return None
 

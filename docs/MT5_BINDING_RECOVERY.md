@@ -1,3 +1,7 @@
+> Superseded recovery procedure: see [`bridge/IDENTITY_REPAIR.md`](../bridge/IDENTITY_REPAIR.md)
+> and `docs/MT5_IDENTITY_REPAIR_REPORT.md` for release 21b-identity-repair.1.
+> The historical results below are not verification of the current Windows process.
+
 # MT5 bound identity recovery and browser password-manager support
 
 ## Scope and outcome

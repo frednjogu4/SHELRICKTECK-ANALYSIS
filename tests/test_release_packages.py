@@ -9,11 +9,12 @@ PACKAGES = ("FREDRICK_AURUM_LOCAL_UPDATE.zip", "FREDRICK_AURUM_DEMO_UPDATE.zip")
 
 
 class LocalUpdatePackageParityTests(unittest.TestCase):
-    def test_update_archives_ship_the_canonical_page_and_manual_execution_bridge(self):
+    def test_update_archives_ship_the_canonical_page_and_readonly_repair_bridge(self):
         page = (ROOT / "dist" / "index.html").read_bytes()
         bridge = (ROOT / "bridge" / "mt5_bridge.py").read_bytes()
         self.assertIn(b"MT5_MANUAL_ORDER_EXECUTION_ENABLED = not MT5_AUTH_TEST_MODE", bridge)
         self.assertIn(b"MT5_MANUAL_CLOSE_ENABLED = not MT5_AUTH_TEST_MODE", bridge)
+        self.assertIn(b"MT5_AUTH_TEST_MODE = True", bridge)
         digest = hashlib.sha256(page).hexdigest().encode()
         for package in PACKAGES:
             prefix = Path(package).stem + "/"
@@ -44,6 +45,32 @@ class LocalUpdatePackageParityTests(unittest.TestCase):
                 for name in archive.namelist():
                     relative='/'.join(name.split('/')[1:])
                     self.assertFalse(module.runtime_private_member(relative),name)
+
+    def test_versioned_repair_manifest_checksums_and_canonical_sources(self):
+        import json
+        name = 'AURUM_MT5_IDENTITY_REPAIR_21b-identity-repair.1'
+        prefix = name + '/'
+        with zipfile.ZipFile(ROOT/(name+'.zip')) as archive:
+            release = json.loads(archive.read(prefix+'REPAIR_MANIFEST.json'))
+            self.assertEqual(release['bundle'], '21b-identity-repair.1')
+            self.assertTrue(release['auth_test_mode'])
+            self.assertFalse(release['execution_enabled'])
+            self.assertTrue(release['owner_confirmed_restart_required'])
+            self.assertEqual(release['ui_build'], json.loads((ROOT/'dist/build.json').read_text())['id'])
+            for relative, digest in release['sha256'].items():
+                data = archive.read(prefix+relative)
+                self.assertEqual(hashlib.sha256(data).hexdigest(), digest, relative)
+                self.assertEqual(data, (ROOT/relative).read_bytes(), relative)
+            for line in archive.read(prefix+'SHA256SUMS.txt').decode().splitlines():
+                digest, relative = line.split('  ', 1)
+                self.assertEqual(hashlib.sha256(archive.read(prefix+relative)).hexdigest(), digest, relative)
+            self.assertEqual(archive.read(prefix+'bridge/app.html'), (ROOT/'dist/index.html').read_bytes())
+            self.assertIn(prefix+'bridge/IDENTITY_REPAIR.md', archive.namelist())
+            self.assertIsNone(archive.testzip())
+            for info in archive.infolist():
+                self.assertEqual(info.create_system, 0)
+                self.assertFalse('bridge_token.txt' in info.filename)
+                self.assertFalse('terminal_path.txt' in info.filename)
 
     def test_zip_entries_use_windows_explorer_compatible_dos_headers(self):
         for package in PACKAGES:

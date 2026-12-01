@@ -15,7 +15,7 @@ import * as bridgeMod from './bridge.js';
 import { formatMt5Permissions } from './mt5permissions.js';
 import { formatMt5ConnectionError } from './mt5connectionerror.js';
 import { formatMt5Binding } from './mt5binding.js';
-import { readMt5Identity, saveMt5Identity, forgetMt5Identity } from './mt5identity.js';
+import { readMt5Identity, saveMt5Identity, forgetMt5Identity, snapshotMt5Form } from './mt5identity.js';
 import { marketStatus, typicalActiveWindow, MARKET_HOURS_NOTE } from '../server/lib/markethours.js';
 import * as feed from './marketdata.js';
 import { analyzeProScalper, deriveProScalperTimeframe, backtestProScalper, attachDerivTickVolume } from '../server/lib/proscalper.js';
@@ -193,12 +193,12 @@ function clearMt5IdentityFields(){
   const saved=readMt5Identity();
   ['exnessLogin','mt5Login'].forEach(id=>{const e=document.getElementById(id);if(e&&!e.value)e.value=saved.login;});
   ['exnessServer','mt5Server'].forEach(id=>{const e=document.getElementById(id);if(e&&!e.value)e.value=saved.server;});
-  const bind=(id,otherId,field)=>{const e=document.getElementById(id);if(!e)return;e.addEventListener('input',()=>{
+  const bind=(id,otherId,field)=>{const e=document.getElementById(id);if(!e)return;const sync=()=>{
     const value=e.value.trim(),other=document.getElementById(otherId);if(other)other.value=value;
     const login=field==='login'?value:((document.getElementById('exnessLogin')||document.getElementById('mt5Login')||{}).value||'').trim();
     const server=field==='server'?value:((document.getElementById('exnessServer')||document.getElementById('mt5Server')||{}).value||'').trim();
     saveMt5Identity(login,server);
-  });};
+  };e.addEventListener('input',sync);e.addEventListener('change',sync);};
   bind('exnessLogin','mt5Login','login');bind('mt5Login','exnessLogin','login');
   bind('exnessServer','mt5Server','server');bind('mt5Server','exnessServer','server');
   ['mt5ForgetAuth','mt5ForgetSettings'].forEach(id=>{const b=document.getElementById(id);if(b)b.addEventListener('click',()=>{clearMt5IdentityFields();toast('Saved Exness details removed','Account, server, password and bridge token cleared from this browser tab. The current connection, if active, remains until disconnected. Browser password-manager entries must be removed separately in browser settings.','ok');});});
@@ -1090,8 +1090,7 @@ $('#mt5AuthHealth')?.addEventListener('click',async()=>{
 $('#exnessForm').onsubmit=async e=>{
   e.preventDefault();
   if(await isCloudflareHostedApp()){const err=$('#authErr');err.textContent='Exness is PC-local only. No Exness credential or bridge request is permitted from Cloudflare; open the local app at http://127.0.0.1:8788/app.';err.style.display='block';return;}
-  const login=$('#exnessLogin').value.trim(), password=$('#exnessPass').value, server=$('#exnessServer').value.trim();
-  saveMt5Identity(login,server);
+  const {login,password,server}=snapshotMt5Form('exness');
   const err=$('#authErr');
   if(!login||!password||!server){ err.textContent='Enter your Exness account number, MT5 password, and exact Exness MT5 server.'; err.style.display='block'; return; }
   const btn=$('#exnessLoginBtn'); btn.disabled=true; btn.textContent='Connecting…';
@@ -1117,9 +1116,8 @@ $('#exnessForm').onsubmit=async e=>{
   const g=(id)=>{const el=document.getElementById(id); return el?String(el.value||'').trim():'';};
   const url=g('mt5Url')||bridge.localBridgeWs();
   const token=g('mt5Token');
-  const login=g('mt5Login'), password=String(($('#mt5Pass')||{}).value||''), server=g('mt5Server');
   try{
-    const steps=await bridge.diagnoseBridge(url, token, (login&&password)?{login,password,server,environment:g('mt5AccountMode')}:null);
+    const steps=await bridge.diagnoseBridge(url, token);
     box.innerHTML=steps.map(s=>'<div class="tiny" style="margin:4px 0;line-height:1.5"><b style="color:'+(s.ok===true?'#3ecf8e':s.ok===false?'#ff6b6b':'#999')+'">'+(s.ok===true?'✓':s.ok===false?'✗':'ℹ')+'</b> <b>'+escHtml(s.name)+'</b> — <span class="faint">'+escHtml(s.detail)+'</span></div>').join('')+'<div class="tiny faint" style="margin-top:6px">Send back the first ✗ line (or a screenshot) — every red line has a known fix.</div>';
   }catch(e){ box.innerHTML='<div class="tiny">'+escHtml(String(e.message||e))+'</div>'; }
 }); }
@@ -3834,9 +3832,7 @@ $$('.conn-btn').forEach(btn=>btn.onclick=async()=>{
       notify('Deriv connected','PAT verified server-side (Bearer + Deriv-App-ID) · trading enabled on account '+sess.primary.account_id+'.',{tag:'connect',kind:'ok'});
     }else{
       const url=($('#mt5Url').value||'').trim()||bridge.localBridgeWs();
-      const login=$('#mt5Login').value.trim(), password=$('#mt5Pass').value;
-      const server=(($('#mt5Server')||{}).value||'').trim();
-      saveMt5Identity(login,server);
+      const {login,password,server}=snapshotMt5Form('mt5');
       if(!login||!password)throw new Error('Enter your Exness account number and MT5 password.');
       if(!server)throw new Error('Enter the exact Exness MT5 server shown in the Exness Personal Area.');
       const bridgeToken=($('#mt5Token')&&$('#mt5Token').value.trim())||'';

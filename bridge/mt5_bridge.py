@@ -32,6 +32,7 @@ Security:      binds the LAN (AURUM_BRIDGE_HOST, default 127.0.0.1). Origin gate
 """
 
 import asyncio
+import hashlib
 import datetime
 import json
 import logging
@@ -70,7 +71,7 @@ MAGIC = 234000  # our orders' magic number
 # and manual position closing. Automated Sniper/bot entries remain blocked.
 # The local bridge independently verifies the selected account mode, quote,
 # volume, equity, margin, daily loss and open positions before each send.
-MT5_AUTH_TEST_MODE = os.environ.get("AURUM_MT5_AUTH_TEST_MODE", "").strip() == "1"
+MT5_AUTH_TEST_MODE = True  # Identity-repair release: no environment opt-out; all execution OFF.
 AUTOMATION_REPAIR_LOCK = True
 MT5_MANUAL_ORDER_EXECUTION_ENABLED = not MT5_AUTH_TEST_MODE
 MT5_MANUAL_CLOSE_ENABLED = not MT5_AUTH_TEST_MODE
@@ -138,7 +139,7 @@ _LOCAL_API_AUTH = os.environ.get("AURUM_LOCAL_API_AUTH", "").strip() == "1"
 _LOCAL_API_TOKEN = (os.environ.get("AURUM_LOCAL_API_TOKEN", "") or _BRIDGE_TOKEN).strip()
 if _LOCAL_API_AUTH and not _LOCAL_API_TOKEN:
     sys.exit("Local API auth is required but its local token is missing. Re-run SETUP_AND_RUN_LOCAL.bat.")
-BRIDGE_BUNDLE = "21a"  # Exness MT5-local adapter build
+BRIDGE_BUNDLE = "21b-identity-repair.1"  # Exness MT5-local adapter build
 
 
 def _ip_is_local(ip):
@@ -344,13 +345,59 @@ def _bound_to_another_account(login, server):
         return _LOCKED_LOGIN is not None and (_LOCKED_LOGIN != login or (_LOCKED_SERVER or "").casefold() != server.casefold())
 
 
-def _binding_diagnostics(requested_login=None, requested_server=None):
+def _terminal_path_matches(terminal):
+    """Unknown paths cannot verify an explicitly configured installation."""
+    import ntpath
+    configured = globals().get("_CONFIGURED_MT5_PATH", "")
+    actual = str(getattr(terminal, "path", "") or "")
+    if not configured:
+        return None
+    if not actual:
+        return False
+    return ntpath.normcase(ntpath.normpath(ntpath.dirname(configured))) == ntpath.normcase(ntpath.normpath(actual))
+
+
+with open(__file__, "rb") as _bridge_source:
+    _LOADED_BRIDGE_SHA256 = hashlib.sha256(_bridge_source.read()).hexdigest()
+
+
+def _runtime_diagnostics():
+    # Hashes identify the running code without publishing owner-local paths.
+    import hashlib
+    def digest(path):
+        try:
+            with open(path, "rb") as source:
+                return hashlib.sha256(source.read()).hexdigest()
+        except OSError:
+            return None
+    return {"pid": os.getpid(), "bundle": BRIDGE_BUNDLE,
+            "bridge_sha256": _LOADED_BRIDGE_SHA256, "disk_bridge_sha256": digest(__file__), "started_at": _PROCESS_STARTED_AT,
+            "ui_build": (_read_build_manifest() or {}).get("id")}
+
+
+_PROCESS_STARTED_AT = int(time.time())
+
+
+def _binding_diagnostics(requested_login=None, requested_server=None, refresh_state=None):
     """Authenticated local diagnostic only; never returns a full account id."""
     if not _LOGIN_LOCK.acquire(blocking=False):
         return {"bound": None, "busy": True}
     try:
         bound = _LOCKED_LOGIN is not None
+        freshness = _permission_diagnostics(refresh_state)["freshness"]
+        fresh = freshness == "CURRENT"
+        account = _AUTH_SNAPSHOT.get("account") if fresh else None
+        terminal = _AUTH_SNAPSHOT.get("terminal") if fresh else None
+        current = account is not None and bool(getattr(terminal, "connected", False))
         return {
+            "terminal_freshness": freshness,
+            "terminal_account_masked": _mask_account(account.login) if current else None,
+            "terminal_server": str(getattr(account, "server", "")) if current else None,
+            "terminal_account_matches_bound": account.login == _LOCKED_LOGIN if current and bound else None,
+            "terminal_server_matches_bound": str(getattr(account, "server", "")).casefold() == str(_LOCKED_SERVER).casefold() if current and bound else None,
+            "requested_account_matches_terminal": account.login == requested_login if current and requested_login is not None else None,
+            "requested_server_matches_terminal": str(getattr(account, "server", "")).casefold() == requested_server.casefold() if current and requested_server is not None else None,
+            "configured_terminal_matches": _terminal_path_matches(terminal) if terminal is not None else None,
             "bound": bound,
             "account_masked": _mask_account(_LOCKED_LOGIN) if bound else None,
             "server": _LOCKED_SERVER if bound else None,
@@ -372,8 +419,10 @@ def _auth_diagnostics(refresh_state=None):
     current = permissions["freshness"] == "CURRENT"
     return {
         **_AUTH_LAST,
+        "runtime": _runtime_diagnostics(),
         "package_available": True,
         "package_version": str(getattr(mt5, "__version__", "unknown")),
+        "terminal_build": getattr(_AUTH_SNAPSHOT.get("terminal"), "build", None) if current else None,
         "terminal_path_configured": bool(path),
         "configured_terminal_exists": os.path.isfile(path) if path else None,
         "terminal_initialized": permissions["terminal_available"] if current else None,
@@ -385,7 +434,7 @@ def _auth_diagnostics(refresh_state=None):
         "execution_enabled": MT5_MANUAL_ORDER_EXECUTION_ENABLED and MT5_MANUAL_CLOSE_ENABLED,
         "execution_enabled_meaning": "Bridge capability only, not permission or authorization",
         "permissions": permissions,
-        "binding": _binding_diagnostics(),
+        "binding": _binding_diagnostics(refresh_state=refresh_state),
     }
 
 
@@ -393,8 +442,8 @@ def _permission_diagnostics(refresh_state=None):
     report = permission_report(_PERMISSION_SNAPSHOT, now=time.time(),
                              refresh_state=refresh_state or _PERMISSION_REFRESH_STATE,
                              automation_locked=AUTOMATION_REPAIR_LOCK)
-    report["app_automated_entries"] = "DEMO_BACKEND_GATED"
-    report["app_automatic_position_management"] = "DEMO_OWNED_TICKET_GATED"
+    report["app_automated_entries"] = "OFF" if MT5_AUTH_TEST_MODE else "DEMO_BACKEND_GATED"
+    report["app_automatic_position_management"] = "OFF" if MT5_AUTH_TEST_MODE else "DEMO_OWNED_TICKET_GATED"
     return report
 
 
@@ -470,11 +519,25 @@ def handle_login(msg):
             _AUTH_LAST["last_success"] = int(time.time())
             _record_permission_snapshot(_AUTH_SNAPSHOT.get("terminal"), _AUTH_SNAPSHOT.get("account"))
             reply["account_trade_allowed"] = _permission_diagnostics()["account_trade_allowed"]
-            flags_on = _permission_diagnostics()["status"] == "FLAGS_ON_NOT_AUTHORIZATION"
+            flags_on = not MT5_AUTH_TEST_MODE and _permission_diagnostics()["status"] == "FLAGS_ON_NOT_AUTHORIZATION"
             reply["read_only"] = not flags_on
             reply["trade_allowed"] = flags_on
         reply["diagnostics"] = _auth_diagnostics()
-        if reply.get("code") == "IDENTITY_BOUND":
+        if reply.get("code") in ("IDENTITY_BOUND", "BOUND_TERMINAL_DRIFT"):
+            # Read only, under the auth/order locks; never initialize or login.
+            if _ATTACH_LOCK.acquire(blocking=False):
+                try:
+                    terminal = mt5.terminal_info()
+                    account = mt5.account_info() if terminal is not None else None
+                    _AUTH_SNAPSHOT.update(terminal=terminal, account=account)
+                    _record_permission_snapshot(terminal, account)
+                except Exception:
+                    _PERMISSION_REFRESH_STATE = "REFRESH_FAILED"
+                finally:
+                    _ATTACH_LOCK.release()
+            else:
+                _PERMISSION_REFRESH_STATE = "BUSY"
+            reply["diagnostics"] = _auth_diagnostics()
             reply["diagnostics"]["binding"] = _binding_diagnostics(int(msg["login"]), str(msg["server"]).strip())
         return reply
     finally:
@@ -530,19 +593,20 @@ def _handle_login(msg):
             code, desc = _last_error()
             return {**err(_app_safe(f"MT5 terminal not responding (step terminal, code {code}: {desc}). Start MetaTrader 5 and keep it open.")), "code": "TERMINAL_UNAVAILABLE", "step": "terminal", "mt5_code": code}
     else:
-        configured = globals().get("_CONFIGURED_MT5_PATH", "")
-        actual_path = getattr(term, "path", "")
-        if configured and actual_path:
-            import ntpath
-            expected_dir = ntpath.normcase(ntpath.normpath(ntpath.dirname(configured)))
-            if expected_dir != ntpath.normcase(ntpath.normpath(str(actual_path))):
-                return {**err("The attached terminal is not the configured MT5 installation. Close duplicate terminals and restart this bridge with the correct terminal_path.txt."), "code": "TERMINAL_MISMATCH", "step": "terminal"}
         log.info("reusing the MT5 terminal already attached at bridge startup")
+    if _terminal_path_matches(term) is False:
+        return {**err("The attached terminal is not the configured MT5 installation, or its path is unavailable. Inspect locally; no login sent."), "code": "TERMINAL_MISMATCH", "step": "terminal"}
     if not term.trade_allowed:
         log.info("terminal reports read-only trade permissions; compatible with this verification build")
     with _LOGIN_LOCK:
         if _bound_to_another_account(login, server):
             return {**err(_BOUND_ELSEWHERE), "code": "IDENTITY_BOUND", "step": "verification"}
+        if _LOCKED_LOGIN is not None:
+            current = mt5.account_info()
+            if (current is None or getattr(current, "login", None) != _LOCKED_LOGIN
+                    or str(getattr(current, "server", "")).casefold() != str(_LOCKED_SERVER).casefold()
+                    or "exness" not in str(getattr(current, "company", "")).casefold()):
+                return {**err("MT5 identity changed outside this bridge. Owner inspection and a confirmed read-only bridge restart are required; no account switch attempted."), "code": "BOUND_TERMINAL_DRIFT", "step": "verification"}
         _AUTH_LAST["step"] = "login"
         ok = mt5.login(login, password=password, server=server, timeout=_MT5_LOGIN_TIMEOUT_MS)
         if not ok:
@@ -747,6 +811,8 @@ def _locked_identity_error():
             terminal = mt5.terminal_info()
         except Exception:
             terminal = None
+        if terminal is not None and _terminal_path_matches(terminal) is False:
+            return "MT5_TERMINAL_MISMATCH: configured installation is not verified; account access blocked."
         if terminal is None or getattr(terminal, "connected", None) is not True:
             return "MT5_TERMINAL_DISCONNECTED: terminal connection is not currently verified; cached account data is not authentication."
         ai = mt5.account_info()
@@ -2155,7 +2221,7 @@ async def handler(ws, path=None):
         log.info("client disconnected")
 
 
-_CONFIGURED_MT5_PATH = os.environ.get("AURUM_MT5_PATH", "").strip()
+_CONFIGURED_MT5_PATH = os.path.expandvars(os.environ.get("AURUM_MT5_PATH", "").strip().strip('"'))
 CANDIDATE_PATHS = [_CONFIGURED_MT5_PATH] if _CONFIGURED_MT5_PATH else [None]
 
 def _wants_account(failure):
@@ -3118,13 +3184,48 @@ async def _self_test():
     log.error("SELF-TEST FAILED: even this PC cannot reach the bridge -- check antivirus/firewall rules for python on port %d", PORT)
 
 
+_INSTANCE_MUTEX = None
+
+
+def _claim_bridge_instance():
+    """Fail before any terminal attach if another instance/port owner exists."""
+    global _INSTANCE_MUTEX
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+        kernel.CreateMutexW.restype = wintypes.HANDLE
+        handle = kernel.CreateMutexW(None, False, "Local\\AURUM_MT5_BRIDGE_8787_8788")
+        if not handle or ctypes.get_last_error() == 183:
+            if handle:
+                kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+                kernel.CloseHandle(handle)
+            raise RuntimeError("Bridge instance already exists or cannot be verified. Owner inspection required; no terminal attach attempted.")
+        _INSTANCE_MUTEX = handle  # held for process lifetime, never an identity-reset mechanism
+    import socket
+    probes = []
+    try:
+        for port in (8787, 8788):
+            probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            probes.append(probe)
+            probe.bind((HOST, port))
+    except OSError:
+        raise RuntimeError("Bridge port already occupied. Inspect owner PID locally; no process stopped or terminal attach attempted.") from None
+    finally:
+        for probe in probes:
+            probe.close()
+
+
 async def main():
     if not _ip_is_local(HOST) and (os.environ.get("AURUM_BRIDGE_ALLOW_LAN") != "1" or not _BRIDGE_TOKEN):
         raise RuntimeError("LAN binding requires explicit AURUM_BRIDGE_ALLOW_LAN=1 and a configured bridge token")
     # Keep the local workspace available even if MT5 is closed or the IPC
     # attachment fails. MT5 read-only requests return an explicit terminal error;
     # the static app and other analysis do not depend on a broker login.
-    _start_http_app()
+    _claim_bridge_instance()
+    if _start_http_app() is None:
+        raise RuntimeError("Local app listener unavailable; refusing terminal attach.")
     _ATTACH_STATE["wait_ms"] = _START_ATTACH_WAIT_MS  # a terminal the launcher has only just started needs the time
     attached = attach_terminal()
     _ATTACH_STATE["wait_ms"] = _LOGIN_ATTACH_WAIT_MS
@@ -3159,7 +3260,7 @@ async def main():
             log.error("  Fix: close every OTHER black 'Exness MT5 Bridge' window (check the taskbar),")
             log.error("  then run this file again. If you cannot find it, in a cmd window:")
             log.error("    netstat -ano | findstr :%d      (the last number is the PID)", PORT)
-            log.error("    taskkill /PID <that number> /F")
+            log.error("    Inspect that PID locally and close only the owner-confirmed bridge window; never kill a port owner blindly.")
             sys.exit(1)
         raise
 
