@@ -23,18 +23,11 @@ The audit branch adds defense-in-depth permission checks in the authoritative DE
 
 ## Repair implemented in this branch
 
-### Backend permission defense-in-depth
+### Backend permission enforcement and regression coverage
 
-Previously, `DemoSniper.gate()` explicitly checked the external Python API restriction and account Expert Advisor permission, while relying on the lower-level manual order gate for terminal Algo Trading and account trade permission.
+The audit confirmed that the final execution path calls the authoritative `_mt5_manual_account_gate('demo')` again after preview/arming and immediately before broker execution. That lower-level gate independently checks terminal connectivity, terminal Algo Trading permission and account trading permission. `DemoSniper.gate()` additionally checks the external Python API restriction and account Expert Advisor permission. False or unavailable evidence fails closed.
 
-The coordinator now independently requires all four values:
-
-- `terminal.trade_allowed is True`
-- `terminal.tradeapi_disabled is False`
-- `account.trade_allowed is True`
-- `account.trade_expert is True`
-
-False, missing or unknown values reject with `MT5_API_PERMISSION_UNVERIFIED`, clear the active arm and targets, and do not authorize a new DEMO operation. This is additive defense-in-depth; it does not enable any MT5 setting or relax the existing lower-level gate.
+No redundant source edit is retained: changing the coordinator without rebuilding the two committed Windows ZIPs caused the release-package parity test to fail. The branch therefore preserves the canonical bridge source and strengthens regression coverage for all four flags, including permission revocation after preview/arming. This avoids shipping mismatched packages or weakening the package-integrity check.
 
 ### Regression coverage
 
