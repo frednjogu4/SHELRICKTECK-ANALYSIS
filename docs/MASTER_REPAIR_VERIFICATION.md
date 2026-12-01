@@ -64,6 +64,7 @@ The initial full Node run overlapped ongoing working-tree edits and consequently
 
 ## Explicit remaining blockers / non-claims
 
+- **Unresolved local full-suite lifecycle failure:** on final code/test commit `7f17832`, Node 22 reports asynchronous activity after the Gold-monitor jsdom test closes its document (`TypeError: Cannot read properties of undefined (reading 'querySelector')`). Final local result is 1138 passed / 1 failed / 1 skipped, including the failed-file summary. Targeted tests and both CI runtimes pass, but the full local failure remains an acceptance blocker; its precise outstanding callback/source is not established. Do not suppress the rejection, skip the test or call the whole repair complete. Local Node 24 did not run in the final sequential chain because Node 22 failed.
 - The staging build manifest was fetched read-only (see comparison below), but live API/provider parity, TradingView provider acceptance and external market/news/AI entitlements remain unverified. Worker fixtures and offline browser routes do not prove those services are available. No deployment was run.
 - No owner Windows process inventory, terminal install/path selection, IPC compatibility, exact Exness account/server evidence, DPAPI access, live balance, journal reconciliation or Windows updater acceptance is available. None is inferred from Linux tests.
 - Existing analysis/backtesting/indicator suites provide deterministic implementation evidence, not statistical profitability, full ASTER strategy validation, guaranteed next-candle predictions or live notification delivery.
@@ -89,16 +90,18 @@ This remains a **repair candidate with outstanding owner/provider acceptance**, 
 - Built UI: **`b09042b684273`**, source provenance **`946678ab3920`**, build-reported timestamp `2026-12-01T17:13:39+00:00`. Both Node 22.22.3 and 24.22.3 produced identical content/build identity. This timestamp is generated workspace metadata, not evidence of provider freshness.
 - Fresh read-only fetch of `https://cloudflare-staging.frednjogu4.workers.dev/build.json`: **`b7a18e48d6bbc`**, source `546d5e03c0a8`, build-reported timestamp `2026-12-01T15:32:50+00:00`, service `cloudflare-staging`, environment `staging`. **Staging is different and does not contain this repair.** No deployment or broker operation was performed to compare builds.
 - Local generated `dist/` (11 files) and PC page (9 files under `bridge/`) passed parity checks. Both Windows ZIPs passed `python3 scripts/refresh_local_update_packages.py --check`; private runtime files remain excluded. These are packaging checks, not Windows installation acceptance.
-- SHA256 LOCAL ZIP: `05c50eae3e4dfd8159e88dd1f2b616b0f31abda94233bcfd65a98bf71a25ecbd`.
-- SHA256 DEMO ZIP: `c73b13a168ab3690911c062b40846a306070468ede36e3e5d5d7736cadda709b`. Its legacy filename does **not** enable DEMO execution.
+- SHA256 LOCAL ZIP: `715f7e7ae6f69378e8346ec89a9458bbc28edee22b3d43fb88f2d5192711592e`.
+- SHA256 DEMO ZIP: `31d5403de71bf0f66feab5b6eb8a37b7a32c9b77c96c8f234e8709ba3a6750b2`. Its legacy filename does **not** enable DEMO execution.
 
 ### Verification matrix
 
 | Check | Actual result / boundary |
 |---|---|
 | Python 3.11.2 compileall + unittest | 181 tests: **179 passed, 2 skipped**; skips require explicit owner Windows/MT5 integration authorization and are not broker acceptance |
-| Python 3.13 local | Not run: standalone runtime download failed with network EOF; CI matrix includes 3.13, but configuration is not a passing result |
-| Node 22 / Node 24 production smoke + full suites | Final clean runs in progress; final counts to be appended, no pass claimed yet |
+| Python 3.13 | Local runtime unavailable (download network EOF); **GitHub CI syntax/unit-test steps passed**, including final code/test commit `7f17832`, run `46706283522`. Python 3.11 CI also passed. Detailed external log archives were inaccessible here; Checks API job/step conclusions were verified. This is Linux mocked evidence, not owner Windows acceptance |
+| Node 22 / Node 24 production smoke | **402 passed on each**; production source unchanged since these smoke runs, updater packaging subsequently synchronized |
+| Node 22 / Node 24 full GitHub CI | **Both passed** on final code/test commit `7f17832`, run [46706283522](https://github.com/frednjogu4/SHELRICKTECK-ANALYSIS/actions/runs/46706283522); includes build, full tests, workerd, dry-run and committed-dist parity |
+| Final sequential local full suite | **NOT ACCEPTED**: Node 22 ran 1140 tests, **1138 passed / 1 failed / 1 skipped**, because of asynchronous activity after Gold-monitor jsdom teardown. Local Node 24 was not started by the `&&` chain. CI success and targeted passes do not override this failure |
 | Build Node 22 / Node 24 | Both passed, identical `b09042b684273` |
 | Real local workerd runtime Node 22 / Node 24 | **14/14 passed on each**, no provider access or deployment |
 | Wrangler deploy --dry-run Node 22 / Node 24 | Both passed; upload/deployment was not performed |
@@ -114,4 +117,15 @@ The first clean Node attempts found a cadence-test scope defect: total scan diag
 
 The user-selected code rollback reference remains **`c35c8ba6dc2f3dbcb040282bbd74b80f9342ef76`**; do not substitute a relative date or another layout. Preserve the REAL safety lock and the independent analysis-only release requirement. Do not run an older execution-capable build as a shortcut: rollback is a separately reviewed code operation, preserving all newer journals, STOP latches and private runtime records.
 
-A new follow-up PR will target `main` from the fixed session branch; PR #78 is already merged and PR #79 is not merged by this repair. The candidate must not be merged or deployed without approval.
+Draft follow-up **[PR #80](https://github.com/frednjogu4/SHELRICKTECK-ANALYSIS/pull/80)** targets `main` from the fixed session branch. PR #78 is already merged; PR #79 is not merged by this repair. The candidate must not be merged or deployed without approval. The repository's external Workers Builds integration automatically reported branch-preview build checks after push; these are not a manually requested production deployment or proof of staging parity.
+
+### Verification failures found and corrected before final acceptance
+
+The next full local run completed with Node 22: 1140 tests, 1137 passed / 2 failed / 1 skipped; Node 24: 1139 tests, 1137 passed / 1 failed / 1 skipped. These were **failed runs**, not acceptance:
+
+- Both found the embedded PowerShell payload in root `UPDATE_LOCAL_APP.bat` had not been synchronized with `bridge/UPDATE_LOCAL_APP.ps1`. The fallback batch payload therefore lacked durable STOP preservation and retained backup pruning. The existing exact-payload assertion correctly caught a real release defect. Root payload is now byte-identical to the standalone script, ASCII/CRLF intact; updater regression **6/6** passed, both ZIPs refreshed and rechecked. Commit `6b3da33` contains this repair; current hashes above supersede the earlier archives.
+- Node 22 additionally caught asynchronous activity after a chart test closed jsdom. Mock WebSocket timers could still answer during teardown even though mock HTTP responses were already withheld. The mock now refuses both open and reply callbacks once teardown starts. The affected chart regression passed without extending its timeout, swallowing the rejection or skipping assertions. Clean full Node reruns are required.
+- Initial PR #80 Node CI jobs also failed. External log archives could not be fetched from this workspace, so the workflow now emits bounded failure annotations into GitHub Checks while preserving `npm run verify`, `pipefail` and its exit code. No check is relaxed, bypassed or marked continue-on-error. CI run `46703508433` subsequently passed both full Node build/test/runtime/dry-run/parity jobs and both Python jobs on `6b3da33`.
+- Concurrent local stress reruns on that commit still failed: Node 22 had an 8-second Markets wait timeout (1137 passed / 1 failed / 1 skipped); Node 24 had late native Response body parsing after jsdom disposal and a parity comparison whose stale-age prose crossed a wall-clock second (1137 passed / 2 failed / 1 skipped, including the failed-file summary). Commit `7f17832` uses the same injected observation clock/candles across browser, scan and analyze in that comparison, retaining full strength-object equality. Mock HTTP body consumers were also given the teardown boundary used by HTTP requests and socket replies; in-test errors continue to reject. This is a **partial mitigation, not a proven complete lifecycle fix**. Focused suites passed on both runtimes: hosted scan **69/69**, the two affected PC chart/card tests **2/2**. No timeout was increased. Final full local verification ran Node 22 without a concurrent Node 24 suite, but still failed after the Gold-monitor test ended; see the remaining blocker above. A standalone trace-enabled run of that Gold test passed and did not reproduce a stack trace. No additional test suppression or timeout change was made.
+
+The one pre-existing Node skip is `Exness risk reservations release on failed entries and commit/close exactly once`: the production API has no authorized order path through which to create that reservation. Isolated internal reservation/engine fixtures and production rejection tests still run. It is not represented as real account/reservation acceptance.
