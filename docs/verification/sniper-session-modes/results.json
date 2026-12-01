@@ -1,0 +1,28 @@
+{
+  "runtime": "d3163945222e",
+  "build": "b36b30cd3abf6",
+  "testedPackage": "b62e332e0a232914acf2145ccf07e193cd1c91ef",
+  "ciRun": 46656682559,
+  "ciChecksPassed": 5,
+  "node22Full": {
+    "tests": 1147,
+    "pass": 1146,
+    "fail": 0,
+    "skip": 1
+  },
+  "smokePass": 402,
+  "focusedNode22": 10,
+  "focusedNode24": 10,
+  "pythonPass": 145,
+  "workerPass": 14,
+  "chromiumSource": "PASS, mocked broker, no JS errors",
+  "chromiumResponsive": "PASS, 1440/768/390/320, no JS errors",
+  "zipParity": "PASS",
+  "actualBrokerArmed": false,
+  "realExecutionEnabled": false,
+  "automaticClosesEnabled": false,
+  "trustedNewsAvailable": false,
+  "automatedOrdersExecutable": false,
+  "realOrdersSent": false,
+  "stagingVerified": false
+}

@@ -1,0 +1,45 @@
+{
+  "results": [
+    {
+      "width": 1440,
+      "scrollWidth": 1430,
+      "view": "view-overview",
+      "nav": 21,
+      "centres": 1,
+      "armingControlAvailable": false,
+      "autoCloseLocked": true,
+      "localStorageContainsAiKeys": false
+    },
+    {
+      "width": 768,
+      "scrollWidth": 758,
+      "view": "view-overview",
+      "nav": 21,
+      "centres": 1,
+      "armingControlAvailable": false,
+      "autoCloseLocked": true,
+      "localStorageContainsAiKeys": false
+    },
+    {
+      "width": 390,
+      "scrollWidth": 390,
+      "view": "view-overview",
+      "nav": 21,
+      "centres": 1,
+      "armingControlAvailable": false,
+      "autoCloseLocked": true,
+      "localStorageContainsAiKeys": false
+    },
+    {
+      "width": 320,
+      "scrollWidth": 320,
+      "view": "view-overview",
+      "nav": 21,
+      "centres": 1,
+      "armingControlAvailable": false,
+      "autoCloseLocked": true,
+      "localStorageContainsAiKeys": false
+    }
+  ],
+  "errors": []
+}
