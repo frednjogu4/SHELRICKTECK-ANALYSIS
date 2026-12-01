@@ -248,7 +248,7 @@ async function bootApp({ origin = HOSTED_ORIGIN, world = {}, pcApi = null, pcSer
           const message = JSON.parse(raw);
           entry.sent.push(message);
           window.setTimeout(() => {
-            if (this.readyState !== 1) return;
+            if (closing || this.readyState !== 1) return;
             if (toBridge) {
               const answer = bridgeApi(message) || { type: 'error', message: 'not part of this test' };
               if (this.onmessage) this.onmessage({ data: JSON.stringify({ id: message.id, ...answer }) });
@@ -266,7 +266,7 @@ async function bootApp({ origin = HOSTED_ORIGIN, world = {}, pcApi = null, pcSer
           }, 0);
         };
         window.setTimeout(() => {
-          if (this.readyState !== 0) return;
+          if (closing || this.readyState !== 0) return;
           if (!toBridge && state.browserDeriv === 'down') { this.readyState = 3; if (this.onerror) this.onerror({}); if (this.onclose) this.onclose({ code: 1006 }); return; }
           this.readyState = 1;
           if (this.onopen) this.onopen({});
