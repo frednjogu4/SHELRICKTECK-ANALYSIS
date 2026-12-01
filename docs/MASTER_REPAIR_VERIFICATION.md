@@ -6,7 +6,7 @@ This is a bounded repair and audit, not a claim that every integration or Window
 
 Baseline checkout: `d21f83ce91b2507f60d61bb6e0521c41acf40288`, fixed session branch `arena/a3c9e72d-shelrickteck-analysis`. Main observed at `abd992457bc4c17f6b6882b0b2c206d1c9cacea8` after PR #78 merged. PR #79 is open against this session branch at `cd4db2dd63f8d4e65e630c9788bd65d219c6fe19`; it contains documentation and permission regression coverage, not the token/correlation repair. All remote branch heads and open PRs were enumerated read-only; unrelated branches were not merged. Pre-existing untracked `docs/screenshots/verification/` is owner/session material and is left untouched.
 
-Baseline Python: 172 tests, 170 passed, 2 owner-Windows integration skips. Baseline Node suite is recorded separately when complete. Baseline packaged build: `b7a18e48d6bbc`, source `546d5e03c0a8`. A Linux workspace cannot inspect the owner's Windows localhost. Outbound network restrictions prevent direct Cloudflare/TradingView/market-provider acceptance here; previous staging observations are not current evidence.
+Baseline Python: 172 tests, 170 passed, 2 owner-Windows integration skips. Baseline Node: 1120 tests, 1117 passed, 2 failed, 1 skipped. Baseline packaged build: `b7a18e48d6bbc`, source `546d5e03c0a8`. A Linux workspace cannot inspect the owner's Windows localhost. Direct provider access is restricted; the read-only staging build manifest was fetched separately below. No live-provider acceptance is inferred from that manifest.
 
 ## Initial proven defects
 
@@ -64,7 +64,7 @@ The initial full Node run overlapped ongoing working-tree edits and consequently
 
 ## Explicit remaining blockers / non-claims
 
-- No current live Cloudflare endpoint comparison, TradingView provider acceptance or external market/news/AI entitlement can be established from this network-restricted workspace. Worker fixtures and offline browser routes do not prove those services are available. No deployment was run.
+- The staging build manifest was fetched read-only (see comparison below), but live API/provider parity, TradingView provider acceptance and external market/news/AI entitlements remain unverified. Worker fixtures and offline browser routes do not prove those services are available. No deployment was run.
 - No owner Windows process inventory, terminal install/path selection, IPC compatibility, exact Exness account/server evidence, DPAPI access, live balance, journal reconciliation or Windows updater acceptance is available. None is inferred from Linux tests.
 - Existing analysis/backtesting/indicator suites provide deterministic implementation evidence, not statistical profitability, full ASTER strategy validation, guaranteed next-candle predictions or live notification delivery.
 - The shared status projection does not yet replace every legacy per-page state variable. Public-tick status is specifically Deriv tick status, not proof that every candle/symbol/TradingView integration is current. Independent bridge heartbeat remains UNKNOWN rather than synthesized from account replies. A complete state-architecture migration remains separate work.
@@ -81,4 +81,37 @@ Rollback application CODE only with API/bridge stopped. Preserve newer runtime j
 
 ## Verification results
 
-Final command results, build/package hashes, screenshot evidence and PR reference are recorded after clean verification. Until then this remains a repair candidate, not completed final acceptance.
+This remains a **repair candidate with outstanding owner/provider acceptance**, not a completed system-wide acceptance certificate.
+
+### Candidate identity and read-only staging comparison
+
+- Source repair: `bbf4454f67bf`; scoped scanner diagnostic/test correction: `946678ab3920`.
+- Built UI: **`b09042b684273`**, source provenance **`946678ab3920`**, build-reported timestamp `2026-12-01T17:13:39+00:00`. Both Node 22.22.3 and 24.22.3 produced identical content/build identity. This timestamp is generated workspace metadata, not evidence of provider freshness.
+- Fresh read-only fetch of `https://cloudflare-staging.frednjogu4.workers.dev/build.json`: **`b7a18e48d6bbc`**, source `546d5e03c0a8`, build-reported timestamp `2026-12-01T15:32:50+00:00`, service `cloudflare-staging`, environment `staging`. **Staging is different and does not contain this repair.** No deployment or broker operation was performed to compare builds.
+- Local generated `dist/` (11 files) and PC page (9 files under `bridge/`) passed parity checks. Both Windows ZIPs passed `python3 scripts/refresh_local_update_packages.py --check`; private runtime files remain excluded. These are packaging checks, not Windows installation acceptance.
+- SHA256 LOCAL ZIP: `05c50eae3e4dfd8159e88dd1f2b616b0f31abda94233bcfd65a98bf71a25ecbd`.
+- SHA256 DEMO ZIP: `c73b13a168ab3690911c062b40846a306070468ede36e3e5d5d7736cadda709b`. Its legacy filename does **not** enable DEMO execution.
+
+### Verification matrix
+
+| Check | Actual result / boundary |
+|---|---|
+| Python 3.11.2 compileall + unittest | 181 tests: **179 passed, 2 skipped**; skips require explicit owner Windows/MT5 integration authorization and are not broker acceptance |
+| Python 3.13 local | Not run: standalone runtime download failed with network EOF; CI matrix includes 3.13, but configuration is not a passing result |
+| Node 22 / Node 24 production smoke + full suites | Final clean runs in progress; final counts to be appended, no pass claimed yet |
+| Build Node 22 / Node 24 | Both passed, identical `b09042b684273` |
+| Real local workerd runtime Node 22 / Node 24 | **14/14 passed on each**, no provider access or deployment |
+| Wrangler deploy --dry-run Node 22 / Node 24 | Both passed; upload/deployment was not performed |
+| npm audit | **0 vulnerabilities** reported |
+| Chromium desktop 1440 / tablet 820 / mobile 390 | **63 navigation/viewport checks; 0 uncaught page errors, 0 failed checks, 12 external requests blocked**; APIs intentionally unavailable, no successful broker/provider response simulated |
+| Whitespace | `git -c core.whitespace=cr-at-eol diff --check` passed, preserving Windows launcher CRLF |
+
+Evidence: `docs/screenshots/master-repair/browser-verification.json` plus `desktop-analysis-only.png`, `tablet-analysis-only.png`, `mobile-analysis-only.png`. Mobile screenshot was visually inspected. Offline navigation evidence must not be represented as live charts, live candles or broker-account acceptance.
+
+The first clean Node attempts found a cadence-test scope defect: total scan diagnostics also counted a delayed independent best-market-panel scan. They were stopped after that known failure, not reported as passing. Diagnostics now expose a separate Markets started/busy/completed view. The regression retains the no-rescan-before-90-seconds assertion, adds exactly one Markets scan after 91 seconds, and still verifies withdrawn stale levels and visibility-change recovery. The targeted regression passed. No skip or relaxed timing threshold was added.
+
+### Rollback reference and delivery
+
+The user-selected code rollback reference remains **`c35c8ba6dc2f3dbcb040282bbd74b80f9342ef76`**; do not substitute a relative date or another layout. Preserve the REAL safety lock and the independent analysis-only release requirement. Do not run an older execution-capable build as a shortcut: rollback is a separately reviewed code operation, preserving all newer journals, STOP latches and private runtime records.
+
+A new follow-up PR will target `main` from the fixed session branch; PR #78 is already merged and PR #79 is not merged by this repair. The candidate must not be merged or deployed without approval.

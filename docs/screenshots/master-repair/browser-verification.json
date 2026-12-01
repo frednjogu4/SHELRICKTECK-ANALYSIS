@@ -1,0 +1,535 @@
+{
+  "scope": "Offline Chromium UI/navigation only; all APIs fail, external requests blocked, WebSocket unavailable. No broker or provider success simulated.",
+  "viewports": [
+    {
+      "name": "desktop",
+      "width": 1440,
+      "height": 1000,
+      "status": "Build b09042b684273 · EUR/USD / M1/M5/H1 · Market UNAVAILABLE (public ticks) · Socket DISCONNECTED · Broker DISCONNECTED · Permissions UNKNOWN · STOP UNKNOWN · Execution UNAVAILABLE",
+      "checks": [
+        {
+          "view": "overview",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "markets",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "signals",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "automation",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "tv",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "watch",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "trade",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "positions",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "pending",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "portfolio",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "history",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "intelligence",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "news",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "gold",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "learn",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "backtest",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "sniper",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "state",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "proscalper",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "settings",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "security",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        }
+      ]
+    },
+    {
+      "name": "tablet",
+      "width": 820,
+      "height": 1180,
+      "status": "Build b09042b684273 · EUR/USD / M1/M5/H1 · Market UNAVAILABLE (public ticks) · Socket DISCONNECTED · Broker DISCONNECTED · Permissions UNKNOWN · STOP UNKNOWN · Execution UNAVAILABLE",
+      "checks": [
+        {
+          "view": "overview",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "markets",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "signals",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "automation",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "tv",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "watch",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "trade",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "positions",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "pending",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "portfolio",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "history",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "intelligence",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "news",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "gold",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "learn",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "backtest",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "sniper",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "state",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "proscalper",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "settings",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "security",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        }
+      ]
+    },
+    {
+      "name": "mobile",
+      "width": 390,
+      "height": 844,
+      "status": "Build b09042b684273 · EUR/USD / M1/M5/H1 · Market UNKNOWN (public ticks) · Socket DISCONNECTED · Broker DISCONNECTED · Permissions UNKNOWN · STOP UNKNOWN · Execution UNAVAILABLE",
+      "checks": [
+        {
+          "view": "overview",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "markets",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "signals",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "automation",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "tv",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "watch",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "trade",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "positions",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "pending",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "portfolio",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "history",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "intelligence",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "news",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "gold",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "learn",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "backtest",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "sniper",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "state",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "proscalper",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "settings",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        },
+        {
+          "view": "security",
+          "active": true,
+          "current": true,
+          "visible": true,
+          "overflow": false,
+          "ordersDisabled": true
+        }
+      ]
+    }
+  ],
+  "pageErrors": [],
+  "externalRequestsBlocked": 12
+}
