@@ -329,4 +329,10 @@ class DemoPipelineTests(unittest.TestCase):
         other.save({'intent_id':'snp_other1234567890','candidate_id':p['data']['candidate_id'],'binding':self.binding,'symbol':'US30Cash','status':'EXECUTED','at':time.time()})
         r=self.execute(p);self.assertEqual(r['code'],'DUPLICATE_SIGNAL');self.m.order_send.assert_not_called()
 
+    def test_23_stop_never_hides_durable_execution_history(self):
+        self.b.handle_emergency_stop({})
+        r=self.cmd('history');self.assertEqual(r['status'],'HISTORY',r)
+        self.assertEqual(self.cmd('scan',symbols=['US30Cash'])['code'],'EMERGENCY_STOP')
+        self.m.order_send.assert_not_called()
+
 if __name__=='__main__':unittest.main()

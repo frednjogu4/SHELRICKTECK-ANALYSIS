@@ -256,6 +256,16 @@ class DemoSniper:
         if stage == 'disarm':
             self.revoke()
             return {}, 'DISARMED'
+        if stage == 'history':
+            # STOP must not prevent inspecting uncertain outcomes. This is read-only broker access.
+            problem = self.b['_locked_identity_error']()
+            if problem:
+                raise Rejected('ACCOUNT_IDENTITY_UNVERIFIED', problem)
+            binding = self.b['_journal_account_key']()
+            if msg.get('binding') != binding:
+                raise Rejected('ACCOUNT_BINDING_MISMATCH')
+            self.reconcile_closed(binding)
+            return {'records':[r for r in self.records.values() if r['binding'] == binding]}, 'HISTORY'
         account, binding = self.gate(msg.get('binding'))
         if stage == 'arm':
             if msg.get('confirmed_demo') is not True or msg.get('binding') != binding:
@@ -263,9 +273,6 @@ class DemoSniper:
             self.targets.clear()
             self.arm = {'id':secrets.token_urlsafe(32),'binding':binding,'expires':self.now()+1800,'session':msg.get('_session')}
             return {'arm_id':self.arm['id'],'binding':binding,'expires_at':self.arm['expires']}, 'ARMED_DEMO'
-        if stage == 'history':
-            self.reconcile_closed(binding)
-            return {'records':[r for r in self.records.values() if r['binding'] == binding]}, 'HISTORY'
         if stage == 'scan':
             symbols = msg.get('symbols')
             if not isinstance(symbols,list) or not 1 <= len(symbols) <= 10 or any(not isinstance(s,str) or not 1 <= len(s) <= 30 for s in symbols):

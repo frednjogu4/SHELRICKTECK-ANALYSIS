@@ -8148,7 +8148,7 @@ function paintSniperWorkflow(){
 async function sniperBackendCall(stage,payload={}){
   const ident=getActiveBrokerIdentity(),account=state.broker?.account;
   if(isCloudflareReadonlyMode()||!ident.connected||ident.broker!=='mt5'||ident.environment!=='demo'||account?.sniper_backend_contract!=='demo-sniper-v1')throw new Error('DEMO_BACKEND_REQUIRED: authenticate a current local DEMO MT5 account with the updated bridge. Deriv automated entry is unsupported; REAL execution is forbidden.');
-  if(sniperExecConfig.emergencyHalted)throw new Error('EMERGENCY_STOP: backend and UI halt remain latched.');
+  if(sniperExecConfig.emergencyHalted&&!['history','disarm'].includes(stage))throw new Error('EMERGENCY_STOP: backend and UI halt remain latched.');
   return bridge.sniperCommand(stage,{...payload,binding:account.journal_account_key,...sniperBackendArm?{arm_id:sniperBackendArm.arm_id}:{}});
 }
 function paintSniperBackendResult(result){
