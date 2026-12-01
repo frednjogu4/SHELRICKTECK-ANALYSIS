@@ -53,7 +53,7 @@ test('stale, fallback, unconfirmed, unknown and MSN/TradingView sources never qu
 });
 test('static UI keeps locks but exposes actionable readiness and monitoring controls; MSN is link-only',()=>{
  const html=readFileSync('index.html','utf8'),doc=new JSDOM(html).window.document;
- assert.equal(doc.getElementById('sniperExecToggle').disabled,false);
+ assert.equal(doc.getElementById('sniperExecToggle').disabled,true);
  assert.equal(doc.getElementById('autoProfitCloseChk').disabled,true);
  for(const id of ['sniperEntryCheckBtn','sniperOpenMonitoringBtn']){
   const b=doc.getElementById(id);assert.equal(b.disabled,false);assert.equal(b.type,'button');
@@ -62,18 +62,12 @@ test('static UI keeps locks but exposes actionable readiness and monitoring cont
  assert.equal(link.target,'_blank');assert.match(link.rel,/noopener/);assert.match(link.rel,/noreferrer/);
  assert.match(link.parentElement.textContent,/not an authenticated broker feed, internal signal input or order authorization/);
 });
-test('actual readiness handler only assesses local evidence: no login, refresh, scan timer or execution requests',()=>{
- const main=readFileSync('src/main.js','utf8');
- const start=main.indexOf("  $('#sniperEntryCheckBtn')?.addEventListener");
- const end=main.indexOf("  $('#sniperOpenMonitoringBtn')",start);
- let callback,rendered=0,toasts=0;
- const context={$:()=>({addEventListener:(event,fn)=>{assert.equal(event,'click');callback=fn;}}),
-  getActiveBrokerIdentity:()=>good.identity,sniperSelectedSymbol:'EUR/USD',state:{chart:{sym:'EUR/USD'},
-   mt5LastSnapshotAt:now,mt5SnapshotFailed:false,mt5LivePositions:[],broker:{account:good.account},mktScan:{'EUR/USD':good.signal}},
-  AUTOMATION_REPAIR_LOCK:true,isCloudflareReadonlyMode:()=>false,mt5PermissionRefreshFailed:false,mt5PermissionReport:good.permissions,
-  getActiveCalendarList:()=>[],sniperEntryReadiness,paintSniperEntryPreparation:()=>rendered++,toast:()=>toasts++,sniperEntryPreparation:null};
- vm.createContext(context);vm.runInContext(main.slice(start,end),context);callback();
- assert.equal(rendered,1);assert.equal(toasts,1);assert.equal(context.sniperEntryPreparation.entryAuthorized,false);
- assert.match(formatSniperEntryReadiness(context.sniperEntryPreparation),/NOT ARMED/);
- assert.match(formatSniperEntryReadiness(null),/NOT CHECKED/);
+test('actual disconnected readiness handler is read-only and never logs in or scans',async()=>{
+ const {bootModuleApp}=await import('../helpers/module-app.mjs');
+ const f=await bootModuleApp();try{
+  f.d.getElementById('sniperEntryCheckBtn').click();await f.flush();
+  assert.equal(f.qa.preparation().entryAuthorized,false);
+  assert.equal(f.frames.filter(m=>['login','quote','account','positions','pending_orders','order','close','cancel_pending','place_pending'].includes(m.type)).length,0);
+  assert.match(f.d.getElementById('sniperEntryReadiness').textContent,/BLOCKED/);
+ }finally{f.close();}
 });

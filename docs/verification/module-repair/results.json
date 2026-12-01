@@ -1,0 +1,130 @@
+{
+  "safety": {
+    "automaticEntries": false,
+    "automaticManagement": false,
+    "realBrokerCalls": false,
+    "ownerWindowsTested": false
+  },
+  "localBuild": {
+    "id": "b24cf840cc651",
+    "version": "1.0.0",
+    "git": "cd9135b85913",
+    "builtAt": "2026-12-01T10:37:55+00:00"
+  },
+  "publicStagingObserved": {
+    "id": "b13714746d9fd",
+    "git": "a5ece9d56d8f",
+    "runtime": "cloudflare-readonly",
+    "execution": false,
+    "repairedUiDeployed": false
+  },
+  "tests": {
+    "smokePass": 402,
+    "nodeTotal": 1119,
+    "nodePass": 1118,
+    "nodeSkip": 1,
+    "nodeFail": 0,
+    "workerPass": 14,
+    "mockedPythonPass": 142,
+    "enhancedIntegrationPass": 7,
+    "hostedFocusedPass": 9,
+    "distFiles": 11,
+    "localParityFiles": 9,
+    "zipParity": "PASS",
+    "wranglerDryRun": "PASS"
+  },
+  "browser": {
+    "results": [
+      {
+        "width": 1440,
+        "scrollWidth": 1430,
+        "view": "view-overview",
+        "nav": 21,
+        "centres": 1,
+        "armingControlAvailable": false,
+        "autoCloseLocked": true,
+        "localStorageContainsAiKeys": false
+      },
+      {
+        "width": 768,
+        "scrollWidth": 758,
+        "view": "view-overview",
+        "nav": 21,
+        "centres": 1,
+        "armingControlAvailable": false,
+        "autoCloseLocked": true,
+        "localStorageContainsAiKeys": false
+      },
+      {
+        "width": 390,
+        "scrollWidth": 390,
+        "view": "view-overview",
+        "nav": 21,
+        "centres": 1,
+        "armingControlAvailable": false,
+        "autoCloseLocked": true,
+        "localStorageContainsAiKeys": false
+      },
+      {
+        "width": 320,
+        "scrollWidth": 320,
+        "view": "view-overview",
+        "nav": 21,
+        "centres": 1,
+        "armingControlAvailable": false,
+        "autoCloseLocked": true,
+        "localStorageContainsAiKeys": false
+      }
+    ],
+    "errors": []
+  },
+  "readiness": {
+    "sniperPreparationResults": [
+      {
+        "width": 1440,
+        "scrollWidth": 1430,
+        "text": "Per-order readiness: BLOCKED \u2014 NOT ARMED BY THIS CHECK\nChecked: 2026-12-01T11:32:09.018Z (snapshot only; not a continuing authorization)\nBLOCKED \u00b7 Execution release: Automatic entries and position management are disabled by application policy. Trusted server-side news verification is also missing. This check cannot arm or authorize an order.\nPASS \u00b7 Local app: Local app context.\nBLOCKED \u00b7 Account scope: Explicitly authenticate a broker account and select DEMO or REAL. A sidebar label alone is not verification.\nUNKNOWN \u00b7 Account-wide snapshot: Fresh account-wide positions, pending orders and reconciliation must be verified; cached/failed data cannot authorize entries.\nUNKNOWN \u00b7 MT5 permissions: MT5 permission evidence does not verify Deriv permissions; broker-specific authorization is still required.\nUNKNOWN \u00b7 Protected risk policy: Protected-entry-v1 and verified round-trip fees are required; sizing, spread, margin, daily loss and exposure must still pass independently before every order.\nUNKNOWN \u00b7 Permission: terminal_connected: Missing, future, stale or failed permission snapshot.\nUNKNOWN \u00b7 Permission: identity_verified: Missing, future, stale or failed permission snapshot.\nUNKNOWN \u00b7 Permission: terminal_trade_allowed: Missing, future, stale or failed permission snapshot.\nUNKNOWN \u00b7 Permission: terminal_tradeapi_disabled: Missing, future, stale or failed permission snapshot.\nUNKNOWN \u00b7 Permission: account_trade_allowed: Missing, future, stale or failed permission snapshot.\nUNKNOWN \u00b7 Permission: account_trade_expert: Missing, future, stale or failed permission snapshot.\nUNKNOWN \u00b7 Broker-matched signal: No verified source result.\nUNKNOWN \u00b7 Broker binding: Requires authenticated mode, independent verified identity and current opaque account binding.\nUNKNOWN \u00b7 Quote freshness: EUR/USD: no quote returned. Check MT5 connection and enable the exact broker symbol in Market Watch. No order sent.\nUNKNOWN \u00b7 Symbol specifications: Need current broker contract size, min/max lots, step and point; display quotes are insufficient.\nUNKNOWN \u00b7 Spread / stop distance: Fresh matched quote and validated stop required.\nUNKNOWN \u00b7 Broker volume sizing: Verified signal, quote, specs and explicit size required.\nUNKNOWN \u00b7 Account equity / free margin: Current finite positive broker equity and free margin required.\nUNKNOWN \u00b7 Order-specific margin: No broker order_calc_margin result for this exact size. Protected maximum is 80% of free margin; no margin is assumed.\nUNKNOWN \u00b7 Daily loss: Protected daily loss cap is 1% of equity. Missing realized P/L cannot pass.\nUNKNOWN \u00b7 Account-wide exposure: Protected policy permits one account-wide position or pending entry; unknown exposure cannot pass.\nUNKNOWN \u00b7 Monetary stop risk / net reward: Broker monetary loss/reward, fees and slippage reserves for the exact size are not verified here. Limits stay 0.25% risk, net RR >= 1.5, drift <= 0.25R. No preview/order request is sent.\nUNKNOWN \u00b7 Trusted news validation: Calendar rows alone do not establish trusted, fresh, instrument-matched pre-order news authorization.\nPreparation only. No login, account switch, arming, scan timer, terminal setting change or order was requested. Auto-close remains disabled.",
+        "entryDisabled": true,
+        "entryChecked": false,
+        "closeDisabled": true,
+        "closeChecked": false,
+        "msnHref": "https://www.msn.com/en-us/money/watchlist?id=a6qja2",
+        "msnTarget": "_blank"
+      },
+      {
+        "width": 768,
+        "scrollWidth": 758,
+        "text": "Per-order readiness: BLOCKED \u2014 NOT ARMED BY THIS CHECK\nChecked: 2026-12-01T11:32:09.998Z (snapshot only; not a continuing authorization)\nBLOCKED \u00b7 Execution release: Automatic entries and position management are disabled by application policy. Trusted server-side news verification is also missing. This check cannot arm or authorize an order.\nPASS \u00b7 Local app: Local app context.\nBLOCKED \u00b7 Account scope: Explicitly authenticate a broker account and select DEMO or REAL. A sidebar label alone is not verification.\nUNKNOWN \u00b7 Account-wide snapshot: Fresh account-wide positions, pending orders and reconciliation must be verified; cached/failed data cannot authorize entries.\nUNKNOWN \u00b7 MT5 permissions: MT5 permission evidence does not verify Deriv permissions; broker-specific authorization is still required.\nUNKNOWN \u00b7 Protected risk policy: Protected-entry-v1 and verified round-trip fees are required; sizing, spread, margin, daily loss and exposure must still pass independently before every order.\nUNKNOWN \u00b7 Permission: terminal_connected: Missing, future, stale or failed permission snapshot.\nUNKNOWN \u00b7 Permission: identity_verified: Missing, future, stale or failed permission snapshot.\nUNKNOWN \u00b7 Permission: terminal_trade_allowed: Missing, future, stale or failed permission snapshot.\nUNKNOWN \u00b7 Permission: terminal_tradeapi_disabled: Missing, future, stale or failed permission snapshot.\nUNKNOWN \u00b7 Permission: account_trade_allowed: Missing, future, stale or failed permission snapshot.\nUNKNOWN \u00b7 Permission: account_trade_expert: Missing, future, stale or failed permission snapshot.\nUNKNOWN \u00b7 Broker-matched signal: Provider request failed; sensitive details suppressed.\nUNKNOWN \u00b7 Broker binding: Requires authenticated mode, independent verified identity and current opaque account binding.\nUNKNOWN \u00b7 Quote freshness: EUR/USD: no quote returned. Check MT5 connection and enable the exact broker symbol in Market Watch. No order sent.\nUNKNOWN \u00b7 Symbol specifications: Need current broker contract size, min/max lots, step and point; display quotes are insufficient.\nUNKNOWN \u00b7 Spread / stop distance: Fresh matched quote and validated stop required.\nUNKNOWN \u00b7 Broker volume sizing: Verified signal, quote, specs and explicit size required.\nUNKNOWN \u00b7 Account equity / free margin: Current finite positive broker equity and free margin required.\nUNKNOWN \u00b7 Order-specific margin: No broker order_calc_margin result for this exact size. Protected maximum is 80% of free margin; no margin is assumed.\nUNKNOWN \u00b7 Daily loss: Protected daily loss cap is 1% of equity. Missing realized P/L cannot pass.\nUNKNOWN \u00b7 Account-wide exposure: Protected policy permits one account-wide position or pending entry; unknown exposure cannot pass.\nUNKNOWN \u00b7 Monetary stop risk / net reward: Broker monetary loss/reward, fees and slippage reserves for the exact size are not verified here. Limits stay 0.25% risk, net RR >= 1.5, drift <= 0.25R. No preview/order request is sent.\nUNKNOWN \u00b7 Trusted news validation: Calendar rows alone do not establish trusted, fresh, instrument-matched pre-order news authorization.\nPreparation only. No login, account switch, arming, scan timer, terminal setting change or order was requested. Auto-close remains disabled.",
+        "entryDisabled": true,
+        "entryChecked": false,
+        "closeDisabled": true,
+        "closeChecked": false,
+        "msnHref": "https://www.msn.com/en-us/money/watchlist?id=a6qja2",
+        "msnTarget": "_blank"
+      },
+      {
+        "width": 390,
+        "scrollWidth": 390,
+        "text": "Per-order readiness: BLOCKED \u2014 NOT ARMED BY THIS CHECK\nChecked: 2026-12-01T11:32:10.711Z (snapshot only; not a continuing authorization)\nBLOCKED \u00b7 Execution release: Automatic entries and position management are disabled by application policy. Trusted server-side news verification is also missing. This check cannot arm or authorize an order.\nPASS \u00b7 Local app: Local app context.\nBLOCKED \u00b7 Account scope: Explicitly authenticate a broker account and select DEMO or REAL. A sidebar label alone is not verification.\nUNKNOWN \u00b7 Account-wide snapshot: Fresh account-wide positions, pending orders and reconciliation must be verified; cached/failed data cannot authorize entries.\nUNKNOWN \u00b7 MT5 permissions: MT5 permission evidence does not verify Deriv permissions; broker-specific authorization is still required.\nUNKNOWN \u00b7 Protected risk policy: Protected-entry-v1 and verified round-trip fees are required; sizing, spread, margin, daily loss and exposure must still pass independently before every order.\nUNKNOWN \u00b7 Permission: terminal_connected: Missing, future, stale or failed permission snapshot.\nUNKNOWN \u00b7 Permission: identity_verified: Missing, future, stale or failed permission snapshot.\nUNKNOWN \u00b7 Permission: terminal_trade_allowed: Missing, future, stale or failed permission snapshot.\nUNKNOWN \u00b7 Permission: terminal_tradeapi_disabled: Missing, future, stale or failed permission snapshot.\nUNKNOWN \u00b7 Permission: account_trade_allowed: Missing, future, stale or failed permission snapshot.\nUNKNOWN \u00b7 Permission: account_trade_expert: Missing, future, stale or failed permission snapshot.\nUNKNOWN \u00b7 Broker-matched signal: Provider request failed; sensitive details suppressed.\nUNKNOWN \u00b7 Broker binding: Requires authenticated mode, independent verified identity and current opaque account binding.\nUNKNOWN \u00b7 Quote freshness: EUR/USD: no quote returned. Check MT5 connection and enable the exact broker symbol in Market Watch. No order sent.\nUNKNOWN \u00b7 Symbol specifications: Need current broker contract size, min/max lots, step and point; display quotes are insufficient.\nUNKNOWN \u00b7 Spread / stop distance: Fresh matched quote and validated stop required.\nUNKNOWN \u00b7 Broker volume sizing: Verified signal, quote, specs and explicit size required.\nUNKNOWN \u00b7 Account equity / free margin: Current finite positive broker equity and free margin required.\nUNKNOWN \u00b7 Order-specific margin: No broker order_calc_margin result for this exact size. Protected maximum is 80% of free margin; no margin is assumed.\nUNKNOWN \u00b7 Daily loss: Protected daily loss cap is 1% of equity. Missing realized P/L cannot pass.\nUNKNOWN \u00b7 Account-wide exposure: Protected policy permits one account-wide position or pending entry; unknown exposure cannot pass.\nUNKNOWN \u00b7 Monetary stop risk / net reward: Broker monetary loss/reward, fees and slippage reserves for the exact size are not verified here. Limits stay 0.25% risk, net RR >= 1.5, drift <= 0.25R. No preview/order request is sent.\nUNKNOWN \u00b7 Trusted news validation: Calendar rows alone do not establish trusted, fresh, instrument-matched pre-order news authorization.\nPreparation only. No login, account switch, arming, scan timer, terminal setting change or order was requested. Auto-close remains disabled.",
+        "entryDisabled": true,
+        "entryChecked": false,
+        "closeDisabled": true,
+        "closeChecked": false,
+        "msnHref": "https://www.msn.com/en-us/money/watchlist?id=a6qja2",
+        "msnTarget": "_blank"
+      },
+      {
+        "width": 320,
+        "scrollWidth": 320,
+        "text": "Per-order readiness: BLOCKED \u2014 NOT ARMED BY THIS CHECK\nChecked: 2026-12-01T11:32:11.389Z (snapshot only; not a continuing authorization)\nBLOCKED \u00b7 Execution release: Automatic entries and position management are disabled by application policy. Trusted server-side news verification is also missing. This check cannot arm or authorize an order.\nPASS \u00b7 Local app: Local app context.\nBLOCKED \u00b7 Account scope: Explicitly authenticate a broker account and select DEMO or REAL. A sidebar label alone is not verification.\nUNKNOWN \u00b7 Account-wide snapshot: Fresh account-wide positions, pending orders and reconciliation must be verified; cached/failed data cannot authorize entries.\nUNKNOWN \u00b7 MT5 permissions: MT5 permission evidence does not verify Deriv permissions; broker-specific authorization is still required.\nUNKNOWN \u00b7 Protected risk policy: Protected-entry-v1 and verified round-trip fees are required; sizing, spread, margin, daily loss and exposure must still pass independently before every order.\nUNKNOWN \u00b7 Permission: terminal_connected: Missing, future, stale or failed permission snapshot.\nUNKNOWN \u00b7 Permission: identity_verified: Missing, future, stale or failed permission snapshot.\nUNKNOWN \u00b7 Permission: terminal_trade_allowed: Missing, future, stale or failed permission snapshot.\nUNKNOWN \u00b7 Permission: terminal_tradeapi_disabled: Missing, future, stale or failed permission snapshot.\nUNKNOWN \u00b7 Permission: account_trade_allowed: Missing, future, stale or failed permission snapshot.\nUNKNOWN \u00b7 Permission: account_trade_expert: Missing, future, stale or failed permission snapshot.\nUNKNOWN \u00b7 Broker-matched signal: Provider request failed; sensitive details suppressed.\nUNKNOWN \u00b7 Broker binding: Requires authenticated mode, independent verified identity and current opaque account binding.\nUNKNOWN \u00b7 Quote freshness: EUR/USD: no quote returned. Check MT5 connection and enable the exact broker symbol in Market Watch. No order sent.\nUNKNOWN \u00b7 Symbol specifications: Need current broker contract size, min/max lots, step and point; display quotes are insufficient.\nUNKNOWN \u00b7 Spread / stop distance: Fresh matched quote and validated stop required.\nUNKNOWN \u00b7 Broker volume sizing: Verified signal, quote, specs and explicit size required.\nUNKNOWN \u00b7 Account equity / free margin: Current finite positive broker equity and free margin required.\nUNKNOWN \u00b7 Order-specific margin: No broker order_calc_margin result for this exact size. Protected maximum is 80% of free margin; no margin is assumed.\nUNKNOWN \u00b7 Daily loss: Protected daily loss cap is 1% of equity. Missing realized P/L cannot pass.\nUNKNOWN \u00b7 Account-wide exposure: Protected policy permits one account-wide position or pending entry; unknown exposure cannot pass.\nUNKNOWN \u00b7 Monetary stop risk / net reward: Broker monetary loss/reward, fees and slippage reserves for the exact size are not verified here. Limits stay 0.25% risk, net RR >= 1.5, drift <= 0.25R. No preview/order request is sent.\nUNKNOWN \u00b7 Trusted news validation: Calendar rows alone do not establish trusted, fresh, instrument-matched pre-order news authorization.\nPreparation only. No login, account switch, arming, scan timer, terminal setting change or order was requested. Auto-close remains disabled.",
+        "entryDisabled": true,
+        "entryChecked": false,
+        "closeDisabled": true,
+        "closeChecked": false,
+        "msnHref": "https://www.msn.com/en-us/money/watchlist?id=a6qja2",
+        "msnTarget": "_blank"
+      }
+    ],
+    "errors": []
+  }
+}

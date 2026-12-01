@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {createApp,configFromEnv} from '../server/app.js';
 import {createStore} from '../server/lib/store.js';
 mkdirSync('.arena',{recursive:true});
+mkdirSync('docs/verification/module-repair',{recursive:true});
 const tmp=mkdtempSync(join(tmpdir(),'aurum-visual-'));
 const app=createApp({store:createStore(join(tmp,'store.json')),config:configFromEnv({}),feed:{symbols:{},fetchCandles:async()=>{throw new Error('Offline QA: no provider access');}}});
 app.get('*',(req,res)=>{const path=req.path==='/build.json'?'dist/build.json':'dist/index.html';res.type(path.endsWith('.json')?'json':'html').send(readFileSync(path));});
@@ -37,7 +38,7 @@ try{
   await evaluate(`document.querySelector('.nav-item[data-view="overview"]')?.click()`);
   await evaluate(`new Promise(r=>setTimeout(r,300))`);
   const row=await evaluate(`({width:innerWidth,scrollWidth:document.documentElement.scrollWidth,view:document.querySelector('.view.active')?.id,nav:document.querySelectorAll('.nav-item').length,centres:document.querySelectorAll('#commandTitle').length,armingControlAvailable:!document.getElementById('sniperExecToggle')?.disabled,autoCloseLocked:document.getElementById('autoProfitCloseChk')?.disabled,localStorageContainsAiKeys:localStorage.getItem('aurum_aikeys')!==null})`);
-  assert.equal(row.view,'view-overview');assert.equal(row.centres,1);assert.equal(row.armingControlAvailable,true);assert.equal(row.autoCloseLocked,true);assert.ok(row.scrollWidth<=width);assert.equal(row.localStorageContainsAiKeys,false);
+  assert.equal(row.view,'view-overview');assert.equal(row.centres,1);assert.equal(row.armingControlAvailable,false);assert.equal(row.autoCloseLocked,true);assert.ok(row.scrollWidth<=width);assert.equal(row.localStorageContainsAiKeys,false);
   results.push(row);
   const shot=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false},session);writeFileSync('.arena/dashboard-'+width+'.png',Buffer.from(shot.data,'base64'));
   await evaluate(`document.querySelector('.nav-item[data-view="automation"]')?.click()`);
@@ -53,17 +54,19 @@ try{
   await evaluate(`document.querySelector('#sniperEntryCheckBtn')?.click()`);
   const preparation=await evaluate(`({width:innerWidth,scrollWidth:document.documentElement.scrollWidth,text:document.querySelector('#sniperEntryReadiness')?.textContent,entryDisabled:document.querySelector('#sniperExecToggle')?.disabled,entryChecked:document.querySelector('#sniperExecToggle')?.checked,closeDisabled:document.querySelector('#autoProfitCloseChk')?.disabled,closeChecked:document.querySelector('#autoProfitCloseChk')?.checked,msnHref:document.querySelector('#msnContextLink')?.href,msnTarget:document.querySelector('#msnContextLink')?.target})`);
   assert.match(preparation.text,/BLOCKED — NOT ARMED/);assert.match(preparation.text,/Account scope/);assert.match(preparation.text,/Trusted news validation/);
-  assert.equal(preparation.entryDisabled,false);assert.equal(preparation.entryChecked,false);assert.equal(preparation.closeDisabled,true);assert.equal(preparation.closeChecked,false);
+  assert.equal(preparation.entryDisabled,true);assert.equal(preparation.entryChecked,false);assert.equal(preparation.closeDisabled,true);assert.equal(preparation.closeChecked,false);
   assert.equal(preparation.msnHref,'https://www.msn.com/en-us/money/watchlist?id=a6qja2');assert.equal(preparation.msnTarget,'_blank');
   assert.ok(preparation.scrollWidth<=width);assert.equal(bridgeRequests.length,preparationBefore,'Entry preparation must not submit any bridge command');
   await evaluate(`document.querySelector('#sniperExecToggle')?.click()`);
   await evaluate(`new Promise(r=>setTimeout(r,100))`);
   assert.equal(await evaluate(`document.querySelector('#sniperExecToggle')?.checked`),false,'Disconnected click must not arm');
-  assert.equal(await evaluate(`document.querySelector('#sniperExecToggle')?.disabled`),false,'Blocked click must restore the control');
+  assert.equal(await evaluate(`document.querySelector('#sniperExecToggle')?.disabled`),true,'Automation must remain disabled');
   assert.equal(bridgeRequests.length,preparationBefore,'Arming without a broker must not send bridge commands');
+  if(width===1440){const shot=await send('Page.captureScreenshot',{format:'png'},session);writeFileSync('docs/verification/module-repair/after-broker.png',Buffer.from(shot.data,'base64'));}
   await evaluate(`document.querySelector('#sniperOpenMonitoringBtn')?.click()`);
   assert.equal(await evaluate(`document.querySelector('.view.active')?.id`),'view-sniper');
   assert.equal(await evaluate(`document.querySelector('#sniperMonitorToggle')?.textContent`),'Start monitoring');
+  if(width===1440){const shot=await send('Page.captureScreenshot',{format:'png'},session);writeFileSync('docs/verification/module-repair/after-sniper.png',Buffer.from(shot.data,'base64'));}
   sniperPreparationResults.push(preparation);
  }
  assert.equal(errors.length,0,errors.join('\n'));

@@ -60,7 +60,7 @@ test('scan cycle includes notification-only symbol, reanalyses it, and dispatche
     const scanned=[],attempted=[];
     const instrument={s:'EUR/USD',c:'forex',p:1};
     const notification={...entry,createdAtMs:Date.now(),expiresAtMs:Date.now()+180000};
-    const ctx={
+    const ctx={mt5SnapshotEpoch:0,
       atTimer:1,atBusy:false,atSession:{},atCfg:()=>({mode:'active',dir:'both',conf:75}),atCooldownUntil:0,
       sniperExecConfig:{execEnabled:armed,allowedInstruments:[],allowedTimeframes:[]}, automationSnapshotCheck:()=>({ok:true}),
       sniperMarketAllowed, INSTR:[instrument],sniperScanCursor:0,sniperScanBatch,sniperWatchSymbols:new Set(),

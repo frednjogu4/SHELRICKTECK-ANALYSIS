@@ -308,7 +308,7 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
             for auth_test in (True, False):
                 self.bridge.MT5_AUTH_TEST_MODE = auth_test
                 account = self.bridge.handle_account({})
-                self.assertEqual(account["sniper_arming_supported"], not auth_test)
+                self.assertFalse(account["sniper_arming_supported"])
                 self.assertEqual(account["sniper_entry_contract"], "guarded-sniper-v1")
                 self.assertFalse(account["sniper_news_verification_supported"])
                 self.assertFalse(account["net_target_close_supported"])

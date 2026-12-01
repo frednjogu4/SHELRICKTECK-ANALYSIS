@@ -42,7 +42,7 @@ test('actual monitoring cycle filters base batch, watchlist, notifications and e
     const now=Date.now();
     const alerts=universe.map(i=>({signalType:'ENTRY_SIGNAL',symbol:i.s,direction:'BUY',status:'ACTIVE',broker:'ALL',createdAtMs:now,expiresAtMs:now+60000,timeframe:'5m'}));
     const config=normalizeSniperConfig({marketScope:scope});
-    const ctx={atTimer:1,atBusy:false,atSession:{},atCfg:()=>({mode:'active',dir:'both',conf:75}),atCooldownUntil:0,
+    const ctx={mt5SnapshotEpoch:0,atTimer:1,atBusy:false,atSession:{},atCfg:()=>({mode:'active',dir:'both',conf:75}),atCooldownUntil:0,
       sniperExecConfig:config,automationSnapshotCheck:()=>({ok:true}),sniperMarketAllowed,INSTR:universe,
       sniperScanCursor:0,sniperScanBatch,sniperWatchSymbols:new Set(universe.map(i=>i.s)),
       getActiveBrokerIdentity:()=>({broker:'mt5',environment:'demo'}),notificationSignalCandidates,listNotifications:()=>alerts,
@@ -59,7 +59,7 @@ test('actual monitoring cycle filters base batch, watchlist, notifications and e
   // A selected category with no catalogue members must wait, not fall back to forex.
   const emptyCycle=cycle;
   const statuses=[];
-  const ctx={atTimer:1,atBusy:false,atSession:{},atCfg:()=>({}),atCooldownUntil:0,
+  const ctx={mt5SnapshotEpoch:0,atTimer:1,atBusy:false,atSession:{},atCfg:()=>({}),atCooldownUntil:0,
     sniperExecConfig:normalizeSniperConfig({marketScope:'INDICES'}),sniperMarketAllowed,
     INSTR:[instruments[0]],sniperScanCursor:0,sniperScanBatch,sniperWatchSymbols:new Set(['EUR/USD']),
     getActiveBrokerIdentity:()=>({broker:'mt5'}),notificationSignalCandidates,listNotifications:()=>[],
@@ -121,7 +121,7 @@ test('actual scan considers only exact selections even with other watchlist/noti
     const universe=instruments.map(i=>({...i,p:null}));
     const now=Date.now();
     const alerts=universe.map(i=>({signalType:'ENTRY_SIGNAL',symbol:i.s,direction:'BUY',status:'ACTIVE',broker:'ALL',createdAtMs:now,expiresAtMs:now+60000,timeframe:'5m'}));
-    const ctx={atTimer:1,atBusy:false,atSession:{},atCfg:()=>({mode:'active',dir:'both',conf:75}),atCooldownUntil:0,
+    const ctx={mt5SnapshotEpoch:0,atTimer:1,atBusy:false,atSession:{},atCfg:()=>({mode:'active',dir:'both',conf:75}),atCooldownUntil:0,
       sniperExecConfig:normalizeSniperConfig({marketScope:'SELECTED',selectedMarkets}),automationSnapshotCheck:()=>({ok:true}),sniperMarketAllowed,INSTR:universe,
       sniperScanCursor:0,sniperScanBatch,sniperWatchSymbols:new Set(universe.map(i=>i.s)),
       getActiveBrokerIdentity:()=>({broker:'mt5',environment:'demo'}),notificationSignalCandidates,listNotifications:()=>alerts,

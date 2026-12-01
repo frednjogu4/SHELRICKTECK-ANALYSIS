@@ -390,7 +390,7 @@ def _permission_diagnostics(refresh_state=None):
     report = permission_report(_PERMISSION_SNAPSHOT, now=time.time(),
                              refresh_state=refresh_state or _PERMISSION_REFRESH_STATE,
                              automation_locked=AUTOMATION_REPAIR_LOCK)
-    report["app_automated_entries"] = "AUTH_TEST_DISABLED" if MT5_AUTH_TEST_MODE else "SESSION_ARMING_AVAILABLE_ENTRIES_NEWS_BLOCKED"
+    report["app_automated_entries"] = "DISABLED_DURING_REPAIR"
     return report
 
 
@@ -569,7 +569,7 @@ def _handle_login(msg):
     return {
         "type": "logged",
         "authentication_result": "MT5 account authenticated successfully.",
-        "sniper_arming_supported": not MT5_AUTH_TEST_MODE and MT5_MANUAL_ORDER_EXECUTION_ENABLED,
+        "sniper_arming_supported": False,
         "sniper_entry_contract": "guarded-sniper-v1",
         "sniper_news_verification_supported": False,
         "entry_quality_policy": POLICY_VERSION,
@@ -766,7 +766,7 @@ def handle_account(_msg):
         pending_count = None
     return {
         "type": "account",
-        "sniper_arming_supported": not MT5_AUTH_TEST_MODE and MT5_MANUAL_ORDER_EXECUTION_ENABLED,
+        "sniper_arming_supported": False,
         "sniper_entry_contract": "guarded-sniper-v1",
         "sniper_news_verification_supported": False,
         "entry_quality_policy": POLICY_VERSION,
@@ -1539,7 +1539,7 @@ def handle_pending_orders(_msg):
     if identity_error:
         return {**err(identity_error)}
     if not hasattr(mt5, "orders_get"):
-        return {"type": "pending_orders", "list": [], "ts": int(time.time())}
+        return {**err("MT5 pending order enumeration is unavailable.")}
     try:
         rows = mt5.orders_get()
     except Exception:

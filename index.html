@@ -1875,6 +1875,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
         </div>
       </section>
 
+      <div class="tiny muted" id="moduleBuildStamp" role="status">Build: checking page metadata…</div>
       <!-- ======= SNIPER ALERTS ======= -->
       <section class="view" id="view-sniper">
         <div class="view-head">
@@ -1885,7 +1886,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           <div class="card-head wrap">
             <div><h3>Selected markets</h3><div class="sub">Only selected markets are shown here and in Sniper alerts. Use Add markets to search or change your selection; preferences stay on this device.</div></div>
             <div class="row wrap">
-              <input class="input" id="sniperMarketSearch" type="search" placeholder="Search markets to add…" aria-label="Search Sniper markets">
+              <label class="tiny">Analysis timeframe filter <select class="input sm" id="sniperTimeframe"><option value="ALL">All returned timeframes</option><option value="MTF 1m/5m/1h">MTF 1m/5m/1h</option><option value="1m">1m</option><option value="5m">5m</option><option value="15m">15m</option><option value="1h">1h</option></select></label><input class="input" id="sniperMarketSearch" type="search" placeholder="Search markets to add…" aria-label="Search Sniper markets">
               <button class="btn" id="sniperPickerToggle" type="button" aria-expanded="false">Add markets</button>
               <button class="btn" id="sniperRefreshMarkets" type="button">Refresh signals</button>
               <button class="btn primary" id="sniperMonitorToggle" type="button">Start monitoring</button>
@@ -2121,8 +2122,8 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
       <section class="view" id="view-automation">
         <div class="view-head">
           <div>
-            <h1>Sniper Entry &amp; Broker Execution Hub</h1>
-            <p class="sub">Explicit per-account automated Sniper entry, dynamic net-profit target auto-closure ($2 / $3 / $4 / $5 / $10 / custom), and authenticated Deriv &amp; Exness MT5 connectivity.</p>
+            <h1>Broker Hub &amp; Sniper Readiness</h1>
+            <p class="sub">Read-only connection, permission and protected-entry diagnostics. Automatic entries and position management OFF.</p>
           </div>
           <div class="row wrap" style="gap:8px">
             <span class="badge gray" id="sniperAuthBadge">SNIPER EXECUTION OFF</span>
@@ -2135,23 +2136,24 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           <div class="card-head wrap">
             <div>
               <h3>Automated Sniper Execution &amp; Dynamic Net-Profit Closure</h3>
-              <div class="sub">Session-bound arming is available for verified Exness MT5 DEMO / REAL accounts after explicit confirmation. Every order still requires independent broker, signal, news and risk checks. Trusted news verification is not yet available: armed entries WAIT without orders. Deriv arming is unavailable. Auto-close stays locked OFF.</div>
+              <div class="sub">Automatic Sniper entries and automatic position management are disabled. Use read-only monitoring and readiness diagnostics. Broker authentication, independent terminal/account permissions, current signals, trusted news and protected risk evidence remain separate requirements.</div>
             </div>
             <div class="row wrap" style="gap:12px">
               <span class="tiny muted">Arm Sniper Execution</span>
-              <label class="switch" title="Explicitly authorize automated Sniper order execution on the currently connected broker account"><input type="checkbox" id="sniperExecToggle" title="Confirm this verified account for this tab only; missing evidence blocks arming or entries"><i></i></label>
+              <label class="switch" title="Explicitly authorize automated Sniper order execution on the currently connected broker account"><input type="checkbox" id="sniperExecToggle" disabled title="Confirm this verified account for this tab only; missing evidence blocks arming or entries"><i></i></label>
             </div>
           </div>
 
           <div class="supervisor-banner" id="sniperLiveVerdict" style="margin-bottom:14px">
             <div class="row between wrap"><b>AI Trade Supervisor · Sniper Gate</b><span class="badge gray" id="sniperSupBadge">STANDBY</span></div>
-            <div class="tiny muted" id="sniperSupDetail" style="margin-top:4px">Sniper is OFF until you explicitly confirm a verified account. Arming is not entry approval: trusted news verification is unavailable, so no automated orders can pass. Read-only monitoring is independent.</div>
+            <div class="tiny muted" id="sniperSupDetail" style="margin-top:4px">Automatic entries and position management are OFF. Connect explicitly for read-only broker evidence; monitoring does not authorize any order.</div>
             <div class="tiny" id="sniperRuntimeStatus" role="status" aria-live="polite" style="margin-top:8px">Waiting for a live broker snapshot. Arming does not guarantee a trade or profit.</div>
           </div>
 
           <div class="notice warn" style="margin-bottom:14px;display:block">
-            <b>Per-order readiness — separate from session arming</b>
+            <b>Read-only readiness — automation disabled</b>
             <div class="row wrap" style="gap:8px;margin-top:8px">
+              <button class="btn ghost sm" id="brokerEvidenceRefreshBtn" type="button">Refresh broker evidence (read-only)</button>
               <button class="btn primary sm" id="sniperEntryCheckBtn" type="button">Check entry readiness (no orders)</button>
               <button class="btn ghost sm" id="sniperOpenMonitoringBtn" type="button">Open read-only signal monitoring</button>
             </div>

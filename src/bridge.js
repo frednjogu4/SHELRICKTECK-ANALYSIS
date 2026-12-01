@@ -36,7 +36,7 @@ const pending = new Map();
 
 const maskAccountId = (value) => {
   const text = String(value || '');
-  if (/^[•*x]{3,}/i.test(text)) return text;
+  if (/^[•*x]{3,}\d{0,4}$/i.test(text)) return text;
   return text.length > 4 ? '••••' + text.slice(-4) : '••••';
 };
 
@@ -212,6 +212,7 @@ function httpFrame(msg) {
       body: JSON.stringify(Object.assign({ id, _sid: httpSid, token:httpToken }, msg))
     }, ctl));
     const m = await r.json();
+    if(!r.ok)throw responseError({code:m?.error||'HTTP_'+r.status,message:m?.error==='untrusted_host_or_origin'?'Local bridge rejected the request host/origin. Open the local app directly; do not weaken origin checks.':'Local bridge HTTP '+r.status});
     if (m && m.type === 'error') throw responseError(m);
     return m;
   })();

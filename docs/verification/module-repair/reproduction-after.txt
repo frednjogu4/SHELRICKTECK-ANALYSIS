@@ -1,0 +1,7 @@
+navigation automation view-automation
+navigation sniper view-sniper
+beforeDisconnect No authenticated broker connected. Connect Deriv or Exness MT5 below first.
+afterDisconnect No authenticated broker connected. Connect Deriv or Exness MT5 below first.
+staleDetail EUR/USD · WAIT · Stale signal: candle age exceeds the protected 300s limit. Age: 3600s. No current levels shown.
+readinessInvalidated UNKNOWN — MT5 disconnected or account/mode changed. Automated entries and auto-close OFF.
+errors []

@@ -1,8 +1,9 @@
 /* Connection error presentation only: no networking, credentials or retries. */
 export function describeMt5ConnectionError(error={}) {
   const raw=String(error?.message||error||'MT5 connection failed.');
+  if(error?.code==='untrusted_host_or_origin')return {kind:'origin',title:'Local service rejected this host/origin',message:'The service answered, but did not accept the browser request context.',help:'Type http://127.0.0.1:8788/app directly into a new tab on the trading PC. Keep origin and authentication checks enabled. If rejection persists, share only the error code and requested host.'};
   if(error?.bridgeResponse===true){
-    return {kind:'bridge_reply',title:'Bridge replied — MT5/authentication request not accepted',
+    return {kind:'bridge_reply',title:({IDENTITY_BOUND:'Account identity mismatch — bridge binding retained',SERVER_MISMATCH:'Wrong MT5 server — account not verified',AUTHORIZATION_FAILED:'MT5 authentication rejected'})[error.code]||'Bridge replied — MT5/authentication request not accepted',
       message:raw,help:'The bridge answered this request; this is not proof that the broker account is connected. Review the specific error and redacted diagnostics. For account binding, compare the masked identity and exact server locally. Keep passwords and the bridge token private. No automatic login or order retry.'};
   }
   if(error?.loginSubmitted===true){

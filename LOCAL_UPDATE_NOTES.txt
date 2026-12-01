@@ -1,3 +1,21 @@
+SNIPER ENTRY / BROKER HUB READ-ONLY REPAIR
+=========================================
+This section and START_HERE_LOCAL_PACKAGE.txt supersede historical arming notes.
+- Automatic entries, session arming and automatic position management OFF.
+- Fixed stale connected supervisor text after disconnect, stale/future/
+  unconfirmed signal levels, readiness invalidation and late-response guards.
+- Both modules share authenticated broker identity and independent permissions.
+- Added read-only broker snapshot refresh, quote-based readiness, precise unknown
+  margin/monetary-risk conditions, timeframe filter, visible build/commit metadata.
+- Unknown pending orders do not count as empty. No risk thresholds changed.
+- Before/after and actual verification results: docs/MODULE_REPAIR_ACCEPTANCE.md
+  in the repository (not proof of a Windows broker connection).
+- Preserve all installation secrets/configuration/data. Use auth-test launcher
+  for connectivity checks. No security bypass, login replay, trades or deployment.
+
+HISTORICAL NOTES (superseded where conflicting)
+==============================================
+
 GUARDED SNIPER SESSION ARMING — BUILD b180a65f15073
 ==================================================
 This section and START_HERE_LOCAL_PACKAGE.txt supersede historical notes below.

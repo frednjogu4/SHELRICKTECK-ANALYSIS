@@ -242,7 +242,7 @@ class PermissionDiagnosticsTests(unittest.TestCase):
         self.assertEqual(report['freshness'], 'CURRENT')
         self.assertFalse(report['entry_authorized'])
         self.assertTrue(report['diagnostic_only'])
-        self.assertEqual(report['app_automated_entries'], 'AUTH_TEST_DISABLED' if self.bridge.MT5_AUTH_TEST_MODE else 'SESSION_ARMING_AVAILABLE_ENTRIES_NEWS_BLOCKED')
+        self.assertEqual(report['app_automated_entries'], 'DISABLED_DURING_REPAIR')
         self.assertEqual(report['app_automatic_position_management'], 'DISABLED_DURING_REPAIR')
         self.assertEqual(before, (vars(self.account), vars(self.terminal)))
 

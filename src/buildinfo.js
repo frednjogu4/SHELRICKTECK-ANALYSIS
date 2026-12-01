@@ -345,6 +345,7 @@ export async function fillDiagnostics(options = {}) {
   const info = await fetchBuildInfo(fetchImpl, origin + '/build.json');
   const pageId = pageBuildMeta(doc);
   const env = buildEnvironment(loc ? loc.hostname : '');
+  set('moduleBuildStamp','Page build: '+(pageId||'DEV')+' · served build: '+(info.ok?info.id:'UNAVAILABLE')+' · source commit: '+(info.ok&&pageId===info.id&&info.git?info.git:'NOT VERIFIED')+(info.ok&&pageId!==info.id?' · BUILD MISMATCH — reload current local package':'')+' · automatic entries / position management OFF');
 
   set('diagAppVersion', info.ok && info.version ? info.version : '—');
   set('diagGit', info.ok && info.git ? info.git : '— (not a git checkout)');

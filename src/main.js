@@ -1,3 +1,4 @@
+import { sniperSignalEvidence, brokerConnectionView, maskBrokerAccount, safeBrokerDiagnostics } from './moduleevidence.js';
 import { localFetch, setLocalSessionReady } from './localfetch.js';
 /* ================================================================
  * AURUM Workspace — application entry
@@ -70,6 +71,13 @@ const sniperArmSession = createSniperArmSession();
 let executionJournalRows=[];
 let sniperRuntimeStatus = 'Waiting for the next signal scan. No order has been placed.';
 let sniperEntryPreparation=null;
+let sniperReadinessGeneration=0;
+function invalidateSniperReadiness(reason='Evidence changed; run the read-only check again.'){
+  sniperReadinessGeneration++;
+  sniperEntryPreparation=null;
+  const node=$('#sniperEntryReadiness');if(node)node.textContent='UNKNOWN — '+reason+' Automated entries and auto-close OFF.';
+}
+function sniperReadinessEvidenceKey(){return JSON.stringify([mt5SnapshotEpoch,state.broker?.type,state.broker?.account?.journal_account_key,state.broker?.account?.ts,state.mt5SnapshotFailed,mt5PermissionReport,mt5PermissionRefreshFailed,sniperSelectedSymbol,state.mktScan[sniperSelectedSymbol||state.chart?.sym],sniperExecConfig.sizingMode,sniperExecConfig.fixedLots,sniperExecConfig.fixedUsd]);}
 function paintSniperEntryPreparation(){
   const node=$('#sniperEntryReadiness');if(node)node.textContent=formatSniperEntryReadiness(sniperEntryPreparation);
 }
@@ -302,7 +310,7 @@ const MT5_SESSION_KEY='aurum_mt5_session';
    plaintext snapshots; credentials live only in the current form/request. */
 try{sessionStorage.removeItem(MT5_SESSION_KEY);}catch(_){}
 function clearMt5Session(){
-  sniperArmSession.disarm(); try{ sessionStorage.removeItem(MT5_SESSION_KEY); sessionStorage.removeItem('aurum_local_api_token'); }catch(e){} }
+  sniperArmSession.disarm();invalidateSniperReadiness('Session cleared.'); try{ sessionStorage.removeItem(MT5_SESSION_KEY); sessionStorage.removeItem('aurum_local_api_token'); }catch(e){} }
 function restoreBrokerCredentialFields(){
   const appId=patStore.getAppId(), pat=patStore.get();
   ['derivAppId','derivApp'].forEach(id=>{const e=document.getElementById(id);if(e&&appId)e.value=appId;});
@@ -451,7 +459,7 @@ const VIEW_META={
   gold:['Strategy Builder · Gold / USD','Transparent multi-rule setup evaluation & XAU/USD lab'],
   proscalper:['Pro Scalper','Deterministic technical analysis · execution disabled'],
   news:['News & Economic Calendar','EAT + UTC macro releases · high-impact Sniper risk windows'],
-  automation:['Sniper Entry & Broker Hub','Per-account automated Sniper execution · dynamic $2–$10+ net profit close'],
+  automation:['Broker Hub & Sniper Readiness','Connection and permission diagnostics · automatic entries and position management OFF'],
   learn:['Calculator Lab','Risk Management · sizing, drawdown & leverage calculators'],
   backtest:['Backtesting Lab','Historical candle replay with spread, slippage & commission modelling'],
   settings:['Settings','Connections, risk defaults, Sniper rules, notifications & appearance'],
@@ -842,6 +850,7 @@ async function connectMt5(url,login,password,server,token){
   if(!['real','demo'].includes(selectedMode))throw new Error('Select REAL or DEMO explicitly before connecting.');
   if(!String(server||'').trim())throw new Error('Enter the exact Exness MT5 server shown in the Exness Personal Area.');
   sniperArmSession.disarm();
+  invalidateSniperReadiness('Explicit authentication started.');
   sniperExecConfig.execEnabled=false;sniperExecConfig.autoProfitCloseEnabled=false;saveSniperExecConfig();
   if(typeof disableAutoTrade==='function')disableAutoTrade('off','MT5 authentication requires fresh execution authorization');
   if(!(await httpsLocalGuard(url))) throw new Error('Stopped on purpose: press Connect in the LOCAL trading app (the tab that just opened — http://127.0.0.1:8788/app). That path always works.');
@@ -854,7 +863,7 @@ async function connectMt5(url,login,password,server,token){
     ?'Account authenticated; one or more MT5 permission flags are restricted or unverified. See read-only permission diagnostics.'
     :'MT5 account authenticated successfully. '+String(account.environment||'').toUpperCase();
   const last=$('#mt5LastSuccess');if(last)last.textContent='Last successful connection: '+new Date().toLocaleString();
-  const diagnostics=$('#mt5AuthDiagnostics');if(diagnostics)diagnostics.textContent=JSON.stringify(account.diagnostics||{},null,2);
+  const diagnostics=$('#mt5AuthDiagnostics');if(diagnostics)diagnostics.textContent=JSON.stringify(safeBrokerDiagnostics(account.diagnostics),null,2);
   paintMt5Binding(account.diagnostics);
   mt5PermissionReport=account.diagnostics?.permissions||null;
   mt5PermissionRefreshFailed=false;
@@ -882,7 +891,7 @@ let mt5SyncBusy=false, mt5SnapshotEpoch=0;
 let mt5PermissionReport=null, mt5PermissionRefreshFailed=false, mt5PermissionBusy=false;
 function paintMt5Permissions(){
   const node=$('#mt5PermissionStatus');
-  if(node)node.textContent=formatMt5Permissions(mt5PermissionReport,{
+  if(node)node.textContent=formatMt5Permissions(mt5PermissionBusy&&mt5PermissionReport?{...mt5PermissionReport,freshness:'BUSY'}:mt5PermissionReport,{
     connected:state.broker?.type==='mt5'&&bridge.bridgeStatus().status==='connected',
     refreshFailed:mt5PermissionRefreshFailed
   });
@@ -891,6 +900,7 @@ async function refreshMt5Permissions(){
   if(mt5PermissionBusy)return;
   if(state.broker?.type!=='mt5'||bridge.bridgeStatus().status!=='connected'){paintMt5Permissions();return;}
   const epoch=mt5SnapshotEpoch;
+  invalidateSniperReadiness('Permission refresh in progress.');
   mt5PermissionBusy=true;
   try{
     const reply=await bridge.bridgeDiagnostics();
@@ -911,9 +921,9 @@ async function refreshMt5Snapshot(showToast=false){
   const epoch=mt5SnapshotEpoch;
   mt5SyncBusy=true;
   try{
-    const [acct,positions]=await Promise.all([bridge.bridgeAccount(),bridge.bridgePositions()]);
+    const [acct,positions,pendingOrders]=await Promise.all([bridge.bridgeAccount(),bridge.bridgePositions(),bridge.bridgePendingOrders()]);
     if(state.broker?.type!=='mt5'||epoch!==mt5SnapshotEpoch)return false;
-    if(acct?.type!=='account'||positions?.type!=='positions'||!Array.isArray(positions.list))throw new Error('Incomplete broker snapshot');
+    if(acct?.type!=='account'||positions?.type!=='positions'||!Array.isArray(positions.list)||pendingOrders?.type!=='pending_orders'||!Array.isArray(pendingOrders.list)||acct.pending_orders_count!==pendingOrders.list.length||acct.open_positions_count!==positions.list.length)throw new Error('Incomplete broker snapshot');
     const a=state.broker.account||{};
     state.broker.account=Object.assign({},a,{
       balance:acct.balance,equity:acct.equity,margin:acct.margin,margin_free:acct.margin_free,
@@ -926,6 +936,7 @@ async function refreshMt5Snapshot(showToast=false){
       environment:acct.environment||null,demo:acct.environment==='demo'?true:acct.environment==='real'?false:null,tradeMode:acct.trade_mode??a.tradeMode??null
     });
     state.balance=acct.balance!=null&&Number.isFinite(Number(acct.balance))?Number(acct.balance):null;
+    mt5PendingOrdersCache=pendingOrders.list;
     state.mt5LivePositions=Array.isArray(positions.list)?positions.list:null;
     state.mt5LastSnapshotAt=Date.now(); state.mt5SnapshotFailed=false;
     if(typeof updateAccountTopBar==='function')updateAccountTopBar();
@@ -937,6 +948,8 @@ async function refreshMt5Snapshot(showToast=false){
     if(showToast)toast('MT5 refreshed',(state.mt5LivePositions||[]).length+' live position(s) · balance/equity from the connected terminal.','ok');
     return true;
   }catch(_e){
+    if(epoch!==mt5SnapshotEpoch||state.broker?.type!=='mt5')return false;
+    invalidateSniperReadiness('Account-wide refresh failed.');
     state.mt5SnapshotFailed=true;
     if(typeof updateAccountTopBar==='function')updateAccountTopBar();
     updateSessionInfo(); updateKpis(); renderMt5BrokerPositions(); paintExposureReconcile();
@@ -1085,7 +1098,7 @@ $('#exnessForm').onsubmit=async e=>{
     paintMt5Binding(ex.diagnostics,ex.code==='IDENTITY_BOUND');
     const m=String(ex.message||ex);
     const result=$('#mt5AuthResult');if(result)result.textContent=m;
-    const diagnostics=$('#mt5AuthDiagnostics');if(diagnostics)diagnostics.textContent=JSON.stringify(ex.diagnostics||{},null,2);
+    const diagnostics=$('#mt5AuthDiagnostics');if(diagnostics)diagnostics.textContent=JSON.stringify(safeBrokerDiagnostics(ex.diagnostics),null,2);
     err.textContent=formatMt5ConnectionError(ex);
     err.style.whiteSpace='pre-wrap';
     err.style.display='block';
@@ -1783,15 +1796,17 @@ async function mktScanRefresh(force){
   if(mktScanBusy) return;
   if(!force && Date.now()-mktScanAt < 90*1000) return;
   mktScanBusy = true;
+  const epoch=mt5SnapshotEpoch;
   try{
     const results=await scanSignalsPreferred(INSTR.map(I=>I.s));
+    if(epoch!==mt5SnapshotEpoch)return;
     results.forEach(r=>{state.mktScan[r.symbol]=r;});
     state.mktScanFailed=!results.some(r=>!r.error);
     if(results.length){mktScanAt=Date.now();if(state.view!=='sniper')emitSignalAlerts(results);}
     if(state.view==='markets') renderMarkets(true);
     if(state.view==='news') paintNewsReadings();
     if(state.view==='sniper'){renderSniperMarketList();renderSniperSelectedDetail();renderSniperSignalAlerts(results,new Set());}
-  }catch(e){state.mktScanFailed=true;if(state.view==='markets')renderMarkets(true);}
+  }catch(e){if(epoch!==mt5SnapshotEpoch)return;state.mktScanFailed=true;if(state.view==='markets')renderMarkets(true);}
   finally{mktScanBusy=false;}
 }
 function scanLevelsHtml(I){
@@ -3767,15 +3782,15 @@ function renderBots(){
   });
 }
 function connUI(){
+  const connection=brokerConnectionView({broker:state.broker,transport:bridge.bridgeStatus().status,snapshotFailed:state.mt5SnapshotFailed});
   const derivOn=state.broker?.type==='deriv';
-  const mt5On=state.broker?.type==='mt5';
+  const mt5On=connection.authenticated;
   [['deriv','#derivStatus',derivOn],['mt5','#mt5Status',mt5On]].forEach(([k,sel,on])=>{
     const el=$(sel); if(!el)return;
     el.classList.toggle('on',on);
     let label=on?'Connected · live session':'Not connected';
-    if(k==='mt5'&&on){const a=bridge.bridgeStatus().account;label='Connected · '+String(a?.environment||'unverified').toUpperCase()+(a?.diagnostics?.auth_test_mode?' · AUTH TEST — execution OFF':a?.readOnly?' · READ-ONLY':' · authenticated');}
-    if(k==='mt5'&&bridge.bridgeStatus().status==='connecting')label='Bridge connecting…';
-    if(k==='mt5'&&bridge.bridgeStatus().status==='error')label='Bridge error — is it running?';
+    if(k==='mt5')label=connection.mt5Label;
+    if(k==='deriv')label=isCloudflareReadonlyMode()?'Hosted Deriv: public market data only; no trading scopes':connection.derivLabel;
     el.innerHTML='<span class="dot '+(on?'live':'off')+'"></span> '+label;
     const btn=$('.conn-btn[data-conn="'+k+'"]');
     if(btn)btn.textContent=on?'Disconnect':'Connect '+({deriv:'Deriv',mt5:'bridge'}[k]);
@@ -3828,7 +3843,7 @@ $$('.conn-btn').forEach(btn=>btn.onclick=async()=>{
     }
     connUI(); updateSessionInfo(); updateTradeHeader(); updateKpis();
   }catch(e){
-    if(k==='mt5'){paintMt5Binding(e.diagnostics,e.code==='IDENTITY_BOUND');const result=$('#mt5AuthResult');if(result)result.textContent=formatMt5ConnectionError(e);const diag=$('#mt5AuthDiagnostics');if(diag)diag.textContent=JSON.stringify(e.diagnostics||{},null,2);}
+    if(k==='mt5'){paintMt5Binding(e.diagnostics,e.code==='IDENTITY_BOUND');const result=$('#mt5AuthResult');if(result)result.textContent=formatMt5ConnectionError(e);const diag=$('#mt5AuthDiagnostics');if(diag)diag.textContent=JSON.stringify(safeBrokerDiagnostics(e.diagnostics),null,2);}
     toast('Connection failed',k==='mt5'?formatMt5ConnectionError(e):String(e.message||e),'err');
     connUI();
   }finally{ btn.disabled=false; btn.textContent=old; }
@@ -6141,7 +6156,7 @@ function render(view){
     case 'gold': renderGold(); break;
     case 'proscalper': renderProScalper(); break;
     case 'portfolio': renderPortfolio(); scheduleMt5SnapshotRefresh(); break;
-    case 'automation': connUI(); renderBots(); break;
+    case 'automation': connUI(); syncSniperUiControls(); paintMt5Permissions(); paintSniperRuntimeStatus(); renderBots(); break;
     case 'learn': learnInit(); break;
     case 'watch': renderWatch(); break;
     case 'settings': loadKeysUI(); refreshNotifBtn(); azFetchBudget(); bindBrand(); applyBrand(); break;
@@ -6324,22 +6339,25 @@ let atTimer=null, atBusy=false, atFails=0;
 let atScanInfo={ at:0, checked:0, best:null };
 const sniperWatchSymbols=new Set((()=>{const v=store.get('sniperWatchSymbols',[]);return Array.isArray(v)?v:[];})());
 let sniperSelectedSymbol='',sniperPickerOpen=false;
+let sniperTimeframe='ALL';
 function saveSniperWatchSymbols(){store.set('sniperWatchSymbols',[...sniperWatchSymbols]);renderNavCounts();}
 function setSniperWatch(symbol,on){
   if(on)sniperWatchSymbols.add(symbol);else sniperWatchSymbols.delete(symbol);
   saveSniperWatchSymbols();
+  invalidateSniperReadiness('Selected markets changed.');
   const active=store.get('sniperActiveSetups',{});if(!on&&active&&active[symbol]){delete active[symbol];store.set('sniperActiveSetups',active);}
   renderSniperMarketList();
   renderSniperSignalAlerts(Object.values(state.mktScan||{}),new Set());
   if(on&&atTimer)autoTradeCycle();
 }
 function renderSniperView(){
+  const tf=$('#sniperTimeframe');if(tf)tf.onchange=()=>{sniperTimeframe=tf.value;invalidateSniperReadiness('Timeframe selection changed.');renderSniperMarketList();renderSniperSelectedDetail();renderSniperSignalAlerts(Object.values(state.mktScan||{}));};
   renderSniperMarketList();
   const search=$('#sniperMarketSearch');if(search)search.oninput=renderSniperMarketList;
   const picker=$('#sniperPickerToggle');if(picker)picker.onclick=()=>{sniperPickerOpen=!sniperPickerOpen;picker.textContent=sniperPickerOpen?'Hide unselected':'Add markets';picker.setAttribute('aria-expanded',String(sniperPickerOpen));renderSniperMarketList();};
-  const refresh=$('#sniperRefreshMarkets');if(refresh)refresh.onclick=async()=>{refresh.disabled=true;refresh.textContent='Refreshing…';try{await mktScanRefresh(true);renderSniperMarketList();}finally{refresh.disabled=false;refresh.textContent='Refresh signals';}};
+  const refresh=$('#sniperRefreshMarkets');if(refresh)refresh.onclick=async()=>{invalidateSniperReadiness('Signal refresh requested.');refresh.disabled=true;refresh.textContent='Refreshing…';try{await mktScanRefresh(true);renderSniperMarketList();}finally{refresh.disabled=false;refresh.textContent='Refresh signals';}};
   const toggle=$('#sniperMonitorToggle');if(toggle)toggle.onclick=()=>{const c=$('#atChk');if(!c)return;if(!atTimer&&!sniperWatchSymbols.size){toast('Select a market first','Check at least one market for Sniper entry/exit alerts.','warn');return;}c.checked=!atTimer;c.dispatchEvent(new Event('change',{bubbles:true}));renderSniperMonitorUi();};
-  const body=$('#sniperWatchList');if(body){body.onchange=e=>{const c=e.target.closest('[data-sniper-watch]');if(c)setSniperWatch(c.dataset.sniperWatch,c.checked);};body.onclick=e=>{const b=e.target.closest('[data-sniper-view]');if(b){sniperSelectedSymbol=b.dataset.sniperView;renderSniperSelectedDetail();}};}
+  const body=$('#sniperWatchList');if(body){body.onchange=e=>{const c=e.target.closest('[data-sniper-watch]');if(c)setSniperWatch(c.dataset.sniperWatch,c.checked);};body.onclick=e=>{const b=e.target.closest('[data-sniper-view]');if(b){sniperSelectedSymbol=b.dataset.sniperView;invalidateSniperReadiness('Selected symbol changed.');renderSniperSelectedDetail();}};}
   renderSniperMonitorUi();renderSniperSignalAlerts(Object.values(state.mktScan||{}),new Set());
   if(!mktScanAt||Date.now()-mktScanAt>90*1000)mktScanRefresh(true).then(renderSniperMarketList).catch(()=>{});
 }
@@ -6359,9 +6377,9 @@ function renderSniperMarketList(){
   }
   const price=(r,key,digits)=>{const n=Number(r&&r[key]);return Number.isFinite(n)&&n>0?fmtPx(n,digits):'—';};
   body.innerHTML=rows.map(I=>{
-    const r=state.mktScan[I.s],checked=sniperWatchSymbols.has(I.s),available=r&&!r.error;
+    const r=state.mktScan[I.s],checked=sniperWatchSymbols.has(I.s),available=sniperSignalEvidence(r,{timeframe:sniperTimeframe}).ok;
     const signal=available?'<span class="badge '+(r.signal==='BUY'?'buy':r.signal==='SELL'?'sell':'gray')+'">'+escHtml(r.signal||'WAIT')+'</span>':'<span class="badge gray">'+(r?(signalState(r)==='stale'?'STALE':signalState(r)==='no-data'?'NO DATA':'UNAVAILABLE'):'WAITING')+'</span>';
-    const source=available?(r.data_source||r.source||'source unavailable'):(r&&r.data_source||'—'),digits=I.d||2;
+    const source=r&&!r.error?(r.data_source||r.source||'source unavailable'):(r&&r.data_source||'—'),digits=I.d||2;
     /* Score of the reading as it stands now; a BUY/SELL also says how far the market has moved since it was first read. */
     const confidence=available?sniperConfidenceCell(r):'—';
     return '<tr><td><input type="checkbox" data-sniper-watch="'+escHtml(I.s)+'" aria-label="Notify on entry and exit for '+escHtml(I.s)+'" '+(checked?'checked':'')+'></td><td><b>'+escHtml(I.s)+'</b><div class="tiny faint">'+escHtml(I.n)+'</div></td><td>'+signal+'</td><td class="mono">'+confidence+'</td><td class="tiny">'+escHtml(available?(r.tf||'—'):'—')+'</td><td class="mono">'+(available?price(r,'entry',digits):'—')+'</td><td class="mono down">'+(available?price(r,'stop_loss',digits):'—')+'</td><td class="mono up">'+(available?price(r,'tp1',digits):'—')+'</td><td class="tiny">'+escHtml(source)+'</td><td><button class="btn ghost sm" type="button" data-sniper-view="'+escHtml(I.s)+'" title="View '+escHtml(I.s)+' signal details" aria-label="View '+escHtml(I.s)+' signal details"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.6"/></svg></button></td></tr>';
@@ -6371,15 +6389,17 @@ function renderSniperSelectedDetail(){
   const el=$('#sniperSelectedDetail');if(!el)return;
   const symbol=sniperSelectedSymbol,r=state.mktScan[symbol];
   if(!symbol||!r){el.innerHTML='<div class="empty"><b>No current scan result</b>Refresh signals to load this market.</div>';return;}
+  const validation=sniperSignalEvidence(r,{timeframe:sniperTimeframe});
+  if(!validation.ok){el.textContent=symbol+' · '+validation.status+' · '+validation.reason+' Age: '+(validation.ageSec===null?'UNKNOWN':Math.max(0,Math.floor(validation.ageSec))+'s')+'. No current levels shown.';return;}
   if(r.error){el.innerHTML='<div class="empty"><b>Signal unavailable for '+escHtml(symbol)+'</b>'+escHtml(r.detail||'No verified source data.')+' No levels are shown as current.</div>';return;}
   const I=bySym[symbol],digits=I&&I.d||2,fmt=k=>{const n=Number(r[k]);return Number.isFinite(n)&&n>0?fmtPx(n,digits):'—';},source=r.data_source||r.source||'unavailable';
-  el.innerHTML='<div class="row between wrap"><div><b style="font-size:18px">'+escHtml(symbol)+'</b> <span class="badge '+(r.signal==='BUY'?'buy':r.signal==='SELL'?'sell':'gray')+'">'+escHtml(r.signal||'WAIT')+'</span></div><label class="row tiny" style="gap:6px"><input type="checkbox" data-sniper-detail-watch="'+escHtml(symbol)+'" '+(sniperWatchSymbols.has(symbol)?'checked':'')+'> Notify on entry &amp; exit</label></div><div class="az-tiles" style="margin-top:12px"><div class="az-tile"><div class="k">ENTRY REFERENCE</div><div class="v">'+fmt('entry')+'</div></div><div class="az-tile"><div class="k">STOP LOSS</div><div class="v down">'+fmt('stop_loss')+'</div></div><div class="az-tile"><div class="k">TP1</div><div class="v up">'+fmt('tp1')+'</div></div><div class="az-tile"><div class="k">TP2 / EXIT</div><div class="v up">'+fmt('tp2')+'</div></div></div><div class="hint">Price: '+(Number(r.price)>0?fmtPx(Number(r.price),digits):'—')+' · Confidence: '+liveScoreHtml(r,'span')+' · Source: '+escHtml(source)+' · '+escHtml(r.tf||'')+(closeText(r)?' · read at the '+closeText(r)+' candle close':'')+'. Analysis only — no order sent.</div>'+liveNoteHtml(r,false)+(measuredText(r)?'<div class="tiny faint" data-measured="'+escHtml(symbol)+'">'+escHtml(measuredText(r))+'</div>':'');
+  el.innerHTML='<div class="row between wrap"><div><b style="font-size:18px">'+escHtml(symbol)+'</b> <span class="badge '+(r.signal==='BUY'?'buy':r.signal==='SELL'?'sell':'gray')+'">'+escHtml(r.signal||'WAIT')+'</span></div><label class="row tiny" style="gap:6px"><input type="checkbox" data-sniper-detail-watch="'+escHtml(symbol)+'" '+(sniperWatchSymbols.has(symbol)?'checked':'')+'> Notify on entry &amp; exit</label></div><div class="az-tiles" style="margin-top:12px"><div class="az-tile"><div class="k">ENTRY REFERENCE</div><div class="v">'+fmt('entry')+'</div></div><div class="az-tile"><div class="k">STOP LOSS</div><div class="v down">'+fmt('stop_loss')+'</div></div><div class="az-tile"><div class="k">TP1</div><div class="v up">'+fmt('tp1')+'</div></div><div class="az-tile"><div class="k">TP2 / EXIT</div><div class="v up">'+fmt('tp2')+'</div></div></div><div class="hint">Price: '+(Number(r.price)>0?fmtPx(Number(r.price),digits):'—')+' · Confidence: '+liveScoreHtml(r,'span')+' · Source: '+escHtml(source)+' · '+escHtml(r.tf||'')+(closeText(r)?' · read at the '+closeText(r)+' candle close':'')+'. Age: '+Math.floor(validation.ageSec)+'s · Validation: '+validation.status+' — analysis only, not entry permission. No order sent.</div>'+liveNoteHtml(r,false)+(measuredText(r)?'<div class="tiny faint" data-measured="'+escHtml(symbol)+'">'+escHtml(measuredText(r))+'</div>':'');
   const watch=el.querySelector('[data-sniper-detail-watch]');if(watch)watch.onchange=()=>setSniperWatch(symbol,watch.checked);
 }
 function renderSniperSignalAlerts(results,qualifiedSymbols=new Set()){
   const targets=[$('#atSignalAlerts'),$('#sniperSignalList')].filter(Boolean);if(!targets.length)return;
   if(!sniperWatchSymbols.size){targets.forEach(el=>el.innerHTML='<div class="tiny faint">No markets selected. Choose markets above to show only the alerts you want.</div>');return;}
-  const rows=(results||[]).filter(r=>r&&!r.error&&sniperWatchSymbols.has(r.symbol)&&(r.signal==='BUY'||r.signal==='SELL'))
+  const rows=(results||[]).filter(r=>r&&sniperWatchSymbols.has(r.symbol)&&sniperSignalEvidence(r,{timeframe:sniperTimeframe}).ok)
     .sort((a,b)=>(Number(b.confidence)||0)-(Number(a.confidence)||0));
   if(!rows.length){targets.forEach(el=>el.innerHTML='<div class="tiny faint">No directional setup in your selected markets yet. Waiting for fresh, source-labelled data.</div>');return;}
   const level=(r,key)=>{const n=Number(r[key]);if(!Number.isFinite(n)||n<=0)return '—';const digits=(bySym[r.symbol]&&bySym[r.symbol].d)||2;return fmtPx(n,digits);};
@@ -6534,6 +6554,7 @@ async function autoTradeCycle(){
   if(!atTimer||atBusy||!atSession)return;
   const c=atCfg();
   const mode=c.mode||'active';
+  const scanEpoch=mt5SnapshotEpoch;
   atBusy=true;
   try{
     if(Date.now()<atCooldownUntil){ atStatusUI('scan','cool-down after scan failures · still armed','retrying in '+Math.ceil((atCooldownUntil-Date.now())/1000)+'s'); atBusy=false; return; }
@@ -6575,6 +6596,7 @@ async function autoTradeCycle(){
       return;
     }
     const results=await scanSignalsPreferred(useSyms);
+    if(scanEpoch!==mt5SnapshotEpoch)return;
     results.forEach(r=>{state.mktScan[r.symbol]=r;});
     if(state.view==='sniper'){renderSniperMarketList();renderSniperSelectedDetail();}
     const data={results};
@@ -6995,6 +7017,7 @@ registerServiceWorker();
    AVAILABLE, refreshes only when it is safe, and fills Settings · Build &
    delivery with this release's facts. */
 {
+  const stamp=$('#moduleBuildStamp');if(stamp)stamp.textContent='Page build: '+(document.querySelector('meta[name="aurum-build"]')?.content||'DEV')+' · source commit: '+'CHECKING /build.json'+' · automatic entries / position management OFF';
   initBuildUpdateWatch();
   initUpstreamReleaseNotice();
   const refill = (forceUpstream = false) => fillDiagnostics({ bridgeStatus: () => bridge.bridgeStatus(), forceUpstream });
@@ -7436,9 +7459,9 @@ function getActiveBrokerIdentity() {
     const acct = state.broker.account;
     const env = acct.environment === 'demo' ? 'demo' : acct.environment === 'real' ? 'real' : null;
     if (!env) return { connected: false, broker: null, accountId: null, environment: null, authKey: null };
-    const id = String(acct.login || readMt5Identity()?.login || 'mt5');
+    const id = maskBrokerAccount(acct.login || readMt5Identity()?.login);
     return {
-      connected: true,
+      connected: bridge.bridgeStatus().status==='connected',
       broker: 'mt5',
       brokerLabel: 'EXNESS MT5',
       accountId: id,
@@ -7459,7 +7482,7 @@ function getActiveBrokerIdentity() {
     const acct = state.broker.account || {};
     const isDemo = !!(acct.is_virtual || /^VR/i.test(acct.loginid || '') || /demo|virtual/i.test(acct.account_type || ''));
     const env = isDemo ? 'demo' : 'real';
-    const id = String(acct.loginid || acct.account_id || 'deriv');
+    const id = maskBrokerAccount(acct.loginid || acct.account_id);
     return {
       connected: true,
       broker: 'deriv',
@@ -7478,7 +7501,7 @@ function getActiveBrokerIdentity() {
   }
   if (proxyReady) {
     const env = dh.demo ? 'demo' : 'real';
-    const id = String(dh.loginid || 'deriv-proxy');
+    const id = maskBrokerAccount(dh.loginid);
     return {
       connected: true,
       broker: 'deriv',
@@ -7539,6 +7562,7 @@ function sniperArmingCheck() {
     snapshot:{at:state.mt5LastSnapshotAt,failed:state.mt5SnapshotFailed||bridge.bridgeStatus().status!=='connected',positions:state.mt5LivePositions}});
 }
 function paintSniperRuntimeStatus() {
+  if(AUTOMATION_REPAIR_LOCK){const el=$('#sniperRuntimeStatus');if(el)el.textContent='AUTOMATION OFF · '+sniperRuntimeStatus+' · Read-only monitoring and readiness only.';return;}
   const armed=isSniperExecutionArmedNow();
   const check=sniperArmingCheck();
   const el=$('#sniperRuntimeStatus');
@@ -7548,6 +7572,7 @@ function paintSniperRuntimeStatus() {
 }
 
 function isSniperExecutionArmedNow() {
+  if(AUTOMATION_REPAIR_LOCK)return false;
   if(!sniperExecConfig.execEnabled)return false;
   const check=sniperArmingCheck();
   if(isCloudflareReadonlyMode()||sniperExecConfig.emergencyHalted||!sniperArmSession.matches(check)||sniperExecConfig.authorizedKey!==getActiveBrokerIdentity().authKey){
@@ -8177,7 +8202,7 @@ function paintSniperSizingHelp() {
 function syncSniperUiControls() {
   const armed = isSniperExecutionArmedNow();
   const ident = getActiveBrokerIdentity();
-  if ($('#sniperExecToggle')) $('#sniperExecToggle').checked = armed;
+  if ($('#sniperExecToggle')) {$('#sniperExecToggle').checked=false;$('#sniperExecToggle').disabled=true;}
   if ($('#autoProfitCloseChk')) $('#autoProfitCloseChk').checked = Boolean(sniperExecConfig.autoProfitCloseEnabled);
   if ($('#sniperNetTargetPrimary')) $('#sniperNetTargetPrimary').checked = false;
   const ptStatus=$('#profitTargetStatus');
@@ -8224,7 +8249,7 @@ function syncSniperUiControls() {
     if (supBanner) supBanner.className = 'supervisor-banner';
     if (supBadge) { supBadge.className = 'badge gray'; supBadge.textContent = 'DISARMED'; }
     if (supDetail) supDetail.textContent = ident.connected
-      ? `Connected to ${ident.brokerLabel} (${ident.environment.toUpperCase()}). Arm Sniper Execution requests session authorization, not entry approval. Trusted news is unavailable; entries will WAIT.`
+      ? `Authenticated ${ident.brokerLabel} (${ident.environment.toUpperCase()}). Automatic entries and position management are disabled. Permission flags and per-order readiness are independent.`
       : 'No authenticated broker connected. Connect Deriv or Exness MT5 below first.';
   }
   if ($('#secSniperAuthSummary')) {
@@ -8251,6 +8276,7 @@ function triggerEmergencyStopAll(sourceLabel = 'UI Button') {
 
 async function executeSupervisedSniperEntry(candidate) {
   const ident = getActiveBrokerIdentity();
+  if(AUTOMATION_REPAIR_LOCK)return {status:'halted',reason:'Automatic entries disabled; analysis and readiness only.'};
   if (!ident.connected || !isSniperExecutionArmedNow()) return { status: 'halted' };
   if(ident.broker==='mt5'&&(state.broker?.account?.entry_quality_policy!=='protected-entry-v1'||state.broker?.account?.entry_fee_configured!==true))return {status:'halted',reason:'Updated protected MT5 bridge and verified fee configuration required. No order sent.'};
   if (!automationSnapshotCheck().ok) { atStatusUI('wait', 'Automation paused', automationSnapshotCheck().reason); return { status: 'halted' }; }
@@ -8550,15 +8576,29 @@ async function runDynamicProfitTargetWatcher() {
 
 function initSniperAndProfitTargetEngine() {
   paintSniperEntryPreparation();
-  $('#sniperEntryCheckBtn')?.addEventListener('click',()=>{
+  $('#brokerEvidenceRefreshBtn')?.addEventListener('click',async(e)=>{e.target.disabled=true;try{await refreshMt5Snapshot(true);await refreshMt5Permissions();}finally{e.target.disabled=false;connUI();syncSniperUiControls();paintMt5Permissions();}});
+  $('#sniperEntryCheckBtn')?.addEventListener('click',async()=>{
+    const button=$('#sniperEntryCheckBtn');
+    const epoch=mt5SnapshotEpoch,generation=++sniperReadinessGeneration;
     const identity=getActiveBrokerIdentity();
     const symbol=sniperSelectedSymbol||state.chart?.sym;
-    sniperEntryPreparation=sniperEntryReadiness({identity,local:!isCloudflareReadonlyMode(),repairLocked:AUTOMATION_REPAIR_LOCK,
-      snapshot:{at:state.mt5LastSnapshotAt,failed:state.mt5SnapshotFailed,positions:state.mt5LivePositions},
-      permissions:mt5PermissionRefreshFailed?null:mt5PermissionReport,account:state.broker?.account||{},
-      signal:state.mktScan[symbol],calendar:getActiveCalendarList()});
-    paintSniperEntryPreparation();
-    toast('Entry readiness — not armed','See the checklist: release, account, permission, source, news and risk blockers are not bypassed.','warn');
+    let quoteResult=null,quoteError=null;
+    button.disabled=true;
+    try{
+      // Existing authenticated transport, read-only quote only. Never login/preview/order.
+      if(identity.connected&&identity.broker==='mt5'&&symbol){
+        try{quoteResult=await bridge.quoteBridge([symbol]);}catch(error){quoteError='Read-only quote unavailable: '+String(error.message||error);}
+      }
+      if(epoch!==mt5SnapshotEpoch||generation!==sniperReadinessGeneration)return;
+      sniperEntryPreparation=sniperEntryReadiness({identity,local:!isCloudflareReadonlyMode(),repairLocked:true,
+        snapshot:{at:state.mt5LastSnapshotAt,failed:state.mt5SnapshotFailed,positions:state.mt5LivePositions,pendingOrders:mt5PendingOrdersCache},
+        permissions:mt5PermissionRefreshFailed?null:mt5PermissionReport,account:state.broker?.account||{},
+        signal:state.mktScan[symbol],calendar:getActiveCalendarList(),quoteResult,quoteError,symbol,
+        size:{lotSize:sniperExecConfig.sizingMode==='fixed_lots'?sniperExecConfig.fixedLots:null,usdSize:sniperExecConfig.fixedUsd}});
+      sniperEntryPreparation.evidenceKey=sniperReadinessEvidenceKey();
+      paintSniperEntryPreparation();
+      toast('Read-only readiness','No login, order, arming or permission change. Each unknown condition is listed.','warn');
+    }finally{button.disabled=false;}
   });
   $('#sniperOpenMonitoringBtn')?.addEventListener('click',()=>{
     document.querySelector('.nav-item[data-view="sniper"]')?.click();
@@ -8598,57 +8638,14 @@ function initSniperAndProfitTargetEngine() {
     syncSniperUiControls();
   };
 
-  $('#sniperExecToggle')?.addEventListener('change', async (e) => {
-    const control=e.target;
-    const wantOn=control.checked;
-    control.checked=false;
-    if(!wantOn){
-      sniperArmSession.disarm();
-      sniperExecConfig.execEnabled=false;
-      sniperExecConfig.authorizedKey='';
-      saveSniperExecConfig();
-      recordPlatformAudit('SNIPER_AUTH','DISARMED_BY_USER');
-      syncSniperUiControls();
-      paintSniperRuntimeStatus();
-      return;
-    }
-    control.disabled=true;
-    try{
-      const ident={...getActiveBrokerIdentity()};
-      const snapshotEpoch=mt5SnapshotEpoch;
-      const result=await sniperArmSession.request(()=>{
-        if(snapshotEpoch!==mt5SnapshotEpoch)return {ok:false,reason:'Broker connection changed; re-confirm the account.'};
-        return sniperArmingCheck();
-      },()=>askConfirm('Arm Sniper for '+ident.environment?.toUpperCase(),
-        'Authorize automated entries for '+ident.brokerLabel+' account '+ident.accountId+' ('+ident.environment?.toUpperCase()+') in this tab only? REAL orders can lose money. Every entry still requires fresh broker signals, trusted news and protected risk checks. Trusted news verification is currently unavailable, so entries will WAIT without sending orders. Auto-close stays OFF. Reload, disconnect, STOP or changed/stale evidence requires re-arming.',
-        'Arm this account'));
-      if(!result.ok){
-        sniperExecConfig.execEnabled=false;
-        sniperExecConfig.authorizedKey='';
-        saveSniperExecConfig();
-        toast('Sniper remains OFF',result.reason,'warn');
-        return;
-      }
-      sniperExecConfig.emergencyHalted=false;
-      sniperExecConfig.authorizedKey=ident.authKey;
-      sniperExecConfig.authorizedBy=state.user||'local-operator';
-      sniperExecConfig.authorizedAt=new Date().toISOString();
-      sniperExecConfig.execEnabled=true;
-      readRulesFromInputs();
-      if(!atTimer && typeof enableAutoTrade==='function')enableAutoTrade();
-      recordPlatformAudit('SNIPER_AUTH','ARMED_FOR_ACCOUNT',{broker:ident.brokerLabel,account:ident.accountId,environment:ident.environment});
-      toast('Sniper armed · entries waiting',result.reason,'warn');
-    }catch(_error){
-      sniperArmSession.disarm();
-      sniperExecConfig.execEnabled=false;
-      sniperExecConfig.authorizedKey='';
-      saveSniperExecConfig();
-      toast('Sniper remains OFF','Arming could not complete. No order requested.','warn');
-    }finally{
-      control.disabled=false;
-      syncSniperUiControls();
-      paintSniperRuntimeStatus();
-    }
+  $('#sniperExecToggle')?.addEventListener('change', (e) => {
+    e.target.checked=false;
+    sniperArmSession.disarm();
+    sniperExecConfig.execEnabled=false;
+    sniperExecConfig.authorizedKey='';
+    saveSniperExecConfig();
+    toast('Automatic entries disabled','Read-only signal monitoring and readiness remain available. No order or arming requested.','warn');
+    syncSniperUiControls();
   });
 
   $('#sniperNetTargetPrimary')?.addEventListener('change', (e) => {
@@ -9150,6 +9147,7 @@ try {
       if (state.view === 'trade') refreshTicketSupervisorBanner();
       if (state.view === 'positions') renderUnifiedOpenPositions();
       paintSniperRuntimeStatus();
+      if(sniperEntryPreparation&&(Date.now()-sniperEntryPreparation.checkedAt>45000||(sniperEntryPreparation.requestedEnvironment&&!automationSnapshotCheck().ok)||mt5PermissionRefreshFailed||sniperEntryPreparation.evidenceKey!==sniperReadinessEvidenceKey()))invalidateSniperReadiness('Readiness expired or broker evidence is no longer current.');
       runDynamicProfitTargetWatcher().catch(() => {});
     } catch {}
   }, 2000);
@@ -9161,13 +9159,19 @@ try {
 
 /* Authentication controls: mode changes never reuse a password/session. */
 function clearMt5AuthView(){
-  sniperEntryPreparation=null;paintSniperEntryPreparation();
+  sniperArmSession.disarm();
+  invalidateSniperReadiness('MT5 disconnected or account/mode changed.');
+  mt5PermissionReport=null;mt5PermissionRefreshFailed=false;paintMt5Permissions();paintMt5Binding(null);
+  mt5PendingOrdersCache=[];
+  for(const [symbol,r] of Object.entries(state.mktScan||{})){if(String(r.source||'').startsWith('Exness MT5'))delete state.mktScan[symbol];}
+  renderSniperMarketList();renderSniperSelectedDetail();
   mt5DealsHistoryCache=[];executionJournalRows=[];
   mt5SnapshotEpoch++;
   if(state.broker?.type==='mt5'){state.broker=null;state.balance=null;}
   state.connections.mt5=false;state.mt5LivePositions=null;state.mt5LastSnapshotAt=null;state.mt5SnapshotFailed=true;
   sniperExecConfig.execEnabled=false;sniperExecConfig.autoProfitCloseEnabled=false;saveSniperExecConfig();
   if(typeof disableAutoTrade==='function')disableAutoTrade('off','MT5 account disconnected or mode changed');
+  syncSniperUiControls();paintSniperRuntimeStatus();paintMt5Permissions();
   updateAccountTopBar();updateSessionInfo();updateKpis();
 }
 document.querySelectorAll('[data-mt5-password-toggle]').forEach(button=>{button.onclick=()=>{

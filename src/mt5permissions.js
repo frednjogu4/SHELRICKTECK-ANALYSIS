@@ -13,7 +13,7 @@ export function formatMt5Permissions(report, {now=Date.now(), connected=false, r
   const age=observed===null?null:now-observed;
   const freshness=!connected?'NOT CONNECTED':refreshFailed?'REFRESH FAILED':!r?'UNKNOWN':
     !['CURRENT','STALE','BUSY','REFRESH_FAILED','UNKNOWN'].includes(r.freshness)?'UNKNOWN':
-    r.freshness!=='CURRENT'?r.freshness:age===null||age< -5000?'UNKNOWN':age>45000?'STALE':'CURRENT';
+    r.freshness!=='CURRENT'?r.freshness:age===null||age<0?'UNKNOWN':age>45000?'STALE':'CURRENT';
   const current=freshness==='CURRENT';
   const lines=['MT5 permission diagnostics — '+freshness,
     'Observed: '+(observed===null?'UNKNOWN':new Date(observed).toISOString())];
