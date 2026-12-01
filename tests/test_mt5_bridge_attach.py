@@ -112,14 +112,14 @@ class StandInTerminal(types.ModuleType):
         return sum(1 for call in self.calls if call[0] == name)
 
 
-def words_the_app_replaces():
-    """The words for which the app shows its own help instead of the bridge's message."""
-    source = (ROOT / "src" / "main.js").read_text(encoding="utf-8")
-    found = re.search(r"/([a-z|]+)/i\.test\(m\)\s*\?\s*'<b>Bridge not reachable\.</b>", source)
-    if not found:
-        raise AssertionError("src/main.js no longer has the Exness sign-in check this test reads; "
-                             "bring _APP_REPLACES_WORDS in bridge/mt5_bridge.py into line with it")
-    return found.group(1).split("|")
+def words_legacy_clients_replace():
+    """Backward compatibility for installed clients before typed error rendering.
+
+    Current clients preserve the original rejection. Their renderer is tested in
+    tests/platform/mt5-connection-error.test.mjs, including all five words.
+    Keep these assertions so bridge messages also reach older installations.
+    """
+    return ["unreachable", "timeout", "refused", "closed", "blocked"]
 
 
 class AttachMessageTests(unittest.TestCase):
@@ -138,7 +138,7 @@ class AttachMessageTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("mt5_bridge_attach_under_test", BRIDGE_DIR / "mt5_bridge.py")
         cls.bridge = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.bridge)
-        cls.replaced = words_the_app_replaces()
+        cls.replaced = words_legacy_clients_replace()
         cls.folder = tempfile.TemporaryDirectory()
 
     @classmethod
@@ -208,7 +208,7 @@ class AttachMessageTests(unittest.TestCase):
         return [(args, kwargs) for name, args, kwargs in self.terminal.calls if name == "initialize"]
 
     def assert_reaches_the_user(self, message):
-        """The app must show this text itself: none of the words it replaces, and plain ASCII."""
+        """Legacy clients must show this text: avoid their replacement words; keep plain ASCII."""
         for word in self.replaced:
             self.assertNotRegex(message, re.compile(word, re.IGNORECASE), f"the app would replace a message with '{word}'")
         message.encode("ascii")
@@ -553,13 +553,13 @@ class AttachMessageTests(unittest.TestCase):
         self.assert_reaches_the_user(message)
 
     def test_the_app_shows_the_message_itself_even_for_a_time_out(self):
-        # MetaTrader's own text for -10005 is 'IPC timeout'; the app replaces any message with that word
+        # Legacy clients replaced any message with 'timeout'; retain compatible wording.
         self.assertIn("timeout", self.replaced)
         self.terminal.init_error = (-10005, "IPC timeout")
         message = self.login_message()
         self.assertIn("IPC time-out", message)
         self.assert_reaches_the_user(message)
-        # the bridge's own list is the app's list, word for word
+        # The bridge retains the historical installed-client compatibility list.
         self.assertEqual([word for word, _ in self.bridge._APP_REPLACES_WORDS], self.replaced)
         for _, other in self.bridge._APP_REPLACES_WORDS:
             self.assert_reaches_the_user(other)
@@ -573,7 +573,7 @@ class AttachMessageTests(unittest.TestCase):
         self.assertEqual(self.terminal.count("initialize"), 1)  # no second call for an error that is not about the keyword
 
     def test_capital_letters_do_not_let_a_replaced_word_through(self):
-        self.assertRegex("Connection REFUSED", re.compile("|".join(self.replaced), re.IGNORECASE))  # the app ignores case
+        self.assertRegex("Connection REFUSED", re.compile("|".join(self.replaced), re.IGNORECASE))  # legacy clients ignore case
         self.terminal.init_raises = RuntimeError("Connection REFUSED, pipe Closed")
         self.assert_reaches_the_user(self.login_message())
         self.setUp()
