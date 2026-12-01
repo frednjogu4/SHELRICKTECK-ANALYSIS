@@ -114,3 +114,13 @@ test('friendly errors never contain the token', async () => {
   const generic = friendlyDerivError('SomeNewCode', 'tok_secret_abc leaked?');
   assert.ok(!generic.includes('tok_secret_abc'), 'generic message must not echo raw payload');
 });
+
+test('restored snapshot retains permanent REAL buy/sell lock', async () => {
+  assert.equal(connConfigFromEnv({ENVIRONMENT:'real',DERIV_TRADING_ENABLED:'true'}).tradingEnabled,false);
+  const conn=createDerivConn({DERIV_APP_ID:'77',DERIV_API_TOKEN:'MOCK-ONLY',ENVIRONMENT:'real',DERIV_TRADING_ENABLED:'true'},{WebSocketImpl:StubWS});
+  await assert.rejects(conn.request({buy:'MOCK',price:1}),{code:'real_execution_disabled'});
+  await assert.rejects(conn.request({sell:1}),{code:'real_execution_disabled'});
+  assert.equal(conn._send({buy:'MOCK',price:1}),false);
+  assert.equal(conn._send(JSON.stringify({sell:1})),false);
+  conn.stop();
+});

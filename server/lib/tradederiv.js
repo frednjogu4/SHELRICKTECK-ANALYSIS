@@ -43,7 +43,7 @@ export async function derivAuthorize(pat, appId) {
     fullname: auth.fullname || '',
     currency: auth.currency,
     balance: auth.balance,
-    is_virtual: !!auth.is_virtual
+    is_virtual: (auth.authorize?.is_virtual ?? auth.is_virtual) === 1 || (auth.authorize?.is_virtual ?? auth.is_virtual) === true
   };
 }
 
@@ -59,7 +59,8 @@ export async function derivBuy({ pat, appId, symbol, amount, side, duration = 5,
   if (stake < 0.35) throw new Error('stake too low (min ~0.35 USD)');
   const contract = side === 'SELL' ? 'PUT' : 'CALL';
 
-  await derivAuthorize(pat, appId); // early, clear token errors
+  const account = await derivAuthorize(pat, appId);
+  if (account.is_virtual !== true) throw new Error('REAL_EXECUTION_DISABLED: REAL accounts remain read-only.');
 
   const proposal = await derivRequest({
     proposal: 1,
@@ -95,7 +96,8 @@ export async function derivBuy({ pat, appId, symbol, amount, side, duration = 5,
 
 /** Sell / close an open contract early. */
 export async function derivSell(pat, appId, contractId) {
-  await derivAuthorize(pat, appId); // spec endpoint: account calls need auth first
+  const account = await derivAuthorize(pat, appId);
+  if (account.is_virtual !== true) throw new Error('REAL_EXECUTION_DISABLED: REAL accounts remain read-only.');
   const res = await derivRequest({ sell: Number(contractId) }, 10000, specUrl(appId));
   if (!res || typeof res.sell?.price !== 'number') throw new Error('Deriv sell failed: ' + (res?.error?.message || 'no price'));
   return { contract_id: Number(contractId), sold_for: res.sell.price, sold_at: (res.sell.sold_time || 0) * 1000 || Date.now() };

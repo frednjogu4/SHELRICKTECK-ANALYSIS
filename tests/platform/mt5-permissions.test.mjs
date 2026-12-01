@@ -50,3 +50,5 @@ test('renderer projects known fields, never raw connector messages',()=>{
   const text=format({...report,message:'SECRET',password:'SECRET',terminal_path:'SECRET'});
   assert.doesNotMatch(text,/SECRET/);
 });
+
+test('protected DEMO capabilities are not described as legacy repair locks or execution authorization',()=>{const text=format({...report,app_automated_entries:'DEMO_BACKEND_GATED',app_automatic_position_management:'DEMO_OWNED_TICKET_GATED'});assert.match(text,/DEMO backend gated/);assert.match(text,/separate target authorization/);assert.match(text,/REAL disabled/);assert.match(text,/NOT execution authorization/);assert.doesNotMatch(text,/DISABLED during repair/);});

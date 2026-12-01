@@ -37,6 +37,7 @@ $packageRootFiles = @(
   'package-lock.json'
 )
 $preservedRelPaths = @(
+  'bridge/sniper_execution_journal.jsonl',
   'bridge/bridge_token.txt',
   'bridge/terminal_path.txt',
   'bridge/python_runtime.txt',

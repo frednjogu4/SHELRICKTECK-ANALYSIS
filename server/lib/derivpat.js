@@ -197,6 +197,12 @@ export function createPatModule(deps = {}) {
   }
 
   function wsCall(ws, payload, key, timeoutMs = 12000) {
+    if (payload.buy !== undefined || payload.sell !== undefined) {
+      const bound = [...sockets.entries()].find(([, socket]) => socket.ws === ws);
+      const session = bound && sessions.get(bound[0]);
+      if (!session?.demo || session.accountId !== bound[1].accountId)
+        return Promise.reject(Object.assign(new Error('REAL_EXECUTION_DISABLED: verified DEMO session required.'), {code:'real_execution_disabled'}));
+    }
     return new Promise((resolve, reject) => {
       let settled = false;
       const onMsg = (raw) => {
@@ -277,7 +283,7 @@ export function createPatModule(deps = {}) {
       const demo = norm.find((a) => /demo|virtual/i.test(a.account_type));
       const primary = demo || norm[0];
       const sid = crypto.randomBytes(24).toString('hex');
-      sessions.set(sid, { pat: String(pat), appId: String(appId), createdAt: Date.now() });
+      sessions.set(sid, { pat: String(pat), appId: String(appId), createdAt: Date.now(), demo: /^(demo|virtual)$/i.test(primary.account_type), accountId: primary.account_id });
       return { sid, accounts: norm, primary, environment: /demo|virtual/i.test(primary.account_type) ? 'demo' : 'real' };
     },
 

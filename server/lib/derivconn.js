@@ -39,7 +39,7 @@ export function connConfigFromEnv(env = process.env) {
   return {
     appId, token, environment, primaryUrl,
     fallbackUrl: FALLBACK_WS,
-    tradingEnabled: String(env.DERIV_TRADING_ENABLED || 'false').toLowerCase() === 'true',
+    tradingEnabled: environment === 'demo' && String(env.DERIV_TRADING_ENABLED || 'false').toLowerCase() === 'true',
     limits: {
       maxStakeUsd: Number(env.DERIV_MAX_STAKE_USD || 50),
       maxOpenTrades: Number(env.DERIV_MAX_OPEN_TRADES || 5),
@@ -61,6 +61,7 @@ export function createDerivConn(env = process.env, opts = {}) {
   let ws = null;
   let state = cfg.configured ? 'idle' : 'not_configured';
   let authorized = false;
+  let verifiedDemo = false;
   let attempt = 0;
   let usingFallback = false;
   let started = false;
@@ -111,7 +112,7 @@ export function createDerivConn(env = process.env, opts = {}) {
     if (stopped || !started) return;
     clearTimers();
     if (ws) { try { ws.removeAllListeners(); ws.close(); } catch { /* noop */ } ws = null; }
-    authorized = false;
+    authorized = false; verifiedDemo = false;
     attempt += 1;
     const delay = Math.min(BACKOFF_MAX_MS, backoffBase * 2 ** (attempt - 1));
     const jitter = Math.floor(Math.random() * Math.min(1500, delay * 0.3)); // ≤30% jitter
@@ -121,6 +122,9 @@ export function createDerivConn(env = process.env, opts = {}) {
   }
 
   function send(obj) {
+    if (typeof obj === 'string') { try { obj = JSON.parse(obj); } catch { return false; } }
+    if (!obj || typeof obj !== 'object') return false;
+    if (typeof obj === 'object' && (obj.buy !== undefined || obj.sell !== undefined) && (!verifiedDemo || cfg.environment !== 'demo')) return false;
     if (!ws || ws.readyState !== WS.OPEN) return false;
     ws.send(typeof obj === 'string' ? obj : JSON.stringify(obj));
     return true;
@@ -144,6 +148,7 @@ export function createDerivConn(env = process.env, opts = {}) {
         p.resolve(msg);
       }
       if (msg.msg_type === 'authorize') {
+        verifiedDemo = !msg.error && (msg.authorize?.is_virtual === 1 || msg.authorize?.is_virtual === true);
         authorized = true;
         authError = null;
         attempt = 0;                 // stable connection: reset backoff
@@ -218,6 +223,8 @@ export function createDerivConn(env = process.env, opts = {}) {
 
   /** send a request and await its req_id-matched response */
   function request(payload, timeoutMs = reqTimeoutMs) {
+    if ((payload.buy !== undefined || payload.sell !== undefined) && (!verifiedDemo || cfg.environment !== 'demo'))
+      return Promise.reject(Object.assign(new Error('REAL_EXECUTION_DISABLED: verified DEMO required.'), {code:'real_execution_disabled'}));
     if (!cfg.configured) {
       return Promise.reject(Object.assign(
         new Error('Deriv module not configured — missing: ' + cfg.missing.join(', ')),
@@ -280,7 +287,7 @@ export function createDerivConn(env = process.env, opts = {}) {
     clearTimers();
     failPending('shutting down');
     if (ws) { try { ws.close(); } catch { /* noop */ } ws = null; }
-    authorized = false;
+    authorized = false; verifiedDemo = false;
     state = 'stopped';
     ee.emit('status', snapshot());
   }

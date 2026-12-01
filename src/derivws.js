@@ -60,6 +60,8 @@ function specCall(appId, pat, payload, timeoutMs = 12000) {
         return done(reject, e);
       }
       if (!authorized && m.msg_type === 'authorize') {
+        if ((payload?.buy !== undefined || payload?.sell !== undefined) && m.authorize?.is_virtual !== 1 && m.authorize?.is_virtual !== true)
+          return done(reject, new Error('REAL_EXECUTION_DISABLED: REAL accounts remain read-only.'));
         authorized = true;
         if (payload) { ws.send(JSON.stringify(payload)); return; }
         return done(resolve, m.authorize || m);

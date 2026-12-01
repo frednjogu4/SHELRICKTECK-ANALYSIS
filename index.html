@@ -937,19 +937,22 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
 
       <div id="authPaneMt5" class="hidden">
       <form id="exnessForm" autocomplete="on">
-        <div class="hint">Broker: Exness · authenticated local Windows MT5 bridge only</div>
+        <div class="hint">Broker: Exness · authenticated local Windows MT5 bridge only. REAL is read-only; protected Sniper requires DEMO.</div>
+        <div class="hint">Page build: <code id="mt5AuthBuild">checking…</code> · <a href="/build.json" target="_blank" rel="noopener">served build details</a></div>
+        <button class="btn ghost sm" type="button" id="mt5AuthHealth">Check local connection (no login)</button>
+        <div class="hint" id="mt5AuthHealthResult" role="status">Health checks do not authenticate an account or authorize orders.</div>
         <label class="field"><span>Account mode</span><select class="input" id="exnessAccountMode" data-mt5-account-mode required><option value="">Select REAL or DEMO</option><option value="real">REAL</option><option value="demo">DEMO</option></select></label>
         <label class="field"><span>Exness MT5 account login</span>
           <input class="input" id="exnessLogin" name="mt5-username" autocomplete="section-exness username" type="text" inputmode="numeric" pattern="[0-9]{1,20}" required placeholder="account number">
         </label>
         <label class="field"><span>MT5 account password</span>
-          <input class="input" id="exnessPass" name="mt5-password" type="password" autocomplete="section-exness current-password" required placeholder="trading password for manual REAL/DEMO orders; investor is view-only"><button class="btn ghost sm" type="button" data-mt5-password-toggle="exnessPass">Show password</button>
+          <input class="input" id="exnessPass" name="mt5-password" type="password" autocomplete="section-exness current-password" required placeholder="MT5 password stays local; REAL execution is locked"><button class="btn ghost sm" type="button" data-mt5-password-toggle="exnessPass">Show password</button>
         </label>
         <label class="field"><span>Exact Exness MT5 server (required)</span>
           <input class="input" id="exnessServer" type="text" required placeholder="exact server name from Exness Personal Area">
         </label>
         <button class="btn lg" type="submit" id="exnessLoginBtn" style="width:100%">Connect Exness locally</button>
-        <p class="auth-note">MT5 passwords are not saved in browser storage by this app. Your browser password manager may offer to save and autofill after you approve; availability depends on browser settings. Explicitly connect after refresh or disconnect. The local bridge and MT5 terminal must remain running.</p>
+        <p class="auth-note">MT5 passwords are not saved in browser storage by this app. Your browser password manager may offer to save and autofill after you approve; availability depends on browser settings. Explicitly connect after refresh or disconnect. The local bridge and MT5 terminal must remain running. Use the correct account/server and password (investor is view-only); REAL execution remains locked.</p>
         <button class="btn ghost sm" type="button" id="mt5AuthDisconnect">Disconnect MT5</button>
         <div id="mt5AuthResult" role="status">Not authenticated</div>
         <pre data-mt5-binding-status style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px"></pre>
@@ -2135,28 +2138,31 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           <div class="card-head wrap">
             <div>
               <h3>Automated Sniper Execution &amp; Dynamic Net-Profit Closure</h3>
-              <div class="sub">OFF by default. Enabling binds exclusively to the currently verified Deriv or Exness (DEMO or REAL) account — silent broker/account switching is blocked, and disconnecting pauses automation safely without force-closing trades.</div>
+              <div class="sub">OFF by default. Protected Sniper execution is local MT5 DEMO only. Arm this verified account, review the selected setup and explicitly confirm each entry. REAL stays read-only; disconnect revokes authorization without force-closing positions.</div>
             </div>
             <div class="row wrap" style="gap:12px">
               <span class="tiny muted">Arm Sniper Execution</span>
-              <label class="switch" title="Explicitly authorize automated Sniper order execution on the currently connected broker account"><input type="checkbox" id="sniperExecToggle" disabled title="Disabled during platform repair"><i></i></label>
+              <label class="switch" title="Explicitly authorize automated Sniper order execution on the currently connected broker account"><input type="checkbox" id="sniperExecToggle" disabled title="Verify a fresh local DEMO account, permissions and protected risk configuration"><i></i></label>
             </div>
           </div>
 
           <div class="supervisor-banner" id="sniperLiveVerdict" style="margin-bottom:14px">
             <div class="row between wrap"><b>AI Trade Supervisor · Sniper Gate</b><span class="badge gray" id="sniperSupBadge">STANDBY</span></div>
-            <div class="tiny muted" id="sniperSupDetail" style="margin-top:4px">Sniper execution is disarmed. Connect Deriv or Exness MT5 and toggle Arm Sniper Execution above to authorize automated entries on that specific account.</div>
+            <div class="tiny muted" id="sniperSupDetail" style="margin-top:4px">Sniper execution is disarmed. Connect and refresh local MT5 DEMO evidence. Each backend-approved entry requires separate explicit confirmation; REAL remains read-only.</div>
+            <div class="row wrap" style="gap:8px;margin-top:8px"><button class="btn sm ghost" id="sniperDemoReview" type="button">Review DEMO setup</button><button class="btn sm primary" id="sniperDemoExecute" type="button" disabled>Execute approved DEMO</button><button class="btn sm ghost" id="sniperDemoHistory" type="button">Execution history</button><button class="btn sm ghost" id="sniperDemoAcknowledgeRestart" type="button" hidden>Acknowledge owner restart</button><span class="tiny" id="sniperDemoSymbol"></span></div>
             <div class="tiny" id="sniperRuntimeStatus" role="status" aria-live="polite" style="margin-top:8px">Waiting for a live broker snapshot. Arming does not guarantee a trade or profit.</div>
           </div>
 
+          <details style="margin-bottom:14px"><summary class="tiny">Backend request / intent details (DEMO)</summary><pre id="sniperDemoEvidence" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;font-size:12px">No backend request submitted.</pre></details>
+          <div class="hint" style="margin-bottom:14px">Saved rules below control legacy analysis scope/sizing. DEMO execution independently uses the protected backend risk limits and mandatory trusted news checks; browser rule changes cannot relax them.</div>
           <!-- Dynamic Monetary Net-Profit Target Auto-Closure (Section 6) -->
           <div class="card" id="sniperProfitTargetCard" style="background:var(--surface-2);margin-bottom:14px">
             <div class="row between wrap" style="gap:10px;margin-bottom:10px">
               <div>
                 <b>Dynamic Monetary Net-Profit Target Auto-Close</b>
-                <div class="tiny faint">When enabled, requests a close when fresh broker <b>NET profit</b> (after accrued commission, swap &amp; fees) reaches your target. Final fill/P&amp;L may differ; this app and bridge must stay running.</div>
+                <div class="tiny faint">For the selected acknowledged owned DEMO ticket only, requests a close when fresh broker <b>NET profit</b> (after accrued commission, swap &amp; fees) reaches your target. Final fill/P&amp;L may differ; this app and bridge must stay running.</div>
               </div>
-              <label class="switch" title="Enable automatic position closing at net monetary profit target"><input type="checkbox" id="autoProfitCloseChk" disabled title="Disabled during platform repair"><i></i></label>
+              <label class="switch" title="Enable automatic position closing at net monetary profit target"><input type="checkbox" id="autoProfitCloseChk" disabled title="Arm DEMO and select an acknowledged owned ticket before authorizing its target"><i></i></label>
             </div>
             <div class="row between wrap" style="gap:12px">
               <div class="profit-preset-row" id="profitPresetRow">
@@ -2172,9 +2178,10 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
                 <input class="input mono sm" id="netProfitTargetInput" type="number" min="0.25" step="0.25" value="3.00" style="width:96px">
               </label>
             </div>
+            <div class="row wrap" style="gap:8px;margin-top:8px"><label class="tiny">Owned DEMO ticket <select class="input sm" id="sniperTargetTicket"><option value="">Refresh owned positions first</option></select></label><button class="btn sm ghost" type="button" id="sniperDemoPositions">Refresh owned positions</button></div>
             <div class="hint" id="profitTargetStatus" role="status" aria-live="polite">Auto-close OFF · setting a target alone does not authorize closing.</div>
             <label class="row tiny" style="gap:7px;margin-top:8px"><input type="checkbox" id="sniperNetTargetPrimary" disabled title="Protected entries always retain broker-side SL and TP; existing positions are not changed">Protected entries always retain broker SL and TP1. Optional net-target exits may close earlier; existing positions are unchanged.</label>
-            <div class="hint">Existing SL/TP are unchanged and may close earlier. Selected markets are rechecked every 30s while monitoring is ON; entries still require Arm Sniper Execution.</div>
+            <div class="hint">Existing SL/TP are unchanged and may close earlier. Analysis markets are rechecked every 30s while monitoring is ON; orders require a separate backend preview and explicit DEMO confirmation. Target changes do not amend an already authorized ticket: switch its target OFF, then ON to confirm the new amount.</div>
           </div>
 
           <!-- Configurable Sniper Entry & Risk Parameters (Section 5) -->
@@ -2263,11 +2270,11 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
               <p class="hint">If restricted, inspect MT5 locally: broker connection, Algo Trading and Tools → Options → Expert Advisors → external Python API restriction; account trade_allowed / trade_expert may reflect investor access or broker policy. Do not change settings just to clear a warning. This diagnostic never changes them.</p>
             </details>
             <label class="field" style="margin:0"><span>Bridge URL</span><input class="input" id="mt5Url" placeholder="ws://127.0.0.1:8787" title="From a phone/tablet: use the PC address the bridge window prints, e.g. ws://192.168.1.10:8787">
-              <div class="hint">If it says unreachable: (1) is the black bridge window open with "listening"? (2) the cloud page may be blocked from reaching your PC — the guaranteed path is the bridge's own app: <a id="openLocalMode" href="http://127.0.0.1:8788/app" target="_blank" rel="noopener" style="color:var(--brand);font-weight:700">Open the local trading app (Exness works there) ↗</a>. To allow the cloud page instead: padlock → Site settings → Insecure content → Allow, and allow Local-network access, then reload.</div></label>
+              <div class="hint">If no connection is verified, inspect the intended bridge console and matching build. <a id="openLocalMode" href="http://127.0.0.1:8788/app" target="_blank" rel="noopener" style="color:var(--brand);font-weight:700">Open the PC-local app ↗</a> on the trading PC. From another device, loopback is that device, not the PC; private-LAN access needs the configured token and exact allowed origin. Cloudflare is read-only. Do not disable browser security globally.</div></label>
             <label class="field" style="margin:0"><span>Account mode</span><select class="input" id="mt5AccountMode" data-mt5-account-mode required><option value="">Select REAL or DEMO</option><option value="real">REAL</option><option value="demo">DEMO</option></select></label>
             <label class="field" style="margin:0"><span>Account login</span><input class="input" id="mt5Login" name="mt5-broker-username" autocomplete="section-mt5-broker username" inputmode="numeric" pattern="[0-9]{1,20}" required placeholder="account number"></label>
             <label class="field" style="margin:0"><span>MT5 server (enter exact server for this account)</span><input class="input" id="mt5Server" required placeholder="copy the exact server from Exness Personal Area"></label>
-            <label class="field" style="margin:0"><span>MT5 account password</span><input class="input" type="password" autocomplete="section-mt5-broker current-password" name="mt5-broker-password" id="mt5Pass" required placeholder="trading password for manual REAL/DEMO orders; investor is view-only"><button class="btn ghost sm" type="button" data-mt5-password-toggle="mt5Pass">Show password</button></label>
+            <label class="field" style="margin:0"><span>MT5 account password</span><input class="input" type="password" autocomplete="section-mt5-broker current-password" name="mt5-broker-password" id="mt5Pass" required placeholder="MT5 password stays local; REAL execution is locked"><button class="btn ghost sm" type="button" data-mt5-password-toggle="mt5Pass">Show password</button></label>
             <label class="field" style="margin:0"><span>Bridge token <span class="faint">(required when configured, including on this PC)</span></span><input class="input" type="password" autocomplete="off" id="mt5Token" placeholder="shared secret — use local bridge_token.txt"><div class="hint">When the bridge has a token configured, it is required on every device. Use the token from the running installation's local bridge_token.txt; it stays in this browser tab only and is also required for phone access to the local analysis API.</div></label>
             <button class="btn primary conn-btn" data-conn="mt5">Connect Exness locally</button>
             <div class="hint">The app never persists MT5 passwords. Your browser password manager may save/autofill with your approval. Refresh requires explicit authentication; account-mode changes clear credential inputs.</div>

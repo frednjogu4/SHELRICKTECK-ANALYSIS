@@ -31,10 +31,10 @@ test('account remains a string and password bytes/server/mode are unchanged',asy
 });
 test('broker rejection has one credential submission, preserves diagnostics, no HTTP replay',async()=>{
   await harness(async(b,sent,http)=>{
-    await assert.rejects(b.connectBridge('ws://127.0.0.1:8788',creds),e=>e.code==='AUTHORIZATION_FAILED'&&e.diagnostics.last_error_code===-6);
+    await assert.rejects(b.connectBridge('ws://127.0.0.1:8788',creds),e=>e.code==='AUTHORIZATION_FAILED'&&e.step==='login'&&e.diagnostics.last_error_code===-6);
     assert.equal(sent.filter(m=>m.type==='login').length,1);assert.equal(http.length,0);
     assert.equal(b.bridgeStatus().account,null);
-  },m=>m.type==='auth'?{type:'auth_ok'}:{type:'error',message:'Authorization failed',code:'AUTHORIZATION_FAILED',diagnostics:{last_error_code:-6}});
+  },m=>m.type==='auth'?{type:'auth_ok'}:{type:'error',message:'Authorization failed',code:'AUTHORIZATION_FAILED',step:'login',diagnostics:{last_error_code:-6}});
 });
 test('bridge-token rejection sends no broker password and cannot fall back',async()=>{
   await harness(async(b,sent,http)=>{
@@ -44,7 +44,7 @@ test('bridge-token rejection sends no broker password and cannot fall back',asyn
 });
 test('network loss after login submission fails closed without resubmission',async()=>{
   await harness(async(b,sent,http)=>{
-    await assert.rejects(b.connectBridge('ws://127.0.0.1:8788',creds));
+    await assert.rejects(b.connectBridge('ws://127.0.0.1:8788',creds),e=>e.code==='LOGIN_OUTCOME_UNVERIFIED');
     assert.equal(sent.filter(m=>m.type==='login').length,1);assert.equal(http.length,0);
   },(m,ws)=>{if(m.type==='auth')return {type:'auth_ok'};ws.close();return null;});
 });
@@ -97,4 +97,20 @@ test('permission refresh sends diagnostics only on the existing authenticated tr
     assert.equal(sent[0].login,undefined);
     assert.equal(http.length,0);
   },m=>m.type==='auth'?{type:'auth_ok'}:m.type==='diagnostics'?{type:'diagnostics',diagnostics:{permissions:{freshness:'CURRENT'}}}:logged);
+});
+
+test('health requires a pong, not merely a correlated reply; never sends login credentials',async()=>{
+  await harness(async(b,sent)=>{
+    const result=await b.healthBridge('ws://127.0.0.1:8788');
+    assert.equal(result.ok,false);assert.equal(result.state,'protocol');
+    assert.ok(sent.length>0);assert.ok(sent.every(m=>m.type==='ping'));
+    assert.ok(sent.every(m=>!('login' in m)&&!('password' in m)&&!('token' in m)));
+  },()=>({...logged}));
+});
+test('health pong is transport evidence only and does not authenticate or attach account data',async()=>{
+  await harness(async(b,sent)=>{
+    const result=await b.healthBridge('ws://127.0.0.1:8788');assert.equal(result.ok,true);
+    assert.notEqual(b.bridgeStatus().status,'connected');assert.equal(b.bridgeStatus().account,null);
+    assert.deepEqual(sent.map(m=>m.type),['ping']);
+  },()=>({type:'pong'}));
 });

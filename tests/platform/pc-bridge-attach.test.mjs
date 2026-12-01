@@ -3,15 +3,10 @@
  * MetaTrader 5, and the three facts about the app that its wording and its
  * waiting times rest on:
  *
- *   1. the Exness sign-in form replaces a bridge message that contains one of
- *      five words by its own "Bridge not reachable" help;
- *   2. the app waits 8 seconds for the answer to a request, and 6 seconds from
- *      opening its connection for the answer to the login;
- *   3. the app repeats a failed login once over HTTP straight away.
- *
- * The same facts decide how the bridge logs MetaTrader 5 in with the account
- * entered in the app when MetaTrader 5 is not logged in: within one answer
- * while there is time for it, otherwise at the app's repeat.
+ *   1. current clients preserve typed rejection details, including words older
+ *      clients used to mask with generic bridge-down advice;
+ *   2. authentication budgets cover the bounded attach plus broker login;
+ *   3. a submitted login is never automatically replayed over HTTP.
  *
  * The page the PC serves (bridge/app.html) is a copy of the built page
  * (tests/platform/pc-page.test.mjs), so the same facts are checked in their
@@ -44,25 +39,14 @@ function pythonNumber(name) {
   return Number(found[1]);
 }
 
-test('the bridge rewords exactly the words for which the app shows its own help', () => {
-  const inApp = mainJs.match(/\/([a-z|]+)\/i\.test\(m\)\s*\?\s*'<b>Bridge not reachable\.<\/b>/);
-  assert.ok(inApp, 'the Exness sign-in form no longer replaces a message by "Bridge not reachable"');
-  const appWords = inApp[1].split('|');
-  assert.deepEqual(appWords, ['unreachable', 'timeout', 'refused', 'closed', 'blocked']);
-
-  const list = bridge.match(/_APP_REPLACES_WORDS = \(\n((?: {4}\("[a-z]+", "[a-z -]+"\),\n)+)\)/);
-  assert.ok(list, '_APP_REPLACES_WORDS is not the list of pairs this test reads');
-  const pairs = [...list[1].matchAll(/\("([a-z]+)", "([a-z -]+)"\)/g)].map((pair) => [pair[1], pair[2]]);
-  assert.deepEqual(pairs.map((pair) => pair[0]), appWords);
-
-  /* a replacement must not bring one of the words back */
-  const replaces = new RegExp(appWords.join('|'), 'i');
-  for (const [word, other] of pairs) assert.doesNotMatch(other, replaces, `"${word}" is reworded to "${other}"`);
-
-  /* the page the PC serves and the built page decide in the same way */
-  const sameCheck = `/${appWords.join('|')}/i.test(`;
-  assert.ok(pcPage.includes(sameCheck), 'bridge/app.html replaces other words than src/main.js');
-  assert.ok(builtPage.includes(sameCheck), 'dist/index.html replaces other words than src/main.js');
+test('current sign-in preserves bridge diagnostics instead of guessing transport failure from message keywords', () => {
+  assert.match(mainJs, /formatMt5ConnectionError/);
+  assert.match(mainJs, /err.textContent=display.text/);
+  assert.doesNotMatch(mainJs, /unreachable\|timeout\|refused\|closed\|blocked\/i\.test\(m\)/);
+  // Python still rewords these for compatibility with old installed clients.
+  assert.match(bridge, /_APP_REPLACES_WORDS/);
+  assert.ok(pcPage.includes('MT5 login outcome is unverified'));
+  assert.ok(builtPage.includes('MT5 login outcome is unverified'));
 });
 
 test('authentication budgets cover attach plus login without replaying credential submissions', () => {
@@ -70,7 +54,7 @@ test('authentication budgets cover attach plus login without replaying credentia
   const loginWait=pythonNumber('_MT5_LOGIN_TIMEOUT_MS');
   const responseWait=Number(bridgeJs.match(/MT5_AUTH_RESPONSE_MS = (\d+)/)[1]);
   assert.ok(responseWait > attachWait+loginWait);
-  assert.match(bridgeJs, /msg.type === 'login' \? MT5_AUTH_RESPONSE_MS : 8000/);
+  assert.match(bridgeJs, /msg.type === 'login' \? MT5_AUTH_RESPONSE_MS : msg.type\?\.startsWith\('sniper_'\) \? 30000 : 8000/);
   assert.match(bridgeJs, /!usedHttp && !loginSent && !error.bridgeResponse/);
   assert.match(bridgeJs, /loginSent = true;[\s\S]*?type:'login'/);
   assert.equal(pythonNumber('_START_ATTACH_WAIT_MS'),60000);

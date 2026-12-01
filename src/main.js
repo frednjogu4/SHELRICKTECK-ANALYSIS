@@ -1,3 +1,4 @@
+import {createDemoSniperUI} from './demosniperui.js';
 import { localFetch, setLocalSessionReady } from './localfetch.js';
 /* ================================================================
  * AURUM Workspace — application entry
@@ -12,6 +13,7 @@ import { createSignalTracker, describeLive, liveConfidence } from './signalrun.j
 import { validateTradePlan, hasCompleteTradePlan } from './bestpick.js';
 import * as bridgeMod from './bridge.js';
 import { formatMt5Permissions } from './mt5permissions.js';
+import { formatMt5ConnectionError } from './mt5connectionerror.js';
 import { formatMt5Binding } from './mt5binding.js';
 import { readMt5Identity, saveMt5Identity, forgetMt5Identity } from './mt5identity.js';
 import { marketStatus, typicalActiveWindow, MARKET_HOURS_NOTE } from '../server/lib/markethours.js';
@@ -62,7 +64,9 @@ else initCommandCentre();
 const $  = (s,r)=> (r||document).querySelector(s);
 const $$ = (s,r)=> Array.from((r||document).querySelectorAll(s));
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-const AUTOMATION_REPAIR_LOCK = true;
+const AUTOMATION_REPAIR_LOCK = true; // Legacy client-authored automation stays blocked; DEMO coordinator is separately gated.
+let sniperDemoUI=null;
+let sniperStopGeneration=0;
 let executionJournalRows=[];
 let sniperRuntimeStatus = 'Waiting for the next signal scan. No order has been placed.';
 
@@ -836,7 +840,10 @@ async function connectMt5(url,login,password,server,token){
   if(typeof disableAutoTrade==='function')disableAutoTrade('off','MT5 authentication requires fresh execution authorization');
   if(!(await httpsLocalGuard(url))) throw new Error('Stopped on purpose: press Connect in the LOCAL trading app (the tab that just opened — http://127.0.0.1:8788/app). That path always works.');
   const health=await bridge.healthBridge(url,token);
-  if(!health.ok){ toast('Bridge not available',health.message,'err'); throw new Error(health.message); }
+  if(!health.ok){
+    const error=Object.assign(new Error(health.message),{code:health.state==='protocol'?'BRIDGE_PROTOCOL_ERROR':'BRIDGE_UNREACHABLE',step:'transport'});
+    toast('Bridge connection not verified',health.message,'err');throw error;
+  }
   const account=await bridge.connectBridge(health.url||url,{login,password,server:server||'',token,environment:selectedMode,transport:health.transport||''});
   ['exnessPass','mt5Pass'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
   const result=$('#mt5AuthResult');
@@ -859,7 +866,7 @@ async function connectMt5(url,login,password,server,token){
       exposure, so P/L is identical at any leverage — leverage only changes
       how much margin is locked. Show the real numbers where you connect. */
     const lv=account&&account.leverage;
-    if(lv&&!account.readOnly&&!account.diagnostics?.auth_test_mode)toast(account?.environment==='demo'?'Exness DEMO account verified':account?.environment==='real'?'Exness REAL account verified':'Exness account mode unverified','MT5 reports leverage 1:'+lv+'; leverage never multiplies your P/L in this app. Authentication and permission flags do not authorize an order. Fresh risk checks and explicit per-order confirmation remain required. App automated entries and automatic position management remain disabled.','ok');
+    if(lv&&!account.readOnly&&!account.diagnostics?.auth_test_mode)toast(account?.environment==='demo'?'Exness DEMO account verified':account?.environment==='real'?'Exness REAL account verified':'Exness account mode unverified','MT5 reports leverage 1:'+lv+'; leverage never multiplies your P/L in this app. Authentication and permission flags do not authorize an order. Fresh risk checks and explicit per-order confirmation remain required. REAL remains read-only. Protected DEMO Sniper needs separate arming, preview and confirmation; owned-ticket targets need separate consent.','ok');
   }
   state.balance=account.balance!=null?Number(account.balance):null;
   state.connections.mt5=true; save();
@@ -890,7 +897,7 @@ async function refreshMt5Permissions(){
     mt5PermissionReport=reply.diagnostics?.permissions||null;
     mt5PermissionRefreshFailed=false;
   }catch(_error){if(epoch===mt5SnapshotEpoch)mt5PermissionRefreshFailed=true;}
-  finally{mt5PermissionBusy=false;paintMt5Permissions();}
+  finally{mt5PermissionBusy=false;paintMt5Permissions();sniperDemoUI?.refresh();}
 }
 const mt5PermissionRefresh=$('#mt5PermissionRefresh');
 if(mt5PermissionRefresh)mt5PermissionRefresh.onclick=()=>void refreshMt5Permissions();
@@ -901,13 +908,14 @@ async function refreshMt5Snapshot(showToast=false){
   const epoch=mt5SnapshotEpoch;
   mt5SyncBusy=true;
   try{
-    const [acct,positions]=await Promise.all([bridge.bridgeAccount(),bridge.bridgePositions()]);
+    const [acct,positions,pending]=await Promise.all([bridge.bridgeAccount(),bridge.bridgePositions(),bridge.bridgePendingOrders()]);
     if(state.broker?.type!=='mt5'||epoch!==mt5SnapshotEpoch)return false;
-    if(acct?.type!=='account'||positions?.type!=='positions'||!Array.isArray(positions.list))throw new Error('Incomplete broker snapshot');
+    if(acct?.type!=='account'||positions?.type!=='positions'||!Array.isArray(positions.list)||pending?.type!=='pending_orders'||!Array.isArray(pending.list)||acct.pending_orders_count!==pending.list.length||acct.open_positions_count!==positions.list.length)throw new Error('Incomplete broker snapshot');
     const a=state.broker.account||{};
     state.broker.account=Object.assign({},a,{
       balance:acct.balance,equity:acct.equity,margin:acct.margin,margin_free:acct.margin_free,
       net_target_close_supported:acct.net_target_close_supported===true,
+      emergency_stopped:acct.emergency_stopped,account:acct.account_masked||a.account,sniper_backend_contract:acct.sniper_backend_contract,terminal_connected:acct.terminal_connected,identity_verified:acct.identity_verified,verified_at:acct.verified_at,server:acct.server||a.server,
       entry_quality_policy:acct.entry_quality_policy,journal_account_key:acct.journal_account_key,entry_fee_configured:acct.entry_fee_configured,
       margin_level:acct.margin_level,profit:acct.profit,daily_realized_pl:acct.daily_realized_pl,
       open_positions_count:acct.open_positions_count,pending_orders_count:acct.pending_orders_count,ts:acct.ts,
@@ -921,12 +929,14 @@ async function refreshMt5Snapshot(showToast=false){
     updateSessionInfo(); updateKpis(); updatePortfolioLive();
     refreshMt5SizePlan();
     void refreshMt5Permissions();
+    sniperDemoUI?.refresh();
     if(state.view==='overview')renderOverview();
     if(state.view==='positions' && typeof renderUnifiedOpenPositions==='function')renderUnifiedOpenPositions();
     if(showToast)toast('MT5 refreshed',(state.mt5LivePositions||[]).length+' live position(s) · balance/equity from the connected terminal.','ok');
     return true;
   }catch(_e){
     state.mt5SnapshotFailed=true;
+    sniperDemoUI?.refresh();
     if(typeof updateAccountTopBar==='function')updateAccountTopBar();
     updateSessionInfo(); updateKpis(); renderMt5BrokerPositions(); paintExposureReconcile();
     if(showToast)toast('MT5 refresh failed','Could not refresh from the local bridge. Last confirmed values remain shown.','err');
@@ -1057,6 +1067,26 @@ btn.disabled=false; btn.textContent=connectDerivButtonLabel();
     err.textContent=String(ex.message||ex); err.style.display='block';
   }finally{ btn.disabled=false; btn.textContent=connectDerivButtonLabel(); }
 };
+function paintMt5ConnectionFailure(error){
+  const display=formatMt5ConnectionError(error,{hostname:location.hostname,protocol:location.protocol});
+  const err=$('#authErr');if(err){err.textContent=display.text;err.style.whiteSpace='pre-line';err.style.display='block';}
+  const result=$('#mt5AuthResult');if(result)result.textContent=display.text;
+  const local=['localhost','127.0.0.1','[::1]'].includes(location.hostname);
+  document.getElementById('openLocalMode')?.classList.toggle('hidden',local);
+  return display;
+}
+const mt5AuthBuild=$('#mt5AuthBuild');
+if(mt5AuthBuild)mt5AuthBuild.textContent=document.querySelector('meta[name="aurum-build"]')?.content||'development / unstamped page';
+$('#mt5AuthHealth')?.addEventListener('click',async()=>{
+  const button=$('#mt5AuthHealth'),result=$('#mt5AuthHealthResult');
+  if(await isCloudflareHostedApp()){result.textContent='MT5 is local only. Open the installed PC app; no local probe sent from this hosted page.';return;}
+  button.disabled=true;result.textContent='Checking local trading transport only. No credentials or login sent…';
+  try{
+    const health=await bridge.healthBridge(bridge.localBridgeWs());
+    result.textContent=(health.ok?health.transport==='http'?'HTTP bridge responds; WebSocket is unverified. Protected DEMO Sniper needs WebSocket.':'Trading socket health pong received. This is NOT MT5 account authentication or execution authorization.':formatMt5ConnectionError({message:health.message,code:health.state==='protocol'?'BRIDGE_PROTOCOL_ERROR':'BRIDGE_UNREACHABLE'},{hostname:location.hostname,protocol:location.protocol}).text);
+  }catch(error){result.textContent=formatMt5ConnectionError(error,{hostname:location.hostname,protocol:location.protocol}).text;}
+  finally{button.disabled=false;}
+});
 $('#exnessForm').onsubmit=async e=>{
   e.preventDefault();
   if(await isCloudflareHostedApp()){const err=$('#authErr');err.textContent='Exness is PC-local only. No Exness credential or bridge request is permitted from Cloudflare; open the local app at http://127.0.0.1:8788/app.';err.style.display='block';return;}
@@ -1069,18 +1099,13 @@ $('#exnessForm').onsubmit=async e=>{
     const connectedAccount=await connectMt5(($('#mt5Url')||{}).value||bridge.localBridgeWs(),login,password,server,($('#mt5Token')||{}).value||'');
     err.style.display='none';
     showApp('Exness','mt5');
-    if(!connectedAccount.readOnly&&!connectedAccount.diagnostics?.auth_test_mode)notify(connectedAccount?.environment==='demo'?'Exness DEMO account verified':connectedAccount?.environment==='real'?'Exness REAL account verified':'Exness account mode unverified','Account authenticated. Permission flags are not execution authorization; fresh risk checks and explicit per-order confirmation remain required. App automation remains disabled.','ok');
+    if(!connectedAccount.readOnly&&!connectedAccount.diagnostics?.auth_test_mode)notify(connectedAccount?.environment==='demo'?'Exness DEMO account verified':connectedAccount?.environment==='real'?'Exness REAL account verified':'Exness account mode unverified','Account authenticated. Permission flags are not execution authorization; fresh risk checks and explicit per-order confirmation remain required. REAL remains read-only; protected DEMO Sniper needs separate arming, preview and confirmation.','ok');
   }catch(ex){
     paintMt5Binding(ex.diagnostics,ex.code==='IDENTITY_BOUND');
     const m=String(ex.message||ex);
     const result=$('#mt5AuthResult');if(result)result.textContent=m;
     const diagnostics=$('#mt5AuthDiagnostics');if(diagnostics)diagnostics.textContent=JSON.stringify(ex.diagnostics||{},null,2);
-    const onPc=/localhost|127\.0\.0\.1/.test(location.hostname);
-    { const ol=document.getElementById('openLocalMode'); if(ol)ol.classList.toggle('hidden',onPc); } /* already local -> the link is pointless */
-    const httpsLead=(location.protocol==='https:'&&!onPc)?'<b>This HTTPS app is blocked by the browser from opening the PC\'s local bridge socket — the bridge itself is fine.</b> Guaranteed path: on the PC open <span class=\'mono\'>http://127.0.0.1:8788/app</span> — or double-click the <b>“Fredrick TRADING (local app)”</b> desktop icon that SETUP_AND_RUN.bat creates — and connect there. ':'';
-    err.innerHTML=httpsLead+(/unreachable|timeout|refused|closed|blocked/i.test(m)
-      ? '<b>Bridge not reachable.</b> 1) On the trading PC run <b>SETUP_AND_RUN.bat</b> and keep Exness MT5 open — the bridge window prints its address; the local token is in bridge_token.txt. 2) '+(onPc?'Open this app on the PC (<span class=\'mono\'>http://127.0.0.1:8788/app</span>).':'You are on another device (phone/tablet): set <b>Bridge URL</b> to the address the bridge window prints (e.g. <span class=\'mono\'>ws://192.168.1.10:8787</span>) and copy the <b>bridge token</b> locally from <span class=\'mono\'>bridge_token.txt</span> — <span class=\'mono\'>127.0.0.1</span> from a phone is the phone itself, not your PC. Easiest: open <span class=\'mono\'>http://PC-IP:8788/app</span> exactly as printed by the bridge window (same wifi).')+' 3) If a padlock warning appears on the https app: padlock → Site settings → Insecure content → Allow, reload (the http://PC-IP:8788/app route has no such warning).'
-      : '<b>'+escHtml(m)+'</b>')+' <div class="tiny faint" style="margin-top:6px">The account number and MT5 server must MATCH: use the exact Exness server shown in the Exness Personal Area. A trading password is required for manual orders on either account mode; an investor/read-only password can connect for viewing only. Keep passwords local.</div>';
+    paintMt5ConnectionFailure(ex);
     err.style.display='block';
   }finally{ btn.disabled=false; btn.textContent='Connect Exness locally'; }
 };
@@ -2169,13 +2194,13 @@ function openSignalSymbol(sym){
   if(INSTRUMENT_MAP[sym]){
     setChartSymbol(sym); goto('trade');
     if(INSTRUMENT_MAP[sym].c==='indices'){
-      toast('Index CFD · Exness manual orders',state.broker?.type==='mt5'?'The verified Exness '+String(state.broker.account?.environment||'unknown').toUpperCase()+' account can use manual orders only, after a fresh bridge preview and explicit confirmation.':'Connect the local Exness MT5 bridge; REAL and DEMO orders require broker-verified account mode, strict risk checks and per-order confirmation. Automation stays disabled.',{kind:'warn'});
+      toast('Index CFD · Exness manual orders',state.broker?.type==='mt5'?'Verified '+String(state.broker.account?.environment||'unknown').toUpperCase()+' account: REAL is read-only. DEMO orders require a fresh preview, broker risk checks and explicit confirmation.':'Connect local Exness MT5 DEMO for broker-verified previews, strict risk checks and per-order confirmation. REAL stays read-only.',{kind:'warn'});
     }
     return;
   }
   const tv=INDEX_TV[sym];
   if(tv)window.open('https://www.tradingview.com/chart/?symbol='+encodeURIComponent(tv),'_blank','noopener');
-  toast('Index — no Deriv order route','This index is not orderable through Deriv. Exness manual orders are possible only for instruments the local MT5 bridge resolves as tradable on a verified REAL or DEMO account. Every order requires a fresh preview and explicit confirmation; automation and app-side closes remain disabled.',{kind:'warn'});
+  toast('Index — no Deriv order route','This index is not orderable through Deriv. Exness DEMO orders require a broker-resolved tradable instrument, fresh preview and explicit confirmation. Protected DEMO Sniper has separate authorization. REAL remains read-only.',{kind:'warn'});
 }
 function setChartSymbol(sym,keepLevels){
   if(!bySym[sym])return;
@@ -3817,12 +3842,12 @@ $$('.conn-btn').forEach(btn=>btn.onclick=async()=>{
       const bridgeToken=($('#mt5Token')&&$('#mt5Token').value.trim())||'';
       await connectMt5(url,login,password,server,bridgeToken);
       const env=state.broker?.account?.environment,verifiedEnv=env==='demo'||env==='real';
-      toast(verifiedEnv?'Exness '+env.toUpperCase()+' connected':'Exness mode unverified',verifiedEnv?`Local MT5 verified the ${env.toUpperCase()} account. Orders are manual only and require a fresh preview, strict bridge risk checks and explicit per-order confirmation. App automation and closes remain disabled.`:'MT5 did not verify REAL or DEMO mode; app order entry remains blocked.','ok');
-      notify(verifiedEnv?'Exness '+env.toUpperCase()+' connected':'Exness mode unverified',verifiedEnv?'Verified MT5 account; manual orders only with per-order confirmation and local risk checks. App automation and closes remain disabled.':'MT5 did not verify REAL or DEMO mode; app order entry remains blocked.',{tag:'connect',kind:'ok'});
+      toast(verifiedEnv?'Exness '+env.toUpperCase()+' connected':'Exness mode unverified',verifiedEnv?`Local MT5 verified the ${env.toUpperCase()} account. REAL remains read-only. DEMO entries require a fresh preview, strict bridge risk checks and explicit per-entry confirmation. Protected Sniper and owned-ticket targets require separate DEMO authorization.`:'MT5 did not verify REAL or DEMO mode; app order entry remains blocked.','ok');
+      notify(verifiedEnv?'Exness '+env.toUpperCase()+' connected':'Exness mode unverified',verifiedEnv?'Verified MT5 account. REAL remains read-only. Protected DEMO execution and owned-ticket targets need separate explicit authorization and fresh broker checks.':'MT5 did not verify REAL or DEMO mode; app order entry remains blocked.',{tag:'connect',kind:'ok'});
     }
     connUI(); updateSessionInfo(); updateTradeHeader(); updateKpis();
   }catch(e){
-    if(k==='mt5'){paintMt5Binding(e.diagnostics,e.code==='IDENTITY_BOUND');const result=$('#mt5AuthResult');if(result)result.textContent=String(e.message||e);const diag=$('#mt5AuthDiagnostics');if(diag)diag.textContent=JSON.stringify(e.diagnostics||{},null,2);}
+    if(k==='mt5'){paintMt5ConnectionFailure(e);paintMt5Binding(e.diagnostics,e.code==='IDENTITY_BOUND');const diag=$('#mt5AuthDiagnostics');if(diag)diag.textContent=JSON.stringify(e.diagnostics||{},null,2);}
     toast('Connection failed',String(e.message||e),'err');
     connUI();
   }finally{ btn.disabled=false; btn.textContent=old; }
@@ -6441,7 +6466,7 @@ function resumeAutoTrade(){
   const c=atCfg();
   if(!c.on||atTimer)return;
   enableAutoTrade(true);
-  toast('Sniper analysis resumed','Read-only signal scanning is active; entries remain blocked.','ok');
+  toast('Sniper analysis resumed','Read-only signal scanning is active; it never places orders. Use the separately confirmed DEMO controls for execution.','ok');
 }
 function atBrokerPath(){
   const dh=state.derivHealth;
@@ -6509,7 +6534,7 @@ function enableAutoTrade(silent){
   const c=atCfg(); c.on=true; save();
   if(!atSession)atSession={startedAt:Date.now(),entries:0};
   atFails=0;
-  atStatusUI('armed','analysis-only · scanning','Exness-first signal analysis with labelled fallback. Sniper entries are blocked; no broker orders can be placed.');
+  atStatusUI('armed','analysis-only · scanning','Exness-first signal analysis with labelled fallback. This scanner never places orders. Use Review DEMO setup / Execute approved DEMO for separately confirmed backend execution.');
   if(!silent)notify('Sniper analysis armed','Read-only signal scanning is active. Exness is primary, fallbacks are labelled, and no entries will be placed.',{tag:'auto',kind:'ok'});
   if(atTimer)clearInterval(atTimer);
   atTimer=setInterval(autoTradeCycle,AT_INTERVAL);
@@ -7430,9 +7455,10 @@ function getActiveBrokerIdentity() {
     const acct = state.broker.account;
     const env = acct.environment === 'demo' ? 'demo' : acct.environment === 'real' ? 'real' : null;
     if (!env) return { connected: false, broker: null, accountId: null, environment: null, authKey: null };
-    const id = String(acct.login || readMt5Identity()?.login || 'mt5');
+    const rawId=String(acct.login || readMt5Identity()?.login || acct.account || 'mt5');
+    const id='••••'+rawId.slice(-4);
     return {
-      connected: true,
+      connected: bridge.bridgeStatus().status==='connected'&&acct.terminal_connected===true&&acct.identity_verified===true&&!state.mt5SnapshotFailed&&typeof acct.ts==='number'&&Date.now()/1000-acct.ts>=0&&Date.now()/1000-acct.ts<=45,
       broker: 'mt5',
       brokerLabel: 'EXNESS MT5',
       accountId: id,
@@ -7444,7 +7470,7 @@ function getActiveBrokerIdentity() {
       marginLevel: Number(acct.margin_level),
       dailyRealizedPl: acct.daily_realized_pl != null ? Number(acct.daily_realized_pl) : null,
       syncTsSec: acct.ts || 0,
-      authKey: buildAccountAuthKey('mt5', id, env),
+      authKey: buildAccountAuthKey('mt5', acct.journal_account_key || rawId, env),
     };
   }
   const dh = state.derivHealth;
@@ -7532,17 +7558,14 @@ function paintSniperRuntimeStatus() {
   const paused = (sniperExecConfig.execEnabled || sniperExecConfig.autoProfitCloseEnabled) && !check.ok;
   const el = $('#sniperRuntimeStatus');
   if (el) el.textContent = paused ? 'AUTOMATION PAUSED: ' + check.reason : sniperRuntimeStatus;
+  if(sniperDemoUI)sniperDemoUI.paint();
   const badge = $('#sniperSupBadge');
   if (!paused && badge && badge.textContent === 'PAUSED · BROKER DATA') { badge.className = 'badge gray'; badge.textContent = 'DATA RECOVERED · WAITING FOR SCAN'; }
   if (paused && badge) { badge.className = 'badge wait'; badge.textContent = 'PAUSED · BROKER DATA'; }
 }
 
 function isSniperExecutionArmedNow() {
-  if(AUTOMATION_REPAIR_LOCK)return false;
-  if (isCloudflareReadonlyMode() || sniperExecConfig.emergencyHalted || !sniperExecConfig.execEnabled) return false;
-  const ident = getActiveBrokerIdentity();
-  if (!ident.connected || !ident.authKey) return false;
-  return sniperExecConfig.authorizedKey === ident.authKey;
+  return typeof sniperDemoUI!=='undefined' && !!sniperDemoUI?.isArmed();
 }
 
 /* ---------- 1. Permanently Visible Live Account Status Top Bar (Section 3) ---------- */
@@ -8153,6 +8176,75 @@ function paintSniperSizingHelp() {
   if(hint)hint.textContent=sniperSizingGuidance(mode, usd?.value || sniperExecConfig.fixedUsd, lots?.value || sniperExecConfig.fixedLots);
 }
 
+function initializeRestoredDemoSniper(){
+  sniperDemoUI=createDemoSniperUI({
+    context:()=>{
+      const identity=getActiveBrokerIdentity(),symbol=sniperSelectedSymbol||$('#chartSymbol')?.value||'EUR/USD';
+      const instrument=bySym[symbol],account=state.broker?.account||{};
+      return {hosted:isCloudflareReadonlyMode(),connected:identity.connected,broker:identity.broker,environment:identity.environment,
+        binding:account.journal_account_key,account,stopped:sniperExecConfig.emergencyHalted||account.emergency_stopped===true,
+        snapshotAt:state.mt5LastSnapshotAt/1000,snapshotFailed:state.mt5SnapshotFailed,positions:state.mt5LivePositions,
+        permissions:mt5PermissionReport,permissionFailed:mt5PermissionRefreshFailed,
+        symbol,symbolAllowed:!!instrument&&sniperMarketAllowed(instrument,sniperExecConfig.marketScope,sniperExecConfig.selectedMarkets),
+        selectionKey:JSON.stringify([symbol,sniperExecConfig.marketScope,sniperExecConfig.selectedMarkets,sniperExecConfig.sizingMode,sniperExecConfig.fixedUsd,sniperExecConfig.fixedLots]),
+        usd:sniperExecConfig.fixedUsd,lots:sniperExecConfig.sizingMode==='fixed_lots'?sniperExecConfig.fixedLots:null,
+        targetUsd:Number($('#netProfitTargetInput')?.value??sniperExecConfig.netProfitTargetUsd)};
+    },
+    command:(stage,payload)=>bridge.sniperCommand(stage,payload),confirm:askConfirm,
+    render:view=>{
+      const arm=$('#sniperExecToggle'),target=$('#autoProfitCloseChk');
+      if(arm){arm.checked=view.armed;arm.disabled=(!view.armed&&!view.canArm)||(!view.armed&&view.busy);arm.title=view.reason;}
+      if(target){target.checked=view.targetEnabled;target.disabled=(!view.targetEnabled&&!view.canTarget)||view.busy;target.title=view.canTarget?'Authorize or revoke this owned DEMO ticket target.':'Arm DEMO, refresh owned positions and select a ticket.';}
+      const restart=$('#sniperDemoAcknowledgeRestart');if(restart){restart.hidden=!view.stopped;restart.disabled=view.busy||!view.canRead;}
+      const label=view.stopped?'EMERGENCY HALTED':view.armed?'ARMED DEMO · PER-ENTRY CONFIRMATION':view.connected?'CONNECTED · NOT ARMED':'BROKER NOT VERIFIED';
+      const badge=$('#sniperAuthBadge'),supervisor=$('#sniperSupBadge');
+      for(const node of [badge,supervisor])if(node){node.textContent=label;node.className='badge '+(view.stopped?'sell':view.armed?'wait':'gray');}
+      const detail=$('#sniperSupDetail');if(detail)detail.textContent=view.reason;
+      const status=$('#sniperRuntimeStatus');if(status)status.textContent=view.last.status+' · '+(view.last.status==='DISARMED'?view.reason:(view.last.code||view.last.detail||'Backend decision received.'))+(view.last.request_id?' · request '+view.last.request_id:'');
+      const banner=$('#sniperLiveVerdict');if(banner)banner.className='supervisor-banner'+(view.stopped?' rejected':'');
+      for(const [id,allowed] of [['#sniperDemoReview',view.canReview],['#sniperDemoExecute',view.canExecute],['#sniperDemoPositions',view.canRead&&!view.stopped],['#sniperDemoHistory',view.canRead]]){const node=$(id);if(node)node.disabled=view.busy||!allowed;}
+      const symbol=$('#sniperDemoSymbol');if(symbol)symbol.textContent='Selected: '+(sniperSelectedSymbol||$('#chartSymbol')?.value||'EUR/USD')+' · use chart/alert selection to change';
+      const evidence=$('#sniperDemoEvidence');if(evidence)evidence.textContent=JSON.stringify(view.last,(k,v)=>['arm_id','signature','payload'].includes(k)?undefined:v,2);
+      const select=$('#sniperTargetTicket');
+      if(select){
+        const values=view.positions.map(p=>({value:String(p.ticket),label:p.ticket+' · '+p.symbol+' · net '+(p.costs_verified?p.net_profit:'UNVERIFIED')}));
+        const signature=JSON.stringify(values);
+        if(select.dataset.signature!==signature){select.replaceChildren();if(!values.length){const option=document.createElement('option');option.value='';option.textContent='No acknowledged owned DEMO positions';select.appendChild(option);}for(const item of values){const option=document.createElement('option');option.value=item.value;option.textContent=item.label;select.appendChild(option);}select.dataset.signature=signature;}
+        select.value=view.selectedTicket?String(view.selectedTicket):'';
+      }
+      const targetStatus=$('#profitTargetStatus');if(targetStatus)targetStatus.textContent=view.targetEnabled?'DEMO target authorized for ticket '+view.selectedTicket+' only. Backend rechecks net costs and fees; final realized net awaits broker deals.':'Auto-close OFF for selected ticket · choose an acknowledged owned DEMO position, then explicitly authorize its net target. REAL auto-close is forbidden.';
+      updateAccountTopBar();
+      const summary=$('#secSniperAuthSummary');if(summary)summary.textContent=view.armed?'DEMO armed · explicit per-entry confirmation required':'Sniper disarmed · '+view.reason;
+    }
+  });
+  $('#sniperDemoReview')?.addEventListener('click',()=>void sniperDemoUI.review());
+  $('#sniperDemoExecute')?.addEventListener('click',async()=>{await sniperDemoUI.execute();await refreshMt5Snapshot(false);});
+  $('#sniperDemoPositions')?.addEventListener('click',()=>void sniperDemoUI.refreshPositions());
+  $('#sniperDemoHistory')?.addEventListener('click',()=>void sniperDemoUI.history());
+  $('#sniperTargetTicket')?.addEventListener('change',e=>sniperDemoUI.selectTicket(e.target.value));
+  let acknowledgingRestart=false;
+  $('#sniperDemoAcknowledgeRestart')?.addEventListener('click',async()=>{
+    if(acknowledgingRestart)return;
+    acknowledgingRestart=true;
+    try{
+      const generation=sniperStopGeneration,binding=state.broker?.account?.journal_account_key;
+      const verify=async()=>{
+        if(!await refreshMt5Snapshot(false))throw new Error('Refresh a verified DEMO snapshot first.');
+        const control=await api('/api/ctl/killswitch');
+        const identity=getActiveBrokerIdentity();
+        if(generation!==sniperStopGeneration||!identity.connected||identity.environment!=='demo'||state.broker.account.journal_account_key!==binding||state.broker.account.emergency_stopped!==false||control?.enabled!==false)
+          throw new Error('STOP is still active or account changed. Inspect MT5, then explicitly restart BOTH bridge and API. No backend STOP is cleared by this button.');
+      };
+      await verify();
+      if(!await askConfirm('Acknowledge owner restart?', 'Confirm you inspected MT5 positions and execution history, resolved any uncertain outcome, and explicitly restarted the bridge and API. This clears only this browser’s STOP indicator. It does not arm DEMO, enable a target or submit/retry any order.', 'Acknowledge restart'))return;
+      await verify();
+      sniperExecConfig.emergencyHalted=false;saveSniperExecConfig();sniperDemoUI.refresh();syncSniperUiControls();
+    }catch(error){toast('STOP remains active',error.message,'warn');}
+    finally{acknowledgingRestart=false;}
+  });
+  sniperDemoUI.refresh();
+}
+
 function syncSniperUiControls() {
   const armed = isSniperExecutionArmedNow();
   const ident = getActiveBrokerIdentity();
@@ -8192,7 +8284,7 @@ function syncSniperUiControls() {
     if (authBadge) { authBadge.className = 'badge sell'; authBadge.textContent = 'EMERGENCY HALTED'; }
     if (supBanner) supBanner.className = 'supervisor-banner rejected';
     if (supBadge) { supBadge.className = 'badge sell'; supBadge.textContent = 'HALTED'; }
-    if (supDetail) supDetail.textContent = 'Emergency STOP ALL was triggered. Toggle Arm Sniper Execution to clear halt when ready.';
+    if (supDetail) supDetail.textContent = 'Emergency STOP ALL was triggered. A toggle cannot clear the backend halt; inspect MT5 and restart explicitly.';
   } else if (armed && ident.connected) {
     if (authBadge) { authBadge.className = 'badge buy'; authBadge.textContent = `ARMED · ${ident.brokerLabel} ${ident.environment.toUpperCase()}`; }
     if (supBanner) supBanner.className = 'supervisor-banner approved';
@@ -8212,9 +8304,13 @@ function syncSniperUiControls() {
       : 'Sniper Disarmed (manual trading only)';
   }
   updateAccountTopBar();
+  sniperDemoUI?.paint();
 }
 
 function triggerEmergencyStopAll(sourceLabel = 'UI Button') {
+  sniperStopGeneration++;
+  sniperDemoUI?.stop();
+  if(!isCloudflareReadonlyMode()){void bridge.emergencyStopBridge().catch(()=>{});void api('/api/ctl/killswitch',{method:'POST',body:{on:true}}).catch(()=>{});}
   sniperExecConfig.execEnabled = false;
   sniperExecConfig.autoProfitCloseEnabled = false;
   sniperExecConfig.emergencyHalted = true;
@@ -8229,7 +8325,7 @@ function triggerEmergencyStopAll(sourceLabel = 'UI Button') {
 
 async function executeSupervisedSniperEntry(candidate) {
   const ident = getActiveBrokerIdentity();
-  if (AUTOMATION_REPAIR_LOCK) return {status:'halted',reason:'Automation disabled during platform repair.'};
+  if (AUTOMATION_REPAIR_LOCK) return {status:'halted',reason:'Analysis only. Use Review DEMO setup then Execute approved DEMO; each entry requires explicit confirmation.'};
   if (!ident.connected || !isSniperExecutionArmedNow()) return { status: 'halted' };
   if(ident.broker==='mt5'&&(state.broker?.account?.entry_quality_policy!=='protected-entry-v1'||state.broker?.account?.entry_fee_configured!==true))return {status:'halted',reason:'Updated protected MT5 bridge and verified fee configuration required. No order sent.'};
   if (!automationSnapshotCheck().ok) { atStatusUI('wait', 'Automation paused', automationSnapshotCheck().reason); return { status: 'halted' }; }
@@ -8528,6 +8624,7 @@ async function runDynamicProfitTargetWatcher() {
 }
 
 function initSniperAndProfitTargetEngine() {
+  initializeRestoredDemoSniper();
   ['#sniperSizingMode','#sniperFixedUsd','#sniperFixedLots'].forEach(id=>{
     $(id)?.addEventListener('change',paintSniperSizingHelp);
     $(id)?.addEventListener('input',paintSniperSizingHelp);
@@ -8562,69 +8659,15 @@ function initSniperAndProfitTargetEngine() {
     syncSniperUiControls();
   };
 
-  $('#sniperExecToggle')?.addEventListener('change', (e) => {
-    const wantOn = e.target.checked;
-    if(wantOn && AUTOMATION_REPAIR_LOCK){e.target.checked=false;sniperExecConfig.execEnabled=false;saveSniperExecConfig();toast('Repair safety lock','Automated entries are disabled pending owner acceptance.','warn');return;}
-    const ident = getActiveBrokerIdentity();
-    if (wantOn) {
-      if (isCloudflareReadonlyMode()) {
-        e.target.checked = false;
-        toast('Read-only hosted mode', 'Automated Sniper execution is available only on the local trading app (http://127.0.0.1:8788/app).', 'warn');
-        return;
-      }
-      if (!ident.connected || !ident.authKey) {
-        e.target.checked = false;
-        toast('Connect a broker first', 'Connect and verify Deriv or Exness MT5 (DEMO or REAL) before arming Sniper execution.', 'err');
-        return;
-      }
-      const readiness = automationSnapshotCheck();
-      if (!readiness.ok) { e.target.checked = false; toast('Cannot arm Sniper', readiness.reason, 'warn'); paintSniperRuntimeStatus(); return; }
-      sniperExecConfig.emergencyHalted = false;
-      sniperExecConfig.authorizedKey = ident.authKey;
-      sniperExecConfig.authorizedBy = state.user || 'local-operator';
-      sniperExecConfig.authorizedAt = new Date().toISOString();
-      sniperExecConfig.execEnabled = true;
-      readRulesFromInputs();
-      // Start the Sniper scan timer automatically if not running
-      if (!atTimer && typeof enableAutoTrade === 'function') enableAutoTrade();
-      recordPlatformAudit('SNIPER_AUTH', 'ARMED_FOR_ACCOUNT', { broker: ident.brokerLabel, account: ident.accountId, environment: ident.environment });
-      toast('Sniper armed for ' + ident.environment.toUpperCase(), `Authorized on ${ident.brokerLabel} (${ident.accountId}). AI Trade Supervisor active.`, 'ok');
-    } else {
-      sniperExecConfig.execEnabled = false;
-      saveSniperExecConfig();
-      recordPlatformAudit('SNIPER_AUTH', 'DISARMED_BY_USER', { account: ident.accountId });
-      syncSniperUiControls();
-      toast('Sniper disarmed', 'Automated entries are off; open positions remain untouched.', 'ok');
-    }
-  });
+  $('#sniperExecToggle')?.addEventListener('change',e=>{const on=e.target.checked;e.target.checked=false;void sniperDemoUI.toggleArm(on);});
 
   $('#sniperNetTargetPrimary')?.addEventListener('change', (e) => {
     sniperExecConfig.netTargetPrimary=Boolean(e.target.checked);
     saveSniperExecConfig();
     recordPlatformAudit('PROFIT_TARGET_CONFIG','NEW_ENTRY_EXIT_MODE',{netTargetPrimary:sniperExecConfig.netTargetPrimary});
-    toast('New Sniper entries','Broker SL and TP are always retained. Automatic closure is disabled during repair.','ok');
+    toast('New Sniper entries','Broker SL and TP are always retained. Owned DEMO tickets require separate net-target authorization.','ok');
   });
-  $('#autoProfitCloseChk')?.addEventListener('change', (e) => {
-    if(e.target.checked && AUTOMATION_REPAIR_LOCK){e.target.checked=false;sniperExecConfig.autoProfitCloseEnabled=false;saveSniperExecConfig();toast('Repair safety lock','Automatic closures are disabled. Existing broker SL/TP and manual exits are unchanged.','warn');return;}
-    if (e.target.checked) {
-      const ident = getActiveBrokerIdentity();
-      const readiness = automationSnapshotCheck();
-      if (isCloudflareReadonlyMode() || !readiness.ok || !ident.authKey) {
-        e.target.checked = false;
-        toast('Cannot enable auto-close', readiness.reason || 'A verified local trading account is required.', 'warn');
-        return;
-      }
-      sniperExecConfig.authorizedKey = ident.authKey;
-    }
-    sniperExecConfig.emergencyHalted = false;
-    sniperExecConfig.autoProfitCloseEnabled = Boolean(e.target.checked);
-    sniperExecConfig.netProfitTargetUsd = Math.max(0.25, Number($('#netProfitTargetInput')?.value || 3));
-    saveSniperExecConfig();
-    if(e.target.checked)void runDynamicProfitTargetWatcher().catch(()=>{});
-    recordPlatformAudit('PROFIT_TARGET_CONFIG', e.target.checked ? 'ENABLED' : 'DISABLED', { targetUsd: sniperExecConfig.netProfitTargetUsd });
-    syncSniperUiControls();
-    toast('Dynamic net-profit target', e.target.checked ? `Active: open trades auto-close at +$${sniperExecConfig.netProfitTargetUsd.toFixed(2)} net profit.` : 'Dynamic profit-target auto-close turned off.', 'ok');
-  });
+  $('#autoProfitCloseChk')?.addEventListener('change',e=>{const on=e.target.checked;e.target.checked=false;void sniperDemoUI.target(on);});
 
   $('#profitPresetRow')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-profit-preset]');
@@ -9096,6 +9139,7 @@ try {
       updateAccountTopBar();
       if (state.view === 'trade') refreshTicketSupervisorBanner();
       if (state.view === 'positions') renderUnifiedOpenPositions();
+      sniperDemoUI?.refresh();
       paintSniperRuntimeStatus();
       runDynamicProfitTargetWatcher().catch(() => {});
     } catch {}
@@ -9134,6 +9178,7 @@ if(mt5AuthDisconnect)mt5AuthDisconnect.onclick=()=>{bridge.disconnectBridge('own
 
 bridge.onBridgeStatus((status)=>{
   if((status==='not_running'||status==='error')&&state.broker?.type==='mt5')clearMt5AuthView();
+  sniperDemoUI?.refresh();
   connUI();
 });
 

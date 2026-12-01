@@ -44,7 +44,7 @@ test('missing or invalid broker specs, price, direction or requested size fail c
 });
 test('sizing controls explain mode and disable irrelevant lot input without changing saved sizes', () => {
   const main = readFileSync(new URL('../../src/main.js', import.meta.url), 'utf8');
-  const paint = main.slice(main.indexOf('function paintSniperSizingHelp()'), main.indexOf('\nfunction syncSniperUiControls()'));
+  const paint = main.slice(main.indexOf('function paintSniperSizingHelp()'), main.indexOf('\nfunction initializeRestoredDemoSniper()'));
   const els = { '#sniperSizingMode': { value: 'fixed_usd' }, '#sniperFixedUsd': { value: '2' }, '#sniperFixedLots': { value: '0.01' }, '#sniperSizingHelp': {} };
   const run = vm.runInNewContext('(' + paint + ')', { $: id => els[id], sniperExecConfig: {}, sniperSizingGuidance });
   run();

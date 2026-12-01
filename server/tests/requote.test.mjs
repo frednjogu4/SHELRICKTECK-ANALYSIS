@@ -113,7 +113,7 @@ test('quote surfaces the limited-lineup note when the jump is huge', async () =>
 /* ---- balance lifecycle (user request: execute + deduct/credit on the selected account) ---- */
 
 test('buy response carries the authoritative balance_after (instant deduction)', async () => {
-  const r = await post('/api/deriv/pat/proposal', { sid, accountId: 'VRW777', symbol: 'EUR/USD', amount: 10, side: 'SELL', duration: 5, duration_unit: 'm' });
+  const r = await post('/api/deriv/pat/proposal', { sid, accountId: 'VRW999', symbol: 'EUR/USD', amount: 10, side: 'SELL', duration: 5, duration_unit: 'm' });
   const { ticket } = await r.json();
   const c = await post('/api/deriv/pat/confirm', { ticket });
   const j = await c.json();
@@ -122,7 +122,7 @@ test('buy response carries the authoritative balance_after (instant deduction)',
 });
 
 test('contract_status reports settlement state (expired+sold+profit)', async () => {
-  const r = await post('/api/deriv/pat/contract_status', { sid, accountId: 'VRW777', contract_id: 555888 });
+  const r = await post('/api/deriv/pat/contract_status', { sid, accountId: 'VRW999', contract_id: 555888 });
   const j = await r.json();
   assert.equal(r.status, 200, JSON.stringify(j));
   assert.equal(j.contract.is_expired, true);
@@ -135,7 +135,7 @@ test('contract_status reports settlement state (expired+sold+profit)', async () 
 
 test('confirm fetches a FRESH proposal and buys only that id (never the displayed one)', async () => {
   const proposalsBefore = proposals.length;
-  const q = await post('/api/deriv/pat/proposal', { sid, accountId: 'VRW777', symbol: 'EUR/USD', amount: 10, side: 'SELL', duration: 5, duration_unit: 'm' });
+  const q = await post('/api/deriv/pat/proposal', { sid, accountId: 'VRW999', symbol: 'EUR/USD', amount: 10, side: 'SELL', duration: 5, duration_unit: 'm' });
   const { ticket } = await q.json();
   const displayedId = ticket.id;
   const before = proposals.length;
@@ -150,7 +150,7 @@ test('confirm fetches a FRESH proposal and buys only that id (never the displaye
 });
 
 test('unsupported symbol → clear human message listing supported symbols', async () => {
-  const r = await post('/api/deriv/pat/proposal', { sid, accountId: 'VRW777', symbol: 'NOPE/USD', amount: 10, side: 'BUY', duration: 15, duration_unit: 'm' });
+  const r = await post('/api/deriv/pat/proposal', { sid, accountId: 'VRW999', symbol: 'NOPE/USD', amount: 10, side: 'BUY', duration: 15, duration_unit: 'm' });
   const j = await r.json();
   assert.equal(r.status, 400);
   assert.equal(j.error, 'unsupported_symbol');
@@ -159,7 +159,7 @@ test('unsupported symbol → clear human message listing supported symbols', asy
 });
 
 test('a ticket quoted long ago still confirms — the old id is never trusted anyway', async () => {
-  const q = await post('/api/deriv/pat/proposal', { sid, accountId: 'VRW777', symbol: 'EUR/USD', amount: 10, side: 'SELL', duration: 5, duration_unit: 'm' });
+  const q = await post('/api/deriv/pat/proposal', { sid, accountId: 'VRW999', symbol: 'EUR/USD', amount: 10, side: 'SELL', duration: 5, duration_unit: 'm' });
   const { ticket } = await q.json();
   const c = await post('/api/deriv/pat/confirm', { ticket });
   assert.equal(c.status, 200, 'confirm re-quotes, so ticket age is irrelevant');
