@@ -1,3 +1,4 @@
+import {setTradingKilled} from '../lib/killswitch.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDerivConn, connConfigFromEnv, PING_INTERVAL_MS } from '../lib/derivconn.js';
@@ -117,4 +118,11 @@ test('friendly errors never contain the token', async () => {
 test('Classic authorize error cannot emit a successful authorized state',async()=>{
  class RejectedWS extends StubWS{send(raw){const m=JSON.parse(raw);if(m.authorize)setTimeout(()=>this.emit('message',JSON.stringify({msg_type:'authorize',error:{code:'InvalidToken',message:'Rejected test token'},echo_req:{},req_id:m.req_id})),1);}}
  const conn=createDerivConn({DERIV_APP_ID:'MOCKAPP',DERIV_API_TOKEN:'MOCKTOKEN',ENVIRONMENT:'demo'},{WebSocketImpl:RejectedWS,backoffBaseMs:10000});const states=[];conn.on('status',s=>states.push(s.state));conn.start();await new Promise(r=>setTimeout(r,30));assert.equal(conn.health().authorized,false);assert.equal(states.includes('authorized'),false);conn.stop();
+});
+
+test('Classic sender rejects a buy after emergency halt even if the caller bypasses HTTP',async()=>{
+ const old=process.env.AURUM_DIAG_KEY;process.env.AURUM_DIAG_KEY='MOCK-RESET';
+ const conn=createDerivConn({DERIV_APP_ID:'77',DERIV_API_TOKEN:'MOCK',DERIV_ENVIRONMENT:'demo',DERIV_TRADING_ENABLED:'true'},{WebSocketImpl:StubWS,logger:quiet,pingIntervalMs:60000});
+ try{conn.start();const t=Date.now();while(!conn.health().authorized&&Date.now()-t<2000)await new Promise(r=>setTimeout(r,10));assert.equal(conn.health().authorized,true);setTradingKilled(true);await assert.rejects(conn.request({buy:'MOCK',price:1}),{code:'kill_switch'});
+ }finally{conn.stop();setTradingKilled(false,'MOCK-RESET');if(old===undefined)delete process.env.AURUM_DIAG_KEY;else process.env.AURUM_DIAG_KEY=old;}
 });

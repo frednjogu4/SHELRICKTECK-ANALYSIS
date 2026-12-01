@@ -17,6 +17,7 @@ import { log } from './log.js';
  * ================================================================ */
 
 import crypto from 'crypto';
+import { isTradingKilled } from './killswitch.js';
 import WebSocket from 'ws';
 
 /* audit logging — secrets NEVER appear: masked shapes only (audit rule) */
@@ -208,6 +209,8 @@ export function createPatModule(deps = {}) {
   }
 
   function wsCall(ws, payload, key, timeoutMs = 12000) {
+    // Recheck at the send boundary: STOP can arrive during an awaited quote.
+    if(payload.buy!==undefined&&isTradingKilled())return Promise.reject(Object.assign(new Error('Emergency stop: no buy sent.'),{code:'kill_switch'}));
     return new Promise((resolve, reject) => {
       const req_id=++requestSeq;
       const onMsg = (raw) => {

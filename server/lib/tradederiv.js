@@ -1,14 +1,10 @@
-/* ================================================================
- * AURUM — Deriv REAL execution (requires user's PAT, trade scope).
- * The PAT is supplied per-request by the client from sessionStorage
- * (runtime-only) and NEVER persisted server-side.
- * Flow: authorize -> proposal -> buy -> contract status.
- * All calls ride the same verified public endpoint as the feed.
- * ================================================================ */
+/* Legacy Classic read-only contract-status compatibility. Stateless buy/sell
+ * are disabled; verified session workflows own any manual DEMO execution.
+ * Tokens are caller-supplied transient memory, never persisted here.
+ */
 
 import { derivRequest } from './derivfeed.js';
 import { DEFAULT_SPEC_WS } from './derivconn.js';
-import { DERIV_CODE_MAP } from './symbols.js';
 
 /* Account-level calls MUST use the official spec endpoint; the public feed
    socket rejects authorize ("no recognized method in request").
@@ -19,12 +15,6 @@ function specUrl(appId) {
     throw new Error('Your Deriv App ID is required to sign in — enter it in Settings (free: api.deriv.com → Register app).');
   }
   return DEFAULT_SPEC_WS(a);
-}
-
-function mustDerivCode(sym) {
-  const code = DERIV_CODE_MAP[sym];
-  if (!code) throw new Error('unsupported symbol for Deriv trading: ' + sym);
-  return code;
 }
 
 /* Real Deriv API tokens are created at app.deriv.com -> Settings -> API token.
@@ -52,53 +42,13 @@ export async function derivAuthorize(pat, appId) {
  * @param {object} p { pat, symbol, amount, side:'BUY'|'SELL', duration, duration_unit }
  * amount = stake in account currency; side maps CALL/PUT.
  */
-export async function derivBuy({ pat, appId, symbol, amount, side, duration = 5, duration_unit = 'm' }) {
-  const code = mustDerivCode(symbol);
-  const stake = Number(amount);
-  if (!Number.isFinite(strikeGuard(stake))) throw new Error('invalid stake');
-  if (stake < 0.35) throw new Error('stake too low (min ~0.35 USD)');
-  const contract = side === 'SELL' ? 'PUT' : 'CALL';
-
-  await derivAuthorize(pat, appId); // early, clear token errors
-
-  const proposal = await derivRequest({
-    proposal: 1,
-    amount: stake,
-    basis: 'stake',
-    contract_type: contract,
-    currency: 'USD',
-    duration,
-    duration_unit,
-    symbol: code
-  }, 10000, specUrl(appId));
-  if (!proposal || !proposal.proposal) throw new Error('Deriv proposal failed: ' + (proposal?.error?.message || 'no proposal'));
-  const p = proposal.proposal;
-
-  const buy = await derivRequest({ buy: p.id, price: p.ask_price }, 10000, specUrl(appId))
-    .catch(() => derivRequest({ buy: p.id }, 10000, specUrl(appId)));
-  if (!buy || !buy.buy) throw new Error('Deriv buy failed: ' + (buy?.error?.message || 'no fill'));
-
-  const b = buy.buy;
-  return {
-    contract_id: b.contract_id,
-    symbol,
-    side,
-    stake: b.buy_price,
-    payout: b.payout,
-    entry_spot: b.start_spot || b.display_name,
-    currency: b.currency || 'USD',
-    duration,
-    duration_unit,
-    bought_at: Date.now()
-  };
+export async function derivBuy() {
+  throw Object.assign(new Error('Legacy stateless broker execution is disabled; use the verified session workflow.'),{code:'execution_disabled'});
 }
 
-/** Sell / close an open contract early. */
-export async function derivSell(pat, appId, contractId) {
-  await derivAuthorize(pat, appId); // spec endpoint: account calls need auth first
-  const res = await derivRequest({ sell: Number(contractId) }, 10000, specUrl(appId));
-  if (!res || typeof res.sell?.price !== 'number') throw new Error('Deriv sell failed: ' + (res?.error?.message || 'no price'));
-  return { contract_id: Number(contractId), sold_for: res.sell.price, sold_at: (res.sell.sold_time || 0) * 1000 || Date.now() };
+/** Obsolete stateless close is disabled, including direct module callers. */
+export async function derivSell() {
+  throw Object.assign(new Error('Legacy stateless broker execution is disabled; use the verified session workflow.'),{code:'execution_disabled'});
 }
 
 /** Current contract status (for SL/TP-style monitoring of open contracts). */

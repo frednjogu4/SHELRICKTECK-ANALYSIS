@@ -16,6 +16,7 @@
  *   - request_id registry matches every response to its request.
  * ================================================================ */
 
+import { isTradingKilled } from './killswitch.js';
 import WebSocket from 'ws';
 import { EventEmitter } from 'events';
 import { log, friendlyDerivError } from './log.js';
@@ -230,6 +231,10 @@ export function createDerivConn(env = process.env, opts = {}) {
 
   /** send a request and await its req_id-matched response */
   function request(payload, timeoutMs = reqTimeoutMs) {
+    if(payload.buy!==undefined||payload.sell!==undefined){
+      if(payload.buy!==undefined&&isTradingKilled())return Promise.reject(Object.assign(new Error('Emergency stop: no buy sent.'),{code:'kill_switch'}));
+      if(!authorized||!cfg.tradingEnabled||cfg.environment!=='demo'||!verifiedAccount?.scopes?.includes('trade'))return Promise.reject(Object.assign(new Error('Verified DEMO execution required.'),{code:'execution_disabled'}));
+    }
     if (!cfg.configured) {
       return Promise.reject(Object.assign(
         new Error('Deriv module not configured — missing: ' + cfg.missing.join(', ')),

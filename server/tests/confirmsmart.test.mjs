@@ -1,3 +1,4 @@
+import {setTradingKilled} from '../lib/killswitch.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPatModule } from '../lib/derivpat.js';
@@ -79,4 +80,12 @@ test('persistent rejection does not force a fresh connection',async()=>{
  const m=mk();const {sid}=await m.createSession('PATX123456','App1');const q=await m.quote(sid,quoteOpts);const otpBefore=otpCalls;acceptBuysFromConn=2;
  await assert.rejects(m.confirmSmart(sid,q,CTX),{code:'InvalidContractProposal'});
  assert.equal(buysByConn[1],1);assert.equal(connCounter,1);assert.equal(otpCalls,otpBefore);
+});
+
+test('STOP arriving after a quote blocks the buy at the actual send boundary',async()=>{
+ const old=process.env.AURUM_DIAG_KEY;process.env.AURUM_DIAG_KEY='MOCK-TEST-RESET';
+ const m=mk();
+ try{const {sid}=await m.createSession('PATX123456','App1');const q=await m.quote(sid,quoteOpts);setTradingKilled(true);
+ await assert.rejects(m.confirmSmart(sid,q,CTX),{code:'kill_switch'});assert.deepEqual(buysByConn,{});
+ }finally{setTradingKilled(false,'MOCK-TEST-RESET');if(old===undefined)delete process.env.AURUM_DIAG_KEY;else process.env.AURUM_DIAG_KEY=old;}
 });

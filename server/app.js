@@ -42,7 +42,7 @@ import { runSetupsBacktest } from './lib/setupsBacktest.js';
 import { detectPatterns, studyPatterns, PATTERN_KEYS, PATTERN_META, confirmedClosedCandles } from './lib/patterns.js';
 import { rateLimit, dedupeBody, parseGranularity, parseIntInRange, GRANULARITIES } from './lib/limits.js';
 import { resolveSymbolInput, INSTRUMENT_MAP } from './lib/symbols.js';
-import { derivAuthorize, derivBuy, derivSell, derivContractStatus } from './lib/tradederiv.js';
+import { derivContractStatus } from './lib/tradederiv.js';
 import { createPatModule } from './lib/derivpat.js';
 import { todayKey } from './lib/store.js';
 
