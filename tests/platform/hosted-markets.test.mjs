@@ -305,6 +305,22 @@ async function bootApp({ origin = HOSTED_ORIGIN, world = {}, pcApi = null, pcSer
         /* Once the test is tearing the page down, leave late requests pending
            so application code never resumes against a closed document. */
         if (closing) return new Promise(() => {});
+        // Native Response body parsing can complete after fetch itself returns.
+        // Like a disposed browser realm, a closed jsdom page must not resume
+        // those callbacks. Errors while the page is open still reject normally.
+        for (const method of ['json', 'text', 'arrayBuffer']) {
+          const consume = response[method].bind(response);
+          response[method] = async (...args) => {
+            try {
+              const body = await consume(...args);
+              if (closing) return new Promise(() => {});
+              return body;
+            } catch (error) {
+              if (closing) return new Promise(() => {});
+              throw error;
+            }
+          };
+        }
         return response;
       };
     }

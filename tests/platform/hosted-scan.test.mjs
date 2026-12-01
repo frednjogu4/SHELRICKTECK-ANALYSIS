@@ -31,7 +31,7 @@ const codeOf = (symbol) => DERIV_INSTRUMENTS.find((instrument) => instrument.s =
 const SIGNAL_FIELDS = ['signal', 'bias', 'confidence', 'entry', 'stop_loss', 'tp1', 'tp2', 'rrr', 'price', 'votes', 'mtf_signal'];
 
 /** Raw Deriv rows for one market and timeframe; `ageSec` moves the newest candle into the past. */
-const rowsFor = (symbol, granularity, ageSec = 0) => derivCandleRows({ count: SCAN_CANDLES, granularity, end: nowSec() - ageSec, base: basePriceFor(codeOf(symbol)) });
+const rowsFor = (symbol, granularity, ageSec = 0, atSec = nowSec()) => derivCandleRows({ count: SCAN_CANDLES, granularity, end: atSec - ageSec, base: basePriceFor(codeOf(symbol)) });
 
 /** A browser candle source: answers every request with fixtures, or fails the way `failure(symbol, granularity)` says. */
 function browserFeed({ ageSec = 0, failure = null } = {}) {
@@ -46,13 +46,14 @@ function browserFeed({ ageSec = 0, failure = null } = {}) {
 }
 
 /** The real Worker code behind a stub provider, called the way the page calls /api/signals/scan. */
-function cloud({ deriv = 'ok', yahoo = 'ok', ageSec = 0 } = {}) {
+function cloud({ deriv = 'ok', yahoo = 'ok', ageSec = 0, now = () => Date.now() } = {}) {
   const requests = [];
   const worker = createReadOnlyWorker({
+    now,
     requestImpl: async (payload) => {
       if (deriv !== 'ok') throw new Error('Deriv public WebSocket connection failed');
       const symbol = DERIV_INSTRUMENTS.find((instrument) => instrument.deriv === payload.ticks_history).s;
-      return { candles: rowsFor(symbol, payload.granularity, ageSec) };
+      return { candles: rowsFor(symbol, payload.granularity, ageSec, Math.floor(now() / 1000)) };
     },
     fetchImpl: async () => {
       if (yahoo !== 'ok') throw new Error('Yahoo Finance HTTP 503');
@@ -116,9 +117,12 @@ for (const symbol of DERIV_SYMBOLS) {
   });
 
   test(`${symbol}: the browser's reading equals the Worker's for the same candles`, async () => {
-    const sets = Object.fromEntries(SCAN_TIMEFRAMES.map(([key, granularity]) => [key, normalizeCandles(rowsFor(symbol, granularity))]));
-    const inBrowser = buildDerivReading(symbol, sets, Date.now());
-    const aurum = cloud();
+    // All three surfaces must read the same candles at the same instant:
+    // stale-age prose is correctly different when wall-clock seconds differ.
+    const at = Date.now();
+    const sets = Object.fromEntries(SCAN_TIMEFRAMES.map(([key, granularity]) => [key, normalizeCandles(rowsFor(symbol, granularity, 0, Math.floor(at / 1000)))]));
+    const inBrowser = buildDerivReading(symbol, sets, at);
+    const aurum = cloud({ now: () => at });
 
     const scan = (await (await aurum.post('/api/signals/scan', { symbols: [symbol] })).json()).results[0];
     assert.equal(scan.error, undefined);
