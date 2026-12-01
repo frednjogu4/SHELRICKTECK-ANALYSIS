@@ -268,6 +268,25 @@ class DemoSniper:
                 raise Rejected('ACCOUNT_BINDING_MISMATCH')
             self.reconcile_closed(binding)
             return {'records':[r for r in self.records.values() if r['binding'] == binding]}, 'HISTORY'
+        if stage == 'analysis':
+            # Read-only candidate inspection is independent of trading permissions,
+            # release availability and STOP. Identity must still be verified freshly.
+            problem = self.b['_locked_identity_error']()
+            if problem:
+                raise Rejected('ACCOUNT_IDENTITY_UNVERIFIED', problem)
+            binding = self.b['_journal_account_key']()
+            if msg.get('binding') != binding:
+                raise Rejected('ACCOUNT_BINDING_MISMATCH')
+            symbols = msg.get('symbols')
+            if not isinstance(symbols, list) or not 1 <= len(symbols) <= 10 or any(not isinstance(s, str) or not 1 <= len(s) <= 30 for s in symbols):
+                raise Rejected('SYMBOLS_REQUIRED')
+            rows = []
+            for symbol in symbols:
+                try:
+                    rows.append({'ok':True, 'signal':self.signal(symbol), 'analysis_only':True})
+                except Rejected as e:
+                    rows.append({'ok':False, 'symbol':symbol, 'code':e.code, 'detail':str(e)})
+            return {'candidates':rows, 'binding':binding, 'analysis_only':True}, 'ANALYSIS_ONLY'
         account, binding = self.gate(msg.get('binding'))
         if stage == 'target_clear':
             ticket=msg.get('ticket')

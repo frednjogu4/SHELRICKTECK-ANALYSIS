@@ -35,7 +35,7 @@ def evaluate_quality(*, side, bid, ask, entry, sl, tp, equity, loss, reward,
     if risk/equity*100 > MAX_RISK_PCT + 1e-9:
         return fail('RISK_CAP', 'Estimated stop risk including cost reserves exceeds 0.25% of equity; reduce lots explicitly.')
     if net_reward <= 0 or net_reward/risk < MIN_NET_RR:
-        return fail('NET_RR', 'Estimated reward/risk after cost reserves is below 1.5; WAIT, do not stretch the target to pass.')
+        return fail('NET_RR', f'Estimated reward/risk after cost reserves is below {MIN_NET_RR:g}; WAIT, do not stretch the target to pass.')
     if signal is not None:
         if not isinstance(signal, dict):
             return fail('INVALID_SIGNAL', 'Signal metadata is invalid.')

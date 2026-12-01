@@ -15,7 +15,7 @@ function setup(){
  const state={broker:{type:'mt5',account},mt5LastSnapshotAt:now*1000,mt5SnapshotFailed:false,mt5LivePositions:[]};
  let paints=0,stageStatus='connected',acknowledge;
  dom.window.document.querySelector('#sniperDemoAcknowledgeRestart').addEventListener=(_event,fn)=>acknowledge=fn;
- const context=vm.createContext({document:dom.window.document,$:s=>dom.window.document.querySelector(s),state,createDemoSniperUI,
+ const context=vm.createContext({RELEASE_POLICY:{executionAvailable:true,reason:"Isolated mocked engine test"},document:dom.window.document,$:s=>dom.window.document.querySelector(s),state,createDemoSniperUI,
  sniperStopGeneration:0,sniperDemoUI:null,sniperSelectedSymbol:'EUR/USD',bySym:{'EUR/USD':{s:'EUR/USD'}},sniperMarketAllowed:()=>true,isCloudflareReadonlyMode:()=>false,
  sniperExecConfig:{sizingMode:'fixed_lots',fixedUsd:10,fixedLots:.01,netProfitTargetUsd:3,marketScope:'ALL'},
  mt5PermissionReport:{freshness:'CURRENT',observed_at:now,terminal_connected:true,identity_verified:true,terminal_trade_allowed:true,terminal_tradeapi_disabled:false,account_trade_allowed:true,account_trade_expert:true},mt5PermissionRefreshFailed:false,

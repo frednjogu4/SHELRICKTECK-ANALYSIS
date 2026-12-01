@@ -1,43 +1,40 @@
-FREDRICK AURUM PC-LOCAL PACKAGE — START HERE
+SHELRICKTECH / AURUM — ANALYSIS-ONLY REPAIR CANDIDATE
 
-This is the COMPLETE local package, not the small patch ZIP.
+CURRENT SAFETY SCOPE
+Manual and automated entries, pending-order placement/cancellation, and manual or automatic position closures are unavailable for BOTH DEMO and REAL. A connected broker, current permissions or a healthy WebSocket does not authorize execution. Never try to bypass a disabled control. Existing broker-side SL/TP is not changed by this app.
 
-1. Extract the full ZIP to a normal folder, such as Downloads\FREDRICK_AURUM_LOCAL_READY. Do not run anything from inside the ZIP preview.
-2. Open the extracted FREDRICK_AURUM_LOCAL_READY folder. Confirm you see START_ALL_LOCAL.bat, package.json, server\server.js, and bridge\requirements.txt together.
-3. Double-click START_ALL_LOCAL.bat once. It starts Exness MT5 only if no MT5 terminal is already running (an open terminal is never closed or restarted), then installs/checks local requirements and starts the API and bridge. When MT5 is already open, the launcher saves that running terminal's executable path; if several are open, choose the Exness terminal from the console prompt. The bridge then targets that selected installation instead of silently using Windows' default MT5. It opens the local app automatically after the bridge answers on its trading port; keep the bridge window open.
-4. After MT5 has started (or an existing terminal is left untouched) and the bridge responds, the launcher opens a fresh Chrome tab at http://127.0.0.1:8788/app. It does not close/restart Chrome. On this PC, the local bridge token is filled into the current tab automatically; you only need to enter your Exness account/password (and server if it is not already known) and your Deriv PAT/App ID details. The token and credentials stay local/session-only. If no Chrome tab opens, visit that URL manually.
-5. For Sniper alerts: the list starts with selected markets only. Click Add markets to search/select more; click Hide unselected when done.
+This is a repair candidate, not a claim of live Cloudflare parity or successful owner-Windows/MT5 acceptance. Read the actual packaged Build ID in bridge\pwa\build.json; the source revision is provenance, not a promise of deployment. The same UI is generated for dist/ and bridge/app.html.
 
-MT5 connection error
-- An account name in the MT5 title bar does not prove that the terminal is online. In MT5, use File > Login to Trade Account with the account's exact Exness MT5 server, then wait for connection bars/speed at the bottom-right and updating Market Watch prices before pressing Connect in the app.
-- If the bridge still reports Authorization failed, rerun START_ALL_LOCAL.bat from this package. It now records the running terminal path and prompts you to select the Exness installation when multiple MT5 windows are open. Do not run MT5 as administrator; do not share your MT5 password or bridge token.
+BACK UP BEFORE UPDATING
+1. Inspect MT5 and existing history locally. Do not submit, cancel or close orders for acceptance.
+2. Close the intended old AURUM API/bridge consoles yourself. Do not terminate MT5, another application or an unidentified PID. The bridge launcher refuses busy ports; it no longer force-kills listeners.
+3. Back up the existing installation and browser watchlists/settings. Store the backup privately, not in chat or Git.
+4. Preserve bridge\bridge_token.txt, terminal_path.txt, python_runtime.txt, sniper_execution_journal.jsonl and any lock file, bridge\emergency_stop.json, all .env files, server\data\, logs\, backups\, and current-user DPAPI material under %LOCALAPPDATA%\AURUM\private. Never restore old journals over newer records.
 
-Privacy and safety
-- The Exness bridge and API run on this PC/private LAN only. Do not port-forward them or expose them to the public internet.
-- No bridge token, MT5 password, environment file, node_modules, or prior server/data store is included. The setup creates the bridge token locally; never send it in chat.
-- REAL accounts are read-only: app-side REAL entries, pending orders, cancellations and closes remain blocked.
-- The restored Sniper analysis monitor never places orders. Separate protected local MT5 DEMO controls require explicit account arming, a fresh backend-approved preview and a new confirmation for EACH entry. Owned-ticket targets need their own explicit authorization. Broker SL/TP remain intact. No guaranteed trades/profits.
-- Before protected DEMO execution, stop the old API/bridge and privately configure an entitled Trading Economics calendar key, a shared news-signing key and verified USD round-trip fees per lot. Run PowerShell: .\scripts\start-demo-sniper.ps1 -Configure (first time), or .\scripts\start-demo-sniper.ps1 (later). Never paste secrets into chat. Missing/stale news, fees, risk or permission evidence blocks execution; a broker connection alone does not authorize it.
-- STOP ALL latches the backend. Inspect MT5/history before explicitly restarting BOTH bridge and API; then use Acknowledge owner restart to clear only the browser STOP indicator. Re-arm and re-confirm separately. Unknown execution outcomes must never be retried.
-- Preserve bridge\sniper_execution_journal.jsonl and any .lock file. Never delete these to bypass a rejection. Detailed scope, tests and owner-verification limits: docs/RESTORED_DEMO_EXECUTION.md in the repository.
-- If setup fails, share a reviewed/redacted log from logs\local-startup-*.log or logs\local-api.log. Redact account identifiers and never share passwords or bridge_token.txt.
-
-IF YOUR SCREEN STILL SHOWS "NO AUTHENTICATED BROKER" BELOW A CONNECTED TOP BAR
-- If Review DEMO setup / Execute approved DEMO / Execution history controls are absent, that screen does not match the protected DEMO repair page. An old bridge installation, browser tab or cache may still be serving it. Do not enable REAL or remove safety gates to work around this.
-- On the repaired sign-in screen, Page build and served build details (/build.json) identify the page/installation. Check local connection (no login) sends only a health ping. A pong is NOT MT5 login or trading authorization. The repaired screen preserves actual MT5 errors instead of replacing "blocked", "closed" or "timeout" with generic bridge-down text.
-- Select DEMO only when using your actual DEMO account/server. Selecting DEMO for a REAL account cannot convert it; mismatch is rejected. REAL account verification can be read-only; REAL execution stays locked.
-
-INSTALL THIS DOWNLOADED REPAIR, NOT AN UNMERGED VERSION FROM MAIN
-The ordinary UPDATE_LOCAL_APP.bat defaults to GitHub main. To install the ZIP you actually downloaded, extract it to a separate temporary folder, then run PowerShell there. Replace BOTH example paths below with your real local paths:
+INSTALL THE ZIP YOU ACTUALLY DOWNLOADED
+The ordinary UPDATE_LOCAL_APP.bat defaults to GitHub main, which may not contain an unmerged repair. Extract the complete downloaded archive outside the target installation, not inside Explorer's ZIP preview. From the extracted folder, use PowerShell and replace BOTH example paths with your actual local paths:
 
   $env:AURUM_UPDATE_ZIP_URL = 'C:\Users\YOU\Downloads\FREDRICK_AURUM_LOCAL_UPDATE.zip'
   .\UPDATE_LOCAL_APP.bat --target "C:\YOUR_EXISTING_AURUM_FOLDER" --dry-run --no-pause
 
-Review the reported source/build and target. If correct, back up private data and inspect MT5 positions, then run:
+Review source, target and build. After a private backup, apply without restarting:
 
   .\UPDATE_LOCAL_APP.bat --target "C:\YOUR_EXISTING_AURUM_FOLDER" --no-restart --no-pause
   Remove-Item Env:AURUM_UPDATE_ZIP_URL
 
-The existing updater backs up the intended installation and preserves its private files; do not use it to replace unrelated folders. No automatic order is authorized. If the update fails, stop and inspect its redacted local log; do not delete journals or credentials. Windows installation cannot be validated by the coding sandbox.
-Start the updated installation explicitly with START_ALL_LOCAL.bat for connection checks, or scripts\start-demo-sniper.ps1 for privately configured protected DEMO. Close old tabs and open http://127.0.0.1:8788/app again. Check served /build.json against the downloaded ZIP's bridge\pwa\build.json. A hard refresh cannot fix a bridge running from the wrong folder. Do not clear all browser/site data or delete private execution journals.
-If it still fails, share ONLY the build ID and reviewed error code/message (or redacted diagnostics), never your account login, password, bridge token or provider keys.
+Stop if the target/source is wrong, a checksum fails or private files change. Do not delete credentials, STOP files, journals or lock files to bypass an error. The updaters preserve private paths and no longer automatically prune older backups.
+
+START AND VERIFY — NO ORDERS
+1. In the UPDATED installation, run START_ALL_LOCAL.bat once. It may start MT5 if absent and select an existing terminal path; it does not change MT5 permission settings. Read the PID/port warning if another listener is present. Do not repeatedly launch copies.
+2. Open http://127.0.0.1:8788/app on that Windows PC. Verify its visible build and /build.json match the downloaded ZIP's bridge\pwa\build.json. Hard refresh cannot fix a server running from the wrong folder.
+3. Enter the workspace in read-only/guest mode for supported public analysis. Provider/network failures must show unavailable/error, not fake prices. TradingView is external and may be blocked; an iframe load does not verify chart data.
+4. For broker read-only information, use your existing exact Exness account/server and selected account mode. Never guess a server or switch identities to resolve an error. Enter credentials only in the local app/MT5, never in chat. A mode/server mismatch must be rejected. REAL remains read-only.
+5. Refresh account, positions, pending orders, history and permission diagnostics. Verify timestamps and distinct socket/broker/permission/STOP/release states. Analyze selected market is read-only and does not require trade permission; valid account identity and candle data are still required for MT5 analysis.
+6. Arm, Execute, Close and Cancel controls must remain disabled even if all permissions are ON. This release does not provide a trading authorization workflow.
+7. STOP persists in the installation. Restarting does NOT clear it. Read-only diagnostics/history should remain inspectable. Do not remove the latch; independent owner recovery and verification are a separate task. No automated recovery, retry or replay is allowed.
+
+ROLLBACK
+Use the timestamped updater backup for application CODE only, with API/bridge stopped. Preserve the newest private data, STOP latches, execution journals and locks during rollback. Rolling back to a previous execution-capable release changes safety scope; do not restart it for trading without separate approval. Do not clear browser/site storage wholesale. Windows updater/DPAPI/MT5 acceptance must be completed on the owner's PC; Linux tests do not establish it.
+
+SAFE EVIDENCE TO SHARE
+Share only the Build ID, error code, masked identity/mode, timestamp/age, permission flag verdicts and reviewed/redacted process ownership. Never share passwords, bridge tokens, PATs, provider keys, .env, /local-config contents or raw network exports. Keep logs and backups private. Cloudflare staging was not deployed by this repair.

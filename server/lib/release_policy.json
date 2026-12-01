@@ -1,0 +1,10 @@
+{
+  "schema": "aurum-release-policy-v1",
+  "mode": "ANALYSIS_ONLY",
+  "executionAvailable": false,
+  "automaticEntries": false,
+  "automaticClosures": false,
+  "realExecution": false,
+  "code": "RELEASE_EXECUTION_UNAVAILABLE",
+  "reason": "Execution is unavailable in this release pending independent authorization and verification. Read-only analysis and diagnostics remain available. This is not an emergency stop or an account connection verdict."
+}

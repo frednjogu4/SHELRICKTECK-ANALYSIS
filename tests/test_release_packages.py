@@ -9,17 +9,18 @@ PACKAGES = ("FREDRICK_AURUM_LOCAL_UPDATE.zip", "FREDRICK_AURUM_DEMO_UPDATE.zip")
 
 
 class LocalUpdatePackageParityTests(unittest.TestCase):
-    def test_update_archives_ship_the_canonical_page_and_manual_execution_bridge(self):
+    def test_update_archives_ship_canonical_page_and_analysis_only_bridge(self):
         page = (ROOT / "dist" / "index.html").read_bytes()
         bridge = (ROOT / "bridge" / "mt5_bridge.py").read_bytes()
-        self.assertIn(b"MT5_MANUAL_ORDER_EXECUTION_ENABLED = not MT5_AUTH_TEST_MODE", bridge)
-        self.assertIn(b"MT5_MANUAL_CLOSE_ENABLED = not MT5_AUTH_TEST_MODE", bridge)
+        self.assertIn(b"MT5_MANUAL_ORDER_EXECUTION_ENABLED = False", bridge)
+        self.assertIn(b"MT5_MANUAL_CLOSE_ENABLED = False", bridge)
         digest = hashlib.sha256(page).hexdigest().encode()
         for package in PACKAGES:
             prefix = Path(package).stem + "/"
             with self.subTest(package=package), zipfile.ZipFile(ROOT / package) as archive:
                 self.assertEqual(archive.read(prefix + "bridge/app.html"), page)
                 self.assertEqual(archive.read(prefix + "bridge/mt5_bridge.py"), bridge)
+                self.assertEqual(archive.read(prefix + "bridge/release_policy.json"), (ROOT/"bridge/release_policy.json").read_bytes())
                 self.assertIn(digest, archive.read(prefix + "PACKAGE_MANIFEST.txt"))
 
     def test_every_overlapping_release_file_is_in_sync_with_the_workspace(self):

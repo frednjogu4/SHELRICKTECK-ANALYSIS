@@ -229,7 +229,7 @@ before(async () => {
    origin with { status, body }: an object is sent as JSON, a string as plain
    text. It stands in for the PC bridge's app server, which is not the API, so
    it answers even when `offlineApi` is set. */
-async function bootHostedApp({ origin = HOSTED_ORIGIN, offlineApi = false, localConfig = null } = {}) {
+async function bootHostedApp({ origin = HOSTED_ORIGIN, offlineApi = false, localConfig = null, savedSession = null } = {}) {
   const worker = createReadOnlyWorker({
     requestImpl: async () => { throw new Error('stub provider is offline'); },
     fetchImpl: async () => { throw new Error('stub provider is offline'); },
@@ -258,6 +258,7 @@ async function bootHostedApp({ origin = HOSTED_ORIGIN, offlineApi = false, local
       window.Element.prototype.scrollIntoView = function () {};
       window.scrollTo = function () {};
       window.localStorage.setItem('aurum_aikeys', JSON.stringify(TEST_KEYS));
+      if(savedSession)window.localStorage.setItem('aurum_session',JSON.stringify(savedSession));
       /* A socket that never connects by itself: no feed, no ticks, no
          authorisation. A test may open it and hand it a message through
          socketLog to exercise the page's own handlers. */
@@ -636,4 +637,16 @@ test('only the page on this PC asks for the bridge settings: not the cloud site,
       await app.close();
     }
   }
+});
+
+
+test('saved guest session restores only after all Sniper state initializes; production execution stays disabled', async()=>{
+ const app=await bootHostedApp({savedSession:{name:'Read-only guest',mode:'live'}});
+ try{
+  await app.waitFor(()=>app.window.__aurumAppStarted===true,'startup marker');
+  await app.waitFor(()=>app.doc.querySelector('#appShell').classList.contains('ready'),'restored guest shell');
+  assert.deepEqual(app.problems,[]);
+  for(const id of ['placeOrderBtn','tmConfirm','closeAllBtn','sniperExecToggle','sniperDemoExecute'])assert.equal(app.doc.getElementById(id).disabled,true,id);
+  assert.match(app.doc.querySelector('#sharedSystemStatus').textContent,/Execution UNAVAILABLE/);
+ }finally{await app.close();}
 });

@@ -12,10 +12,11 @@ export function createDemoSniperUI({context,command,confirm,render,now=()=>Date.
     if(c.hosted)return fail('HOSTED_READ_ONLY: Windows MT5 execution is local only.');
     if(!c.connected)return fail('BROKER_NOT_VERIFIED: authenticate and refresh the local broker snapshot.');
     if(c.broker!=='mt5')return fail('MT5_DEMO_REQUIRED: Deriv automated execution is not supported.');
-    if(c.environment!=='demo')return fail('REAL_EXECUTION_DISABLED: REAL accounts are read-only.');
+    if(execution&&c.environment!=='demo')return fail('REAL_EXECUTION_DISABLED: REAL accounts are read-only.');
     if(c.account?.sniper_backend_contract!=='demo-sniper-v1'||!c.binding)return fail('UPDATED_BRIDGE_REQUIRED: stop the old bridge/API and start the matching local package.');
     if(!allowStopped&&c.stopped)return fail('EMERGENCY_STOP: owner restart required; a toggle cannot clear the backend halt.');
     if(execution){
+      if(c.executionAvailable!==true)return fail('RELEASE_EXECUTION_UNAVAILABLE: execution is unavailable pending independent authorization and verification.');
       if(!fresh(c.snapshotAt)||c.snapshotFailed||!Array.isArray(c.positions)||!Number.isInteger(c.account.pending_orders_count))return fail('SNAPSHOT_STALE_OR_INCOMPLETE: refresh account, positions and pending orders.');
       const p=c.permissions;
       const flags={terminal_connected:true,identity_verified:true,terminal_trade_allowed:true,terminal_tradeapi_disabled:false,account_trade_allowed:true,account_trade_expert:true};
@@ -32,13 +33,13 @@ export function createDemoSniperUI({context,command,confirm,render,now=()=>Date.
     const position=positions.find(p=>p.ticket===selectedTicket);
     render({armed:isArmed(),busy,canArm:g.ok,reason:g.ok?'DEMO may be armed; every entry needs fresh backend approval and confirmation.':g.reason,
       connected:c.connected,environment:c.environment,broker:c.broker,stopped:c.stopped,
-      canReview:g.ok,canExecute:!!preview&&isArmed()&&now()-preview.at<=30&&preview.selectionKey===c.selectionKey,canRead:check({allowStopped:true}).ok,
+      canReview:c.executionAvailable===true?g.ok:check({allowStopped:true}).ok,canExecute:!!preview&&isArmed()&&now()-preview.at<=30&&preview.selectionKey===c.selectionKey,canRead:check({allowStopped:true}).ok,
       targetEnabled:isArmed()&&Number(position?.target_usd)>0,canTarget:isArmed()&&!!position,
       positions,selectedTicket,last,preview});
   }
   function revokeLocal(detail){version++;arm=null;preview=null;positions=[];selectedTicket=null;last={status:'DISARMED',detail};}
   async function call(stage,payload={},lease=arm){
-    const g=check({execution:['arm','preview','execute','target'].includes(stage),allowStopped:['disarm','history','target_clear'].includes(stage)});
+    const g=check({execution:['arm','preview','execute','target'].includes(stage),allowStopped:['disarm','history','target_clear','analysis','positions'].includes(stage)});
     if(!g.ok)throw new Error(g.reason);
     const result=await command(stage,{...payload,binding:g.scope,...lease?{arm_id:lease.arm_id}:{}});
     // Even a well-formed protocol response must not claim execution on a reject/unknown status.
@@ -83,6 +84,11 @@ export function createDemoSniperUI({context,command,confirm,render,now=()=>Date.
   async function review(){
     await action(async()=>{
       preview=null;
+      if(context().executionAvailable!==true){
+        const g=check({allowStopped:true});if(!g.ok)throw new Error(g.reason);
+        if(!g.context.symbolAllowed)throw new Error('MARKET_SCOPE_EXCLUDED');
+        last=await call('analysis',{symbols:[g.context.symbol]});return;
+      }
       const before=check({execution:true});if(!before.ok)throw new Error(before.reason);
       const generation=version,symbol=before.context.symbol;
       if(!before.context.symbolAllowed)throw new Error('MARKET_SCOPE_EXCLUDED: choose a market in your saved Sniper scope.');
@@ -110,7 +116,7 @@ export function createDemoSniperUI({context,command,confirm,render,now=()=>Date.
   async function refreshPositions(){
     await action(async()=>{
       const scope=context().binding;
-      const result=await call('monitor');
+      const result=await call(context().executionAvailable===true?'monitor':'positions');
       if(context().binding!==scope)throw new Error('ACCOUNT_BINDING_CHANGED');
       positions=result.data.positions;
       if(!positions.some(p=>p.ticket===selectedTicket))selectedTicket=positions[0]?.ticket||null;

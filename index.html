@@ -306,6 +306,7 @@ table.tbl{width:100%; border-collapse:collapse; font-size:13.5px}
   border-bottom:1px solid var(--border);
 }
 .topbar h2{font-size:16.5px; font-weight:700}
+.system-status{padding:8px 26px;overflow-wrap:anywhere;border-bottom:1px solid var(--border);line-height:1.5}
 .topbar .crumb{font-size:12px; color:var(--text-3); margin-top:1px}
 .pill{
   display:inline-flex; align-items:center; gap:7px; padding:5px 11px; border-radius:99px;
@@ -805,6 +806,8 @@ input[type=range].range{accent-color:var(--brand); width:min(220px,100%); max-wi
   .content{padding:14px 12px calc(96px + env(safe-area-inset-bottom))}
   .topbar{padding:10px 12px;padding-top:calc(10px + env(safe-area-inset-top));flex-wrap:wrap;gap:8px}
   .topbar .pill{font-size:11px;padding:5px 9px}
+  .topbar .hide-sm,.topbar .crumb{display:none}
+  .system-status{padding:8px 12px}
   .view-head{margin-bottom:12px}
   .card{padding:14px;border-radius:12px}
   /* tables: scrollable with momentum + edge fade hints */
@@ -1116,6 +1119,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
       </button>
       <button class="btn primary sm" data-goto="trade">New order</button>
     </header>
+    <div class="system-status tiny faint" id="sharedSystemStatus" role="status">Build UNKNOWN · Market UNKNOWN · Broker UNKNOWN · Execution UNAVAILABLE</div>
 
     <!-- Permanently visible live Account Status Bar (Section 3) -->
     <div class="acct-topbar" id="accountTopBar" role="region" aria-label="Live Broker Account Status">
@@ -1128,7 +1132,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
         <span class="acct-metric"><span class="k">Mgn Lvl</span><span class="v" id="topBarMarginLevel">—</span></span>
         <span class="acct-metric"><span class="k">Open P&amp;L</span><span class="v" id="topBarOpenPl">—</span></span>
         <span class="acct-metric"><span class="k">Day P&amp;L</span><span class="v" id="topBarDailyPl">—</span></span>
-        <span class="acct-metric"><span class="k">Pos / Pend</span><span class="v" id="topBarCounts">0 / 0</span></span>
+        <span class="acct-metric"><span class="k">Pos / Pend</span><span class="v" id="topBarCounts">— / —</span></span>
       </div>
       <div class="acct-actions">
         <span class="tiny faint mono" id="topBarSyncTs">Sync: awaiting broker</span>
@@ -2125,7 +2129,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
         <div class="view-head">
           <div>
             <h1>Sniper Entry &amp; Broker Execution Hub</h1>
-            <p class="sub">Explicit per-account automated Sniper entry, dynamic net-profit target auto-closure ($2 / $3 / $4 / $5 / $10 / custom), and authenticated Deriv &amp; Exness MT5 connectivity.</p>
+            <p class="sub">Read-only candidate analysis, Exness MT5 connection diagnostics and execution history. Manual/automated entries and position closures are unavailable in this release.</p>
           </div>
           <div class="row wrap" style="gap:8px">
             <span class="badge gray" id="sniperAuthBadge">SNIPER EXECUTION OFF</span>
@@ -2137,11 +2141,11 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
         <div class="card" id="sniperExecDeck" style="margin-bottom:16px;border-color:var(--brand)">
           <div class="card-head wrap">
             <div>
-              <h3>Automated Sniper Execution &amp; Dynamic Net-Profit Closure</h3>
-              <div class="sub">OFF by default. Protected Sniper execution is local MT5 DEMO only. Arm this verified account, review the selected setup and explicitly confirm each entry. REAL stays read-only; disconnect revokes authorization without force-closing positions.</div>
+              <h3>Sniper Analysis &amp; Broker Diagnostics</h3>
+              <div class="sub">Analysis-only release. Entries, pending-order changes and automatic position closures are unavailable pending independent authorization and verification. Broker diagnostics, candidate analysis, positions and history are read-only. A release restriction is not an emergency stop.</div>
             </div>
             <div class="row wrap" style="gap:12px">
-              <span class="tiny muted">Arm Sniper Execution</span>
+              <span class="tiny muted">Execution unavailable</span>
               <label class="switch" title="Explicitly authorize automated Sniper order execution on the currently connected broker account"><input type="checkbox" id="sniperExecToggle" disabled title="Verify a fresh local DEMO account, permissions and protected risk configuration"><i></i></label>
             </div>
           </div>
@@ -2149,7 +2153,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           <div class="supervisor-banner" id="sniperLiveVerdict" style="margin-bottom:14px">
             <div class="row between wrap"><b>AI Trade Supervisor · Sniper Gate</b><span class="badge gray" id="sniperSupBadge">STANDBY</span></div>
             <div class="tiny muted" id="sniperSupDetail" style="margin-top:4px">Sniper execution is disarmed. Connect and refresh local MT5 DEMO evidence. Each backend-approved entry requires separate explicit confirmation; REAL remains read-only.</div>
-            <div class="row wrap" style="gap:8px;margin-top:8px"><button class="btn sm ghost" id="sniperDemoReview" type="button">Review DEMO setup</button><button class="btn sm primary" id="sniperDemoExecute" type="button" disabled>Execute approved DEMO</button><button class="btn sm ghost" id="sniperDemoHistory" type="button">Execution history</button><button class="btn sm ghost" id="sniperDemoAcknowledgeRestart" type="button" hidden>Acknowledge owner restart</button><span class="tiny" id="sniperDemoSymbol"></span></div>
+            <div class="row wrap" style="gap:8px;margin-top:8px"><button class="btn sm ghost" id="sniperDemoReview" type="button">Analyze selected market (read-only)</button><button class="btn sm primary" id="sniperDemoExecute" type="button" disabled>Execution unavailable</button><button class="btn sm ghost" id="sniperDemoHistory" type="button">Execution history</button><button class="btn sm ghost" id="sniperDemoAcknowledgeRestart" type="button" hidden>Acknowledge owner restart</button><span class="tiny" id="sniperDemoSymbol"></span></div>
             <div class="tiny" id="sniperRuntimeStatus" role="status" aria-live="polite" style="margin-top:8px">Waiting for a live broker snapshot. Arming does not guarantee a trade or profit.</div>
           </div>
 
@@ -2620,7 +2624,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
                 <div class="row"><input class="range" id="riskRange" type="range" min="1" max="10" step="0.5" value="2"><b class="mono" id="riskVal">2.0%</b></div>
               </div>
               <div class="set-row">
-                <div><div class="t">Direct 1-click order execution</div><div class="d">Execute manual Exness (REAL &amp; DEMO) and Deriv (REAL &amp; DEMO) orders immediately without a separate preview modal (enabled by default on the local 8788 app).</div></div>
+                <div><div class="t">Direct 1-click order execution</div><div class="d">Saved ticket preference only. Manual and automatic execution are unavailable for DEMO and REAL in this release.</div></div>
                 <label class="switch"><input type="checkbox" id="oneClickChk"><i></i></label>
               </div>
               <div class="set-row">
@@ -2765,7 +2769,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
                 <div><div class="t">Status</div><div class="d">One position at a time · exits handled by the SL/TP watcher.</div></div>
                 <span class="badge gray" id="atStatus">off</span>
               </div>
-              <p class="hint" id="atHint" style="margin-top:10px">OFF by default. Enabling it is your consent to place orders <b>without</b> the per-trade confirm dialog — server-side limits (max stake, max open trades, daily loss) and the broker gate still apply. Needs a connected broker; start on a Deriv <b>demo</b> account first.</p>
+              <p class="hint" id="atHint" style="margin-top:10px">Read-only analysis monitoring only. Enabling this scanner never authorizes an entry or position closure. Execution remains unavailable for DEMO and REAL.</p>
             </div>
           </div>
           <div class="grid" style="gap:16px">

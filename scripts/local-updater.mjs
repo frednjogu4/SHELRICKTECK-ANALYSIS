@@ -70,6 +70,7 @@ export const PACKAGE_ROOT_FILES = Object.freeze([
 
 export const PRESERVED_REL_FILES = Object.freeze([
   'bridge/sniper_execution_journal.jsonl',
+  'bridge/emergency_stop.json',
   'bridge/bridge_token.txt',
   'bridge/terminal_path.txt',
   'bridge/python_runtime.txt',
@@ -301,15 +302,7 @@ export function createTimestampedBackup(targetRoot, candidateEntries, stamp = fo
   };
   writeFileSync(join(backupDir, 'backup-manifest.json'), JSON.stringify(backupManifest, null, 2) + '\n');
 
-  /* Keep recent backups tidy without deleting user data. */
-  const allBackups = readdirSync(backupsRoot, { withFileTypes: true })
-    .filter((d) => d.isDirectory() && d.name.startsWith('backup-'))
-    .map((d) => d.name)
-    .sort();
-  while (allBackups.length > maxBackups) {
-    const oldest = allBackups.shift();
-    rmSync(join(backupsRoot, oldest), { recursive: true, force: true });
-  }
+  // Never prune owner backups implicitly. Retention/deletion needs separate approval.
 
   return { backupDir, backupManifest };
 }

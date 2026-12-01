@@ -1,3 +1,5 @@
+> **Superseded release scope:** The current system-wide repair is ANALYSIS ONLY. DEMO and REAL execution, pending-order mutations and position closures are unavailable. The historical protected-engine design below is retained for regression context, not authorization or current installation guidance. See `MASTER_REPAIR_VERIFICATION.md`. Restart does not clear a durable STOP.
+
 # Protected DEMO execution behind the restored interface
 
 ## Scope

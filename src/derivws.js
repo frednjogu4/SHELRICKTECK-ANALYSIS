@@ -1,3 +1,4 @@
+import { assertExecutionAvailable } from './releasepolicy.js';
 /* ================================================================
  * AURUM — Deriv OFFICIAL API from the browser (PAT mode only).
  *
@@ -101,6 +102,7 @@ export async function derivWsProposal(appId, pat, p) {
 
 /** Buy at the quoted price → {contract_id, buy_price, payout, …}. */
 export async function derivWsBuy(appId, pat, proposalId, price) {
+  assertExecutionAvailable();
   const m = await specCall(appId, pat, { buy: proposalId, price });
   if (!m || !m.buy) throw new Error('Deriv did not confirm the buy');
   return m.buy;
@@ -108,6 +110,7 @@ export async function derivWsBuy(appId, pat, proposalId, price) {
 
 /** Close early → {price (sold for), …}. */
 export async function derivWsSell(appId, pat, contractId) {
+  assertExecutionAvailable();
   const m = await specCall(appId, pat, { sell: Number(contractId) });
   if (!m || !m.sell) throw new Error('Deriv did not confirm the close');
   return m.sell;

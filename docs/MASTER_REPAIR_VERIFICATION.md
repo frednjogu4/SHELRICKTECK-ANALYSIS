@@ -1,0 +1,84 @@
+# System-wide repair and verification — work log
+
+## Scope and baseline
+
+This is a bounded repair and audit, not a claim that every integration or Windows installation has passed acceptance. No deployment, merge, live broker test or destructive database operation is authorized. Execution must remain unavailable in this release, including DEMO entries, pending-order mutations and position closures. Existing protected execution engines are retained for isolated mocked regression coverage, not enabled for users.
+
+Baseline checkout: `d21f83ce91b2507f60d61bb6e0521c41acf40288`, fixed session branch `arena/a3c9e72d-shelrickteck-analysis`. Main observed at `abd992457bc4c17f6b6882b0b2c206d1c9cacea8` after PR #78 merged. PR #79 is open against this session branch at `cd4db2dd63f8d4e65e630c9788bd65d219c6fe19`; it contains documentation and permission regression coverage, not the token/correlation repair. All remote branch heads and open PRs were enumerated read-only; unrelated branches were not merged. Pre-existing untracked `docs/screenshots/verification/` is owner/session material and is left untouched.
+
+Baseline Python: 172 tests, 170 passed, 2 owner-Windows integration skips. Baseline Node suite is recorded separately when complete. Baseline packaged build: `b7a18e48d6bbc`, source `546d5e03c0a8`. A Linux workspace cannot inspect the owner's Windows localhost. Outbound network restrictions prevent direct Cloudflare/TradingView/market-provider acceptance here; previous staging observations are not current evidence.
+
+## Initial proven defects
+
+1. WebSocket permission diagnostics omit the required bridge token. Port 8788 rejects that request without its correlation ID, causing timeout and unavailable permission evidence even after successful login. HTTP and WebSocket behavior diverge.
+2. Execution capabilities from the previous DEMO release conflict with the newly requested analysis-only release. This is a release-policy change, not an emergency STOP and not an account disconnect.
+3. Protected net reward/risk threshold is 1.5, below the previously specified 2.0 floor.
+4. Startup force-kills arbitrary port listeners without verified installation/process ownership.
+5. TradingView notices assert other feeds remain active without checking them; iframe load cannot prove the external chart/data is healthy. Pane headings interpolate input as HTML.
+6. Persisted watchlist is consumed without validating its container/entries; malformed storage can break page initialization. Public candle ingestion silently drops malformed rows instead of rejecting corrupt history.
+
+## Architecture inventory and acceptance boundaries
+
+| Module | Entry / dependencies | Existing verification and remaining boundary |
+|---|---|---|
+| Navigation / responsive shell | index.html, src/main.js goto/render | DOM route tests and browser smoke; external content/network not implied |
+| Scanner | main.js, hostedscan.js, marketdata.js; /api/signals/scan; Deriv/Yahoo/optional local MT5 | Public fallback is broker-independent; genuine upstream availability remains provider/network dependent |
+| Signal Analyzer | server/lib/analyzer.js, indicators.js, indicators.ext.js, closedcandles.js | Numerical reference and closed/stale-candle tests; no predictive accuracy claim |
+| Sniper | demosniperui.js, bridge.js, demosniper.py, permissionstatus.py | Release lock independent of STOP, transport, identity and permissions; no order acceptance |
+| TradingView | tradingview.js; external cross-origin iframe | Symbol/layout DOM verification only; cross-origin load is not chart authentication/data verification |
+| Watchlist | main.js, symbols.js, browser local storage | Safe normalization/persistence coverage; no private data replacement |
+| Manual trading / positions / pending / portfolio / history | main.js, bridge account/positions/pending/deals; Deriv session routes | Read-only retrieval preserved, mutations unavailable; real account reconciliation requires owner Windows evidence |
+| AI intelligence | decision.js, aibudget.js, provider keys | Missing entitlement/keys must remain unavailable; no live AI provider acceptance |
+| News / calendar | news.js, trustednews.js, cloudflare/news.js | Fixture freshness/source/time tests; entitlement and feed completeness not established |
+| Strategy builder | setups.js, setupsBacktest.js; opt-in API routes | Feature disabled unless configured; deterministic preview/replay tests, not live strategy validation |
+| Risk | sizer.js, mt5Risk.js, riskgate.js, riskintelligence.js | Boundary tests; missing snapshots must not become zero balances |
+| Backtesting | backtest.js, setupsBacktest.js, proscalper.js | Fixture/replay reproducibility, costs and separation tests; historical provider access unverified |
+| Alerts | notify.js, notificationsignals.js, schedulednews.js | Dedup/status tests; device/browser delivery permission not established |
+| Pro Scalper | proscalper.js, indicators.ext.js | EMA/MACD/PSAR numerical suites; WAIT and unavailable states, no guaranteed forecast |
+| Settings / security | vault.js, cloud.js, localsecurity.js, logs | Mocked auth/redaction/storage tests; no secret collection; Supabase migrations inspected, not applied |
+| Cloudflare | cloudflare/worker.js, platform.js, wrangler.jsonc | Read-only route policy and real workerd tests; no deployment performed |
+| Packaging | postbuild.mjs, pc-page.mjs, refresh_local_update_packages.py | Rebuild both archives after bridge changes; verify exact parity and exclusion of private files |
+
+No module is declared live-verified merely because its route or mocked tests pass. Further findings, repairs, exact counts and owner acceptance steps follow below as work completes.
+
+## Repairs implemented
+
+- **Release policy:** `server/lib/release_policy.json` is canonical, imported by its self-contained server adapter and browser/Worker. `postbuild.mjs` emits the byte-identical `bridge/release_policy.json` for Python. Default is ANALYSIS_ONLY; no HTTP field, saved setting or environment toggle enables it. Default Express mutation endpoints and all MT5 transport registry mutations reject. Browser adapters independently block sends. Raw Deriv WebSocket requests now use a read-only key allowlist, closing a bypass of HTTP execution/risk checks. Dynamic execution buttons, bots and news actions are disabled. Diagnostic permission success is not authorization.
+- **Diagnostic token/correlation:** `src/bridge.js` retains only the diagnostic bridge token in memory and clears it on disconnect/failure. Diagnostics uses that existing authenticated transport without resubmitting a broker login/password. The 8788 rejection echoes request ID and a typed token error; unauthorized socket commands also echo their request ID.
+- **Read-only Sniper:** `sniper_analysis` verifies fresh locked identity and account binding but does not require trade permission or clear STOP. It computes candidate observations from the existing validated MT5 candle path, without creating an execution preview/intent or arming. Position refresh uses the read-only positions command, not the target-monitor command that can close tickets. REAL account data can be inspected read-only; REAL orders remain unavailable.
+- **Durable STOP:** Python persists `bridge/emergency_stop.json` atomically; Node persists `server/data/emergency-stop.json`. Restart reads saved state; corrupt/unknown state fails closed. No automatic reset/recovery/retry was added. Python has no reset endpoint; Node retains its explicit diagnostics-key recovery rule. A write failure leaves the in-memory halt on and reports failure. Existing session/browser STOP is preserved independently.
+- **Financial evidence:** active identity conversion no longer turns missing, blank or boolean money into zero. Initial position counts display unknown, not an invented zero.
+- **Shared read model:** `src/systemstatus.js` projects build, active symbol/timeframe, public tick state, socket, verified broker snapshot, permission evidence, STOP and release availability into a status row visible on every page. A healthy socket does not establish an account; old snapshots suppress money. Heartbeat is explicitly UNKNOWN when no independent heartbeat observation exists. This is an initial shared read model, not a claim that all legacy page-specific state has been removed.
+- **Saved-session startup:** real Chromium uncovered a temporal-dead-zone exception when a saved guest session called `init()` before `sniperExecConfig` initialized. Session restoration now runs in a microtask after synchronous initialization. Startup marker remains last. A saved-session whole-app regression checks no uncaught error and disabled production execution controls.
+- **Public candles:** `candlevalidation.js` rejects missing/invalid OHLC and duplicate/unordered timestamps instead of silently dropping corrupt bars. It never fills gaps or fabricates volume; downstream closed-candle/freshness validation remains authoritative.
+- **Watchlist:** `watchlist.js` validates a read view, preserves an empty selection, deduplicates and warns about malformed storage without overwriting the original. Changing the list later is an explicit user operation, not an automatic reset.
+- **TradingView:** cross-origin frame load is UNKNOWN data health, not verified live data. Loading/error/unavailable notices no longer claim unrelated feeds are active. Pane headings use text nodes, not HTML interpolation; symbol/theme refresh retains interval.
+- **Risk floor:** `minNetRR` is 2.0 after cost reserves; rejection text uses the actual policy threshold. Boundary tests distinguish gross from net RR. Existing isolated pending-order fixture was adjusted to a genuinely >2 net RR target so it continues testing reconciliation, not bypassing the new risk requirement.
+- **Startup/update safety:** the bridge launcher refuses occupied ports and reports PIDs, rather than killing unidentified listeners. Both updaters preserve the durable Python STOP file and no longer automatically delete older backups. Runtime latches, journals, credentials and logs are excluded from release ZIPs.
+
+### Test-scope changes are explicit
+
+The new user requirement supersedes the earlier DEMO execution release. Smoke assertions that previously demanded successful mocked UI orders now demand disabled controls, no order/close requests, no fabricated positions/history and no broker-mutation messages, including after fake account authentication, target ticks and a one-click preference change. No test is skipped to obtain green. Lower-level historical execution-engine tests are retained: their isolated fixtures explicitly enable internal engine capabilities or a hypothetical release with mocked brokers, while new tests import the production default and prove it refuses every external mutation. PR #79's permission-revocation test was copied with attribution from its head without merging that PR.
+
+The initial full Node run overlapped ongoing working-tree edits and consequently saw intermediate package-parity/import-boundary failures; it is **not** a valid clean baseline or final result. These findings were fixed (server stays self-contained; packages rebuilt), and clean full runs are required below.
+
+## Explicit remaining blockers / non-claims
+
+- No current live Cloudflare endpoint comparison, TradingView provider acceptance or external market/news/AI entitlement can be established from this network-restricted workspace. Worker fixtures and offline browser routes do not prove those services are available. No deployment was run.
+- No owner Windows process inventory, terminal install/path selection, IPC compatibility, exact Exness account/server evidence, DPAPI access, live balance, journal reconciliation or Windows updater acceptance is available. None is inferred from Linux tests.
+- Existing analysis/backtesting/indicator suites provide deterministic implementation evidence, not statistical profitability, full ASTER strategy validation, guaranteed next-candle predictions or live notification delivery.
+- The shared status projection does not yet replace every legacy per-page state variable. Public-tick status is specifically Deriv tick status, not proof that every candle/symbol/TradingView integration is current. Independent bridge heartbeat remains UNKNOWN rather than synthesized from account replies. A complete state-architecture migration remains separate work.
+- Scanner progress and public-source fallback, all strategy save/preview combinations, portfolio pagination/filter/reconciliation against actual accounts, device notification delivery, and every malformed-provider combination have not all been independently browser-accepted. Existing regression suites are useful evidence but are not a complete system acceptance certificate.
+- No new branch can be created in this fixed-branch session. Work remains on `arena/a3c9e72d-shelrickteck-analysis`; a follow-up PR can be opened from it after the already-merged #78. Existing PR #79 is not merged.
+
+## Owner acceptance, backup and rollback
+
+Use `START_HERE_LOCAL_PACKAGE.txt` for exact downloaded-ZIP override, dry-run, backup and no-restart update commands. Preserve browser watchlists/settings, bridge token/path/runtime files, all .env files, current-user DPAPI material, server data, logs, backups, the newest execution journal/lock and emergency latches. Do not delete a latch/journal to bypass a rejection. Do not prune backups without separate approval.
+
+On Windows, first collect build IDs and port ownership without killing processes; compare the ZIP's `bridge/pwa/build.json` with served `/build.json`. Verify guest public analysis independently of broker login. Authenticate only the existing exact account/server locally, then inspect timestamped diagnostics, positions/pending/history read-only. All entry/close/cancel/bot actions must remain unavailable even with all permission flags ON. Do not place, cancel or close an order for acceptance. STOP remains latched through restart; independent owner recovery is a separate task.
+
+Rollback application CODE only with API/bridge stopped. Preserve newer runtime journals/latches and private records over older backup copies. An older execution-capable application changes safety scope and must not be restarted for trading without separate approval. Never clear all site storage to solve a stale build.
+
+## Verification results
+
+Final command results, build/package hashes, screenshot evidence and PR reference are recorded after clean verification. Until then this remains a repair candidate, not completed final acceptance.
