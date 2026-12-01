@@ -440,7 +440,7 @@ export async function diagnoseBridge(url, token, creds) {
   const loopback = isLoopback(url);
   add('Environment', !(pageHttps && loopback),
     pageHttps && loopback
-      ? 'This page is HTTPS but the bridge is on this PC — browsers block that combination by design. Fix: run the app from http://127.0.0.1:8788/app (the desktop icon). Nothing else is broken.'
+      ? 'HTTPS-to-local bridge access may be restricted. Diagnose from http://127.0.0.1:8788/app on the trading PC. This does not establish the cause on this PC; review the following steps independently.'
       : 'page ' + (typeof location !== 'undefined' ? location.origin : '?') + ' \u2192 bridge ' + url);
   const httpBase = url.replace(/^ws/i, 'http').replace(/\/$/, '');
   try {
@@ -449,19 +449,20 @@ export async function diagnoseBridge(url, token, creds) {
     const txt = await r.text();
     add('Bridge HTTP reachable', r.ok, r.ok ? String(txt).split('\n')[0] : 'HTTP ' + r.status);
   } catch (e) {
-    add('Bridge HTTP reachable', false, String(e.message || e) + ' \u2014 if this page is HTTPS that is the browser blocking local traffic; if the page is local, the black bridge window is not running.');
+    add('Bridge HTTP reachable', false, String(e.message || e) + ' — HTTP health was not verified. Check the URL and local startup log; this error alone does not establish browser blocking or a stopped bridge.');
   }
   const probe = (msg, waitMs) => new Promise((resolve) => {
     let ws; try { ws = new WebSocket(url); } catch (e) { resolve({ ok: false, message: String(e.message || e) }); return; }
-    const t = setTimeout(() => { try { ws.close(); } catch (e) {} resolve({ ok: false, message: 'no answer in 4s' }); }, waitMs);
+    const t = setTimeout(() => { try { ws.close(); } catch (e) {} resolve({ ok: false, message: 'No matching bridge reply within '+Math.ceil(waitMs/1000)+'s' }); }, waitMs);
     ws.onopen = () => { try { ws.send(JSON.stringify(msg)); } catch (e) {} };
     ws.onmessage = (ev) => {
       let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
       if (!m || m.id !== msg.id) return;
       clearTimeout(t); try { ws.close(); } catch (e) {}
-      resolve(m.type === 'error' ? { ok: false, message: m.message } : { ok: true, message: m.type, m });
+      const expected = {ping:'pong',auth:'auth_ok',login:'logged'}[msg.type];
+      resolve(m.type === expected ? {ok:true,message:m.type,m} : {ok:false,message:m.type==='error' ? m.message : 'Unexpected bridge protocol response (expected '+expected+').'});
     };
-    ws.onclose = () => { clearTimeout(t); resolve({ ok: false, message: 'connection closed before a reply \u2014 the bridge window log says why (incoming ws upgrade / rejecting origin)' }); };
+    ws.onclose = () => { clearTimeout(t); resolve({ ok: false, message: 'Connection closed before a matching reply. Inspect the local startup log; the browser event does not establish the cause.' }); };
     ws.onerror = () => {};
   });
   const r3 = await probe({ id: 'd3', type: 'ping' }, 4000);
@@ -478,10 +479,10 @@ export async function diagnoseBridge(url, token, creds) {
     const m = await r.json();
     httpOk = !!(m && m.type === 'pong');
     add('Bridge commands over HTTP', httpOk, httpOk
-      ? 'HTTP transport works \u2014 if the socket step failed, a VPN/proxy/antivirus is intercepting websockets; commands ride HTTP automatically'
-      : 'unexpected reply: ' + String(JSON.stringify(m)).slice(0, 80));
+      ? 'HTTP ping answered; this does not verify socket authentication or explain a failed WebSocket. MT5 login was not tested'
+      : 'Unexpected bridge HTTP protocol response (expected pong).');
   } catch (e) {
-    add('Bridge commands over HTTP', false, String(e.message || e) + ' \u2014 nothing answered on the bridge port; the black window must be running');
+    add('Bridge commands over HTTP', false, String(e.message || e) + ' — HTTP command transport unverified; inspect the local startup log without disabling security protections');
   }
   if (r3.ok || httpOk) {
     if (token) {
@@ -497,7 +498,7 @@ export async function diagnoseBridge(url, token, creds) {
         ? ('logged in \u00b7 ' + (r5.m && r5.m.balance != null ? ('balance ' + r5.m.balance + ' ' + (r5.m.currency || '')) : 'account ready'))
         : ((r5.message || 'rejected') + ' \u2014 enter the exact Exness server from the Personal Area; use the trading password for manual REAL/DEMO orders (investor/read-only is view-only)'));
     } else {
-      add('MT5 login', null, 'fill account, MT5 password, and exact server first, then run the test again');
+      add('MT5 login', null, 'Not tested: connection-only diagnostics never request broker login. Use the explicit Connect control if you choose to authenticate.');
     }
   } else {
     add('Bridge token', null, 'blocked until the trading socket answers');

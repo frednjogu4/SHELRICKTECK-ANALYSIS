@@ -28,7 +28,7 @@ export function brokerConnectionView({broker=null,transport='not_running',snapsh
     mt5Label:transport==='connecting'?'Bridge connecting — MT5 authentication not verified':!authenticated
       ?'MT5 NOT AUTHENTICATED · transport '+transport
       :'MT5 authenticated · '+broker.account.environment.toUpperCase()+' · '+maskBrokerAccount(broker.account.login)+(snapshotFailed?' · ACCOUNT DATA UNAVAILABLE':'')+' · permissions assessed independently',
-    derivLabel:broker?.type==='deriv'?'Deriv session · '+maskBrokerAccount(broker.account?.loginid)+' · permissions assessed independently':'Deriv not authenticated',
+    derivLabel:broker?.type==='deriv'?'Deriv session · '+maskBrokerAccount(broker.account?.loginid||broker.account?.account_id||broker.accountId)+' · permissions assessed independently':'Deriv not authenticated',
     permissions};
 }
 
@@ -42,4 +42,12 @@ export function safeBrokerDiagnostics(value){
   if(value?.binding)out.binding={bound:value.binding.bound===true,account_masked:maskBrokerAccount(value.binding.account_masked),requested_account_matches:value.binding.requested_account_matches,requested_server_matches:value.binding.requested_server_matches};
   // Permission values are individually rendered by formatMt5Permissions, not dumped here.
   return out;
+}
+
+/** Bounded error text only; never stringify broker payloads or diagnostics. */
+export function safeBrokerError(error,{secrets=[]}={}){
+  let text=String(error?.message||'Read-only broker request failed.');
+  for(const secret of secrets.filter(Boolean).map(String).sort((a,b)=>b.length-a.length))text=text.split(secret).join('[redacted]');
+  return text.replace(/((?:password|token|authorization|secret)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|\S+)/gi,'$1[redacted]')
+    .replace(/\b\d{5,}\b/g,value=>maskBrokerAccount(value)).slice(0,400);
 }

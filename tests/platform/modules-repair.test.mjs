@@ -69,3 +69,55 @@ test('readiness table reports unavailable/future/restricted evidence explicitly 
   for(const name of ['Order-specific margin','Monetary stop risk / net reward','Quote freshness'])assert.equal(r.checks.find(c=>c.name===name).status,'UNKNOWN');
  }
 });
+
+test('retry actual app: Connect card click retains authoritative label, disconnect removes visible setups',async()=>{
+ const f=await bootModuleApp();try{
+  f.d.querySelector('[data-view="automation"]').click();
+  for(const id of ['mt5AccountMode','exnessAccountMode'])f.d.getElementById(id).value='demo';
+  for(const [id,value] of Object.entries({mt5Login:'1234',mt5Pass:'MOCK-PASSWORD-ONLY',mt5Server:'Exness-Mock',mt5Token:'MOCK-TOKEN-ONLY'}))f.d.getElementById(id).value=value;
+  const button=f.d.querySelector('.conn-btn[data-conn="mt5"]');button.click();
+  for(let n=0;n<80&&button.disabled;n++)await f.flush();
+  assert.equal(button.disabled,false);assert.equal(button.textContent,'Disconnect');assert.match(f.d.getElementById('mt5Status').textContent,/authenticated.*••••1234/);
+  f.d.querySelector('[data-view="sniper"]').click();f.d.getElementById('sniperPickerToggle').click();
+  await new Promise(r=>setTimeout(r,400));
+  f.qa.state.mktScan['EUR/USD']=signal();f.d.querySelector('[data-sniper-watch="EUR/USD"]').click();f.d.querySelector('[data-sniper-view="EUR/USD"]').click();
+  assert.ok(f.d.querySelector('#sniperSignalList table'));
+  button.click();await f.flush();assert.equal(button.textContent,'Connect bridge');
+  assert.equal(f.d.querySelector('#sniperSignalList table'),null);assert.doesNotMatch(f.d.getElementById('sniperSelectedDetail').textContent,/ENTRY REFERENCE/);
+  assert.deepEqual(forbidden(f.frames),[]);assert.deepEqual(f.errors,[]);
+ }finally{f.close();}
+});
+test('retry actual app: rendered levels and alerts expire without monitoring or another interaction',async()=>{
+ const f=await bootModuleApp();try{
+  f.d.querySelector('[data-view="sniper"]').click();f.d.getElementById('sniperPickerToggle').click();await new Promise(r=>setTimeout(r,400));
+  f.qa.state.mktScan['EUR/USD']=signal();f.d.querySelector('[data-sniper-watch="EUR/USD"]').click();f.d.querySelector('[data-sniper-view="EUR/USD"]').click();
+  assert.match(f.d.getElementById('sniperSelectedDetail').textContent,/ENTRY REFERENCE/);assert.ok(f.d.querySelector('#sniperSignalList table'));
+  const now=f.w.Date.now();f.w.Date.now=()=>now+301000;await new Promise(r=>setTimeout(r,2200));
+  assert.match(f.d.getElementById('sniperSelectedDetail').textContent,/WAIT.*Stale signal/);assert.equal(f.d.querySelector('#sniperSignalList table'),null);
+  assert.equal(f.d.getElementById('sniperMonitorToggle').textContent,'Start monitoring');assert.deepEqual(forbidden(f.frames),[]);assert.deepEqual(f.errors,[]);
+ }finally{f.close();}
+});
+test('retry actual app: read-only refresh surfaces actual failure and clears it on recovery',async()=>{
+ const f=await bootModuleApp();try{await f.connect();
+  let fail=true;f.setResponder((m,old)=>fail&&['pending_orders','diagnostics'].includes(m.type)?{type:'error',message:m.type==='diagnostics'?'Terminal diagnostics unavailable':'Pending exposure unavailable'}:old(m));
+  assert.equal(await f.qa.refreshMt5Snapshot(true),false);await f.qa.refreshMt5Permissions();
+  assert.match(f.d.getElementById('brokerRefreshStatus').textContent,/Pending exposure unavailable/);assert.match(f.d.getElementById('mt5PermissionStatus').textContent,/Terminal diagnostics unavailable/);
+  fail=false;assert.equal(await f.qa.refreshMt5Snapshot(),true);await f.flush();await f.qa.refreshMt5Permissions();
+  assert.equal(f.d.getElementById('brokerRefreshStatus').textContent,'');assert.doesNotMatch(f.d.getElementById('mt5PermissionStatus').textContent,/Refresh error/);assert.deepEqual(forbidden(f.frames),[]);
+ }finally{f.close();}
+});
+test('retry projection: Deriv PAT schema uses masked verified account ID',()=>{
+ const r=brokerConnectionView({broker:{type:'deriv',accountId:'CR12345678',account:{account_id:'CR12345678'}}});
+ assert.match(r.derivLabel,/••••5678/);assert.doesNotMatch(r.derivLabel,/UNKNOWN|CR12345678/);
+});
+test('retry actual app: mocked local Deriv PAT card connects/disconnects with masked schema identity',async()=>{
+ const f=await bootModuleApp();try{
+  const primary={account_id:'CR12345678',account_type:'demo',currency:'USD',balance:1000};
+  f.w.fetch=async(path)=>new Response(JSON.stringify(String(path).includes('/api/deriv/pat/session')?{sid:'MOCK-SESSION',primary,accounts:[primary],environment:'demo',limits:{}}:{error:'offline QA'}),{status:String(path).includes('/api/deriv/pat/session')?200:503,headers:{'content-type':'application/json'}});
+  f.d.querySelector('[data-view="automation"]').click();f.d.getElementById('derivToken').value='MOCK-DERIV-SECRET';f.d.getElementById('derivApp').value='MOCK-APP';
+  const button=f.d.querySelector('.conn-btn[data-conn="deriv"]');button.click();for(let n=0;n<80&&button.disabled;n++)await f.flush();
+  assert.equal(button.textContent,'Disconnect');assert.match(f.d.getElementById('derivStatus').textContent,/••••5678/);assert.doesNotMatch(f.d.getElementById('derivStatus').textContent,/UNKNOWN|CR12345678/);
+  assert.doesNotMatch(JSON.stringify({...f.w.localStorage}),/MOCK-DERIV-SECRET/);
+  button.click();await f.flush();assert.equal(button.textContent,'Connect Deriv');assert.match(f.d.getElementById('derivStatus').textContent,/not authenticated/);assert.deepEqual(forbidden(f.frames),[]);assert.deepEqual(f.errors,[]);
+ }finally{f.close();}
+});

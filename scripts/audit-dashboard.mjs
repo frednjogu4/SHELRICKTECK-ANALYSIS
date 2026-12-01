@@ -7,7 +7,8 @@ import {join} from 'node:path';
 import {createApp,configFromEnv} from '../server/app.js';
 import {createStore} from '../server/lib/store.js';
 mkdirSync('.arena',{recursive:true});
-mkdirSync('docs/verification/module-repair',{recursive:true});
+const evidenceDir=process.env.AUDIT_EVIDENCE_DIR||'docs/verification/module-repair';
+mkdirSync(evidenceDir,{recursive:true});
 const tmp=mkdtempSync(join(tmpdir(),'aurum-visual-'));
 const app=createApp({store:createStore(join(tmp,'store.json')),config:configFromEnv({}),feed:{symbols:{},fetchCandles:async()=>{throw new Error('Offline QA: no provider access');}}});
 app.get('*',(req,res)=>{const path=req.path==='/build.json'?'dist/build.json':'dist/index.html';res.type(path.endsWith('.json')?'json':'html').send(readFileSync(path));});
@@ -62,11 +63,11 @@ try{
   assert.equal(await evaluate(`document.querySelector('#sniperExecToggle')?.checked`),false,'Disconnected click must not arm');
   assert.equal(await evaluate(`document.querySelector('#sniperExecToggle')?.disabled`),true,'Automation must remain disabled');
   assert.equal(bridgeRequests.length,preparationBefore,'Arming without a broker must not send bridge commands');
-  if(width===1440){const shot=await send('Page.captureScreenshot',{format:'png'},session);writeFileSync('docs/verification/module-repair/after-broker.png',Buffer.from(shot.data,'base64'));}
+  if(width===1440){const shot=await send('Page.captureScreenshot',{format:'png'},session);writeFileSync(evidenceDir+'/responsive-broker.png',Buffer.from(shot.data,'base64'));}
   await evaluate(`document.querySelector('#sniperOpenMonitoringBtn')?.click()`);
   assert.equal(await evaluate(`document.querySelector('.view.active')?.id`),'view-sniper');
   assert.equal(await evaluate(`document.querySelector('#sniperMonitorToggle')?.textContent`),'Start monitoring');
-  if(width===1440){const shot=await send('Page.captureScreenshot',{format:'png'},session);writeFileSync('docs/verification/module-repair/after-sniper.png',Buffer.from(shot.data,'base64'));}
+  if(width===1440){const shot=await send('Page.captureScreenshot',{format:'png'},session);writeFileSync(evidenceDir+'/responsive-sniper.png',Buffer.from(shot.data,'base64'));}
   sniperPreparationResults.push(preparation);
  }
  assert.equal(errors.length,0,errors.join('\n'));

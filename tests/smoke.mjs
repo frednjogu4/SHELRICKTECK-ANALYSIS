@@ -939,7 +939,7 @@ async function run() {
     const brB = readFileSync(join(root, 'src', 'bridge.js'), 'utf8');
     check('20j: bridge serves POST /bridge on BOTH ports with the same gates', pyB.includes('_http_bridge_command') && (pyB.match(/\/bridge/g) || []).length >= 3 && pyB.includes('login required first'));
     check('20j: client rides HTTP automatically when the websocket is intercepted', brB.includes('httpFrame') && brB.includes('httpHealthProbe') && brB.includes('transport'));
-    check('20j: doctor checks the HTTP transport and names the interceptor cause', brB.includes('Bridge commands over HTTP') && brB.includes('intercepting websockets'));
+    check('20j: doctor checks HTTP independently without inventing an interceptor cause', brB.includes('Bridge commands over HTTP') && brB.includes('does not verify socket authentication') && !brB.includes('antivirus is intercepting websockets'));
     check('20j: connectMt5 passes the proven transport through', srcMain2.includes('transport:health.transport'));
   }
 

@@ -61,3 +61,28 @@ test('health requires pong and does not call an arbitrary service reply a runnin
   assert.ok(sent.length>0);assert.ok(sent.every(m=>m.type==='ping'&&m.password===undefined&&m.token===undefined));
  }finally{Object.assign(globalThis,original);}
 });
+
+test('retry connection doctor rejects unrelated protocol and never infers a network cause',async()=>{
+ const original={WebSocket:globalThis.WebSocket,fetch:globalThis.fetch};const sent=[];
+ try{
+  let valid=false,invalidAuth=false;
+  globalThis.WebSocket=class{
+   constructor(){queueMicrotask(()=>this.onopen?.());}
+   send(raw){const m=JSON.parse(raw);sent.push(m);queueMicrotask(()=>this.onmessage?.({data:JSON.stringify({id:m.id,type:valid?(m.type==='ping'?'pong':invalidAuth?'unrelated_protocol':'auth_ok'):'unrelated_protocol'})}));}close(){}
+  };
+  globalThis.fetch=async()=>({ok:true,status:200,text:async()=>'HTTP service',json:async()=>({type:'unrelated_protocol'})});
+  const bridge=await import('../../src/bridge.js?retry-doctor');
+  let steps=await bridge.diagnoseBridge('ws://127.0.0.1:8788','MOCK-TOKEN-ONLY',null);
+  assert.equal(steps.find(x=>x.name==='Trading socket').ok,false);assert.notEqual(steps.find(x=>x.name==='Bridge token').ok,true);
+  valid=true;steps=await bridge.diagnoseBridge('ws://127.0.0.1:8788','MOCK-TOKEN-ONLY',null);
+  assert.equal(steps.find(x=>x.name==='Trading socket').ok,true);assert.equal(steps.find(x=>x.name==='Bridge token').ok,true);assert.equal(steps.find(x=>x.name==='MT5 login').ok,null);
+  invalidAuth=true;steps=await bridge.diagnoseBridge('ws://127.0.0.1:8788','MOCK-TOKEN-ONLY',null);
+  assert.equal(steps.find(x=>x.name==='Bridge token').ok,false);
+  assert.ok(sent.every(m=>['ping','auth'].includes(m.type)));assert.doesNotMatch(JSON.stringify(steps),/MOCK-TOKEN-ONLY|antivirus is intercepting|must be running|Nothing else is broken/);
+ }finally{Object.assign(globalThis,original);}
+});
+test('retry errors render bounded redacted message only, not diagnostic payloads',async()=>{
+ const {safeBrokerError}=await import('../../src/moduleevidence.js');
+ const text=safeBrokerError({message:'Account 12345678 failed token=SUPERSECRET password="two words" XLOCALX',diagnostics:{password:'DO_NOT_RENDER'}},{secrets:['XLOCALX']});
+ assert.match(text,/••••5678/);assert.doesNotMatch(text,/SUPERSECRET|two words|XLOCALX|12345678|DO_NOT_RENDER/);assert.ok(safeBrokerError({message:'x'.repeat(1000)}).length<=400);
+});
