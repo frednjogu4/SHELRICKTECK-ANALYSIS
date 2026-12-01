@@ -52,7 +52,7 @@ test('authentication budgets cover attach plus login without replaying credentia
   const loginWait=pythonNumber('_MT5_LOGIN_TIMEOUT_MS');
   const responseWait=Number(bridgeJs.match(/MT5_AUTH_RESPONSE_MS = (\d+)/)[1]);
   assert.ok(responseWait > attachWait+loginWait);
-  assert.match(bridgeJs, /msg.type === 'login' \? MT5_AUTH_RESPONSE_MS : 8000/);
+  assert.match(bridgeJs, /msg.type === 'login' \? MT5_AUTH_RESPONSE_MS : msg.type\?\.startsWith\('sniper_'\) \? 30000 : 8000/);
   assert.match(bridgeJs, /!usedHttp && !loginSent && !error.bridgeResponse/);
   assert.match(bridgeJs, /loginSent = true;[\s\S]*?type:'login'/);
   assert.equal(pythonNumber('_START_ATTACH_WAIT_MS'),60000);
