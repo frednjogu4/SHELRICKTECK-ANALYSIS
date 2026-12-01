@@ -144,7 +144,7 @@ window.fetch = function(url, opts){
   if (u.includes('/api/deriv/fill')) return json({ ok: true, dayPnl: 0, opens: 1 });
   if (u.includes('/api/deriv/close')) return json({ ok: true, approved: true, contract_id: JSON.parse(opts.body).contract_id });
   if (u.includes('/api/deriv/pat/session')) {
-    return json({ ok: true, sid: 'a'.repeat(48), accounts: [{ account_id: 'VRW12345', account_type: 'demo', currency: 'USD', balance: 9500 }], primary: { account_id: 'VRW12345', account_type: 'demo', currency: 'USD', balance: 9500 }, environment: 'demo', limits: { maxStakeUsd: 50, maxOpenTrades: 5, dailyLossLimitUsd: 25 } });
+    return json({ ok: true, verifiedAt:Date.now(),expiresAt:Date.now()+1800000,sid: 'a'.repeat(48), accounts: [{ account_id: 'VRW12345', account_type: 'demo', currency: 'USD', balance: 9500 }], primary: { account_id: 'VRW12345', account_type: 'demo', currency: 'USD', balance: 9500 }, environment: 'demo', limits: { maxStakeUsd: 50, maxOpenTrades: 5, dailyLossLimitUsd: 25 } });
   }
   if (u.includes('/api/deriv/pat/proposal')) {
     return json({ ok: true, ticket: { id: 'TICKET_1', symbol: 'EUR/USD', side: (JSON.parse(opts.body).side || 'BUY'), amount: JSON.parse(opts.body).amount, duration: 5, duration_unit: 'm' }, quote: { payout: 190, stake: JSON.parse(opts.body).amount, currency: 'USD' } });
@@ -464,7 +464,7 @@ async function run() {
 
   /* 15 — automation with broker: deriv shows connected, arm allowed */
   click(doc.querySelector('.nav-item[data-view="automation"]'));
-  check('deriv connected', $('#derivStatus').classList.contains('on'));
+  check('browser-only Classic auth does not impersonate backend verification', !$('#derivStatus').classList.contains('on'));
   check('conn persisted', (store.k('connections') || {}).deriv === true);
   click(doc.querySelectorAll('.bot-arm')[2]);
   await sleep(60);
@@ -579,7 +579,7 @@ async function run() {
   const srcMain2 = readFileSync(join(root, 'src', 'main.js'), 'utf8');
   const srcMt5Conn = readFileSync(join(root, 'src', 'mt5connection.js'), 'utf8');
   check('boot restore uses PAT path with stored App ID', srcMain2.includes('patStore.getAppId') && srcMain2.includes('patConnect(appId,pat)'));
-  check('silent PAT session heal on server restart', srcMain2.includes('async function patHeal') && srcMain2.includes('patCall('));
+  check('PAT session loss cannot silently replay credentials or requests', !srcMain2.includes('async function patHeal') && srcMain2.includes('async function patCall') && srcMain2.includes('throw error'));
   const srcSrv = readFileSync(join(root, 'server', 'server.js'), 'utf8');
   check('server keeps alive on stray async errors', srcSrv.includes('unhandledRejection') && srcSrv.includes('uncaughtException'));
   const srcFeed = readFileSync(join(root, 'server', 'lib', 'derivfeed.js'), 'utf8');
@@ -588,7 +588,7 @@ async function run() {
   check('ticket auto-fills SL/TP from live analysis', srcMain2.includes('async function autofillLevels') && srcMain2.includes('autofillLevels(sym)'));
   check('levels note element in ticket', doc.querySelectorAll('#levelsNote').length === 1);
   check('stale-tab reload banner wired', srcMain2.includes('buildBanner') && srcMain2.includes('aurum_build'));
-  check('dialog offers Reconnect & retry on session errors', srcMain2.includes('Reconnect &amp; retry'));
+  check('session errors open explicit connection rather than replaying orders', srcMain2.includes('Open broker connection') && !srcMain2.includes('await patHeal()'));
   check('buy deducts instantly via balance_after', srcMain2.includes('balance_after') && srcMain2.includes('authoritative deduction'));
   check('settlement watcher books wins/losses + resyncs balance', srcMain2.includes('syncDerivContracts') && srcMain2.includes("result:profit>=0?'won':'lost'"));
   check('confirm uses a FRESH quote at press time (final-quote note)', srcMain2.includes('FINAL quote is fetched the instant you press Confirm'));
@@ -600,11 +600,11 @@ async function run() {
   check('Sniper candidate stays analysis-only by default unless per-account execution is explicitly armed', srcMain2.includes('Sniper execution is OFF (monitoring only)') && srcMain2.includes('if(typeof isSniperExecutionArmedNow===\'function\'&&isSniperExecutionArmedNow())'));
   check('binaries valued by Deriv (not marked to spot)', srcMain2.includes('isBinaryPos') && srcMain2.includes('liveProfit'));
   check('non-resellable binaries explained (InvalidToSell handled)', srcMain2.includes('InvalidToSell') && srcMain2.includes('runs to expiry')===false ? srcMain2.includes('resale allowed') : true);
-  check('Deriv PAT is sessionStorage-only (no persistent token backup)', srcMain2.includes("sessionStorage.setItem('aurum_pat'") && !srcMain2.includes("localStorage.setItem('aurum_pat_bk'"));
+  check('Deriv credentials are not stored in browser storage', srcMain2.includes('transientDerivToken') && !srcMain2.includes("sessionStorage.setItem('aurum_pat'") && !srcMain2.includes("localStorage.setItem('aurum_pat_bk'"));
   check('broker secrets clear on sign-out/disconnect', srcMain2.includes('clearMt5Session()') && srcMain2.includes('patStore.forget()') && srcMain2.includes('Signed out'));
   check('Exness refresh requires explicit authentication without password persistence', srcMain2.includes('sessionStorage.removeItem(MT5_SESSION_KEY)') && srcMain2.includes('Reconnect Exness explicitly.') && !srcMain2.includes('connectMt5(m.url||bridge.localBridgeWs()'));
-  check('Deriv session reconnects after refresh', srcMain2.includes('Auto-reconnected from this browser tab') && srcMain2.includes('patConnect(appId,pat)'));
-  check('session activity log + activity login keepalive', srcMain2.includes('sessLog') && srcMain2.includes('aurum_sesslog') && srcMain2.includes('lastActHeal'));
+  check('Deriv refresh requires explicit reconnect', srcMain2.includes('Deriv reconnect required') && !srcMain2.includes('Auto-reconnected from this browser tab'));
+  check('session log without activity-triggered credential replay', srcMain2.includes('sessLog') && srcMain2.includes('aurum_sesslog') && !srcMain2.includes('lastActHeal'));
   check('AI keys: honest no-Gmail walkthrough present', doc.body.innerHTML.includes('no Gmail login exists for APIs'));
   check('per-position profit target (alert + auto-close if resale allowed)', srcMain2.includes('profitTarget') && srcMain2.includes('Profit target reached'));
   check('Close always attempts the real sell + explains locks', srcMain2.includes('closing automatically (resale allowed)') || srcMain2.includes('Deriv locks this contract to expiry'));

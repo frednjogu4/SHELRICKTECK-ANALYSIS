@@ -142,6 +142,9 @@ export function evaluatePositionProfitTarget(pos, config = DEFAULT_SNIPER_CONFIG
     ? customTarget
     : Number(config?.netProfitTargetUsd || 0);
 
+  const currency=pos.currency||config.accountCurrency;
+  if(currency!=='USD')return {eligible:false,posKey,targetUsd,netProfit:null,reason:'Account currency '+(currency||'UNKNOWN')+' has no verified USD conversion. No target closure authorized.'};
+  if(pos.costs_verified!==true)return {eligible:false,posKey,targetUsd,netProfit:null,reason:'Accrued commission, swap and fees are unverified. No target closure authorized.'};
   const grossProfit = Number(pos.profit ?? pos.unrealizedPl ?? 0) || 0;
   const commission = Number(pos.commission || 0) || 0;
   const swap = Number(pos.swap || 0) || 0;

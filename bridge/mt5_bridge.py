@@ -129,7 +129,7 @@ def _account_environment(trade_mode):
     return None
 
 
-_NEED_AUTH = ("order", "preview_order", "close", "positions", "pending_orders", "place_pending", "cancel_pending", "deals_history", "account", "quote", "search", "symbols", "history")
+_NEED_AUTH = ("emergency_stop", "order", "preview_order", "close", "positions", "pending_orders", "place_pending", "cancel_pending", "deals_history", "account", "quote", "search", "symbols", "history")
 _BRIDGE_TOKEN = os.environ.get("AURUM_BRIDGE_TOKEN", "").strip()
 _LOCAL_API_AUTH = os.environ.get("AURUM_LOCAL_API_AUTH", "").strip() == "1"
 _LOCAL_API_TOKEN = (os.environ.get("AURUM_LOCAL_API_TOKEN", "") or _BRIDGE_TOKEN).strip()
@@ -732,9 +732,15 @@ def _locked_identity_error():
     with _LOGIN_LOCK:
         if _LOCKED_LOGIN is None or not _LOCKED_SERVER:
             return "No verified Exness account is bound to this bridge yet; authenticate locally first."
+        try:
+            terminal = mt5.terminal_info()
+        except Exception:
+            terminal = None
+        if terminal is None or getattr(terminal, "connected", None) is not True:
+            return "MT5_TERMINAL_DISCONNECTED: terminal connection is not currently verified; cached account data is not authentication."
         ai = mt5.account_info()
         if ai is None:
-            return "MT5 account identity is unavailable; read-only access is blocked."
+            return "MT5_ACCOUNT_UNAVAILABLE: account identity is unavailable; read-only access is blocked."
         if int(getattr(ai, "login", 0) or 0) != _LOCKED_LOGIN:
             return "The MT5 terminal account changed; restart the bridge and re-authenticate the same account on PC and phone."
         server = str(getattr(ai, "server", "")).strip()
@@ -766,6 +772,12 @@ def handle_account(_msg):
         pending_count = None
     return {
         "type": "account",
+        "authentication": "verified",
+        "terminal_connected": True,
+        "identity_verified": True,
+        "account_masked": _mask_account(ai.login),
+        "server": str(ai.server),
+        "verified_at": int(time.time()),
         "sniper_arming_supported": False,
         "sniper_entry_contract": "guarded-sniper-v1",
         "sniper_news_verification_supported": False,
@@ -792,8 +804,22 @@ def handle_account(_msg):
     }
 
 
+REAL_EXECUTION_DISABLED = True  # Code policy: read-only REAL accounts during investigation.
+
+
+_EMERGENCY_STOP = False
+
+
+def handle_emergency_stop(_msg):
+    global _EMERGENCY_STOP
+    _EMERGENCY_STOP = True
+    return {"type": "emergency_stopped", "execution_enabled": False, "reset": "owner_restart_required"}
+
+
 def _mt5_manual_account_gate(expected_environment=None):
     """Verify account mode, exact identity, currency, terminal and permissions."""
+    if _EMERGENCY_STOP:
+        return None, "EMERGENCY_STOP: bridge execution is latched OFF; no frontend request can clear it."
     if not MT5_MANUAL_ORDER_EXECUTION_ENABLED:
         return None, "Exness manual order execution is turned off in this bridge."
     if expected_environment not in ("demo", "real"):
@@ -816,6 +842,8 @@ def _mt5_manual_account_gate(expected_environment=None):
     actual_environment = "demo" if mode == demo_mode else "real" if mode == real_mode else None
     if actual_environment is None or actual_environment != expected_environment:
         return None, "Selected account mode does not match the currently verified MT5 account; no order was sent. Reconnect and review the account label."
+    if actual_environment == "real" and REAL_EXECUTION_DISABLED:
+        return None, "REAL_EXECUTION_DISABLED: real-account execution is disabled during investigation; read-only verification remains available."
     if str(getattr(account, "currency", "")).upper() != "USD":
         return None, "Manual MT5 order sizing currently requires a USD-denominated account; no order was sent."
     if not bool(getattr(account, "trade_allowed", False)):
@@ -1512,6 +1540,8 @@ def handle_positions(_msg):
         out.append(
             {
                 "ticket": p.ticket, "position_key": str(p.ticket),
+                "currency": str(mt5.account_info().currency),
+                "journal_account_key": _journal_account_key(),
                 "symbol": p.symbol,
                 "side": "BUY" if p.type == mt5.POSITION_TYPE_BUY else "SELL",
                 "volume": p.volume,
@@ -1960,6 +1990,7 @@ def handle_history(msg):
 
 
 HANDLERS = {
+    "emergency_stop": handle_emergency_stop,
     "login": handle_login,
     "diagnostics": handle_diagnostics,
     "preview_order": handle_order_preview,

@@ -21,15 +21,29 @@ export function sniperSignalEvidence(signal,{now=Date.now(),timeframe='ALL'}={})
   if(![e,sl,tp].every(v=>typeof v==='number'&&Number.isFinite(v)&&v>0)||!(signal.signal==='BUY'?sl<e&&tp>e:sl>e&&tp<e))return fail('BLOCKED','Missing, invalid or direction-mismatched entry / SL / TP1.',age);
   return {ok:true,status:'VERIFIED',reason:'Fresh confirmed source analysis; not order authorization.',ageSec:age};
 }
+/** Evidence projection only. Never manufactures a verification timestamp. */
+export function brokerAccountEvidence({broker=null,transport='not_running',snapshotFailed=false,now=Date.now()}={}){
+  const fail=code=>({authenticated:false,code,verifiedAt:null});
+  if(!broker)return fail('BROKER_DISCONNECTED');
+  const a=broker.account||{},mt5=broker.type==='mt5';
+  if(mt5&&transport==='connecting')return fail('AUTHENTICATING');
+  if(mt5&&transport!=='connected')return fail('MT5_TRANSPORT_DISCONNECTED');
+  if(broker.verificationFailed)return fail(broker.failureCode||'BROKER_VERIFICATION_FAILED');
+  if(mt5&&(snapshotFailed||a.terminal_connected!==true||a.identity_verified!==true))return fail('MT5_ACCOUNT_UNVERIFIED');
+  const mode=mt5?a.environment:broker.environment||(a.is_virtual===1||a.is_virtual===true?'demo':a.is_virtual===0?'real':a.account_type);
+  const id=mt5?a.login:a.loginid||a.account_id||broker.accountId;
+  if(!id||!a.currency||!['demo','real'].includes(mode)||mt5&&!a.server)return fail('BROKER_IDENTITY_INCOMPLETE');
+  const at=mt5?(a.verified_at||a.ts)*1000:broker.verifiedAt;
+  if(typeof at!=='number'||!Number.isFinite(at)||at<=0||now<at||now-at>45000)return fail('BROKER_EVIDENCE_EXPIRED');
+  if(!mt5&&broker.expiresAt&&now>=broker.expiresAt)return fail('SESSION_EXPIRED');
+  return {authenticated:true,code:'ACCOUNT_VERIFIED',verifiedAt:at,broker:broker.type,accountMasked:maskBrokerAccount(id),environment:mode,currency:a.currency,server:mt5?a.server:null};
+}
 export function brokerConnectionView({broker=null,transport='not_running',snapshotFailed=false,permissions=null}={}){
-  const mt5=broker?.type==='mt5';
-  const authenticated=mt5&&transport==='connected'&&['demo','real'].includes(broker.account?.environment);
+  const v=brokerAccountEvidence({broker,transport,snapshotFailed});
+  const authenticated=broker?.type==='mt5'&&v.authenticated;
   return {authenticated,transport,
-    mt5Label:transport==='connecting'?'Bridge connecting — MT5 authentication not verified':!authenticated
-      ?'MT5 NOT AUTHENTICATED · transport '+transport
-      :'MT5 authenticated · '+broker.account.environment.toUpperCase()+' · '+maskBrokerAccount(broker.account.login)+(snapshotFailed?' · ACCOUNT DATA UNAVAILABLE':'')+' · permissions assessed independently',
-    derivLabel:broker?.type==='deriv'?'Deriv session · '+maskBrokerAccount(broker.account?.loginid||broker.account?.account_id||broker.accountId)+' · permissions assessed independently':'Deriv not authenticated',
-    permissions};
+    mt5Label:authenticated?'MT5 authenticated · '+v.environment.toUpperCase()+' · '+v.accountMasked+' · '+v.currency+' · '+v.server+' · verified '+new Date(v.verifiedAt).toISOString()+' · permissions assessed independently':'MT5 NOT AUTHENTICATED · '+(broker?.type==='mt5'?v.code:transport),
+    derivLabel:broker?.type==='deriv'?(v.authenticated?'Deriv session · '+v.accountMasked+' · '+v.currency+' · '+v.environment.toUpperCase()+' · verified '+new Date(v.verifiedAt).toISOString()+' · permissions assessed independently':'Deriv not authenticated · '+v.code):'Deriv not authenticated',permissions};
 }
 
 export function safeBrokerDiagnostics(value){

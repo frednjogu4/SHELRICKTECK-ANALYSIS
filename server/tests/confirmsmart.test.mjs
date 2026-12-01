@@ -44,19 +44,19 @@ class SmartMockWS {
     const m = JSON.parse(data);
     setTimeout(() => {
       if (m.contracts_for) {
-        this.handlers.message?.({ toString: () => JSON.stringify({ msg_type: 'contracts_for', contracts_for: { available: [] } }) });
+        this.handlers.message?.({ toString: () => JSON.stringify({ req_id:m.req_id, msg_type: 'contracts_for', contracts_for: { available: [] } }) });
       } else if (m.proposal === 1) {
         const ok = m.duration === 15 && m.duration_unit === 'm';
-        if (!ok) this.handlers.message?.({ toString: () => JSON.stringify({ error: { code: 'TradingDurationNotAllowed', message: 'Trading is not offered for this duration.' }, echo_req: m }) });
-        else this.handlers.message?.({ toString: () => JSON.stringify({ msg_type: 'proposal', proposal: { id: 'PRP-C' + this.conn + '-' + Math.random().toString(36).slice(2, 6), ask_price: 10, payout: 19, currency: 'USD' } }) });
+        if (!ok) this.handlers.message?.({ toString: () => JSON.stringify({ req_id:m.req_id, error: { code: 'TradingDurationNotAllowed', message: 'Trading is not offered for this duration.' }, echo_req: m }) });
+        else this.handlers.message?.({ toString: () => JSON.stringify({ req_id:m.req_id, msg_type: 'proposal', proposal: { id: 'PRP-C' + this.conn + '-' + Math.random().toString(36).slice(2, 6), ask_price: 10, payout: 19, currency: 'USD' } }) });
       } else if (m.buy) {
         this.buys += 1;
         buysByConn[this.conn] = (buysByConn[this.conn] || 0) + 1; /* recorded in the constructor-scoped closure — sees every connection */
         const reject = (this.conn < acceptBuysFromConn) || (rejectFirstBuy && this.buys === 1);
         if (reject) {
-          this.handlers.message?.({ toString: () => JSON.stringify({ error: { code: 'InvalidContractProposal', message: 'Unknown contract proposal' }, echo_req: m }) });
+          this.handlers.message?.({ toString: () => JSON.stringify({ req_id:m.req_id, error: { code: 'InvalidContractProposal', message: 'Unknown contract proposal' }, echo_req: m }) });
         } else {
-          this.handlers.message?.({ toString: () => JSON.stringify({ msg_type: 'buy', buy: { contract_id: 500000 + this.conn, buy_price: 10, payout: 19, currency: 'USD' } }) });
+          this.handlers.message?.({ toString: () => JSON.stringify({ req_id:m.req_id, msg_type: 'buy', buy: { contract_id: 500000 + this.conn, buy_price: 10, payout: 19, currency: 'USD' } }) });
         }
       }
     }, 5);

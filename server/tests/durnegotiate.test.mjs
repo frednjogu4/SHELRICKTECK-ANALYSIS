@@ -45,17 +45,17 @@ class NegotiatingWS {
     setTimeout(() => {
       if (m.contracts_for) {
         /* ambiguous bare-number durations — no units, must NOT be guessed */
-        this.handlers.message?.({ toString: () => JSON.stringify({ msg_type: 'contracts_for', contracts_for: { available: [{ contract_type: 'CALL', min_contract_duration: '5', max_contract_duration: '10' }, { contract_type: 'PUT', min_contract_duration: '5', max_contract_duration: '10' }] } }) });
+        this.handlers.message?.({ toString: () => JSON.stringify({ req_id:m.req_id, msg_type: 'contracts_for', contracts_for: { available: [{ contract_type: 'CALL', min_contract_duration: '5', max_contract_duration: '10' }, { contract_type: 'PUT', min_contract_duration: '5', max_contract_duration: '10' }] } }) });
       } else if (m.proposal === 1) {
         proposals.push(m.duration + m.duration_unit);
         const ok = m.duration === 30 && m.duration_unit === 'm';
         if (!ok) {
-          this.handlers.message?.({ toString: () => JSON.stringify({ error: { code: 'ContractBuyValidationError', message: 'Trading is not offered for this duration.' }, echo_req: m, msg_type: 'error' }) });
+          this.handlers.message?.({ toString: () => JSON.stringify({ req_id:m.req_id, error: { code: 'ContractBuyValidationError', message: 'Trading is not offered for this duration.' }, echo_req: m, msg_type: 'error' }) });
         } else {
-          this.handlers.message?.({ toString: () => JSON.stringify({ msg_type: 'proposal', proposal: { id: 'PRP-30M-simulated', ask_price: 10, payout: 19, currency: 'USD' } }) });
+          this.handlers.message?.({ toString: () => JSON.stringify({ req_id:m.req_id, msg_type: 'proposal', proposal: { id: 'PRP-30M-simulated', ask_price: 10, payout: 19, currency: 'USD' } }) });
         }
       } else if (m.buy) {
-        this.handlers.message?.({ toString: () => JSON.stringify({ msg_type: 'buy', buy: { contract_id: 555777, buy_price: 10, payout: 19, currency: 'USD' } }) });
+        this.handlers.message?.({ toString: () => JSON.stringify({ req_id:m.req_id, msg_type: 'buy', buy: { contract_id: 555777, buy_price: 10, payout: 19, currency: 'USD' } }) });
       }
     }, 5);
   }

@@ -1,0 +1,5 @@
+{"ts":"2026-12-01T12:30:05.861Z","level":"info","scope":"deriv.pat","event":"accounts","count":1,"pat":"[REDACTED]","app_id":"[REDACTED]"}
+PAT session accepted after 24h: true
+nonUSD target treated as USD eligible: true
+emergency reset without configured key: true
+Disconnected terminal + cached account returns: account

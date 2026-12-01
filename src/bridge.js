@@ -31,6 +31,7 @@ const statusCbs = new Set();
 let sock = null;
 let st = 'not_running'; // not_running | connecting | connected | error
 let account = null;
+let lastReplyAt=null;
 let reqSeq = 1;
 const pending = new Map();
 
@@ -182,7 +183,7 @@ export function searchBridge(query) {
   return frame({ type: 'search', query });
 }
 
-export function bridgeStatus() { return { status: st, account }; }
+export function bridgeStatus() { return { status: st, account, lastReplyAt }; }
 export function onBridgeStatus(cb) { statusCbs.add(cb); cb(st, { account }); return () => statusCbs.delete(cb); }
 
 /* ---- 20j: plain-HTTP command transport ----
@@ -214,6 +215,7 @@ function httpFrame(msg) {
     const m = await r.json();
     if(!r.ok)throw responseError({code:m?.error||'HTTP_'+r.status,message:m?.error==='untrusted_host_or_origin'?'Local bridge rejected the request host/origin. Open the local app directly; do not weaken origin checks.':'Local bridge HTTP '+r.status});
     if (m && m.type === 'error') throw responseError(m);
+    if(m?.id===id)lastReplyAt=Date.now();
     return m;
   })();
 }
@@ -320,7 +322,9 @@ export function connectBridge(url, input) {
       if (generation !== connectGeneration) return;
       let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
       if (m && m.id && pending.has(m.id)) {
-        const p = pending.get(m.id); pending.delete(m.id); clearTimeout(p.timer);
+        const p = pending.get(m.id);
+        if(m.type!=='error')lastReplyAt=Date.now();
+        pending.delete(m.id); clearTimeout(p.timer);
         if (m.type === 'error') p.reject(responseError(m)); else p.resolve(m);
       }
     };
@@ -336,6 +340,7 @@ export function connectBridge(url, input) {
 }
 
 export function disconnectBridge(reason) {
+  lastReplyAt=null;
   connectGeneration++;
   pending.forEach((p) => { clearTimeout(p.timer); p.reject(new Error(reason || 'disconnected')); });
   pending.clear();
@@ -348,7 +353,7 @@ export function disconnectBridge(reason) {
 
 function verifiedOrderEnvironment(environment) {
   return MT5_MANUAL_ORDER_EXECUTION_ENABLED
-    && (environment === 'demo' || environment === 'real')
+    && environment === 'demo'
     && account
     && account.environment === environment
     && account.demo === (environment === 'demo');
@@ -509,3 +514,6 @@ export async function diagnoseBridge(url, token, creds) {
 
 /** Read-only: uses the existing authenticated transport; no login or order retry. */
 export function bridgeDiagnostics() { return frame({ type: 'diagnostics' }); }
+
+/** Latches backend execution off. No reset or close request. */
+export function emergencyStopBridge(){return frame({type:'emergency_stop'});}

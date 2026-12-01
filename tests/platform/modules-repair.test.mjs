@@ -58,8 +58,8 @@ test('actual app: programmatic arming/auto-close events cannot enable automation
  }finally{f.close();}
 });
 test('evidence projection: no transport/auth contradiction, source suffix supported, secrets dropped',()=>{
- assert.equal(brokerConnectionView({broker:{type:'mt5',account:{environment:'demo',login:'12345678'}},transport:'error'}).authenticated,false);
- const view=brokerConnectionView({broker:{type:'mt5',account:{environment:'demo',login:'12345678'}},transport:'connected'});assert.match(view.mt5Label,/••••5678/);assert.doesNotMatch(view.mt5Label,/12345678/);
+ assert.equal(brokerConnectionView({broker:{type:'mt5',account:{environment:'demo',login:'12345678',server:'Exness-Mock',currency:'USD',terminal_connected:true,identity_verified:true,ts:Date.now()/1000}},transport:'error'}).authenticated,false);
+ const view=brokerConnectionView({broker:{type:'mt5',account:{environment:'demo',login:'12345678',server:'Exness-Mock',currency:'USD',terminal_connected:true,identity_verified:true,ts:Date.now()/1000}},transport:'connected'});assert.match(view.mt5Label,/••••5678/);assert.doesNotMatch(view.mt5Label,/12345678/);
  assert.equal(sniperSignalEvidence(signal()).ok,true);
  assert.deepEqual(safeBrokerDiagnostics({password:'SECRET',token:'SECRET',apiKey:'SECRET',status:'failed',binding:{bound:true,account_masked:'12345678'}}),{status:'failed',binding:{bound:true,account_masked:'••••5678',requested_account_matches:undefined,requested_server_matches:undefined}});
 });
@@ -107,13 +107,13 @@ test('retry actual app: read-only refresh surfaces actual failure and clears it 
  }finally{f.close();}
 });
 test('retry projection: Deriv PAT schema uses masked verified account ID',()=>{
- const r=brokerConnectionView({broker:{type:'deriv',accountId:'CR12345678',account:{account_id:'CR12345678'}}});
+ const r=brokerConnectionView({broker:{type:'deriv',accountId:'CR12345678',verifiedAt:Date.now(),environment:'demo',account:{account_id:'CR12345678',currency:'USD'}}});
  assert.match(r.derivLabel,/••••5678/);assert.doesNotMatch(r.derivLabel,/UNKNOWN|CR12345678/);
 });
 test('retry actual app: mocked local Deriv PAT card connects/disconnects with masked schema identity',async()=>{
  const f=await bootModuleApp();try{
   const primary={account_id:'CR12345678',account_type:'demo',currency:'USD',balance:1000};
-  f.w.fetch=async(path)=>new Response(JSON.stringify(String(path).includes('/api/deriv/pat/session')?{sid:'MOCK-SESSION',primary,accounts:[primary],environment:'demo',limits:{}}:{error:'offline QA'}),{status:String(path).includes('/api/deriv/pat/session')?200:503,headers:{'content-type':'application/json'}});
+  f.w.fetch=async(path)=>new Response(JSON.stringify(String(path).includes('/api/deriv/pat/session')?{sid:'MOCK-SESSION',verifiedAt:Date.now(),expiresAt:Date.now()+1800000,primary,accounts:[primary],environment:'demo',limits:{}}:{error:'offline QA'}),{status:String(path).includes('/api/deriv/pat/session')?200:503,headers:{'content-type':'application/json'}});
   f.d.querySelector('[data-view="automation"]').click();f.d.getElementById('derivToken').value='MOCK-DERIV-SECRET';f.d.getElementById('derivApp').value='MOCK-APP';
   const button=f.d.querySelector('.conn-btn[data-conn="deriv"]');button.click();for(let n=0;n<80&&button.disabled;n++)await f.flush();
   assert.equal(button.textContent,'Disconnect');assert.match(f.d.getElementById('derivStatus').textContent,/••••5678/);assert.doesNotMatch(f.d.getElementById('derivStatus').textContent,/UNKNOWN|CR12345678/);

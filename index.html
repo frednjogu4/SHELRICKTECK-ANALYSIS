@@ -2157,6 +2157,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
               <button class="btn primary sm" id="sniperEntryCheckBtn" type="button">Check entry readiness (no orders)</button>
               <button class="btn ghost sm" id="sniperOpenMonitoringBtn" type="button">Open read-only signal monitoring</button>
             </div>
+            <div id="sniperWorkflowState" role="status" class="hint">DISCONNECTED · EXECUTION_DISABLED</div>
             <pre id="sniperEntryReadiness" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px">NOT CHECKED — entries and auto-close remain OFF.</pre>
             <div class="tiny">MSN Money: <a id="msnContextLink" href="https://www.msn.com/en-us/money/watchlist?id=a6qja2" target="_blank" rel="noopener noreferrer">Open Dow Jones / watchlist context ↗</a>. External reference only; not an authenticated broker feed, internal signal input or order authorization. Quotes may be delayed or at-close; compare instrument, provider, timeframe and timestamp locally.</div>
           </div>
@@ -2268,6 +2269,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
               <div><h3>Exness / MT5 bridge</h3><div class="sub">Local bridge &middot; run next to MT5</div></div>
             </div>
             <div class="status-line" id="mt5Status"><span class="dot off"></span> Not connected</div>
+            <pre id="brokerVerificationEvidence" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px"></pre>
             <pre id="brokerRefreshStatus" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px"></pre>
             <pre data-mt5-binding-status style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px"></pre>
             <details open><summary>Read-only MT5 permission diagnostics</summary>

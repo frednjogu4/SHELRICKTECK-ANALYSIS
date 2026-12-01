@@ -207,7 +207,7 @@ test('Dynamic Monetary Net-Profit Target ($2, $3, $4, $5, $10, custom) accounts 
 
   // Gross +$3.15, commission -$0.25, swap -$0.05 => Net +$2.85 (< $3.00 target -> keep open!)
   const belowNet = evaluatePositionProfitTarget({
-    posKey: 'mt5:101',
+    currency:'USD',costs_verified:true,posKey: 'mt5:101',
     profit: 3.15,
     commission: -0.25,
     swap: -0.05,
@@ -218,7 +218,7 @@ test('Dynamic Monetary Net-Profit Target ($2, $3, $4, $5, $10, custom) accounts 
 
   // Gross +$3.40, commission -$0.25, swap -$0.05 => Net +$3.10 (>= $3.00 target -> close!)
   const metNet = evaluatePositionProfitTarget({
-    posKey: 'mt5:101',
+    currency:'USD',costs_verified:true,posKey: 'mt5:101',
     profit: 3.40,
     commission: -0.25,
     swap: -0.05,
@@ -229,7 +229,7 @@ test('Dynamic Monetary Net-Profit Target ($2, $3, $4, $5, $10, custom) accounts 
 
   // Per-position custom target override ($5.00)
   const customOverride = evaluatePositionProfitTarget({
-    posKey: 'mt5:999',
+    currency:'USD',costs_verified:true,posKey: 'mt5:999',
     profit: 4.20,
     commission: 0,
     swap: 0,

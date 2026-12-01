@@ -815,10 +815,10 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
     }
     try {
       derivLog('session_attempt', { app_id: maskSecret(appId), pat: maskSecret(pat) });
-      const sess = await patApi.createSession(pat, appId);
+      const sess = await patApi.createSession(pat, appId, req.body?.accountId);
       const u = patUser(req);
       derivLog('session_ok', { app_id: maskSecret(appId), accounts: sess.accounts.length, primary: String(sess.primary.account_id).slice(0, 3) + '…' });
-      res.json({ ok: true, sid: sess.sid, accounts: sess.accounts, primary: sess.primary, environment: sess.environment, limits: derivLimits(), user: u });
+      res.json({ ok: true, sid: sess.sid, verifiedAt:sess.verifiedAt, expiresAt:sess.expiresAt, accounts: sess.accounts, primary: sess.primary, environment: sess.environment, limits: derivLimits(), user: u });
     } catch (e) {
       derivLog('session_fail', { app_id: maskSecret(appId), code: e.code || 'unknown' });
       res.status(e.code === 'bad_pat' ? 401 : 502).json({ error: 'pat_session_failed', detail: e.code==='bad_pat'?'Deriv rejected authentication: Invalid token or missing authorization. Verify the token and scopes locally.':'Broker/provider request failed; details suppressed.' });
@@ -837,7 +837,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
     const out = { ts: new Date().toISOString(), pat: maskSecret(pat), app_id: maskSecret(appId), checks: {} };
     /* 1) REST accounts probe (same request the connect flow makes) */
     try {
-      const sess = await patApi.createSession(pat, appId);
+      const sess = await patApi.createSession(pat, appId, req.body?.accountId);
       out.checks.rest_accounts = { ok: true, accounts: sess.accounts.map((a) => ({ account_id: String(a.account_id).slice(0, 3) + '…', account_type: a.account_type, balance: a.balance, currency: a.currency, status: a.status })) };
       patApi.drop(sess.sid); /* probe session discarded immediately */
     } catch (e) {
@@ -980,14 +980,17 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
     }
   });
 
+  app.post('/api/deriv/pat/disconnect',connectRL,(req,res)=>{patApi.drop(String(req.body?.sid||''));res.set('Cache-Control','no-store').json({ok:true,authentication:'disconnected'});});
+
   /* fresh balances for the account switcher (PAT held server-side; browser has only the sid) */
   app.post('/api/deriv/pat/refresh', connectRL, async (req, res) => {
     const sid = String((req.body || {}).sid || '');
     if (!patApi.has(sid)) return res.status(401).json({ error: 'no_session', detail: 'Reconnect your Deriv PAT session.' });
     try {
-      res.json({ ok: true, accounts: await patApi.listAccounts(sid) });
+      res.set('Cache-Control','no-store').json({ ok: true, ...await patApi.verify(sid) });
     } catch (e) {
-      res.status(502).json({ error: 'pat_refresh_failed', detail: 'Broker/provider request failed; details suppressed.' });
+      const auth=['bad_pat','no_session','insufficient_scope','account_mismatch'].includes(e.code);
+      res.status(auth?401:502).json({error:auth?e.code:'pat_refresh_failed',detail:auth?'Deriv verification rejected; reconnect explicitly. No request was replayed.':'Deriv verification unavailable. Last account evidence is not current.'});
     }
   });
 

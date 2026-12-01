@@ -39,7 +39,7 @@ export function connConfigFromEnv(env = process.env) {
   return {
     appId, token, environment, primaryUrl,
     fallbackUrl: FALLBACK_WS,
-    tradingEnabled: String(env.DERIV_TRADING_ENABLED || 'false').toLowerCase() === 'true',
+    tradingEnabled: environment==='demo' && String(env.DERIV_TRADING_ENABLED || 'false').toLowerCase() === 'true',
     limits: {
       maxStakeUsd: Number(env.DERIV_MAX_STAKE_USD || 50),
       maxOpenTrades: Number(env.DERIV_MAX_OPEN_TRADES || 5),
@@ -61,6 +61,7 @@ export function createDerivConn(env = process.env, opts = {}) {
   let ws = null;
   let state = cfg.configured ? 'idle' : 'not_configured';
   let authorized = false;
+  let verifiedAccount=null,verifiedAt=null;
   let attempt = 0;
   let usingFallback = false;
   let started = false;
@@ -77,6 +78,7 @@ export function createDerivConn(env = process.env, opts = {}) {
 
   const snapshot = () => ({
     state, authorized, environment: cfg.environment,
+    loginid:verifiedAccount?.loginid?('••••'+String(verifiedAccount.loginid).replace(/\D/g,'').slice(-4)):null,currency:verifiedAccount?.currency||null,demo:verifiedAccount?.is_virtual===1,verifiedAt,lastHeartbeat:lastMessageAt,
     endpoint: usingFallback ? cfg.fallbackUrl : cfg.primaryUrl,
     endpointIsFallback: usingFallback,
     appId: cfg.appId ? String(cfg.appId).slice(0, 4) + '…' : null,
@@ -111,7 +113,8 @@ export function createDerivConn(env = process.env, opts = {}) {
     if (stopped || !started) return;
     clearTimers();
     if (ws) { try { ws.removeAllListeners(); ws.close(); } catch { /* noop */ } ws = null; }
-    authorized = false;
+    authorized = false;verifiedAccount=null;verifiedAt=null;
+    failPending('Deriv connection lost; no request replayed.');
     attempt += 1;
     const delay = Math.min(BACKOFF_MAX_MS, backoffBase * 2 ** (attempt - 1));
     const jitter = Math.floor(Math.random() * Math.min(1500, delay * 0.3)); // ≤30% jitter
@@ -137,17 +140,25 @@ export function createDerivConn(env = process.env, opts = {}) {
       const p = pending.get(rid);
       pending.delete(rid);
       clearTimeout(p.timer);
+      if(p.kind==='authorize'&&!msg.error){
+        const a=msg.authorize,mode=a?.is_virtual===1||a?.is_virtual===true?'demo':a?.is_virtual===0||a?.is_virtual===false?'real':null;
+        if(!a?.loginid||!a.currency||mode!==cfg.environment||!Array.isArray(a.scopes)||!a.scopes.includes('read')||(cfg.tradingEnabled&&!a.scopes.includes('trade'))){
+          authorized=false;verifiedAt=null;p.reject(Object.assign(new Error('Classic account mode, identity or scope verification failed.'),{code:'CLASSIC_IDENTITY_OR_SCOPE_INVALID'}));return;
+        }
+      }
       if (msg.error) {
+        authorized=false;verifiedAt=null;
         const friendly = friendlyDerivError(msg.error.code, msg.error.message);
         p.reject(Object.assign(new Error(friendly), { deriv: true, code: msg.error.code }));
       } else {
         p.resolve(msg);
       }
-      if (msg.msg_type === 'authorize') {
+      if (!msg.error && msg.msg_type === 'authorize' && msg.authorize?.loginid && msg.authorize?.currency) {
         authorized = true;
         authError = null;
         attempt = 0;                 // stable connection: reset backoff
-        setState('authorized', { loginid: msg.authorize?.loginid, currency: msg.authorize?.currency });
+        verifiedAccount=msg.authorize;verifiedAt=Date.now();
+        setState('authorized', {identityVerified:true});
       }
     } else if (msg.error && (rid == null)) {
       log.warn('deriv.conn', { event: 'unsolicited_error', code: msg.error.code });
@@ -162,6 +173,7 @@ export function createDerivConn(env = process.env, opts = {}) {
   function startPing() {
     if (pingTimer) clearInterval(pingTimer);
     pingTimer = setInterval(() => {
+      if(lastMessageAt&&Date.now()-lastMessageAt>Math.max(90000,pingMs*3)){scheduleReconnect('heartbeat_expired');return;}
       send({ ping: 1, req_id: 'ping_' + reqSeq++ });
     }, pingMs);
     pingTimer.unref?.();
@@ -191,7 +203,7 @@ export function createDerivConn(env = process.env, opts = {}) {
         const p = expect(authReq.req_id, 'authorize');
         send(authReq);
         p.catch((e) => {
-          authError = String(e.message || e);
+          authError = e.code||'CLASSIC_AUTH_FAILED';
           setState('error', { authError });
           scheduleReconnect('authorize_failed');
         });
@@ -288,6 +300,12 @@ export function createDerivConn(env = process.env, opts = {}) {
   return Object.assign(ee, {
     cfg, start, stop, request, fetchCandles, forget, forgetAll,
     health: snapshot,
+    async verifyAccount(){
+      if(!authorized||!verifiedAccount)throw Object.assign(new Error('Classic authentication required.'),{code:'not_authorized'});
+      const m=await request({balance:1});
+      if(!m.balance||m.balance.loginid!==verifiedAccount.loginid||m.balance.currency!==verifiedAccount.currency){authorized=false;verifiedAt=null;throw Object.assign(new Error('Classic account identity mismatch.'),{code:'account_mismatch'});}
+      verifiedAt=Date.now();return snapshot();
+    },
     get wsOpen() { return Boolean(ws && ws.readyState === WS.OPEN); },
     /* test seam: inject an outbound sender */
     _send: send,

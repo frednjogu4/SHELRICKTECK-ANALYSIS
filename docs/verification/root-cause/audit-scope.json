@@ -1,0 +1,34 @@
+{
+  "filesReviewed": [
+    "src/main.js",
+    "src/bridge.js",
+    "src/derivws.js",
+    "server/app.js",
+    "server/lib/derivpat.js",
+    "server/lib/derivconn.js",
+    "server/lib/localsecurity.js",
+    "bridge/mt5_bridge.py",
+    "cloudflare/worker.js",
+    "render.yaml",
+    "railway.json",
+    "wrangler.jsonc",
+    "supabase/migrations/0001_init.sql",
+    "supabase/migrations/0002_signals.sql",
+    "supabase/migrations/0003_cloud_sync.sql"
+  ],
+  "externalLogout": {
+    "request": "https://my.exness.ke/webtrading/",
+    "observedRedirect": "https://my.exness.ke/accounts/sign-in?redirect=%2Fwebtrading%2F",
+    "authenticatedBrowserAvailable": false,
+    "diagnosis": "Unauthenticated redirect only; not a reproduction of the owner logout"
+  },
+  "deploy": {
+    "wranglerAuthentication": false,
+    "configuredCloudflareSecretNames": [],
+    "workflow": "manual main-only staging workflow; current unmerged branch cannot use it without changing deployment policy"
+  },
+  "database": {
+    "migrationsRun": false,
+    "recordsTouched": false
+  }
+}

@@ -3,14 +3,14 @@ import {JSDOM,VirtualConsole} from 'jsdom';
 import {readFileSync} from 'node:fs';
 let bundle;
 export async function bootModuleApp({hosted=false}={}){
-  bundle||=(await build({stdin:{contents:readFileSync('src/main.js','utf8')+`\nwindow.moduleQA={state,connectMt5,clearMt5AuthView,refreshMt5Snapshot,refreshMt5Permissions,syncSniperUiControls,renderSniperSelectedDetail,paintSniperRuntimeStatus,getActiveBrokerIdentity,bridge,executeSupervisedSniperEntry,runDynamicProfitTargetWatcher,setSymbol:s=>sniperSelectedSymbol=s,setPermissions:p=>mt5PermissionReport=p,setSnapshotFailed:v=>state.mt5SnapshotFailed=v,preparation:()=>sniperEntryPreparation};`,resolveDir:process.cwd()+'/src',sourcefile:'module-test-main.js'},bundle:true,write:false,format:'iife',define:{'import.meta.env':'{}'},logLevel:'silent'})).outputFiles[0].text;
+  bundle||=(await build({stdin:{contents:readFileSync('src/main.js','utf8')+`\nwindow.moduleQA={state,patCall,triggerEmergencyStopAll,connectMt5,clearMt5AuthView,refreshMt5Snapshot,refreshMt5Permissions,syncSniperUiControls,renderSniperSelectedDetail,paintSniperRuntimeStatus,getActiveBrokerIdentity,bridge,executeSupervisedSniperEntry,runDynamicProfitTargetWatcher,setSymbol:s=>sniperSelectedSymbol=s,setPermissions:p=>mt5PermissionReport=p,setSnapshotFailed:v=>state.mt5SnapshotFailed=v,preparation:()=>sniperEntryPreparation};`,resolveDir:process.cwd()+'/src',sourcefile:'module-test-main.js'},bundle:true,write:false,format:'iife',define:{'import.meta.env':'{}'},logLevel:'silent'})).outputFiles[0].text;
   const errors=[],frames=[],held=[],requests=[],now=()=>Date.now()/1000;
   const permissions=()=>({schema:'mt5-permissions-v1',observed_at:now(),freshness:'CURRENT',terminal_connected:true,identity_verified:true,terminal_trade_allowed:true,terminal_tradeapi_disabled:false,account_trade_allowed:true,account_trade_expert:true});
   let responder=m=>{
     if(m.type==='ping')return {type:'pong'};
     if(m.type==='auth')return {type:'auth_ok'};
     if(m.type==='login')return {type:'logged',account:'••••1234',server:'Exness-Mock',environment:'demo',read_only:false,diagnostics:{permissions:permissions()}};
-    if(m.type==='account')return {type:'account',environment:'demo',balance:1000,equity:1000,margin_free:900,daily_realized_pl:0,ts:now(),pending_orders_count:0,open_positions_count:0,entry_quality_policy:'protected-entry-v1',entry_fee_configured:true,journal_account_key:'mock-binding'};
+    if(m.type==='account')return {type:'account',terminal_connected:true,identity_verified:true,server:'Exness-Mock',currency:'USD',verified_at:now(),environment:'demo',balance:1000,equity:1000,margin_free:900,daily_realized_pl:0,ts:now(),pending_orders_count:0,open_positions_count:0,entry_quality_policy:'protected-entry-v1',entry_fee_configured:true,journal_account_key:'mock-binding'};
     if(m.type==='positions'||m.type==='pending_orders')return {type:m.type,list:[],ts:now()};
     if(m.type==='diagnostics')return {type:'diagnostics',diagnostics:{permissions:permissions(),binding:{bound:true,account_masked:'••••1234'}}};
     if(m.type==='quote')return {type:'quotes',server_time_ms:Date.now(),quotes:[{symbol:'EURUSD',requested_symbol:m.symbols[0],bid:1.1,ask:1.1001,time:now(),contract_size:100000,volume_min:0.01,volume_max:100,volume_step:0.01,point:0.00001}]};

@@ -41,25 +41,25 @@ class FlakyBuyWS {
     const m = JSON.parse(data);
     setTimeout(() => {
       if (m.contracts_for) {
-        this.handlers.message?.({ toString: () => JSON.stringify({ msg_type: 'contracts_for', contracts_for: { available: [] } }) });
+        this.handlers.message?.({ toString: () => JSON.stringify({ req_id:m.req_id, msg_type: 'contracts_for', contracts_for: { available: [] } }) });
       } else if (m.proposal === 1) {
         proposals.push(m.duration + m.duration_unit + '@' + m.underlying_symbol);
         const ok = m.underlying_symbol === 'frxEURUSD'
           ? (m.duration === 30 && m.duration_unit === 'm')
           : (m.duration === 1 && m.duration_unit === 'd'); /* GBP/USD: limited lineup — only 1d */
-        if (!ok) this.handlers.message?.({ toString: () => JSON.stringify({ error: { code: 'TradingDurationNotAllowed', message: 'Trading is not offered for this duration.' }, echo_req: m }) });
-        else this.handlers.message?.({ toString: () => JSON.stringify({ msg_type: 'proposal', proposal: { id: 'PRP-' + Math.random().toString(36).slice(2, 10), ask_price: 10, payout: 19, currency: 'USD' } }) });
+        if (!ok) this.handlers.message?.({ toString: () => JSON.stringify({ req_id:m.req_id, error: { code: 'TradingDurationNotAllowed', message: 'Trading is not offered for this duration.' }, echo_req: m }) });
+        else this.handlers.message?.({ toString: () => JSON.stringify({ req_id:m.req_id, msg_type: 'proposal', proposal: { id: 'PRP-' + Math.random().toString(36).slice(2, 10), ask_price: 10, payout: 19, currency: 'USD' } }) });
       } else if (m.buy) {
         buyAttempts++;
         if (buyAttempts === 1) {
           /* id from a recycled connection — the exact user-reported failure */
-          this.handlers.message?.({ toString: () => JSON.stringify({ error: { code: 'InvalidContractProposal', message: 'Unknown contract proposal' }, echo_req: m }) });
+          this.handlers.message?.({ toString: () => JSON.stringify({ req_id:m.req_id, error: { code: 'InvalidContractProposal', message: 'Unknown contract proposal' }, echo_req: m }) });
         } else {
-          this.handlers.message?.({ toString: () => JSON.stringify({ msg_type: 'buy', buy: { contract_id: 555888, buy_price: 10, payout: 19, balance_after: 9990, transaction_id: 77, currency: 'USD' } }) });
+          this.handlers.message?.({ toString: () => JSON.stringify({ req_id:m.req_id, msg_type: 'buy', buy: { contract_id: 555888, buy_price: 10, payout: 19, balance_after: 9990, transaction_id: 77, currency: 'USD' } }) });
         }
       } else if (m.proposal_open_contract === 1) {
         /* mock a settled contract: expired + sold with +9 profit */
-        this.handlers.message?.({ toString: () => JSON.stringify({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: m.contract_id, buy_price: '10', payout: '19', bid_price: '19', profit: '9', is_expired: 1, is_sold: 1, exit_spot: '1.11502', currency: 'USD', longcode: 'settled' } }) });
+        this.handlers.message?.({ toString: () => JSON.stringify({ req_id:m.req_id, msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: m.contract_id, buy_price: '10', payout: '19', bid_price: '19', profit: '9', is_expired: 1, is_sold: 1, exit_spot: '1.11502', currency: 'USD', longcode: 'settled' } }) });
       }
     }, 5);
   }
@@ -113,7 +113,7 @@ test('quote surfaces the limited-lineup note when the jump is huge', async () =>
 /* ---- balance lifecycle (user request: execute + deduct/credit on the selected account) ---- */
 
 test('buy response carries the authoritative balance_after (instant deduction)', async () => {
-  const r = await post('/api/deriv/pat/proposal', { sid, accountId: 'VRW777', symbol: 'EUR/USD', amount: 10, side: 'SELL', duration: 5, duration_unit: 'm' });
+  const r = await post('/api/deriv/pat/proposal', { sid, accountId: 'VRW999', symbol: 'EUR/USD', amount: 10, side: 'SELL', duration: 5, duration_unit: 'm' });
   const { ticket } = await r.json();
   const c = await post('/api/deriv/pat/confirm', { ticket });
   const j = await c.json();
@@ -122,7 +122,7 @@ test('buy response carries the authoritative balance_after (instant deduction)',
 });
 
 test('contract_status reports settlement state (expired+sold+profit)', async () => {
-  const r = await post('/api/deriv/pat/contract_status', { sid, accountId: 'VRW777', contract_id: 555888 });
+  const r = await post('/api/deriv/pat/contract_status', { sid, accountId: 'VRW999', contract_id: 555888 });
   const j = await r.json();
   assert.equal(r.status, 200, JSON.stringify(j));
   assert.equal(j.contract.is_expired, true);
@@ -135,7 +135,7 @@ test('contract_status reports settlement state (expired+sold+profit)', async () 
 
 test('confirm fetches a FRESH proposal and buys only that id (never the displayed one)', async () => {
   const proposalsBefore = proposals.length;
-  const q = await post('/api/deriv/pat/proposal', { sid, accountId: 'VRW777', symbol: 'EUR/USD', amount: 10, side: 'SELL', duration: 5, duration_unit: 'm' });
+  const q = await post('/api/deriv/pat/proposal', { sid, accountId: 'VRW999', symbol: 'EUR/USD', amount: 10, side: 'SELL', duration: 5, duration_unit: 'm' });
   const { ticket } = await q.json();
   const displayedId = ticket.id;
   const before = proposals.length;
@@ -150,7 +150,7 @@ test('confirm fetches a FRESH proposal and buys only that id (never the displaye
 });
 
 test('unsupported symbol → clear human message listing supported symbols', async () => {
-  const r = await post('/api/deriv/pat/proposal', { sid, accountId: 'VRW777', symbol: 'NOPE/USD', amount: 10, side: 'BUY', duration: 15, duration_unit: 'm' });
+  const r = await post('/api/deriv/pat/proposal', { sid, accountId: 'VRW999', symbol: 'NOPE/USD', amount: 10, side: 'BUY', duration: 15, duration_unit: 'm' });
   const j = await r.json();
   assert.equal(r.status, 400);
   assert.equal(j.error, 'unsupported_symbol');
@@ -159,7 +159,7 @@ test('unsupported symbol → clear human message listing supported symbols', asy
 });
 
 test('a ticket quoted long ago still confirms — the old id is never trusted anyway', async () => {
-  const q = await post('/api/deriv/pat/proposal', { sid, accountId: 'VRW777', symbol: 'EUR/USD', amount: 10, side: 'SELL', duration: 5, duration_unit: 'm' });
+  const q = await post('/api/deriv/pat/proposal', { sid, accountId: 'VRW999', symbol: 'EUR/USD', amount: 10, side: 'SELL', duration: 5, duration_unit: 'm' });
   const { ticket } = await q.json();
   const c = await post('/api/deriv/pat/confirm', { ticket });
   assert.equal(c.status, 200, 'confirm re-quotes, so ticket age is irrelevant');

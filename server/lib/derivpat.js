@@ -121,8 +121,8 @@ export function rangesSummary(ranges) {
 export function normalizeAccounts(list) {
   return (Array.isArray(list) ? list : []).map((a) => ({
     account_id: String(a.account_id ?? a.id ?? ''),
-    account_type: String(a.account_type ?? a.type ?? (a.is_virtual === 1 || a.is_virtual === true ? 'demo' : 'real')),
-    currency: a.currency || 'USD',
+    account_type: String(a.account_type ?? a.type ?? (a.is_virtual === 1 || a.is_virtual === true ? 'demo' : a.is_virtual===0 || a.is_virtual===false ? 'real' : 'unknown')),
+    currency: a.currency || null,
     balance: a.balance != null ? Number(a.balance) : null,
     status: a.status || null
   })).filter((a) => a.account_id);
@@ -132,8 +132,17 @@ export function createPatModule(deps = {}) {
   const doFetch = deps.fetchImpl || ((u, o) => fetch(u, o));
   const WS = deps.wsImpl || WebSocket;
 
+  const now = deps.now || Date.now;
+  const sessionTtl = deps.sessionTtlMs || 30 * 60 * 1000;
+  // Ephemeral encrypted storage: restart destroys the key and requires reconnect.
+  const secretKey = crypto.randomBytes(32);
+  const seal = value => {const iv=crypto.randomBytes(12),c=crypto.createCipheriv('aes-256-gcm',secretKey,iv);return {iv,body:Buffer.concat([c.update(String(value),'utf8'),c.final()]),tag:c.getAuthTag()};};
+  const unseal = value => {const d=crypto.createDecipheriv('aes-256-gcm',secretKey,value.iv);d.setAuthTag(value.tag);return Buffer.concat([d.update(value.body),d.final()]).toString('utf8');};
+  function dropSession(sid){sessions.delete(sid);const s=sockets.get(sid);if(s){clearInterval(s.iv);sockets.delete(sid);try{s.ws.close();}catch{}}for(const [k,v] of tickets)if(v.sid===sid)tickets.delete(k);}
+  function requireSession(sid){const s=sessions.get(sid);if(!s||now()>=s.expiresAt){dropSession(sid);throw Object.assign(new Error('Deriv session expired; reconnect explicitly.'),{code:'no_session'});}return s;}
   const sessions = new Map(); // sid -> { pat, appId, createdAt }
   const sockets = new Map();  // sid -> { accountId, ws, url, expiresAt, iv, gen }
+  let requestSeq=0;
   let connGen = 0;            /* bumped on every NEW trading connection — lets confirm() detect recycled proposal ids BEFORE buying */
   const tickets = new Map();  // ticketId -> { sid, quote, createdAt }
   const cfCache = new Map();  // sid|symbol -> { ranges, at } (10 min TTL)
@@ -148,16 +157,16 @@ export function createPatModule(deps = {}) {
   };
 
   async function patRest(sid, path, method = 'GET') {
-    const s = sessions.get(sid);
-    if (!s) throw Object.assign(new Error('Deriv PAT session expired — connect again.'), { code: 'no_session' });
+    const s = requireSession(sid);
     const r = await doFetch(REST + path, {
-      method,
-      headers: { 'Authorization': 'Bearer ' + s.pat, 'Deriv-App-ID': s.appId, 'Content-Type': 'application/json' }
+      method, signal:AbortSignal.timeout(10000),
+      headers: { 'Authorization': 'Bearer ' + unseal(s.secret), 'Deriv-App-ID': s.appId, 'Content-Type': 'application/json' }
     });
     const body = await r.json().catch(() => ({}));
     if (!r.ok) {
       const msg = (body && (body.message || body.detail || body.error)) || ('Deriv REST ' + r.status);
-      throw Object.assign(new Error(String(msg)), { code: r.status === 401 ? 'bad_pat' : 'rest_error' });
+      if(r.status===401||r.status===403)dropSession(sid);
+      throw Object.assign(new Error('Deriv REST request rejected ('+r.status+').'), { code: r.status === 401 ? 'bad_pat' : r.status===403 ? 'insufficient_scope' : 'rest_error' });
     }
     return body;
   }
@@ -176,10 +185,11 @@ export function createPatModule(deps = {}) {
         clearTimeout(t);
         iv = setInterval(() => {
           if (ws.readyState !== 1) return;
+          const current=sockets.get(sid);
+          if(!current||current.ws!==ws||Date.now()>=current.expiresAt||!api.has(sid)){clearInterval(iv);try{ws.close();}catch{}return;}
           try {
             ws.send(JSON.stringify({ ping: 1 }));
-            const cur = sockets.get(sid);
-            if (cur && cur.ws === ws) cur.expiresAt = Date.now() + 90000;
+            // Sending a heartbeat is not proof of receiving one.
           } catch (e) {}
         }, 45000);
         if (iv.unref) iv.unref(); /* never keep the process alive just for pings */
@@ -187,6 +197,7 @@ export function createPatModule(deps = {}) {
         sockets.set(sid, { accountId, ws, url: wsUrl, expiresAt: Date.now() + 90000, iv, gen: connGen });
         resolve(ws);
       });
+      ws.on('message', () => {const cur=sockets.get(sid);if(cur?.ws===ws)cur.expiresAt=Date.now()+90000;});
       ws.on('error', (e) => { clearTimeout(t); reject(new Error('Deriv socket error: ' + String(e.message || e).slice(0, 120))); });
       ws.on('close', () => {
         const cur = sockets.get(sid);
@@ -198,9 +209,10 @@ export function createPatModule(deps = {}) {
 
   function wsCall(ws, payload, key, timeoutMs = 12000) {
     return new Promise((resolve, reject) => {
-      let settled = false;
+      const req_id=++requestSeq;
       const onMsg = (raw) => {
         let m; try { m = JSON.parse(raw.toString()); } catch (e) { return; }
+        if(m.req_id!==req_id)return;
         if (m.error && m.echo_req) {
           cleanup();
           const err = new Error(String(m.error.message || 'Deriv error') + (m.error.code ? ' [' + m.error.code + ']' : ''));
@@ -210,13 +222,16 @@ export function createPatModule(deps = {}) {
         if (m[key] !== undefined && m[key] !== null) { cleanup(); return resolve(m); }
       };
       const t = setTimeout(() => { cleanup(); reject(new Error('Deriv did not answer the ' + key + ' request in time.')); }, timeoutMs);
-      function cleanup() { clearTimeout(t); ws.removeListener('message', onMsg); }
-      ws.on('message', onMsg);
-      ws.send(JSON.stringify(payload));
+      function cleanup() { clearTimeout(t); ws.removeListener('message', onMsg);ws.removeListener('close',onClose);ws.removeListener('error',onClose); }
+      function onClose(){cleanup();reject(Object.assign(new Error('Deriv socket disconnected; request outcome unverified. No replay.'),{code:'socket_disconnected'}));}
+      ws.on('message', onMsg);ws.on('close',onClose);ws.on('error',onClose);
+      try{ws.send(JSON.stringify({...payload,req_id}));}catch{onClose();}
     });
   }
 
   async function otpUrl(sid, accountId) {
+    const bound=requireSession(sid);
+    if(String(accountId)!==bound.accountId)throw Object.assign(new Error('Account change requires explicit reconnection and verification.'),{code:'account_mismatch'});
     const body = await patRest(sid, '/trading/v1/options/accounts/' + encodeURIComponent(accountId) + '/otp', 'POST');
     const url = findWsUrl(body);
     if (!url) throw new Error('Deriv OTP response did not include a WebSocket URL.');
@@ -243,8 +258,8 @@ export function createPatModule(deps = {}) {
 
   const api = {
     /* ---- session ---- */
-    async createSession(pat, appId) {
-      const r = await doFetch(REST + '/trading/v1/options/accounts', {
+    async createSession(pat, appId, requestedAccountId=null) {
+      const r = await doFetch(REST + '/trading/v1/options/accounts', {signal:AbortSignal.timeout(10000),
         headers: { 'Authorization': 'Bearer ' + pat, 'Deriv-App-ID': appId }
       });
       const body = await r.json().catch(() => ({}));
@@ -259,7 +274,7 @@ export function createPatModule(deps = {}) {
         }
         else if (r.status === 403) msg += ' — Deriv refused the request: verify PAT scopes (Trade + Read) and any IP restrictions on your application.';
         auditLog('accounts', { status: r.status, deriv_code: null, pat: mask(pat), app_id: mask(appId) });
-        throw Object.assign(new Error(msg), { code: r.status === 401 ? 'bad_pat' : 'rest_error', status: r.status });
+        throw Object.assign(new Error(msg), { code: r.status === 401 ? 'bad_pat' : r.status===403 ? 'insufficient_scope' : 'rest_error', status: r.status });
       }
       auditLog('accounts', { status: r.status, count: Array.isArray(body?.data) ? body.data.length : null, pat: mask(pat), app_id: mask(appId) });
       /* Official shape (OpenAPI): { data: [OptionsAccount…], meta }.
@@ -275,22 +290,26 @@ export function createPatModule(deps = {}) {
         throw new Error('Authenticated OK, but Deriv returned no Options trading accounts (response keys: ' + keys + '). If your Deriv account has never created an Options account, open app.deriv.com once and create one (a free demo Options account is fine), then reconnect.');
       }
       const demo = norm.find((a) => /demo|virtual/i.test(a.account_type));
-      const primary = demo || norm[0];
+      const primary = requestedAccountId ? norm.find(a=>a.account_id===String(requestedAccountId)) : demo || norm[0];
+      if(!primary)throw Object.assign(new Error('Requested account is not owned by this verified session.'),{code:'account_mismatch'});
+      if(!primary.currency||!['demo','real'].includes(primary.account_type))throw Object.assign(new Error('Broker did not verify account mode/currency.'),{code:'identity_unverified'});
       const sid = crypto.randomBytes(24).toString('hex');
-      sessions.set(sid, { pat: String(pat), appId: String(appId), createdAt: Date.now() });
-      return { sid, accounts: norm, primary, environment: /demo|virtual/i.test(primary.account_type) ? 'demo' : 'real' };
+      sessions.set(sid, { secret:seal(pat), appId:String(appId), accountId:primary.account_id,currency:primary.currency,environment:primary.account_type, createdAt:now(),expiresAt:now()+sessionTtl });
+      return { sid, verifiedAt:now(), expiresAt:now()+sessionTtl, accounts: norm, primary, environment: /demo|virtual/i.test(primary.account_type) ? 'demo' : 'real' };
     },
 
-    has(sid) { return sessions.has(sid); },
+    has(sid) {try{requireSession(sid);return true;}catch{return false;}},
     /* fresh account list (balances) for the switcher — PAT never leaves the server */
     async listAccounts(sid) {
       const body = await patRest(sid, '/trading/v1/options/accounts', 'GET');
       const list = Array.isArray(body?.data) ? body.data : Array.isArray(body?.accounts) ? body.accounts : Array.isArray(body) ? body : [];
       const norm = normalizeAccounts(list);
-      if (!norm.length) throw new Error('Deriv returned no Options accounts for this PAT.');
+      const bound=requireSession(sid);
+      if (!norm.some(a=>a.account_id===bound.accountId)) {dropSession(sid);throw Object.assign(new Error('Bound account unavailable; reconnect explicitly.'),{code:'account_mismatch'});}
       return norm;
     },
-    drop(sid) { sessions.delete(sid); const s = sockets.get(sid); if (s) { try { s.ws.close(); } catch (e) {} sockets.delete(sid); } },
+    async verify(sid){const accounts=await api.listAccounts(sid),s=requireSession(sid),primary=accounts.find(a=>a.account_id===s.accountId);if(primary.currency!==s.currency||primary.account_type!==s.environment){dropSession(sid);throw Object.assign(new Error('Account identity changed; reconnect explicitly.'),{code:'account_mismatch'});}return {accounts,primary,verifiedAt:now(),expiresAt:s.expiresAt,environment:s.environment};},
+    drop(sid) { dropSession(sid); },
 
     /* ---- quote (nothing bought) ----
        Strategy: metadata first (contracts_for clamp), then NEGOTIATE with
@@ -378,6 +397,7 @@ export function createPatModule(deps = {}) {
 
     /* ---- buy at quoted price ---- */
     async confirm(sid, quote, params) {
+      if(requireSession(sid).environment!=='demo')throw Object.assign(new Error('REAL execution disabled; read-only verification only.'),{code:'real_execution_disabled'});
       const s = sockets.get(sid);
       /* proposal ids are PER-CONNECTION (official docs): if the quote came
          from a connection that is no longer current, the buy is guaranteed
@@ -467,6 +487,7 @@ export function createPatModule(deps = {}) {
 
     /* ---- close early at market ---- */
     async close(sid, contractId) {
+      if(requireSession(sid).environment!=='demo')throw Object.assign(new Error('REAL execution disabled; no close sent.'),{code:'real_execution_disabled'});
       const s = sockets.get(sid);
       if (!s || s.ws.readyState !== 1) throw new Error('Deriv trading socket closed — cannot close right now.');
       const m = await wsCall(s.ws, { sell: Number(contractId), price: 0 }, 'sell');

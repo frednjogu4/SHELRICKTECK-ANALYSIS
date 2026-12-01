@@ -1,4 +1,5 @@
-import { sniperSignalEvidence, brokerConnectionView, maskBrokerAccount, safeBrokerDiagnostics, safeBrokerError } from './moduleevidence.js';
+import {sniperWorkflow} from './sniperstate.js';
+import { sniperSignalEvidence, brokerConnectionView, maskBrokerAccount, safeBrokerDiagnostics, safeBrokerError, brokerAccountEvidence } from './moduleevidence.js';
 import { localFetch, setLocalSessionReady } from './localfetch.js';
 /* ================================================================
  * AURUM Workspace — application entry
@@ -290,21 +291,10 @@ const escHtml = (x) => String(x == null ? '' : x).replace(/[<>&"]/g, (c) => ({'<
 
 /* Broker secrets are session-only: they survive page refreshes in this tab,
    but never go to localStorage/server disk. Logout/disconnect clears them. */
-const patStore={
-  remembered(){ return true; },
-  setRemember(_on){},
-  forget(){
-    try{ sessionStorage.removeItem('aurum_pat'); sessionStorage.removeItem('aurum_appid'); }catch(e){}
-    /* Remove any legacy persistent remember-me copies from earlier builds. */
-    try{ localStorage.removeItem('aurum_pat_bk'); localStorage.removeItem('aurum_appid_bk'); localStorage.removeItem('aurum_remember'); }catch(e){}
-  },
-  get(){ try{ return sessionStorage.getItem('aurum_pat')||''; }catch(e){ return ''; } },
-  set(v){ try{ v?sessionStorage.setItem('aurum_pat',v):sessionStorage.removeItem('aurum_pat'); }catch(e){} },
-  getAppId(){ try{ return sessionStorage.getItem('aurum_appid')||''; }catch(e){ return ''; } },
-  setAppId(v){ try{ v?sessionStorage.setItem('aurum_appid',v):sessionStorage.removeItem('aurum_appid'); }catch(e){} }
-};
-/* Delete legacy persistent backups without disturbing this tab's active session. */
-try{ localStorage.removeItem('aurum_pat_bk'); localStorage.removeItem('aurum_appid_bk'); localStorage.removeItem('aurum_remember'); }catch(e){}
+// Classic credentials are tab-memory only. PAT sessions keep ciphertext on the local server.
+let transientDerivToken='',transientDerivApp='';
+const patStore={remembered:()=>false,setRemember(){},get:()=>transientDerivToken,set:v=>transientDerivToken=String(v||''),getAppId:()=>transientDerivApp,setAppId:v=>transientDerivApp=String(v||''),forget(){transientDerivToken='';transientDerivApp='';}};
+try{for(const key of ['aurum_pat','aurum_appid'])sessionStorage.removeItem(key);for(const key of ['aurum_pat_bk','aurum_appid_bk','aurum_remember'])localStorage.removeItem(key);}catch{}
 const MT5_SESSION_KEY='aurum_mt5_session';
 /* MT5 passwords must not survive refresh in browser storage. Purge legacy
    plaintext snapshots; credentials live only in the current form/request. */
@@ -610,18 +600,19 @@ async function patConnect(appId,pat){
 }
 async function patAfterConnect(sess,appId,pat){
   patStore.set(pat);
-  state.broker={type:'deriv',mode:'pat_server',sid:sess.sid,accountId:sess.primary.account_id,appId,account:sess.primary,accounts:sess.accounts,limits:sess.limits,environment:sess.environment};
+  state.broker={type:'deriv',mode:'pat_server',sid:sess.sid,verifiedAt:sess.verifiedAt,expiresAt:sess.expiresAt,accountId:sess.primary.account_id,appId,account:sess.primary,accounts:sess.accounts,limits:sess.limits,environment:sess.environment};
   state.balance=sess.primary.balance!=null?Number(sess.primary.balance):null;
   patStore.setAppId(appId);
-  state.connections.deriv=true; save();
+  state.connections.deriv=true; save();patStore.forget();
+  ['derivToken','derivPat'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
   store.set('session',{name:'Deriv',mode:'deriv',brokerMode:'pat_server'});
   renderPatAccounts();
   sessLog.add('connected','Deriv connected ('+(sess.environment||'')+')');
   showApp('Deriv','deriv');
-  notify('Deriv connected (PAT)','Secure server session · '+sess.environment.toUpperCase()+' · account '+sess.primary.account_id+'.','ok');
+  notify('Deriv connected (PAT)','Secure server session · '+sess.environment.toUpperCase()+' · account '+maskBrokerAccount(sess.primary.account_id)+'.','ok');
 }
 async function patProposal(sess,{symbol,side,amount,duration,duration_unit}){
-  const res=await api('/api/deriv/pat/proposal',{method:'POST',body:{sid:sess.sid,accountId:sess.accountId,symbol,side,amount,duration,duration_unit},headers:{'x-aurum-user':state.user||'local'}});
+  const res=await api('/api/deriv/pat/proposal',{method:'POST',body:{sid:sess.sid,verifiedAt:sess.verifiedAt,expiresAt:sess.expiresAt,accountId:sess.accountId,symbol,side,amount,duration,duration_unit},headers:{'x-aurum-user':state.user||'local'}});
   const j=await res.json().catch(()=>({}));
   if(!res.ok)throw Object.assign(new Error(j.detail||j.error||('Quote failed ('+res.status+')')),{code:j.error});
   return j;
@@ -724,28 +715,26 @@ async function patRefreshAccounts(){
     const res=await api('/api/deriv/pat/refresh',{method:'POST',body:{sid:sess.sid},headers:{'x-aurum-user':state.user||'local'}});
     const j=await res.json().catch(()=>({}));
     if(!res.ok)throw Object.assign(new Error(j.detail||j.error||'Refresh failed'),{code:j.error});
+    if(state.broker!==sess)return [];
+    const bound=(j.accounts||[]).find(a=>a.account_id===sess.accountId);
+    if(!bound)throw Object.assign(new Error('Bound Deriv account unavailable; reconnect explicitly.'),{code:'account_mismatch'});
+    sess.account=bound;sess.verifiedAt=j.verifiedAt;sess.expiresAt=j.expiresAt;sess.verificationFailed=false;
+    connUI();syncSniperUiControls();
     return j.accounts||[];
   };
   return patCall(doCall);
 }
 function switchDerivAccount(accountId){
-  const b=state.broker; if(!b||b.type!=='deriv'||!Array.isArray(b.accounts))return;
-  const acct=b.accounts.find(a=>a.account_id===accountId); if(!acct)return;
-  const wasDemo=b.environment==='demo';
-  b.accountId=acct.account_id; b.account=acct;
-  b.environment=/demo|virtual/i.test(acct.account_type)?'demo':'real';
-  state.balance=acct.balance!=null?Number(acct.balance):null;
-  save(); updateSessionInfo(); renderPortfolio(); renderPatAccounts(); updateTradeHeader();
-  toast('Account switched',(b.environment==='demo'?'DEMO':'REAL')+' account · '+acct.currency+' · balance '+(acct.balance!=null?acct.balance:'—'),'ok');
-  if(wasDemo&&b.environment==='real')notify('Real account selected','Orders now execute on your REAL Deriv account within the server-side limits (max stake, max open trades, daily loss).',{tag:'trade',kind:'err'});
+  if(accountId!==state.broker?.accountId)toast('Reconnect required','Account switching is blocked. Disconnect and explicitly reconnect for verification; no automatic account selection or switch.','warn');
 }
+
 function renderPatAccounts(){
   const b=state.broker;
   document.querySelectorAll('[data-pat-accounts]').forEach(el=>{
     if(!b||b.type!=='deriv'||!Array.isArray(b.accounts)||!b.accounts.length){ el.innerHTML=''; el.style.display='none'; return; }
     el.style.display='block';
     const only=b.accounts.length===1;
-    el.innerHTML='<div class="faint" style="margin-bottom:6px">Trading account — tap to switch (balance + order target update instantly):</div>'
+    el.innerHTML='<div class="faint" style="margin-bottom:6px">Verified session account — other accounts require explicit reconnection:</div>'
       +'<div style="display:flex;gap:6px;flex-wrap:wrap">'+b.accounts.map(a=>{
         const demo=/demo|virtual/i.test(a.account_type);
         const sel=a.account_id===b.accountId;
@@ -761,7 +750,7 @@ function renderPatAccounts(){
       try{
         const accts=await patRefreshAccounts();
         state.broker.accounts=accts;
-        const cur=accts.find(a=>a.account_id===state.broker.accountId)||accts[0];
+        const cur=accts.find(a=>a.account_id===state.broker.accountId);
         if(cur){ state.broker.accountId=cur.account_id; state.broker.account=cur; state.broker.environment=/demo|virtual/i.test(cur.account_type)?'demo':'real'; state.balance=cur.balance!=null?Number(cur.balance):null; }
         save(); renderPatAccounts(); updateSessionInfo(); renderPortfolio();
         toast('Balances updated','Fresh balances fetched from Deriv.','ok');
@@ -785,39 +774,9 @@ function renderSessLog(){
   el.innerHTML=a.length?a.slice(0,10).map((e)=>'<li style="margin:2px 0"><span class="faint tiny">'+new Date(e.t).toLocaleTimeString()+'</span> — '+escHtml(e.text)+'</li>').join(''):'<li class="faint">No session activity yet.</li>';
 }
 
-/* --- silent PAT session heal: server restarts and deploys wipe the
-   in-memory session BY DESIGN (the PAT is never written to disk). If this
-   browser still holds the session PAT + App ID, re-authenticate once and
-   retry the failed action instead of nagging "Reconnect your PAT". --- */
-let patHealInFlight=null;
-async function patHeal(){
-  if(patHealInFlight)return patHealInFlight;
-  patHealInFlight=(async()=>{
-    try{
-      const pat=patStore.get(), appId=(state.broker&&state.broker.appId)||patStore.getAppId();
-      if(!pat||!appId)throw new Error('no_session');
-      const sess=await patConnect(appId,pat);
-      state.broker={type:'deriv',mode:'pat_server',sid:sess.sid,accountId:sess.primary.account_id,appId,account:sess.primary,accounts:sess.accounts,limits:sess.limits,environment:sess.environment};
-      state.balance=sess.primary.balance!=null?Number(sess.primary.balance):null;
-      state.connections.deriv=true; save();
-      renderPatAccounts(); updateSessionInfo();
-      sessLog.add('restored','Session restored automatically (server restarted)');
-      resumeAutoTrade();
-      toast('Session restored','The server restarted — your Deriv session was re-established automatically.','ok');
-      return state.broker;
-    }finally{ setTimeout(()=>{patHealInFlight=null;},0); }
-  })();
-  return patHealInFlight;
-}
-function isNoSessionErr(e){ return /no_session|pat_session_failed|session expired|Reconnect your Deriv PAT/i.test(String((e&&e.message)||e)); }
-async function patCall(fn){
-  try{ return await fn(); }
-  catch(e){
-    if(!isNoSessionErr(e))throw e;
-    await patHeal();
-    return await fn(); /* retry once with the fresh sid */
-  }
-}
+/* A lost/revoked PAT session requires an explicit reconnect, never credential or order replay. */
+function isNoSessionErr(e){return ['no_session','bad_pat','insufficient_scope','account_mismatch','pat_session_failed'].includes(e?.code)||/no_session|session expired|Reconnect your Deriv PAT/i.test(String(e?.message||e));}
+async function patCall(fn){try{return await fn();}catch(error){if(isNoSessionErr(error)&&state.broker?.type==='deriv'){state.broker.verificationFailed=true;state.broker.failureCode=error.code||'no_session';patStore.forget();connUI();syncSniperUiControls();}throw error;}}
 
 /* --- Exness connect (local bridge; honest failure when not running) --- */
 /* ---- 20i: hard stop for the HTTPS-window trap ----
@@ -883,7 +842,7 @@ async function connectMt5(url,login,password,server,token){
   state.balance=account.balance!=null?Number(account.balance):null;
   state.connections.mt5=true; save();
   store.set('session',{name:'Exness',mode:'mt5'});
-  void refreshMt5Snapshot(true);
+  await refreshMt5Snapshot(true);
   return account;
 }
 
@@ -936,7 +895,7 @@ async function refreshMt5Snapshot(showToast=false){
       margin_level:acct.margin_level,profit:acct.profit,daily_realized_pl:acct.daily_realized_pl,
       open_positions_count:acct.open_positions_count,pending_orders_count:acct.pending_orders_count,ts:acct.ts,
       currency:acct.currency||a.currency,leverage:acct.leverage||a.leverage||null,
-      environment:acct.environment||null,demo:acct.environment==='demo'?true:acct.environment==='real'?false:null,tradeMode:acct.trade_mode??a.tradeMode??null
+      environment:acct.environment||null,demo:acct.environment==='demo'?true:acct.environment==='real'?false:null,tradeMode:acct.trade_mode??a.tradeMode??null,server:acct.server||a.server,terminal_connected:acct.terminal_connected,identity_verified:acct.identity_verified,verified_at:acct.verified_at
     });
     state.balance=acct.balance!=null&&Number.isFinite(Number(acct.balance))?Number(acct.balance):null;
     mt5PendingOrdersCache=pendingOrders.list;
@@ -2924,9 +2883,9 @@ async function openTradeModal({mode,I,amt,sl,tp,tp2,px,dur}){
       const g=$('#tmGate'); g.classList.remove('hidden');
       g.innerHTML='<b>'+String(e.code||'Quote failed')+'</b><br>'+String(e.message||e)
         +(/duration/i.test(String(e.message||e))?'<br><span class="faint">Pick a different duration in the order ticket and try again.</span>':'')
-        +(isNoSessionErr(e)?'<br><button class="btn sm" id="tmRetry" style="margin-top:8px">Reconnect &amp; retry</button>':'');
+        +(isNoSessionErr(e)?'<br><button class="btn sm" id="tmRetry" style="margin-top:8px">Open broker connection</button>':'');
       const rb=$('#tmRetry');
-      if(rb)rb.onclick=async()=>{ rb.disabled=true; rb.textContent='Reconnecting…'; tmClose(); try{await patHeal();}catch(_){} placeOrder(); };
+      if(rb)rb.onclick=()=>{tmClose();document.querySelector('[data-view="automation"]')?.click();};
       okBtn.textContent='Quote unavailable';
     }
   }else if(mode==='proxy'){
@@ -3786,8 +3745,18 @@ function renderBots(){
 }
 function connUI(){
   const connection=brokerConnectionView({broker:state.broker,transport:bridge.bridgeStatus().status,snapshotFailed:state.mt5SnapshotFailed});
-  const derivOn=state.broker?.type==='deriv';
+  const derivOn=brokerAccountEvidence({broker:state.broker}).authenticated&&state.broker?.type==='deriv';
   const mt5On=connection.authenticated;
+  const evidence=brokerAccountEvidence({broker:state.broker,transport:bridge.bridgeStatus().status,snapshotFailed:state.mt5SnapshotFailed});
+  const diagnostics=$('#brokerVerificationEvidence');
+  if(diagnostics)diagnostics.textContent=[
+    'Broker: '+(state.broker?.type||'NONE')+' · Account: '+(evidence.accountMasked||'UNKNOWN'),
+    'Mode: '+(evidence.environment?.toUpperCase()||'UNKNOWN')+' · Currency: '+(evidence.currency||'UNKNOWN')+' · Server: '+(evidence.server||'N/A / UNKNOWN'),
+    'Authentication: '+evidence.code+' · Terminal: '+(state.broker?.type==='mt5'?(state.broker.account?.terminal_connected===true?'verified at last account read':'UNVERIFIED'):'N/A'),
+    'Last account verification: '+(evidence.verifiedAt?new Date(evidence.verifiedAt).toISOString():'UNKNOWN / EXPIRED'),
+    'Last bridge response (not account authentication): '+(bridge.bridgeStatus().lastReplyAt?new Date(bridge.bridgeStatus().lastReplyAt).toISOString():'UNKNOWN'),
+    'Automatic entries and auto-close OFF. REAL execution disabled.'
+  ].join('\n');
   [['deriv','#derivStatus',derivOn],['mt5','#mt5Status',mt5On]].forEach(([k,sel,on])=>{
     const el=$(sel); if(!el)return;
     el.classList.toggle('on',on);
@@ -3796,7 +3765,7 @@ function connUI(){
     if(k==='deriv')label=isCloudflareReadonlyMode()?'Hosted Deriv: public market data only; no trading scopes':connection.derivLabel;
     el.innerHTML='<span class="dot '+(on?'live':'off')+'"></span> '+label;
     const btn=$('.conn-btn[data-conn="'+k+'"]');
-    if(btn)btn.textContent=on?'Disconnect':'Connect '+({deriv:'Deriv',mt5:'bridge'}[k]);
+    if(btn)btn.textContent=state.broker?.type===k?'Disconnect':'Connect '+({deriv:'Deriv',mt5:'bridge'}[k]);
   });
 }
 $$('.conn-btn').forEach(btn=>btn.onclick=async()=>{
@@ -3804,6 +3773,7 @@ $$('.conn-btn').forEach(btn=>btn.onclick=async()=>{
   if(k==='live')return;
   if(state.broker&&((k==='deriv'&&state.broker.type==='deriv')||(k==='mt5'&&state.broker.type==='mt5'))){
     if(k==='mt5'){mt5SnapshotEpoch++;bridge.disconnectBridge('user');state.cfdSpec=null;}
+    if(k==='deriv'&&state.broker.sid){try{const r=await api('/api/deriv/pat/disconnect',{method:'POST',body:{sid:state.broker.sid}});if(!r.ok)throw new Error();}catch{toast('Server logout unverified','Browser disconnected; backend session revocation was not acknowledged.','warn');}}
     state.broker=null; state.balance=null; state.mode='live';
     if(k==='mt5')renderSizePlan();
     state.connections[k==='deriv'?'deriv':'mt5']=false; save();
@@ -3823,14 +3793,14 @@ $$('.conn-btn').forEach(btn=>btn.onclick=async()=>{
          held SERVER-SIDE — never in browser code, never on the classic WS. */
       const sess=await patConnect(appId,pat);
       patStore.set(pat);
-      state.broker={type:'deriv',mode:'pat_server',sid:sess.sid,accountId:sess.primary.account_id,appId,account:sess.primary,accounts:sess.accounts,limits:sess.limits,environment:sess.environment};
+      state.broker={type:'deriv',mode:'pat_server',sid:sess.sid,verifiedAt:sess.verifiedAt,expiresAt:sess.expiresAt,accountId:sess.primary.account_id,appId,account:sess.primary,accounts:sess.accounts,limits:sess.limits,environment:sess.environment};
       state.balance=sess.primary.balance!=null?Number(sess.primary.balance):null;
       patStore.setAppId(appId);
-      state.connections.deriv=true; save();
+      state.connections.deriv=true; save();patStore.forget();$('#derivToken').value='';
       renderPatAccounts();
       sessLog.add('connected','Deriv connected ('+(sess.environment||'')+')');
-      toast('Deriv connected (PAT)','Secure server session · '+sess.environment.toUpperCase()+' · account '+sess.primary.account_id+' · balance '+(sess.primary.balance??'—')+'.','ok');
-      notify('Deriv connected','PAT verified server-side (Bearer + Deriv-App-ID) · trading enabled on account '+sess.primary.account_id+'.',{tag:'connect',kind:'ok'});
+      toast('Deriv connected (PAT)','Secure server session · '+sess.environment.toUpperCase()+' · account '+maskBrokerAccount(sess.primary.account_id)+' · balance '+(sess.primary.balance??'—')+'.','ok');
+      notify('Deriv connected','PAT verified server-side · account '+maskBrokerAccount(sess.primary.account_id)+'. Automatic execution OFF; REAL execution disabled.',{tag:'connect',kind:'ok'});
     }else{
       const url=($('#mt5Url').value||'').trim()||bridge.localBridgeWs();
       const login=$('#mt5Login').value.trim(), password=$('#mt5Pass').value;
@@ -6950,7 +6920,7 @@ async function syncDerivContracts(){
     if(state.broker&&state.broker.type==='deriv'&&state.broker.sid){
       patRefreshAccounts().then((accts)=>{
         state.broker.accounts=accts;
-        const cur=accts.find(a=>a.account_id===state.broker.accountId)||accts[0];
+        const cur=accts.find(a=>a.account_id===state.broker.accountId);
         if(cur&&cur.balance!=null){ state.balance=Number(cur.balance); save(); updateKpis(); renderPortfolio(); renderPatAccounts(); updateSessionInfo(); }
       }).catch(()=>{});
     }
@@ -6968,22 +6938,7 @@ scheduleDerivSync();
 renderAuthDaily(); renderOvDaily(); refreshBestPick();
 setInterval(()=>{ try{ refreshBestPick(); }catch(e){} },BEST_PICK_EVERY_MS);
 
-/* --- activity login: any real use of the app (click/key) quietly restores
-   the Deriv session from this computer's remembered token if the server
-   dropped it (restart/deploy) — you notice nothing while you work. --- */
-let lastActHeal=0;
-['click','keydown'].forEach((ev)=>document.addEventListener(ev,()=>{
-  if(Date.now()-lastActHeal<60000)return;
-  lastActHeal=Date.now();
-  try{
-    if(state.broker&&state.broker.type==='deriv')return;            /* healthy */
-    const sess=store.get('session',null);
-    if(!sess||sess.mode!=='deriv')return;                            /* not a deriv session */
-    if(!patStore.get())return;                                       /* nothing remembered */
-    patHeal().catch(()=>{});
-  }catch(e){}
-},{passive:true}));
-
+/* Session loss never causes activity-driven credential or request replay. */
 /* --- stale-tab guard: every deploy restarts the server and mints a new
    boot id. If the running page sees a different id, it was loaded before
    the latest deploy — show a Reload banner (this is how old UI survived
@@ -7065,30 +7020,8 @@ applyTheme();
   const s=store.get('session',null);
   if(!s)return;
   if(s.mode==='deriv'){
-    const pat=patStore.get(), appId=patStore.getAppId();
-    if(!pat||!appId){ store.del('session'); return; }
-    const restore=async()=>{
-      try{
-        if(s.brokerMode==='pat_browser'||s.brokerMode==='cloud_readonly'||await isCloudflareHostedApp()){
-          await connectDeriv(appId,pat);
-        }else{
-          const sess=await patConnect(appId,pat);
-          state.broker={type:'deriv',mode:'pat_server',sid:sess.sid,accountId:sess.primary.account_id,appId,account:sess.primary,accounts:sess.accounts,limits:sess.limits,environment:sess.environment};
-          state.balance=sess.primary.balance!=null?Number(sess.primary.balance):null;
-          state.connections.deriv=true; save(); renderPatAccounts();
-        }
-        sessLog.add('restored','Auto-reconnected from this browser tab');
-        resumeAutoTrade();
-        showApp(s.name||'Deriv','deriv');
-      }catch(e){
-        store.del('session');
-        sessLog.add('expired','Deriv session could not be restored — reconnect needed');
-        showApp('Live','live');
-        toast('Deriv reconnect needed',String(e.message||'The saved PAT session could not be restored. Reconnect from the Connect screen.'),'err');
-      }
-    };
-    void restore();
-    return;
+    store.del('session');patStore.forget();showApp('Live','live');
+    toast('Deriv reconnect required','Credentials are not restored after refresh. Authenticate explicitly; no request was replayed.','warn');return;
   }
   if(s.mode==='mt5'){
     const restoreMt5=async()=>{
@@ -7458,18 +7391,19 @@ function saveSniperExecConfig() {
 }
 
 function getActiveBrokerIdentity() {
+  const evidence=brokerAccountEvidence({broker:state.broker,transport:bridge.bridgeStatus().status,snapshotFailed:state.mt5SnapshotFailed});
   if (state.broker?.type === 'mt5' && state.broker.account) {
     const acct = state.broker.account;
     const env = acct.environment === 'demo' ? 'demo' : acct.environment === 'real' ? 'real' : null;
     if (!env) return { connected: false, broker: null, accountId: null, environment: null, authKey: null };
     const id = maskBrokerAccount(acct.login || readMt5Identity()?.login);
     return {
-      connected: bridge.bridgeStatus().status==='connected',
+      connected: evidence.authenticated,verification:evidence,
       broker: 'mt5',
       brokerLabel: 'EXNESS MT5',
       accountId: id,
       environment: env,
-      currency: acct.currency || 'USD',
+      currency: acct.currency || null,
       balance: Number(acct.balance),
       equity: Number(acct.equity),
       freeMargin: Number(acct.margin_free),
@@ -7480,25 +7414,25 @@ function getActiveBrokerIdentity() {
     };
   }
   const dh = state.derivHealth;
-  const proxyReady = !!(dh && dh.authorized && dh.tradingEnabled);
+  const proxyReady = !!(dh && dh.authorized && dh.verifiedAt && Date.now()-dh.verifiedAt>=0 && Date.now()-dh.verifiedAt<=45000 && dh.currency && dh.loginid);
   if (state.broker?.type === 'deriv' && state.broker.mode !== 'cloud_readonly') {
     const acct = state.broker.account || {};
     const isDemo = !!(acct.is_virtual || /^VR/i.test(acct.loginid || '') || /demo|virtual/i.test(acct.account_type || ''));
     const env = isDemo ? 'demo' : 'real';
     const id = maskBrokerAccount(acct.loginid || acct.account_id);
     return {
-      connected: true,
+      connected: evidence.authenticated,verification:evidence,
       broker: 'deriv',
       brokerLabel: 'DERIV',
       accountId: id,
       environment: env,
-      currency: acct.currency || 'USD',
+      currency: acct.currency || null,
       balance: Number.isFinite(Number(state.balance)) ? Number(state.balance) : Number(acct.balance),
       equity: Number.isFinite(Number(state.balance)) ? Number(state.balance) : Number(acct.balance),
       freeMargin: Number.isFinite(Number(state.balance)) ? Number(state.balance) : null,
       marginLevel: null,
       dailyRealizedPl: typeof todayRealizedPl === 'function' ? todayRealizedPl() : null,
-      syncTsSec: Math.floor(Date.now() / 1000),
+      syncTsSec: (state.broker?.verifiedAt||0)/1000,
       authKey: buildAccountAuthKey('deriv', id, env),
     };
   }
@@ -7517,7 +7451,7 @@ function getActiveBrokerIdentity() {
       freeMargin: Number.isFinite(Number(dh.balance)) ? Number(dh.balance) : null,
       marginLevel: null,
       dailyRealizedPl: typeof todayRealizedPl === 'function' ? todayRealizedPl() : null,
-      syncTsSec: Math.floor(Date.now() / 1000),
+      syncTsSec: (dh.verifiedAt||0)/1000,
       authKey: buildAccountAuthKey('deriv', id, env),
     };
   }
@@ -8202,6 +8136,11 @@ function paintSniperSizingHelp() {
   if(hint)hint.textContent=sniperSizingGuidance(mode, usd?.value || sniperExecConfig.fixedUsd, lots?.value || sniperExecConfig.fixedLots);
 }
 
+function paintSniperWorkflow(){
+  const workflow=sniperWorkflow({emergency:sniperExecConfig.emergencyHalted,evidence:brokerAccountEvidence({broker:state.broker,transport:bridge.bridgeStatus().status,snapshotFailed:state.mt5SnapshotFailed}),scanning:!!atTimer,setup:sniperSignalEvidence(state.mktScan[sniperSelectedSymbol]).ok,reviewRequested:!!sniperEntryPreparation});
+  const workflowNode=$('#sniperWorkflowState');if(workflowNode)workflowNode.textContent=workflow.state+' · '+workflow.executionState+' · '+workflow.reason;
+}
+
 function syncSniperUiControls() {
   const armed = isSniperExecutionArmedNow();
   const ident = getActiveBrokerIdentity();
@@ -8209,7 +8148,7 @@ function syncSniperUiControls() {
   if ($('#autoProfitCloseChk')) $('#autoProfitCloseChk').checked = Boolean(sniperExecConfig.autoProfitCloseEnabled);
   if ($('#sniperNetTargetPrimary')) $('#sniperNetTargetPrimary').checked = false;
   const ptStatus=$('#profitTargetStatus');
-  if(ptStatus)ptStatus.textContent=sniperExecConfig.autoProfitCloseEnabled ? 'Auto-close ON · checks fresh MT5 net P&L about every 2s while this app stays running. SL/TP can close first; fills may differ from target.' : 'Auto-close OFF · setting a target alone does not authorize closing.';
+  if(ptStatus)ptStatus.textContent=sniperExecConfig.autoProfitCloseEnabled ? 'Auto-close ON · checks fresh MT5 net P&L about every 2s while this app stays running. SL/TP can close first; fills may differ from target.' : 'Auto-close OFF · targets are USD per position. Non-USD conversion and unknown accrued fees block comparison. Realized history is not open-position profit. Setting a target never authorizes closure.';
   if ($('#netProfitTargetInput')) $('#netProfitTargetInput').value = Number(sniperExecConfig.netProfitTargetUsd).toFixed(2);
   $$('#profitPresetRow .profit-preset-btn').forEach((b) => {
     b.classList.toggle('active', Math.abs(Number(b.dataset.profitPreset) - Number(sniperExecConfig.netProfitTargetUsd)) < 1e-6);
@@ -8233,6 +8172,7 @@ function syncSniperUiControls() {
   if ($('#sniperNewsPreMin')) $('#sniperNewsPreMin').value = sniperExecConfig.newsWindowBeforeMin;
   if ($('#sniperNewsPostMin')) $('#sniperNewsPostMin').value = sniperExecConfig.newsWindowAfterMin;
 
+  paintSniperWorkflow();
   const authBadge = $('#sniperAuthBadge');
   const supBanner = $('#sniperLiveVerdict');
   const supBadge = $('#sniperSupBadge');
@@ -8253,7 +8193,7 @@ function syncSniperUiControls() {
     if (supBadge) { supBadge.className = 'badge gray'; supBadge.textContent = 'DISARMED'; }
     if (supDetail) supDetail.textContent = ident.connected
       ? `Authenticated ${ident.brokerLabel} (${ident.environment.toUpperCase()}). Automatic entries and position management are disabled. Permission flags and per-order readiness are independent.`
-      : 'No authenticated broker connected. Connect Deriv or Exness MT5 below first.';
+      : 'No fresh authenticated broker account: '+(ident.verification?.code||'BROKER_DISCONNECTED')+'. Connect or refresh read-only verification. No order is authorized.';
   }
   if ($('#secSniperAuthSummary')) {
     $('#secSniperAuthSummary').textContent = armed
@@ -8271,6 +8211,8 @@ function triggerEmergencyStopAll(sourceLabel = 'UI Button') {
   saveSniperExecConfig();
   sniperRuntime.emergencyReset(state.user || 'operator');
   if (typeof disableAutoTrade === 'function') disableAutoTrade('off', 'EMERGENCY STOP ALL triggered');
+  if(state.broker?.type==='mt5')void bridge.emergencyStopBridge().then(r=>{if(r.type!=='emergency_stopped')throw new Error('Unacknowledged');}).catch(()=>toast('MT5 backend stop unverified','Local automation is OFF; bridge stop was not acknowledged.','err'));
+  void api('/api/ctl/killswitch',{method:'POST',body:{on:true}}).then(async r=>{if(!r.ok)throw new Error('Backend stop unacknowledged');}).catch(()=>toast('Backend emergency stop unverified','Local automation is OFF. Backend stop was not acknowledged; do not assume other clients stopped.','err'));
   recordPlatformAudit('EMERGENCY_STOP', 'STOP_ALL_AUTOMATION', { source: sourceLabel });
   syncSniperUiControls();
   toast('EMERGENCY STOP ALL', 'All automated Sniper entries, monitoring loops, and auto-closures have been immediately halted.', 'err');
@@ -8579,7 +8521,7 @@ async function runDynamicProfitTargetWatcher() {
 
 function initSniperAndProfitTargetEngine() {
   paintSniperEntryPreparation();
-  $('#brokerEvidenceRefreshBtn')?.addEventListener('click',async(e)=>{e.target.disabled=true;try{await refreshMt5Snapshot(true);await refreshMt5Permissions();}finally{e.target.disabled=false;connUI();syncSniperUiControls();paintMt5Permissions();}});
+  $('#brokerEvidenceRefreshBtn')?.addEventListener('click',async(e)=>{e.target.disabled=true;try{if(state.broker?.type==='deriv'&&state.broker.sid)await patRefreshAccounts();else{await refreshMt5Snapshot(true);await refreshMt5Permissions();}}catch(error){toast('Broker verification failed',readOnlyBrokerError(error),'err');}finally{e.target.disabled=false;connUI();syncSniperUiControls();paintMt5Permissions();}});
   $('#sniperEntryCheckBtn')?.addEventListener('click',async()=>{
     const button=$('#sniperEntryCheckBtn');
     const epoch=mt5SnapshotEpoch,generation=++sniperReadinessGeneration;
@@ -8730,7 +8672,8 @@ function renderUnifiedOpenPositions() {
       const gross = Number(p.profit || 0);
       const costs = Number(p.commission || 0) + Number(p.swap || 0) + Number(p.fee || 0);
       const net = Number(p.net_profit ?? (gross + costs));
-      const costsKnown=p.costs_verified!==false;
+      const costsKnown=p.costs_verified===true;
+      const money=v=>Number.isFinite(v)?v.toFixed(2)+' '+escHtml(ident.currency||'UNKNOWN'):'UNKNOWN';
       const targetVal = sniperExecConfig.perPositionTargets?.[posKey] ?? sniperExecConfig.netProfitTargetUsd;
       rows.push(`<tr>
         <td class="mono">MT5 #${escHtml(String(p.ticket))} <span class="badge ${ident.environment === 'real' ? 'sell' : 'buy'}">${ident.environment.toUpperCase()}</span></td>
@@ -8739,9 +8682,9 @@ function renderUnifiedOpenPositions() {
         <td class="num mono">${Number(p.volume).toFixed(2)} lots</td>
         <td class="num mono">${escHtml(String(p.price))}</td>
         <td class="num mono">${escHtml(String(p.current_price ?? '—'))}</td>
-        <td class="num mono ${gross >= 0 ? 'up' : 'down'}">${fmtMoney(gross, true)}</td>
-        <td class="num mono">${costsKnown ? fmtMoney(costs, true) : '—'}</td>
-        <td class="num mono ${costsKnown && net >= 0 ? 'up' : 'down'}"><b>${costsKnown ? fmtMoney(net, true) : 'Unverified'}</b></td>
+        <td class="num mono ${gross >= 0 ? 'up' : 'down'}">${money(gross)}</td>
+        <td class="num mono">${costsKnown ? money(costs) : 'UNKNOWN'}</td>
+        <td class="num mono ${costsKnown && net >= 0 ? 'up' : 'down'}"><b>${costsKnown ? money(net) : 'Unverified'}</b></td>
         <td><input class="input sm mono" type="number" step="0.25" min="0.25" value="${Number(targetVal).toFixed(2)}" data-pos-target="${escHtml(posKey)}" style="width:84px"></td>
         <td class="right"><button class="btn danger sm" type="button" data-close-mt5-ticket="${escHtml(String(p.ticket))}">Close</button></td>
       </tr>`);
@@ -9150,6 +9093,7 @@ try {
       if (state.view === 'trade') refreshTicketSupervisorBanner();
       if (state.view === 'positions') renderUnifiedOpenPositions();
       paintSniperRuntimeStatus();
+      connUI();paintSniperWorkflow();
       // Expire visible evidence even when read-only monitoring is stopped.
       if(state.view==='sniper'){renderSniperSelectedDetail();renderSniperSignalAlerts(Object.values(state.mktScan||{}));}
       if(sniperEntryPreparation&&(Date.now()-sniperEntryPreparation.checkedAt>45000||(sniperEntryPreparation.requestedEnvironment&&!automationSnapshotCheck().ok)||mt5PermissionRefreshFailed||sniperEntryPreparation.evidenceKey!==sniperReadinessEvidenceKey()))invalidateSniperReadiness('Readiness expired or broker evidence is no longer current.');

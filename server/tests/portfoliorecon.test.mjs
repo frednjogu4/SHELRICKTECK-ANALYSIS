@@ -23,10 +23,10 @@ class PortfolioWS {
   send(data) {
     const m = JSON.parse(data);
     setTimeout(() => {
-      if (m.authorize) this.handlers.message?.({ toString: () => JSON.stringify({ msg_type: 'authorize', authorize: { accountid: 'VRW321', balance: 10000 } }) });
-      else if (m.portfolio === 1) this.handlers.message?.({ toString: () => JSON.stringify({ msg_type: 'portfolio', portfolio: { contracts: portfolioRows } }) });
-      else if (m.proposal_open_contract) this.handlers.message?.({ toString: () => JSON.stringify({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: m.contract_id, is_expired: 0, is_sold: 0, can_sell: 0, profit: -0.5 } }) });
-      else this.handlers.message?.({ toString: () => JSON.stringify({ error: { code: 'UnexpectedRequest', message: 'no mock' }, echo_req: m }) });
+      if (m.authorize) this.handlers.message?.({ toString: () => JSON.stringify({ req_id:m.req_id, msg_type: 'authorize', authorize: { accountid: 'VRW321', balance: 10000 } }) });
+      else if (m.portfolio === 1) this.handlers.message?.({ toString: () => JSON.stringify({ req_id:m.req_id, msg_type: 'portfolio', portfolio: { contracts: portfolioRows } }) });
+      else if (m.proposal_open_contract) this.handlers.message?.({ toString: () => JSON.stringify({ req_id:m.req_id, msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: m.contract_id, is_expired: 0, is_sold: 0, can_sell: 0, profit: -0.5 } }) });
+      else this.handlers.message?.({ toString: () => JSON.stringify({ req_id:m.req_id, error: { code: 'UnexpectedRequest', message: 'no mock' }, echo_req: m }) });
     }, 5);
   }
   close() { this.readyState = 3; this.handlers.close?.(); }

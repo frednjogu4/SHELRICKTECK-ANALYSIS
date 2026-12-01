@@ -19,7 +19,7 @@ class StubWS {
     const msg = JSON.parse(raw);
     const reply = (obj) => setTimeout(() => this.readyState === 1 && this.emit('message', JSON.stringify(obj)), 3);
     if (msg.authorize !== undefined) {
-      reply({ msg_type: 'authorize', authorize: { loginid: 'VRTC1', currency: 'USD', fullname: 'Stub' }, echo_req: msg, req_id: msg.req_id });
+      reply({ msg_type: 'authorize', authorize: { loginid: 'VRTC1', currency: 'USD', is_virtual:1,scopes:['read','trade'],fullname: 'Stub' }, echo_req: msg, req_id: msg.req_id });
     } else if (msg.proposal !== undefined) {
       reply({ msg_type: 'proposal', proposal: { id: 'p-9', ask_price: msg.amount, payout: Math.round(msg.amount * 1.94 * 100) / 100, currency: 'USD' }, req_id: msg.req_id });
     } else if (msg.ticks_history !== undefined) {
@@ -113,4 +113,8 @@ test('friendly errors never contain the token', async () => {
   assert.match(e, /symbol/i);
   const generic = friendlyDerivError('SomeNewCode', 'tok_secret_abc leaked?');
   assert.ok(!generic.includes('tok_secret_abc'), 'generic message must not echo raw payload');
+});
+test('Classic authorize error cannot emit a successful authorized state',async()=>{
+ class RejectedWS extends StubWS{send(raw){const m=JSON.parse(raw);if(m.authorize)setTimeout(()=>this.emit('message',JSON.stringify({msg_type:'authorize',error:{code:'InvalidToken',message:'Rejected test token'},echo_req:{},req_id:m.req_id})),1);}}
+ const conn=createDerivConn({DERIV_APP_ID:'MOCKAPP',DERIV_API_TOKEN:'MOCKTOKEN',ENVIRONMENT:'demo'},{WebSocketImpl:RejectedWS,backoffBaseMs:10000});const states=[];conn.on('status',s=>states.push(s.state));conn.start();await new Promise(r=>setTimeout(r,30));assert.equal(conn.health().authorized,false);assert.equal(states.includes('authorized'),false);conn.stop();
 });

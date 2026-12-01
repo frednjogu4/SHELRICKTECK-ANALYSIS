@@ -70,7 +70,8 @@ export function createDerivRouter({ conn, config }) {
   };
 
   /* ---------------- health ---------------- */
-  r.get('/health', (req, res) => {
+  r.get('/health', async (req, res) => {
+    if(conn?.verifyAccount&&conn.health().authorized){try{await conn.verifyAccount();}catch{return res.status(503).set('Cache-Control','no-store').json({ok:false,authorized:false,state:'verification_failed',code:'CLASSIC_VERIFICATION_FAILED'});}}
     const h = conn ? conn.health() : { state: 'not_configured', missing: ['DERIV_APP_ID', 'DERIV_API_TOKEN'] };
     res.json(Object.assign({ ok: h.state !== 'error' }, h));
   });
