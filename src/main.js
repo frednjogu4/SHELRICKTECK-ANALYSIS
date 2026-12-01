@@ -862,7 +862,7 @@ async function connectMt5(url,login,password,server,token){
       exposure, so P/L is identical at any leverage — leverage only changes
       how much margin is locked. Show the real numbers where you connect. */
     const lv=account&&account.leverage;
-    if(lv&&!account.readOnly&&!account.diagnostics?.auth_test_mode)toast(account?.environment==='demo'?'Exness DEMO account verified':account?.environment==='real'?'Exness REAL account verified':'Exness account mode unverified','MT5 reports leverage 1:'+lv+'; leverage never multiplies your P/L in this app. Authentication and permission flags do not authorize an order. Fresh risk checks and explicit per-order confirmation remain required. App automated entries and automatic position management remain disabled.','ok');
+    if(lv&&!account.readOnly&&!account.diagnostics?.auth_test_mode)toast(account?.environment==='demo'?'Exness DEMO account verified':account?.environment==='real'?'Exness REAL account verified':'Exness account mode unverified','MT5 reports leverage 1:'+lv+'; leverage never multiplies your P/L in this app. Authentication and permission flags do not authorize an order. Fresh risk checks and explicit per-order confirmation remain required. REAL remains read-only. Protected DEMO Sniper needs separate arming, preview and confirmation; owned-ticket targets need separate consent.','ok');
   }
   state.balance=account.balance!=null?Number(account.balance):null;
   state.connections.mt5=true; save();
@@ -1075,7 +1075,7 @@ $('#exnessForm').onsubmit=async e=>{
     const connectedAccount=await connectMt5(($('#mt5Url')||{}).value||bridge.localBridgeWs(),login,password,server,($('#mt5Token')||{}).value||'');
     err.style.display='none';
     showApp('Exness','mt5');
-    if(!connectedAccount.readOnly&&!connectedAccount.diagnostics?.auth_test_mode)notify(connectedAccount?.environment==='demo'?'Exness DEMO account verified':connectedAccount?.environment==='real'?'Exness REAL account verified':'Exness account mode unverified','Account authenticated. Permission flags are not execution authorization; fresh risk checks and explicit per-order confirmation remain required. App automation remains disabled.','ok');
+    if(!connectedAccount.readOnly&&!connectedAccount.diagnostics?.auth_test_mode)notify(connectedAccount?.environment==='demo'?'Exness DEMO account verified':connectedAccount?.environment==='real'?'Exness REAL account verified':'Exness account mode unverified','Account authenticated. Permission flags are not execution authorization; fresh risk checks and explicit per-order confirmation remain required. REAL remains read-only; protected DEMO Sniper needs separate arming, preview and confirmation.','ok');
   }catch(ex){
     paintMt5Binding(ex.diagnostics,ex.code==='IDENTITY_BOUND');
     const m=String(ex.message||ex);
@@ -2175,13 +2175,13 @@ function openSignalSymbol(sym){
   if(INSTRUMENT_MAP[sym]){
     setChartSymbol(sym); goto('trade');
     if(INSTRUMENT_MAP[sym].c==='indices'){
-      toast('Index CFD · Exness manual orders',state.broker?.type==='mt5'?'The verified Exness '+String(state.broker.account?.environment||'unknown').toUpperCase()+' account can use manual orders only, after a fresh bridge preview and explicit confirmation.':'Connect the local Exness MT5 bridge; REAL and DEMO orders require broker-verified account mode, strict risk checks and per-order confirmation. Automation stays disabled.',{kind:'warn'});
+      toast('Index CFD · Exness manual orders',state.broker?.type==='mt5'?'Verified '+String(state.broker.account?.environment||'unknown').toUpperCase()+' account: REAL is read-only. DEMO orders require a fresh preview, broker risk checks and explicit confirmation.':'Connect local Exness MT5 DEMO for broker-verified previews, strict risk checks and per-order confirmation. REAL stays read-only.',{kind:'warn'});
     }
     return;
   }
   const tv=INDEX_TV[sym];
   if(tv)window.open('https://www.tradingview.com/chart/?symbol='+encodeURIComponent(tv),'_blank','noopener');
-  toast('Index — no Deriv order route','This index is not orderable through Deriv. Exness manual orders are possible only for instruments the local MT5 bridge resolves as tradable on a verified REAL or DEMO account. Every order requires a fresh preview and explicit confirmation; automation and app-side closes remain disabled.',{kind:'warn'});
+  toast('Index — no Deriv order route','This index is not orderable through Deriv. Exness DEMO orders require a broker-resolved tradable instrument, fresh preview and explicit confirmation. Protected DEMO Sniper has separate authorization. REAL remains read-only.',{kind:'warn'});
 }
 function setChartSymbol(sym,keepLevels){
   if(!bySym[sym])return;
@@ -3823,8 +3823,8 @@ $$('.conn-btn').forEach(btn=>btn.onclick=async()=>{
       const bridgeToken=($('#mt5Token')&&$('#mt5Token').value.trim())||'';
       await connectMt5(url,login,password,server,bridgeToken);
       const env=state.broker?.account?.environment,verifiedEnv=env==='demo'||env==='real';
-      toast(verifiedEnv?'Exness '+env.toUpperCase()+' connected':'Exness mode unverified',verifiedEnv?`Local MT5 verified the ${env.toUpperCase()} account. Orders are manual only and require a fresh preview, strict bridge risk checks and explicit per-order confirmation. App automation and closes remain disabled.`:'MT5 did not verify REAL or DEMO mode; app order entry remains blocked.','ok');
-      notify(verifiedEnv?'Exness '+env.toUpperCase()+' connected':'Exness mode unverified',verifiedEnv?'Verified MT5 account; manual orders only with per-order confirmation and local risk checks. App automation and closes remain disabled.':'MT5 did not verify REAL or DEMO mode; app order entry remains blocked.',{tag:'connect',kind:'ok'});
+      toast(verifiedEnv?'Exness '+env.toUpperCase()+' connected':'Exness mode unverified',verifiedEnv?`Local MT5 verified the ${env.toUpperCase()} account. REAL remains read-only. DEMO entries require a fresh preview, strict bridge risk checks and explicit per-entry confirmation. Protected Sniper and owned-ticket targets require separate DEMO authorization.`:'MT5 did not verify REAL or DEMO mode; app order entry remains blocked.','ok');
+      notify(verifiedEnv?'Exness '+env.toUpperCase()+' connected':'Exness mode unverified',verifiedEnv?'Verified MT5 account. REAL remains read-only. Protected DEMO execution and owned-ticket targets need separate explicit authorization and fresh broker checks.':'MT5 did not verify REAL or DEMO mode; app order entry remains blocked.',{tag:'connect',kind:'ok'});
     }
     connUI(); updateSessionInfo(); updateTradeHeader(); updateKpis();
   }catch(e){
