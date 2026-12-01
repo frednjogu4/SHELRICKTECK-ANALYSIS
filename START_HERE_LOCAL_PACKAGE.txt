@@ -1,5 +1,11 @@
+BROKER AUTHENTICATION INVESTIGATION UPDATE
+REAL account execution, automatic Sniper entries and automatic closes OFF.
+Use read-only verification / auth-test startup only. Backend PAT expiry/revocation
+now requires explicit reconnect; browser credential persistence is removed.
+A backend emergency stop cannot be cleared by a frontend toggle.
+
 SHELRICKTECH — RETRY: SNIPER ENTRY / BROKER HUB READ-ONLY REPAIR
-Build b289f27d97f06; source commit ad5fcece9ce2. Verify the full source SHA in
+Build bf84dccb493e6; source commit c14ce5660117. Verify the full source SHA in
 /build.json and the visible module stamp.
 
 SAFETY: automatic Sniper entries, session arming and automatic position

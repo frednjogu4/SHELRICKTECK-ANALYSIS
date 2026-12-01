@@ -1664,7 +1664,7 @@ function bridgeMarket(symbol, { name, level, digits }) {
 }
 /* `markets` is keyed by the name the application asks the bridge for. */
 const exnessBridge = (markets) => (frame) => {
-  const account = { balance: 1000, equity: 1000, margin_free: 1000, currency: 'USD', leverage: 100, environment:'demo', read_only:false, pending_orders_count:0, open_positions_count:0, ts:nowSec() };
+  const account = { terminal_connected:true,identity_verified:true,verified_at:nowSec(), balance: 1000, equity: 1000, margin_free: 1000, currency: 'USD', leverage: 100, environment:'demo', read_only:false, pending_orders_count:0, open_positions_count:0, ts:nowSec() };
   const market = (asked) => Object.values(markets).find((entry) => entry && entry.known && (markets[asked] === entry || entry.name === asked)) || null;
   if (frame.type === 'ping') return { type: 'pong' };
   if (frame.type === 'login') return { type: 'logged', account: '10000001', server: frame.server, ...account };

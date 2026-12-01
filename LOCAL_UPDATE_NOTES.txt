@@ -1,3 +1,21 @@
+BROKER ROOT-CAUSE REPAIR — BUILD bf84dccb493e6 (source c14ce5660117)
+================================================================
+- MT5 cached account data is rejected if terminal connection is unverified.
+- Shared account evidence requires current identity, mode, currency and timestamp.
+- PATs encrypted in ephemeral backend memory; 30-minute session lifetime,
+  revocation, account binding, request correlation and explicit disconnect.
+- Removed browser credential persistence and automatic authentication/request replay.
+- Classic rejected authorize responses cannot become authorized state.
+- Emergency stop latches backend order flow; REAL execution disabled.
+- Profit-target comparison requires verified costs and USD; no fabricated FX.
+- Automatic Sniper entries and automatic position management remain OFF.
+- No real broker test, order, database migration or production deployment.
+- Exness WebTerminal logout and owner Windows MT5 environment remain UNVERIFIED.
+- Full investigation: docs/BROKER_ROOT_CAUSE_REPORT.md in the repository.
+
+HISTORICAL NOTES (superseded where conflicting)
+==============================================
+
 RETRY MODULE REPAIR — BUILD b289f27d97f06 (source ad5fcece9ce2)
 ============================================================
 This section and START_HERE_LOCAL_PACKAGE.txt supersede historical notes.

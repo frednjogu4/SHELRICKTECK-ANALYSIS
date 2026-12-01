@@ -24,8 +24,9 @@
   },
   "deploy": {
     "wranglerAuthentication": false,
-    "configuredCloudflareSecretNames": [],
-    "workflow": "manual main-only staging workflow; current unmerged branch cannot use it without changing deployment policy"
+    "configuredCloudflareSecretNames": "UNKNOWN: listing denied with HTTP 403",
+    "workflow": "manual main-only staging workflow; current unmerged branch cannot use it without changing deployment policy",
+    "attempt": "non-interactive staging deploy failed before upload: CLOUDFLARE_API_TOKEN unavailable"
   },
   "database": {
     "migrationsRun": false,
