@@ -9,6 +9,7 @@ if not exist "%PY_EXE%" exit /b 1
 set /p AURUM_BRIDGE_TOKEN=<"%~dp0bridge_token.txt"
 if exist "%~dp0..\LOCAL_HOST_ONLY.txt" if not exist "%~dp0..\server\server.js" exit /b 1
 if exist "%~dp0..\server\server.js" (
+  set "AURUM_LOCAL_API_TOKEN=%AURUM_BRIDGE_TOKEN%"
   call "%~dp0..\START_LOCAL_API.bat"
   if errorlevel 1 exit /b 1
   set "AURUM_UPSTREAM=http://127.0.0.1:4100"

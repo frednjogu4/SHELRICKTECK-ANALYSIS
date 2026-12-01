@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { createStore } from '../lib/store.js';
-import { createApp, configFromEnv } from '../app.js';
+import { createApp, configFromEnv, authenticatedFetch as fetch } from './helpers/authenticated-api.mjs';
 
 /* ================================================================
  * Risk-limit gates (audit Task 5.2): every path that can place an
@@ -95,7 +95,7 @@ test('daily loss limit: booked losses block the next order', async () => {
   assert.equal(gateBlocked.status, 400);
   const gd = await gateBlocked.json();
   assert.equal(gd.error, 'risk_blocked');
-  assert.match(gd.detail || '', /Daily loss/i);
+  assert.equal(gd.checks.find(c=>c.name==='daily_loss').status,'UNKNOWN'); // browser ledger is not broker P/L
 });
 
 test('diagnose: forbidden without the admin key', async () => {
@@ -108,7 +108,7 @@ test('diagnose: works with the key and NEVER returns the PAT', async () => {
   assert.equal(r.status, 200);
   const text = await r.text();
   assert.ok(!text.includes('SECRET_PAT_VALUE_123456'), 'PAT must never appear');
-  assert.match(text, /"pat":"\w{3}…\(\d+ chars\)"/, 'masked shape expected');
+  assert.equal(JSON.parse(text).pat, '[REDACTED]', 'even token prefixes must not be returned');
   const d = JSON.parse(text);
   assert.ok(d.checks.rest_accounts);          /* live probe result present */
   assert.ok(d.checks.public_ws);              /* public feed reachability */
@@ -129,8 +129,7 @@ test('generic MT5 risk gate fails closed when news evidence is not server-verifi
   const news = body.checks.find((check) => check.name === 'news_event');
   assert.equal(news.status, 'UNKNOWN');
   assert.match(news.reason, /not verified by the server/i);
-  /* The order passes every other check: the news evidence is the only thing in the way. */
-  assert.deepEqual(body.checks.filter((c) => c.mandatory && c.status !== 'PASSED').map((c) => [c.name, c.status]), [['news_event', 'UNKNOWN']]);
+  for(const name of ['open_trades','daily_loss','account_equity','margin','broker_quote','broker_protection','protected_cost_risk','protected_exposure_daily','news_event']) assert.equal(body.checks.find(c=>c.name===name).status,'UNKNOWN',name);
   assert.match(body.detail, /news_event/);
   assert.equal((await post('/api/risk/fill', { kind: 'release', once }, mt5)).status, 409,
     'a blocked intent must not create a reservation that can be committed or closed');

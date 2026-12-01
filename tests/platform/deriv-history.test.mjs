@@ -24,7 +24,7 @@ import { createCandleClient, normalizeCandles, normalizeTicks, isFeedFailure, tt
 import { DERIV_PUBLIC_URL } from '../../src/marketdata.js';
 import { createReadOnlyWorker } from '../../cloudflare/worker.js';
 import { createCandleFetcher } from '../../server/lib/derivfeed.js';
-import { createApp, configFromEnv } from '../../server/app.js';
+import { createApp, configFromEnv, authenticatedFetch as fetch } from '../../server/tests/helpers/authenticated-api.mjs';
 import { createStore } from '../../server/lib/store.js';
 import { DERIV_INSTRUMENTS, INDEX_INSTRUMENTS, derivCandleRows, basePriceFor, fakeSocketClass, nowSec } from './helpers/market-fixtures.mjs';
 

@@ -1,3 +1,4 @@
+import { log } from './log.js';
 /* ================================================================
  * AURUM — Deriv NEW-API PAT sessions (server-side only).
  *
@@ -19,9 +20,9 @@ import crypto from 'crypto';
 import WebSocket from 'ws';
 
 /* audit logging — secrets NEVER appear: masked shapes only (audit rule) */
-const mask = (v) => { const t = String(v || ''); return t ? (t.slice(0, 3) + '…(' + t.length + ')') : '(none)'; };
+const mask = (v) => v ? '[REDACTED]' : '(none)';
 function auditLog(event, fields) {
-  console.log(JSON.stringify({ ts: new Date().toISOString(), scope: 'deriv.pat', event, ...fields }));
+  log.info('deriv.pat', {event,...fields});
 }
 
 const REST = 'https://api.derivws.com';
@@ -235,7 +236,7 @@ export function createPatModule(deps = {}) {
         cfCache.set(k, { ranges, at: Date.now() });
         return ranges;
       } catch (e) {
-        auditLog('contracts_for', { status: 'error', detail: String(e.message || e).slice(0, 100) });
+        auditLog('contracts_for', { status: 'error', detail: 'provider_unavailable' });
         return null; /* metadata is best-effort — never block quoting */
       }
     }
@@ -312,7 +313,7 @@ export function createPatModule(deps = {}) {
          (verified: every duration rejected + no BTC in active_symbols) —
          fail fast with the honest path instead of a duration-error loop. */
       if (/^cry/i.test(String(derivSymbol || ''))) {
-        throw new Error('Deriv\'s new options API offers no Rise/Fall contracts for crypto (verified against active_symbols). Trade ' + String(derivSymbol || 'it') + ' via the MT5 bridge, or pick a forex/synthetic symbol for Deriv binaries.');
+        throw Object.assign(new Error('Deriv new options API has no Rise/Fall contracts for crypto. Use the MT5 bridge for supported CFDs.'),{code:'unsupported_crypto_contract'});
       }
       const known = knownDur.get(key);
       if (known) push(known.duration, known.unit);

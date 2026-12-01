@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { createStore } from '../lib/store.js';
-import { createApp, configFromEnv } from '../app.js';
+import { createApp, configFromEnv, authenticatedFetch as fetch } from './helpers/authenticated-api.mjs';
 
 /* ================================================================
  * /api/deriv proxy routes against an INJECTED stub connection.

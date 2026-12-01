@@ -348,6 +348,11 @@ test('hosted mode: AI keys saved on the device are never sent to the Cloudflare 
     app.click(app.doc.querySelector('#guestBtn'));
     await app.waitFor(() => app.doc.querySelector('#appShell').classList.contains('ready'), 'app shell');
 
+    app.doc.querySelector('#aiClaudeKey').value=TEST_KEYS.claude;
+    app.doc.querySelector('#aiOpenaiKey').value=TEST_KEYS.openai;
+    app.doc.querySelector('#aiPerpKey').value=TEST_KEYS.perplexity;
+    app.click(app.doc.querySelector('#aiKeysSave'));
+    assert.equal(app.window.localStorage.getItem('aurum_aikeys'),null);
     app.click(app.doc.querySelector('.nav-item[data-view="news"]'));
     await app.waitFor(() => app.doc.querySelector('#view-news').classList.contains('active'), 'news view');
     app.click(app.doc.querySelector('#newsBriefBtn'));

@@ -1,3 +1,4 @@
+import { localFetch } from './localfetch.js';
 /* ================================================================
  * AURUM — Deriv proxy client (browser side).
  * The browser talks ONLY to our own /api/deriv endpoints.
@@ -7,7 +8,7 @@
 
 export async function derivHealth() {
   try {
-    const r = await fetch('/api/deriv/health');
+    const r = await localFetch('/api/deriv/health');
     return await r.json();
   } catch {
     return { state: 'offline' };
@@ -15,7 +16,7 @@ export async function derivHealth() {
 }
 
 export async function derivCandles(symbol, granularity = 300, count = 300) {
-  const r = await fetch(`/api/deriv/candles?symbol=${encodeURIComponent(symbol)}&granularity=${granularity}&count=${count}`);
+  const r = await localFetch(`/api/deriv/candles?symbol=${encodeURIComponent(symbol)}&granularity=${granularity}&count=${count}`);
   const j = await r.json();
   if (!r.ok) throw new Error(j.message || j.error || 'candles failed');
   return j;
@@ -23,7 +24,7 @@ export async function derivCandles(symbol, granularity = 300, count = 300) {
 
 /** Step 1 of the confirm flow: get a QUOTE (nothing is bought). */
 export async function derivProposal({ symbol, side, amount, duration = 5, duration_unit = 'm' }) {
-  const r = await fetch('/api/deriv/proposal', {
+  const r = await localFetch('/api/deriv/proposal', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ symbol, side, amount, duration, duration_unit })
   });
@@ -34,7 +35,7 @@ export async function derivProposal({ symbol, side, amount, duration = 5, durati
 
 /** Step 2: user pressed "Confirm trade" — now the buy happens. */
 export async function derivConfirm(ticket) {
-  const r = await fetch('/api/deriv/confirm', {
+  const r = await localFetch('/api/deriv/confirm', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ ticket })
   });
@@ -44,7 +45,7 @@ export async function derivConfirm(ticket) {
 }
 
 export async function derivClose(contractId) {
-  const r = await fetch('/api/deriv/close', {
+  const r = await localFetch('/api/deriv/close', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ contract_id: contractId })
   });

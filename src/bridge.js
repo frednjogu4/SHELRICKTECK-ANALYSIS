@@ -40,18 +40,20 @@ const maskAccountId = (value) => {
   return text.length > 4 ? '••••' + text.slice(-4) : '••••';
 };
 
-const isLoopback = (u) => {
+const localHostKind = (value) => {
   try {
-    const h = new URL(u).hostname;
-    return h === 'localhost' || h === '::1' || /^127\./.test(h);
-  } catch (e) { return false; }
+    const host = new URL(value).hostname.toLowerCase();
+    if (['localhost','::1','[::1]'].includes(host)) return 'loopback';
+    if (host.endsWith('.local')) return 'private';
+    if (!/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/.test(host)) return '';
+    const parts=host.split('.').map(Number);
+    if (parts.some(n=>n>255)) return '';
+    if (parts[0]===127) return 'loopback';
+    return parts[0]===10 || (parts[0]===192&&parts[1]===168) || (parts[0]===172&&parts[1]>=16&&parts[1]<=31) ? 'private' : '';
+  } catch (_) {return '';}
 };
-const isLocalHost = (u) => {
-  try {
-    const h = new URL(u).hostname;
-    return h === 'localhost' || h === '::1' || /^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) || h.endsWith('.local');
-  } catch (e) { return false; }
-};
+const isLoopback = value => localHostKind(value)==='loopback';
+const isLocalHost = value => !!localHostKind(value);
 export function normalizeBridgeUrl(value) {
   const raw = String(value || '').trim();
   try {
@@ -67,12 +69,14 @@ export function normalizeBridgeUrl(value) {
 }
 function assertBridgeSafety(url, token) {
   let u; try { u = new URL(url); } catch (e) { throw new Error('Bridge URL is not valid: ' + url); }
+  if (u.username || u.password || u.search || u.hash) throw new Error('Bridge URL must not contain credentials, query strings or fragments.');
   if (u.protocol !== 'ws:' && u.protocol !== 'wss:') {
     throw new Error('Bridge URL must use WebSocket: ws://127.0.0.1:8787 on this PC (not http://).');
   }
   if (u.protocol === 'ws:' && !isLocalHost(url)) {
     throw new Error('Refusing unencrypted bridge to a public host (' + u.host + '). Use wss:// with TLS, or run the bridge on your home network (ws://<PC-IP>:8787 — the bridge window prints the address).');
   }
+  if (!isLocalHost(url)) throw new Error('MT5 credentials may only be sent to your private/local bridge, never a public host.');
   if (!isLoopback(url) && !token) {
     throw new Error('A bridge on another device (' + u.host + ') requires a shared bridge token — SETUP_AND_RUN.bat stores it locally in bridge_token.txt; copy it into the Bridge token field on that device.');
   }
@@ -190,19 +194,28 @@ export function onBridgeStatus(cb) { statusCbs.add(cb); cb(st, { account }); ret
    When that happens the same commands ride POST /bridge instead. */
 let httpBase = null;
 let httpSid = null;
+let httpToken = '';
 function httpUrlFrom(wsUrl) { return String(wsUrl || '').replace(/^ws/i, 'http').replace(/\/$/, ''); }
 function newSid() { return 's' + Math.random().toString(36).slice(2, 12); }
+function responseError(m) {
+  const error = new Error(m.message || 'bridge error');
+  error.bridgeResponse = true;
+  error.code = m.code || null;
+  error.diagnostics = m.diagnostics || null;
+  return error;
+}
+const MT5_AUTH_RESPONSE_MS = 20000;
 function httpFrame(msg) {
   const id = 'r' + reqSeq++;
   return (async () => {
-    const ctl = (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? { signal: AbortSignal.timeout(8000) } : {};
+    const ctl = (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? { signal: AbortSignal.timeout(msg.type === 'login' ? MT5_AUTH_RESPONSE_MS : 8000) } : {};
     const r = await fetch(httpBase + '/bridge', Object.assign({
-      method: 'POST', cache: 'no-store',
+      method: 'POST', cache: 'no-store', redirect: 'error',
       headers: { 'content-type': 'application/json', 'x-aurum-session': httpSid },
-      body: JSON.stringify(Object.assign({ id, _sid: httpSid }, msg))
+      body: JSON.stringify(Object.assign({ id, _sid: httpSid, token:httpToken }, msg))
     }, ctl));
     const m = await r.json();
-    if (m && m.type === 'error') throw new Error(m.message || 'bridge error');
+    if (m && m.type === 'error') throw responseError(m);
     return m;
   })();
 }
@@ -223,7 +236,7 @@ function frame(msg) {
   return new Promise((resolve, reject) => {
     if (!sock || sock.readyState !== 1) { if (httpBase) { httpFrame(msg).then(resolve, reject); return; } reject(new Error('bridge not connected')); return; }
     const id = 'r' + reqSeq++;
-    pending.set(id, { resolve, reject, timer: setTimeout(() => { pending.delete(id); reject(new Error('bridge timeout')); }, 8000) });
+    pending.set(id, { resolve, reject, timer: setTimeout(() => { pending.delete(id); reject(new Error('bridge timeout')); }, msg.type === 'login' ? MT5_AUTH_RESPONSE_MS : 8000) });
     sock.send(JSON.stringify(Object.assign({ id }, msg)));
   });
 }
@@ -233,98 +246,99 @@ function frame(msg) {
  * @param {string} url e.g. ws://127.0.0.1:8787
  * @param {{login:string,password:string,server:string}} creds
  */
-export function connectBridge(url, creds) {
+let connectGeneration = 0;
+export function connectBridge(url, input) {
   url = normalizeBridgeUrl(url);
+  disconnectBridge('switching');
+  const generation = connectGeneration;
+  let creds = { ...input };
   return new Promise((resolve, reject) => {
-    disconnectBridge('switching');
-    if (typeof WebSocket === 'undefined') { setStatus('error', 'no WebSocket support'); reject(new Error('no WebSocket support')); return; }
-    try { assertBridgeSafety(url, creds && creds.token); } catch (e) { setStatus('error', e.message); reject(e); return; }
-    setStatus('connecting');
-    let usedHttp = false;
-    let t = null;
-    const fail = (msg) => {
-      try { if (sock) sock.close(); } catch (e) { /* noop */ }
-      sock = null;
-      if (!usedHttp) { /* 20j: one transparent retry over plain HTTP */
-        usedHttp = true;
-        httpBase = httpUrlFrom(url); httpSid = newSid();
-        setStatus('connecting');
-        loginSeq();
-        return;
-      }
-      httpBase = null; httpSid = null;
-      setStatus('error', msg);
-      reject(new Error(msg));
-    };
-    const loginSeq = () => {
-      const start = creds && creds.token
-        ? frame({ type: 'auth', token: creds.token })
-        : Promise.resolve({ type: 'auth_skipped' });
-      start
-        .then((ar) => {
-          if (ar && ar.type === 'error') throw new Error('Bridge token rejected — the secret must match the bridge configuration.');
-          return frame({ type: 'login', login: creds.login, password: creds.password, server: creds.server || '', token: creds.token || '' });
-        })
-        .then((res) => {
-          if (t) clearTimeout(t);
-          if (res && res.type === 'logged') {
-            account = { balance: res.balance, equity: res.equity, margin_free: res.margin_free, currency: res.currency, login: maskAccountId(res.account || creds.login), server: res.server || creds.server || '', terminal: res.terminal || '', leverage: res.leverage || null, environment: res.environment || null, demo: res.environment === 'demo' ? true : res.environment === 'real' ? false : null, tradeMode: res.trade_mode ?? null };
-            setStatus('connected');
-            resolve(account);
-          } else {
-            const m = (res && res.message) || '';
-            if (/terminal|terminal_info|not logged|connect\(\)/i.test(m)) fail('Bridge running, but MT5 is not logged in — open MetaTrader 5 and sign in to your account. (' + m + ')');
-            else if (/login|password|auth/i.test(m)) fail('Bridge running, MT5 login failed: ' + m);
-            else fail('Bridge running, login refused: ' + (m || 'unknown reason'));
-          }
-        })
-        .catch((e) => { if (t) clearTimeout(t); fail(String(e.message || e)); });
-    };
-    if (creds && creds.transport === 'http') { /* health already proved HTTP works */
-      httpBase = httpUrlFrom(url); httpSid = newSid(); usedHttp = true;
-      loginSeq();
-      return;
-    }
     try {
-      sock = new WebSocket(url);
-    } catch (e) {
-      httpBase = httpUrlFrom(url); httpSid = newSid(); usedHttp = true;
-      loginSeq();
-      return;
-    }
-    t = setTimeout(() => fail('Bridge timeout — is the bridge process running next to MT5 on ' + url + '?'), 6000);
-
-    sock.onopen = () => { loginSeq(); };
-    sock.onmessage = (ev) => {
-      let m;
-      try { m = JSON.parse(ev.data); } catch (e) { return; }
-      if (m && m.id && pending.has(m.id)) {
-        const p = pending.get(m.id);
-        pending.delete(m.id);
-        clearTimeout(p.timer);
-        if (m.type === 'error') p.reject(new Error(m.message || 'bridge error'));
-        else p.resolve(m);
-        return;
-      }
-      if (m && m.type === 'error') setStatus('error', m.message);
-      if (m && m.type === 'logged') { /* unsolicited status */ }
-    };
-    sock.onclose = () => {
+      assertBridgeSafety(url, creds.token);
+      if ((typeof creds.login === 'number' && !Number.isSafeInteger(creds.login)) || !/^[0-9]{1,20}$/.test(String(creds.login || '')) || BigInt(creds.login) <= 0n || BigInt(creds.login) > 9223372036854775807n)
+        throw new Error('Verify the MT5 account number: digits only, no formatting.');
+      if (typeof creds.password !== 'string' || !creds.password || !String(creds.server || '').trim())
+        throw new Error('MT5 password and exact broker server are required.');
+    } catch (e) { creds = null; setStatus('error', e.message); reject(e); return; }
+    setStatus('connecting');
+    let usedHttp = false, loginSent = false, settled = false, t = null;
+    const finishError = (error) => {
+      if (settled) return;
+      if (generation !== connectGeneration) {settled=true;clearTimeout(t);creds=null;reject(error);return;}
+      settled = true;
       clearTimeout(t);
-      pending.forEach((p) => { clearTimeout(p.timer); p.reject(new Error('bridge closed')); });
-      pending.clear();
-      sock = null;
-      account = null;
-      if (st !== 'error') setStatus('not_running');
+      creds = null;
+      httpBase = null; httpSid = null;httpToken='';
+      const ws = sock; sock = null; account = null;
+      if (ws) { ws.onclose = null; try { ws.close(); } catch (_) {} }
+      setStatus('error', error.message);
+      reject(error);
     };
-    sock.onerror = () => { /* onclose follows */ };
+    const fail = (error) => {
+      if (settled) return;
+      if (generation !== connectGeneration) { finishError(new Error('Connection attempt cancelled.')); return; }
+      // Only transport setup can fall back. Never replay a credential submission,
+      // broker rejection or uncertain login outcome over another transport.
+      if (!usedHttp && !loginSent && !error.bridgeResponse) {
+        const ws = sock; sock = null;
+        if (ws) { ws.onclose = null; try { ws.close(); } catch (_) {} }
+        usedHttp = true; httpBase = httpUrlFrom(url); httpSid = newSid();httpToken=creds.token || '';
+        loginSeq(); return;
+      }
+      finishError(error);
+    };
+    const loginSeq = async () => {
+      try {
+        if (creds.token) await frame({type:'auth', token:creds.token});
+        if (generation !== connectGeneration || settled) throw new Error('Connection attempt cancelled.');
+        loginSent = true;
+        const res = await frame({type:'login', login:String(creds.login), password:creds.password,
+          server:creds.server, environment:creds.environment, token:creds.token || ''});
+        if (generation !== connectGeneration || settled) throw new Error('Connection attempt cancelled.');
+        if (!res || res.type !== 'logged') throw responseError(res || {message:'MT5 did not confirm authentication.'});
+        if (creds.environment && res.environment !== creds.environment)
+          throw responseError({message:'Authenticated account mode does not match the selected REAL/DEMO mode.'});
+        account = {balance:res.balance, equity:res.equity, margin_free:res.margin_free, currency:res.currency,
+          login:maskAccountId(res.account || creds.login), server:res.server || creds.server, terminal:res.terminal || '',
+          leverage:res.leverage || null, environment:res.environment || null,
+          demo:res.environment === 'demo' ? true : res.environment === 'real' ? false : null,
+          tradeMode:res.trade_mode ?? null, readOnly:res.read_only !== false, journal_account_key:res.journal_account_key, entry_quality_policy:res.entry_quality_policy,entry_fee_configured:res.entry_fee_configured,
+          diagnostics:res.diagnostics || null};
+        settled = true; clearTimeout(t); creds = null;
+        setStatus('connected'); resolve(account);
+      } catch (e) { fail(e instanceof Error ? e : new Error('MT5 authentication failed.')); }
+    };
+    t = setTimeout(() => finishError(new Error('MT5 authentication time-out; outcome unverified. Check the terminal before retrying.')), 25000);
+    if (creds.transport === 'http' || typeof WebSocket === 'undefined') {
+      usedHttp = true; httpBase = httpUrlFrom(url); httpSid = newSid();httpToken=creds.token || ''; loginSeq(); return;
+    }
+    try { sock = new WebSocket(url); } catch (e) { fail(e); return; }
+    const ws = sock;
+    ws.onopen = () => { if (generation === connectGeneration) loginSeq(); };
+    ws.onmessage = (ev) => {
+      if (generation !== connectGeneration) return;
+      let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
+      if (m && m.id && pending.has(m.id)) {
+        const p = pending.get(m.id); pending.delete(m.id); clearTimeout(p.timer);
+        if (m.type === 'error') p.reject(responseError(m)); else p.resolve(m);
+      }
+    };
+    ws.onclose = () => {
+      if (generation !== connectGeneration || sock !== ws) return;
+      pending.forEach(p => {clearTimeout(p.timer); p.reject(new Error('bridge closed'));}); pending.clear();
+      sock = null; account = null;
+      if (!settled) fail(new Error('Bridge connection closed during authentication.'));
+      else setStatus('not_running', 'Connection lost. Trading disarmed; reconnect explicitly.');
+    };
+    ws.onerror = () => {};
   });
 }
 
 export function disconnectBridge(reason) {
+  connectGeneration++;
   pending.forEach((p) => { clearTimeout(p.timer); p.reject(new Error(reason || 'disconnected')); });
   pending.clear();
-  httpBase = null; httpSid = null;
+  httpBase = null; httpSid = null;httpToken='';
   if (sock) { try { sock.close(); } catch (e) { /* noop */ } }
   sock = null;
   account = null;
@@ -342,6 +356,7 @@ export function previewBridgeOrder(o) {
   if (!verifiedOrderEnvironment(o?.environment)) return Promise.reject(new Error('MT5 account mode does not match the explicitly selected REAL or DEMO preview. Reconnect and verify the account; no order was sent.'));
   const payload = { type: 'preview_order', environment: o.environment, symbol: o.symbol, side: o.side, volume: o.volume, sl: o.sl, tp: o.tp };
   if (Number.isFinite(Number(o.lots)) && Number(o.lots) > 0) payload.lots = Number(o.lots);
+  if (o.signalContext) payload.signal_context = o.signalContext;
   if (o.strictMinVolume) payload.strict_min_volume = true;
   if (o.environment === 'demo' && o.demoDailyLossOverride === true) payload.demo_daily_loss_override = true;
   return frame(payload);
@@ -355,6 +370,7 @@ export function placeBridgeOrder(o) {
   const payload = { type: 'order', environment: o.environment, symbol: o.symbol, side: o.side, volume: o.volume, sl, tp,
     preview_id: o.previewId, direct, intent_id: o.intentId, confirmed: true };
   if (Number.isFinite(Number(o.lots)) && Number(o.lots) > 0) payload.lots = Number(o.lots);
+  if (o.signalContext) payload.signal_context = o.signalContext;
   if (o.strictMinVolume) payload.strict_min_volume = true;
   if (Number.isFinite(Number(o.maxSlippagePoints)) && Number(o.maxSlippagePoints) > 0) payload.max_slippage_points = Math.round(Number(o.maxSlippagePoints));
   if (o.environment === 'demo' && o.demoDailyLossOverride === true) payload.demo_daily_loss_override = true;
@@ -388,6 +404,7 @@ export function placeBridgePendingOrder(o) {
     sl, tp, intent_id: o.intentId, confirmed: true
   };
   if (Number.isFinite(Number(o.lots)) && Number(o.lots) > 0) payload.lots = Number(o.lots);
+  if (o.signalContext) payload.signal_context = o.signalContext;
   if (o.strictMinVolume) payload.strict_min_volume = true;
   return frame(payload);
 }
@@ -415,6 +432,7 @@ export async function diagnoseBridge(url, token, creds) {
   url = normalizeBridgeUrl(url);
   try { url = sameOriginBridgeWs(location.href) || url; } catch (e) {}
   const steps = [];
+  try { assertBridgeSafety(url, token); } catch(e) {return [{name:'Bridge destination safety',ok:false,detail:e.message}];}
   const add = (name, ok, detail) => { steps.push({ name, ok: ok === true ? true : ok === false ? false : null, detail }); };
   let pageHttps = false;
   try { pageHttps = location.protocol === 'https:'; } catch (e) {}
@@ -473,7 +491,7 @@ export async function diagnoseBridge(url, token, creds) {
       add('Bridge token', null, 'not filled \u2014 read it from the local bridge_token.txt file');
     }
     if (creds && creds.login && creds.password) {
-      const r5 = await probe({ id: 'd5', type: 'login', login: creds.login, password: creds.password, server: creds.server || '', token: token || '' }, 8000);
+      const r5 = await probe({ id: 'd5', type: 'login', login: creds.login, password: creds.password, server: creds.server || '', environment: creds.environment, token: token || '' }, MT5_AUTH_RESPONSE_MS);
       add('MT5 login', r5.ok, r5.ok
         ? ('logged in \u00b7 ' + (r5.m && r5.m.balance != null ? ('balance ' + r5.m.balance + ' ' + (r5.m.currency || '')) : 'account ready'))
         : ((r5.message || 'rejected') + ' \u2014 enter the exact Exness server from the Personal Area; use the trading password for manual REAL/DEMO orders (investor/read-only is view-only)'));
@@ -486,3 +504,6 @@ export async function diagnoseBridge(url, token, creds) {
   }
   return steps;
 }
+
+/** Read-only: uses the existing authenticated transport; no login or order retry. */
+export function bridgeDiagnostics() { return frame({ type: 'diagnostics' }); }

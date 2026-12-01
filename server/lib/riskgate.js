@@ -1,3 +1,4 @@
+import { ENTRY_POLICY } from './entrypolicy.js';
 /* RISK + BOSS — two of the six pipeline roles as real, testable modules
    (master prompt §5). Pure functions: no I/O, no timers, typed by contract:
    evaluateRisk(Input) -> RiskReport, bossVerdict(Input) -> BossReport.
@@ -32,14 +33,15 @@ function check(name, status, evidence, reason, mandatory = true) {
  */
 export function evaluateRisk(inx) {
   const checks = [];
+  const number = v => typeof v === 'number' && Number.isFinite(v) ? v : NaN;
   const L = inx?.limits || {};
 
   checks.push(check('kill_switch',
-    inx?.killSwitch ? CHECK.FAILED : CHECK.PASSED,
+    typeof inx?.killSwitch !== 'boolean' ? CHECK.UNKNOWN : inx.killSwitch ? CHECK.FAILED : CHECK.PASSED,
     'switch=' + String(!!inx?.killSwitch),
     inx?.killSwitch ? 'Trading is disabled by the kill switch.' : 'Kill switch off.'));
 
-  const stake = Number(inx?.stake);
+  const stake = number(inx?.stake);
   checks.push(check('stake_limit',
     !Number.isFinite(L.maxStakeUsd) ? CHECK.UNKNOWN
       : (Number.isFinite(stake) && stake > 0 && stake <= L.maxStakeUsd ? CHECK.PASSED : CHECK.FAILED),
@@ -48,18 +50,18 @@ export function evaluateRisk(inx) {
       ? 'Stake within the server-side per-trade limit.'
       : 'Stake $' + (Number.isFinite(stake) ? stake.toFixed(2) : '?') + ' must be > 0 and ≤ $' + L.maxStakeUsd + '.'));
 
-  const opens = Number(inx?.opens ?? 0);
+  const opens = number(inx?.opens);
   checks.push(check('open_trades',
-    !Number.isFinite(L.maxOpenTrades) ? CHECK.UNKNOWN
+    !Number.isInteger(opens) || opens < 0 || !Number.isFinite(L.maxOpenTrades) || L.maxOpenTrades <= 0 ? CHECK.UNKNOWN
       : (opens < L.maxOpenTrades ? CHECK.PASSED : CHECK.FAILED),
     'opens=' + opens + ' max=' + L.maxOpenTrades,
     opens < L.maxOpenTrades
       ? 'Under the open-trades limit.'
       : 'App-side open-trades counter reached (' + opens + '/' + L.maxOpenTrades + '). This is not a live MT5 position scan; no order was authorized.'));
 
-  const pnl = Number(inx?.dayPnl ?? 0);
+  const pnl = number(inx?.dayPnl);
   checks.push(check('daily_loss',
-    !Number.isFinite(L.dailyLossLimitUsd) ? CHECK.UNKNOWN
+    !Number.isFinite(pnl) || !Number.isFinite(L.dailyLossLimitUsd) || L.dailyLossLimitUsd <= 0 ? CHECK.UNKNOWN
       : (pnl <= -L.dailyLossLimitUsd ? CHECK.FAILED : CHECK.PASSED),
     'dayPnl=' + (Number.isFinite(pnl) ? pnl.toFixed(2) : '?'),
     pnl <= -L.dailyLossLimitUsd
@@ -70,14 +72,14 @@ export function evaluateRisk(inx) {
      maximum loss = the stake itself — that is evidence, not a missing value.
      CFD/Exness plans need a real SL/TP: derive rr from entry/sl/tp when given. */
   const venue = String(inx?.venue || 'mt5');
-  let rr = Number(inx?.rr);
+  let rr = number(inx?.rr);
   let rrEvidence = inx?.rr != null ? 'rr=' + rr : null;
   if (venue === 'deriv' && inx?.rr == null) {
     checks.push(check('reward_to_risk', CHECK.PASSED,
       'fixed-risk contract: max loss = stake',
       'Stake-risked contract: the maximum loss is the stake itself (defined risk).'));
   } else {
-    const e = Number(inx?.entry), sl = Number(inx?.sl), tp = Number(inx?.tp);
+    const e = number(inx?.entry), sl = number(inx?.sl), tp = number(inx?.tp);
     if (inx?.rr == null && Number.isFinite(e) && Number.isFinite(sl) && Number.isFinite(tp) && e !== sl) {
       rr = Math.abs(tp - e) / Math.abs(e - sl);
       rrEvidence = 'rr=' + rr.toFixed(2) + ' (entry ' + e + ', SL ' + sl + ', TP ' + tp + ')';
@@ -91,11 +93,39 @@ export function evaluateRisk(inx) {
   }
 
   checks.push(check('market_hours',
-    inx?.marketHours == null ? CHECK.UNKNOWN : (inx.marketHours ? CHECK.PASSED : CHECK.FAILED),
-    inx?.marketHours == null ? 'not supplied' : 'open=' + inx.marketHours,
-    inx?.marketHours == null
+    typeof inx?.marketHours !== 'boolean' ? CHECK.UNKNOWN : (inx.marketHours ? CHECK.PASSED : CHECK.FAILED),
+    typeof inx?.marketHours !== 'boolean' ? 'not supplied' : 'open=' + inx.marketHours,
+    typeof inx?.marketHours !== 'boolean'
       ? 'Market-hours state not supplied — UNKNOWN.'
       : (inx.marketHours ? 'Instrument is in trading hours.' : 'Market is closed for this instrument.')));
+
+  if (venue !== 'deriv') {
+    const knownPositive = v => Number.isFinite(number(v)) && v > 0;
+    const eq = number(inx?.equity), free = number(inx?.freeMargin), margin = number(inx?.requiredMargin);
+    const brokerTrusted = inx?.brokerEvidenceTrusted === true;
+    const bid = number(inx?.bid), ask = number(inx?.ask), ts = number(inx?.quoteTsMs);
+    const fresh = Number.isFinite(ts) && ts <= Date.now()+5000 && Date.now()-ts <= ENTRY_POLICY.maxQuoteAgeSeconds*1000;
+    checks.push(check('account_equity', !brokerTrusted || !knownPositive(eq) ? CHECK.UNKNOWN : CHECK.PASSED,
+      brokerTrusted ? 'equity='+eq : 'No trusted broker snapshot', 'Positive broker equity required.'));
+    checks.push(check('margin', !brokerTrusted || !knownPositive(free) || !Number.isFinite(margin) || margin < 0 ? CHECK.UNKNOWN
+      : margin <= free*ENTRY_POLICY.maxFreeMarginFraction ? CHECK.PASSED : CHECK.FAILED,
+      'required='+margin+' free='+free, 'Known broker margin within protected free-margin fraction required.'));
+    checks.push(check('broker_quote', !brokerTrusted || !knownPositive(bid) || !knownPositive(ask) || ask<bid || !fresh ? CHECK.UNKNOWN : CHECK.PASSED,
+      'quoteTsMs='+ts, 'Fresh, non-crossed executable broker quote required.'));
+    const e=number(inx?.entry), sl=number(inx?.sl), tp=number(inx?.tp);
+    const side=inx?.side, dir=side==='BUY'?1:side==='SELL'?-1:0;
+    const protectionKnown=[e,sl,tp].every(knownPositive) && !!dir;
+    checks.push(check('broker_protection', !protectionKnown ? CHECK.UNKNOWN : (e-sl)*dir>0 && (tp-e)*dir>0 ? CHECK.PASSED : CHECK.FAILED,
+      'side='+String(side), 'Explicit direction-matched entry, SL and TP required; rr alone is insufficient.'));
+    const pending=number(inx?.pendingOrders);
+    checks.push(check('protected_exposure_daily', !brokerTrusted || !knownPositive(eq) || !Number.isInteger(opens) || opens<0 || !Number.isInteger(pending) || pending<0 || !Number.isFinite(pnl) ? CHECK.UNKNOWN
+      : opens+pending<ENTRY_POLICY.maxAccountExposure && pnl> -eq*ENTRY_POLICY.maxDailyLossPct/100 ? CHECK.PASSED : CHECK.FAILED,
+      'policy='+ENTRY_POLICY.version, 'Account-wide position/pending and protected daily-loss limits require broker evidence.'));
+    const loss=number(inx?.estimatedRisk), netRR=number(inx?.netRR);
+    checks.push(check('protected_cost_risk', !brokerTrusted || !knownPositive(eq) || !knownPositive(loss) || !knownPositive(netRR) ? CHECK.UNKNOWN
+      : loss/eq*100<=ENTRY_POLICY.maxRiskPct && netRR>=ENTRY_POLICY.minNetRR ? CHECK.PASSED : CHECK.FAILED,
+      'policy='+ENTRY_POLICY.version, 'Broker-calculated cost-adjusted risk and reward/risk required.'));
+  }
 
   const newsEvidenceTrusted = inx?.newsEvidenceTrusted === true;
   const newsStateKnown = newsEvidenceTrusted && typeof inx?.newsBlocked === 'boolean';
@@ -116,7 +146,7 @@ export function evaluateRisk(inx) {
       : 'Blocked: mandatory checks UNKNOWN (missing data never counts as passed): '
         + blocking.map(c => c.name).join(', ') + '.';
 
-  return { checks, verdict, approved: verdict === 'APPROVED', reason, ts: new Date().toISOString() };
+  return { policyVersion: ENTRY_POLICY.version, executionAuthorized: false, checks, verdict, approved: verdict === 'APPROVED', reason, ts: new Date().toISOString() };
 }
 
 /**

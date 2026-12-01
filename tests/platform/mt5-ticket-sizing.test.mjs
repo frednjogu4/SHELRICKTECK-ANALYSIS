@@ -12,8 +12,8 @@ function setup(){
   els['#orderAmount'].value='1';els['#orderTypeSelect'].value='MARKET';
   const ident={broker:'mt5',connected:true,authKey:'demo:123',accountId:'123',environment:'demo'};
   const sent=[],toasts=[],confirms=[];
-  const ctx={$:id=>els[id],getActiveBrokerIdentity:()=>ident,
-    state:{chart:{sym:'XAU/USD'},side:'BUY',broker:{type:'mt5',account:{environment:'demo',demo:true}},settings:{oneClick:true}},
+  const ctx={AUTOMATION_REPAIR_LOCK:false,checkHighImpactNewsWindow:()=>({active:false}),getActiveCalendarList:()=>[],recordConfirmedExecution(){},executionSignalContext:()=>null,$:id=>els[id],getActiveBrokerIdentity:()=>ident,
+    state:{chart:{sym:'XAU/USD'},side:'BUY',broker:{type:'mt5',account:{environment:'demo',demo:true,entry_quality_policy:'protected-entry-v1',entry_fee_configured:true}},settings:{oneClick:true}},
     freshManualMt5Quote:async()=>({...live}),checkMt5OrderSize,
     askConfirm:async(...args)=>{confirms.push(args);return true;},toast:(...args)=>toasts.push(args),
     save(){},syncOneClickUI(){},renderSizePlan(){},refreshTicketSupervisorBanner(){},
@@ -60,9 +60,9 @@ test('manual market and pending orders reject $1 notional locally, without any s
     assert.equal(els['#placeOrderBtn'].disabled,false);
   }
 });
-test('explicit broker-valid lots override USD for a user-initiated direct market order, without modifying lots',async()=>{
+test('explicit broker-valid lots with protective SL/TP override USD without modifying lots',async()=>{
   const {ctx,els,sent}=setup();els['#orderLots'].value='0.01';
-  await vm.runInNewContext('('+manual+')',ctx)({I:{s:'XAU/USD'},amt:1,sl:0,tp:0});
+  await vm.runInNewContext('('+manual+')',ctx)({I:{s:'XAU/USD'},amt:1,sl:1424,tp:1425});
   assert.equal(sent.length,1);
   assert.equal(sent[0].lots,0.01);
   assert.equal(sent[0].volume,1);
@@ -132,7 +132,7 @@ test('changing MT5 markets resets lots to 0.01, while refreshing the same market
   const dom=new JSDOM('<select id="chartSymbol"><option>EUR/USD</option><option>XAU/USD</option></select><input id="orderLots" value="0.05"><input id="orderSL"><input id="orderTP"><input id="orderTP2"><div id="levelsNote"></div>');
   const lots=dom.window.document.querySelector('#orderLots');
   const fn=main.slice(main.indexOf('function setChartSymbol(sym,keepLevels)'),main.indexOf('/* auto-fill SL/TP in the order ticket'));
-  const ctx={bySym:{'EUR/USD':{},'XAU/USD':{}},state:{chart:{sym:'EUR/USD'},broker:{type:'mt5'},view:'other'},$:s=>dom.window.document.querySelector(s),
+  const ctx={AUTOMATION_REPAIR_LOCK:false,bySym:{'EUR/USD':{},'XAU/USD':{}},state:{chart:{sym:'EUR/USD'},broker:{type:'mt5'},view:'other'},$:s=>dom.window.document.querySelector(s),
     chartDisplayMode:'tv',tv:{switchChartSymbol(){}},updateTradeHeader(){},updateRisk(){},autofillLevels(){},renderSizePlan(){},refreshMt5SizePlan(){},DERIV_CODE_MAP:{},levelsForSym:null};
   const set=vm.runInNewContext('('+fn+')',ctx);
   set('XAU/USD');assert.equal(lots.value,'0.01');

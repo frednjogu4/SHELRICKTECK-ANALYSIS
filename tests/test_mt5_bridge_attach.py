@@ -91,7 +91,7 @@ class StandInTerminal(types.ModuleType):
         self.calls.append(("terminal_info", (), {}))
         if self.attached and self.silent_after_attach is None:
             self.error = (1, "Success")
-            return types.SimpleNamespace(trade_allowed=False, name="MetaTrader 5 EXNESS")
+            return types.SimpleNamespace(connected=True, trade_allowed=False, name="MetaTrader 5 EXNESS")
         self.error = self.silent_after_attach or (-10004, "No IPC connection")
         return None
 
@@ -264,7 +264,7 @@ class AttachMessageTests(unittest.TestCase):
             ((path,), {"timeout": 4000, "login": 123456, "password": "local-only", "server": "Exness-MT5Trial"}),
         ])
         self.assertEqual([call[0] for call in self.terminal.calls],
-                         ["terminal_info", "initialize", "shutdown", "initialize", "terminal_info", "login", "account_info"])
+                         ["terminal_info", "initialize", "shutdown", "initialize", "terminal_info", "login", "account_info", "terminal_info"])
         self.assertIsNone(self.bridge._ATTACH_FAILURE)
         # what follows the attach is what always followed it: MetaTrader's own login() and the identity checks
         self.assertEqual(self.terminal.calls[5], ("login", (123456,), {"server": "Exness-MT5Trial"}))
@@ -783,7 +783,7 @@ class AttachMessageTests(unittest.TestCase):
         self.assertIsNone(self.bridge._ATTACH_FAILURE)
         self.assertEqual(self.terminal.count("login"), 1)
         self.assertEqual(self.terminal.calls[-1][2], {"server": LOGIN["server"]})
-        self.assertIn("MT5 rejected the credentials (step login, code -10005: IPC time-out)", message)
+        self.assertIn("MT5 authorization failed (step login, code -10005: IPC time-out)", message)
         self.assert_reaches_the_user(message)
 
     def local_config(self, port):

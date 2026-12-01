@@ -359,7 +359,7 @@ async function run() {
   check('no password section', !$('#openPw'));
   $('#aiClaudeKey').value = 'sk-ant-test'; click($('#aiKeysSave'));
   check('key saved status', $('#aiKeyStatus').textContent.includes('key'), $('#aiKeyStatus').textContent);
-  check('key in storage', (JSON.parse(window.localStorage.getItem('aurum_aikeys')) || {}).claude === 'sk-ant-test');
+  check('AI key never persisted', window.localStorage.getItem('aurum_aikeys') === null);
   check('budget pill', $('#aiBudgetTxt').textContent.includes('$'), $('#aiBudgetTxt').textContent);
   check('notif btn state', $('#notifBtn').textContent.length > 0, $('#notifBtn').textContent);
 
@@ -601,7 +601,7 @@ async function run() {
   check('non-resellable binaries explained (InvalidToSell handled)', srcMain2.includes('InvalidToSell') && srcMain2.includes('runs to expiry')===false ? srcMain2.includes('resale allowed') : true);
   check('Deriv PAT is sessionStorage-only (no persistent token backup)', srcMain2.includes("sessionStorage.setItem('aurum_pat'") && !srcMain2.includes("localStorage.setItem('aurum_pat_bk'"));
   check('broker secrets clear on sign-out/disconnect', srcMain2.includes('clearMt5Session()') && srcMain2.includes('patStore.forget()') && srcMain2.includes('Signed out'));
-  check('Exness credentials restore after refresh from the current tab session', srcMain2.includes('MT5_SESSION_KEY') && srcMain2.includes("if(s.mode==='mt5')") && srcMain2.includes('connectMt5(m.url||bridge.localBridgeWs()'));
+  check('Exness refresh requires explicit authentication without password persistence', srcMain2.includes('sessionStorage.removeItem(MT5_SESSION_KEY)') && srcMain2.includes('Reconnect Exness explicitly.') && !srcMain2.includes('connectMt5(m.url||bridge.localBridgeWs()'));
   check('Deriv session reconnects after refresh', srcMain2.includes('Auto-reconnected from this browser tab') && srcMain2.includes('patConnect(appId,pat)'));
   check('session activity log + activity login keepalive', srcMain2.includes('sessLog') && srcMain2.includes('aurum_sesslog') && srcMain2.includes('lastActHeal'));
   check('AI keys: honest no-Gmail walkthrough present', doc.body.innerHTML.includes('no Gmail login exists for APIs'));
@@ -654,7 +654,7 @@ async function run() {
       check('index quotes: bridge quote/search ops + client pump (no Deriv subscribe for indices)', py.includes('def handle_quote') && py.includes('def handle_search') && bjs2.includes('export function quoteBridge') && bjs2.includes('export function searchBridge') && srcMain2.includes('async function pumpIndexQuotes') && mdjs.includes('if (!I.deriv) return;'));
       check('index signals are Exness-first or clearly labelled Yahoo fallback; disarmed Sniper only analyses', srcMain2.includes('Exness MT5 local candles') && srcMain2.includes('Yahoo Finance public daily data') && srcMain2.includes('labelled fallback') && srcMain2.includes('Sniper execution is OFF (monitoring only)'));
       check('index CFD note: stop-anytime + server-side SL/TP', srcMain2.includes('CFD — stop anytime ✓') && srcMain2.includes('SL/TP execute on Exness') && srcMain2.includes('even with this app closed'));
-      check('Exness login: terminal/credential diagnostics, exact-server + company identity checks, and PC/phone guidance', py.includes('step terminal, code') && py.includes('step login, code') && py.includes('investor') && py.includes('exact Exness MT5 server is required') && py.includes('actual_server.casefold() != server.casefold()') && py.includes('"exness" not in company.casefold()') && srcMain2.includes('SETUP_AND_RUN.bat') && srcMain2.includes('from a phone is the phone itself, not your PC') && srcMain2.includes('The account number and MT5 server must MATCH') && !srcMain2.includes('Account 54998262'));
+      check('Exness login: terminal/credential diagnostics, exact-server + company identity checks, and PC/phone guidance', py.includes('step terminal, code') && py.includes('step login, code') && py.includes('investor') && py.includes('Exact Exness MT5 server is required') && py.includes('actual_server.casefold() != server.casefold()') && py.includes('"exness" not in company.casefold()') && srcMain2.includes('SETUP_AND_RUN.bat') && srcMain2.includes('from a phone is the phone itself, not your PC') && srcMain2.includes('The account number and MT5 server must MATCH') && !srcMain2.includes('Account 54998262'));
     }
     check('news timeline: UPCOMING / JUST RELEASED (15 min) / PAST 2 HOURS sections with exact UTC times + live countdowns', srcMain2.includes('JUST RELEASED — current news (last 15 min)') && srcMain2.includes('UPCOMING TODAY — exact times, live countdown') && srcMain2.includes('PAST 2 HOURS') && srcMain2.includes('function newsBucket(') && srcMain2.includes('function newsTLabel(') && srcMain2.includes('data-nt=') && srcMain2.includes('crossed a boundary -> re-section') && srcMain2.includes('{ updateNewsValidity(); updateNewsTimeline(); }'));
     check('news signals show a validity window (25m sniper window, STALE stands Execute down, unknown stays honest)', srcMain2.includes('const NEWS_VALIDITY_MIN=25;') && srcMain2.includes('function newsValidity(') && srcMain2.includes('freshness unknown') && srcMain2.includes('STALE (') && srcMain2.includes("if(state.view==='news'){ updateNewsValidity(); updateNewsTimeline(); }") && srcMain2.includes('then goes STALE and Execute stands down') && srcMain2.includes('Valid window: ~') && srcMain2.includes("outside the '+NEWS_VALIDITY_MIN+'m news window"));
@@ -667,7 +667,7 @@ async function run() {
     check('Markets scans Exness MTF first with labelled Deriv/Yahoo fallback and visible source notes', srcMain2.includes('async function localMarketScan(I)') && srcMain2.includes('scanSignalsPreferred') && srcMain2.includes("bridge.bridgeHistory(I.s,'M1',120)") && srcMain2.includes('marketCandleFresh') && srcMain2.includes('fallbackSignalBatch') && srcMain2.includes('function signalSourceHTML'));
     check('markets compact responsive table keeps key columns together without horizontal width forcing', srcMain2.includes('function shortActiveWindow(inst)') && srcMain2.includes('market-levels') && readFileSync(join(root,'index.html'),'utf8').includes('#mktTable{table-layout:fixed;width:100%}') && readFileSync(join(root,'index.html'),'utf8').includes('@media(max-width:640px)') && readFileSync(join(root,'index.html'),'utf8').includes('#mktTable th:nth-child(3),#mktTable td:nth-child(3){display:none}'));
   check('local-mode escape hatch is ONE CLICK: Open-local-app link in the bridge hint, hidden when already local', readFileSync(join(root, 'index.html'), 'utf8').includes('id="openLocalMode"') && srcMain2.includes("getElementById('openLocalMode')") && srcMain2.includes("ol.classList.toggle('hidden',onPc)"));
-  check('leverage transparency: bridge leverage surfaced + notional/margin math shown on Exness connect (stake = exposure; leverage never multiplies P/L)', srcBridge.includes('leverage: res.leverage || null') && srcMain2.includes('leverage never multiplies your P/L in this app'));
+  check('leverage transparency: bridge leverage surfaced + notional/margin math shown on Exness connect (stake = exposure; leverage never multiplies P/L)', srcBridge.includes('leverage:res.leverage || null') && srcMain2.includes('leverage never multiplies your P/L in this app'));
   check('sniper edge guardrails: synthetics excluded from AUTO by default (toggleable), health record W/L/net + break-even shown, day-ledger persists so the guard survives reloads, closes re-check the guard', srcMain2.includes("if(!c.atSynth)universe=universe.filter(I=>I.c!=='synthetics');") && srcMain2.includes("&&(c.atSynth||I.c!=='synthetics')") && srcMain2.includes('function atHealth()') && srcMain2.includes('just to break even at this payout') && srcMain2.includes("store.get('history',[])") && srcMain2.includes('function histPersist()') && srcMain2.includes('function guardRecheckAfterClose()') && srcMain2.includes("if(c.conf===60){ c.conf=70;") && doc.getElementById('atSynth') && doc.getElementById('atHealth') && doc.getElementById('guardStatus') && srcMain2.includes('OFF \\u2014 nothing stops a bad day') && srcMain2.includes("try{ store.set('history',[]); }catch(e){}"));
   check('entry/SL/TP levels and market sources remain visible in Markets/chart/watchlist', srcMain2.includes('function scanLevelsHtml(I)') && srcMain2.includes('signalSourceHTML(I)') && srcMain2.includes('function updateChartLevels()') && srcMain2.includes('const sr=state.mktScan[cv.dataset.wcv];') && srcMain2.includes("try{ mktScanRefresh(); }catch(e){}") && readFileSync(join(root, 'index.html'), 'utf8').includes('id="chartLevels"'));
   check('charts work over Exness: watchlisted indices are quote-pumped via the bridge, tiles honestly labelled, TV embed has a load-failure notice', srcMain2.includes("const watch=(state.watchlist||[]).map((w)=>w.id).filter((id)=>bySym[id]&&bySym[id].c==='indices');") && srcMain2.includes("'● Exness live · bridge':'● Exness — connect bridge'") && srcMain2.includes("'waiting for Exness bridge quotes…'") && srcTv.includes("TradingView chart did not load"));
@@ -708,7 +708,7 @@ async function run() {
       const wjs = readFileSync(join(root, 'server', 'lib', 'wa.js'), 'utf8');
       check('wa cloud api: env-only creds, never logged, honest unconfigured + server auto feed', wjs.includes('WA_PHONE_NUMBER_ID') && wjs.includes('waAutoFeed') && wjs.includes('to_masked') && srcApp.includes('/api/wa/push') && srcApp.includes('wa_not_configured'));
     }
-    check('brief failover: engine errors translated human, tries next engine', srcApp.includes("e.friendly ? e.message") || srcApp.includes('e.friendly') && readFileSync(join(root,'server/lib/decision.js'),'utf8').includes('translateAiError'));
+    check('brief failover uses safe translated engine errors and suppresses raw provider details', srcApp.includes('AI provider unavailable; sensitive details suppressed.') && readFileSync(join(root,'server/lib/decision.js'),'utf8').includes('translateAiError'));
     }
     check('sniper Active mode: 30s scans, own-position gate, preset chips', srcMain2.includes('AT_INTERVAL=30000') && srcMain2.includes('flags&&p.flags.at') && srcMain2.includes('atModeRow'));
   }
@@ -827,14 +827,14 @@ async function run() {
     const audBjs = readFileSync(join(root, 'src', 'bridge.js'), 'utf8');
     const am = (s) => srcMain2.includes(s);
     check('audit C1: App-ID check accepts letters (forbidden digits-only regression removed)', audApp.includes('A-Za-z0-9._~-]{1,64}') && !audApp.includes('/^\\d{1,10}$/.test(appId)'));
-    check('audit H2: trust proxy set - per-IP rate limits key on the real client behind Railway', audApp.includes("app.set('trust proxy', 1)"));
+    check('audit H2: local API ignores spoofable forwarded IP headers', audApp.includes("app.set('trust proxy', false)"));
     check('audit H3: Deriv server dedupe remains and Exness REAL/DEMO intents are cached to avoid a second send', audLim.includes("error: 'duplicate_request'") && audApp.includes("dedupeBody({ name: 'deriv-order' })") && audBrg.includes('if intent_id in _MT5_ORDER_REPLIES:') && audBrg.includes('_MT5_ORDER_REPLIES[intent_id] = reply') && audBjs.includes('intent_id: o.intentId'));
     check('audit C2: bridge needs per-connection login before order/close/positions + rejects cross-origin ws on both ports + optional AURUM_BRIDGE_TOKEN', audBrg.includes('auth_required') && (audBrg.match(/_origin_allowed/g) || []).length >= 4 && audBrg.includes('login required on this connection first') && audBrg.includes('AURUM_BRIDGE_TOKEN') && (audBrg.match(/_NEED_AUTH/g) || []).length >= 3);
     check('audit C3: demo preview and fills expose broker-calculated lots, notional, buffered risk and margin', audBrg.includes('"effective_notional"') && audBrg.includes('"risk_amount"') && audBrg.includes('"margin"') && audBrg.includes('"exposure"'));
     check('audit C3 client: Exness REAL/DEMO orders require a mode-matched preview and explicit per-order confirmation', am('previewBridgeOrder') && am('manualConfirmed:true') && am("Confirm Exness '+environmentLabel+' order") && am('REAL MONEY — this sends a market order') && am('App automation and closes remain disabled'));
     check('audit M2: client fetch timeout on scan calls (AbortSignal.timeout, 30s)', am('timeoutMs=0') && (srcMain2.match(/timeoutMs:30000/g) || []).length >= 3 && am('fallbackSignalBatch') && am('AbortSignal.timeout'));
-    check('audit H1: broker secrets are sessionStorage-only with clear-on-logout wording', audIdx.includes('sessionStorage') && audIdx.includes('cleared on disconnect/sign-out') && !audIdx.includes('plain-text backup'));
-    check('audit C2 client: Bridge token field actually wired into the login frame', am('mt5Token') && audBjs.includes('token: creds.token'));
+    check('audit H1: MT5 passwords are not persisted; Deriv remains tab-only', audIdx.includes('MT5 passwords are not saved in browser storage') && audIdx.includes('Deriv credentials are kept in this browser tab') && !audIdx.includes('plain-text backup'));
+    check('audit C2 client: Bridge token field actually wired into the login frame', am('mt5Token') && audBjs.includes("token:creds.token || ''"));
   }
 
   /* ---------- round 20b: cross-device (phone -> PC bridge) ---------- */
@@ -842,9 +842,9 @@ async function run() {
     const xb = readFileSync(join(root, 'bridge', 'mt5_bridge.py'), 'utf8');
     const xj = readFileSync(join(root, 'src', 'bridge.js'), 'utf8');
     const xbat = readFileSync(join(root, 'bridge', 'SETUP_AND_RUN.bat'), 'utf8');
-    check('20b: bridge listens on the LAN (AURUM_BRIDGE_HOST, default 0.0.0.0) on both servers', xb.includes('AURUM_BRIDGE_HOST') && xb.includes('ThreadingHTTPServer((HOST, port), H)') && xb.includes('websockets.serve(handler, HOST, PORT'));
+    check('20b: bridge defaults to loopback on both servers', xb.includes('AURUM_BRIDGE_HOST", "127.0.0.1') && xb.includes('ThreadingHTTPServer((HOST, port), H)') && xb.includes('websockets.serve(handler, HOST, PORT'));
     check('20b: remote peers need a bridge token; loopback stays one-click; no hard non-local reject', xb.includes('_token_ok(msg, is_remote)') && xb.includes('remote access is NEVER allowed without a shared secret') && xb.includes('def _ip_is_local') && !xb.includes('rejecting non-local connection'));
-    check('20b: origin gate allows LAN + AURUM_BRIDGE_ALLOWED_ORIGINS, still rejects public web pages', xb.includes('AURUM_BRIDGE_ALLOWED_ORIGINS') && xb.includes('is_private or ip.is_loopback or ip.is_link_local'));
+    check('20b: bridge uses explicit exact-origin allowlist, no blanket LAN-origin permission', xb.includes('AURUM_BRIDGE_ALLOWED_ORIGINS') && xb.includes('return origin in allowed') && !xb.includes('is_private or ip.is_loopback or ip.is_link_local'));
     const setupBat21a=readFileSync(join(root, 'bridge', 'SETUP_AND_RUN.bat'), 'utf8');
     check('21a: bridge prints local PC address, uses token only as environment config, never echoes token values', xb.includes('def _up_txt') && xb.includes('On a PHONE/tablet') && xb.includes('value is intentionally not printed') && xb.includes('bridge_token.txt') && !xb.includes('" % _BRIDGE_TOKEN') && xb.includes('ALLOW python on Private networks') && setupBat21a.includes('AURUM_LOCAL_API_TOKEN=%AURUM_BRIDGE_TOKEN%') && !/echo[^\r\n]*%AURUM_BRIDGE_TOKEN%/i.test(setupBat21a) && !/echo[^\r\n]*%AURUM_LOCAL_API_TOKEN%/i.test(setupBat21a));
     check('20b: client auto-points at the PC LAN address and demands a token cross-device', xj.includes('isLoopback') && xj.includes("ws://'+h+':8787") && xj.includes('another device'));
@@ -857,7 +857,7 @@ async function run() {
     const yc = readFileSync(join(root, 'bridge', 'mt5_bridge.py'), 'utf8');
     const yj = readFileSync(join(root, 'src', 'bridge.js'), 'utf8');
     const ybat = readFileSync(join(root, 'bridge', 'SETUP_AND_RUN.bat'), 'utf8');
-    check('20c: local file pages (app.html double-click) and opaque origins accepted at the bridge', yc.includes('o == "null" or o.startswith("file://")'));
+    check('20c: opaque and file origins cannot access sensitive bridge routes', !yc.includes('o == "null" or o.startswith("file://")') && yc.includes("parsed.scheme not in ('http', 'https')"));
     check('20c: startup self-test proves the bridge answers on this PC and says when the browser is at fault', yc.includes('def _self_test') && yc.includes('SELF-TEST PASSED') && yc.includes('BROWSER is blocking'));
     check('20c: failed-login throttle kicks brute-forcers on both ports', (yc.match(/login_fails/g) || []).length >= 4 && yc.includes('too many failed logins'));
     check('20c: stale (localhost only) log gone; banner teaches the 4s diagnosis', !yc.includes('(localhost only)') && yc.includes('no answer in 4s') && yc.includes('not the app.html file'));
@@ -878,7 +878,7 @@ async function run() {
     check('20d: /api/risk/gate runs the tri-state module and returns checks + boss verdict', ap.includes('evaluateRisk({') && ap.includes('bossVerdict({ risk: report') && ap.includes('checks: report.checks'));
     check('20d: kill switch enforced on every buy route (order/confirm/buy) incl. the env-token router', ap.includes('/\\/(order|confirm|buy)$/.test(p)') && ap.includes('requireTrading(req, _res, next)'));
     check('20d: kill switch control endpoint present (GET+POST /api/ctl/killswitch)', ap.includes("app.post('/api/ctl/killswitch'") && ap.includes("app.get('/api/ctl/killswitch'"));
-    check('20d: Exness demo plan uses local broker preview with SL/TP and no browser-supplied risk booleans', srcMain2.includes('previewBridgeOrder({environment,symbol:I.s.replace(\'/\',\'\'),side:state.side,volume:amt,lots:explicitLots,strictMinVolume,demoDailyLossOverride,sl,tp})') && srcMain2.includes('previewId:preview.preview_id') && !srcMain2.includes('marketHours:(minqr&&minqr.ask>0)?true:null'));
+    check('20d: Exness demo plan uses local broker preview with SL/TP and no browser-supplied risk booleans', srcMain2.includes('previewBridgeOrder({environment,symbol:I.s.replace(\'/\',\'\'),side:state.side,volume:amt,lots:explicitLots,strictMinVolume,signalContext,demoDailyLossOverride,sl,tp})') && srcMain2.includes('previewId:preview.preview_id') && !srcMain2.includes('marketHours:(minqr&&minqr.ask>0)?true:null'));
     check('20d: Settings kill-switch toggle + visible score formula (quality score, not probability)', srcMain2.includes('killSwitchBtn') && srcMain2.includes('/api/ctl/killswitch') && doc.documentElement.outerHTML.includes('NOT a probability of profit') && doc.documentElement.outerHTML.includes('killSwitchState'));
   }
 
@@ -914,7 +914,7 @@ async function run() {
     check('20g: bridge answers the auth preflight on BOTH sockets (auth_ok / token rejected)', (pyB.match(/"type": "auth_ok"/g) || []).length >= 2 && pyB.includes('bridge token rejected'));
     check('20g: https app failure leads with the guaranteed local-app path', srcMain2.includes('httpsLead') && srcMain2.includes('Fredrick TRADING (local app)'));
     check('20g: SETUP_AND_RUN.bat creates the desktop local-app shortcut', batB.includes('Fredrick TRADING (local app)') && batB.includes('CreateShortcut'));
-    check('20g: client auth preflight contract unchanged (type auth carries the token)', srcBridge.includes("type: 'auth'") && srcBridge.includes('auth_skipped'));
+    check('20g: client auth preflight contract unchanged (type auth carries the token)', srcBridge.includes("type:'auth', token:creds.token") && srcBridge.includes('if (creds.token) await frame'));
   }
 
   /* ---------- round 20h: connection doctor + bridge version handshake ---------- */
@@ -957,7 +957,7 @@ async function run() {
     const py = readFileSync(join(root, 'bridge', 'mt5_bridge.py'), 'utf8');
     check('20l: Automation exposes a required exact Exness MT5 server field with no guessed server name', html.includes('id="mt5Server" required') && html.includes('copy the exact server from Exness Personal Area') && !html.includes('HFMarkets') && !html.includes('Exness Demo server'));
     check('20l: Automation requires and passes the selected server to connectMt5', main.includes("if(!server)throw new Error('Enter the exact Exness MT5 server") && main.includes('connectMt5(url,login,password,server,bridgeToken)'));
-    check('20l: bridge rejects missing server instead of using the terminal default', py.includes('if not server:') && py.includes('exact Exness MT5 server is required') && py.includes('mt5.login(login, password=password, server=server)'));
+    check('20l: bridge rejects missing server instead of using the terminal default', py.includes('if not server or len(server) > 128') && py.includes('Exact Exness MT5 server is required') && py.includes('mt5.login(login, password=password, server=server, timeout=_MT5_LOGIN_TIMEOUT_MS)'));
   }
 
   /* ---------- round 20m: require the known-good MT5 IPC package version ---------- */
@@ -1002,7 +1002,7 @@ async function run() {
     const sizer = main.slice(main.indexOf('function renderSizePlan()'));
     check('20s: Exness CFD sizer uses MT5-reported equity and never substitutes balance', sizer.includes('acct.equity') && sizer.includes('const equity=isMt5?reportedEquity:state.balance') && sizer.includes('const fixedRisk=!isMt5'));
     check('20s: Exness sizer shows reported equity/leverage and says unavailable when absent', sizer.includes('MT5 equity (latest broker snapshot)') && sizer.includes('MT5 leverage') && sizer.includes('unavailable — refresh/reconnect Exness') && sizer.includes('unknown — margin not estimated'));
-    check('20s: bridge client carries only MT5-reported equity and leverage into the account snapshot', bridgeClient.includes('equity: res.equity') && bridgeClient.includes('leverage: res.leverage || null'));
+    check('20s: bridge client carries only MT5-reported equity and leverage into the account snapshot', bridgeClient.includes('equity:res.equity') && bridgeClient.includes('leverage:res.leverage || null'));
   }
 
   /* ---------- round 20v: transparent risk-calculation panel + sizer/bridge parity ---------- */
@@ -1053,7 +1053,7 @@ async function run() {
     check('20u: bridge serializes Exness orders and rechecks live MT5 positions immediately before send', py.includes('_ORDER_LOCK = threading.Lock()') && order.includes('with _ORDER_LOCK:') && order.indexOf('validate_open_positions') >= 0 && order.indexOf('validate_open_positions') < order.indexOf('mt5.order_send(request)'));
     check('20u: MT5 position gate fails closed and cannot exceed the existing 10-position cap', pyRisk.includes('MAX_MT5_OPEN_POSITIONS = 10') && pyRisk.includes('if positions is None:') && pyRisk.includes('limit = min(requested, MAX_MT5_OPEN_POSITIONS)'));
     check('20u: demo client sends only the fresh preview id and explicit manual-confirmation intent', client.includes("type: 'preview_order'") && client.includes('preview_id: o.previewId') && client.includes('intent_id: o.intentId') && client.includes('confirmed: true') && main.includes('previewId:preview.preview_id') && main.includes('manualConfirmed:true'));
-    check('20u: Exness demo risk stays local and requires fresh broker positions and history before preview/send', py.includes('MT5_MAX_OPEN_POSITIONS = 1') && py.includes('positions = mt5.positions_get()') && py.includes('_mt5_daily_net()') && py.includes('history_deals_get(start, now)') && !main.includes("api('/api/risk/gate'"));
+    check('20u: Exness demo risk stays local and requires fresh broker positions and history before preview/send', py.includes('MT5_MAX_OPEN_POSITIONS = POLICY["maxAccountExposure"]') && JSON.parse(readFileSync(join(root,'bridge/entry_policy.json'),'utf8')).maxAccountExposure===1 && py.includes('positions = mt5.positions_get()') && py.includes('_mt5_daily_net()') && py.includes('history_deals_get(start, now)') && !main.includes("api('/api/risk/gate'"));
     check('20u: Exness close cannot decrement an unrelated or already-closed reservation', server.includes("reservation.status !== 'committed'") && server.includes("error: 'reservation_not_committed'"));
   }
 

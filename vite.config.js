@@ -8,7 +8,7 @@ export default defineConfig({
   base: './',
   plugins: [viteSingleFile()],
   server: {
-    host: true,
+    host: process.env.HOST || '127.0.0.1',
     port: 5173,
     allowedHosts: ['.e2b.app'],
     proxy: { '/api': 'http://localhost:4100' }   // Express API (npm run api)

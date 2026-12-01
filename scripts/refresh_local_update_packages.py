@@ -54,6 +54,17 @@ PACKAGE_ROOT_FILES = (
 _SKIP_NAMES = frozenset({"__pycache__", ".DS_Store"})
 
 
+def runtime_private_member(relative: str) -> bool:
+    """Never bundle an owner's installation secrets, logs, or account data."""
+    path=Path(relative)
+    parts={p.lower() for p in path.parts}
+    private_names={'bridge_token.txt','terminal_path.txt','python_runtime.txt'}
+    return bool(parts & {'data','logs','node_modules','.git','.arena','__pycache__'}
+                or path.name.lower() in private_names
+                or any(p.startswith('.env') for p in parts)
+                or path.suffix.lower() in {'.log','.db','.sqlite','.sqlite3','.bak','.pyc'})
+
+
 def required_members() -> list[str]:
     """Repository-relative paths that every archive has to contain."""
     members: set[str] = set()
@@ -65,7 +76,7 @@ def required_members() -> list[str]:
         if not base.is_dir():
             continue
         for path in sorted(base.rglob("*")):
-            if not path.is_file() or path.suffix == ".pyc":
+            if not path.is_file() or runtime_private_member(path.relative_to(ROOT).as_posix()):
                 continue
             if any(part in _SKIP_NAMES for part in path.parts):
                 continue
@@ -128,6 +139,10 @@ def check_package(path: Path, refresh: bool = False) -> list[str]:
     present: set[str] = set()
     seen_dirs: set[str] = set()
     for info, data in entries:
+        relative=info.filename[len(prefix):] if info.filename.startswith(prefix) else info.filename
+        if runtime_private_member(relative):
+            stale.append(relative + " (private runtime member must be excluded)")
+            continue
         if info.filename.endswith("/"):
             seen_dirs.add(info.filename)
             if info.create_system != 0 or (info.external_attr & 0xFF) != 0x10:

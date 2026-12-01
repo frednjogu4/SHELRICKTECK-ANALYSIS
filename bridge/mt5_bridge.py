@@ -28,7 +28,7 @@ broker's min/max/step (logged so nothing is silent). Exness symbol suffixes
 
 Requirements:  pip install -r requirements.txt   (Windows: MetaTrader5)
 Run:           python mt5_bridge.py
-Security:      binds the LAN (AURUM_BRIDGE_HOST, default 0.0.0.0). Origin gate
+Security:      binds the LAN (AURUM_BRIDGE_HOST, default 127.0.0.1). Origin gate
 """
 
 import asyncio
@@ -43,26 +43,41 @@ import sys
 import threading
 import time
 
+from permissionstatus import permission_snapshot, permission_report
 from risklimits import validate_open_positions
 from marketmeta import market_category
-from localapiauth import api_proxy_authorized
+from localapiauth import api_proxy_authorized, local_request_allowed
 
-HOST = os.environ.get("AURUM_BRIDGE_HOST", "0.0.0.0")
+from execution_quality import evaluate_quality, POLICY_VERSION, MAX_DAILY_LOSS_PCT, MAX_RISK_PCT, POLICY
+
+# Must be configured explicitly for the broker account, including explicit zero
+# for a verified commission-free account. An absent estimate never means zero.
+_QUALITY_FEE_TEXT = os.environ.get("AURUM_MT5_ROUND_TRIP_FEE_PER_LOT", "").strip()
+try:
+    QUALITY_FEE_PER_LOT = float(_QUALITY_FEE_TEXT) if _QUALITY_FEE_TEXT else None
+    QUALITY_SLIPPAGE_POINTS = float(os.environ.get("AURUM_MT5_QUALITY_SLIPPAGE_POINTS", "2"))
+except ValueError:
+    QUALITY_FEE_PER_LOT = None
+    QUALITY_SLIPPAGE_POINTS = float("nan")
+
+HOST = os.environ.get("AURUM_BRIDGE_HOST", "127.0.0.1")
 PORT = 8787
 MAGIC = 234000  # our orders' magic number
 # Exness real/demo manual-only execution (1-click direct or preview-confirmed)
 # and manual position closing. Automated Sniper/bot entries remain blocked.
 # The local bridge independently verifies the selected account mode, quote,
 # volume, equity, margin, daily loss and open positions before each send.
-MT5_MANUAL_ORDER_EXECUTION_ENABLED = True
-MT5_MANUAL_CLOSE_ENABLED = True
-MT5_MAX_OPEN_POSITIONS = 1
+MT5_AUTH_TEST_MODE = os.environ.get("AURUM_MT5_AUTH_TEST_MODE", "").strip() == "1"
+AUTOMATION_REPAIR_LOCK = True
+MT5_MANUAL_ORDER_EXECUTION_ENABLED = not MT5_AUTH_TEST_MODE
+MT5_MANUAL_CLOSE_ENABLED = not MT5_AUTH_TEST_MODE
+MT5_MAX_OPEN_POSITIONS = POLICY["maxAccountExposure"]
 MT5_DIRECT_MAX_OPEN_POSITIONS = int(os.environ.get("AURUM_MT5_DIRECT_MAX_OPEN_POSITIONS", "10"))
-MT5_MAX_RISK_PCT = 0.5
-MT5_MAX_DAILY_LOSS_PCT = 2.0
+MT5_MAX_RISK_PCT = MAX_RISK_PCT
+MT5_MAX_DAILY_LOSS_PCT = MAX_DAILY_LOSS_PCT
 MT5_DIRECT_MAX_DAILY_LOSS_PCT = float(os.environ.get("AURUM_MT5_DIRECT_MAX_DAILY_LOSS_PCT", "20.0"))
 MT5_MIN_REWARD_RISK = 1.2
-MT5_MAX_TICK_AGE_SECONDS = 60
+MT5_MAX_TICK_AGE_SECONDS = POLICY["maxQuoteAgeSeconds"]
 _ORDER_LOCK = threading.Lock()  # serialize fresh position-check + order_send across WS/HTTP clients
 _MT5_PREVIEW_LOCK = threading.Lock()
 _MT5_PREVIEWS = {}  # short-lived server-side order preview, keyed by an unguessable id
@@ -72,6 +87,12 @@ _MT5_ORDER_UNCERTAIN = False  # ambiguous/partial MT5 outcome halts further app 
 _LOGIN_LOCK = threading.RLock()  # one account/server identity shared by PC + phone clients
 _LOCKED_LOGIN = None  # in-memory numeric login; never logged or returned
 _LOCKED_SERVER = None
+_AUTH_REQUEST_LOCK = threading.Lock()
+_AUTH_LAST = {"status": "not_authenticated", "step": None, "last_error_code": None, "last_success": None}
+_MT5_LOGIN_TIMEOUT_MS = 10000
+_AUTH_SNAPSHOT = {"terminal": None, "account": None}
+_PERMISSION_SNAPSHOT = {}
+_PERMISSION_REFRESH_STATE = "UNKNOWN"
 
 try:
     import MetaTrader5 as mt5
@@ -111,7 +132,7 @@ def _account_environment(trade_mode):
 _NEED_AUTH = ("order", "preview_order", "close", "positions", "pending_orders", "place_pending", "cancel_pending", "deals_history", "account", "quote", "search", "symbols", "history")
 _BRIDGE_TOKEN = os.environ.get("AURUM_BRIDGE_TOKEN", "").strip()
 _LOCAL_API_AUTH = os.environ.get("AURUM_LOCAL_API_AUTH", "").strip() == "1"
-_LOCAL_API_TOKEN = os.environ.get("AURUM_LOCAL_API_TOKEN", "").strip()
+_LOCAL_API_TOKEN = (os.environ.get("AURUM_LOCAL_API_TOKEN", "") or _BRIDGE_TOKEN).strip()
 if _LOCAL_API_AUTH and not _LOCAL_API_TOKEN:
     sys.exit("Local API auth is required but its local token is missing. Re-run SETUP_AND_RUN_LOCAL.bat.")
 BRIDGE_BUNDLE = "21a"  # Exness MT5-local adapter build
@@ -121,7 +142,14 @@ def _ip_is_local(ip):
     if not ip:
         return False
     ip = str(ip).lower()
-    return ip in ("127.0.0.1", "::1", "localhost") or ip.startswith("127.")
+    if ip == 'localhost':
+        return True
+    import ipaddress
+    try:
+        address=ipaddress.ip_address(ip)
+        return address.is_loopback or bool(getattr(address,'ipv4_mapped',None) and address.ipv4_mapped.is_loopback)
+    except ValueError:
+        return False
 
 
 def _token_ok(msg, remote=False):
@@ -133,7 +161,7 @@ def _token_ok(msg, remote=False):
         return str(msg.get("token") or "") == _BRIDGE_TOKEN
     if remote:
         return False  # remote access is NEVER allowed without a shared secret
-    return True  # local bridge, no token configured: keep one-click on the PC
+    return False  # execution requires an installation token even on loopback
 
 
 def _origin_allowed(origin):
@@ -142,38 +170,16 @@ def _origin_allowed(origin):
     trying to reach the local bridge - WebSocket has no CORS, so reject it."""
     if not origin:
         return True
-    o = origin.strip().lower()
-    if o == "null" or o.startswith("file://"):
-        return True  # page opened from disk on this machine (app.html double-click)
     from urllib.parse import urlparse
     try:
-        host = (urlparse(origin).hostname or "").lower()
-    except Exception:
-        return False
-    if not host:
-        return False
-    if host in ("127.0.0.1", "localhost", "::1"):
-        return True
-    allow = [h.strip().lower() for h in os.environ.get("AURUM_BRIDGE_ALLOWED_ORIGINS", "").split(",") if h.strip()]
-
-    def _as_host(x):
-        # entries may be hostnames ("aurum-staging.up.railway.app") OR full URLs
-        # ("https://4100-xxx.e2b.app") -- compare by host either way (20g).
-        if "://" not in x:
-            x = "http://" + x
-        try:
-            return (urlparse(x).hostname or "").lower()
-        except Exception:
-            return ""
-    if host in [_as_host(a) for a in allow]:
-        return True
-    # pages served from the PC's own LAN address (http://192.168.x.x:8788/app)
-    try:
-        import ipaddress
-        ip = ipaddress.ip_address(host)
-        return bool(ip.is_private or ip.is_loopback or ip.is_link_local)
+        parsed = urlparse(origin)
+        if parsed.scheme not in ('http', 'https') or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment:
+            return False
     except ValueError:
         return False
+    defaults = {"http://127.0.0.1:8788", "http://localhost:8788", "http://127.0.0.1:8787", "http://localhost:8787", "http://127.0.0.1:5173", "http://localhost:5173"}
+    allowed = defaults | {x.strip() for x in os.environ.get("AURUM_BRIDGE_ALLOWED_ORIGINS", "").split(',') if x.strip()}
+    return origin in allowed
 
 
 def _symbol_norm(name):
@@ -301,8 +307,8 @@ def _last_error():
 # failure (_ATTACH_FAILURE) and handle_login() reports that.
 #
 # The account. initialize() without an account attaches to the account
-# MetaTrader 5 is logged in to, and MetaTrader 5 answers "Authorization failed"
-# (-6) when it is logged in to none. initialize() also takes an account
+# MetaTrader 5 is logged in to. An attach can answer "Authorization failed"
+# (-6), for example when a saved terminal session cannot authorize. initialize() also takes an account
 # (login, password, server) and MetaTrader 5 then logs in to it as part of the
 # attach (MetaQuotes' documentation of initialize()). A login brings exactly
 # those three, so when the attach without an account is answered with -6,
@@ -310,17 +316,10 @@ def _last_error():
 # At bridge start there is no account to give: that attach stays as it was.
 _ATTACH_LOCK = threading.Lock()  # one initialize() at a time: bridge start, websocket and HTTP logins alike
 _ATTACH_FAILURE = None  # why the last attach failed (dict); None after a successful attach
-# The app waits 8 s for the answer to a login (src/bridge.js) and repeats a
-# failed login once over HTTP straight away. An attach asked for by a login
-# therefore gets 5 s, and the repeat gets the same answer without a second try.
-#
-# The attach with the account has to fit into the same answer, and when it
-# succeeds MetaTrader's own login() still follows it. So it ends 4 s after the
-# login began to attach. An attach without the account that came first in the
-# same login has used part of that; when under 2 s are left, the attach with
-# the account is not begun: the login is answered "not logged in", and the
-# next login (the app's repeat, at once) starts with the account. That repeat
-# is no second attempt at the same thing, so it is not held back.
+# Login replies have a 20 s browser budget, longer than a bounded attach
+# (5 s) plus login (10 s). A broker rejection or uncertain result is NEVER
+# automatically replayed over HTTP. A later owner-initiated login may resume
+# an account-aware attach that could not fit into the first attach budget.
 _LOGIN_ATTACH_WAIT_MS = 5000
 _START_ATTACH_WAIT_MS = 60000  # MetaTrader5.initialize() default; a terminal that was only just started needs it
 _ACCOUNT_ATTACH_END_MS = 4000  # the attach with the account ends this long after the login began to attach
@@ -342,23 +341,136 @@ def _bound_to_another_account(login, server):
         return _LOCKED_LOGIN is not None and (_LOCKED_LOGIN != login or (_LOCKED_SERVER or "").casefold() != server.casefold())
 
 
+def _auth_diagnostics(refresh_state=None):
+    """Allowlisted primitives only; no credentials, full paths or raw connector exceptions."""
+    ai = _AUTH_SNAPSHOT.get("account")
+    path = globals().get("_CONFIGURED_MT5_PATH", "")
+    permissions = _permission_diagnostics(refresh_state)
+    current = permissions["freshness"] == "CURRENT"
+    return {
+        **_AUTH_LAST,
+        "package_available": True,
+        "package_version": str(getattr(mt5, "__version__", "unknown")),
+        "terminal_path_configured": bool(path),
+        "configured_terminal_exists": os.path.isfile(path) if path else None,
+        "terminal_initialized": permissions["terminal_available"] if current else None,
+        "terminal_connected": permissions["terminal_connected"] if current else None,
+        "account_available": permissions["account_available"] if current else None,
+        "environment": _account_environment(getattr(ai, "trade_mode", None)) if ai else None,
+        "server": _LOCKED_SERVER,
+        "auth_test_mode": MT5_AUTH_TEST_MODE,
+        "execution_enabled": MT5_MANUAL_ORDER_EXECUTION_ENABLED and MT5_MANUAL_CLOSE_ENABLED,
+        "execution_enabled_meaning": "Bridge capability only, not permission or authorization",
+        "permissions": permissions,
+    }
+
+
+def _permission_diagnostics(refresh_state=None):
+    return permission_report(_PERMISSION_SNAPSHOT, now=time.time(),
+                             refresh_state=refresh_state or _PERMISSION_REFRESH_STATE,
+                             automation_locked=AUTOMATION_REPAIR_LOCK)
+
+
+def _record_permission_snapshot(terminal, account):
+    global _PERMISSION_SNAPSHOT, _PERMISSION_REFRESH_STATE
+    # Compare identity without returning or storing raw identifiers in this report.
+    verified = bool(account is not None and _LOCKED_LOGIN is not None
+                    and getattr(account, "login", None) == _LOCKED_LOGIN
+                    and str(getattr(account, "server", "")).casefold() == str(_LOCKED_SERVER).casefold()
+                    and "exness" in str(getattr(account, "company", "")).casefold())
+    _PERMISSION_SNAPSHOT = permission_snapshot(terminal, account, observed_at=time.time(),
+                                               identity_verified=verified)
+    _PERMISSION_REFRESH_STATE = "CURRENT"
+
+
+def handle_diagnostics(_msg):
+    global _PERMISSION_REFRESH_STATE
+    # Nonblocking acquisition prevents check-then-read races with login/attach.
+    # Never initialize, login, change settings, or replay an execution request here.
+    if not _AUTH_REQUEST_LOCK.acquire(blocking=False):
+        return {"type": "diagnostics", "diagnostics": _auth_diagnostics(refresh_state="BUSY")}
+    try:
+        if not _ATTACH_LOCK.acquire(blocking=False):
+            _PERMISSION_REFRESH_STATE = "BUSY"
+        else:
+            try:
+                terminal = mt5.terminal_info()
+                account = mt5.account_info() if terminal is not None else None
+                _AUTH_SNAPSHOT.update(terminal=terminal, account=account)
+                _record_permission_snapshot(terminal, account)
+            except Exception:
+                # Raw connector exceptions can include credentials or paths.
+                _PERMISSION_REFRESH_STATE = "REFRESH_FAILED"
+            finally:
+                _ATTACH_LOCK.release()
+        return {"type": "diagnostics", "diagnostics": _auth_diagnostics()}
+    finally:
+        _AUTH_REQUEST_LOCK.release()
+
+
 def handle_login(msg):
+    global _PERMISSION_SNAPSHOT, _PERMISSION_REFRESH_STATE
+    # HTTP threads and both WS listeners must never race a terminal account switch.
+    if not _AUTH_REQUEST_LOCK.acquire(blocking=False):
+        return {**err(_attach_busy_message() or "An MT5 authentication request is already in progress; wait before reconnecting."),
+                "code": "AUTH_BUSY", "step": "login"}
+    try:
+        try:
+            _AUTH_SNAPSHOT.update(terminal=None, account=None)
+            _PERMISSION_SNAPSHOT = {}
+            _PERMISSION_REFRESH_STATE = "UNKNOWN"
+            reply = _handle_login(msg)
+            if reply.get("type") == "error" and "step" not in reply:
+                failure = _ATTACH_FAILURE or {}
+                reply.update(step="initialize", mt5_code=failure.get("code"),
+                             code="TERMINAL_NOT_FOUND" if failure.get("kind") == "missing" else "INITIALIZATION_FAILED")
+        except Exception:
+            # Connector exceptions may contain arguments, including the password.
+            reply = {**err("MT5 connector failed during authentication. Check the local terminal and retry explicitly."),
+                     "code": "CONNECTOR_ERROR", "step": _AUTH_LAST.get("step") or "terminal"}
+        if reply.get("type") == "error":
+            reply["message"] = _without_account(reply.get("message", ""),
+                                                  (msg.get("login", ""), msg.get("password", ""), ""))
+        _AUTH_LAST.update(status="authenticated" if reply.get("type") == "logged" else "failed",
+                          step=reply.get("step", "verified" if reply.get("type") == "logged" else "terminal"),
+                          last_error_code=reply.get("mt5_code", reply.get("code")))
+        if reply.get("type") == "logged":
+            _AUTH_LAST["last_success"] = int(time.time())
+            _record_permission_snapshot(_AUTH_SNAPSHOT.get("terminal"), _AUTH_SNAPSHOT.get("account"))
+            reply["account_trade_allowed"] = _permission_diagnostics()["account_trade_allowed"]
+            flags_on = _permission_diagnostics()["status"] == "FLAGS_ON_NOT_AUTHORIZATION"
+            reply["read_only"] = not flags_on
+            reply["trade_allowed"] = flags_on
+        reply["diagnostics"] = _auth_diagnostics()
+        return reply
+    finally:
+        _AUTH_REQUEST_LOCK.release()
+
+
+def _handle_login(msg):
     """Login with STEP-DIAGNOSTICS: every failure says exactly which step broke
     (terminal attach vs credentials) plus MT5's own error code, so the app can
     show a real fix instead of a generic 'bridge unreachable'."""
     global _LOCKED_LOGIN, _LOCKED_SERVER
-    try:
-        login = int(msg.get("login") or 0)
-    except (TypeError, ValueError):
-        return {**err("login must be a numeric account number")}
-    password = msg.get("password") or ""
-    server = (msg.get("server") or "").strip()
-    if not password:
-        return {**err("MT5 password required; an investor/read-only password permits viewing only, while manual order sending requires MT5 trade permission.")}
-    if not login:
-        return {**err("account number required")}
-    if not server:
-        return {**err("exact Exness MT5 server is required; get it from the Exness Personal Area and enter it locally")}
+    _AUTH_LAST["step"] = "validation"
+    raw_login = msg.get("login")
+    # Never round a float, accept signs/exponents or coerce booleans to an account.
+    text_login = str(raw_login).strip() if isinstance(raw_login, (str, int)) and not isinstance(raw_login, bool) else ""
+    if not re.fullmatch(r"[0-9]{1,20}", text_login) or not 0 < int(text_login) <= 9223372036854775807:
+        return {**err("Verify the MT5 account number: enter digits only, without spaces or formatting."), "code": "INVALID_LOGIN", "step": "validation"}
+    login = int(text_login)
+    password = msg.get("password")
+    server_value = msg.get("server")
+    server = server_value.strip() if isinstance(server_value, str) else ""
+    if not isinstance(password, str) or not password:
+        return {**err("MT5 password required; an investor/read-only password permits viewing only, while manual order sending requires MT5 trade permission."), "code": "PASSWORD_REQUIRED", "step": "validation"}
+    if not server or len(server) > 128 or any(ord(c) < 32 for c in server):
+        return {**err("Exact Exness MT5 server is required; get it from the Exness Personal Area and enter it locally."), "code": "SERVER_REQUIRED", "step": "validation"}
+    expected = msg.get("environment")
+    if expected is not None and expected not in ("real", "demo"):
+        return {**err("Select REAL or DEMO explicitly."), "code": "INVALID_MODE", "step": "validation"}
+    _AUTH_LAST["selected_server"] = _without_account(server, (text_login, password, server))
+    _AUTH_LAST["step"] = "terminal"
     # attach_terminal() initializes MT5 once at bridge startup. Re-initializing
     # the same terminal here can return RES_E_AUTH_FAILED (-6) even though the
     # bridge already has a valid IPC connection. Reuse it; only initialize if
@@ -367,11 +479,12 @@ def handle_login(msg):
     if busy:
         return {**err(busy)}
     term = mt5.terminal_info()
+    _AUTH_SNAPSHOT["terminal"] = term
     if term is None:
         # The attach may give MetaTrader 5 the account of this login. A bridge that is bound to
         # another account says so first, before MetaTrader 5 is asked to log in to this one.
         if _bound_to_another_account(login, server):
-            return {**err(_BOUND_ELSEWHERE)}
+            return {**err(_BOUND_ELSEWHERE), "code": "IDENTITY_BOUND", "step": "verification"}
         if not attach_terminal((login, password, server)):
             busy = _attach_busy_message()
             if busy or _ATTACH_FAILURE is not None:
@@ -380,35 +493,62 @@ def handle_login(msg):
         term = mt5.terminal_info()
         if term is None:
             code, desc = _last_error()
-            return {**err(_app_safe(f"MT5 terminal not responding (step terminal, code {code}: {desc}). Start MetaTrader 5 and keep it open."))}
+            return {**err(_app_safe(f"MT5 terminal not responding (step terminal, code {code}: {desc}). Start MetaTrader 5 and keep it open.")), "code": "TERMINAL_UNAVAILABLE", "step": "terminal", "mt5_code": code}
     else:
+        configured = globals().get("_CONFIGURED_MT5_PATH", "")
+        actual_path = getattr(term, "path", "")
+        if configured and actual_path:
+            import ntpath
+            expected_dir = ntpath.normcase(ntpath.normpath(ntpath.dirname(configured)))
+            if expected_dir != ntpath.normcase(ntpath.normpath(str(actual_path))):
+                return {**err("The attached terminal is not the configured MT5 installation. Close duplicate terminals and restart this bridge with the correct terminal_path.txt."), "code": "TERMINAL_MISMATCH", "step": "terminal"}
         log.info("reusing the MT5 terminal already attached at bridge startup")
     if not term.trade_allowed:
         log.info("terminal reports read-only trade permissions; compatible with this verification build")
     with _LOGIN_LOCK:
         if _bound_to_another_account(login, server):
-            return {**err(_BOUND_ELSEWHERE)}
-        ok = mt5.login(login, password=password, server=server)
+            return {**err(_BOUND_ELSEWHERE), "code": "IDENTITY_BOUND", "step": "verification"}
+        _AUTH_LAST["step"] = "login"
+        ok = mt5.login(login, password=password, server=server, timeout=_MT5_LOGIN_TIMEOUT_MS)
         if not ok:
             code, desc = _last_error()
-            return {**err(_app_safe(f"MT5 rejected the credentials (step login, code {code}: {desc}). Check the account number, MT5 password, and exact Exness MT5 server in your Exness Personal Area."))}
+            return {**err(_app_safe(f"MT5 authorization failed (step login, code {code}: {desc}). Verify the MT5 account number, trading password, exact broker server and selected terminal. Code -6 alone does not identify which input or terminal condition failed.")),
+                    "code": "AUTHORIZATION_FAILED", "step": "login", "mt5_code": code}
+        _AUTH_LAST["step"] = "verification"
         ai = mt5.account_info()
+        _AUTH_SNAPSHOT["account"] = ai
         if ai is None:
             code, desc = _last_error()
-            return {**err(_app_safe(f"Logged in but account info unavailable (step account, code {code}: {desc})"))}
+            return {**err(_app_safe(f"Logged in but account info unavailable (step account, code {code}: {desc})")), "code": "ACCOUNT_UNAVAILABLE", "step": "account", "mt5_code": code}
+        if int(getattr(ai, "login", 0) or 0) != login:
+            return {**err("MT5 returned a different account. Connection rejected; no account data authorized."), "code": "ACCOUNT_MISMATCH", "step": "verification"}
+        actual_environment = _account_environment(getattr(ai, "trade_mode", None))
+        if expected is not None and actual_environment != expected:
+            return {**err("Selected REAL/DEMO mode does not match the authenticated MT5 account. No account data authorized."), "code": "MODE_MISMATCH", "step": "verification"}
+        # terminal_info from before login may refer to another session; refresh it.
+        term = mt5.terminal_info()
+        _AUTH_SNAPSHOT.update(terminal=term, account=ai)
+        if term is None or not bool(getattr(term, "connected", False)):
+            return {**err("MT5 terminal is not connected to the broker after login. Check connectivity and reconnect explicitly."), "code": "NETWORK_DISCONNECTED", "step": "verification"}
         actual_server = str(getattr(ai, "server", "")).strip()
         company = str(getattr(ai, "company", "")).strip()
         if actual_server.casefold() != server.casefold():
             log.error("MT5 login server mismatch; refusing to authorize this connection")
-            return {**err("MT5 reported a different server than the exact Exness server entered. Connection refused; verify the server in your Exness Personal Area.")}
+            return {**err("The selected MT5 server does not match the authenticated account. Verify the exact server in Exness Personal Area."), "code": "SERVER_MISMATCH", "step": "verification"}
         if "exness" not in company.casefold():
             log.error("MT5 company identity is missing or not Exness; refusing to authorize this connection")
-            return {**err("MT5 did not verify an Exness company identity for this account. Connection refused; confirm you selected the Exness terminal and account.")}
+            return {**err("MT5 did not verify an Exness company identity for this account. Connection refused; confirm you selected the Exness terminal and account."), "code": "BROKER_MISMATCH", "step": "verification"}
         if _LOCKED_LOGIN is None:
             _LOCKED_LOGIN, _LOCKED_SERVER = int(ai.login), actual_server
     log.info("logged in: account ending %s (%s)", _mask_account(ai.login)[-4:], ai.currency)
     return {
         "type": "logged",
+        "authentication_result": "MT5 account authenticated successfully.",
+        "entry_quality_policy": POLICY_VERSION,
+        "entry_fee_configured": QUALITY_FEE_PER_LOT is not None and math.isfinite(QUALITY_FEE_PER_LOT) and QUALITY_FEE_PER_LOT >= 0,
+        "journal_account_key": _journal_account_key(),
+        "read_only": not bool(getattr(ai, "trade_allowed", False)),
+        "trade_allowed": bool(getattr(ai, "trade_allowed", False)),
         "balance": ai.balance,
         "equity": ai.equity,
         "margin_free": ai.margin_free,
@@ -559,6 +699,8 @@ def _attach_failure_message():
 
 def _locked_identity_error():
     """Ensure shared PC/phone clients still see the one verified Exness account/server."""
+    if _AUTH_REQUEST_LOCK.locked():
+        return "MT5 authentication is in progress; account access and execution are paused."
     with _LOGIN_LOCK:
         if _LOCKED_LOGIN is None or not _LOCKED_SERVER:
             return "No verified Exness account is bound to this bridge yet; authenticate locally first."
@@ -596,7 +738,10 @@ def handle_account(_msg):
         pending_count = 0
     return {
         "type": "account",
-        "net_target_close_supported": True,
+        "entry_quality_policy": POLICY_VERSION,
+        "entry_fee_configured": QUALITY_FEE_PER_LOT is not None and math.isfinite(QUALITY_FEE_PER_LOT) and QUALITY_FEE_PER_LOT >= 0,
+        "journal_account_key": _journal_account_key(),
+        "net_target_close_supported": not AUTOMATION_REPAIR_LOCK,
         "demo_daily_loss_override_supported": True,
         "balance": ai.balance,
         "equity": ai.equity,
@@ -642,10 +787,12 @@ def _mt5_manual_account_gate(expected_environment=None):
         return None, "Selected account mode does not match the currently verified MT5 account; no order was sent. Reconnect and review the account label."
     if str(getattr(account, "currency", "")).upper() != "USD":
         return None, "Manual MT5 order sizing currently requires a USD-denominated account; no order was sent."
+    if not bool(getattr(account, "trade_allowed", False)):
+        return None, "MT5 account is read-only or broker trading permission is disabled; no order was sent."
     if not bool(getattr(terminal, "connected", False)):
         return None, "MT5 is not connected to Exness; no order was sent."
     if not bool(getattr(terminal, "trade_allowed", False)):
-        return None, "MT5 terminal trading permission is off. Enable it only if you intend to place this manually confirmed order; app automation remains disabled. No order was sent."
+        return None, "MT5 terminal trading permission is off or unavailable. This terminal Algo Trading/programmatic flag is separate from application automation; app automation remains disabled. Refresh permission diagnostics and review MT5 locally; no setting was changed and no manually confirmed order was sent."
     try:
         equity = float(account.equity)
         free_margin = float(account.margin_free)
@@ -673,6 +820,59 @@ def _mt5_daily_net():
                    + float(getattr(deal, "fee", 0) or 0) for deal in deals)
     except (TypeError, ValueError, OverflowError):
         return None
+
+
+def _protected_entry(msg, account, info, tick, side, lots, entry, sl, tp):
+    """Apply identically to preview, direct, final-send and pending entries."""
+    try:
+        if AUTOMATION_REPAIR_LOCK and str(msg.get("intent_id") or "").startswith("snp_"):
+            return None, "Automated entries are disabled during platform repair. No order sent."
+        if not (sl > 0 and tp > 0):
+            return None, "Protected entry requires broker-side stop-loss AND take-profit. No order sent."
+        if QUALITY_FEE_PER_LOT is None or not math.isfinite(QUALITY_FEE_PER_LOT) or QUALITY_FEE_PER_LOT < 0:
+            return None, "Configure AURUM_MT5_ROUND_TRIP_FEE_PER_LOT for this account (explicit 0 only if verified commission-free). Unknown fees block entries. No order sent."
+        if not math.isfinite(QUALITY_SLIPPAGE_POINTS) or QUALITY_SLIPPAGE_POINTS < 0:
+            return None, "The configured slippage reserve is invalid. No order sent."
+        now = time.time()
+        if not -5 <= now-float(tick.time) <= MT5_MAX_TICK_AGE_SECONDS:
+            return None, "No fresh broker tick for protected entry. No order sent."
+        bid, ask, point = float(tick.bid), float(tick.ask), float(info.point)
+        if point <= 0 or not math.isfinite(point):
+            return None, "Broker point unavailable. No order sent."
+        min_distance = max(point, int(getattr(info, "trade_stops_level", 0) or 0)*point)+(ask-bid)
+        if min(abs(entry-sl), abs(tp-entry))+max(point*1e-6, abs(entry)*1e-12) < min_distance:
+            return None, "Protection is too close for broker stop distance plus spread. No order sent."
+        action = mt5.ORDER_TYPE_BUY if side == "BUY" else mt5.ORDER_TYPE_SELL
+        margin = mt5.order_calc_margin(action, info.name, lots, entry)
+        if margin is None or not math.isfinite(float(margin)) or float(margin)<0 or float(margin)>float(account.margin_free)*POLICY["maxFreeMarginFraction"]:
+            return None, "Protected entry margin exceeds 80% of free margin or is unknown. No order sent."
+        direction = 1 if side == "BUY" else -1
+        action = mt5.ORDER_TYPE_BUY if side == "BUY" else mt5.ORDER_TYPE_SELL
+        loss = mt5.order_calc_profit(action, info.name, lots, entry, sl)
+        reward = mt5.order_calc_profit(action, info.name, lots, entry, tp)
+        spread = mt5.order_calc_profit(action, info.name, lots, entry, entry-direction*(ask-bid))
+        slip = mt5.order_calc_profit(action, info.name, lots, entry, entry-direction*point*QUALITY_SLIPPAGE_POINTS)
+        quality = evaluate_quality(side=side, bid=bid, ask=ask, entry=entry, sl=sl, tp=tp,
+            equity=float(account.equity), loss=loss, reward=reward,
+            spread_cost=abs(spread) if spread is not None else None,
+            slippage_cost=abs(slip) if slip is not None else None,
+            fees=QUALITY_FEE_PER_LOT*lots, signal=msg.get("signal_context"), now=now)
+        if not quality['ok']:
+            return None, quality['reason']
+        pending = mt5.orders_get() if hasattr(mt5, "orders_get") else None
+        positions = mt5.positions_get()
+        if pending is None or positions is None:
+            return None, "Open/pending exposure is unverifiable. No order sent."
+        if len(pending) or len(positions):
+            return None, "Protected entry permits one account-wide position or pending entry at a time. No order sent."
+        daily = _mt5_daily_net()
+        if daily is None or not math.isfinite(daily):
+            return None, "Today's net broker P/L is unverifiable. No order sent."
+        if daily <= -float(account.equity)*MAX_DAILY_LOSS_PCT/100:
+            return None, "Protected daily-loss limit reached (1.0% of current equity); DEMO bypass cannot override this policy. No order sent."
+        return quality, None
+    except (ValueError, TypeError, AttributeError, OverflowError, ZeroDivisionError):
+        return None, "Protected entry quote, cost or risk calculation unavailable. No order sent."
 
 
 def _mt5_order_plan(msg):
@@ -785,7 +985,7 @@ def _mt5_order_plan(msg):
         risk_pct = buffered_risk / equity * 100
         rr = reward / abs(loss)
         if risk_pct > MT5_MAX_RISK_PCT + 1e-9:
-            return None, f"Estimated buffered stop risk is {risk_pct:.3f}% of {env_label} equity; this {env_label} path caps it at {MT5_MAX_RISK_PCT:.1f}%. No order was sent."
+            return None, f"Estimated buffered stop risk is {risk_pct:.3f}% of {env_label} equity; this {env_label} path caps it at {MT5_MAX_RISK_PCT:.2f}%. No order was sent."
         if rr < MT5_MIN_REWARD_RISK:
             return None, f"Reward-to-risk is {rr:.2f}; the {env_label} path requires at least {MT5_MIN_REWARD_RISK:.1f}. No order was sent."
         if margin > free_margin * 0.8:
@@ -793,6 +993,9 @@ def _mt5_order_plan(msg):
     except (TypeError, ValueError, OverflowError, AttributeError, ZeroDivisionError):
         return None, "Live quote, account equity, broker sizing, or stop-risk estimate could not be verified; no order was sent."
 
+    quality, problem = _protected_entry(msg, account, info, tick, side, lots, price, sl, tp)
+    if problem:
+        return None, problem
     positions = mt5.positions_get()
     open_gate = validate_open_positions(positions, MT5_MAX_OPEN_POSITIONS)
     if not open_gate["ok"]:
@@ -804,12 +1007,13 @@ def _mt5_order_plan(msg):
     if daily_net <= -daily_limit and not demo_daily_loss_override:
         return None, f"{env_label} daily-loss limit reached ({MT5_MAX_DAILY_LOSS_PCT:.1f}% of equity); no order was sent."
     return {
+        "quality": quality,
         "demo_daily_loss_override": demo_daily_loss_override,
         "symbol": symbol, "side": side, "requested_usd": requested_usd,
         "lots": lots, "raw_lots": raw_lots, "exposure": exposure,
         "price": price, "sl": norm_price(info, sl), "tp": norm_price(info, tp),
-        "risk_amount": buffered_risk, "risk_pct": risk_pct, "reward_amount": reward,
-        "rr": rr, "margin": margin, "currency": str(account.currency),
+        "risk_amount": quality["initial_risk"], "risk_pct": quality["risk_pct"], "reward_amount": quality["net_reward"],
+        "rr": quality["net_rr"], "margin": margin, "currency": str(account.currency),
         "equity": equity, "daily_net": daily_net, "daily_limit": daily_limit,
         "point": price_point, "trade_mode": trade_mode,
         "environment": environment, "demo": environment == "demo",
@@ -827,14 +1031,14 @@ def handle_order_preview(msg):
         for key in list(_MT5_PREVIEWS):
             if now - _MT5_PREVIEWS[key]["created"] > 30:
                 _MT5_PREVIEWS.pop(key, None)
-        _MT5_PREVIEWS[preview_id] = {"created": now, "plan": plan}
+        _MT5_PREVIEWS[preview_id] = {"created": now, "plan": plan, "signal_context": msg.get("signal_context")}
     return {"type": "order_preview", "preview_id": preview_id,
             **{key: plan[key] for key in ("symbol", "side", "requested_usd", "lots", "exposure", "price", "sl", "tp", "risk_amount", "risk_pct", "reward_amount", "rr", "margin", "currency", "equity", "environment", "demo", "demo_daily_loss_override")},
             "max_open_positions": MT5_MAX_OPEN_POSITIONS,
             "max_risk_pct": MT5_MAX_RISK_PCT,
             "max_daily_loss_pct": MT5_MAX_DAILY_LOSS_PCT,
             "min_reward_risk": MT5_MIN_REWARD_RISK,
-            "manual_only": True}
+            "quality": plan["quality"], "manual_only": True}
 
 
 def _mt5_direct_order_plan(msg):
@@ -961,6 +1165,9 @@ def _mt5_direct_order_plan(msg):
     except (TypeError, ValueError, OverflowError, AttributeError, ZeroDivisionError):
         return None, "Live quote, account equity, or broker margin/sizing could not be verified; no order was sent."
 
+    quality, problem = _protected_entry(msg, account, info, tick, side, lots, price, sl, tp)
+    if problem:
+        return None, problem
     positions = mt5.positions_get()
     open_gate = validate_open_positions(positions, MT5_DIRECT_MAX_OPEN_POSITIONS)
     if not open_gate["ok"]:
@@ -972,12 +1179,13 @@ def _mt5_direct_order_plan(msg):
     if daily_net <= -daily_limit and not demo_daily_loss_override:
         return None, f"{env_label} daily-loss limit reached ({MT5_DIRECT_MAX_DAILY_LOSS_PCT:.1f}% of equity); no order was sent."
     return {
+        "quality": quality,
         "demo_daily_loss_override": demo_daily_loss_override,
         "symbol": symbol, "side": side, "requested_usd": requested_usd,
         "lots": lots, "exposure": exposure, "price": price,
         "sl": norm_price(info, sl) if sl > 0 else 0.0,
         "tp": norm_price(info, tp) if tp > 0 else 0.0,
-        "risk_amount": buffered_risk, "risk_pct": risk_pct, "rr": rr,
+        "risk_amount": quality["initial_risk"], "risk_pct": quality["risk_pct"], "rr": quality["net_rr"],
         "margin": margin, "currency": str(account.currency),
         "equity": equity, "point": price_point, "trade_mode": trade_mode,
         "environment": environment, "demo": environment == "demo",
@@ -1013,7 +1221,9 @@ def handle_order(msg):
                 preview = _MT5_PREVIEWS.pop(preview_id, None)
             if not preview or time.time() - preview["created"] > 30:
                 return {**err("Order preview expired; review a fresh quote and confirm again. No order was sent.")}
-            request_msg = {key: msg.get(key) for key in ("symbol", "side", "volume", "sl", "tp", "environment", "lots", "strict_min_volume", "demo_daily_loss_override")}
+            if msg.get("signal_context") != preview["signal_context"]:
+                return {**err("Signal context changed since preview; review again. No order sent.")}
+            request_msg = {key: msg.get(key) for key in ("symbol", "side", "volume", "sl", "tp", "environment", "lots", "strict_min_volume", "demo_daily_loss_override", "signal_context")}
             plan, problem = _mt5_order_plan(request_msg)
             if problem:
                 return {**err(problem)}
@@ -1041,6 +1251,9 @@ def handle_order(msg):
             send_price = float(tick.ask if plan["side"] == "BUY" else tick.bid)
             if not math.isfinite(send_price) or send_price <= 0 or abs(send_price - plan["price"]) > float(info.point) * 20:
                 return {**err(f"{env_label} quote moved beyond the confirmation tolerance; preview and confirm again. No order was sent.")}
+            quality, quality_problem = _protected_entry(msg, account, info, tick, plan["side"], plan["lots"], send_price, plan["sl"], plan["tp"])
+            if quality_problem:
+                return {**err(quality_problem)}
             order_type = mt5.ORDER_TYPE_BUY if plan["side"] == "BUY" else mt5.ORDER_TYPE_SELL
             actual_margin = mt5.order_calc_margin(order_type, plan["symbol"], plan["lots"], send_price)
             if actual_margin is None or not math.isfinite(float(actual_margin)):
@@ -1094,7 +1307,7 @@ def handle_order(msg):
         elif result.retcode == getattr(mt5, "TRADE_RETCODE_DONE", -1):
             exec_px = float(getattr(result, "price", send_price) or send_price)
             log.info("%s fill: %s %s %.2f lots @ %s ticket=%s", env_label, plan["side"], plan["symbol"], plan["lots"], exec_px, result.order)
-            reply = {"type": "filled", "ticket": result.order, "deal": getattr(result, "deal", None), "price": exec_px,
+            reply = {"type": "filled", "quality": quality, "journal_account_key": _journal_account_key(), "sl": plan["sl"], "tp": plan["tp"], "ticket": result.order, "deal": getattr(result, "deal", None), "entry_deal_id": str(getattr(result, "deal", "") or ""), "price": exec_px,
                      "requested_price": send_price, "slippage": round(exec_px - send_price, 6),
                      "execution_ts": int(time.time()), "margin": round(float(actual_margin), 2),
                      "broker_comment": str(getattr(result, "comment", "") or ""),
@@ -1168,6 +1381,8 @@ def handle_close(msg):
         pos = next((p for p in positions if int(getattr(p, "ticket", -1)) == ticket), None)
         if pos is None:
             return {**err(f"MT5 position #{ticket} is not open (already closed or settled).")}
+        if msg.get("net_target_usd") is not None and AUTOMATION_REPAIR_LOCK:
+            return {**err("Automatic net-target closures are disabled during platform repair; use a deliberate manual exit.")}
         if msg.get("net_target_usd") is not None:
             try:
                 target = float(msg["net_target_usd"])
@@ -1263,7 +1478,7 @@ def handle_positions(_msg):
         fee = net["fee"] if net else None
         out.append(
             {
-                "ticket": p.ticket,
+                "ticket": p.ticket, "position_key": str(p.ticket),
                 "symbol": p.symbol,
                 "side": "BUY" if p.type == mt5.POSITION_TYPE_BUY else "SELL",
                 "volume": p.volume,
@@ -1360,6 +1575,7 @@ def handle_place_pending(msg):
         tick = mt5.symbol_info_tick(symbol)
         if info is None or tick is None:
             return {**err("Symbol specifications or live tick unavailable; no pending order was sent.")}
+        pending_sent = False
         try:
             entry_price = float(msg.get("entry_price"))
             raw_sl = msg.get("sl")
@@ -1409,6 +1625,14 @@ def handle_place_pending(msg):
                 lots = usd_to_lots(info, entry_price, req_usd)
             if lots <= 0:
                 raise ValueError
+            quality, problem = _protected_entry(msg, account, info, tick, "BUY" if is_buy else "SELL", lots, entry_price, norm_price(info, sl), norm_price(info, tp))
+            if problem:
+                return {**err(problem)}
+            if not int(getattr(info, "expiration_mode", 0) or 0) & 4:
+                return {**err("Broker does not verify specified-time expiry for this symbol; protected pending entry is blocked.")}
+            expiration = int(min(time.time()+300, float(msg["signal_context"]["expires_at"]) if msg.get("signal_context") else time.time()+300))
+            if expiration <= time.time()+5:
+                return {**err("Signal expires too soon for a pending order. No order sent.")}
             req = {
                 "action": getattr(mt5, "TRADE_ACTION_PENDING", 5),
                 "symbol": symbol,
@@ -1419,16 +1643,27 @@ def handle_place_pending(msg):
                 "tp": norm_price(info, tp) if tp > 0 else 0.0,
                 "magic": MAGIC,
                 "comment": "AURUM-PEND-" + env_label + "-" + intent_id[:6],
-                "type_time": getattr(mt5, "ORDER_TIME_GTC", 0),
+                "type_time": getattr(mt5, "ORDER_TIME_SPECIFIED", 2), "expiration": expiration,
                 "type_filling": fillings_for(info)[0],
             }
+            pending_sent = True
             result = mt5.order_send(req)
-        except Exception as exc:
-            return {**err(f"Pending order validation/send failed: {exc}")}
+        except Exception:
+            if pending_sent:
+                _MT5_ORDER_UNCERTAIN = True
+                reply = {**err("Pending order outcome is uncertain. Inspect MT5 orders/positions/history; no retry was made. New entries are halted until bridge restart after reconciliation.")}
+                _MT5_ORDER_REPLIES[intent_id] = reply
+                return reply
+            return {**err("Pending order validation failed; no order sent.")}
+        if result is None or getattr(result, "retcode", None) == getattr(mt5, "TRADE_RETCODE_DONE_PARTIAL", 10010):
+            _MT5_ORDER_UNCERTAIN = True
+            reply = {**err("Pending order outcome is uncertain or partial. Inspect MT5; no retry was made.")}
+            _MT5_ORDER_REPLIES[intent_id] = reply
+            return reply
         placed_codes = tuple(c for c in (getattr(mt5, "TRADE_RETCODE_DONE", 10009), getattr(mt5, "TRADE_RETCODE_PLACED", 10008)) if c is not None)
         if result is not None and getattr(result, "retcode", None) in placed_codes:
             reply = {
-                "type": "pending_placed",
+                "type": "pending_placed", "expires_at": expiration,
                 "ticket": int(getattr(result, "order", 0) or 0),
                 "symbol": symbol,
                 "order_type": order_kind,
@@ -1477,6 +1712,11 @@ def handle_cancel_pending(msg):
         return {**err(f"Pending order #{ticket} cancel failed (retcode={getattr(result, 'retcode', None)}): {getattr(result, 'comment', '')}.")}
 
 
+def _journal_account_key():
+    import hashlib
+    return hashlib.sha256((str(_LOCKED_LOGIN)+"|"+str(_LOCKED_SERVER)+"|"+_BRIDGE_TOKEN).encode()).hexdigest()[:32]
+
+
 def handle_deals_history(msg):
     """Return broker-confirmed MT5 execution deals (including commission, swap, fee, net profit)."""
     identity_error = _locked_identity_error()
@@ -1499,7 +1739,8 @@ def handle_deals_history(msg):
     for d in all_deals:
         pos_id = int(getattr(d, "position_id", 0) or 0)
         if pos_id > 0 and getattr(d, "entry", 1) == 0:
-            acc = entry_costs_by_pos.setdefault(pos_id, {"commission": 0.0, "swap": 0.0, "fee": 0.0})
+            acc = entry_costs_by_pos.setdefault(pos_id, {"commission": 0.0, "swap": 0.0, "fee": 0.0, "volume": 0.0})
+            acc["volume"] += float(getattr(d, "volume", 0.0) or 0.0)
             acc["commission"] += float(getattr(d, "commission", 0.0) or 0.0)
             acc["swap"] += float(getattr(d, "swap", 0.0) or 0.0)
             acc["fee"] += float(getattr(d, "fee", 0.0) or 0.0)
@@ -1516,11 +1757,13 @@ def handle_deals_history(msg):
         swap = float(getattr(d, "swap", 0.0) or 0.0)
         fee = float(getattr(d, "fee", 0.0) or 0.0)
         entry_acc = entry_costs_by_pos.get(pos_id) if (pos_id > 0 and entry_flag != 0) else None
-        total_comm = comm + (entry_acc["commission"] if entry_acc else 0.0)
-        total_swap = swap + (entry_acc["swap"] if entry_acc else 0.0)
-        total_fee = fee + (entry_acc["fee"] if entry_acc else 0.0)
+        share = min(1.0, float(getattr(d, "volume", 0.0) or 0.0)/entry_acc["volume"]) if entry_acc and entry_acc["volume"] > 0 else 0.0
+        total_comm = comm + (entry_acc["commission"]*share if entry_acc else 0.0)
+        total_swap = swap + (entry_acc["swap"]*share if entry_acc else 0.0)
+        total_fee = fee + (entry_acc["fee"]*share if entry_acc else 0.0)
         out.append({
             "deal": int(getattr(d, "ticket", 0) or 0),
+            "deal_id": str(getattr(d, "ticket", "") or ""), "position_key": str(pos_id),
             "order": int(getattr(d, "order", 0) or 0),
             "position_id": pos_id,
             "symbol": sym,
@@ -1529,6 +1772,7 @@ def handle_deals_history(msg):
             "volume": float(getattr(d, "volume", 0.0) or 0.0),
             "price": float(getattr(d, "price", 0.0) or 0.0),
             "profit": gross,
+            "raw_commission": comm, "raw_swap": swap, "raw_fee": fee,
             "commission": total_comm,
             "swap": total_swap,
             "fee": total_fee,
@@ -1539,7 +1783,7 @@ def handle_deals_history(msg):
             "reason": str(getattr(d, "reason", "") or ""),
         })
     out.reverse()
-    return {"type": "deals_history", "deals": out, "days": days, "ts": int(time.time())}
+    return {"type": "deals_history", "deals": out, "journal_account_key": _journal_account_key(), "truncated": len(all_deals) > 300, "days": days, "ts": int(time.time())}
 
 
 def handle_quote(msg):
@@ -1684,6 +1928,7 @@ def handle_history(msg):
 
 HANDLERS = {
     "login": handle_login,
+    "diagnostics": handle_diagnostics,
     "preview_order": handle_order_preview,
     "order": handle_order,
     "close": handle_close,
@@ -1737,7 +1982,9 @@ async def handler(ws, path=None):
                 else:
                     await ws.send(json.dumps({**err("bridge token rejected - copy the local secret from bridge_token.txt into the Bridge token field on your device"), "id": mid}))
                 continue
-            if kind == "login" and not _token_ok(msg, is_remote):
+            if kind == "login":
+                authed = False
+            if kind in ("login", "diagnostics") and not _token_ok(msg, is_remote):
                 reply = {**err("bridge token rejected - use the same local secret from bridge_token.txt (or the AURUM_BRIDGE_TOKEN environment setting) in the Bridge token field")}
             elif kind in _NEED_AUTH and not authed:
                 reply = {"type": "error", "code": "auth_required",
@@ -1765,8 +2012,8 @@ async def handler(ws, path=None):
                         if reply.get("type") == "error":
                             log.warning("%s -> error: %s", kind, reply.get("message"))
                     except Exception as e:  # never crash the socket on one bad frame
-                        log.exception("handler failed")
-                        reply = {**err(f"internal error: {e}")}
+                        log.error("bridge handler failed; connector exception details suppressed")
+                        reply = {**err("Internal bridge error; inspect terminal configuration locally.")}
             reply["id"] = mid
             await ws.send(json.dumps(reply))
     except websockets.exceptions.ConnectionClosed:
@@ -1779,7 +2026,10 @@ _CONFIGURED_MT5_PATH = os.environ.get("AURUM_MT5_PATH", "").strip()
 CANDIDATE_PATHS = [_CONFIGURED_MT5_PATH] if _CONFIGURED_MT5_PATH else [None]
 
 def _wants_account(failure):
-    """True when MetaTrader 5 itself answered an attach with 'Authorization failed' (-6): no account is logged in."""
+    """An attach authorization failure permits one account-aware initialize attempt.
+
+    It does not establish the cause of -6 or prove the password is wrong.
+    """
     if not failure or failure.get("kind") != "mt5":
         return False
     return failure.get("code") == -6 or "authorization" in str(failure.get("text") or "").lower()
@@ -2001,10 +2251,12 @@ def _opener():
 
 _PROXY_FORWARD_HEADERS = (
     "X-Deriv-Pat",
-    "X-Aurum-User",
+    "X-Deriv-Appid",
+    "X-Ai-Claude",
+    "X-Ai-Openai",
+    "X-Ai-Perplexity",
     "X-Aurum-Diag-Key",
     "X-Aurum-Session",
-    "Authorization",
 )
 
 def _proxy_api(method, path, body, ctype, fwd_headers=None):
@@ -2014,16 +2266,26 @@ def _proxy_api(method, path, body, ctype, fwd_headers=None):
     t = time.time()
     try:
         import urllib.request as u
+        from urllib.parse import urlparse
+        upstream = urlparse(UPSTREAM)
+        if upstream.scheme != 'http' or not _ip_is_local(upstream.hostname) or upstream.username or upstream.password:
+            raise ValueError('Local API upstream must be loopback HTTP')
+        class NoRedirect(u.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                return None
+        proxy_opener = u.build_opener(u.ProxyHandler({}), NoRedirect())
         req = u.Request(UPSTREAM.rstrip("/") + path, data=body if body else None, method=method)
         req.add_header("Content-Type", ctype or "application/json")
         req.add_header("Accept", "application/json")
+        if _LOCAL_API_TOKEN:
+            req.add_header("X-Aurum-Local-Api-Token", _LOCAL_API_TOKEN)
         if fwd_headers:
             for hk in _PROXY_FORWARD_HEADERS:
                 hv = fwd_headers.get(hk) or fwd_headers.get(hk.lower())
                 if hv:
                     req.add_header(hk, str(hv))
         try:
-            with _opener().open(req, timeout=15) as r:
+            with proxy_opener.open(req, timeout=15) as r:
                 st, ct, data = r.status, r.headers.get("Content-Type", "application/json"), r.read()
         except ue.HTTPError as e:
             st, ct = e.code, e.headers.get("Content-Type", "application/json")
@@ -2031,11 +2293,11 @@ def _proxy_api(method, path, body, ctype, fwd_headers=None):
                 data = e.read()
             except Exception:
                 data = b'{"error":"upstream error"}'
-        log.info("api %s %s -> %s in %.2fs", method, path, st, time.time() - t)
+        log.info("local API response status=%s elapsed=%.2fs", st, time.time() - t)
         return st, ct, data
     except Exception as e:
-        log.error("api %s %s FAILED in %.2fs: %s", method, path, time.time() - t, e)
-        return 502, "application/json", ('{"error":"bridge proxy: %s"}' % e).encode()
+        log.error("local API proxy failed; exception details suppressed")
+        return 502, "application/json", b'{"error":"local API unavailable"}'
 
 def _load_app():
     try:
@@ -2212,10 +2474,12 @@ def _update_check(force=False):
 
 def _http_answer(path, hdrs):
     """Non-websocket HTTP: local app, /api proxy, or the UP text."""
-    common = [("Access-Control-Allow-Origin", "*"),
-              ("Access-Control-Allow-Private-Network", "true"),
-              ("Access-Control-Allow-Headers", "*"),
-              ("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")]
+    origin = hdrs.get("Origin") or hdrs.get("origin")
+    common = [("Vary", "Origin"), ("Access-Control-Allow-Headers", "content-type,x-aurum-local-api-token,x-aurum-session"), ("Access-Control-Allow-Methods", "GET, POST, OPTIONS")]
+    if origin and not _origin_allowed(origin):
+        return 403, [("Content-Type", "application/json")], b'{"error":"untrusted_origin"}'
+    if origin:
+        common.append(("Access-Control-Allow-Origin", origin))
     clean_path = (path or "/").split("?", 1)[0]
     if clean_path.rstrip("/") == "/bridge" and (hdrs.get("method") or "GET").upper() == "POST":
         reply = _http_bridge_command(hdrs.get("__body"), hdrs.get("__peer"), hdrs.get("__sid") or "")
@@ -2249,6 +2513,12 @@ def _http_bridge_command(body, peer, sid=""):
     kind = msg.get("type")
     remote = not _ip_is_local((peer or ("",))[0])
     sid = str(sid or msg.get("_sid") or "")[:64] or "anon"
+    if sid not in _HTTP_SESSIONS and len(_HTTP_SESSIONS) >= 512:
+        for key, value in list(_HTTP_SESSIONS.items()):
+            if _t.time()-value.get("t",0)>3600:
+                _HTTP_SESSIONS.pop(key,None)
+        if len(_HTTP_SESSIONS)>=512:
+            return {**err("Local session limit reached; close unused sessions and retry later."),"id":mid}
     st = _HTTP_SESSIONS.setdefault(sid, {"authed": False, "fails": 0, "t": _t.time()})
     if len(_HTTP_SESSIONS) > 512:
         for k in [k for k, v in _HTTP_SESSIONS.items() if _t.time() - v.get("t", 0) > 43200]:
@@ -2259,7 +2529,11 @@ def _http_bridge_command(body, peer, sid=""):
     if kind == "auth":
         return ({"id": mid, "type": "auth_ok"} if _token_ok(msg, remote)
                 else {**err("bridge token rejected - copy the local secret from bridge_token.txt into the Bridge token field on your device"), "id": mid})
-    if kind == "login" and not _token_ok(msg, remote):
+    if kind == "login":
+        st["authed"] = False
+        if st.get("fails", 0) >= 5:
+            return {**err("Too many failed logins in this HTTP session; reconnect explicitly."), "id": mid}
+    if (kind in ("login", "diagnostics") or kind in _NEED_AUTH) and not _token_ok(msg, remote):
         return {**err("bridge token rejected - copy the local secret from bridge_token.txt into the Bridge token field on your device"), "id": mid}
     if kind in _NEED_AUTH and not st.get("authed"):
         return {"id": mid, "type": "error", "code": "auth_required",
@@ -2275,7 +2549,7 @@ def _http_bridge_command(body, peer, sid=""):
                 if not st["authed"]:
                     st["fails"] = st.get("fails", 0) + 1
         except Exception as e:
-            reply = {**err("internal error: %s" % e)}
+            reply = {**err("Internal bridge error; inspect terminal configuration locally.")}
     reply["id"] = mid
     return reply
 
@@ -2298,6 +2572,7 @@ async def _bridge_http(*args):
                 except Exception:
                     body = None
             st, hdrs, data = _http_answer(path, {"method": getattr(req, "method", "GET"),
+                                                 "Origin": req.headers.get("Origin"),
                                                  "content-type": req.headers.get("Content-Type"),
                                                  "x-aurum-local-api-token": req.headers.get("X-Aurum-Local-Api-Token") or "",
                                                  "x-deriv-pat": req.headers.get("X-Deriv-Pat") or "",
@@ -2347,7 +2622,8 @@ def _start_http_app(port=8788):
                 if _ao and _origin_allowed(_ao):
                     self.send_header("Access-Control-Allow-Origin", _ao)
                 self.send_header("Access-Control-Allow-Private-Network", "true")
-                self.send_header("Access-Control-Allow-Headers", "*")
+                self.send_header("Vary", "Origin")
+                self.send_header("Access-Control-Allow-Headers", "content-type,x-aurum-local-api-token,x-aurum-session")
                 self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
                 for k, v in (extra or []):
                     self.send_header(k, v)
@@ -2447,7 +2723,9 @@ def _start_http_app(port=8788):
                     else:
                         self._ws_send({**err("bridge token rejected - copy the local secret from bridge_token.txt into the Bridge token field on your device"), "id": mid})
                     continue
-                if kind == "login" and not _token_ok(msg, not _ip_is_local((getattr(self, "client_address", ("",)) or ("",))[0])):
+                if kind == "login":
+                    self._authed = False
+                if kind in ("login", "diagnostics") and not _token_ok(msg, not _ip_is_local((getattr(self, "client_address", ("",)) or ("",))[0])):
                     self._login_fails = getattr(self, "_login_fails", 0) + 1
                     if self._login_fails >= 5:
                         self._ws_send({**err("too many failed logins on this connection - closing")})
@@ -2475,16 +2753,31 @@ def _start_http_app(port=8788):
                         if reply.get("type") == "error":
                             log.warning("%s -> error: %s", kind, reply.get("message"))
                     except Exception as e:
-                        log.exception("handler failed")
-                        reply = {**err("internal error: %s" % e)}
+                        log.error("bridge handler failed; connector exception details suppressed")
+                        reply = {**err("Internal bridge error; inspect terminal configuration locally.")}
                 reply["id"] = mid
                 self._ws_send(reply)
         def _do(self):
             try:
+                origin = self.headers.get("Origin")
+                from urllib.parse import urlparse
+                try:
+                    host = urlparse("http://" + str(self.headers.get("Host") or "")).hostname
+                except ValueError:
+                    host = ""
+                if (not _ip_is_local(host) and os.environ.get("AURUM_BRIDGE_ALLOW_LAN") != "1") or (origin and not _origin_allowed(origin)) or self.headers.get("Sec-Fetch-Site") == "cross-site":
+                    self._send(403, "application/json", b'{"error":"untrusted_host_or_origin"}')
+                    return
+                if self.command == "OPTIONS":
+                    self._send(204, "text/plain", b"")
+                    return
                 if (self.headers.get("Upgrade") or "").lower() == "websocket":
                     self._ws()
                     return
                 path = (self.path or "/").split("?", 1)[0]
+                if (path.startswith('/api/') or path in ('/bridge','/local-config')) and not local_request_allowed(self.client_address[0]):
+                    self._send(429, 'application/json', b'{"error":"local_rate_limited"}', [('Retry-After','60')])
+                    return
                 if path == "/ready" and (self.command or "GET").upper() == "GET":
                     self._send(200, "text/plain; charset=utf-8", b"AURUM local app bridge ready", [("Cache-Control", "no-store")])
                     return
@@ -2519,6 +2812,9 @@ def _start_http_app(port=8788):
                     return
                 if path.rstrip("/") == "/bridge" and (self.command or "GET").upper() == "POST":
                     n = int(self.headers.get("Content-Length") or 0)
+                    if n < 0 or n > 524288:
+                        self._send(413, "text/plain", b"request too large")
+                        return
                     body = self.rfile.read(n) if n else b""
                     reply = _http_bridge_command(body, self.client_address, self.headers.get("X-Aurum-Session") or "")
                     self._send(200, "application/json; charset=utf-8", json.dumps(reply).encode())
@@ -2529,6 +2825,9 @@ def _start_http_app(port=8788):
                         self._send(403, "application/json; charset=utf-8", b'{"error":"local API access requires the bridge token"}')
                         return
                     n = int(self.headers.get("Content-Length") or 0)
+                    if n < 0 or n > 524288:
+                        self._send(413, "text/plain", b"request too large")
+                        return
                     body = self.rfile.read(n) if n else None
                     st, ct, data = _proxy_api(self.command, self.path or path, body, self.headers.get("Content-Type"), self.headers)
                     self._send(st, ct, data)
@@ -2614,16 +2913,16 @@ def _start_http_app(port=8788):
                 self._send(200, "text/plain; charset=utf-8", _up_txt().encode())
             except Exception as e:
                 try:
-                    self._send(500, "text/plain; charset=utf-8", str(e).encode())
+                    self._send(500, "text/plain; charset=utf-8", b"local request failed; details suppressed")
                 except Exception:
                     pass
         def do_GET(self): self._do()
         def do_POST(self): self._do()
         def do_PUT(self): self._do()
         def do_DELETE(self): self._do()
-        def do_OPTIONS(self): self._send(204, "text/plain", b"")
+        def do_OPTIONS(self): self._do()
         def log_message(self, fmt, *args):
-            log.info("http " + (fmt % args))
+            log.info("local HTTP response completed")
     try:
         srv = ThreadingHTTPServer((HOST, port), H)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -2665,6 +2964,8 @@ async def _self_test():
 
 
 async def main():
+    if not _ip_is_local(HOST) and (os.environ.get("AURUM_BRIDGE_ALLOW_LAN") != "1" or not _BRIDGE_TOKEN):
+        raise RuntimeError("LAN binding requires explicit AURUM_BRIDGE_ALLOW_LAN=1 and a configured bridge token")
     # Keep the local workspace available even if MT5 is closed or the IPC
     # attachment fails. MT5 read-only requests return an explicit terminal error;
     # the static app and other analysis do not depend on a broker login.

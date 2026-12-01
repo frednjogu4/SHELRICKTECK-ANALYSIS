@@ -1,3 +1,4 @@
+import { budgetedAiCall } from './aibudget.js';
 /* ================================================================
  * AURUM — multi-AI decision layer (Claude + ChatGPT + Perplexity)
  *
@@ -143,7 +144,7 @@ ${taskJson()}`;
 /* ---------- paid engine callers ---------- */
 async function callClaude(prompt, key, model, timeoutMs) {
   const { default: Anthropic } = await import('@anthropic-ai/sdk');
-  const client = new Anthropic({ apiKey: key, timeout: timeoutMs });
+  const client = new Anthropic({ apiKey: key, timeout: timeoutMs, maxRetries:0 });
   const msg = await client.messages.create({
     model, max_tokens: 800,
     messages: [{ role: 'user', content: prompt }]
@@ -152,7 +153,7 @@ async function callClaude(prompt, key, model, timeoutMs) {
   const m = text.match(/\{[\s\S]*\}/);
   if (!m) throw new Error('claude: no JSON');
   const u = msg.usage || {};
-  return { name: 'claude', raw: JSON.parse(m[0]), tokens_in: u.input_tokens || 0, tokens_out: u.output_tokens || 0, model };
+  return { name: 'claude', raw: JSON.parse(m[0]), tokens_in: u.input_tokens ?? null, tokens_out: u.output_tokens ?? null, model };
 }
 
 async function callChatGPT(prompt, key, model, timeoutMs) {
@@ -164,7 +165,7 @@ async function callChatGPT(prompt, key, model, timeoutMs) {
       signal: ctrl.signal,
       headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key },
       body: JSON.stringify({
-        model, temperature: 0.2,
+        model, temperature: 0.2, max_tokens:800,
         messages: [{ role: 'system', content: 'You are a precise trading analyst. Output valid JSON only.' },
           { role: 'user', content: prompt }],
         response_format: { type: 'json_object' }
@@ -174,7 +175,7 @@ async function callChatGPT(prompt, key, model, timeoutMs) {
     const data = await res.json();
     const raw = JSON.parse(data.choices[0].message.content);
     const u = data.usage || {};
-    return { name: 'chatgpt', raw, tokens_in: u.prompt_tokens || 0, tokens_out: u.completion_tokens || 0, model };
+    return { name: 'chatgpt', raw, tokens_in: u.prompt_tokens ?? null, tokens_out: u.completion_tokens ?? null, model };
   } finally { clearTimeout(t); }
 }
 
@@ -188,7 +189,7 @@ export async function newsBriefViaPerplexity(symbol, perpKey, model = 'sonar', t
       signal: ctrl.signal,
       headers: { 'content-type': 'application/json', authorization: 'Bearer ' + perpKey },
       body: JSON.stringify({
-        model,
+        model, max_tokens:400,
         messages: [{ role: 'system', content: 'You summarize market-moving news for traders: current drivers, what upcoming events are expected to do, and risk warnings. Max 120 words, plain text.' },
           { role: 'user', content: 'Latest news, expected event outcomes and outlook for ' + symbol + ' right now.' }]
       })
@@ -197,14 +198,14 @@ export async function newsBriefViaPerplexity(symbol, perpKey, model = 'sonar', t
     const data = await res.json();
     const text = data.choices?.[0]?.message?.content || '';
     const u = data.usage || {};
-    return { text, tokens_in: u.prompt_tokens || 0, tokens_out: u.completion_tokens || 0, model };
+    return { text, tokens_in: u.prompt_tokens ?? null, tokens_out: u.completion_tokens ?? null, model };
   } finally { clearTimeout(t); }
 }
 
 /** Claude text brief (Anthropic messages API — text mode, not the JSON signal call). */
 export async function newsBriefViaClaude(symbol, claudeKey, model = 'claude-opus-4-1', timeoutMs = 20000) {
   const { default: Anthropic } = await import('@anthropic-ai/sdk');
-  const client = new Anthropic({ apiKey: claudeKey, timeout: timeoutMs });
+  const client = new Anthropic({ apiKey: claudeKey, timeout: timeoutMs, maxRetries:0 });
   const msg = await client.messages.create({
     model, max_tokens: 400,
     system: 'You summarize market-moving news for traders: current drivers, what upcoming events are expected to do, which markets are affected, and risk warnings. Max 120 words, plain text.',
@@ -213,7 +214,7 @@ export async function newsBriefViaClaude(symbol, claudeKey, model = 'claude-opus
   const text = (msg.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
   if (!text) throw new Error('claude: empty brief');
   const u = msg.usage || {};
-  return { text, tokens_in: u.input_tokens || 0, tokens_out: u.output_tokens || 0, model, engine: 'claude' };
+  return { text, tokens_in: u.input_tokens ?? null, tokens_out: u.output_tokens ?? null, model, engine: 'claude' };
 }
 
 /** ChatGPT text brief (OpenAI chat completions). */
@@ -236,7 +237,7 @@ export async function newsBriefViaChatGPT(symbol, openaiKey, model = 'gpt-4o-min
     const text = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content || '').trim();
     if (!text) throw new Error('openai: empty brief');
     const u = data.usage || {};
-    return { text, tokens_in: u.prompt_tokens || 0, tokens_out: u.completion_tokens || 0, model, engine: 'chatgpt' };
+    return { text, tokens_in: u.prompt_tokens ?? null, tokens_out: u.completion_tokens ?? null, model, engine: 'chatgpt' };
   } finally { clearTimeout(t); }
 }
 
@@ -253,12 +254,12 @@ export function translateAiError(engine, err) {
   if (/429|rate/i.test(m)) return engine + ' is rate-limiting this key - try again shortly.';
   if (/timeout|abort|ETIMEDOUT/i.test(m)) return engine + ' took too long to answer.';
   if (/empty brief|no JSON/i.test(m)) return engine + ' returned an unusable response.';
-  return engine + ' failed (' + m.slice(0, 80) + ').';
+  return engine + ' is unavailable; provider details suppressed.';
 }
 
 /** Pick an engine explicitly, or auto. TRUE FAILOVER: if an engine's key fails
     (e.g. invalid 401), the next available engine is tried before giving up. */
-export async function newsBriefAny(symbol, keys, timeoutMs = 20000) {
+export async function newsBriefAny(symbol, keys, timeoutMs = 20000, budget = null) {
   const senders = {
     perplexity: () => newsBriefViaPerplexity(symbol, keys.perplexity, keys.perplexityModel || 'sonar', timeoutMs).then((r) => Object.assign(r, { engine: 'perplexity' })),
     claude: () => newsBriefViaClaude(symbol, keys.claude, keys.claudeModel || 'claude-opus-4-1', timeoutMs).then((r) => Object.assign(r, { engine: 'claude' })),
@@ -270,7 +271,7 @@ export async function newsBriefAny(symbol, keys, timeoutMs = 20000) {
   if (!available.length) throw new Error('no_ai_key');
   const errors = [];
   for (const eng of available) {
-    try { return await senders[eng](); }
+    try { return await (budget ? budgetedAiCall({...budget,engine:eng,model:eng,promptBytes:1000},senders[eng]) : senders[eng]()); }
     catch (e) { errors.push(translateAiError(eng, e)); }
   }
   const e = new Error(errors.join(' | '));
@@ -321,15 +322,15 @@ export async function makeDecision({ det, symbol, sentiment, config, store, user
 
   const run = async (name, fn, model) => {
     try {
-      const r = await fn();
+      const r = await budgetedAiCall({store,config,model,engine:name,session:user,endpoint:'/api/signals/analyze',promptBytes:Buffer.byteLength(prompt,'utf8')}, fn);
       const p = priceOf(r.model || model);
       const cost = (r.tokens_in / 1e6) * p.in + (r.tokens_out / 1e6) * p.out;
-      store.recordUsage({ user: 'local', session: user, model: r.model || model, tokens_in: r.tokens_in, tokens_out: r.tokens_out, cost, endpoint: '/api/signals/analyze', engine: name });
+      // Usage already reserved and recorded by the shared budget boundary.
       results.push(r);
       return cost;
     } catch (e) {
-      failures.push(name + ':' + String(e.message || e).slice(0, 100));
-      store.recordUsage({ user: 'local', session: user, model: model || name, tokens_in: 0, tokens_out: 0, cost: 0, endpoint: '/api/signals/analyze', engine: name, error: String(e.message || e).slice(0, 200) });
+      failures.push(name + ':provider_unavailable');
+      // Uncertain billing retains its conservative reservation.
       return 0;
     }
   };

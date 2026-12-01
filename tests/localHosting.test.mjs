@@ -20,7 +20,7 @@ test('local API host is configurable and local runner pins it to loopback', () =
   const runner = text('../RUN_LOCAL_API.bat');
   const main = text('../src/main.js');
   assert.match(runner, /logs\\local-api\.log/);
-  assert.match(server, /process\.env\.HOST\s*\|\|\s*'0\.0\.0\.0'/);
+  assert.match(server, /process\.env\.HOST\s*\|\|\s*'127\.0\.0\.1'/);
   assert.match(server, /httpServer\.listen\(config\.port,\s*listenHost/);
   assert.match(runner, /HOST=127\.0\.0\.1/);
   assert.match(runner, /PORT=4100/);

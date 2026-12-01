@@ -4,19 +4,35 @@ import ipaddress
 
 
 def api_proxy_authorized(expected_token, supplied_token, peer_ip):
-    """Require the local bridge token from non-loopback peers when configured.
+    """All API clients require the configured token, including loopback.
 
-    The PC's own browser may use the loopback bridge without re-entering the
-    token. Phone/LAN clients must present the same token used by the MT5 bridge.
-    An empty expected token keeps legacy bridge-only mode behavior unchanged.
+    Origin/Host verification is a separate mandatory HTTP boundary. No token
+    configured means disabled API proxy, never an unauthenticated LAN mode.
     """
     expected = str(expected_token or "")
-    if not expected:
-        return True
-    try:
-        if ipaddress.ip_address(str(peer_ip or "").split("%", 1)[0]).is_loopback:
-            return True
-    except ValueError:
-        pass
     supplied = str(supplied_token or "")
-    return bool(supplied) and hmac.compare_digest(supplied, expected)
+    return bool(expected and supplied) and hmac.compare_digest(supplied, expected)
+
+# Bounded process-local request budget. Count the socket peer, never forwarded
+# IP headers; failed auth and reconnects share the same allowance.
+import threading
+import time
+_RATE_LOCK = threading.Lock()
+_RATE_BUCKETS = {}
+
+def local_request_allowed(peer_ip, now=None, limit=600):
+    now = time.monotonic() if now is None else now
+    key = str(peer_ip or '?')[:64]
+    with _RATE_LOCK:
+        if key not in _RATE_BUCKETS and len(_RATE_BUCKETS) >= 1024:
+            for old, (started, _) in list(_RATE_BUCKETS.items()):
+                if now-started >= 60:
+                    _RATE_BUCKETS.pop(old, None)
+            if len(_RATE_BUCKETS) >= 1024:
+                return False
+        start, hits = _RATE_BUCKETS.get(key, (now, 0))
+        if now-start >= 60:
+            start, hits = now, 0
+        hits += 1
+        _RATE_BUCKETS[key] = (start, hits)
+        return hits <= limit

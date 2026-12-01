@@ -290,6 +290,8 @@ class PcPageTests(unittest.TestCase):
         upstream = HTTPServer(("127.0.0.1", 0), UpstreamStub)
         threading.Thread(target=upstream.serve_forever, daemon=True).start()
         orig_upstream = self.bridge.UPSTREAM
+        old_token = self.bridge._LOCAL_API_TOKEN
+        self.bridge._LOCAL_API_TOKEN = "mock-local-api-token"
         try:
             self.bridge.UPSTREAM = f"http://127.0.0.1:{upstream.server_address[1]}"
             conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
@@ -302,6 +304,7 @@ class PcPageTests(unittest.TestCase):
                     "Content-Type": "application/json",
                     "X-Deriv-Pat": "pat_secret_xyz",
                     "X-Aurum-User": "fred@local",
+                    "X-Aurum-Local-Api-Token": "mock-local-api-token",
                 },
             )
             r1 = conn.getresponse()
@@ -311,7 +314,7 @@ class PcPageTests(unittest.TestCase):
             conn.request(
                 "DELETE",
                 "/api/deriv/pat/acct_1?confirm=1",
-                headers={"Host": "127.0.0.1:8788", "X-Aurum-User": "fred@local"},
+                headers={"Host": "127.0.0.1:8788", "X-Aurum-User": "fred@local", "X-Aurum-Local-Api-Token": "mock-local-api-token"},
             )
             r2 = conn.getresponse()
             r2.read()
@@ -322,14 +325,29 @@ class PcPageTests(unittest.TestCase):
             self.assertEqual(seen[0]["method"], "POST")
             self.assertEqual(seen[0]["path"], "/api/deriv/order?mode=1click")
             self.assertEqual(seen[0]["x_deriv_pat"], "pat_secret_xyz")
-            self.assertEqual(seen[0]["x_aurum_user"], "fred@local")
+            self.assertIsNone(seen[0]["x_aurum_user"])
             self.assertEqual(seen[1]["method"], "DELETE")
             self.assertEqual(seen[1]["path"], "/api/deriv/pat/acct_1?confirm=1")
-            self.assertEqual(seen[1]["x_aurum_user"], "fred@local")
+            self.assertIsNone(seen[1]["x_aurum_user"])
         finally:
             self.bridge.UPSTREAM = orig_upstream
+            self.bridge._LOCAL_API_TOKEN = old_token
             upstream.shutdown()
             upstream.server_close()
+
+    def test_cross_origin_opaque_and_rebinding_requests_have_no_cors_grant(self):
+        for origin in ('https://evil.example', 'null', 'http://127.0.0.1:9999'):
+            status, headers, _ = self.get('/local-config', {'Origin':origin})
+            self.assertEqual(status,403)
+            self.assertNotIn('access-control-allow-origin',headers)
+        for path in ('/api/signals/usage','/api/deriv/health'):
+            status,_,_=self.get(path)
+            self.assertEqual(status,403)
+
+    def test_exact_origin_allowlist_rejects_scheme_port_path_and_private_network_shortcuts(self):
+        self.assertTrue(self.bridge._origin_allowed('http://127.0.0.1:8788'))
+        for origin in ('null','file://','http://192.168.1.5:8788','https://127.0.0.1:8788','http://127.0.0.1:8788/evil','http://127.0.0.1:9999'):
+            self.assertFalse(self.bridge._origin_allowed(origin),origin)
 
     def test_sw_is_no_store_and_fresh_endpoint_clears_stale_service_worker_cache(self):
         status_sw, headers_sw, _ = self.get("/sw.js")

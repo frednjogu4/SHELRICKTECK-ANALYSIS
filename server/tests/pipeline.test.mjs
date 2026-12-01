@@ -20,7 +20,7 @@ const det = {
   },
 };
 const dec = { signal: 'BUY', bias: 'bullish', confidence: 74, entry: 46000, stop_loss: 45900, tp1: 46200, votes: '1m BUY · 5m BUY · 1h BUY' };
-const riskInput = { stake: 5, limits: { maxStakeUsd: 5, maxOpenTrades: 10, dailyLossLimitUsd: 20 }, opens: 0, dayPnl: 0, marketHours: true, venue: 'mt5' };
+const riskInput = { side:'BUY',pendingOrders:0,killSwitch:false,brokerEvidenceTrusted:true,equity:10000,freeMargin:1000,requiredMargin:10,bid:46000,ask:46001,quoteTsMs:Date.now(),estimatedRisk:10,netRR:2,stake: 5, limits: { maxStakeUsd: 5, maxOpenTrades: 10, dailyLossLimitUsd: 20 }, opens: 0, dayPnl: 0, marketHours: true, venue: 'mt5' };
 
 test('NEWS: fresh vs stale classification on the validity window; unknown timestamps never count fresh', () => {
   const n = newsContext({ items: [

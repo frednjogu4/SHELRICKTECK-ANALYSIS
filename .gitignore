@@ -24,3 +24,6 @@ __pycache__/
 
 # Local bridge credential generated on the PC; never commit it
 bridge_token.txt
+
+# Offline browser-audit scratch output (no user data)
+.arena/

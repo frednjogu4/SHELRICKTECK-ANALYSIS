@@ -1,4 +1,4 @@
-/* AURUM API entrypoint:  npm run api   (default http://0.0.0.0:4100) */
+/* AURUM API entrypoint:  npm run api   (default http://127.0.0.1:4100) */
 
 import { fileURLToPath, pathToFileURL } from 'url';
 import { createServer } from 'http';
@@ -79,10 +79,10 @@ if (isMain) {
   process.on('uncaughtException', (e) => { console.log('[aurum-api] uncaughtException:', String((e && e.stack) || e).slice(0, 300)); });
 
   const httpServer = createServer(app);
-  attachDerivWs(httpServer, derivConn);
+  attachDerivWs(httpServer, derivConn, config);
   derivConn.start();
 
-  const listenHost = process.env.HOST || '0.0.0.0';
+  const listenHost = process.env.HOST || '127.0.0.1';
   httpServer.listen(config.port, listenHost, () => {
     const eng = [config.apiKey && 'claude', config.openaiKey && 'chatgpt', config.perplexityKey && 'perplexity'].filter(Boolean);
     console.log(`[aurum-api] listening on http://${listenHost}:${config.port}`);

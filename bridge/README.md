@@ -1,8 +1,8 @@
 # AURUM ↔ Exness MT5 local bridge — manual REAL/DEMO orders
 
-This bridge runs on the Windows PC that has the official Exness MetaTrader 5 terminal. It gives the local AURUM app access to account details, positions, quotes, verified symbols, and candle history. It can also create a short-lived order preview and send one **manually confirmed** market order on a broker-verified REAL or DEMO account, subject to local risk checks. Every order requires a separate confirmation; app automation/Sniper entries and app-side closes remain disabled. No connection to an account has been made from this workspace, and this guide does not authorize any trade.
+This bridge runs on the Windows PC that has the official Exness MetaTrader 5 terminal. It gives the local AURUM app access to account details, positions, quotes, verified symbols, and candle history. It can also create a short-lived order preview and send one **manually confirmed** market order on a broker-verified REAL or DEMO account, subject to local risk checks. Every order requires explicit authorization; Sniper entries and automatic profit closures are repair-locked OFF. Deliberate manual exits/cancels remain available under their existing guards. No connection to an account has been made from this workspace, and this guide does not authorize any trade.
 
-The bridge is PC-local: credentials are entered into the local app and passed to the local MT5 terminal, not to a cloud market-data route. A phone on the same private Wi-Fi/LAN can use the PC-hosted app/bridge; it shares the same single account and exact server as the PC connection. No cloud relay is used.
+The bridge is PC-local: credentials are entered into the local app and passed to the local MT5 terminal, not to a cloud market-data route. LAN access is OFF by default. An owner may explicitly configure private-LAN access with binding, a token and exact trusted origins (see below); it shares the same single account and exact server as the PC connection. No cloud relay is used.
 
 ## Requirements
 
@@ -16,22 +16,22 @@ The bridge is PC-local: credentials are entered into the local app and passed to
 2. Keep the Exness MT5 desktop terminal open. If the bridge's automatic terminal selection does not pick the Exness installation, edit `SETUP_AND_RUN.bat` and set `AURUM_MT5_PATH` to the full local path of that Exness `terminal64.exe`.
 3. Run `SETUP_AND_RUN.bat` once. It installs the Python requirements, creates/reuses the local bridge token, starts the bridge, creates the desktop app shortcut, and installs a per-user Windows Startup shortcut.
 4. The Startup shortcut launches the bridge minimized and opens `http://127.0.0.1:8788/app` at each Windows sign-in. The desktop shortcut also starts/reuses the bridge and opens the app if you close it. Keep the bridge folder in the same location after setup. Exness MT5 must be installed for MT5 data. When it is open but not logged in, **Connect** has it log in with the account number, password and exact server entered in the app; the bridge never stores your MT5 password.
-5. On this PC, the app page is `http://127.0.0.1:8788/app`, but the **Bridge URL** field is the WebSocket endpoint `ws://127.0.0.1:8787` (not `http://...:8788`). From a phone on the same Wi-Fi, use the PC LAN WebSocket address printed in the bridge window, normally `ws://<PC-IP>:8787`, and the local bridge token.
+5. On this PC, the app page is `http://127.0.0.1:8788/app`, but the **Bridge URL** field is the WebSocket endpoint `ws://127.0.0.1:8787` (not `http://...:8788`). Both services now bind `127.0.0.1` by default. Opening app.html from disk is not an authenticated API origin; use `/app`.
 6. Use **Test bridge** or connect. A successful connection must report the exact server and an MT5 company identity containing Exness. A different account/server or unverified broker identity is refused. A verified REAL or DEMO account may use the manual order path only after a separate risk preview and explicit confirmation. To disable automatic startup, run `REMOVE_AUTO_START.bat`; it does not delete the local token or stop a running bridge.
 
 ## Same account on PC and phone
 
 The bridge keeps the first successfully verified Exness account number and server in memory for its lifetime. A second client (such as a phone) must use that same account and exact server; attempting to switch accounts is refused. If you intentionally need to change identity, disconnect clients and restart the bridge first. Do not start a second bridge against the same terminal.
 
-For phone access, keep the phone on the same private Wi-Fi/LAN, open the PC address printed by the bridge window, and enter the locally stored token from `bridge_token.txt` in the app. Do not port-forward the bridge or expose it to the public internet. A phone's `127.0.0.1` refers to the phone itself, not the PC.
+For owner-approved private-LAN access, explicitly set `AURUM_BRIDGE_ALLOW_LAN=1`, select `AURUM_BRIDGE_HOST`, keep a strong bridge token configured, and set `AURUM_BRIDGE_ALLOWED_ORIGINS` to the exact scheme/host/port of the PC-served page. Merely being on a private IP no longer grants an origin permission. Enter the locally stored token from `bridge_token.txt` in the app. LAN mode is NOT verified by this audit. Do not port-forward the bridge or expose it to the public internet. A phone's `127.0.0.1` refers to the phone itself, not the PC.
 
 ## Manual REAL/DEMO scope and safety
 
 - Account balance/equity/free-margin, open positions, quotes, symbol catalogue, and M1/M5/H1 history come from the local MT5 terminal. The app's REAL/DEMO execution preview and send path also run through this local bridge, not the cloud risk API.
 - The bridge requires the requested REAL/DEMO mode to exactly match MT5's verified trade mode, the already authenticated Exness account/server identity, a connected terminal with trade permission, and a USD account. Missing or unverifiable account mode, quote, broker spec, position, daily-history, sizing, or margin data blocks the action.
 - A fresh preview is held by the bridge for 30 seconds. The app requires a manual confirmation; before its single send attempt the bridge rechecks account, quote movement, size, stop/target, estimated risk, margin, and open positions. A repeated intent replays its cached reply instead of sending again. An uncertain/partial/pending result halts further app orders until the user inspects MT5 positions/history and restarts the bridge after understanding the outcome. There is no automatic retry.
-- Current hard limits apply to REAL and DEMO orders: at most one open MT5 position, no more than 0.5% buffered *estimated* stop risk per order, at least 1.2 reward/risk, at most 80% of free margin, and a 2% threshold on UTC-day broker-reported realized losses. These are guards and estimates, not guaranteed maximum losses; floating losses, gaps, slippage, and external MT5 actions can change outcomes.
-- The app cannot close positions and cannot place automated/Sniper entries. Manage/close any REAL or DEMO position directly in MT5. REAL orders risk real money; stops, estimates, and bridge checks cannot guarantee a maximum loss.
+- Current protected limits apply to REAL and DEMO orders: at most one account-wide position OR pending entry, no more than 0.25% cost-reserved estimated stop risk, at least 1.5 net estimated reward/risk, at most 80% free margin, and a 1% current-equity threshold on UTC-day broker-reported realized losses. These are the existing PR76 protected limits, not newly increased settings. These are guards and estimates, not guaranteed maximum losses; floating losses, gaps, slippage, and external MT5 actions can change outcomes.
+- Automated/Sniper entries and automatic net-target closes are disabled during repair. Deliberate manual exits/cancels retain their guards; MT5 itself remains the fallback for managing existing positions. No existing SL/TP was rewritten. REAL orders risk real money; stops, estimates, and bridge checks cannot guarantee a maximum loss.
 - The bridge token is stored locally beside the batch file. Keep it private; do not paste it into chat or screenshots.
 
 ## Troubleshooting
@@ -48,3 +48,93 @@ For phone access, keep the phone on the same private Wi-Fi/LAN, open the PC addr
 - If the app on this PC looks different from the website, the files in this folder are older than the website. `app.html` and the `pwa` folder are the page itself (a copy of the website's build, made by `npm run build`; do not edit them here). See "Bringing the PC app up to date" in the main `README.md`: replace the whole package folder, close the **Fredrick AURUM Local API** window, run `START_ALL_LOCAL.bat` again and reload the app (a plain reload is enough: the bridge revalidates `app.html`, and Settings -> Build & delivery shows which release is running).
 
 Bundle name: `FREDRICK_EXNESS_BRIDGE.zip` (local Exness bridge; manually confirmed REAL/DEMO order path).
+
+
+## Protected new entries (protected-entry-v1)
+
+The local bridge now enforces the same cost/risk gate on market previews,
+direct entries, final send-time checks and pending placements. No new order
+may omit broker SL/TP. Existing positions, cancellation and manual closes are
+not modified by this policy. App automation remains OFF until separately armed.
+
+Use `START_PROTECTED_LOCAL.bat` to supply your verified **round-trip fee per lot
+in account USD**, including explicit `0` only for a commission-free account.
+This non-secret estimate sets `AURUM_MT5_ROUND_TRIP_FEE_PER_LOT` for this process.
+Normal setup may also inherit it from your local environment. Missing/negative/
+nonfinite fees block entries; the app never silently assumes zero. The default
+additional slippage reserve is 2 broker points, adjustable locally with
+`AURUM_MT5_QUALITY_SLIPPAGE_POINTS`. These are estimates, not guaranteed costs;
+slippage, gaps, variable fees and overnight swaps can exceed them. Broker-price
+spread is conservatively reserved again rather than advertised as an exact fee.
+
+Protected limits cannot be raised by the old DEMO override or direct-order path:
+estimated stop risk ≤0.25% equity, realized daily loss <1% of current equity,
+net estimated reward/risk ≥1.5, spread ≤20% of stop distance, one account-wide
+open position OR pending entry. The gate blocks entries if exposure/history
+cannot be verified. It does not silently resize lots or stretch targets.
+Pending entries require broker-supported specified expiry and expire within
+five minutes (earlier if the linked signal expires). Broker-triggered execution
+is not an app-side revalidation at trigger time; gaps/stops can still slip.
+
+Linked signals require connected Exness-candle analysis, original signal time,
+matching direction, valid SL/TP and entry drift ≤0.25R. Fallback data stays
+analysis-only for MT5 signal-linked execution. Manual-unattributed trades
+require explicitly unchecking signal linking and still pass the broker gate.
+
+The History page has a **local execution-quality journal** and CSV export.
+It stores allowlisted confirmed app fills in this browser, not credentials;
+account identity is salted/hashed in the bridge. Sync broker history to score
+complete single-entry closed positions from raw deal cash flows. Partial,
+scale-in, reversal, truncated and unknown-cost outcomes remain unverified.
+A cleared browser, changed bridge secret, missing history or another device
+will not magically recover attribution. Pending fills not returned as market
+fills are not automatically attributed. Do not treat legacy execution-row
+metrics or a small sample as strategy validation. Test DEMO first; no profit
+is promised, and this change does not establish why previous trades lost.
+
+
+## Local API security update
+
+The Express API now authenticates sensitive routes as well as the bridge proxy.
+Packaged launchers pass the same installation token to both processes. Restart
+both processes together after an update: a previously running API may have a
+different token or lack the new middleware. A readiness/health response is not
+a proof of sensitive-route authorization. Never print or share the token.
+
+The browser on `127.0.0.1:8788` obtains the token from the same-origin loopback-only
+`/local-config` route. Direct Node/Vite loopback pages use a same-origin HttpOnly,
+SameSite=Strict session bootstrap. Foreign/opaque origins, wildcard CORS and
+client-selected `x-aurum-user` identities are not accepted. Local HTTP bridge
+commands require their installation token on every sensitive request; knowing
+an HTTP session ID is not enough. WebSocket account operations still require
+verified login on that socket.
+
+The local API upstream must be loopback HTTP; redirects are not followed. Old
+bridge-only packages that relied on a Railway API fallback must be replaced
+with the complete local package rather than sending credentials to a fallback.
+AI Settings keys are memory-only; prefer server environment secrets. Existing
+plaintext AI key copies in localStorage are removed, not migrated elsewhere.
+
+Full audit, acceptance blockers and test evidence: `docs/PLATFORM_AUDIT.md` in
+the repository. Automated test success does not verify a Windows MT5 connection.
+
+## Read-only permission diagnosis (no trading required)
+
+A warning about **MT5 terminal trading permission** refers to the terminal's
+Algo Trading/programmatic flag, not the application's automation toggle.
+The Automation → Exness / MT5 broker card now shows terminal permission,
+external Python API restriction, account trading/programmatic permissions,
+broker connectivity, bound identity and observation freshness independently.
+Missing evidence is UNKNOWN; cached/busy/failed evidence is not a current pass.
+Use **Refresh permissions only** on an existing authenticated connection; that
+button does not login, initialize MT5, change settings, or submit/retry an order.
+It sends no bridge request while disconnected.
+
+For owner-only verification with **all bridge execution disabled**, stop the
+existing bridge first, start `START_MT5_AUTH_TEST.bat`, and authenticate explicitly
+on your own PC if required. `verify_mt5_auth.py` prints allowlisted permission
+fields after its existing consent/hidden-password procedure. Never share your
+password or bridge token. Inspect local MT5 settings and broker/account access;
+do not enable permissions simply to clear a warning. Terminal permission ON is
+not authorization to trade and never enables application automation. Full
+findings and limitations: `docs/MT5_PERMISSION_DIAGNOSTIC.md` in the repository.
