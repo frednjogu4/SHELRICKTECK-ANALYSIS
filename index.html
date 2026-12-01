@@ -2135,28 +2135,31 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           <div class="card-head wrap">
             <div>
               <h3>Automated Sniper Execution &amp; Dynamic Net-Profit Closure</h3>
-              <div class="sub">OFF by default. Enabling binds exclusively to the currently verified Deriv or Exness (DEMO or REAL) account — silent broker/account switching is blocked, and disconnecting pauses automation safely without force-closing trades.</div>
+              <div class="sub">OFF by default. Protected Sniper execution is local MT5 DEMO only. Arm this verified account, review the selected setup and explicitly confirm each entry. REAL stays read-only; disconnect revokes authorization without force-closing positions.</div>
             </div>
             <div class="row wrap" style="gap:12px">
               <span class="tiny muted">Arm Sniper Execution</span>
-              <label class="switch" title="Explicitly authorize automated Sniper order execution on the currently connected broker account"><input type="checkbox" id="sniperExecToggle" disabled title="Disabled during platform repair"><i></i></label>
+              <label class="switch" title="Explicitly authorize automated Sniper order execution on the currently connected broker account"><input type="checkbox" id="sniperExecToggle" disabled title="Verify a fresh local DEMO account, permissions and protected risk configuration"><i></i></label>
             </div>
           </div>
 
           <div class="supervisor-banner" id="sniperLiveVerdict" style="margin-bottom:14px">
             <div class="row between wrap"><b>AI Trade Supervisor · Sniper Gate</b><span class="badge gray" id="sniperSupBadge">STANDBY</span></div>
-            <div class="tiny muted" id="sniperSupDetail" style="margin-top:4px">Sniper execution is disarmed. Connect Deriv or Exness MT5 and toggle Arm Sniper Execution above to authorize automated entries on that specific account.</div>
+            <div class="tiny muted" id="sniperSupDetail" style="margin-top:4px">Sniper execution is disarmed. Connect and refresh local MT5 DEMO evidence. Each backend-approved entry requires separate explicit confirmation; REAL remains read-only.</div>
+            <div class="row wrap" style="gap:8px;margin-top:8px"><button class="btn sm ghost" id="sniperDemoReview" type="button">Review DEMO setup</button><button class="btn sm primary" id="sniperDemoExecute" type="button" disabled>Execute approved DEMO</button><button class="btn sm ghost" id="sniperDemoHistory" type="button">Execution history</button><button class="btn sm ghost" id="sniperDemoAcknowledgeRestart" type="button" hidden>Acknowledge owner restart</button><span class="tiny" id="sniperDemoSymbol"></span></div>
             <div class="tiny" id="sniperRuntimeStatus" role="status" aria-live="polite" style="margin-top:8px">Waiting for a live broker snapshot. Arming does not guarantee a trade or profit.</div>
           </div>
 
+          <details style="margin-bottom:14px"><summary class="tiny">Backend request / intent details (DEMO)</summary><pre id="sniperDemoEvidence" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;font-size:12px">No backend request submitted.</pre></details>
+          <div class="hint" style="margin-bottom:14px">Saved rules below control legacy analysis scope/sizing. DEMO execution independently uses the protected backend risk limits and mandatory trusted news checks; browser rule changes cannot relax them.</div>
           <!-- Dynamic Monetary Net-Profit Target Auto-Closure (Section 6) -->
           <div class="card" id="sniperProfitTargetCard" style="background:var(--surface-2);margin-bottom:14px">
             <div class="row between wrap" style="gap:10px;margin-bottom:10px">
               <div>
                 <b>Dynamic Monetary Net-Profit Target Auto-Close</b>
-                <div class="tiny faint">When enabled, requests a close when fresh broker <b>NET profit</b> (after accrued commission, swap &amp; fees) reaches your target. Final fill/P&amp;L may differ; this app and bridge must stay running.</div>
+                <div class="tiny faint">For the selected acknowledged owned DEMO ticket only, requests a close when fresh broker <b>NET profit</b> (after accrued commission, swap &amp; fees) reaches your target. Final fill/P&amp;L may differ; this app and bridge must stay running.</div>
               </div>
-              <label class="switch" title="Enable automatic position closing at net monetary profit target"><input type="checkbox" id="autoProfitCloseChk" disabled title="Disabled during platform repair"><i></i></label>
+              <label class="switch" title="Enable automatic position closing at net monetary profit target"><input type="checkbox" id="autoProfitCloseChk" disabled title="Arm DEMO and select an acknowledged owned ticket before authorizing its target"><i></i></label>
             </div>
             <div class="row between wrap" style="gap:12px">
               <div class="profit-preset-row" id="profitPresetRow">
@@ -2172,9 +2175,10 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
                 <input class="input mono sm" id="netProfitTargetInput" type="number" min="0.25" step="0.25" value="3.00" style="width:96px">
               </label>
             </div>
+            <div class="row wrap" style="gap:8px;margin-top:8px"><label class="tiny">Owned DEMO ticket <select class="input sm" id="sniperTargetTicket"><option value="">Refresh owned positions first</option></select></label><button class="btn sm ghost" type="button" id="sniperDemoPositions">Refresh owned positions</button></div>
             <div class="hint" id="profitTargetStatus" role="status" aria-live="polite">Auto-close OFF · setting a target alone does not authorize closing.</div>
             <label class="row tiny" style="gap:7px;margin-top:8px"><input type="checkbox" id="sniperNetTargetPrimary" disabled title="Protected entries always retain broker-side SL and TP; existing positions are not changed">Protected entries always retain broker SL and TP1. Optional net-target exits may close earlier; existing positions are unchanged.</label>
-            <div class="hint">Existing SL/TP are unchanged and may close earlier. Selected markets are rechecked every 30s while monitoring is ON; entries still require Arm Sniper Execution.</div>
+            <div class="hint">Existing SL/TP are unchanged and may close earlier. Analysis markets are rechecked every 30s while monitoring is ON; orders require a separate backend preview and explicit DEMO confirmation. Target changes do not amend an already authorized ticket: switch its target OFF, then ON to confirm the new amount.</div>
           </div>
 
           <!-- Configurable Sniper Entry & Risk Parameters (Section 5) -->

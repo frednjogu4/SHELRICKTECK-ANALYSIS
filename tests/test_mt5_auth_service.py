@@ -242,8 +242,8 @@ class PermissionDiagnosticsTests(unittest.TestCase):
         self.assertEqual(report['freshness'], 'CURRENT')
         self.assertFalse(report['entry_authorized'])
         self.assertTrue(report['diagnostic_only'])
-        self.assertEqual(report['app_automated_entries'], 'DISABLED_DURING_REPAIR')
-        self.assertEqual(report['app_automatic_position_management'], 'DISABLED_DURING_REPAIR')
+        self.assertEqual(report['app_automated_entries'], 'DEMO_BACKEND_GATED')
+        self.assertEqual(report['app_automatic_position_management'], 'DEMO_OWNED_TICKET_GATED')
         self.assertEqual(before, (vars(self.account), vars(self.terminal)))
 
     def test_each_independent_restriction_is_explained(self):

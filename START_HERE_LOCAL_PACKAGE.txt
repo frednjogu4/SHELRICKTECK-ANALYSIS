@@ -15,5 +15,9 @@ MT5 connection error
 Privacy and safety
 - The Exness bridge and API run on this PC/private LAN only. Do not port-forward them or expose them to the public internet.
 - No bridge token, MT5 password, environment file, node_modules, or prior server/data store is included. The setup creates the bridge token locally; never send it in chat.
-- Sniper remains analysis-only. Manual Exness orders are enabled on the verified REAL or DEMO account, each behind a fresh local preview and explicit confirmation; app-side closes stay disabled.
+- REAL accounts are read-only: app-side REAL entries, pending orders, cancellations and closes remain blocked.
+- The restored Sniper analysis monitor never places orders. Separate protected local MT5 DEMO controls require explicit account arming, a fresh backend-approved preview and a new confirmation for EACH entry. Owned-ticket targets need their own explicit authorization. Broker SL/TP remain intact. No guaranteed trades/profits.
+- Before protected DEMO execution, stop the old API/bridge and privately configure an entitled Trading Economics calendar key, a shared news-signing key and verified USD round-trip fees per lot. Run PowerShell: .\scripts\start-demo-sniper.ps1 -Configure (first time), or .\scripts\start-demo-sniper.ps1 (later). Never paste secrets into chat. Missing/stale news, fees, risk or permission evidence blocks execution; a broker connection alone does not authorize it.
+- STOP ALL latches the backend. Inspect MT5/history before explicitly restarting BOTH bridge and API; then use Acknowledge owner restart to clear only the browser STOP indicator. Re-arm and re-confirm separately. Unknown execution outcomes must never be retried.
+- Preserve bridge\sniper_execution_journal.jsonl and any .lock file. Never delete these to bypass a rejection. Detailed scope, tests and owner-verification limits: docs/RESTORED_DEMO_EXECUTION.md in the repository.
 - If setup fails, share a reviewed/redacted log from logs\local-startup-*.log or logs\local-api.log. Redact account identifiers and never share passwords or bridge_token.txt.

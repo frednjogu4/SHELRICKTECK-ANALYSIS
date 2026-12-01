@@ -1,4 +1,6 @@
-# Restore to the owner-selected attached snapshot
+# Restored interface baseline (historical rollback)
+
+**Current status:** the owner subsequently authorized protected DEMO execution/status repair while retaining this interface and the REAL lock. See `docs/RESTORED_DEMO_EXECUTION.md`. Exact eight-file parity below describes the earlier rollback commit, not the repaired package.
 
 The owner explicitly selected the version matching the attached files, rather than merely undoing the latest Sniper implementation.
 
