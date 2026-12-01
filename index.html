@@ -2135,7 +2135,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           <div class="card-head wrap">
             <div>
               <h3>Automated Sniper Execution &amp; Dynamic Net-Profit Closure</h3>
-              <div class="sub">OFF by default. Enabling binds exclusively to the currently verified Deriv or Exness (DEMO or REAL) account — silent broker/account switching is blocked, and disconnecting pauses automation safely without force-closing trades.</div>
+              <div class="sub">Automated-entry preparation supports DEMO / REAL account scopes, but execution release is still BLOCKED. The disabled switch is not a connection error. Check readiness below; read-only monitoring can run independently. Auto-close remains separately locked OFF.</div>
             </div>
             <div class="row wrap" style="gap:12px">
               <span class="tiny muted">Arm Sniper Execution</span>
@@ -2145,8 +2145,18 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
 
           <div class="supervisor-banner" id="sniperLiveVerdict" style="margin-bottom:14px">
             <div class="row between wrap"><b>AI Trade Supervisor · Sniper Gate</b><span class="badge gray" id="sniperSupBadge">STANDBY</span></div>
-            <div class="tiny muted" id="sniperSupDetail" style="margin-top:4px">Sniper execution is disarmed. Connect Deriv or Exness MT5 and toggle Arm Sniper Execution above to authorize automated entries on that specific account.</div>
+            <div class="tiny muted" id="sniperSupDetail" style="margin-top:4px">Entry release is BLOCKED. Use Check entry readiness for account, permission, source, news and risk blockers. Read-only monitoring does not authorize orders.</div>
             <div class="tiny" id="sniperRuntimeStatus" role="status" aria-live="polite" style="margin-top:8px">Waiting for a live broker snapshot. Arming does not guarantee a trade or profit.</div>
+          </div>
+
+          <div class="notice warn" style="margin-bottom:14px;display:block">
+            <b>Entry readiness — DEMO / REAL preparation, not execution</b>
+            <div class="row wrap" style="gap:8px;margin-top:8px">
+              <button class="btn primary sm" id="sniperEntryCheckBtn" type="button">Check entry readiness (no orders)</button>
+              <button class="btn ghost sm" id="sniperOpenMonitoringBtn" type="button">Open read-only signal monitoring</button>
+            </div>
+            <pre id="sniperEntryReadiness" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px">NOT CHECKED — entries and auto-close remain OFF.</pre>
+            <div class="tiny">MSN Money: <a id="msnContextLink" href="https://www.msn.com/en-us/money/watchlist?id=a6qja2" target="_blank" rel="noopener noreferrer">Open Dow Jones / watchlist context ↗</a>. External reference only; not an authenticated broker feed, internal signal input or order authorization. Quotes may be delayed or at-close; compare instrument, provider, timeframe and timestamp locally.</div>
           </div>
 
           <!-- Dynamic Monetary Net-Profit Target Auto-Closure (Section 6) -->
@@ -2154,7 +2164,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
             <div class="row between wrap" style="gap:10px;margin-bottom:10px">
               <div>
                 <b>Dynamic Monetary Net-Profit Target Auto-Close</b>
-                <div class="tiny faint">When enabled, requests a close when fresh broker <b>NET profit</b> (after accrued commission, swap &amp; fees) reaches your target. Final fill/P&amp;L may differ; this app and bridge must stay running.</div>
+                <div class="tiny faint">Locked OFF during this work; entry-readiness checks do not enable it. When separately authorized in a released implementation, requests a close when fresh broker <b>NET profit</b> (after accrued commission, swap &amp; fees) reaches your target. Final fill/P&amp;L may differ; this app and bridge must stay running.</div>
               </div>
               <label class="switch" title="Enable automatic position closing at net monetary profit target"><input type="checkbox" id="autoProfitCloseChk" disabled title="Disabled during platform repair"><i></i></label>
             </div>
@@ -2236,7 +2246,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
 
         <div class="notice warn" style="margin-bottom:16px">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
-          <div><b>Exness REAL &amp; DEMO and Deriv REAL &amp; DEMO execution on the local app (<span class="mono">http://127.0.0.1:8788/app</span>).</b> Both 1-click manual orders and explicitly authorized Sniper automation re-fetch a fresh broker quote, verify exact account mode, re-validate signal direction/expiry, check spread &amp; free margin, and enforce single-send idempotency before every order or profit-target close. Cloudflare staging remains read-only.</div>
+          <div><b>Exness REAL &amp; DEMO and Deriv REAL &amp; DEMO execution on the local app (<span class="mono">http://127.0.0.1:8788/app</span>).</b> Manual orders retain their existing broker/risk checks and explicit confirmation. Sniper automated entries and automatic profit-target closes remain BLOCKED pending independently verified release and account/source/news/risk evidence. Readiness checks and MSN context never authorize execution. Cloudflare staging remains read-only.</div>
         </div>
 
         <div class="grid c3" id="connGrid">

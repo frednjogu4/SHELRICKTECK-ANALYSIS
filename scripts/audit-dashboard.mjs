@@ -31,7 +31,7 @@ try{
  await evaluate(`new Promise(r=>{const deadline=Date.now()+15000;const t=setInterval(()=>{if(window.__aurumAppStarted||Date.now()>deadline){clearInterval(t);r(Boolean(window.__aurumAppStarted));}},100);})`);
  await evaluate(`document.querySelector('#guestBtn')?.click()`);
  await evaluate(`new Promise(r=>setTimeout(r,1200))`);
- const results=[],permissionResults=[];
+ const results=[],permissionResults=[],sniperPreparationResults=[];
  for(const width of [1440,768,390,320]){
   await send('Emulation.setDeviceMetricsOverride',{width,height:1000,deviceScaleFactor:1,mobile:width<768},session);
   await evaluate(`document.querySelector('.nav-item[data-view="overview"]')?.click()`);
@@ -49,8 +49,20 @@ try{
   assert.match(permissionRow.status,/NOT CONNECTED/);assert.match(permissionRow.status,/UNKNOWN/);
   assert.ok(permissionRow.scrollWidth<=width);assert.equal(bridgeRequests.length,before,'Disconnected permission refresh must not submit a bridge request');
   permissionResults.push(permissionRow);
+  const preparationBefore=bridgeRequests.length;
+  await evaluate(`document.querySelector('#sniperEntryCheckBtn')?.click()`);
+  const preparation=await evaluate(`({width:innerWidth,scrollWidth:document.documentElement.scrollWidth,text:document.querySelector('#sniperEntryReadiness')?.textContent,entryDisabled:document.querySelector('#sniperExecToggle')?.disabled,entryChecked:document.querySelector('#sniperExecToggle')?.checked,closeDisabled:document.querySelector('#autoProfitCloseChk')?.disabled,closeChecked:document.querySelector('#autoProfitCloseChk')?.checked,msnHref:document.querySelector('#msnContextLink')?.href,msnTarget:document.querySelector('#msnContextLink')?.target})`);
+  assert.match(preparation.text,/BLOCKED — NOT ARMED/);assert.match(preparation.text,/Account scope/);assert.match(preparation.text,/Trusted news validation/);
+  assert.equal(preparation.entryDisabled,true);assert.equal(preparation.entryChecked,false);assert.equal(preparation.closeDisabled,true);assert.equal(preparation.closeChecked,false);
+  assert.equal(preparation.msnHref,'https://www.msn.com/en-us/money/watchlist?id=a6qja2');assert.equal(preparation.msnTarget,'_blank');
+  assert.ok(preparation.scrollWidth<=width);assert.equal(bridgeRequests.length,preparationBefore,'Entry preparation must not submit any bridge command');
+  await evaluate(`document.querySelector('#sniperOpenMonitoringBtn')?.click()`);
+  assert.equal(await evaluate(`document.querySelector('.view.active')?.id`),'view-sniper');
+  assert.equal(await evaluate(`document.querySelector('#sniperMonitorToggle')?.textContent`),'Start monitoring');
+  sniperPreparationResults.push(preparation);
  }
  assert.equal(errors.length,0,errors.join('\n'));
+ writeFileSync('.arena/sniper-preparation-results.json',JSON.stringify({sniperPreparationResults,errors},null,2));
  writeFileSync('.arena/permission-visual-results.json',JSON.stringify({permissionResults,errors},null,2));
  writeFileSync('.arena/visual-results.json',JSON.stringify({results,errors},null,2));console.log(JSON.stringify({results,errors},null,2));
 }finally{child.kill('SIGKILL');server.closeAllConnections();await new Promise(r=>server.close(r));rmSync(tmp,{recursive:true,force:true});}

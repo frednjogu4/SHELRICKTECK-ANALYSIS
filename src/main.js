@@ -13,6 +13,7 @@ import { validateTradePlan, hasCompleteTradePlan } from './bestpick.js';
 import * as bridgeMod from './bridge.js';
 import { formatMt5Permissions } from './mt5permissions.js';
 import { formatMt5Binding } from './mt5binding.js';
+import { sniperEntryReadiness, formatSniperEntryReadiness } from './sniperreadiness.js';
 import { readMt5Identity, saveMt5Identity, forgetMt5Identity } from './mt5identity.js';
 import { marketStatus, typicalActiveWindow, MARKET_HOURS_NOTE } from '../server/lib/markethours.js';
 import * as feed from './marketdata.js';
@@ -65,6 +66,10 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const AUTOMATION_REPAIR_LOCK = true;
 let executionJournalRows=[];
 let sniperRuntimeStatus = 'Waiting for the next signal scan. No order has been placed.';
+let sniperEntryPreparation=null;
+function paintSniperEntryPreparation(){
+  const node=$('#sniperEntryReadiness');if(node)node.textContent=formatSniperEntryReadiness(sniperEntryPreparation);
+}
 
 /* ---------- formatting (null-safe: no data renders as '—') ---------- */
 const fmtMoney=(v,sign)=>{
@@ -7531,7 +7536,7 @@ function paintSniperRuntimeStatus() {
   const check = automationSnapshotCheck();
   const paused = (sniperExecConfig.execEnabled || sniperExecConfig.autoProfitCloseEnabled) && !check.ok;
   const el = $('#sniperRuntimeStatus');
-  if (el) el.textContent = paused ? 'AUTOMATION PAUSED: ' + check.reason : sniperRuntimeStatus;
+  if (el) el.textContent = AUTOMATION_REPAIR_LOCK ? 'EXECUTION BLOCKED: application and bridge release locks remain active. Read-only monitoring is independent; use the readiness checklist below.' : paused ? 'AUTOMATION PAUSED: ' + check.reason : sniperRuntimeStatus;
   const badge = $('#sniperSupBadge');
   if (!paused && badge && badge.textContent === 'PAUSED · BROKER DATA') { badge.className = 'badge gray'; badge.textContent = 'DATA RECOVERED · WAITING FOR SCAN'; }
   if (paused && badge) { badge.className = 'badge wait'; badge.textContent = 'PAUSED · BROKER DATA'; }
@@ -8192,7 +8197,12 @@ function syncSniperUiControls() {
     if (authBadge) { authBadge.className = 'badge sell'; authBadge.textContent = 'EMERGENCY HALTED'; }
     if (supBanner) supBanner.className = 'supervisor-banner rejected';
     if (supBadge) { supBadge.className = 'badge sell'; supBadge.textContent = 'HALTED'; }
-    if (supDetail) supDetail.textContent = 'Emergency STOP ALL was triggered. Toggle Arm Sniper Execution to clear halt when ready.';
+    if (supDetail) supDetail.textContent = 'Emergency STOP ALL was triggered. Entries and automatic closures remain OFF; readiness checks do not clear the halt.';
+  } else if (AUTOMATION_REPAIR_LOCK) {
+    if(authBadge){authBadge.className='badge wait';authBadge.textContent='ENTRY RELEASE BLOCKED';}
+    if(supBanner)supBanner.className='supervisor-banner';
+    if(supBadge){supBadge.className='badge wait';supBadge.textContent='BLOCKED · NOT ARMED';}
+    if(supDetail)supDetail.textContent='Entry controls are not released for DEMO or REAL accounts yet. Use Check entry readiness for exact blockers, or read-only monitoring for signals. Auto-close is separately locked OFF.';
   } else if (armed && ident.connected) {
     if (authBadge) { authBadge.className = 'badge buy'; authBadge.textContent = `ARMED · ${ident.brokerLabel} ${ident.environment.toUpperCase()}`; }
     if (supBanner) supBanner.className = 'supervisor-banner approved';
@@ -8528,6 +8538,21 @@ async function runDynamicProfitTargetWatcher() {
 }
 
 function initSniperAndProfitTargetEngine() {
+  paintSniperEntryPreparation();
+  $('#sniperEntryCheckBtn')?.addEventListener('click',()=>{
+    const identity=getActiveBrokerIdentity();
+    const symbol=sniperSelectedSymbol||state.chart?.sym;
+    sniperEntryPreparation=sniperEntryReadiness({identity,local:!isCloudflareReadonlyMode(),repairLocked:AUTOMATION_REPAIR_LOCK,
+      snapshot:{at:state.mt5LastSnapshotAt,failed:state.mt5SnapshotFailed,positions:state.mt5LivePositions},
+      permissions:mt5PermissionRefreshFailed?null:mt5PermissionReport,account:state.broker?.account||{},
+      signal:state.mktScan[symbol],calendar:getActiveCalendarList()});
+    paintSniperEntryPreparation();
+    toast('Entry readiness — not armed','See the checklist: release, account, permission, source, news and risk blockers are not bypassed.','warn');
+  });
+  $('#sniperOpenMonitoringBtn')?.addEventListener('click',()=>{
+    document.querySelector('.nav-item[data-view="sniper"]')?.click();
+    toast('Read-only Sniper monitoring','Select markets, then Start monitoring. This does not authorize automated orders.','ok');
+  });
   ['#sniperSizingMode','#sniperFixedUsd','#sniperFixedLots'].forEach(id=>{
     $(id)?.addEventListener('change',paintSniperSizingHelp);
     $(id)?.addEventListener('input',paintSniperSizingHelp);
@@ -9108,6 +9133,7 @@ try {
 
 /* Authentication controls: mode changes never reuse a password/session. */
 function clearMt5AuthView(){
+  sniperEntryPreparation=null;paintSniperEntryPreparation();
   mt5DealsHistoryCache=[];executionJournalRows=[];
   mt5SnapshotEpoch++;
   if(state.broker?.type==='mt5'){state.broker=null;state.balance=null;}
