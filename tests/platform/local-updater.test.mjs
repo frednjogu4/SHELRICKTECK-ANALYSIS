@@ -134,6 +134,7 @@ test('updater preserves local secrets/data, refuses unrelated processes, never s
   const ps = rawText.slice(rawText.indexOf(MARKER));
 
   for (const preserved of [
+    'bridge/sniper_execution_journal.jsonl',
     'bridge/bridge_token.txt',
     'bridge/terminal_path.txt',
     'bridge/python_runtime.txt',
