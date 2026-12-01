@@ -1049,17 +1049,20 @@ test('a feed that goes silent: the table is scanned again on a clock and stops s
   try {
     await app.openMarkets();
     for (const symbol of DERIV_SYMBOLS) assert.match(app.row(symbol).badge, READING, symbol);
-    const scansBefore = app.window.__aurumDiagnostics().scans;
+    await app.waitFor(() => !app.window.__aurumDiagnostics().markets.busy, 'initial Markets scan completed');
+    const scansBefore = app.window.__aurumDiagnostics().markets.started;
 
-    /* No tick ever arrives in this test, so nothing but the clock can start another scan. */
+    /* Count this table's scans, not the independent delayed best-pick refresh.
+       No tick ever arrives, so only the clock can start another Markets scan. */
     app.runIntervals(30000);
     await new Promise((r) => setTimeout(r, 60));
-    assert.equal(app.window.__aurumDiagnostics().scans, scansBefore, 'not more than one scan per 90 seconds');
+    assert.equal(app.window.__aurumDiagnostics().markets.started, scansBefore, 'not more than one Markets scan per 90 seconds');
 
     app.state.browserDeriv = 'down';
     app.advanceClock(91000);
     app.runIntervals(30000);
     await app.waitFor(() => DERIV_SYMBOLS.every((symbol) => app.row(symbol).badge === 'Feed unavailable'), 'the table after the clock-driven scan');
+    assert.equal(app.window.__aurumDiagnostics().markets.started, scansBefore + 1, 'one table scan after 91 seconds');
     for (const symbol of DERIV_SYMBOLS) assert.equal(app.row(symbol).levels, false, `${symbol}: the old levels are gone`);
 
     /* Coming back to the tab asks again at once. */

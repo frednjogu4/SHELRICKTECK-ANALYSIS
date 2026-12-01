@@ -1638,6 +1638,7 @@ function sparkSvg(I){
 state.mktScan = state.mktScan || {};      // symbol -> scan result
 let mktScanBusy = false;
 let mktScanAt = 0;
+let mktScanStarted = 0; // scoped cadence evidence; excludes independent best-pick/signal scans
 function marketCandleFresh(value,maxAgeMs){const n=Number(value),ms=n>1e12?n:n*1000,age=Date.now()-ms;return Number.isFinite(ms)&&ms>0&&age>=0&&age<=maxAgeMs;}
 function signalPriceFromQuote(q){
   const bid=Number(q&&q.bid),ask=Number(q&&q.ask);
@@ -1723,7 +1724,7 @@ function noteHostedScan(report){
     inBrowser:report.browser,fromCloud:report.cloud,usedBrowser:report.usedBrowser,browserPaused:report.browserPaused,askedCloudForDeriv:report.askedCloudForDeriv,problems:trouble.slice(0,26),candles:candleHistory.stats()}));
 }
 /* Support read-out, typed into the browser console: what the last scan found and how the candle connection is doing. */
-window.__aurumDiagnostics=()=>({hosted:isCloudflareReadonlyMode(),feed:feed.feedStatus(),lastTickAt:feed.lastTickAt(),scans:hostedDiag.scans,lastScan:hostedDiag.last,candles:candleHistory.stats()});
+window.__aurumDiagnostics=()=>({hosted:isCloudflareReadonlyMode(),feed:feed.feedStatus(),lastTickAt:feed.lastTickAt(),scans:hostedDiag.scans,markets:{started:mktScanStarted,busy:mktScanBusy,completedAt:mktScanAt},lastScan:hostedDiag.last,candles:candleHistory.stats()});
 async function fallbackSignalBatch(symbols,reason){
   if(await isCloudflareHostedApp())return hostedSignalBatch(symbols);
   const found=await apiSignalScan(symbols);
@@ -1806,6 +1807,7 @@ async function localMarketsFallback(){
 async function mktScanRefresh(force){
   if(mktScanBusy) return;
   if(!force && Date.now()-mktScanAt < 90*1000) return;
+  mktScanStarted += 1;
   mktScanBusy = true;
   try{
     const results=await scanSignalsPreferred(INSTR.map(I=>I.s));
