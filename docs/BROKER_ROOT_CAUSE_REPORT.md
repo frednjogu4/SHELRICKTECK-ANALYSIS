@@ -4,7 +4,7 @@
 
 **Implemented backend repairs; full external acceptance is NOT COMPLETE.** In particular, the owner's repeated Exness WebTerminal logout, Windows MT5 installation/authentication, real provider credentials, Render runtime configuration and staging deployment cannot be verified from this environment. These are not labelled PASS.
 
-Runtime source commit: **`c14ce5660117`** on existing branch `arena/a3c9e72d-shelrickteck-analysis`, PR **#78**. Local frontend build: **`bf84dccb493e6`**. Generated assets, packages and this report are delivered in a follow-up commit so the build identifies its committed runtime source.
+Runtime source commit: **`aa65311cf884`** on existing branch `arena/a3c9e72d-shelrickteck-analysis`, PR **#78**. Local frontend build: **`bc7525113aefa`**. Generated assets, packages and this report are delivered in a follow-up commit so the build identifies its committed runtime source.
 
 - **SNIPER EXECUTION OFF. Automatic position management / net-target closes OFF.** Existing code-level automatic-entry and automatic-close repair locks remain in place.
 - REAL-account execution is additionally disabled at the Python account/execution gate, browser bridge execution gate, PAT buy/close methods and environment-token proxy configuration. REAL authentication/read-only inspection is separate from permission to execute.
@@ -123,7 +123,7 @@ No schema or stored record was altered, so no migration/data-backup operation wa
 | Focused account/supervisor/mock app/security regression | 29 PASS in combined run; dedicated Classic/PAT security 12 PASS; account evidence/workflow/net/no-replay suite 5 PASS |
 | Python 3.11 bridge + security + package suite | **145 PASS** |
 | Worker runtime | **14 PASS**, provider mocks |
-| Production build | PASS; 62 modules; single-file build **bf84dccb493e6**, source **c14ce5660117** |
+| Production build | PASS; 62 modules; single-file build **bc7525113aefa**, source **aa65311cf884** |
 | Source Chromium | PASS; actual app, mock broker; authenticated metadata, expiry/disconnect regressions; JS errors **[]** |
 | Built-dist responsive Chromium | PASS at 1440 / 768 / 390 / 320, automatic controls locked, errors **[]** |
 | JavaScript syntax | **139 PASS**; Python bridge `py_compile` PASS |
@@ -131,16 +131,16 @@ No schema or stored record was altered, so no migration/data-backup operation wa
 | Canonical local/dist/ZIP parity | PASS; 9 local page files, 11 dist files; both ZIPs in sync |
 | Worker deployment dry-run | PASS, no upload |
 | Actual staging deploy | **BLOCKED / FAILED before upload** — missing Cloudflare authentication |
-| Python 3.13 | Not installed locally; previous-head CI passed, current-head CI will be reported separately, not assumed |
+| Python 3.13 | Not installed locally; CI passed on packaging head `94e47e6`, before final safety follow-up; final-head status recorded separately |
 
 The initial full Node 22 run finished with 1129 PASS / 6 FAIL / 1 SKIP of 1136: five legacy Exness fixtures lacked the new terminal/identity flags, and one VM sizing test sliced across a newly added function boundary. Those fixture/test-extraction errors were repaired; focused reruns passed. An overlapping Node 24 run was stopped before completion to rerun the corrected fixtures. Initial targeted tests also correctly rejected old incomplete account mocks, old REAL-fill expectations, mismatched mock account IDs, missing request IDs and stale ZIPs. Test fixtures were updated to complete backend evidence, DEMO execution or explicit REAL no-send assertions. No production check was loosened to satisfy them. A test teardown needed pending read-only UI work to settle before destroying jsdom; the final regression includes that wait.
 
 ## 10. Build, packages, staging and deployment evidence
 
-Local build: **bf84dccb493e6**, runtime source **c14ce5660117**. `dist/index.html`, single-file JS, `bridge/app.html`, local PWA metadata and both refreshed ZIPs are canonical copies. Installation notes identify this release and override historical live/arming guidance.
+Local build: **bc7525113aefa**, runtime source **aa65311cf884**. `dist/index.html`, single-file JS, `bridge/app.html`, local PWA metadata and both refreshed ZIPs are canonical copies. Installation notes identify this release and override historical live/arming guidance.
 
-- LOCAL ZIP SHA-256: `3c0113fe3486721b1181f3e2ad968a5877bce7035e55042dc566b01ae2f296f3`.
-- DEMO ZIP SHA-256: `8f784d0fe6a67047aa51d5f22a88cce1fd7a8446b6766a66c07944d2e86b61b7`.
+- LOCAL ZIP SHA-256: `524b993c6fcc2ab56aa4a24e5a6066a946383ebdfa2dcaa6cc0fe7557ce5a0d3`.
+- DEMO ZIP SHA-256: `7c10eea8a1f43e9498d43710deab208583fca33af477b4756242a2b57ce15e3f`.
 - Stable staging URL: <https://cloudflare-staging.frednjogu4.workers.dev/>.
 - Re-fetched `/build.json`: still **b13714746d9fd / a5ece9d56d8f**, NOT the repaired build.
 - `wrangler whoami`: not authenticated. Explicit non-interactive `wrangler deploy --config wrangler.jsonc` failed because `CLOUDFLARE_API_TOKEN` is not available. No temporary account, secret prompt or production target was used.

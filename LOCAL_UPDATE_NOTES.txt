@@ -1,4 +1,4 @@
-BROKER ROOT-CAUSE REPAIR — BUILD bf84dccb493e6 (source c14ce5660117)
+BROKER ROOT-CAUSE REPAIR — BUILD bc7525113aefa (source aa65311cf884)
 ================================================================
 - MT5 cached account data is rejected if terminal connection is unverified.
 - Shared account evidence requires current identity, mode, currency and timestamp.
@@ -6,6 +6,9 @@ BROKER ROOT-CAUSE REPAIR — BUILD bf84dccb493e6 (source c14ce5660117)
   revocation, account binding, request correlation and explicit disconnect.
 - Removed browser credential persistence and automatic authentication/request replay.
 - Classic rejected authorize responses cannot become authorized state.
+- Legacy browser buy/sell requires verified DEMO mode and trade scope.
+- Removed backend buy recovery/retry; rejected or unknown outcomes never replay.
+- PAT OTP sockets restricted to official host and the verified account mode.
 - Emergency stop latches backend order flow; REAL execution disabled.
 - Profit-target comparison requires verified costs and USD; no fabricated FX.
 - Automatic Sniper entries and automatic position management remain OFF.
