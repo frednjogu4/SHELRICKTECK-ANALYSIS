@@ -73,6 +73,7 @@ const sniperArmSession = createSniperArmSession();
 let executionJournalRows=[];
 let sniperRuntimeStatus = 'Waiting for the next signal scan. No order has been placed.';
 let sniperEntryPreparation=null;
+let sniperBackendArm=null, sniperBackendPreview=null, sniperBackendScanTimer=null, sniperBackendBusy=false;
 let sniperReadinessGeneration=0;
 function invalidateSniperReadiness(reason='Evidence changed; run the read-only check again.'){
   sniperReadinessGeneration++;
@@ -891,7 +892,7 @@ async function refreshMt5Snapshot(showToast=false){
     state.broker.account=Object.assign({},a,{
       balance:acct.balance,equity:acct.equity,margin:acct.margin,margin_free:acct.margin_free,
       net_target_close_supported:acct.net_target_close_supported===true,
-      sniper_arming_supported:acct.sniper_arming_supported===true,sniper_entry_contract:acct.sniper_entry_contract,
+      sniper_arming_supported:acct.sniper_arming_supported===true,sniper_entry_contract:acct.sniper_entry_contract,sniper_backend_contract:acct.sniper_backend_contract,
       entry_quality_policy:acct.entry_quality_policy,journal_account_key:acct.journal_account_key,entry_fee_configured:acct.entry_fee_configured,
       margin_level:acct.margin_level,profit:acct.profit,daily_realized_pl:acct.daily_realized_pl,
       open_positions_count:acct.open_positions_count,pending_orders_count:acct.pending_orders_count,ts:acct.ts,
@@ -7505,14 +7506,17 @@ function paintSniperRuntimeStatus() {
   const check=sniperArmingCheck();
   const el=$('#sniperRuntimeStatus');
   if(el)el.textContent=armed
-    ? 'ARMED · WAIT: trusted news verification is unavailable. No automated order can pass. Auto-close OFF.'
+    ? 'ARMED DEMO · backend validates each preview and execution independently, including trusted news. Use Execute approved demo entry; no background entry is sent.'
     : 'NOT ARMED · '+(check.ok?'Use Arm Sniper Execution and confirm this account. Every entry remains independently gated.':check.reason);
 }
 
 function isSniperExecutionArmedNow() {
   if(!sniperExecConfig.execEnabled)return false;
+  if(state.broker?.account?.sniper_backend_contract==='demo-sniper-v1'&&(!sniperBackendArm||sniperBackendArm.binding!==state.broker.account.journal_account_key||Date.now()/1000>sniperBackendArm.expires_at))return false;
   const check=sniperArmingCheck();
   if(isCloudflareReadonlyMode()||sniperExecConfig.emergencyHalted||!sniperArmSession.matches(check)||sniperExecConfig.authorizedKey!==getActiveBrokerIdentity().authKey){
+    if(sniperBackendArm)void bridge.sniperCommand('disarm').catch(()=>{});
+    sniperBackendArm=null;sniperBackendPreview=null;
     sniperArmSession.disarm();
     sniperExecConfig.execEnabled=false;
     sniperExecConfig.authorizedKey='';
@@ -8141,6 +8145,55 @@ function paintSniperWorkflow(){
   const workflowNode=$('#sniperWorkflowState');if(workflowNode)workflowNode.textContent=workflow.state+' · '+workflow.executionState+' · '+workflow.reason;
 }
 
+async function sniperBackendCall(stage,payload={}){
+  const ident=getActiveBrokerIdentity(),account=state.broker?.account;
+  if(isCloudflareReadonlyMode()||!ident.connected||ident.broker!=='mt5'||ident.environment!=='demo'||account?.sniper_backend_contract!=='demo-sniper-v1')throw new Error('DEMO_BACKEND_REQUIRED: authenticate a current local DEMO MT5 account with the updated bridge. Deriv automated entry is unsupported; REAL execution is forbidden.');
+  if(sniperExecConfig.emergencyHalted)throw new Error('EMERGENCY_STOP: backend and UI halt remain latched.');
+  return bridge.sniperCommand(stage,{...payload,binding:account.journal_account_key,...sniperBackendArm?{arm_id:sniperBackendArm.arm_id}:{}});
+}
+function paintSniperBackendResult(result){
+  const out=$('#sniperBackendResult');
+  if(out)out.textContent=JSON.stringify(result,(key,value)=>['arm_id','signature','payload'].includes(key)?undefined:value,2);
+}
+async function scanSniperBackend(){
+  if(sniperBackendBusy)return;
+  sniperBackendBusy=true;
+  try{
+    const requested=($('#sniperBackendSymbols')?.value||'').split(',').map(s=>s.trim()).filter(Boolean);
+    const canonical=s=>String(s).replaceAll('/','').replace(/Cash$/i,'').toUpperCase();
+    const symbols=requested.filter(symbol=>{const instrument=INSTR.find(i=>canonical(i.s)===canonical(symbol));return sniperExecConfig.marketScope==='ALL'||instrument&&sniperMarketAllowed(instrument,sniperExecConfig.marketScope,sniperExecConfig.selectedMarkets);});
+    if(symbols.length!==requested.length)throw new Error('MARKET_SCOPE_EXCLUDED: requested broker symbols must match your saved Sniper market scope. No broader fallback.');
+    const result=await sniperBackendCall('scan',{symbols});
+    sniperBackendPreview=null;
+    const select=$('#sniperBackendCandidates');if(select){select.replaceChildren();for(const c of result.data.candidates.filter(c=>c.ok)){const option=document.createElement('option');option.value=c.candidate_id;option.textContent=`${c.signal.symbol} ${c.signal.side} · closed ${new Date(c.signal.candle_close*1000).toISOString()}`;select.appendChild(option);}}
+    paintSniperBackendResult(result);
+  }catch(error){paintSniperBackendResult({status:'REJECTED',code:error.code,detail:error.message});}
+  finally{sniperBackendBusy=false;}
+}
+function initializeSniperBackendControls(){
+  $('#sniperBackendStart')?.addEventListener('click',()=>{if(sniperBackendScanTimer)clearInterval(sniperBackendScanTimer);void scanSniperBackend();sniperBackendScanTimer=setInterval(scanSniperBackend,30000);});
+  $('#sniperBackendStop')?.addEventListener('click',()=>{if(sniperBackendScanTimer)clearInterval(sniperBackendScanTimer);sniperBackendScanTimer=null;paintSniperBackendResult({status:'SCANNING_STOPPED',detail:'No new candidates requested; this does not close positions. Use Disarm or STOP to revoke authorization.'});});
+  const action=(id,fn)=>$(id)?.addEventListener('click',async()=>{const button=$(id);if(sniperBackendBusy&&id!=='#sniperBackendDisarm')return;sniperBackendBusy=true;button.disabled=true;try{await fn();}catch(error){paintSniperBackendResult(error.result||{status:'REJECTED',code:error.code,detail:error.message});}finally{button.disabled=false;sniperBackendBusy=false;}});
+  action('#sniperBackendPreview',async()=>{sniperBackendPreview=null;const result=await sniperBackendCall('preview',{candidate_id:$('#sniperBackendCandidates')?.value,volume:sniperExecConfig.fixedUsd,lots:sniperExecConfig.sizingMode==='fixed_lots'?sniperExecConfig.fixedLots:null});sniperBackendPreview={...result.data,authKey:getActiveBrokerIdentity().authKey,scopeKey:JSON.stringify([sniperExecConfig.marketScope,sniperExecConfig.selectedMarkets])};paintSniperBackendResult(result);});
+  action('#sniperBackendExecute',async()=>{
+    const p=sniperBackendPreview;sniperBackendPreview=null;
+    if(!p||!isSniperExecutionArmedNow())throw new Error('Fresh backend preview and explicit DEMO arming required.');
+    if(!await askConfirm('Execute ONE DEMO entry?',`${p.preview.symbol} ${p.preview.side} · ${p.preview.lots} lots · SL ${p.preview.sl} / TP ${p.preview.tp} · estimated risk ${p.preview.risk_amount} ${p.preview.currency}. Backend will revalidate identity, signal, news and risk. No retry after unknown outcome.`, 'Execute approved DEMO entry'))return;
+    if(getActiveBrokerIdentity().authKey!==p.authKey||p.scopeKey!==JSON.stringify([sniperExecConfig.marketScope,sniperExecConfig.selectedMarkets])||!isSniperExecutionArmedNow())throw new Error('Account, authorization or STOP changed. No order sent.');
+    const result=await sniperBackendCall('execute',{intent_id:p.intent_id,confirmed_demo:true});paintSniperBackendResult(result);await refreshMt5Snapshot();
+  });
+  action('#sniperBackendPositions',async()=>paintSniperBackendResult(await sniperBackendCall('monitor')));
+  action('#sniperBackendHistory',async()=>paintSniperBackendResult(await sniperBackendCall('history')));
+  action('#sniperBackendDisarm',async()=>{const result=await sniperBackendCall('disarm');sniperBackendArm=null;sniperBackendPreview=null;sniperArmSession.disarm();sniperExecConfig.execEnabled=false;sniperExecConfig.authorizedKey='';saveSniperExecConfig();syncSniperUiControls();paintSniperBackendResult(result);});
+  action('#sniperBackendTarget',async()=>{
+    const ticket=Number($('#sniperBackendTicket')?.value),target=Number($('#sniperBackendTargetValue')?.value);
+    if(!await askConfirm('Authorize DEMO target close?',`Only an acknowledged, owned DEMO position ticket ${ticket} may close at net target USD ${target}. Verified accrued costs and an exit-fee reserve apply; final fills can differ. Backend monitor runs every 2 seconds until disarm/STOP/expiry. REAL auto-close is forbidden.`, 'Authorize DEMO target'))return;
+    paintSniperBackendResult(await sniperBackendCall('target',{ticket,target_usd:target,confirmed_demo:true}));
+  });
+  $('#sniperBackendPresets')?.addEventListener('click',e=>{const value=e.target.dataset.target;if(value)$('#sniperBackendTargetValue').value=value;});
+}
+initializeSniperBackendControls();
+
 function syncSniperUiControls() {
   const armed = isSniperExecutionArmedNow();
   const ident = getActiveBrokerIdentity();
@@ -8186,13 +8239,13 @@ function syncSniperUiControls() {
     if (authBadge) { authBadge.className = 'badge wait'; authBadge.textContent = `ARMED · ${ident.brokerLabel} ${ident.environment.toUpperCase()}`; }
     if (supBanner) supBanner.className = 'supervisor-banner';
     if (supBadge) { supBadge.className = 'badge wait'; supBadge.textContent = 'ARMED · WAITING FOR ENTRY EVIDENCE'; }
-    if (supDetail) supDetail.textContent = `Authorized on ${ident.brokerLabel} (${ident.accountId} · ${ident.environment.toUpperCase()}). Min confluence ${sniperExecConfig.minStrength}/100 · Dynamic net profit close: ${sniperExecConfig.autoProfitCloseEnabled ? '+$' + sniperExecConfig.netProfitTargetUsd.toFixed(2) : 'OFF'}.`;
+    if (supDetail) supDetail.textContent = `Authorized on ${ident.brokerLabel} (${ident.accountId} · ${ident.environment.toUpperCase()}). Backend closed-candle strategy and protected hard risk limits apply. DEMO target status is per owned ticket in backend positions/history; the legacy client-side watcher remains locked.`;
   } else {
     if (authBadge) { authBadge.className = 'badge gray'; authBadge.textContent = 'SNIPER EXECUTION OFF'; }
     if (supBanner) supBanner.className = 'supervisor-banner';
     if (supBadge) { supBadge.className = 'badge gray'; supBadge.textContent = 'DISARMED'; }
     if (supDetail) supDetail.textContent = ident.connected
-      ? `Authenticated ${ident.brokerLabel} (${ident.environment.toUpperCase()}). ${ident.environment==='real'?'REAL automation disabled; review each setup manually.':'DEMO session arming available only after all account checks pass.'} Automatic closes OFF. Permission and per-order readiness are independent.`
+      ? `Authenticated ${ident.brokerLabel} (${ident.environment.toUpperCase()}). ${ident.environment==='real'?'REAL automation disabled; review each setup manually.':'DEMO session arming available only after all account checks pass.'} REAL auto-close forbidden; DEMO owned-ticket targets require separate backend authorization. Permission and per-order readiness are independent.`
       : 'No fresh authenticated broker account: '+(ident.verification?.code||'BROKER_DISCONNECTED')+'. Connect or refresh read-only verification. No order is authorized.';
   }
   if ($('#secSniperAuthSummary')) {
@@ -8204,6 +8257,7 @@ function syncSniperUiControls() {
 }
 
 function triggerEmergencyStopAll(sourceLabel = 'UI Button') {
+  if(sniperBackendScanTimer)clearInterval(sniperBackendScanTimer);sniperBackendScanTimer=null;sniperBackendArm=null;sniperBackendPreview=null;
   sniperArmSession.disarm();
   sniperExecConfig.execEnabled = false;
   sniperExecConfig.autoProfitCloseEnabled = false;
@@ -8222,6 +8276,7 @@ function triggerEmergencyStopAll(sourceLabel = 'UI Button') {
 async function executeSupervisedSniperEntry(candidate) {
   const ident = getActiveBrokerIdentity();
   if(ident.environment!=='demo')return {status:'halted',reason:'REAL automation disabled. Manual review is required for every REAL setup.'};
+  if(state.broker?.account?.sniper_backend_contract==='demo-sniper-v1')return {status:'skipped',reason:'Use the backend candidate/preview workflow and Execute approved demo entry. Analysis scans cannot submit client-authored signals.'};
   if (!ident.connected || !isSniperExecutionArmedNow()) return { status: 'halted' };
   if(ident.broker==='mt5'&&(state.broker?.account?.entry_quality_policy!=='protected-entry-v1'||state.broker?.account?.entry_fee_configured!==true))return {status:'halted',reason:'Updated protected MT5 bridge and verified fee configuration required. No order sent.'};
   if (!automationSnapshotCheck().ok) { atStatusUI('wait', 'Automation paused', automationSnapshotCheck().reason); return { status: 'halted' }; }
@@ -8590,14 +8645,19 @@ function initSniperAndProfitTargetEngine() {
     sniperExecConfig.execEnabled=false;
     sniperExecConfig.authorizedKey='';
     saveSniperExecConfig();
-    if(!requested){syncSniperUiControls();return;}
+    if(!requested){sniperBackendArm=null;sniperBackendPreview=null;void bridge.sniperCommand('disarm').catch(()=>{});syncSniperUiControls();return;}
     e.target.disabled=true;
     const result=await sniperArmSession.request(sniperArmingCheck,()=>{
       const ident=getActiveBrokerIdentity();
       return askConfirm('Arm DEMO Sniper for this tab?',
-        `${ident.brokerLabel} · ${ident.accountId} · DEMO · ${ident.currency}. This authorizes DEMO automation only, never REAL orders or automatic closes. Trusted news is unavailable, so entries remain blocked. Start monitoring separately. Reload, disconnect, account/evidence change or STOP revokes this authorization.`,
+        `${ident.brokerLabel} · ${ident.accountId} · DEMO · ${ident.currency}. This authorizes DEMO automation only, never REAL orders or REAL automatic closes. News, signal, quote, margin and risk are verified on the backend for every DEMO order. Start scanning separately; every DEMO entry also requires explicit preview confirmation. Reload, disconnect, account/evidence change or STOP revokes this authorization.`,
         'Confirm DEMO arming');
     });
+    if(result.ok&&state.broker?.account?.sniper_backend_contract==='demo-sniper-v1'){
+      try{const response=await sniperBackendCall('arm',{confirmed_demo:true});sniperBackendArm=response.data;}
+      catch(error){result.ok=false;result.reason=error.message;sniperArmSession.disarm();}
+      if(result.ok&&!sniperArmSession.matches(sniperArmingCheck())){result.ok=false;result.reason='Account/evidence or STOP changed during backend authorization.';sniperBackendArm=null;void bridge.sniperCommand('disarm').catch(()=>{});}
+    }
     if(result.ok){
       const ident=getActiveBrokerIdentity();
       sniperExecConfig.execEnabled=true;
@@ -8609,7 +8669,7 @@ function initSniperAndProfitTargetEngine() {
     saveSniperExecConfig();
     syncSniperUiControls();
     paintSniperRuntimeStatus();
-    toast(result.ok?'DEMO armed · entries blocked':'Sniper remains OFF',result.reason,'warn');
+    toast(result.ok?'DEMO session armed':'Sniper remains OFF',result.reason,'warn');
   });
 
   $('#sniperManualReviewBtn')?.addEventListener('click', async () => {

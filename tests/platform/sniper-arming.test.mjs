@@ -10,7 +10,7 @@ const good={now,local:true,identity:{connected:true,broker:'mt5',brokerLabel:'Ex
 test('DEMO supports session arming only; REAL must use manual review',()=>{
  const input=structuredClone(good),before=structuredClone(input);
  assert.equal(checkSniperArming(input).ok,true);assert.deepEqual(input,before);
- assert.match(checkSniperArming(input).reason,/no automated orders can pass/);
+ assert.match(checkSniperArming(input).reason,/provider evidence is verified per intent/);
  const real=checkSniperArming({...good,identity:{...good.identity,environment:'real'}});
  assert.equal(real.ok,false);assert.match(real.reason,/REAL automation is disabled/);
 });

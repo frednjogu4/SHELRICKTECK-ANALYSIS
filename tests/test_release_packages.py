@@ -37,7 +37,7 @@ class LocalUpdatePackageParityTests(unittest.TestCase):
         spec=importlib.util.spec_from_file_location('package_policy',ROOT/'scripts'/'refresh_local_update_packages.py')
         module=importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        for relative in ('bridge/bridge_token.txt','bridge/terminal_path.txt','server/data/store.json','server/logs/errors.log','bridge/.env.local','server/private.sqlite'):
+        for relative in ('bridge/sniper_execution_journal.jsonl','bridge/bridge_token.txt','bridge/terminal_path.txt','server/data/store.json','server/logs/errors.log','bridge/.env.local','server/private.sqlite'):
             self.assertTrue(module.runtime_private_member(relative),relative)
         for package in PACKAGES:
             with zipfile.ZipFile(ROOT/package) as archive:

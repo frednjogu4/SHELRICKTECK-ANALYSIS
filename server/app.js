@@ -1,3 +1,4 @@
+import {createTrustedNews} from './lib/trustednews.js';
 import { budgetedAiCall } from './lib/aibudget.js';
 import { localSecurity, localSecurityConfig } from './lib/localsecurity.js';
 /* ================================================================
@@ -113,7 +114,7 @@ function resumedAnswer(symbol, source, latestCandleTime, closed) {
   };
 }
 
-export function createApp({ store, config, feed, derivConn = null, patDeps = {} }) {
+export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {} }) {
   const app = express();
   const analysisCache = new Map();
   app.set('trust proxy', false); /* behind the Railway LB: req.ip = real client so per-IP rate limits key correctly */
@@ -138,6 +139,14 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {} 
 
   app.use(localSecurity(config));
   app.use(express.json({ limit: '512kb' }));
+
+  const trustedNews=createTrustedNews(newsDeps);
+  app.post('/api/sniper/news',async(req,res)=>{
+    res.set('Cache-Control','no-store');
+    if(isTradingKilled())return res.status(503).json({ok:false,code:'EMERGENCY_STOP'});
+    try{const proof=await trustedNews.attest(req.body);if(isTradingKilled())return res.status(503).json({ok:false,code:'EMERGENCY_STOP'});res.json(proof);}
+    catch(e){res.status(503).json({ok:false,code:e.code?.startsWith('NEWS_')||e.code==='HIGH_IMPACT_NEWS'?e.code:'NEWS_SERVICE_UNAVAILABLE'});}
+  });
 
   const userOf = (req) => req.operatorId || 'local';
   const aiKeysOf = (req) => ({

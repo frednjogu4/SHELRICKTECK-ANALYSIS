@@ -2123,7 +2123,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
         <div class="view-head">
           <div>
             <h1>Broker Hub &amp; Sniper Readiness</h1>
-            <p class="sub">DEMO-only session arming and REAL manual setup review. Automatic closes OFF; missing news/risk evidence blocks entries.</p>
+            <p class="sub">Protected DEMO entry and owned-ticket net-target closure. REAL stays read-only; missing news/risk evidence blocks execution.</p>
           </div>
           <div class="row wrap" style="gap:8px">
             <span class="badge gray" id="sniperAuthBadge">SNIPER EXECUTION OFF</span>
@@ -2136,7 +2136,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           <div class="card-head wrap">
             <div>
               <h3>DEMO Sniper &amp; Manual Setup Review</h3>
-              <div class="sub">DEMO session arming requires explicit confirmation on a verified local MT5 account. REAL automation is disabled; review every REAL setup manually. Automatic closes remain OFF. Broker authentication, independent terminal/account permissions, current signals, trusted news and protected risk evidence remain separate requirements.</div>
+              <div class="sub">DEMO session arming requires explicit confirmation on a verified local MT5 account. REAL automation is disabled; review every REAL setup manually. DEMO target closes require separate owned-ticket authorization below; REAL automatic closes remain forbidden. Broker authentication, independent terminal/account permissions, current signals, trusted news and protected risk evidence remain separate requirements.</div>
             </div>
             <div class="row wrap" style="gap:12px">
               <span class="tiny muted">Arm DEMO Sniper</span>
@@ -2146,12 +2146,21 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
 
           <div class="supervisor-banner" id="sniperLiveVerdict" style="margin-bottom:14px">
             <div class="row between wrap"><b>AI Trade Supervisor · Sniper Gate</b><span class="badge gray" id="sniperSupBadge">STANDBY</span></div>
-            <div class="tiny muted" id="sniperSupDetail" style="margin-top:4px">Sniper is disarmed. Connect and verify a DEMO account before arming; REAL setups are manual-review only. Trusted-news verification is unavailable, so no automated entry can pass.</div>
+            <div class="tiny muted" id="sniperSupDetail" style="margin-top:4px">Sniper is disarmed. Connect and verify a DEMO account before arming; REAL setups are manual-review only. Backend provider verification is mandatory for every DEMO intent.</div>
             <div class="tiny" id="sniperRuntimeStatus" role="status" aria-live="polite" style="margin-top:8px">Waiting for a live broker snapshot. Arming does not guarantee a trade or profit.</div>
           </div>
 
+          <section class="notice" aria-label="Authoritative DEMO execution workflow" style="margin-bottom:14px">
+            <h3>MT5 DEMO execution workflow</h3>
+            <p class="tiny">Backend-generated closed-candle candidates only. Every entry needs a fresh backend preview, DEMO arming and explicit confirmation. REAL is read-only; Deriv automation unsupported. Missing provider evidence rejects execution with an exact code.</p>
+            <div class="row wrap" style="gap:8px"><label>Broker symbols (saved market scope applies, max 10)<input class="input" id="sniperBackendSymbols" value="EUR/USD,XAU/USD" autocomplete="off"></label><button class="btn sm" id="sniperBackendStart">Start Sniper scanning</button><button class="btn sm ghost" id="sniperBackendStop">Stop scanning</button><button class="btn sm ghost" id="sniperBackendDisarm">Disarm Sniper</button></div>
+            <div class="row wrap" style="gap:8px;margin-top:8px"><select class="input" id="sniperBackendCandidates" aria-label="Backend detected setups"><option value="">Scan for a closed-candle setup</option></select><button class="btn sm" id="sniperBackendPreview">Review detected setup / preview</button><button class="btn sm primary" id="sniperBackendExecute">Execute approved demo entry</button><button class="btn sm ghost" id="sniperBackendPositions">View open DEMO positions</button><button class="btn sm ghost" id="sniperBackendHistory">View execution history</button></div>
+            <div class="row wrap" style="gap:8px;margin-top:8px"><label>Owned DEMO ticket<input class="input" id="sniperBackendTicket" type="number" min="1"></label><label>Net target USD<input class="input" id="sniperBackendTargetValue" type="number" value="3" min="0.01" step="0.01"></label><span id="sniperBackendPresets"><button class="btn sm" data-target="2">$2</button><button class="btn sm" data-target="3">$3</button><button class="btn sm" data-target="4">$4</button><button class="btn sm" data-target="5">$5</button><button class="btn sm" data-target="10">$10</button></span><button class="btn sm" id="sniperBackendTarget">Authorize DEMO auto-close</button></div>
+            <pre id="sniperBackendResult" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto">DISARMED · No backend intent submitted. REAL execution and automatic REAL closure remain blocked.</pre>
+          </section>
+
           <div class="notice warn" style="margin-bottom:14px;display:block">
-            <b>Read-only readiness · trusted-news gate blocks automated entries</b>
+            <b>Browser analysis-only checker (not the backend execution verdict)</b><div class="tiny">This older checker never authorizes an order or trusts browser news flags. Use the backend workflow above for actual DEMO preview and execution.</div>
             <div class="row wrap" style="gap:8px;margin-top:8px">
               <button class="btn ghost sm" id="brokerEvidenceRefreshBtn" type="button">Refresh broker evidence (read-only)</button>
               <button class="btn primary sm" id="sniperEntryCheckBtn" type="button">Check entry readiness (no orders)</button>
@@ -2160,16 +2169,17 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
             <button class="btn ghost sm" id="sniperManualReviewBtn" type="button">Review selected setup manually (no order)</button>
             <pre id="sniperManualReviewSummary" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px">No setup reviewed. REAL automation stays OFF. Every REAL order needs separate manual confirmation in MT5.</pre>
             <div id="sniperWorkflowState" role="status" class="hint">DISCONNECTED · EXECUTION_DISABLED</div>
-            <pre id="sniperEntryReadiness" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px">NOT CHECKED — entries and auto-close remain OFF.</pre>
+            <pre id="sniperEntryReadiness" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px">NOT CHECKED — this browser-only checker cannot authorize execution.</pre>
             <div class="tiny">MSN Money: <a id="msnContextLink" href="https://www.msn.com/en-us/money/watchlist?id=a6qja2" target="_blank" rel="noopener noreferrer">Open Dow Jones / watchlist context ↗</a>. External reference only; not an authenticated broker feed, internal signal input or order authorization. Quotes may be delayed or at-close; compare instrument, provider, timeframe and timestamp locally.</div>
           </div>
 
           <!-- Dynamic Monetary Net-Profit Target Auto-Closure (Section 6) -->
+          <details><summary class="tiny">Legacy client-side profit controls (locked) — use owned-ticket DEMO targets above</summary>
           <div class="card" id="sniperProfitTargetCard" style="background:var(--surface-2);margin-bottom:14px">
             <div class="row between wrap" style="gap:10px;margin-bottom:10px">
               <div>
                 <b>Dynamic Monetary Net-Profit Target Auto-Close</b>
-                <div class="tiny faint">Locked OFF during this work; entry-readiness checks do not enable it. When separately authorized in a released implementation, requests a close when fresh broker <b>NET profit</b> (after accrued commission, swap &amp; fees) reaches your target. Final fill/P&amp;L may differ; this app and bridge must stay running.</div>
+                <div class="tiny faint">This older client-side watcher is locked OFF. The authoritative DEMO ticket target control above runs in Python instead. It requests a close when fresh broker <b>NET profit</b> (after accrued commission, swap &amp; fees) reaches your target. Final fill/P&amp;L may differ; this app and bridge must stay running.</div>
               </div>
               <label class="switch" title="Enable automatic position closing at net monetary profit target"><input type="checkbox" id="autoProfitCloseChk" disabled title="Disabled during platform repair"><i></i></label>
             </div>
@@ -2192,6 +2202,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
             <div class="hint">Existing SL/TP are unchanged and may close earlier. Selected markets are rechecked every 30s while monitoring is ON; entries still require Arm Sniper Execution.</div>
           </div>
 
+          </details>
           <!-- Configurable Sniper Entry & Risk Parameters (Section 5) -->
           <label class="field" style="margin-bottom:12px"><span>Sniper analysis markets</span>
             <select class="input sm" id="sniperMarketScope" aria-describedby="sniperMarketScopeHint">

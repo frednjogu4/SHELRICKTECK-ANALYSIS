@@ -285,8 +285,9 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
                 account = self.bridge.handle_account({})
                 self.assertEqual(account["sniper_arming_supported"], not auth_test)
                 self.assertEqual(account["sniper_entry_contract"], "guarded-sniper-v1")
-                self.assertFalse(account["sniper_news_verification_supported"])
-                self.assertFalse(account["net_target_close_supported"])
+                self.assertTrue(account["sniper_news_verification_supported"])
+                self.assertEqual(account["sniper_backend_contract"], "demo-sniper-v1")
+                self.assertEqual(account["net_target_close_supported"], not auth_test)
             self.bridge.MT5_AUTH_TEST_MODE = False
             self.fake_mt5.account_info.return_value.trade_mode = self.fake_mt5.ACCOUNT_TRADE_MODE_REAL
             self.assertFalse(self.bridge.handle_account({})["sniper_arming_supported"])
@@ -368,6 +369,7 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
     def test_partial_close_pauses_further_automatic_target_closes(self):
         self.bridge.AUTOMATION_REPAIR_LOCK = False  # isolated mocked algorithm regression, not production configuration
         self.fake_mt5.positions_get.return_value = [self.target_position()]
+        self.fake_mt5.history_deals_get.return_value = [types.SimpleNamespace(commission=0, fee=0)]
         self.fake_mt5.order_send.return_value.retcode = self.fake_mt5.TRADE_RETCODE_DONE_PARTIAL
         reply = self.bridge.handle_close(self.target_close_request())
         self.assertEqual(reply["type"], "error", reply)
@@ -383,7 +385,7 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         self.fake_mt5.order_send.assert_not_called()
 
     def test_account_advertises_guarded_target_support_and_positions_fail_closed(self):
-        self.assertFalse(self.bridge.handle_account({})["net_target_close_supported"])
+        self.assertTrue(self.bridge.handle_account({})["net_target_close_supported"])
         self.fake_mt5.positions_get.return_value = None
         self.assertEqual(self.bridge.handle_positions({})["type"], "error")
 

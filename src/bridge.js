@@ -206,7 +206,7 @@ const MT5_AUTH_RESPONSE_MS = 20000;
 function httpFrame(msg) {
   const id = 'r' + reqSeq++;
   return (async () => {
-    const ctl = (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? { signal: AbortSignal.timeout(msg.type === 'login' ? MT5_AUTH_RESPONSE_MS : 8000) } : {};
+    const ctl = (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? { signal: AbortSignal.timeout(msg.type === 'login' ? MT5_AUTH_RESPONSE_MS : msg.type?.startsWith('sniper_') ? 30000 : 8000) } : {};
     const r = await fetch(httpBase + '/bridge', Object.assign({
       method: 'POST', cache: 'no-store', redirect: 'error',
       headers: { 'content-type': 'application/json', 'x-aurum-session': httpSid },
@@ -236,7 +236,7 @@ function frame(msg) {
   return new Promise((resolve, reject) => {
     if (!sock || sock.readyState !== 1) { if (httpBase) { httpFrame(msg).then(resolve, reject); return; } reject(new Error('bridge not connected')); return; }
     const id = 'r' + reqSeq++;
-    pending.set(id, { resolve, reject, timer: setTimeout(() => { pending.delete(id); reject(new Error('bridge timeout')); }, msg.type === 'login' ? MT5_AUTH_RESPONSE_MS : 8000) });
+    pending.set(id, { resolve, reject, timer: setTimeout(() => { pending.delete(id); reject(new Error('bridge timeout')); }, msg.type === 'login' ? MT5_AUTH_RESPONSE_MS : msg.type?.startsWith('sniper_') ? 30000 : 8000) });
     sock.send(JSON.stringify(Object.assign({ id }, msg)));
   });
 }
@@ -517,3 +517,12 @@ export function bridgeDiagnostics() { return frame({ type: 'diagnostics' }); }
 
 /** Latches backend execution off. No reset or close request. */
 export function emergencyStopBridge(){return frame({type:'emergency_stop'});}
+
+/** Authenticated local DEMO coordinator. Never retries, heals auth or falls back after submission. */
+export async function sniperCommand(stage, payload={}) {
+  if(!['arm','disarm','scan','preview','execute','monitor','target','history'].includes(stage))throw new Error('Unsupported Sniper stage.');
+  const reply=await frame({...payload,type:'sniper_'+stage});
+  if(reply?.type!=='sniper_result'||!reply.request_id)throw new Error('Uncorrelated Sniper backend response; outcome unverified. Inspect history, do not retry.');
+  if(reply.ok!==true){const e=new Error((reply.code||'SNIPER_REJECTED')+': '+(reply.detail||reply.status)+' · request '+reply.request_id);e.code=reply.code;e.result=reply;throw e;}
+  return reply;
+}

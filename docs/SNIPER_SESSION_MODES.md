@@ -1,3 +1,5 @@
+> Historical arming-only release evidence. Superseded for the new DEMO backend path by [DEMO_SNIPER_IMPLEMENTATION.md](DEMO_SNIPER_IMPLEMENTATION.md); historical PASS results below do not validate the newer implementation.
+
 # Sniper session-mode configuration
 
 This follow-up supersedes the earlier blanket frontend arming lock, **not** the backend REAL execution lock or automatic-close lock.

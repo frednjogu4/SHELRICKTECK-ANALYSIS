@@ -14,7 +14,7 @@ export function checkSniperArming({local=false,identity={},account={},permission
   if(account.entry_quality_policy!=='protected-entry-v1'||account.entry_fee_configured!==true)return fail('Protected entry policy and verified round-trip fee configuration are required.');
   if(![account.equity,account.margin_free,account.daily_realized_pl].every(v=>typeof v==='number'&&Number.isFinite(v))||account.equity<=0||account.margin_free<=0)return fail('Fresh broker equity, free margin and daily realized P/L are required.');
   if(account.daily_realized_pl<=-account.equity*0.01)return fail('Protected 1% daily-loss cap reached; no arming.');
-  return {ok:true,scope:identity.authKey+'|'+account.journal_account_key,reason:'Verified DEMO account may be armed for this tab only. Every entry still needs fresh broker signal, trusted news and protected risk approval. Trusted news verification is not available in this release: no automated orders can pass.'};
+  return {ok:true,scope:identity.authKey+'|'+account.journal_account_key,reason:'Verified DEMO account may be armed for this tab only. Every entry still needs fresh broker signal, trusted news and protected risk approval. Updated backend contract required to execute; provider evidence is verified per intent and cannot be cleared by browser flags.'};
 }
 
 /* Async confirmation is invalidated by disarm/STOP, account changes or a newer request. */
