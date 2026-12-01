@@ -118,12 +118,14 @@ No schema or stored record was altered, so no migration/data-backup operation wa
 
 ## 9. Regression results
 
-**Local Node 22 and Node 24 corrected-fixture full runs each completed: 1135 PASS / 0 FAIL / 1 SKIP of 1136, plus smoke 402 PASS.** Those full runs began before the final compatibility/send-boundary safety follow-ups; the changed paths were separately retested, and final-head CI is tracked below. Completed checks:
+**Local Node 22 and Node 24 corrected-fixture full runs each completed: 1135 PASS / 0 FAIL / 1 SKIP of 1136, plus smoke 402 PASS.** Those full runs began before the final compatibility/send-boundary safety follow-ups; the changed paths were separately retested, and the full CI matrix on packaged runtime head `28ff3bbe410e` is SUCCESS (see below). Completed checks:
 
 | Check | Result |
 | --- | --- |
 | Focused account/supervisor/mock app/security regression | 29 PASS in combined run; dedicated Classic/PAT security 12 PASS; account evidence/workflow/net/no-replay suite 5 PASS |
-| Python 3.11 bridge + security + package suite | **145 PASS** |
+| Final Node 22 / Node 24 backend + app suites | Each **417 PASS / 0 FAIL / 1 SKIP** of 418, latest send-boundary runtime |
+| Final Node 22 / Node 24 smoke | Each **402 PASS**, mocked DEMO, outbound network blocked |
+| Python 3.11 bridge + security + package suite | **145 PASS**, refreshed packages |
 | Worker runtime | **14 PASS**, provider mocks |
 | Production build | PASS; 62 modules; single-file build **bc7525113aefa**, source **a81cafdfe04b** |
 | Source Chromium | PASS; actual app, mock broker; authenticated metadata, expiry/disconnect regressions; JS errors **[]** |
@@ -133,7 +135,21 @@ No schema or stored record was altered, so no migration/data-backup operation wa
 | Canonical local/dist/ZIP parity | PASS; 9 local page files, 11 dist files; both ZIPs in sync |
 | Worker deployment dry-run | PASS, no upload |
 | Actual staging deploy | **BLOCKED / FAILED before upload** — missing Cloudflare authentication |
-| Python 3.13 | Not installed locally; CI passed on packaging head `94e47e6`, before final safety follow-up; final-head status recorded separately |
+| Python 3.13 | CI **PASS** on packaged runtime head `28ff3bbe410e`; not installed locally |
+
+### Full final-runtime CI evidence
+
+All **five** checks are SUCCESS for package head **`28ff3bbe410eb66f8b07c69150155053339d4ddf`**, runtime **`a81cafdfe04b`**. [CI run 46652689585](https://github.com/frednjogu4/SHELRICKTECK-ANALYSIS/actions/runs/46652689585); raw check metadata: `docs/verification/root-cause/ci.json`.
+
+| CI check | Result |
+| --- | --- |
+| Build, test, dry-run — Node 22 | SUCCESS, 4m46s |
+| Build, test, dry-run — Node 24 | SUCCESS, 4m40s |
+| PC bridge — Python 3.11 | SUCCESS, 17s |
+| PC bridge — Python 3.13 | SUCCESS, 10s |
+| Workers Builds: cloudflare-staging | SUCCESS, branch preview build only |
+
+The Node jobs run the full `npm run verify` pipeline: production build, smoke, complete Node suites with outbound network blocked, Worker runtime tests, deploy dry-run and committed-dist comparison. A following report/evidence-only commit does not change this tested runtime. The single local skip is the existing Exness risk-reservation API scenario: the protected order gate disallows the prerequisite order, so no reservation is created. It is not treated as a passed order test.
 
 The initial full Node 22 run finished with 1129 PASS / 6 FAIL / 1 SKIP of 1136: five legacy Exness fixtures lacked the new terminal/identity flags, and one VM sizing test sliced across a newly added function boundary. Those fixture/test-extraction errors were repaired; focused reruns passed. An overlapping Node 24 run was stopped before completion to rerun the corrected fixtures. Initial targeted tests also correctly rejected old incomplete account mocks, old REAL-fill expectations, mismatched mock account IDs, missing request IDs and stale ZIPs. Test fixtures were updated to complete backend evidence, DEMO execution or explicit REAL no-send assertions. No production check was loosened to satisfy them. A test teardown needed pending read-only UI work to settle before destroying jsdom; the final regression includes that wait.
 
@@ -147,6 +163,7 @@ Local build: **bc7525113aefa**, runtime source **a81cafdfe04b**. `dist/index.htm
 - Re-fetched `/build.json`: still **b13714746d9fd / a5ece9d56d8f**, NOT the repaired build.
 - `wrangler whoami`: not authenticated. Explicit non-interactive `wrangler deploy --config wrangler.jsonc` failed because `CLOUDFLARE_API_TOKEN` is not available. No temporary account, secret prompt or production target was used.
 - `gh secret list --env cloudflare-staging` and repository secret-name listing returned HTTP 403, resource not accessible by integration. This is a permissions limitation, not evidence that GitHub environment secrets do not exist.
+- Cloudflare integration check `e84e632f-ba52-4040-837e-c12e7aeb4cf2` reports branch-preview build SUCCESS; its output supplies a dashboard build link, not verification that the stable host was updated.
 - Existing manual staging workflow checks out main and requires dispatch from main. Current work is an unmerged PR branch; it was not merged or the deployment policy weakened to force a release.
 
 **Local/staging parity is NOT achieved.** Staging deployment requires the existing approved Cloudflare/GitHub environment connection with permission to deploy this branch's reviewed artifact. Do not send a token in chat. Even after deployment, hosted mode must remain read-only; hosted and local must match frontend/API contracts and honest statuses, not pretend Cloudflare can run Windows MT5.
@@ -193,3 +210,10 @@ PR #78 remains the delivery vehicle. No successful broker connection, successful
 Delivery is confined to existing PR [#78](https://github.com/frednjogu4/SHELRICKTECK-ANALYSIS/pull/78). Runtime fixes are commits `c14ce56`, `aa65311` and `a81cafd`; follow-up packaging commits preserve the latest runtime build stamp. Supporting evidence/report follow-up may add a documentation-only commit, not a different runtime.
 
 The software defects described above are repaired and tested under explicit mocked/no-network conditions. External broker authentication, Exness browser logout and stable staging release remain **NOT ACCEPTED / UNVERIFIED**, not silently converted to PASS. No production merge or production deploy is requested or performed.
+
+### Commit-pinned downloads (tested package head)
+
+- [LOCAL ZIP](https://github.com/frednjogu4/SHELRICKTECK-ANALYSIS/raw/28ff3bbe410eb66f8b07c69150155053339d4ddf/FREDRICK_AURUM_LOCAL_UPDATE.zip)
+- [DEMO ZIP](https://github.com/frednjogu4/SHELRICKTECK-ANALYSIS/raw/28ff3bbe410eb66f8b07c69150155053339d4ddf/FREDRICK_AURUM_DEMO_UPDATE.zip)
+
+If the download does not open inline, use the GitHub file page at the same pinned commit and select **Download raw file**. Preserve private configuration; these are verification packages, not permission to execute broker actions.
