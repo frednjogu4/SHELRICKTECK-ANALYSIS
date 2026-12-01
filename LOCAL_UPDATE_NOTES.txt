@@ -1,3 +1,23 @@
+RETRY MODULE REPAIR — BUILD b289f27d97f06 (source ad5fcece9ce2)
+============================================================
+This section and START_HERE_LOCAL_PACKAGE.txt supersede historical notes.
+- Fixed Connect-card labels after successful MT5 and Deriv mocked login.
+- Fresh displayed setup levels and alert tables now expire even with monitoring
+  stopped. MT5 disconnect clears visible setup tables immediately.
+- Connection doctor requires pong/auth_ok, not arbitrary protocol replies; it
+  no longer asserts an unproved VPN, antivirus, HTTPS or stopped-window cause.
+- Read-only account/permission failures show bounded redacted error messages.
+- Deriv PAT identity schema maps to a masked account label, not UNKNOWN.
+- Automatic entries, arming and automatic position management remain OFF.
+- No order, permission change, real account switch, merge or deployment performed.
+- Windows/live terminal conditions remain NOT TESTED. Use execution-disabled
+  bridge\START_MT5_AUTH_TEST.bat and preserve local secrets/configuration/data.
+- Full independent reproduction/tests/evidence: docs/MODULE_RETRY_ACCEPTANCE.md
+  in the repository. Use this exact package, not main-only UPDATE_LOCAL_APP.bat.
+
+HISTORICAL NOTES (superseded where conflicting)
+==============================================
+
 SNIPER ENTRY / BROKER HUB READ-ONLY REPAIR — BUILD b24cf840cc651
 =========================================
 This section and START_HERE_LOCAL_PACKAGE.txt supersede historical arming notes.
