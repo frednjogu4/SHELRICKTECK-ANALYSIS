@@ -112,7 +112,21 @@ class DemoPipelineTests(unittest.TestCase):
         self.m.order_send.assert_not_called()
 
     def test_04_real_account_wrong_binding_disconnected_and_permissions(self):
-        for mutate in [lambda:setattr(self.m.account_info.return_value,'trade_mode',2),lambda:setattr(self.m.terminal_info.return_value,'connected',False),lambda:setattr(self.m.terminal_info.return_value,'tradeapi_disabled',True),lambda:setattr(self.m.account_info.return_value,'login',54321),lambda:setattr(self.m.account_info.return_value,'server','Wrong-Server')]:
+        # Every independent permission is mandatory; false OR unknown evidence blocks.
+        for mutate in [
+            lambda:setattr(self.m.account_info.return_value,'trade_mode',2),
+            lambda:setattr(self.m.terminal_info.return_value,'connected',False),
+            lambda:setattr(self.m.terminal_info.return_value,'trade_allowed',False),
+            lambda:setattr(self.m.terminal_info.return_value,'trade_allowed',None),
+            lambda:setattr(self.m.terminal_info.return_value,'tradeapi_disabled',True),
+            lambda:setattr(self.m.terminal_info.return_value,'tradeapi_disabled',None),
+            lambda:setattr(self.m.account_info.return_value,'trade_allowed',False),
+            lambda:setattr(self.m.account_info.return_value,'trade_allowed',None),
+            lambda:setattr(self.m.account_info.return_value,'trade_expert',False),
+            lambda:setattr(self.m.account_info.return_value,'trade_expert',None),
+            lambda:setattr(self.m.account_info.return_value,'login',54321),
+            lambda:setattr(self.m.account_info.return_value,'server','Wrong-Server')
+        ]:
             account=vars(self.m.account_info.return_value).copy();term=vars(self.m.terminal_info.return_value).copy();mutate()
             r=self.cmd('arm',confirmed_demo=True);self.assertFalse(r['ok'],r)
             self.m.account_info.return_value=types.SimpleNamespace(**account);self.m.terminal_info.return_value=types.SimpleNamespace(**term)
