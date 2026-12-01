@@ -136,7 +136,27 @@ Build ID: `bb008290c4e37` (canonical UI). Final update ZIP SHA-256:
 
 Full verification logs were retained in sandbox `/tmp/mt5-diag-verify.log`,
 `/tmp/mt5-diag-python-final.log`, `/tmp/mt5-diag-node-focused.log` and
-`/tmp/mt5-diag-browser.log` (scratch logs are not committed). Fresh GitHub CI has
-not yet been verified for these changes. These local mock/offline results do
-not establish broker readiness. The prior comprehensive
-operational acceptance blockers in `docs/PLATFORM_AUDIT.md` still apply.
+`/tmp/mt5-diag-browser.log` (scratch logs are not committed).
+
+### Follow-up verification
+
+Reinspection confirmed the existing implementation at commit `26f40a6` meets
+this diagnostic-only request; no duplicate repair or execution-policy change was
+needed. Re-ran Python compileall and the full mocked Python suite (**137 PASS**),
+focused Node auth/permission suites (**16 PASS**), local page parity (**9 files**),
+both ZIP parity checks and whitespace checks: **all PASS**. Existing untracked
+`docs/screenshots/verification/` was preserved untouched; credentials and local
+configuration were not modified.
+
+GitHub CI for `26f40a6` is now verified **PASS**: full build/test/dry-run on
+**Node 22 and Node 24**, and mocked bridge suites on **Python 3.11 and 3.13**.
+Evidence: https://github.com/frednjogu4/SHELRICKTECK-ANALYSIS/actions/runs/46518472838 .
+The PR also reports a successful external `Workers Builds: cloudflare-staging`
+check; this is not evidence of owner-local MT5 connectivity or operational
+acceptance, and this repair did not trigger a manual deploy or merge.
+
+These mock/offline/CI results do not establish broker readiness. The owner's
+current terminal/API flags and account restrictions remain **BLOCKED / NOT
+VERIFIED** until inspected locally without submitting an order. The prior
+comprehensive operational acceptance blockers in `docs/PLATFORM_AUDIT.md` still
+apply.
