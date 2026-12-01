@@ -132,6 +132,31 @@ class DemoPipelineTests(unittest.TestCase):
             self.m.account_info.return_value=types.SimpleNamespace(**account);self.m.terminal_info.return_value=types.SimpleNamespace(**term)
         r=self.engine.run({'type':'sniper_arm','binding':'OTHER','confirmed_demo':True});self.assertEqual(r['code'],'ACCOUNT_BINDING_MISMATCH');self.m.order_send.assert_not_called()
 
+    def test_04b_permission_revocation_after_preview_blocks_final_send(self):
+        mutations = [
+            lambda: setattr(self.m.terminal_info.return_value, 'trade_allowed', False),
+            lambda: setattr(self.m.terminal_info.return_value, 'tradeapi_disabled', True),
+            lambda: setattr(self.m.account_info.return_value, 'trade_allowed', False),
+            lambda: setattr(self.m.account_info.return_value, 'trade_expert', False),
+            lambda: setattr(self.m.terminal_info.return_value, 'trade_allowed', None),
+            lambda: setattr(self.m.terminal_info.return_value, 'tradeapi_disabled', None),
+            lambda: setattr(self.m.account_info.return_value, 'trade_allowed', None),
+            lambda: setattr(self.m.account_info.return_value, 'trade_expert', None),
+        ]
+        for mutate in mutations:
+            account = vars(self.m.account_info.return_value).copy()
+            terminal = vars(self.m.terminal_info.return_value).copy()
+            preview = self.preview()
+            self.assertTrue(preview['ok'], preview)
+            arm = self.arm()
+            mutate()
+            result = self.cmd('execute', arm_id=arm, intent_id=preview['data']['intent_id'], confirmed_demo=True)
+            self.assertFalse(result['ok'], result)
+            self.assertIn(result['code'], ('DEMO_ACCOUNT_REJECTED', 'MT5_API_PERMISSION_UNVERIFIED'))
+            self.m.account_info.return_value = types.SimpleNamespace(**account)
+            self.m.terminal_info.return_value = types.SimpleNamespace(**terminal)
+        self.m.order_send.assert_not_called()
+
     def test_05_quote_margin_spread_daily_risk_fees_and_invalid_signal(self):
         tick=self.m.symbol_info_tick.return_value
         tick.time=int(time.time())-100;self.assertFalse(self.preview()['ok']);tick.time=int(time.time())
