@@ -9,7 +9,7 @@ export function sniperEntryReadiness({identity={},local=false,repairLocked=true,
   const checks=[];
   const add=(name,status,reason)=>checks.push({name,status,reason});
   add('Execution release',repairLocked?'BLOCKED':'UNKNOWN',repairLocked
-    ?'Application and bridge automation release is still repair-locked. This check cannot lift it.'
+    ?'Automated order release is blocked by missing trusted server-side news verification. Session arming is separate; this check cannot authorize an order.'
     :'Independent broker-side automated-entry release has not been verified.');
   add('Local app',local?'PASS':'BLOCKED',local?'Local app context.':'Hosted mode cannot authorize local automated execution.');
   const connected=identity.connected===true&&!!identity.authKey&&['demo','real'].includes(identity.environment);
@@ -41,8 +41,8 @@ export function sniperEntryReadiness({identity={},local=false,repairLocked=true,
     note:'Preparation only. No login, account switch, arming, scan timer, terminal setting change or order was requested. Auto-close remains disabled.'};
 }
 export function formatSniperEntryReadiness(report){
-  if(!report)return 'Entry preparation: NOT CHECKED. Automated entries and auto-close are OFF. Use Check entry readiness to see blockers; use read-only monitoring for signals without orders.';
-  return ['Entry preparation: '+report.status+' — NOT ARMED',
+  if(!report)return 'Per-order readiness: NOT CHECKED. Session arming is separate; auto-close stays OFF. Use Check entry readiness to see blockers; use read-only monitoring for signals without orders.';
+  return ['Per-order readiness: '+report.status+' — NOT ARMED BY THIS CHECK',
     'Checked: '+new Date(report.checkedAt).toISOString()+' (snapshot only; not a continuing authorization)',
     ...report.checks.map(c=>c.status+' · '+c.name+': '+c.reason),report.note].join('\n');
 }

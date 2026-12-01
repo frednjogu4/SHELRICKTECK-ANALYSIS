@@ -14,6 +14,7 @@ import * as bridgeMod from './bridge.js';
 import { formatMt5Permissions } from './mt5permissions.js';
 import { formatMt5Binding } from './mt5binding.js';
 import { formatMt5ConnectionError } from './mt5connection.js';
+import { checkSniperArming, createSniperArmSession } from './sniperarming.js';
 import { sniperEntryReadiness, formatSniperEntryReadiness } from './sniperreadiness.js';
 import { readMt5Identity, saveMt5Identity, forgetMt5Identity } from './mt5identity.js';
 import { marketStatus, typicalActiveWindow, MARKET_HOURS_NOTE } from '../server/lib/markethours.js';
@@ -64,7 +65,8 @@ else initCommandCentre();
 const $  = (s,r)=> (r||document).querySelector(s);
 const $$ = (s,r)=> Array.from((r||document).querySelectorAll(s));
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-const AUTOMATION_REPAIR_LOCK = true;
+const AUTOMATION_REPAIR_LOCK = true; // Automatic closures remain separately locked.
+const sniperArmSession = createSniperArmSession();
 let executionJournalRows=[];
 let sniperRuntimeStatus = 'Waiting for the next signal scan. No order has been placed.';
 let sniperEntryPreparation=null;
@@ -299,7 +301,8 @@ const MT5_SESSION_KEY='aurum_mt5_session';
 /* MT5 passwords must not survive refresh in browser storage. Purge legacy
    plaintext snapshots; credentials live only in the current form/request. */
 try{sessionStorage.removeItem(MT5_SESSION_KEY);}catch(_){}
-function clearMt5Session(){ try{ sessionStorage.removeItem(MT5_SESSION_KEY); sessionStorage.removeItem('aurum_local_api_token'); }catch(e){} }
+function clearMt5Session(){
+  sniperArmSession.disarm(); try{ sessionStorage.removeItem(MT5_SESSION_KEY); sessionStorage.removeItem('aurum_local_api_token'); }catch(e){} }
 function restoreBrokerCredentialFields(){
   const appId=patStore.getAppId(), pat=patStore.get();
   ['derivAppId','derivApp'].forEach(id=>{const e=document.getElementById(id);if(e&&appId)e.value=appId;});
@@ -838,6 +841,7 @@ async function connectMt5(url,login,password,server,token){
   const selectedMode=($('#exnessAccountMode')||{}).value||'';
   if(!['real','demo'].includes(selectedMode))throw new Error('Select REAL or DEMO explicitly before connecting.');
   if(!String(server||'').trim())throw new Error('Enter the exact Exness MT5 server shown in the Exness Personal Area.');
+  sniperArmSession.disarm();
   sniperExecConfig.execEnabled=false;sniperExecConfig.autoProfitCloseEnabled=false;saveSniperExecConfig();
   if(typeof disableAutoTrade==='function')disableAutoTrade('off','MT5 authentication requires fresh execution authorization');
   if(!(await httpsLocalGuard(url))) throw new Error('Stopped on purpose: press Connect in the LOCAL trading app (the tab that just opened — http://127.0.0.1:8788/app). That path always works.');
@@ -914,6 +918,7 @@ async function refreshMt5Snapshot(showToast=false){
     state.broker.account=Object.assign({},a,{
       balance:acct.balance,equity:acct.equity,margin:acct.margin,margin_free:acct.margin_free,
       net_target_close_supported:acct.net_target_close_supported===true,
+      sniper_arming_supported:acct.sniper_arming_supported===true,sniper_entry_contract:acct.sniper_entry_contract,
       entry_quality_policy:acct.entry_quality_policy,journal_account_key:acct.journal_account_key,entry_fee_configured:acct.entry_fee_configured,
       margin_level:acct.margin_level,profit:acct.profit,daily_realized_pl:acct.daily_realized_pl,
       open_positions_count:acct.open_positions_count,pending_orders_count:acct.pending_orders_count,ts:acct.ts,
@@ -7423,7 +7428,7 @@ function recordPlatformAudit(category, action, detail = {}) {
 }
 
 function saveSniperExecConfig() {
-  try { localStorage.setItem(SNIPER_CFG_STORAGE_KEY, JSON.stringify(sniperExecConfig)); } catch {}
+  try { localStorage.setItem(SNIPER_CFG_STORAGE_KEY, JSON.stringify({...sniperExecConfig,execEnabled:false,autoProfitCloseEnabled:false,authorizedKey:'',authorizedBy:'',authorizedAt:null})); } catch {}
 }
 
 function getActiveBrokerIdentity() {
@@ -7528,22 +7533,35 @@ function automationSnapshotCheck() {
   return checkAutomationSnapshot({ ...getActiveBrokerIdentity(), snapshotAt: state.mt5LastSnapshotAt,
     snapshotFailed: state.mt5SnapshotFailed, positions: state.mt5LivePositions });
 }
+function sniperArmingCheck() {
+  return checkSniperArming({local:!isCloudflareReadonlyMode(),identity:getActiveBrokerIdentity(),
+    account:state.broker?.account||{},permissions:mt5PermissionRefreshFailed?null:mt5PermissionReport,
+    snapshot:{at:state.mt5LastSnapshotAt,failed:state.mt5SnapshotFailed||bridge.bridgeStatus().status!=='connected',positions:state.mt5LivePositions}});
+}
 function paintSniperRuntimeStatus() {
-  const check = automationSnapshotCheck();
-  const paused = (sniperExecConfig.execEnabled || sniperExecConfig.autoProfitCloseEnabled) && !check.ok;
-  const el = $('#sniperRuntimeStatus');
-  if (el) el.textContent = AUTOMATION_REPAIR_LOCK ? 'EXECUTION BLOCKED: application and bridge release locks remain active. Read-only monitoring is independent; use the readiness checklist below.' : paused ? 'AUTOMATION PAUSED: ' + check.reason : sniperRuntimeStatus;
-  const badge = $('#sniperSupBadge');
-  if (!paused && badge && badge.textContent === 'PAUSED · BROKER DATA') { badge.className = 'badge gray'; badge.textContent = 'DATA RECOVERED · WAITING FOR SCAN'; }
-  if (paused && badge) { badge.className = 'badge wait'; badge.textContent = 'PAUSED · BROKER DATA'; }
+  const armed=isSniperExecutionArmedNow();
+  const check=sniperArmingCheck();
+  const el=$('#sniperRuntimeStatus');
+  if(el)el.textContent=armed
+    ? 'ARMED · WAIT: trusted news verification is unavailable. No automated order can pass. Auto-close OFF.'
+    : 'NOT ARMED · '+(check.ok?'Use Arm Sniper Execution and confirm this account. Every entry remains independently gated.':check.reason);
 }
 
 function isSniperExecutionArmedNow() {
-  if(AUTOMATION_REPAIR_LOCK)return false;
-  if (isCloudflareReadonlyMode() || sniperExecConfig.emergencyHalted || !sniperExecConfig.execEnabled) return false;
-  const ident = getActiveBrokerIdentity();
-  if (!ident.connected || !ident.authKey) return false;
-  return sniperExecConfig.authorizedKey === ident.authKey;
+  if(!sniperExecConfig.execEnabled)return false;
+  const check=sniperArmingCheck();
+  if(isCloudflareReadonlyMode()||sniperExecConfig.emergencyHalted||!sniperArmSession.matches(check)||sniperExecConfig.authorizedKey!==getActiveBrokerIdentity().authKey){
+    sniperArmSession.disarm();
+    sniperExecConfig.execEnabled=false;
+    sniperExecConfig.authorizedKey='';
+    saveSniperExecConfig();
+    recordPlatformAudit('SNIPER_AUTH','REVOKED_EVIDENCE_CHANGED',{reason:check.reason||'Session authorization changed'});
+    if($('#sniperExecToggle'))$('#sniperExecToggle').checked=false;
+    const badge=$('#sniperAuthBadge');if(badge){badge.className='badge gray';badge.textContent='SNIPER EXECUTION OFF';}
+    const detail=$('#sniperSupDetail');if(detail)detail.textContent='Session authorization expired or account evidence changed. Explicit re-arming is required. No order requested.';
+    return false;
+  }
+  return true;
 }
 
 /* ---------- 1. Permanently Visible Live Account Status Top Bar (Section 3) ---------- */
@@ -7575,6 +7593,7 @@ function updateAccountTopBar() {
   if (pendNavBadge) { pendNavBadge.textContent = String(pendCount); pendNavBadge.style.display = pendCount > 0 ? '' : 'none'; }
 
   if (!ident.connected) {
+    sniperArmSession.disarm();
     // Pause Sniper safely on broker disconnect (never force-close open positions)
     if (sniperExecConfig.execEnabled) {
       sniperExecConfig.execEnabled = false;
@@ -7631,6 +7650,7 @@ function updateAccountTopBar() {
     }
     // Verify account lock if Sniper was armed for a different account
     if (sniperExecConfig.execEnabled && sniperExecConfig.authorizedKey !== ident.authKey) {
+      sniperArmSession.disarm();
       sniperExecConfig.execEnabled = false;
       saveSniperExecConfig();
       recordPlatformAudit('SNIPER_SAFETY_PAUSE', 'ACCOUNT_CHANGED', { previous: sniperExecConfig.authorizedKey, current: ident.authKey });
@@ -7652,8 +7672,8 @@ function updateAccountTopBar() {
       sniperBadge.className = 'badge buy';
       sniperBadge.textContent = `SNIPER ON · +$${Number(sniperExecConfig.netProfitTargetUsd).toFixed(2)} NET`;
     } else if (armed) {
-      sniperBadge.className = 'badge buy';
-      sniperBadge.textContent = 'SNIPER ARMED';
+      sniperBadge.className = 'badge wait';
+      sniperBadge.textContent = 'SNIPER ARMED · ENTRIES WAIT';
     } else if (profitOn) {
       sniperBadge.className = 'badge gold';
       sniperBadge.textContent = `AUTO-CLOSE +$${Number(sniperExecConfig.netProfitTargetUsd).toFixed(2)} NET`;
@@ -8194,22 +8214,17 @@ function syncSniperUiControls() {
     if (supBanner) supBanner.className = 'supervisor-banner rejected';
     if (supBadge) { supBadge.className = 'badge sell'; supBadge.textContent = 'HALTED'; }
     if (supDetail) supDetail.textContent = 'Emergency STOP ALL was triggered. Entries and automatic closures remain OFF; readiness checks do not clear the halt.';
-  } else if (AUTOMATION_REPAIR_LOCK) {
-    if(authBadge){authBadge.className='badge wait';authBadge.textContent='ENTRY RELEASE BLOCKED';}
-    if(supBanner)supBanner.className='supervisor-banner';
-    if(supBadge){supBadge.className='badge wait';supBadge.textContent='BLOCKED · NOT ARMED';}
-    if(supDetail)supDetail.textContent='Entry controls are not released for DEMO or REAL accounts yet. Use Check entry readiness for exact blockers, or read-only monitoring for signals. Auto-close is separately locked OFF.';
   } else if (armed && ident.connected) {
-    if (authBadge) { authBadge.className = 'badge buy'; authBadge.textContent = `ARMED · ${ident.brokerLabel} ${ident.environment.toUpperCase()}`; }
-    if (supBanner) supBanner.className = 'supervisor-banner approved';
-    if (supBadge) { supBadge.className = 'badge buy'; supBadge.textContent = 'ARMED & SUPERVISED'; }
+    if (authBadge) { authBadge.className = 'badge wait'; authBadge.textContent = `ARMED · ${ident.brokerLabel} ${ident.environment.toUpperCase()}`; }
+    if (supBanner) supBanner.className = 'supervisor-banner';
+    if (supBadge) { supBadge.className = 'badge wait'; supBadge.textContent = 'ARMED · WAITING FOR ENTRY EVIDENCE'; }
     if (supDetail) supDetail.textContent = `Authorized on ${ident.brokerLabel} (${ident.accountId} · ${ident.environment.toUpperCase()}). Min confluence ${sniperExecConfig.minStrength}/100 · Dynamic net profit close: ${sniperExecConfig.autoProfitCloseEnabled ? '+$' + sniperExecConfig.netProfitTargetUsd.toFixed(2) : 'OFF'}.`;
   } else {
     if (authBadge) { authBadge.className = 'badge gray'; authBadge.textContent = 'SNIPER EXECUTION OFF'; }
     if (supBanner) supBanner.className = 'supervisor-banner';
     if (supBadge) { supBadge.className = 'badge gray'; supBadge.textContent = 'DISARMED'; }
     if (supDetail) supDetail.textContent = ident.connected
-      ? `Connected to ${ident.brokerLabel} (${ident.environment.toUpperCase()}). Toggle Arm Sniper Execution above to authorize automated setups on this account.`
+      ? `Connected to ${ident.brokerLabel} (${ident.environment.toUpperCase()}). Arm Sniper Execution requests session authorization, not entry approval. Trusted news is unavailable; entries will WAIT.`
       : 'No authenticated broker connected. Connect Deriv or Exness MT5 below first.';
   }
   if ($('#secSniperAuthSummary')) {
@@ -8221,6 +8236,7 @@ function syncSniperUiControls() {
 }
 
 function triggerEmergencyStopAll(sourceLabel = 'UI Button') {
+  sniperArmSession.disarm();
   sniperExecConfig.execEnabled = false;
   sniperExecConfig.autoProfitCloseEnabled = false;
   sniperExecConfig.emergencyHalted = true;
@@ -8235,7 +8251,6 @@ function triggerEmergencyStopAll(sourceLabel = 'UI Button') {
 
 async function executeSupervisedSniperEntry(candidate) {
   const ident = getActiveBrokerIdentity();
-  if (AUTOMATION_REPAIR_LOCK) return {status:'halted',reason:'Automation disabled during platform repair.'};
   if (!ident.connected || !isSniperExecutionArmedNow()) return { status: 'halted' };
   if(ident.broker==='mt5'&&(state.broker?.account?.entry_quality_policy!=='protected-entry-v1'||state.broker?.account?.entry_fee_configured!==true))return {status:'halted',reason:'Updated protected MT5 bridge and verified fee configuration required. No order sent.'};
   if (!automationSnapshotCheck().ok) { atStatusUI('wait', 'Automation paused', automationSnapshotCheck().reason); return { status: 'halted' }; }
@@ -8583,39 +8598,56 @@ function initSniperAndProfitTargetEngine() {
     syncSniperUiControls();
   };
 
-  $('#sniperExecToggle')?.addEventListener('change', (e) => {
-    const wantOn = e.target.checked;
-    if(wantOn && AUTOMATION_REPAIR_LOCK){e.target.checked=false;sniperExecConfig.execEnabled=false;saveSniperExecConfig();toast('Repair safety lock','Automated entries are disabled pending owner acceptance.','warn');return;}
-    const ident = getActiveBrokerIdentity();
-    if (wantOn) {
-      if (isCloudflareReadonlyMode()) {
-        e.target.checked = false;
-        toast('Read-only hosted mode', 'Automated Sniper execution is available only on the local trading app (http://127.0.0.1:8788/app).', 'warn');
-        return;
-      }
-      if (!ident.connected || !ident.authKey) {
-        e.target.checked = false;
-        toast('Connect a broker first', 'Connect and verify Deriv or Exness MT5 (DEMO or REAL) before arming Sniper execution.', 'err');
-        return;
-      }
-      const readiness = automationSnapshotCheck();
-      if (!readiness.ok) { e.target.checked = false; toast('Cannot arm Sniper', readiness.reason, 'warn'); paintSniperRuntimeStatus(); return; }
-      sniperExecConfig.emergencyHalted = false;
-      sniperExecConfig.authorizedKey = ident.authKey;
-      sniperExecConfig.authorizedBy = state.user || 'local-operator';
-      sniperExecConfig.authorizedAt = new Date().toISOString();
-      sniperExecConfig.execEnabled = true;
-      readRulesFromInputs();
-      // Start the Sniper scan timer automatically if not running
-      if (!atTimer && typeof enableAutoTrade === 'function') enableAutoTrade();
-      recordPlatformAudit('SNIPER_AUTH', 'ARMED_FOR_ACCOUNT', { broker: ident.brokerLabel, account: ident.accountId, environment: ident.environment });
-      toast('Sniper armed for ' + ident.environment.toUpperCase(), `Authorized on ${ident.brokerLabel} (${ident.accountId}). AI Trade Supervisor active.`, 'ok');
-    } else {
-      sniperExecConfig.execEnabled = false;
+  $('#sniperExecToggle')?.addEventListener('change', async (e) => {
+    const control=e.target;
+    const wantOn=control.checked;
+    control.checked=false;
+    if(!wantOn){
+      sniperArmSession.disarm();
+      sniperExecConfig.execEnabled=false;
+      sniperExecConfig.authorizedKey='';
       saveSniperExecConfig();
-      recordPlatformAudit('SNIPER_AUTH', 'DISARMED_BY_USER', { account: ident.accountId });
+      recordPlatformAudit('SNIPER_AUTH','DISARMED_BY_USER');
       syncSniperUiControls();
-      toast('Sniper disarmed', 'Automated entries are off; open positions remain untouched.', 'ok');
+      paintSniperRuntimeStatus();
+      return;
+    }
+    control.disabled=true;
+    try{
+      const ident={...getActiveBrokerIdentity()};
+      const snapshotEpoch=mt5SnapshotEpoch;
+      const result=await sniperArmSession.request(()=>{
+        if(snapshotEpoch!==mt5SnapshotEpoch)return {ok:false,reason:'Broker connection changed; re-confirm the account.'};
+        return sniperArmingCheck();
+      },()=>askConfirm('Arm Sniper for '+ident.environment?.toUpperCase(),
+        'Authorize automated entries for '+ident.brokerLabel+' account '+ident.accountId+' ('+ident.environment?.toUpperCase()+') in this tab only? REAL orders can lose money. Every entry still requires fresh broker signals, trusted news and protected risk checks. Trusted news verification is currently unavailable, so entries will WAIT without sending orders. Auto-close stays OFF. Reload, disconnect, STOP or changed/stale evidence requires re-arming.',
+        'Arm this account'));
+      if(!result.ok){
+        sniperExecConfig.execEnabled=false;
+        sniperExecConfig.authorizedKey='';
+        saveSniperExecConfig();
+        toast('Sniper remains OFF',result.reason,'warn');
+        return;
+      }
+      sniperExecConfig.emergencyHalted=false;
+      sniperExecConfig.authorizedKey=ident.authKey;
+      sniperExecConfig.authorizedBy=state.user||'local-operator';
+      sniperExecConfig.authorizedAt=new Date().toISOString();
+      sniperExecConfig.execEnabled=true;
+      readRulesFromInputs();
+      if(!atTimer && typeof enableAutoTrade==='function')enableAutoTrade();
+      recordPlatformAudit('SNIPER_AUTH','ARMED_FOR_ACCOUNT',{broker:ident.brokerLabel,account:ident.accountId,environment:ident.environment});
+      toast('Sniper armed · entries waiting',result.reason,'warn');
+    }catch(_error){
+      sniperArmSession.disarm();
+      sniperExecConfig.execEnabled=false;
+      sniperExecConfig.authorizedKey='';
+      saveSniperExecConfig();
+      toast('Sniper remains OFF','Arming could not complete. No order requested.','warn');
+    }finally{
+      control.disabled=false;
+      syncSniperUiControls();
+      paintSniperRuntimeStatus();
     }
   });
 

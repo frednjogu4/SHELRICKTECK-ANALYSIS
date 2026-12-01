@@ -1,66 +1,61 @@
-SHELRICKTECH / FREDRICK AURUM — CONSOLIDATED LOCAL PACKAGE
-Build b2f926fb531e2. Read LOCAL_UPDATE_NOTES.txt for current limits.
+SHELRICKTECH / FREDRICK AURUM — GUARDED SNIPER ARMING UPDATE
+UI build b180a65f15073. Read LOCAL_UPDATE_NOTES.txt for limits.
 
-IMPORTANT: automated Sniper entries and automatic position management are NOT
-implemented as enabled features in this release. Arm Sniper Execution and
-Auto-close remain code-locked OFF. This is not a frozen browser switch.
-Readiness diagnostics and read-only signal monitoring are available.
+WHAT CHANGED
+Arm Sniper Execution is no longer a permanently disabled checkbox. It requests
+explicit confirmation for a verified Exness MT5 DEMO or REAL account, in this
+tab/session only. Deriv arming remains unavailable because equivalent permission
+evidence has not been implemented. Monitoring is still available independently.
 
-Update an existing installation
-1. Back up the installation, review open positions directly in MT5 and disconnect
-   app clients. Updating must not be used as a reason to close positions.
-2. UPDATE_LOCAL_APP.bat fetches the latest MAIN branch. It does not install
-   unmerged working-branch changes. Use --no-restart to avoid automatic restarts.
-   Verify the desired build is merged before using that updater.
-3. If installing this exact ZIP, extract ALL files into a normal writable folder,
-   not inside File Explorer ZIP preview. Confirm package.json, bridge\mt5_bridge.py,
-   bridge\START_MT5_AUTH_TEST.bat and START_ALL_LOCAL.bat exist together. Preserve
-   your local bridge_token.txt, terminal_path.txt, environment/configuration and
-   server\data; do not copy another installation's secrets or start competing bridges.
-4. Stop the old bridge and API processes before restarting services from the
-   updated folder. Do not close/restart the MT5 terminal merely to update the app.
-5. For no-execution verification, start bridge\START_MT5_AUTH_TEST.bat. It uses
-   the existing setup flow with bridge execution disabled. Existing application
-   automation locks remain independent of MT5 terminal permission.
-6. Open http://127.0.0.1:8788/app, press Ctrl+F5, and check Settings > Build &
-   delivery for b2f926fb531e2. Canonical dist and bridge/PWA UI copies match.
-7. Before authenticating, use Test connection only in the MT5 broker card. It
-   never reads/submits the filled MT5 login/password. It may test the configured
-   bridge token locally. A valid bridge reply is separate from broker connectivity.
-   If the test fails, share only its first redacted failure line. Then, if needed,
-   authenticate explicitly on your own PC. Check redacted permission diagnostics,
-   freshness and masked bound-account/server evidence. Browser password managers
-   may offer saving/autofill with your approval; the app never persists the MT5
-   password or automatically logs in. Availability depends on browser settings.
-8. Sniper Hub > Check entry readiness shows blockers, but cannot lift the release
-   locks. Open read-only signal monitoring > choose markets > Start monitoring
-   provides analysis without automated orders. MSN opens separately as context only.
+IMPORTANT LIMIT: ARMING IS NOT ORDER APPROVAL
+There is no trusted server-side economic-news verifier in this release. Armed
+entries therefore WAIT; both the real app supervisor and bridge reject automated
+entries. Calendar rows, MSN links or client flags do not substitute for clearance.
+This update does not complete end-to-end automated trading. Auto-close stays
+separately code-locked OFF; existing positions and broker SL/TP are untouched.
 
-Normal local launchers
-- START_ALL_LOCAL.bat is the existing bridge/API startup path. It is NOT the
-  execution-disabled diagnostic launcher; use auth-test mode for verification.
-- START_LOCAL_MARKET_COMMAND_CENTRE.bat is the dashboard-only Wrangler path,
-  not an MT5 bridge startup command.
-- Existing manual-order capabilities outside auth-test mode remain under their
-  existing confirmation, account identity and protected-risk guards. This guide
-  does not authorize a trade or claim live broker functionality was tested.
+INSTALL AND VERIFY WITHOUT EXECUTION
+1. Download and Extract All from this ZIP into a normal writable folder. Do not
+   run inside the ZIP preview. Back up the existing installation first.
+2. Preserve local bridge_token.txt, terminal_path.txt, environment/configuration
+   files and server/data. Never copy another installation's secrets.
+3. Review positions directly in MT5, disconnect app clients, and stop the old
+   bridge/API before starting the updated files. Do not run competing bridges.
+   Do not close positions or restart the terminal merely for an app update.
+4. Run bridge\START_MT5_AUTH_TEST.bat and keep the command window open. This mode
+   cannot send, close or cancel orders and intentionally cannot arm Sniper.
+5. Open http://127.0.0.1:8788/build.json. Expected id: b180a65f15073.
+   Open http://127.0.0.1:8788/app and Ctrl+F5.
+6. Use Test connection only before login. This check does not read or submit the
+   MT5 account/password fields. If connection is refused, diagnose the startup
+   window's first redacted error; do not change passwords or weaken security.
+7. Authenticate explicitly only on your own PC. Check masked account binding,
+   exact server, permission diagnostics and fresh broker snapshots. No account
+   switch, credential replay or live broker connection was performed by the agent.
 
-Account-binding mismatch
-- A bridge retains its first verified account/server until the process exits.
-  Browser disconnect alone does not clear it. Compare the displayed masked suffix,
-  exact server and match indicators locally with MT5 and the broker Personal Area.
-- Do not guess another server, silently switch accounts or retry orders. If you
-  later intentionally change identity, manage existing positions in MT5 first,
-  disconnect all clients, stop the old bridge, then start ONE auth-test bridge
-  and authenticate explicitly. No reset/bypass endpoint was added.
+NORMAL MODE / SESSION ARMING
+- Normal startup is START_ALL_LOCAL.bat, outside auth-test mode. This retains
+  existing guarded MANUAL execution capability; do not use normal mode merely
+  to diagnose connectivity. Do not change terminal permissions blindly.
+- Only after intentionally choosing normal mode and verifying your own account,
+  open the Sniper controls and click Arm Sniper Execution. A blocker explains
+  missing evidence, or a confirmation names the account and DEMO/REAL mode.
+  Confirming starts the supervised scan loop, not an immediate order.
+- Required: local app, updated normal bridge, fresh account/positions/pending
+  snapshot, current independent terminal/API/account permission flags, protected
+  risk policy, configured verified fees, equity, margin and daily realized P/L.
+- Reload, disconnect, account/server binding change, stale/revoked evidence or
+  Emergency STOP revokes authorization. Recovery does not silently re-arm it.
+- Preferences never store armed state or account authorization. Auto-close OFF.
+- Trusted news verification remains missing: expect ARMED / WAIT, not a fill.
+  Check entry readiness is diagnostic only and does not itself arm or disarm.
 
-Privacy and safety
-- Services bind loopback by default; private-LAN access requires explicit owner
-  configuration, authentication and exact trusted origins. Do not port-forward.
-- Packages exclude tokens, passwords, machine-specific paths, environment files,
-  node_modules, logs and account stores. Local setup generates/reuses the token.
-- Do not share account ids, passwords, bridge tokens or unreviewed logs.
-- An Exness label or MT5 account title does not prove authentication/connectivity.
-  Fresh permissions and account snapshots are required; absent data stays UNKNOWN.
-- Existing broker SL/TP remain unchanged. Stops/targets and estimates are not
-  guarantees. No automated entry, automatic closure or order is enabled by update.
+DISTRIBUTION AND PRIVACY
+- UPDATE_LOCAL_APP.bat fetches MAIN, not unmerged PR78 changes. Use this full
+  ZIP for this exact working-branch version; no merge or deployment is implied.
+- START_LOCAL_MARKET_COMMAND_CENTRE.bat is a dashboard-only path, not the bridge.
+- Services bind loopback by default. Do not port-forward or bypass auth/origins.
+- Never share passwords, bridge tokens, account IDs or unreviewed logs.
+- Browser password-manager saving/autofill is optional and browser-dependent;
+  the application does not persist MT5 passwords.
+- MSN remains an external context-only link, not a signal or order authority.

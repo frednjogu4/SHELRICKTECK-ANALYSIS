@@ -36,8 +36,8 @@ try{
   await send('Emulation.setDeviceMetricsOverride',{width,height:1000,deviceScaleFactor:1,mobile:width<768},session);
   await evaluate(`document.querySelector('.nav-item[data-view="overview"]')?.click()`);
   await evaluate(`new Promise(r=>setTimeout(r,300))`);
-  const row=await evaluate(`({width:innerWidth,scrollWidth:document.documentElement.scrollWidth,view:document.querySelector('.view.active')?.id,nav:document.querySelectorAll('.nav-item').length,centres:document.querySelectorAll('#commandTitle').length,repairTogglesDisabled:['sniperExecToggle','autoProfitCloseChk'].every(id=>document.getElementById(id)?.disabled),localStorageContainsAiKeys:localStorage.getItem('aurum_aikeys')!==null})`);
-  assert.equal(row.view,'view-overview');assert.equal(row.centres,1);assert.equal(row.repairTogglesDisabled,true);assert.ok(row.scrollWidth<=width);assert.equal(row.localStorageContainsAiKeys,false);
+  const row=await evaluate(`({width:innerWidth,scrollWidth:document.documentElement.scrollWidth,view:document.querySelector('.view.active')?.id,nav:document.querySelectorAll('.nav-item').length,centres:document.querySelectorAll('#commandTitle').length,armingControlAvailable:!document.getElementById('sniperExecToggle')?.disabled,autoCloseLocked:document.getElementById('autoProfitCloseChk')?.disabled,localStorageContainsAiKeys:localStorage.getItem('aurum_aikeys')!==null})`);
+  assert.equal(row.view,'view-overview');assert.equal(row.centres,1);assert.equal(row.armingControlAvailable,true);assert.equal(row.autoCloseLocked,true);assert.ok(row.scrollWidth<=width);assert.equal(row.localStorageContainsAiKeys,false);
   results.push(row);
   const shot=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false},session);writeFileSync('.arena/dashboard-'+width+'.png',Buffer.from(shot.data,'base64'));
   await evaluate(`document.querySelector('.nav-item[data-view="automation"]')?.click()`);
@@ -53,9 +53,14 @@ try{
   await evaluate(`document.querySelector('#sniperEntryCheckBtn')?.click()`);
   const preparation=await evaluate(`({width:innerWidth,scrollWidth:document.documentElement.scrollWidth,text:document.querySelector('#sniperEntryReadiness')?.textContent,entryDisabled:document.querySelector('#sniperExecToggle')?.disabled,entryChecked:document.querySelector('#sniperExecToggle')?.checked,closeDisabled:document.querySelector('#autoProfitCloseChk')?.disabled,closeChecked:document.querySelector('#autoProfitCloseChk')?.checked,msnHref:document.querySelector('#msnContextLink')?.href,msnTarget:document.querySelector('#msnContextLink')?.target})`);
   assert.match(preparation.text,/BLOCKED — NOT ARMED/);assert.match(preparation.text,/Account scope/);assert.match(preparation.text,/Trusted news validation/);
-  assert.equal(preparation.entryDisabled,true);assert.equal(preparation.entryChecked,false);assert.equal(preparation.closeDisabled,true);assert.equal(preparation.closeChecked,false);
+  assert.equal(preparation.entryDisabled,false);assert.equal(preparation.entryChecked,false);assert.equal(preparation.closeDisabled,true);assert.equal(preparation.closeChecked,false);
   assert.equal(preparation.msnHref,'https://www.msn.com/en-us/money/watchlist?id=a6qja2');assert.equal(preparation.msnTarget,'_blank');
   assert.ok(preparation.scrollWidth<=width);assert.equal(bridgeRequests.length,preparationBefore,'Entry preparation must not submit any bridge command');
+  await evaluate(`document.querySelector('#sniperExecToggle')?.click()`);
+  await evaluate(`new Promise(r=>setTimeout(r,100))`);
+  assert.equal(await evaluate(`document.querySelector('#sniperExecToggle')?.checked`),false,'Disconnected click must not arm');
+  assert.equal(await evaluate(`document.querySelector('#sniperExecToggle')?.disabled`),false,'Blocked click must restore the control');
+  assert.equal(bridgeRequests.length,preparationBefore,'Arming without a broker must not send bridge commands');
   await evaluate(`document.querySelector('#sniperOpenMonitoringBtn')?.click()`);
   assert.equal(await evaluate(`document.querySelector('.view.active')?.id`),'view-sniper');
   assert.equal(await evaluate(`document.querySelector('#sniperMonitorToggle')?.textContent`),'Start monitoring');
@@ -65,4 +70,4 @@ try{
  writeFileSync('.arena/sniper-preparation-results.json',JSON.stringify({sniperPreparationResults,errors},null,2));
  writeFileSync('.arena/permission-visual-results.json',JSON.stringify({permissionResults,errors},null,2));
  writeFileSync('.arena/visual-results.json',JSON.stringify({results,errors},null,2));console.log(JSON.stringify({results,errors},null,2));
-}finally{child.kill('SIGKILL');server.closeAllConnections();await new Promise(r=>server.close(r));rmSync(tmp,{recursive:true,force:true});}
+}finally{if(child.exitCode===null&&child.signalCode===null){const exited=new Promise(r=>child.once('exit',r));child.kill('SIGKILL');await exited;}server.closeAllConnections();await new Promise(r=>server.close(r));rmSync(tmp,{recursive:true,force:true,maxRetries:3,retryDelay:100});}

@@ -302,6 +302,38 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         self.assertIn("changed since preview", reply["message"])
         self.fake_mt5.order_send.assert_not_called()
 
+    def test_sniper_arming_capability_is_separate_from_order_and_close_authority(self):
+        old = self.bridge.MT5_AUTH_TEST_MODE
+        try:
+            for auth_test in (True, False):
+                self.bridge.MT5_AUTH_TEST_MODE = auth_test
+                account = self.bridge.handle_account({})
+                self.assertEqual(account["sniper_arming_supported"], not auth_test)
+                self.assertEqual(account["sniper_entry_contract"], "guarded-sniper-v1")
+                self.assertFalse(account["sniper_news_verification_supported"])
+                self.assertFalse(account["net_target_close_supported"])
+            self.fake_mt5.orders_get.return_value = None
+            self.assertIsNone(self.bridge.handle_account({})["pending_orders_count"])
+            self.fake_mt5.orders_get.side_effect = RuntimeError("unavailable")
+            self.assertIsNone(self.bridge.handle_account({})["pending_orders_count"])
+        finally:
+            self.bridge.MT5_AUTH_TEST_MODE = old
+            self.fake_mt5.orders_get.side_effect = None
+        self.fake_mt5.order_send.assert_not_called()
+
+    def test_sniper_cannot_substitute_client_news_flags_for_trusted_server_verification(self):
+        # Even lifting the separate closure repair flag cannot authorize entries.
+        self.bridge.AUTOMATION_REPAIR_LOCK = False
+        for environment, mode in (("demo", 0), ("real", 2)):
+            self.fake_mt5.account_info.return_value.trade_mode = mode
+            reply = self.bridge.handle_order(self.demo_request(
+                environment=environment, direct=True, confirmed=True,
+                intent_id="snp_" + environment + "1234567890123456",
+                newsEvidenceTrusted=True, news_clearance={"approved": True}))
+            self.assertEqual(reply["type"], "error", reply)
+            self.assertIn("Trusted server-side news verification", reply["message"])
+        self.fake_mt5.order_send.assert_not_called()
+
     def target_position(self):
         return types.SimpleNamespace(ticket=101, symbol="XAUUSD", type=0, volume=0.01,
             price_open=100, price_current=103, profit=3.5, swap=-0.1, sl=95, tp=110)

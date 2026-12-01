@@ -301,6 +301,8 @@ export function connectBridge(url, input) {
           leverage:res.leverage || null, environment:res.environment || null,
           demo:res.environment === 'demo' ? true : res.environment === 'real' ? false : null,
           tradeMode:res.trade_mode ?? null, readOnly:res.read_only !== false, journal_account_key:res.journal_account_key, entry_quality_policy:res.entry_quality_policy,entry_fee_configured:res.entry_fee_configured,
+          sniper_arming_supported:res.sniper_arming_supported===true,sniper_entry_contract:res.sniper_entry_contract,
+          sniper_news_verification_supported:res.sniper_news_verification_supported===true,
           diagnostics:res.diagnostics || null};
         settled = true; clearTimeout(t); creds = null;
         setStatus('connected'); resolve(account);

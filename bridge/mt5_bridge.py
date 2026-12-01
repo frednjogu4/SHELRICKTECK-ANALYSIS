@@ -387,9 +387,11 @@ def _auth_diagnostics(refresh_state=None):
 
 
 def _permission_diagnostics(refresh_state=None):
-    return permission_report(_PERMISSION_SNAPSHOT, now=time.time(),
+    report = permission_report(_PERMISSION_SNAPSHOT, now=time.time(),
                              refresh_state=refresh_state or _PERMISSION_REFRESH_STATE,
                              automation_locked=AUTOMATION_REPAIR_LOCK)
+    report["app_automated_entries"] = "AUTH_TEST_DISABLED" if MT5_AUTH_TEST_MODE else "SESSION_ARMING_AVAILABLE_ENTRIES_NEWS_BLOCKED"
+    return report
 
 
 def _record_permission_snapshot(terminal, account):
@@ -567,6 +569,9 @@ def _handle_login(msg):
     return {
         "type": "logged",
         "authentication_result": "MT5 account authenticated successfully.",
+        "sniper_arming_supported": not MT5_AUTH_TEST_MODE and MT5_MANUAL_ORDER_EXECUTION_ENABLED,
+        "sniper_entry_contract": "guarded-sniper-v1",
+        "sniper_news_verification_supported": False,
         "entry_quality_policy": POLICY_VERSION,
         "entry_fee_configured": QUALITY_FEE_PER_LOT is not None and math.isfinite(QUALITY_FEE_PER_LOT) and QUALITY_FEE_PER_LOT >= 0,
         "journal_account_key": _journal_account_key(),
@@ -756,11 +761,14 @@ def handle_account(_msg):
         open_count = None
     try:
         ord_list = mt5.orders_get() if hasattr(mt5, "orders_get") else None
-        pending_count = len(ord_list) if ord_list is not None else 0
+        pending_count = len(ord_list) if ord_list is not None else None
     except Exception:
-        pending_count = 0
+        pending_count = None
     return {
         "type": "account",
+        "sniper_arming_supported": not MT5_AUTH_TEST_MODE and MT5_MANUAL_ORDER_EXECUTION_ENABLED,
+        "sniper_entry_contract": "guarded-sniper-v1",
+        "sniper_news_verification_supported": False,
         "entry_quality_policy": POLICY_VERSION,
         "entry_fee_configured": QUALITY_FEE_PER_LOT is not None and math.isfinite(QUALITY_FEE_PER_LOT) and QUALITY_FEE_PER_LOT >= 0,
         "journal_account_key": _journal_account_key(),
@@ -848,8 +856,10 @@ def _mt5_daily_net():
 def _protected_entry(msg, account, info, tick, side, lots, entry, sl, tp):
     """Apply identically to preview, direct, final-send and pending entries."""
     try:
-        if AUTOMATION_REPAIR_LOCK and str(msg.get("intent_id") or "").startswith("snp_"):
-            return None, "Automated entries are disabled during platform repair. No order sent."
+        if str(msg.get("intent_id") or "").startswith("snp_"):
+            # No trusted server-side news verifier is installed. Client flags,
+            # calendar rows and explicit arming cannot substitute for this check.
+            return None, "Trusted server-side news verification is unavailable for automated entries. No order sent."
         if not (sl > 0 and tp > 0):
             return None, "Protected entry requires broker-side stop-loss AND take-profit. No order sent."
         if QUALITY_FEE_PER_LOT is None or not math.isfinite(QUALITY_FEE_PER_LOT) or QUALITY_FEE_PER_LOT < 0:

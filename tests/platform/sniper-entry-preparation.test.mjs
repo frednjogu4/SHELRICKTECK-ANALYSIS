@@ -53,7 +53,8 @@ test('stale, fallback, unconfirmed, unknown and MSN/TradingView sources never qu
 });
 test('static UI keeps locks but exposes actionable readiness and monitoring controls; MSN is link-only',()=>{
  const html=readFileSync('index.html','utf8'),doc=new JSDOM(html).window.document;
- for(const id of ['sniperExecToggle','autoProfitCloseChk'])assert.equal(doc.getElementById(id).disabled,true);
+ assert.equal(doc.getElementById('sniperExecToggle').disabled,false);
+ assert.equal(doc.getElementById('autoProfitCloseChk').disabled,true);
  for(const id of ['sniperEntryCheckBtn','sniperOpenMonitoringBtn']){
   const b=doc.getElementById(id);assert.equal(b.disabled,false);assert.equal(b.type,'button');
  }

@@ -25,7 +25,7 @@ export function formatMt5Permissions(report, {now=Date.now(), connected=false, r
   const allOn=current&&FIELDS.every(([key,,allowed])=>r?.[key]===allowed);
   const restricted=current&&FIELDS.some(([key,,allowed])=>typeof r?.[key]==='boolean'&&r[key]!==allowed);
   lines.push('Permission assessment: '+(allOn?'flags ON — NOT execution authorization':restricted?'BLOCKED by observed restriction':'UNKNOWN — do not infer permission'));
-  lines.push('App automated entries: '+(r?.app_automated_entries==='DISABLED_DURING_REPAIR'?'DISABLED during repair':'NOT VERIFIED (no authorization)'));
+  lines.push('App automated entries: '+(r?.app_automated_entries==='SESSION_ARMING_AVAILABLE_ENTRIES_NEWS_BLOCKED'?'Session arming available; entries BLOCKED by missing trusted news':r?.app_automated_entries==='AUTH_TEST_DISABLED'?'DISABLED in auth-test mode':r?.app_automated_entries==='DISABLED_DURING_REPAIR'?'DISABLED during repair':'NOT VERIFIED (no authorization)'));
   lines.push('App automatic position management: '+(r?.app_automatic_position_management==='DISABLED_DURING_REPAIR'?'DISABLED during repair':'NOT VERIFIED (no authorization)'));
   lines.push('Read-only diagnostic. No setting changed; no order sent, queued or retried. Terminal permission is not application automation permission.');
   return lines.join('\n');

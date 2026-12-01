@@ -32,6 +32,6 @@ test('both MT5 forms support browser-managed username/current-password without t
     assert.equal(password.value,'');
   }
   assert.equal(doc.querySelector('#mt5Token').getAttribute('autocomplete'),'off');
-  assert.equal(doc.querySelector('#sniperExecToggle').disabled,true);
+  assert.equal(doc.querySelector('#sniperExecToggle').disabled,false);
   assert.equal(doc.querySelector('#autoProfitCloseChk').disabled,true);
 });

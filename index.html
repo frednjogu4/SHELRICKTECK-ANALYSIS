@@ -2135,22 +2135,22 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           <div class="card-head wrap">
             <div>
               <h3>Automated Sniper Execution &amp; Dynamic Net-Profit Closure</h3>
-              <div class="sub">Automated-entry preparation supports DEMO / REAL account scopes, but execution release is still BLOCKED. The disabled switch is not a connection error. Check readiness below; read-only monitoring can run independently. Auto-close remains separately locked OFF.</div>
+              <div class="sub">Session-bound arming is available for verified Exness MT5 DEMO / REAL accounts after explicit confirmation. Every order still requires independent broker, signal, news and risk checks. Trusted news verification is not yet available: armed entries WAIT without orders. Deriv arming is unavailable. Auto-close stays locked OFF.</div>
             </div>
             <div class="row wrap" style="gap:12px">
               <span class="tiny muted">Arm Sniper Execution</span>
-              <label class="switch" title="Explicitly authorize automated Sniper order execution on the currently connected broker account"><input type="checkbox" id="sniperExecToggle" disabled title="Disabled during platform repair"><i></i></label>
+              <label class="switch" title="Explicitly authorize automated Sniper order execution on the currently connected broker account"><input type="checkbox" id="sniperExecToggle" title="Confirm this verified account for this tab only; missing evidence blocks arming or entries"><i></i></label>
             </div>
           </div>
 
           <div class="supervisor-banner" id="sniperLiveVerdict" style="margin-bottom:14px">
             <div class="row between wrap"><b>AI Trade Supervisor · Sniper Gate</b><span class="badge gray" id="sniperSupBadge">STANDBY</span></div>
-            <div class="tiny muted" id="sniperSupDetail" style="margin-top:4px">Entry release is BLOCKED. Use Check entry readiness for account, permission, source, news and risk blockers. Read-only monitoring does not authorize orders.</div>
+            <div class="tiny muted" id="sniperSupDetail" style="margin-top:4px">Sniper is OFF until you explicitly confirm a verified account. Arming is not entry approval: trusted news verification is unavailable, so no automated orders can pass. Read-only monitoring is independent.</div>
             <div class="tiny" id="sniperRuntimeStatus" role="status" aria-live="polite" style="margin-top:8px">Waiting for a live broker snapshot. Arming does not guarantee a trade or profit.</div>
           </div>
 
           <div class="notice warn" style="margin-bottom:14px;display:block">
-            <b>Entry readiness — DEMO / REAL preparation, not execution</b>
+            <b>Per-order readiness — separate from session arming</b>
             <div class="row wrap" style="gap:8px;margin-top:8px">
               <button class="btn primary sm" id="sniperEntryCheckBtn" type="button">Check entry readiness (no orders)</button>
               <button class="btn ghost sm" id="sniperOpenMonitoringBtn" type="button">Open read-only signal monitoring</button>

@@ -1,3 +1,33 @@
+GUARDED SNIPER SESSION ARMING — BUILD b180a65f15073
+==================================================
+This section and START_HERE_LOCAL_PACKAGE.txt supersede historical notes below.
+- Replaced the permanently disabled Arm Sniper Execution control with explicit
+  account-scoped session confirmation for verified Exness MT5 DEMO / REAL.
+- Requires current normal-bridge capability, complete fresh exposure snapshot,
+  terminal/API/account/identity permissions, protected policy, configured verified
+  fees and numeric broker equity, margin and daily realized P/L. Auth-test,
+  hosted mode, old bridge and unsupported Deriv arming fail with a visible reason.
+- Arming is not an immediate order or per-order approval. Trusted server-side
+  news verification is not implemented: app and bridge still reject automated
+  entries. The status explicitly says ARMED / WAIT. This is NOT end-to-end
+  automated-trading enablement. No calendar/news evidence was fabricated.
+- Confirmation rechecks the broker epoch and binding; STOP, account changes,
+  disconnect, stale/failed data and revoked permissions invalidate authorization.
+  Armed state is memory-only and is never restored from saved preferences.
+- Auto-close stays independently code-locked OFF. Broker SL/TP, manual order
+  protections, risk limits and no-retry/uncertain-outcome behavior are unchanged.
+- The bridge now returns unknown pending exposure as null, not a false zero.
+- Extract the whole ZIP, preserve local secrets/config/data, stop old processes,
+  then use bridge\START_MT5_AUTH_TEST.bat for execution-disabled diagnostics.
+  Keep its window open. Check http://127.0.0.1:8788/build.json for b180a65f15073.
+  Normal mode is separate and is NOT required to diagnose a refused connection.
+- No login, broker connectivity, actual arming, order, terminal setting change,
+  account switch or deployment was performed. Windows connectivity is unverified.
+- UPDATE_LOCAL_APP.bat still fetches MAIN only, not unmerged working-branch files.
+
+HISTORICAL DELIVERY NOTES (superseded where conflicting)
+=======================================================
+
 BRIDGE CONNECTIVITY DIAGNOSTIC UPDATE — BUILD b2f926fb531e2
 ==========================================================
 This current section supersedes the build/install guidance below.

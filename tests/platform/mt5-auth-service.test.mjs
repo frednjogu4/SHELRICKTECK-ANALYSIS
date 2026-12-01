@@ -98,3 +98,14 @@ test('permission refresh sends diagnostics only on the existing authenticated tr
     assert.equal(http.length,0);
   },m=>m.type==='auth'?{type:'auth_ok'}:m.type==='diagnostics'?{type:'diagnostics',diagnostics:{permissions:{freshness:'CURRENT'}}}:logged);
 });
+
+test('bridge arming capability is explicit, never inferred from authentication or permitting flags',async()=>{
+  for(const capability of [undefined,false,true]){
+    await harness(async b=>{
+      const result=await b.connectBridge('ws://127.0.0.1:8788',creds);
+      assert.equal(result.sniper_arming_supported,capability===true);
+      assert.equal(result.sniper_entry_contract,'guarded-sniper-v1');
+      assert.equal(result.sniper_news_verification_supported,false);
+    },m=>m.type==='auth'?{type:'auth_ok'}:{...logged,sniper_arming_supported:capability,sniper_entry_contract:'guarded-sniper-v1',sniper_news_verification_supported:false});
+  }
+});
