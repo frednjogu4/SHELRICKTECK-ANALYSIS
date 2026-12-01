@@ -390,7 +390,7 @@ def _permission_diagnostics(refresh_state=None):
     report = permission_report(_PERMISSION_SNAPSHOT, now=time.time(),
                              refresh_state=refresh_state or _PERMISSION_REFRESH_STATE,
                              automation_locked=AUTOMATION_REPAIR_LOCK)
-    report["app_automated_entries"] = "DISABLED_DURING_REPAIR"
+    report["app_automated_entries"] = "DEMO_ARMING_ONLY_NEWS_BLOCKED"
     return report
 
 
@@ -569,7 +569,7 @@ def _handle_login(msg):
     return {
         "type": "logged",
         "authentication_result": "MT5 account authenticated successfully.",
-        "sniper_arming_supported": False,
+        "sniper_arming_supported": not MT5_AUTH_TEST_MODE and _account_environment(getattr(ai, "trade_mode", None)) == "demo",
         "sniper_entry_contract": "guarded-sniper-v1",
         "sniper_news_verification_supported": False,
         "entry_quality_policy": POLICY_VERSION,
@@ -778,7 +778,7 @@ def handle_account(_msg):
         "account_masked": _mask_account(ai.login),
         "server": str(ai.server),
         "verified_at": int(time.time()),
-        "sniper_arming_supported": False,
+        "sniper_arming_supported": not MT5_AUTH_TEST_MODE and _account_environment(getattr(ai, "trade_mode", None)) == "demo",
         "sniper_entry_contract": "guarded-sniper-v1",
         "sniper_news_verification_supported": False,
         "entry_quality_policy": POLICY_VERSION,

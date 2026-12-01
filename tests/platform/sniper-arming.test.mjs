@@ -7,12 +7,12 @@ const now=1800000000000;
 const good={now,local:true,identity:{connected:true,broker:'mt5',brokerLabel:'Exness MT5',accountId:'masked',environment:'demo',authKey:'mt5:bound:demo',syncTsSec:now/1000},
  account:{sniper_arming_supported:true,sniper_entry_contract:'guarded-sniper-v1',journal_account_key:'opaque-binding',pending_orders_count:0,entry_quality_policy:'protected-entry-v1',entry_fee_configured:true,equity:1000,margin_free:900,daily_realized_pl:0},
  snapshot:{at:now,failed:false,positions:[]},permissions:{schema:'mt5-permissions-v1',freshness:'CURRENT',observed_at:now/1000,terminal_connected:true,identity_verified:true,terminal_trade_allowed:true,terminal_tradeapi_disabled:false,account_trade_allowed:true,account_trade_expert:true}};
-test('DEMO and REAL support session arming, not entry or auto-close authorization; inputs unchanged',()=>{
- for(const environment of ['demo','real']){
-  const input=structuredClone({...good,identity:{...good.identity,environment}}),before=structuredClone(input);
-  const result=checkSniperArming(input);assert.equal(result.ok,true);assert.match(result.reason,/no automated orders can pass/);
-  assert.equal(result.entryAuthorized,undefined);assert.deepEqual(input,before);
- }
+test('DEMO supports session arming only; REAL must use manual review',()=>{
+ const input=structuredClone(good),before=structuredClone(input);
+ assert.equal(checkSniperArming(input).ok,true);assert.deepEqual(input,before);
+ assert.match(checkSniperArming(input).reason,/no automated orders can pass/);
+ const real=checkSniperArming({...good,identity:{...good.identity,environment:'real'}});
+ assert.equal(real.ok,false);assert.match(real.reason,/REAL automation is disabled/);
 });
 test('all independent account, bridge, permission, policy and freshness blockers fail closed',()=>{
  const invalid=[{local:false},{identity:{...good.identity,connected:false}},{identity:{...good.identity,authKey:''}},
@@ -52,11 +52,15 @@ test('STOP, account/environment/broker binding changes and stale permissions dur
   });assert.equal(result.ok,false,mutation);assert.equal(session.matches(checkSniperArming(input)),false);
  }
 });
-test('application policy prevents session arming even though the historical pure eligibility helper remains testable',()=>{
+test('application separates DEMO session arming from locked automatic closes and REAL automation',()=>{
  const main=readFileSync('src/main.js','utf8'),html=readFileSync('index.html','utf8');
  assert.match(main,/const AUTOMATION_REPAIR_LOCK = true/);
- assert.match(html,/id="sniperExecToggle" disabled/);
+ assert.match(html,/Arm DEMO Sniper/);
  const handler=main.slice(main.indexOf("  $('#sniperExecToggle')?.addEventListener"),main.indexOf("  $('#sniperNetTargetPrimary')"));
- assert.doesNotMatch(handler,/execEnabled=true|askConfirm|enableAutoTrade|placeBridgeOrder/);
- assert.match(handler,/execEnabled=false/);
+ assert.match(handler,/sniperArmSession.request\(sniperArmingCheck/);
+ assert.match(handler,/Confirm DEMO arming/);
+ assert.doesNotMatch(handler,/enableAutoTrade\(|placeBridgeOrder\(/);
+ const entry=main.slice(main.indexOf('async function executeSupervisedSniperEntry'),main.indexOf('async function runDynamicProfitTargetWatcher'));
+ assert.match(entry,/ident.environment!=='demo'/);
+ assert.match(entry,/newsEvidenceTrusted: false/);
 });

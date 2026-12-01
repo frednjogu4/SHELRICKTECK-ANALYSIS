@@ -283,10 +283,14 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
             for auth_test in (True, False):
                 self.bridge.MT5_AUTH_TEST_MODE = auth_test
                 account = self.bridge.handle_account({})
-                self.assertFalse(account["sniper_arming_supported"])
+                self.assertEqual(account["sniper_arming_supported"], not auth_test)
                 self.assertEqual(account["sniper_entry_contract"], "guarded-sniper-v1")
                 self.assertFalse(account["sniper_news_verification_supported"])
                 self.assertFalse(account["net_target_close_supported"])
+            self.bridge.MT5_AUTH_TEST_MODE = False
+            self.fake_mt5.account_info.return_value.trade_mode = self.fake_mt5.ACCOUNT_TRADE_MODE_REAL
+            self.assertFalse(self.bridge.handle_account({})["sniper_arming_supported"])
+            self.fake_mt5.account_info.return_value.trade_mode = self.fake_mt5.ACCOUNT_TRADE_MODE_DEMO
             self.fake_mt5.orders_get.return_value = None
             self.assertIsNone(self.bridge.handle_account({})["pending_orders_count"])
             self.fake_mt5.orders_get.side_effect = RuntimeError("unavailable")

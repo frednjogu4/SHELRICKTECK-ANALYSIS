@@ -1,3 +1,4 @@
+import {prepareSniperManualReview,confirmSniperManualReview} from './snipermanualreview.js';
 import {sniperWorkflow} from './sniperstate.js';
 import { sniperSignalEvidence, brokerConnectionView, maskBrokerAccount, safeBrokerDiagnostics, safeBrokerError, brokerAccountEvidence } from './moduleevidence.js';
 import { localFetch, setLocalSessionReady } from './localfetch.js';
@@ -67,7 +68,7 @@ else initCommandCentre();
 const $  = (s,r)=> (r||document).querySelector(s);
 const $$ = (s,r)=> Array.from((r||document).querySelectorAll(s));
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-const AUTOMATION_REPAIR_LOCK = true; // Automatic closures remain separately locked.
+const AUTOMATION_REPAIR_LOCK = true; // Automatic closures stay locked; DEMO session arming is separate.
 const sniperArmSession = createSniperArmSession();
 let executionJournalRows=[];
 let sniperRuntimeStatus = 'Waiting for the next signal scan. No order has been placed.';
@@ -7494,12 +7495,12 @@ function automationSnapshotCheck() {
     snapshotFailed: state.mt5SnapshotFailed, positions: state.mt5LivePositions });
 }
 function sniperArmingCheck() {
+  if(sniperExecConfig.emergencyHalted)return {ok:false,reason:'Emergency STOP remains latched. Arming cannot clear it.'};
   return checkSniperArming({local:!isCloudflareReadonlyMode(),identity:getActiveBrokerIdentity(),
     account:state.broker?.account||{},permissions:mt5PermissionRefreshFailed?null:mt5PermissionReport,
     snapshot:{at:state.mt5LastSnapshotAt,failed:state.mt5SnapshotFailed||bridge.bridgeStatus().status!=='connected',positions:state.mt5LivePositions}});
 }
 function paintSniperRuntimeStatus() {
-  if(AUTOMATION_REPAIR_LOCK){const el=$('#sniperRuntimeStatus');if(el)el.textContent='AUTOMATION OFF · '+sniperRuntimeStatus+' · Read-only monitoring and readiness only.';return;}
   const armed=isSniperExecutionArmedNow();
   const check=sniperArmingCheck();
   const el=$('#sniperRuntimeStatus');
@@ -7509,7 +7510,6 @@ function paintSniperRuntimeStatus() {
 }
 
 function isSniperExecutionArmedNow() {
-  if(AUTOMATION_REPAIR_LOCK)return false;
   if(!sniperExecConfig.execEnabled)return false;
   const check=sniperArmingCheck();
   if(isCloudflareReadonlyMode()||sniperExecConfig.emergencyHalted||!sniperArmSession.matches(check)||sniperExecConfig.authorizedKey!==getActiveBrokerIdentity().authKey){
@@ -8144,7 +8144,7 @@ function paintSniperWorkflow(){
 function syncSniperUiControls() {
   const armed = isSniperExecutionArmedNow();
   const ident = getActiveBrokerIdentity();
-  if ($('#sniperExecToggle')) {$('#sniperExecToggle').checked=false;$('#sniperExecToggle').disabled=true;}
+  if ($('#sniperExecToggle')) {$('#sniperExecToggle').checked=armed;$('#sniperExecToggle').disabled=!sniperArmingCheck().ok;}
   if ($('#autoProfitCloseChk')) $('#autoProfitCloseChk').checked = Boolean(sniperExecConfig.autoProfitCloseEnabled);
   if ($('#sniperNetTargetPrimary')) $('#sniperNetTargetPrimary').checked = false;
   const ptStatus=$('#profitTargetStatus');
@@ -8192,7 +8192,7 @@ function syncSniperUiControls() {
     if (supBanner) supBanner.className = 'supervisor-banner';
     if (supBadge) { supBadge.className = 'badge gray'; supBadge.textContent = 'DISARMED'; }
     if (supDetail) supDetail.textContent = ident.connected
-      ? `Authenticated ${ident.brokerLabel} (${ident.environment.toUpperCase()}). Automatic entries and position management are disabled. Permission flags and per-order readiness are independent.`
+      ? `Authenticated ${ident.brokerLabel} (${ident.environment.toUpperCase()}). ${ident.environment==='real'?'REAL automation disabled; review each setup manually.':'DEMO session arming available only after all account checks pass.'} Automatic closes OFF. Permission and per-order readiness are independent.`
       : 'No fresh authenticated broker account: '+(ident.verification?.code||'BROKER_DISCONNECTED')+'. Connect or refresh read-only verification. No order is authorized.';
   }
   if ($('#secSniperAuthSummary')) {
@@ -8221,7 +8221,7 @@ function triggerEmergencyStopAll(sourceLabel = 'UI Button') {
 
 async function executeSupervisedSniperEntry(candidate) {
   const ident = getActiveBrokerIdentity();
-  if(AUTOMATION_REPAIR_LOCK)return {status:'halted',reason:'Automatic entries disabled; analysis and readiness only.'};
+  if(ident.environment!=='demo')return {status:'halted',reason:'REAL automation disabled. Manual review is required for every REAL setup.'};
   if (!ident.connected || !isSniperExecutionArmedNow()) return { status: 'halted' };
   if(ident.broker==='mt5'&&(state.broker?.account?.entry_quality_policy!=='protected-entry-v1'||state.broker?.account?.entry_fee_configured!==true))return {status:'halted',reason:'Updated protected MT5 bridge and verified fee configuration required. No order sent.'};
   if (!automationSnapshotCheck().ok) { atStatusUI('wait', 'Automation paused', automationSnapshotCheck().reason); return { status: 'halted' }; }
@@ -8583,14 +8583,48 @@ function initSniperAndProfitTargetEngine() {
     syncSniperUiControls();
   };
 
-  $('#sniperExecToggle')?.addEventListener('change', (e) => {
+  $('#sniperExecToggle')?.addEventListener('change', async (e) => {
+    const requested=e.target.checked;
     e.target.checked=false;
     sniperArmSession.disarm();
     sniperExecConfig.execEnabled=false;
     sniperExecConfig.authorizedKey='';
     saveSniperExecConfig();
-    toast('Automatic entries disabled','Read-only signal monitoring and readiness remain available. No order or arming requested.','warn');
+    if(!requested){syncSniperUiControls();return;}
+    e.target.disabled=true;
+    const result=await sniperArmSession.request(sniperArmingCheck,()=>{
+      const ident=getActiveBrokerIdentity();
+      return askConfirm('Arm DEMO Sniper for this tab?',
+        `${ident.brokerLabel} · ${ident.accountId} · DEMO · ${ident.currency}. This authorizes DEMO automation only, never REAL orders or automatic closes. Trusted news is unavailable, so entries remain blocked. Start monitoring separately. Reload, disconnect, account/evidence change or STOP revokes this authorization.`,
+        'Confirm DEMO arming');
+    });
+    if(result.ok){
+      const ident=getActiveBrokerIdentity();
+      sniperExecConfig.execEnabled=true;
+      sniperExecConfig.authorizedKey=ident.authKey;
+      sniperExecConfig.authorizedBy=state.user||'local-operator';
+      sniperExecConfig.authorizedAt=Date.now();
+      recordPlatformAudit('SNIPER_AUTH','DEMO_SESSION_ARMED',{environment:'demo'});
+    }
+    saveSniperExecConfig();
     syncSniperUiControls();
+    paintSniperRuntimeStatus();
+    toast(result.ok?'DEMO armed · entries blocked':'Sniper remains OFF',result.reason,'warn');
+  });
+
+  $('#sniperManualReviewBtn')?.addEventListener('click', async () => {
+    const read=()=>prepareSniperManualReview({identity:getActiveBrokerIdentity(),account:state.broker?.account||{},signal:state.mktScan[sniperSelectedSymbol],symbol:sniperSelectedSymbol,emergency:sniperExecConfig.emergencyHalted,local:!isCloudflareReadonlyMode()});
+    const before=read(),out=$('#sniperManualReviewSummary');
+    if(!before.ok){if(out)out.textContent='REVIEW BLOCKED · '+before.reason;return;}
+    const acknowledged=await askConfirm('Review '+before.environment.toUpperCase()+' setup — no order',
+      `${before.accountMasked} · ${before.currency} · ${before.symbol} ${before.side} · analysis entry ${before.entry}, SL ${before.sl}, TP1 ${before.tp}. These are analysis levels, not an executable quote. This records review only. REAL orders require a separate manual confirmation in MT5. No broker request will be sent.`, 'Acknowledge review only');
+    const after=read();
+    if(!acknowledged||!confirmSniperManualReview(before,after)){
+      if(out)out.textContent='REVIEW NOT CONFIRMED · cancelled, expired, stopped, or account/setup changed. No order sent.';
+      return;
+    }
+    if(out)out.textContent=`REVIEW ACKNOWLEDGED · ${after.environment.toUpperCase()} · ${after.accountMasked} · ${after.symbol} ${after.side} · entry ${after.entry} / SL ${after.sl} / TP1 ${after.tp} · ${new Date(after.checkedAt).toISOString()} · NO ORDER SENT. ${after.reason}`;
+    recordPlatformAudit('SNIPER_REVIEW','ACKNOWLEDGED_NO_ORDER',{environment:after.environment,symbol:after.symbol});
   });
 
   $('#sniperNetTargetPrimary')?.addEventListener('change', (e) => {

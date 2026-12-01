@@ -4,6 +4,7 @@ export function checkSniperArming({local=false,identity={},account={},permission
   const fresh=t=>typeof t==='number'&&Number.isFinite(t)&&t>0&&now-(t>1e12?t:t*1000)>=0&&now-(t>1e12?t:t*1000)<=45000;
   if(!local)return fail('Use the local trading app; hosted mode cannot arm Sniper.');
   if(identity.connected!==true||!identity.authKey||!['demo','real'].includes(identity.environment))return fail('Authenticate and verify the selected DEMO or REAL account first.');
+  if(identity.environment!=='demo')return fail('REAL automation is disabled. Review each REAL setup manually; session arming is DEMO-only.');
   if(identity.broker!=='mt5')return fail('Deriv automated-entry permission evidence is not implemented; monitoring remains available.');
   if(account.sniper_arming_supported!==true||account.sniper_entry_contract!=='guarded-sniper-v1')return fail('Updated normal bridge required. Auth-test mode intentionally cannot arm; do not enable trading just to fix connectivity.');
   if(typeof account.journal_account_key!=='string'||!account.journal_account_key)return fail('Missing verified broker account binding.');
@@ -13,7 +14,7 @@ export function checkSniperArming({local=false,identity={},account={},permission
   if(account.entry_quality_policy!=='protected-entry-v1'||account.entry_fee_configured!==true)return fail('Protected entry policy and verified round-trip fee configuration are required.');
   if(![account.equity,account.margin_free,account.daily_realized_pl].every(v=>typeof v==='number'&&Number.isFinite(v))||account.equity<=0||account.margin_free<=0)return fail('Fresh broker equity, free margin and daily realized P/L are required.');
   if(account.daily_realized_pl<=-account.equity*0.01)return fail('Protected 1% daily-loss cap reached; no arming.');
-  return {ok:true,scope:identity.authKey+'|'+account.journal_account_key,reason:'Account may be armed for this session. Every entry still needs fresh broker signal, trusted news and protected risk approval. Trusted news verification is not available in this release: no automated orders can pass.'};
+  return {ok:true,scope:identity.authKey+'|'+account.journal_account_key,reason:'Verified DEMO account may be armed for this tab only. Every entry still needs fresh broker signal, trusted news and protected risk approval. Trusted news verification is not available in this release: no automated orders can pass.'};
 }
 
 /* Async confirmation is invalidated by disarm/STOP, account changes or a newer request. */

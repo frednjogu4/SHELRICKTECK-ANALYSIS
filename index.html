@@ -2123,7 +2123,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
         <div class="view-head">
           <div>
             <h1>Broker Hub &amp; Sniper Readiness</h1>
-            <p class="sub">Read-only connection, permission and protected-entry diagnostics. Automatic entries and position management OFF.</p>
+            <p class="sub">DEMO-only session arming and REAL manual setup review. Automatic closes OFF; missing news/risk evidence blocks entries.</p>
           </div>
           <div class="row wrap" style="gap:8px">
             <span class="badge gray" id="sniperAuthBadge">SNIPER EXECUTION OFF</span>
@@ -2135,28 +2135,30 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
         <div class="card" id="sniperExecDeck" style="margin-bottom:16px;border-color:var(--brand)">
           <div class="card-head wrap">
             <div>
-              <h3>Automated Sniper Execution &amp; Dynamic Net-Profit Closure</h3>
-              <div class="sub">Automatic Sniper entries and automatic position management are disabled. Use read-only monitoring and readiness diagnostics. Broker authentication, independent terminal/account permissions, current signals, trusted news and protected risk evidence remain separate requirements.</div>
+              <h3>DEMO Sniper &amp; Manual Setup Review</h3>
+              <div class="sub">DEMO session arming requires explicit confirmation on a verified local MT5 account. REAL automation is disabled; review every REAL setup manually. Automatic closes remain OFF. Broker authentication, independent terminal/account permissions, current signals, trusted news and protected risk evidence remain separate requirements.</div>
             </div>
             <div class="row wrap" style="gap:12px">
-              <span class="tiny muted">Arm Sniper Execution</span>
-              <label class="switch" title="Explicitly authorize automated Sniper order execution on the currently connected broker account"><input type="checkbox" id="sniperExecToggle" disabled title="Confirm this verified account for this tab only; missing evidence blocks arming or entries"><i></i></label>
+              <span class="tiny muted">Arm DEMO Sniper</span>
+              <label class="switch" title="Session-only DEMO authorization; REAL automation is forbidden"><input type="checkbox" id="sniperExecToggle" disabled title="Confirm this verified account for this tab only; missing evidence blocks arming or entries"><i></i></label>
             </div>
           </div>
 
           <div class="supervisor-banner" id="sniperLiveVerdict" style="margin-bottom:14px">
             <div class="row between wrap"><b>AI Trade Supervisor · Sniper Gate</b><span class="badge gray" id="sniperSupBadge">STANDBY</span></div>
-            <div class="tiny muted" id="sniperSupDetail" style="margin-top:4px">Automatic entries and position management are OFF. Connect explicitly for read-only broker evidence; monitoring does not authorize any order.</div>
+            <div class="tiny muted" id="sniperSupDetail" style="margin-top:4px">Sniper is disarmed. Connect and verify a DEMO account before arming; REAL setups are manual-review only. Trusted-news verification is unavailable, so no automated entry can pass.</div>
             <div class="tiny" id="sniperRuntimeStatus" role="status" aria-live="polite" style="margin-top:8px">Waiting for a live broker snapshot. Arming does not guarantee a trade or profit.</div>
           </div>
 
           <div class="notice warn" style="margin-bottom:14px;display:block">
-            <b>Read-only readiness — automation disabled</b>
+            <b>Read-only readiness · trusted-news gate blocks automated entries</b>
             <div class="row wrap" style="gap:8px;margin-top:8px">
               <button class="btn ghost sm" id="brokerEvidenceRefreshBtn" type="button">Refresh broker evidence (read-only)</button>
               <button class="btn primary sm" id="sniperEntryCheckBtn" type="button">Check entry readiness (no orders)</button>
               <button class="btn ghost sm" id="sniperOpenMonitoringBtn" type="button">Open read-only signal monitoring</button>
             </div>
+            <button class="btn ghost sm" id="sniperManualReviewBtn" type="button">Review selected setup manually (no order)</button>
+            <pre id="sniperManualReviewSummary" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px">No setup reviewed. REAL automation stays OFF. Every REAL order needs separate manual confirmation in MT5.</pre>
             <div id="sniperWorkflowState" role="status" class="hint">DISCONNECTED · EXECUTION_DISABLED</div>
             <pre id="sniperEntryReadiness" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px">NOT CHECKED — entries and auto-close remain OFF.</pre>
             <div class="tiny">MSN Money: <a id="msnContextLink" href="https://www.msn.com/en-us/money/watchlist?id=a6qja2" target="_blank" rel="noopener noreferrer">Open Dow Jones / watchlist context ↗</a>. External reference only; not an authenticated broker feed, internal signal input or order authorization. Quotes may be delayed or at-close; compare instrument, provider, timeframe and timestamp locally.</div>
