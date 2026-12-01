@@ -1,3 +1,64 @@
+CURRENT CONSOLIDATED FIXES — BUILD b1dcd7813b057
+================================================
+This section supersedes conflicting statements in the historical notes below.
+Package parity proves matching bundled files, not a deployed website or broker connection.
+
+Included fixes
+- MT5 read-only permission diagnostics independently show terminal Algo Trading,
+  external Python API restrictions, account trading/programmatic permissions,
+  broker connection, bound identity, timestamps and CURRENT/STALE/BUSY/FAILED status.
+  Permission flags never authorize an order or enable application automation.
+- Bound-account mismatch reports a masked account suffix and exact bound server,
+  with separate account/server match indicators. Browser disconnect does not
+  release the process binding. No reset, silent account switch or login retry.
+- Browser password-manager hints allow Chrome/Edge to offer saving/autofill with
+  owner approval. No app-managed password persistence or automatic login; browser
+  saving behavior is not guaranteed. Delete browser-vault entries separately.
+- Sniper Hub has a working Check entry readiness action and shortcut to existing
+  read-only monitoring. The old instructions suggesting a locked switch could
+  be enabled merely by connecting were corrected.
+- MSN Dow/watchlist link is external context ONLY: no quotes/headlines ingested
+  into internal signals or order authorization.
+- Canonical frontend, dist, bridge/PWA copies and both update packages are synced.
+- Prior protected-entry risk limits and local token/origin/loopback safeguards retained.
+
+NOT fixed / NOT enabled
+- Arm Sniper Execution is still disabled by application AND Python bridge code.
+  This is NOT a frozen PC switch. This package does NOT implement its enablement.
+- Auto-close and automatic position management remain disabled. Existing broker
+  SL/TP and guarded manual exits are not changed by this delivery.
+- Owner-local MT5 permissions, account binding, broker connection and browser
+  password-manager behavior require local verification; they cannot be confirmed here.
+- The combined stale-source/TradingView mismatch warning was diagnosed only, not
+  repaired. A TradingView display is not verified as the broker/analysis feed.
+- Readiness is preparation only: independent release and trusted account-wide,
+  broker/signal/news/risk authorization remain blockers, even when display flags pass.
+
+Safe update / verification
+1. Back up your installation. Inspect existing positions directly in MT5, and
+   disconnect app clients before updating. Do not close positions just to update.
+2. UPDATE_LOCAL_APP.bat downloads main, NOT unmerged branch changes. Confirm which
+   release is on main before using it. --no-restart avoids automatic service restart.
+3. To use this exact package before it is merged, extract the complete ZIP to a
+   normal folder; do not run inside ZIP preview. Preserve local token/path/env/data
+   files and do not overwrite them from another installation.
+4. Stop the OLD bridge before running bridge\START_MT5_AUTH_TEST.bat from the
+   updated installation. Auth-test mode disables manual execution too. Never run
+   competing bridges or disable broker restrictions to clear a warning.
+5. Ctrl+F5 the local app at http://127.0.0.1:8788/app and check Settings > Build &
+   delivery for b1dcd7813b057. This verifies the UI build, not broker readiness.
+6. Authenticate explicitly only on your own PC; review read-only permission and
+   masked binding diagnostics. Never share passwords, bridge tokens or account ids.
+7. For analysis without orders: Open read-only signal monitoring > select markets
+   > Start monitoring. Readiness checks do not start scans or authorize entries.
+
+Verified locally: full verify smoke402; Node1099 PASS/1 SKIP/0 FAIL; Worker14 PASS;
+mock Python139 PASS; offline Chromium1440/768/390/320; dist/PC/PWA/ZIP parity PASS.
+No real broker credentials/orders or production deployment used in these checks.
+
+HISTORICAL NOTES (superseded where they conflict with the section above)
+=====================================================================
+
 FREDRICK AURUM LOCAL UPDATE — 26 NOVEMBER 2026 (Build bebef3f1c4e7b — full 21-section platform + dist/bridge sync)
 
 What changed

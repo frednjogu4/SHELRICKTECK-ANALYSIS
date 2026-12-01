@@ -1,19 +1,62 @@
-FREDRICK AURUM PC-LOCAL PACKAGE — START HERE
+SHELRICKTECH / FREDRICK AURUM — CONSOLIDATED LOCAL PACKAGE
+Build b1dcd7813b057. Read LOCAL_UPDATE_NOTES.txt for current limits.
 
-This is the COMPLETE local package, not the small patch ZIP.
+IMPORTANT: automated Sniper entries and automatic position management are NOT
+implemented as enabled features in this release. Arm Sniper Execution and
+Auto-close remain code-locked OFF. This is not a frozen browser switch.
+Readiness diagnostics and read-only signal monitoring are available.
 
-1. Extract the full ZIP to a normal folder, such as Downloads\FREDRICK_AURUM_LOCAL_READY. Do not run anything from inside the ZIP preview.
-2. Open the extracted FREDRICK_AURUM_LOCAL_READY folder. Confirm you see START_ALL_LOCAL.bat, package.json, server\server.js, and bridge\requirements.txt together.
-3. Double-click START_ALL_LOCAL.bat once. It starts Exness MT5 only if no MT5 terminal is already running (an open terminal is never closed or restarted), then installs/checks local requirements and starts the API and bridge. When MT5 is already open, the launcher saves that running terminal's executable path; if several are open, choose the Exness terminal from the console prompt. The bridge then targets that selected installation instead of silently using Windows' default MT5. It opens the local app automatically after the bridge answers on its trading port; keep the bridge window open.
-4. After MT5 has started (or an existing terminal is left untouched) and the bridge responds, the launcher opens a fresh Chrome tab at http://127.0.0.1:8788/app. It does not close/restart Chrome. On this PC, the local bridge token is filled into the current tab automatically; you only need to enter your Exness account/password (and server if it is not already known) and your Deriv PAT/App ID details. The token and credentials stay local/session-only. If no Chrome tab opens, visit that URL manually.
-5. For Sniper alerts: the list starts with selected markets only. Click Add markets to search/select more; click Hide unselected when done.
+Update an existing installation
+1. Back up the installation, review open positions directly in MT5 and disconnect
+   app clients. Updating must not be used as a reason to close positions.
+2. UPDATE_LOCAL_APP.bat fetches the latest MAIN branch. It does not install
+   unmerged working-branch changes. Use --no-restart to avoid automatic restarts.
+   Verify the desired build is merged before using that updater.
+3. If installing this exact ZIP, extract ALL files into a normal writable folder,
+   not inside File Explorer ZIP preview. Confirm package.json, bridge\mt5_bridge.py,
+   bridge\START_MT5_AUTH_TEST.bat and START_ALL_LOCAL.bat exist together. Preserve
+   your local bridge_token.txt, terminal_path.txt, environment/configuration and
+   server\data; do not copy another installation's secrets or start competing bridges.
+4. Stop the old bridge and API processes before restarting services from the
+   updated folder. Do not close/restart the MT5 terminal merely to update the app.
+5. For no-execution verification, start bridge\START_MT5_AUTH_TEST.bat. It uses
+   the existing setup flow with bridge execution disabled. Existing application
+   automation locks remain independent of MT5 terminal permission.
+6. Open http://127.0.0.1:8788/app, press Ctrl+F5, and check Settings > Build &
+   delivery for b1dcd7813b057. Canonical dist and bridge/PWA UI copies match.
+7. Authenticate explicitly on your own PC. Check redacted permission diagnostics,
+   freshness and masked bound-account/server evidence. Browser password managers
+   may offer saving/autofill with your approval; the app never persists the MT5
+   password or automatically logs in. Availability depends on browser settings.
+8. Sniper Hub > Check entry readiness shows blockers, but cannot lift the release
+   locks. Open read-only signal monitoring > choose markets > Start monitoring
+   provides analysis without automated orders. MSN opens separately as context only.
 
-MT5 connection error
-- An account name in the MT5 title bar does not prove that the terminal is online. In MT5, use File > Login to Trade Account with the account's exact Exness MT5 server, then wait for connection bars/speed at the bottom-right and updating Market Watch prices before pressing Connect in the app.
-- If the bridge still reports Authorization failed, rerun START_ALL_LOCAL.bat from this package. It now records the running terminal path and prompts you to select the Exness installation when multiple MT5 windows are open. Do not run MT5 as administrator; do not share your MT5 password or bridge token.
+Normal local launchers
+- START_ALL_LOCAL.bat is the existing bridge/API startup path. It is NOT the
+  execution-disabled diagnostic launcher; use auth-test mode for verification.
+- START_LOCAL_MARKET_COMMAND_CENTRE.bat is the dashboard-only Wrangler path,
+  not an MT5 bridge startup command.
+- Existing manual-order capabilities outside auth-test mode remain under their
+  existing confirmation, account identity and protected-risk guards. This guide
+  does not authorize a trade or claim live broker functionality was tested.
+
+Account-binding mismatch
+- A bridge retains its first verified account/server until the process exits.
+  Browser disconnect alone does not clear it. Compare the displayed masked suffix,
+  exact server and match indicators locally with MT5 and the broker Personal Area.
+- Do not guess another server, silently switch accounts or retry orders. If you
+  later intentionally change identity, manage existing positions in MT5 first,
+  disconnect all clients, stop the old bridge, then start ONE auth-test bridge
+  and authenticate explicitly. No reset/bypass endpoint was added.
 
 Privacy and safety
-- The Exness bridge and API run on this PC/private LAN only. Do not port-forward them or expose them to the public internet.
-- No bridge token, MT5 password, environment file, node_modules, or prior server/data store is included. The setup creates the bridge token locally; never send it in chat.
-- Sniper remains analysis-only. Manual Exness orders are enabled on the verified REAL or DEMO account, each behind a fresh local preview and explicit confirmation; app-side closes stay disabled.
-- If setup fails, share a reviewed/redacted log from logs\local-startup-*.log or logs\local-api.log. Redact account identifiers and never share passwords or bridge_token.txt.
+- Services bind loopback by default; private-LAN access requires explicit owner
+  configuration, authentication and exact trusted origins. Do not port-forward.
+- Packages exclude tokens, passwords, machine-specific paths, environment files,
+  node_modules, logs and account stores. Local setup generates/reuses the token.
+- Do not share account ids, passwords, bridge tokens or unreviewed logs.
+- An Exness label or MT5 account title does not prove authentication/connectivity.
+  Fresh permissions and account snapshots are required; absent data stays UNKNOWN.
+- Existing broker SL/TP remain unchanged. Stops/targets and estimates are not
+  guarantees. No automated entry, automatic closure or order is enabled by update.
