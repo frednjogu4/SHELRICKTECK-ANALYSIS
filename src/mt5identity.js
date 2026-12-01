@@ -27,3 +27,21 @@ export function saveMt5Identity(login, server, storage = globalThis.sessionStora
 export function forgetMt5Identity(storage = globalThis.sessionStorage) {
   try { storage.removeItem(MT5_IDENTITY_KEY); } catch (_error) { /* best effort */ }
 }
+
+/* Submission is authoritative: autofill need not emit input/change events.
+   Snapshot the visible form, then synchronize only non-secret identity fields.
+   Never recover a missing submitted value from storage or the other form. */
+export function snapshotMt5Form(prefix, doc = globalThis.document, storage = globalThis.sessionStorage) {
+  if (!['exness', 'mt5'].includes(prefix)) throw new Error('Unknown MT5 form');
+  const login = String(doc.getElementById(prefix + 'Login')?.value || '').trim();
+  const server = String(doc.getElementById(prefix + 'Server')?.value || '').trim();
+  const password = String(doc.getElementById(prefix + 'Pass')?.value || '');
+  for (const target of ['exness', 'mt5']) {
+    const loginField = doc.getElementById(target + 'Login');
+    const serverField = doc.getElementById(target + 'Server');
+    if (loginField) loginField.value = login;
+    if (serverField) serverField.value = server;
+  }
+  saveMt5Identity(login, server, storage);
+  return {login, server, password};
+}

@@ -90,7 +90,7 @@ def manifest(page: bytes) -> bytes:
         "FREDRICK AURUM LOCAL UPDATE PACKAGE",
         "Source: canonical repository working tree; package copies of repository files are byte-for-byte synchronized.",
         "Contains the local PC runtime, built page, PWA assets, MT5 bridge, API and frontend source, build scripts, and launchers (START_ALL_LOCAL.bat and the dashboard-only START_LOCAL_MARKET_COMMAND_CENTRE.bat).",
-        "Execution scope: restored interface with protected local MT5 DEMO coordinator. Separate account arming, backend-approved preview and explicit per-entry confirmation are required. Only acknowledged owned DEMO tickets can have separately authorized net targets. Trusted news, verified fees and broker/risk checks fail closed. REAL accounts remain read-only; legacy client-authored automation stays disabled.",
+        "Execution scope: identity-repair release 21b-identity-repair.1. REAL and DEMO access are read-only. All orders, closes, pending changes, automated entries and automatic position management are disabled by the bridge. No environment opt-out. Owner inspection and explicit confirmed restart required; no automatic rebind.",
         "No credentials, bridge token, account details, machine-specific MT5 path, logs, or node_modules are included.",
         "Install steps: see START_HERE_LOCAL_PACKAGE.txt.",
         f"Built app SHA-256: {hashlib.sha256(page).hexdigest()}",

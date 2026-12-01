@@ -11,6 +11,17 @@ export function formatMt5Binding(binding, {mismatch=false}={}) {
     lines.push('Requested account matches: '+(typeof b.requested_account_matches==='boolean'?(b.requested_account_matches?'YES':'NO'):'UNKNOWN'));
     lines.push('Requested server matches: '+(typeof b.requested_server_matches==='boolean'?(b.requested_server_matches?'YES':'NO'):'UNKNOWN'));
   }
+  const yn=value=>typeof value==='boolean'?(value?'YES':'NO'):'UNKNOWN';
+  lines.push('Comparisons above are against the bridge process binding, not the current MT5 terminal.');
+  lines.push('Fresh read-only terminal snapshot: '+(b.terminal_freshness||'UNKNOWN'));
+  lines.push('Terminal account matches binding: '+yn(b.terminal_account_matches_bound));
+  lines.push('Terminal server matches binding: '+yn(b.terminal_server_matches_bound));
+  if(mismatch){
+    lines.push('Submitted account matches terminal: '+yn(b.requested_account_matches_terminal));
+    lines.push('Submitted server matches terminal: '+yn(b.requested_server_matches_terminal));
+  }
+  lines.push('Configured terminal installation matches: '+yn(b.configured_terminal_matches));
+  lines.push('UNKNOWN is not verification. Diagnose duplicate processes and paths locally before restarting.');
   lines.push('Compare these details locally with MT5 and your broker Personal Area. Do not share account details or passwords.');
   lines.push('To keep this account: enter its matching login and exact server on every PC/phone; do not guess another server.');
   lines.push('If you intentionally need another account: first inspect/manage existing positions in MT5, disconnect all app clients, then stop the old bridge and restart one bridge in auth-test mode. Browser disconnect alone does not clear the binding. Re-authenticate explicitly; no automatic retry or account switch.');

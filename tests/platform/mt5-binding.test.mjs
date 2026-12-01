@@ -35,3 +35,30 @@ test('both MT5 forms support browser-managed username/current-password without t
   assert.equal(doc.querySelector('#sniperExecToggle').disabled,true);
   assert.equal(doc.querySelector('#autoProfitCloseChk').disabled,true);
 });
+test('current terminal evidence is distinct from submitted versus process comparisons',()=>{
+  const text=formatMt5Binding({...binding,terminal_freshness:'CURRENT',terminal_account_matches_bound:false,
+    terminal_server_matches_bound:false,requested_account_matches_terminal:true,requested_server_matches_terminal:true},{mismatch:true});
+  assert.match(text,/not the current MT5 terminal/);
+  assert.match(text,/Terminal account matches binding: NO/);
+  assert.match(text,/Submitted account matches terminal: YES/);
+  assert.match(text,/Configured terminal installation matches: UNKNOWN/);
+});
+test('launchers never kill a port owner, discard configured path or continue after unverified path',()=>{
+  for(const file of ['bridge/SETUP_AND_RUN.bat','bridge/AUTO_START.bat']){
+    const source=readFileSync(file,'utf8');
+    assert.doesNotMatch(source,/Stop-Process|taskkill/i);
+    assert.match(source,/if errorlevel 1 (?:exit|\()/);
+    assert.doesNotMatch(source,/if not exist[^\r\n]*set "AURUM_MT5_PATH="/);
+  }
+  const ps=readFileSync('bridge/START_MT5_IF_CLOSED.ps1','utf8');
+  assert.doesNotMatch(ps,/Remove-Item|Stop-Process|taskkill/i);
+  assert.match(ps,/Configured MT5 installation does not match/);
+  assert.match(ps,/Configuration preserved; no fallback/);
+  assert.match(ps,/Type YES/);
+});
+test('Test bridge UI does not read credentials or implicitly authenticate',()=>{
+  const main=readFileSync('src/main.js','utf8');
+  const doctor=main.slice(main.indexOf('/* ---- 20h: connection doctor'),main.indexOf("$('#guestBtn')"));
+  assert.match(doctor,/bridge\.diagnoseBridge\(url, token\)/);
+  assert.doesNotMatch(doctor,/mt5Pass|mt5Login|mt5Server/);
+});

@@ -52,6 +52,8 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         b.QUALITY_FEE_PER_LOT = 0.0
         b.QUALITY_SLIPPAGE_POINTS = 0.0
         m.orders_get = Mock(return_value=[])
+        # Isolated legacy execution-policy unit tests; production repair mode stays ON.
+        b.MT5_AUTH_TEST_MODE = False
         b.MT5_MANUAL_ORDER_EXECUTION_ENABLED = True
         b.MT5_MANUAL_CLOSE_ENABLED = True
         m.ACCOUNT_TRADE_MODE_DEMO = 0

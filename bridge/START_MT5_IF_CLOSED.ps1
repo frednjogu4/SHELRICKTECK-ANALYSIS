@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 
 function Save-TerminalPath([string]$Path) {
   if ([string]::IsNullOrWhiteSpace($Path)) {
-    Remove-Item -LiteralPath $PathFile -ErrorAction SilentlyContinue
+    # Preserve existing configuration on cancellation or ambiguity.
     return
   }
   $parent = Split-Path -Parent $PathFile
@@ -52,15 +52,26 @@ if ($running.Count -gt 0) {
   if (Test-Path -LiteralPath $PathFile -PathType Leaf) {
     try { $savedPath = [Environment]::ExpandEnvironmentVariables((Get-Content -LiteralPath $PathFile -Raw).Trim().Trim('"')) } catch { }
     if ($savedPath -and (Test-Path -LiteralPath $savedPath -PathType Container)) { $savedPath = Join-Path $savedPath 'terminal64.exe' }
-    try { if ($savedPath) { $savedPath = [System.IO.Path]::GetFullPath($savedPath) } } catch { $savedPath = '' }
+    try { if ($savedPath) { $savedPath = [System.IO.Path]::GetFullPath($savedPath) } } catch { Write-Host '[X] Saved terminal path is invalid; preserved without fallback.'; exit 2 }
   }
   $configuredPath = ''
   if ($env:AURUM_MT5_PATH) {
     $configuredPath = [Environment]::ExpandEnvironmentVariables($env:AURUM_MT5_PATH.Trim().Trim('"'))
     if ($configuredPath -and (Test-Path -LiteralPath $configuredPath -PathType Container)) { $configuredPath = Join-Path $configuredPath 'terminal64.exe' }
-    try { $configuredPath = [System.IO.Path]::GetFullPath($configuredPath) } catch { $configuredPath = '' }
+    try { $configuredPath = [System.IO.Path]::GetFullPath($configuredPath) } catch { Write-Host '[X] Configured terminal path is invalid; no fallback.'; exit 2 }
   }
 
+  # A saved/explicit installation is authoritative. Never replace it merely
+  # because another installation is the only one running.
+  $requiredPath = if ($configuredPath) { $configuredPath } else { $savedPath }
+  if ($requiredPath -and !($runningPaths | Where-Object { $_ -ieq $requiredPath })) {
+    Write-Host '[X] Configured MT5 installation does not match a visible running terminal. Configuration preserved; inspect locally. No fallback.' -ForegroundColor Red
+    exit 2
+  }
+  if ($runningPaths.Count -eq 0) {
+    Write-Host '[X] Running MT5 path is unavailable. Cannot verify installation; configuration preserved.' -ForegroundColor Red
+    exit 2
+  }
   $selectedRunningPath = $null
   foreach ($preferredPath in @($configuredPath, $savedPath)) {
     if ($preferredPath -and ($runningPaths | Where-Object { $_ -ieq $preferredPath })) {
@@ -81,28 +92,28 @@ if ($running.Count -gt 0) {
     }
   }
 
+  if ($selectedRunningPath -and !$requiredPath) {
+    if ($NoPrompt -or (Read-Host ('Confirm this exact MT5 installation: ' + $selectedRunningPath + '. Type YES')) -cne 'YES') { exit 2 }
+  }
   if ($selectedRunningPath) {
-    Save-TerminalPath $selectedRunningPath
+    if (!$requiredPath) { Save-TerminalPath $selectedRunningPath }
     Write-Host ('MT5 is already running; leaving it untouched and saving its path: ' + $selectedRunningPath) -ForegroundColor Green
-  } elseif ($runningPaths.Count -gt 1) {
-    if (!$savedPath -or !($runningPaths | Where-Object { $_ -ieq $savedPath })) { Save-TerminalPath '' }
-    Write-Host '[!] Several MT5 terminals are running and none was selected. The bridge may not attach to the Exness terminal.' -ForegroundColor Yellow
-    Write-Host '    Close the extra MT5 windows yourself, or run START_ALL_LOCAL.bat again and select the Exness terminal.' -ForegroundColor Yellow
   } else {
-    Write-Host '[!] MT5 is running, but Windows did not reveal its executable path.' -ForegroundColor Yellow
-    if ($savedPath -and (Test-Path -LiteralPath $savedPath -PathType Leaf)) {
-      Write-Host ('    Keeping the previously saved terminal path: ' + $savedPath) -ForegroundColor Yellow
-    } else {
-      Save-TerminalPath ''
-      Write-Host '    Set AURUM_MT5_PATH in bridge\SETUP_AND_RUN.bat to the Exness terminal64.exe, then rerun setup.' -ForegroundColor Yellow
-    }
+    Write-Host '[X] Ambiguous or unavailable MT5 installation; configuration preserved. No bridge start.' -ForegroundColor Red
+    exit 2
   }
   exit 0
 }
 
+$explicitPath = if ($env:AURUM_MT5_PATH) { $env:AURUM_MT5_PATH.Trim().Trim('"') } else { '' }
+if (!$explicitPath -and (Test-Path -LiteralPath $PathFile -PathType Leaf)) { $explicitPath = (Get-Content -LiteralPath $PathFile -Raw).Trim().Trim('"') }
+if ($explicitPath -and !(Test-Path -LiteralPath ([Environment]::ExpandEnvironmentVariables($explicitPath)))) {
+  Write-Host '[X] Configured terminal path is missing. Configuration preserved; no fallback.' -ForegroundColor Red
+  exit 2
+}
 $script:Candidates = @()
 if ($env:AURUM_MT5_PATH) { Add-TerminalCandidate $env:AURUM_MT5_PATH 'AURUM_MT5_PATH setting' 0 }
-$storedPath = Join-Path $PSScriptRoot 'terminal_path.txt'
+$storedPath = $PathFile
 if (Test-Path -LiteralPath $storedPath) {
   try { Add-TerminalCandidate (Get-Content -LiteralPath $storedPath -Raw) 'previously selected Exness terminal' 1 } catch { }
 }
@@ -200,22 +211,23 @@ if (!$selected -and $pool.Count -gt 1 -and !$NoPrompt) {
 }
 
 if (!$selected) {
-  Save-TerminalPath ''
+  # No deletion, fallback attach or configuration reset.
   if ($script:Candidates.Count -gt 1) {
     Write-Host '[!] MT5 selection skipped or ambiguous; not guessing or opening the wrong terminal.' -ForegroundColor Yellow
   } else {
     Write-Host '[!] Could not locate Exness MT5 automatically.' -ForegroundColor Yellow
   }
-  Write-Host '    The local app and bridge will still start. To enable auto-start, set AURUM_MT5_PATH in bridge\SETUP_AND_RUN.bat to the correct terminal64.exe.' -ForegroundColor Yellow
+  Write-Host '    Bridge startup is blocked. Set AURUM_MT5_PATH in bridge\SETUP_AND_RUN.bat to the correct terminal64.exe.' -ForegroundColor Yellow
   Write-Host '    If MT5 is installed but not found, open it manually; this launcher will not close any existing terminal.' -ForegroundColor Yellow
-  exit 0
+  exit 2
 }
 
+if ($NoPrompt -or (Read-Host ('Start the configured MT5 installation ' + $selected + '? Type YES')) -cne 'YES') { exit 2 }
 Write-Host ('MT5 is closed; starting: ' + $selected) -ForegroundColor Cyan
 try {
   $mt5Dir = Split-Path -Parent $selected
   $process = Start-Process -FilePath $selected -WorkingDirectory $mt5Dir -WindowStyle Normal -PassThru
-  Save-TerminalPath $selected
+  if (!$explicitPath) { Save-TerminalPath $selected }
   # Give the GUI time to initialize before the bridge attaches. We do not
   # enter or store any account credentials; sign in to MT5 yourself if needed.
   for ($i = 0; $i -lt 20; $i++) {
@@ -230,6 +242,6 @@ try {
   exit 0
 } catch {
   Write-Host ('[!] MT5 could not be started: ' + $_.Exception.Message) -ForegroundColor Yellow
-  Write-Host '    The local app and bridge will continue; open Exness MT5 manually if needed.' -ForegroundColor Yellow
-  exit 0
+  Write-Host '    Bridge startup is blocked; open the intended Exness MT5 manually and inspect its path.' -ForegroundColor Yellow
+  exit 2
 }

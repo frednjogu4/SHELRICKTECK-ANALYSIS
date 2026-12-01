@@ -117,6 +117,8 @@ class AuthenticationTests(unittest.TestCase):
         result = self.bridge.handle_login(self.request)
         self.assertEqual(result['type'], 'logged')
         self.assertTrue(result['read_only'])
+        # Exercise the independent REAL gate even with the release-wide execution lock.
+        self.bridge.MT5_MANUAL_ORDER_EXECUTION_ENABLED = True
         _, reason = self.bridge._mt5_manual_account_gate('real')
         self.assertIn('read-only', reason)
 
@@ -242,8 +244,8 @@ class PermissionDiagnosticsTests(unittest.TestCase):
         self.assertEqual(report['freshness'], 'CURRENT')
         self.assertFalse(report['entry_authorized'])
         self.assertTrue(report['diagnostic_only'])
-        self.assertEqual(report['app_automated_entries'], 'DEMO_BACKEND_GATED')
-        self.assertEqual(report['app_automatic_position_management'], 'DEMO_OWNED_TICKET_GATED')
+        self.assertEqual(report['app_automated_entries'], 'OFF')
+        self.assertEqual(report['app_automatic_position_management'], 'OFF')
         self.assertEqual(before, (vars(self.account), vars(self.terminal)))
 
     def test_each_independent_restriction_is_explained(self):

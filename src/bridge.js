@@ -491,7 +491,7 @@ export async function diagnoseBridge(url, token, creds) {
         ? ('logged in \u00b7 ' + (r5.m && r5.m.balance != null ? ('balance ' + r5.m.balance + ' ' + (r5.m.currency || '')) : 'account ready'))
         : ((r5.message || 'rejected') + ' \u2014 enter the exact Exness server from the Personal Area; use the trading password for manual REAL/DEMO orders (investor/read-only is view-only)'));
     } else {
-      add('MT5 login', null, 'fill account, MT5 password, and exact server first, then run the test again');
+      add('MT5 login', null, 'not attempted by this read-only check; use explicit Connect after reviewing account, exact server and mode');
     }
   } else {
     add('Bridge token', null, 'blocked until the trading socket answers');
