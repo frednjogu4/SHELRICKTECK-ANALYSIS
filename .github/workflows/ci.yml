@@ -55,7 +55,28 @@ jobs:
       # build -> smoke + node:test suites -> Worker in the real workerd runtime
       # -> wrangler deploy --dry-run (which re-checks dist/ first).
       - name: Build, test and dry-run the deployment
-        run: npm run verify
+        id: verify
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run verify 2>&1 | tee "$RUNNER_TEMP/aurum-verify.log"
+
+      # Keep actionable failures in the Checks API even when log-archive access
+      # is restricted. This does not change the verification command/exit code.
+      - name: Annotate verification failure
+        if: failure() && steps.verify.outcome == 'failure'
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          lines = Path(os.environ['RUNNER_TEMP'], 'aurum-verify.log').read_text(errors='replace').splitlines()
+          starts = [i for i, line in enumerate(lines) if re.search(r'^not ok |^✖|^FAIL|^Error:', line)]
+          blocks = ['\n'.join(lines[i:i+30]) for i in starts[:12]] or ['\n'.join(lines[-40:])]
+          for block in blocks:
+              message = block[:5000].replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print('::error title=Verification failure::' + message)
+          PY
 
       - name: Committed dist/ matches a fresh build
         run: |
