@@ -5,7 +5,7 @@ now requires explicit reconnect; browser credential persistence is removed.
 A backend emergency stop cannot be cleared by a frontend toggle.
 
 SHELRICKTECH — RETRY: SNIPER ENTRY / BROKER HUB READ-ONLY REPAIR
-Build bc7525113aefa; source commit aa65311cf884. Verify the full source SHA in
+Build bc7525113aefa; source commit a81cafdfe04b. Verify the full source SHA in
 /build.json and the visible module stamp.
 
 SAFETY: automatic Sniper entries, session arming and automatic position

@@ -4,7 +4,7 @@
 
 **Implemented backend repairs; full external acceptance is NOT COMPLETE.** In particular, the owner's repeated Exness WebTerminal logout, Windows MT5 installation/authentication, real provider credentials, Render runtime configuration and staging deployment cannot be verified from this environment. These are not labelled PASS.
 
-Runtime source commit: **`aa65311cf884`** on existing branch `arena/a3c9e72d-shelrickteck-analysis`, PR **#78**. Local frontend build: **`bc7525113aefa`**. Generated assets, packages and this report are delivered in a follow-up commit so the build identifies its committed runtime source.
+Runtime source commit: **`a81cafdfe04b`** on existing branch `arena/a3c9e72d-shelrickteck-analysis`, PR **#78**. Local frontend build: **`bc7525113aefa`**. Generated assets, packages and this report are delivered in a follow-up commit so the build identifies its committed runtime source.
 
 - **SNIPER EXECUTION OFF. Automatic position management / net-target closes OFF.** Existing code-level automatic-entry and automatic-close repair locks remain in place.
 - REAL-account execution is additionally disabled at the Python account/execution gate, browser bridge execution gate, PAT buy/close methods and environment-token proxy configuration. REAL authentication/read-only inspection is separate from permission to execute.
@@ -63,6 +63,8 @@ Supabase SQL migrations define owner-scoped cloud-sync records; the running loca
 - `src/derivws.js::specCall` legacy Classic buy/sell now independently rejects REAL, missing/unknown mode and missing trade scope before sending an action; authorize errors reject even without `echo_req`. Read-only REAL identity inspection remains separate. Legacy smoke fixtures now model DEMO with explicit scope, not REAL execution.
 - Dedicated mocked/no-network safety regressions: **22 PASS**; additional PAT/duration/portfolio compatibility **12 PASS**; revised DEMO smoke **402 PASS**. One overlapping, timer-sensitive smoke attempt reported 401 PASS/1 FAIL at a streamed-position observation; the independent repeat passed without changing the assertion or weakening production gates.
 
+- Final send-boundary audit additionally found that the environment-token WebSocket relay forwarded arbitrary authenticated messages without HTTP risk gates, and a PAT buy could outlive an HTTP-time STOP check while awaiting its fresh quote. The relay now accepts only an explicit read-only method/field allowlist, rejects mixed/unknown/action payloads, and correctly matches original `req_id` types. Manual actions must use guarded HTTP. PAT and Classic buy senders independently recheck the emergency latch; Classic actions require verified DEMO/trade policy. Obsolete, unused stateless buy/sell helpers are disabled and their retry removed. Focused boundary/relay/auth tests: **30 PASS**. Manual risk-reducing DEMO closes remain separate from the entry kill switch; automatic closes remain hard OFF.
+
 ## 4. API contracts changed
 
 | Endpoint / command | Change |
@@ -116,14 +118,14 @@ No schema or stored record was altered, so no migration/data-backup operation wa
 
 ## 9. Regression results
 
-**Final Node 22 and Node 24 full runs are in progress; final counts will be inserted before delivery.** Completed checks on the repaired runtime/packages:
+**Local Node 22 and Node 24 corrected-fixture full runs each completed: 1135 PASS / 0 FAIL / 1 SKIP of 1136, plus smoke 402 PASS.** Those full runs began before the final compatibility/send-boundary safety follow-ups; the changed paths were separately retested, and final-head CI is tracked below. Completed checks:
 
 | Check | Result |
 | --- | --- |
 | Focused account/supervisor/mock app/security regression | 29 PASS in combined run; dedicated Classic/PAT security 12 PASS; account evidence/workflow/net/no-replay suite 5 PASS |
 | Python 3.11 bridge + security + package suite | **145 PASS** |
 | Worker runtime | **14 PASS**, provider mocks |
-| Production build | PASS; 62 modules; single-file build **bc7525113aefa**, source **aa65311cf884** |
+| Production build | PASS; 62 modules; single-file build **bc7525113aefa**, source **a81cafdfe04b** |
 | Source Chromium | PASS; actual app, mock broker; authenticated metadata, expiry/disconnect regressions; JS errors **[]** |
 | Built-dist responsive Chromium | PASS at 1440 / 768 / 390 / 320, automatic controls locked, errors **[]** |
 | JavaScript syntax | **139 PASS**; Python bridge `py_compile` PASS |
@@ -137,10 +139,10 @@ The initial full Node 22 run finished with 1129 PASS / 6 FAIL / 1 SKIP of 1136: 
 
 ## 10. Build, packages, staging and deployment evidence
 
-Local build: **bc7525113aefa**, runtime source **aa65311cf884**. `dist/index.html`, single-file JS, `bridge/app.html`, local PWA metadata and both refreshed ZIPs are canonical copies. Installation notes identify this release and override historical live/arming guidance.
+Local build: **bc7525113aefa**, runtime source **a81cafdfe04b**. `dist/index.html`, single-file JS, `bridge/app.html`, local PWA metadata and both refreshed ZIPs are canonical copies. Installation notes identify this release and override historical live/arming guidance.
 
-- LOCAL ZIP SHA-256: `524b993c6fcc2ab56aa4a24e5a6066a946383ebdfa2dcaa6cc0fe7557ce5a0d3`.
-- DEMO ZIP SHA-256: `7c10eea8a1f43e9498d43710deab208583fca33af477b4756242a2b57ce15e3f`.
+- LOCAL ZIP SHA-256: `a0a744923b3b41d9a3a339378cd0cab8c552334c326f5349f4eb26770a7240d9`.
+- DEMO ZIP SHA-256: `50534add9d4900beccd62b0a1ce970f08b4c95c2ae3a20b67c5d374574c47b30`.
 - Stable staging URL: <https://cloudflare-staging.frednjogu4.workers.dev/>.
 - Re-fetched `/build.json`: still **b13714746d9fd / a5ece9d56d8f**, NOT the repaired build.
 - `wrangler whoami`: not authenticated. Explicit non-interactive `wrangler deploy --config wrangler.jsonc` failed because `CLOUDFLARE_API_TOKEN` is not available. No temporary account, secret prompt or production target was used.
@@ -160,3 +162,34 @@ Local build: **bc7525113aefa**, runtime source **aa65311cf884**. `dist/index.htm
 7. **Currency and fee completeness:** no verified non-USD conversion or prediction of all final exit costs. Unknown evidence is blocked, not guessed. No automatic position management is enabled.
 
 PR #78 remains the delivery vehicle. No successful broker connection, successful staging release or end-to-end live trading acceptance is claimed by this report.
+
+## 12. Environment, database and configuration disposition
+
+- `.env.example` documents the repaired session/risk boundary. Existing private `.env`, bridge token, terminal-path and account files were not replaced; no secret values are included in evidence.
+- Cloudflare and Render deploy configurations were reviewed statically. The Worker is not a Windows MT5 host; Render runtime credentials/headers/logs were not accessible. No inference about their production configuration is labelled verified.
+- Existing Supabase migrations were inspected as source only. No remote database operation, SQL migration, schema change, backup deletion or record overwrite occurred. A future migration requires its own verified backup/approval; it is not necessary for this repair.
+
+## 13. End-to-end evidence boundary
+
+| Stage | Evidence established here | Not established |
+| --- | --- | --- |
+| Authentication → account identity | Mocked REST/Classic and Python terminal tests reject expiry/revocation, missing identity/mode, account/server mismatch and disconnected cached MT5 identity. | Owner credentials/provider authentication and Windows terminal attachment. |
+| Account → signal → eligibility | Actual frontend with mock backend, shared fresh evidence and independent signal/news/risk checks; stale/disconnected account cannot become ready. | Live provider/news/margin/order-risk completeness. |
+| Eligibility → manual confirmation | Nonexecuting workflow includes confirmation/review; REAL and automatic execution stay disabled; emergency dominates. | Authorization to trade or permission to alter terminal settings. |
+| Confirmation → acknowledgement | Mock-only explicit DEMO contract tests: request correlation, one attempted buy, consumed ticket, rejection without replay. | Any actual broker fill, close, cancellation, retry or order queue. |
+| Acknowledgement → positions → monetary target | Mock account-bound positions and verified-cost USD arithmetic; independent realized history; automatic closes OFF. | Live broker reconciliation, non-USD FX and all final exit costs. |
+
+## 14. Release verification and owner-safe next steps
+
+1. Use the commit-pinned LOCAL ZIP from PR #78, not a main-branch updater. Verify its SHA-256 in section 10; extract rather than opening from inside the ZIP. DEMO ZIP does not authorize real orders either.
+2. Back up the existing installation; preserve private environment/token/account/data files. Inspect existing positions in the broker terminal. Do not start competing bridges.
+3. On the owner Windows PC use the execution-disabled auth-test launcher. Open `http://127.0.0.1:8788/build.json` directly, then `/app`; verify build **bc7525113aefa** and runtime **a81cafdfe04b**. A successful HTTP response or loaded page is transport evidence only.
+4. Authenticate explicitly and privately. Compare the dashboard masked ID, server, currency and DEMO/REAL mode against the intended terminal before further diagnostics; do not implicitly switch accounts. No password/PAT/cookie/HAR should be posted to this PR.
+5. Staging cannot claim parity until an approved deploy updates its manifest and hosted API/browser checks are repeated. The stable host currently remains on the older build. A branch-preview build check is not this evidence.
+6. Keep SNIPER EXECUTION, automatic closes and REAL execution OFF. The next authorized exercise is read-only account/session evidence, not a live order.
+
+## 15. Final disposition and delivery
+
+Delivery is confined to existing PR [#78](https://github.com/frednjogu4/SHELRICKTECK-ANALYSIS/pull/78). Runtime fixes are commits `c14ce56`, `aa65311` and `a81cafd`; follow-up packaging commits preserve the latest runtime build stamp. Supporting evidence/report follow-up may add a documentation-only commit, not a different runtime.
+
+The software defects described above are repaired and tested under explicit mocked/no-network conditions. External broker authentication, Exness browser logout and stable staging release remain **NOT ACCEPTED / UNVERIFIED**, not silently converted to PASS. No production merge or production deploy is requested or performed.

@@ -1,4 +1,4 @@
-BROKER ROOT-CAUSE REPAIR — BUILD bc7525113aefa (source aa65311cf884)
+BROKER ROOT-CAUSE REPAIR — BUILD bc7525113aefa (source a81cafdfe04b)
 ================================================================
 - MT5 cached account data is rejected if terminal connection is unverified.
 - Shared account evidence requires current identity, mode, currency and timestamp.
@@ -10,6 +10,8 @@ BROKER ROOT-CAUSE REPAIR — BUILD bc7525113aefa (source aa65311cf884)
 - Removed backend buy recovery/retry; rejected or unknown outcomes never replay.
 - PAT OTP sockets restricted to official host and the verified account mode.
 - Emergency stop latches backend order flow; REAL execution disabled.
+- Broker WebSocket relay read-only; buy senders recheck the emergency latch.
+- Obsolete stateless execution helpers disabled.
 - Profit-target comparison requires verified costs and USD; no fabricated FX.
 - Automatic Sniper entries and automatic position management remain OFF.
 - No real broker test, order, database migration or production deployment.
