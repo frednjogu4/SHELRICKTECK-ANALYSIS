@@ -78,7 +78,7 @@ window.__pushTick = function(code, quote){
       const m=JSON.parse(data);
       const sock=this;
       const reply=(o)=>{ if(sock.onmessage) sock.onmessage({ data: JSON.stringify(o) }); };
-      if(m.authorize!==undefined){ reply({ msg_type:'authorize', authorize:{ loginid:'12345678', fullname:'Test Trader', currency:'USD', balance:1000.5, is_virtual:false } }); return; }
+      if(m.authorize!==undefined){ reply({ msg_type:'authorize', authorize:{ loginid:'12345678', fullname:'Test Trader', currency:'USD', balance:1000.5, is_virtual:true } }); return; }
       if(m.proposal!==undefined&&m.proposal===1){ reply({ msg_type:'proposal', proposal:{ id:'P'+(++window.__contract), ask_price:100, payout:190, currency:'USD' } }); return; }
       if(m.buy!==undefined&&m.buy){ window.__contract=(window.__contract||700)+1; reply({ msg_type:'buy', buy:{ contract_id:window.__contract, buy_price:100, payout:190, currency:'USD' } }); return; }
       if(m.sell!==undefined&&m.sell){ reply({ msg_type:'sell', sell:{ price:260.5, sold_time:Math.floor(Date.now()/1000) } }); return; }
