@@ -3,10 +3,19 @@
  * MetaTrader 5, and the three facts about the app that its wording and its
  * waiting times rest on:
  *
- * Current auth invariants: specific bridge replies are preserved; transport
- * help is not inferred from generic broker-message keywords; authentication
- * budgets cover attach plus login; submitted credentials are never replayed.
- * The local and built pages must contain the same error presentation.
+ *   1. the Exness sign-in form replaces a bridge message that contains one of
+ *      five words by its own "Bridge not reachable" help;
+ *   2. the app waits 8 seconds for the answer to a request, and 6 seconds from
+ *      opening its connection for the answer to the login;
+ *   3. the app repeats a failed login once over HTTP straight away.
+ *
+ * The same facts decide how the bridge logs MetaTrader 5 in with the account
+ * entered in the app when MetaTrader 5 is not logged in: within one answer
+ * while there is time for it, otherwise at the app's repeat.
+ *
+ * The page the PC serves (bridge/app.html) is a copy of the built page
+ * (tests/platform/pc-page.test.mjs), so the same facts are checked in their
+ * built, minified form as well.
  *
  * The bridge's behaviour itself is tested in Python
  * (tests/test_mt5_bridge_attach.py, against a stand-in for the Windows-only
@@ -35,16 +44,25 @@ function pythonNumber(name) {
   return Number(found[1]);
 }
 
-test('Exness UI preserves specific bridge rejections instead of replacing keyword matches with transport help', () => {
-  assert.match(mainJs, /err\.textContent=formatMt5ConnectionError\(ex\)/);
-  assert.doesNotMatch(mainJs, /httpsLead|\/unreachable\|timeout\|refused\|closed\|blocked\/i\.test\(m\)/);
-  assert.match(bridgeJs, /error\.bridgeResponse = true/);
-  assert.match(bridgeJs, /error\.loginSubmitted=loginSent/);
-  for(const page of [pcPage,builtPage]){
-    assert.ok(page.includes('MT5 authentication outcome is unverified'));
-    assert.ok(page.includes('Bridge replied — MT5/authentication request not accepted'));
-    assert.ok(!page.includes('the bridge itself is fine'));
-  }
+test('the bridge rewords exactly the words for which the app shows its own help', () => {
+  const inApp = mainJs.match(/\/([a-z|]+)\/i\.test\(m\)\s*\?\s*'<b>Bridge not reachable\.<\/b>/);
+  assert.ok(inApp, 'the Exness sign-in form no longer replaces a message by "Bridge not reachable"');
+  const appWords = inApp[1].split('|');
+  assert.deepEqual(appWords, ['unreachable', 'timeout', 'refused', 'closed', 'blocked']);
+
+  const list = bridge.match(/_APP_REPLACES_WORDS = \(\n((?: {4}\("[a-z]+", "[a-z -]+"\),\n)+)\)/);
+  assert.ok(list, '_APP_REPLACES_WORDS is not the list of pairs this test reads');
+  const pairs = [...list[1].matchAll(/\("([a-z]+)", "([a-z -]+)"\)/g)].map((pair) => [pair[1], pair[2]]);
+  assert.deepEqual(pairs.map((pair) => pair[0]), appWords);
+
+  /* a replacement must not bring one of the words back */
+  const replaces = new RegExp(appWords.join('|'), 'i');
+  for (const [word, other] of pairs) assert.doesNotMatch(other, replaces, `"${word}" is reworded to "${other}"`);
+
+  /* the page the PC serves and the built page decide in the same way */
+  const sameCheck = `/${appWords.join('|')}/i.test(`;
+  assert.ok(pcPage.includes(sameCheck), 'bridge/app.html replaces other words than src/main.js');
+  assert.ok(builtPage.includes(sameCheck), 'dist/index.html replaces other words than src/main.js');
 });
 
 test('authentication budgets cover attach plus login without replaying credential submissions', () => {
@@ -52,7 +70,7 @@ test('authentication budgets cover attach plus login without replaying credentia
   const loginWait=pythonNumber('_MT5_LOGIN_TIMEOUT_MS');
   const responseWait=Number(bridgeJs.match(/MT5_AUTH_RESPONSE_MS = (\d+)/)[1]);
   assert.ok(responseWait > attachWait+loginWait);
-  assert.match(bridgeJs, /msg.type === 'login' \? MT5_AUTH_RESPONSE_MS : msg.type\?\.startsWith\('sniper_'\) \? 30000 : 8000/);
+  assert.match(bridgeJs, /msg.type === 'login' \? MT5_AUTH_RESPONSE_MS : 8000/);
   assert.match(bridgeJs, /!usedHttp && !loginSent && !error.bridgeResponse/);
   assert.match(bridgeJs, /loginSent = true;[\s\S]*?type:'login'/);
   assert.equal(pythonNumber('_START_ATTACH_WAIT_MS'),60000);

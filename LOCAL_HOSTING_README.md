@@ -1,5 +1,3 @@
-> **Protected DEMO Sniper update:** REAL execution stays permanently read-only. For optional encrypted Windows provider setup, actual DEMO entry/target workflow and outstanding owner-side acceptance, see [docs/DEMO_SNIPER_IMPLEMENTATION.md](docs/DEMO_SNIPER_IMPLEMENTATION.md). Start only after stopping old API/bridge processes; no keys/settings are silently overwritten. The historical generic setup below does not authorize any order.
-
 # Fredrick TRADING — PC-local analysis host
 
 This package runs AURUM's Express analysis API on the Windows PC and keeps the Exness MT5 bridge on that same PC. It removes Railway from the app's analysis API path. It does not deploy to a public cloud.

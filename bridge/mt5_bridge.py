@@ -43,9 +43,6 @@ import sys
 import threading
 import time
 
-from demosniper import DemoSniper
-from trusted_news import verify_attestation, NewsBlocked
-
 from permissionstatus import permission_snapshot, permission_report
 from risklimits import validate_open_positions
 from marketmeta import market_category
@@ -132,7 +129,7 @@ def _account_environment(trade_mode):
     return None
 
 
-_NEED_AUTH = ("sniper_arm", "sniper_disarm", "sniper_scan", "sniper_preview", "sniper_execute", "sniper_monitor", "sniper_target", "sniper_history", "emergency_stop", "order", "preview_order", "close", "positions", "pending_orders", "place_pending", "cancel_pending", "deals_history", "account", "quote", "search", "symbols", "history")
+_NEED_AUTH = ("order", "preview_order", "close", "positions", "pending_orders", "place_pending", "cancel_pending", "deals_history", "account", "quote", "search", "symbols", "history")
 _BRIDGE_TOKEN = os.environ.get("AURUM_BRIDGE_TOKEN", "").strip()
 _LOCAL_API_AUTH = os.environ.get("AURUM_LOCAL_API_AUTH", "").strip() == "1"
 _LOCAL_API_TOKEN = (os.environ.get("AURUM_LOCAL_API_TOKEN", "") or _BRIDGE_TOKEN).strip()
@@ -390,11 +387,9 @@ def _auth_diagnostics(refresh_state=None):
 
 
 def _permission_diagnostics(refresh_state=None):
-    report = permission_report(_PERMISSION_SNAPSHOT, now=time.time(),
+    return permission_report(_PERMISSION_SNAPSHOT, now=time.time(),
                              refresh_state=refresh_state or _PERMISSION_REFRESH_STATE,
                              automation_locked=AUTOMATION_REPAIR_LOCK)
-    report["app_automated_entries"] = "DEMO_BACKEND_GATED"
-    return report
 
 
 def _record_permission_snapshot(terminal, account):
@@ -440,11 +435,6 @@ def handle_login(msg):
     if not _AUTH_REQUEST_LOCK.acquire(blocking=False):
         return {**err(_attach_busy_message() or "An MT5 authentication request is already in progress; wait before reconnecting."),
                 "code": "AUTH_BUSY", "step": "login"}
-    if not _ORDER_LOCK.acquire(blocking=False):
-        _AUTH_REQUEST_LOCK.release()
-        return {**err("A broker execution is in progress; authentication cannot race an order."), "code":"AUTH_BUSY", "step":"login"}
-    if "_DEMO_SNIPER" in globals():
-        _DEMO_SNIPER.revoke()
     try:
         try:
             _AUTH_SNAPSHOT.update(terminal=None, account=None)
@@ -477,7 +467,6 @@ def handle_login(msg):
             reply["diagnostics"]["binding"] = _binding_diagnostics(int(msg["login"]), str(msg["server"]).strip())
         return reply
     finally:
-        _ORDER_LOCK.release()
         _AUTH_REQUEST_LOCK.release()
 
 
@@ -578,10 +567,6 @@ def _handle_login(msg):
     return {
         "type": "logged",
         "authentication_result": "MT5 account authenticated successfully.",
-        "sniper_arming_supported": not MT5_AUTH_TEST_MODE and _account_environment(getattr(ai, "trade_mode", None)) == "demo",
-        "sniper_entry_contract": "guarded-sniper-v1",
-        "sniper_news_verification_supported": True,
-        "sniper_backend_contract": "demo-sniper-v1",
         "entry_quality_policy": POLICY_VERSION,
         "entry_fee_configured": QUALITY_FEE_PER_LOT is not None and math.isfinite(QUALITY_FEE_PER_LOT) and QUALITY_FEE_PER_LOT >= 0,
         "journal_account_key": _journal_account_key(),
@@ -601,10 +586,10 @@ def _handle_login(msg):
     }
 
 
-# Legacy installed Exness clients replace messages containing these words with
-# generic "Bridge not reachable" text. Retain compatible wording for them.
-# The current UI preserves specific bridge replies via formatMt5ConnectionError
-# and no longer infers transport failure from these generic message keywords.
+# The Exness sign-in form of the app replaces a bridge message that contains
+# one of these words by its own "Bridge not reachable" help text
+# (src/main.js: /unreachable|timeout|refused|closed|blocked/i). A message about
+# MetaTrader 5 has to arrive as written, so the words are reworded.
 _APP_REPLACES_WORDS = (
     ("unreachable", "not reachable"),
     ("timeout", "time-out"),
@@ -742,15 +727,9 @@ def _locked_identity_error():
     with _LOGIN_LOCK:
         if _LOCKED_LOGIN is None or not _LOCKED_SERVER:
             return "No verified Exness account is bound to this bridge yet; authenticate locally first."
-        try:
-            terminal = mt5.terminal_info()
-        except Exception:
-            terminal = None
-        if terminal is None or getattr(terminal, "connected", None) is not True:
-            return "MT5_TERMINAL_DISCONNECTED: terminal connection is not currently verified; cached account data is not authentication."
         ai = mt5.account_info()
         if ai is None:
-            return "MT5_ACCOUNT_UNAVAILABLE: account identity is unavailable; read-only access is blocked."
+            return "MT5 account identity is unavailable; read-only access is blocked."
         if int(getattr(ai, "login", 0) or 0) != _LOCKED_LOGIN:
             return "The MT5 terminal account changed; restart the bridge and re-authenticate the same account on PC and phone."
         server = str(getattr(ai, "server", "")).strip()
@@ -777,25 +756,15 @@ def handle_account(_msg):
         open_count = None
     try:
         ord_list = mt5.orders_get() if hasattr(mt5, "orders_get") else None
-        pending_count = len(ord_list) if ord_list is not None else None
+        pending_count = len(ord_list) if ord_list is not None else 0
     except Exception:
-        pending_count = None
+        pending_count = 0
     return {
         "type": "account",
-        "authentication": "verified",
-        "terminal_connected": True,
-        "identity_verified": True,
-        "account_masked": _mask_account(ai.login),
-        "server": str(ai.server),
-        "verified_at": int(time.time()),
-        "sniper_arming_supported": not MT5_AUTH_TEST_MODE and _account_environment(getattr(ai, "trade_mode", None)) == "demo",
-        "sniper_entry_contract": "guarded-sniper-v1",
-        "sniper_news_verification_supported": True,
-        "sniper_backend_contract": "demo-sniper-v1",
         "entry_quality_policy": POLICY_VERSION,
         "entry_fee_configured": QUALITY_FEE_PER_LOT is not None and math.isfinite(QUALITY_FEE_PER_LOT) and QUALITY_FEE_PER_LOT >= 0,
         "journal_account_key": _journal_account_key(),
-        "net_target_close_supported": not MT5_AUTH_TEST_MODE and _account_environment(getattr(ai, "trade_mode", None)) == "demo",
+        "net_target_close_supported": not AUTOMATION_REPAIR_LOCK,
         "demo_daily_loss_override_supported": True,
         "balance": ai.balance,
         "equity": ai.equity,
@@ -815,23 +784,8 @@ def handle_account(_msg):
     }
 
 
-REAL_EXECUTION_DISABLED = True  # Code policy: read-only REAL accounts during investigation.
-
-
-_EMERGENCY_STOP = False
-
-
-def handle_emergency_stop(_msg):
-    global _EMERGENCY_STOP
-    _EMERGENCY_STOP = True
-    _DEMO_SNIPER.revoke()
-    return {"type": "emergency_stopped", "execution_enabled": False, "reset": "owner_restart_required"}
-
-
 def _mt5_manual_account_gate(expected_environment=None):
     """Verify account mode, exact identity, currency, terminal and permissions."""
-    if _EMERGENCY_STOP:
-        return None, "EMERGENCY_STOP: bridge execution is latched OFF; no frontend request can clear it."
     if not MT5_MANUAL_ORDER_EXECUTION_ENABLED:
         return None, "Exness manual order execution is turned off in this bridge."
     if expected_environment not in ("demo", "real"):
@@ -854,8 +808,8 @@ def _mt5_manual_account_gate(expected_environment=None):
     actual_environment = "demo" if mode == demo_mode else "real" if mode == real_mode else None
     if actual_environment is None or actual_environment != expected_environment:
         return None, "Selected account mode does not match the currently verified MT5 account; no order was sent. Reconnect and review the account label."
-    if actual_environment == "real" and REAL_EXECUTION_DISABLED:
-        return None, "REAL_EXECUTION_DISABLED: real-account execution is disabled during investigation; read-only verification remains available."
+    if actual_environment == "real":
+        return None, "REAL_EXECUTION_DISABLED: REAL accounts remain read-only; no order or close was sent."
     if str(getattr(account, "currency", "")).upper() != "USD":
         return None, "Manual MT5 order sizing currently requires a USD-denominated account; no order was sent."
     if not bool(getattr(account, "trade_allowed", False)):
@@ -896,9 +850,8 @@ def _mt5_daily_net():
 def _protected_entry(msg, account, info, tick, side, lots, entry, sl, tp):
     """Apply identically to preview, direct, final-send and pending entries."""
     try:
-        if str(msg.get("intent_id") or "").startswith("snp_"):
-            if not _DEMO_SNIPER.context_allowed(msg):
-                return None, "Trusted server-side news verification and backend DEMO intent authorization are required. No order sent."
+        if AUTOMATION_REPAIR_LOCK and str(msg.get("intent_id") or "").startswith("snp_"):
+            return None, "Automated entries are disabled during platform repair. No order sent."
         if not (sl > 0 and tp > 0):
             return None, "Protected entry requires broker-side stop-loss AND take-profit. No order sent."
         if QUALITY_FEE_PER_LOT is None or not math.isfinite(QUALITY_FEE_PER_LOT) or QUALITY_FEE_PER_LOT < 0:
@@ -1295,7 +1248,7 @@ def handle_order(msg):
                 return {**err("Order preview expired; review a fresh quote and confirm again. No order was sent.")}
             if msg.get("signal_context") != preview["signal_context"]:
                 return {**err("Signal context changed since preview; review again. No order sent.")}
-            request_msg = {key: msg.get(key) for key in ("symbol", "side", "volume", "sl", "tp", "environment", "lots", "strict_min_volume", "demo_daily_loss_override", "signal_context", "intent_id")}
+            request_msg = {key: msg.get(key) for key in ("symbol", "side", "volume", "sl", "tp", "environment", "lots", "strict_min_volume", "demo_daily_loss_override", "signal_context")}
             plan, problem = _mt5_order_plan(request_msg)
             if problem:
                 return {**err(problem)}
@@ -1361,10 +1314,6 @@ def handle_order(msg):
                 "type_filling": fillings_for(info)[0],
             }
             # A single send only. Ambiguous transport outcomes are not retried by this bridge.
-            if _EMERGENCY_STOP:
-                return {**err("EMERGENCY_STOP: no broker request sent."), "code": "EMERGENCY_STOP"}
-            if str(msg.get("intent_id") or "").startswith(("snp_", "snc_")) and not _DEMO_SNIPER.context_allowed(msg, close=str(msg.get("intent_id")).startswith("snc_")):
-                return {**err("Backend DEMO authorization or news expired before send."), "code": "NEWS_OR_AUTHORIZATION_EXPIRED"}
             result = mt5.order_send(request)
         except Exception:
             log.exception("MT5 order send returned an ambiguous exception")
@@ -1372,10 +1321,7 @@ def handle_order(msg):
             reply = {**err(f"{env_label} order outcome is uncertain. Inspect MT5 positions/history; no further app order will be sent until the outcome is understood. No automatic retry was made.")}
             _MT5_ORDER_REPLIES[intent_id] = reply
             return reply
-        if intent_id.startswith("snp_") and result is not None and not _sniper_ack_matches(result, request):
-            _MT5_ORDER_UNCERTAIN = True
-            reply = {**err("MT5 acknowledgement does not match submitted Sniper request; outcome unknown. Inspect history; never retry."), "code":"BROKER_ACK_MISMATCH"}
-        elif result is None:
+        if result is None:
             _MT5_ORDER_UNCERTAIN = True
             reply = {**err(f"{env_label} order outcome is uncertain (MT5 returned no result). Inspect positions/history; no further app order will be sent until the outcome is understood. No automatic retry was made.")}
         elif result.retcode in tuple(code for code in (
@@ -1386,7 +1332,7 @@ def handle_order(msg):
         elif result.retcode == getattr(mt5, "TRADE_RETCODE_DONE", -1):
             exec_px = float(getattr(result, "price", send_price) or send_price)
             log.info("%s fill: %s %s %.2f lots @ %s ticket=%s", env_label, plan["side"], plan["symbol"], plan["lots"], exec_px, result.order)
-            reply = {"type": "filled", "broker_request_id": getattr(result,"request_id",None), "quality": quality, "journal_account_key": _journal_account_key(), "sl": plan["sl"], "tp": plan["tp"], "ticket": result.order, "deal": getattr(result, "deal", None), "entry_deal_id": str(getattr(result, "deal", "") or ""), "price": exec_px,
+            reply = {"type": "filled", "quality": quality, "journal_account_key": _journal_account_key(), "sl": plan["sl"], "tp": plan["tp"], "ticket": result.order, "deal": getattr(result, "deal", None), "entry_deal_id": str(getattr(result, "deal", "") or ""), "price": exec_px,
                      "requested_price": send_price, "slippage": round(exec_px - send_price, 6),
                      "execution_ts": int(time.time()), "margin": round(float(actual_margin), 2),
                      "broker_comment": str(getattr(result, "comment", "") or ""),
@@ -1410,32 +1356,23 @@ def _mt5_position_net(pos):
     """Accrued broker net P/L; unavailable deal costs must never look like zero fees."""
     try:
         gross = float(pos.profit)
-        swap = float(pos.swap)
+        swap = float(getattr(pos, "swap", 0.0) or 0.0)
         raw_comm, raw_fee = getattr(pos, "commission", None), getattr(pos, "fee", None)
         if raw_comm is None or raw_fee is None:
             deals = mt5.history_deals_get(position=int(pos.ticket))
-            if not deals:
+            if deals is None:
                 return None
             if raw_comm is None:
-                raw_comm = sum(float(d.commission) for d in deals)
+                raw_comm = sum(float(getattr(d, "commission", 0.0) or 0.0) for d in deals)
             if raw_fee is None:
-                raw_fee = sum(float(d.fee) for d in deals)
+                raw_fee = sum(float(getattr(d, "fee", 0.0) or 0.0) for d in deals)
         commission, fee = float(raw_comm), float(raw_fee)
         if not all(math.isfinite(x) for x in (gross, swap, commission, fee)):
             return None
         return {"profit": gross, "swap": swap, "commission": commission, "fee": fee,
-                "net_profit": round(gross + swap + commission + fee, 2),
-                "net_profit_unrounded": gross + swap + commission + fee, "costs_verified": True}
+                "net_profit": round(gross + swap + commission + fee, 2), "costs_verified": True}
     except Exception:
         return None
-
-
-def _sniper_ack_matches(result, request):
-    """MT5 must echo the exact submitted request and a broker request identifier."""
-    echoed = getattr(result, "request", None)
-    request_id = getattr(result, "request_id", None)
-    return (type(request_id) is int and request_id > 0 and echoed is not None
-            and all(getattr(echoed, key, None) == value for key, value in request.items()))
 
 
 def handle_close(msg):
@@ -1469,7 +1406,7 @@ def handle_close(msg):
         pos = next((p for p in positions if int(getattr(p, "ticket", -1)) == ticket), None)
         if pos is None:
             return {**err(f"MT5 position #{ticket} is not open (already closed or settled).")}
-        if msg.get("net_target_usd") is not None and AUTOMATION_REPAIR_LOCK and not _DEMO_SNIPER.context_allowed(msg, close=True):
+        if msg.get("net_target_usd") is not None and AUTOMATION_REPAIR_LOCK:
             return {**err("Automatic net-target closures are disabled during platform repair; use a deliberate manual exit.")}
         if msg.get("net_target_usd") is not None:
             try:
@@ -1483,10 +1420,7 @@ def handle_close(msg):
             net = _mt5_position_net(pos)
             if net is None:
                 return {"type": "close_skipped", "reason": "NET_PROFIT_UNAVAILABLE", "ticket": ticket}
-            if QUALITY_FEE_PER_LOT is None or not math.isfinite(QUALITY_FEE_PER_LOT) or QUALITY_FEE_PER_LOT < 0:
-                return {"type": "close_skipped", "reason": "EXIT_FEES_UNVERIFIED", "ticket": ticket}
-            remaining_fee = max(0, QUALITY_FEE_PER_LOT * float(pos.volume) - abs(net["commission"]) - abs(net["fee"]))
-            if net["net_profit_unrounded"] - remaining_fee < target:
+            if net["net_profit"] + 1e-9 < target:
                 return {"type": "close_skipped", "reason": "NET_TARGET_NOT_REACHED", "ticket": ticket,
                         "net_profit": net["net_profit"], "target_usd": target}
         try:
@@ -1515,10 +1449,6 @@ def handle_close(msg):
                 "type_time": mt5.ORDER_TIME_GTC,
                 "type_filling": fillings_for(info)[0],
             }
-            if _EMERGENCY_STOP:
-                return {**err("EMERGENCY_STOP: no broker request sent."), "code": "EMERGENCY_STOP"}
-            if str(msg.get("intent_id") or "").startswith(("snp_", "snc_")) and not _DEMO_SNIPER.context_allowed(msg, close=str(msg.get("intent_id")).startswith("snc_")):
-                return {**err("Backend DEMO authorization or news expired before send."), "code": "NEWS_OR_AUTHORIZATION_EXPIRED"}
             result = mt5.order_send(request)
         except Exception:
             log.exception("MT5 close send returned an ambiguous exception")
@@ -1526,18 +1456,13 @@ def handle_close(msg):
             reply = {**err(f"{env_label} close outcome for #{ticket} is uncertain. Inspect MT5 positions/history; no automatic retry was made.")}
             _MT5_CLOSE_REPLIES[intent_id] = reply
             return reply
-        if intent_id.startswith("snc_") and result is not None and not _sniper_ack_matches(result, request):
-            _MT5_ORDER_UNCERTAIN = True
-            reply = {**err("MT5 acknowledgement does not match submitted Sniper close; outcome unknown. Inspect history; never retry."), "code":"BROKER_ACK_MISMATCH"}
-        elif result is None:
+        if result is None:
             _MT5_ORDER_UNCERTAIN = True
             reply = {**err(f"{env_label} close outcome for #{ticket} is uncertain (MT5 returned no result). Inspect MT5 positions/history; no automatic retry was made.")}
         elif result.retcode == getattr(mt5, "TRADE_RETCODE_DONE", -1):
             log.info("%s close: #%s %s %.2f lots @ %s", env_label, pos.ticket, pos.symbol, float(pos.volume), getattr(result, "price", close_price))
             reply = {
                 "type": "closed",
-                "journal_account_key": _journal_account_key(),
-                "broker_request_id": getattr(result,"request_id",None),
                 "ticket": int(pos.ticket),
                 "deal": getattr(result, "deal", None),
                 "order": getattr(result, "order", None),
@@ -1579,8 +1504,6 @@ def handle_positions(_msg):
         out.append(
             {
                 "ticket": p.ticket, "position_key": str(p.ticket),
-                "currency": str(mt5.account_info().currency),
-                "journal_account_key": _journal_account_key(),
                 "symbol": p.symbol,
                 "side": "BUY" if p.type == mt5.POSITION_TYPE_BUY else "SELL",
                 "volume": p.volume,
@@ -1591,7 +1514,6 @@ def handle_positions(_msg):
                 "commission": commission,
                 "fee": fee,
                 "net_profit": net["net_profit"] if net else None,
-                "net_profit_unrounded": net["net_profit_unrounded"] if net else None,
                 "costs_verified": net is not None,
                 "sl": p.sl,
                 "tp": p.tp,
@@ -1609,7 +1531,7 @@ def handle_pending_orders(_msg):
     if identity_error:
         return {**err(identity_error)}
     if not hasattr(mt5, "orders_get"):
-        return {**err("MT5 pending order enumeration is unavailable.")}
+        return {"type": "pending_orders", "list": [], "ts": int(time.time())}
     try:
         rows = mt5.orders_get()
     except Exception:
@@ -1750,8 +1672,6 @@ def handle_place_pending(msg):
                 "type_filling": fillings_for(info)[0],
             }
             pending_sent = True
-            if _EMERGENCY_STOP:
-                return {**err("EMERGENCY_STOP: no broker request sent."), "code": "EMERGENCY_STOP"}
             result = mt5.order_send(req)
         except Exception:
             if pending_sent:
@@ -1810,8 +1730,6 @@ def handle_cancel_pending(msg):
             "action": getattr(mt5, "TRADE_ACTION_REMOVE", 8),
             "order": ticket,
         }
-        if _EMERGENCY_STOP:
-            return {**err("EMERGENCY_STOP: no broker request sent."), "code": "EMERGENCY_STOP"}
         result = mt5.order_send(req)
         ok_codes = tuple(c for c in (getattr(mt5, "TRADE_RETCODE_DONE", 10009), getattr(mt5, "TRADE_RETCODE_PLACED", 10008)) if c is not None)
         if result is not None and getattr(result, "retcode", None) in ok_codes:
@@ -2033,20 +1951,7 @@ def handle_history(msg):
             "source": "local MT5 terminal", "ts": int(time.time())}
 
 
-def _sniper_news(symbol, binding):
-    nonce = secrets.token_urlsafe(24)
-    status, _ct, data = _proxy_api("POST", "/api/sniper/news", json.dumps({"symbol": symbol, "binding": binding, "nonce": nonce}).encode(), "application/json")
-    try:
-        reply = json.loads(data)
-    except (ValueError, TypeError):
-        raise NewsBlocked("NEWS_SERVICE_UNAVAILABLE")
-    return verify_attestation(reply, key=os.environ.get("AURUM_NEWS_SIGNING_KEY", ""), symbol=symbol, binding=binding, nonce=nonce, now=time.time())
-
-
-_DEMO_SNIPER = DemoSniper(globals(), _sniper_news, watcher=True)
-
-HANDLERS = {**{("sniper_"+stage): _DEMO_SNIPER.run for stage in ("arm", "disarm", "scan", "preview", "execute", "monitor", "target", "history")},
-    "emergency_stop": handle_emergency_stop,
+HANDLERS = {
     "login": handle_login,
     "diagnostics": handle_diagnostics,
     "preview_order": handle_order_preview,
@@ -2082,8 +1987,6 @@ async def handler(ws, path=None):
         except TypeError:
             await ws.close()
         return
-    sniper_session = secrets.token_hex(24)
-    _DEMO_SNIPER.open_session(sniper_session)
     authed = False  # per-connection: trading commands need a login FIRST
     login_fails = 0
     try:
@@ -2093,7 +1996,6 @@ async def handler(ws, path=None):
             except (ValueError, TypeError):
                 await ws.send(json.dumps({**err("invalid JSON")}))
                 continue
-            msg["_session"] = sniper_session
             mid = msg.get("id")
             kind = msg.get("type")
             if kind == "ping":  # health check from the web app
@@ -2106,7 +2008,6 @@ async def handler(ws, path=None):
                     await ws.send(json.dumps({**err("bridge token rejected - copy the local secret from bridge_token.txt into the Bridge token field on your device"), "id": mid}))
                 continue
             if kind == "login":
-                _DEMO_SNIPER.revoke()
                 authed = False
             if kind in ("login", "diagnostics") and not _token_ok(msg, is_remote):
                 reply = {**err("bridge token rejected - use the same local secret from bridge_token.txt (or the AURUM_BRIDGE_TOKEN environment setting) in the Bridge token field")}
@@ -2119,12 +2020,6 @@ async def handler(ws, path=None):
                 if fn is None:
                     reply = {**err(f"unknown request type: {kind!r}")}
                 else:
-                    if kind.startswith("sniper_"):
-                        async def run_sniper_async(command=dict(msg), handler_fn=fn, command_id=mid):
-                            answer=await asyncio.to_thread(handler_fn, command)
-                            await ws.send(json.dumps({**answer,"id":command_id}))
-                        asyncio.create_task(run_sniper_async())
-                        continue
                     try:
                         reply = fn(msg)
                         if kind == "login":
@@ -2149,7 +2044,6 @@ async def handler(ws, path=None):
     except websockets.exceptions.ConnectionClosed:
         pass
     finally:
-        _DEMO_SNIPER.close_session(sniper_session)
         log.info("client disconnected")
 
 
@@ -2669,10 +2563,6 @@ def _http_bridge_command(body, peer, sid=""):
     if kind in _NEED_AUTH and not st.get("authed"):
         return {"id": mid, "type": "error", "code": "auth_required",
                 "message": "login required first - send type=login before " + str(kind)}
-    if isinstance(kind, str) and kind.startswith("sniper_"):
-        return {"type":"sniper_result", "ok":False, "id":mid, "request_id":secrets.token_hex(16),
-                "stage":kind.removeprefix("sniper_"), "status":"REJECTED", "code":"PERSISTENT_AUTHENTICATED_SOCKET_REQUIRED",
-                "detail":"DEMO Sniper requires the persistent local WebSocket so disconnect revokes authorization. HTTP fallback is read-only for Sniper."}
     fn = HANDLERS.get(kind)
     if fn is None:
         reply = {**err("unknown request type: %r" % (kind,))}
@@ -2783,9 +2673,6 @@ def _start_http_app(port=8788):
             self.send_header("Connection", "Upgrade")
             self.send_header("Sec-WebSocket-Accept", accept)
             self.end_headers()
-            self._sniper_session = secrets.token_hex(24)
-            _DEMO_SNIPER.open_session(self._sniper_session)
-            self._ws_write_lock = threading.Lock()
             self._authed = False  # per-connection: trading commands need a login FIRST
             log.info("trading socket connected (8788, same port as the app)")
             try:
@@ -2795,7 +2682,6 @@ def _start_http_app(port=8788):
             except Exception as e:
                 log.warning("ws 8788 ended: %s", e)
             finally:
-                _DEMO_SNIPER.close_session(self._sniper_session)
                 log.info("trading socket closed")
         def _recv_exact(self, n):
             buf = b""
@@ -2806,9 +2692,8 @@ def _start_http_app(port=8788):
                 buf += chunk
             return buf
         def _ws_send(self, obj):
-            with self._ws_write_lock:
-                self.wfile.write(self._ws_frame(json.dumps(obj).encode("utf-8")))
-                self.wfile.flush()
+            self.wfile.write(self._ws_frame(json.dumps(obj).encode("utf-8")))
+            self.wfile.flush()
         def _ws_frame(self, data):
             import struct
             h = b"\x81"
@@ -2830,24 +2715,20 @@ def _start_http_app(port=8788):
                     ln = struct.unpack(">H", self._recv_exact(2))[0]
                 elif ln == 127:
                     ln = struct.unpack(">Q", self._recv_exact(8))[0]
-                if ln > 524288:
-                    raise ConnectionError("websocket frame too large")
                 mask = self._recv_exact(4) if masked else b""
                 payload = self._recv_exact(ln) if ln else b""
                 if mask and payload:
                     payload = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
                 if op == 0x8:  # close
                     try:
-                        with self._ws_write_lock:
-                            self.wfile.write(b"\x88\x00")
-                            self.wfile.flush()
+                        self.wfile.write(b"\x88\x00")
+                        self.wfile.flush()
                     except Exception:
                         pass
                     return
                 if op == 0x9:  # ping -> pong
-                    with self._ws_write_lock:
-                        self.wfile.write(b"\x8A" + bytes([len(payload)]) + payload)
-                        self.wfile.flush()
+                    self.wfile.write(b"\x8A" + bytes([len(payload)]) + payload)
+                    self.wfile.flush()
                     continue
                 if op != 0x1:
                     continue
@@ -2867,9 +2748,7 @@ def _start_http_app(port=8788):
                     else:
                         self._ws_send({**err("bridge token rejected - copy the local secret from bridge_token.txt into the Bridge token field on your device"), "id": mid})
                     continue
-                msg["_session"] = self._sniper_session
                 if kind == "login":
-                    _DEMO_SNIPER.revoke()
                     self._authed = False
                 if kind in ("login", "diagnostics") and not _token_ok(msg, not _ip_is_local((getattr(self, "client_address", ("",)) or ("",))[0])):
                     self._login_fails = getattr(self, "_login_fails", 0) + 1
@@ -2884,13 +2763,6 @@ def _start_http_app(port=8788):
                     log.warning("unauthenticated %s rejected on 8788 (drive-by protection)", kind)
                     continue
                 fn = HANDLERS.get(kind)
-                if fn and kind.startswith("sniper_"):
-                    def run_sniper(command=dict(msg), handler_fn=fn, command_id=mid):
-                        answer=handler_fn(command)
-                        answer["id"]=command_id
-                        self._ws_send(answer)
-                    threading.Thread(target=run_sniper, daemon=True).start()
-                    continue
                 if fn is None:
                     reply = {**err("unknown request type: %r" % (kind,))}
                 else:

@@ -1,4 +1,3 @@
-import {createTrustedNews} from './lib/trustednews.js';
 import { budgetedAiCall } from './lib/aibudget.js';
 import { localSecurity, localSecurityConfig } from './lib/localsecurity.js';
 /* ================================================================
@@ -43,7 +42,7 @@ import { runSetupsBacktest } from './lib/setupsBacktest.js';
 import { detectPatterns, studyPatterns, PATTERN_KEYS, PATTERN_META, confirmedClosedCandles } from './lib/patterns.js';
 import { rateLimit, dedupeBody, parseGranularity, parseIntInRange, GRANULARITIES } from './lib/limits.js';
 import { resolveSymbolInput, INSTRUMENT_MAP } from './lib/symbols.js';
-import { derivContractStatus } from './lib/tradederiv.js';
+import { derivAuthorize, derivBuy, derivSell, derivContractStatus } from './lib/tradederiv.js';
 import { createPatModule } from './lib/derivpat.js';
 import { todayKey } from './lib/store.js';
 
@@ -114,7 +113,7 @@ function resumedAnswer(symbol, source, latestCandleTime, closed) {
   };
 }
 
-export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {} }) {
+export function createApp({ store, config, feed, derivConn = null, patDeps = {} }) {
   const app = express();
   const analysisCache = new Map();
   app.set('trust proxy', false); /* behind the Railway LB: req.ip = real client so per-IP rate limits key correctly */
@@ -139,14 +138,6 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
 
   app.use(localSecurity(config));
   app.use(express.json({ limit: '512kb' }));
-
-  const trustedNews=createTrustedNews(newsDeps);
-  app.post('/api/sniper/news',async(req,res)=>{
-    res.set('Cache-Control','no-store');
-    if(isTradingKilled())return res.status(503).json({ok:false,code:'EMERGENCY_STOP'});
-    try{const proof=await trustedNews.attest(req.body);if(isTradingKilled())return res.status(503).json({ok:false,code:'EMERGENCY_STOP'});res.json(proof);}
-    catch(e){res.status(503).json({ok:false,code:e.code?.startsWith('NEWS_')||e.code==='HIGH_IMPACT_NEWS'?e.code:'NEWS_SERVICE_UNAVAILABLE'});}
-  });
 
   const userOf = (req) => req.operatorId || 'local';
   const aiKeysOf = (req) => ({
@@ -824,10 +815,10 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     }
     try {
       derivLog('session_attempt', { app_id: maskSecret(appId), pat: maskSecret(pat) });
-      const sess = await patApi.createSession(pat, appId, req.body?.accountId);
+      const sess = await patApi.createSession(pat, appId);
       const u = patUser(req);
       derivLog('session_ok', { app_id: maskSecret(appId), accounts: sess.accounts.length, primary: String(sess.primary.account_id).slice(0, 3) + '…' });
-      res.json({ ok: true, sid: sess.sid, verifiedAt:sess.verifiedAt, expiresAt:sess.expiresAt, accounts: sess.accounts, primary: sess.primary, environment: sess.environment, limits: derivLimits(), user: u });
+      res.json({ ok: true, sid: sess.sid, accounts: sess.accounts, primary: sess.primary, environment: sess.environment, limits: derivLimits(), user: u });
     } catch (e) {
       derivLog('session_fail', { app_id: maskSecret(appId), code: e.code || 'unknown' });
       res.status(e.code === 'bad_pat' ? 401 : 502).json({ error: 'pat_session_failed', detail: e.code==='bad_pat'?'Deriv rejected authentication: Invalid token or missing authorization. Verify the token and scopes locally.':'Broker/provider request failed; details suppressed.' });
@@ -846,7 +837,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     const out = { ts: new Date().toISOString(), pat: maskSecret(pat), app_id: maskSecret(appId), checks: {} };
     /* 1) REST accounts probe (same request the connect flow makes) */
     try {
-      const sess = await patApi.createSession(pat, appId, req.body?.accountId);
+      const sess = await patApi.createSession(pat, appId);
       out.checks.rest_accounts = { ok: true, accounts: sess.accounts.map((a) => ({ account_id: String(a.account_id).slice(0, 3) + '…', account_type: a.account_type, balance: a.balance, currency: a.currency, status: a.status })) };
       patApi.drop(sess.sid); /* probe session discarded immediately */
     } catch (e) {
@@ -989,17 +980,14 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     }
   });
 
-  app.post('/api/deriv/pat/disconnect',connectRL,(req,res)=>{patApi.drop(String(req.body?.sid||''));res.set('Cache-Control','no-store').json({ok:true,authentication:'disconnected'});});
-
   /* fresh balances for the account switcher (PAT held server-side; browser has only the sid) */
   app.post('/api/deriv/pat/refresh', connectRL, async (req, res) => {
     const sid = String((req.body || {}).sid || '');
     if (!patApi.has(sid)) return res.status(401).json({ error: 'no_session', detail: 'Reconnect your Deriv PAT session.' });
     try {
-      res.set('Cache-Control','no-store').json({ ok: true, ...await patApi.verify(sid) });
+      res.json({ ok: true, accounts: await patApi.listAccounts(sid) });
     } catch (e) {
-      const auth=['bad_pat','no_session','insufficient_scope','account_mismatch'].includes(e.code);
-      res.status(auth?401:502).json({error:auth?e.code:'pat_refresh_failed',detail:auth?'Deriv verification rejected; reconnect explicitly. No request was replayed.':'Deriv verification unavailable. Last account evidence is not current.'});
+      res.status(502).json({ error: 'pat_refresh_failed', detail: 'Broker/provider request failed; details suppressed.' });
     }
   });
 

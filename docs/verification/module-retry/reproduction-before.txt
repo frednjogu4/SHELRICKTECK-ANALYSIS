@@ -1,9 +1,0 @@
-brokerStatus:  MT5 authenticated · DEMO · ••••1234 · permissions assessed independently
-connectButton: Connect bridge
-validDetailHasLevels: true
-agedDetailStillHasLevels: true
-setupsBeforeDisconnect: true
-setupsAfterDisconnect: true
-errors: []
-invalidProtocolAccepted: Trading socket true
-invalidProtocolAccepted: Bridge token true

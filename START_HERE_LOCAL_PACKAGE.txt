@@ -1,116 +1,19 @@
-PROTECTED DEMO SNIPER EXECUTION — OWNER ACCEPTANCE STILL OUTSTANDING
-=================================================================
-This package implements actual protected DEMO entries and owned-ticket DEMO
-net-target closes, not just UI arming. REAL execution and REAL automatic closes
-remain permanently disabled. Hosted Cloudflare cannot control Windows MT5.
+FREDRICK AURUM PC-LOCAL PACKAGE — START HERE
 
-No genuine Windows/provider/broker acceptance was possible in the sandbox.
-Mocks are not live proof. A missing setup, private key, permission, news, quote,
-cost or risk check BLOCKS execution; do not bypass it to make a test pass.
+This is the COMPLETE local package, not the small patch ZIP.
 
-NORMAL READ-ONLY AUTH TROUBLESHOOTING: bridge\START_MT5_AUTH_TEST.bat.
-Do not change terminal permissions just to troubleshoot authentication.
+1. Extract the full ZIP to a normal folder, such as Downloads\FREDRICK_AURUM_LOCAL_READY. Do not run anything from inside the ZIP preview.
+2. Open the extracted FREDRICK_AURUM_LOCAL_READY folder. Confirm you see START_ALL_LOCAL.bat, package.json, server\server.js, and bridge\requirements.txt together.
+3. Double-click START_ALL_LOCAL.bat once. It starts Exness MT5 only if no MT5 terminal is already running (an open terminal is never closed or restarted), then installs/checks local requirements and starts the API and bridge. When MT5 is already open, the launcher saves that running terminal's executable path; if several are open, choose the Exness terminal from the console prompt. The bridge then targets that selected installation instead of silently using Windows' default MT5. It opens the local app automatically after the bridge answers on its trading port; keep the bridge window open.
+4. After MT5 has started (or an existing terminal is left untouched) and the bridge responds, the launcher opens a fresh Chrome tab at http://127.0.0.1:8788/app. It does not close/restart Chrome. On this PC, the local bridge token is filled into the current tab automatically; you only need to enter your Exness account/password (and server if it is not already known) and your Deriv PAT/App ID details. The token and credentials stay local/session-only. If no Chrome tab opens, visit that URL manually.
+5. For Sniper alerts: the list starts with selected markets only. Click Add markets to search/select more; click Hide unselected when done.
 
-OPTIONAL DEMO SETUP: after backing up the installation and stopping old local
-API AND bridge processes, Windows PowerShell:
-  powershell -NoProfile -File scripts\start-demo-sniper.ps1 -Configure
-Creates missing provider/signing secrets with current-user Windows DPAPI;
-never overwrites existing private configuration. Prompts privately for the
-entitled Trading Economics key and verified round-trip USD fees per lot.
-It does NOT authorize a trade. Never share credentials, tokens or account IDs.
+MT5 connection error
+- An account name in the MT5 title bar does not prove that the terminal is online. In MT5, use File > Login to Trade Account with the account's exact Exness MT5 server, then wait for connection bars/speed at the bottom-right and updating Market Watch prices before pressing Connect in the app.
+- If the bridge still reports Authorization failed, rerun START_ALL_LOCAL.bat from this package. It now records the running terminal path and prompts you to select the Exness installation when multiple MT5 windows are open. Do not run MT5 as administrator; do not share your MT5 password or bridge token.
 
-Use http://127.0.0.1:8788/app (or localhost:8788/app). Compare /build.json with
-the package source/build and refresh the page. Explicitly authenticate the
-correct DEMO account/server, verify permissions and refresh broker evidence.
-Start Sniper scanning -> Review setup / preview -> Arm DEMO Sniper ->
-Execute approved demo entry -> separate per-entry confirmation -> inspect
-matching broker acknowledgement and account-filtered execution history.
-
-A per-ticket DEMO net target ($2/$3/$4/$5/$10/custom) requires its OWN explicit
-authorization and an acknowledged, owned position. Unknown costs never mean
-zero fees. Keep local app/socket/bridge/API running. Disarm, disconnect or STOP
-revokes automation; broker SL/TP stays intact. Final fills/net may differ from
-the trigger. Verify final broker deals, not trigger profit, as realized P/L.
-
-Unknown outcomes are NOT retried. Preserve bridge/sniper_execution_journal.jsonl
-and all local credentials/config/server data. Do not delete journal to retry.
-The updater still fetches MAIN, not this unmerged PR78. No merge/deploy occurs.
-
-Full implementation, limitations and genuine opt-in DEMO test instructions:
-  docs/DEMO_SNIPER_IMPLEMENTATION.md
-Genuine test file: tests/test_owner_mt5_demo_integration.py
-
-HISTORICAL RELEASE NOTES BELOW — SUPERSEDED WHERE CONFLICTING
-=================================================================
-
-SNIPER SESSION MODES — BUILD b36b30cd3abf6 (source d3163945222e)
-================================================================
-DEMO-only session arming is available after fresh local MT5 verification and
-explicit confirmation for this tab. It is NOT armed by installation or reload.
-REAL automation and app-side REAL orders remain blocked. Review a selected
-REAL setup manually; acknowledgement sends NO order. Confirm any actual REAL
-order separately in MT5. Automatic closes remain hard OFF on all accounts.
-
-IMPORTANT: trusted server-side news verification is unavailable. Even an
-armed DEMO session remains WAIT / BLOCKED and cannot send automated entries.
-No news/risk gates or terminal permissions were changed or bypassed.
-Auth-test mode intentionally cannot arm. Do not change permissions/launch mode
-just to troubleshoot authentication. Preserve existing private config/data.
-See docs/SNIPER_SESSION_MODES.md in the repository for exact capabilities.
-
-HISTORICAL INSTALLATION / RELEASE NOTES BELOW
-(superseded by this session-mode configuration where conflicting)
-================================================================
-
-BROKER AUTHENTICATION INVESTIGATION UPDATE
-REAL account execution, automatic Sniper entries and automatic closes OFF.
-Use read-only verification / auth-test startup only. Backend PAT expiry/revocation
-now requires explicit reconnect; browser credential persistence is removed.
-A backend emergency stop cannot be cleared by a frontend toggle.
-
-SHELRICKTECH — RETRY: SNIPER ENTRY / BROKER HUB READ-ONLY REPAIR
-Build bc7525113aefa; source commit a81cafdfe04b. Verify the full source SHA in
-/build.json and the visible module stamp.
-
-SAFETY: automatic Sniper entries, session arming and automatic position
-management are disabled in this release. Readiness never logs in, changes MT5
-permissions, or sends, closes, cancels, queues or retries an order. Manual order
-features elsewhere retain existing explicit guards; this update is not trading
-authorization. Trusted-news and protected risk checks are not bypassed.
-
-INSTALL / VERIFY
-1. Back up the existing installation. Download and Extract All, not ZIP preview.
-2. Preserve bridge_token.txt, terminal_path.txt, local environment/configuration,
-   server/data and account files. Do not copy someone else's secrets.
-3. Inspect open positions in MT5. Disconnect clients and stop old bridge/API
-   processes before starting this package. Never run competing bridges.
-4. For verification use bridge\START_MT5_AUTH_TEST.bat; keep its window open.
-   Do not change terminal permissions merely for connection troubleshooting.
-5. Type http://127.0.0.1:8788/build.json directly into a NEW browser tab. Clicking
-   from another website may be rejected as untrusted_host_or_origin; this is
-   origin protection, not an MT5 password failure. Do not weaken that protection.
-6. Type http://127.0.0.1:8788/app, Ctrl+F5, compare the visible page/served build
-   and source commit. A loaded page alone does not prove broker authentication.
-7. In Broker Hub / Sniper Entry, Test connection only does not submit broker
-   credentials. Refresh broker evidence and Refresh MT5 permissions are read-only.
-   Authentication is explicit and local. Do not share passwords, bridge tokens,
-   account IDs or unreviewed logs. Browser password-manager use is optional.
-8. Sniper Alerts offers symbol selection, search, timeframe FILTER, refresh,
-   detail and read-only monitoring. The timeframe filter never fabricates or
-   relabels unavailable analysis. Missing/stale/future/unconfirmed evidence hides
-   current levels and shows UNKNOWN / WAIT / BLOCKED.
-9. Check entry readiness lists independent broker, terminal/API/account flags,
-   snapshot/exposure, quote/spec/spread/size, margin/risk and trusted-news states.
-   Missing order-specific margin or monetary-risk calculations stay UNKNOWN;
-   no account metrics or calendar rows are substituted for those calculations.
-
-LIMITS / DISTRIBUTION
-- The owner Windows PC, terminal connection and account permissions are NOT TESTED
-  by this update. Connection refusal requires the first redacted startup failure.
-- Source, dist, bridge/app.html, PWA and both ZIPs must be the matching build.
-- The updater fetches MAIN, not unmerged PR78 files. Use this full ZIP for this
-  working-branch version. This package does not merge or deploy anything.
-- Cloudflare staging is independently read-only. Never send Exness credentials
-  or local bridge commands to that Worker. Hosted Deriv uses public/read scopes
-  only; account/trading endpoints are disabled there.
-- MSN remains an external context-only link, never an execution authority.
+Privacy and safety
+- The Exness bridge and API run on this PC/private LAN only. Do not port-forward them or expose them to the public internet.
+- No bridge token, MT5 password, environment file, node_modules, or prior server/data store is included. The setup creates the bridge token locally; never send it in chat.
+- Sniper remains analysis-only. Manual Exness orders are enabled on the verified REAL or DEMO account, each behind a fresh local preview and explicit confirmation; app-side closes stay disabled.
+- If setup fails, share a reviewed/redacted log from logs\local-startup-*.log or logs\local-api.log. Redact account identifiers and never share passwords or bridge_token.txt.

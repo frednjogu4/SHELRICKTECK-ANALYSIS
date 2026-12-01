@@ -6,7 +6,7 @@ import { createSniperRuntime, evaluatePositionProfitTarget, normalizeSniperConfi
 const main=readFileSync(new URL('../../src/main.js',import.meta.url),'utf8');
 const watcher=main.slice(main.indexOf('async function runDynamicProfitTargetWatcher()'),main.indexOf('\nfunction initSniperAndProfitTargetEngine()'));
 function fixture(){
-  const position={currency:'USD',ticket:101,symbol:'XAUUSD',side:'BUY',volume:0.01,price:100,profit:3.5,commission:-0.3,swap:-0.1,fee:0,net_profit:3.1,costs_verified:true};
+  const position={ticket:101,symbol:'XAUUSD',side:'BUY',volume:0.01,price:100,profit:3.5,commission:-0.3,swap:-0.1,fee:0,net_profit:3.1,costs_verified:true};
   const calls=[],audits=[];
   const ident={broker:'mt5',authKey:'mt5:123:demo',connected:true,environment:'demo'};
   const ctx={AUTOMATION_REPAIR_LOCK:false,profitTargetWatcherBusy:false,profitTargetCloseAttempts:new Set(),mt5ClosingTickets:new Set(),

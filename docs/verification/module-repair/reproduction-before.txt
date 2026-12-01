@@ -1,7 +1,0 @@
-navigation automation view-automation
-navigation sniper view-sniper
-beforeDisconnect Connected to EXNESS MT5 (DEMO). Arm Sniper Execution requests session authorization, not entry approval. Trusted news is unavailable; entries will WAIT.
-afterDisconnect Connected to EXNESS MT5 (DEMO). Arm Sniper Execution requests session authorization, not entry approval. Trusted news is unavailable; entries will WAIT.
-staleDetail EUR/USD BUY Notify on entry & exitENTRY REFERENCE1.10000STOP LOSS1.09000TP11.12000TP2 / EXIT—Price: — · Confidence: — · Source: Exness MT5 local candles · 5m. Analysis only — no order sent.This BUY reading is no longer the newest for this market: refresh to see the latest.Measured in a replay on EUR/USD (Mar – Sep 2026): 39.9% of 13,990 signals of this rule reached target 1 before the stop; 40% is needed to break even, before the spread. Not a forecast.
-readinessInvalidated Per-order readiness: NOT CHECKED. Session arming is separate; auto-close stays OFF. Use Check entry readiness to see blockers; use read-only monitoring for signals without orders.
-errors []

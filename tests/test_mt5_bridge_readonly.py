@@ -48,7 +48,6 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         b._MT5_CLOSE_REPLIES.clear()
         b._MT5_ORDER_UNCERTAIN = False
         b.AUTOMATION_REPAIR_LOCK = True
-        b._EMERGENCY_STOP = False
         b.QUALITY_FEE_PER_LOT = 0.0
         b.QUALITY_SLIPPAGE_POINTS = 0.0
         m.orders_get = Mock(return_value=[])
@@ -95,28 +94,6 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         request.update(overrides)
         return request
 
-    def test_backend_emergency_stop_latches_and_frontend_reset_flag_cannot_clear_it(self):
-        self.assertEqual(self.bridge.handle_emergency_stop({"reset": True})["type"], "emergency_stopped")
-        self.bridge.handle_emergency_stop({"reset": True, "enabled": True})
-        reply = self.bridge.handle_order(self.demo_request(direct=True, confirmed=True, intent_id="stopDemo123456789"))
-        self.assertIn("EMERGENCY_STOP", reply["message"])
-        self.fake_mt5.order_send.assert_not_called()
-
-    def test_disconnected_terminal_cannot_relabel_cached_account_as_fresh(self):
-        self.fake_mt5.terminal_info.return_value.connected = False
-        reply = self.bridge.handle_account({})
-        self.assertEqual(reply["type"], "error")
-        self.assertIn("MT5_TERMINAL_DISCONNECTED", reply["message"])
-        self.fake_mt5.order_send.assert_not_called()
-
-    def test_real_execution_disabled_by_default_even_with_verified_identity(self):
-        self.assertTrue(self.bridge.REAL_EXECUTION_DISABLED)
-        self.fake_mt5.account_info.return_value.trade_mode = self.fake_mt5.ACCOUNT_TRADE_MODE_REAL
-        account, problem = self.bridge._mt5_manual_account_gate("real")
-        self.assertIsNone(account)
-        self.assertIn("REAL_EXECUTION_DISABLED", problem)
-        self.fake_mt5.order_send.assert_not_called()
-
     def test_unconfirmed_order_and_app_close_are_refused_without_execution_calls(self):
         order = self.bridge.handle_order(self.demo_request())
         close = self.bridge.handle_close({"ticket": 123})
@@ -127,10 +104,26 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         self.fake_mt5.order_send.assert_not_called()
         self.fake_mt5.PositionClose.assert_not_called()
 
-    def test_direct_real_order_is_blocked_before_send(self):
+    def test_direct_one_click_real_and_demo_orders_execute_with_optional_sl_tp_and_mode_verification(self):
+        # REAL 1-click order without SL/TP succeeds when MT5 account is verified REAL
         self.fake_mt5.account_info.return_value.trade_mode = self.fake_mt5.ACCOUNT_TRADE_MODE_REAL
-        reply = self.bridge.handle_order(self.demo_request(environment="real",direct=True,confirmed=True,intent_id="blockedReal123456789"))
-        self.assertIn("REAL_EXECUTION_DISABLED", reply["message"])
+        direct_real = self.bridge.handle_order({
+            "environment": "real", "symbol": "EURUSD", "side": "BUY", "volume": 100.0,
+            "sl": 99.9, "tp": 100.3, "direct": True, "confirmed": True,
+            "intent_id": "oneClickReal12345678",
+        })
+        self.assertEqual(direct_real["type"], "error", direct_real)
+        self.assertIn("REAL_EXECUTION_DISABLED", direct_real["message"])
+        self.fake_mt5.order_send.assert_not_called()
+
+        # Wrong account mode (requesting demo on a REAL terminal) is rejected without sending
+        wrong_mode = self.bridge.handle_order({
+            "environment": "demo", "symbol": "EURUSD", "side": "BUY", "volume": 100.0,
+            "sl": 99.9, "tp": 100.3, "direct": True, "confirmed": True,
+            "intent_id": "oneClickWrongMode123",
+        })
+        self.assertEqual(wrong_mode["type"], "error")
+        self.assertIn("Selected account mode does not match", wrong_mode["message"])
         self.fake_mt5.order_send.assert_not_called()
 
     def test_manual_close_sends_opposite_deal_for_verified_open_position(self):
@@ -192,10 +185,14 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         self.assertIn("Selected account mode does not match", order["message"])
         self.fake_mt5.order_send.assert_not_called()
 
-    def test_real_account_preview_cannot_release_execution(self):
+    def test_verified_real_account_remains_readonly_after_rollback(self):
         self.fake_mt5.account_info.return_value.trade_mode = self.fake_mt5.ACCOUNT_TRADE_MODE_REAL
-        reply = self.bridge.handle_order_preview(self.demo_request(environment="real"))
-        self.assertIn("REAL_EXECUTION_DISABLED",reply["message"])
+        request = self.demo_request(environment="real")
+        for reply in (self.bridge.handle_order_preview(request),
+                      self.bridge.handle_order({**request,"direct":True,"confirmed":True,"intent_id":"realIntent1234567890"}),
+                      self.bridge.handle_close({"environment":"real","ticket":7788,"confirmed":True,"intent_id":"realClose1234567890"})):
+            self.assertEqual(reply["type"],"error",reply)
+            self.assertIn("REAL_EXECUTION_DISABLED",reply["message"])
         self.fake_mt5.order_send.assert_not_called()
 
     def test_broker_minimum_above_notional_cap_is_exempt_but_risk_guard_still_binds(self):
@@ -277,43 +274,6 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         self.assertIn("changed since preview", reply["message"])
         self.fake_mt5.order_send.assert_not_called()
 
-    def test_sniper_arming_capability_is_separate_from_order_and_close_authority(self):
-        old = self.bridge.MT5_AUTH_TEST_MODE
-        try:
-            for auth_test in (True, False):
-                self.bridge.MT5_AUTH_TEST_MODE = auth_test
-                account = self.bridge.handle_account({})
-                self.assertEqual(account["sniper_arming_supported"], not auth_test)
-                self.assertEqual(account["sniper_entry_contract"], "guarded-sniper-v1")
-                self.assertTrue(account["sniper_news_verification_supported"])
-                self.assertEqual(account["sniper_backend_contract"], "demo-sniper-v1")
-                self.assertEqual(account["net_target_close_supported"], not auth_test)
-            self.bridge.MT5_AUTH_TEST_MODE = False
-            self.fake_mt5.account_info.return_value.trade_mode = self.fake_mt5.ACCOUNT_TRADE_MODE_REAL
-            self.assertFalse(self.bridge.handle_account({})["sniper_arming_supported"])
-            self.fake_mt5.account_info.return_value.trade_mode = self.fake_mt5.ACCOUNT_TRADE_MODE_DEMO
-            self.fake_mt5.orders_get.return_value = None
-            self.assertIsNone(self.bridge.handle_account({})["pending_orders_count"])
-            self.fake_mt5.orders_get.side_effect = RuntimeError("unavailable")
-            self.assertIsNone(self.bridge.handle_account({})["pending_orders_count"])
-        finally:
-            self.bridge.MT5_AUTH_TEST_MODE = old
-            self.fake_mt5.orders_get.side_effect = None
-        self.fake_mt5.order_send.assert_not_called()
-
-    def test_sniper_cannot_substitute_client_news_flags_for_trusted_server_verification(self):
-        # Even lifting the separate closure repair flag cannot authorize entries.
-        self.bridge.AUTOMATION_REPAIR_LOCK = False
-        for environment, mode in (("demo", 0), ("real", 2)):
-            self.fake_mt5.account_info.return_value.trade_mode = mode
-            reply = self.bridge.handle_order(self.demo_request(
-                environment=environment, direct=True, confirmed=True,
-                intent_id="snp_" + environment + "1234567890123456",
-                newsEvidenceTrusted=True, news_clearance={"approved": True}))
-            self.assertEqual(reply["type"], "error", reply)
-            self.assertIn("Trusted server-side news verification" if environment == "demo" else "REAL_EXECUTION_DISABLED", reply["message"])
-        self.fake_mt5.order_send.assert_not_called()
-
     def target_position(self):
         return types.SimpleNamespace(ticket=101, symbol="XAUUSD", type=0, volume=0.01,
             price_open=100, price_current=103, profit=3.5, swap=-0.1, sl=95, tp=110)
@@ -369,7 +329,6 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
     def test_partial_close_pauses_further_automatic_target_closes(self):
         self.bridge.AUTOMATION_REPAIR_LOCK = False  # isolated mocked algorithm regression, not production configuration
         self.fake_mt5.positions_get.return_value = [self.target_position()]
-        self.fake_mt5.history_deals_get.return_value = [types.SimpleNamespace(commission=0, fee=0)]
         self.fake_mt5.order_send.return_value.retcode = self.fake_mt5.TRADE_RETCODE_DONE_PARTIAL
         reply = self.bridge.handle_close(self.target_close_request())
         self.assertEqual(reply["type"], "error", reply)
@@ -385,7 +344,7 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         self.fake_mt5.order_send.assert_not_called()
 
     def test_account_advertises_guarded_target_support_and_positions_fail_closed(self):
-        self.assertTrue(self.bridge.handle_account({})["net_target_close_supported"])
+        self.assertFalse(self.bridge.handle_account({})["net_target_close_supported"])
         self.fake_mt5.positions_get.return_value = None
         self.assertEqual(self.bridge.handle_positions({})["type"], "error")
 

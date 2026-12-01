@@ -8,7 +8,8 @@ import { localDecision } from '../lib/localdecision.js';
  * official buy_request.schema.json requires the proposal id to match
  * ^[\w-]{32,128}$ (or "1"). If the new-API proposal returns an irregular
  * id, the buy must use the documented parameters form
- * { buy: 1, price, parameters: {…} } — without retrying a rejected id-form buy. Ground truth (id shape) is audit-logged.
+ * { buy: 1, price, parameters: {…} } — and fall back to it when an
+ * id-form buy is rejected. Ground truth (id shape) is audit-logged.
  * ================================================================ */
 
 let otpCalls = 0;
@@ -18,7 +19,7 @@ const fakeFetch = async (url, opts = {}) => {
       { account_id: 'VRW321', account_type: 'demo', currency: 'USD', balance: 10000, status: 'active' }
     ], meta: { count: 1 } }) };
   }
-  if (String(url).includes('/otp')) { otpCalls++; return { ok: true, status: 200, json: async () => ({ websocket_url: 'wss://api.derivws.com/trading/v1/options/ws/demo?otp=T' + otpCalls }) }; }
+  if (String(url).includes('/otp')) { otpCalls++; return { ok: true, status: 200, json: async () => ({ websocket_url: 'wss://mock.deriv/ws/demo?otp=T' + otpCalls }) }; }
   return { ok: false, status: 404, json: async () => ({ message: 'unexpected' }) };
 };
 
@@ -35,24 +36,24 @@ class BuySpecWS {
     const m = JSON.parse(data);
     setTimeout(() => {
       if (m.contracts_for) {
-        this.handlers.message?.({ toString: () => JSON.stringify({ req_id:m.req_id, msg_type: 'contracts_for', contracts_for: { available: [] } }) });
+        this.handlers.message?.({ toString: () => JSON.stringify({ msg_type: 'contracts_for', contracts_for: { available: [] } }) });
       } else if (m.proposal === 1) {
         const ok = m.duration === 15 && m.duration_unit === 'm';
-        if (!ok) this.handlers.message?.({ toString: () => JSON.stringify({ req_id:m.req_id, error: { code: 'TradingDurationNotAllowed', message: 'Trading is not offered for this duration.' }, echo_req: m }) });
+        if (!ok) this.handlers.message?.({ toString: () => JSON.stringify({ error: { code: 'TradingDurationNotAllowed', message: 'Trading is not offered for this duration.' }, echo_req: m }) });
         else {
           const id = idMode === 'long'
             ? 'uw2mk7no3oktoRVVsB4Dz7TQnFfABuFDgO95dlxfMxRuPUsz'
             : 'SHORTID12345';
-          this.handlers.message?.({ toString: () => JSON.stringify({ req_id:m.req_id, msg_type: 'proposal', proposal: { id, ask_price: 10, payout: 17.7, currency: 'USD' } }) });
+          this.handlers.message?.({ toString: () => JSON.stringify({ msg_type: 'proposal', proposal: { id, ask_price: 10, payout: 17.7, currency: 'USD' } }) });
         }
       } else if (m.buy === 1 && m.parameters) {
         seenBuys.push({ form: 'parameters', contract_type: m.parameters.contract_type, duration: m.parameters.duration, symbol: m.parameters.underlying_symbol });
-        if (paramsBuyBehavior === 'accept') this.handlers.message?.({ toString: () => JSON.stringify({ req_id:m.req_id, msg_type: 'buy', buy: { contract_id: 700001, buy_price: 10, payout: 17.7, balance_after: 9990, currency: 'USD' } }) });
-        else this.handlers.message?.({ toString: () => JSON.stringify({ req_id:m.req_id, error: { code: 'InvalidContractProposal', message: 'Unknown contract proposal' }, echo_req: m }) });
+        if (paramsBuyBehavior === 'accept') this.handlers.message?.({ toString: () => JSON.stringify({ msg_type: 'buy', buy: { contract_id: 700001, buy_price: 10, payout: 17.7, balance_after: 9990, currency: 'USD' } }) });
+        else this.handlers.message?.({ toString: () => JSON.stringify({ error: { code: 'InvalidContractProposal', message: 'Unknown contract proposal' }, echo_req: m }) });
       } else if (m.buy) {
         seenBuys.push({ form: 'id', idLen: String(m.buy).length, price: m.price });
-        if (idBuyBehavior === 'accept') this.handlers.message?.({ toString: () => JSON.stringify({ req_id:m.req_id, msg_type: 'buy', buy: { contract_id: 700002, buy_price: 10, payout: 17.7, balance_after: 9990, currency: 'USD' } }) });
-        else this.handlers.message?.({ toString: () => JSON.stringify({ req_id:m.req_id, error: { code: 'InvalidContractProposal', message: 'Unknown contract proposal' }, echo_req: m }) });
+        if (idBuyBehavior === 'accept') this.handlers.message?.({ toString: () => JSON.stringify({ msg_type: 'buy', buy: { contract_id: 700002, buy_price: 10, payout: 17.7, balance_after: 9990, currency: 'USD' } }) });
+        else this.handlers.message?.({ toString: () => JSON.stringify({ error: { code: 'InvalidContractProposal', message: 'Unknown contract proposal' }, echo_req: m }) });
       }
     }, 5);
   }
@@ -89,13 +90,14 @@ test('regular id accepted by Deriv → plain id-form buy, no fallback', async ()
   assert.deepEqual(seenBuys.map(b => b.form), ['id']);
 });
 
-test('id-form rejected → surfaces rejection without parameters retry', async () => {
+test('id-form rejected → falls back to parameters form on the same connection', async () => {
   fresh(); idBuyBehavior = 'reject';
   const m = createPatModule({ fetchImpl: fakeFetch, wsImpl: BuySpecWS });
   const { sid } = await m.createSession('BSPAT123456', 'App1');
   const q = await m.quote(sid, quoteOpts);
-  await assert.rejects(m.confirmSmart(sid,q,CTX),{code:'InvalidContractProposal'});
-  assert.deepEqual(seenBuys.map(b => b.form), ['id']);
+  const { order } = await m.confirmSmart(sid, q, CTX);
+  assert.equal(order.contract_id, 700001);
+  assert.deepEqual(seenBuys.map(b => b.form), ['id', 'parameters']);
 });
 
 /* ---- stop-distance noise floor (user pre-real-money review) ---- */

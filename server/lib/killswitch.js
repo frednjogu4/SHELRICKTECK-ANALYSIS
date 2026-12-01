@@ -1,7 +1,7 @@
 /* Kill switch (master prompt §16): one control that halts ALL order flow
    instantly. State is in-memory (survives within the process) seeded from
    env AURUM_KILL_SWITCH=1. Safety asymmetry: DISABLING trading is always
-   allowed; RE-ENABLING requires a configured AURUM_DIAG_KEY. */
+   allowed; RE-ENABLING requires the AURUM_DIAG_KEY when one is configured. */
 
 let enabled = String(process.env.AURUM_KILL_SWITCH || '') === '1';
 
@@ -14,8 +14,8 @@ export function setTradingKilled(on, diagKey) {
     return { ok: true, enabled: true };
   }
   const need = String(process.env.AURUM_DIAG_KEY || '');
-  if (!need || String(diagKey || '') !== need) {
-    return { ok: false, enabled, detail: 'Re-enabling trading requires a configured diagnostics key (AURUM_DIAG_KEY). Without it the halt stays latched; disabling is always allowed.' };
+  if (need && String(diagKey || '') !== need) {
+    return { ok: false, enabled, detail: 'Re-enabling trading requires the diagnostics key (AURUM_DIAG_KEY). Disabling is always allowed.' };
   }
   enabled = false;
   return { ok: true, enabled: false };

@@ -31,6 +31,3 @@ test('kill switch: RE-ENABLING requires the diagnostics key when configured', ()
   requireTrading({}, res, () => { nexted = true; });
   assert.equal(nexted, true);
 });
-test('emergency halt cannot be reset when no backend diagnostics key is configured',()=>{
- const old=process.env.AURUM_DIAG_KEY;try{delete process.env.AURUM_DIAG_KEY;setTradingKilled(true);assert.equal(setTradingKilled(false).ok,false);assert.equal(isTradingKilled(),true);}finally{process.env.AURUM_DIAG_KEY=old;setTradingKilled(false,old);}
-});

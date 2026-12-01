@@ -1,9 +1,16 @@
-/* Legacy Classic browser compatibility client. Credentials are transient tab
- * memory, never sessionStorage. New-API PATs use the local server module.
- * Backend manual risk approval remains required. This client independently
- * forbids REAL/unknown-mode or missing-trade-scope buy/sell. No reconnect or
- * broker-action retry is performed. Browser auth is not backend evidence.
- */
+/* ================================================================
+ * AURUM — Deriv OFFICIAL API from the browser (PAT mode only).
+ *
+ * WHY BROWSER-SIDE: Deriv's official WebSocket (ws.derivws.com) sits
+ * behind Cloudflare, which blocks datacenter egress (Railway/sandbox
+ * → HTTP 520) but works fine from normal home/mobile networks — that
+ * is how every Deriv trader connects. In PAT mode the token already
+ * lives ONLY in this browser's sessionStorage (never persisted
+ * server-side, sent per-request), so account calls execute here.
+ * The server REMAINS THE RISK GATE: every order is approved against
+ * stake / max-open / daily-loss limits BEFORE this module is used.
+ * The env-token proxy mode keeps its token server-side as before.
+ * ================================================================ */
 
 const SPEC_WS = (appId) => 'wss://ws.derivws.com/websockets/v3?app_id=' + encodeURIComponent(String(appId));
 
@@ -47,15 +54,14 @@ function specCall(appId, pat, payload, timeoutMs = 12000) {
     ws.onmessage = (ev) => {
       let m;
       try { m = JSON.parse(ev.data); } catch (e) { return; }
-      if (m.error) {
+      if (m.error && m.echo_req) {
         const code = m.error.code ? ' [' + m.error.code + ']' : '';
         const e = Object.assign(new Error(friendlyClassic(String(m.error.message || 'Deriv error') + code)), { code: m.error.code });
         return done(reject, e);
       }
       if (!authorized && m.msg_type === 'authorize') {
-        const identity=m.authorize;
-        if(!identity?.loginid||!identity.currency||![0,1,true,false].includes(identity.is_virtual))return done(reject,Object.assign(new Error('Deriv did not verify account identity, currency and mode.'),{code:'identity_unverified'}));
-        if(payload&&(payload.buy||payload.sell)&&(!(identity.is_virtual===1||identity.is_virtual===true)||!Array.isArray(identity.scopes)||!identity.scopes.includes('trade')))return done(reject,Object.assign(new Error('REAL or unverified Classic execution disabled. Verified DEMO trade scope is required; no order was sent.'),{code:'real_or_unverified_execution_disabled'}));
+        if ((payload?.buy !== undefined || payload?.sell !== undefined) && m.authorize?.is_virtual !== 1 && m.authorize?.is_virtual !== true)
+          return done(reject, new Error('REAL_EXECUTION_DISABLED: REAL accounts remain read-only.'));
         authorized = true;
         if (payload) { ws.send(JSON.stringify(payload)); return; }
         return done(resolve, m.authorize || m);

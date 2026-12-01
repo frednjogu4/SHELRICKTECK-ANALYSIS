@@ -64,8 +64,6 @@ export const PACKAGE_ROOT_FILES = Object.freeze([
   'LOCAL_HOST_ONLY.txt',
   'LOCAL_UPDATE_NOTES.txt',
   'START_HERE_LOCAL_PACKAGE.txt',
-  'docs/DEMO_SNIPER_IMPLEMENTATION.md',
-  'tests/test_owner_mt5_demo_integration.py',
   'package.json',
   'package-lock.json'
 ]);

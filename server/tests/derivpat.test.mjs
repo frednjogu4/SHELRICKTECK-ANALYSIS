@@ -31,7 +31,7 @@ const fakeFetch = async (url, opts = {}) => {
     ], meta: { count: 2 } }) };
   }
   if (String(url).includes('/otp')) {
-    return { ok: true, status: 200, json: async () => ({ websocket_url: 'wss://api.derivws.com/trading/v1/options/ws/demo?otp=XYZ' }) };
+    return { ok: true, status: 200, json: async () => ({ websocket_url: 'wss://mock.deriv/ws/demo?otp=XYZ' }) };
   }
   return { ok: false, status: 404, json: async () => ({ message: 'unexpected ' + url }) };
 };
@@ -43,9 +43,9 @@ class FakeWS {
   send(data) {
     const m = JSON.parse(data);
     setTimeout(() => {
-      if (m.proposal === 1) this.handlers.message?.({ toString: () => JSON.stringify({ req_id:m.req_id, msg_type: 'proposal', proposal: { id: 'PRP_'.padEnd(40, 'x'), ask_price: 10, payout: 19, currency: 'USD' } }) });
-      else if (m.buy) this.handlers.message?.({ toString: () => JSON.stringify({ req_id:m.req_id, msg_type: 'buy', buy: { contract_id: 555001, buy_price: 10, payout: 19, currency: 'USD' } }) });
-      else if (m.sell) this.handlers.message?.({ toString: () => JSON.stringify({ req_id:m.req_id, msg_type: 'sell', sell: { price: 12.5 } }) });
+      if (m.proposal === 1) this.handlers.message?.({ toString: () => JSON.stringify({ msg_type: 'proposal', proposal: { id: 'PRP_'.padEnd(40, 'x'), ask_price: 10, payout: 19, currency: 'USD' } }) });
+      else if (m.buy) this.handlers.message?.({ toString: () => JSON.stringify({ msg_type: 'buy', buy: { contract_id: 555001, buy_price: 10, payout: 19, currency: 'USD' } }) });
+      else if (m.sell) this.handlers.message?.({ toString: () => JSON.stringify({ msg_type: 'sell', sell: { price: 12.5 } }) });
     }, 5);
   }
   close() { this.readyState = 3; this.handlers.close?.(); }

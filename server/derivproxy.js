@@ -70,8 +70,7 @@ export function createDerivRouter({ conn, config }) {
   };
 
   /* ---------------- health ---------------- */
-  r.get('/health', async (req, res) => {
-    if(conn?.verifyAccount&&conn.health().authorized){try{await conn.verifyAccount();}catch{return res.status(503).set('Cache-Control','no-store').json({ok:false,authorized:false,state:'verification_failed',code:'CLASSIC_VERIFICATION_FAILED'});}}
+  r.get('/health', (req, res) => {
     const h = conn ? conn.health() : { state: 'not_configured', missing: ['DERIV_APP_ID', 'DERIV_API_TOKEN'] };
     res.json(Object.assign({ ok: h.state !== 'error' }, h));
   });
@@ -201,15 +200,6 @@ export function createDerivRouter({ conn, config }) {
 /* ================================================================
  * WS relay at /api/deriv — transparent, token-less, forget-safe.
  * ================================================================ */
-// Authenticated browser relay is read-only; manual actions use guarded HTTP.
-const RELAY_METHODS=new Set(['active_symbols','trading_times','asset_index','contracts_for','ticks','ticks_history','balance','portfolio','proposal_open_contract','statement','profit_table','transaction','forget','forget_all','time']);
-const RELAY_FIELDS=new Set(['req_id','subscribe','symbol','product_type','landing_company','count','end','start','style','granularity','adjust_start_time','contract_id','description','date_from','date_to','limit','offset','sort','currency']);
-export function isReadOnlyRelayRequest(msg){
- if(!msg||typeof msg!=='object'||Array.isArray(msg))return false;
- const keys=Object.keys(msg);
- return keys.filter(k=>RELAY_METHODS.has(k)).length===1&&keys.every(k=>RELAY_METHODS.has(k)||RELAY_FIELDS.has(k));
-}
-
 export function attachDerivWs(httpServer, conn, config = {}) {
   const wss = new WebSocketServer({ noServer: true });
 
@@ -250,7 +240,6 @@ export function attachDerivWs(httpServer, conn, config = {}) {
         client.send(JSON.stringify({ error: { code: 'BadJSON', message: 'Invalid JSON frame' } }));
         return;
       }
-      if(!msg||typeof msg!=='object'||Array.isArray(msg)){client.send(JSON.stringify({error:{code:'BadJSON',message:'An object is required.'}}));return;}
       /* security: token never comes from the browser */
       if (msg.authorize !== undefined) {
         client.send(JSON.stringify({
@@ -267,14 +256,11 @@ export function attachDerivWs(httpServer, conn, config = {}) {
         client.send(JSON.stringify({ type: 'aurum_health', health: conn ? conn.health() : { state: 'not_configured' } }));
         return;
       }
-      if(!isReadOnlyRelayRequest(msg)){
-        client.send(JSON.stringify({req_id:msg.req_id??null,error:{code:'ReadOnlyRelay',message:'Broker actions and unknown methods are forbidden on this read-only relay. Use the guarded manual HTTP workflow.'}}));return;
-      }
       if (!conn || !conn.wsOpen) {
         client.send(JSON.stringify({ req_id: msg.req_id ?? null, error: { code: 'ProxyNotReady', message: 'Deriv connection not ready — see /api/deriv/health' } }));
         return;
       }
-      if (msg.req_id != null) st.reqIds.add(msg.req_id);
+      if (msg.req_id != null) st.reqIds.add(String(msg.req_id));
       conn._send(msg); // verbatim passthrough (request_id preserved)
     });
 

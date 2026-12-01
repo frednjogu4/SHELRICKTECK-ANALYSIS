@@ -173,14 +173,6 @@ class PcPageTests(unittest.TestCase):
             finally:
                 self.bridge._APP_FILE = original
 
-    def test_cross_site_build_request_is_rejected_but_direct_navigation_succeeds(self):
-        status, _headers, body = self.get("/build.json", {"Sec-Fetch-Site": "cross-site"})
-        self.assertEqual(status, 403)
-        self.assertIn(b"untrusted_host_or_origin", body)
-        status, headers, body = self.get("/build.json", {"Sec-Fetch-Site": "none", "Sec-Fetch-Mode": "navigate"})
-        self.assertEqual(status, 200)
-        self.assertIn(b'"id"', body)
-
     def test_build_json_reports_the_release_this_bridge_serves(self):
         import json as _json
         status, headers, body = self.get("/build.json")

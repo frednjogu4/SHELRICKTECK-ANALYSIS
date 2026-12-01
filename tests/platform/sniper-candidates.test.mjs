@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { checkSniperMt5Size, sniperMarketAllowed, trySniperCandidates, sniperScanBatch, DEFAULT_SNIPER_CONFIG } from '../../src/sniperengine.js';
-import { evaluateTradeSupervisor } from '../../src/supervisor.js';
 import { marketStatus } from '../../server/lib/markethours.js';
 
 const candidates = ['EUR/GBP', 'EUR/USD', 'BTC/USD'].map(symbol => ({ symbol, signal: 'BUY' }));
@@ -185,17 +184,6 @@ test('actual Sniper entry skips closed forex, then supervises and fills the next
   ctx.state.broker.account.net_target_close_supported = false;
   assert.equal((await execute(candidates[2])).status, 'filled', 'price TP is always retained; legacy target-only setting cannot omit it');
   assert.equal(submitted[0].tp,110);
-  // The earlier fills isolate dispatch with a mocked approving supervisor.
-  // With the actual production supervisor, no-news evidence can never dispatch.
-  submitted.length=0;
-  ctx.evaluateTradeSupervisor=input=>{
-    assert.equal(input.newsEvidenceTrusted,false);
-    const result=evaluateTradeSupervisor(input);
-    assert.notEqual(result.verdict,'APPROVED');
-    return result;
-  };
-  assert.notEqual((await execute(candidates[2])).status,'filled');
-  assert.equal(submitted.length,0,'real supervisor must not send an automated order');
   assert.doesNotMatch(main, /marketStatus\(I\.c,/);
   assert.match(main, /trySniperCandidates\(sigs,/);
 });

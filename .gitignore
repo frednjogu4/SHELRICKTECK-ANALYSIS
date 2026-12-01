@@ -28,5 +28,5 @@ bridge_token.txt
 # Offline browser-audit scratch output (no user data)
 .arena/
 
-# Append-only local DEMO execution journal, account-bound owner data
+# Preserve private execution records from newer installations during rollback.
 bridge/sniper_execution_journal.jsonl*

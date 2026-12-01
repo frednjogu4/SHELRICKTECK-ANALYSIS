@@ -1,4 +1,3 @@
-import {setTradingKilled} from '../lib/killswitch.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDerivConn, connConfigFromEnv, PING_INTERVAL_MS } from '../lib/derivconn.js';
@@ -20,7 +19,7 @@ class StubWS {
     const msg = JSON.parse(raw);
     const reply = (obj) => setTimeout(() => this.readyState === 1 && this.emit('message', JSON.stringify(obj)), 3);
     if (msg.authorize !== undefined) {
-      reply({ msg_type: 'authorize', authorize: { loginid: 'VRTC1', currency: 'USD', is_virtual:1,scopes:['read','trade'],fullname: 'Stub' }, echo_req: msg, req_id: msg.req_id });
+      reply({ msg_type: 'authorize', authorize: { loginid: 'VRTC1', currency: 'USD', fullname: 'Stub' }, echo_req: msg, req_id: msg.req_id });
     } else if (msg.proposal !== undefined) {
       reply({ msg_type: 'proposal', proposal: { id: 'p-9', ask_price: msg.amount, payout: Math.round(msg.amount * 1.94 * 100) / 100, currency: 'USD' }, req_id: msg.req_id });
     } else if (msg.ticks_history !== undefined) {
@@ -115,14 +114,13 @@ test('friendly errors never contain the token', async () => {
   const generic = friendlyDerivError('SomeNewCode', 'tok_secret_abc leaked?');
   assert.ok(!generic.includes('tok_secret_abc'), 'generic message must not echo raw payload');
 });
-test('Classic authorize error cannot emit a successful authorized state',async()=>{
- class RejectedWS extends StubWS{send(raw){const m=JSON.parse(raw);if(m.authorize)setTimeout(()=>this.emit('message',JSON.stringify({msg_type:'authorize',error:{code:'InvalidToken',message:'Rejected test token'},echo_req:{},req_id:m.req_id})),1);}}
- const conn=createDerivConn({DERIV_APP_ID:'MOCKAPP',DERIV_API_TOKEN:'MOCKTOKEN',ENVIRONMENT:'demo'},{WebSocketImpl:RejectedWS,backoffBaseMs:10000});const states=[];conn.on('status',s=>states.push(s.state));conn.start();await new Promise(r=>setTimeout(r,30));assert.equal(conn.health().authorized,false);assert.equal(states.includes('authorized'),false);conn.stop();
-});
 
-test('Classic sender rejects a buy after emergency halt even if the caller bypasses HTTP',async()=>{
- const old=process.env.AURUM_DIAG_KEY;process.env.AURUM_DIAG_KEY='MOCK-RESET';
- const conn=createDerivConn({DERIV_APP_ID:'77',DERIV_API_TOKEN:'MOCK',DERIV_ENVIRONMENT:'demo',DERIV_TRADING_ENABLED:'true'},{WebSocketImpl:StubWS,logger:quiet,pingIntervalMs:60000});
- try{conn.start();const t=Date.now();while(!conn.health().authorized&&Date.now()-t<2000)await new Promise(r=>setTimeout(r,10));assert.equal(conn.health().authorized,true);setTradingKilled(true);await assert.rejects(conn.request({buy:'MOCK',price:1}),{code:'kill_switch'});
- }finally{conn.stop();setTradingKilled(false,'MOCK-RESET');if(old===undefined)delete process.env.AURUM_DIAG_KEY;else process.env.AURUM_DIAG_KEY=old;}
+test('restored snapshot retains permanent REAL buy/sell lock', async () => {
+  assert.equal(connConfigFromEnv({ENVIRONMENT:'real',DERIV_TRADING_ENABLED:'true'}).tradingEnabled,false);
+  const conn=createDerivConn({DERIV_APP_ID:'77',DERIV_API_TOKEN:'MOCK-ONLY',ENVIRONMENT:'real',DERIV_TRADING_ENABLED:'true'},{WebSocketImpl:StubWS});
+  await assert.rejects(conn.request({buy:'MOCK',price:1}),{code:'real_execution_disabled'});
+  await assert.rejects(conn.request({sell:1}),{code:'real_execution_disabled'});
+  assert.equal(conn._send({buy:'MOCK',price:1}),false);
+  assert.equal(conn._send(JSON.stringify({sell:1})),false);
+  conn.stop();
 });

@@ -48,8 +48,6 @@ PACKAGE_ROOT_FILES = (
     "LOCAL_HOST_ONLY.txt",
     "LOCAL_UPDATE_NOTES.txt",
     "START_HERE_LOCAL_PACKAGE.txt",
-    "docs/DEMO_SNIPER_IMPLEMENTATION.md",
-    "tests/test_owner_mt5_demo_integration.py",
     "package.json",
     "package-lock.json",
 )
@@ -92,7 +90,7 @@ def manifest(page: bytes) -> bytes:
         "FREDRICK AURUM LOCAL UPDATE PACKAGE",
         "Source: canonical repository working tree; package copies of repository files are byte-for-byte synchronized.",
         "Contains the local PC runtime, built page, PWA assets, MT5 bridge, API and frontend source, build scripts, and launchers (START_ALL_LOCAL.bat and the dashboard-only START_LOCAL_MARKET_COMMAND_CENTRE.bat).",
-        "Execution scope: REAL permanently read-only. Protected local DEMO entries require backend signal/news/risk preview and explicit per-entry authorization. Owned DEMO ticket net-target closes require separate explicit authorization. Live Windows/provider acceptance remains owner-side.",
+        "Execution scope: manual Exness orders on the verified connected account (REAL or DEMO) after a fresh local risk preview and explicit per-order confirmation; app automation and app-side closes remain disabled.",
         "No credentials, bridge token, account details, machine-specific MT5 path, logs, or node_modules are included.",
         "Install steps: see START_HERE_LOCAL_PACKAGE.txt.",
         f"Built app SHA-256: {hashlib.sha256(page).hexdigest()}",

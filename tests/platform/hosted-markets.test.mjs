@@ -1387,22 +1387,90 @@ test('live confidence, Markets and Signal Analyzer: the specialist views remain 
   } finally { await app.close(); }
 });
 
-test('Sniper alerts withholds unverified fallback levels and never represents them as current setups', async()=>{
- const app=await bootApp({origin:PC_ORIGIN,pcApi:liveScanApi,world:{ticks:true}});
- try{
-  await app.enter();await app.open('sniper');const doc=app.doc;
-  app.click(doc.getElementById('sniperPickerToggle'));
-  await app.waitFor(()=>doc.querySelector('[data-sniper-watch="EUR/USD"]'),'EUR/USD selector');
-  const box=doc.querySelector('[data-sniper-watch="EUR/USD"]');box.checked=true;box.dispatchEvent(new app.window.Event('change',{bubbles:true}));
-  await app.waitFor(()=>!doc.querySelector('[data-sniper-watch="EUR/USD"]').closest('tr').textContent.includes('WAITING'),'fallback response');
-  const cells=[...doc.querySelector('[data-sniper-watch="EUR/USD"]').closest('tr').children].map(td=>td.textContent);
-  for(const index of [3,5,6,7])assert.equal(cells[index],'—','unverified confidence/levels must be withheld');
-  app.click(doc.querySelector('[data-sniper-view="EUR/USD"]'));
-  assert.match(doc.getElementById('sniperSelectedDetail').textContent,/UNKNOWN|BLOCKED|WAIT/);
-  assert.doesNotMatch(doc.getElementById('sniperSelectedDetail').textContent,/ENTRY REFERENCE/);
-  assert.equal(doc.querySelector('#sniperSignalList table'),null);
-  assert.deepEqual(app.problems,[]);
- }finally{await app.close();}
+test('live confidence, Sniper alerts: both tables carry a Confidence column, and the detail line gives the full sentence', async () => {
+  /* One more reading: a SELL that arrives without a score. */
+  const noScore = { symbol: 'AUD/USD', signal: 'SELL', bias: 'bearish', mtf_signal: 'SELL_CONFIRMED', votes: 'written by the test', data_ok: true, entry: 60, price: 60, stop_loss: 60.0012, tp1: 59.9982, tp2: 59.9968, tf: 'MTF 1m/5m/1h', model: 'technical', source: 'Deriv public candles' };
+  let eur = LIVE_BUY;
+  const pcApi = (path, body) => {
+    const answer = liveScanApi(path, body);
+    return path === '/api/signals/scan' ? { ...answer, body: { results: answer.body.results.map((r) => (r.symbol === 'AUD/USD' ? noScore : r.symbol === 'EUR/USD' ? eur : r)) } } : answer;
+  };
+  const app = await bootApp({ origin: PC_ORIGIN, pcApi, world: { ticks: true } });
+  try {
+    await app.enter();
+    await app.open('sniper');
+    const doc = app.doc;
+    const headers = (table) => [...table.querySelectorAll('thead th')].map((th) => th.textContent);
+    const watchTable = doc.getElementById('sniperWatchList').closest('table');
+    assert.deepEqual(headers(watchTable), ['Notify', 'Market', 'Signal', 'Confidence', 'Timeframe', 'Entry', 'SL', 'TP1', 'Source', 'View']);
+
+    /* Choose four markets: one with a BUY, one the scan reads as WAIT, one whose reading has no score,
+       and an index with a daily BUY that has no entry, stop or target. */
+    app.click(doc.getElementById('sniperPickerToggle'));
+    const rowOf = (symbol) => { const box = doc.querySelector('[data-sniper-watch="' + symbol + '"]'); return box ? box.closest('tr') : null; };
+    await app.waitFor(() => rowOf('EUR/USD') && rowOf('EUR/USD').querySelector('[data-live-conf]'), 'a scanned row for EUR/USD');
+    for (const symbol of ['EUR/USD', 'GBP/USD', 'AUD/USD', 'US30']) {
+      const box = doc.querySelector('[data-sniper-watch="' + symbol + '"]');
+      box.checked = true;
+      box.dispatchEvent(new app.window.Event('change', { bubbles: true }));
+    }
+    const cells = (symbol) => [...rowOf(symbol).children].map((td) => td.textContent);
+    await app.waitFor(() => cells('EUR/USD')[3] === '75%6.0 pips withmeasured 39.9%', 'the live score in the selected-markets table');
+    assert.equal(cells('EUR/USD').length, headers(watchTable).length, 'one cell under every header');
+    assert.equal(cells('GBP/USD')[3], '20%', 'a WAIT shows the score as read, with nothing to follow');
+    assert.equal(cells('AUD/USD')[3], '\u2014', 'a reading without a score shows a dash, not 0%');
+    assert.equal(cells('US30')[3], '—', 'daily trend context has no trade-confidence value');
+
+    /* The setups table lists the BUYs and the SELL, not the WAIT. */
+    const setups = () => doc.querySelector('#sniperSignalList table');
+    assert.deepEqual(headers(setups()), ['Market', 'Signal', 'Confidence', 'Timeframe', 'Entry', 'SL', 'TP1', 'Source']);
+    const setupCells = (symbol) => { const tr = [...setups().querySelectorAll('tbody tr')].find((el) => el.children[0].textContent === symbol); return tr ? [...tr.children].map((td) => td.textContent) : null; };
+    assert.equal(setups().querySelectorAll('tbody tr').length, 2, 'daily context is not a directional setup');
+    assert.equal(setupCells('EUR/USD').length, 8);
+    assert.equal(setupCells('EUR/USD')[2], '75%6.0 pips withmeasured 39.9%');
+    assert.equal(setupCells('AUD/USD')[2], '\u2014');
+    assert.equal(setupCells('US30'), null, 'daily context is excluded from trade setups');
+    assert.equal(setupCells('GBP/USD'), null);
+
+    /* Under each score: what the replay measured for that market. The full sentence is the tooltip.
+       These readings come from the PC's server, which still looks every minute: the figure is the one of that timing. */
+    const measuredIn = (tr) => { const el = tr.querySelector('[data-measured]'); return el ? { text: el.textContent, title: el.getAttribute('title') } : null; };
+    assert.deepEqual(measuredIn(rowOf('EUR/USD')), { text: 'measured 39.9%', title: EUR_MEASURED_MINUTE });
+    assert.equal(measuredIn(rowOf('US30')), null, 'daily context has no measured-trade row');
+    assert.equal(measuredIn(rowOf('GBP/USD')), null, 'a WAIT of the 1m/5m/1h rule is not a signal to measure');
+    assert.equal(measuredIn(rowOf('AUD/USD')), null);
+
+    /* The eye icon: the detail line. */
+    app.click(doc.querySelector('[data-sniper-view="EUR/USD"]'));
+    const detail = doc.getElementById('sniperSelectedDetail');
+    assert.match(detail.textContent, /Confidence: 75% \u00b7 Source: /);
+    /* This box styles <b> as a heading on a line of its own: the score stays inside its sentence. */
+    assert.equal(detail.querySelector('.hint [data-live-conf]').tagName, 'SPAN');
+    assert.match(detail.querySelector('[data-live-note]').textContent, /^6\.0 pips with this BUY \u00b7 33% of the way to target 1 \u00b7 first read at 49\.99940, /);
+    assert.equal(detail.querySelector('[data-measured]').textContent, EUR_MEASURED_MINUTE);
+
+    /* One tick against the reading moves all three. */
+    pushTick(app, 'frxEURUSD', EUR_TICK - 12 * PIP);
+    assert.equal(cells('EUR/USD')[3], '55%6.0 pips againstmeasured 39.9%');
+    assert.equal(setupCells('EUR/USD')[2], '55%6.0 pips againstmeasured 39.9%');
+    assert.match(detail.textContent, /Confidence: 55% \u00b7 Source: /);
+    assert.match(detail.querySelector('[data-live-note]').textContent, /^6\.0 pips against this BUY \u00b7 50% of the way to the stop /);
+    assert.equal(cells('US30')[3], '—', 'daily context still has no trade-confidence value');
+    assert.equal(setupCells('US30'), null, 'daily context is excluded from trade setups');
+    assert.equal(cells('GBP/USD')[3], '20%');
+
+    /* The scanner reads EUR/USD again, as WAIT. These tables still hold the BUY of the last market scan:
+       its row shows the score as read and says that it is not the newest reading. */
+    eur = liveWait('EUR/USD');
+    await app.open('signals');
+    app.click(doc.getElementById('refreshSigs'));
+    await app.waitFor(() => liveCard(app, 'EUR/USD') && liveCard(app, 'EUR/USD').direction === 'WAIT', 'the newer reading on the scanner card');
+    pushTick(app, 'frxEURUSD', EUR_TICK);
+    assert.equal(cells('EUR/USD')[2], 'BUY', 'the row is still the BUY');
+    assert.equal(cells('EUR/USD')[3], '70%not the newest readingmeasured 39.9%');
+    assert.equal(setupCells('EUR/USD')[2], '70%not the newest readingmeasured 39.9%');
+    assert.deepEqual(app.problems, []);
+  } finally { await app.close(); }
 });
 
 test('live confidence, Gold monitor: the score is shown, moves with the gold price, and is withdrawn with the analysis', async () => {
@@ -1664,12 +1732,12 @@ function bridgeMarket(symbol, { name, level, digits }) {
 }
 /* `markets` is keyed by the name the application asks the bridge for. */
 const exnessBridge = (markets) => (frame) => {
-  const account = { terminal_connected:true,identity_verified:true,verified_at:nowSec(), balance: 1000, equity: 1000, margin_free: 1000, currency: 'USD', leverage: 100, environment:'demo', read_only:false, pending_orders_count:0, open_positions_count:0, ts:nowSec() };
+  const account = { balance: 1000, equity: 1000, margin_free: 1000, currency: 'USD', leverage: 100, environment:'demo', read_only:false };
   const market = (asked) => Object.values(markets).find((entry) => entry && entry.known && (markets[asked] === entry || entry.name === asked)) || null;
   if (frame.type === 'ping') return { type: 'pong' };
   if (frame.type === 'login') return { type: 'logged', account: '10000001', server: frame.server, ...account };
   if (frame.type === 'account') return { type: 'account', ...account };
-  if (frame.type === 'positions'||frame.type==='pending_orders') return { type: frame.type, list: [] };
+  if (frame.type === 'positions') return { type: 'positions', list: [] };
   if (frame.type === 'symbols') return { type: 'symbols', symbols: Object.values(markets).filter((entry) => entry && entry.known).map((entry) => ({ symbol: entry.name, visible: true })) };
   if (frame.type === 'history') {
     const m = market(frame.symbol);
@@ -1692,7 +1760,7 @@ async function connectExness(app) {
   app.doc.getElementById('mt5Server').value = 'Written-By-The-Test';
   app.doc.getElementById('mt5Pass').value = 'written by the test';
   app.click(app.doc.querySelector('.conn-btn[data-conn="mt5"]'));
-  await app.waitFor(() => /MT5 authenticated/.test(app.doc.getElementById('mt5Status').textContent), 'the Exness connection');
+  await app.waitFor(() => /^\s*Connected/.test(app.doc.getElementById('mt5Status').textContent), 'the Exness connection');
 }
 const EXNESS_SAMPLED = ' \u00b7 measured at the Exness price of ' + CLOCK + ', updated at each analysis$';
 
@@ -1958,7 +2026,7 @@ test('one reading per finished 5-minute candle: looking again before the next cl
     await app.waitFor(() => doc.querySelector('[data-sniper-view="EUR/USD"]') && doc.querySelector('[data-sniper-watch="EUR/USD"]').closest('tr').querySelector('[data-live-conf]'), 'the scanned EUR/USD row');
     app.click(doc.querySelector('[data-sniper-view="EUR/USD"]'));
     const detail = doc.getElementById('sniperSelectedDetail');
-    assert.match(detail.textContent, / \u00b7 MTF 1m\/5m\/1h \u00b7 read at the \d\d:\d\d candle close\. Age: \d+s · Validation: VERIFIED/);
+    assert.match(detail.textContent, / \u00b7 MTF 1m\/5m\/1h \u00b7 read at the \d\d:\d\d candle close\. Analysis only \u2014 no order sent\./);
     assert.equal(detail.querySelector('[data-measured]').textContent, EUR_MEASURED_CLOSE);
     assert.deepEqual(app.problems, []);
   } finally { await app.close(); }
