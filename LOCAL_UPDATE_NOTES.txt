@@ -1,3 +1,22 @@
+SNIPER SESSION MODES — BUILD b36b30cd3abf6 (source d3163945222e)
+================================================================
+DEMO-only session arming is available after fresh local MT5 verification and
+explicit confirmation for this tab. It is NOT armed by installation or reload.
+REAL automation and app-side REAL orders remain blocked. Review a selected
+REAL setup manually; acknowledgement sends NO order. Confirm any actual REAL
+order separately in MT5. Automatic closes remain hard OFF on all accounts.
+
+IMPORTANT: trusted server-side news verification is unavailable. Even an
+armed DEMO session remains WAIT / BLOCKED and cannot send automated entries.
+No news/risk gates or terminal permissions were changed or bypassed.
+Auth-test mode intentionally cannot arm. Do not change permissions/launch mode
+just to troubleshoot authentication. Preserve existing private config/data.
+See docs/SNIPER_SESSION_MODES.md in the repository for exact capabilities.
+
+HISTORICAL INSTALLATION / RELEASE NOTES BELOW
+(superseded by this session-mode configuration where conflicting)
+================================================================
+
 BROKER ROOT-CAUSE REPAIR — BUILD bc7525113aefa (source a81cafdfe04b)
 ================================================================
 - MT5 cached account data is rejected if terminal connection is unverified.

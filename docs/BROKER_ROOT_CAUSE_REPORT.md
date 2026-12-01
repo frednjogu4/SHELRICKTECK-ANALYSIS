@@ -1,5 +1,7 @@
 # Broker authentication / supervisor / Sniper root-cause investigation
 
+> Historical audit for runtime `a81cafdfe04b`. A later user-approved follow-up adds DEMO-only session arming and non-executing REAL setup review; see [SNIPER_SESSION_MODES.md](SNIPER_SESSION_MODES.md). REAL backend execution and automatic closes remain blocked. The checks and package hashes below describe that earlier audit release, not the newer package.
+
 ## 1. Acceptance status and safety
 
 **Implemented backend repairs; full external acceptance is NOT COMPLETE.** In particular, the owner's repeated Exness WebTerminal logout, Windows MT5 installation/authentication, real provider credentials, Render runtime configuration and staging deployment cannot be verified from this environment. These are not labelled PASS.
