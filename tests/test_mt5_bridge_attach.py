@@ -112,14 +112,12 @@ class StandInTerminal(types.ModuleType):
         return sum(1 for call in self.calls if call[0] == name)
 
 
-def words_the_app_replaces():
-    """The words for which the app shows its own help instead of the bridge's message."""
+def legacy_compatibility_words():
+    """Retain bridge wording for older installed clients; current UI preserves replies."""
     source = (ROOT / "src" / "main.js").read_text(encoding="utf-8")
-    found = re.search(r"/([a-z|]+)/i\.test\(m\)\s*\?\s*'<b>Bridge not reachable\.</b>", source)
-    if not found:
-        raise AssertionError("src/main.js no longer has the Exness sign-in check this test reads; "
-                             "bring _APP_REPLACES_WORDS in bridge/mt5_bridge.py into line with it")
-    return found.group(1).split("|")
+    assert "err.textContent=formatMt5ConnectionError(ex)" in source
+    assert "/unreachable|timeout|refused|closed|blocked/i.test(m)" not in source
+    return ["unreachable", "timeout", "refused", "closed", "blocked"]
 
 
 class AttachMessageTests(unittest.TestCase):
@@ -138,7 +136,7 @@ class AttachMessageTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("mt5_bridge_attach_under_test", BRIDGE_DIR / "mt5_bridge.py")
         cls.bridge = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.bridge)
-        cls.replaced = words_the_app_replaces()
+        cls.replaced = legacy_compatibility_words()
         cls.folder = tempfile.TemporaryDirectory()
 
     @classmethod
@@ -553,13 +551,13 @@ class AttachMessageTests(unittest.TestCase):
         self.assert_reaches_the_user(message)
 
     def test_the_app_shows_the_message_itself_even_for_a_time_out(self):
-        # MetaTrader's own text for -10005 is 'IPC timeout'; the app replaces any message with that word
+        # Older clients replace IPC timeout; keep compatibility wording while new clients preserve replies.
         self.assertIn("timeout", self.replaced)
         self.terminal.init_error = (-10005, "IPC timeout")
         message = self.login_message()
         self.assertIn("IPC time-out", message)
         self.assert_reaches_the_user(message)
-        # the bridge's own list is the app's list, word for word
+        # Legacy bridge compatibility list remains unchanged for older installed clients.
         self.assertEqual([word for word, _ in self.bridge._APP_REPLACES_WORDS], self.replaced)
         for _, other in self.bridge._APP_REPLACES_WORDS:
             self.assert_reaches_the_user(other)

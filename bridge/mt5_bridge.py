@@ -586,10 +586,10 @@ def _handle_login(msg):
     }
 
 
-# The Exness sign-in form of the app replaces a bridge message that contains
-# one of these words by its own "Bridge not reachable" help text
-# (src/main.js: /unreachable|timeout|refused|closed|blocked/i). A message about
-# MetaTrader 5 has to arrive as written, so the words are reworded.
+# Legacy installed Exness clients replace messages containing these words with
+# generic "Bridge not reachable" text. Retain compatible wording for them.
+# The current UI preserves specific bridge replies via formatMt5ConnectionError
+# and no longer infers transport failure from these generic message keywords.
 _APP_REPLACES_WORDS = (
     ("unreachable", "not reachable"),
     ("timeout", "time-out"),

@@ -1,3 +1,32 @@
+BRIDGE CONNECTIVITY DIAGNOSTIC UPDATE — BUILD b2f926fb531e2
+==========================================================
+This current section supersedes the build/install guidance below.
+- Corrected login UI misclassification: valid bridge rejections containing
+  blocked/closed/refused are no longer replaced with Bridge not reachable.
+- Distinguishes transport health failure, unexpected protocol response, valid
+  bridge reply and uncertain outcome after a submitted login. No credential replay.
+- Health preflight requires a pong; an arbitrary reply is not a healthy bridge.
+- Removed unsupported claims that the bridge is fine or HTTPS blocking is proven.
+  Removed advice to weaken browser, firewall or antivirus security to clear errors.
+- Test connection only is credential-free with respect to MT5: it does not read
+  or submit filled account/password fields. It can test your existing local token.
+- This does NOT establish or repair the cause on the owner's Windows PC. Keep the
+  auth-test bridge startup window open; use its first redacted failure for diagnosis.
+- Extract the whole ZIP. Preserve local token/path/env/data, disconnect clients,
+  stop the old bridge, then run bridge\START_MT5_AUTH_TEST.bat. Open the same-PC
+  http://127.0.0.1:8788/app and Ctrl+F5; check Build & delivery for b2f926fb531e2.
+- The same-origin bridge uses port8788; dedicated WebSocket port8787 is separate.
+  A loaded app page alone does not verify bridge commands or an authenticated MT5 account.
+- Automated Sniper entries and auto-close remain locked OFF. No orders, account
+  switch, terminal setting change, token reset or origin/auth bypass was added.
+- Verified locally: smoke402 PASS; Node1105 PASS/1 SKIP/0 FAIL; Worker14 PASS;
+  mocked Python139 PASS; responsive Chromium and package parity PASS.
+- This ZIP contains current working-branch changes. UPDATE_LOCAL_APP.bat fetches
+  main only; it cannot deliver unmerged PR78 changes until they are merged.
+
+PREVIOUS CONSOLIDATED DELIVERY NOTES
+===================================
+
 CURRENT CONSOLIDATED FIXES — BUILD b1dcd7813b057
 ================================================
 This section supersedes conflicting statements in the historical notes below.

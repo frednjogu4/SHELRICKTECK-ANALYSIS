@@ -1,5 +1,5 @@
 SHELRICKTECH / FREDRICK AURUM — CONSOLIDATED LOCAL PACKAGE
-Build b1dcd7813b057. Read LOCAL_UPDATE_NOTES.txt for current limits.
+Build b2f926fb531e2. Read LOCAL_UPDATE_NOTES.txt for current limits.
 
 IMPORTANT: automated Sniper entries and automatic position management are NOT
 implemented as enabled features in this release. Arm Sniper Execution and
@@ -23,8 +23,12 @@ Update an existing installation
    the existing setup flow with bridge execution disabled. Existing application
    automation locks remain independent of MT5 terminal permission.
 6. Open http://127.0.0.1:8788/app, press Ctrl+F5, and check Settings > Build &
-   delivery for b1dcd7813b057. Canonical dist and bridge/PWA UI copies match.
-7. Authenticate explicitly on your own PC. Check redacted permission diagnostics,
+   delivery for b2f926fb531e2. Canonical dist and bridge/PWA UI copies match.
+7. Before authenticating, use Test connection only in the MT5 broker card. It
+   never reads/submits the filled MT5 login/password. It may test the configured
+   bridge token locally. A valid bridge reply is separate from broker connectivity.
+   If the test fails, share only its first redacted failure line. Then, if needed,
+   authenticate explicitly on your own PC. Check redacted permission diagnostics,
    freshness and masked bound-account/server evidence. Browser password managers
    may offer saving/autofill with your approval; the app never persists the MT5
    password or automatically logs in. Availability depends on browser settings.

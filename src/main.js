@@ -13,6 +13,7 @@ import { validateTradePlan, hasCompleteTradePlan } from './bestpick.js';
 import * as bridgeMod from './bridge.js';
 import { formatMt5Permissions } from './mt5permissions.js';
 import { formatMt5Binding } from './mt5binding.js';
+import { formatMt5ConnectionError } from './mt5connection.js';
 import { sniperEntryReadiness, formatSniperEntryReadiness } from './sniperreadiness.js';
 import { readMt5Identity, saveMt5Identity, forgetMt5Identity } from './mt5identity.js';
 import { marketStatus, typicalActiveWindow, MARKET_HOURS_NOTE } from '../server/lib/markethours.js';
@@ -841,7 +842,7 @@ async function connectMt5(url,login,password,server,token){
   if(typeof disableAutoTrade==='function')disableAutoTrade('off','MT5 authentication requires fresh execution authorization');
   if(!(await httpsLocalGuard(url))) throw new Error('Stopped on purpose: press Connect in the LOCAL trading app (the tab that just opened — http://127.0.0.1:8788/app). That path always works.');
   const health=await bridge.healthBridge(url,token);
-  if(!health.ok){ toast('Bridge not available',health.message,'err'); throw new Error(health.message); }
+  if(!health.ok){const failure=new Error(health.message);failure.connectionStage='health';failure.bridgeHealthState=health.state;throw failure;}
   const account=await bridge.connectBridge(health.url||url,{login,password,server:server||'',token,environment:selectedMode,transport:health.transport||''});
   ['exnessPass','mt5Pass'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
   const result=$('#mt5AuthResult');
@@ -1080,12 +1081,8 @@ $('#exnessForm').onsubmit=async e=>{
     const m=String(ex.message||ex);
     const result=$('#mt5AuthResult');if(result)result.textContent=m;
     const diagnostics=$('#mt5AuthDiagnostics');if(diagnostics)diagnostics.textContent=JSON.stringify(ex.diagnostics||{},null,2);
-    const onPc=/localhost|127\.0\.0\.1/.test(location.hostname);
-    { const ol=document.getElementById('openLocalMode'); if(ol)ol.classList.toggle('hidden',onPc); } /* already local -> the link is pointless */
-    const httpsLead=(location.protocol==='https:'&&!onPc)?'<b>This HTTPS app is blocked by the browser from opening the PC\'s local bridge socket — the bridge itself is fine.</b> Guaranteed path: on the PC open <span class=\'mono\'>http://127.0.0.1:8788/app</span> — or double-click the <b>“Fredrick TRADING (local app)”</b> desktop icon that SETUP_AND_RUN.bat creates — and connect there. ':'';
-    err.innerHTML=httpsLead+(/unreachable|timeout|refused|closed|blocked/i.test(m)
-      ? '<b>Bridge not reachable.</b> 1) On the trading PC run <b>SETUP_AND_RUN.bat</b> and keep Exness MT5 open — the bridge window prints its address; the local token is in bridge_token.txt. 2) '+(onPc?'Open this app on the PC (<span class=\'mono\'>http://127.0.0.1:8788/app</span>).':'You are on another device (phone/tablet): set <b>Bridge URL</b> to the address the bridge window prints (e.g. <span class=\'mono\'>ws://192.168.1.10:8787</span>) and copy the <b>bridge token</b> locally from <span class=\'mono\'>bridge_token.txt</span> — <span class=\'mono\'>127.0.0.1</span> from a phone is the phone itself, not your PC. Easiest: open <span class=\'mono\'>http://PC-IP:8788/app</span> exactly as printed by the bridge window (same wifi).')+' 3) If a padlock warning appears on the https app: padlock → Site settings → Insecure content → Allow, reload (the http://PC-IP:8788/app route has no such warning).'
-      : '<b>'+escHtml(m)+'</b>')+' <div class="tiny faint" style="margin-top:6px">The account number and MT5 server must MATCH: use the exact Exness server shown in the Exness Personal Area. A trading password is required for manual orders on either account mode; an investor/read-only password can connect for viewing only. Keep passwords local.</div>';
+    err.textContent=formatMt5ConnectionError(ex);
+    err.style.whiteSpace='pre-wrap';
     err.style.display='block';
   }finally{ btn.disabled=false; btn.textContent='Connect Exness locally'; }
 };
@@ -1097,10 +1094,9 @@ $('#exnessForm').onsubmit=async e=>{
   const g=(id)=>{const el=document.getElementById(id); return el?String(el.value||'').trim():'';};
   const url=g('mt5Url')||bridge.localBridgeWs();
   const token=g('mt5Token');
-  const login=g('mt5Login'), password=String(($('#mt5Pass')||{}).value||''), server=g('mt5Server');
   try{
-    const steps=await bridge.diagnoseBridge(url, token, (login&&password)?{login,password,server,environment:g('mt5AccountMode')}:null);
-    box.innerHTML=steps.map(s=>'<div class="tiny" style="margin:4px 0;line-height:1.5"><b style="color:'+(s.ok===true?'#3ecf8e':s.ok===false?'#ff6b6b':'#999')+'">'+(s.ok===true?'✓':s.ok===false?'✗':'ℹ')+'</b> <b>'+escHtml(s.name)+'</b> — <span class="faint">'+escHtml(s.detail)+'</span></div>').join('')+'<div class="tiny faint" style="margin-top:6px">Send back the first ✗ line (or a screenshot) — every red line has a known fix.</div>';
+    const steps=await bridge.diagnoseBridge(url, token, null);
+    box.innerHTML=steps.map(s=>'<div class="tiny" style="margin:4px 0;line-height:1.5"><b style="color:'+(s.ok===true?'#3ecf8e':s.ok===false?'#ff6b6b':'#999')+'">'+(s.ok===true?'✓':s.ok===false?'✗':'ℹ')+'</b> <b>'+escHtml(s.name)+'</b> — <span class="faint">'+escHtml(s.detail)+'</span></div>').join('')+'<div class="tiny faint" style="margin-top:6px">Review and share only the first redacted failure line. No broker login or orders were requested by this test.</div>';
   }catch(e){ box.innerHTML='<div class="tiny">'+escHtml(String(e.message||e))+'</div>'; }
 }); }
 $('#guestBtn').onclick=()=>{
@@ -3827,8 +3823,8 @@ $$('.conn-btn').forEach(btn=>btn.onclick=async()=>{
     }
     connUI(); updateSessionInfo(); updateTradeHeader(); updateKpis();
   }catch(e){
-    if(k==='mt5'){paintMt5Binding(e.diagnostics,e.code==='IDENTITY_BOUND');const result=$('#mt5AuthResult');if(result)result.textContent=String(e.message||e);const diag=$('#mt5AuthDiagnostics');if(diag)diag.textContent=JSON.stringify(e.diagnostics||{},null,2);}
-    toast('Connection failed',String(e.message||e),'err');
+    if(k==='mt5'){paintMt5Binding(e.diagnostics,e.code==='IDENTITY_BOUND');const result=$('#mt5AuthResult');if(result)result.textContent=formatMt5ConnectionError(e);const diag=$('#mt5AuthDiagnostics');if(diag)diag.textContent=JSON.stringify(e.diagnostics||{},null,2);}
+    toast('Connection failed',k==='mt5'?formatMt5ConnectionError(e):String(e.message||e),'err');
     connUI();
   }finally{ btn.disabled=false; btn.textContent=old; }
 });

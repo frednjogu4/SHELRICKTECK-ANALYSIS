@@ -109,18 +109,13 @@ export function localBridgeWs(){
   return 'ws://127.0.0.1:8787';
 }
 function unreachableMsg(url, how) {
-  let https = false;
-  try { https = typeof location !== 'undefined' && location.protocol === 'https:' && /^ws:\/\//.test(url); } catch (e) {}
-  const base = 'Bridge not reachable at ' + url + ' (' + how + ').';
-  if (https) {
-    let org = 'this site';
-    try { org = String(location.origin || 'this site'); } catch (e) {}
-    return base + ' THREE possible causes: (1) the bridge window is not running — start it with SETUP_AND_RUN.bat and wait for "listening on ws://127.0.0.1:8787"; (2) the browser is asking for LOCAL NETWORK permission — look for an "Allow … local network" bubble near the address bar, click Allow, then retry; or (3) the bridge IS running but this HTTPS page is blocked from opening a local ws:// connection — test http://127.0.0.1:8787 in a tab (it should say "AURUM bridge is UP"), then click the padlock → Site settings → Insecure content → Allow, reload, and retry. GUARANTEED ALTERNATIVE (local mode): with the bridge window running, open http://127.0.0.1:8788/app — the full workspace AND the trading socket served by the bridge itself on that one port (the URL fields auto-point there), nothing for the browser to block.'
-      + ' DIAGNOSE: look at the bridge window right now — if NO "client connected" line appeared when you clicked Connect, the browser never delivered the connection (the bridge is NOT crashing): click any "Allow local network" bubble, pause VPN/proxy/antivirus web-shield, allow Insecure content for this site, and retry. If a "client connected" line DID appear and you still see this, the bridge refused THIS page\'s origin — add ' + org + ' to the AURUM_BRIDGE_ALLOWED_ORIGINS line in SETUP_AND_RUN.bat (keep aurum-staging.up.railway.app in the list), close the bridge window, run the bat again, and retry.';
-  }
-  return base + (/no answer|timeout/i.test(String(how))
-    ? ' DIAGNOSE: look at the bridge window right now — if NO "client connected" line appeared, the browser never reached the bridge (the bridge is NOT crashing). Fix: open http://127.0.0.1:8788/app in Chrome or Edge (do not double-click app.html, do not use the installed https app), click any "Allow local network" bubble near the address bar, and pause VPN/proxy/antivirus web-shield while testing. If a "client connected" line DID appear, re-extract the latest FREDRICK_EXNESS_BRIDGE.zip.'
-    : ' Start the bridge process next to MetaTrader 5 first (SETUP_AND_RUN.bat).');
+  // A failed health probe cannot establish that a browser, terminal or service
+  // is healthy. Never recommend weakening browser/antivirus/origin protections.
+  return 'Bridge not reachable at ' + url + ' (' + how + '). '
+    + 'The browser did not receive a valid bridge reply; the owner-local cause is unknown. '
+    + 'Extract the complete package and inspect the bridge startup window. For no-execution verification, '
+    + 'stop the old bridge, start bridge\\START_MT5_AUTH_TEST.bat and open http://127.0.0.1:8788/app on that PC. '
+    + 'Do not disable security protections or retry orders to diagnose connectivity.';
 }
 
 /** Health preflight (audit Task 3.1): classifies unreachable vs running. */
@@ -135,7 +130,8 @@ function healthOnce(url, token) {
       let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
       if (m.id === 'h1') {
         if (m.type === 'error') done({ ok: false, state: 'protocol', message: 'Bridge reachable but answered the health ping with an error: ' + (m.message || 'unknown') });
-        else done({ ok: true, state: 'running', message: 'Bridge running at ' + url + '.' });
+        else if(m.type==='pong')done({ ok: true, state: 'running', message: 'Bridge running at ' + url + '.' });
+        else done({ok:false,state:'protocol',message:'A service replied but did not return the expected bridge pong.'});
       }
     };
     ws.onclose = () => { clearTimeout(t); resolve({ ok: false, state: 'unreachable', message: unreachableMsg(url, 'connection closed before a reply') }); };
@@ -156,17 +152,18 @@ export function healthBridge(url, token) {
     else if (u.hostname === 'localhost') cands.push(url.replace('localhost', '127.0.0.1'));
   } catch (e) {}
   return (async () => {
-    let last = null;
+    let last = null, protocolFailure=null;
     for (const cand of cands) {
       const r = await healthOnce(cand, token);
       if (r.ok) return Object.assign(r, { url: cand });
       last = r;
+      if(r.state==='protocol')protocolFailure=r;
     }
     if (await httpHealthProbe(url)) {
       return { ok: true, state: 'running', transport: 'http', url,
-        message: 'Bridge answering over plain HTTP at ' + httpUrlFrom(url) + ' — the websocket upgrade is being intercepted (VPN/proxy/antivirus web-shield). Commands will ride HTTP automatically.' };
+        message: 'Bridge health answered over HTTP at ' + httpUrlFrom(url) + '; WebSocket health was not verified. HTTP transport is selected for this explicit connection; the transport failure cause is unknown.' };
     }
-    return Object.assign(last || { ok: false, state: 'unreachable', message: 'Bridge not reachable.' }, { url });
+    return Object.assign(protocolFailure || last || { ok: false, state: 'unreachable', message: 'Bridge not reachable.' }, { url });
   })();
 }
 
@@ -266,6 +263,7 @@ export function connectBridge(url, input) {
       if (settled) return;
       if (generation !== connectGeneration) {settled=true;clearTimeout(t);creds=null;reject(error);return;}
       settled = true;
+      error.loginSubmitted=loginSent;
       clearTimeout(t);
       creds = null;
       httpBase = null; httpSid = null;httpToken='';

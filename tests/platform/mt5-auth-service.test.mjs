@@ -44,7 +44,7 @@ test('bridge-token rejection sends no broker password and cannot fall back',asyn
 });
 test('network loss after login submission fails closed without resubmission',async()=>{
   await harness(async(b,sent,http)=>{
-    await assert.rejects(b.connectBridge('ws://127.0.0.1:8788',creds));
+    await assert.rejects(b.connectBridge('ws://127.0.0.1:8788',creds),e=>e.loginSubmitted===true&&!e.bridgeResponse);
     assert.equal(sent.filter(m=>m.type==='login').length,1);assert.equal(http.length,0);
   },(m,ws)=>{if(m.type==='auth')return {type:'auth_ok'};ws.close();return null;});
 });
