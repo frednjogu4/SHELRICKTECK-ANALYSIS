@@ -2,16 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPatModule } from '../lib/derivpat.js';
 
-/* ================================================================
- * confirmSmart — three layers of defence against the user-reported
- * [InvalidContractProposal]: Deriv proposal ids are PER-CONNECTION
- * (official docs) and the trading socket gets recycled.
- *   1. pre-emptive: quote made on a connection that is no longer
- *      current → the doomed buy is NEVER attempted; re-quote instead.
- *   2. reactive: Deriv rejects the buy as invalid on a live connection
- *      → re-quote at the SAME duration, buy again on that connection.
- *   3. deep: still invalid → force a brand-new connection and buy there.
- * ================================================================ */
+/* Mock-only regression: one action attempt, no automatic recovery buys. */
 
 let connCounter = 0;
 let buysByConn = {};
@@ -26,7 +17,7 @@ const fakeFetch = async (url, opts = {}) => {
       { account_id: 'VRW555', account_type: 'demo', currency: 'USD', balance: 10000, status: 'active' }
     ], meta: { count: 1 } }) };
   }
-  if (String(url).includes('/otp')) { otpCalls++; return { ok: true, status: 200, json: async () => ({ websocket_url: 'wss://mock.deriv/ws/demo?otp=T' + otpCalls }) }; }
+  if (String(url).includes('/otp')) { otpCalls++; return { ok: true, status: 200, json: async () => ({ websocket_url: 'wss://api.derivws.com/trading/v1/options/ws/demo?otp=T' + otpCalls }) }; }
   return { ok: false, status: 404, json: async () => ({ message: 'unexpected' }) };
 };
 
@@ -74,42 +65,18 @@ const mk = () => {
 const CTX = { accountId: 'VRW555', derivSymbol: 'frxEURUSD', side: 'BUY', amount: 10 };
 const quoteOpts = { accountId: 'VRW555', derivSymbol: 'frxEURUSD', side: 'BUY', amount: 10, duration: 15, duration_unit: 'm' };
 
-test('layer 1 (pre-emptive): recycled connection → doomed buy NEVER attempted', async () => {
-  const m = mk();
-  const { sid } = await m.createSession('PATX123456', 'App1');
-  const q1 = await m.quote(sid, quoteOpts);
-  assert.equal(q1.connId, 1);
-  wsInstances[0].destroy(); /* connection recycled between quote and confirm */
-  const { order, requoted } = await m.confirmSmart(sid, q1, CTX);
-  assert.equal(requoted, true);
-  assert.equal(order.contract_id, 500002, 'bought on the fresh connection');
-  assert.equal(buysByConn[1] || 0, 0, 'the doomed buy on the dead connection must never be attempted');
-  assert.equal(buysByConn[2], 1);
-  assert.ok(!wsInstances[0].buys, 'dead connection saw zero buy attempts');
+test('stale quote connection rejects without a buy or automatic reconnect',async()=>{
+ const m=mk();const {sid}=await m.createSession('PATX123456','App1');const q=await m.quote(sid,quoteOpts);wsInstances[0].destroy();
+ await assert.rejects(m.confirmSmart(sid,q,CTX),{code:'stale_proposal_connection'});
+ assert.deepEqual(buysByConn,{});assert.equal(connCounter,1);
 });
-
-test('layer 2 (reactive): live connection rejects the first buy → re-quote same duration, buy again there', async () => {
-  const m = mk();
-  const { sid } = await m.createSession('PATX123456', 'App1');
-  const q1 = await m.quote(sid, quoteOpts);
-  assert.equal(q1.connId, 1);
-  rejectFirstBuy = true; /* conn1: buy #1 rejects, later buys accept */
-  const { order, requoted } = await m.confirmSmart(sid, q1, CTX);
-  assert.equal(requoted, true);
-  assert.equal(order.contract_id, 500001, 'filled on the SAME connection (layer 3 never fired)');
-  assert.equal(buysByConn[1], 2);
-  assert.equal(Object.keys(buysByConn).length, 1, 'no new connection needed');
+test('provider rejection is returned after one buy, never re-quoted or retried',async()=>{
+ const m=mk();const {sid}=await m.createSession('PATX123456','App1');const q=await m.quote(sid,quoteOpts);rejectFirstBuy=true;
+ await assert.rejects(m.confirmSmart(sid,q,CTX),{code:'InvalidContractProposal'});
+ assert.equal(buysByConn[1],1);assert.equal(connCounter,1);
 });
-
-test('layer 3 (deep): still invalid after re-quote → brand-new connection fills', async () => {
-  const m = mk();
-  const { sid } = await m.createSession('PATX123456', 'App1');
-  const q1 = await m.quote(sid, quoteOpts);
-  assert.equal(q1.connId, 1);
-  acceptBuysFromConn = 2; /* conn1 rejects every buy (layer-2 retry included); the forced-fresh conn2 accepts */
-  const { order, requoted } = await m.confirmSmart(sid, q1, CTX);
-  assert.equal(requoted, true);
-  assert.equal(order.contract_id, 500002);
-  assert.equal(buysByConn[1], 2, 'honest attempt + layer-2 retry on the live connection');
-  assert.equal(buysByConn[2], 1, 'final buy on the forced-fresh connection');
+test('persistent rejection does not force a fresh connection',async()=>{
+ const m=mk();const {sid}=await m.createSession('PATX123456','App1');const q=await m.quote(sid,quoteOpts);const otpBefore=otpCalls;acceptBuysFromConn=2;
+ await assert.rejects(m.confirmSmart(sid,q,CTX),{code:'InvalidContractProposal'});
+ assert.equal(buysByConn[1],1);assert.equal(connCounter,1);assert.equal(otpCalls,otpBefore);
 });

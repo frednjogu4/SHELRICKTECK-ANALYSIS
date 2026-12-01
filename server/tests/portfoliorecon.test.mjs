@@ -9,7 +9,7 @@ import { createPatModule } from '../lib/derivpat.js';
 let otpCalls = 0;
 const fakeFetch = async (url) => {
   if (String(url).endsWith('/options/accounts')) return { ok: true, status: 200, json: async () => ({ data: [{ account_id: 'VRW321', account_type: 'demo', currency: 'USD', balance: 10000, status: 'active' }], meta: { count: 1 } }) };
-  if (String(url).includes('/otp')) { otpCalls++; return { ok: true, status: 200, json: async () => ({ websocket_url: 'wss://mock.deriv/ws/demo?otp=T' + otpCalls }) }; }
+  if (String(url).includes('/otp')) { otpCalls++; return { ok: true, status: 200, json: async () => ({ websocket_url: 'wss://api.derivws.com/trading/v1/options/ws/demo?otp=T' + otpCalls }) }; }
   return { ok: false, status: 404, json: async () => ({ message: 'unexpected' }) };
 };
 

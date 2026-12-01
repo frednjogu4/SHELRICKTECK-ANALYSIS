@@ -6,15 +6,7 @@ import { join } from 'path';
 import { createStore } from '../lib/store.js';
 import { createApp, configFromEnv, authenticatedFetch as fetch } from './helpers/authenticated-api.mjs';
 
-/* ================================================================
- * Live-failure regressions from the user's real PAT session:
- *   1) crypto on Deriv's new options API has NO Rise/Fall contracts
- *      (verified vs active_symbols) → immediate honest error;
- *   2) proposal ids are PER-CONNECTION (official docs) → when Deriv
- *      answers [InvalidContractProposal] at confirm, the server must
- *      re-quote at the SAME accepted duration and buy in one breath
- *      on the current connection (requoted:true), not fail the order.
- * ================================================================ */
+/* Mock-only contract regression. Rejected buys must never replay. */
 
 process.env.ANTHROPIC_API_KEY = '';
 process.env.DAILY_BUDGET_USD = '5';
@@ -29,7 +21,7 @@ const fakeFetch = async (url, opts = {}) => {
     ], meta: { count: 1 } }) };
   }
   if (String(url).includes('/otp')) {
-    return { ok: true, status: 200, json: async () => ({ websocket_url: 'wss://mock.deriv/ws/demo?otp=XYZ' }) };
+    return { ok: true, status: 200, json: async () => ({ websocket_url: 'wss://api.derivws.com/trading/v1/options/ws/demo?otp=XYZ' }) };
   }
   return { ok: false, status: 404, json: async () => ({ message: 'unexpected ' + url }) };
 };
@@ -90,17 +82,19 @@ test('crypto: immediate honest error (no Rise/Fall on the new options API)', asy
   assert.match(j.detail, /MT5 bridge/);
 });
 
-test('confirm on a stale per-connection id: re-quotes at the same duration and fills', async () => {
+test('confirm rejection: one attempted buy, no automated retry, consumed ticket', async () => {
   const q = await post('/api/deriv/pat/proposal', { sid, accountId: 'VRW999', symbol: 'EUR/USD', amount: 10, side: 'SELL', duration: 5, duration_unit: 'm' });
   const { ticket } = await q.json();
   assert.ok(ticket?.id);
   assert.equal(buyAttempts, 0);
   const r = await post('/api/deriv/pat/confirm', { ticket });
   const j = await r.json();
-  assert.equal(r.status, 200, JSON.stringify(j));
-  assert.equal(j.requoted, true, 'must transparently re-quote on InvalidContractProposal');
-  assert.equal(j.order.contract_id, 555888);
-  assert.equal(buyAttempts, 2, 'first buy rejected (stale id) + retried buy filled');
+  assert.equal(r.status, 502, JSON.stringify(j));
+  assert.equal(j.error, 'pat_buy_failed');
+  assert.equal(buyAttempts, 1, 'rejected action was not retried');
+  const replay=await post('/api/deriv/pat/confirm',{ticket});
+  assert.equal(replay.status,400);
+  assert.equal(buyAttempts,1);
 });
 
 test('quote surfaces the limited-lineup note when the jump is huge', async () => {

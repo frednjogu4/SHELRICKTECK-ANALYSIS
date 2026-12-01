@@ -213,7 +213,7 @@ export function createPatModule(deps = {}) {
       const onMsg = (raw) => {
         let m; try { m = JSON.parse(raw.toString()); } catch (e) { return; }
         if(m.req_id!==req_id)return;
-        if (m.error && m.echo_req) {
+        if (m.error) {
           cleanup();
           const err = new Error(String(m.error.message || 'Deriv error') + (m.error.code ? ' [' + m.error.code + ']' : ''));
           err.code = m.error.code; /* precise branching (InvalidContractProposal, TradingDurationNotAllowed, …) */
@@ -235,7 +235,10 @@ export function createPatModule(deps = {}) {
     const body = await patRest(sid, '/trading/v1/options/accounts/' + encodeURIComponent(accountId) + '/otp', 'POST');
     const url = findWsUrl(body);
     if (!url) throw new Error('Deriv OTP response did not include a WebSocket URL.');
-    return url;
+    let parsed;
+    try { parsed=new URL(url); } catch { throw Object.assign(new Error('Invalid Deriv OTP socket URL.'),{code:'invalid_otp_url'}); }
+    if(parsed.protocol!=='wss:'||parsed.hostname!=='api.derivws.com'||parsed.port||parsed.username||parsed.password||parsed.hash||parsed.pathname!=='/trading/v1/options/ws/'+bound.environment||!parsed.searchParams.get('otp'))throw Object.assign(new Error('Untrusted or mismatched Deriv OTP socket URL.'),{code:'invalid_otp_url'});
+    return parsed.href;
   }
 
     /* ---- instrument metadata: ask Deriv which durations this symbol+account offers ---- */
@@ -401,30 +404,16 @@ export function createPatModule(deps = {}) {
       const s = sockets.get(sid);
       /* proposal ids are PER-CONNECTION (official docs): if the quote came
          from a connection that is no longer current, the buy is guaranteed
-         to fail — refuse it here and let confirmSmart re-quote instead. */
+         to fail — refuse it here and require a new manual confirmation. */
       if (!s || s.ws.readyState !== 1 || (quote.connId && s.gen !== quote.connId)) {
         throw Object.assign(new Error('Quote connection was recycled — the proposal id is no longer valid.'), { code: 'stale_proposal_connection' });
       }
-      /* The buy schema demands the id match ^[\w-]{32,128}$ (or literal "1").
-         If the proposal id is irregular, buy with the documented `parameters`
-         form instead — { buy: 1, price, parameters: {…} } — and if an
-         id-shaped buy is rejected as InvalidContractProposal, fall back to
-         the parameters form once before giving up. */
+      // Choose one documented form before sending. Never retry a broker action.
       const idOk = ID_PATTERN.test(String(quote.id));
-      let m;
-      if (!idOk && params) {
-        auditLog('buy_form', { form: 'parameters_direct', id_len: String(quote.id).length });
-        m = await wsCall(s.ws, { buy: 1, price: Number(quote.ask), parameters: params }, 'buy');
-      } else {
-        auditLog('buy_form', { form: 'id', id_len: String(quote.id).length });
-        try {
-          m = await wsCall(s.ws, { buy: String(quote.id), price: Number(quote.ask) }, 'buy');
-        } catch (e) {
-          if (e.code !== 'InvalidContractProposal' || !params) throw e;
-          auditLog('buy_form', { form: 'parameters_retry', reason: 'InvalidContractProposal on id buy' });
-          m = await wsCall(s.ws, { buy: 1, price: Number(quote.ask), parameters: params }, 'buy');
-        }
-      }
+      const payload = !idOk && params
+        ? { buy: 1, price: Number(quote.ask), parameters: params }
+        : { buy: String(quote.id), price: Number(quote.ask) };
+      const m = await wsCall(s.ws, payload, 'buy');
       const b = m.buy || {};
       return {
         contract_id: b.contract_id,
@@ -519,65 +508,24 @@ export function createPatModule(deps = {}) {
     }
   };
 
-  /* Confirm with self-healing. Proposal ids are per-connection (official
-     docs) and quote sockets get recycled, so a buy can die between quote
-     and confirm. Defence in depth:
-       1. pre-emptive — confirm() refuses to buy when the quote's connection
-          is no longer current (stale_proposal_connection);
-       2. reactive  — on any invalid/expired-proposal error, re-quote at the
-          SAME accepted duration on the current connection and buy again;
-       3. deep      — last resort: force a brand-new connection (fresh OTP)
-          and quote+buy there.
-  */
+  // Compatibility name retained; automatic retry/reconnect escalation removed.
   api.confirmSmart = async function (sid, quote, ctx) {
-    const isStale = (e) => e && (e.code === 'stale_proposal_connection' || /InvalidContractProposal|InvalidProposal|expired|not available|stale|socket closed/i.test(String(e.message || e)));
-    let requoted = false;
-    let q = quote;
-    const requote = async (fresh) => {
-      if (!ctx || !ctx.accountId) throw new Error('Cannot re-quote without ticket context.');
-      if (fresh) api.dropSocket(sid);
-      q = await api.quote(sid, { accountId: ctx.accountId, derivSymbol: ctx.derivSymbol, side: ctx.side, amount: ctx.amount, duration: quote.duration, duration_unit: quote.duration_unit });
-      requoted = true;
-    };
-    const buyParams = () => ({
-      amount: Number(ctx.amount),
-      basis: 'stake',
-      contract_type: ctx.side === 'SELL' ? 'PUT' : 'CALL',
-      currency: q.currency || 'USD',
-      duration: q.duration,
-      duration_unit: q.duration_unit,
-      underlying_symbol: String(ctx.derivSymbol)
-    });
-    let order;
-    try {
-      order = await api.confirm(sid, q, buyParams());
-    } catch (e) {
-      if (!isStale(e)) throw e;
-      await requote(false);
-      try {
-        order = await api.confirm(sid, q, buyParams());
-      } catch (e2) {
-        if (!isStale(e2)) throw e2;
-        await requote(true);
-        order = await api.confirm(sid, q, buyParams());
-      }
-    }
-    return { order, requoted };
+    if(!ctx?.accountId)throw new Error('Cannot confirm without ticket context.');
+    if(String(ctx.accountId)!==requireSession(sid).accountId)throw Object.assign(new Error('Account mismatch.'),{code:'account_mismatch'});
+    const params={amount:Number(ctx.amount),basis:'stake',contract_type:ctx.side==='SELL'?'PUT':'CALL',currency:quote.currency,duration:quote.duration,duration_unit:quote.duration_unit,underlying_symbol:String(ctx.derivSymbol)};
+    const order=await api.confirm(sid,quote,params);
+    return {order,requoted:false};
   };
 
-  /* Confirm the way the user's flow demands: the displayed quote only fixes
-     symbol/side/amount/duration — a FRESH proposal is requested the instant
-     confirm runs, and ONLY that new id is bought (same connection, same
-     breath). The old id is never sent, so InvalidContractProposal from
-     recycled ids is impossible by construction. Escalation (confirmSmart)
-     stays as the backstop for anything unexpected. */
+  // Explicit manual confirmation obtains one fresh quote, then attempts one buy.
+  // Stale/rejected/unknown outcomes return to the owner; no action replay.
   api.confirmSmartFresh = async function (sid, dur, ctx) {
     if (!ctx || !ctx.accountId) throw new Error('Cannot confirm without ticket context.');
     const q = await api.quote(sid, {
       accountId: ctx.accountId, derivSymbol: ctx.derivSymbol, side: ctx.side,
       amount: ctx.amount, duration: dur.duration, duration_unit: dur.duration_unit
     });
-    const res = await api.confirmSmart(sid, q, ctx); /* fresh id is current → straight through */
+    const res = await api.confirmSmart(sid, q, ctx);
     return { ...res, freshQuote: q };
   };
 

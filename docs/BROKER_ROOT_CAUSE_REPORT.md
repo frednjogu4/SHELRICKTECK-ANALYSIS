@@ -56,6 +56,13 @@ Supabase SQL migrations define owner-scoped cloud-sync records; the running loca
 - MT5: disconnected account read exposes `MT5_TERMINAL_DISCONNECTED`; unavailable account exposes `MT5_ACCOUNT_UNAVAILABLE`. Existing bound-account/server/mode/initialization/permission errors remain separate; frontend fresh-account projection uses `MT5_ACCOUNT_UNVERIFIED`, `BROKER_IDENTITY_INCOMPLETE`, `BROKER_EVIDENCE_EXPIRED`, etc.
 - Existing bounded/redacted error presentation remains; provider payloads, cookies, tokens and passwords are not diagnostic log data.
 
+### Final compatibility-path safety findings
+
+- `server/lib/derivpat.js::confirm/confirmSmart` still contained parameters-form retries and up to three quote/reconnect/buy attempts after a rejection. Removed all broker-action retry/escalation: one selected request form, one attempted buy, rejected/unknown outcome returned, consumed ticket never replayed. A new explicit manual confirmation is required. Initial fresh quoting for a manually confirmed DEMO ticket is retained; it is not recovery of a failed action.
+- `otpUrl` previously accepted any recursively discovered `wss` string. It now requires the exact official `api.derivws.com` WSS host, default port, bound demo/real path, nonempty OTP and no userinfo/fragment. This is intentionally fail-closed if the provider changes the documented endpoint; real-provider compatibility is unverified.
+- `src/derivws.js::specCall` legacy Classic buy/sell now independently rejects REAL, missing/unknown mode and missing trade scope before sending an action; authorize errors reject even without `echo_req`. Read-only REAL identity inspection remains separate. Legacy smoke fixtures now model DEMO with explicit scope, not REAL execution.
+- Dedicated mocked/no-network safety regressions: **22 PASS**; additional PAT/duration/portfolio compatibility **12 PASS**; revised DEMO smoke **402 PASS**. One overlapping, timer-sensitive smoke attempt reported 401 PASS/1 FAIL at a streamed-position observation; the independent repeat passed without changing the assertion or weakening production gates.
+
 ## 4. API contracts changed
 
 | Endpoint / command | Change |

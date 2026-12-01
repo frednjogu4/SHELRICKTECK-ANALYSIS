@@ -15,3 +15,10 @@ test('REAL PAT session cannot send a buy or close even via direct module calls',
  const api=createPatModule({fetchImpl:async()=>({ok:true,json:async()=>({data:[{...account,account_type:'real'}]})})});const s=await api.createSession('MOCK-TOKEN','MOCK-APP');
  await assert.rejects(api.confirm(s.sid,{},{}),e=>e.code==='real_execution_disabled');await assert.rejects(api.close(s.sid,1),e=>e.code==='real_execution_disabled');
 });
+
+test('PAT OTP refuses off-provider, credentials, insecure, wrong-mode and missing-OTP URLs before socket construction',async()=>{
+ for(const url of ['wss://evil.example/trading/v1/options/ws/demo?otp=MOCK','ws://api.derivws.com/trading/v1/options/ws/demo?otp=MOCK','wss://api.derivws.com/trading/v1/options/ws/real?otp=MOCK','wss://user:pass@api.derivws.com/trading/v1/options/ws/demo?otp=MOCK','wss://api.derivws.com:444/trading/v1/options/ws/demo?otp=MOCK','wss://api.derivws.com/trading/v1/options/ws/demo']){
+  let sockets=0;const api=createPatModule({wsImpl:class{constructor(){sockets++;}},fetchImpl:async(path)=>({ok:true,status:200,json:async()=>String(path).includes('/otp')?{websocket_url:url}:{data:[account]}})});
+  const {sid}=await api.createSession('MOCK-TOKEN','MOCK-APP');await assert.rejects(api.portfolio(sid,account.account_id));assert.equal(sockets,0);
+ }
+});

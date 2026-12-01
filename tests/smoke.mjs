@@ -78,7 +78,7 @@ window.__pushTick = function(code, quote){
       const m=JSON.parse(data);
       const sock=this;
       const reply=(o)=>{ if(sock.onmessage) sock.onmessage({ data: JSON.stringify(o) }); };
-      if(m.authorize!==undefined){ reply({ msg_type:'authorize', authorize:{ loginid:'12345678', fullname:'Test Trader', currency:'USD', balance:1000.5, is_virtual:false } }); return; }
+      if(m.authorize!==undefined){ reply({ msg_type:'authorize', authorize:{ loginid:'12345678', fullname:'Test Trader', currency:'USD', balance:1000.5, is_virtual:true,scopes:['read','trade'] } }); return; }
       if(m.proposal!==undefined&&m.proposal===1){ reply({ msg_type:'proposal', proposal:{ id:'P'+(++window.__contract), ask_price:100, payout:190, currency:'USD' } }); return; }
       if(m.buy!==undefined&&m.buy){ window.__contract=(window.__contract||700)+1; reply({ msg_type:'buy', buy:{ contract_id:window.__contract, buy_price:100, payout:190, currency:'USD' } }); return; }
       if(m.sell!==undefined&&m.sell){ reply({ msg_type:'sell', sell:{ price:260.5, sold_time:Math.floor(Date.now()/1000) } }); return; }
@@ -381,7 +381,7 @@ async function run() {
   await sleep(60);
   check('arm blocked without broker', toasts().includes('Broker required'));
 
-  /* 10 — sign out + real Deriv connect */
+  /* 10 — sign out + mocked DEMO Classic connect */
   click($('#signOutBtn'));
   check('signed out', !$('#appShell').classList.contains('ready') && !$('#authScreen').classList.contains('hidden'));
   $('#derivAppId').value = '999'; $('#derivPat').value = 'pat_smoke_test';
@@ -393,7 +393,7 @@ async function run() {
   check('side sub deriv', $('#sideSub').textContent.includes('Deriv'), $('#sideSub').textContent);
   check('balance from broker appears once in the Command Centre', $('#pfBalance').textContent.includes('1,000.50'), $('#pfBalance').textContent);
 
-  /* 11 — place a real order (mock Deriv fills) */
+  /* 11 — place a mocked DEMO order (outbound network blocked) */
   click(doc.querySelector('.nav-item[data-view="trade"]'));
   await sleep(60);
   $('#orderSL').value = ''; $('#orderTP').value = ''; $('#orderTP2').value = '';

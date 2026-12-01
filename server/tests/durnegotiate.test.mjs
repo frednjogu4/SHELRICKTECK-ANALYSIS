@@ -32,7 +32,7 @@ const fakeFetch = async (url, opts = {}) => {
     ], meta: { count: 2 } }) };
   }
   if (String(url).includes('/otp')) {
-    return { ok: true, status: 200, json: async () => ({ websocket_url: 'wss://mock.deriv/ws/demo?otp=XYZ' }) };
+    return { ok: true, status: 200, json: async () => ({ websocket_url: 'wss://api.derivws.com/trading/v1/options/ws/demo?otp=XYZ' }) };
   }
   return { ok: false, status: 404, json: async () => ({ message: 'unexpected ' + url }) };
 };
