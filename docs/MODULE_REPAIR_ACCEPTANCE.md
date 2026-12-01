@@ -75,7 +75,7 @@ These screenshots are from the real canonical app, offline in the workspace, not
 
 | Command / check | Result |
 | --- | --- |
-| `npm run build` | PASS; local UI build `b24cf840cc651` |
+| `npm run build` (then `AURUM_STAMP_HEAD=1 npm run build` after committing runtime source) | PASS; local UI build `b24cf840cc651` |
 | `npm test` | smoke **402 PASS**; Node **1,119 total / 1,118 PASS / 1 SKIP / 0 FAIL** |
 | `npm run test:worker` | **14 PASS**, mocked providers / real workerd runtime |
 | `WRANGLER_SEND_METRICS=false npm exec wrangler -- deploy --dry-run --config wrangler.jsonc` | PASS; **dry-run only** |
@@ -86,6 +86,7 @@ These screenshots are from the real canonical app, offline in the workspace, not
 | `npm run verify:local` | PASS; **9** local files match canonical dist |
 | `npm run verify:dist` | PASS; **11** files |
 | `python3 scripts/refresh_local_update_packages.py --check` | Both ZIPs in sync |
+| `node --test tests/platform/build-revision.test.mjs tests/platform/buildinfo.test.mjs tests/platform/pc-package.test.mjs` after final provenance/package refresh | **16 PASS** |
 | `git diff --check` | PASS |
 
 The first full regression pass exposed old tests expecting the previous connected-label wording, missing pending-order mock schemas, unverified fallback levels, old detail text and VM contexts without the new epoch. These were updated without loosening production guards; the full rerun above passed. A later targeted assertion initially counted a background read-only quote as a duplicate readiness quote; the test now identifies the selected-symbol read and separately forbids login and trading frames rather than asserting unrelated background polling cannot run.
@@ -97,10 +98,10 @@ Coverage combines the new integration suite with the existing auth/connection, p
 ### Local package (verified in workspace; owner's PC NOT TESTED)
 
 - UI build: **`b24cf840cc651`**.
-- Canonical source provenance recorded in this build: **`cd9135b85913`** (pre-repair-commit source baseline; the content ID identifies the rebuilt working-tree UI). The repair delivery commit is listed on PR #78; commit metadata is not a claim that the owner's PC runs that commit.
+- Canonical source provenance recorded in this build: **`3714e41bf9e7`** (committed repair source). Delivery artifacts were rebuilt from this source commit; the artifact-only follow-up commit does not change frontend/bridge runtime source. This does not claim the owner's PC runs that build.
 - Verify by directly typing **`http://127.0.0.1:8788/build.json`** and opening **`http://127.0.0.1:8788/app`**. Compare visible page and served IDs; stale/mixed builds are not authentication evidence.
-- LOCAL ZIP SHA-256: `7b6c0f25fd3870f5ec831576835457dd32a6c8b5442343d77abd43d01a3d5f09`.
-- DEMO ZIP SHA-256: `4cd8d248ee6148a81859be31e447c096568ed1583ce087eb548be37115a3af5f`.
+- LOCAL ZIP SHA-256: `644c8537629c7a4302da254102e8af472bc03c2150fecce6b51562881c71017d`.
+- DEMO ZIP SHA-256: `1664edeb4c93ac2a8777ec43f86a2662dbeee286b09d30f1ad138775b6c87b42`.
 - Extract the whole package. Preserve local token/path/env/data files. Stop old competing services, then use **`bridge\START_MT5_AUTH_TEST.bat`** and keep its window open. This is the execution-disabled verification path.
 - Origin rejection on a link opened from another website is reproduced and preserved. Type the address directly; do not disable security checks. If direct navigation also rejects, report only error code/host and a redacted startup line.
 - Existing SW already uses network-first/no-store navigation and excludes bridge/API/build probes. No user storage reset was needed. Canonical asset/ZIP equality and mixed-build rejection were tested; cache-versus-old-folder on the owner's PC is NOT VERIFIED.

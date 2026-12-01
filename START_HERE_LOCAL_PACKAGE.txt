@@ -1,5 +1,6 @@
 SHELRICKTECH — SNIPER ENTRY / BROKER HUB READ-ONLY REPAIR
-Build is shown in the app above these modules and at /build.json.
+Build b24cf840cc651; source commit 3714e41. Verify the full source SHA in
+/build.json and the visible module stamp.
 
 SAFETY: automatic Sniper entries, session arming and automatic position
 management are disabled in this release. Readiness never logs in, changes MT5

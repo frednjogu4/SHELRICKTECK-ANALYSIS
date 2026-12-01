@@ -1,4 +1,4 @@
-SNIPER ENTRY / BROKER HUB READ-ONLY REPAIR
+SNIPER ENTRY / BROKER HUB READ-ONLY REPAIR — BUILD b24cf840cc651
 =========================================
 This section and START_HERE_LOCAL_PACKAGE.txt supersede historical arming notes.
 - Automatic entries, session arming and automatic position management OFF.
