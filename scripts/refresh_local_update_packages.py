@@ -48,6 +48,8 @@ PACKAGE_ROOT_FILES = (
     "LOCAL_HOST_ONLY.txt",
     "LOCAL_UPDATE_NOTES.txt",
     "START_HERE_LOCAL_PACKAGE.txt",
+    "docs/DEMO_SNIPER_IMPLEMENTATION.md",
+    "tests/test_owner_mt5_demo_integration.py",
     "package.json",
     "package-lock.json",
 )
@@ -61,6 +63,7 @@ def runtime_private_member(relative: str) -> bool:
     private_names={'bridge_token.txt','terminal_path.txt','python_runtime.txt','sniper_execution_journal.jsonl'}
     return bool(parts & {'data','logs','node_modules','.git','.arena','__pycache__'}
                 or path.name.lower() in private_names
+                or path.name.lower().endswith('.jsonl.lock')
                 or any(p.startswith('.env') for p in parts)
                 or path.suffix.lower() in {'.log','.db','.sqlite','.sqlite3','.bak','.pyc'})
 

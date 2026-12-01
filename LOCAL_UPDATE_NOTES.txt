@@ -1,3 +1,48 @@
+PROTECTED DEMO SNIPER EXECUTION — OWNER ACCEPTANCE STILL OUTSTANDING
+=================================================================
+This package implements actual protected DEMO entries and owned-ticket DEMO
+net-target closes, not just UI arming. REAL execution and REAL automatic closes
+remain permanently disabled. Hosted Cloudflare cannot control Windows MT5.
+
+No genuine Windows/provider/broker acceptance was possible in the sandbox.
+Mocks are not live proof. A missing setup, private key, permission, news, quote,
+cost or risk check BLOCKS execution; do not bypass it to make a test pass.
+
+NORMAL READ-ONLY AUTH TROUBLESHOOTING: bridge\START_MT5_AUTH_TEST.bat.
+Do not change terminal permissions just to troubleshoot authentication.
+
+OPTIONAL DEMO SETUP: after backing up the installation and stopping old local
+API AND bridge processes, Windows PowerShell:
+  powershell -NoProfile -File scripts\start-demo-sniper.ps1 -Configure
+Creates missing provider/signing secrets with current-user Windows DPAPI;
+never overwrites existing private configuration. Prompts privately for the
+entitled Trading Economics key and verified round-trip USD fees per lot.
+It does NOT authorize a trade. Never share credentials, tokens or account IDs.
+
+Use http://127.0.0.1:8788/app (or localhost:8788/app). Compare /build.json with
+the package source/build and refresh the page. Explicitly authenticate the
+correct DEMO account/server, verify permissions and refresh broker evidence.
+Start Sniper scanning -> Review setup / preview -> Arm DEMO Sniper ->
+Execute approved demo entry -> separate per-entry confirmation -> inspect
+matching broker acknowledgement and account-filtered execution history.
+
+A per-ticket DEMO net target ($2/$3/$4/$5/$10/custom) requires its OWN explicit
+authorization and an acknowledged, owned position. Unknown costs never mean
+zero fees. Keep local app/socket/bridge/API running. Disarm, disconnect or STOP
+revokes automation; broker SL/TP stays intact. Final fills/net may differ from
+the trigger. Verify final broker deals, not trigger profit, as realized P/L.
+
+Unknown outcomes are NOT retried. Preserve bridge/sniper_execution_journal.jsonl
+and all local credentials/config/server data. Do not delete journal to retry.
+The updater still fetches MAIN, not this unmerged PR78. No merge/deploy occurs.
+
+Full implementation, limitations and genuine opt-in DEMO test instructions:
+  docs/DEMO_SNIPER_IMPLEMENTATION.md
+Genuine test file: tests/test_owner_mt5_demo_integration.py
+
+HISTORICAL RELEASE NOTES BELOW — SUPERSEDED WHERE CONFLICTING
+=================================================================
+
 SNIPER SESSION MODES — BUILD b36b30cd3abf6 (source d3163945222e)
 ================================================================
 DEMO-only session arming is available after fresh local MT5 verification and

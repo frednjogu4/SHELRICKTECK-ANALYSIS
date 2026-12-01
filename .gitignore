@@ -29,4 +29,4 @@ bridge_token.txt
 .arena/
 
 # Append-only local DEMO execution journal, account-bound owner data
-bridge/sniper_execution_journal.jsonl
+bridge/sniper_execution_journal.jsonl*

@@ -2,6 +2,7 @@
 The MT5 adapter owns candles, account, plan, send, acknowledgement and positions.
 """
 import hashlib
+from contextlib import contextmanager
 import json
 import math
 import os
@@ -37,6 +38,45 @@ class DemoSniper:
                     self.used_signals.add(row['candidate_id'])
         except Exception:
             self.journal_error = 'JOURNAL_UNVERIFIABLE'
+
+    @contextmanager
+    def journal_lease(self):
+        """Fail closed on competing processes; refresh durable dedup state under OS lock."""
+        stream = None
+        locked = False
+        try:
+            stream = open(str(self.journal)+'.lock', 'a+b')
+            if os.name == 'nt':
+                import msvcrt
+                if stream.seek(0, os.SEEK_END) == 0:
+                    stream.write(b'0');stream.flush()
+                stream.seek(0)
+                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            locked = True
+            if self.journal.exists():
+                if self.journal.stat().st_size > 5_000_000:
+                    raise ValueError('journal full')
+                for line in self.journal.read_text().splitlines():
+                    row = json.loads(line)
+                    self.records[row['intent_id']] = row
+                    self.used_signals.add(row['candidate_id'])
+        except Exception:
+            if stream is not None:
+                stream.close()
+            raise Rejected('JOURNAL_BUSY_OR_UNVERIFIABLE')
+        try:
+            yield
+        finally:
+            if locked:
+                if os.name == 'nt':
+                    stream.seek(0)
+                    msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+            stream.close()
 
     def open_session(self, session):
         self.sessions.add(session)
@@ -173,7 +213,11 @@ class DemoSniper:
                 data, status = {}, 'DISARMED'
             else:
                 with self.lock:
-                    data, status = self.dispatch(stage, msg)
+                    if stage in ('execute','monitor','target','history'):
+                        with self.journal_lease():
+                            data, status = self.dispatch(stage, msg)
+                    else:
+                        data, status = self.dispatch(stage, msg)
             return {'type':'sniper_result','ok':True,'stage':stage,'request_id':request_id,'intent_id':data.get('intent_id'), 'status':status,'code':status,'data':data}
         except (Rejected, NewsBlocked) as e:
             if any(r['status']=='SENDING' for r in self.records.values()):

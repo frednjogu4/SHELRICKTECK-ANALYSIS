@@ -320,4 +320,13 @@ class DemoPipelineTests(unittest.TestCase):
         self.cmd('history');r=self.engine.records[record['intent_id']]
         self.assertEqual(r['realized_net_status'],'VERIFIED');self.assertAlmostEqual(r['realized_net'],3.4)
 
+    def test_22_competing_coordinator_process_lease_blocks_send_and_refreshes_dedup(self):
+        from demosniper import DemoSniper
+        other=DemoSniper(self.b.__dict__,self.news,journal=self.engine.journal)
+        with other.journal_lease():
+            r=self.cmd('history');self.assertEqual(r['code'],'JOURNAL_BUSY_OR_UNVERIFIABLE')
+        p=self.preview();self.assertTrue(p['ok'],p)
+        other.save({'intent_id':'snp_other1234567890','candidate_id':p['data']['candidate_id'],'binding':self.binding,'symbol':'US30Cash','status':'EXECUTED','at':time.time()})
+        r=self.execute(p);self.assertEqual(r['code'],'DUPLICATE_SIGNAL');self.m.order_send.assert_not_called()
+
 if __name__=='__main__':unittest.main()
