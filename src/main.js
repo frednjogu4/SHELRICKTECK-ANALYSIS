@@ -5024,6 +5024,11 @@ function renderGoldChart(){
   if(info)info.textContent=goldChartSource+' · 5-minute candles · '+goldChartRows.length+' bars · refreshed '+new Date(goldChartAt).toLocaleTimeString()+' · chart context only, not a trade signal.';
 }
 async function refreshGoldChart(force=false){
+  const host=$('#goldChart');if(!host)return;
+  const owner=host.ownerDocument;
+  // An asynchronous history request belongs to this mounted chart, not to a
+  // replacement view or a document that has since closed (including jsdom).
+  const mounted=()=>globalThis.document===owner&&host.isConnected&&owner.getElementById('goldChart')===host;
   if(goldChartBusy){if(force)goldChartReload=true;return;}
   if(!force&&Date.now()-goldChartAt<GOLD_REFRESH_MS)return;
   goldChartBusy=true;goldChartError='';renderGoldChart();
@@ -5037,13 +5042,18 @@ async function refreshGoldChart(force=false){
       rows=history&&history.candles;
       source=state.goldAnalysis&&state.goldAnalysis.data_source||history&&history.source||'Deriv public candles';
     }
+    if(!mounted())return;
     const valid=(Array.isArray(rows)?rows:[]).filter(c=>c&&[c.time,c.open,c.high,c.low,c.close].every(v=>Number.isFinite(Number(v)))&&Number(c.time)>0&&Number(c.low)>0&&Number(c.high)>=Math.max(Number(c.open),Number(c.close))&&Number(c.low)<=Math.min(Number(c.open),Number(c.close)));
     if(valid.length<2)throw new Error('Fewer than two valid Gold 5-minute candles were returned.');
     goldChartRows=valid.slice(-72);goldChartSource=String(source);goldChartError='';
-  }catch(error){goldChartRows=[];goldChartSource='';goldChartError=String(error&&error.message||'Gold chart data unavailable').slice(0,180);}
+  }catch(error){if(mounted()){goldChartRows=[];goldChartSource='';goldChartError=String(error&&error.message||'Gold chart data unavailable').slice(0,180);}}
   finally{
-    goldChartBusy=false;goldChartAt=Date.now();renderGoldChart();
-    if(goldChartReload){goldChartReload=false;goldChartAt=0;setTimeout(()=>refreshGoldChart(true),0);}
+    goldChartBusy=false;
+    const reload=goldChartReload;goldChartReload=false;
+    if(mounted()){
+      goldChartAt=Date.now();renderGoldChart();
+      if(reload){goldChartAt=0;setTimeout(()=>{if(mounted())refreshGoldChart(true);},0);}
+    }
   }
 }
 /* Gold monitor score: the analysis' own figure, moved by the price since this BUY/SELL was first read. */
@@ -5835,17 +5845,19 @@ function msApplyTick(sym,q){
 /* Reads the timeframes whose state may have changed (all of them with `force`), then draws the view.
    A look that is overtaken by a newer one (another market, Read again) draws nothing. */
 async function msLoad({force=false}={}){
-  const sym=msView.sym; if(!sym)return;
-  const run=++msView.run;
+  const sym=msView.sym,host=$('#msGrid'); if(!sym||!host)return;
+  const owner=host.ownerDocument,run=++msView.run;
+  const current=()=>run===msView.run&&globalThis.document===owner&&host.isConnected&&owner.getElementById('msGrid')===host;
   if(msView.shown!==sym){ msView.shown=sym; msView.readings={}; msView.candles={}; msView.sources={}; msView.failed={}; msView.readAt={}; msView.liveQuote=null; msView.lastTickAt=0; msView.lastTickSec=0; msView.liveFresh=false; }
   msView.busy=true;
   msView.nextAt=nextReadingCheck(Date.now(),STATE_TIMEFRAMES[0].seconds*1000);
   msRender();
+  try{
   const read=async(tf)=>{
     try{
       /* The newest 600 candles, also when the market was closed in between: a state needs 400 finished ones. */
       const p=await historyCandles(sym,tf.seconds,STATE_CANDLES,{acrossClosures:true});
-      if(run!==msView.run)return;
+      if(!current())return;
       msView.candles[tf.key]=p.candles.map(c=>({...c}));
       msView.readings[tf.key]=timeframeState(msView.candles[tf.key],tf);
       msView.sources[tf.key]=p.source;
@@ -5853,7 +5865,7 @@ async function msLoad({force=false}={}){
       delete msView.failed[tf.key];
       if(msView.liveQuote)msApplyTick(sym,msView.liveQuote);
     }catch(e){
-      if(run!==msView.run)return;
+      if(!current())return;
       const said=String((e&&e.message)||e||'no answer').slice(0,160);
       const detail=/rate.?limit|too many requests/i.test(said)?'too many candle requests within one minute; it is read again after the next 5-minute close':said;
       /* A state already on screen stays what it was at its close; its card says that the new look failed. */
@@ -5867,18 +5879,19 @@ async function msLoad({force=false}={}){
   const shortest=STATE_TIMEFRAMES[0];
   const nowSec=msNowSec();
   if(due(shortest,nowSec))await read(shortest);
-  if(run!==msView.run)return;
+  if(!current())return;
   /* For the longer timeframes the newest 5-minute candle is the proof. On a closed market it does not
      move, and they are not read again. */
   const first=msView.readings[shortest.key];
   const moving=!!(first&&first.newestStart>0&&!msView.failed[shortest.key]);
   await Promise.all(STATE_TIMEFRAMES.slice(1).filter(tf=>due(tf,moving?first.newestStart:nowSec)).map(read));
-  if(run!==msView.run)return;
+  if(!current())return;
   /* The newest candle the feed showed is the one that has just closed: the feed (or a copy of the
      series kept for a minute) has not shown the next one yet. Look again soon, not at the next close. */
   if(moving&&Math.floor(msNowSec()/shortest.seconds)*shortest.seconds-first.newestStart===shortest.seconds)msView.nextAt=Math.min(msView.nextAt,Date.now()+MS_RETRY_MS);
   msView.busy=false;
   msRender();
+  }finally{if(run===msView.run)msView.busy=false;}
 }
 /* Called every second while the view is open: the line about the feed follows the clock, and a new
    look is taken a few seconds after each 5-minute close. */

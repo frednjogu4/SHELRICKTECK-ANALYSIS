@@ -1,5 +1,7 @@
 # System-wide repair and verification — work log
 
+> **Follow-up status:** The CI dependency-audit and local async-teardown blockers recorded below are historical findings. They were subsequently resolved in PR #82 by patching ws and guarding both Gold-chart and Market-State asynchronous view ownership. Final local Node 22/24 runs each passed 1145 tests with 1 existing skip and no failures; CI on `70fc388` passed both Node and both Python jobs. See [STARTUP_CI_FOLLOWUP.md](STARTUP_CI_FOLLOWUP.md) for root causes, failed/passing regressions, current candidate `babfd7a674eeb`, hashes and exact acceptance limits. Staging was freshly observed at `b09042b684273` (PR #80 startup fix); PR #82 remains unmerged/undeployed by this session. The original record below is retained rather than rewriting earlier failed outcomes.
+
 ## Scope and baseline
 
 This is a bounded repair and audit, not a claim that every integration or Windows installation has passed acceptance. No deployment, merge, live broker test or destructive database operation is authorized. Execution must remain unavailable in this release, including DEMO entries, pending-order mutations and position closures. Existing protected execution engines are retained for isolated mocked regression coverage, not enabled for users.

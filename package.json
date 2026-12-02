@@ -37,6 +37,9 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^0.129.0",
     "express": "^4.22.3",
-    "ws": "^8.22.0"
+    "ws": "^8.23.1"
+  },
+  "overrides": {
+    "ws": "$ws"
   }
 }
