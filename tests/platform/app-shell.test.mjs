@@ -216,7 +216,7 @@ let bundleCode = '';
 before(async () => {
   const bundle = await build({
     // Test-only access to the real async chart task, never included in a build.
-    stdin: { contents: readFileSync(join(root,'src','main.js'),'utf8') + '\nwindow.__goldChartTest={refresh:refreshGoldChart,state:()=>({busy:goldChartBusy,reload:goldChartReload,rows:goldChartRows.length,error:goldChartError})};', resolveDir: join(root,'src'), sourcefile:'main.js' },
+    stdin: { contents: readFileSync(join(root,'src','main.js'),'utf8') + '\nwindow.__goldChartTest={refresh:refreshGoldChart,state:()=>({busy:goldChartBusy,reload:goldChartReload,rows:goldChartRows.length,error:goldChartError})};window.__marketStateTest={refresh:()=>{msView.sym="EUR/USD";return msLoad({force:true});},state:()=>({busy:msView.busy,readings:Object.keys(msView.readings).length})};', resolveDir: join(root,'src'), sourcefile:'main.js' },
     bundle: true, write: false, format: 'iife',
     absWorkingDir: root, define: { 'import.meta.env': '{}' }, logLevel: 'silent'
   });
@@ -696,3 +696,29 @@ test('Gold chart still reports history errors while its view is mounted',async()
   assert.deepEqual(app.problems,[]);
  }finally{await app.close();}
 });
+
+for(const outcome of ['success','error','replaced']){
+ test('Market State history finishing after '+outcome+' disposal cannot render or request later timeframes',async()=>{
+  let reply,requests=0;
+  const gate=new Promise(resolve=>{reply=resolve;});
+  const app=await bootHostedApp({origin:'http://127.0.0.1:8788',offlineApi:true,historyReply:()=>{requests++;return gate;}});
+  let closed=false;
+  try{
+   await app.waitFor(()=>app.window.__aurumAppStarted===true,'startup');
+   const task=app.window.__marketStateTest;
+   const pending=task.refresh();
+   await app.waitFor(()=>requests===1,'first timeframe history request');
+   const host=app.doc.getElementById('msGrid');
+   if(outcome==='replaced')host.replaceWith(host.cloneNode(true));
+   else{await app.close();closed=true;}
+   reply(Response.json(outcome==='error'?{error:'fixture_state_failure'}:{candles:[
+    {time:100,open:10,high:12,low:9,close:11},
+    {time:400,open:11,high:13,low:10,close:12}
+   ]},{status:outcome==='error'?503:200}));
+   await assert.doesNotReject(pending);
+   assert.equal(requests,1,'no later timeframe request after disposal');
+   assert.deepEqual(JSON.parse(JSON.stringify(task.state())),{busy:false,readings:0},'disposed results do not enter shared Market State');
+   assert.deepEqual(app.problems,[]);
+  }finally{if(!closed)await app.close();}
+ });
+}
