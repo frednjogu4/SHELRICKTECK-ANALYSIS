@@ -129,3 +129,23 @@ The next full local run completed with Node 22: 1140 tests, 1137 passed / 2 fail
 - Concurrent local stress reruns on that commit still failed: Node 22 had an 8-second Markets wait timeout (1137 passed / 1 failed / 1 skipped); Node 24 had late native Response body parsing after jsdom disposal and a parity comparison whose stale-age prose crossed a wall-clock second (1137 passed / 2 failed / 1 skipped, including the failed-file summary). Commit `7f17832` uses the same injected observation clock/candles across browser, scan and analyze in that comparison, retaining full strength-object equality. Mock HTTP body consumers were also given the teardown boundary used by HTTP requests and socket replies; in-test errors continue to reject. This is a **partial mitigation, not a proven complete lifecycle fix**. Focused suites passed on both runtimes: hosted scan **69/69**, the two affected PC chart/card tests **2/2**. No timeout was increased. Final full local verification ran Node 22 without a concurrent Node 24 suite, but still failed after the Gold-monitor test ended; see the remaining blocker above. A standalone trace-enabled run of that Gold test passed and did not reproduce a stack trace. No additional test suppression or timeout change was made.
 
 The one pre-existing Node skip is `Exness risk reservations release on failed entries and commit/close exactly once`: the production API has no authorized order path through which to create that reservation. Isolated internal reservation/engine fixtures and production rejection tests still run. It is not represented as real account/reservation acceptance.
+
+
+## Follow-up: reported Cloudflare staging startup warning
+
+The user identified Cloudflare staging as the page showing the startup guard warning. A fresh read-only `/build.json` fetch still returned `b7a18e48d6bbc`, source `546d5e03c0a8`; the candidate `b09042b684273` is not that release.
+
+Chromium executed the unmodified packaged HTML from `d21f83c:dist/index.html` (its embedded build ID exactly matches staging), and the candidate packaged HTML, under the staging origin with all APIs offline and WebSocket unavailable:
+
+| Packaged UI | Saved guest session | Module completed | Startup warning | Page error |
+|---|---|---|---|---|
+| Staging `b7a18e48d6bbc` | None | Yes | No | None |
+| Staging `b7a18e48d6bbc` | Present | **No** | **Yes** | `Cannot access 'V' before initialization` (minified binding) |
+| Candidate `b09042b684273` | None | Yes | No | None |
+| Candidate `b09042b684273` | Present | Yes | No | None |
+
+This reproduces the reported symptom for saved guest sessions; the user's private browser storage/console was not inspected, so other causes in that browser are not ruled out. The source defect and fix are already in `bbf4454`: synchronous session restoration invoked `showApp`/initialization before later Sniper bindings initialized. Restoration is queued after synchronous module evaluation. The saved-session regression in `tests/platform/app-shell.test.mjs` passed again (1/1 targeted, no skips). No browser data was cleared; the saved session remained present in the reproduction.
+
+Evidence: `docs/screenshots/master-repair/staging-startup-reproduction.json`. This is real-browser offline reproduction of the packaged release, **not** a claim of successful live staging API/broker access. No deployment, merge, execution or permission change was performed. PR #80 remains draft and the separate unresolved full local jsdom-teardown blocker above remains open.
+
+Owner guidance: do **not** clear all site data or assume a browser upgrade fixes this known release initialization defect. A private/incognito window without the saved guest session can avoid this particular automatic-restore path temporarily; it does not patch staging or establish provider/execution health. Do not copy broker credentials into it. A verified release must be explicitly approved before updating staging.
