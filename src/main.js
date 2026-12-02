@@ -5024,6 +5024,11 @@ function renderGoldChart(){
   if(info)info.textContent=goldChartSource+' · 5-minute candles · '+goldChartRows.length+' bars · refreshed '+new Date(goldChartAt).toLocaleTimeString()+' · chart context only, not a trade signal.';
 }
 async function refreshGoldChart(force=false){
+  const host=$('#goldChart');if(!host)return;
+  const owner=host.ownerDocument;
+  // An asynchronous history request belongs to this mounted chart, not to a
+  // replacement view or a document that has since closed (including jsdom).
+  const mounted=()=>globalThis.document===owner&&host.isConnected&&owner.getElementById('goldChart')===host;
   if(goldChartBusy){if(force)goldChartReload=true;return;}
   if(!force&&Date.now()-goldChartAt<GOLD_REFRESH_MS)return;
   goldChartBusy=true;goldChartError='';renderGoldChart();
@@ -5037,13 +5042,18 @@ async function refreshGoldChart(force=false){
       rows=history&&history.candles;
       source=state.goldAnalysis&&state.goldAnalysis.data_source||history&&history.source||'Deriv public candles';
     }
+    if(!mounted())return;
     const valid=(Array.isArray(rows)?rows:[]).filter(c=>c&&[c.time,c.open,c.high,c.low,c.close].every(v=>Number.isFinite(Number(v)))&&Number(c.time)>0&&Number(c.low)>0&&Number(c.high)>=Math.max(Number(c.open),Number(c.close))&&Number(c.low)<=Math.min(Number(c.open),Number(c.close)));
     if(valid.length<2)throw new Error('Fewer than two valid Gold 5-minute candles were returned.');
     goldChartRows=valid.slice(-72);goldChartSource=String(source);goldChartError='';
-  }catch(error){goldChartRows=[];goldChartSource='';goldChartError=String(error&&error.message||'Gold chart data unavailable').slice(0,180);}
+  }catch(error){if(mounted()){goldChartRows=[];goldChartSource='';goldChartError=String(error&&error.message||'Gold chart data unavailable').slice(0,180);}}
   finally{
-    goldChartBusy=false;goldChartAt=Date.now();renderGoldChart();
-    if(goldChartReload){goldChartReload=false;goldChartAt=0;setTimeout(()=>refreshGoldChart(true),0);}
+    goldChartBusy=false;
+    const reload=goldChartReload;goldChartReload=false;
+    if(mounted()){
+      goldChartAt=Date.now();renderGoldChart();
+      if(reload){goldChartAt=0;setTimeout(()=>{if(mounted())refreshGoldChart(true);},0);}
+    }
   }
 }
 /* Gold monitor score: the analysis' own figure, moved by the price since this BUY/SELL was first read. */

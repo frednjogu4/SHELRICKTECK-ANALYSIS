@@ -215,7 +215,9 @@ let bundleCode = '';
 
 before(async () => {
   const bundle = await build({
-    entryPoints: [join(root, 'src', 'main.js')], bundle: true, write: false, format: 'iife',
+    // Test-only access to the real async chart task, never included in a build.
+    stdin: { contents: readFileSync(join(root,'src','main.js'),'utf8') + '\nwindow.__goldChartTest={refresh:refreshGoldChart,state:()=>({busy:goldChartBusy,reload:goldChartReload,rows:goldChartRows.length,error:goldChartError})};', resolveDir: join(root,'src'), sourcefile:'main.js' },
+    bundle: true, write: false, format: 'iife',
     absWorkingDir: root, define: { 'import.meta.env': '{}' }, logLevel: 'silent'
   });
   bundleCode = bundle.outputFiles[0].text;
@@ -229,7 +231,7 @@ before(async () => {
    origin with { status, body }: an object is sent as JSON, a string as plain
    text. It stands in for the PC bridge's app server, which is not the API, so
    it answers even when `offlineApi` is set. */
-async function bootHostedApp({ origin = HOSTED_ORIGIN, offlineApi = false, localConfig = null, savedSession = null } = {}) {
+async function bootHostedApp({ origin = HOSTED_ORIGIN, offlineApi = false, localConfig = null, savedSession = null, historyReply = null } = {}) {
   const worker = createReadOnlyWorker({
     requestImpl: async () => { throw new Error('stub provider is offline'); },
     fetchImpl: async () => { throw new Error('stub provider is offline'); },
@@ -288,6 +290,9 @@ async function bootHostedApp({ origin = HOSTED_ORIGIN, offlineApi = false, local
             status: answer.status, headers: { 'content-type': asText ? 'text/plain; charset=utf-8' : 'application/json' }
           });
         }
+        // Deliberately allow this reply to complete even after close, to prove
+        // the application (not a mock withholding responses) owns disposal.
+        if(historyReply && url.origin===origin && url.pathname==='/api/history/candles')return historyReply();
         if (offlineApi || url.origin !== origin) throw new TypeError('network is disabled in tests');
         const response = await worker.fetch(new Request(url, { method: record.method, headers: { ...headers, origin }, body: init.body }), env);
         record.status = response.status;
@@ -648,5 +653,46 @@ test('saved guest session restores only after all Sniper state initializes; prod
   assert.deepEqual(app.problems,[]);
   for(const id of ['placeOrderBtn','tmConfirm','closeAllBtn','sniperExecToggle','sniperDemoExecute'])assert.equal(app.doc.getElementById(id).disabled,true,id);
   assert.match(app.doc.querySelector('#sharedSystemStatus').textContent,/Execution UNAVAILABLE/);
+ }finally{await app.close();}
+});
+
+for(const outcome of ['success','error','replaced']){
+ test('Gold chart history finishing after '+outcome+' disposal never renders or queues a reload',async()=>{
+  let reply,requested=false;
+  const gate=new Promise(resolve=>{reply=resolve;});
+  const app=await bootHostedApp({origin:"http://127.0.0.1:8788",offlineApi:true,historyReply:()=>{requested=true;return gate;}});
+  let closed=false;
+  try{
+   await app.waitFor(()=>app.window.__aurumAppStarted===true,'startup');
+   const chart=app.window.__goldChartTest;
+   const pending=chart.refresh(true);
+   await app.waitFor(()=>requested,'held chart history request');
+   await chart.refresh(true); // queue the reload while the first request is busy
+   assert.equal(chart.state().reload,true);
+   const host=app.doc.getElementById('goldChart');
+   if(outcome==='replaced')host.replaceWith(host.cloneNode(true));
+   else{await app.close();closed=true;}
+   const calls=app.requests.length;
+   reply(Response.json(outcome==='error'?{error:'fixture_history_failure'}:{candles:[
+    {time:100,open:10,high:12,low:9,close:11},
+    {time:400,open:11,high:13,low:10,close:12}
+   ]},{status:outcome==='error'?503:200}));
+   await assert.doesNotReject(pending);
+   await new Promise(resolve=>setTimeout(resolve,25));
+   assert.deepEqual(JSON.parse(JSON.stringify(chart.state())),{busy:false,reload:false,rows:0,error:''},'disposed results never enter chart state');
+   assert.equal(app.requests.length,calls,'disposed view cannot start queued history reload');
+   assert.deepEqual(app.problems,[]);
+  }finally{if(!closed)await app.close();}
+ });
+}
+
+test('Gold chart still reports history errors while its view is mounted',async()=>{
+ const app=await bootHostedApp({origin:"http://127.0.0.1:8788",offlineApi:true,historyReply:()=>Response.json({error:'fixture_history_failure'},{status:503})});
+ try{
+  await app.waitFor(()=>app.window.__aurumAppStarted===true,'startup');
+  await app.window.__goldChartTest.refresh(true);
+  assert.equal(app.window.__goldChartTest.state().busy,false);
+  assert.match(app.doc.getElementById('goldChart').textContent,/fixture_history_failure/);
+  assert.deepEqual(app.problems,[]);
  }finally{await app.close();}
 });
