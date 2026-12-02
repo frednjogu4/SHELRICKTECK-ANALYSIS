@@ -1,3 +1,4 @@
+import { RELEASE_POLICY } from './lib/releasepolicy.js';
 import {createTrustedNews} from './lib/trustednews.js';
 import { budgetedAiCall } from './lib/aibudget.js';
 import { localSecurity, localSecurityConfig } from './lib/localsecurity.js';
@@ -114,7 +115,7 @@ function resumedAnswer(symbol, source, latestCandleTime, closed) {
   };
 }
 
-export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {} }) {
+export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY }) {
   const app = express();
   const analysisCache = new Map();
   app.set('trust proxy', false); /* behind the Railway LB: req.ip = real client so per-IP rate limits key correctly */
@@ -139,6 +140,14 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
 
   app.use(localSecurity(config));
   app.use(express.json({ limit: '512kb' }));
+  app.get('/api/release-policy', (_req, res) => res.set('Cache-Control','no-store').json(RELEASE_POLICY));
+  const mutations = new Set(['/api/deriv/order','/api/deriv/fill','/api/deriv/confirm','/api/deriv/close',
+    '/api/deriv/pat/confirm','/api/deriv/pat/close','/api/risk/fill']);
+  app.use((req,res,next) => {
+    if (req.method !== 'GET' && mutations.has(req.path.toLowerCase().replace(/\/$/, '')) && releasePolicy.executionAvailable !== true)
+      return res.status(403).json({error:RELEASE_POLICY.code,detail:RELEASE_POLICY.reason});
+    next();
+  });
 
   const trustedNews=createTrustedNews(newsDeps);
   app.post('/api/sniper/news',async(req,res)=>{
@@ -288,6 +297,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     res.json({
       ok: true,
       build: BOOT_ID,
+      release_policy: RELEASE_POLICY,
       engines: { claude: Boolean(config.apiKey), chatgpt: Boolean(config.openaiKey), perplexity: Boolean(config.perplexityKey) },
       default_model: config.model,
       live_feed: 'deriv-public',

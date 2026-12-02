@@ -9,7 +9,7 @@
 
 import { TV_MAP, INSTRUMENT_MAP } from '../server/lib/symbols.js';
 
-let chartState = { container: null, symbol: null, widget: null };
+let chartState = { container: null, symbol: null, interval: '30', widget: null };
 
 /** Chart times must match the user's wall clock: use the device IANA timezone
     (falls back to UTC only if the browser cannot report one). */
@@ -88,25 +88,44 @@ function buildTvFrame(sym, interval = '30', compact = false) {
   return f;
 }
 
+
+/** Cross-origin iframe load is not evidence of working candles or connectivity.
+ * Keep its unverified data state visible even when the iframe itself loads.
+ */
+function trackFrame(frame,container){
+  const status=document.createElement('div');status.className='tiny faint tv-data-status';status.setAttribute('role','status');
+  const show=(state,text)=>{frame.dataset.dataState=state;status.textContent=text;};
+  show('CONNECTING','TradingView CONNECTING · external display only');
+  container.appendChild(status);
+  frame.addEventListener('load',()=>{
+    show(navigator.onLine===false?'UNAVAILABLE':'UNKNOWN',navigator.onLine===false
+      ?'TradingView UNAVAILABLE · browser is offline; no chart data verified'
+      :'TradingView frame loaded · data status UNKNOWN (cross-origin provider; may be delayed)');
+  });
+  frame.addEventListener('error',()=>show('ERROR','TradingView ERROR · external frame could not load'));
+  setTimeout(()=>{if(frame.isConnected&&frame.dataset.dataState==='CONNECTING')show('UNAVAILABLE','TradingView UNAVAILABLE · no frame response; check network/provider access');},7000);
+}
+
 /** Mount / re-mount the Advanced Chart for `sym`. */
 export async function mountChart(container, sym, opts = {}) {
   if (!container) return;
   const interval = opts.interval || '30';
   const f = buildTvFrame(sym, interval, false);
-  chartState = { container, symbol: sym, widget: null };
+  chartState = { container, symbol: sym, interval, widget: null };
   clearNode(container);
   if (!f) {
-    notice(container, 'No TradingView chart for ' + sym + ' — prices, analysis and orders still use the live Deriv feed.');
+    notice(container, 'TradingView is unavailable for ' + sym + '. No substitute chart data is fabricated. Other sources have independent status.');
     return;
   }
+  trackFrame(f,container);
   container.appendChild(f);
   let loaded = false;
   f.addEventListener('load', () => { loaded = true; const n = container.querySelector('.tv-notice'); if (n) n.remove(); });
   setTimeout(() => {
-    if (!loaded && chartState.container === container && !container.querySelector('.tv-notice')) {
+    if (!loaded && f.isConnected && chartState.container === container && !container.querySelector('.tv-notice')) {
       const n = document.createElement('div');
       n.className = 'tv-notice';
-      n.textContent = 'TradingView chart did not load (network or a browser extension may be blocking it). Prices, signals and orders keep running on the live feed.';
+      n.textContent = 'TradingView chart did not load (network or a browser extension may be blocking it). Other sources have independent status; no live connection is implied.';
       container.prepend(n);
     }
   }, 7000);
@@ -138,7 +157,9 @@ export function mountCommandTvLayout(container, { symbol = 'XAU/USD', interval =
     if (panes.length > 1) {
       const hd = document.createElement('div');
       hd.className = 'tv-cc-cell-head';
-      hd.innerHTML = `<b>${p.label}</b><span class="faint tiny">TradingView widget · display only</span>`;
+      const title=document.createElement('b');title.textContent=p.label;
+      const label=document.createElement('span');label.className='faint tiny';label.textContent='TradingView widget · display only';
+      hd.append(title,label);
       cell.appendChild(hd);
     }
     const body = document.createElement('div');
@@ -167,13 +188,14 @@ export function mountCommandTvLayout(container, { symbol = 'XAU/USD', interval =
         settled = true;
         frame.remove();
         placeholder.style.pointerEvents = 'auto';
-        placeholder.textContent = `TradingView interactive chart (${p.sym}) is unreachable in this network environment. Verified broker quotes and Signal Analyzer remain active.`;
+        placeholder.textContent = `TradingView interactive chart (${p.sym}) is unreachable in this network environment. Other sources have independent status; no live connection is implied.`;
       });
       setTimeout(() => {
         if (!settled && placeholder.isConnected) {
-          placeholder.textContent = `TradingView chart (${p.sym}) waiting for s.tradingview.com — verified Signal chart · M5 remains available in Manual Trading.`;
+          placeholder.textContent = `TradingView chart (${p.sym}) waiting for s.tradingview.com — no connected chart or substitute data is claimed.`;
         }
       }, 6000);
+      trackFrame(frame,body);
       body.appendChild(placeholder);
       body.appendChild(frame);
     } else {
@@ -233,6 +255,7 @@ export function mountWatchlist(container, entries) {
     setTimeout(() => {
       if (!f.dataset.loaded && loading.parentNode) loading.textContent = 'TradingView unavailable for ' + e.id + ' — no substitute prices will be shown.';
     }, 10000);
+    trackFrame(f,body);
     body.appendChild(f);
     tile.appendChild(head); tile.appendChild(body);
     grid.appendChild(tile);
@@ -256,12 +279,12 @@ function waitEmbed(container, script, fallbackText) {
 /** Re-mount chart when the symbol changes (cheap, correct). */
 export function switchChartSymbol(sym) {
   if (chartState.container && chartState.symbol !== sym) {
-    mountChart(chartState.container, sym);
+    mountChart(chartState.container, sym, {interval:chartState.interval});
   }
 }
 
 export function refreshChartTheme() {
-  if (chartState.container && chartState.symbol) mountChart(chartState.container, chartState.symbol);
+  if (chartState.container && chartState.symbol) mountChart(chartState.container, chartState.symbol, {interval:chartState.interval});
 }
 
 /** News timeline widget. */

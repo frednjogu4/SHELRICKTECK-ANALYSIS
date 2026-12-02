@@ -49,6 +49,7 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         b._MT5_ORDER_UNCERTAIN = False
         b.AUTOMATION_REPAIR_LOCK = True
         b._EMERGENCY_STOP = False
+        b._persist_emergency_stop = Mock(return_value=True)  # Never touch an installation latch in engine tests.
         b.QUALITY_FEE_PER_LOT = 0.0
         b.QUALITY_SLIPPAGE_POINTS = 0.0
         m.orders_get = Mock(return_value=[])
@@ -290,11 +291,11 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
             for auth_test in (True, False):
                 self.bridge.MT5_AUTH_TEST_MODE = auth_test
                 account = self.bridge.handle_account({})
-                self.assertEqual(account["sniper_arming_supported"], not auth_test)
+                self.assertFalse(account["sniper_arming_supported"])
                 self.assertEqual(account["sniper_entry_contract"], "guarded-sniper-v1")
                 self.assertTrue(account["sniper_news_verification_supported"])
                 self.assertEqual(account["sniper_backend_contract"], "demo-sniper-v1")
-                self.assertEqual(account["net_target_close_supported"], not auth_test)
+                self.assertFalse(account["net_target_close_supported"])
             self.bridge.MT5_AUTH_TEST_MODE = False
             self.fake_mt5.account_info.return_value.trade_mode = self.fake_mt5.ACCOUNT_TRADE_MODE_REAL
             self.assertFalse(self.bridge.handle_account({})["sniper_arming_supported"])
@@ -392,7 +393,7 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         self.fake_mt5.order_send.assert_not_called()
 
     def test_account_advertises_guarded_target_support_and_positions_fail_closed(self):
-        self.assertTrue(self.bridge.handle_account({})["net_target_close_supported"])
+        self.assertFalse(self.bridge.handle_account({})["net_target_close_supported"])
         self.fake_mt5.positions_get.return_value = None
         self.assertEqual(self.bridge.handle_positions({})["type"], "error")
 
@@ -730,7 +731,7 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         placed = self.bridge.handle_place_pending({
             "confirmed": True, "environment": "demo", "intent_id": "pendIntent_1234567890",
             "symbol": "XAUUSD", "order_type": "BUY_LIMIT", "entry_price": 2630.0,
-            "lots": 0.02, "sl": 2620.0, "tp": 2650.0,
+            "lots": 0.02, "sl": 2620.0, "tp": 2660.0,  # >2 net RR after reserve for this engine fixture
         })
         self.assertEqual(placed["type"], "pending_placed", msg=placed)
         self.assertEqual(placed["ticket"], 8801)

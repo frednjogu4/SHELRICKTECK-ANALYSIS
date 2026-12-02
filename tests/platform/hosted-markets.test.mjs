@@ -248,7 +248,7 @@ async function bootApp({ origin = HOSTED_ORIGIN, world = {}, pcApi = null, pcSer
           const message = JSON.parse(raw);
           entry.sent.push(message);
           window.setTimeout(() => {
-            if (this.readyState !== 1) return;
+            if (closing || this.readyState !== 1) return;
             if (toBridge) {
               const answer = bridgeApi(message) || { type: 'error', message: 'not part of this test' };
               if (this.onmessage) this.onmessage({ data: JSON.stringify({ id: message.id, ...answer }) });
@@ -266,7 +266,7 @@ async function bootApp({ origin = HOSTED_ORIGIN, world = {}, pcApi = null, pcSer
           }, 0);
         };
         window.setTimeout(() => {
-          if (this.readyState !== 0) return;
+          if (closing || this.readyState !== 0) return;
           if (!toBridge && state.browserDeriv === 'down') { this.readyState = 3; if (this.onerror) this.onerror({}); if (this.onclose) this.onclose({ code: 1006 }); return; }
           this.readyState = 1;
           if (this.onopen) this.onopen({});
@@ -305,6 +305,22 @@ async function bootApp({ origin = HOSTED_ORIGIN, world = {}, pcApi = null, pcSer
         /* Once the test is tearing the page down, leave late requests pending
            so application code never resumes against a closed document. */
         if (closing) return new Promise(() => {});
+        // Native Response body parsing can complete after fetch itself returns.
+        // Like a disposed browser realm, a closed jsdom page must not resume
+        // those callbacks. Errors while the page is open still reject normally.
+        for (const method of ['json', 'text', 'arrayBuffer']) {
+          const consume = response[method].bind(response);
+          response[method] = async (...args) => {
+            try {
+              const body = await consume(...args);
+              if (closing) return new Promise(() => {});
+              return body;
+            } catch (error) {
+              if (closing) return new Promise(() => {});
+              throw error;
+            }
+          };
+        }
         return response;
       };
     }
@@ -1049,17 +1065,20 @@ test('a feed that goes silent: the table is scanned again on a clock and stops s
   try {
     await app.openMarkets();
     for (const symbol of DERIV_SYMBOLS) assert.match(app.row(symbol).badge, READING, symbol);
-    const scansBefore = app.window.__aurumDiagnostics().scans;
+    await app.waitFor(() => !app.window.__aurumDiagnostics().markets.busy, 'initial Markets scan completed');
+    const scansBefore = app.window.__aurumDiagnostics().markets.started;
 
-    /* No tick ever arrives in this test, so nothing but the clock can start another scan. */
+    /* Count this table's scans, not the independent delayed best-pick refresh.
+       No tick ever arrives, so only the clock can start another Markets scan. */
     app.runIntervals(30000);
     await new Promise((r) => setTimeout(r, 60));
-    assert.equal(app.window.__aurumDiagnostics().scans, scansBefore, 'not more than one scan per 90 seconds');
+    assert.equal(app.window.__aurumDiagnostics().markets.started, scansBefore, 'not more than one Markets scan per 90 seconds');
 
     app.state.browserDeriv = 'down';
     app.advanceClock(91000);
     app.runIntervals(30000);
     await app.waitFor(() => DERIV_SYMBOLS.every((symbol) => app.row(symbol).badge === 'Feed unavailable'), 'the table after the clock-driven scan');
+    assert.equal(app.window.__aurumDiagnostics().markets.started, scansBefore + 1, 'one table scan after 91 seconds');
     for (const symbol of DERIV_SYMBOLS) assert.equal(app.row(symbol).levels, false, `${symbol}: the old levels are gone`);
 
     /* Coming back to the tab asks again at once. */

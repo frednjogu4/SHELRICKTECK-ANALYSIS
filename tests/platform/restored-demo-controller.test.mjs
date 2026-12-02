@@ -4,7 +4,7 @@ import {createDemoSniperUI} from '../../src/demosniperui.js';
 function fixture(){
  let clock=1800000000,view;
  const permissions={freshness:'CURRENT',observed_at:clock,terminal_connected:true,identity_verified:true,terminal_trade_allowed:true,terminal_tradeapi_disabled:false,account_trade_allowed:true,account_trade_expert:true};
- const c={hosted:false,connected:true,broker:'mt5',environment:'demo',binding:'MOCK-BINDING',stopped:false,snapshotAt:clock,snapshotFailed:false,positions:[],permissions,
+ const c={executionAvailable:true,hosted:false,connected:true,broker:'mt5',environment:'demo',binding:'MOCK-BINDING',stopped:false,snapshotAt:clock,snapshotFailed:false,positions:[],permissions,
  account:{sniper_backend_contract:'demo-sniper-v1',pending_orders_count:0,entry_quality_policy:'protected-entry-v1',entry_fee_configured:true,equity:1000,margin_free:900,daily_realized_pl:0},
  symbol:'EUR/USD',symbolAllowed:true,selectionKey:'MOCK-SELECTION',usd:10,lots:.01,targetUsd:3};
  const calls=[],confirms=[];let confirm=async(...args)=>{confirms.push(args);return true;};

@@ -1,3 +1,4 @@
+import { RELEASE_POLICY } from '../server/lib/releasepolicy.js';
 /*
  * AURUM Cloudflare Worker — read-only signal API adapter.
  *
@@ -39,6 +40,7 @@ const INDEX_YAHOO = Object.freeze({
    (known route, wrong method) or 501 (route not migrated). */
 const API_ROUTES = new Map([
   ['/api/health', ['GET']],
+  ['/api/release-policy', ['GET']],
   ['/api/signals/usage', ['GET']],
   ['/api/signals/history', ['GET']],
   ['/api/markets/deriv', ['GET']],
@@ -507,9 +509,11 @@ function createReadOnlyWorker({
       return responseJson({ error: 'method_not_allowed', detail: 'Use ' + allowedMethods.join(' or ') + ' for this route.' }, 405, { allow });
     }
 
+    if (url.pathname === '/api/release-policy' && method === 'GET') return responseJson(RELEASE_POLICY);
+
     if (url.pathname === '/api/health' && method === 'GET') {
       return responseJson({
-        ok: true, runtime: 'cloudflare-readonly', build: 'read-only-signal-adapter-v1',
+        ok: true, release_policy: RELEASE_POLICY, runtime: 'cloudflare-readonly', build: 'read-only-signal-adapter-v1',
         engines: { claude: false, chatgpt: false, perplexity: false },
         default_model: 'technical', live_feed: 'deriv-public-websocket',
         symbols: Object.keys(DERIV_CODE_MAP).filter((s) => DERIV_CODE_MAP[s]).length,

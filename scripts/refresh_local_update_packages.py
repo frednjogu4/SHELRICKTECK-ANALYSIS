@@ -58,7 +58,7 @@ def runtime_private_member(relative: str) -> bool:
     """Never bundle an owner's installation secrets, logs, or account data."""
     path=Path(relative)
     parts={p.lower() for p in path.parts}
-    private_names={'bridge_token.txt','terminal_path.txt','python_runtime.txt','sniper_execution_journal.jsonl'}
+    private_names={'bridge_token.txt','terminal_path.txt','python_runtime.txt','sniper_execution_journal.jsonl','emergency_stop.json'}
     return bool(parts & {'data','logs','node_modules','.git','.arena','__pycache__'}
                 or path.name.lower() in private_names
                 or path.name.lower().endswith('.jsonl.lock')
@@ -90,7 +90,7 @@ def manifest(page: bytes) -> bytes:
         "FREDRICK AURUM LOCAL UPDATE PACKAGE",
         "Source: canonical repository working tree; package copies of repository files are byte-for-byte synchronized.",
         "Contains the local PC runtime, built page, PWA assets, MT5 bridge, API and frontend source, build scripts, and launchers (START_ALL_LOCAL.bat and the dashboard-only START_LOCAL_MARKET_COMMAND_CENTRE.bat).",
-        "Execution scope: restored interface with protected local MT5 DEMO coordinator. Separate account arming, backend-approved preview and explicit per-entry confirmation are required. Only acknowledged owned DEMO tickets can have separately authorized net targets. Trusted news, verified fees and broker/risk checks fail closed. REAL accounts remain read-only; legacy client-authored automation stays disabled.",
+        "Execution scope: ANALYSIS ONLY. Manual/automated entries, pending-order changes and automatic/manual position closures are unavailable for DEMO and REAL. Read-only broker data, diagnostics and candidate analysis remain available when their independent dependencies are verified. Release policy does not clear emergency STOP or authorize execution.",
         "No credentials, bridge token, account details, machine-specific MT5 path, logs, or node_modules are included.",
         "Install steps: see START_HERE_LOCAL_PACKAGE.txt.",
         f"Built app SHA-256: {hashlib.sha256(page).hexdigest()}",

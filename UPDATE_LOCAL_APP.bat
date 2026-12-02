@@ -74,6 +74,7 @@ $packageRootFiles = @(
 )
 $preservedRelPaths = @(
   'bridge/sniper_execution_journal.jsonl',
+  'bridge/emergency_stop.json',
   'bridge/bridge_token.txt',
   'bridge/terminal_path.txt',
   'bridge/python_runtime.txt',
@@ -613,12 +614,7 @@ try {
   }
   [System.IO.File]::WriteAllText((Join-Path $backupDir 'backup-manifest.json'), ($backupManifestObj | ConvertTo-Json -Depth 6), [System.Text.Encoding]::UTF8)
 
-  # Keep the 5 most recent backups tidy
-  $existingBackups = @(Get-ChildItem -LiteralPath $backupsRoot -Directory -Filter 'backup-*' | Sort-Object Name)
-  while ($existingBackups.Count -gt 5) {
-    Remove-Item -LiteralPath $existingBackups[0].FullName -Recurse -Force -ErrorAction SilentlyContinue
-    $existingBackups = $existingBackups[1..($existingBackups.Count - 1)]
-  }
+  # Never prune owner backups implicitly; deletion needs separate approval.
   Write-UpdateLog "[4/7] Created timestamped backup ($($backupHashes.Count) files): $backupDir"
 
   try {

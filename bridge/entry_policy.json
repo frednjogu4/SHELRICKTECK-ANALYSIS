@@ -2,7 +2,7 @@
   "version": "protected-entry-v1",
   "maxRiskPct": 0.25,
   "maxDailyLossPct": 1.0,
-  "minNetRR": 1.5,
+  "minNetRR": 2.0,
   "maxSpreadStopRatio": 0.2,
   "maxEntryDriftR": 0.25,
   "maxFreeMarginFraction": 0.8,

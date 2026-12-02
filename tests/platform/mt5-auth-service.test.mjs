@@ -93,6 +93,7 @@ test('permission refresh sends diagnostics only on the existing authenticated tr
     assert.equal(result.type,'diagnostics');
     assert.equal(sent.length,1);
     assert.equal(sent[0].type,'diagnostics');
+    assert.equal(sent[0].token,creds.token,'same in-memory token required by diagnostic backend');
     assert.equal(sent[0].password,undefined);
     assert.equal(sent[0].login,undefined);
     assert.equal(http.length,0);

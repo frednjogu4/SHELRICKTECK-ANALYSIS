@@ -47,6 +47,7 @@ from demosniper import DemoSniper
 from trusted_news import verify_attestation, NewsBlocked
 
 from permissionstatus import permission_snapshot, permission_report
+from stopstate import read_stop, persist_stop
 from risklimits import validate_open_positions
 from marketmeta import market_category
 from localapiauth import api_proxy_authorized, local_request_allowed
@@ -63,6 +64,9 @@ except ValueError:
     QUALITY_FEE_PER_LOT = None
     QUALITY_SLIPPAGE_POINTS = float("nan")
 
+with open(os.path.join(os.path.dirname(__file__), "release_policy.json"), encoding="utf-8") as _policy_file:
+    RELEASE_POLICY = json.load(_policy_file)
+
 HOST = os.environ.get("AURUM_BRIDGE_HOST", "127.0.0.1")
 PORT = 8787
 MAGIC = 234000  # our orders' magic number
@@ -72,8 +76,8 @@ MAGIC = 234000  # our orders' magic number
 # volume, equity, margin, daily loss and open positions before each send.
 MT5_AUTH_TEST_MODE = os.environ.get("AURUM_MT5_AUTH_TEST_MODE", "").strip() == "1"
 AUTOMATION_REPAIR_LOCK = True
-MT5_MANUAL_ORDER_EXECUTION_ENABLED = not MT5_AUTH_TEST_MODE
-MT5_MANUAL_CLOSE_ENABLED = not MT5_AUTH_TEST_MODE
+MT5_MANUAL_ORDER_EXECUTION_ENABLED = False  # Analysis-only release; engine tests override in isolated fakes.
+MT5_MANUAL_CLOSE_ENABLED = False
 MT5_MAX_OPEN_POSITIONS = POLICY["maxAccountExposure"]
 MT5_DIRECT_MAX_OPEN_POSITIONS = int(os.environ.get("AURUM_MT5_DIRECT_MAX_OPEN_POSITIONS", "10"))
 MT5_MAX_RISK_PCT = MAX_RISK_PCT
@@ -132,7 +136,7 @@ def _account_environment(trade_mode):
     return None
 
 
-_NEED_AUTH = ("sniper_arm", "sniper_disarm", "sniper_scan", "sniper_preview", "sniper_execute", "sniper_monitor", "sniper_target", "sniper_history", "sniper_target_clear", "emergency_stop", "order", "preview_order", "close", "positions", "pending_orders", "place_pending", "cancel_pending", "deals_history", "account", "quote", "search", "symbols", "history")
+_NEED_AUTH = ("sniper_analysis", "sniper_arm", "sniper_disarm", "sniper_scan", "sniper_preview", "sniper_execute", "sniper_monitor", "sniper_target", "sniper_history", "sniper_target_clear", "emergency_stop", "order", "preview_order", "close", "positions", "pending_orders", "place_pending", "cancel_pending", "deals_history", "account", "quote", "search", "symbols", "history")
 _BRIDGE_TOKEN = os.environ.get("AURUM_BRIDGE_TOKEN", "").strip()
 _LOCAL_API_AUTH = os.environ.get("AURUM_LOCAL_API_AUTH", "").strip() == "1"
 _LOCAL_API_TOKEN = (os.environ.get("AURUM_LOCAL_API_TOKEN", "") or _BRIDGE_TOKEN).strip()
@@ -382,7 +386,8 @@ def _auth_diagnostics(refresh_state=None):
         "environment": _account_environment(getattr(ai, "trade_mode", None)) if ai else None,
         "server": _LOCKED_SERVER,
         "auth_test_mode": MT5_AUTH_TEST_MODE,
-        "execution_enabled": MT5_MANUAL_ORDER_EXECUTION_ENABLED and MT5_MANUAL_CLOSE_ENABLED,
+        "execution_enabled": False,
+        "release_policy": RELEASE_POLICY,
         "execution_enabled_meaning": "Bridge capability only, not permission or authorization",
         "permissions": permissions,
         "binding": _binding_diagnostics(),
@@ -393,8 +398,8 @@ def _permission_diagnostics(refresh_state=None):
     report = permission_report(_PERMISSION_SNAPSHOT, now=time.time(),
                              refresh_state=refresh_state or _PERMISSION_REFRESH_STATE,
                              automation_locked=AUTOMATION_REPAIR_LOCK)
-    report["app_automated_entries"] = "DEMO_BACKEND_GATED"
-    report["app_automatic_position_management"] = "DEMO_OWNED_TICKET_GATED"
+    report["app_automated_entries"] = "UNAVAILABLE_RELEASE_POLICY"
+    report["app_automatic_position_management"] = "UNAVAILABLE_RELEASE_POLICY"
     return report
 
 
@@ -579,14 +584,15 @@ def _handle_login(msg):
     return {
         "type": "logged",
         "authentication_result": "MT5 account authenticated successfully.",
-        "sniper_arming_supported": not MT5_AUTH_TEST_MODE and _account_environment(getattr(ai, "trade_mode", None)) == "demo",
+        "sniper_arming_supported": False,
+        "release_policy": RELEASE_POLICY,
         "sniper_entry_contract": "guarded-sniper-v1",
         "sniper_news_verification_supported": True,
         "sniper_backend_contract": "demo-sniper-v1",
         "entry_quality_policy": POLICY_VERSION,
         "entry_fee_configured": QUALITY_FEE_PER_LOT is not None and math.isfinite(QUALITY_FEE_PER_LOT) and QUALITY_FEE_PER_LOT >= 0,
         "journal_account_key": _journal_account_key(),
-        "read_only": not bool(getattr(ai, "trade_allowed", False)),
+        "read_only": True,  # Release scope, independent of observed terminal permissions.
         "trade_allowed": bool(getattr(ai, "trade_allowed", False)),
         "balance": ai.balance,
         "equity": ai.equity,
@@ -790,14 +796,15 @@ def handle_account(_msg):
         "account_masked": _mask_account(ai.login),
         "server": str(ai.server),
         "verified_at": int(time.time()),
-        "sniper_arming_supported": not MT5_AUTH_TEST_MODE and _account_environment(getattr(ai, "trade_mode", None)) == "demo",
+        "sniper_arming_supported": False,
+        "release_policy": RELEASE_POLICY,
         "sniper_entry_contract": "guarded-sniper-v1",
         "sniper_news_verification_supported": True,
         "sniper_backend_contract": "demo-sniper-v1",
         "entry_quality_policy": POLICY_VERSION,
         "entry_fee_configured": QUALITY_FEE_PER_LOT is not None and math.isfinite(QUALITY_FEE_PER_LOT) and QUALITY_FEE_PER_LOT >= 0,
         "journal_account_key": _journal_account_key(),
-        "net_target_close_supported": not MT5_AUTH_TEST_MODE and _account_environment(getattr(ai, "trade_mode", None)) == "demo",
+        "net_target_close_supported": False,
         "demo_daily_loss_override_supported": True,
         "balance": ai.balance,
         "equity": ai.equity,
@@ -820,14 +827,20 @@ def handle_account(_msg):
 REAL_EXECUTION_DISABLED = True  # Code policy: read-only REAL accounts during investigation.
 
 
-_EMERGENCY_STOP = False
+_STOP_FILE = os.path.join(os.path.dirname(__file__), "emergency_stop.json")
+_EMERGENCY_STOP = read_stop(_STOP_FILE)
+
+def _persist_emergency_stop():
+    return persist_stop(_STOP_FILE)
 
 
 def handle_emergency_stop(_msg):
     global _EMERGENCY_STOP
     _EMERGENCY_STOP = True
     _DEMO_SNIPER.revoke()
-    return {"type": "emergency_stopped", "execution_enabled": False, "reset": "owner_restart_required"}
+    persisted = _persist_emergency_stop()
+    return {"type": "emergency_stopped", "execution_enabled": False, "persisted": persisted,
+            "reset": "independent_owner_recovery_required", "code": "EMERGENCY_STOP" if persisted else "STOP_PERSISTENCE_FAILED"}
 
 
 def _mt5_manual_account_gate(expected_environment=None):
@@ -2047,7 +2060,7 @@ def _sniper_news(symbol, binding):
 
 _DEMO_SNIPER = DemoSniper(globals(), _sniper_news, watcher=True)
 
-HANDLERS = {**{("sniper_"+stage): _DEMO_SNIPER.run for stage in ("arm", "disarm", "scan", "preview", "execute", "monitor", "target", "target_clear", "history")},
+HANDLERS = {**{("sniper_"+stage): _DEMO_SNIPER.run for stage in ("arm", "disarm", "scan", "preview", "execute", "monitor", "target", "target_clear", "history", "analysis")},
     "emergency_stop": handle_emergency_stop,
     "login": handle_login,
     "diagnostics": handle_diagnostics,
@@ -2065,6 +2078,25 @@ HANDLERS = {**{("sniper_"+stage): _DEMO_SNIPER.run for stage in ("arm", "disarm"
     "symbols": handle_symbols,
     "history": handle_history,
 }
+
+
+_MUTATING_COMMANDS = frozenset(("order", "close", "place_pending", "cancel_pending", "preview_order",
+                               "sniper_arm", "sniper_execute", "sniper_preview", "sniper_target", "sniper_monitor"))
+def _release_guard(command, fn):
+    def guarded(msg):
+        if RELEASE_POLICY.get("executionAvailable") is not True:
+            if command.startswith("sniper_"):
+                return {"type":"sniper_result", "ok":False, "stage":command.removeprefix("sniper_"),
+                        "status":"UNAVAILABLE", "code":RELEASE_POLICY["code"],
+                        "request_id":secrets.token_hex(16), "detail":RELEASE_POLICY["reason"]}
+            return {"type":"error", "code":RELEASE_POLICY["code"], "message":RELEASE_POLICY["reason"]}
+        return fn(msg)
+    return guarded
+
+# All three external transports use this same registry. Lower-level engines
+# remain testable with fakes; no caller-supplied flag enables the release.
+for _command in _MUTATING_COMMANDS:
+    HANDLERS[_command] = _release_guard(_command, HANDLERS[_command])
 
 
 # ---------------------------------------------------------------- server
@@ -2878,11 +2910,11 @@ def _start_http_app(port=8788):
                     if self._login_fails >= 5:
                         self._ws_send({**err("too many failed logins on this connection - closing")})
                         return
-                    self._ws_send({**err("bridge token rejected - use the same local secret from bridge_token.txt (or the AURUM_BRIDGE_TOKEN environment setting) in the Bridge token field")})
+                    self._ws_send({**err("bridge token rejected - use the same local secret from bridge_token.txt (or the AURUM_BRIDGE_TOKEN environment setting) in the Bridge token field"), "code":"BRIDGE_TOKEN_REJECTED", "id":mid})
                     continue
                 if kind in _NEED_AUTH and not getattr(self, "_authed", False):
                     self._ws_send({"type": "error", "code": "auth_required",
-                                   "message": "login required on this connection first - send type=login with the account number and TRADER password before " + str(kind)})
+                                   "message": "login required on this connection first - send type=login with the account number and TRADER password before " + str(kind), "id":mid})
                     log.warning("unauthenticated %s rejected on 8788 (drive-by protection)", kind)
                     continue
                 fn = HANDLERS.get(kind)

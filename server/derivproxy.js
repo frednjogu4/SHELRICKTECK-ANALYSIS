@@ -1,3 +1,4 @@
+import { RELEASE_POLICY } from './lib/releasepolicy.js';
 import { requestAuthorized } from './lib/localsecurity.js';
 /* ================================================================
  * AURUM — /api/deriv proxy (HTTP routes + WebSocket relay).
@@ -240,6 +241,7 @@ export function attachDerivWs(httpServer, conn, config = {}) {
         client.send(JSON.stringify({ error: { code: 'BadJSON', message: 'Invalid JSON frame' } }));
         return;
       }
+      if(!msg || typeof msg!=='object' || Array.isArray(msg)){client.send(JSON.stringify({error:{code:'BadJSON',message:'A JSON object is required'}}));return;}
       /* security: token never comes from the browser */
       if (msg.authorize !== undefined) {
         client.send(JSON.stringify({
@@ -254,6 +256,19 @@ export function attachDerivWs(httpServer, conn, config = {}) {
       }
       if (msg.type === 'aurum_health') {
         client.send(JSON.stringify({ type: 'aurum_health', health: conn ? conn.health() : { state: 'not_configured' } }));
+        return;
+      }
+      // Read-only allowlist: the old verbatim relay could bypass HTTP risk and
+      // release checks with a raw buy/sell/transfer request (even mixed with ticks).
+      const readKeys = new Set(['ticks','ticks_history','active_symbols','trading_times','contracts_for',
+        'proposal','proposal_open_contract','portfolio','statement','profit_table','balance','transaction',
+        'forget','forget_all','website_status','time','req_id','passthrough','subscribe','symbol','start','end',
+        'style','count','granularity','adjust_start_time','product_type','landing_company','date_from','date_to',
+        'limit','offset','description','contract_id','amount','basis','contract_type','currency','duration',
+        'duration_unit','barrier','barrier2','date_start','date_expiry']);
+      if (!msg || typeof msg !== 'object' || Array.isArray(msg) || Object.keys(msg).some(key=>!readKeys.has(key))) {
+        client.send(JSON.stringify({req_id:msg?.req_id??null,error:{code:RELEASE_POLICY.code,
+          message:'This WebSocket relay permits read-only requests only; execution and unknown operations are unavailable.'}}));
         return;
       }
       if (!conn || !conn.wsOpen) {

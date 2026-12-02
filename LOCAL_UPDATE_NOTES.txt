@@ -1,3 +1,9 @@
+CURRENT REPAIR CANDIDATE — ANALYSIS ONLY (NOT DEPLOYED)
+
+This section supersedes the historical execution and live-parity claims below. Read the actual build ID in bridge\pwa\build.json and /build.json; staging has not been updated by this repair. Manual/automatic entries, pending-order mutations and closures are unavailable for DEMO and REAL. Read-only diagnostics and candidate analysis remain available when their dependencies are verified. STOP is persisted; restarting does not clear it. The launcher now refuses occupied ports instead of killing unidentified processes. Both updaters preserve emergency latches and execution journals and no longer automatically prune backups. Follow START_HERE_LOCAL_PACKAGE.txt; back up before updating. No Windows/MT5 acceptance is claimed.
+
+HISTORICAL CHANGELOG (NOT CURRENT AUTHORIZATION)
+
 FREDRICK AURUM LOCAL UPDATE — 26 NOVEMBER 2026 (Build bebef3f1c4e7b — full 21-section platform + dist/bridge sync)
 
 What changed

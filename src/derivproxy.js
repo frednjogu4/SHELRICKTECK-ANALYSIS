@@ -1,3 +1,4 @@
+import { assertExecutionAvailable } from './releasepolicy.js';
 import { localFetch } from './localfetch.js';
 /* ================================================================
  * AURUM — Deriv proxy client (browser side).
@@ -35,6 +36,7 @@ export async function derivProposal({ symbol, side, amount, duration = 5, durati
 
 /** Step 2: user pressed "Confirm trade" — now the buy happens. */
 export async function derivConfirm(ticket) {
+  assertExecutionAvailable();
   const r = await localFetch('/api/deriv/confirm', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ ticket })
@@ -45,6 +47,7 @@ export async function derivConfirm(ticket) {
 }
 
 export async function derivClose(contractId) {
+  assertExecutionAvailable();
   const r = await localFetch('/api/deriv/close', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ contract_id: contractId })

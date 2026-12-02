@@ -30,3 +30,7 @@ bridge_token.txt
 
 # Preserve private execution records from newer installations during rollback.
 bridge/sniper_execution_journal.jsonl*
+
+# Private durable emergency latch; never package or reset during update.
+bridge/emergency_stop.json
+bridge/.stop-*

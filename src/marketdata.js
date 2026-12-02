@@ -1,3 +1,4 @@
+import { validatePublicCandles } from './candlevalidation.js';
 /* ================================================================
  * AURUM — browser live-price engine (Deriv PUBLIC feed, no key).
  *
@@ -48,10 +49,8 @@ export function fetchPublicCandles(symbol, granularity = 60, count = 120, { time
       }
       const rows = msg.candles || msg.history && msg.history.candles;
       if (!Array.isArray(rows)) return;
-      const candles = rows.map(c => ({ time:Number(c.epoch), open:Number(c.open), high:Number(c.high), low:Number(c.low), close:Number(c.close), volume:0 }))
-        .filter(c => [c.time,c.open,c.high,c.low,c.close].every(Number.isFinite));
-      if (!candles.length) { done(reject, new Error('Deriv returned no valid candle history for ' + symbol + '.')); return; }
-      done(resolve, candles);
+      try { done(resolve, validatePublicCandles(rows)); }
+      catch (error) { done(reject, error); }
     };
     ws.onerror = () => done(reject, new Error('Deriv public candle connection failed.'));
     ws.onclose = () => { if (!settled) done(reject, new Error('Deriv public candle connection closed before history arrived.')); };

@@ -1,0 +1,47 @@
+{
+  "scope": "Offline Chromium executing unmodified committed packaged HTML under the staging origin; document supplied by request interception, APIs return 503 and WebSocket unavailable. No request to a broker, no successful provider response simulated. Staging build identity separately fetched read-only.",
+  "stagingManifestUrl": "https://cloudflare-staging.frednjogu4.workers.dev/build.json",
+  "stagingManifestBuild": "b7a18e48d6bbc",
+  "stagingHtmlGitRef": "d21f83c:dist/index.html",
+  "candidateBuild": "b09042b684273",
+  "cases": [
+    {
+      "label": "staging-release",
+      "saved": false,
+      "build": "b7a18e48d6bbc",
+      "started": true,
+      "warning": false,
+      "sessionPreserved": null,
+      "errors": []
+    },
+    {
+      "label": "staging-release",
+      "saved": true,
+      "build": "b7a18e48d6bbc",
+      "started": false,
+      "warning": true,
+      "sessionPreserved": "{\"name\":\"Guest\",\"mode\":\"live\",\"brokerMode\":\"\"}",
+      "errors": [
+        "Cannot access 'V' before initialization"
+      ]
+    },
+    {
+      "label": "candidate",
+      "saved": false,
+      "build": "b09042b684273",
+      "started": true,
+      "warning": false,
+      "sessionPreserved": "{\"name\":\"Guest\",\"mode\":\"live\",\"brokerMode\":\"\"}",
+      "errors": []
+    },
+    {
+      "label": "candidate",
+      "saved": true,
+      "build": "b09042b684273",
+      "started": true,
+      "warning": false,
+      "sessionPreserved": "{\"name\":\"Guest\",\"mode\":\"live\",\"brokerMode\":\"\"}",
+      "errors": []
+    }
+  ]
+}

@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 process.env.AURUM_DIAG_KEY = 'diag-test-key';
-const { isTradingKilled, setTradingKilled, requireTrading } = await import('../lib/killswitch.js');
+const { createKillSwitch } = await import('../lib/killswitch.js');
+// Isolated engine test: production persistence is tested with temporary files separately.
+const { isTradingKilled, setTradingKilled, requireTrading } = createKillSwitch({env:process.env});
 
 const mockRes = () => ({ code: 0, body: null, status(c) { this.code = c; return this; }, json(o) { this.body = o; return this; } });
 

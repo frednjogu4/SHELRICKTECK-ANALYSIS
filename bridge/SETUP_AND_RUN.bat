@@ -140,11 +140,14 @@ if errorlevel 1 echo [!] MT5 auto-start check failed; the app and bridge will co
 if exist "%~dp0terminal_path.txt" set /p AURUM_MT5_PATH=<"%~dp0terminal_path.txt"
 if not exist "%~dp0terminal_path.txt" set "AURUM_MT5_PATH="
 if defined AURUM_MT5_PATH echo        MT5 target selected; the bridge will attach to that terminal.
-echo [4/4] Freeing ports 8787/8788 from any earlier bridge window (normal; it prints nothing)...
-powershell -NoProfile -Command "$ports=@(8787,8788);foreach($pt in $ports){$cs=Get-NetTCPConnection -LocalPort $pt -State Listen -ErrorAction SilentlyContinue;if($cs){foreach($id in ($cs|Select-Object -ExpandProperty OwningProcess -Unique)){if($id -gt 0){$p=Get-Process -Id $id -ErrorAction SilentlyContinue;if($p -and $p.ProcessName -notmatch '^(?i)terminal(64)?$'){Stop-Process -Id $id -Force -ErrorAction SilentlyContinue}}}}}" >nul 2>&1
-for /f "tokens=5" %%P in ('netstat -ano ^| findstr ":8787" ^| findstr "LISTENING"') do taskkill /PID %%P /F >nul 2>&1
-for /f "tokens=5" %%P in ('netstat -ano ^| findstr ":8788" ^| findstr "LISTENING"') do taskkill /PID %%P /F >nul 2>&1
-timeout /t 1 /nobreak >nul
+echo [4/4] Checking bridge ports without terminating any process...
+powershell -NoProfile -Command "$busy=Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue|Where-Object {$_.LocalPort -in 8787,8788};if($busy){$busy|Select-Object LocalAddress,LocalPort,OwningProcess|Format-Table;exit 1};exit 0"
+if errorlevel 1 (
+  echo [X] A listener already owns a bridge port. No process was stopped.
+  echo     Inspect the PID and installation locally. Close the intended old AURUM console explicitly, then retry.
+  pause
+  exit /b 1
+)
 echo        Preparing your bridge token (one-time; saved as bridge_token.txt)...
 if exist "%~dp0bridge_token.txt" goto have_bridge_token
 %PY% -c "import secrets;print(secrets.token_urlsafe(18))" > "%~dp0bridge_token.txt"

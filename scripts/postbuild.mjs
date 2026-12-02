@@ -24,6 +24,8 @@ import { resolveBuildManifest, injectBuildMeta, injectSwVersion } from './build-
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const dist = join(root, 'dist');
+// Generated Python-side policy copy: canonical source stays server-self-contained.
+writeFileSync(join(root,'bridge','release_policy.json'),readFileSync(join(root,'server','lib','release_policy.json')));
 
 /* Write only when the bytes actually change: scripts/dev-local.mjs watches
  * this directory, and a rewrite of identical bytes would wake the watcher

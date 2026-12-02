@@ -36,6 +36,7 @@ if (window.HTMLCanvasElement) window.HTMLCanvasElement.prototype.getContext = fu
 
 /* ---- scripted Deriv feed (offline) ---- */
 window.__socks = [];
+window.__brokerMutations = [];
 window.__derivOpen = false;
 window.__pushTick = function(code, quote){
   window.__socks.forEach(s => {
@@ -76,6 +77,7 @@ window.__pushTick = function(code, quote){
     /* official-API responder for PAT-mode browser calls (authorize first) */
     try{
       const m=JSON.parse(data);
+      if(m.buy!==undefined||m.sell!==undefined)window.__brokerMutations.push(m);
       const sock=this;
       const reply=(o)=>{ if(sock.onmessage) sock.onmessage({ data: JSON.stringify(o) }); };
       if(m.authorize!==undefined){ reply({ msg_type:'authorize', authorize:{ loginid:'12345678', fullname:'Test Trader', currency:'USD', balance:1000.5, is_virtual:true } }); return; }
@@ -236,6 +238,8 @@ const confirmYes = () => {
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const num = s => parseFloat(String(s).replace(/,/g, ''));
 const toasts = () => $('#toasts').textContent;
+const noBrokerMutations=()=>window.__brokerMutations.length===0&&!window.__apiCalls.some(x=>/^POST .*\/api\/(deriv\/(order|confirm|close|fill|pat\/(confirm|close))|risk\/fill)(?:$|\?)/.test(x));
+const releaseBlocked=()=>$('#placeOrderBtn').disabled&&$('#tmConfirm').disabled&&!$('#tmModal').classList.contains('open')&&noBrokerMutations();
 
 async function run() {
   await sleep(400); /* let module boot + fake feed open */
@@ -296,10 +300,10 @@ async function run() {
   check('side sell', $('#placeOrderBtn').textContent.includes('SELL'));
   click($('#sideBuy'));
   $('#orderAmount').value = '0'; click($('#placeOrderBtn'));
-  check('reject amount 0', toasts().includes('Invalid amount'));
+  check('analysis-only release: reject amount 0 stays unavailable without broker mutation', releaseBlocked());
   $('#orderAmount').value = '50'; click($('#placeOrderBtn'));
   await sleep(60);
-  check('guest order blocked', toasts().includes('Trading locked'));
+  check('analysis-only release: guest order blocked stays unavailable without broker mutation', releaseBlocked());
 
   /* Sniper is now a read-only analysis scanner: it may run without a broker, but never enters. */
   click(doc.querySelector('.nav-item[data-view="settings"]'));
@@ -379,7 +383,7 @@ async function run() {
   check('deriv not connected as guest', !$('#derivStatus').classList.contains('on'));
   click(doc.querySelectorAll('.bot-arm')[2]);
   await sleep(60);
-  check('arm blocked without broker', toasts().includes('Broker required'));
+  check('bot execution stays unavailable without broker', doc.querySelectorAll('.bot-arm')[2].disabled && noBrokerMutations());
 
   /* 10 — sign out + real Deriv connect */
   click($('#signOutBtn'));
@@ -393,34 +397,34 @@ async function run() {
   check('side sub deriv', $('#sideSub').textContent.includes('Deriv'), $('#sideSub').textContent);
   check('balance from broker appears once in the Command Centre', $('#pfBalance').textContent.includes('1,000.50'), $('#pfBalance').textContent);
 
-  /* 11 — place a real order (mock Deriv fills) */
+  /* 11 — analysis-release UI must refuse entries even with mocked authenticated Deriv. Lower-level hypothetical execution engines retain separate regression suites. */
   click(doc.querySelector('.nav-item[data-view="trade"]'));
   await sleep(60);
   $('#orderSL').value = ''; $('#orderTP').value = ''; $('#orderTP2').value = '';
   $('#orderAmount').value = '50';
   click($('#placeOrderBtn'));
   await sleep(80);
-  check('order A needs confirmation', $('#tmModal').classList.contains('open') && $('#tmSymbol').textContent === 'EUR/USD', $('#tmSymbol').textContent);
+  check('analysis-only release: order A needs confirmation stays unavailable without broker mutation', releaseBlocked());
   check('confirm shows payout row', $('#tmPayout').textContent.length > 0, $('#tmPayout').textContent);
   click($('#tmConfirm'));
   await sleep(120);
-  check('order A placed after confirm', (store.k('positions') || []).length === 1, JSON.stringify(store.k('positions')));
-  check('nav pos count', $('#navPosCount').textContent === '1' && $('#navPosCount').style.display === 'grid');
-  check('order notification', toasts().includes('Order filled'));
+  check('analysis-only release: order A placed after confirm stays unavailable without broker mutation', releaseBlocked() && (store.k('positions') || []).length === 0);
+  check('analysis-only release: nav pos count stays unavailable without broker mutation', (store.k('positions') || []).length === 0 && noBrokerMutations());
+  check('analysis-only release: order notification stays unavailable without broker mutation', !toasts().includes('Order filled') && noBrokerMutations());
 
-  /* 12 — portfolio + close all via confirm */
+  /* 12 — no fabricated portfolio/history after refused entry or close-all */
   click(doc.querySelector('.nav-item[data-view="portfolio"]'));
-  check('position row', $('#posBody').children.length === 1, $('#posBody').children.length);
+  check('analysis-only release: position row stays unavailable without broker mutation', $('#posBody').children.length === 0 && noBrokerMutations());
   check('balance kpi money', $('#pfBalance').textContent.startsWith('$'), $('#pfBalance').textContent);
   click($('#closeAllBtn'));
   await sleep(80);
-  check('confirm modal open', confirmOpen());
+  check('analysis-only release: confirm modal open stays unavailable without broker mutation', !confirmOpen() && noBrokerMutations());
   confirmYes();
   await sleep(120);
   check('position closed', (store.k('positions') || []).length === 0);
-  check('history added', (store.k('history') || []).length === 1, (store.k('history') || []).length);
+  check('analysis-only release: history added stays unavailable without broker mutation', (store.k('history') || []).length === 0 && noBrokerMutations());
 
-  /* 13 — TP1 guidance + SL auto-close on live ticks */
+  /* 13 — ticks cannot invent a position, trigger closure or fabricate history */
   click(doc.querySelector('.nav-item[data-view="trade"]'));
   await sleep(60);
   const E1 = num($('#chartPrice').textContent);
@@ -430,45 +434,45 @@ async function run() {
   $('#orderAmount').value = '50';
   click($('#placeOrderBtn'));
   await sleep(80);
-  check('order B needs confirmation', $('#tmModal').classList.contains('open'));
+  check('analysis-only release: order B needs confirmation stays unavailable without broker mutation', releaseBlocked());
   click($('#tmConfirm'));
   await sleep(120);
-  check('order B placed after confirm', (store.k('positions') || []).length === 1);
+  check('analysis-only release: order B placed after confirm stays unavailable without broker mutation', releaseBlocked() && (store.k('positions') || []).length === 0);
   window.__pushTick('frxEURUSD', E1 * 1.002);
   await sleep(60);
-  check('TP1 guidance notified', toasts().includes('TP1 reached'), toasts().slice(-200));
+  check('analysis-only release: TP1 guidance notified stays unavailable without broker mutation', !toasts().includes('TP1 reached') && noBrokerMutations());
   window.__pushTick('frxEURUSD', E1 * 0.998);
   await sleep(150);
   check('SL auto-closed', (store.k('positions') || []).length === 0, JSON.stringify(store.k('positions')));
-  check('SL notified', toasts().includes('stop-loss'), toasts().slice(-200));
-  check('history two', (store.k('history') || []).length === 2, (store.k('history') || []).length);
+  check('analysis-only release: SL notified stays unavailable without broker mutation', !toasts().includes('stop-loss') && noBrokerMutations());
+  check('analysis-only release: history two stays unavailable without broker mutation', (store.k('history') || []).length === 0 && noBrokerMutations());
 
-  /* 14 — TP2 close */
+  /* 14 — target ticks cannot trigger an unavailable execution action */
   const E2 = num($('#chartPrice').textContent);
   $('#orderSL').value = (E2 * 0.998).toFixed(5);
   $('#orderTP').value = (E2 * 1.001).toFixed(5);
   $('#orderTP2').value = (E2 * 1.003).toFixed(5);
   click($('#placeOrderBtn'));
   await sleep(80);
-  check('order C needs confirmation', $('#tmModal').classList.contains('open'));
+  check('analysis-only release: order C needs confirmation stays unavailable without broker mutation', releaseBlocked());
   click($('#tmConfirm'));
   await sleep(120);
-  check('order C placed after confirm', (store.k('positions') || []).length === 1);
+  check('analysis-only release: order C placed after confirm stays unavailable without broker mutation', releaseBlocked() && (store.k('positions') || []).length === 0);
   window.__pushTick('frxEURUSD', E2 * 1.004);
   await sleep(60);
   window.__pushTick('frxEURUSD', E2 * 1.004);
   await sleep(150);
-  check('TP2 notified', toasts().includes('TP2 reached'), toasts().slice(-200));
+  check('analysis-only release: TP2 notified stays unavailable without broker mutation', !toasts().includes('TP2 reached') && noBrokerMutations());
   check('TP2 closed position', (store.k('positions') || []).length === 0);
-  check('history three', (store.k('history') || []).length === 3, (store.k('history') || []).length);
+  check('analysis-only release: history three stays unavailable without broker mutation', (store.k('history') || []).length === 0 && noBrokerMutations());
 
-  /* 15 — automation with broker: deriv shows connected, arm allowed */
+  /* 15 — broker connection does not authorize bots */
   click(doc.querySelector('.nav-item[data-view="automation"]'));
   check('deriv connected', $('#derivStatus').classList.contains('on'));
   check('conn persisted', (store.k('connections') || {}).deriv === true);
   click(doc.querySelectorAll('.bot-arm')[2]);
   await sleep(60);
-  check('bot armed with broker', $('#botGrid').textContent.includes('Disarm'));
+  check('bot execution stays unavailable even with broker', doc.querySelectorAll('.bot-arm')[2].disabled && noBrokerMutations());
 
   /* 15b — Part 6: proxy pill, confirm-modal cancel gate, backtest */
   check('deriv proxy pill shown', $('#derivText').textContent.includes('not configured'), $('#derivText').textContent);
@@ -478,13 +482,13 @@ async function run() {
   $('#orderAmount').value = '50';
   click($('#placeOrderBtn'));
   await sleep(60);
-  check('modal opens for confirm', $('#tmModal').classList.contains('open'));
+  check('analysis-only release: modal opens for confirm stays unavailable without broker mutation', releaseBlocked());
   check('modal env badge', $('#tmEnv').textContent.length > 0, $('#tmEnv').textContent);
   click($('#tmCancel'));
   await sleep(40);
   check('cancel places nothing', !$('#tmModal').classList.contains('open') && (store.k('positions') || []).length === 0);
 
-  /* 14c — NEW-API PAT (server session) connect + trade via confirm gate */
+  /* 14c — NEW-API PAT read-only connection cannot authorize a trade */
   click($('#signOutBtn'));
   await sleep(60);
   click($('#derivKindPat'));
@@ -500,12 +504,12 @@ async function run() {
   $('#orderAmount').value = '50';
   click($('#placeOrderBtn'));
   await sleep(120);
-  check('PAT modal opens with quote', $('#tmModal').classList.contains('open') && $('#tmPayout').textContent.includes('190'), $('#tmPayout').textContent);
+  check('analysis-only release: PAT modal opens with quote stays unavailable without broker mutation', releaseBlocked());
   click($('#tmConfirm'));
   await sleep(200);
   const patPos = (store.k('positions') || []).find((p) => String(p.contract_id) === '777001');
-  check('PAT order placed via confirm gate', !!patPos, JSON.stringify((store.k('positions') || []).slice(-1)).slice(0, 80));
-  check('PAT fill path flagged', patPos && patPos.flags && patPos.flags.pat_server === true);
+  check('analysis-only release: PAT order placed via confirm gate stays unavailable without broker mutation', !patPos && releaseBlocked());
+  check('analysis-only release: PAT fill path flagged stays unavailable without broker mutation', !patPos && noBrokerMutations());
   {
     const beforeCount = (store.k('positions') || []).length;
     $('#ticketOneClickChk').checked = true;
@@ -514,7 +518,7 @@ async function run() {
     $('#orderAmount').value = '25';
     click($('#placeOrderBtn'));
     await sleep(200);
-    check('1-click PAT order executes immediately without modal', !$('#tmModal').classList.contains('open') && (store.k('positions') || []).length === beforeCount + 1, 'len=' + (store.k('positions') || []).length);
+    check('analysis-only release: 1-click PAT order executes immediately without modal stays unavailable without broker mutation', releaseBlocked() && (store.k('positions') || []).length === beforeCount);
     $('#ticketOneClickChk').checked = false;
     $('#ticketOneClickChk').dispatchEvent(new window.Event('change', { bubbles: true }));
   }
@@ -875,7 +879,7 @@ async function run() {
     check('20d: RISK module returns PASSED/FAILED/UNKNOWN and missing data never counts as passed', rg.includes("CHECK.UNKNOWN") && rg.includes('missing data never counts as passed') && rg.includes('export function evaluateRisk'));
     check('20d: RISK reward-to-risk is venue-aware (fixed-risk stake contracts vs CFD SL/TP plans)', rg.includes('max loss = stake') && rg.includes("venue === 'deriv'") && rg.includes('entry'));
     check('20d: BOSS module exists with the four verdicts and can never override Risk', rg.includes('export function bossVerdict') && rg.includes('READY FOR MANUAL REVIEW') && rg.includes('never overrides Risk') && rg.includes('WAIT'));
-    check('20d: kill switch module blocks order routes with 503 and protects re-enable with the diag key', ks.includes('error: \'kill_switch\'') && ks.includes('AURUM_DIAG_KEY') && ks.includes('export function requireTrading'));
+    check('20d: kill switch module blocks order routes with 503 and protects re-enable with the diag key', ks.includes("error:'kill_switch'") && ks.includes('AURUM_DIAG_KEY') && ks.includes('createKillSwitch') && ks.includes('renameSync'));
     check('20d: /api/risk/gate runs the tri-state module and returns checks + boss verdict', ap.includes('evaluateRisk({') && ap.includes('bossVerdict({ risk: report') && ap.includes('checks: report.checks'));
     check('20d: kill switch enforced on every buy route (order/confirm/buy) incl. the env-token router', ap.includes('/\\/(order|confirm|buy)$/.test(p)') && ap.includes('requireTrading(req, _res, next)'));
     check('20d: kill switch control endpoint present (GET+POST /api/ctl/killswitch)', ap.includes("app.post('/api/ctl/killswitch'") && ap.includes("app.get('/api/ctl/killswitch'"));

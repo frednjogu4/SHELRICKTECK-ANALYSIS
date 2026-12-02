@@ -1,3 +1,4 @@
+import { RELEASE_POLICY, MUTATING_BRIDGE_COMMANDS, assertExecutionAvailable } from './releasepolicy.js';
 /* ================================================================
  * AURUM — Exness (MT5) bridge client.
  * Talks to the LOCAL bridge process the user runs next to MetaTrader
@@ -25,7 +26,7 @@
 // Manual-only real and demo orders are available after explicit per-order
 // confirmation. The local bridge verifies the exact MT5 mode and reapplies
 // strict risk caps. App-side closes and automated entries remain disabled.
-const MT5_MANUAL_ORDER_EXECUTION_ENABLED = true;
+const MT5_MANUAL_ORDER_EXECUTION_ENABLED = true; // Engine capability only; immutable release gate in frame() refuses execution.
 
 const statusCbs = new Set();
 let sock = null;
@@ -188,6 +189,7 @@ export function onBridgeStatus(cb) { statusCbs.add(cb); cb(st, { account }); ret
 let httpBase = null;
 let httpSid = null;
 let httpToken = '';
+let diagnosticToken = ''; // In-memory only; cleared on disconnect/failure.
 function httpUrlFrom(wsUrl) { return String(wsUrl || '').replace(/^ws/i, 'http').replace(/\/$/, ''); }
 function newSid() { return 's' + Math.random().toString(36).slice(2, 12); }
 function responseError(m) {
@@ -228,6 +230,7 @@ function httpHealthProbe(url) {
 }
 function frame(msg) {
   return new Promise((resolve, reject) => {
+    if (MUTATING_BRIDGE_COMMANDS.has(msg.type)) assertExecutionAvailable();
     if (!sock || sock.readyState !== 1) { if (httpBase) { httpFrame(msg).then(resolve, reject); return; } reject(new Error('bridge not connected')); return; }
     const id = 'r' + reqSeq++;
     pending.set(id, { resolve, reject, timer: setTimeout(() => { pending.delete(id); reject(Object.assign(new Error(msg.type==='login'?'MT5 authentication time-out; outcome unverified. Check the terminal before retrying.':'Bridge response timed out; outcome unverified.'),{code:msg.type==='login'?'AUTH_TIMEOUT':'BRIDGE_RESPONSE_TIMEOUT',step:msg.type==='login'?'login':'response'})); }, msg.type === 'login' ? MT5_AUTH_RESPONSE_MS : msg.type?.startsWith('sniper_') ? 30000 : 8000) });
@@ -254,6 +257,7 @@ export function connectBridge(url, input) {
       if (typeof creds.password !== 'string' || !creds.password || !String(creds.server || '').trim())
         throw new Error('MT5 password and exact broker server are required.');
     } catch (e) { creds = null; setStatus('error', e.message); reject(e); return; }
+    diagnosticToken = creds.token || '';
     setStatus('connecting');
     let usedHttp = false, loginSent = false, settled = false, t = null;
     const finishError = (error) => {
@@ -262,7 +266,7 @@ export function connectBridge(url, input) {
       settled = true;
       clearTimeout(t);
       creds = null;
-      httpBase = null; httpSid = null;httpToken='';
+      httpBase = null; httpSid = null;httpToken='';diagnosticToken='';
       const ws = sock; sock = null; account = null;
       if (ws) { ws.onclose = null; try { ws.close(); } catch (_) {} }
       setStatus('error', error.message);
@@ -321,7 +325,7 @@ export function connectBridge(url, input) {
     ws.onclose = () => {
       if (generation !== connectGeneration || sock !== ws) return;
       pending.forEach(p => {clearTimeout(p.timer); p.reject(new Error('bridge closed'));}); pending.clear();
-      sock = null; account = null;
+      sock = null; account = null; diagnosticToken = '';
       if (!settled) fail(new Error('Bridge connection closed during authentication.'));
       else setStatus('not_running', 'Connection lost. Trading disarmed; reconnect explicitly.');
     };
@@ -330,10 +334,11 @@ export function connectBridge(url, input) {
 }
 
 export function disconnectBridge(reason) {
+  diagnosticToken = '';
   connectGeneration++;
   pending.forEach((p) => { clearTimeout(p.timer); p.reject(new Error(reason || 'disconnected')); });
   pending.clear();
-  httpBase = null; httpSid = null;httpToken='';
+  httpBase = null; httpSid = null;httpToken='';diagnosticToken='';
   if (sock) { try { sock.close(); } catch (e) { /* noop */ } }
   sock = null;
   account = null;
@@ -501,11 +506,11 @@ export async function diagnoseBridge(url, token, creds) {
 }
 
 /** Read-only: uses the existing authenticated transport; no login or order retry. */
-export function bridgeDiagnostics() { return frame({ type: 'diagnostics' }); }
+export function bridgeDiagnostics() { return frame({ type: 'diagnostics', token: diagnosticToken }); }
 
 /** Authenticated local DEMO coordinator. Never retries, heals auth or falls back after submission. */
 export async function sniperCommand(stage, payload={}) {
-  if(!['arm','disarm','scan','preview','execute','monitor','target','target_clear','history'].includes(stage))throw new Error('Unsupported Sniper stage.');
+  if(!['arm','disarm','scan','preview','execute','monitor','target','target_clear','history','analysis'].includes(stage))throw new Error('Unsupported Sniper stage.');
   const reply=await frame({...payload,type:'sniper_'+stage});
   if(reply?.type!=='sniper_result'||!reply.request_id)throw new Error('Uncorrelated Sniper backend response; outcome unverified. Inspect history, do not retry.');
   if(reply.ok!==true){const e=new Error((reply.code||'SNIPER_REJECTED')+': '+(reply.detail||reply.status)+' · request '+reply.request_id);e.code=reply.code;e.result=reply;throw e;}
