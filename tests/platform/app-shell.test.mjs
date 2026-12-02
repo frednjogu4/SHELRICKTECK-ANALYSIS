@@ -658,9 +658,9 @@ test('saved guest session restores only after all Sniper state initializes; prod
 
 for(const outcome of ['success','error','replaced']){
  test('Gold chart history finishing after '+outcome+' disposal never renders or queues a reload',async()=>{
-  let reply,requested=false;
+  let reply,requested=false,historyRequests=0;
   const gate=new Promise(resolve=>{reply=resolve;});
-  const app=await bootHostedApp({origin:"http://127.0.0.1:8788",offlineApi:true,historyReply:()=>{requested=true;return gate;}});
+  const app=await bootHostedApp({origin:"http://127.0.0.1:8788",offlineApi:true,historyReply:()=>{requested=true;historyRequests++;return gate;}});
   let closed=false;
   try{
    await app.waitFor(()=>app.window.__aurumAppStarted===true,'startup');
@@ -672,7 +672,6 @@ for(const outcome of ['success','error','replaced']){
    const host=app.doc.getElementById('goldChart');
    if(outcome==='replaced')host.replaceWith(host.cloneNode(true));
    else{await app.close();closed=true;}
-   const calls=app.requests.length;
    reply(Response.json(outcome==='error'?{error:'fixture_history_failure'}:{candles:[
     {time:100,open:10,high:12,low:9,close:11},
     {time:400,open:11,high:13,low:10,close:12}
@@ -680,7 +679,7 @@ for(const outcome of ['success','error','replaced']){
    await assert.doesNotReject(pending);
    await new Promise(resolve=>setTimeout(resolve,25));
    assert.deepEqual(JSON.parse(JSON.stringify(chart.state())),{busy:false,reload:false,rows:0,error:''},'disposed results never enter chart state');
-   assert.equal(app.requests.length,calls,'disposed view cannot start queued history reload');
+   assert.equal(historyRequests,1,'disposed view cannot start queued history reload (independent startup requests are not chart reloads)');
    assert.deepEqual(app.problems,[]);
   }finally{if(!closed)await app.close();}
  });
