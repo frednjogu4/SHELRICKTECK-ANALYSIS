@@ -1,5 +1,5 @@
 /* ================================================================
- * AURUM — generic app-shell resilience helpers.
+ * Shelricktech — generic app-shell resilience helpers.
  *
  * Nothing in this module knows about markets, brokers, accounts or
  * orders. It only covers platform concerns of the page itself:

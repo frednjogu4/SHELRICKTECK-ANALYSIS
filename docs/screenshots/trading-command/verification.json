@@ -1,0 +1,195 @@
+{
+  "scope": "Offline Chromium UI only; APIs fail and all external providers blocked; navigator.onLine=false simulated. No broker/order success simulated.",
+  "checks": [
+    {
+      "name": "desktop",
+      "view": "dashboard",
+      "chart": true,
+      "signalsVisible": true,
+      "overflow": false,
+      "executionDisabled": true
+    },
+    {
+      "name": "desktop",
+      "view": "settingsConnections",
+      "visible": true,
+      "overflow": false
+    },
+    {
+      "name": "desktop",
+      "view": "settingsBrandCard",
+      "visible": true,
+      "overflow": false
+    },
+    {
+      "name": "desktop",
+      "view": "settingsTradingCard",
+      "visible": true,
+      "overflow": false
+    },
+    {
+      "name": "desktop",
+      "view": "autoTradeCard",
+      "visible": true,
+      "overflow": false
+    },
+    {
+      "name": "desktop",
+      "view": "settingsNotifCard",
+      "visible": true,
+      "overflow": false
+    },
+    {
+      "name": "desktop",
+      "view": "buildDiagnostics",
+      "visible": true,
+      "overflow": false
+    },
+    {
+      "name": "desktop",
+      "view": "settingsAiCard",
+      "visible": true,
+      "overflow": false
+    },
+    {
+      "name": "desktop",
+      "view": "settingsDataCard",
+      "visible": true,
+      "overflow": false
+    },
+    {
+      "name": "desktop",
+      "view": "notifications",
+      "visible": true,
+      "overflow": false,
+      "drawerOverflow": false
+    },
+    {
+      "name": "tablet",
+      "view": "dashboard",
+      "chart": true,
+      "signalsVisible": true,
+      "overflow": false,
+      "executionDisabled": true
+    },
+    {
+      "name": "tablet",
+      "view": "settingsConnections",
+      "visible": true,
+      "overflow": false
+    },
+    {
+      "name": "tablet",
+      "view": "settingsBrandCard",
+      "visible": true,
+      "overflow": false
+    },
+    {
+      "name": "tablet",
+      "view": "settingsTradingCard",
+      "visible": true,
+      "overflow": false
+    },
+    {
+      "name": "tablet",
+      "view": "autoTradeCard",
+      "visible": true,
+      "overflow": false
+    },
+    {
+      "name": "tablet",
+      "view": "settingsNotifCard",
+      "visible": true,
+      "overflow": false
+    },
+    {
+      "name": "tablet",
+      "view": "buildDiagnostics",
+      "visible": true,
+      "overflow": false
+    },
+    {
+      "name": "tablet",
+      "view": "settingsAiCard",
+      "visible": true,
+      "overflow": false
+    },
+    {
+      "name": "tablet",
+      "view": "settingsDataCard",
+      "visible": true,
+      "overflow": false
+    },
+    {
+      "name": "tablet",
+      "view": "notifications",
+      "visible": true,
+      "overflow": false,
+      "drawerOverflow": false
+    },
+    {
+      "name": "mobile",
+      "view": "dashboard",
+      "chart": true,
+      "signalsVisible": true,
+      "overflow": false,
+      "executionDisabled": true
+    },
+    {
+      "name": "mobile",
+      "view": "settingsConnections",
+      "visible": true,
+      "overflow": false
+    },
+    {
+      "name": "mobile",
+      "view": "settingsBrandCard",
+      "visible": true,
+      "overflow": false
+    },
+    {
+      "name": "mobile",
+      "view": "settingsTradingCard",
+      "visible": true,
+      "overflow": false
+    },
+    {
+      "name": "mobile",
+      "view": "autoTradeCard",
+      "visible": true,
+      "overflow": false
+    },
+    {
+      "name": "mobile",
+      "view": "settingsNotifCard",
+      "visible": true,
+      "overflow": false
+    },
+    {
+      "name": "mobile",
+      "view": "buildDiagnostics",
+      "visible": true,
+      "overflow": false
+    },
+    {
+      "name": "mobile",
+      "view": "settingsAiCard",
+      "visible": true,
+      "overflow": false
+    },
+    {
+      "name": "mobile",
+      "view": "settingsDataCard",
+      "visible": true,
+      "overflow": false
+    },
+    {
+      "name": "mobile",
+      "view": "notifications",
+      "visible": true,
+      "overflow": false,
+      "drawerOverflow": false
+    }
+  ],
+  "errors": []
+}

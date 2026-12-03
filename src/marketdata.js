@@ -1,6 +1,6 @@
 import { validatePublicCandles } from './candlevalidation.js';
 /* ================================================================
- * AURUM — browser live-price engine (Deriv PUBLIC feed, no key).
+ * Shelricktech — browser live-price engine (Deriv PUBLIC feed, no key).
  *
  * Real ticks only. No simulated prices anywhere:
  *   - status 'connecting' -> 'live'  (first tick received)
@@ -14,7 +14,7 @@ import { DERIV_CODE_MAP, INSTRUMENTS } from '../server/lib/symbols.js';
 export const DERIV_PUBLIC_URL = 'wss://api.derivws.com/trading/v1/options/ws/public';
 
 let historyReqId = 1000;
-/** Read-only public candle history for standalone/file:// builds that have no AURUM API server. */
+/** Read-only public candle history for standalone/file:// builds that have no Shelricktech API server. */
 export function fetchPublicCandles(symbol, granularity = 60, count = 120, { timeoutMs = 12000, WebSocketImpl = globalThis.WebSocket } = {}) {
   const code = DERIV_CODE_MAP[symbol];
   if (!code) return Promise.reject(new Error('No verified Deriv candle mapping for ' + symbol));

@@ -52,3 +52,8 @@ test('calendarTodayUtc filters to the UTC day and maps impact', () => {
   assert.equal(out[1].impact, 'High');
   assert.equal(out[1].time_utc, '12:30');
 });
+
+test('calendar keeps legitimate numeric zero consensus/previous instead of treating it as missing',()=>{
+ const [row]=parseFfCalendar([{title:'Zero fixture',country:'USD',impact:'High',date:'2026-11-23T12:00:00Z',forecast:0,previous:0}],'2026-11-23');
+ assert.equal(row.forecast,'0');assert.equal(row.previous,'0');
+});

@@ -665,6 +665,14 @@ html,body{max-width:100vw; overflow-x:clip}
 .set-row .t{font-size:13.5px; font-weight:650; overflow-wrap:anywhere}
 .set-row .d{font-size:12.5px; color:var(--text-3); margin-top:3px; line-height:1.5; max-width:56ch; overflow-wrap:anywhere}
 .set-row select.input,.set-row .input{max-width:100%; min-width:0}
+[hidden]{display:none!important}
+.command-terminal{display:grid;grid-template-columns:minmax(0,2fr) minmax(260px,1fr);gap:16px;margin-bottom:20px}
+.command-terminal>.card{min-width:0}.dashboard-chart{height:500px;position:relative}.dashboard-chart .tv-cc-grid,.dashboard-chart .tv-cc-cell{height:100%;min-height:0}.dashboard-chart .tv-cc-cell-body{min-height:0}.dashboard-chart .tv-data-status{position:absolute;top:0;left:0;right:0;z-index:1;background:var(--surface)}
+.pre-news-card{padding:14px 0;border-top:1px solid var(--border);line-height:1.65;overflow-wrap:anywhere}.pre-news-card h3{font-size:14px}.pre-news-card summary{cursor:pointer;font-size:12px;color:var(--brand)}.pre-news-card details p{margin-top:6px}
+.command-signal{border-bottom:1px solid var(--border);padding:12px 0;line-height:1.6}.command-signal b{font-size:12px}
+.settings-panel-mode>.split{display:block}.settings-panel-mode>.split>.grid{display:block!important}.settings-panel-mode>.split>.grid>.card:not([hidden]){margin-bottom:16px}
+@media(max-width:1050px){.command-terminal{grid-template-columns:1fr}.dashboard-chart{height:420px}}
+@media(max-width:540px){.dashboard-chart{height:340px}}
 .settings-subnav{display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px; padding:10px 12px; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius)}
 .theme-cards{display:flex; gap:10px; flex-wrap:wrap}
 .theme-card{
@@ -712,7 +720,8 @@ input[type=range].range{accent-color:var(--brand); width:min(220px,100%); max-wi
   display:none; flex-direction:column;
 }
 .notif-drawer.open{display:flex; animation:fadein .16s ease}
-.notif-drawer-head{padding:16px 18px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; gap:10px}
+.notif-drawer-head{flex-wrap:wrap;padding:16px 18px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; gap:10px}
+.notif-drawer-head>.row{flex-wrap:wrap;max-width:100%}
 .notif-drawer-filters{padding:10px 18px; border-bottom:1px solid var(--border-soft); display:flex; gap:8px; flex-wrap:wrap; background:var(--surface-2)}
 .notif-drawer-list{flex:1; overflow-y:auto; padding:12px 16px; display:flex; flex-direction:column; gap:10px}
 .notif-card{padding:12px 14px; border-radius:var(--radius-sm); border:1px solid var(--border); background:var(--surface-2); font-size:12.5px}
@@ -1147,11 +1156,12 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
       <div class="notif-drawer-head">
         <div>
           <h3 style="font-size:15px">Signal Notification Centre</h3>
-          <div class="tiny faint">Real-time BUY/SELL setups, expiry &amp; broker execution events</div>
+          <div class="tiny faint">BUY/SELL history · latest 120 local records · export to keep an archive</div>
         </div>
         <div class="row" style="gap:6px">
           <button class="btn ghost sm" type="button" id="notifMarkAllBtn">Mark read</button>
-          <button class="btn ghost sm" type="button" id="notifClearBtn">Clear</button>
+          <button class="btn ghost sm" type="button" id="notifExportBtn">Export history</button>
+          <button class="btn ghost sm" type="button" id="notifClearBtn">Clear resolved</button>
           <button class="icon-btn" type="button" id="notifCloseBtn" aria-label="Close Notification Centre">&times;</button>
         </div>
       </div>
@@ -1163,6 +1173,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           <option value="CLOSED">Closed</option>
           <option value="INVALIDATED">Invalidated</option>
           <option value="EXPIRED">Expired</option>
+          <option value="SUPERSEDED">Superseded news revision</option>
         </select>
         <select class="input" id="notifFilterBroker" style="width:auto;padding:5px 26px 5px 9px;font-size:12px" aria-label="Filter notification broker">
           <option value="ALL">All brokers</option>
@@ -1189,6 +1200,33 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           <button class="btn ghost sm" type="button" data-goto="settings">Connection details</button>
         </div>
 
+        <section class="command-terminal" aria-label="Trading command dashboard">
+          <div class="card">
+            <div class="card-head wrap"><h2>TradingView</h2><div class="row wrap">
+              <select id="dashboardSymbol" class="input" aria-label="Dashboard chart symbol"><option>XAU/USD</option><option>EUR/USD</option><option>GBP/USD</option><option>BTC/USD</option><option>ETH/USD</option></select>
+              <select id="dashboardInterval" class="input" aria-label="Dashboard chart interval"><option value="5">M5</option><option value="15" selected>M15</option><option value="60">H1</option><option value="240">H4</option></select>
+            </div></div>
+            <div id="dashboardChart" class="dashboard-chart"></div>
+            <p class="tiny faint">External TradingView chart · display only, not the order quote or Shelricktech signal source. Widget/network availability is not verified by iframe load.</p>
+          </div>
+          <aside class="card">
+            <div class="card-head"><h2>Signal watch</h2><button class="btn ghost sm" data-goto="signals">Analyze</button></div>
+            <p class="tiny faint">Technical score, not win probability. Countdown uses original analysis time.</p>
+            <div id="dashboardSignals">Waiting for a signal scan.</div>
+            <h3>Execution status</h3><p id="dashboardExecution" class="tiny muted">Checking release policy…</p>
+            <div class="row wrap"><button class="btn sm" data-goto="trade">Order ticket</button><button class="btn sm" data-goto="automation">Sniper &amp; session P/L</button><button class="btn sm" data-goto="positions">Positions</button></div>
+          </aside>
+        </section>
+
+        <section id="dashboardSniperLoopPanel" class="card command-section" aria-label="Sniper execution session">
+          <div class="card-head wrap"><h2>Sniper execution session</h2><span class="badge gray" data-loop="state">UNAVAILABLE</span><button class="btn ghost sm" data-goto="automation">Sniper controls</button></div>
+          <p class="tiny" data-loop="reason" role="status">No verified backend loop status.</p>
+          <div class="tiny" data-loop="trade">No acknowledged loop-owned position</div><div class="mono tiny" data-loop="profit">No active target</div>
+          <div class="tiny" data-loop="cycles">Session totals unavailable</div><div class="tiny" data-loop="signal">No verified best-market scan</div>
+          <div class="tiny" data-loop="countdown">No entry scheduled</div><div class="hint" data-loop="notice">Live adapters are not enabled in this release.</div>
+          <div class="row wrap" style="gap:8px;margin-top:8px"><button class="btn ghost sm" type="button" data-loop="refresh">Refresh loop status</button><button class="btn ghost sm" type="button" data-loop="stop">OFF — revoke backend loop</button></div>
+        </section>
+        <section class="card command-section"><div class="card-head"><h2>Gold · Pre-News Position Advisor</h2><button class="btn ghost sm" data-goto="news">News sources</button></div><p class="tiny faint">Conditional scenarios, not outcome predictions. No automatic order. Alerts require this app to be open.</p><div id="dashboardPreNews">Waiting for a verified calendar source.</div></section>
         <section class="card command-section" aria-labelledby="marketStatusTitle">
           <div class="card-head">
             <div><h2 id="marketStatusTitle">Market Status</h2><div class="sub">Provider state only; detailed diagnostics are in Settings · Connections.</div></div>
@@ -1950,6 +1988,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
               <button class="btn ghost sm" id="goldNotifyBtn">Enable browser alerts</button>
             </div>
           </div>
+          <section class="card" style="margin-bottom:14px"><h3>Pre-News Position Advisor</h3><p class="tiny faint">Local release times · conditional scenarios, not calibrated predictions · no order authority.</p><div id="goldPreNews">Waiting for a verified calendar source.</div></section>
           <div class="tiny faint" id="goldDataSourceDetails" style="margin:0 0 12px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:6px 14px;line-height:1.45" aria-live="polite">
             <div><b class="muted">Selected provider:</b> <span id="dsSelectedProvider">Auto (prefer Exness MT5 broker, fallback to Deriv public)</span></div>
             <div><b class="muted">Active provider:</b> <span id="dsActiveProvider">Deriv public feed</span></div>
@@ -2043,6 +2082,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
             <button class="btn sm" id="newsCalBtn">Refresh</button>
             <button class="btn sm primary" id="newsCalShare">↗ Share today's brief</button>
           </div>
+          <section class="card" style="margin-bottom:14px"><h3>Pre-News Position Advisor</h3><p class="tiny faint">Local release times · conditional scenarios, not calibrated predictions · no order authority.</p><div id="newsPreNews">Waiting for a verified calendar source.</div></section>
           <div id="newsCal"><p class="hint">Loading today's events…</p></div>
         </div>
         <div class="split">
@@ -2156,6 +2196,19 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
             <div class="row wrap" style="gap:8px;margin-top:8px"><button class="btn sm ghost" id="sniperDemoReview" type="button">Analyze selected market (read-only)</button><button class="btn sm primary" id="sniperDemoExecute" type="button" disabled>Execution unavailable</button><button class="btn sm ghost" id="sniperDemoHistory" type="button">Execution history</button><button class="btn sm ghost" id="sniperDemoAcknowledgeRestart" type="button" hidden>Acknowledge owner restart</button><span class="tiny" id="sniperDemoSymbol"></span></div>
             <div class="tiny" id="sniperRuntimeStatus" role="status" aria-live="polite" style="margin-top:8px">Waiting for a live broker snapshot. Arming does not guarantee a trade or profit.</div>
           </div>
+
+          <section id="sniperLoopPanel" class="card" aria-label="Continuous Sniper execution session" style="background:var(--surface-2);margin-bottom:14px">
+            <div class="row between wrap" style="gap:8px"><b>Continuous execution session</b><span class="badge gray" data-loop="state">UNAVAILABLE</span></div>
+            <p class="tiny" data-loop="reason" role="status">No verified backend loop status. Analysis monitoring is not an execution loop.</p>
+            <div class="tiny" data-loop="trade">No acknowledged loop-owned position</div>
+            <div class="mono tiny" data-loop="profit">No active target</div>
+            <div class="tiny" data-loop="cycles">Session totals unavailable</div>
+            <div class="tiny" data-loop="signal">No verified best-market scan</div>
+            <div class="tiny" data-loop="countdown">No entry scheduled</div>
+            <div class="hint" data-loop="notice">Live adapters are not enabled in this release. Exact realized profit is not guaranteed.</div>
+            <div class="row wrap" style="gap:8px;margin-top:8px"><button class="btn ghost sm" type="button" data-loop="refresh">Refresh loop status</button><button class="btn ghost sm" type="button" data-loop="stop">OFF — revoke backend loop</button></div>
+            <div class="hint">OFF blocks further coordinator entries and target-close requests; it does not undo an order already sent, close an existing position, or remove broker-side SL/TP. Unknown outcomes require reconciliation before restart.</div>
+          </section>
 
           <details style="margin-bottom:14px"><summary class="tiny">Backend request / intent details (DEMO)</summary><pre id="sniperDemoEvidence" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;font-size:12px">No backend request submitted.</pre></details>
           <div class="hint" style="margin-bottom:14px">Saved rules below control legacy analysis scope/sizing. DEMO execution independently uses the protected backend risk limits and mandatory trusted news checks; browser rule changes cannot relax them.</div>

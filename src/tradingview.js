@@ -1,5 +1,5 @@
 /* ================================================================
- * AURUM — TradingView embeds (official widgets, free, no key).
+ * Shelricktech — TradingView embeds (official widgets, free, no key).
  *   - Advanced Chart  (replaces the old canvas chart)
  *   - News timeline   (replaces fake headline arrays)
  *   - Economic calendar (replaces fake calendar rows)
@@ -178,9 +178,13 @@ export function mountCommandTvLayout(container, { symbol = 'XAU/USD', interval =
       frame.style.transition = 'opacity .25s ease';
       let settled = false;
       frame.addEventListener('load', () => {
-        // In an offline sandbox Chromium fires load on chrome-error://chromewebdata/ too;
-        // only reveal iframe when navigator.onLine && external embed could succeed, otherwise show clean dark notice on error.
+        // Load can also be an error document. A cross-origin chart never
+        // authorizes execution or proves candles are current.
         settled = true;
+        if(navigator.onLine===false){
+          placeholder.textContent=`TradingView unavailable while this device is offline. No chart data is verified.`;
+          return;
+        }
         frame.style.opacity = '1';
         placeholder.remove();
       });

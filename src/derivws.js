@@ -1,6 +1,6 @@
 import { assertExecutionAvailable } from './releasepolicy.js';
 /* ================================================================
- * AURUM — Deriv OFFICIAL API from the browser (PAT mode only).
+ * Shelricktech — Deriv OFFICIAL API from the browser (PAT mode only).
  *
  * WHY BROWSER-SIDE: Deriv's official WebSocket (ws.derivws.com) sits
  * behind Cloudflare, which blocks datacenter egress (Railway/sandbox

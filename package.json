@@ -1,9 +1,9 @@
 {
-  "name": "aurum-workspace",
+  "name": "shelricktech-workspace",
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "AURUM trading workspace — hybrid build (dev project + single-file export)",
+  "description": "Shelricktech trading workspace — hybrid build (dev project + single-file export)",
   "scripts": {
     "dev": "vite",
     "dev:local": "node scripts/dev-local.mjs",

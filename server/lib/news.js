@@ -1,11 +1,11 @@
 /* ================================================================
- * AURUM news helpers — pure functions (unit-tested).
+ * Shelricktech news helpers — pure functions (unit-tested).
  * Headlines: public RSS (keyless), parsed defensively.
  * Direction bias: conservative keyword heuristic, ALWAYS labelled
  * 'heuristic' — it is not AI and not advice. Real AI calls need a
  * key (Settings) via the existing AI endpoints.
- * Calendar: TradingEconomics documented guest access, filtered to
- * "today" in UTC, impact mapped to Low/Medium/High.
+ * Calendar: ForexFactory weekly schedule, UTC-normalized, impact mapped
+ * to Low/Medium/High; legacy TradingEconomics normalization retained.
  * ================================================================ */
 
 export const RSS_SOURCES = [
@@ -82,8 +82,8 @@ export function parseFfCalendar(rows, dayUtc) {
       country: String(r.country || '').slice(0, 24),
       event: String(r.title).slice(0, 120),
       impact: imp.includes('high') ? 'High' : imp.includes('med') ? 'Medium' : imp === 'holiday' ? 'Holiday' : 'Low',
-      forecast: r.forecast ? String(r.forecast).slice(0, 24) : '',
-      previous: r.previous ? String(r.previous).slice(0, 24) : ''
+      forecast: r.forecast != null && r.forecast !== '' ? String(r.forecast).slice(0, 24) : '',
+      previous: r.previous != null && r.previous !== '' ? String(r.previous).slice(0, 24) : ''
     });
     if (out.length >= 60) break;
   }
@@ -109,5 +109,27 @@ export function calendarTodayUtc(rows, dayUtc) {
     if (out.length >= 40) break;
   }
   out.sort((a, b) => (a.time_utc || '99') .localeCompare(b.time_utc || '99'));
+  return out;
+}
+
+/**
+ * Every entry of the calendar feed with its moment:
+ *   { t, day, time_utc, country, event, impact, forecast, previous }
+ * `t` is epoch milliseconds and null for an entry without a time (a holiday).
+ * The fields are the ones the PC server sends for one day, so a page written
+ * for either host reads both. Sorted by day, then by time.
+ */
+export function calendarWeek(rows) {
+  const days = new Set();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const date = new Date(row && row.date);
+    if (!Number.isNaN(date.getTime())) days.add(date.toISOString().slice(0, 10));
+  }
+  const out = [];
+  for (const day of [...days].sort()) {
+    for (const entry of parseFfCalendar(rows, day)) {
+      out.push({ ...entry, day, t: entry.time_utc ? Date.parse(day + 'T' + entry.time_utc + ':00Z') : null });
+    }
+  }
   return out;
 }

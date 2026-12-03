@@ -31,7 +31,7 @@ export function formatMt5ConnectionError(error, {hostname='', protocol=''}={}) {
   } else if(['BRIDGE_UNREACHABLE','BRIDGE_TRANSPORT_CLOSED','BRIDGE_TRANSPORT_UNAVAILABLE'].includes(code)&&!error?.bridgeResponse) {
     category='transport';title='Local trading connection unavailable';
     help=local
-      ? 'This page is already on the PC. Check the AURUM bridge console and its port 8788 trading socket; start the intended installation with START_ALL_LOCAL.bat. Do not launch a second conflicting copy. Check /build.json to identify the installation being served.'
+      ? 'This page is already on the PC. Check the Shelricktech bridge console and its port 8788 trading socket; start the intended installation with START_ALL_LOCAL.bat. Do not launch a second conflicting copy. Check /build.json to identify the installation being served.'
       : 'On the trading PC start the intended installation with START_ALL_LOCAL.bat and open http://127.0.0.1:8788/app there. On another device, loopback points to that device, not the trading PC.';
     if(protocol==='https:')help+=' Browser local-network or mixed-content restrictions are possible, not proven. Use the PC-local HTTP page to test; do not disable browser security globally.';
   } else {

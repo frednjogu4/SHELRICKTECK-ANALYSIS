@@ -1,10 +1,14 @@
+import { buildPreNewsAdvisories, selectPreNewsUpdates, renderPreNews, preNewsText, newsCountdown } from './prenews.js';
+import { createSignalLease, signalLeaseState, entryTimeText } from './signallease.js';
+import { initSettingsPanels, renderCommandSignals } from './tradingcommand.js';
 import { RELEASE_POLICY, installReadOnlyControls } from './releasepolicy.js';
 import { systemStatus, paintSystemStatus } from './systemstatus.js';
 import { readWatchlist } from './watchlist.js';
 import {createDemoSniperUI} from './demosniperui.js';
+import { mountSniperLoopPanel } from './sniperlooppanel.js';
 import { localFetch, setLocalSessionReady } from './localfetch.js';
 /* ================================================================
- * AURUM Workspace — application entry
+ * Shelricktech Workspace — application entry
  * REAL DATA ONLY: Exness-first MT5 candles for signals with clearly-labelled
  * Deriv/Yahoo fallback, public market prices, TradingView charts, broker-gated trading
  * (Deriv PAT or Exness local bridge), AI guidance via server (Claude /
@@ -50,7 +54,6 @@ import { analyzeForex, FX_ANALYST_TIMEFRAMES } from '../server/lib/forexanalyst.
 import { emaSeries, findLevels } from '../server/lib/indicators.js';
 import { splitBestPick, dailyBarText, sharedDailyBarText, contextOnlyDailyReading } from './bestpick.js';
 import { headlineConcerns, eventConcerns, eventTime, currenciesOf, marketsForCurrency, eatClock, eatDay, eatDayBounds, eatStamp, standAside, exposureFor, exposureForCurrency, releaseMeasuredText, trendWords, STAND_ASIDE } from './newsimpact.js';
-import { buildScheduledNewsAlerts } from './schedulednews.js';
 import { initCommandCentre } from './commandcentre.js';
 import { buildExposureReconcile, renderExposureReconcile } from './exposurereconcile.js';
 import { computeMultiTimeframeConfluence, stampSignalEnvelope, getSignalValidityState, evaluateTradeSupervisor, buildMarketIntelligenceBrief, evaluateSingleTimeframe, resampleCandles } from './supervisor.js';
@@ -499,6 +502,7 @@ setInterval(()=>{ try{
   /* Keep the shared calendar current while the app is open so scheduled alerts do not depend on which view is selected. */
   if(calendarDue())loadCalendar().then(()=>{ if(state.view==='news')paintNewsCal(); }).catch(()=>{});
   checkScheduledNewsAlerts();
+  paintPreNewsAdvisor();
   if(state.view==='news')updateNewsTimeline(); else if(state.view==='trade'){ updateChartLevels();msTick();if(chartDisplayMode==='signal'&&Date.now()-chartSignalPlotAt>45000)refreshChartSignalPlot();if(Date.now()-shortOutlookViewCheck.trade>10000){shortOutlookViewCheck.trade=Date.now();refreshChartOutlook();} } else if(state.view==='gold'){if(Date.now()-shortOutlookViewCheck.gold>10000){shortOutlookViewCheck.gold=Date.now();refreshGoldOutlook();}} else if(state.view==='watch'){if(Date.now()-shortOutlookViewCheck.watch>15000){shortOutlookViewCheck.watch=Date.now();refreshWatchOutlooks();}} else if(state.view==='signals')tickForexAnalystAutomation(); else if(state.view==='state')msTick();
 }catch(e){} },1000);
 /* News view: a market named beside a headline or a release opens its chart. */
@@ -1391,7 +1395,7 @@ async function refreshBestPick(){
   try{ emitSignalAlerts(results); }catch(e){}
   bestPick.busy=false; renderBestPick();
 }
-/* Cloud viewer: the pick shown on the sign-in screen was read by the AURUM cloud
+/* Cloud viewer: the pick shown on the sign-in screen was read by the Shelricktech cloud
    alone (no connection to Deriv is opened there). Once the visitor is in the
    workspace it is read again, this time with this browser's own Deriv candles. */
 function repickAfterEntering(){
@@ -1463,7 +1467,7 @@ function cloudAnalysisDownHtml(e){
   const full=String(e&&e.message||e||''), msg=full.slice(0,160), st=e&&e.signalState;
   /* A reading from the cloud viewer's scan explains its own state in a full sentence. */
   if(st==='stale'||st==='no-data'||st==='unavailable')return escHtml(full.slice(0,420).replace(/[.\s]+$/,''))+'. Nothing is estimated.'+(st==='stale'?'':' Try again in a minute.');
-  return 'The AURUM cloud analysis service did not return live data'+(msg&&msg!=='fetch unavailable'?' ('+escHtml(msg)+')':'')+'. Nothing is estimated. Try again in a minute.';
+  return 'The Shelricktech cloud analysis service did not return live data'+(msg&&msg!=='fetch unavailable'?' ('+escHtml(msg)+')':'')+'. Nothing is estimated. Try again in a minute.';
 }
 /* Cloud viewer: "2 stale (market closed or feed paused) · 1 unavailable", or '' when every reading is live. */
 function scanIssuesText(c){
@@ -1499,6 +1503,13 @@ async function scanSignals(){
     $('#sigStamp').textContent='Scan failed '+timeStr(Date.now());
     const c=$('#navSigCount'); if(c)c.textContent='0';
   }
+}
+let selectedSignalLease=null;
+const revokedSignalLeases=new Set();
+const signalCardRefreshers=new WeakMap();
+function refreshSignalWindows(){
+  document.querySelectorAll('#sigGrid .sig-card').forEach(card=>signalCardRefreshers.get(card)?.());
+  if(state.view==='overview')renderCommandSignals($('#dashboardSignals'),state.signals?.length?state.signals:Object.values(state.mktScan||{}));
 }
 function renderSignals(){
   const g=$('#sigGrid'); if(!g)return;
@@ -1566,8 +1577,23 @@ function renderSignals(){
     card.querySelector('.sig-why').textContent=(contextOnly?(sig.bias?('Daily trend context: '+sig.bias+'. '):'Daily trend context only. '):String(sig.mtf_signal||'').replace(/_/g,' ').toLowerCase()+' · ')+sig.tf+' · source: '+String(sig.data_source||sig.source||'unavailable')+(closeText(sig)?' · read at the '+closeText(sig)+' candle close':'');
     card.querySelector('.sig-chart').onclick=()=>openSignalSymbol(sig.symbol);
     const useButton=card.querySelector('.sig-use');
+    const lease=createSignalLease(sig);
+    const clock=document.createElement('div');clock.className='tiny mono signal-window';
+    useButton.parentElement.before(clock);
+    const refreshWindow=()=>{
+      const current=state.mktScan?.[sig.symbol];
+      const newer=current&&Number(current.ts)>=Number(sig.ts);
+      const validity=signalLeaseState(lease,{latestDirection:revokedSignalLeases.has(lease.id)?null:newer?current.signal:lease.direction});
+      if(validity.status==='INVALIDATED')revokedSignalLeases.add(lease.id);
+      clock.textContent=`Entry Time: ${entryTimeText(lease.generatedAtMs)} · ${validity.status} · ${validity.countdown}`;
+      if(!contextOnly&&!incomplete){useButton.disabled=!validity.valid;useButton.title=validity.reason;}
+      return validity;
+    };
+    signalCardRefreshers.set(card,refreshWindow);refreshWindow();
     if(contextOnly||incomplete){useButton.disabled=true;useButton.textContent=contextOnly?'No trade plan':'INCOMPLETE';useButton.title=contextOnly?'Daily context has no validated entry, stop or target.':'Missing or invalid entry, stop-loss, or take-profit; this analysis cannot be used as a complete plan.';}
     else useButton.onclick=()=>{
+      const validity=refreshWindow();if(!validity.valid){toast('Setup unavailable',validity.reason,'warn');return;}
+      selectedSignalLease=lease;
       state.side=sig.signal==='SELL'?'SELL':'BUY';
       $('#orderSL').value=sig.stop_loss!=null&&Number(sig.stop_loss)>0?Number(sig.stop_loss).toFixed(I.d):'';
       $('#orderTP').value=sig.tp1!=null&&Number(sig.tp1)>0?Number(sig.tp1).toFixed(I.d):'';
@@ -1672,7 +1698,7 @@ function fallbackSourceFor(r){
   if(r&&r.source)return String(r.source);
   return ['US30','NAS100','SPX500'].includes(String(r&&r.symbol||''))?'Yahoo Finance public daily data':'Deriv public candles';
 }
-/* One request per 14 symbols to the AURUM signal API: the local server on a PC, the read-only Worker when hosted. */
+/* One request per 14 symbols to the Shelricktech signal API: the local server on a PC, the read-only Worker when hosted. */
 async function apiSignalScan(symbols){
   const found=new Map();
   for(let i=0;i<symbols.length;i+=14){
@@ -1687,7 +1713,7 @@ async function apiSignalScan(symbols){
 /* ---- Cloud viewer: who analyses what ----
    Deriv-backed markets are analysed in THIS BROWSER from Deriv's public
    candles (src/derivhistory.js + src/hostedscan.js). Index CFDs come from the
-   AURUM cloud, which is also the labelled fallback when this browser cannot
+   Shelricktech cloud, which is also the labelled fallback when this browser cannot
    reach Deriv. Every reading carries an explicit state: live, daily, stale,
    no-data or unavailable. None of this runs in the PC app. */
 let hostedScannerInstance=null;
@@ -1702,7 +1728,7 @@ function hostedSignalBatch(symbols){
     onScan:noteHostedScan
   });
   /* The sign-in screen opens no connection to Deriv: until the visitor has
-     entered the workspace, every reading is asked of the AURUM cloud. From then
+     entered the workspace, every reading is asked of the Shelricktech cloud. From then
      on this browser reads the Deriv markets itself, including in the scan that
      boot() starts before it wires the price feed. */
   return hostedScannerInstance.scan(symbols,{browser:enteredWorkspace});
@@ -1749,7 +1775,7 @@ async function scanSignalsPreferred(symbols){
     for(let i=0;i<unique.length;i+=2){
       await Promise.all(unique.slice(i,i+2).map(async symbol=>{
         const I=bySym[symbol];
-        if(!I){missed.push({symbol,reason:'Symbol is not in the AURUM catalogue.'});return;}
+        if(!I){missed.push({symbol,reason:'Symbol is not in the Shelricktech catalogue.'});return;}
         try{exness.set(symbol,await exnessSignalFor(I));}
         catch(e){missed.push({symbol,reason:String(e&&e.message||e).slice(0,120)});}
       }));
@@ -1870,7 +1896,7 @@ function renderMarketScanStatus(){
   if(c.stale)parts.push(c.stale+' stale (market closed or feed paused)');
   if(c.noData)parts.push(c.noData+' with no data');
   if(c.unavailable)parts.push(c.unavailable+' unavailable');
-  const text='Signal column: '+parts.join(' \u00b7 ')+(mktScanAt?' \u00b7 scanned '+timeStr(mktScanAt):'')+'. Deriv markets are analysed in this browser from Deriv public candles; index readings come from the AURUM cloud. Nothing is estimated.';
+  const text='Signal column: '+parts.join(' \u00b7 ')+(mktScanAt?' \u00b7 scanned '+timeStr(mktScanAt):'')+'. Deriv markets are analysed in this browser from Deriv public candles; index readings come from the Shelricktech cloud. Nothing is estimated.';
   if(el.textContent!==text)el.textContent=text;
   el.classList.remove('hidden');
 }
@@ -2251,7 +2277,7 @@ async function autofillLevels(sym){
   try{
     let sig;
     if(await isCloudflareHostedApp()){
-      /* Cloud viewer: the same reading the Markets table shows (this browser first, AURUM cloud as labelled fallback). */
+      /* Cloud viewer: the same reading the Markets table shows (this browser first, Shelricktech cloud as labelled fallback). */
       sig=(await hostedSignalBatch([sym]))[0];
       if(!isCurrent())return; /* a slower answer for the previous symbol is stale */
     }else{
@@ -3026,10 +3052,10 @@ function showCloudViewerMode(){
   const dot=$('#derivDot'), txt=$('#derivText'), pill=$('#derivPill');
   if(dot)dot.style.background='var(--text-3,#666)';
   if(txt)txt.textContent='Cloud · view only';
-  if(pill)pill.title='AURUM cloud viewer: live public prices and analysis, viewable anywhere. Orders, accounts and Exness/MT5 are available only in the PC app.';
+  if(pill)pill.title='Shelricktech cloud viewer: live public prices and analysis, viewable anywhere. Orders, accounts and Exness/MT5 are available only in the PC app.';
   const mode=$('#aboutMode'); if(mode)mode.textContent='Cloud viewer · read-only';
   const trading=$('#aboutTrading'); if(trading)trading.textContent='Not available here · use the PC app';
-  const analysis=$('#aboutAnalysis'); if(analysis)analysis.textContent='Deriv markets: this browser, from Deriv public candles · indices: AURUM cloud';
+  const analysis=$('#aboutAnalysis'); if(analysis)analysis.textContent='Deriv markets: this browser, from Deriv public candles · indices: Shelricktech cloud';
 }
 async function refreshDerivPill(){
   if(isCloudflareReadonlyMode()){ showCloudViewerMode(); return; }
@@ -4040,7 +4066,7 @@ function refreshNotifBtn(){
 $('#notifBtn').onclick=async()=>{
   const s=await enableNotifications();
   refreshNotifBtn();
-  if(s==='granted')notify('Notifications on','Upcoming high/medium scheduled releases will alert while AURUM is open, with affected markets. News itself does not predict BUY or SELL; any separate direction comes from price-based analysis.',{tag:'notif',kind:'ok'});
+  if(s==='granted')notify('Notifications on','Upcoming high/medium scheduled releases will alert while Shelricktech is open, with affected markets. News itself does not predict BUY or SELL; any separate direction comes from price-based analysis.',{tag:'notif',kind:'ok'});
   else if(s==='denied')toast('Blocked','Notifications are blocked in browser settings for this site.','err');
   else toast('Unsupported','This browser does not support notifications.');
 };
@@ -4619,7 +4645,7 @@ function learnDrawdown(payload){
 }
 /* Real candle history for the calculator panels and the Market state view.
    Cloud viewer: read by this browser from the Deriv public feed first; the
-   AURUM API is the fallback there and the only source on the PC. Never
+   Shelricktech API is the fallback there and the only source on the PC. Never
    invented: a failure rejects.
    `acrossClosures`: the newest `count` candles there are. Without it Deriv
    answers with the candles of the last `count` candle widths of time, which
@@ -4629,7 +4655,7 @@ async function historyCandles(sym,granularity,count,{acrossClosures=false}={}){
     try{
       const candles=await candleHistory.fetchCandles(sym,granularity,count,{acrossClosures});
       if(candles.length>=30)return {source:'Deriv public feed, read by this browser',instrument:sym,granularity,count:candles.length,fetched_at:new Date().toISOString(),candles};
-    }catch(_e){ /* this browser could not get it: ask the AURUM cloud */ }
+    }catch(_e){ /* this browser could not get it: ask the Shelricktech cloud */ }
   }
   const r=await api('/api/history/candles',{method:'POST',body:acrossClosures?{sym,granularity,count,across_closures:true}:{sym,granularity,count}});
   const j=await r.json().catch(()=>({}));
@@ -4849,7 +4875,7 @@ function renderGoldEvents(){
     .map(e=>Object.assign({},e,{_time:goldCalendarTime(e)}))
     .filter(e=>e._time==null||(e._time>=now-2*3600000&&e._time<=now+24*3600000));
   if(!rows.length){el.innerHTML='<div class="hint">No scheduled USD medium/high-impact entries are listed in the current public calendar. This does not mean there will be no unscheduled news.</div>';return;}
-  el.innerHTML='<div class="tbl-wrap"><table class="tbl news-tbl"><thead><tr><th>Time UTC / EAT</th><th>Impact</th><th>Event</th><th>Countdown</th></tr></thead><tbody>'+rows.map(e=>'<tr><td class="mono tiny nowrap">'+(e._time!=null?escHtml(e.time_utc)+' UTC · '+escHtml(eatStamp(e._time,now)):'All day')+'</td><td class="nowrap"><span class="badge '+(e.impact==='High'?'sell':'gray')+'">'+escHtml(e.impact)+'</span></td><td class="tiny">'+escHtml(e.event||'')+(e.impact==='High'&&e._time!=null?'<div class="faint" data-gold-aside-span style="white-space:nowrap">no new trade '+eatClock(e._time-STAND_ASIDE.beforeMin*60000)+'–'+eatClock(e._time+STAND_ASIDE.afterMin*60000)+' EAT</div>':'')+'</td><td class="nowrap">'+(e._time==null?'<span class="badge gray">time unavailable</span>':'<span class="badge tiny gray" data-gold-event="'+e._time+'">—</span>')+'</td></tr>').join('')+'</tbody></table></div><div class="hint tiny">Calendar: ForexFactory public weekly schedule via AURUM API · times UTC · refreshes periodically. Scheduled events only; breaking headlines may arrive without warning.</div>';
+  el.innerHTML='<div class="tbl-wrap"><table class="tbl news-tbl"><thead><tr><th>Time UTC / EAT</th><th>Impact</th><th>Event</th><th>Countdown</th></tr></thead><tbody>'+rows.map(e=>'<tr><td class="mono tiny nowrap">'+(e._time!=null?escHtml(e.time_utc)+' UTC · '+escHtml(eatStamp(e._time,now)):'All day')+'</td><td class="nowrap"><span class="badge '+(e.impact==='High'?'sell':'gray')+'">'+escHtml(e.impact)+'</span></td><td class="tiny">'+escHtml(e.event||'')+(e.impact==='High'&&e._time!=null?'<div class="faint" data-gold-aside-span style="white-space:nowrap">no new trade '+eatClock(e._time-STAND_ASIDE.beforeMin*60000)+'–'+eatClock(e._time+STAND_ASIDE.afterMin*60000)+' EAT</div>':'')+'</td><td class="nowrap">'+(e._time==null?'<span class="badge gray">time unavailable</span>':'<span class="badge tiny gray" data-gold-event="'+e._time+'">—</span>')+'</td></tr>').join('')+'</tbody></table></div><div class="hint tiny">Calendar: ForexFactory public weekly schedule via Shelricktech API · times UTC · refreshes periodically. Scheduled events only; breaking headlines may arrive without warning.</div>';
   updateGoldEventCountdowns();
 }
 /* Under the Gold signal: the same note as above the chart. A reading stays shown during a stand-aside
@@ -4867,7 +4893,7 @@ function updateGoldEventCountdowns(){
     el.textContent=d>0?newsTLabel(t):(d>=-15*60000?'released '+Math.max(0,Math.floor(-d/60000))+'m ago':'passed');
     el.className='badge tiny '+(d<=0?'gray':mins<=15?'sell':mins<=60?'':'gray');
   });
-  if(goldCalendarError||!goldCalendarDay)return;
+  if(goldCalendarError||!goldCalendarDay||currentPreNewsModel(now).sourceStatus!=='CURRENT SCHEDULE')return;
   for(const e of goldCalendarEvents){
     if(!goldUsdEvent(e)||e.impact!=='High')continue;
     const t=goldCalendarTime(e);if(t==null)continue;
@@ -4880,8 +4906,8 @@ function updateGoldEventCountdowns(){
         const aside='Stand aside: no new Gold trade '+eatClock(t-STAND_ASIDE.beforeMin*60000)+'–'+eatClock(t+STAND_ASIDE.afterMin*60000)+' EAT ('+STAND_ASIDE.beforeMin+' min before to '+STAND_ASIDE.afterMin+' min after).';
         const current=state.goldAnalysis?'\nGold reading now, for information only (the stand-aside period applies to it):\n'+goldSignalMessage(state.goldAnalysis):'\nGold signal unavailable right now; no direction is invented.';
         const message='USD high-impact event in about '+milestone+' minutes: '+e.event+' ('+e.time_utc+' UTC / '+goldEATTime(t)+' EAT). '+aside+' Expect possible volatility; check the live quote and spread.'+current;
-        notify('Gold news alert',message,{tag:'gold-news-'+key,kind:'warn'});
-        pushWA('🟡 Gold/USD scheduled-news alert\n'+message+'\nAURUM analysis only — no order sent.');
+        notify('Gold news alert',message,{tag:'gold-news-'+key,kind:'warn',signalType:'NEWS_ALERT',direction:'WAIT',symbol:GOLD_SYMBOL,source:state.calSource||'',expiresAtMs:t});
+        pushWA('🟡 Gold/USD scheduled-news alert\n'+message+'\nShelricktech analysis only — no order sent.');
       }
     }
   }
@@ -4893,21 +4919,31 @@ function renderGoldHeadlines(){
   if(!list.length){el.innerHTML='<div class="hint">No Gold/USD-related headlines found in the available feed. This is not confirmation that no news exists.</div>';return;}
   el.innerHTML=list.map(it=>'<div class="news-row"><div class="grow"><a class="headline" href="'+escHtml(it.link||'#')+'" target="_blank" rel="noopener">'+escHtml(it.title)+'</a><div class="src">'+escHtml(it.source||'')+(it.published?' · '+escHtml(it.published):'')+'</div></div><span class="badge gray">HEADLINE</span></div>').join('');
 }
+// Each asynchronous Gold task owns its original mounted view/document. A late
+// result cannot update a replacement view, notify, or query a closed document.
+function goldAsyncOwner(){
+  const owner=globalThis.document,host=owner?.getElementById('view-gold');
+  if(!host)return null;
+  return ()=>globalThis.document===owner&&host.isConnected&&owner.getElementById('view-gold')===host;
+}
 async function refreshGoldNews(force){
+  const mounted=goldAsyncOwner();if(!mounted)return;
   if(goldNewsBusy)return;goldNewsBusy=true;
   try{
     /* The calendar is the page's one calendar (News view, the line above the chart, this page): the
        stand-aside period shown here is then the same one as everywhere else. */
     const [,headResult]=await Promise.allSettled([loadCalendar(force===true),api('/api/news/feed')]);
+    if(!mounted())return;
     if(state.calError)goldCalendarError=state.calError;
     else{goldCalendarDay=state.calDay;goldCalendarEvents=calendarEntries()||[];goldCalendarError='';}
     if(headResult.status==='fulfilled'){
       const nr=headResult.value,nj=await nr.json().catch(()=>({}));
+      if(!mounted())return;
       if(nr.ok){goldHeadlineItems=Array.isArray(nj.items)?nj.items:[];goldHeadlineError='';}
       else{goldHeadlineItems=[];goldHeadlineError=nj.detail||nj.error||'Headline feed unavailable';}
     }else{goldHeadlineItems=[];goldHeadlineError=String(headResult.reason&&headResult.reason.message||'Headline feed unavailable');}
     renderGoldEvents();renderGoldHeadlines();updateGoldAside();
-  }finally{goldNewsAt=Date.now();goldNewsBusy=false;}
+  }finally{if(mounted())goldNewsAt=Date.now();goldNewsBusy=false;}
 }
 function goldQuotePrice(q){
   const bid=Number(q&&q.bid),ask=Number(q&&q.ask);
@@ -4996,14 +5032,16 @@ function updateGoldQuoteDisplay(){
   }
 }
 async function refreshGoldQuote(){
+  const mounted=goldAsyncOwner();if(!mounted)return;
   if(goldDataSource()==='mt5'){
     try{
       const symbol=await resolveGoldMt5Symbol();
-      const r=await bridge.quoteBridge([symbol]);const q=r&&r.quotes&&r.quotes[0],price=goldQuotePrice(q);
+      const r=await bridge.quoteBridge([symbol]);if(!mounted())return;const q=r&&r.quotes&&r.quotes[0],price=goldQuotePrice(q);
       if(!q||!Number(q.time)||!(price>0))throw new Error('No current Exness MT5 tick');
       goldMt5Quote={symbol:String(q.symbol||''),price,time:Number(q.time),digits:q.digits,trade_mode:q.trade_mode};
-    }catch(_e){goldMt5Quote=null;}
+    }catch(_e){if(mounted())goldMt5Quote=null;}
   }
+  if(!mounted())return;
   updateGoldQuoteDisplay();renderGoldChart();
 }
 /* The live price the Gold monitor is showing, or null when it has no fresh one. */
@@ -5152,12 +5190,12 @@ function renderGoldStrength(d){
 function goldAnalysisNoticeText(){
   const auto=state.settings.goldAuto!==false;
   const retry=auto&&goldNextAttemptAt?Math.max(0,Math.ceil((goldNextAttemptAt-Date.now())/1000)):null;
-  /* A reading that names no close was made by an AURUM server from before 13 Nov 2026 (server/app.js), which looked
+  /* A reading that names no close was made by an Shelricktech server from before 13 Nov 2026 (server/app.js), which looked
      at the forming candles every minute. The page says so instead of promising the 5-minute rule for it. On the PC
      that is a server process started before the package folder was brought up to date: START_LOCAL_API.bat leaves
      a running one alone. */
   const everyMinute=!!state.goldAnalysis&&!closeText(state.goldAnalysis);
-  const rule=everyMinute?'this reading can change every minute: it comes from an older version of the AURUM server, which does not read at the 5-minute close yet'+(isPrivateBridgePage()?'. If that server runs on this PC, close the "Fredrick AURUM Local API" window and run START_ALL_LOCAL.bat again':''):'a reading changes only when a 5-minute candle closes';
+  const rule=everyMinute?'this reading can change every minute: it comes from an older version of the Shelricktech server, which does not read at the 5-minute close yet'+(isPrivateBridgePage()?'. If that server runs on this PC, close the "Fredrick AURUM Local API" window and run START_ALL_LOCAL.bat again':''):'a reading changes only when a 5-minute candle closes';
   const cadence=auto?(retry==null?'Automatic retry is scheduled after this check.':'Auto-refresh '+(goldAnalysisError?'retry':'next check')+' in '+retry+'s ('+rule+').'):'Auto-refresh is off; use Analyze now to retry.';
   if(goldAnalysisBusy)return 'Fetching fresh '+(goldDataSource()==='mt5'?'Exness MT5 XAUUSD':'Gold')+' quote and M1 / M5 / H1 candles. '+cadence;
   if(goldAnalysisError){
@@ -5191,19 +5229,22 @@ function goldFallbackReason(){
   if(state.settings.goldSource==='deriv')return 'Deriv explicitly selected in Gold settings';
   return state.broker?.type==='mt5'?'Exness MT5 did not provide fresh Gold data':'Exness MT5 bridge is not connected';
 }
-async function goldDerivFallback(reason){
+async function goldDerivFallback(reason,mounted=()=>true){
+  if(!mounted())return null;
   goldMt5Quote=null;
   const label='Deriv public candles · labelled fallback (reason: '+String(reason||'Exness MT5 data unavailable').slice(0,120)+')';
   const tick=bySym[GOLD_SYMBOL];
   if(!tick||!tick.p||!goldFreshTimestamp(tick.t))throw new Error('Deriv Gold live tick is stale or unavailable; Exness fallback reason: '+reason);
   try{
     const res=await api('/api/signals/analyze',{method:'POST',body:{symbol:GOLD_SYMBOL,force:true,technicalOnly:true,withNews:false}});
-    const j=await res.json().catch(()=>({}));if(!res.ok)throw new Error(j.detail||j.error||'Live Gold analysis unavailable');
+    const j=await res.json().catch(()=>({}));if(!mounted())return null;if(!res.ok)throw new Error(j.detail||j.error||'Live Gold analysis unavailable');
     if(!goldFreshTimestamp(j.latest_candle_time))throw new Error('Deriv Gold M1 candle timestamp is stale or unavailable.');
     if(j.candle_current===false)throw new Error('The signal API has no current Gold reading.'); /* for whichever reason: this browser reads the candles below and says which */
     return Object.assign({},j,{data_source:label,fallback:true,fallback_reason:reason});
   }catch(serverError){
+    if(!mounted())return null;
     const [m1,m5,h1]=await Promise.all([feed.fetchPublicCandles(GOLD_SYMBOL,60,120),feed.fetchPublicCandles(GOLD_SYMBOL,300,120),feed.fetchPublicCandles(GOLD_SYMBOL,3600,120)]);
+    if(!mounted())return null;
     const closed=closedCandleSets({m1,m5,h1}),det=runDeterministicAnalysis(GOLD_SYMBOL,closed.sets);
     const short=['m1','m5','h1'].find(k=>det.analyses[k].error);
     if(short){const a=det.analyses[short];throw new Error('Deriv '+a.timeframe+' history has '+(a.have||0)+' verified candles; at least '+(a.required||50)+' are needed.');}
@@ -5213,6 +5254,7 @@ async function goldDerivFallback(reason){
   }
 }
 async function runGoldAnalysis(){
+  const mounted=goldAsyncOwner();if(!mounted)return;
   if(goldAnalysisBusy)return;goldAnalysisBusy=true;goldAnalysisError='';goldNextAttemptAt=0;
   const btn=$('#goldAnalyzeBtn');if(btn)btn.disabled=true;
   const status=$('#goldFeedStatus');if(status)status.textContent='ANALYZING · '+(goldDataSource()==='mt5'?'Exness MT5':'Deriv public');
@@ -5223,6 +5265,7 @@ async function runGoldAnalysis(){
       try{
       /* Exness MT5 is primary; on a verified failure the approved, labelled fallback is attempted. */
       const mt5GoldSymbol=await resolveGoldMt5Symbol();
+      if(!mounted())return;
       const [m1,m5,h1,qReply]=await Promise.all([
         bridge.bridgeHistory(mt5GoldSymbol,'M1',120),bridge.bridgeHistory(mt5GoldSymbol,'M5',120),bridge.bridgeHistory(mt5GoldSymbol,'H1',120),bridge.quoteBridge([mt5GoldSymbol])
       ]);
@@ -5234,17 +5277,20 @@ async function runGoldAnalysis(){
       if(!lastCandle||!goldFreshTimestamp(lastCandle.time))throw new Error('Exness Gold M1 candles are stale; refresh when current history returns.');
       /* Not current: just resumed after a pause, or (no close at all) a history without a finished 5-minute candle. */
       if(!closed.current)throw new Error(closed.close>0?RESUMED_NOTE('Exness Gold'):'Exness Gold history gives no finished 5-minute candle to read at yet.');
+      if(!mounted())return;
       goldMt5Quote={symbol:String(q.symbol||''),price,time:Number(q.time),digits:q.digits,trade_mode:q.trade_mode};
       d=Object.assign({},decision,{price:det.analyses.m1&&det.analyses.m1.currentPrice,mtf_signal:det.mtfSignal,votes:votesSummary(det.analyses),data_ok:det.ok,data_source:'Exness MT5 local candles',latest_candle_time:lastCandle.time,candle_close:closed.close,strength:marketStrength(closed.sets,{currentPresent:!!closed.current}),meta:{mode:'technical',reason:'local_read_only'}});
-      }catch(exnessError){goldMt5Quote=null;d=await goldDerivFallback('Exness MT5 unavailable: '+String(exnessError&&exnessError.message||exnessError).slice(0,100));}
+      }catch(exnessError){if(!mounted())return;goldMt5Quote=null;d=await goldDerivFallback('Exness MT5 unavailable: '+String(exnessError&&exnessError.message||exnessError).slice(0,100),mounted);}
     }else{
-      d=await goldDerivFallback(goldFallbackReason());
+      d=await goldDerivFallback(goldFallbackReason(),mounted);
     }
+    if(!mounted())return;
     d.updatedAt=Date.now();state.goldAnalysis=d;goldAnalysisAt=Date.now();goldAnalysisError='';
     goldRuns.observe(Object.assign({},d,{symbol:GOLD_SYMBOL})); /* live confidence follows this BUY/SELL from its first reading */
     renderGoldAnalysis();updateGoldQuoteDisplay();refreshGoldChart(true);
     if(status)status.textContent=(d.data_ok===false?'CHECK DATA · ':'LIVE ANALYSIS · ')+(d.data_source||'');
   }catch(e){
+    if(!mounted())return;
     state.goldAnalysis=null;goldRuns.forget(GOLD_SYMBOL);goldAnalysisAt=Date.now();goldAnalysisError=String(e&&e.message||e||'Live analysis unavailable');
     if(goldDataSource()==='mt5')goldMt5Quote=null;
     if(status)status.textContent='ANALYSIS UNAVAILABLE';
@@ -5258,7 +5304,9 @@ async function runGoldAnalysis(){
     ['goldEntry','goldSL','goldTP1','goldTP2'].forEach(id=>{const e2=$('#'+id);if(e2)e2.textContent='—';});
     updateGoldQuoteDisplay();refreshGoldChart(true);
   }finally{
-    goldAnalysisBusy=false;if(btn)btn.disabled=false;
+    goldAnalysisBusy=false;
+    if(!mounted())return;
+    if(btn)btn.disabled=false;
     goldNextAttemptAt=state.settings.goldAuto!==false?Date.now()+GOLD_REFRESH_MS:0;
     /* A reading changes only at a 5-minute close: look again seconds after the next one, so it is shown while its entry is still the price. */
     if(goldNextAttemptAt)goldNextAttemptAt=nextReadingCheck(Date.now(),GOLD_REFRESH_MS);
@@ -5316,7 +5364,7 @@ function renderGold(){
   const btn=$('#goldAnalyzeBtn');if(btn)btn.onclick=()=>runGoldAnalysis();
   const shareBtn=$('#goldShareBtn');if(shareBtn)shareBtn.onclick=()=>{if(!state.goldAnalysis){toast('No current Gold signal','Wait for a fresh analysis before sharing.','warn');return;}const u=waLink(goldSignalMessage(state.goldAnalysis));if(u)window.open(u,'_blank','noopener');};
   const newsBtn=$('#goldNewsRefresh');if(newsBtn)newsBtn.onclick=()=>refreshGoldNews(true);
-  const notifyBtn=$('#goldNotifyBtn');if(notifyBtn)notifyBtn.onclick=async()=>{const p=await enableNotifications();toast('Gold alerts',p==='granted'?'Browser alerts enabled.':'Browser notifications '+p+'; in-app alerts remain available while AURUM is open.','ok');};
+  const notifyBtn=$('#goldNotifyBtn');if(notifyBtn)notifyBtn.onclick=async()=>{const p=await enableNotifications();toast('Gold alerts',p==='granted'?'Browser alerts enabled.':'Browser notifications '+p+'; in-app alerts remain available while Shelricktech is open.','ok');};
   startGoldMonitor();
   if(!goldAnalysisBusy&&(!goldAnalysisAt||Date.now()-goldAnalysisAt>=GOLD_REFRESH_MS))runGoldAnalysis();
   updateGoldQuoteDisplay();updateGoldAnalysisNotice();renderGoldAnalysis();renderGoldEvents();renderGoldHeadlines();
@@ -5559,39 +5607,41 @@ function calendarEntries(){
   if(!state.calAt||state.calError)return null;
   return (state.calWeek||state.calEvents||[]).map((e)=>Object.assign({},e,{t:eventTime(e,state.calDay)}));
 }
-const NEWS_ALERT_SEEN_KEY='aurum_scheduled_news_alerts_v1';
 let newsAlertCheckAt=0;
-const newsAlertMemory=new Set();
-function loadNewsAlertMemory(){
-  try{const seen=JSON.parse(localStorage.getItem(NEWS_ALERT_SEEN_KEY)||'[]');if(Array.isArray(seen))seen.forEach(key=>newsAlertMemory.add(key));}catch(_e){}
-  return newsAlertMemory;
+const PRE_NEWS_STATE_KEY='shelricktech_pre_news_revisions_v1';
+let preNewsRevisionState=null;
+function currentPreNewsModel(now=Date.now()){
+  const gold=state.goldAnalysis||null;
+  const readings=[...Object.values(state.mktScan||{}),...(state.signals||[]),...(gold?.symbol?[gold]:[])];
+  return buildPreNewsAdvisories({entries:calendarEntries(),fetchedAtMs:state.calFetched,source:state.calSource||'',readings,nowMs:now});
 }
-function markNewsAlertSeen(key){
-  newsAlertMemory.add(key);
-  try{const seen=JSON.parse(localStorage.getItem(NEWS_ALERT_SEEN_KEY)||'[]'),list=Array.isArray(seen)?seen:[];list.push(key);localStorage.setItem(NEWS_ALERT_SEEN_KEY,JSON.stringify(list.slice(-300)));}catch(_e){}
-}
-function freshNewsTechnicalReadings(markets){
-  return markets.map(symbol=>{
-    const r=state.mktScan[symbol];
-    if(!r||r.error||isDailyReading(r)||signalState(r)==='stale'||!marketCandleFresh(r.latest_candle_time,5*60000))return null;
-    if(r.signal!=='BUY'&&r.signal!=='SELL'&&r.signal!=='WAIT')return null;
-    return symbol+' '+r.signal;
-  }).filter(Boolean);
+function paintPreNewsAdvisor(){
+  if(!['gold','news','overview'].includes(state.view))return;
+  const model=currentPreNewsModel();
+  if(state.view==='gold')renderPreNews($('#goldPreNews'),model,{goldOnly:true});
+  if(state.view==='news')renderPreNews($('#newsPreNews'),model);
+  if(state.view==='overview')renderPreNews($('#dashboardPreNews'),model,{goldOnly:true});
 }
 function checkScheduledNewsAlerts(now=Date.now()){
   if(now-newsAlertCheckAt<15000)return;
   newsAlertCheckAt=now;
-  const entries=calendarEntries();if(!entries)return;
-  const alerts=buildScheduledNewsAlerts(entries,now,loadNewsAlertMemory());
-  for(const alert of alerts){
-    markNewsAlertSeen(alert.key);
-    const readings=freshNewsTechnicalReadings(alert.markets).slice(0,4);
-    const direction=readings.length?' Current technical readings (not news direction): '+readings.join(', ')+'.':' No fresh technical BUY/SELL/WAIT reading is available for these markets right now.';
-    const message=alert.body+direction;
-    notify(alert.title,message,{tag:'scheduled-news-'+alert.key,kind:'warn'});
-    pushWA('🗓 Upcoming scheduled-news alert\n'+message+'\nAURUM analysis only — no order sent.');
+  const model=currentPreNewsModel(now);
+  if(preNewsRevisionState===null){
+    try{const parsed=JSON.parse(localStorage.getItem(PRE_NEWS_STATE_KEY)||'{}');preNewsRevisionState=parsed&&typeof parsed==='object'&&!Array.isArray(parsed)?parsed:{};}catch{preNewsRevisionState={};}
   }
+  // A recovered schedule must produce a fresh, explicit advisory rather than
+  // silently treating old history as current. No execution is triggered.
+  if(model.sourceStatus!=='CURRENT SCHEDULE'){preNewsRevisionState={};return;}
+  for(const {item,updated} of selectPreNewsUpdates(model.items,preNewsRevisionState,now)){
+    const title=(updated?'Updated pre-news advisor · ':'Pre-news alert · ')+item.currency;
+    const message=preNewsText(item);
+    notify(title,message,{tag:'pre-news-'+item.id,kind:'warn',signalType:'NEWS_ALERT',direction:'WAIT',symbol:item.markets.includes('XAU/USD')?'XAU/USD':'',source:item.source,
+      expiresAtMs:item.releaseAtMs,newsEvent:{id:item.id,releaseAtMs:item.releaseAtMs,impact:item.impact,revision:item.revision,sourceFetchedAtMs:item.sourceFetchedAtMs}});
+    pushWA('🗓 Shelricktech pre-news alert\n'+message+'\nAnalysis only — no order sent.');
+  }
+  try{localStorage.setItem(PRE_NEWS_STATE_KEY,JSON.stringify(preNewsRevisionState));}catch{}
 }
+
 async function renderNewsCal(){
   if(!$('#newsCal'))return;
   await loadCalendar(true);
@@ -6100,7 +6150,7 @@ function msCard(tf,r,ctx){
     return open('unavailable')+'<div class="ms-card-head">'+title+'</div><div class="empty"><b>No state</b>'+escHtml(why+more)+' Nothing is estimated.</div></article>';
   }
   const t=r.trend, s=r.structure, v=r.volatility, px=ctx.px, when=ctx.when;
-  const source=msView.sources[tf.key]==='deriv-public'?'Deriv public candles, read through the AURUM API':'Deriv public candles, read by this browser';
+  const source=msView.sources[tf.key]==='deriv-public'?'Deriv public candles, read through the Shelricktech API':'Deriv public candles, read by this browser';
   const tickInPeriod=msView.lastTickSec>0&&Math.floor(msView.lastTickSec/tf.seconds)*tf.seconds===r.newestStart;
   const asOf=r.forming?(msView.liveFresh&&tickInPeriod?'live tick at ':'last tick at ')+when(r.asOf)+' EAT · '+r.finishedCandles+' finished + forming '+tf.label+' candle':'as of '+when(r.asOf)+' EAT · '+r.candles+' finished candles';
   const head='<div class="ms-card-head">'+title+'<div class="ms-asof">'+asOf+(msView.failed[tf.key]?' · last look failed':'')+'</div></div>';
@@ -7710,6 +7760,16 @@ function updateAccountTopBar() {
   }
 }
 
+function initDashboardChart(){
+  const mount=$('#dashboardChart');if(!mount)return;
+  const paint=()=>tv.mountCommandTvLayout(mount,{symbol:$('#dashboardSymbol').value,interval:$('#dashboardInterval').value,layout:'single'});
+  $('#dashboardSymbol').addEventListener('change',paint);
+  $('#dashboardInterval').addEventListener('change',paint);
+  paint();
+  const status=$('#dashboardExecution');
+  if(status)status.textContent=RELEASE_POLICY.executionAvailable?'Execution requires connected account, independent permissions and risk checks.':RELEASE_POLICY.reason;
+}
+
 /* ---------- 2. Signal Notification Centre UI (Section 9) ---------- */
 function renderNotificationDrawer() {
   const badge = $('#notifBadge');
@@ -7731,17 +7791,18 @@ function renderNotificationDrawer() {
   }
   listEl.innerHTML = items.map((n) => {
     const cls = n.direction === 'BUY' ? 'buy' : n.direction === 'SELL' ? 'sell' : n.status === 'INVALIDATED' ? 'sell' : 'neutral';
-    const ts = new Date(n.createdAtMs).toISOString().replace('T', ' ').slice(11, 19) + ' UTC';
+    const ts = 'Entry Time: '+entryTimeText(n.createdAtMs);
     return `<div class="notif-card ${n.read ? '' : 'unread'}" data-ntf-id="${escHtml(n.id)}" data-ntf-sym="${escHtml(n.symbol || '')}">
       <div class="row between wrap" style="gap:6px">
         <b>${escHtml(n.title)}</b>
         <span class="badge ${cls}">${escHtml(n.status)}</span>
       </div>
       <div class="muted tiny" style="margin-top:4px;line-height:1.45">${escHtml(n.body)}</div>
+      ${n.newsEvent?.releaseAtMs ? '<div class="tiny mono">Release: '+escHtml(new Date(n.newsEvent.releaseAtMs).toLocaleString())+' · '+escHtml(newsCountdown(n.newsEvent.releaseAtMs))+'</div>' : ''}
       ${n.signalType === 'ENTRY_SIGNAL' ? '<div class="tiny faint">Sniper candidate when current and account-compatible · fresh analysis and all safety checks required; not an order.</div>' : ''}
       <div class="row between wrap tiny faint mono" style="margin-top:6px">
-        <span>${escHtml([n.symbol, n.timeframe, n.strength != null ? n.strength + '/100' : '', n.broker !== 'ALL' ? n.broker : ''].filter(Boolean).join(' · ') || 'System')}</span>
-        <span>${ts}</span>
+        <span>${escHtml([n.symbol, n.timeframe, n.strength != null ? n.strength + '%' : '', n.broker !== 'ALL' ? n.broker : ''].filter(Boolean).join(' · ') || 'System')}</span>
+        <span>${ts}${n.expiresAtMs ? ' · '+Math.max(0,Math.ceil((n.expiresAtMs-Date.now())/1000))+'s remaining' : ''}</span>
       </div>
     </div>`;
   }).join('');
@@ -7755,6 +7816,10 @@ function initNotificationCentreUi() {
   });
   $('#notifCloseBtn')?.addEventListener('click', () => drawer?.classList.remove('open'));
   $('#notifMarkAllBtn')?.addEventListener('click', () => { markAllNotificationsRead(); renderNotificationDrawer(); });
+  $('#notifExportBtn')?.addEventListener('click',()=>{
+    const blob=new Blob([JSON.stringify(listNotifications(),null,2)],{type:'application/json'});
+    const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='shelricktech-notification-history.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  });
   $('#notifClearBtn')?.addEventListener('click', () => { clearResolvedNotifications(); renderNotificationDrawer(); });
   ['#notifFilterStatus', '#notifFilterBroker', '#notifUnreadOnlyChk'].forEach((sel) => {
     $(sel)?.addEventListener('change', renderNotificationDrawer);
@@ -7878,23 +7943,33 @@ function getOrStampEnvelopeForSymbol(sym) {
 }
 
 async function preValidateManualTicketDirection(sym, intendedSide) {
+  if(selectedSignalLease){
+    const validity=signalLeaseState(selectedSignalLease,{symbol:sym,intendedSide,latestDirection:revokedSignalLeases.has(selectedSignalLease.id)?null:selectedSignalLease.direction});
+    if(!validity.valid)return {ok:false,reason:validity.reason};
+  }
   const I = bySym[sym];
   const prevScan = state.mktScan?.[sym];
   // Only enforce direction-reversal block when a directional signal was active for this symbol
-  if (prevScan && (prevScan.signal === 'BUY' || prevScan.signal === 'SELL')) {
+  if (selectedSignalLease || (prevScan && (prevScan.signal === 'BUY' || prevScan.signal === 'SELL'))) {
     try {
       const freshList = await scanSignalsPreferred([sym]);
       const fresh = freshList && freshList[0];
       if (fresh && !fresh.error) {
         state.mktScan[sym] = fresh;
         getOrStampEnvelopeForSymbol(sym);
-        if ((fresh.signal === 'BUY' || fresh.signal === 'SELL') && fresh.signal !== prevScan.signal && prevScan.signal === intendedSide) {
-          const reason = `Signal direction changed on live re-check from ${prevScan.signal} to ${fresh.signal} on ${sym}. Stale ${intendedSide} execution was blocked.`;
+        if (fresh.signal !== intendedSide) {
+          if(selectedSignalLease)revokedSignalLeases.add(selectedSignalLease.id);
+          const reason = `Signal direction changed on live re-check from ${prevScan?.signal||selectedSignalLease?.direction} to ${fresh.signal} on ${sym}. Stale ${intendedSide} execution was blocked.`;
           recordPlatformAudit('SUPERVISOR_BLOCK', 'DIRECTION_REVERSED', { symbol: sym, intendedSide, freshSignal: fresh.signal });
           return { ok: false, reason };
         }
       }
-    } catch {}
+      else return {ok:false,reason:'Fresh direction re-check unavailable. No order sent.'};
+    } catch {return {ok:false,reason:'Fresh direction re-check failed. No order sent.'};}
+  }
+  if(selectedSignalLease){
+    const validity=signalLeaseState(selectedSignalLease,{symbol:sym,intendedSide,latestDirection:revokedSignalLeases.has(selectedSignalLease.id)?null:selectedSignalLease.direction});
+    if(!validity.valid)return {ok:false,reason:validity.reason};
   }
   if (I && I.p != null) {
     const tickAge = I.tickAt ? Date.now() - I.tickAt : 0;
@@ -9147,12 +9222,12 @@ function initSpecialistViewsAndSettingsNav() {
     a.click();
   });
 
+  const settingsPanels=initSettingsPanels(document);
   $('#settingsSubnav')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-set-jump]');
     if (!btn) return;
     $$('#settingsSubnav .chip').forEach((c) => c.classList.toggle('active', c === btn));
-    const el = document.getElementById(btn.dataset.setJump);
-    if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    settingsPanels?.select(btn.dataset.setJump);
   });
 }
 
@@ -9163,14 +9238,30 @@ try {
   $$('[data-demo-loss-override]').forEach(input=>input.addEventListener('change',changeDemoDailyLossOverride));
   initMtfConfluenceUi();
   initSniperAndProfitTargetEngine();
+  const loopPanels = Object.fromEntries([['automation', '#sniperLoopPanel'], ['overview', '#dashboardSniperLoopPanel']].map(([view, selector]) => [view,
+    mountSniperLoopPanel({ root: $(selector), request: async (path, options) => {
+      const response = await localFetch(path, { ...options, signal: AbortSignal.timeout(7000) });
+      if (!response.ok) throw new Error('LOOP_BACKEND_UNAVAILABLE');
+      return response.json();
+    } })]));
+  const loopPanelLastRead = {};
   initSpecialistViewsAndSettingsNav();
+  initDashboardChart();
   updateAccountTopBar();
+  refreshSignalWindows();
+  setInterval(refreshSignalWindows,1000);
   setInterval(() => {
     try {
       updateAccountTopBar();
+      if($('#notifDrawer')?.classList.contains('open'))renderNotificationDrawer();
       if (state.view === 'trade') refreshTicketSupervisorBanner();
       if (state.view === 'positions') renderUnifiedOpenPositions();
       sniperDemoUI?.refresh();
+      const loopPanel = loopPanels[state.view];
+      if (loopPanel) {
+        loopPanel.paint();
+        if (Date.now() - (loopPanelLastRead[state.view] || 0) > 5000) { loopPanelLastRead[state.view] = Date.now(); void loopPanel.refresh(); }
+      }
       paintSniperRuntimeStatus();
       runDynamicProfitTargetWatcher().catch(() => {});
     } catch {}
