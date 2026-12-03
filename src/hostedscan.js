@@ -1,15 +1,15 @@
 /* ================================================================
- * AURUM — signal scan for the cloud viewer (browser side, no DOM).
+ * Shelricktech — signal scan for the cloud viewer (browser side, no DOM).
  *
  * Who computes what on the hosted page:
  *
  *   Deriv-backed markets (forex, metals, crypto, synthetics)
  *     -> THIS BROWSER: Deriv public candles (derivhistory.js) through the
  *        same deterministic analysis the Worker and the PC server run.
- *     -> the AURUM cloud (Worker) is asked only when this browser could not
+ *     -> the Shelricktech cloud (Worker) is asked only when this browser could not
  *        reach Deriv at all, and its answer is labelled as such.
  *   Index CFDs (US30, NAS100, ...)
- *     -> the AURUM cloud: Yahoo daily data cannot be read from a browser.
+ *     -> the Shelricktech cloud: Yahoo daily data cannot be read from a browser.
  *
  * Every reading carries one explicit state, so the interface never has to
  * guess what an empty cell means:
@@ -18,7 +18,7 @@
  *   daily        end-of-day index reading
  *   stale        candles exist but are old: market closed or feed paused
  *   no-data      Deriv answered, but has no usable history for the market
- *   unavailable  neither this browser nor the AURUM cloud could get the data
+ *   unavailable  neither this browser nor the Shelricktech cloud could get the data
  *
  * Only 'live' and 'daily' readings carry a signal. The other three are
  * error-shaped ({ error, detail, data_state }), which every existing consumer
@@ -37,13 +37,13 @@ import { contextOnlyDailyReading } from './bestpick.js';
 export const DERIV_SOURCE = 'Deriv public candles';
 export const YAHOO_SOURCE = 'Yahoo Finance public daily data';
 export const BROWSER_LABEL = DERIV_SOURCE + ' · analysed in this browser';
-export const CLOUD_SUFFIX = ' · AURUM cloud analysis';
+export const CLOUD_SUFFIX = ' · Shelricktech cloud analysis';
 /** A reading is live while its newest 1-minute candle started less than this many seconds ago. */
 export const LIVE_MAX_AGE_SEC = 300;
 /** The three series one multi-timeframe reading needs: [key, candle width in seconds]. */
 export const SCAN_TIMEFRAMES = Object.freeze([['m1', 60], ['m5', 300], ['h1', 3600]]);
 export const SCAN_CANDLES = 120;
-/* How long a reading from the AURUM cloud is reused, so that scans that follow
+/* How long a reading from the Shelricktech cloud is reused, so that scans that follow
    each other closely (signal cards, best pick, Markets table) do not each spend
    a request of the cloud's rate limit on the same markets. Daily index readings
    change once a day. A reading on minute candles is kept no longer than the
@@ -241,7 +241,7 @@ function unavailableReading(symbol, detail, dataSource) {
 /**
  * @param {object}   deps
  * @param {Function} deps.fetchCandles  (symbol, granularity, count) => Promise<candles>; rejects with a CandleError
- * @param {Function} deps.cloudScan     (symbols[]) => Promise<Map<symbol, reading>>; the AURUM cloud's /api/signals/scan
+ * @param {Function} deps.cloudScan     (symbols[]) => Promise<Map<symbol, reading>>; the Shelricktech cloud's /api/signals/scan
  * @param {Function} [deps.now]         () => epoch milliseconds on this device
  * @param {Function} [deps.feedClock]   () => { epochMs, seenAtMs } | null; Deriv's clock as seen through live ticks
  * @param {Function} [deps.onScan]      (report) => void; one call per scan, for the status line and diagnostics
@@ -249,7 +249,7 @@ function unavailableReading(symbol, detail, dataSource) {
 export function createHostedScanner({ fetchCandles, cloudScan, now = () => Date.now(), feedClock = () => null, onScan = null }) {
   const cloudCache = new Map(); // symbol -> { at, reading }; readings without an error only
   /* Set when this browser could not reach Deriv for any market of a scan. Until
-     the time given, scans go straight to the AURUM cloud: a visitor whose
+     the time given, scans go straight to the Shelricktech cloud: a visitor whose
      network blocks Deriv does not wait for the same failure before every
      reading, and the cloud is asked once per scan instead of twice. */
   let browserPausedUntil = 0;
@@ -260,14 +260,14 @@ export function createHostedScanner({ fetchCandles, cloudScan, now = () => Date.
   async function analyseInBrowser(symbol) {
     const settled = await Promise.allSettled(SCAN_TIMEFRAMES.map(([, granularity]) => fetchCandles(symbol, granularity, SCAN_CANDLES)));
     const failures = settled.filter((x) => x.status === 'rejected').map((x) => x.reason);
-    /* A feed-level failure decides what happens next (ask the AURUM cloud), so it wins over a data-level one. */
+    /* A feed-level failure decides what happens next (ask the Shelricktech cloud), so it wins over a data-level one. */
     if (failures.length) return { symbol, failure: failures.find(isFeedFailure) || failures[0] };
     const [m1, m5, h1] = settled.map((x) => x.value);
     try { return { symbol, reading: buildDerivReading(symbol, { m1, m5, h1 }, now()) }; }
     catch (error) { return { symbol, failure: error }; }
   }
 
-  /* Readings from the AURUM cloud, one entry per requested symbol. Never
+  /* Readings from the Shelricktech cloud, one entry per requested symbol. Never
      rejects. A reading is reused for a short time (see the TTLs above); a
      failure is never kept. */
   async function cloudReadings(symbols) {
@@ -301,9 +301,9 @@ export function createHostedScanner({ fetchCandles, cloudScan, now = () => Date.
     return { ...reading, source: label, data_source: label, computed: 'cloud', fallback: true };
   }
 
-  /* Why the AURUM cloud has no reading, in its own words, and marked as the cloud's reason. */
+  /* Why the Shelricktech cloud has no reading, in its own words, and marked as the cloud's reason. */
   function cloudReason(reading) {
-    return 'AURUM cloud: ' + String((reading && reading.detail) || 'no answer').slice(0, 200);
+    return 'Shelricktech cloud: ' + String((reading && reading.detail) || 'no answer').slice(0, 200);
   }
 
   /* live or stale, by the age of the newest 1-minute candle. */
@@ -317,7 +317,7 @@ export function createHostedScanner({ fetchCandles, cloudScan, now = () => Date.
    * One reading per requested symbol, in the order given. Never rejects:
    * whatever went wrong is reported as that symbol's state.
    *
-   * `browser: false` keeps this browser away from Deriv and asks the AURUM
+   * `browser: false` keeps this browser away from Deriv and asks the Shelricktech
    * cloud for everything. The application uses it on the sign-in screen, where
    * no connection to a third party is opened before the visitor enters.
    *
@@ -341,7 +341,7 @@ export function createHostedScanner({ fetchCandles, cloudScan, now = () => Date.
       cloudReadings(readHere ? other : unique)
     ]);
     const tried = new Map(attempts.map((x) => [x.symbol, x]));
-    /* Markets this browser could not reach Deriv for: the AURUM cloud is the labelled fallback. */
+    /* Markets this browser could not reach Deriv for: the Shelricktech cloud is the labelled fallback. */
     const unreachable = attempts.filter((x) => x.failure && isFeedFailure(x.failure)).map((x) => x.symbol);
     const notAskedYet = unreachable.filter((symbol) => !cloud.has(symbol));
     if (notAskedYet.length) for (const [symbol, reading] of await cloudReadings(notAskedYet)) cloud.set(symbol, reading);

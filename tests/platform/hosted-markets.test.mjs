@@ -2,7 +2,7 @@
  * The cloud viewer's Markets table, instrument by instrument.
  *
  * The report these tests answer: 20 instruments showed "No data · source:
- * unavailable · AURUM cloud analysis" while their markets were open. Each
+ * unavailable · Shelricktech cloud analysis" while their markets were open. Each
  * scenario boots the real application bundle in jsdom on a Cloudflare host,
  * with the real Worker code answering its API requests, and checks every one
  * of the 20 rows:
@@ -50,8 +50,8 @@ const INDEX_SYMBOLS = INDEX_INSTRUMENTS.map((instrument) => instrument.s);
 const TEST_KEYS = { claude: 'TEST-CLAUDE-KEY-VALUE', openai: 'TEST-OPENAI-KEY-VALUE', perplexity: 'TEST-PPLX-KEY-VALUE' };
 
 const BROWSER_SOURCE = 'source: Deriv public candles · analysed in this browser';
-const CLOUD_DERIV_SOURCE = 'source: Deriv public candles · AURUM cloud analysis';
-const CLOUD_INDEX_SOURCE = 'source: Yahoo Finance public daily data · AURUM cloud analysis';
+const CLOUD_DERIV_SOURCE = 'source: Deriv public candles · Shelricktech cloud analysis';
+const CLOUD_INDEX_SOURCE = 'source: Yahoo Finance public daily data · Shelricktech cloud analysis';
 /* The best-market panel: the six live markets it ranks, the three indices of its daily line, and its sentences. */
 const PICK_MARKETS = DERIV_SYMBOLS.slice(0, 6);
 const PICK_INDICES = ['NAS100', 'US30', 'SPX500'];
@@ -411,7 +411,7 @@ async function bootApp({ origin = HOSTED_ORIGIN, world = {}, pcApi = null, pcSer
 
 /* ---------------------------------------------------------------- the reported fault */
 
-test('the reported fault — the AURUM cloud cannot reach Deriv, the browser can: all 20 instruments show a live reading', async () => {
+test('the reported fault — the Shelricktech cloud cannot reach Deriv, the browser can: all 20 instruments show a live reading', async () => {
   const app = await bootApp({ world: { cloudDeriv: 'down' } });
   try {
     await app.openMarkets();
@@ -435,19 +435,19 @@ test('the reported fault — the AURUM cloud cannot reach Deriv, the browser can
 
     const status = app.doc.getElementById('mktScanStatus');
     assert.ok(!status.classList.contains('hidden'), 'the status line is shown');
-    assert.match(status.textContent, /^Signal column: 20 live · 6 daily index readings · scanned \d\d:\d\d:\d\d\. Deriv markets are analysed in this browser from Deriv public candles; index readings come from the AURUM cloud\. Nothing is estimated\.$/);
+    assert.match(status.textContent, /^Signal column: 20 live · 6 daily index readings · scanned \d\d:\d\d:\d\d\. Deriv markets are analysed in this browser from Deriv public candles; index readings come from the Shelricktech cloud\. Nothing is estimated\.$/);
 
     const sentToApi = app.scannedByApiAfterEntering();
     assert.ok(sentToApi.length > 0, 'the cloud is still asked for the index CFDs');
-    for (const symbol of sentToApi) assert.ok(INDEX_SYMBOLS.includes(symbol), `${symbol} was sent to the AURUM cloud although this browser can read it`);
+    for (const symbol of sentToApi) assert.ok(INDEX_SYMBOLS.includes(symbol), `${symbol} was sent to the Shelricktech cloud although this browser can read it`);
 
-    assert.equal(app.doc.getElementById('aboutAnalysis').textContent, 'Deriv markets: this browser, from Deriv public candles · indices: AURUM cloud');
+    assert.equal(app.doc.getElementById('aboutAnalysis').textContent, 'Deriv markets: this browser, from Deriv public candles · indices: Shelricktech cloud');
 
     /* The only fault on record is the one the sign-in screen saw, where the cloud was asked alone. */
     const reports = app.warnings.filter((line) => line.startsWith('[aurum] ')).map((line) => JSON.parse(line.slice('[aurum] '.length)));
     assert.equal(reports.length, 1, 'one line: the cloud could not reach Deriv for the sign-in screen scan');
     assert.equal(reports[0].usedBrowser, false);
-    assert.ok(reports[0].problems.every((problem) => problem.detail === 'AURUM cloud: Deriv public WebSocket connection failed'));
+    assert.ok(reports[0].problems.every((problem) => problem.detail === 'Shelricktech cloud: Deriv public WebSocket connection failed'));
 
     /* ... and the pick made there is read again once the visitor is inside. Scans so far: the
        sign-in screen pick, the signal cards, the repeated pick and the Markets table. The
@@ -482,7 +482,7 @@ test('entering the workspace: its first scan is already read in this browser —
     for (const card of fromDeriv) assert.match(card.why, / · source: Deriv public candles · analysed in this browser · read at the \d\d:\d\d candle close$/, card.symbol);
     assert.equal(cards.length - fromDeriv.length, 3, 'plus the three daily index readings');
     assert.match(app.doc.getElementById('sigStamp').textContent, /^Updated \d\d:\d\d:\d\d · technical · live candles$/, 'nothing is reported as stale, missing or unavailable');
-    for (const symbol of app.scannedByApiAfterEntering()) assert.ok(INDEX_SYMBOLS.includes(symbol), `${symbol} was sent to the AURUM cloud although this browser can read it`);
+    for (const symbol of app.scannedByApiAfterEntering()) assert.ok(INDEX_SYMBOLS.includes(symbol), `${symbol} was sent to the Shelricktech cloud although this browser can read it`);
     assert.deepEqual(app.problems, []);
   } finally { await app.close(); }
 });
@@ -546,7 +546,7 @@ test('neither the browser nor the cloud can reach Deriv: all 20 instruments say 
       const row = app.row(symbol);
       assert.equal(row.badge, 'Feed unavailable', symbol);
       assert.equal(row.source, 'source: Deriv public feed unreachable', symbol);
-      assert.match(row.title, /^This browser: .*Deriv public feed.* AURUM cloud: Deriv public WebSocket connection failed$/, `${symbol}: the tooltip gives both reasons`);
+      assert.match(row.title, /^This browser: .*Deriv public feed.* Shelricktech cloud: Deriv public WebSocket connection failed$/, `${symbol}: the tooltip gives both reasons`);
       assert.equal(row.hasRetry, true, `${symbol}: a Retry is offered`);
       assert.equal(row.levels, false, `${symbol}: no levels without data`);
     }
@@ -768,7 +768,7 @@ test('best-market panel, the reported case: an index that scores higher than eve
     const panel = app.panel('authBestBody');
     assert.equal(panel.live.symbol, 'GBP/USD');
     assert.equal(panel.live.direction, 'SELL');
-    assert.match(panel.live.text, /^GBP\/USD SELL 61% votes written by the test · source: Deriv public candles · AURUM cloud analysis · \d\d:\d\d:\d\d$/);
+    assert.match(panel.live.text, /^GBP\/USD SELL 61% votes written by the test · source: Deriv public candles · Shelricktech cloud analysis · \d\d:\d\d:\d\d$/);
 
     assert.ok(PICK_INDICES.includes(panel.daily.symbol));
     assert.equal(panel.daily.direction, '', 'a daily trend is context, not an approved BUY/SELL');
@@ -778,8 +778,8 @@ test('best-market panel, the reported case: an index that scores higher than eve
 
     /* The panel's read still raises the signal alerts it always did: the new direction is
        remembered per market, so that it is announced once and not at every read. */
-    assert.equal(app.window.localStorage.getItem('aurum_signalAlert_GBP/USD'), JSON.stringify('SELL|Deriv public candles \u00b7 AURUM cloud analysis|levels-v1'));
-    assert.equal(app.window.localStorage.getItem('aurum_signalAlert_EUR/USD'), JSON.stringify('WAIT|Deriv public candles \u00b7 AURUM cloud analysis|levels-v1'));
+    assert.equal(app.window.localStorage.getItem('aurum_signalAlert_GBP/USD'), JSON.stringify('SELL|Deriv public candles \u00b7 Shelricktech cloud analysis|levels-v1'));
+    assert.equal(app.window.localStorage.getItem('aurum_signalAlert_EUR/USD'), JSON.stringify('WAIT|Deriv public candles \u00b7 Shelricktech cloud analysis|levels-v1'));
     assert.deepEqual(app.problems, []);
   } finally { await app.close(); }
 });
@@ -1038,7 +1038,7 @@ test('analyzer when neither side reaches Deriv: both reasons, in sentences, and 
     app.click(app.doc.getElementById('azRun'));
     const empty = app.doc.getElementById('azEmpty');
     await app.waitFor(() => /Analysis unavailable/.test(empty.textContent), 'the analyzer message');
-    assert.match(empty.textContent, /Analysis unavailableThis browser: [^.]*Deriv public feed[^.]*\. AURUM cloud: Deriv public WebSocket connection failed\. Nothing is estimated\. Try again in a minute\.$/);
+    assert.match(empty.textContent, /Analysis unavailableThis browser: [^.]*Deriv public feed[^.]*\. Shelricktech cloud: Deriv public WebSocket connection failed\. Nothing is estimated\. Try again in a minute\.$/);
     assert.ok(app.doc.getElementById('azResult').classList.contains('hidden'), 'no result panel');
     assert.deepEqual(app.problems, []);
   } finally { await app.close(); }
@@ -1523,7 +1523,7 @@ test('live confidence, Gold monitor: the score is shown, moves with the gold pri
     assert.match(goldAlert.querySelector('span').textContent, /\nMeasured in a replay on gold: 39\.8% of such signals reached TP1 before the SL \(break-even 40% before the spread\)\. Not a forecast\.$/);
     assert.match(text('goldSignalUpdated'), /^Last analysis: /, 'this answer does not say which close its reading belongs to');
     /* ...and the page does not promise the 5-minute rule for it: it says where such a reading comes from and what to do. */
-    assert.ok(text('goldAnalysisNoticeText').endsWith(' (this reading can change every minute: it comes from an older version of the AURUM server, which does not read at the 5-minute close yet. If that server runs on this PC, close the "Fredrick AURUM Local API" window and run START_ALL_LOCAL.bat again).'), text('goldAnalysisNoticeText'));
+    assert.ok(text('goldAnalysisNoticeText').endsWith(' (this reading can change every minute: it comes from an older version of the Shelricktech server, which does not read at the 5-minute close yet. If that server runs on this PC, close the "Fredrick AURUM Local API" window and run START_ALL_LOCAL.bat again).'), text('goldAnalysisNoticeText'));
     assert.doesNotMatch(text('goldAnalysisNoticeText'), /a reading changes only when/);
 
     /* 3 dollars with the SELL, 13% of the way to the target: 71 + 2. */
@@ -2052,7 +2052,7 @@ test('one reading per finished 5-minute candle: looking again before the next cl
 });
 
 test('Gold monitor on the cloud: one reading per finished 5-minute candle, and a new look seconds after each close', async () => {
-  /* As on the live site: the AURUM cloud cannot reach Deriv, so the monitor reads Deriv's gold candles in this browser. */
+  /* As on the live site: the Shelricktech cloud cannot reach Deriv, so the monitor reads Deriv's gold candles in this browser. */
   const app = await bootApp({ world: { cloudDeriv: 'down', ticks: true, candleRows: directionalMarket() } });
   try {
     const clock = pageClock(app);
@@ -3012,7 +3012,7 @@ test('PC app, its own server: right after a pause the Gold monitor shows no sign
 
 test('the same candles at the same moment: the PC app (Exness not connected) and the website show the same Gold reading and the same signal cards', async () => {
   const market = directionalMarket();
-  /* The website as it runs live: the AURUM cloud cannot reach Deriv, so this browser reads the candles itself. */
+  /* The website as it runs live: the Shelricktech cloud cannot reach Deriv, so this browser reads the candles itself. */
   const website = await bootApp({ world: { cloudDeriv: 'down', ticks: true, candleRows: market } });
   /* The PC app: the page from the bridge, its readings from the PC's own server. */
   const pc = await bootApp({ origin: PC_ORIGIN, pcServer: true, world: { ticks: true, candleRows: market } });
@@ -3175,7 +3175,7 @@ test('Market state on the website: four timeframes of one market, read by this b
     assert.match(view.note, /^The newest M5 candle started \d+ (s|min) ago, but no recent live tick is arriving\. Cards show the last observed price until ticks resume\.$/);
     assert.equal(view.noteWarns, false);
 
-    /* Read by this browser: four series of 600 candles for this market, and the AURUM cloud is not asked. */
+    /* Read by this browser: four series of 600 candles for this market, and the Shelricktech cloud is not asked. */
     assert.deepEqual(stateRequests(app).sort(), STATE_TIMEFRAMES.map((timeframe) => [codeOf(chartMarket), timeframe.seconds]).sort());
     assert.equal(historyCalls(app).length, 0);
 
@@ -3355,7 +3355,7 @@ test('Market state: a timeframe that cannot be read has no state, and nothing is
     assert.deepEqual(h4.badges, []);
     assert.deepEqual(view.cards.slice(1).map((card) => card.state), ['ok', 'ok', 'ok']);
     assert.equal(view.summary, view.market + ' \u00b7 No summary: H4 has no state.');
-    /* This browser got nothing for that series, so the AURUM cloud was asked for it, and for it alone:
+    /* This browser got nothing for that series, so the Shelricktech cloud was asked for it, and for it alone:
        600 candles across closed hours, as this browser had asked Deriv. */
     assert.deepEqual(historyCalls(app).map((request) => request.body), [{ sym: view.market, granularity: 14400, count: STATE_CANDLES, across_closures: true }]);
     assert.deepEqual(app.problems.filter((line) => !/Failed to load resource|502/.test(line)), []);
@@ -3440,7 +3440,7 @@ test('Market state after a weekend: the closed hours hold no candles, and every 
   } finally { await app.close(); }
 });
 
-test('Market state after a weekend, read through the AURUM cloud: the cloud asks Deriv across the closed hours as well', async () => {
+test('Market state after a weekend, read through the Shelricktech cloud: the cloud asks Deriv across the closed hours as well', async () => {
   const app = await bootApp({ world: { browserDeriv: 'down', candleRows: swingingMarket(), closedHours: weekendBehind() } });
   try {
     pageClock(app).settle();
@@ -3451,7 +3451,7 @@ test('Market state after a weekend, read through the AURUM cloud: the cloud asks
     assert.deepEqual(view.cards.map((card) => [card.timeframe, card.state]), [['h4', 'ok'], ['h1', 'ok'], ['m15', 'ok'], ['m5', 'ok']]);
     for (const card of view.cards) {
       assert.ok(card.asOf.endsWith(' \u00b7 ' + (STATE_CANDLES - 1) + ' finished candles'), card.timeframe + ': ' + card.asOf);
-      assert.ok(card.text.includes('Deriv public candles, read through the AURUM API'), card.timeframe);
+      assert.ok(card.text.includes('Deriv public candles, read through the Shelricktech API'), card.timeframe);
     }
     /* The page tells the cloud which kind of series it wants, and the cloud asks Deriv for that kind. */
     assert.deepEqual(historyCalls(app).map((request) => request.body).sort((a, b) => a.granularity - b.granularity),
@@ -3475,7 +3475,7 @@ test('Market state in the PC app: the same view, with the candles read through t
     assert.deepEqual(view.cards.map((card) => [card.timeframe, card.state]), [['h4', 'ok'], ['h1', 'ok'], ['m15', 'ok'], ['m5', 'ok']]);
     for (const [index, timeframe] of STATE_SHOWN.entries()) {
       assert.equal(view.cards[index].asOf, 'as of ' + eatMoment(Math.floor(now / timeframe.seconds) * timeframe.seconds, now) + ' EAT \u00b7 ' + (STATE_CANDLES - 1) + ' finished candles', timeframe.label);
-      assert.ok(view.cards[index].text.includes('Deriv public candles, read through the AURUM API'), timeframe.label);
+      assert.ok(view.cards[index].text.includes('Deriv public candles, read through the Shelricktech API'), timeframe.label);
     }
     assert.deepEqual(historyCalls(app).map((request) => [request.body.sym, request.body.granularity, request.body.count, request.status]).sort((a, b) => a[1] - b[1]),
       STATE_TIMEFRAMES.map((timeframe) => [view.market, timeframe.seconds, STATE_CANDLES, 200]));
@@ -3505,7 +3505,7 @@ test('Market state after a weekend in the PC app: the PC\'s server asks for the 
     assert.deepEqual(view.cards.map((card) => [card.timeframe, card.state]), [['h4', 'ok'], ['h1', 'ok'], ['m15', 'ok'], ['m5', 'ok']]);
     for (const card of view.cards) {
       assert.ok(card.asOf.endsWith(' \u00b7 ' + (STATE_CANDLES - 1) + ' finished candles'), card.timeframe + ': ' + card.asOf);
-      assert.ok(card.text.includes('Deriv public candles, read through the AURUM API'), card.timeframe);
+      assert.ok(card.text.includes('Deriv public candles, read through the Shelricktech API'), card.timeframe);
     }
     assert.ok(!view.summary.includes('No summary'), view.summary);
     /* The page tells the PC's server which kind of series it wants, and the server asks its feed for that kind. */
@@ -3590,7 +3590,7 @@ test('Market state: when a later look fails, the states read before stay, marked
     const first = stateView(app);
     assert.match(first.feed, /^Feed current/);
 
-    /* Neither this browser nor the AURUM cloud reaches Deriv any more; seven minutes later every copy the page kept has run out. */
+    /* Neither this browser nor the Shelricktech cloud reaches Deriv any more; seven minutes later every copy the page kept has run out. */
     app.state.browserDeriv = 'down';
     app.state.cloudDeriv = 'down';
     clock.advance(420);

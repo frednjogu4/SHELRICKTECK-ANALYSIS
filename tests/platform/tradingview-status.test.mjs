@@ -31,3 +31,11 @@ test('unsupported symbols have no invented chart; pane titles render as text, no
  mountCommandTvLayout(container,{symbol:'<img src=x onerror=alert(1)>',layout:'quad'});
  assert.equal(container.querySelectorAll('img').length,0);assert.equal(container.querySelectorAll('iframe').length,0);assert.match(container.textContent,/unavailable/);
 });
+
+test('command chart keeps an honest dark notice when the device is offline, even after iframe load',t=>{
+ const {dom,container}=fixture(t);navigator.onLine=false;
+ mountCommandTvLayout(container,{symbol:'EUR/USD'});
+ const frame=container.querySelector('iframe');frame.dispatchEvent(new dom.window.Event('load'));
+ assert.equal(frame.style.opacity,'0');assert.equal(frame.dataset.dataState,'UNAVAILABLE');
+ assert.match(container.querySelector('.tv-notice').textContent,/offline/);
+});

@@ -1,5 +1,5 @@
 /* ================================================================
- * AURUM — "Today's best market" panel: which readings compete, and how a
+ * Shelricktech — "Today's best market" panel: which readings compete, and how a
  * daily index reading is described (no DOM).
  *
  * Two kinds of reading reach the panel, and their scores are not on one scale:
@@ -22,7 +22,7 @@ const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Se
 
 /**
  * True for an end-of-day index reading that could be read, wherever it was
- * computed: the AURUM cloud (data_state 'daily') or the PC app's local API
+ * computed: the Shelricktech cloud (data_state 'daily') or the PC app's local API
  * (tf 'DAILY (index)', model 'technical-daily', a Yahoo Finance source).
  */
 export function isDailyReading(reading) {

@@ -216,7 +216,7 @@ let bundleCode = '';
 before(async () => {
   const bundle = await build({
     // Test-only access to the real async chart task, never included in a build.
-    stdin: { contents: readFileSync(join(root,'src','main.js'),'utf8') + '\nwindow.__goldChartTest={refresh:refreshGoldChart,state:()=>({busy:goldChartBusy,reload:goldChartReload,rows:goldChartRows.length,error:goldChartError})};window.__marketStateTest={refresh:()=>{msView.sym="EUR/USD";return msLoad({force:true});},state:()=>({busy:msView.busy,readings:Object.keys(msView.readings).length})};', resolveDir: join(root,'src'), sourcefile:'main.js' },
+    stdin: { contents: readFileSync(join(root,'src','main.js'),'utf8') + '\nwindow.__goldChartTest={refresh:refreshGoldChart,state:()=>({busy:goldChartBusy,reload:goldChartReload,rows:goldChartRows.length,error:goldChartError})};window.__goldAsyncTest={analysis:gate=>{goldDerivFallback=()=>gate;state.settings.goldSource="deriv";return runGoldAnalysis();},news:()=>refreshGoldNews(true),state:()=>({analysisBusy:goldAnalysisBusy,newsBusy:goldNewsBusy,hasAnalysis:!!state.goldAnalysis,newsAt:goldNewsAt})};window.__marketStateTest={refresh:()=>{msView.sym="EUR/USD";return msLoad({force:true});},state:()=>({busy:msView.busy,readings:Object.keys(msView.readings).length})};', resolveDir: join(root,'src'), sourcefile:'main.js' },
     bundle: true, write: false, format: 'iife',
     absWorkingDir: root, define: { 'import.meta.env': '{}' }, logLevel: 'silent'
   });
@@ -231,7 +231,7 @@ before(async () => {
    origin with { status, body }: an object is sent as JSON, a string as plain
    text. It stands in for the PC bridge's app server, which is not the API, so
    it answers even when `offlineApi` is set. */
-async function bootHostedApp({ origin = HOSTED_ORIGIN, offlineApi = false, localConfig = null, savedSession = null, historyReply = null } = {}) {
+async function bootHostedApp({ origin = HOSTED_ORIGIN, offlineApi = false, localConfig = null, savedSession = null, historyReply = null, newsReply = null } = {}) {
   const worker = createReadOnlyWorker({
     requestImpl: async () => { throw new Error('stub provider is offline'); },
     fetchImpl: async () => { throw new Error('stub provider is offline'); },
@@ -292,6 +292,7 @@ async function bootHostedApp({ origin = HOSTED_ORIGIN, offlineApi = false, local
         }
         // Deliberately allow this reply to complete even after close, to prove
         // the application (not a mock withholding responses) owns disposal.
+        if(newsReply && url.origin===origin && url.pathname==='/api/news/feed')return newsReply();
         if(historyReply && url.origin===origin && url.pathname==='/api/history/candles')return historyReply();
         if (offlineApi || url.origin !== origin) throw new TypeError('network is disabled in tests');
         const response = await worker.fetch(new Request(url, { method: record.method, headers: { ...headers, origin }, body: init.body }), env);
@@ -718,6 +719,38 @@ for(const outcome of ['success','error','replaced']){
    assert.equal(requests,1,'no later timeframe request after disposal');
    assert.deepEqual(JSON.parse(JSON.stringify(task.state())),{busy:false,readings:0},'disposed results do not enter shared Market State');
    assert.deepEqual(app.problems,[]);
+  }finally{if(!closed)await app.close();}
+ });
+}
+
+for(const outcome of ['success','error','replaced']){
+ test('Gold analysis completion after '+outcome+' disposal never applies data, renders or notifies',async()=>{
+  let resolve,reject;const gate=new Promise((a,b)=>{resolve=a;reject=b;});
+  const app=await bootHostedApp({origin:'http://127.0.0.1:8788',offlineApi:true});let closed=false;
+  try{
+   await app.waitFor(()=>app.window.__aurumAppStarted===true,'startup');const hook=app.window.__goldAsyncTest;
+   const work=hook.analysis(gate),result=work.then(()=>null,error=>error);
+   assert.equal(hook.state().analysisBusy,true);
+   if(outcome==='replaced'){const host=app.doc.getElementById('view-gold');host.replaceWith(host.cloneNode(true));}
+   else{await app.close();closed=true;}
+   if(outcome==='error')reject(new Error('held Gold analysis failure'));else resolve({symbol:'XAU/USD',signal:'WAIT',source:'test-only disposal fixture'});
+   assert.equal(await result,null,'the real task must own disposal instead of querying the dead document');
+   assert.equal(hook.state().analysisBusy,false);assert.equal(hook.state().hasAnalysis,false,'no disposed result enters application state');assert.deepEqual(app.problems,[]);
+  }finally{if(!closed)await app.close();}
+ });
+}
+for(const outcome of ['success','error','replaced']){
+ test('Gold news completion after '+outcome+' disposal never renders or timestamps a stale view',async()=>{
+  let reply,requested=false;const gate=new Promise(resolve=>reply=resolve);
+  const app=await bootHostedApp({origin:'http://127.0.0.1:8788',offlineApi:true,newsReply:()=>{requested=true;return gate;}});let closed=false;
+  try{
+   await app.waitFor(()=>app.window.__aurumAppStarted===true,'startup');const hook=app.window.__goldAsyncTest;
+   const work=hook.news(),result=work.then(()=>null,error=>error);await app.waitFor(()=>requested,'held news request');
+   if(outcome==='replaced'){const host=app.doc.getElementById('view-gold');host.replaceWith(host.cloneNode(true));}
+   else{await app.close();closed=true;}
+   reply(Response.json(outcome==='error'?{error:'held news failure'}:{items:[]},{status:outcome==='error'?503:200}));
+   assert.equal(await result,null,'news rendering must not touch a disposed document');
+   assert.equal(hook.state().newsBusy,false);assert.equal(hook.state().newsAt,0,'disposed view must not claim a fresh news read');assert.deepEqual(app.problems,[]);
   }finally{if(!closed)await app.close();}
  });
 }

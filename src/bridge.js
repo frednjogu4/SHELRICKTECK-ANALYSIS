@@ -1,6 +1,6 @@
 import { RELEASE_POLICY, MUTATING_BRIDGE_COMMANDS, assertExecutionAvailable } from './releasepolicy.js';
 /* ================================================================
- * AURUM — Exness (MT5) bridge client.
+ * Shelricktech — Exness (MT5) bridge client.
  * Talks to the LOCAL bridge process the user runs next to MetaTrader
  * 5 (default ws://127.0.0.1:8787 — configurable in Automation).
  * The bridge is NOT part of this app: until it is running the status
@@ -111,7 +111,7 @@ export function localBridgeWs(){
 }
 function unreachableMsg(url, how) {
   return 'No validated bridge response at '+url+' ('+how+'). '+
-    'Check the intended AURUM bridge console and port 8788; start START_ALL_LOCAL.bat from the matching installation. '+
+    'Check the intended Shelricktech bridge console and port 8788; start START_ALL_LOCAL.bat from the matching installation. '+
     'A served page does not prove the trading socket is healthy, and this does not establish whether MT5 is online. '+
     'Browser local-network permission, an incorrect address, another process or mixed-content restrictions are possible causes, not proven. '+
     'Use http://127.0.0.1:8788/app on the trading PC to test. Do not disable browser security globally.';

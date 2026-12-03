@@ -2,7 +2,7 @@
  * Signal scan of the cloud viewer (src/hostedscan.js).
  *
  * What is checked, for every instrument of the "No data" report:
- *   - who computes its reading (this browser first, the AURUM cloud as a
+ *   - who computes its reading (this browser first, the Shelricktech cloud as a
  *     labelled fallback, the cloud alone for index CFDs);
  *   - that the browser's reading is field for field what the Worker returns
  *     for the same candles;
@@ -96,7 +96,7 @@ test('exactly the 20 Deriv-backed instruments are analysed in the browser; the s
 /* ---------------------------------------------------------------- every affected instrument */
 
 for (const symbol of DERIV_SYMBOLS) {
-  test(`${symbol}: read in this browser when the AURUM cloud cannot reach Deriv`, async () => {
+  test(`${symbol}: read in this browser when the Shelricktech cloud cannot reach Deriv`, async () => {
     const feed = browserFeed();
     const aurum = cloud({ deriv: 'down' });
     const scanner = createHostedScanner({ fetchCandles: feed.fetchCandles, cloudScan: aurum.cloudScan });
@@ -113,7 +113,7 @@ for (const symbol of DERIV_SYMBOLS) {
     assert.equal(reading.latest_candle_time, rowsFor(symbol, 60).at(-1).epoch, 'the reading says which candle it ends on');
     assert.ok(['BUY', 'SELL', 'WAIT'].includes(reading.signal));
     assert.deepEqual(feed.calls, SCAN_TIMEFRAMES.map(([, granularity]) => ({ symbol, granularity, count: SCAN_CANDLES })), 'three series: 1m, 5m, 1h');
-    assert.deepEqual(aurum.requests, [], 'the AURUM cloud is not asked for a market this browser can read');
+    assert.deepEqual(aurum.requests, [], 'the Shelricktech cloud is not asked for a market this browser can read');
   });
 
   test(`${symbol}: the browser's reading equals the Worker's for the same candles`, async () => {
@@ -199,7 +199,7 @@ test('neither side can reach Deriv: every Deriv market is "unavailable" with bot
     assert.equal(signalState(reading), 'unavailable', reading.symbol);
     assert.equal(reading.error, 'FEED_ERROR');
     assert.equal(reading.data_source, 'Deriv public feed unreachable');
-    assert.match(reading.detail, /^This browser: This browser could not connect to the Deriv public feed\. AURUM cloud: Deriv public WebSocket connection failed$/);
+    assert.match(reading.detail, /^This browser: This browser could not connect to the Deriv public feed\. Shelricktech cloud: Deriv public WebSocket connection failed$/);
     for (const field of SIGNAL_FIELDS) assert.equal(reading[field], undefined, `${reading.symbol} must not carry "${field}"`);
   }
   for (const reading of readings.slice(20)) assert.equal(signalState(reading), 'daily', 'index readings do not depend on Deriv');
@@ -270,7 +270,7 @@ test('a browser that cannot reach Deriv is not asked again for a minute: the clo
   world.cloudDown = true;
   const [euro] = await scanner.scan(['EUR/USD']);
   assert.equal(signalState(euro), 'unavailable');
-  assert.equal(euro.detail, 'This browser: This browser could not connect to the Deriv public feed. AURUM cloud: Deriv public WebSocket connection failed');
+  assert.equal(euro.detail, 'This browser: This browser could not connect to the Deriv public feed. Shelricktech cloud: Deriv public WebSocket connection failed');
   assert.equal(euro.data_source, 'Deriv public feed unreachable');
   assert.equal(feed.calls.length, 60);
   assert.deepEqual(sizes(), [6, 20, 20, 1]);
@@ -489,7 +489,7 @@ test('a market that has just resumed after a pause: no live reading until a 5-mi
   assert.ok(withheld.latest_candle_time - withheld.candle_close >= 2400);
 });
 
-test('the same from the AURUM cloud: a reading it made from before a pause is not shown as live', async () => {
+test('the same from the Shelricktech cloud: a reading it made from before a pause is not shown as live', async () => {
   const candleTime = nowSec();
   const cloudScan = async (symbols) => new Map(symbols.map((symbol) => [symbol, {
     symbol, signal: 'BUY', confidence: 70, entry: 1, stop_loss: 0.9, tp1: 1.15, source: DERIV_SOURCE,
@@ -533,7 +533,7 @@ test('a history without a finished 5-minute candle is not a pause: its WAIT is s
   assert.equal(eur.data_source, BROWSER_LABEL);
   assert.equal(signalState(jpy), 'live');
 
-  /* The same answer coming from the AURUM cloud. */
+  /* The same answer coming from the Shelricktech cloud. */
   const cloudScan = async (symbols) => new Map(symbols.map((symbol) => [symbol, { ...made, symbol }]));
   const fromCloud = createHostedScanner({ fetchCandles: async () => { throw feedDown(); }, cloudScan });
   const [viaCloud] = await fromCloud.scan(['EUR/USD']);
@@ -625,7 +625,7 @@ test('index CFDs: read by the cloud, reused for a minute, and "unavailable" with
   const failing = createHostedScanner({ fetchCandles: browserFeed().fetchCandles, cloudScan: yahooDown.cloudScan });
   for (const reading of await failing.scan(INDEX_SYMBOLS)) {
     assert.equal(signalState(reading), 'unavailable');
-    assert.equal(reading.detail, 'AURUM cloud: Yahoo Finance HTTP 503');
+    assert.equal(reading.detail, 'Shelricktech cloud: Yahoo Finance HTTP 503');
     assert.equal(reading.signal, undefined);
   }
   await failing.scan(INDEX_SYMBOLS);
@@ -706,7 +706,7 @@ test('the cloud refuses or does not answer (rate limit, network): index readings
   });
   const readings = await scanner.scan(['EUR/USD', 'US30', 'VOL 75', 'NAS100']);
   assert.deepEqual(readings.map(signalState), ['live', 'unavailable', 'live', 'unavailable']);
-  assert.equal(readings[1].detail, 'AURUM cloud: no answer (Too many requests; wait one minute and retry.).');
+  assert.equal(readings[1].detail, 'Shelricktech cloud: no answer (Too many requests; wait one minute and retry.).');
   assert.equal(readings[1].data_source, 'unavailable');
 });
 
@@ -717,7 +717,7 @@ test('a symbol the cloud does not know, duplicates and empty entries: one answer
   assert.deepEqual(readings.map((reading) => reading.symbol), ['EUR/USD', 'NASDAQ', 'EUR/USD', 'US30']);
   assert.equal(readings[0], readings[2], 'a symbol asked twice is read once');
   assert.equal(signalState(readings[1]), 'unavailable');
-  assert.equal(readings[1].detail, 'AURUM cloud: no reading returned for NASDAQ.');
+  assert.equal(readings[1].detail, 'Shelricktech cloud: no reading returned for NASDAQ.');
   assert.deepEqual(await scanner.scan([]), []);
   assert.deepEqual(await scanner.scan(null), []);
 });
@@ -732,7 +732,7 @@ test('browser: false (sign-in screen) — this browser asks Deriv nothing; one c
   const symbols = [...DERIV_SYMBOLS.slice(0, 6), 'NAS100', 'US30', 'SPX500'];
   const readings = await scanner.scan(symbols, { browser: false });
   assert.deepEqual(feed.calls, [], 'no candle request from this browser');
-  assert.deepEqual(aurum.requests, [symbols], 'a single request to the AURUM cloud');
+  assert.deepEqual(aurum.requests, [symbols], 'a single request to the Shelricktech cloud');
   for (const reading of readings.slice(0, 6)) {
     assert.equal(signalState(reading), 'live');
     assert.equal(reading.data_source, DERIV_SOURCE + CLOUD_SUFFIX);
@@ -742,7 +742,7 @@ test('browser: false (sign-in screen) — this browser asks Deriv nothing; one c
   const down = createHostedScanner({ fetchCandles: feed.fetchCandles, cloudScan: cloud({ deriv: 'down' }).cloudScan });
   const [reading] = await down.scan(['EUR/USD'], { browser: false });
   assert.equal(signalState(reading), 'unavailable');
-  assert.equal(reading.detail, 'AURUM cloud: Deriv public WebSocket connection failed');
+  assert.equal(reading.detail, 'Shelricktech cloud: Deriv public WebSocket connection failed');
   assert.deepEqual(feed.calls, []);
 });
 

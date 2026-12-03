@@ -1,0 +1,74 @@
+{
+  "scope": "Offline Chromium telemetry fixtures only. No real trades, broker connections or fills. All external traffic blocked.",
+  "checks": [
+    {
+      "name": "desktop-fixture",
+      "view": "overview",
+      "visible": true,
+      "noOverflow": true,
+      "stateCorrect": true,
+      "telemetryCorrect": true,
+      "entryNotPromised": true,
+      "executionStillDisabled": true
+    },
+    {
+      "name": "desktop-fixture",
+      "view": "automation",
+      "visible": true,
+      "noOverflow": true,
+      "stateCorrect": true,
+      "telemetryCorrect": true,
+      "entryNotPromised": true,
+      "executionStillDisabled": true
+    },
+    {
+      "name": "desktop-fixture",
+      "backendOffConfirmed": true
+    },
+    {
+      "name": "mobile-fixture",
+      "view": "overview",
+      "visible": true,
+      "noOverflow": true,
+      "stateCorrect": true,
+      "telemetryCorrect": true,
+      "entryNotPromised": true,
+      "executionStillDisabled": true
+    },
+    {
+      "name": "mobile-fixture",
+      "view": "automation",
+      "visible": true,
+      "noOverflow": true,
+      "stateCorrect": true,
+      "telemetryCorrect": true,
+      "entryNotPromised": true,
+      "executionStillDisabled": true
+    },
+    {
+      "name": "mobile-fixture",
+      "backendOffConfirmed": true
+    },
+    {
+      "name": "mobile-unavailable",
+      "view": "overview",
+      "visible": true,
+      "noOverflow": true,
+      "stateCorrect": true,
+      "telemetryCorrect": true,
+      "entryNotPromised": true,
+      "executionStillDisabled": true
+    },
+    {
+      "name": "mobile-unavailable",
+      "view": "automation",
+      "visible": true,
+      "noOverflow": true,
+      "stateCorrect": true,
+      "telemetryCorrect": true,
+      "entryNotPromised": true,
+      "executionStillDisabled": true
+    }
+  ],
+  "errors": []
+}

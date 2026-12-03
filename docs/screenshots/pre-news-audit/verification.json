@@ -1,0 +1,133 @@
+{
+  "scope": "Offline Chromium only. Calendar responses explicitly labelled TEST FIXTURE, not live news. Every broker/provider request blocked. No actual orders.",
+  "checks": [
+    {
+      "name": "desktop-fixture",
+      "view": "overview",
+      "panel": "dashboardPreNews",
+      "visible": true,
+      "overflow": false,
+      "wait": true,
+      "unknownProbability": true,
+      "ordersDisabled": true
+    },
+    {
+      "name": "desktop-fixture",
+      "view": "overview",
+      "detailsRemainOpen": true
+    },
+    {
+      "name": "desktop-fixture",
+      "view": "news",
+      "panel": "newsPreNews",
+      "visible": true,
+      "overflow": false,
+      "wait": true,
+      "unknownProbability": true,
+      "ordersDisabled": true
+    },
+    {
+      "name": "desktop-fixture",
+      "view": "news",
+      "detailsRemainOpen": true
+    },
+    {
+      "name": "desktop-fixture",
+      "view": "gold",
+      "panel": "goldPreNews",
+      "visible": true,
+      "overflow": false,
+      "wait": true,
+      "unknownProbability": true,
+      "ordersDisabled": true
+    },
+    {
+      "name": "desktop-fixture",
+      "view": "gold",
+      "detailsRemainOpen": true
+    },
+    {
+      "name": "desktop-fixture",
+      "view": "bell",
+      "newsHistory": true,
+      "allReadOnly": true,
+      "fullEntryTime": true
+    },
+    {
+      "name": "mobile-fixture",
+      "view": "overview",
+      "panel": "dashboardPreNews",
+      "visible": true,
+      "overflow": false,
+      "wait": true,
+      "unknownProbability": true,
+      "ordersDisabled": true
+    },
+    {
+      "name": "mobile-fixture",
+      "view": "overview",
+      "detailsRemainOpen": true
+    },
+    {
+      "name": "mobile-fixture",
+      "view": "news",
+      "panel": "newsPreNews",
+      "visible": true,
+      "overflow": false,
+      "wait": true,
+      "unknownProbability": true,
+      "ordersDisabled": true
+    },
+    {
+      "name": "mobile-fixture",
+      "view": "news",
+      "detailsRemainOpen": true
+    },
+    {
+      "name": "mobile-fixture",
+      "view": "gold",
+      "panel": "goldPreNews",
+      "visible": true,
+      "overflow": false,
+      "wait": true,
+      "unknownProbability": true,
+      "ordersDisabled": true
+    },
+    {
+      "name": "mobile-fixture",
+      "view": "gold",
+      "detailsRemainOpen": true
+    },
+    {
+      "name": "mobile-unavailable",
+      "view": "overview",
+      "panel": "dashboardPreNews",
+      "visible": true,
+      "overflow": false,
+      "wait": true,
+      "unknownProbability": true,
+      "ordersDisabled": true
+    },
+    {
+      "name": "mobile-unavailable",
+      "view": "news",
+      "panel": "newsPreNews",
+      "visible": true,
+      "overflow": false,
+      "wait": true,
+      "unknownProbability": true,
+      "ordersDisabled": true
+    },
+    {
+      "name": "mobile-unavailable",
+      "view": "gold",
+      "panel": "goldPreNews",
+      "visible": true,
+      "overflow": false,
+      "wait": true,
+      "unknownProbability": true,
+      "ordersDisabled": true
+    }
+  ],
+  "errors": []
+}

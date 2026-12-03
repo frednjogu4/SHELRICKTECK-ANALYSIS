@@ -1,5 +1,5 @@
 /* ================================================================
- * AURUM — Deriv public candle history for the browser.
+ * Shelricktech — Deriv public candle history for the browser.
  *
  * Why this exists: the cloud viewer analyses the Deriv-backed markets in the
  * visitor's own browser. A scan needs three candle series per market, so the
@@ -364,7 +364,7 @@ export function createCandleClient({
     return promise;
   }
 
-  /** Candles for one of the built-in AURUM symbols (EUR/USD, VOL 75, ...). `options` as for fetchCandlesByCode. */
+  /** Candles for one of the built-in Shelricktech symbols (EUR/USD, VOL 75, ...). `options` as for fetchCandlesByCode. */
   function fetchCandles(symbol, granularity = 60, count = 120, options = {}) {
     const code = DERIV_CODE_MAP[symbol];
     if (!code) return Promise.reject(new CandleError('unmapped', 'No verified Deriv candle mapping for ' + symbol + '.'));

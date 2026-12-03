@@ -1,4 +1,5 @@
 import { RELEASE_POLICY } from './lib/releasepolicy.js';
+import { createSniperLoop } from './lib/sniperloop.js';
 import {createTrustedNews} from './lib/trustednews.js';
 import { budgetedAiCall } from './lib/aibudget.js';
 import { localSecurity, localSecurityConfig } from './lib/localsecurity.js';
@@ -33,7 +34,7 @@ import { validateAsterSignal } from './lib/astergate.js';
 import { buildAsterCandleEvidence, buildAsterPlanEvidence } from './lib/asterevidence.js';
 import { isTradingKilled, setTradingKilled, requireTrading } from './lib/killswitch.js';
 import { runPipeline } from './lib/pipeline/index.js';
-import { parseRss, biasFor, calendarTodayUtc, parseFfCalendar, RSS_SOURCES } from './lib/news.js';
+import { parseRss, biasFor, calendarTodayUtc, parseFfCalendar, calendarWeek, RSS_SOURCES } from './lib/news.js';
 import { INDEX_MAP, parseYahooChart, indexDailySignal } from './lib/indices.js';
 import { sma, rsi } from './lib/indicators.js';
 import { fetchCandles as derivFetchCandles, fetchCandlesByCode as derivFetchCandlesByCode, fetchActiveSymbols as derivFetchActiveSymbols, fetchTickByCode as derivFetchTickByCode, DERIV_SYMBOLS } from './lib/derivfeed.js';
@@ -115,7 +116,7 @@ function resumedAnswer(symbol, source, latestCandleTime, closed) {
   };
 }
 
-export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY }) {
+export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {} }) {
   const app = express();
   const analysisCache = new Map();
   app.set('trust proxy', false); /* behind the Railway LB: req.ip = real client so per-IP rate limits key correctly */
@@ -147,6 +148,34 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     if (req.method !== 'GET' && mutations.has(req.path.toLowerCase().replace(/\/$/, '')) && releasePolicy.executionAvailable !== true)
       return res.status(403).json({error:RELEASE_POLICY.code,detail:RELEASE_POLICY.reason});
     next();
+  });
+
+  // Dependencies are server-owned only: no account/adapter/authority from storage or HTTP flags.
+  // Production registers no continuous-loop broker adapter until its evidence contract is met.
+  const sniperLoop = createSniperLoop({ ...sniperLoopOptions, policy: releasePolicy,
+    authorize: typeof sniperLoopOptions.authorize !== 'function' ? undefined : async evidence => {
+      if (isTradingKilled()) return { ok: false };
+      const decision = await sniperLoopOptions.authorize(evidence);
+      return isTradingKilled() ? { ok: false } : decision;
+    } });
+  app.locals.sniperLoop = sniperLoop;
+  app.get('/api/sniper/loop', (_req, res) => {
+    const status = sniperLoop.status();
+    res.set('Cache-Control', 'no-store').json({ ...status,
+      deploymentReason: releasePolicy.executionAvailable !== true ? RELEASE_POLICY.code
+        : !status.available ? 'BROKER_LOOP_ADAPTER_OR_AUTHORITY_UNAVAILABLE' : null });
+  });
+  app.post('/api/sniper/loop/start', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (isTradingKilled()) return res.status(503).json({ ok: false, code: 'EMERGENCY_STOP' });
+    if (releasePolicy.executionAvailable !== true) return res.status(403).json({ ok: false, code: RELEASE_POLICY.code });
+    const { binding, targetUsd, minStrength, maxCycles, maxSessionLossUsd } = req.body || {};
+    try { res.json({ ok: true, data: sniperLoop.start({ binding, targetUsd, minStrength, maxCycles, maxSessionLossUsd }) }); }
+    catch (e) { res.status(409).json({ ok: false, code: /^[A-Z_]+$/.test(e.code || '') ? e.code : 'LOOP_START_DENIED' }); }
+  });
+  // Revocation stays available even in an analysis-only release. Does not close existing trades.
+  app.post('/api/sniper/loop/stop', (_req, res) => {
+    res.set('Cache-Control', 'no-store').json({ ok: true, data: sniperLoop.stop() });
   });
 
   const trustedNews=createTrustedNews(newsDeps);
@@ -936,6 +965,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   app.post('/api/ctl/killswitch', connectRL, (req, res) => {
     const on = req.body?.on === true || req.body?.on === 'true' || req.body?.on === 1;
     const r = setTradingKilled(on, req.headers['x-aurum-diag'] || req.body?.diag);
+    if (r.enabled) sniperLoop.stop();
     derivLog('killswitch', { on, ok: r.ok });
     if (!r.ok) return res.status(403).json({ error: 'diag_key_required', detail: r.detail, enabled: r.enabled });
     res.json({ ok: true, enabled: r.enabled });
@@ -1172,16 +1202,17 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     res.json(payload);
   });
 
-  /* ---- economic calendar, today UTC (TradingEconomics documented guest access;
-         may be rate-limited — honest 502 and the TV widget stays as fallback) ---- */
+  /* ---- ForexFactory weekly schedule with source-read timestamp, matching the Worker contract. ---- */
   let calCache = { at: 0, payload: null };
   app.get('/api/news/calendar', async (req, res) => {
     if (calCache.payload && Date.now() - calCache.at < 600000) return res.json(calCache.payload);
     try {
       const r = await fetch('https://nfs.faireconomy.media/ff_calendar_thisweek.json', { signal: AbortSignal.timeout(8000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; aurum-calendar)' } });
       if (!r.ok) throw new Error('HTTP ' + r.status);
-      const rows = parseFfCalendar(await r.json(), new Date());
-      const payload = { ts: new Date().toISOString(), day: new Date().toISOString().slice(0, 10), source: 'ForexFactory public weekly calendar', events: rows };
+      const rawRows = await r.json();
+      const readAt = Date.now();
+      const rows = parseFfCalendar(rawRows, new Date(readAt));
+      const payload = { ts: new Date(readAt).toISOString(), fetched_at: readAt, day: new Date(readAt).toISOString().slice(0, 10), source: 'ForexFactory public weekly calendar', events: rows, week: calendarWeek(rawRows) };
       calCache = { at: Date.now(), payload };
       res.json(payload);
     } catch (e) {

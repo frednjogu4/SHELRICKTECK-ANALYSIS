@@ -1,5 +1,5 @@
 /* ================================================================
- * AURUM — chart pattern UI module (client).
+ * Shelricktech — chart pattern UI module (client).
  * Talks to /api/patterns/* (server does detection on real candles).
  * Draws candlesticks + pattern geometry as inline SVG (no external
  * chart lib) and builds the educational playbook from PATTERN_META.

@@ -1,7 +1,7 @@
 import { assertExecutionAvailable } from './releasepolicy.js';
 import { localFetch } from './localfetch.js';
 /* ================================================================
- * AURUM — Deriv proxy client (browser side).
+ * Shelricktech — Deriv proxy client (browser side).
  * The browser talks ONLY to our own /api/deriv endpoints.
  * The API token never reaches this process: no headers, no query,
  * no sessionStorage — the proxy injects it server-side.

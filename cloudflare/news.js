@@ -6,7 +6,7 @@
  * source could not be read. Nothing is derived from a headline here: no
  * direction, no market call, no summary.
  */
-import { RSS_SOURCES, parseRss, parseFfCalendar } from '../server/lib/news.js';
+import { RSS_SOURCES, parseRss } from '../server/lib/news.js';
 import { decodeEntities } from '../src/newsimpact.js';
 
 /** The same three public feeds the PC server reads. */
@@ -58,27 +58,7 @@ export function mergeHeadlines(lists, max = HEADLINES_MAX) {
   return [...dated, ...all.filter((item) => item.t == null)].slice(0, max);
 }
 
-/**
- * Every entry of the calendar feed with its moment:
- *   { t, day, time_utc, country, event, impact, forecast, previous }
- * `t` is epoch milliseconds and null for an entry without a time (a holiday).
- * The fields are the ones the PC server sends for one day, so a page written
- * for either host reads both. Sorted by day, then by time.
- */
-export function calendarWeek(rows) {
-  const days = new Set();
-  for (const row of Array.isArray(rows) ? rows : []) {
-    const date = new Date(row && row.date);
-    if (!Number.isNaN(date.getTime())) days.add(date.toISOString().slice(0, 10));
-  }
-  const out = [];
-  for (const day of [...days].sort()) {
-    for (const entry of parseFfCalendar(rows, day)) {
-      out.push({ ...entry, day, t: entry.time_utc ? Date.parse(day + 'T' + entry.time_utc + ':00Z') : null });
-    }
-  }
-  return out;
-}
+export { calendarWeek } from '../server/lib/news.js';
 
 /** The text of a provider's answer, read chunk by chunk and cut at `maxBytes` so that no answer is buffered whole. */
 export async function readProviderText(response, maxBytes = MAX_FEED_BYTES) {

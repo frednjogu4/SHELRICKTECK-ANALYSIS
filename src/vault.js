@@ -1,5 +1,5 @@
 /* ================================================================
- * AURUM — AI key vault (tab memory only).
+ * Shelricktech — AI key vault (tab memory only).
  * Keys are entered in Settings, expire when the page closes, and ride along
  * API calls as x-ai-* headers. Server env keys also work (header then
  * simply omitted). Never logged, never exported.

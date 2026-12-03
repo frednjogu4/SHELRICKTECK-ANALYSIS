@@ -1,5 +1,5 @@
 /* ================================================================
- * AURUM — Supabase Cloud Sync (browser REST client, no SDK).
+ * Shelricktech — Supabase Cloud Sync (browser REST client, no SDK).
  * The publishable/anon key is browser-safe; never use service_role or
  * sb_secret here. Rows are always scoped to the signed-in Supabase user
  * and protected again by RLS. Passwords are sent only to Supabase Auth
