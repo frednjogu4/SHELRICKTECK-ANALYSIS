@@ -8,7 +8,7 @@
 
 /** Wilder's smoothing (used by ADX). */
 export function wilder(values, period) {
-  if (!Array.isArray(values) || values.length < period) return null;
+  if (!Number.isInteger(period) || period <= 0 || !Array.isArray(values) || values.length < period || !Array.from(values).every(Number.isFinite)) return null;
   let sum = 0;
   for (let i = 0; i < period; i++) sum += values[i];
   let prev = sum / period;
@@ -48,6 +48,14 @@ export function adx(candles, period = 14) {
   return { adx: adxS ? adxS[adxS.length - 1] : null, plusDI, minusDI };
 }
 
+/** Most recent UTC session boundary, including the session before today's reset. */
+function sessionStart(time, resetHourUTC) {
+  if (!Number.isFinite(time) || !Number.isInteger(resetHourUTC) || resetHourUTC < 0 || resetHourUTC > 23) return null;
+  const date = new Date(time * 1000);
+  const today = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), resetHourUTC) / 1000;
+  return time < today ? today - 86400 : today;
+}
+
 /**
  * Session VWAP over candles belonging to one session (caller pre-slices or we
  * slice by UTC day boundary at `resetHourUTC`). Requires finite volume>0 on
@@ -57,17 +65,20 @@ export function adx(candles, period = 14) {
 export function sessionVwap(candles, resetHourUTC = 0) {
   if (!Array.isArray(candles) || !candles.length) return { vwap: null, bars: 0, zeroVolume: true };
   const last = candles[candles.length - 1];
-  const dayStart = Date.UTC(new Date(last.time * 1000).getUTCFullYear(), new Date(last.time * 1000).getUTCMonth(), new Date(last.time * 1000).getUTCDate(), resetHourUTC, 0, 0) / 1000;
+  const dayStart = sessionStart(last?.time, resetHourUTC);
+  if (dayStart === null || !Number.isFinite(dayStart)) return { vwap: null, bars: 0, zeroVolume: true };
   let pv = 0, vv = 0, bars = 0, zero = false;
   for (let i = candles.length - 1; i >= 0; i--) {
     const c = candles[i];
     if (c.time < dayStart) break;
+    if (![c.time, c.high, c.low, c.close].every(Number.isFinite) || c.high < c.low)
+      return { vwap: null, bars: 0, zeroVolume: true };
     const typical = (c.high + c.low + c.close) / 3;
-    const v = Number(c.volume);
+    const v = c.volume == null || typeof c.volume === 'boolean' || typeof c.volume === 'object' || (typeof c.volume === 'string' && !c.volume.trim()) ? NaN : Number(c.volume);
     if (!Number.isFinite(v) || v <= 0) { zero = true; continue; }
     pv += typical * v; vv += v; bars++;
   }
-  if (vv <= 0) return { vwap: null, bars: 0, zeroVolume: true };
+  if (zero || vv <= 0) return { vwap: null, bars, zeroVolume: true };
   return { vwap: pv / vv, bars, zeroVolume: zero };
 }
 
@@ -92,9 +103,8 @@ export function swingLevels(candles, lookback = 20) {
  */
 export function pivotLevels(candles, resetHourUTC = 0) {
   if (!Array.isArray(candles) || candles.length < 10) return null;
-  const lastT = candles[candles.length - 1].time * 1000;
-  const day = new Date(lastT);
-  const todayStart = Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), resetHourUTC) / 1000;
+  const todayStart = sessionStart(candles[candles.length - 1]?.time, resetHourUTC);
+  if (todayStart === null || !Number.isFinite(todayStart)) return null;
   const prevStart = todayStart - 86400;
   const prev = candles.filter((c) => c.time >= prevStart && c.time < todayStart);
   if (prev.length < 5) return null;
