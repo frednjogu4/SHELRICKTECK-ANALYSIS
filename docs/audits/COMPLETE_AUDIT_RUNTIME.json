@@ -1,0 +1,47 @@
+{
+  "scope": "Existing Linux sandbox processes only; no owner Windows verification, no login or transaction. Staging/live provider hosts are not permitted by sandbox egress policy.",
+  "mt5_package_available": false,
+  "http": {
+    "/build.json": {
+      "http": 200,
+      "build": {
+        "id": "b637673f45e59",
+        "git": "dfe19fb21613",
+        "version": "1.0.0"
+      }
+    },
+    "/api/health": {
+      "http": 200,
+      "release": {
+        "mode": "ANALYSIS_ONLY",
+        "executionAvailable": false,
+        "automaticEntries": false,
+        "automaticClosures": false,
+        "realExecution": false
+      }
+    },
+    "/api/release-policy": {
+      "http": 401,
+      "state": "UNVERIFIED; no authentication bypass attempted"
+    },
+    "/api/ctl/killswitch": {
+      "http": 401,
+      "state": "UNVERIFIED; no authentication bypass attempted"
+    },
+    "/api/deriv/health": {
+      "http": 401,
+      "state": "UNVERIFIED; no authentication bypass attempted"
+    }
+  },
+  "ports": {
+    "4100": "LISTENING",
+    "8787": "UNREACHABLE",
+    "8788": "UNREACHABLE"
+  },
+  "secret_presence_only": {
+    "DERIV_APP_ID": false,
+    "DERIV_API_TOKEN": false,
+    "AURUM_BRIDGE_TOKEN": false,
+    "AURUM_MT5_PATH": false
+  }
+}

@@ -1,0 +1,111 @@
+{
+  "scope": "GitHub metadata/check evidence only; no live staging response or deployment performed.",
+  "main_checks": [
+    {
+      "conclusion": "success",
+      "name": "Workers Builds: cloudflare-staging",
+      "url": "https://github.com/frednjogu4/SHELRICKTECK-ANALYSIS/runs/144865211519"
+    },
+    {
+      "conclusion": "success",
+      "name": "PC bridge tests (Python 3.11)",
+      "url": "https://github.com/frednjogu4/SHELRICKTECK-ANALYSIS/actions/runs/47060066786/job/144093053360"
+    },
+    {
+      "conclusion": "success",
+      "name": "Build, test, dry-run (Node 24)",
+      "url": "https://github.com/frednjogu4/SHELRICKTECK-ANALYSIS/actions/runs/47060066786/job/144093053250"
+    },
+    {
+      "conclusion": "success",
+      "name": "PC bridge tests (Python 3.13)",
+      "url": "https://github.com/frednjogu4/SHELRICKTECK-ANALYSIS/actions/runs/47060066786/job/144093053189"
+    },
+    {
+      "conclusion": "success",
+      "name": "Build, test, dry-run (Node 22)",
+      "url": "https://github.com/frednjogu4/SHELRICKTECK-ANALYSIS/actions/runs/47060066786/job/144093052878"
+    }
+  ],
+  "open_prs": [
+    {
+      "headRefName": "arena/3ffe302e-shelrickteck-analysis",
+      "number": 81,
+      "title": "Repair MT5 identity diagnostics and fail-closed bridge recovery",
+      "url": "https://github.com/frednjogu4/SHELRICKTECK-ANALYSIS/pull/81"
+    },
+    {
+      "headRefName": "audit/sniper-backend-permission-hardening",
+      "number": 79,
+      "title": "Sniper Hub audit: verify MT5 permission gates and add regression coverage",
+      "url": "https://github.com/frednjogu4/SHELRICKTECK-ANALYSIS/pull/79"
+    },
+    {
+      "headRefName": "fix/unify-market-command-centre",
+      "number": 42,
+      "title": "Fix duplicate Market Command Centre display",
+      "url": "https://github.com/frednjogu4/SHELRICKTECK-ANALYSIS/pull/42"
+    },
+    {
+      "headRefName": "fix/pro-scalper-price-only-forecast",
+      "number": 38,
+      "title": "Fix Pro Scalper price-only next-candle context",
+      "url": "https://github.com/frednjogu4/SHELRICKTECK-ANALYSIS/pull/38"
+    },
+    {
+      "headRefName": "fix/cap-position-sizing-tiers",
+      "number": 37,
+      "title": "Cap position sizing tiers at broker-capped FULL",
+      "url": "https://github.com/frednjogu4/SHELRICKTECK-ANALYSIS/pull/37"
+    },
+    {
+      "headRefName": "feat/pro-scalper-educational-forecast",
+      "number": 33,
+      "title": "Add EMA 200, Parabolic SAR, MACD and educational candle context",
+      "url": "https://github.com/frednjogu4/SHELRICKTECK-ANALYSIS/pull/33"
+    },
+    {
+      "headRefName": "arena/8d344289-cloudflare-staging",
+      "number": 29,
+      "title": "PC bridge 22a: a message names the bridge that sent it, and the bridge attaches to the MetaTrader 5 that is open",
+      "url": "https://github.com/frednjogu4/SHELRICKTECK-ANALYSIS/pull/29"
+    },
+    {
+      "headRefName": "feat/pro-scalper-indicator-suite",
+      "number": 28,
+      "title": "Add Pro Scalper indicator extensions",
+      "url": "https://github.com/frednjogu4/SHELRICKTECK-ANALYSIS/pull/28"
+    },
+    {
+      "headRefName": "feat/aster-market-evidence",
+      "number": 26,
+      "title": "Feat/aster market evidence",
+      "url": "https://github.com/frednjogu4/SHELRICKTECK-ANALYSIS/pull/26"
+    },
+    {
+      "headRefName": "feature/analysis-risk-command-center",
+      "number": 9,
+      "title": "Add comprehensive trading analysis and risk upgrade specification",
+      "url": "https://github.com/frednjogu4/SHELRICKTECK-ANALYSIS/pull/9"
+    }
+  ],
+  "open_issues": [],
+  "prior_failure_annotations": [
+    {
+      "message": "\u2716 Gold chart history finishing after replaced disposal never renders or queues a reload (1434.315454ms)\n  AssertionError [ERR_ASSERTION]: disposed view cannot start queued history reload\n  \n  13 !== 12\n  \n      at TestContext.<anonymous> (file:///home/runner/work/SHELRICKTECK-ANALYSIS/SHELRICKTECK-ANALYSIS/tests/platform/app-shell.test.mjs:683:11)\n      at async Test.run (node:internal/test_runner/test:1409:7)\n      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {\n    generatedMessage: false,\n    code: 'ERR_ASSERTION',\n    actual: 13,\n    expected: 12,\n    operator: 'strictEqual',\n    diff: 'simple'\n  }",
+      "title": "Verification failure"
+    },
+    {
+      "message": "\u2716 failing tests:\n\ntest at tests/platform/app-shell.test.mjs:660:2\n\u2716 Gold chart history finishing after replaced disposal never renders or queues a reload (1434.315454ms)\n  AssertionError [ERR_ASSERTION]: disposed view cannot start queued history reload\n  \n  13 !== 12\n  \n      at TestContext.<anonymous> (file:///home/runner/work/SHELRICKTECK-ANALYSIS/SHELRICKTECK-ANALYSIS/tests/platform/app-shell.test.mjs:683:11)\n      at async Test.run (node:internal/test_runner/test:1409:7)\n      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {\n    generatedMessage: false,\n    code: 'ERR_ASSERTION',\n    actual: 13,\n    expected: 12,\n    operator: 'strictEqual',\n    diff: 'simple'\n  }",
+      "title": "Verification failure"
+    },
+    {
+      "message": "\u2716 Gold chart history finishing after replaced disposal never renders or queues a reload (1434.315454ms)\n\u2714 Gold chart still reports history errors while its view is mounted (2264.196269ms)\n\u2714 Market State history finishing after success disposal cannot render or request later timeframes (2070.689099ms)\n\u2714 Market State history finishing after error disposal cannot render or request later timeframes (2951.461163ms)\n\u2714 Market State history finishing after replaced disposal cannot render or request later timeframes (3239.995896ms)\n\u2714 the reported case: an index reading of 82 no longer takes the place of a live market (1.752536ms)\n\u2714 an index at 90 against a live market at the top of its own scale (81): the live market is the pick (0.150997ms)\n\u2714 live line: the highest BUY or SELL wins; WAIT never does, whatever its score (0.128874ms)\n\u2714 live line: two markets level on score \u2014 the one scanned first is kept (0.188523ms)\n\u2714 live line: no market has a setup \u2014 there is no pick, and the index does not fill the gap (0.165529ms)\n\u2714 live line: markets that could not be read never win, and are kept for the \"not read\" count (0.201713ms)\n\u2714 live line: a reading marked as failed is never the pick, even if it still carries a direction and a score (0.143937ms)\n\u2714 weekend: every live market is closed \u2014 no pick, although the index reading of Friday is still a BUY (0.118047ms)\n\u2714 daily line: the strongest directional index reading; WAIT is not a trend (0.226491ms)\n\u2714 daily line: two indices level on score \u2014 the one scanned first is kept (1.122278ms)\n\u2714 daily line: read, but no index has a direction \u2014 nothing to name, and the readings are still reported as read (0.215144ms)\n\u2714 daily line: an index that could not be read belongs to this line, not to the live markets (0.223176ms)\n\u2714 PC app: a daily reading from the local API is recognised without a state and gets its own line (0.188964ms)\n\u2714 PC app: an index read live from Exness MT5 is a live market \u2014 it competes with the others on the same scale (0.139099ms)\n\u2714 PC app: an index that failed without a state is not offered as a live market (0.164227ms)\n\u2714 isDailyReading: by state, by model, by timeframe label or by source \u2014 and never for a reading that failed (0.126109ms)\n\u2714 daily index BUY with zero or absent levels is normalized to context-only, not a usable signal (0.254734ms)\n\u2714 nothing to split: no readings, missing readings, no index list (0.196706ms)\n\u2714 a score that is missing or not a number counts as zero, and never beats a real one (0.109194ms)\n\u2714 the day of a daily reading: a close, a session still open, or just the bar when the source does not say (0.153351ms)\n\u2714 the day of a daily reading: nothing is said when the reading carries no bar time (the PC app's local API) (0.11336ms)\n\u2714 the day of a daily reading: a bar time in milliseconds is read as the same day (0.064006ms)\n\u2714 trading day text: weekday, day without a leading zero, month \u2014 across month and year ends (0.091127ms)\n\u2714 trading day text does not depend on the viewer's time zone: Nairobi, Kiritimati and Pago Pago read the same day (18.396768ms)\n\u2714 several index readings: one description when they agree, none when they do not (0.231588ms)",
+      "title": "Verification failure"
+    },
+    {
+      "message": "Process completed with exit code 1.",
+      "title": ""
+    }
+  ]
+}

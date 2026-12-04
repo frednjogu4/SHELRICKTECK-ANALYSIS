@@ -1,0 +1,275 @@
+{
+  "scope": "Static literal Express route/middleware index, not dynamic route expansion or proof of live authorization. Worker routing is tested independently.",
+  "routes": [
+    {
+      "file": "server/app.js",
+      "line": 144,
+      "method": "GET",
+      "path": "/api/release-policy"
+    },
+    {
+      "file": "server/app.js",
+      "line": 162,
+      "method": "GET",
+      "path": "/api/sniper/loop"
+    },
+    {
+      "file": "server/app.js",
+      "line": 168,
+      "method": "POST",
+      "path": "/api/sniper/loop/start"
+    },
+    {
+      "file": "server/app.js",
+      "line": 177,
+      "method": "POST",
+      "path": "/api/sniper/loop/stop"
+    },
+    {
+      "file": "server/app.js",
+      "line": 182,
+      "method": "POST",
+      "path": "/api/sniper/news"
+    },
+    {
+      "file": "server/app.js",
+      "line": 199,
+      "method": "POST",
+      "path": "/api/patterns/analyze"
+    },
+    {
+      "file": "server/app.js",
+      "line": 220,
+      "method": "POST",
+      "path": "/api/patterns/study"
+    },
+    {
+      "file": "server/app.js",
+      "line": 243,
+      "method": "USE",
+      "path": "/api/deriv"
+    },
+    {
+      "file": "server/app.js",
+      "line": 249,
+      "method": "POST",
+      "path": "/api/backtest"
+    },
+    {
+      "file": "server/app.js",
+      "line": 285,
+      "method": "POST",
+      "path": "/api/setups/analyze"
+    },
+    {
+      "file": "server/app.js",
+      "line": 299,
+      "method": "POST",
+      "path": "/api/setups/backtest"
+    },
+    {
+      "file": "server/app.js",
+      "line": 324,
+      "method": "GET",
+      "path": "/api/health"
+    },
+    {
+      "file": "server/app.js",
+      "line": 340,
+      "method": "POST",
+      "path": "/api/signals/analyze"
+    },
+    {
+      "file": "server/app.js",
+      "line": 575,
+      "method": "POST",
+      "path": "/api/signals/scan"
+    },
+    {
+      "file": "server/app.js",
+      "line": 670,
+      "method": "GET",
+      "path": "/api/markets/deriv"
+    },
+    {
+      "file": "server/app.js",
+      "line": 679,
+      "method": "POST",
+      "path": "/api/markets/deriv/candles"
+    },
+    {
+      "file": "server/app.js",
+      "line": 697,
+      "method": "POST",
+      "path": "/api/markets/deriv/tick"
+    },
+    {
+      "file": "server/app.js",
+      "line": 716,
+      "method": "POST",
+      "path": "/api/pipeline/analyze"
+    },
+    {
+      "file": "server/app.js",
+      "line": 792,
+      "method": "POST",
+      "path": "/api/deriv/connect"
+    },
+    {
+      "file": "server/app.js",
+      "line": 804,
+      "method": "POST",
+      "path": "/api/deriv/order"
+    },
+    {
+      "file": "server/app.js",
+      "line": 834,
+      "method": "POST",
+      "path": "/api/deriv/fill"
+    },
+    {
+      "file": "server/app.js",
+      "line": 844,
+      "method": "POST",
+      "path": "/api/deriv/close"
+    },
+    {
+      "file": "server/app.js",
+      "line": 853,
+      "method": "POST",
+      "path": "/api/deriv/pat/session"
+    },
+    {
+      "file": "server/app.js",
+      "line": 877,
+      "method": "POST",
+      "path": "/api/deriv/diagnose"
+    },
+    {
+      "file": "server/app.js",
+      "line": 912,
+      "method": "POST",
+      "path": "/api/risk/gate"
+    },
+    {
+      "file": "server/app.js",
+      "line": 962,
+      "method": "GET",
+      "path": "/api/ctl/killswitch"
+    },
+    {
+      "file": "server/app.js",
+      "line": 965,
+      "method": "POST",
+      "path": "/api/ctl/killswitch/review-release"
+    },
+    {
+      "file": "server/app.js",
+      "line": 968,
+      "method": "POST",
+      "path": "/api/ctl/killswitch/release"
+    },
+    {
+      "file": "server/app.js",
+      "line": 973,
+      "method": "POST",
+      "path": "/api/ctl/killswitch"
+    },
+    {
+      "file": "server/app.js",
+      "line": 982,
+      "method": "POST",
+      "path": "/api/risk/fill"
+    },
+    {
+      "file": "server/app.js",
+      "line": 1008,
+      "method": "POST",
+      "path": "/api/deriv/pat/proposal"
+    },
+    {
+      "file": "server/app.js",
+      "line": 1041,
+      "method": "POST",
+      "path": "/api/deriv/pat/refresh"
+    },
+    {
+      "file": "server/app.js",
+      "line": 1051,
+      "method": "POST",
+      "path": "/api/deriv/pat/confirm"
+    },
+    {
+      "file": "server/app.js",
+      "line": 1070,
+      "method": "POST",
+      "path": "/api/deriv/pat/contract_status"
+    },
+    {
+      "file": "server/app.js",
+      "line": 1083,
+      "method": "POST",
+      "path": "/api/deriv/pat/portfolio"
+    },
+    {
+      "file": "server/app.js",
+      "line": 1094,
+      "method": "POST",
+      "path": "/api/deriv/pat/close"
+    },
+    {
+      "file": "server/app.js",
+      "line": 1116,
+      "method": "POST",
+      "path": "/api/deriv/status"
+    },
+    {
+      "file": "server/app.js",
+      "line": 1128,
+      "method": "POST",
+      "path": "/api/news/expectations"
+    },
+    {
+      "file": "server/app.js",
+      "line": 1157,
+      "method": "POST",
+      "path": "/api/history/candles"
+    },
+    {
+      "file": "server/app.js",
+      "line": 1193,
+      "method": "GET",
+      "path": "/api/news/feed"
+    },
+    {
+      "file": "server/app.js",
+      "line": 1215,
+      "method": "GET",
+      "path": "/api/news/calendar"
+    },
+    {
+      "file": "server/app.js",
+      "line": 1233,
+      "method": "GET",
+      "path": "/api/wa/status"
+    },
+    {
+      "file": "server/app.js",
+      "line": 1234,
+      "method": "POST",
+      "path": "/api/wa/push"
+    },
+    {
+      "file": "server/app.js",
+      "line": 1248,
+      "method": "GET",
+      "path": "/api/signals/history"
+    },
+    {
+      "file": "server/app.js",
+      "line": 1259,
+      "method": "GET",
+      "path": "/api/signals/usage"
+    }
+  ]
+}

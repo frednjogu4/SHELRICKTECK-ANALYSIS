@@ -1,0 +1,59 @@
+{
+  "scope": "Local Linux, offline providers/mocked broker interfaces. Not live staging, owner Windows, broker authentication or transaction acceptance.",
+  "focused_code_commit": "8c74e4a95202c40d08df99f9c0d2a424a1481db5",
+  "build": {
+    "id": "b637673f45e59",
+    "version": "1.0.0",
+    "git": "dfe19fb21613",
+    "builtAt": "2026-12-03T07:41:30+00:00"
+  },
+  "checks": {
+    "npm_ci": "PASS",
+    "npm_audit_high": {
+      "vulnerabilities": 0
+    },
+    "quant_focused": {
+      "passed": 46,
+      "failed": 0
+    },
+    "node22_build": "PASS",
+    "node24_build": "PASS",
+    "node24_quant_reference": {
+      "passed": 13,
+      "failed": 0
+    },
+    "python_compile": "PASS",
+    "python_tests": {
+      "run": 221,
+      "failed": 0,
+      "skipped": 2
+    },
+    "official_npm_verify": {
+      "exit_code": 0,
+      "node_files": 133,
+      "node_tests": 1232,
+      "passed": 1231,
+      "failed": 0,
+      "skipped": 1,
+      "smoke_passed": 402,
+      "worker_passed": 14,
+      "dry_run": "PASS",
+      "deployed": false
+    },
+    "browser_navigation": {
+      "checks": 42,
+      "failed": 0,
+      "page_errors": 0
+    },
+    "dist_files_verified": 11,
+    "pc_mirrors_verified": 9,
+    "package_parity": "PASS",
+    "git_diff_check": "PASS"
+  },
+  "private_inventory": {
+    "unchanged": true,
+    "count": 0,
+    "limit": "No private runtime files were present at selected sandbox locations; Windows inaccessible"
+  },
+  "final_status": "ANALYSIS-ONLY \u2014 EXECUTION DISABLED; live staging and complete requested functional acceptance remain unverified"
+}

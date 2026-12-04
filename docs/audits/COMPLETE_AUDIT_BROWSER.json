@@ -1,0 +1,385 @@
+{
+  "scope": "Offline navigation/render checks, not broker/provider/embedded external chart acceptance. All API/socket/external requests blocked.",
+  "checks": [
+    {
+      "width": 1440,
+      "view": "overview",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 1440,
+      "view": "markets",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 1440,
+      "view": "signals",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 1440,
+      "view": "automation",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 1440,
+      "view": "tv",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 1440,
+      "view": "watch",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 1440,
+      "view": "trade",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 1440,
+      "view": "positions",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 1440,
+      "view": "pending",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 1440,
+      "view": "portfolio",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 1440,
+      "view": "history",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 1440,
+      "view": "intelligence",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 1440,
+      "view": "news",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 1440,
+      "view": "gold",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 1440,
+      "view": "learn",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 1440,
+      "view": "backtest",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 1440,
+      "view": "sniper",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 1440,
+      "view": "state",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 1440,
+      "view": "proscalper",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 1440,
+      "view": "settings",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 1440,
+      "view": "security",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 390,
+      "view": "overview",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 390,
+      "view": "markets",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 390,
+      "view": "signals",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 390,
+      "view": "automation",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 390,
+      "view": "tv",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 390,
+      "view": "watch",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 390,
+      "view": "trade",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 390,
+      "view": "positions",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 390,
+      "view": "pending",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 390,
+      "view": "portfolio",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 390,
+      "view": "history",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 390,
+      "view": "intelligence",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 390,
+      "view": "news",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 390,
+      "view": "gold",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 390,
+      "view": "learn",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 390,
+      "view": "backtest",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 390,
+      "view": "sniper",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 390,
+      "view": "state",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 390,
+      "view": "proscalper",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 390,
+      "view": "settings",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    },
+    {
+      "width": 390,
+      "view": "security",
+      "exists": true,
+      "visible": true,
+      "hasContent": true,
+      "noPageOverflow": true,
+      "executionLocked": true
+    }
+  ],
+  "errors": [],
+  "failed": []
+}
