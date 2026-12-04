@@ -62,6 +62,12 @@ export function detectSignalBias({ price, indicators, trend }) {
 function candleIntegrityError(candles) {
   let previous = -Infinity;
   for (const candle of candles) {
+    if (!candle || ['time', 'open', 'high', 'low', 'close'].some(k =>
+      candle[k] == null || typeof candle[k] === 'boolean' || typeof candle[k] === 'object' ||
+      (typeof candle[k] === 'string' && !candle[k].trim())) ||
+      (candle.volume != null && (typeof candle.volume === 'boolean' || typeof candle.volume === 'object' ||
+        (typeof candle.volume === 'string' && !candle.volume.trim()))))
+      return 'Invalid candle integrity (missing or nonnumeric evidence).';
     const time = Number(candle?.time), open = Number(candle?.open), high = Number(candle?.high);
     const low = Number(candle?.low), close = Number(candle?.close);
     if (![time, open, high, low, close].every(Number.isFinite) || time <= previous ||
@@ -86,7 +92,9 @@ export function analyzeTimeframe(symbol, candles, timeframe) {
   }
   const integrityError = candleIntegrityError(candles);
   if (integrityError) return { error: integrityError, symbol, timeframe, required: MIN_CANDLES, have: candles.length, signal: null };
-  const closes = candles.map((c) => Number(c.close));
+  candles = candles.map(c => ({...c, time:Number(c.time), open:Number(c.open), high:Number(c.high),
+    low:Number(c.low), close:Number(c.close)}));
+  const closes = candles.map((c) => c.close);
   const price = closes[closes.length - 1];
   const indicators = {
     rsi: rsi(closes),

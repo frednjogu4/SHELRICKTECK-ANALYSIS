@@ -11,15 +11,21 @@
  *  - ATR uses standard True Range; the first candle has no true range.
  * ================================================================ */
 
+// Indicator inputs are already normalized at provider boundaries. Reject coercion
+// (null/boolean/string prices), sparse arrays and invalid periods rather than
+// publishing NaN or concatenated prices as a calculated indicator.
+const validPeriod = period => Number.isInteger(period) && period > 0;
+const finiteSeries = values => Array.isArray(values) && Array.from(values).every(Number.isFinite);
+
 export function sma(values, period) {
-  if (!Array.isArray(values) || values.length < period || period <= 0) return null;
+  if (!validPeriod(period) || !finiteSeries(values) || values.length < period) return null;
   const slice = values.slice(-period);
   return slice.reduce((a, b) => a + b, 0) / period;
 }
 
 /** Full EMA series aligned so out[i] corresponds to values[i + period - 1]. */
 export function emaSeries(values, period) {
-  if (!Array.isArray(values) || values.length < period || period <= 0) return null;
+  if (!validPeriod(period) || !finiteSeries(values) || values.length < period) return null;
   const k = 2 / (period + 1);
   const out = [];
   let prev = values.slice(0, period).reduce((a, b) => a + b, 0) / period;
@@ -38,7 +44,7 @@ export function ema(values, period) {
 
 /** Wilder RSI. Seed with the first N changes, then use Wilder's recursive averages. */
 export function rsi(closes, period = 14) {
-  if (!Array.isArray(closes) || !Number.isInteger(period) || period <= 0 || closes.length < period + 1) return null;
+  if (!validPeriod(period) || !finiteSeries(closes) || closes.length < period + 1) return null;
   let avgGain = 0;
   let avgLoss = 0;
   for (let i = 1; i <= period; i++) {
@@ -69,7 +75,7 @@ export function rsi(closes, period = 14) {
  * Requires at least slowPeriod + signalPeriod - 1 closes (34 by default).
  */
 export function macd(closes, fastPeriod = 12, slowPeriod = 26, signalPeriod = 9) {
-  if (!Array.isArray(closes) || closes.length < slowPeriod + signalPeriod - 1) return null;
+  if (!validPeriod(fastPeriod) || !validPeriod(slowPeriod) || !validPeriod(signalPeriod) || fastPeriod >= slowPeriod || !finiteSeries(closes) || closes.length < slowPeriod + signalPeriod - 1) return null;
   const fast = emaSeries(closes, fastPeriod);
   const slow = emaSeries(closes, slowPeriod);
   if (!fast || !slow) return null;
@@ -83,6 +89,7 @@ export function macd(closes, fastPeriod = 12, slowPeriod = 26, signalPeriod = 9)
 }
 
 export function bollingerBands(closes, period = 20, stdDevMult = 2) {
+  if (!Number.isFinite(stdDevMult) || stdDevMult <= 0) return null;
   const mid = sma(closes, period);
   if (mid === null) return null;
   const slice = closes.slice(-period);
@@ -92,13 +99,15 @@ export function bollingerBands(closes, period = 20, stdDevMult = 2) {
     mid,
     upper: mid + sd * stdDevMult,
     lower: mid - sd * stdDevMult,
-    bandwidth: mid === 0 ? null : (2 * sd) / mid
+    bandwidth: mid === 0 ? null : (2 * stdDevMult * sd) / Math.abs(mid)
   };
 }
 
 /** Wilder ATR. Seed with the first N true ranges, then apply Wilder smoothing. */
 export function atr(candles, period = 14) {
   if (!Array.isArray(candles) || !Number.isInteger(period) || period <= 0 || candles.length < period + 1) return null;
+  if (!Array.from(candles).every(c => c && [c.high, c.low, c.close].every(Number.isFinite)
+      && c.high >= c.low)) return null;
   let value = 0;
   for (let i = 1; i <= period; i++) {
     const h = Number(candles[i]?.high);
