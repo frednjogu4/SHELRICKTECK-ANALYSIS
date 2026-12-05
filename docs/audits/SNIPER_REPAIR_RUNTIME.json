@@ -1,0 +1,176 @@
+{
+  "scope": "Linux sandbox observations only; not owner Windows or deployed Cloudflare acceptance.",
+  "runtime": {
+    "platform": "linux",
+    "kernel": "6.1.158+",
+    "node": "v22.22.3"
+  },
+  "optionalMissingInDiagnosticShell": {
+    "optionalAI": [
+      "ANTHROPIC_API_KEY",
+      "OPENAI_API_KEY",
+      "PERPLEXITY_API_KEY"
+    ],
+    "optionalBrokerSession": [
+      "DERIV_APP_ID",
+      "DERIV_API_TOKEN"
+    ],
+    "localInstallation": [
+      "AURUM_LOCAL_API_TOKEN",
+      "AURUM_BRIDGE_TOKEN",
+      "MT5_PATH"
+    ],
+    "optionalCloudStorage": [
+      "VITE_SUPABASE_URL",
+      "VITE_SUPABASE_ANON_KEY"
+    ]
+  },
+  "observations": [
+    {
+      "port": 4180,
+      "path": "/build.json",
+      "method": "GET",
+      "status": 200,
+      "latencyMs": 43.303,
+      "artifact": {
+        "id": "b0922b99effc9",
+        "git": "5e722dadde47",
+        "version": "1.0.0"
+      }
+    },
+    {
+      "port": 4180,
+      "path": "/api/health",
+      "method": "GET",
+      "status": 200,
+      "latencyMs": 16.181,
+      "health": {
+        "ok": true,
+        "bootId": "3af4f70ce9b2846f",
+        "runtime": "node-express",
+        "releasePolicy": {
+          "schema": "aurum-release-policy-v1",
+          "mode": "ANALYSIS_ONLY",
+          "executionAvailable": false,
+          "automaticEntries": false,
+          "automaticClosures": false,
+          "realExecution": false,
+          "code": "RELEASE_EXECUTION_UNAVAILABLE",
+          "reason": "Execution is unavailable in this release pending independent authorization and verification. Read-only analysis and diagnostics remain available. This is not an emergency stop or an account connection verdict."
+        },
+        "engines": {
+          "claude": false,
+          "chatgpt": false,
+          "perplexity": false
+        },
+        "liveFeedLabel": "deriv-public",
+        "listedSymbols": 26
+      }
+    },
+    {
+      "port": 4180,
+      "path": "/api/sniper/loop",
+      "method": "GET",
+      "status": 401,
+      "latencyMs": 10.036,
+      "errorCode": "local_auth_required"
+    },
+    {
+      "port": 4100,
+      "path": "/build.json",
+      "method": "GET",
+      "status": 200,
+      "latencyMs": 9.888,
+      "artifact": {
+        "id": "b0922b99effc9",
+        "git": "5e722dadde47",
+        "version": "1.0.0"
+      }
+    },
+    {
+      "port": 4100,
+      "path": "/api/health",
+      "method": "GET",
+      "status": 200,
+      "latencyMs": 12.253,
+      "health": {
+        "ok": true,
+        "bootId": "3af4f70ce9b2846f",
+        "runtime": "node-express",
+        "releasePolicy": {
+          "schema": "aurum-release-policy-v1",
+          "mode": "ANALYSIS_ONLY",
+          "executionAvailable": false,
+          "automaticEntries": false,
+          "automaticClosures": false,
+          "realExecution": false,
+          "code": "RELEASE_EXECUTION_UNAVAILABLE",
+          "reason": "Execution is unavailable in this release pending independent authorization and verification. Read-only analysis and diagnostics remain available. This is not an emergency stop or an account connection verdict."
+        },
+        "engines": {
+          "claude": false,
+          "chatgpt": false,
+          "perplexity": false
+        },
+        "liveFeedLabel": "deriv-public",
+        "listedSymbols": 26
+      }
+    },
+    {
+      "port": 4100,
+      "path": "/api/sniper/loop",
+      "method": "GET",
+      "status": 401,
+      "latencyMs": 2.476,
+      "errorCode": "local_auth_required"
+    },
+    {
+      "port": 4100,
+      "path": "/api/deriv/health",
+      "method": "GET",
+      "status": 401,
+      "latencyMs": 1.836,
+      "errorCode": "local_auth_required"
+    },
+    {
+      "port": 4100,
+      "path": "/api/ctl/killswitch",
+      "method": "GET",
+      "status": 401,
+      "latencyMs": 1.364,
+      "errorCode": "local_auth_required"
+    },
+    {
+      "port": 8788,
+      "path": "/build.json",
+      "method": "GET",
+      "status": null,
+      "latencyMs": 3.059,
+      "errorCode": "UNREACHABLE_OR_TIMEOUT"
+    },
+    {
+      "port": 8788,
+      "path": "/app",
+      "method": "GET",
+      "status": null,
+      "latencyMs": 1.195,
+      "errorCode": "UNREACHABLE_OR_TIMEOUT"
+    },
+    {
+      "port": 8787,
+      "path": "/health",
+      "method": "GET",
+      "status": null,
+      "latencyMs": 0.871,
+      "errorCode": "UNREACHABLE_OR_TIMEOUT"
+    }
+  ],
+  "providerLastSuccessfulMarketDataTimestamp": null,
+  "providerStatus": "UNKNOWN: health catalogue counts and HTTP success are not provider connectivity evidence.",
+  "brokerIdentity": "UNKNOWN: private diagnostics are not bypassed.",
+  "emergencyStop": "UNKNOWN: protected state is not read without authorization.",
+  "staging": {
+    "status": "NOT_PROBED",
+    "reason": "This diagnostic intentionally probes loopback only. Sandbox network policy does not permit the staging/provider hosts."
+  }
+}

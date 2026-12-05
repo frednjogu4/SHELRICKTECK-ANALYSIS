@@ -1,0 +1,95 @@
+{
+  "scope": "Read-only follow-up; full run uses preserved working tree, clean focused source tested separately. No live staging/owner acceptance.",
+  "repair_commits": [
+    "5e722da",
+    "458ffee",
+    "948ee10"
+  ],
+  "working_build": {
+    "id": "b0922b99effc9",
+    "version": "1.0.0",
+    "git": "5e722dadde47",
+    "builtAt": "2026-12-05T07:50:44+00:00"
+  },
+  "committed_clean_build": {
+    "id": "b7c558c5cfd09",
+    "version": "1.0.0",
+    "git": "5e722dadde47",
+    "builtAt": "2026-12-05T07:50:44+00:00"
+  },
+  "final_verify": {
+    "exit_code": 0,
+    "log": "/tmp/sniper-repair-verify-clock-final.log",
+    "smoke_passed": 402,
+    "node_tests": 1243,
+    "node_passed": 1242,
+    "node_failed": 0,
+    "node_skipped": 1,
+    "worker_passed": 14,
+    "dry_run": "PASS",
+    "deployed": false
+  },
+  "other_checks": {
+    "npm_ci": "PASS, 182 packages, 0 vulnerabilities",
+    "existing_focused": 169,
+    "new_regressions": 11,
+    "hosted_and_new_after_clock_fix": 80,
+    "focused_pc_presentation": 15,
+    "resumed_session_existing_regression": 1,
+    "build_delivery_tests": 25,
+    "python_compile": "PASS",
+    "python_run": 221,
+    "python_failed": 0,
+    "python_skipped": 2,
+    "browser_checks": 42,
+    "browser_failed": 0,
+    "browser_page_errors": 0,
+    "clean_source_quant_reference_new": 24,
+    "clean_package_tests": 4,
+    "dist_files": 11,
+    "pc_mirror_files": 9,
+    "both_zip_parity": "PASS",
+    "git_diff_check": "PASS"
+  },
+  "prior_full_runs": [
+    {
+      "log": "/tmp/sniper-repair-verify-complete.log",
+      "tests": 1243,
+      "passed": 1241,
+      "failed": 1,
+      "skipped": 1,
+      "cause": "Resumed-session provenance relabelled by presentation helper; fixed in 458ffee."
+    },
+    {
+      "log": "/tmp/sniper-repair-verify-corrected.log",
+      "tests": 1243,
+      "passed": 1240,
+      "failed": 2,
+      "skipped": 1,
+      "causes": [
+        "Worker strength ignored injected clock; fixed in 948ee10.",
+        "New MT5 test fixture aged past real freshness limit; fixture timestamp generation corrected without changing limits/assertions."
+      ]
+    }
+  ],
+  "runtime": {
+    "backend_existing_process_not_restarted": true,
+    "owner_8788": "UNREACHABLE in sandbox",
+    "staging": "NOT_PROBED: sandbox host restriction",
+    "provider_last_successful_timestamp": null,
+    "private_stop": "UNKNOWN: HTTP401",
+    "private_account_identity": "UNKNOWN: HTTP401",
+    "execution": "ANALYSIS_ONLY: all execution flags false"
+  },
+  "packages": {
+    "FREDRICK_AURUM_LOCAL_UPDATE.zip": {
+      "sha256": "5a8e17c55177ee0c335f2486bcfa5e4f66f7f8b0a6c017f78b04f31b431c900a",
+      "scope": "Working-tree package, includes earlier preserved source"
+    },
+    "FREDRICK_AURUM_DEMO_UPDATE.zip": {
+      "sha256": "5c7296f9f1fb9729a94d26c937692fb2fac1b86efdf8fa3efee7f1fccbef3c56",
+      "scope": "Working-tree package, includes earlier preserved source"
+    }
+  },
+  "readiness": "HOLD: full regression green, but live staging, owner Windows and full requested functional parity remain unverified/open."
+}
