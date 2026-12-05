@@ -76,6 +76,9 @@ test('PC fallback withholds stale, unknown-time and far-future signals, while pr
   assert.equal(currentFallbackReading(fresh,now),fresh);
   const daily={model:'technical-daily',signal:'WAIT',confidence:null};
   assert.equal(currentFallbackReading(daily,now),daily);
+  const resumed=currentFallbackReading({...fresh,error:'STALE_DATA',candle_current:false,candle_close:end-2400},now);
+  assert.match(resumed.data_source,/resumed, waiting for a finished candle/);
+  assert.equal(resumed.signal,undefined);
 });
 
 test('local cache never hides supplied source errors or reuses another source/account history',async()=>{
