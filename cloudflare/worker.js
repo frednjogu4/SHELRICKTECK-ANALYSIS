@@ -415,7 +415,7 @@ function createReadOnlyWorker({
         rrr: decision.rrr, tf: 'MTF 1m/5m/1h', model: 'technical',
         source, data_source: source, latest_candle_time: Number(latest?.time || 0), candle_close: closed.close, candle_current: closed.current, ts: now(),
         /* MARKET STRENGTH for every instrument the scan reads (same shared engine as the Gold monitor). */
-        strength: marketStrength(closed.sets, { currentPresent: !!closed.current })
+        strength: marketStrength(closed.sets, { currentPresent: !!closed.current, nowSec: Math.floor(now() / 1000) })
       };
     } catch (e) {
       const source = 'unavailable';
@@ -585,7 +585,7 @@ function createReadOnlyWorker({
           candle_close: closed.close,
           candle_current: closed.current,
           /* MARKET STRENGTH for every symbol analysed here (shared engine: server/lib/strength.js). */
-          strength: marketStrength(closed.sets, { currentPresent: !!closed.current }),
+          strength: marketStrength(closed.sets, { currentPresent: !!closed.current, nowSec: Math.floor(now() / 1000) }),
           meta: { mode: 'technical', reason: 'cloudflare_readonly', engines: [], spent: 0, cap: 0, cached: false, at: new Date(now()).toISOString() }
         });
       } catch (e) {

@@ -10,7 +10,7 @@ import { derivCandleRows, fakeSocketClass } from './helpers/market-fixtures.mjs'
 
 // Synthetic fixtures only; no real account, terminal, provider or persisted store.
 const end = Math.floor(Date.now() / 1000 / 300) * 300;
-const rows = (granularity = 60, base = 1) => derivCandleRows({ end, granularity, base });
+const rows = (granularity = 60, base = 1) => derivCandleRows({ end: Math.floor(Date.now()/1000), granularity, base });
 const sets = (base = 100) => Object.fromEntries([['m1',60],['m5',300],['h1',3600]].map(([tf,g]) =>
   [tf, rows(g,base).map(({epoch,...c}) => ({...c,time:epoch,volume:0}))]));
 const allow = { limit: async () => ({ success: true }) };
