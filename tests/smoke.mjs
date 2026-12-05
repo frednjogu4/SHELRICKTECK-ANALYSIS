@@ -108,6 +108,9 @@ window.fetch = function(url, opts){
     const payload = { feed: 'deriv-public', ts: Date.now(), results: syms.map((s, i) => {
       const gold = s === 'XAU/USD' || s === 'XAUUSD';
       return {
+        // Provider-evidence fields from the real scan contract; request time alone is not freshness.
+        latest_candle_time: Math.floor(Date.now()/1000/60)*60,
+        candle_close: Math.floor(Date.now()/1000/300)*300, candle_current: true,
         symbol: s, price: gold ? 4102.4 : 1.105 + i, mtf_signal: gold ? 'WAIT' : (i % 2 ? 'SELL_CONFIRMED' : 'BUY_CONFIRMED'), data_ok: true,
         bias: gold ? 'neutral' : (i % 2 ? 'bearish' : 'bullish'), votes: gold ? '1m WAIT · 5m WAIT · 1h WAIT' : '1m +3 BUY · 5m +2 WAIT · 1h +3 BUY',
         signal: gold ? 'WAIT' : (i % 2 ? 'SELL' : 'BUY'), confidence: gold ? 0 : 66 + i, entry: gold ? null : 1.104 + i, stop_loss: gold ? null : 1.099 + i,

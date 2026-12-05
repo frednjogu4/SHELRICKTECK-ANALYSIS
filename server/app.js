@@ -79,10 +79,17 @@ function cleanSuppliedCandleSets(supplied) {
   const cleanRows = (rows, tf) => {
     if (!Array.isArray(rows) || rows.length < 50 || rows.length > 200) throw new Error(tf + ' candle count must be 50–200.');
     const clean = rows.map((c) => {
+      if (!c || ['time','open','high','low','close'].some(k =>
+        !['number','string'].includes(typeof c[k]) || (typeof c[k] === 'string' && !c[k].trim())))
+        throw new Error('Invalid ' + tf + ' candle evidence.');
+      if (c.volume != null && (!['number','string'].includes(typeof c.volume) ||
+        (typeof c.volume === 'string' && !c.volume.trim()) || !Number.isFinite(Number(c.volume)) || Number(c.volume) < 0))
+        throw new Error('Invalid ' + tf + ' volume evidence.');
       const time = Number(c && c.time), open = Number(c && c.open), high = Number(c && c.high), low = Number(c && c.low), close = Number(c && c.close);
       if (![time, open, high, low, close].every(Number.isFinite) || time <= 0 || Math.min(open, high, low, close) <= 0 || high < Math.max(open, close, low) || low > Math.min(open, close, high)) throw new Error('Invalid ' + tf + ' OHLC candle.');
       return { time, open, high, low, close, volume: Number(c.volume) || 0 };
-    }).sort((a, b) => a.time - b.time);
+    });
+    if (clean.some((c, i) => i > 0 && c.time <= clean[i - 1].time)) throw new Error('Unordered ' + tf + ' candles.');
     const last = clean[clean.length - 1].time, now = Date.now() / 1000;
     const maxAge = ({ m1: 180, m5: 660, h1: 7260, m15: 1860, h4: 28860, d1: 172860 })[tf] || 7260;
     if (last > now + 30 || now - last > maxAge) throw new Error('Exness ' + tf + ' candles are stale.');
@@ -114,6 +121,13 @@ function resumedAnswer(symbol, source, latestCandleTime, closed) {
     source, data_source: source + ' \u00b7 resumed, waiting for a finished candle',
     latest_candle_time: latestCandleTime, candle_close: closed.close, candle_current: false
   };
+}
+
+function reusablePublicAnalysis(payload, now = Date.now()) {
+  if (payload?.data_source !== 'Deriv public candles' || payload.candle_current !== true) return false;
+  // This cache cannot prove provider freshness: consumers must check candle time.
+  // It only isolates the public source from supplied account-specific history.
+  return Number.isFinite(Number(payload.latest_candle_time)) && Number(payload.latest_candle_time) > 0;
 }
 
 export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {} }) {
@@ -352,13 +366,15 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       /* Five-minute technical-analysis cache (cost guard) unless force. A cached
          technical reading may carry an ASTER publication block; it is never
          relabelled as validated or made active merely because it is cached. */
-      const active = store.getActive(user, symbol);
-      if (!technicalOnly && active && active.payload?.aster?.publishable === true && !force) {
+      // Supplied account/source candles are never answered from a symbol-only public cache.
+      const cacheAllowed = body.candleSets == null && !technicalOnly;
+      const active = cacheAllowed ? store.getActive(user, symbol) : null;
+      if (!technicalOnly && active && active.payload?.aster?.publishable === true && reusablePublicAnalysis(active.payload) && !force) {
         return res.json(Object.assign({}, active.payload, { meta: Object.assign({}, active.meta, { cached: true }) }));
       }
-      const analysisCacheKey = user + ':' + symbol;
+      const analysisCacheKey = user + ':' + symbol + ':' + withNews;
       const cachedAnalysis = analysisCache.get(analysisCacheKey);
-      if (!technicalOnly && !force && cachedAnalysis && Date.now() - cachedAnalysis.at < 5 * 60 * 1000) {
+      if (cacheAllowed && !force && cachedAnalysis && Date.now() - cachedAnalysis.at < 5 * 60 * 1000 && reusablePublicAnalysis(cachedAnalysis.payload)) {
         return res.json(Object.assign({}, cachedAnalysis.payload, {
           meta: Object.assign({}, cachedAnalysis.payload.meta, { cached: true })
         }));
@@ -560,7 +576,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
           active: aster.publishable, created_at: new Date().toISOString(),
           model: payload.model, meta: fullMeta, payload
         });
-        analysisCache.set(analysisCacheKey, { at: Date.now(), payload: Object.assign({}, payload, { meta: fullMeta }) });
+        if (cacheAllowed) analysisCache.set(analysisCacheKey, { at: Date.now(), payload: Object.assign({}, payload, { meta: fullMeta }) });
       }
 
       res.json(Object.assign({}, payload, { meta: fullMeta }));

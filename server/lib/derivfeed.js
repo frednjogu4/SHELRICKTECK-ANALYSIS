@@ -11,6 +11,7 @@
  * ================================================================ */
 
 import WebSocket from 'ws';
+import { validatePublicCandles } from './candlevalidation.js';
 import { DERIV_CODE_MAP } from './symbols.js';
 
 export const DERIV_PUBLIC_URL = 'wss://api.derivws.com/trading/v1/options/ws/public';
@@ -125,8 +126,7 @@ export function createCandleFetcher({ requestImpl = derivRequest, maxActive = 4,
         if (attempt < retries) await new Promise((r) => setTimeout(r, 500 * (attempt + 1) + Math.random() * 250));
       }
       if (!Array.isArray(raw) || !raw.length) throw (lastErr || new Error('empty candles for ' + dsym));
-      const candles = raw.map((c) => ({ time: c.epoch, open: +c.open, high: +c.high, low: +c.low, close: +c.close, volume: 0 }))
-        .filter((c) => [c.time, c.open, c.high, c.low, c.close].every(Number.isFinite));
+      const candles = validatePublicCandles(raw);
       if (!candles.length) throw new Error('no valid candle history for ' + dsym);
       cache.set(key, { t: Date.now(), candles });
       return candles;

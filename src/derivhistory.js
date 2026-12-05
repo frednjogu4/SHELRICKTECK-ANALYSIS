@@ -1,3 +1,4 @@
+import { validatePublicCandles } from './candlevalidation.js';
 /* ================================================================
  * Shelricktech — Deriv public candle history for the browser.
  *
@@ -289,9 +290,15 @@ export function createCandleClient({
         fail(job, new CandleError('provider', text + (code ? ' [' + code + ']' : ''), { providerCode: code }));
       }
     } else {
-      const data = job.kind === 'ticks'
-        ? normalizeTicks(msg.history)
-        : normalizeCandles(msg.candles || (msg.history && msg.history.candles));
+      let data;
+      try {
+        data = job.kind === 'ticks' ? normalizeTicks(msg.history)
+          : validatePublicCandles(msg.candles || (msg.history && msg.history.candles));
+      } catch {
+        fail(job, new CandleError('empty', 'Deriv returned invalid or incomplete candle history; no partial series is used.'));
+        pump();
+        return;
+      }
       if (!data.length) fail(job, new CandleError('empty', job.kind === 'ticks'
         ? 'Deriv returned no usable quote ticks for this market.'
         : 'Deriv returned no usable candles for this market and timeframe.'));

@@ -1128,7 +1128,7 @@ test('PC app: scans go to the local API as before — no candle connection from 
         body: {
           results: body.symbols.map((symbol) => (failing.has(symbol)
             ? { symbol, error: 'FEED_ERROR', detail: 'deriv timeout' }
-            : { symbol, signal: 'WAIT', bias: 'neutral', confidence: 20, votes: 'fixture', wait_reason: 'MTF_NO_ALIGNMENT', wait_detail: 'fixture', data_ok: true, tf: 'MTF 1m/5m/1h', model: 'technical' }))
+            : { latest_candle_time: nowSec(), symbol, signal: 'WAIT', bias: 'neutral', confidence: 20, votes: 'fixture', wait_reason: 'MTF_NO_ALIGNMENT', wait_detail: 'fixture', data_ok: true, tf: 'MTF 1m/5m/1h', model: 'technical' }))
         }
       };
     }
@@ -1178,6 +1178,7 @@ test('PC app, best-market panel: the pick is a live market; a daily index readin
   /* Readings written by the test, in the two shapes the local API answers with. US30 scores
      90 on the daily scale; the strongest live market is GBP/USD at 61. */
   const mtf = (symbol, signal, confidence) => ({
+    latest_candle_time: nowSec(), // Explicit fresh provider evidence; no close keeps the legacy minute-reading fixture.
     symbol, signal, bias: signal === 'BUY' ? 'bullish' : signal === 'SELL' ? 'bearish' : 'neutral', confidence, votes: 'live reading written by the test',
     data_ok: true, entry:signal==='WAIT'?null:1.2, stop_loss:signal==='BUY'?1.19:signal==='SELL'?1.21:null, tp1:signal==='BUY'?1.22:signal==='SELL'?1.18:null, tp2:signal==='BUY'?1.23:signal==='SELL'?1.17:null, tf: 'MTF 1m/5m/1h', model: 'technical', source: 'Deriv public candles',
     wait_reason: signal === 'WAIT' ? 'MTF_NO_ALIGNMENT' : null, wait_detail: signal === 'WAIT' ? 'written by the test' : null
@@ -1228,7 +1229,7 @@ test('best-market panel: text from a reading is shown as text — markup in it i
         body: {
           results: body.symbols.map((symbol) => (PICK_INDICES.includes(symbol)
             ? { symbol, signal: 'BUY', bias: 'bullish', confidence: '<i id="injected-by-score">90</i>', entry:null, stop_loss:null, tp1:null, tp2:null, votes, data_ok: true, tf: 'DAILY (index)', model: 'technical-daily', source: 'Yahoo <u id="injected-by-source">Finance</u>' }
-            : { symbol, signal: 'SELL', bias: 'bearish', confidence: '<i id="injected-by-score-2">61</i>', entry:100, stop_loss:101, tp1:98, tp2:97, votes, data_ok: true, tf: 'MTF 1m/5m/1h', model: 'technical', source: 'Deriv <u id="injected-by-source-2">candles</u>' }))
+            : { latest_candle_time: nowSec(), symbol, signal: 'SELL', bias: 'bearish', confidence: '<i id="injected-by-score-2">61</i>', entry:100, stop_loss:101, tp1:98, tp2:97, votes, data_ok: true, tf: 'MTF 1m/5m/1h', model: 'technical', source: 'Deriv <u id="injected-by-source-2">candles</u>' }))
         }
       };
     }
@@ -1258,6 +1259,7 @@ test('best-market panel: text from a reading is shown as text — markup in it i
 
 test('PC app, best-market panel: an index the local API could not read is said so on the daily line; the first line keeps the PC wording', async () => {
   const reading = (symbol) => ({
+    latest_candle_time: nowSec(),
     symbol, signal: 'WAIT', bias: 'neutral', confidence: 20, votes: 'written by the test', data_ok: true,
     tf: PICK_INDICES.includes(symbol) ? 'DAILY (index)' : 'MTF 1m/5m/1h', model: PICK_INDICES.includes(symbol) ? 'technical-daily' : 'technical',
     source: PICK_INDICES.includes(symbol) ? 'Yahoo Finance public daily data' : 'Deriv public candles', wait_reason: 'written by the test', wait_detail: 'written by the test'
@@ -1298,6 +1300,7 @@ const GOLD_TICK = basePriceFor('frxXAUUSD');
 const PIP = 0.0001;
 /* A BUY scored 70, read 6 pips below the price the feed ticks at: 12-pip stop, 18-pip target. */
 const LIVE_BUY = {
+  get latest_candle_time() { return nowSec(); }, // Read time of this mocked provider response, not a process-start timestamp.
   symbol: 'EUR/USD', signal: 'BUY', bias: 'bullish', confidence: 70, mtf_signal: 'BUY_CONFIRMED', votes: 'written by the test', data_ok: true,
   entry: EUR_TICK - 6 * PIP, price: EUR_TICK - 6 * PIP, stop_loss: EUR_TICK - 18 * PIP, tp1: EUR_TICK + 12 * PIP, tp2: EUR_TICK + 26 * PIP,
   tf: 'MTF 1m/5m/1h', model: 'technical', source: 'Deriv public candles'
@@ -1306,7 +1309,7 @@ const LIVE_DAILY = {
   symbol: 'US30', signal: 'BUY', bias: 'bullish', confidence: 90, votes: 'daily reading written by the test', data_ok: true,
   entry: null, stop_loss: null, tp1: null, tp2: null, tf: 'DAILY (index)', model: 'technical-daily', source: 'Yahoo Finance public daily data'
 };
-const liveWait = (symbol) => ({ symbol, signal: 'WAIT', bias: 'neutral', confidence: 20, votes: 'written by the test', wait_reason: 'MTF_NO_ALIGNMENT', wait_detail: 'written by the test', data_ok: true, tf: 'MTF 1m/5m/1h', model: 'technical', source: 'Deriv public candles' });
+const liveWait = (symbol) => ({ latest_candle_time: nowSec(), symbol, signal: 'WAIT', bias: 'neutral', confidence: 20, votes: 'written by the test', wait_reason: 'MTF_NO_ALIGNMENT', wait_detail: 'written by the test', data_ok: true, tf: 'MTF 1m/5m/1h', model: 'technical', source: 'Deriv public candles' });
 const liveScanApi = (path, body) => {
   if (path === '/api/health') return { status: 200, body: { ok: true } };
   if (path === '/api/signals/scan') return { status: 200, body: { results: body.symbols.map((symbol) => (symbol === 'EUR/USD' ? LIVE_BUY : symbol === 'US30' ? LIVE_DAILY : liveWait(symbol))) } };
@@ -1408,7 +1411,7 @@ test('live confidence, Markets and Signal Analyzer: the specialist views remain 
 
 test('live confidence, Sniper alerts: both tables carry a Confidence column, and the detail line gives the full sentence', async () => {
   /* One more reading: a SELL that arrives without a score. */
-  const noScore = { symbol: 'AUD/USD', signal: 'SELL', bias: 'bearish', mtf_signal: 'SELL_CONFIRMED', votes: 'written by the test', data_ok: true, entry: 60, price: 60, stop_loss: 60.0012, tp1: 59.9982, tp2: 59.9968, tf: 'MTF 1m/5m/1h', model: 'technical', source: 'Deriv public candles' };
+  const noScore = { latest_candle_time: nowSec(), symbol: 'AUD/USD', signal: 'SELL', bias: 'bearish', mtf_signal: 'SELL_CONFIRMED', votes: 'written by the test', data_ok: true, entry: 60, price: 60, stop_loss: 60.0012, tp1: 59.9982, tp2: 59.9968, tf: 'MTF 1m/5m/1h', model: 'technical', source: 'Deriv public candles' };
   let eur = LIVE_BUY;
   const pcApi = (path, body) => {
     const answer = liveScanApi(path, body);

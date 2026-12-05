@@ -42,6 +42,7 @@ import { patternAnalyze, patternStudy, renderPatternChart, playbookHTML, perform
 import { cloudConfig, cloudSaveConfig, cloudClearConfig, cloudAuthStatus, cloudSignIn, cloudSignUp, cloudSignOut, cloudVerifyTables, cloudList, saveAnalysis, savePatternEvent, saveAlert, saveSignal } from './cloud.js';
 import { initConnectivityNotices, registerServiceWorker, removeAiKeyHeaders } from './resilience.js';
 import { candleHistory } from './derivhistory.js';
+import { currentFallbackReading } from './hostedscan.js';
 import { createHostedScanner, signalState, summarizeReadings, withheldReading, feedTimeMs, ageText } from './hostedscan.js';
 import { STATE_TIMEFRAMES, STATE_CANDLES, ADX_TREND, ADX_RANGE, VOL_WINDOW, timeframeState, summarizeStates, summaryText, feedFreshness, directionalBias, structureWords, eatMoment, TREND_WORDS, VOLATILITY_WORDS, UNAVAILABLE_WORDS, STATE_MEASURED_TEXT } from './marketstate.js';
 import { evaluateSmcSetups, SMC_SETUP_RULES } from './smcplaybook.js';
@@ -1761,8 +1762,8 @@ async function fallbackSignalBatch(symbols,reason){
        resumed after a pause has no reading yet: the server sends a row without one (server/app.js, resumedAnswer),
        and a reading that is only marked candle_current:false is withheld here. Either way the row is the cloud's.
        A history without a finished 5-minute candle is not a pause: that answer is a WAIT which says so, and stays one. */
-    const withheld=withheldReading(r);
-    if(withheld)return withheld;
+    const current=currentFallbackReading(r);
+    if(current!==r)return current;
     const label=fallbackSourceFor(r)+' · fallback (Exness unavailable: '+reason+')';
     return Object.assign({},r,{source:label,data_source:label,fallback:true,fallback_reason:reason});
   });
