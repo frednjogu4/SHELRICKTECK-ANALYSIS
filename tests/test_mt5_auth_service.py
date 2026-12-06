@@ -220,6 +220,53 @@ class AuthenticationTests(unittest.TestCase):
 
 
 
+
+    def test_token_only_prelogin_inspection_preserves_real_binding_stop_and_no_auth_success(self):
+        self.bridge._BRIDGE_TOKEN = 'synthetic-local-inspection-token'
+        self.bridge._LOCKED_LOGIN = self.account.login
+        self.bridge._LOCKED_SERVER = self.account.server
+        self.bridge._EMERGENCY_STOP = True
+        before = self.bridge._AUTH_LAST.get('last_success')
+        sid = 'synthetic-read-only-inspection'
+        for kind, expected in [('auth', 'auth_ok'), ('diagnostics', 'diagnostics')]:
+            reply = self.bridge._http_bridge_command(json.dumps({
+                'id': kind, 'type': kind, 'token': 'synthetic-local-inspection-token',
+            }), peer=('127.0.0.1', 1), sid=sid)
+            self.assertEqual(reply['type'], expected)
+            self.assertNotIn('synthetic-local-inspection-token', json.dumps(reply))
+            self.assertNotIn(str(self.account.login), json.dumps(reply))
+        self.assertEqual(reply['diagnostics']['binding']['account_masked'], '••••3456')
+        self.assertFalse(reply['diagnostics']['execution_enabled'])
+        self.assertFalse(self.bridge._HTTP_SESSIONS[sid]['authed'])
+        self.assertEqual(self.bridge._LOCKED_LOGIN, self.account.login)
+        self.assertEqual(self.bridge._LOCKED_SERVER, self.account.server)
+        self.assertTrue(self.bridge._EMERGENCY_STOP)
+        self.assertEqual(self.bridge._AUTH_LAST.get('last_success'), before)
+        self.mt5.login.assert_not_called()
+        self.mt5.initialize.assert_not_called()
+        self.mt5.shutdown.assert_not_called()
+
+    def test_explicit_matching_real_login_is_readonly_without_clearing_stop_or_rebinding(self):
+        self.bridge._LOCKED_LOGIN = self.account.login
+        self.bridge._LOCKED_SERVER = self.account.server
+        self.bridge._EMERGENCY_STOP = True
+        reply = self.bridge.handle_login(dict(self.request))
+        self.assertEqual(reply['type'], 'logged')
+        self.assertEqual(reply['environment'], 'real')
+        self.assertTrue(reply['read_only'])
+        self.assertFalse(reply['execution_enabled'])
+        self.assertTrue(self.bridge._EMERGENCY_STOP)
+        for changes in [{'login': str(self.account.login + 1)}, {'server': 'Exness-Mock-Other'}]:
+            rejected = self.bridge.handle_login(dict(self.request, **changes))
+            self.assertEqual(rejected['code'], 'IDENTITY_BOUND')
+            self.assertNotIn(str(self.account.login), json.dumps(rejected))
+        self.assertEqual(self.mt5.login.call_count, 1)
+        self.assertEqual((self.bridge._LOCKED_LOGIN, self.bridge._LOCKED_SERVER),
+                         (self.account.login, self.account.server))
+        self.mt5.initialize.assert_not_called()
+        self.mt5.shutdown.assert_not_called()
+
+
 class PermissionDiagnosticsTests(unittest.TestCase):
     tearDown = AuthenticationTests.tearDown
     # Inherit the established mock-only connector fixture and no-order teardown.

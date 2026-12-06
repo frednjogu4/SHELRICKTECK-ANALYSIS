@@ -1,0 +1,265 @@
+{
+  "scope": "Offline read-only Hub repair. No terminal/broker connection or mutation, STOP release, live acceptance, push/merge/deploy.",
+  "branch": "arena/a3c9e72d-shelrickteck-analysis",
+  "head": "f92af2688ce6",
+  "main": "3462d454d3cdaac41e9990007549d48dbc99ba0d",
+  "build": {
+    "id": "b7953b2ed599e",
+    "version": "1.0.0",
+    "git": "f92af2688ce6",
+    "builtAt": "2026-12-05T08:21:09+00:00"
+  },
+  "ci": {
+    "npmCi": "passed; audit 0 vulnerabilities",
+    "newRegressions": {
+      "passed": 18,
+      "failed": 0,
+      "includedInCombinedPass": 25,
+      "log": "/tmp/sniper-readonly-observer-focused.log"
+    },
+    "python": {
+      "tests": 223,
+      "passed": 221,
+      "skipped": 2,
+      "failed": 0,
+      "log": "/tmp/sniper-readonly-python-final-lock.log"
+    },
+    "browser": {
+      "scope": "Offline Chromium with every API/provider/socket request blocked. Read-only UI tests, not live provider or Windows acceptance.",
+      "checks": [
+        {
+          "name": "desktop",
+          "savedSessionRestored": true,
+          "executionSectionsHidden": true,
+          "newOrderHidden": true,
+          "supervisorMutationsHidden": true,
+          "runtimeSummaryVisible": true,
+          "analysisEnabled": true,
+          "marketCount": 26,
+          "executionLocked": true,
+          "closureLocked": true,
+          "unavailableExplicit": true,
+          "retryEnabled": true,
+          "noOverflow": true,
+          "stillLocked": true,
+          "savedStopUnchanged": true,
+          "pageBuildPresent": true,
+          "noBrokerMutationRequests": true,
+          "blockedNonGetRequests": [
+            {
+              "path": "/api/local-session",
+              "method": "POST"
+            },
+            {
+              "path": "/api/signals/scan",
+              "method": "POST"
+            },
+            {
+              "path": "/api/signals/scan",
+              "method": "POST"
+            },
+            {
+              "path": "/api/signals/scan",
+              "method": "POST"
+            }
+          ]
+        },
+        {
+          "name": "mobile",
+          "savedSessionRestored": true,
+          "executionSectionsHidden": true,
+          "newOrderHidden": true,
+          "supervisorMutationsHidden": true,
+          "runtimeSummaryVisible": true,
+          "analysisEnabled": true,
+          "marketCount": 26,
+          "executionLocked": true,
+          "closureLocked": true,
+          "unavailableExplicit": true,
+          "retryEnabled": true,
+          "noOverflow": true,
+          "stillLocked": true,
+          "savedStopUnchanged": true,
+          "pageBuildPresent": true,
+          "noBrokerMutationRequests": true,
+          "blockedNonGetRequests": [
+            {
+              "path": "/api/local-session",
+              "method": "POST"
+            },
+            {
+              "path": "/api/signals/scan",
+              "method": "POST"
+            },
+            {
+              "path": "/api/signals/scan",
+              "method": "POST"
+            },
+            {
+              "path": "/api/signals/scan",
+              "method": "POST"
+            }
+          ]
+        },
+        {
+          "name": "mobile-stop",
+          "savedSessionRestored": true,
+          "executionSectionsHidden": true,
+          "newOrderHidden": true,
+          "supervisorMutationsHidden": true,
+          "runtimeSummaryVisible": true,
+          "analysisEnabled": true,
+          "marketCount": 26,
+          "executionLocked": true,
+          "closureLocked": true,
+          "unavailableExplicit": true,
+          "retryEnabled": true,
+          "noOverflow": true,
+          "stillLocked": true,
+          "savedStopUnchanged": true,
+          "pageBuildPresent": true,
+          "noBrokerMutationRequests": true,
+          "blockedNonGetRequests": [
+            {
+              "path": "/api/local-session",
+              "method": "POST"
+            },
+            {
+              "path": "/api/signals/scan",
+              "method": "POST"
+            },
+            {
+              "path": "/api/signals/scan",
+              "method": "POST"
+            },
+            {
+              "path": "/api/signals/scan",
+              "method": "POST"
+            }
+          ]
+        },
+        {
+          "name": "saved-session",
+          "savedSessionRestored": true,
+          "executionSectionsHidden": true,
+          "newOrderHidden": true,
+          "supervisorMutationsHidden": true,
+          "runtimeSummaryVisible": true,
+          "analysisEnabled": true,
+          "marketCount": 26,
+          "executionLocked": true,
+          "closureLocked": true,
+          "unavailableExplicit": true,
+          "retryEnabled": true,
+          "noOverflow": true,
+          "stillLocked": true,
+          "savedStopUnchanged": true,
+          "pageBuildPresent": true,
+          "noBrokerMutationRequests": true,
+          "blockedNonGetRequests": [
+            {
+              "path": "/api/local-session",
+              "method": "POST"
+            },
+            {
+              "path": "/api/signals/scan",
+              "method": "POST"
+            },
+            {
+              "path": "/api/signals/scan",
+              "method": "POST"
+            },
+            {
+              "path": "/api/signals/scan",
+              "method": "POST"
+            }
+          ]
+        }
+      ],
+      "errors": []
+    },
+    "full": {
+      "status": "passed",
+      "exitCode": 0,
+      "smokePassed": 402,
+      "nodeTests": 1303,
+      "nodePassed": 1302,
+      "nodeFailed": 0,
+      "nodeSkipped": 1,
+      "workerTests": 14,
+      "workerPassed": 14,
+      "workerFailed": 0,
+      "wranglerDeploymentDryRun": "passed; no deployment",
+      "log": "/tmp/sniper-readonly-verify-frozen.log"
+    },
+    "distFilesVerified": 11,
+    "pcMirrorFilesVerified": 9,
+    "canonicalZipParity": "passed",
+    "zipIntegrity": "passed",
+    "diffCheck": "passed",
+    "browserLog": "/tmp/sniper-readonly-browser-final-lock.log",
+    "privateRuntimeArchiveScan": "passed for both ZIPs",
+    "compatibilityAndNewRegressions": {
+      "passed": 24,
+      "failed": 0,
+      "log": "/tmp/sniper-readonly-compatibility.log"
+    }
+  },
+  "failedOrSupersededRuns": [
+    {
+      "log": "/tmp/sniper-readonly-presentation.log",
+      "result": "14 pass, 1 failure (Worker loop route 501 not explicit 403); source repaired, expectation unchanged"
+    },
+    {
+      "log": "/tmp/sniper-readonly-python.log",
+      "result": "3 failures; stale ZIP members before refresh"
+    },
+    {
+      "log": "/tmp/sniper-readonly-python-after-refresh.log",
+      "result": "1 failure; stale ZIP source after further editing"
+    },
+    {
+      "log": "/tmp/sniper-readonly-verify.log",
+      "result": "stopped/superseded, not a pass"
+    },
+    {
+      "log": "/tmp/sniper-readonly-verify-final.log",
+      "result": "stopped/superseded, not a pass"
+    },
+    {
+      "log": "/tmp/sniper-readonly-verify-acceptance.log",
+      "result": "stopped/superseded while fixing remaining Deriv account-list unknown-mode inference; not a pass"
+    },
+    {
+      "log": "/tmp/sniper-readonly-verify-release.log",
+      "result": "exit 1; smoke 402 pass, Node tests1302/pass1294/fail7/skip1. Six source-extraction compatibility errors repaired in source, one chart timeout later passed unchanged in isolation; Worker/dry-run not reached."
+    },
+    {
+      "log": "/tmp/sniper-readonly-verify-verified.log",
+      "result": "exit1 smoke402 pass; Node1303/pass1299/fail3/skip1. Two chart timeouts; nested Python package mismatch after source edits during run. Observer filtering optimization added and both chart fixtures pass unchanged in isolation. Worker/dry-run not reached."
+    }
+  ],
+  "manualAcceptance": [
+    "Owner Windows installation and REAL/DEMO read-only connection unverified",
+    "Live Cloudflare manifest/health inaccessible under sandbox outbound host policy",
+    "Legacy unbound local Deriv archive needs explicit broker reconciliation; not certified current-account evidence"
+  ],
+  "sha256": {
+    "index.html": "f94e24f1fd6bb5a6522873f4f3c178133005d3dd6670c437adc9cf62fced4c82",
+    "src/releasepolicy.js": "16e65b33ec262cfbdbfe00866b668ca437fa232a7d7ece6ee0ba0dab841be29e",
+    "src/main.js": "b7f9e0e69063405493591280b52c6bc60dc02ddbcf2f811dc42d8e0bcca1a3fb",
+    "src/systemstatus.js": "3ed304813a1255bb5200ecd8608b0b0693a4774d96a320a882e3a777e95f3f90",
+    "src/sniperanalysisui.js": "964a9b9a39f88afa9d25bbc7bf124919cb7925273395ad912265b9d892177772",
+    "src/supervisorgate.js": "13512d07f0a66d26d0564356e8da22158811a18aacd17ea73d101205b53e735a",
+    "src/buildinfo.js": "787466605c34565fe5d7346145f2a1999191d8008badaa96b6786ed952715e0a",
+    "src/readonlydiagnostics.js": "c10935269a5140b70b85163de019935446e9e3758f541360d091eed70077b7dc",
+    "src/sniperindicatorproof.js": "5a6dea1ce0830c70d29c7acea591d50054ab1cca0439d47b2f93e9ae96509d57",
+    "server/app.js": "fd45df8e32428f8782f58d4077dff61fed12c68c2a322df564301d9329e28877",
+    "cloudflare/worker.js": "b3cbcf4a278174fc9b4be7d0e28c1528bc33bc4ea56b877cd939fed3600ff052",
+    "tests/platform/sniper-readonly-presentation.test.mjs": "bc0e7932eb12cb576cc5b7fe4ddd6f790c64d88263113205cbb8ed8df21e87cf",
+    "scripts/verify-sniper-readonly-audit-browser.mjs": "8dd15d540aa153cc1f4887a43ffd0d36f4aaa2bd878018320a554e059609bf40",
+    "FREDRICK_AURUM_LOCAL_UPDATE.zip": "523ca55c8731db8fb94d3319ef5d4b725d530ce20754e6c0b08f8fa51610d1ab",
+    "FREDRICK_AURUM_DEMO_UPDATE.zip": "6c987cd59bf3ab96784d3793f0490b39be305cecc292354ff92cad34d6146cfd"
+  },
+  "outcome": "Code and automated verification PASS. Owner Windows installation/account acceptance and live Cloudflare deployment comparison remain unverified. No push, merge, deployment, STOP reset or broker mutation."
+}

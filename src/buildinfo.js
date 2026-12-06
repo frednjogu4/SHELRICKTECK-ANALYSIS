@@ -259,8 +259,8 @@ export function initBuildUpdateWatch(options = {}) {
 
 /**
  * Packaged-mode upstream release notice on LOCAL: polls /update-check softly and
- * shows a non-intrusive controlled-update notice when GitHub main has a newer
- * approved build than the local package folder. Never runs shell commands.
+ * shows a non-intrusive notice when GitHub main has a different build.
+ * Opaque content hashes do not prove recency or release approval. Never runs shell commands.
  */
 export function initUpstreamReleaseNotice(options = {}) {
   const {
@@ -300,9 +300,14 @@ export function initUpstreamReleaseNotice(options = {}) {
       doc.body.appendChild(notice);
     }
     const gitLabel = res.remoteGit ? ' (git ' + String(res.remoteGit).slice(0, 8) + ')' : '';
-    notice.innerHTML = '<b>APPROVED UPDATE AVAILABLE · ' + String(res.remoteId) + gitLabel + '</b>' +
-      '<span>Run <code>UPDATE_LOCAL_APP.bat</code> on this PC for a backed-up update with automatic rollback, then reload.</span>' +
-      '<span class="ub-actions"><button type="button" class="btn ghost sm ub-dismiss">Dismiss</button></span>';
+    notice.replaceChildren();
+    const title = doc.createElement('b');
+    title.textContent = 'UPSTREAM BUILD DIFFERS · ' + String(res.remoteId) + gitLabel;
+    const detail = doc.createElement('span');
+    detail.textContent = 'A different build is published on GitHub main; this is not proof it is newer. Review the installed package and backup instructions before running UPDATE_LOCAL_APP.bat. No update is installed automatically.';
+    const actions = doc.createElement('span'); actions.className='ub-actions';
+    const dismiss = doc.createElement('button');dismiss.type='button';dismiss.className='btn ghost sm ub-dismiss';dismiss.textContent='Dismiss';actions.append(dismiss);
+    notice.append(title,detail,actions);
     notice.querySelector('.ub-dismiss').addEventListener('click', () => {
       dismissedId = res.remoteId;
       if (notice) { notice.remove(); notice = null; }

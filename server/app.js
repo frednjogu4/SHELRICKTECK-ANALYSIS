@@ -1,4 +1,5 @@
 import { RELEASE_POLICY } from './lib/releasepolicy.js';
+import { SNIPER_AUTOMATION_DRAFT } from './lib/sniperautomationplan.js';
 import { createSniperLoop } from './lib/sniperloop.js';
 import {createTrustedNews} from './lib/trustednews.js';
 import { budgetedAiCall } from './lib/aibudget.js';
@@ -32,7 +33,7 @@ import { waSend, waStatus, waRateOk } from './lib/wa.js';
 import { evaluateRisk, bossVerdict } from './lib/riskgate.js';
 import { validateAsterSignal } from './lib/astergate.js';
 import { buildAsterCandleEvidence, buildAsterPlanEvidence } from './lib/asterevidence.js';
-import { isTradingKilled, setTradingKilled, requireTrading } from './lib/killswitch.js';
+import { isTradingKilled, setTradingKilled, requireTrading, reviewStopRecovery, releaseStopRecovery } from './lib/killswitch.js';
 import { runPipeline } from './lib/pipeline/index.js';
 import { parseRss, biasFor, calendarTodayUtc, parseFfCalendar, calendarWeek, RSS_SOURCES } from './lib/news.js';
 import { INDEX_MAP, parseYahooChart, indexDailySignal } from './lib/indices.js';
@@ -79,10 +80,17 @@ function cleanSuppliedCandleSets(supplied) {
   const cleanRows = (rows, tf) => {
     if (!Array.isArray(rows) || rows.length < 50 || rows.length > 200) throw new Error(tf + ' candle count must be 50–200.');
     const clean = rows.map((c) => {
+      if (!c || ['time','open','high','low','close'].some(k =>
+        !['number','string'].includes(typeof c[k]) || (typeof c[k] === 'string' && !c[k].trim())))
+        throw new Error('Invalid ' + tf + ' candle evidence.');
+      if (c.volume != null && (!['number','string'].includes(typeof c.volume) ||
+        (typeof c.volume === 'string' && !c.volume.trim()) || !Number.isFinite(Number(c.volume)) || Number(c.volume) < 0))
+        throw new Error('Invalid ' + tf + ' volume evidence.');
       const time = Number(c && c.time), open = Number(c && c.open), high = Number(c && c.high), low = Number(c && c.low), close = Number(c && c.close);
       if (![time, open, high, low, close].every(Number.isFinite) || time <= 0 || Math.min(open, high, low, close) <= 0 || high < Math.max(open, close, low) || low > Math.min(open, close, high)) throw new Error('Invalid ' + tf + ' OHLC candle.');
       return { time, open, high, low, close, volume: Number(c.volume) || 0 };
-    }).sort((a, b) => a.time - b.time);
+    });
+    if (clean.some((c, i) => i > 0 && c.time <= clean[i - 1].time)) throw new Error('Unordered ' + tf + ' candles.');
     const last = clean[clean.length - 1].time, now = Date.now() / 1000;
     const maxAge = ({ m1: 180, m5: 660, h1: 7260, m15: 1860, h4: 28860, d1: 172860 })[tf] || 7260;
     if (last > now + 30 || now - last > maxAge) throw new Error('Exness ' + tf + ' candles are stale.');
@@ -116,6 +124,13 @@ function resumedAnswer(symbol, source, latestCandleTime, closed) {
   };
 }
 
+function reusablePublicAnalysis(payload, now = Date.now()) {
+  if (payload?.data_source !== 'Deriv public candles' || payload.candle_current !== true) return false;
+  // This cache cannot prove provider freshness: consumers must check candle time.
+  // It only isolates the public source from supplied account-specific history.
+  return Number.isFinite(Number(payload.latest_candle_time)) && Number(payload.latest_candle_time) > 0;
+}
+
 export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {} }) {
   const app = express();
   const analysisCache = new Map();
@@ -142,6 +157,12 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   app.use(localSecurity(config));
   app.use(express.json({ limit: '512kb' }));
   app.get('/api/release-policy', (_req, res) => res.set('Cache-Control','no-store').json(RELEASE_POLICY));
+  // Requirements preview only. Never infer trading authority from a saved risk profile.
+  app.get('/api/sniper/automation-plan', (_req, res) => res.set('Cache-Control','no-store').json({
+    ...SNIPER_AUTOMATION_DRAFT,
+    executionAuthorized: false,
+    notice: 'Requirements preview only. No live adapter is installed by this endpoint; release, account authorization, STOP and independent risk checks are unchanged.',
+  }));
   const mutations = new Set(['/api/deriv/order','/api/deriv/fill','/api/deriv/confirm','/api/deriv/close',
     '/api/deriv/pat/confirm','/api/deriv/pat/close','/api/risk/fill']);
   app.use((req,res,next) => {
@@ -326,6 +347,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     res.json({
       ok: true,
       build: BOOT_ID,
+      runtime: 'local',
       release_policy: RELEASE_POLICY,
       engines: { claude: Boolean(config.apiKey), chatgpt: Boolean(config.openaiKey), perplexity: Boolean(config.perplexityKey) },
       default_model: config.model,
@@ -352,13 +374,15 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       /* Five-minute technical-analysis cache (cost guard) unless force. A cached
          technical reading may carry an ASTER publication block; it is never
          relabelled as validated or made active merely because it is cached. */
-      const active = store.getActive(user, symbol);
-      if (!technicalOnly && active && active.payload?.aster?.publishable === true && !force) {
+      // Supplied account/source candles are never answered from a symbol-only public cache.
+      const cacheAllowed = body.candleSets == null && !technicalOnly;
+      const active = cacheAllowed ? store.getActive(user, symbol) : null;
+      if (!technicalOnly && active && active.payload?.aster?.publishable === true && reusablePublicAnalysis(active.payload) && !force) {
         return res.json(Object.assign({}, active.payload, { meta: Object.assign({}, active.meta, { cached: true }) }));
       }
-      const analysisCacheKey = user + ':' + symbol;
+      const analysisCacheKey = user + ':' + symbol + ':' + withNews;
       const cachedAnalysis = analysisCache.get(analysisCacheKey);
-      if (!technicalOnly && !force && cachedAnalysis && Date.now() - cachedAnalysis.at < 5 * 60 * 1000) {
+      if (cacheAllowed && !force && cachedAnalysis && Date.now() - cachedAnalysis.at < 5 * 60 * 1000 && reusablePublicAnalysis(cachedAnalysis.payload)) {
         return res.json(Object.assign({}, cachedAnalysis.payload, {
           meta: Object.assign({}, cachedAnalysis.payload.meta, { cached: true })
         }));
@@ -560,7 +584,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
           active: aster.publishable, created_at: new Date().toISOString(),
           model: payload.model, meta: fullMeta, payload
         });
-        analysisCache.set(analysisCacheKey, { at: Date.now(), payload: Object.assign({}, payload, { meta: fullMeta }) });
+        if (cacheAllowed) analysisCache.set(analysisCacheKey, { at: Date.now(), payload: Object.assign({}, payload, { meta: fullMeta }) });
       }
 
       res.json(Object.assign({}, payload, { meta: fullMeta }));
@@ -961,6 +985,14 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
      RE-ENABLING requires the AURUM_DIAG_KEY when one is configured. */
   app.get('/api/ctl/killswitch', connectRL, (_req, res) => {
     res.json({ ok: true, enabled: isTradingKilled() });
+  });
+  app.post('/api/ctl/killswitch/review-release', connectRL, (req, res) => {
+    res.set('Cache-Control','no-store').json(reviewStopRecovery(userOf(req)));
+  });
+  app.post('/api/ctl/killswitch/release', connectRL, (req, res) => {
+    const result = releaseStopRecovery({operator:userOf(req),reviewId:req.body?.reviewId,
+      confirmed:req.body?.confirmed,diagKey:req.headers['x-aurum-diag'] || req.body?.diag});
+    res.set('Cache-Control','no-store').status(result.ok ? 200 : 409).json(result);
   });
   app.post('/api/ctl/killswitch', connectRL, (req, res) => {
     const on = req.body?.on === true || req.body?.on === 'true' || req.body?.on === 1;

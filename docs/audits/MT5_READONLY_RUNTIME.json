@@ -1,0 +1,99 @@
+{
+  "scope": "Arena Linux sandbox only; not owner Windows terminal",
+  "platform": "linux",
+  "time_source_note": "environment clock is not broker freshness evidence",
+  "mt5_python_package_present": false,
+  "ports": {
+    "4100": "LISTENING",
+    "8787": "UNREACHABLE",
+    "8788": "UNREACHABLE"
+  },
+  "environment": {
+    "TRADE_ALLOWED": "UNSET",
+    "trade_allowed": "UNSET",
+    "AURUM_TRADE_ALLOWED": "UNSET",
+    "AURUM_MT5_TRADE_ALLOWED": "UNSET",
+    "AURUM_MT5_AUTH_TEST_MODE": "UNSET",
+    "AURUM_KILL_SWITCH": "UNSET"
+  },
+  "configuration": {
+    "bridge/release_policy.json": {
+      "mode": "ANALYSIS_ONLY",
+      "executionAvailable": false,
+      "automaticEntries": false,
+      "automaticClosures": false,
+      "realExecution": false
+    },
+    "server/lib/release_policy.json": {
+      "mode": "ANALYSIS_ONLY",
+      "executionAvailable": false,
+      "automaticEntries": false,
+      "automaticClosures": false,
+      "realExecution": false
+    },
+    ".env": {
+      "exists": false
+    },
+    "bridge/.env": {
+      "exists": false
+    },
+    "bridge/terminal_path.txt": {
+      "exists": false
+    }
+  },
+  "runtime_files": {
+    "bridge/emergency_stop.json": {
+      "exists": false
+    },
+    "server/data/emergency-stop.json": {
+      "exists": false
+    },
+    "bridge/supervisor_audit.jsonl": {
+      "exists": false
+    },
+    "bridge/sniper_execution_journal.jsonl": {
+      "exists": false
+    },
+    "bridge/order_management_journal.jsonl": {
+      "exists": false
+    }
+  },
+  "process_counts": {
+    "bridge": 0,
+    "mt5_terminal": 0
+  },
+  "log_evidence": {},
+  "/api/health": {
+    "status": 200,
+    "ok": true,
+    "release_policy": {
+      "mode": "ANALYSIS_ONLY",
+      "executionAvailable": false,
+      "code": "RELEASE_EXECUTION_UNAVAILABLE"
+    }
+  },
+  "/api/ctl/killswitch": {
+    "status": 401,
+    "state": "UNVERIFIED; authorization was not bypassed"
+  },
+  "/build.json": {
+    "status": 200,
+    "id": "b1db18d25d403",
+    "version": "1.0.0",
+    "git": "dfe19fb21613"
+  },
+  "api_processes": [
+    {
+      "pid": 1027179,
+      "role": "existing Node API preview; not MT5 bridge",
+      "permission_environment": {
+        "TRADE_ALLOWED": "UNSET",
+        "trade_allowed": "UNSET",
+        "AURUM_TRADE_ALLOWED": "UNSET",
+        "AURUM_MT5_TRADE_ALLOWED": "UNSET",
+        "AURUM_MT5_AUTH_TEST_MODE": "UNSET",
+        "AURUM_KILL_SWITCH": "UNSET"
+      }
+    }
+  ]
+}

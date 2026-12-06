@@ -1,0 +1,84 @@
+{
+  "scope": "Offline Chromium, synthetic device settings and unavailable providers. Not Windows, broker or execution acceptance.",
+  "checks": [
+    {
+      "name": "desktop",
+      "reload": 0,
+      "build": "b0f9f60c9484d",
+      "centres": 1,
+      "visible": true,
+      "executionLocked": true,
+      "stop": true,
+      "preserved": "SYNTHETIC preserved preference",
+      "noOverflow": true,
+      "d1": true,
+      "h4FailureExplicit": true
+    },
+    {
+      "name": "desktop",
+      "reload": 1,
+      "build": "b0f9f60c9484d",
+      "centres": 1,
+      "visible": true,
+      "executionLocked": true,
+      "stop": true,
+      "preserved": "SYNTHETIC preserved preference",
+      "noOverflow": true,
+      "d1": true,
+      "h4FailureExplicit": true
+    },
+    {
+      "name": "desktop",
+      "reload": 2,
+      "build": "b0f9f60c9484d",
+      "centres": 1,
+      "visible": true,
+      "executionLocked": true,
+      "stop": true,
+      "preserved": "SYNTHETIC preserved preference",
+      "noOverflow": true,
+      "d1": true,
+      "h4FailureExplicit": true
+    },
+    {
+      "name": "mobile",
+      "reload": 0,
+      "build": "b0f9f60c9484d",
+      "centres": 1,
+      "visible": true,
+      "executionLocked": true,
+      "stop": true,
+      "preserved": "SYNTHETIC preserved preference",
+      "noOverflow": true,
+      "d1": true,
+      "h4FailureExplicit": true
+    },
+    {
+      "name": "mobile",
+      "reload": 1,
+      "build": "b0f9f60c9484d",
+      "centres": 1,
+      "visible": true,
+      "executionLocked": true,
+      "stop": true,
+      "preserved": "SYNTHETIC preserved preference",
+      "noOverflow": true,
+      "d1": true,
+      "h4FailureExplicit": true
+    },
+    {
+      "name": "mobile",
+      "reload": 2,
+      "build": "b0f9f60c9484d",
+      "centres": 1,
+      "visible": true,
+      "executionLocked": true,
+      "stop": true,
+      "preserved": "SYNTHETIC preserved preference",
+      "noOverflow": true,
+      "d1": true,
+      "h4FailureExplicit": true
+    }
+  ],
+  "errors": []
+}

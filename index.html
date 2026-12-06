@@ -401,6 +401,7 @@ table.tbl{width:100%; border-collapse:collapse; font-size:13.5px}
   .ms-controls label.field{min-width:0; flex:1 1 100%}
   .ms-summary{font-size:15.5px}
 }
+[data-readonly-execution][hidden]{display:none!important}
 </style>
 <style>
 /* ============ View-specific ============ */
@@ -897,6 +898,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
   .sidebar{box-shadow:12px 0 36px rgba(0,0,0,.22)}
 }
 </style>
+  <link rel="stylesheet" href="/src/snipercommand.css">
 </head>
 <body>
 <noscript><div role="alert" style="padding:14px 16px;text-align:center;font-size:14px;line-height:1.5;background:var(--surface-2);color:var(--text);border-bottom:1px solid var(--border)">This app needs JavaScript. Enable JavaScript in your browser settings, then reload this page.</div></noscript>
@@ -953,6 +955,13 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
         <div class="hint">Page build: <code id="mt5AuthBuild">checking…</code> · <a href="/build.json" target="_blank" rel="noopener">served build details</a></div>
         <button class="btn ghost sm" type="button" id="mt5AuthHealth">Check local connection (no login)</button>
         <div class="hint" id="mt5AuthHealthResult" role="status">Health checks do not authenticate an account or authorize orders.</div>
+        <section id="mt5IdentityInspector" class="card" aria-label="Read-only bridge identity inspection" style="padding:12px;margin:10px 0">
+          <b>Account/server mismatch?</b>
+          <div class="hint">Inspect the bridge’s masked binding before another login. This does not authenticate MT5, release a binding or authorize execution.</div>
+          <label class="field"><span>Local bridge token (only if not supplied by this installation)</span><input class="input" id="mt5AuthBridgeToken" type="password" autocomplete="off" placeholder="from local bridge_token.txt — not your MT5 password"></label>
+          <button class="btn ghost sm" type="button" data-identity="inspect">Inspect bound identity (no MT5 login)</button>
+          <pre class="hint" data-identity="result" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit">No identity inspected. REAL read-only authentication is supported when the exact account, server and selected mode match. Browser disconnect does not release the bridge binding.</pre>
+        </section>
         <label class="field"><span>Account mode</span><select class="input" id="exnessAccountMode" data-mt5-account-mode required><option value="">Select REAL or DEMO</option><option value="real">REAL</option><option value="demo">DEMO</option></select></label>
         <label class="field"><span>Exness MT5 account login</span>
           <input class="input" id="exnessLogin" name="mt5-username" autocomplete="section-exness username" type="text" inputmode="numeric" pattern="[0-9]{1,20}" required placeholder="account number">
@@ -994,7 +1003,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
 <div class="app" id="appShell">
   <div class="scrim" id="scrim"></div>
   <div class="mob-order-bar" aria-hidden="true">
-    <button class="btn primary" id="mobOrderBtn" type="button">⚡ New order</button>
+    <button class="btn primary" id="mobOrderBtn" data-readonly-execution hidden inert disabled type="button">⚡ New order</button>
     <button class="btn" id="mobPortfolioBtn" type="button">Portfolio</button>
   </div>
   <aside class="sidebar" id="sidebar">
@@ -1126,7 +1135,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
       <button class="icon-btn hidden" id="installBtn" title="Install Shelricktech app" aria-label="Install Shelricktech as an app">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg>
       </button>
-      <button class="btn primary sm" data-goto="trade">New order</button>
+      <button class="btn primary sm" data-goto="trade" data-readonly-execution hidden inert disabled>New order</button>
     </header>
     <div class="system-status tiny faint" id="sharedSystemStatus" role="status">Build UNKNOWN · Market UNKNOWN · Broker UNKNOWN · Execution UNAVAILABLE</div>
 
@@ -1218,7 +1227,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           </aside>
         </section>
 
-        <section id="dashboardSniperLoopPanel" class="card command-section" aria-label="Sniper execution session">
+        <section id="dashboardSniperLoopPanel" data-readonly-execution hidden inert class="card command-section" aria-label="Sniper execution session">
           <div class="card-head wrap"><h2>Sniper execution session</h2><span class="badge gray" data-loop="state">UNAVAILABLE</span><button class="btn ghost sm" data-goto="automation">Sniper controls</button></div>
           <p class="tiny" data-loop="reason" role="status">No verified backend loop status.</p>
           <div class="tiny" data-loop="trade">No acknowledged loop-owned position</div><div class="mono tiny" data-loop="profit">No active target</div>
@@ -2112,7 +2121,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
       <section class="view" id="view-portfolio">
         <div class="view-head">
           <div><h1>Portfolio</h1><p class="sub">Balance, open risk and trade history — all in one place.</p></div>
-          <button class="btn primary" data-goto="trade">New order</button>
+          <button class="btn primary" data-goto="trade" data-readonly-execution hidden inert disabled>New order</button>
         </div>
         <div id="pfAccounts" data-pat-accounts style="margin-bottom:14px"></div>
         <div class="hint section-gap">Portfolio totals are summarized on the Market Command Centre so account metrics have one authoritative location. This page is for detailed positions, broker snapshots and closed-trade history.</div>
@@ -2168,36 +2177,50 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
       <section class="view" id="view-automation">
         <div class="view-head">
           <div>
-            <h1>Sniper Entry &amp; Broker Execution Hub</h1>
-            <p class="sub">Read-only candidate analysis, Exness MT5 connection diagnostics and execution history. Manual/automated entries and position closures are unavailable in this release.</p>
+            <h1>Sniper Analysis &amp; Broker Diagnostics</h1>
+            <p class="sub">REAL and DEMO accounts are read-only in this release. Market analysis and verified account diagnostics never authorize execution.</p>
           </div>
           <div class="row wrap" style="gap:8px">
-            <span class="badge gray" id="sniperAuthBadge">SNIPER EXECUTION OFF</span>
+            <span class="badge gray" id="sniperAuthBadge" hidden>SNIPER DISARMED</span>
             <button class="btn-stop-all" type="button" id="sniperStopAllBtn">EMERGENCY STOP ALL</button>
           </div>
         </div>
+
+        <section class="card" id="sniperReadOnlyAnalysis" aria-label="Read-only Sniper market analysis" style="margin-bottom:16px;border-color:var(--brand);scroll-margin-top:88px">
+          <div class="card-head wrap"><div><h3>Read a market · analysis only</h3><div class="sub">Works on the web and locally without a broker account. REAL and DEMO execution, automatic entries and position changes are unavailable.</div></div><span class="badge gray" data-analysis="state">READY</span></div>
+          <div class="row wrap" style="gap:10px"><label class="tiny">Market <select class="input" id="sniperAnalysisSymbol" aria-label="Market for read-only Sniper analysis"></select></label><button class="btn primary" type="button" data-analysis="run">Analyze selected market (read-only)</button></div>
+          <p class="hint" data-analysis="status" role="status" aria-live="polite">Choose a market to read verified candles. Broker authorization and emergency STOP are independent of analysis.</p>
+          <div class="tiny" data-analysis="result" aria-live="polite" style="overflow-wrap:anywhere"></div>
+        </section>
 
         <!-- Automated Sniper Execution & Dynamic Profit Target Control Deck -->
         <div class="card" id="sniperExecDeck" style="margin-bottom:16px;border-color:var(--brand)">
           <div class="card-head wrap">
             <div>
-              <h3>Sniper Analysis &amp; Broker Diagnostics</h3>
-              <div class="sub">Analysis-only release. Entries, pending-order changes and automatic position closures are unavailable pending independent authorization and verification. Broker diagnostics, candidate analysis, positions and history are read-only. A release restriction is not an emergency stop.</div>
+              <h3>Broker diagnostics · read-only</h3>
+              <div class="sub">Connectivity, release policy and emergency STOP are independent checks. Review the named blockers below. Diagnostics never authorize an order or change terminal settings.</div>
             </div>
-            <div class="row wrap" style="gap:12px">
-              <span class="tiny muted">Execution unavailable</span>
+            <div class="row wrap" style="gap:12px" data-readonly-execution hidden inert>
+              <span class="tiny muted">DEMO entry authorization</span>
               <label class="switch" title="Explicitly authorize automated Sniper order execution on the currently connected broker account"><input type="checkbox" id="sniperExecToggle" disabled title="Verify a fresh local DEMO account, permissions and protected risk configuration"><i></i></label>
             </div>
           </div>
 
+          <section class="card" id="sniperReadOnlyDiagnostics" aria-label="Read-only broker and runtime diagnostics"><b>Release, runtime and account evidence</b><pre data-readonly-diagnostics role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere">UNKNOWN — waiting for verified evidence. REAL and DEMO accounts are read-only in this release.</pre></section>
           <div class="supervisor-banner" id="sniperLiveVerdict" style="margin-bottom:14px">
-            <div class="row between wrap"><b>AI Trade Supervisor · Sniper Gate</b><span class="badge gray" id="sniperSupBadge">STANDBY</span></div>
-            <div class="tiny muted" id="sniperSupDetail" style="margin-top:4px">Sniper execution is disarmed. Connect and refresh local MT5 DEMO evidence. Each backend-approved entry requires separate explicit confirmation; REAL remains read-only.</div>
-            <div class="row wrap" style="gap:8px;margin-top:8px"><button class="btn sm ghost" id="sniperDemoReview" type="button">Analyze selected market (read-only)</button><button class="btn sm primary" id="sniperDemoExecute" type="button" disabled>Execution unavailable</button><button class="btn sm ghost" id="sniperDemoHistory" type="button">Execution history</button><button class="btn sm ghost" id="sniperDemoAcknowledgeRestart" type="button" hidden>Acknowledge owner restart</button><span class="tiny" id="sniperDemoSymbol"></span></div>
-            <div class="tiny" id="sniperRuntimeStatus" role="status" aria-live="polite" style="margin-top:8px">Waiting for a live broker snapshot. Arming does not guarantee a trade or profit.</div>
+            <div id="supervisorGatePanel">
+              <div class="row between wrap"><b>AI Trade Supervisor · Read-only diagnostics</b><span class="badge wait" data-supervisor="state">READ-ONLY</span><span class="tiny" data-supervisor="connection">Exness MT5: DISCONNECTED</span></div>
+              <p class="tiny" data-supervisor="reason" role="status">VERIFICATION_REQUIRED · Run verification to inspect independent blockers.</p>
+              <div class="row wrap" style="gap:8px"><button class="btn ghost sm" type="button" data-supervisor="verify">Refresh read-only diagnostics</button><button class="btn ghost sm" type="button" data-supervisor="review" data-readonly-execution hidden inert disabled>Validate DEMO plan &amp; sign off (no fill)</button><button class="btn ghost sm" type="button" data-supervisor="release" data-readonly-execution hidden inert disabled>Release Stop</button></div>
+              <p class="tiny" data-supervisor="result" role="status">No verification submitted. Passing order_check does not enable this execution release.</p>
+              <details><summary class="tiny">Independent authorization checklist</summary><ul class="tiny" data-supervisor="checks"></ul></details>
+            </div>
+            <span id="sniperSupBadge" hidden></span><span id="sniperSupDetail" hidden></span>
+            <div class="row wrap" style="gap:8px;margin-top:8px"><button class="btn sm ghost" id="sniperDemoReview" type="button">Analyze selected market (read-only)</button><button class="btn sm primary" id="sniperDemoExecute" data-readonly-execution hidden inert type="button" disabled>Execute approved DEMO entry</button><button class="btn sm ghost" id="sniperDemoHistory" type="button">Execution history</button><button class="btn sm ghost" id="sniperDemoAcknowledgeRestart" type="button" hidden>Acknowledge owner restart</button><span class="tiny" id="sniperDemoSymbol"></span></div>
+            <div class="tiny" id="sniperRuntimeStatus" role="status" aria-live="polite" style="margin-top:8px">Waiting for a verified read-only account snapshot. REAL and DEMO execution is unavailable.</div>
           </div>
 
-          <section id="sniperLoopPanel" class="card" aria-label="Continuous Sniper execution session" style="background:var(--surface-2);margin-bottom:14px">
+          <section id="sniperLoopPanel" data-readonly-execution hidden inert class="card" aria-label="Continuous Sniper execution session" style="background:var(--surface-2);margin-bottom:14px">
             <div class="row between wrap" style="gap:8px"><b>Continuous execution session</b><span class="badge gray" data-loop="state">UNAVAILABLE</span></div>
             <p class="tiny" data-loop="reason" role="status">No verified backend loop status. Analysis monitoring is not an execution loop.</p>
             <div class="tiny" data-loop="trade">No acknowledged loop-owned position</div>
@@ -2210,10 +2233,10 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
             <div class="hint">OFF blocks further coordinator entries and target-close requests; it does not undo an order already sent, close an existing position, or remove broker-side SL/TP. Unknown outcomes require reconciliation before restart.</div>
           </section>
 
-          <details style="margin-bottom:14px"><summary class="tiny">Backend request / intent details (DEMO)</summary><pre id="sniperDemoEvidence" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;font-size:12px">No backend request submitted.</pre></details>
-          <div class="hint" style="margin-bottom:14px">Saved rules below control legacy analysis scope/sizing. DEMO execution independently uses the protected backend risk limits and mandatory trusted news checks; browser rule changes cannot relax them.</div>
+          <details data-readonly-execution hidden inert style="margin-bottom:14px"><summary class="tiny">Backend request / intent details (DEMO)</summary><pre id="sniperDemoEvidence" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;font-size:12px">No backend request submitted.</pre></details>
+          <div class="hint" style="margin-bottom:14px">Only market-monitoring preferences are available below. Stored execution, sizing and trading-limit settings are preserved but inactive; they do not apply to analysis.</div>
           <!-- Dynamic Monetary Net-Profit Target Auto-Closure (Section 6) -->
-          <div class="card" id="sniperProfitTargetCard" style="background:var(--surface-2);margin-bottom:14px">
+          <div class="card" id="sniperProfitTargetCard" data-readonly-execution hidden inert style="background:var(--surface-2);margin-bottom:14px">
             <div class="row between wrap" style="gap:10px;margin-bottom:10px">
               <div>
                 <b>Dynamic Monetary Net-Profit Target Auto-Close</b>
@@ -2261,6 +2284,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           </div>
           <div class="grid c4" style="gap:12px">
             <label class="field" style="margin:0"><span>Min confluence (50–95)</span><input class="input mono sm" id="sniperMinScore" type="number" min="50" max="95" step="1" value="75"></label>
+            <fieldset data-readonly-execution hidden inert disabled>
             <label class="field" style="margin:0"><span>Position sizing mode</span>
               <select class="input sm" id="sniperSizingMode">
                 <option value="fixed_usd" selected>Fixed USD notional (MT5) / stake (Deriv)</option>
@@ -2286,9 +2310,10 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
               </select>
             </label>
             <label class="field" style="margin:0"><span>Entry cooldown (sec)</span><input class="input mono sm" id="sniperCooldownSec" type="number" min="10" max="3600" step="5" value="60"></label>
+            </fieldset>
           </div>
-          <label class="row tiny hidden" style="gap:7px;margin-top:10px"><input type="checkbox" data-demo-loss-override> Legacy DEMO cap override (cannot bypass protected 1% limit). Other Sniper limits still apply.</label>
-          <div class="notice warn tiny" id="sniperSizingHelp" role="status" aria-live="polite" style="margin-top:12px">MT5 sizes trades in lots. USD notional exposure, required margin, maximum loss and the net-profit target are different amounts. Broker minimums and margin checks cannot be bypassed.</div>
+          <label class="row tiny hidden" data-readonly-execution hidden inert style="gap:7px;margin-top:10px"><input type="checkbox" disabled data-demo-loss-override> Legacy DEMO cap override (cannot bypass protected 1% limit). Other Sniper limits still apply.</label>
+          <div class="notice warn tiny" id="sniperSizingHelp" data-readonly-execution hidden inert role="status" aria-live="polite" style="margin-top:12px">MT5 sizes trades in lots. USD notional exposure, required margin, maximum loss and the net-profit target are different amounts. Broker minimums and margin checks cannot be bypassed.</div>
           <div class="row between wrap" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-soft);gap:10px">
             <label class="row tiny" style="gap:7px;cursor:pointer">
               <input type="checkbox" id="sniperNewsPauseChk" checked>
@@ -2300,7 +2325,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
 
         <div class="notice warn" style="margin-bottom:16px">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
-          <div><b>Exness REAL &amp; DEMO and Deriv REAL &amp; DEMO execution on the local app (<span class="mono">http://127.0.0.1:8788/app</span>).</b> Both 1-click manual orders and explicitly authorized Sniper automation re-fetch a fresh broker quote, verify exact account mode, re-validate signal direction/expiry, check spread &amp; free margin, and enforce single-send idempotency before every order or profit-target close. Cloudflare staging remains read-only.</div>
+          <div><b>REAL and DEMO accounts are read-only in this release.</b> A connected local MT5 terminal, successful validation or operator sign-off does not enable missing order-management capabilities. Existing positions and broker-side SL/TP remain managed by MT5; hosted staging is read-only.</div>
         </div>
 
         <div class="grid c3" id="connGrid">
@@ -2310,7 +2335,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
               <div><h3>Deriv</h3><div class="sub">Live account &middot; PAT &middot; server-held session</div></div>
             </div>
             <div class="status-line" id="derivStatus"><span class="dot off"></span> Not connected</div>
-            <label class="field" style="margin:0"><span>Deriv PAT (Trade scope)</span><input class="input" type="password" id="derivToken" placeholder="your PAT — kept on our server only"></label>
+            <label class="field" style="margin:0"><span>Deriv PAT (read-only access in this release)</span><input class="input" type="password" id="derivToken" placeholder="your PAT — kept on our server only"></label>
             <label class="field" style="margin:0"><span>Deriv-App-ID <span class="faint">(copy EXACTLY — may contain letters)</span></span><input class="input" id="derivApp" placeholder="paste exactly from your Deriv application"></label>
             <button class="btn primary conn-btn" data-conn="deriv">Connect Deriv</button>
           </div>

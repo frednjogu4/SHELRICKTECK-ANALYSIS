@@ -14,13 +14,14 @@ import { DERIV_CODE_MAP, INSTRUMENTS } from '../server/lib/symbols.js';
 export const DERIV_PUBLIC_URL = 'wss://api.derivws.com/trading/v1/options/ws/public';
 
 let historyReqId = 1000;
+const historyError=(code,message)=>Object.assign(new Error(message),{code});
 /** Read-only public candle history for standalone/file:// builds that have no Shelricktech API server. */
 export function fetchPublicCandles(symbol, granularity = 60, count = 120, { timeoutMs = 12000, WebSocketImpl = globalThis.WebSocket } = {}) {
   const code = DERIV_CODE_MAP[symbol];
-  if (!code) return Promise.reject(new Error('No verified Deriv candle mapping for ' + symbol));
-  if (typeof WebSocketImpl !== 'function') return Promise.reject(new Error('WebSocket is unavailable for live Deriv candle history.'));
+  if (!code) return Promise.reject(historyError('CANDLE_SYMBOL_UNRESOLVED','No verified Deriv candle mapping for ' + symbol));
+  if (typeof WebSocketImpl !== 'function') return Promise.reject(historyError('CANDLE_TRANSPORT_UNAVAILABLE','WebSocket is unavailable for live Deriv candle history.'));
   const g = Number(granularity), n = Number(count);
-  if (!Number.isInteger(g) || g < 60 || !Number.isInteger(n) || n < 50 || n > 500) return Promise.reject(new Error('Invalid Deriv candle request.'));
+  if (!Number.isInteger(g) || g < 60 || !Number.isInteger(n) || n < 50 || n > 500) return Promise.reject(historyError('CANDLE_TIMEFRAME_UNSUPPORTED','Invalid Deriv candle request.'));
   return new Promise((resolve, reject) => {
     let ws, timer, settled = false;
     const reqId = ++historyReqId;
@@ -32,11 +33,11 @@ export function fetchPublicCandles(symbol, granularity = 60, count = 120, { time
       fn(value);
     };
     try { ws = new WebSocketImpl(DERIV_PUBLIC_URL); }
-    catch (e) { reject(new Error('Could not connect to Deriv public candle feed.')); return; }
-    timer = setTimeout(() => done(reject, new Error('Timed out waiting for Deriv public candles.')), timeoutMs);
+    catch (e) { reject(historyError('CANDLE_TRANSPORT_UNAVAILABLE','Could not connect to Deriv public candle feed.')); return; }
+    timer = setTimeout(() => done(reject, historyError('CANDLE_REQUEST_TIMEOUT','Timed out waiting for Deriv public candles.')), timeoutMs);
     ws.onopen = () => {
       try { ws.send(JSON.stringify({ ticks_history: code, count: n, end: 'latest', style: 'candles', granularity: g, req_id: reqId })); }
-      catch (_e) { done(reject, new Error('Could not request Deriv public candles.')); }
+      catch (_e) { done(reject, historyError('CANDLE_TRANSPORT_UNAVAILABLE','Could not request Deriv public candles.')); }
     };
     ws.onmessage = (event) => {
       let msg;
@@ -44,16 +45,16 @@ export function fetchPublicCandles(symbol, granularity = 60, count = 120, { time
       if (msg.req_id != null && Number(msg.req_id) !== reqId) return;
       if (msg.error) {
         const codeSuffix = msg.error.code ? ' [' + String(msg.error.code).slice(0,40) + ']' : '';
-        done(reject, new Error(String(msg.error.message || 'Deriv candle request failed').slice(0,160) + codeSuffix));
+        done(reject, historyError('CANDLE_PROVIDER_UNAVAILABLE',String(msg.error.message || 'Deriv candle request failed').slice(0,160) + codeSuffix));
         return;
       }
       const rows = msg.candles || msg.history && msg.history.candles;
       if (!Array.isArray(rows)) return;
       try { done(resolve, validatePublicCandles(rows)); }
-      catch (error) { done(reject, error); }
+      catch (error) { done(reject, historyError('CANDLE_HISTORY_INVALID',error.message)); }
     };
-    ws.onerror = () => done(reject, new Error('Deriv public candle connection failed.'));
-    ws.onclose = () => { if (!settled) done(reject, new Error('Deriv public candle connection closed before history arrived.')); };
+    ws.onerror = () => done(reject, historyError('CANDLE_TRANSPORT_UNAVAILABLE','Deriv public candle connection failed.'));
+    ws.onclose = () => { if (!settled) done(reject, historyError('CANDLE_TRANSPORT_UNAVAILABLE','Deriv public candle connection closed before history arrived.')); };
   });
 }
 

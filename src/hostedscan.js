@@ -207,6 +207,20 @@ function unconfirmedReading(reading) {
   };
 }
 
+/** Read-only PC fallback presentation. Daily context is not a minute-candle signal.
+ * Never relabel an old API answer as live merely because this HTTP request succeeded.
+ */
+export function currentFallbackReading(reading, nowMs = Date.now()) {
+  if (!reading || reading.model === 'technical-daily') return reading;
+  // Preserve a server's resumed-session hold before the caller adds fallback labels.
+  if (reading.error) return withheldReading(reading) || reading;
+  const age = candleAgeSec(reading, nowMs);
+  const seconds = candleSeconds(reading);
+  if (age == null || age > LIVE_MAX_AGE_SEC || seconds > nowMs / 1000 + 300)
+    return staleReading(reading.symbol, age, reading.computed, reading.latest_candle_time);
+  return withheldReading(reading) || reading;
+}
+
 /**
  * What is shown in place of a reading that is marked candle_current:false (closedcandles.js), or null when the
  * reading is shown as it is. The mark alone does not say why a reading is not current:

@@ -12,7 +12,7 @@ export function formatMt5ConnectionError(error, {hostname='', protocol=''}={}) {
     help='Select the mode of the account actually logged into MT5. For protected Sniper use DEMO. REAL accounts remain read-only; a mode selection cannot convert an account.';
   } else if(code==='IDENTITY_BOUND'||code==='SERVER_MISMATCH'||code==='BROKER_MISMATCH') {
     category='identity';title='MT5 identity verification rejected';
-    help='Check the exact account/server in Exness Personal Area and the selected MT5 installation. Inspect positions before explicitly restarting a bridge bound to a different identity.';
+    help='Use Inspect bound identity (no MT5 login) on this sign-in page. Compare the masked account and exact server locally with Exness Personal Area and the selected MT5 installation. If they match, select REAL or DEMO explicitly and Connect yourself. A different binding is not cleared by browser disconnect: inspect existing positions and account state before any owner-managed bridge restart. No automatic rebind or login retry is performed.';
   } else if(code==='AUTHORIZATION_FAILED') {
     category='authentication';title='MT5 rejected account authentication';
     help='Check the selected REAL/DEMO mode, exact Exness server and password locally. Confirm the terminal is online. Do not share passwords or bridge tokens.';

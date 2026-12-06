@@ -5,6 +5,7 @@ import { RELEASE_POLICY } from '../server/lib/releasepolicy.js';
 export { RELEASE_POLICY };
 export const MUTATING_BRIDGE_COMMANDS = new Set([
   'order', 'close', 'place_pending', 'cancel_pending', 'preview_order',
+  'management_preview', 'management_submit',
   'sniper_arm', 'sniper_execute', 'sniper_preview', 'sniper_target', 'sniper_monitor'
 ]);
 export function assertExecutionAvailable() {
@@ -14,6 +15,9 @@ export function assertExecutionAvailable() {
 }
 
 export const EXECUTION_CONTROLS = [
+  '[data-readonly-execution]', '[data-readonly-execution] *',
+  '#mobOrderBtn', '[data-goto="trade"]', '[data-supervisor="review"]', '[data-supervisor="release"]',
+  '[data-pos-target]', '[data-profit-preset]', '#netProfitTargetInput', '#sniperTargetTicket', '[data-loop="stop"]',
   '#placeOrderBtn', '#tmConfirm', '#closeAllBtn', '#mt5CloseAllBtn',
   '#sniperExecToggle', '#autoProfitCloseChk', '#sniperDemoExecute',
   '[data-close-mt5-ticket]', '[data-close-app-pos]', '[data-cancel-pending]',
@@ -25,6 +29,10 @@ export function installReadOnlyControls(doc = document) {
   const paint = () => {
     if (RELEASE_POLICY.executionAvailable) return;
     for (const node of doc.querySelectorAll(EXECUTION_CONTROLS)) {
+      if (node.matches('[data-readonly-execution], [data-goto="trade"], #mobOrderBtn, [data-pos-target], [data-close-mt5-ticket], [data-close-app-pos], [data-cancel-pending], .mt5-pos-close')) {
+        if (!node.hidden) node.hidden = true;
+        if (!node.hasAttribute('inert')) node.setAttribute('inert', '');
+      }
       if (!node.disabled) node.disabled = true;
       if (node.title !== RELEASE_POLICY.reason) node.title = RELEASE_POLICY.reason;
       if (node.getAttribute('aria-disabled') !== 'true') node.setAttribute('aria-disabled', 'true');
@@ -36,10 +44,20 @@ export function installReadOnlyControls(doc = document) {
       event.preventDefault(); event.stopImmediatePropagation(); paint();
     }
   };
-  doc.addEventListener('click', block, true);
+  const events = ['click', 'change', 'input', 'submit'];
+  for (const type of events) doc.addEventListener(type, block, true);
   const Observer = doc.defaultView?.MutationObserver;
-  const observer = Observer ? new Observer(paint) : null;
-  observer?.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
+  // Ignore unrelated chart/status visibility and text updates. Re-scanning the
+  // entire workspace on every candle repaint can starve chart fetch/render work.
+  // Still enforce every relevant attribute change and every newly inserted control.
+  const observer = Observer ? new Observer(records => {
+    const relevant = records.some(record => record.type === 'attributes'
+      ? record.target.matches?.(EXECUTION_CONTROLS)
+      : [...record.addedNodes].some(node => node.nodeType === 1 &&
+          (node.matches?.(EXECUTION_CONTROLS) || node.querySelector?.(EXECUTION_CONTROLS))));
+    if (relevant) paint();
+  }) : null;
+  observer?.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'hidden', 'inert'] });
   paint();
-  return () => { observer?.disconnect(); doc.removeEventListener('click', block, true); };
+  return () => { observer?.disconnect(); for (const type of events) doc.removeEventListener(type, block, true); };
 }

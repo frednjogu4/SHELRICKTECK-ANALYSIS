@@ -74,6 +74,8 @@ $packageRootFiles = @(
 )
 $preservedRelPaths = @(
   'bridge/sniper_execution_journal.jsonl',
+  'bridge/supervisor_audit.jsonl',
+  'bridge/order_management_journal.jsonl',
   'bridge/emergency_stop.json',
   'bridge/bridge_token.txt',
   'bridge/terminal_path.txt',

@@ -1,0 +1,42 @@
+{
+  "scope": "Offline Chromium, disconnected terminal. All provider/broker/API/socket traffic blocked. No actual execution, login or STOP release.",
+  "checks": [
+    {
+      "name": "desktop-fresh",
+      "noOverflow": true,
+      "visible": true,
+      "stateReadOnlyNotEmergency": true,
+      "connectionExplicit": true,
+      "reasonNamed": true,
+      "noFalseRecovery": true,
+      "noDisconnectedValidation": true,
+      "redundantBadgesHidden": true,
+      "liveExecutionLocked": true
+    },
+    {
+      "name": "mobile-fresh",
+      "noOverflow": true,
+      "visible": true,
+      "stateReadOnlyNotEmergency": true,
+      "connectionExplicit": true,
+      "reasonNamed": true,
+      "noFalseRecovery": true,
+      "noDisconnectedValidation": true,
+      "redundantBadgesHidden": true,
+      "liveExecutionLocked": true
+    },
+    {
+      "name": "mobile-browser-pause",
+      "noOverflow": true,
+      "visible": true,
+      "stateReadOnlyNotEmergency": true,
+      "connectionExplicit": true,
+      "reasonNamed": true,
+      "noFalseRecovery": true,
+      "noDisconnectedValidation": true,
+      "redundantBadgesHidden": true,
+      "liveExecutionLocked": true
+    }
+  ],
+  "errors": []
+}

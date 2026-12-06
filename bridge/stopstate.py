@@ -18,13 +18,22 @@ def read_stop(path):
 
 
 def persist_stop(path):
+    return _write_stop(path, True)
+
+
+def release_stop(path):
+    """Only call after explicit, fresh owner recovery checks. Never called at boot."""
+    return _write_stop(path, False)
+
+
+def _write_stop(path, latched):
     path = Path(path)
     temporary = None
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent, prefix='.stop-', delete=False) as stream:
             temporary = stream.name
-            json.dump({'schema':'aurum-stop-v1','latched':True}, stream)
+            json.dump({'schema':'aurum-stop-v1','latched':latched}, stream)
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, path)

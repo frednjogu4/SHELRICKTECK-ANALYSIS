@@ -1,0 +1,2014 @@
+{
+  "scope": "Source/config/test inventory and static route/env-reference index; not a claim of line-by-line review of every file. No private env files are read.",
+  "branch": "arena/a3c9e72d-shelrickteck-analysis",
+  "head": "33aebd17cb8ed4df13840f175c5228c2915dee82",
+  "latest_main": "3462d454d3cdaac41e9990007549d48dbc99ba0d",
+  "files": [
+    {
+      "path": "src/annotatedchart.js",
+      "sha256": "69ed19f0e97d975ba1643665647f682aebe1875f97f498a900f2ff9a8a05b4da"
+    },
+    {
+      "path": "src/bestpick.js",
+      "sha256": "bf752450397794a2d56d6a5f3dada3c98505624ab51e76a49bdb6d36224742bb"
+    },
+    {
+      "path": "src/bridge.js",
+      "sha256": "6e3d1ffd8b2e3826af7eae570d6d1835f9574a52acd1cfd4796e5cb3b4c6ffcc"
+    },
+    {
+      "path": "src/buildinfo.js",
+      "sha256": "dc21c8f28742d5283681b39f2cd2f321c359836a61c134e087b41909bf2de854"
+    },
+    {
+      "path": "src/candlevalidation.js",
+      "sha256": "37816daee768d145b9f48086cb496369cc99742d1b3fc57048a3688226a281d2"
+    },
+    {
+      "path": "src/closedcandles.js",
+      "sha256": "877b3a162b23a4ec330cae800a839fae9f83619103f1a099e1dd2e30107238aa"
+    },
+    {
+      "path": "src/cloud.js",
+      "sha256": "c57f595a469995e457be54dcc0fd0514ac44fef3a222886a919cc2a8c8a47011"
+    },
+    {
+      "path": "src/commandcentre.js",
+      "sha256": "9f4b3494c1cf064c586a83c781d64c5bd8849b60600bd44bc76b0844a01cd5cb"
+    },
+    {
+      "path": "src/demosniperui.js",
+      "sha256": "c6498bbce986e4ea997769302f77d0cfdf84a1b1923b9762bbd724ca2d808d5b"
+    },
+    {
+      "path": "src/derivhistory.js",
+      "sha256": "fcc32da6871ef008c35c023feee1a579e64e756368f8c4fac608fd1e45af976f"
+    },
+    {
+      "path": "src/derivproxy.js",
+      "sha256": "4bba4ae2e771e8a9448c54251b28f2b3f35c59c8e439c5a43328291c281a5484"
+    },
+    {
+      "path": "src/derivws.js",
+      "sha256": "c5338785f344dccd2d4402f046acc2058fba9a4af42b10c8246d2d1921db5744"
+    },
+    {
+      "path": "src/executionjournal.js",
+      "sha256": "676e0a5eb897151b65d588f68ab9a62f36821cedbc937b07a137160f52b4b4b2"
+    },
+    {
+      "path": "src/exposurereconcile.js",
+      "sha256": "30fd9d90ae2cb2e92b83df2a659490082549595f5b7bb4990585a6c9174f762f"
+    },
+    {
+      "path": "src/goldchart.js",
+      "sha256": "e7596a7cd1646c7c1384d3c4999f6dd55a83adfe2cadb954abedfd1405449a53"
+    },
+    {
+      "path": "src/hostedscan.js",
+      "sha256": "a491c1014a6416dea8e18294e83f564bcb7055c1d3b382c29abe8d4a3af5d895"
+    },
+    {
+      "path": "src/localfetch.js",
+      "sha256": "f8a78ed6dca72d593a1e9e21d3ba84c4ea77963ac4b3a33ee0cd83f010679f4d"
+    },
+    {
+      "path": "src/main.js",
+      "sha256": "3554619aead310e3be9cfaeeaa30b63e4456bcb4484a224f350ce942ee9d25dd"
+    },
+    {
+      "path": "src/marketdata.js",
+      "sha256": "cefe2603de836acf862ec126f399102f9fa6bfca0283cccd613a7f9de2cc8ba2"
+    },
+    {
+      "path": "src/marketstate.js",
+      "sha256": "068be1ae277ddb2026f104a14551c36cfef95097bf312eb4fbfb171015e01403"
+    },
+    {
+      "path": "src/measured.js",
+      "sha256": "356e8a89925711a58f878de94c84ba7ecc4cf64899c3777ea54969da592b317a"
+    },
+    {
+      "path": "src/mt5Risk.js",
+      "sha256": "3a771907c049c03380b950edb8620f853344d27b0bc21f935f0eb9e1ae237ff2"
+    },
+    {
+      "path": "src/mt5binding.js",
+      "sha256": "fd35cd46bfad1cae8aca7dd0ca33332d0aa95f7341971329763312c079e3a6e2"
+    },
+    {
+      "path": "src/mt5connectionerror.js",
+      "sha256": "609d9df7ec1bff57a0bbb95374031c367b77a11f39da4740e5f3e11561aa533e"
+    },
+    {
+      "path": "src/mt5identity.js",
+      "sha256": "bbf3c253a907d296a53d941903d8fe701a22b1085bf5309abf63f826128610bc"
+    },
+    {
+      "path": "src/mt5permissions.js",
+      "sha256": "d69e0633acd79526d140e62726f56a1720993ef62f9175e6f092815f39a1f7ba"
+    },
+    {
+      "path": "src/mt5sizing.js",
+      "sha256": "be2e8bfca08a97273494125ce9ed157e92e9b667000b30ad35fbdbd57be34ebc"
+    },
+    {
+      "path": "src/newsimpact.js",
+      "sha256": "b436cfb397356d46d7242bdb14da4571f75b5a8c84ce4d7656bacd46462feb44"
+    },
+    {
+      "path": "src/notificationsignals.js",
+      "sha256": "e4a1dd3e1e6b4903642720ea6cad7776d003108cac5046734560913d343c1d48"
+    },
+    {
+      "path": "src/notify.js",
+      "sha256": "990dda5443609d92e14d9a626a0696aa67dd2d0bf66b4ae2fb372a8f61e40a9d"
+    },
+    {
+      "path": "src/patterns.js",
+      "sha256": "fcafc2414764c59cfed95ba7f34856104f35350a79e29ed8531e1718c89dc267"
+    },
+    {
+      "path": "src/prenews.js",
+      "sha256": "7958cc52d43ed9c3b866962ca87f3be97c78cd872deed6fb5c88a67155459186"
+    },
+    {
+      "path": "src/provenance.js",
+      "sha256": "990203d48f69b28c80fba54794689d85868d5a3f8e6a6c178414f5e653aae847"
+    },
+    {
+      "path": "src/releasepolicy.js",
+      "sha256": "82f1dadd8056b89dab58860d3eedf0e849289b9d896e46ef760d1c7b7f3ead54"
+    },
+    {
+      "path": "src/resilience.js",
+      "sha256": "8da003f52d9c79a7c656c3e67692b35638870334739056cc9ca715b31322aeef"
+    },
+    {
+      "path": "src/schedulednews.js",
+      "sha256": "29856fa6aa4807592d407a4a8a4544b691d744d6819c30aaa39402a936cd2cfc"
+    },
+    {
+      "path": "src/shortoutlook.js",
+      "sha256": "e1204f154af22c1ffa6ae261b4bd4560dd07cec912a8b000b4696505d4a79838"
+    },
+    {
+      "path": "src/signallease.js",
+      "sha256": "e8f02fc90918e74be19e24d2049bdb544c57967f692361c4e74de39bdbd7247f"
+    },
+    {
+      "path": "src/signalrun.js",
+      "sha256": "f357cba0f0c56aa08f30c79030371081db74479cf88d50577473501b95887844"
+    },
+    {
+      "path": "src/sizer.js",
+      "sha256": "ac4fa9a26f719228f6b7194328c333593b043719d068db025ee01f25984f46b7"
+    },
+    {
+      "path": "src/smcplaybook.js",
+      "sha256": "121b68dab1281bb9e8246fe9a4bd52dc60ec25875442b84cfa5800a0c2efcdc3"
+    },
+    {
+      "path": "src/sniperengine.js",
+      "sha256": "9933f0ad20c18f128e049382f9b9697139f2dd1fd268843bf000e445ca3e85e1"
+    },
+    {
+      "path": "src/sniperlooppanel.js",
+      "sha256": "eb16e4398f514b858cc4a4a1dd7597cd390163cca2f6fec0ff8346a0deec9348"
+    },
+    {
+      "path": "src/supervisor.js",
+      "sha256": "b562fff959f542d7f5e5e34f2b54e816be0a8e88138c8b001105f778e51ca62d"
+    },
+    {
+      "path": "src/supervisorgate.js",
+      "sha256": "78e8908a27d9ac196203e095e60b21551e0d7daa4a8f180541f0602419ce66f6"
+    },
+    {
+      "path": "src/systemstatus.js",
+      "sha256": "ff4cc75baf37409b829a5df82f07b28b1afc61430fb5d4b4c752f60067d55bd7"
+    },
+    {
+      "path": "src/tradingcommand.js",
+      "sha256": "3c6b024e09dcb286e10b53e03e9fcd4ac325139a3f3569b0445819aa1c82fb53"
+    },
+    {
+      "path": "src/tradingview.js",
+      "sha256": "d1e7b16dcdd81b59c9d21c975445883b593808bd8b3aee1fb3f99f0d1ef7fd60"
+    },
+    {
+      "path": "src/vault.js",
+      "sha256": "e3e32911d1de20a62bafdb385fc0a414a0620edfef348c3c9b7671ff2ac13085"
+    },
+    {
+      "path": "src/watchlist.js",
+      "sha256": "4aebd164295eea7ff9cf2e455e682e84f783ca3bc758266e0e8f92caed72e97f"
+    },
+    {
+      "path": "server/app.js",
+      "sha256": "329767e5744c60cbb1def41aa90d16aa94d0562b0cf571f563aae2610149b23d"
+    },
+    {
+      "path": "server/derivproxy.js",
+      "sha256": "974280ed22cc4217e6aa56e7295c6d2e70870c64decb84c3637e46fd0077bce7"
+    },
+    {
+      "path": "server/lib/aibudget.js",
+      "sha256": "2682ffc69a8889a777f5d6a21504b8bbf836b25753ad4070624d829034c6a410"
+    },
+    {
+      "path": "server/lib/analyzer.js",
+      "sha256": "9fadc0f1f87c22cb6ad3639b813ab727854844125b2b052122fc8d3b70d85f08"
+    },
+    {
+      "path": "server/lib/asterevidence.js",
+      "sha256": "f5ab09c2223b1aa6b5a96a78e1d8f55fa150fba063ee95bc96fc96db898c7343"
+    },
+    {
+      "path": "server/lib/astergate.js",
+      "sha256": "59dd6ca86d3e3bc7fbfff956d31daf96fb2585763148719f350c66d9e84f6274"
+    },
+    {
+      "path": "server/lib/backtest.js",
+      "sha256": "dad75ebdff266e678abc69f4c40f09cec9d59fdc4e9fde90c791444dfb1ee0b6"
+    },
+    {
+      "path": "server/lib/candlevalidation.js",
+      "sha256": "ac1e25c09772ec72f5b0a89261f11d5b9947a3d39ff1c70a23f5dafb093f6d47"
+    },
+    {
+      "path": "server/lib/closedcandles.js",
+      "sha256": "efb8d8da2bb0994be3bffdfa101bffce3bb36550ebdc8943308ba428d0d8bece"
+    },
+    {
+      "path": "server/lib/decision.js",
+      "sha256": "4756878f08927444c80fd1e524e251ac7dc6f5dd8eeb285bbfa918d5b9b02b63"
+    },
+    {
+      "path": "server/lib/derivconn.js",
+      "sha256": "883f5df8fce8ee685f7f5ae703f4fb0ee1b928266d3c04041e2d840d37aeb426"
+    },
+    {
+      "path": "server/lib/derivfeed.js",
+      "sha256": "a5cf6e5079cedfd700cdae9dce5939aa9b5643873e3e77918725f153a35422e7"
+    },
+    {
+      "path": "server/lib/derivpat.js",
+      "sha256": "c0c0c9148f1849526c0faaf3e2d0e386ee0227ff59100a60c516f8b388580bc2"
+    },
+    {
+      "path": "server/lib/entrypolicy.js",
+      "sha256": "6dbf9f92787bbd9d2632f09e6584bf7d3777d06c2a30e81e5043721bb061ed2c"
+    },
+    {
+      "path": "server/lib/forexanalyst.js",
+      "sha256": "bf581516a8dc2fa44e966855d1ec0e7df2bf4db34626b0d69f14e63e22d0a844"
+    },
+    {
+      "path": "server/lib/indicators.ext.js",
+      "sha256": "a5044761564fca9203d7b0526de9db12cdc50309c7f6c2f36a0df695dc768751"
+    },
+    {
+      "path": "server/lib/indicators.js",
+      "sha256": "3983641adddb8b58e50745cb2ad0741192a9fc2e5f7efed7bd3e4e600676c755"
+    },
+    {
+      "path": "server/lib/indices.js",
+      "sha256": "a57a2cb5d7dbac040a7a15d8465502c644a9f7316ab67c7aba5330d667d5da8d"
+    },
+    {
+      "path": "server/lib/killswitch.js",
+      "sha256": "3654cfe98f4cfa59ec39be5b375ed5a5d87a335752a912945c087733783c97c1"
+    },
+    {
+      "path": "server/lib/limits.js",
+      "sha256": "00a4d9bed3860ee02f430b534f58cd20d578937c4623876916dbe4bb7334d34b"
+    },
+    {
+      "path": "server/lib/localdecision.js",
+      "sha256": "7ab0031f3437b271dc78cd9e30a42aa1fb6a26099b4916100ae8073e45f0fee6"
+    },
+    {
+      "path": "server/lib/localsecurity.js",
+      "sha256": "4b8450598261108f4348bb3cccdb88d8410f3a241d7f9594aa01c21473bfa458"
+    },
+    {
+      "path": "server/lib/log.js",
+      "sha256": "0b39f258199d53e755a673b655696168a56bbf084779b8a6783e388edf18b992"
+    },
+    {
+      "path": "server/lib/markethours.js",
+      "sha256": "2ad4c2678dc29c5c0ae61e5509823f355a218778f4700e3502b68fc021144bce"
+    },
+    {
+      "path": "server/lib/news.js",
+      "sha256": "50bf3986eefd7f8503808abceef0545645df9e03bbf1baebca75cbedfc67909d"
+    },
+    {
+      "path": "server/lib/news_policy.json",
+      "sha256": "b7e1153e5f5b450747a8ddd7d8ebf6115684d742a36a2a26e0f6a1f752d662e0"
+    },
+    {
+      "path": "server/lib/patterns.js",
+      "sha256": "2803ed3e666327ff4e7e4378a2d06e49557a4a8423acb3c7da1bf4ea070c15e3"
+    },
+    {
+      "path": "server/lib/pipeline/charts.js",
+      "sha256": "873d2eca4a612cee1a58c60a75f3e934f15226756b257254cc76d8a875b9342d"
+    },
+    {
+      "path": "server/lib/pipeline/index.js",
+      "sha256": "c2eb0535b841bf47070decdc051a26ba5b8b881cbb0827d6c1be212764827e8c"
+    },
+    {
+      "path": "server/lib/pipeline/news.js",
+      "sha256": "2da5ceb2824e93ce1991d5ae92d353e9578fbd4b813aeb7ad238a6e4c1c40e47"
+    },
+    {
+      "path": "server/lib/pipeline/scout.js",
+      "sha256": "1f3e150205a276ceab054039683cf1545b8d7a001e5744b90412a6da49431b40"
+    },
+    {
+      "path": "server/lib/pipeline/strategy.js",
+      "sha256": "b13414e68444a9b41d9aca332b3f63f7e216e9820964035abb18d4b48b475cdb"
+    },
+    {
+      "path": "server/lib/proscalper.js",
+      "sha256": "840aacb27345f91ff403a594d57c488fdbed2cc329bfa228633e23f431af8782"
+    },
+    {
+      "path": "server/lib/release_policy.json",
+      "sha256": "5f82482654de7389f7bee002c383f486a3018466a1f8c12a280d99fe5cc8a089"
+    },
+    {
+      "path": "server/lib/releasepolicy.js",
+      "sha256": "d0560fbb482b68253faf9d4328fbf5a02f7293eca92cf9d59917278666745993"
+    },
+    {
+      "path": "server/lib/riskgate.js",
+      "sha256": "35cfc54043c4741b18a3326be84fe874c58df26c69e5157c3485e42231512610"
+    },
+    {
+      "path": "server/lib/riskintelligence.js",
+      "sha256": "59e97931da9ea6e162ca5fffdb9bea9f7e7dca143b9f1a52c3cc5d91e5947c5a"
+    },
+    {
+      "path": "server/lib/setups.js",
+      "sha256": "032dd14c4ff2e2db314e71f6db7af6f5621284e39348c028a3246cd123339a4d"
+    },
+    {
+      "path": "server/lib/setupsBacktest.js",
+      "sha256": "2a830fa44b8b17b5a341ff4b1e08a93e4692cce70f0a4087b2ad24a425df6263"
+    },
+    {
+      "path": "server/lib/sniperloop.js",
+      "sha256": "5b36f586adbed9c48b32906219891690e9d84a36ad89a658cdac7f20253e41d7"
+    },
+    {
+      "path": "server/lib/sniperloopjournal.js",
+      "sha256": "5ecae9e6a4d6a582bccd1f6995a2b67e7d50a0fa792fe87cc1fe79c5f7398169"
+    },
+    {
+      "path": "server/lib/store.js",
+      "sha256": "32d382337e0f570ce1b71287c25fb10f6612348f8c9fce3a13e4873b9fe0209a"
+    },
+    {
+      "path": "server/lib/strength.js",
+      "sha256": "20e48a815020134697bb3d95c730105a9b172f53eeed668b661b59e3859e4a12"
+    },
+    {
+      "path": "server/lib/symbols.js",
+      "sha256": "db9677652c08bbb5a65d56a42fd433d3f9331678df602aa82b18932feb2b1214"
+    },
+    {
+      "path": "server/lib/tradederiv.js",
+      "sha256": "5bb8f3265fc1f571eb55625d89b85a4a357b7224e4eee56b6a913a39d384c59b"
+    },
+    {
+      "path": "server/lib/trustednews.js",
+      "sha256": "b29c41403986a176c4ec531b116f83b48cd1ab26e20608a1beeefaa8b642e8d2"
+    },
+    {
+      "path": "server/lib/wa.js",
+      "sha256": "98f7688a6527bfafac7792ec4e6b307ee139f61c656f1a18e21d46973c70624d"
+    },
+    {
+      "path": "server/server.js",
+      "sha256": "73767e54a877a9dacf1c83f45216ebb776fe6f613e70e030b271750d3bc9bfad"
+    },
+    {
+      "path": "server/tests/ai-budget.test.mjs",
+      "sha256": "95d1d846b56cbbcac1a7d68c4d5a933f32b85a4f6be1065055802c2198c9410a"
+    },
+    {
+      "path": "server/tests/analyzer.test.mjs",
+      "sha256": "e5367ff6a4a2b09cd4d749def1a16c20fd725a58f8c59152260cbc537c77a402"
+    },
+    {
+      "path": "server/tests/api.test.mjs",
+      "sha256": "f5d3a1b693c5d9831280e09d87709468519e52f496f02e03436b226c81a4ad07"
+    },
+    {
+      "path": "server/tests/asterevidence.test.mjs",
+      "sha256": "5f20c58f04d7087c9afcd8d8a2ec84133e4952afd7ad412e4b11b5aab69d552d"
+    },
+    {
+      "path": "server/tests/astergate.test.mjs",
+      "sha256": "726b5366e66a3cd933a9434fcc5b14289e887f70a83068b4ce34222148343972"
+    },
+    {
+      "path": "server/tests/backtest.test.mjs",
+      "sha256": "21b9a140c95c2ca79b8255c194250f6996d89460b2205cad53001cc38a67bc4d"
+    },
+    {
+      "path": "server/tests/buyspec.test.mjs",
+      "sha256": "740ff0e181505b76b0054e6a357f497042d08f300d64586d67108aacd4f43961"
+    },
+    {
+      "path": "server/tests/calendar-parity.test.mjs",
+      "sha256": "16380a60643874f48148c20de312aafbd2fe6b61729bf41f14a00d7b783a357b"
+    },
+    {
+      "path": "server/tests/candelfeed.test.mjs",
+      "sha256": "e73d08d95f3606e861eff85d6571d98d81ff212183c0f598473bfbbe51ceecc0"
+    },
+    {
+      "path": "server/tests/cloudflare-worker.test.js",
+      "sha256": "8909e76934db2c0f6ca205c67220fcbf5f232ec487409e22de53c21944f180d9"
+    },
+    {
+      "path": "server/tests/confirmsmart.test.mjs",
+      "sha256": "e637274196858bd83e3837f688d227efdf8b2a9091a6fff06db95696f878df7c"
+    },
+    {
+      "path": "server/tests/decision.test.mjs",
+      "sha256": "a9a0da3e33b34564a2b7c3770039cf9a1473cfdd152e07a7c0a4a17ac2fa3821"
+    },
+    {
+      "path": "server/tests/derivcatalog.test.mjs",
+      "sha256": "602b2220804bcbf4af0a3cb69397a7a2ce74c6e79f027c2ec8f01007c01fbe98"
+    },
+    {
+      "path": "server/tests/derivconn.test.mjs",
+      "sha256": "5c771551bcbc0d2236288e20313311ab1e1309a43f8325876b0ed4c380a71771"
+    },
+    {
+      "path": "server/tests/derivpat.test.mjs",
+      "sha256": "1adb18c20af50ec95738759574f0ce8d3956172e43cf038a5deab3f1c464d3ee"
+    },
+    {
+      "path": "server/tests/derivproxy.test.mjs",
+      "sha256": "9bfdc5aad3f34b03038b483c00d786169ce40aa44ff0ae13d8a5304aba4eb43d"
+    },
+    {
+      "path": "server/tests/derivpublicclient.test.mjs",
+      "sha256": "7bb1465ae4e5afd14e99aa7a4aad43783415687cd3a9b19c969d854199aaa2df"
+    },
+    {
+      "path": "server/tests/durations.test.mjs",
+      "sha256": "b757f4edb573b937df3c2d1a3e0ec209f10669fb22f049bbb049791bab3b7587"
+    },
+    {
+      "path": "server/tests/durnegotiate.test.mjs",
+      "sha256": "f76e2194fa23ddfb9d4f4af30f8f0cba8e69171a67fd084c70ad90f8cba1f43a"
+    },
+    {
+      "path": "server/tests/forexanalyst.test.mjs",
+      "sha256": "f0196436293f634169ea3f2c9fa5901af4dcd07b9c566ab25a436a2b25c56c61"
+    },
+    {
+      "path": "server/tests/helpers/authenticated-api.mjs",
+      "sha256": "b06f3e52571bd645fdda763cde2cc5f1453d792a2fb34d9912eba5c9f99a7cd2"
+    },
+    {
+      "path": "server/tests/historycandles.test.mjs",
+      "sha256": "5a8e601b3baa4257dade0add787654ed8796518b22dc978f5b5ed8533ee7a581"
+    },
+    {
+      "path": "server/tests/indicators.ext.test.mjs",
+      "sha256": "90fd1f871ceb04193733726f93b407e6688d4e5e57c3ff3c81a49a6ff12e4167"
+    },
+    {
+      "path": "server/tests/indicators.test.mjs",
+      "sha256": "30c25f9ddfb3c11e45faaf53fb007ad9914a43458b7d7f1276af35cdf75c5bb3"
+    },
+    {
+      "path": "server/tests/indices.test.mjs",
+      "sha256": "12865e24d5f54b7e6f789600a0595a59d4071393f9b5e0507354f33a22778da2"
+    },
+    {
+      "path": "server/tests/killswitch.test.mjs",
+      "sha256": "e525311704e20685933f04d6f8c4d7838258ca63513574c4839ce80513d1613b"
+    },
+    {
+      "path": "server/tests/limits-dedupe.test.mjs",
+      "sha256": "eabeb6672ded55fb68c67779d43ffd3fc4f123321cdb46f3eeeb09477283c7c8"
+    },
+    {
+      "path": "server/tests/local-security.test.mjs",
+      "sha256": "18f927c83168754e9a78559b298f97cdb469154d0ff28cbad6a42f9bd746827e"
+    },
+    {
+      "path": "server/tests/localdecision.test.mjs",
+      "sha256": "852b0b050b2014c406947bc426808235c09b172e803917b16634a01d1efc7dd1"
+    },
+    {
+      "path": "server/tests/marketcatalog.test.mjs",
+      "sha256": "2dadf299dadd2712dd077a0592e74a9e04aeb847f9d759b30010af2b03854f9e"
+    },
+    {
+      "path": "server/tests/markethours.test.mjs",
+      "sha256": "58b800e9d15e3921f590275c65a0e4d9aeb77281e4b997cd33dcbb408ddbed23"
+    },
+    {
+      "path": "server/tests/mt5identity.test.mjs",
+      "sha256": "adb7f6c1fe0e923e2ef4bae8f79c7c4c296c83d2e66ab37591c1ffde24128bbd"
+    },
+    {
+      "path": "server/tests/news.test.mjs",
+      "sha256": "02ad353cc6e214581e13937b76136e1ec359fcd7f9f8014496dfcf6b36fd3a91"
+    },
+    {
+      "path": "server/tests/patterns-api.test.mjs",
+      "sha256": "c8bd95a1761ace756e5fae328592ed482fbcd3bd79857bdbb52c0ed521588237"
+    },
+    {
+      "path": "server/tests/patterns.test.mjs",
+      "sha256": "b881be395d875d747ec3debef0460cf224cbd55838c5e0bbe517ca8d895a74f3"
+    },
+    {
+      "path": "server/tests/pipeline.test.mjs",
+      "sha256": "f83816bf415e23373efffed35567297a0f0ded713f8b1cd2cf9e6a464ec3e3c3"
+    },
+    {
+      "path": "server/tests/portfoliorecon.test.mjs",
+      "sha256": "83d00d47927c85d70120acc75bc0e9cfebe828de8ca0543794381875feccdf57"
+    },
+    {
+      "path": "server/tests/proscalper.test.mjs",
+      "sha256": "fe092cfed6bb16179ac1e0605f01ed2197003ae0ca4f04f83fca06bf56dc5a22"
+    },
+    {
+      "path": "server/tests/release-policy.test.mjs",
+      "sha256": "4ba483c573b97bf498ce118e80a4b91b7cce6a4dbf3a9190f7fdf02c190acdbd"
+    },
+    {
+      "path": "server/tests/requote.test.mjs",
+      "sha256": "8425d673a09e8264dbd53a0778b221d38d09269ce8e4a74338609a6825c057af"
+    },
+    {
+      "path": "server/tests/riskgate.test.mjs",
+      "sha256": "c205b16a9f9805c48de53da59c8cad78ef80de8cd0b169cfa1528d166708f630"
+    },
+    {
+      "path": "server/tests/riskintelligence.test.mjs",
+      "sha256": "e6cd6258e570cea7f412b3c6277d88ac00a02869d39ced18732d01c8eae58565"
+    },
+    {
+      "path": "server/tests/risklimits.test.mjs",
+      "sha256": "eed647d72b3ddb8dec5911699c91cfae368e62d39e771ae0941da70e5fbb6299"
+    },
+    {
+      "path": "server/tests/securityheaders.test.mjs",
+      "sha256": "debe5583878a0d9edd4936df872e6b68e5a76488455d48667131b89aaf541af6"
+    },
+    {
+      "path": "server/tests/setups.test.mjs",
+      "sha256": "92e767db5f67dea042bab3ab0d102cdee67414fb2213eff652c1840aa28e0eb6"
+    },
+    {
+      "path": "server/tests/setupsBacktest.test.mjs",
+      "sha256": "475450100996a0b96015a8cf891a82e7a3e06ffaca08e940d698aa85ed846ec2"
+    },
+    {
+      "path": "server/tests/setupsapi.test.mjs",
+      "sha256": "bb62e805664487bc76da1e5418171e41dea8d645488698d29c9997aba2d92bb4"
+    },
+    {
+      "path": "server/tests/sizer.test.mjs",
+      "sha256": "55a967967c231fd5b5e01787055f839321aa2322e7700241552ae5df7940acc0"
+    },
+    {
+      "path": "server/tests/sniper-loop.test.mjs",
+      "sha256": "b7db56e63fdd32e5ed6d041d7e2fa72d0cb271f36d95a7bc75b8bd6555159c05"
+    },
+    {
+      "path": "server/tests/stop-recovery.test.mjs",
+      "sha256": "52460a96912846bc3024ca2afe7b35f804952443e0208b9e2b76f643a45efd69"
+    },
+    {
+      "path": "server/tests/store-preservation.test.mjs",
+      "sha256": "ead03514b4126ee2124e2f0dcb893ff836958593cdb6e6d430fd853345e44eed"
+    },
+    {
+      "path": "server/tests/trustednews.test.mjs",
+      "sha256": "5851d56c7f2546b3bcd9b6b5a655066bfd87c211809b2eb65fcca888af67d06b"
+    },
+    {
+      "path": "server/tests/wa.test.mjs",
+      "sha256": "f47570c0e43ee9fd645263614f81e4119a8c3987cc01cc3a745de1e99b7f241a"
+    },
+    {
+      "path": "server/tests/waitreasons.test.mjs",
+      "sha256": "57f4948bad619ebb3e45a4ff0bd7f09ed708e0c0d0fa0a6ce194337e047758cf"
+    },
+    {
+      "path": "server/websiteserver.js",
+      "sha256": "9d7a9ff096ab4b1b8ec6a9c57954547df1767771c6578ae39a4829b5273eac0b"
+    },
+    {
+      "path": "cloudflare/news.js",
+      "sha256": "4b812d847c05c40f472f39c61cde02b8d4dab1987b960149657607de2a409477"
+    },
+    {
+      "path": "cloudflare/platform.js",
+      "sha256": "d5c56e529d24e7006082c67da37007256348ac94e53c6ec04a83c115f8571b34"
+    },
+    {
+      "path": "cloudflare/worker.js",
+      "sha256": "17a87255f36f1c5522766e9d1aaea900174ebe05b0e5b2273999126a36cf1c80"
+    },
+    {
+      "path": "bridge/AUTO_START.bat",
+      "sha256": "36fa77a7aae1798d2ed7c8f78201490b9890bace9b36602f1f3dbaf54b69e1df"
+    },
+    {
+      "path": "bridge/REMOVE_AUTO_START.bat",
+      "sha256": "cb6b13333220d07c95a6bae73a05240b0ee2e25d19200ada1e9d069137fc9b51"
+    },
+    {
+      "path": "bridge/SETUP_AND_RUN.bat",
+      "sha256": "31a3fa651b86956d81a3c14ad9131901e6e1549637fa8f4737b47c8510ffee57"
+    },
+    {
+      "path": "bridge/START_MT5_AUTH_TEST.bat",
+      "sha256": "e77e62b6f68fe2be1ef635f60f87a68dc8ca75a55b56d0f04a31d449ab7a8e3f"
+    },
+    {
+      "path": "bridge/START_MT5_IF_CLOSED.ps1",
+      "sha256": "82a35688a7479c5c104783d64d00b74ef1b959fe362c177fdb3f83372b9cc662"
+    },
+    {
+      "path": "bridge/START_PROTECTED_LOCAL.bat",
+      "sha256": "2835db763fc2eca21f90d90c13bca6ab400efb4b00425f0007d60bc95e5e5929"
+    },
+    {
+      "path": "bridge/UPDATE_LOCAL_APP.ps1",
+      "sha256": "af7788420e862ac29d0617610a8e44b2df60ec020e3edc82a019287c2041428a"
+    },
+    {
+      "path": "bridge/demosniper.py",
+      "sha256": "6a5f789fc1ccf5d0f854fb3474c4045782e07b37cfa4fba49dc5e47e1b8bcec4"
+    },
+    {
+      "path": "bridge/diagnosticstate.py",
+      "sha256": "bfe60c3a3f9af6315e1ca6745d5f868fb03fab621ffb1f333760e17764967ef7"
+    },
+    {
+      "path": "bridge/entry_policy.json",
+      "sha256": "4b3e9529a06e8be743b1afe3edfd51f6668e56c549fa94485f02e29d26ea5d25"
+    },
+    {
+      "path": "bridge/execution_quality.py",
+      "sha256": "ce5f57c5669248f77dc8b9e403ca96bff3df0d76529f5b789b4d40aa9ed24853"
+    },
+    {
+      "path": "bridge/localapiauth.py",
+      "sha256": "30f1ba26309ddb554db0cd95eafad9b45d25b05e60234a9b0b8bf4fc855b185b"
+    },
+    {
+      "path": "bridge/marketmeta.py",
+      "sha256": "4ddc1f119839d895f34a4583955543b5d165a15d35a9269a9d2795bb57c6a9ef"
+    },
+    {
+      "path": "bridge/mt5_bridge.py",
+      "sha256": "80e6ab0a325d2182c3c1938a194f7a9b890b5a491fac5bf13fea34cd2ab07bc4"
+    },
+    {
+      "path": "bridge/news_policy.json",
+      "sha256": "b7e1153e5f5b450747a8ddd7d8ebf6115684d742a36a2a26e0f6a1f752d662e0"
+    },
+    {
+      "path": "bridge/ordermanagement.py",
+      "sha256": "a24f2610850ec4b5d9f4b8622feaebfd929692a7ef645340571e55bc34735f5f"
+    },
+    {
+      "path": "bridge/permissionstatus.py",
+      "sha256": "2e328973dc71cbde3fbdaa7373b096f5205d54dd5178e6870c55d79bb4cfdaa9"
+    },
+    {
+      "path": "bridge/release_policy.json",
+      "sha256": "5f82482654de7389f7bee002c383f486a3018466a1f8c12a280d99fe5cc8a089"
+    },
+    {
+      "path": "bridge/risklimits.py",
+      "sha256": "a4b6465b3a7f507cf55f657b10a3024e5539f80f0b434e218a90813063076ccd"
+    },
+    {
+      "path": "bridge/stopstate.py",
+      "sha256": "5d09bb1de60f0126370b706f2ce899fdf412a8c4273f065d07010f6405da7fb9"
+    },
+    {
+      "path": "bridge/supervisorgate.py",
+      "sha256": "f2a7ed2ec646f760dee54940bc0a24132e4798929ca935694a907ddd9732be6b"
+    },
+    {
+      "path": "bridge/trusted_news.py",
+      "sha256": "8483d62345aeb1f466a20aee2efd676e27c299ed73687fd293d01c6b02c62413"
+    },
+    {
+      "path": "bridge/verify_mt5_auth.py",
+      "sha256": "64c087b3ace7f1aef66a266dbcdd815a8fafc7bc2c27adece104b384388b4d72"
+    },
+    {
+      "path": "scripts/audit-dashboard.mjs",
+      "sha256": "dfa580c81fb7371e3e371d8dd0a5d08b73ef3879ab48b324c27341fbfa0710f1"
+    },
+    {
+      "path": "scripts/build-revision.mjs",
+      "sha256": "d77f7c0b0da00de9a2a5c0133b80ed532dfd12325de661e563462de64b300c1a"
+    },
+    {
+      "path": "scripts/dev-local.mjs",
+      "sha256": "867a7a91b3e23c11989991c440f0bfe6036ae5d1ccba31f37bdc44d1c4ce21a2"
+    },
+    {
+      "path": "scripts/diagnose-analysis.mjs",
+      "sha256": "21f9b7bc435d16b8bc62d1ca7bc9c041c3c7e509effd722f204daa3874ef5392"
+    },
+    {
+      "path": "scripts/local-updater.mjs",
+      "sha256": "6cc452bb9ceb173300635e9249704fb992b8b81ee6246fa0720dd447e5da6e0e"
+    },
+    {
+      "path": "scripts/make-brand-assets.py",
+      "sha256": "0ec2e1ce5a1ae609bb9b3924c28dc4892139733356e9fdd0903633efac15dc7e"
+    },
+    {
+      "path": "scripts/news-window.mjs",
+      "sha256": "e9e91e296fba237366cde09e3f05647c3a3f9c2a0a4ae44245ee233e8b0a5779"
+    },
+    {
+      "path": "scripts/pc-page.mjs",
+      "sha256": "de02f7fd4fb52b6052fddd108e37f239b010ae60836eb5b28264597832220f26"
+    },
+    {
+      "path": "scripts/postbuild.mjs",
+      "sha256": "f8c20b4bc712fbef9e7c71689dd30f4075d8b3f22c81fa3032cb4134240cae50"
+    },
+    {
+      "path": "scripts/refresh_local_update_packages.py",
+      "sha256": "bbdfac2a39f20e78f07f7a0f5d1ff87209e397f2327c13cb820cce6362060827"
+    },
+    {
+      "path": "scripts/replay-rule.mjs",
+      "sha256": "0a13041295ee20da623653cd72878886352a06f72c700a72053e1a928ef6f6be"
+    },
+    {
+      "path": "scripts/run-node-tests.mjs",
+      "sha256": "99b6f64d99223f0efea746763ffa1f8ffb827d6c71ed12d05b938fadf189c577"
+    },
+    {
+      "path": "scripts/screenshot-gold-strength.mjs",
+      "sha256": "47e04db1a24ade3fa6f0ad953d05abc47767fd1312c1f9b7703dd436725b9efd"
+    },
+    {
+      "path": "scripts/screenshot-size-plan.mjs",
+      "sha256": "b4c82d21ae48167a2c1161f9dd384097c27b3d053f53e0037b512b384d714dde"
+    },
+    {
+      "path": "scripts/start-demo-sniper.ps1",
+      "sha256": "e790e7635ed06ede37f802afcc980e645a776f42f326854f144191218a72356f"
+    },
+    {
+      "path": "scripts/state-replay.mjs",
+      "sha256": "3f22cb4b4ee533361cb84c130b0decf242c083b1a9b33237c4c36e90bd52f6ba"
+    },
+    {
+      "path": "scripts/test-network-guard.mjs",
+      "sha256": "bed284fa8963fcdd825abf7c8bd66c8b984f3653508db16952c9d344ab9fd6d1"
+    },
+    {
+      "path": "scripts/verify-dist.mjs",
+      "sha256": "f6cab7398a0097b0c64a0f215a3d2f4f7ccde66d04993dba8b472e519b8cfee2"
+    },
+    {
+      "path": "scripts/verify-news-browser.mjs",
+      "sha256": "facee733c1ea2ef77d1ad362ca9277001fc7d58b6f295030d416ddee6ddb974a"
+    },
+    {
+      "path": "scripts/verify-sniper-browser.mjs",
+      "sha256": "e2646c1747b8070f5c9f0ef3a336d7c818646244906a1f2c9ab407bfdab868f5"
+    },
+    {
+      "path": "scripts/verify-supervisor-browser.mjs",
+      "sha256": "a778961b83071e82131601ebe130471a6c0fb83d35aceac24812078f74e5d044"
+    },
+    {
+      "path": "tests/annotatedchart.test.mjs",
+      "sha256": "85279eb28fa75516212085912d3ebf0dcfcfd6105ed65a1fd602231f5c121ed4"
+    },
+    {
+      "path": "tests/cloud.test.mjs",
+      "sha256": "db79e051c346a865b4290364e52130fc18cdcd00aefe19e34344ea279bc57a52"
+    },
+    {
+      "path": "tests/cloudflareBuild.test.mjs",
+      "sha256": "b24acdbc15f21310c9496a03d45122147e68fe43f15f64a36ccef7d49beb589e"
+    },
+    {
+      "path": "tests/derivLiveCatalog.test.mjs",
+      "sha256": "aa914be69fe07c96068c8606391ca68de6f7eebfbe520794f15119a8e044ee3a"
+    },
+    {
+      "path": "tests/forexAnalystUi.test.mjs",
+      "sha256": "e3cbb12dae041a33c73fa8d40900bbcfc883062a6331ff8e835d7657224344b9"
+    },
+    {
+      "path": "tests/goldChart.test.mjs",
+      "sha256": "e1de9fb3b33834ec5b9d3c9883fc8ddff01416dc28bcb60b6177e08d62a98460"
+    },
+    {
+      "path": "tests/goldMonitor.test.mjs",
+      "sha256": "376334e92740283351a4ce0d81409ba6e039e9f2520eb4fb15b0af0ade3d59bc"
+    },
+    {
+      "path": "tests/localHosting.test.mjs",
+      "sha256": "7e6b54fa6ab7f8e69007128243c6375f84032cdbc9f2254984545945d913c166"
+    },
+    {
+      "path": "tests/mt5Execution.test.mjs",
+      "sha256": "883d34568a5d26df8f3a7ed08a80a95d5254cffadf9a243054c16ca8d47531d5"
+    },
+    {
+      "path": "tests/mt5Risk.test.mjs",
+      "sha256": "3544dc66e3d1d2af2525082dea733a0d6543f33f61b13fd2ac9e8ac0bf879828"
+    },
+    {
+      "path": "tests/platform/app-shell.test.mjs",
+      "sha256": "1cc268a850700904d5c20f012fef69baa05b1403489eb959b35b80bd00eb844f"
+    },
+    {
+      "path": "tests/platform/best-pick.test.mjs",
+      "sha256": "3943766f8f299108db3b714089916de7a9a93cbf7f519ec1a9e51b9492f065e3"
+    },
+    {
+      "path": "tests/platform/branding.test.mjs",
+      "sha256": "376d4dadbc6dce520a3a2e6719f4dbe718ec85d9d28bf91f15ffdf57fc3868c0"
+    },
+    {
+      "path": "tests/platform/build-revision.test.mjs",
+      "sha256": "fd11f0459c30fdbe9dfa0a27ff50054869b86f866806ed5ebbc44035b24c3539"
+    },
+    {
+      "path": "tests/platform/buildinfo.test.mjs",
+      "sha256": "53ae396a67842bff5ac092a7f0a094a1471422b563062f344239ced76462d4a3"
+    },
+    {
+      "path": "tests/platform/closed-candles.test.mjs",
+      "sha256": "5b16670a5c6b07230027652f3117abf544ee87ebfdf457ba25b7ac5d25c94b2c"
+    },
+    {
+      "path": "tests/platform/cloudflare-config.test.mjs",
+      "sha256": "514cb8b50550a92680bf32650dd89e1d47e5d104862cfa46fae34d20bd1f1f37"
+    },
+    {
+      "path": "tests/platform/command-centre.test.mjs",
+      "sha256": "91c9699d68489e11bdd1513bd727434c3d77bc02b7288427ae4f981ebb698bd7"
+    },
+    {
+      "path": "tests/platform/commandcentre.test.mjs",
+      "sha256": "c7ba8989612835f79f18f67d583c636351277eb471fc28d8535d5c898f3d1f40"
+    },
+    {
+      "path": "tests/platform/deriv-history.test.mjs",
+      "sha256": "97035450bf1a498eadd11bc2a898f20c2f0ee39ecbc610fec8f8e38a76a74024"
+    },
+    {
+      "path": "tests/platform/dist-verify.test.mjs",
+      "sha256": "0046f9fa26f3f49b1358ee016577545ddf976aa51d7df8c3d1206bbe4b34e29c"
+    },
+    {
+      "path": "tests/platform/execution-journal.test.mjs",
+      "sha256": "a82bca5538c1867ef53b50df2dac56ef363e133c522fd08b03f8a24dfd7db316"
+    },
+    {
+      "path": "tests/platform/exposurereconcile.test.mjs",
+      "sha256": "81ec6c9a221e01744cdce65f9581bb061e8f942e19dd403fb8386ec5bd9d0fcc"
+    },
+    {
+      "path": "tests/platform/feed-status.test.mjs",
+      "sha256": "c95d484cca06a1d84df7e9d27829c9e619ead84689a14baa94978a08ac5ac078"
+    },
+    {
+      "path": "tests/platform/helpers/market-fixtures.mjs",
+      "sha256": "20d1bf2499dada281081daa9206912426b2cad6d830f18bc829b84d3a9c2974e"
+    },
+    {
+      "path": "tests/platform/hosted-markets.test.mjs",
+      "sha256": "7b786cb9bb502abd9fe797193072cf3e9f9f25bcdaa0826305e0fe396bd93021"
+    },
+    {
+      "path": "tests/platform/hosted-scan.test.mjs",
+      "sha256": "bdef6a16f757571ef5f203a9a4deebc2b00a3db8efc47ad81ec4452f2133e5c5"
+    },
+    {
+      "path": "tests/platform/indicator-reference.test.mjs",
+      "sha256": "fa6bf3ef3f899a87c3761d9ac74dcb2da1017648b5af6070453f504fc1ab3e45"
+    },
+    {
+      "path": "tests/platform/local-updater.test.mjs",
+      "sha256": "54c10ab1b2717a2341d2c2a05ece0528bf5a641c3a1ce6e13ad2eadbd15de9b0"
+    },
+    {
+      "path": "tests/platform/market-state.test.mjs",
+      "sha256": "3c63afeb740be707122983223e33076b4e2b56101d7be82f54afe22c0234ecbc"
+    },
+    {
+      "path": "tests/platform/master-regression.test.mjs",
+      "sha256": "c5298c5624851acbcc6a52662be914f39a39fd25ccedee5fa0c7d6e6c3a8daa0"
+    },
+    {
+      "path": "tests/platform/measured.test.mjs",
+      "sha256": "8e01c6aeecaede1e8789bec9d772654e9cd5c9bf6580a243407e98c76dcf91ea"
+    },
+    {
+      "path": "tests/platform/mt5-auth-service.test.mjs",
+      "sha256": "76d8e3557db74c33123456a480919974961b94294677f692c4770f2d2a9d7b04"
+    },
+    {
+      "path": "tests/platform/mt5-binding.test.mjs",
+      "sha256": "24050b14bef55aadebaa70c2b0676b5ca97b51e83c8e5b90da6137d5051f3040"
+    },
+    {
+      "path": "tests/platform/mt5-connection-error.test.mjs",
+      "sha256": "67e09f1a065e20f7d70eae003087b756caf41f7c1ce42647c70fb9b2ec7c6004"
+    },
+    {
+      "path": "tests/platform/mt5-demo-loss-override.test.mjs",
+      "sha256": "cae2b5066bf0e98a4238aa4f16e29fed5168552a945d5ca3845d8358ee9b4ce6"
+    },
+    {
+      "path": "tests/platform/mt5-forensic-parity.test.mjs",
+      "sha256": "31a3468873220b58fdde96ca40cdcc941c070635f755399554d2d3e73f1f096f"
+    },
+    {
+      "path": "tests/platform/mt5-permissions.test.mjs",
+      "sha256": "a71de1d4f6a842630c404f1c5e1176ef7a8f51bfcecb99ea5464f607c65bd2cf"
+    },
+    {
+      "path": "tests/platform/mt5-quote-freshness.test.mjs",
+      "sha256": "3b667ce6a7ff5de21bd644538e84846160f7b190f6ee725eeb88c244ae18c61b"
+    },
+    {
+      "path": "tests/platform/mt5-ticket-sizing.test.mjs",
+      "sha256": "82cc1bc86ea705acf335b21d06d7b6fdf08caa7aa745e414be48c8fef1b907ab"
+    },
+    {
+      "path": "tests/platform/network-guard.test.mjs",
+      "sha256": "4d4d67b3f754bee4b531c06d9ae041256bd83142779d839535faa7a764cc6780"
+    },
+    {
+      "path": "tests/platform/news-impact.test.mjs",
+      "sha256": "6f54e2a3967f2e5d9dda1bf8ea9b349e18375549aebab5b008584dff387b1dd9"
+    },
+    {
+      "path": "tests/platform/news-window.test.mjs",
+      "sha256": "90a3a5bc27c9b990152dfd3a95ec835d02a281e2d927fe150c9e6909c7793766"
+    },
+    {
+      "path": "tests/platform/notification-sniper-signals.test.mjs",
+      "sha256": "c13ce2b365803bc093e0eee98ce1e96e95d0e168ae307de6d58de12f882c5076"
+    },
+    {
+      "path": "tests/platform/order-management-client.test.mjs",
+      "sha256": "1291ec5cfb8f8f815ed3075006dd712d6efdff821806e4e2f10a73cf74da0c97"
+    },
+    {
+      "path": "tests/platform/pc-bridge-attach.test.mjs",
+      "sha256": "c2857106ca1d42432e5319350abfea2be2837caf06c6d0fa08f5fcf62c7b44f8"
+    },
+    {
+      "path": "tests/platform/pc-package.test.mjs",
+      "sha256": "a520691efa8c835be30f67f0624ff1dffdcc2544ca3074fb31e3be5066cddf9f"
+    },
+    {
+      "path": "tests/platform/pc-page.test.mjs",
+      "sha256": "27ad8e89ea06644dacf0f71963b7394cf8d05bcb71eed43728a2976e02c913ef"
+    },
+    {
+      "path": "tests/platform/pc-server-reading.test.mjs",
+      "sha256": "5de125159948b341eed41d7ed0739e8a72c9a44c443b0a8fe232ebe392176229"
+    },
+    {
+      "path": "tests/platform/platform-helpers.test.mjs",
+      "sha256": "e3c5215ef29595c8a184fd0fdfce670a7a588e0c23257c3ed6f4c9a987286cec"
+    },
+    {
+      "path": "tests/platform/pre-news.test.mjs",
+      "sha256": "6f11ee446f2409c37d26f876bc53130b22551a40b45e420da20986b07ad9b578"
+    },
+    {
+      "path": "tests/platform/quant-audit-regression.test.mjs",
+      "sha256": "08cba06045fd789d0b5c1bcbad2ce0c192602c0fe71779ae8b21d67ba82fed50"
+    },
+    {
+      "path": "tests/platform/replay-rule.test.mjs",
+      "sha256": "1ce23852a7338a1c20a47f0b1929e22d33eace37b59e9c119f3ffda14af847d1"
+    },
+    {
+      "path": "tests/platform/restored-demo-adapter.test.mjs",
+      "sha256": "574aa6ed43dee745a53c1067766ab18845f49b1eaa4219aa8cdfeefeeb5dbb77"
+    },
+    {
+      "path": "tests/platform/restored-demo-controller.test.mjs",
+      "sha256": "8d50f0562bfc365db43baf56ff261dcdbd6bf300ab6ea04f23bfa48543246716"
+    },
+    {
+      "path": "tests/platform/scheduled-news.test.mjs",
+      "sha256": "56ccdd9b6395fb6b7ba8d1870251b6a96de5742eefbef7aff7a829913f30bac7"
+    },
+    {
+      "path": "tests/platform/shelricktech-master-upgrade.test.mjs",
+      "sha256": "64a16e66d34839da563ad374fedc8e96079ae40f7270e077e66a46c749347690"
+    },
+    {
+      "path": "tests/platform/signal-run.test.mjs",
+      "sha256": "dc1a34a56d5f774928ea8e4d8380b938c3925aa62e2b9940d6924cc970eebcd0"
+    },
+    {
+      "path": "tests/platform/signallease-command.test.mjs",
+      "sha256": "6c9bb68f64add97467647b6f1a2251045499cccd925b61b42d8ab712c7f970f9"
+    },
+    {
+      "path": "tests/platform/smc-playbook.test.mjs",
+      "sha256": "75c62e8d9fac90371fce905b7c4239b49894b0ac6b69762cac54b3d15a8ad9c8"
+    },
+    {
+      "path": "tests/platform/sniper-candidates.test.mjs",
+      "sha256": "f14ec8ce2b2f14ad40900e4c327222430759f4ba0b57f877cc20d2f0d1d59654"
+    },
+    {
+      "path": "tests/platform/sniper-loop-panel.test.mjs",
+      "sha256": "8d14c003b28364f3fce4f49c67e82a9c4ee7711ef01acee090cf8ff67ee3350a"
+    },
+    {
+      "path": "tests/platform/sniper-market-scope.test.mjs",
+      "sha256": "eb6e2cb5360f2ac57a6e4fc7f29ef60ed4584305eb6221af435582774d98d1c7"
+    },
+    {
+      "path": "tests/platform/sniper-profit-target.test.mjs",
+      "sha256": "23ab0ba7b1a407c4a62382c6884d0cedfd489f8cf8729e955fdd7f9c2cada68d"
+    },
+    {
+      "path": "tests/platform/sniper-readiness.test.mjs",
+      "sha256": "f8ae62d2a907a16239da096223f6bb771b4561a38b0ce3d30238bd18f8e71b31"
+    },
+    {
+      "path": "tests/platform/sniper-readonly-repair.test.mjs",
+      "sha256": "adf414ea6359e962bbdc3393107683ca1ddf60d9710b6e95772550c74fb97d60"
+    },
+    {
+      "path": "tests/platform/sniper-sizing.test.mjs",
+      "sha256": "b89cfb43ed3accadb81c006ce9b6977e4d8544fd4440163ee8e2e76c88fa1e57"
+    },
+    {
+      "path": "tests/platform/state-replay.test.mjs",
+      "sha256": "122a8cfcc7d1356f35693d6fe05f7d2e7bd9598400aaeba5701291254faee787"
+    },
+    {
+      "path": "tests/platform/supervisor-gate.test.mjs",
+      "sha256": "f7994defe355e6991a61ee8ed93781dc9eabc70daa3281ef285720825f562b82"
+    },
+    {
+      "path": "tests/platform/system-repair.test.mjs",
+      "sha256": "f98d7503ab9a78ef4161943b60d6c9de3d25fe48a551f40933aa87b7b501dbad"
+    },
+    {
+      "path": "tests/platform/tradingview-status.test.mjs",
+      "sha256": "06911a139305c8c33c456ce9ae2841a6c58d2cc641005397de950a9ba4baa70f"
+    },
+    {
+      "path": "tests/platform/website-server.test.mjs",
+      "sha256": "9eaae1a7bd101cb8b2178991e0919ef2a4ad134672c1f9d3f6a95ede86170872"
+    },
+    {
+      "path": "tests/platform/worker-diagnostics.test.mjs",
+      "sha256": "a28d22a440a51f6593fa4906f0f27b6155e5685911ccef12c717cb315b166e35"
+    },
+    {
+      "path": "tests/platform/worker-http.test.mjs",
+      "sha256": "91674e66c726a75c3b1318e991b73151b75755b302f5ba759f7f09df101fd0ca"
+    },
+    {
+      "path": "tests/platform/worker-index-reading.test.mjs",
+      "sha256": "7539555e73d58aac8abbbb6e64bea96d25e286630603bc750611ed3150d5a0cc"
+    },
+    {
+      "path": "tests/platform/worker-news.test.mjs",
+      "sha256": "63ff73bd676527e236cb1d7e1582ceb97414cd45339a9dd9b1769ad0193099f7"
+    },
+    {
+      "path": "tests/pwaInstall.test.mjs",
+      "sha256": "e5d98250f1b61218c71c54f48f35bfc37221b22893c74f2620d445529934535f"
+    },
+    {
+      "path": "tests/shortoutlook.test.mjs",
+      "sha256": "695624c07e5c1801ff4188df9f0616385ba2e15d4dcea72508a07b3fef10f33e"
+    },
+    {
+      "path": "tests/shortoutlookUi.test.mjs",
+      "sha256": "52a239101fccfa12324078eb7ecba89d9937b45a77f997d6b0e92237ea110a51"
+    },
+    {
+      "path": "tests/sizingMatrix.test.mjs",
+      "sha256": "fbf66da89a53a88ba730e545ce70b00db1deaff2692514fd615970ede0896edc"
+    },
+    {
+      "path": "tests/smoke.mjs",
+      "sha256": "1c09647a354d24700a81047e11dd34c14dd7b71a537b2972b6d1a018a82c2520"
+    },
+    {
+      "path": "tests/sourceconsistency.test.mjs",
+      "sha256": "39666523f86bdb76d1d5dead95a11e759bdc5b7ef644fb2f58caa783ac75f0b1"
+    },
+    {
+      "path": "tests/strength.test.mjs",
+      "sha256": "57c761dee5412e6e3dc0ad96b7df350a7f99116c5936e12eb8aefcc6500fa36e"
+    },
+    {
+      "path": "tests/test_analysis_release.py",
+      "sha256": "e6457b644448eda51e2028a9ece38e72fbcb914abbf927977b2c441c5f75e5b1"
+    },
+    {
+      "path": "tests/test_demo_sniper_pipeline.py",
+      "sha256": "36fc413f98b5fe186570f7ae7837b93f5b145c87879042124f1c7ff62c6ed3f1"
+    },
+    {
+      "path": "tests/test_execution_quality.py",
+      "sha256": "10aca73aba7129383f4620e786a068ba888c1540da57bbef3c5e0a821a7ffab1"
+    },
+    {
+      "path": "tests/test_forensic_diagnostics.py",
+      "sha256": "4e56aa515d5fa195a03687a75444ab6b1bb481264e7fbd140930a9c3e0030b28"
+    },
+    {
+      "path": "tests/test_local_api_auth.py",
+      "sha256": "ea3e63e88356e97203a252e2a6c15f173ac9597c85ff37f079eaaefa8fad8f05"
+    },
+    {
+      "path": "tests/test_mt5_auth_service.py",
+      "sha256": "3596b08039a55a14ebe054f6b1513b80e1a670d16b5712c8fd879a18750a2898"
+    },
+    {
+      "path": "tests/test_mt5_bridge_attach.py",
+      "sha256": "c2dbc38afb4049572083216d3a71e84a74593937f839bbfa3ea7c6d67ccf849c"
+    },
+    {
+      "path": "tests/test_mt5_bridge_page.py",
+      "sha256": "ecac18ecca82012d73eaba044f8ea9ef9843eed672ea61d251e366644e4c87f7"
+    },
+    {
+      "path": "tests/test_mt5_bridge_readonly.py",
+      "sha256": "fa1d8a6392d063230d42be037ffa7311e6cc5211714203f57c9c8cec75c1265d"
+    },
+    {
+      "path": "tests/test_mt5_risklimits.py",
+      "sha256": "c8b2b79b05fbf96d06fae5c9d20773fa46377673d5cacdc1f6a63052cd465680"
+    },
+    {
+      "path": "tests/test_order_management.py",
+      "sha256": "3669c746f0a6d46781cc2409bc29a9b5cd8b71793b801fb9db032f4eed9612eb"
+    },
+    {
+      "path": "tests/test_owner_mt5_demo_integration.py",
+      "sha256": "d6dcaa7109b77ed782e18fd9ae8b6fdb92367fd1f70d1358e4c817f599e798c2"
+    },
+    {
+      "path": "tests/test_release_packages.py",
+      "sha256": "d2957d61cd87340faabe766c61a6b57f8aa38e24cda89b5097a31d00226e78e4"
+    },
+    {
+      "path": "tests/test_supervisor_gate.py",
+      "sha256": "6968bb449bfd33c4482688fe5dc7ed0fac3161bfdf72143805b04da0856b369f"
+    },
+    {
+      "path": "tests/worker-runtime/worker-runtime.test.mjs",
+      "sha256": "ddabb2afc8447dc9ea7b9dba0865ace7899e517379d414e611640e8667269f28"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "sha256": "ebe33e1bb6d8f10477144902473d16019e86a0e5d0b0cf091745fbcd43216e7a"
+    },
+    {
+      "path": ".github/workflows/deploy-cloudflare-staging.yml",
+      "sha256": "dadbd28ec5048240a5993f0235f9854d26aebc935954913aebdd9a4e8d53e34a"
+    },
+    {
+      "path": "public/sw.js",
+      "sha256": "ca0d9ddef403f806662fee62f934a0d29964cdf90925c25a0ba43d7a3f00316b"
+    }
+  ],
+  "express_routes": [
+    {
+      "method": "GET",
+      "path": "/api/release-policy",
+      "line": 158
+    },
+    {
+      "method": "GET",
+      "path": "/api/sniper/loop",
+      "line": 176
+    },
+    {
+      "method": "POST",
+      "path": "/api/sniper/loop/start",
+      "line": 182
+    },
+    {
+      "method": "POST",
+      "path": "/api/sniper/loop/stop",
+      "line": 191
+    },
+    {
+      "method": "POST",
+      "path": "/api/sniper/news",
+      "line": 196
+    },
+    {
+      "method": "POST",
+      "path": "/api/patterns/analyze",
+      "line": 213
+    },
+    {
+      "method": "POST",
+      "path": "/api/patterns/study",
+      "line": 234
+    },
+    {
+      "method": "USE",
+      "path": "/api/deriv",
+      "line": 257
+    },
+    {
+      "method": "POST",
+      "path": "/api/backtest",
+      "line": 263
+    },
+    {
+      "method": "POST",
+      "path": "/api/setups/analyze",
+      "line": 299
+    },
+    {
+      "method": "POST",
+      "path": "/api/setups/backtest",
+      "line": 313
+    },
+    {
+      "method": "GET",
+      "path": "/api/health",
+      "line": 338
+    },
+    {
+      "method": "POST",
+      "path": "/api/signals/analyze",
+      "line": 354
+    },
+    {
+      "method": "POST",
+      "path": "/api/signals/scan",
+      "line": 591
+    },
+    {
+      "method": "GET",
+      "path": "/api/markets/deriv",
+      "line": 686
+    },
+    {
+      "method": "POST",
+      "path": "/api/markets/deriv/candles",
+      "line": 695
+    },
+    {
+      "method": "POST",
+      "path": "/api/markets/deriv/tick",
+      "line": 713
+    },
+    {
+      "method": "POST",
+      "path": "/api/pipeline/analyze",
+      "line": 732
+    },
+    {
+      "method": "POST",
+      "path": "/api/deriv/connect",
+      "line": 808
+    },
+    {
+      "method": "POST",
+      "path": "/api/deriv/order",
+      "line": 820
+    },
+    {
+      "method": "POST",
+      "path": "/api/deriv/fill",
+      "line": 850
+    },
+    {
+      "method": "POST",
+      "path": "/api/deriv/close",
+      "line": 860
+    },
+    {
+      "method": "POST",
+      "path": "/api/deriv/pat/session",
+      "line": 869
+    },
+    {
+      "method": "POST",
+      "path": "/api/deriv/diagnose",
+      "line": 893
+    },
+    {
+      "method": "POST",
+      "path": "/api/risk/gate",
+      "line": 928
+    },
+    {
+      "method": "GET",
+      "path": "/api/ctl/killswitch",
+      "line": 978
+    },
+    {
+      "method": "POST",
+      "path": "/api/ctl/killswitch/review-release",
+      "line": 981
+    },
+    {
+      "method": "POST",
+      "path": "/api/ctl/killswitch/release",
+      "line": 984
+    },
+    {
+      "method": "POST",
+      "path": "/api/ctl/killswitch",
+      "line": 989
+    },
+    {
+      "method": "POST",
+      "path": "/api/risk/fill",
+      "line": 998
+    },
+    {
+      "method": "POST",
+      "path": "/api/deriv/pat/proposal",
+      "line": 1024
+    },
+    {
+      "method": "POST",
+      "path": "/api/deriv/pat/refresh",
+      "line": 1057
+    },
+    {
+      "method": "POST",
+      "path": "/api/deriv/pat/confirm",
+      "line": 1067
+    },
+    {
+      "method": "POST",
+      "path": "/api/deriv/pat/contract_status",
+      "line": 1086
+    },
+    {
+      "method": "POST",
+      "path": "/api/deriv/pat/portfolio",
+      "line": 1099
+    },
+    {
+      "method": "POST",
+      "path": "/api/deriv/pat/close",
+      "line": 1110
+    },
+    {
+      "method": "POST",
+      "path": "/api/deriv/status",
+      "line": 1132
+    },
+    {
+      "method": "POST",
+      "path": "/api/news/expectations",
+      "line": 1144
+    },
+    {
+      "method": "POST",
+      "path": "/api/history/candles",
+      "line": 1173
+    },
+    {
+      "method": "GET",
+      "path": "/api/news/feed",
+      "line": 1209
+    },
+    {
+      "method": "GET",
+      "path": "/api/news/calendar",
+      "line": 1231
+    },
+    {
+      "method": "GET",
+      "path": "/api/wa/status",
+      "line": 1249
+    },
+    {
+      "method": "POST",
+      "path": "/api/wa/push",
+      "line": 1250
+    },
+    {
+      "method": "GET",
+      "path": "/api/signals/history",
+      "line": 1264
+    },
+    {
+      "method": "GET",
+      "path": "/api/signals/usage",
+      "line": 1275
+    }
+  ],
+  "worker_routes": [
+    [
+      "/api/health",
+      "'GET'"
+    ],
+    [
+      "/api/release-policy",
+      "'GET'"
+    ],
+    [
+      "/api/signals/usage",
+      "'GET'"
+    ],
+    [
+      "/api/signals/history",
+      "'GET'"
+    ],
+    [
+      "/api/markets/deriv",
+      "'GET'"
+    ],
+    [
+      "/api/news/feed",
+      "'GET'"
+    ],
+    [
+      "/api/news/calendar",
+      "'GET'"
+    ],
+    [
+      "/api/signals/scan",
+      "'POST'"
+    ],
+    [
+      "/api/signals/analyze",
+      "'POST'"
+    ],
+    [
+      "/api/markets/deriv/candles",
+      "'POST'"
+    ],
+    [
+      "/api/markets/deriv/tick",
+      "'POST'"
+    ],
+    [
+      "/api/history/candles",
+      "'POST'"
+    ]
+  ],
+  "environment_references": [
+    "ALLOW_FRAME_PREVIEW",
+    "ANTHROPIC_API_KEY",
+    "ASSETS",
+    "ASTER_MAX_ACCOUNT_RISK_PERCENT",
+    "ASTER_MIN_CONFLUENCE_SCORE",
+    "AURUM_BRIDGE_TOKEN",
+    "AURUM_DIAG_KEY",
+    "AURUM_KILL_SWITCH",
+    "AURUM_LOCAL_API_TOKEN",
+    "AURUM_NEWS_SIGNING_KEY",
+    "AURUM_SETUPS_ENABLED",
+    "AURUM_STAMP_HEAD",
+    "AURUM_TEST_ALLOW_NETWORK",
+    "AURUM_UPDATE_ZIP_URL",
+    "BACKTEST_RATE_PER_MIN",
+    "CF_PAGES_COMMIT_SHA",
+    "CHROMIUM_PATH",
+    "CLAUDE_MAX_TOKENS",
+    "CLAUDE_MODEL",
+    "CLAUDE_TIMEOUT_MS",
+    "CORS_ORIGIN",
+    "DAILY_BUDGET_USD",
+    "DERIV_ALLOW_BROWSER_EXEC",
+    "DERIV_API_TOKEN",
+    "DERIV_APP_ID",
+    "DERIV_CONNECT_RATE_PER_MIN",
+    "DERIV_DAILY_LOSS_LIMIT_USD",
+    "DERIV_MAX_OPEN_TRADES",
+    "DERIV_MAX_STAKE_USD",
+    "DERIV_PROXY_RATE_PER_MIN",
+    "DERIV_PUBLIC_URL_OVERRIDE",
+    "DERIV_TRADING_ENABLED",
+    "DERIV_WS_URL",
+    "ENVIRONMENT",
+    "GITHUB_SHA",
+    "HOST",
+    "NODE_OPTIONS",
+    "OPENAI_API_KEY",
+    "OPENAI_MODEL",
+    "PAT_DEBUG",
+    "PERPLEXITY_API_KEY",
+    "PERPLEXITY_MODEL",
+    "PORT",
+    "SHELRICKTECH_BROWSER_DEPS",
+    "SHELRICKTECH_BROWSER_URL",
+    "TRADING_ECONOMICS_API_KEY",
+    "TZ",
+    "WA_AUTO_SHARE",
+    "WA_PHONE_NUMBER_ID",
+    "WA_TO",
+    "WA_TOKEN",
+    "WEBSITE_HOST",
+    "WEBSITE_PORT",
+    "WORKERS_CI_COMMIT_SHA"
+  ],
+  "repair_commits": [
+    "5e722da",
+    "458ffee",
+    "948ee10"
+  ],
+  "hash_scope": "Final working source after resumed-session correction; includes preserved earlier uncommitted work.",
+  "all_tracked_paths": [
+    ".env.example",
+    ".github/workflows/ci.yml",
+    ".github/workflows/deploy-cloudflare-staging.yml",
+    ".gitignore",
+    "AUDIT_2026-10-17.md",
+    "CLOUDFLARE_STAGING_GITHUB_HANDOFF.md",
+    "CLOUDFLARE_STAGING_REVIEW.md",
+    "CLOUDFLARE_STAGING_UPDATE.txt",
+    "CLOUDFLARE_WORKER_MIGRATION.md",
+    "DASHBOARD_AUDIT.md",
+    "DEPLOY_LIVE.md",
+    "EXNESS_EXECUTION_GAP_REPORT.md",
+    "EXNESS_GOLD_ALIGNMENT_GAP_REPORT.md",
+    "FREDRICK_AURUM_DEMO_UPDATE.zip",
+    "FREDRICK_AURUM_LOCAL_UPDATE.zip",
+    "GOLD_MONITOR_REPAIR_GAP_REPORT.md",
+    "GOLD_STRENGTH_SOURCE_PLAN.md",
+    "INSTALL_AND_FREE_HOSTING_GUIDE.md",
+    "LOCAL_HOSTING_GAP_REPORT.md",
+    "LOCAL_HOSTING_README.md",
+    "LOCAL_HOST_ONLY.txt",
+    "LOCAL_STARTUP_FIX_NOTES.txt",
+    "LOCAL_UPDATE_NOTES.txt",
+    "NEXUS_ARCHITECTURE_AND_PLAN.md",
+    "ORDER_LEVELS_SYMBOL_SWITCH_GAP_REPORT.md",
+    "PHASE1_COMMAND_CENTRE_AUDIT.md",
+    "PHASE1_SECURITY_BASELINE_AUDIT.md",
+    "PHASE1_SIGNAL_ANALYZER_AUDIT.md",
+    "PHASE1_SYNC_AND_UPDATER_AUDIT.md",
+    "PWA_INSTALL_GAP_REPORT.md",
+    "README.md",
+    "RUN_LOCAL_API.bat",
+    "SECURITY_AUDIT.md",
+    "SESSION_RECONNECT_UPDATE_README.txt",
+    "SETUP_AND_RUN_LOCAL.bat",
+    "SIGNAL_ENGINE_AUDIT.md",
+    "SIZING_EXPOSURE_DIAGNOSTIC.md",
+    "SNIPER_ALERTS_UPDATE.txt",
+    "START_ALL_LOCAL.bat",
+    "START_HERE_LOCAL_PACKAGE.txt",
+    "START_LOCAL_API.bat",
+    "START_LOCAL_MARKET_COMMAND_CENTRE.bat",
+    "SUPABASE_CLOUD_SYNC_GAP_REPORT.md",
+    "SUPABASE_CLOUD_SYNC_SETUP.md",
+    "TEST_PASS.md",
+    "TRADING_OS_ADDITIONS.md",
+    "UPDATE_LOCAL_APP.bat",
+    "VERCEL_MIGRATION_GAP_REPORT.md",
+    "branding/shelricktech-logo.jpg",
+    "bridge/AUTO_START.bat",
+    "bridge/README.md",
+    "bridge/REMOVE_AUTO_START.bat",
+    "bridge/SETUP_AND_RUN.bat",
+    "bridge/START_MT5_AUTH_TEST.bat",
+    "bridge/START_MT5_IF_CLOSED.ps1",
+    "bridge/START_PROTECTED_LOCAL.bat",
+    "bridge/UPDATE_LOCAL_APP.ps1",
+    "bridge/app.html",
+    "bridge/demosniper.py",
+    "bridge/entry_policy.json",
+    "bridge/execution_quality.py",
+    "bridge/localapiauth.py",
+    "bridge/marketmeta.py",
+    "bridge/mt5_bridge.py",
+    "bridge/news_policy.json",
+    "bridge/permissionstatus.py",
+    "bridge/pwa/build.json",
+    "bridge/pwa/icons/apple-touch-icon.png",
+    "bridge/pwa/icons/favicon-32.png",
+    "bridge/pwa/icons/icon-192.png",
+    "bridge/pwa/icons/icon-512.png",
+    "bridge/pwa/icons/icon-maskable-512.png",
+    "bridge/pwa/manifest.webmanifest",
+    "bridge/pwa/sw.js",
+    "bridge/release_policy.json",
+    "bridge/requirements.txt",
+    "bridge/risklimits.py",
+    "bridge/stopstate.py",
+    "bridge/trusted_news.py",
+    "bridge/verify_mt5_auth.py",
+    "cloudflare/news.js",
+    "cloudflare/platform.js",
+    "cloudflare/worker.js",
+    "dist/AURUM_Workspace.html",
+    "dist/_headers",
+    "dist/build.json",
+    "dist/icons/apple-touch-icon.png",
+    "dist/icons/favicon-32.png",
+    "dist/icons/icon-192.png",
+    "dist/icons/icon-512.png",
+    "dist/icons/icon-maskable-512.png",
+    "dist/index.html",
+    "dist/manifest.webmanifest",
+    "dist/sw.js",
+    "docs/ANALYSIS_ENGINE_AUDIT.md",
+    "docs/ASTER_EVIDENCE_CONTRACT.md",
+    "docs/EXECUTION_QUALITY_AND_JOURNAL.md",
+    "docs/FOREX_ANALYST.md",
+    "docs/MASTER_REPAIR_VERIFICATION.md",
+    "docs/MT5_AUTHENTICATION_AUDIT.md",
+    "docs/MT5_BINDING_RECOVERY.md",
+    "docs/MT5_PERMISSION_DIAGNOSTIC.md",
+    "docs/PLATFORM_AUDIT.md",
+    "docs/PRO_SCALPER.md",
+    "docs/RESTORED_DEMO_EXECUTION.md",
+    "docs/ROLLBACK_RESTORE.md",
+    "docs/SNIPER_CONTINUOUS_LOOP.md",
+    "docs/STARTUP_CI_FOLLOWUP.md",
+    "docs/SYSTEM_AUDIT_AND_PRE_NEWS.md",
+    "docs/TEST_CHECKLIST.md",
+    "docs/TRADING_COMMAND_IMPLEMENTATION.md",
+    "docs/audits/COMPLETE_AUDIT_BROWSER.json",
+    "docs/audits/COMPLETE_AUDIT_GITHUB.json",
+    "docs/audits/COMPLETE_AUDIT_INVENTORY.json",
+    "docs/audits/COMPLETE_AUDIT_ROUTES.json",
+    "docs/audits/COMPLETE_AUDIT_RUNTIME.json",
+    "docs/audits/COMPLETE_AUDIT_VERIFICATION.json",
+    "docs/audits/COMPLETE_TECHNICAL_AUDIT.md",
+    "docs/audits/verify-audit-navigation.mjs",
+    "docs/screenshots/master-repair/browser-verification.json",
+    "docs/screenshots/master-repair/desktop-analysis-only.png",
+    "docs/screenshots/master-repair/mobile-analysis-only.png",
+    "docs/screenshots/master-repair/staging-startup-reproduction.json",
+    "docs/screenshots/master-repair/tablet-analysis-only.png",
+    "docs/screenshots/pre-news-audit/desktop-fixture-gold.png",
+    "docs/screenshots/pre-news-audit/desktop-fixture-news.png",
+    "docs/screenshots/pre-news-audit/desktop-fixture-overview.png",
+    "docs/screenshots/pre-news-audit/mobile-fixture-gold.png",
+    "docs/screenshots/pre-news-audit/mobile-fixture-news.png",
+    "docs/screenshots/pre-news-audit/mobile-fixture-overview.png",
+    "docs/screenshots/pre-news-audit/mobile-unavailable-gold.png",
+    "docs/screenshots/pre-news-audit/mobile-unavailable-news.png",
+    "docs/screenshots/pre-news-audit/mobile-unavailable-overview.png",
+    "docs/screenshots/pre-news-audit/verification.json",
+    "docs/screenshots/size-plan-desktop.png",
+    "docs/screenshots/size-plan-mobile.png",
+    "docs/screenshots/size-plan-panel.txt",
+    "docs/screenshots/sniper-loop/desktop-fixture-automation.png",
+    "docs/screenshots/sniper-loop/desktop-fixture-overview.png",
+    "docs/screenshots/sniper-loop/mobile-fixture-automation.png",
+    "docs/screenshots/sniper-loop/mobile-fixture-overview.png",
+    "docs/screenshots/sniper-loop/mobile-unavailable-automation.png",
+    "docs/screenshots/sniper-loop/mobile-unavailable-overview.png",
+    "docs/screenshots/sniper-loop/verification.json",
+    "docs/screenshots/startup-ci-followup/browser-verification.json",
+    "docs/screenshots/startup-ci-followup/desktop-analysis-only.png",
+    "docs/screenshots/startup-ci-followup/mobile-analysis-only.png",
+    "docs/screenshots/startup-ci-followup/tablet-analysis-only.png",
+    "docs/screenshots/trading-command/desktop-dashboard.png",
+    "docs/screenshots/trading-command/desktop-notifications.png",
+    "docs/screenshots/trading-command/desktop-settings.png",
+    "docs/screenshots/trading-command/mobile-dashboard.png",
+    "docs/screenshots/trading-command/mobile-notifications.png",
+    "docs/screenshots/trading-command/mobile-settings.png",
+    "docs/screenshots/trading-command/tablet-dashboard.png",
+    "docs/screenshots/trading-command/tablet-notifications.png",
+    "docs/screenshots/trading-command/tablet-settings.png",
+    "docs/screenshots/trading-command/verification.json",
+    "docs/screenshots/verification/01-before-local-8788-app.png",
+    "docs/screenshots/verification/02-before-cloudflare-staging.png",
+    "docs/screenshots/verification/03-after-local-8788-app-desktop.png",
+    "docs/screenshots/verification/04-after-cloudflare-staging-desktop.png",
+    "docs/screenshots/verification/05-after-section-tradingview.png",
+    "docs/screenshots/verification/06-after-section-sniper-entry.png",
+    "docs/screenshots/verification/07-after-section-settings-build.png",
+    "docs/screenshots/verification/08-after-mobile-390x844.png",
+    "docs/verification/mt5-permission-layout.json",
+    "docs/verification/platform-layout.json",
+    "index.html",
+    "package-lock.json",
+    "package.json",
+    "probe.mjs",
+    "public/_headers",
+    "public/icons/apple-touch-icon.png",
+    "public/icons/favicon-32.png",
+    "public/icons/icon-192.png",
+    "public/icons/icon-512.png",
+    "public/icons/icon-maskable-512.png",
+    "public/manifest.webmanifest",
+    "public/sw.js",
+    "railway.json",
+    "render.yaml",
+    "scripts/audit-dashboard.mjs",
+    "scripts/build-revision.mjs",
+    "scripts/dev-local.mjs",
+    "scripts/diagnose-analysis.mjs",
+    "scripts/local-updater.mjs",
+    "scripts/make-brand-assets.py",
+    "scripts/news-window.mjs",
+    "scripts/pc-page.mjs",
+    "scripts/postbuild.mjs",
+    "scripts/refresh_local_update_packages.py",
+    "scripts/replay-rule.mjs",
+    "scripts/run-node-tests.mjs",
+    "scripts/screenshot-gold-strength.mjs",
+    "scripts/screenshot-size-plan.mjs",
+    "scripts/start-demo-sniper.ps1",
+    "scripts/state-replay.mjs",
+    "scripts/test-network-guard.mjs",
+    "scripts/verify-dist.mjs",
+    "scripts/verify-news-browser.mjs",
+    "scripts/verify-sniper-browser.mjs",
+    "server/app.js",
+    "server/derivproxy.js",
+    "server/lib/aibudget.js",
+    "server/lib/analyzer.js",
+    "server/lib/asterevidence.js",
+    "server/lib/astergate.js",
+    "server/lib/backtest.js",
+    "server/lib/candlevalidation.js",
+    "server/lib/closedcandles.js",
+    "server/lib/decision.js",
+    "server/lib/derivconn.js",
+    "server/lib/derivfeed.js",
+    "server/lib/derivpat.js",
+    "server/lib/entrypolicy.js",
+    "server/lib/forexanalyst.js",
+    "server/lib/indicators.ext.js",
+    "server/lib/indicators.js",
+    "server/lib/indices.js",
+    "server/lib/killswitch.js",
+    "server/lib/limits.js",
+    "server/lib/localdecision.js",
+    "server/lib/localsecurity.js",
+    "server/lib/log.js",
+    "server/lib/markethours.js",
+    "server/lib/news.js",
+    "server/lib/news_policy.json",
+    "server/lib/patterns.js",
+    "server/lib/pipeline/charts.js",
+    "server/lib/pipeline/index.js",
+    "server/lib/pipeline/news.js",
+    "server/lib/pipeline/scout.js",
+    "server/lib/pipeline/strategy.js",
+    "server/lib/proscalper.js",
+    "server/lib/release_policy.json",
+    "server/lib/releasepolicy.js",
+    "server/lib/riskgate.js",
+    "server/lib/riskintelligence.js",
+    "server/lib/setups.js",
+    "server/lib/setupsBacktest.js",
+    "server/lib/sniperloop.js",
+    "server/lib/sniperloopjournal.js",
+    "server/lib/store.js",
+    "server/lib/strength.js",
+    "server/lib/symbols.js",
+    "server/lib/tradederiv.js",
+    "server/lib/trustednews.js",
+    "server/lib/wa.js",
+    "server/server.js",
+    "server/tests/ai-budget.test.mjs",
+    "server/tests/analyzer.test.mjs",
+    "server/tests/api.test.mjs",
+    "server/tests/asterevidence.test.mjs",
+    "server/tests/astergate.test.mjs",
+    "server/tests/backtest.test.mjs",
+    "server/tests/buyspec.test.mjs",
+    "server/tests/calendar-parity.test.mjs",
+    "server/tests/candelfeed.test.mjs",
+    "server/tests/cloudflare-worker.test.js",
+    "server/tests/confirmsmart.test.mjs",
+    "server/tests/decision.test.mjs",
+    "server/tests/derivcatalog.test.mjs",
+    "server/tests/derivconn.test.mjs",
+    "server/tests/derivpat.test.mjs",
+    "server/tests/derivproxy.test.mjs",
+    "server/tests/derivpublicclient.test.mjs",
+    "server/tests/durations.test.mjs",
+    "server/tests/durnegotiate.test.mjs",
+    "server/tests/forexanalyst.test.mjs",
+    "server/tests/helpers/authenticated-api.mjs",
+    "server/tests/historycandles.test.mjs",
+    "server/tests/indicators.ext.test.mjs",
+    "server/tests/indicators.test.mjs",
+    "server/tests/indices.test.mjs",
+    "server/tests/killswitch.test.mjs",
+    "server/tests/limits-dedupe.test.mjs",
+    "server/tests/local-security.test.mjs",
+    "server/tests/localdecision.test.mjs",
+    "server/tests/marketcatalog.test.mjs",
+    "server/tests/markethours.test.mjs",
+    "server/tests/mt5identity.test.mjs",
+    "server/tests/news.test.mjs",
+    "server/tests/patterns-api.test.mjs",
+    "server/tests/patterns.test.mjs",
+    "server/tests/pipeline.test.mjs",
+    "server/tests/portfoliorecon.test.mjs",
+    "server/tests/proscalper.test.mjs",
+    "server/tests/release-policy.test.mjs",
+    "server/tests/requote.test.mjs",
+    "server/tests/riskgate.test.mjs",
+    "server/tests/riskintelligence.test.mjs",
+    "server/tests/risklimits.test.mjs",
+    "server/tests/securityheaders.test.mjs",
+    "server/tests/setups.test.mjs",
+    "server/tests/setupsBacktest.test.mjs",
+    "server/tests/setupsapi.test.mjs",
+    "server/tests/sizer.test.mjs",
+    "server/tests/sniper-loop.test.mjs",
+    "server/tests/store-preservation.test.mjs",
+    "server/tests/trustednews.test.mjs",
+    "server/tests/wa.test.mjs",
+    "server/tests/waitreasons.test.mjs",
+    "server/websiteserver.js",
+    "src/annotatedchart.js",
+    "src/bestpick.js",
+    "src/bridge.js",
+    "src/buildinfo.js",
+    "src/candlevalidation.js",
+    "src/closedcandles.js",
+    "src/cloud.js",
+    "src/commandcentre.js",
+    "src/demosniperui.js",
+    "src/derivhistory.js",
+    "src/derivproxy.js",
+    "src/derivws.js",
+    "src/executionjournal.js",
+    "src/exposurereconcile.js",
+    "src/goldchart.js",
+    "src/hostedscan.js",
+    "src/localfetch.js",
+    "src/main.js",
+    "src/marketdata.js",
+    "src/marketstate.js",
+    "src/measured.js",
+    "src/mt5Risk.js",
+    "src/mt5binding.js",
+    "src/mt5connectionerror.js",
+    "src/mt5identity.js",
+    "src/mt5permissions.js",
+    "src/mt5sizing.js",
+    "src/newsimpact.js",
+    "src/notificationsignals.js",
+    "src/notify.js",
+    "src/patterns.js",
+    "src/prenews.js",
+    "src/provenance.js",
+    "src/releasepolicy.js",
+    "src/resilience.js",
+    "src/schedulednews.js",
+    "src/shortoutlook.js",
+    "src/signallease.js",
+    "src/signalrun.js",
+    "src/sizer.js",
+    "src/smcplaybook.js",
+    "src/sniperengine.js",
+    "src/sniperlooppanel.js",
+    "src/supervisor.js",
+    "src/systemstatus.js",
+    "src/tradingcommand.js",
+    "src/tradingview.js",
+    "src/vault.js",
+    "src/watchlist.js",
+    "supabase/migrations/0001_init.sql",
+    "supabase/migrations/0002_signals.sql",
+    "supabase/migrations/0003_cloud_sync.sql",
+    "tests/annotatedchart.test.mjs",
+    "tests/cloud.test.mjs",
+    "tests/cloudflareBuild.test.mjs",
+    "tests/derivLiveCatalog.test.mjs",
+    "tests/forexAnalystUi.test.mjs",
+    "tests/goldChart.test.mjs",
+    "tests/goldMonitor.test.mjs",
+    "tests/localHosting.test.mjs",
+    "tests/mt5Execution.test.mjs",
+    "tests/mt5Risk.test.mjs",
+    "tests/platform/app-shell.test.mjs",
+    "tests/platform/best-pick.test.mjs",
+    "tests/platform/branding.test.mjs",
+    "tests/platform/build-revision.test.mjs",
+    "tests/platform/buildinfo.test.mjs",
+    "tests/platform/closed-candles.test.mjs",
+    "tests/platform/cloudflare-config.test.mjs",
+    "tests/platform/command-centre.test.mjs",
+    "tests/platform/commandcentre.test.mjs",
+    "tests/platform/deriv-history.test.mjs",
+    "tests/platform/dist-verify.test.mjs",
+    "tests/platform/execution-journal.test.mjs",
+    "tests/platform/exposurereconcile.test.mjs",
+    "tests/platform/feed-status.test.mjs",
+    "tests/platform/helpers/market-fixtures.mjs",
+    "tests/platform/hosted-markets.test.mjs",
+    "tests/platform/hosted-scan.test.mjs",
+    "tests/platform/indicator-reference.test.mjs",
+    "tests/platform/local-updater.test.mjs",
+    "tests/platform/market-state.test.mjs",
+    "tests/platform/master-regression.test.mjs",
+    "tests/platform/measured.test.mjs",
+    "tests/platform/mt5-auth-service.test.mjs",
+    "tests/platform/mt5-binding.test.mjs",
+    "tests/platform/mt5-connection-error.test.mjs",
+    "tests/platform/mt5-demo-loss-override.test.mjs",
+    "tests/platform/mt5-permissions.test.mjs",
+    "tests/platform/mt5-quote-freshness.test.mjs",
+    "tests/platform/mt5-ticket-sizing.test.mjs",
+    "tests/platform/network-guard.test.mjs",
+    "tests/platform/news-impact.test.mjs",
+    "tests/platform/news-window.test.mjs",
+    "tests/platform/notification-sniper-signals.test.mjs",
+    "tests/platform/pc-bridge-attach.test.mjs",
+    "tests/platform/pc-package.test.mjs",
+    "tests/platform/pc-page.test.mjs",
+    "tests/platform/pc-server-reading.test.mjs",
+    "tests/platform/platform-helpers.test.mjs",
+    "tests/platform/pre-news.test.mjs",
+    "tests/platform/quant-audit-regression.test.mjs",
+    "tests/platform/replay-rule.test.mjs",
+    "tests/platform/restored-demo-adapter.test.mjs",
+    "tests/platform/restored-demo-controller.test.mjs",
+    "tests/platform/scheduled-news.test.mjs",
+    "tests/platform/shelricktech-master-upgrade.test.mjs",
+    "tests/platform/signal-run.test.mjs",
+    "tests/platform/signallease-command.test.mjs",
+    "tests/platform/smc-playbook.test.mjs",
+    "tests/platform/sniper-candidates.test.mjs",
+    "tests/platform/sniper-loop-panel.test.mjs",
+    "tests/platform/sniper-market-scope.test.mjs",
+    "tests/platform/sniper-profit-target.test.mjs",
+    "tests/platform/sniper-readiness.test.mjs",
+    "tests/platform/sniper-readonly-repair.test.mjs",
+    "tests/platform/sniper-sizing.test.mjs",
+    "tests/platform/state-replay.test.mjs",
+    "tests/platform/system-repair.test.mjs",
+    "tests/platform/tradingview-status.test.mjs",
+    "tests/platform/website-server.test.mjs",
+    "tests/platform/worker-diagnostics.test.mjs",
+    "tests/platform/worker-http.test.mjs",
+    "tests/platform/worker-index-reading.test.mjs",
+    "tests/platform/worker-news.test.mjs",
+    "tests/pwaInstall.test.mjs",
+    "tests/shortoutlook.test.mjs",
+    "tests/shortoutlookUi.test.mjs",
+    "tests/sizingMatrix.test.mjs",
+    "tests/smoke.mjs",
+    "tests/sourceconsistency.test.mjs",
+    "tests/strength.test.mjs",
+    "tests/test_analysis_release.py",
+    "tests/test_demo_sniper_pipeline.py",
+    "tests/test_execution_quality.py",
+    "tests/test_local_api_auth.py",
+    "tests/test_mt5_auth_service.py",
+    "tests/test_mt5_bridge_attach.py",
+    "tests/test_mt5_bridge_page.py",
+    "tests/test_mt5_bridge_readonly.py",
+    "tests/test_mt5_risklimits.py",
+    "tests/test_owner_mt5_demo_integration.py",
+    "tests/test_release_packages.py",
+    "tests/worker-runtime/worker-runtime.test.mjs",
+    "vite.config.js",
+    "wrangler.jsonc"
+  ],
+  "tracked_path_count": 450,
+  "root_configuration_files": [
+    ".env.example",
+    "package-lock.json",
+    "package.json",
+    "probe.mjs",
+    "railway.json",
+    "render.yaml",
+    "vite.config.js",
+    "wrangler.jsonc"
+  ]
+}

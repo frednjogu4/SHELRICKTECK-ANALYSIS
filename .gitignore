@@ -34,3 +34,9 @@ bridge/sniper_execution_journal.jsonl*
 # Private durable emergency latch; never package or reset during update.
 bridge/emergency_stop.json
 bridge/.stop-*
+
+# Private operator verification evidence, never packaged or overwritten.
+bridge/supervisor_audit.jsonl*
+
+# Durable broker amendment/exit intents; private per installation.
+bridge/order_management_journal.jsonl*

@@ -1,0 +1,2950 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Sniper execution API \u2014 proposed design only",
+    "version": "2.0.0-design.1",
+    "description": "Not implemented or enabled. Relative local API; current ANALYSIS_ONLY denials remain. Exness MT5 DEMO/REAL; Deriv options and Deriv MT5 REAL only. One exact-account session initially. Opaque IDs confer no authority. Reject unknown properties and unsupported capabilities. All writes require durable principal/binding/operation/payload-bound idempotency. Unknown possible send outcomes require reconciliation, not retries. Decimal values are strings. Product/environment constraints, expiry, effective protected risk limits and independent evidence are validated server-side. Strict origin/host allowlists and owner CSRF checks apply. STOP never liquidates or automatically resumes. Explicit protection overrides are deferred; initial contract accepts versioned STRATEGY only."
+  },
+  "servers": [
+    {
+      "url": "/api/v2/execution",
+      "description": "Proposed same-origin local endpoint; not a deployed trading service"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Design only"
+    }
+  ],
+  "paths": {
+    "/capabilities": {
+      "get": {
+        "operationId": "getExecutionCapabilities",
+        "summary": "Read actual per-product release capabilities",
+        "tags": [
+          "Design only"
+        ],
+        "security": [
+          {
+            "operatorSession": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "State/resource only; not a fill or broker acceptance guarantee.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Sensitive state is never cached.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Capabilities"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/context": {
+      "get": {
+        "operationId": "getExecutionContext",
+        "summary": "Read verified account context",
+        "tags": [
+          "Design only"
+        ],
+        "security": [
+          {
+            "operatorSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "accountRef",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "State/resource only; not a fill or broker acceptance guarantee.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Sensitive state is never cached.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Context"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/market-evidence": {
+      "get": {
+        "operationId": "getMarketEvidence",
+        "summary": "Read evidence diagnostics without fabricating candles",
+        "tags": [
+          "Design only"
+        ],
+        "security": [
+          {
+            "operatorSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "accountRef",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          {
+            "name": "symbol",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          {
+            "name": "timeframe",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "M1",
+                "M5",
+                "M15",
+                "H1",
+                "H4"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "State/resource only; not a fill or broker acceptance guarantee.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Sensitive state is never cached.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketEvidence"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/sessions": {
+      "post": {
+        "operationId": "createExecutionSession",
+        "summary": "Create inactive DRAFT; does not arm",
+        "tags": [
+          "Design only"
+        ],
+        "security": [
+          {
+            "operatorSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "State/resource only; not a fill or broker acceptance guarantee.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Sensitive state is never cached.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionConfig"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sessions/{sessionId}": {
+      "get": {
+        "operationId": "getExecutionSession",
+        "summary": "Read authoritative session and blockers",
+        "tags": [
+          "Design only"
+        ],
+        "security": [
+          {
+            "operatorSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "State/resource only; not a fill or broker acceptance guarantee.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Sensitive state is never cached.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/sessions/{sessionId}/activation-challenges": {
+      "post": {
+        "operationId": "createActivationChallenge",
+        "summary": "Create short-lived account/config/STOP-bound challenge",
+        "tags": [
+          "Design only"
+        ],
+        "security": [
+          {
+            "operatorSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "State/resource only; not a fill or broker acceptance guarantee.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Sensitive state is never cached.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Challenge"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChallengeRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sessions/{sessionId}/activate": {
+      "post": {
+        "operationId": "activateExecutionSession",
+        "summary": "Explicit bounded activation; all gates independently rechecked",
+        "tags": [
+          "Design only"
+        ],
+        "security": [
+          {
+            "operatorSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "State/resource only; not a fill or broker acceptance guarantee.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Sensitive state is never cached.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivationRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sessions/{sessionId}/stop": {
+      "post": {
+        "operationId": "stopExecutionSession",
+        "summary": "Revoke/fence session; no liquidation or STOP reset",
+        "tags": [
+          "Design only"
+        ],
+        "security": [
+          {
+            "operatorSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "State/resource only; not a fill or broker acceptance guarantee.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Sensitive state is never cached.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/order-intents": {
+      "post": {
+        "operationId": "createOrderIntent",
+        "summary": "Service-only reserve and submit immutable plan",
+        "tags": [
+          "Design only"
+        ],
+        "security": [
+          {
+            "executionService": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "State/resource only; not a fill or broker acceptance guarantee.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Sensitive state is never cached.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Intent"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntentRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/order-intents/{intentId}": {
+      "get": {
+        "operationId": "getOrderIntent",
+        "summary": "Read persisted send/fill/reconciliation outcome",
+        "tags": [
+          "Design only"
+        ],
+        "security": [
+          {
+            "operatorSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "intentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "State/resource only; not a fill or broker acceptance guarantee.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Sensitive state is never cached.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Intent"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/positions": {
+      "get": {
+        "operationId": "getExecutionPositions",
+        "summary": "Read owned and external reconciled exposure",
+        "tags": [
+          "Design only"
+        ],
+        "security": [
+          {
+            "operatorSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "State/resource only; not a fill or broker acceptance guarantee.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Sensitive state is never cached.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Positions"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/sessions/{sessionId}/exit-jobs": {
+      "post": {
+        "operationId": "createExitJob",
+        "summary": "Explicit owner request or preauthorized owned-position target exit",
+        "tags": [
+          "Design only"
+        ],
+        "security": [
+          {
+            "operatorSession": []
+          },
+          {
+            "executionService": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/ConditionalCsrfToken"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "State/resource only; not a fill or broker acceptance guarantee.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Sensitive state is never cached.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitJob"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExitRequest"
+              }
+            }
+          }
+        },
+        "description": "Owner cookie calls require CSRF. Service calls require authenticated service role and exact persisted target-exit preauthorization. authorizationRef is an opaque server record, never client-granted authority. OWNER_REQUEST requires owner role; TARGET_REACHED requires a durable target latch. Unsupported early sale fails closed."
+      }
+    },
+    "/sessions/{sessionId}/profit": {
+      "get": {
+        "operationId": "getExecutionProfit",
+        "summary": "Read verified realized net and durable target latch",
+        "tags": [
+          "Design only"
+        ],
+        "security": [
+          {
+            "operatorSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "State/resource only; not a fill or broker acceptance guarantee.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Sensitive state is never cached.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profit"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/history": {
+      "get": {
+        "operationId": "getExecutionHistory",
+        "summary": "Read cursor-paginated redacted audit history",
+        "tags": [
+          "Design only"
+        ],
+        "security": [
+          {
+            "operatorSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "State/resource only; not a fill or broker acceptance guarantee.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Sensitive state is never cached.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/History"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/events": {
+      "get": {
+        "operationId": "streamExecutionEvents",
+        "summary": "Stream authenticated durable events; never replay commands",
+        "tags": [
+          "Design only"
+        ],
+        "security": [
+          {
+            "operatorSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SSE frames use id: opaque durable cursor, event: allowlisted event type, data: one JSON Event object. Heartbeat comments are not events; stale cursor requires status/history resync. Authentication uses same-origin cookie or authenticated fetch; never URL tokens.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Sensitive state is never cached.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "x-event-schema": {
+              "$ref": "#/components/schemas/Event"
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/safety/stop": {
+      "get": {
+        "operationId": "getSafetyStop",
+        "summary": "Read independent persisted STOP and agent acknowledgments",
+        "tags": [
+          "Design only"
+        ],
+        "security": [
+          {
+            "operatorSession": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "State/resource only; not a fill or broker acceptance guarantee.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Sensitive state is never cached.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StopStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "setSafetyStop",
+        "summary": "Persist denial even under release lock; report unknown delivery",
+        "tags": [
+          "Design only"
+        ],
+        "security": [
+          {
+            "operatorSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "State/resource only; not a fill or broker acceptance guarantee.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Sensitive state is never cached.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StopStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/safety/stop/release-challenges": {
+      "post": {
+        "operationId": "createStopReleaseChallenge",
+        "summary": "Explicit reviewed recovery; no reset yet",
+        "tags": [
+          "Design only"
+        ],
+        "security": [
+          {
+            "operatorSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "State/resource only; not a fill or broker acceptance guarantee.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Sensitive state is never cached.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Challenge"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopReleaseChallengeRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/safety/stop/release": {
+      "post": {
+        "operationId": "releaseSafetyStop",
+        "summary": "Release reviewed STOP generation only; never arms/resumes",
+        "tags": [
+          "Design only"
+        ],
+        "security": [
+          {
+            "operatorSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "State/resource only; not a fill or broker acceptance guarantee.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Sensitive state is never cached.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StopStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopReleaseRequest"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "operatorSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "execution_session",
+        "description": "Proposed authenticated HttpOnly SameSite owner session; strict host/origin and CSRF validation. Cookie name is design-only."
+      },
+      "executionService": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Independent execution-service identity provisioned privately, role and exact binding checked; never browser-issued or URL-carried. No broker credentials."
+      }
+    },
+    "parameters": {
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128
+        },
+        "description": "Persist key and payload hash; duplicates return original result; changed payload conflicts. Never implies exactly-once broker fill."
+      },
+      "CsrfToken": {
+        "name": "X-CSRF-Token",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "description": "Owner-session CSRF proof; cannot grant service role."
+      },
+      "ConditionalCsrfToken": {
+        "name": "X-CSRF-Token",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "description": "Mandatory for owner cookie calls; not applicable to independently authenticated service calls. Enforce condition server-side."
+      }
+    },
+    "schemas": {
+      "Blocker": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 512
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ]
+      },
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "retryPolicy": {
+            "type": "string",
+            "enum": [
+              "READ_ONLY_RETRY",
+              "NEW_REVIEW_REQUIRED",
+              "RECONCILE_ONLY",
+              "NEVER"
+            ]
+          },
+          "blockers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Blocker"
+            },
+            "maxItems": 1000
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "requestId",
+          "observedAt",
+          "retryPolicy"
+        ]
+      },
+      "Binding": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "accountRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "broker": {
+            "type": "string",
+            "enum": [
+              "EXNESS",
+              "DERIV"
+            ]
+          },
+          "product": {
+            "type": "string",
+            "enum": [
+              "MT5_CFD",
+              "OPTIONS"
+            ]
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "DEMO",
+              "REAL"
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          },
+          "verified": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "accountRef",
+          "broker",
+          "product",
+          "environment",
+          "currency",
+          "verified"
+        ]
+      },
+      "Capability": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "broker": {
+            "type": "string",
+            "enum": [
+              "EXNESS",
+              "DERIV"
+            ]
+          },
+          "product": {
+            "type": "string",
+            "enum": [
+              "MT5_CFD",
+              "OPTIONS"
+            ]
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "DEMO",
+              "REAL"
+            ]
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "enter": {
+            "type": "boolean"
+          },
+          "close": {
+            "type": "boolean"
+          },
+          "targetUnits": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "CURRENCY",
+                "PERCENT_BALANCE",
+                "PIPS"
+              ]
+            },
+            "maxItems": 1000
+          },
+          "blockers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Blocker"
+            },
+            "maxItems": 1000
+          }
+        },
+        "required": [
+          "broker",
+          "product",
+          "environment",
+          "available",
+          "enter",
+          "close",
+          "targetUnits",
+          "blockers"
+        ]
+      },
+      "Capabilities": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "runtimeVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "buildVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "policyVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "releaseMode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Capability"
+            },
+            "maxItems": 1000
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "requestId",
+          "runtimeVersion",
+          "buildVersion",
+          "policyVersion",
+          "releaseMode",
+          "capabilities",
+          "observedAt"
+        ]
+      },
+      "Context": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "binding": {
+            "$ref": "#/components/schemas/Binding"
+          },
+          "identityVerified": {
+            "type": "boolean"
+          },
+          "permissionsVerified": {
+            "type": "boolean"
+          },
+          "stopState": {
+            "type": "string",
+            "enum": [
+              "CLEAR",
+              "STOPPED",
+              "UNKNOWN"
+            ]
+          },
+          "exposureKnown": {
+            "type": "boolean"
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "providerAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "blockers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Blocker"
+            },
+            "maxItems": 1000
+          }
+        },
+        "required": [
+          "requestId",
+          "binding",
+          "identityVerified",
+          "permissionsVerified",
+          "stopState",
+          "exposureKnown",
+          "observedAt",
+          "providerAt",
+          "blockers"
+        ]
+      },
+      "MarketEvidence": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "accountRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "timeframe": {
+            "type": "string",
+            "enum": [
+              "M1",
+              "M5",
+              "M15",
+              "H1",
+              "H4"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "evidenceVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "requestedClosedBars": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "returnedClosedBars": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "providerAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "integrity": {
+            "type": "string",
+            "enum": [
+              "VALID",
+              "INVALID",
+              "UNKNOWN"
+            ]
+          },
+          "freshness": {
+            "type": "string",
+            "enum": [
+              "FRESH",
+              "STALE",
+              "UNKNOWN"
+            ]
+          },
+          "blockers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Blocker"
+            },
+            "maxItems": 1000
+          }
+        },
+        "required": [
+          "requestId",
+          "accountRef",
+          "symbol",
+          "timeframe",
+          "source",
+          "evidenceVersion",
+          "requestedClosedBars",
+          "returnedClosedBars",
+          "providerAt",
+          "observedAt",
+          "integrity",
+          "freshness",
+          "blockers"
+        ]
+      },
+      "Sizing": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "FIXED_LOTS",
+              "RISK_PERCENT"
+            ]
+          },
+          "value": {
+            "type": "string",
+            "pattern": "^(?=.*[1-9])(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+            "maxLength": 40
+          }
+        },
+        "required": [
+          "mode",
+          "value"
+        ]
+      },
+      "Protection": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "STRATEGY"
+            ]
+          },
+          "strategyVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "mode",
+          "strategyVersion"
+        ]
+      },
+      "ProfitTargetConfig": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "unit": {
+            "type": "string",
+            "enum": [
+              "CURRENCY",
+              "PERCENT_BALANCE",
+              "PIPS"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^(?=.*[1-9])(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+            "maxLength": 40
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "SESSION_REALIZED_NET"
+            ]
+          }
+        },
+        "required": [
+          "unit",
+          "amount",
+          "scope"
+        ]
+      },
+      "SessionConfig": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "accountRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "DEMO",
+              "REAL"
+            ]
+          },
+          "symbols": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "uniqueItems": true,
+            "minItems": 1,
+            "maxItems": 500
+          },
+          "sizing": {
+            "$ref": "#/components/schemas/Sizing"
+          },
+          "protection": {
+            "$ref": "#/components/schemas/Protection"
+          },
+          "maxOpenPositions": {
+            "type": "integer",
+            "enum": [
+              1
+            ]
+          },
+          "maxDailyLoss": {
+            "type": "string",
+            "pattern": "^(?=.*[1-9])(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+            "maxLength": 40
+          },
+          "maxSessionLoss": {
+            "type": "string",
+            "pattern": "^(?=.*[1-9])(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+            "maxLength": 40
+          },
+          "maxDrawdownPercent": {
+            "type": "string",
+            "pattern": "^(?=.*[1-9])(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+            "maxLength": 40
+          },
+          "profitTarget": {
+            "$ref": "#/components/schemas/ProfitTargetConfig"
+          },
+          "maxCycles": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "closeOwnedOnTarget": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "accountRef",
+          "environment",
+          "symbols",
+          "sizing",
+          "protection",
+          "maxOpenPositions",
+          "maxDailyLoss",
+          "maxSessionLoss",
+          "maxDrawdownPercent",
+          "profitTarget",
+          "maxCycles",
+          "expiresAt",
+          "closeOwnedOnTarget"
+        ]
+      },
+      "Session": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "sessionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "accountRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "ARMED_WAITING",
+              "SCANNING",
+              "READY",
+              "RESERVING",
+              "SUBMITTING",
+              "POSITION_OPEN",
+              "SETTLING",
+              "PAUSED",
+              "FAULTED",
+              "RECONCILE_REQUIRED",
+              "TARGET_REACHED",
+              "STOPPED",
+              "EXPIRED"
+            ]
+          },
+          "configVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "policyVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "effectiveConfig": {
+            "$ref": "#/components/schemas/SessionConfig"
+          },
+          "activationExpiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "entryEnabled": {
+            "type": "boolean"
+          },
+          "blockers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Blocker"
+            },
+            "maxItems": 1000
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "requestId",
+          "sessionId",
+          "accountRef",
+          "state",
+          "configVersion",
+          "policyVersion",
+          "effectiveConfig",
+          "activationExpiresAt",
+          "entryEnabled",
+          "blockers",
+          "observedAt"
+        ]
+      },
+      "ChallengeRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "configVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "policyVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "configVersion",
+          "policyVersion"
+        ]
+      },
+      "Challenge": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "challengeId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "accountRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "sessionId": {
+            "type": "string",
+            "nullable": true
+          },
+          "configVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "policyVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "stopGeneration": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "requestId",
+          "challengeId",
+          "accountRef",
+          "sessionId",
+          "configVersion",
+          "policyVersion",
+          "stopGeneration",
+          "expiresAt",
+          "observedAt"
+        ]
+      },
+      "ActivationRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "challengeId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "configVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "policyVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "acknowledgeBoundedAutomation": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "challengeId",
+          "configVersion",
+          "policyVersion",
+          "acknowledgeBoundedAutomation"
+        ]
+      },
+      "ReasonRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "IntentRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "planRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "configVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "authorizationGeneration": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "sessionId",
+          "planRef",
+          "configVersion",
+          "authorizationGeneration"
+        ]
+      },
+      "Intent": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "intentId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "sessionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "RESERVED",
+              "SENDING",
+              "ACKNOWLEDGED",
+              "FILLED",
+              "PARTIALLY_FILLED",
+              "SETTLED",
+              "REJECTED",
+              "OUTCOME_UNKNOWN",
+              "RECONCILE_REQUIRED"
+            ]
+          },
+          "sendMayHaveOccurred": {
+            "type": "boolean"
+          },
+          "brokerAckVerified": {
+            "type": "boolean"
+          },
+          "fillStatus": {
+            "type": "string",
+            "enum": [
+              "NONE",
+              "PARTIAL",
+              "VERIFIED",
+              "UNKNOWN"
+            ]
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "requestId",
+          "intentId",
+          "sessionId",
+          "state",
+          "sendMayHaveOccurred",
+          "brokerAckVerified",
+          "fillStatus",
+          "observedAt"
+        ]
+      },
+      "Position": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "positionRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "ownership": {
+            "type": "string",
+            "enum": [
+              "SESSION",
+              "EXTERNAL",
+              "UNKNOWN"
+            ]
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "CLOSED",
+              "UNKNOWN"
+            ]
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "providerAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "positionRef",
+          "ownership",
+          "symbol",
+          "status",
+          "verified",
+          "providerAt"
+        ]
+      },
+      "Positions": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "sessionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "positions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Position"
+            },
+            "maxItems": 1000
+          },
+          "coverageComplete": {
+            "type": "boolean"
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "blockers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Blocker"
+            },
+            "maxItems": 1000
+          }
+        },
+        "required": [
+          "requestId",
+          "sessionId",
+          "positions",
+          "coverageComplete",
+          "observedAt",
+          "blockers"
+        ]
+      },
+      "ExitRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "positionRefs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "minItems": 1,
+            "maxItems": 100,
+            "uniqueItems": true
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "OWNER_REQUEST",
+              "TARGET_REACHED"
+            ]
+          },
+          "authorizationRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "positionRefs",
+          "reason",
+          "authorizationRef"
+        ]
+      },
+      "ExitJob": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "exitJobId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "sessionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "RUNNING",
+              "COMPLETED",
+              "BLOCKED",
+              "UNKNOWN"
+            ]
+          },
+          "allOwnedPositionsVerifiedClosed": {
+            "type": "boolean"
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "blockers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Blocker"
+            },
+            "maxItems": 1000
+          }
+        },
+        "required": [
+          "requestId",
+          "exitJobId",
+          "sessionId",
+          "state",
+          "allOwnedPositionsVerifiedClosed",
+          "observedAt",
+          "blockers"
+        ]
+      },
+      "Profit": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "sessionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          },
+          "realizedNet": {
+            "type": "string",
+            "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+            "maxLength": 40,
+            "nullable": true
+          },
+          "baselineBalance": {
+            "type": "string",
+            "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+            "maxLength": 40,
+            "nullable": true
+          },
+          "targetAmount": {
+            "type": "string",
+            "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+            "maxLength": 40,
+            "nullable": true
+          },
+          "targetReached": {
+            "type": "boolean"
+          },
+          "targetLatchedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "coverageComplete": {
+            "type": "boolean"
+          },
+          "ledgerVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "requestId",
+          "sessionId",
+          "currency",
+          "realizedNet",
+          "baselineBalance",
+          "targetAmount",
+          "targetReached",
+          "targetLatchedAt",
+          "coverageComplete",
+          "ledgerVersion",
+          "observedAt"
+        ]
+      },
+      "EventPayload": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "nullable": true
+          },
+          "evidenceRef": {
+            "type": "string",
+            "nullable": true
+          },
+          "strategyVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "configVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "intentRef": {
+            "type": "string",
+            "nullable": true
+          },
+          "positionRef": {
+            "type": "string",
+            "nullable": true
+          },
+          "ledgerVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 512
+          }
+        }
+      },
+      "Event": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "sequence": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "sessionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "accountRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "SIGNAL",
+              "SKIP",
+              "PLAN",
+              "INTENT",
+              "ACK",
+              "FILL",
+              "SETTLEMENT",
+              "STOP",
+              "TARGET",
+              "SESSION",
+              "PROFIT"
+            ]
+          },
+          "providerAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "schemaVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "payload": {
+            "$ref": "#/components/schemas/EventPayload"
+          }
+        },
+        "required": [
+          "eventId",
+          "sequence",
+          "sessionId",
+          "accountRef",
+          "type",
+          "providerAt",
+          "observedAt",
+          "schemaVersion",
+          "payload"
+        ]
+      },
+      "History": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Event"
+            },
+            "maxItems": 1000
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "requestId",
+          "events",
+          "nextCursor",
+          "observedAt"
+        ]
+      },
+      "AgentStop": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "agentRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "ACKNOWLEDGED",
+              "UNREACHABLE",
+              "UNKNOWN"
+            ]
+          },
+          "generation": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "agentRef",
+          "state",
+          "generation"
+        ]
+      },
+      "StopStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "CLEAR",
+              "STOPPED",
+              "UNKNOWN"
+            ]
+          },
+          "generation": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "agents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentStop"
+            },
+            "maxItems": 1000
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "blockers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Blocker"
+            },
+            "maxItems": 1000
+          }
+        },
+        "required": [
+          "requestId",
+          "state",
+          "generation",
+          "agents",
+          "observedAt",
+          "blockers"
+        ]
+      },
+      "StopReleaseChallengeRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "accountRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "sessionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "stopGeneration": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "acknowledgeRecoveryReview": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "accountRef",
+          "sessionId",
+          "stopGeneration",
+          "acknowledgeRecoveryReview"
+        ]
+      },
+      "StopReleaseRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "challengeId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "accountRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "sessionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "stopGeneration": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "acknowledgeNoAutomaticResume": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "challengeId",
+          "accountRef",
+          "sessionId",
+          "stopGeneration",
+          "acknowledgeNoAutomaticResume"
+        ]
+      }
+    },
+    "responses": {
+      "Error": {
+        "description": "Fail-closed error. Do not retry financial writes based on status/message; obey reconciliation semantics.",
+        "headers": {
+          "Cache-Control": {
+            "description": "Sensitive state is never cached.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    }
+  }
+}

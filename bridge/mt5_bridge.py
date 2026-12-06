@@ -47,7 +47,10 @@ from demosniper import DemoSniper
 from trusted_news import verify_attestation, NewsBlocked
 
 from permissionstatus import permission_snapshot, permission_report
-from stopstate import read_stop, persist_stop
+from diagnosticstate import readonly_diagnostic_state
+from stopstate import read_stop, persist_stop, release_stop
+from supervisorgate import SupervisorGate, ReviewRejected, append_audit, number
+from ordermanagement import DemoOrderManagement
 from risklimits import validate_open_positions
 from marketmeta import market_category
 from localapiauth import api_proxy_authorized, local_request_allowed
@@ -127,6 +130,8 @@ def _mask_account(value):
 
 def _account_environment(trade_mode):
     """Return only an MT5-verified account mode; unknown modes stay unknown."""
+    if type(trade_mode) is not int:
+        return None
     demo_mode = getattr(mt5, "ACCOUNT_TRADE_MODE_DEMO", None)
     real_mode = getattr(mt5, "ACCOUNT_TRADE_MODE_REAL", None)
     if demo_mode is not None and trade_mode == demo_mode:
@@ -136,7 +141,7 @@ def _account_environment(trade_mode):
     return None
 
 
-_NEED_AUTH = ("sniper_analysis", "sniper_arm", "sniper_disarm", "sniper_scan", "sniper_preview", "sniper_execute", "sniper_monitor", "sniper_target", "sniper_history", "sniper_target_clear", "emergency_stop", "order", "preview_order", "close", "positions", "pending_orders", "place_pending", "cancel_pending", "deals_history", "account", "quote", "search", "symbols", "history")
+_NEED_AUTH = ("management_preview", "management_submit", "management_history", "supervisor_status", "supervisor_review", "supervisor_signoff", "supervisor_stop_review", "supervisor_stop_release", "sniper_analysis", "sniper_arm", "sniper_disarm", "sniper_scan", "sniper_preview", "sniper_execute", "sniper_monitor", "sniper_target", "sniper_history", "sniper_target_clear", "emergency_stop", "order", "preview_order", "close", "positions", "pending_orders", "place_pending", "cancel_pending", "deals_history", "account", "quote", "search", "symbols", "history")
 _BRIDGE_TOKEN = os.environ.get("AURUM_BRIDGE_TOKEN", "").strip()
 _LOCAL_API_AUTH = os.environ.get("AURUM_LOCAL_API_AUTH", "").strip() == "1"
 _LOCAL_API_TOKEN = (os.environ.get("AURUM_LOCAL_API_TOKEN", "") or _BRIDGE_TOKEN).strip()
@@ -323,6 +328,7 @@ def _last_error():
 # At bridge start there is no account to give: that attach stays as it was.
 _ATTACH_LOCK = threading.Lock()  # one initialize() at a time: bridge start, websocket and HTTP logins alike
 _ATTACH_FAILURE = None  # why the last attach failed (dict); None after a successful attach
+_INITIALIZATION_EVIDENCE = {"result": None, "at": None, "code": None}  # Recorded API result, never inferred from socket/account availability.
 # Login replies have a 20 s browser budget, longer than a bounded attach
 # (5 s) plus login (10 s). A broker rejection or uncertain result is NEVER
 # automatically replayed over HTTP. A later owner-initiated login may resume
@@ -374,8 +380,12 @@ def _auth_diagnostics(refresh_state=None):
     path = globals().get("_CONFIGURED_MT5_PATH", "")
     permissions = _permission_diagnostics(refresh_state)
     current = permissions["freshness"] == "CURRENT"
+    environment = _account_environment(getattr(ai, "trade_mode", None)) if ai else None
+    auth = _AUTH_LAST if isinstance(_AUTH_LAST, dict) else {}
+    state = readonly_diagnostic_state(auth=auth, permissions=permissions, environment=environment,
+                                      stopped=_EMERGENCY_STOP, release=RELEASE_POLICY)
     return {
-        **_AUTH_LAST,
+        **{key: auth.get(key) for key in ("status", "step", "last_error_code", "last_success", "selected_server")},
         "package_available": True,
         "package_version": str(getattr(mt5, "__version__", "unknown")),
         "terminal_path_configured": bool(path),
@@ -383,7 +393,9 @@ def _auth_diagnostics(refresh_state=None):
         "terminal_initialized": permissions["terminal_available"] if current else None,
         "terminal_connected": permissions["terminal_connected"] if current else None,
         "account_available": permissions["account_available"] if current else None,
-        "environment": _account_environment(getattr(ai, "trade_mode", None)) if ai else None,
+        "environment": state["environment"],
+        "runtime_state": state,
+        "initialization_evidence": dict(_INITIALIZATION_EVIDENCE),
         "server": _LOCKED_SERVER,
         "auth_test_mode": MT5_AUTH_TEST_MODE,
         "execution_enabled": False,
@@ -406,10 +418,7 @@ def _permission_diagnostics(refresh_state=None):
 def _record_permission_snapshot(terminal, account):
     global _PERMISSION_SNAPSHOT, _PERMISSION_REFRESH_STATE
     # Compare identity without returning or storing raw identifiers in this report.
-    verified = bool(account is not None and _LOCKED_LOGIN is not None
-                    and getattr(account, "login", None) == _LOCKED_LOGIN
-                    and str(getattr(account, "server", "")).casefold() == str(_LOCKED_SERVER).casefold()
-                    and "exness" in str(getattr(account, "company", "")).casefold())
+    verified = _account_matches_binding(account)
     _PERMISSION_SNAPSHOT = permission_snapshot(terminal, account, observed_at=time.time(),
                                                identity_verified=verified)
     _PERMISSION_REFRESH_STATE = "CURRENT"
@@ -451,6 +460,11 @@ def handle_login(msg):
         return {**err("A broker execution is in progress; authentication cannot race an order."), "code":"AUTH_BUSY", "step":"login"}
     if "_DEMO_SNIPER" in globals():
         _DEMO_SNIPER.revoke()
+    if "_ORDER_MANAGEMENT" in globals():
+        _ORDER_MANAGEMENT.previews.clear()  # _ORDER_LOCK excludes management; reconnect requires new review.
+    if "_SUPERVISOR" in globals():
+        _SUPERVISOR.revoke()
+        _STOP_RECOVERY.clear()
     try:
         try:
             _AUTH_SNAPSHOT.update(terminal=None, account=None)
@@ -476,8 +490,11 @@ def handle_login(msg):
             _record_permission_snapshot(_AUTH_SNAPSHOT.get("terminal"), _AUTH_SNAPSHOT.get("account"))
             reply["account_trade_allowed"] = _permission_diagnostics()["account_trade_allowed"]
             flags_on = _permission_diagnostics()["status"] == "FLAGS_ON_NOT_AUTHORIZATION"
-            reply["read_only"] = not flags_on
-            reply["trade_allowed"] = flags_on
+            reply["read_only"] = True  # Release scope; terminal flags never authorize the app.
+            reply["permission_flags_on"] = flags_on
+            reply["trade_allowed"] = flags_on  # Legacy aggregate, NOT application authorization.
+            reply["trade_allowed_meaning"] = "MT5_PERMISSION_FLAGS_ONLY_NOT_APP_AUTHORIZATION"
+            reply["execution_enabled"] = False
         reply["diagnostics"] = _auth_diagnostics()
         if reply.get("code") == "IDENTITY_BOUND":
             reply["diagnostics"]["binding"] = _binding_diagnostics(int(msg["login"]), str(msg["server"]).strip())
@@ -742,6 +759,16 @@ def _attach_failure_message():
                      f"Terminal tried: {_terminal_label(path)}.")
 
 
+def _account_matches_binding(account):
+    """Check the exact returned snapshot; no coercion of malformed login identities."""
+    return (account is not None and type(_LOCKED_LOGIN) is int and _LOCKED_LOGIN > 0
+            and isinstance(_LOCKED_SERVER, str) and bool(_LOCKED_SERVER.strip())
+            and type(getattr(account, "login", None)) is int and account.login == _LOCKED_LOGIN
+            and isinstance(getattr(account, "server", None), str)
+            and account.server.strip().casefold() == _LOCKED_SERVER.strip().casefold()
+            and "exness" in str(getattr(account, "company", "")).casefold())
+
+
 def _locked_identity_error():
     """Ensure shared PC/phone clients still see the one verified Exness account/server."""
     if _AUTH_REQUEST_LOCK.locked():
@@ -776,6 +803,10 @@ def handle_account(_msg):
     if ai is None:
         code, desc = _last_error()
         return {**err(f"MT5 account info unavailable (code {code}: {desc})")}
+    # Identity may have changed between the guard's read and this returned snapshot.
+    if not _account_matches_binding(ai):
+        return {**err("ACCOUNT_IDENTITY_UNVERIFIED: returned account snapshot does not match the bound Exness identity."),
+                "code": "ACCOUNT_IDENTITY_UNVERIFIED"}
     daily_pl = _mt5_daily_net()
     try:
         pos_list = mt5.positions_get()
@@ -829,16 +860,23 @@ REAL_EXECUTION_DISABLED = True  # Code policy: read-only REAL accounts during in
 
 _STOP_FILE = os.path.join(os.path.dirname(__file__), "emergency_stop.json")
 _EMERGENCY_STOP = read_stop(_STOP_FILE)
+_STOP_GENERATION = 0
+_STOP_STATE_LOCK = threading.RLock()
+_STOP_RECOVERY = {}
 
 def _persist_emergency_stop():
     return persist_stop(_STOP_FILE)
 
 
 def handle_emergency_stop(_msg):
-    global _EMERGENCY_STOP
-    _EMERGENCY_STOP = True
+    global _EMERGENCY_STOP, _STOP_GENERATION
+    with _STOP_STATE_LOCK:
+        _EMERGENCY_STOP = True
+        _STOP_GENERATION += 1
+        _STOP_RECOVERY.clear()
+        persisted = _persist_emergency_stop()
     _DEMO_SNIPER.revoke()
-    persisted = _persist_emergency_stop()
+    _SUPERVISOR.revoke()
     return {"type": "emergency_stopped", "execution_enabled": False, "persisted": persisted,
             "reset": "independent_owner_recovery_required", "code": "EMERGENCY_STOP" if persisted else "STOP_PERSISTENCE_FAILED"}
 
@@ -2005,11 +2043,11 @@ def handle_history(msg):
     """Read-only OHLC history from the connected local MT5 terminal."""
     identity_error = _locked_identity_error()
     if identity_error:
-        return {**err(identity_error)}
+        return {**err(identity_error), "code": "CANDLE_IDENTITY_UNVERIFIED"}
     requested_symbol = str(msg.get("symbol") or "").strip()
     sym = resolve_symbol(requested_symbol)
     if not sym:
-        return {**err(_symbol_match_error(requested_symbol))}
+        return {**err(_symbol_match_error(requested_symbol)), "code": "CANDLE_SYMBOL_UNRESOLVED"}
     frame = str(msg.get("timeframe") or "").upper()
     frames = {
         "M1": getattr(mt5, "TIMEFRAME_M1", None),
@@ -2021,7 +2059,7 @@ def handle_history(msg):
         "D1": getattr(mt5, "TIMEFRAME_D1", None),
     }
     if frame not in frames or frames[frame] is None:
-        return {**err("Timeframe must be M1, M5, M15, M30, H1, H4, or D1.")}
+        return {**err("Timeframe must be M1, M5, M15, M30, H1, H4, or D1."), "code": "CANDLE_TIMEFRAME_UNSUPPORTED"}
     try:
         count = max(50, min(300, int(msg.get("count") or 120)))
     except (TypeError, ValueError, OverflowError):
@@ -2030,20 +2068,33 @@ def handle_history(msg):
         rates = mt5.copy_rates_from_pos(sym, frames[frame], 0, count)
     except Exception:
         rates = None
-    if rates is None or len(rates) < 50:
-        return {**err("MT5 did not return enough candle history for " + sym + ".")}
+    if rates is None:
+        return {**err("MT5 historical candle request is unavailable."), "code": "CANDLE_HISTORY_UNAVAILABLE"}
+    if len(rates) < 50:
+        return {**err("MT5 did not return enough candle history for " + sym + "."), "code": "CANDLE_HISTORY_INSUFFICIENT"}
+    # Validate every source row. Never drop corrupt evidence or sort away a feed error.
     candles = []
+    previous = -1
     for r in rates:
         try:
-            candle = {"time": int(r["time"]), "open": float(r["open"]), "high": float(r["high"]),
-                      "low": float(r["low"]), "close": float(r["close"]), "volume": int(r["tick_volume"])}
-        except (TypeError, ValueError, OverflowError, KeyError):
-            continue
-        if all(math.isfinite(candle[k]) for k in ("open", "high", "low", "close")) and min(candle["open"], candle["high"], candle["low"], candle["close"]) > 0:
-            candles.append(candle)
-    if len(candles) < 50:
-        return {**err("MT5 did not return 50 valid candles for " + sym + ".")}
-    candles.sort(key=lambda row: row["time"])
+            raw_time = r["time"]
+            fields = [r[k] for k in ("open", "high", "low", "close", "tick_volume")]
+            if isinstance(raw_time, bool) or any(isinstance(v, bool) for v in fields):
+                raise ValueError("boolean evidence")
+            epoch = float(raw_time)
+            o, h, l, c, volume = [float(v) for v in fields]
+            if (not all(math.isfinite(v) for v in (epoch, o, h, l, c, volume))
+                    or epoch <= 0 or epoch != int(epoch) or epoch <= previous
+                    or min(o, h, l, c) <= 0 or h < max(o, l, c) or l > min(o, h, c)
+                    or volume < 0 or volume != int(volume)):
+                raise ValueError("invalid OHLC history")
+            candle = {"time": int(epoch), "open": o, "high": h, "low": l, "close": c,
+                      "volume": int(volume)}
+        except (TypeError, ValueError, OverflowError, KeyError, IndexError):
+            return {**err("MT5 returned invalid, duplicate or unordered candle evidence."), "code": "CANDLE_HISTORY_INVALID"}
+        previous = candle["time"]
+        candles.append(candle)
+
     return {"type": "history", "symbol": sym, "timeframe": frame, "candles": candles,
             "source": "local MT5 terminal", "ts": int(time.time())}
 
@@ -2058,9 +2109,145 @@ def _sniper_news(symbol, binding):
     return verify_attestation(reply, key=os.environ.get("AURUM_NEWS_SIGNING_KEY", ""), symbol=symbol, binding=binding, nonce=nonce, now=time.time())
 
 
-_DEMO_SNIPER = DemoSniper(globals(), _sniper_news, watcher=True)
 
-HANDLERS = {**{("sniper_"+stage): _DEMO_SNIPER.run for stage in ("arm", "disarm", "scan", "preview", "execute", "monitor", "target", "target_clear", "history", "analysis")},
+def _supervisor_context():
+    """No cached identity/default REAL and no release/STOP mutation during diagnostics."""
+    identity_ok = _locked_identity_error() is None
+    account, terminal = mt5.account_info(), mt5.terminal_info()
+    positions, pending = mt5.positions_get(), mt5.orders_get()
+    # Verify the very account object used for the report, not only an earlier read.
+    identity_ok = identity_ok and account is not None and getattr(account, 'login', None) == _LOCKED_LOGIN and str(getattr(account, 'server', '')).casefold() == str(_LOCKED_SERVER).casefold() and 'exness' in str(getattr(account, 'company', '')).casefold()
+    flag = lambda obj, name: getattr(obj, name, None) if isinstance(getattr(obj, name, None), bool) else None
+    complete = positions is not None and pending is not None
+    return {'identity_verified': identity_ok, 'connected': flag(terminal, 'connected'),
+            'environment': _account_environment(getattr(account, 'trade_mode', None)),
+            'binding': _journal_account_key() if identity_ok else None,
+            'terminal_trade_allowed': flag(terminal, 'trade_allowed'), 'terminal_tradeapi_disabled': flag(terminal, 'tradeapi_disabled'),
+            'account_trade_allowed': flag(account, 'trade_allowed'), 'account_trade_expert': flag(account, 'trade_expert'),
+            'currency': getattr(account, 'currency', None), 'snapshot_complete': complete,
+            'flat': complete and len(positions) == 0 and len(pending) == 0,
+            'outcome_known': not _MT5_ORDER_UNCERTAIN and not _DEMO_SNIPER.journal_error and not any(row.get('status') in ('SENDING', 'OUTCOME_UNKNOWN') for row in _DEMO_SNIPER.records.values()) and not _ORDER_MANAGEMENT.unresolved(),
+            'costs_verified': number(QUALITY_FEE_PER_LOT) and QUALITY_FEE_PER_LOT >= 0,
+            'release_enabled': RELEASE_POLICY.get('executionAvailable') is True,
+            'manual_entries_enabled': MT5_MANUAL_ORDER_EXECUTION_ENABLED, 'manual_closes_enabled': MT5_MANUAL_CLOSE_ENABLED,
+            # Not implemented end-to-end: pending modifications/SLTP/partial-close + live loop adapter.
+            # Neither an operator click nor a successful order_check can enable missing capabilities.
+            'capabilities_verified': False, 'stopped': _EMERGENCY_STOP, 'stop_generation': _STOP_GENERATION}
+
+
+def _supervisor_validate(msg):
+    """Bounded DEMO order_check only. Absolutely no order_send/fill or fake symbols."""
+    if MT5_AUTH_TEST_MODE:
+        raise ReviewRejected('AUTH_TEST_ORDER_CHECK_DISABLED')
+    symbol, side = msg.get('symbol'), msg.get('side')
+    lots, sl, tp = msg.get('lots'), msg.get('sl'), msg.get('tp')
+    if not isinstance(symbol, str) or not 1 <= len(symbol) <= 30 or side not in ('BUY', 'SELL') or any(not number(v, True) for v in (lots, sl, tp)):
+        raise ReviewRejected('VALIDATION_PLAN_REQUIRED')
+    # Exact terminal symbol required: diagnostics never guess suffixes or select a market.
+    info, tick, account = mt5.symbol_info(symbol), mt5.symbol_info_tick(symbol), mt5.account_info()
+    if info is None or tick is None or account is None:
+        raise ReviewRejected('SYMBOL_OR_QUOTE_UNAVAILABLE')
+    if getattr(info, 'name', None) != symbol:
+        raise ReviewRejected('BROKER_SYMBOL_MISMATCH')
+    if getattr(info, 'visible', None) is not True:
+        raise ReviewRejected('SYMBOL_NOT_SELECTED_IN_MT5')
+    bid, ask, stamp = getattr(tick, 'bid', None), getattr(tick, 'ask', None), getattr(tick, 'time', None)
+    if any(not number(v, True) for v in (bid, ask, stamp)) or ask < bid or not 0 <= time.time()-stamp <= 30:
+        raise ReviewRejected('BROKER_QUOTE_STALE_OR_INVALID')
+    vmin, vmax, step = (getattr(info, k, None) for k in ('volume_min', 'volume_max', 'volume_step'))
+    if any(not number(v, True) for v in (vmin, vmax, step)) or not vmin <= lots <= min(vmax, 1.0) or abs(lots/step-round(lots/step)) > 1e-7:
+        raise ReviewRejected('VOLUME_LIMIT_OR_STEP')
+    price = ask if side == 'BUY' else bid
+    if not (sl < price < tp if side == 'BUY' else tp < price < sl):
+        raise ReviewRejected('SIDE_PROTECTION_INVALID')
+    # Reuse independent cost/RR/stop-risk policy; this is not authenticated news clearance.
+    quality, problem = _protected_entry({}, account, info, tick, side, lots, price, sl, tp)
+    if problem:
+        raise ReviewRejected(_DEMO_SNIPER.reason_code(problem))
+    equity, free = getattr(account, 'equity', None), getattr(account, 'margin_free', None)
+    daily = _mt5_daily_net()
+    if not number(equity, True) or not number(free, True) or not number(daily) or daily <= -equity * MAX_DAILY_LOSS_PCT / 100:
+        raise ReviewRejected('DAILY_LOSS_OR_ACCOUNT_RISK_UNVERIFIED')
+    kind = getattr(mt5, 'ORDER_TYPE_BUY' if side == 'BUY' else 'ORDER_TYPE_SELL', None)
+    margin = mt5.order_calc_margin(kind, symbol, lots, price)
+    if not number(margin) or margin < 0 or margin > free * .8:
+        raise ReviewRejected('MARGIN_LIMIT')
+    request = {'action': mt5.TRADE_ACTION_DEAL, 'symbol': symbol, 'type': kind, 'volume': lots, 'price': price,
+               'sl': sl, 'tp': tp, 'deviation': 10, 'magic': MAGIC, 'comment': 'supervisor-check-only',
+               'type_time': mt5.ORDER_TIME_GTC, 'type_filling': mt5.ORDER_FILLING_IOC}
+    result = mt5.order_check(request)
+    retcode = getattr(result, 'retcode', None)
+    # MqlTradeCheckResult success is 0; TRADE_RETCODE_DONE(10009) belongs to a send/fill.
+    if type(retcode) is not int or retcode != 0:
+        return {'ok': False, 'code': 'ORDER_CHECK_REJECTED', 'retcode': retcode if type(retcode) is int else None}
+    result_margin = getattr(result, 'margin', None)
+    if not number(result_margin) or result_margin < 0 or result_margin > free * .8:
+        raise ReviewRejected('ORDER_CHECK_MARGIN_UNVERIFIED')
+    return {'ok': True, 'symbol': symbol, 'side': side, 'volume': lots, 'price': price,
+            'sl': sl, 'tp': tp, 'retcode': 0, 'order_sent': False}
+
+
+_SUPERVISOR_AUDIT = os.path.join(os.path.dirname(__file__), 'supervisor_audit.jsonl')
+def _supervisor_audit(record):
+    append_audit(_SUPERVISOR_AUDIT, record)
+
+_SUPERVISOR = SupervisorGate(context=_supervisor_context, validate=_supervisor_validate, audit=_supervisor_audit)
+
+
+def handle_supervisor(msg):
+    global _EMERGENCY_STOP
+    stage = msg.get('type', '').removeprefix('supervisor_')
+    try:
+        session = msg.get('_session')
+        if session not in _DEMO_SNIPER.sessions:
+            raise ReviewRejected('PERSISTENT_AUTHENTICATED_SOCKET_REQUIRED')
+        if stage == 'status':
+            return {'type': 'supervisor_result', 'ok': True, 'data': _SUPERVISOR.report()}
+        if stage == 'review':
+            return {'type': 'supervisor_result', 'ok': True, 'data': _SUPERVISOR.review(msg, session)}
+        if stage == 'signoff':
+            return {'type': 'supervisor_result', 'ok': True, 'data': _SUPERVISOR.signoff(msg, session)}
+        if stage not in ('stop_review', 'stop_release'):
+            raise ReviewRejected('UNKNOWN_SUPERVISOR_STAGE')
+        c = _supervisor_context()
+        if c['environment'] not in ('demo', 'real') or c['identity_verified'] is not True or c['connected'] is not True or c['snapshot_complete'] is not True or c['flat'] is not True or c['outcome_known'] is not True:
+            raise ReviewRejected('STOP_RECOVERY_REQUIRES_VERIFIED_FLAT_ACCOUNT')
+        with _STOP_STATE_LOCK:
+            if stage == 'stop_review':
+                _STOP_RECOVERY.clear()  # Only the latest deliberate operator review is valid.
+                token = secrets.token_urlsafe(32)
+                _STOP_RECOVERY[token] = {'session': session, 'context': c, 'at': time.time()}
+                return {'type': 'supervisor_result', 'ok': True, 'data': {'review_id': token, 'expires_at': time.time()+30, 'stop_latched': _EMERGENCY_STOP}}
+            proof = _STOP_RECOVERY.pop(str(msg.get('review_id', '')), None)
+            if msg.get('confirmed') is not True or not proof or proof['session'] != session or not 0 <= time.time()-proof['at'] <= 30:
+                raise ReviewRejected('FRESH_STOP_RELEASE_CONFIRMATION_REQUIRED')
+            # A second STOP/account switch during confirmation invalidates the old proof.
+            if c != proof['context'] or c['stop_generation'] != _STOP_GENERATION or _supervisor_context() != c:
+                raise ReviewRejected('STOP_RECOVERY_CONTEXT_CHANGED')
+            if not _ORDER_LOCK.acquire(blocking=False):
+                raise ReviewRejected('ORDER_OPERATION_IN_PROGRESS')
+            try:
+                if _supervisor_context() != c:
+                    raise ReviewRejected('STOP_RECOVERY_CONTEXT_CHANGED')
+                _DEMO_SNIPER.revoke()
+                _SUPERVISOR.revoke()
+                _supervisor_audit({'event': 'OPERATOR_STOP_RELEASE_REQUEST', 'at': time.time(), 'generation': _STOP_GENERATION})
+                if not release_stop(_STOP_FILE):
+                    raise ReviewRejected('STOP_RELEASE_PERSISTENCE_FAILED')
+                _EMERGENCY_STOP = False
+            finally:
+                _ORDER_LOCK.release()
+        return {'type': 'supervisor_result', 'ok': True, 'data': {'stop_latched': False, 'execution_authorized': False, 'code': 'STOP_RELEASED_NOT_ARMED'}}
+    except ReviewRejected as error:
+        return {'type': 'supervisor_result', 'ok': False, 'code': str(error)}
+    except Exception:
+        return {'type': 'supervisor_result', 'ok': False, 'code': 'SUPERVISOR_EVIDENCE_OR_AUDIT_UNAVAILABLE'}
+
+
+_DEMO_SNIPER = DemoSniper(globals(), _sniper_news, watcher=True)
+_ORDER_MANAGEMENT = DemoOrderManagement(globals(), os.path.join(os.path.dirname(__file__), 'order_management_journal.jsonl'))
+
+HANDLERS = {**{("management_"+stage): _ORDER_MANAGEMENT.run for stage in ("preview", "submit", "history")}, **{("supervisor_"+stage): handle_supervisor for stage in ("status", "review", "signoff", "stop_review", "stop_release")}, **{("sniper_"+stage): _DEMO_SNIPER.run for stage in ("arm", "disarm", "scan", "preview", "execute", "monitor", "target", "target_clear", "history", "analysis")},
     "emergency_stop": handle_emergency_stop,
     "login": handle_login,
     "diagnostics": handle_diagnostics,
@@ -2080,7 +2267,7 @@ HANDLERS = {**{("sniper_"+stage): _DEMO_SNIPER.run for stage in ("arm", "disarm"
 }
 
 
-_MUTATING_COMMANDS = frozenset(("order", "close", "place_pending", "cancel_pending", "preview_order",
+_MUTATING_COMMANDS = frozenset(("management_preview", "management_submit", "order", "close", "place_pending", "cancel_pending", "preview_order",
                                "sniper_arm", "sniper_execute", "sniper_preview", "sniper_target", "sniper_monitor"))
 def _release_guard(command, fn):
     def guarded(msg):
@@ -2153,7 +2340,7 @@ async def handler(ws, path=None):
                 if fn is None:
                     reply = {**err(f"unknown request type: {kind!r}")}
                 else:
-                    if kind.startswith("sniper_"):
+                    if kind.startswith(("sniper_", "management_")):
                         async def run_sniper_async(command=dict(msg), handler_fn=fn, command_id=mid):
                             answer=await asyncio.to_thread(handler_fn, command)
                             await ws.send(json.dumps({**answer,"id":command_id}))
@@ -2322,6 +2509,7 @@ def _attach_terminal_once(wait_ms, account=None, account_follows=False):
                 log.info("attached to terminal: %s", p)
             if with_account:
                 log.info("attached with the account entered in the app: MetaTrader 5 has logged in to it")
+            _INITIALIZATION_EVIDENCE.update(result=True, at=time.time(), code=None)
             _ATTACH_FAILURE = None
             return True
         code, text = _last_error()  # read it now: mt5.shutdown() below sets it back to (1, 'Success')
@@ -2337,6 +2525,8 @@ def _attach_terminal_once(wait_ms, account=None, account_follows=False):
     if failure is not None:
         failure["at"] = time.time()
     _ATTACH_FAILURE = failure
+    _INITIALIZATION_EVIDENCE.update(result=False if failure and failure.get("kind") != "missing" else None,
+                                    at=time.time(), code=failure.get("code") if failure else None)
     if account_follows and _wants_account(failure):
         log.info("MetaTrader 5 is not logged in: the account entered in the app is tried next")
         return False
@@ -2703,7 +2893,7 @@ def _http_bridge_command(body, peer, sid=""):
     if kind in _NEED_AUTH and not st.get("authed"):
         return {"id": mid, "type": "error", "code": "auth_required",
                 "message": "login required first - send type=login before " + str(kind)}
-    if isinstance(kind, str) and kind.startswith("sniper_"):
+    if isinstance(kind, str) and kind.startswith(("sniper_", "supervisor_", "management_")):
         return {"type":"sniper_result", "ok":False, "id":mid, "request_id":secrets.token_hex(16),
                 "stage":kind.removeprefix("sniper_"), "status":"REJECTED", "code":"PERSISTENT_AUTHENTICATED_SOCKET_REQUIRED",
                 "detail":"DEMO Sniper requires the persistent local WebSocket so disconnect revokes authorization. HTTP fallback is read-only for Sniper."}
@@ -2918,7 +3108,7 @@ def _start_http_app(port=8788):
                     log.warning("unauthenticated %s rejected on 8788 (drive-by protection)", kind)
                     continue
                 fn = HANDLERS.get(kind)
-                if fn and kind.startswith("sniper_"):
+                if fn and kind.startswith(("sniper_", "management_")):
                     def run_sniper(command=dict(msg), handler_fn=fn, command_id=mid):
                         answer=handler_fn(command)
                         answer["id"]=command_id

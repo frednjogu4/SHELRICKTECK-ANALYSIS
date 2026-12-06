@@ -58,7 +58,7 @@ def runtime_private_member(relative: str) -> bool:
     """Never bundle an owner's installation secrets, logs, or account data."""
     path=Path(relative)
     parts={p.lower() for p in path.parts}
-    private_names={'bridge_token.txt','terminal_path.txt','python_runtime.txt','sniper_execution_journal.jsonl','emergency_stop.json'}
+    private_names={'bridge_token.txt','terminal_path.txt','python_runtime.txt','sniper_execution_journal.jsonl','supervisor_audit.jsonl','order_management_journal.jsonl','emergency_stop.json'}
     return bool(parts & {'data','logs','node_modules','.git','.arena','__pycache__'}
                 or path.name.lower() in private_names
                 or path.name.lower().endswith('.jsonl.lock')

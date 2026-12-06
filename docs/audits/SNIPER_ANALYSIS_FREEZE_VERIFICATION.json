@@ -1,0 +1,186 @@
+{
+  "scope": "Local source/build repair; mocked providers and broker tests; offline Chromium. No deployment or actual broker operation.",
+  "build": {
+    "id": "b5858ca7df58f",
+    "version": "1.0.0",
+    "git": "f92af2688ce6",
+    "builtAt": "2026-12-05T08:21:09+00:00"
+  },
+  "verification": {
+    "focused": {
+      "tests": 29,
+      "passed": 29,
+      "failed": 0,
+      "log": "/tmp/sniper-button-adapter-sizing-corrected.log"
+    },
+    "hostedHub": {
+      "tests": 2,
+      "passed": 2,
+      "failed": 0,
+      "log": "/tmp/sniper-button-complete-integration.log"
+    },
+    "python": {
+      "tests": 221,
+      "passed": 219,
+      "skipped": 2,
+      "failed": 0,
+      "log": "/tmp/sniper-button-python.log"
+    },
+    "browser": {
+      "scope": "Offline Chromium with every API/provider/socket request blocked. Read-only UI tests, not live provider or Windows acceptance.",
+      "checks": [
+        {
+          "name": "desktop",
+          "analysisEnabled": true,
+          "marketCount": 26,
+          "executionLocked": true,
+          "closureLocked": true,
+          "unavailableExplicit": true,
+          "retryEnabled": true,
+          "noOverflow": true,
+          "stillLocked": true,
+          "noBrokerMutationRequests": true,
+          "blockedNonGetRequests": [
+            {
+              "path": "/api/local-session",
+              "method": "POST"
+            },
+            {
+              "path": "/api/signals/scan",
+              "method": "POST"
+            },
+            {
+              "path": "/api/signals/scan",
+              "method": "POST"
+            },
+            {
+              "path": "/api/signals/scan",
+              "method": "POST"
+            }
+          ]
+        },
+        {
+          "name": "mobile",
+          "analysisEnabled": true,
+          "marketCount": 26,
+          "executionLocked": true,
+          "closureLocked": true,
+          "unavailableExplicit": true,
+          "retryEnabled": true,
+          "noOverflow": true,
+          "stillLocked": true,
+          "noBrokerMutationRequests": true,
+          "blockedNonGetRequests": [
+            {
+              "path": "/api/local-session",
+              "method": "POST"
+            },
+            {
+              "path": "/api/signals/scan",
+              "method": "POST"
+            },
+            {
+              "path": "/api/signals/scan",
+              "method": "POST"
+            },
+            {
+              "path": "/api/signals/scan",
+              "method": "POST"
+            }
+          ]
+        },
+        {
+          "name": "mobile-stop",
+          "analysisEnabled": true,
+          "marketCount": 26,
+          "executionLocked": true,
+          "closureLocked": true,
+          "unavailableExplicit": true,
+          "retryEnabled": true,
+          "noOverflow": true,
+          "stillLocked": true,
+          "noBrokerMutationRequests": true,
+          "blockedNonGetRequests": [
+            {
+              "path": "/api/local-session",
+              "method": "POST"
+            },
+            {
+              "path": "/api/signals/scan",
+              "method": "POST"
+            },
+            {
+              "path": "/api/signals/scan",
+              "method": "POST"
+            },
+            {
+              "path": "/api/signals/scan",
+              "method": "POST"
+            }
+          ]
+        }
+      ],
+      "errors": []
+    },
+    "firstFull": {
+      "exit": 1,
+      "tests": 1250,
+      "passed": 1246,
+      "failed": 3,
+      "skipped": 1,
+      "log": "/tmp/sniper-button-verify.log",
+      "reason": "New public-analysis setup coupled to extracted broker initializer; source initialization split without changing existing tests."
+    },
+    "intermediateFull": {
+      "status": "stopped before completion for final feedback-scroll usability change",
+      "log": "/tmp/sniper-button-verify-corrected.log"
+    },
+    "finalFull": {
+      "status": "passed",
+      "exit": 0,
+      "tests": 1251,
+      "passed": 1250,
+      "failed": 0,
+      "skipped": 1,
+      "workerTests": 14,
+      "workerPassed": 14,
+      "build": "passed",
+      "wranglerDeployDryRun": "passed",
+      "log": "/tmp/sniper-button-verify-complete.log"
+    },
+    "secondFull": {
+      "exit": 1,
+      "tests": 1251,
+      "passed": 1249,
+      "failed": 1,
+      "skipped": 1,
+      "log": "/tmp/sniper-button-verify-final.log",
+      "reason": "Declaration adjacency used by existing sizing test changed; moved new initializer before sizing helper without changing existing tests."
+    },
+    "delivery": {
+      "distFiles": 11,
+      "pcMirrorFiles": 9,
+      "bothZipParity": "passed",
+      "gitDiffCheck": "passed",
+      "packageTests": 4,
+      "packageTestsPassed": 4,
+      "packageTestLog": "/tmp/sniper-button-latest-package-tests.log"
+    }
+  },
+  "sha256": {
+    "src/sniperanalysisui.js": "4469dbe819df2f1f74b265ee50d6da17bddf9955f3f0a9cc069c0e0681e1651b",
+    "src/main.js": "a38296c89f2c2daa48788fe5b07c82142ab3f72c67b794800bf9b8d8c71c81d1",
+    "index.html": "4d68ca4b9a62bf450c0a2074e8bfb8ea30c31ead751d850f8a366b5e09e19f9b",
+    "dist/index.html": "bc6c09294a4b9f8dc3067a70ae816ef92479ee6a9d8b4d5493f98b09ea81b60f",
+    "FREDRICK_AURUM_LOCAL_UPDATE.zip": "3beb5560abe10843708f3a30aba7542805fa824de026157a3b8d273997a32ba6",
+    "FREDRICK_AURUM_DEMO_UPDATE.zip": "fc96c64eb32e0accbb711f9ef97220965e24327269b7943da6d77c07e3748330"
+  },
+  "packages": {
+    "FREDRICK_AURUM_LOCAL_UPDATE.zip": {
+      "newSourceAndBuiltPageParity": true
+    },
+    "FREDRICK_AURUM_DEMO_UPDATE.zip": {
+      "newSourceAndBuiltPageParity": true
+    }
+  }
+}

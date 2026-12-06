@@ -13,6 +13,7 @@ import { RELEASE_POLICY } from '../server/lib/releasepolicy.js';
 import { DERIV_CODE_MAP, INSTRUMENT_MAP } from '../server/lib/symbols.js';
 import { runDeterministicAnalysis, votesSummary, waitReason } from '../server/lib/analyzer.js';
 import { localDecision } from '../server/lib/localdecision.js';
+import { validatePublicCandles } from '../server/lib/candlevalidation.js';
 import { closedCandleSets } from '../src/closedcandles.js';
 import { marketStrength } from '../server/lib/strength.js';
 import { indexDailySignal, parseYahooChart } from '../server/lib/indices.js';
@@ -321,14 +322,16 @@ function createReadOnlyWorker({
   /* Deriv counts back in time: without a start it answers with the candles of the last `count` candle
      widths, which are fewer than `count` when the market was closed in that time. `acrossClosures`
      asks for the newest `count` candles there are (see fetchCandlesByCode in src/derivhistory.js). */
-  async function fetchCandlesByCode(code, granularity, count, acrossClosures = false) {
-    const key = 'c:' + code + ':' + granularity + ':' + count + (acrossClosures ? ':across' : '');
+  async function fetchCandlesByCode(code, granularity, count, acrossClosures = false, strict = false) {
+    const key = 'c:' + code + ':' + granularity + ':' + count + (acrossClosures ? ':across' : '') + (strict ? ':strict' : '');
     const hit = cache.get(key);
     if (hit && now() - hit.at < (granularity <= 60 ? 20000 : granularity <= 300 ? 60000 : 300000)) return hit.value;
     const message = await derivRequest(acrossClosures
       ? { ticks_history: code, adjust_start_time: 1, count, end: 'latest', start: 1, style: 'candles', granularity, req_id: 1 }
       : { ticks_history: code, count, end: 'latest', style: 'candles', granularity, req_id: 1 }, 10000);
-    const candles = normalizeCandles(message && (message.candles || message.history?.candles));
+    const raw = message && (message.candles || message.history?.candles);
+    // Legacy chart-history normalization is retained; signal evidence must be whole and ordered.
+    const candles = strict ? validatePublicCandles(raw) : normalizeCandles(raw);
     if (!candles.length) throw new Error('Deriv returned no usable candles');
     cache.set(key, { at: now(), value: candles });
     return candles;
@@ -337,7 +340,7 @@ function createReadOnlyWorker({
   async function fetchCandlesForSymbol(symbol, granularity, count) {
     const code = DERIV_CODE_MAP[symbol];
     if (!code || !CODE_RE.test(code)) throw new Error('No Deriv public candle symbol for ' + symbol);
-    return fetchCandlesByCode(code, granularity, count);
+    return fetchCandlesByCode(code, granularity, count, false, true);
   }
 
   async function fetchTick(code) {
@@ -412,7 +415,7 @@ function createReadOnlyWorker({
         rrr: decision.rrr, tf: 'MTF 1m/5m/1h', model: 'technical',
         source, data_source: source, latest_candle_time: Number(latest?.time || 0), candle_close: closed.close, candle_current: closed.current, ts: now(),
         /* MARKET STRENGTH for every instrument the scan reads (same shared engine as the Gold monitor). */
-        strength: marketStrength(closed.sets, { currentPresent: !!closed.current })
+        strength: marketStrength(closed.sets, { currentPresent: !!closed.current, nowSec: Math.floor(now() / 1000) })
       };
     } catch (e) {
       const source = 'unavailable';
@@ -493,7 +496,7 @@ function createReadOnlyWorker({
     const origin = request.headers.get('origin');
     if (origin && origin !== url.origin) return responseJson({ error: 'cross_origin_not_allowed' }, 403);
 
-    if (isBlockedApiPath(url.pathname)) {
+    if (isBlockedApiPath(url.pathname) || /^\/api\/sniper\/loop\/(start|configure|target)\/?$/i.test(url.pathname)) {
       return responseJson({ error: 'broker_execution_routes_disabled', detail: 'This Cloudflare Worker is analysis-only; broker/account/order routes are not implemented.' }, 403);
     }
 
@@ -582,7 +585,7 @@ function createReadOnlyWorker({
           candle_close: closed.close,
           candle_current: closed.current,
           /* MARKET STRENGTH for every symbol analysed here (shared engine: server/lib/strength.js). */
-          strength: marketStrength(closed.sets, { currentPresent: !!closed.current }),
+          strength: marketStrength(closed.sets, { currentPresent: !!closed.current, nowSec: Math.floor(now() / 1000) }),
           meta: { mode: 'technical', reason: 'cloudflare_readonly', engines: [], spent: 0, cap: 0, cached: false, at: new Date(now()).toISOString() }
         });
       } catch (e) {

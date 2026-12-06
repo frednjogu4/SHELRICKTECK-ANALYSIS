@@ -1,0 +1,492 @@
+{
+  "scope": "Current canonical source, tests and generated text copies; ZIP members verified against canonical source separately. No runtime secrets/logs read.",
+  "occurrences": [
+    {
+      "file": "bridge/app.html",
+      "kind": "generated",
+      "lines": [
+        {
+          "line": 900,
+          "count": 4
+        },
+        {
+          "line": 901,
+          "count": 2
+        },
+        {
+          "line": 2568,
+          "count": 1
+        }
+      ],
+      "total": 7
+    },
+    {
+      "file": "bridge/diagnosticstate.py",
+      "kind": "source",
+      "lines": [
+        {
+          "line": 20,
+          "count": 1
+        },
+        {
+          "line": 21,
+          "count": 1
+        }
+      ],
+      "total": 2
+    },
+    {
+      "file": "bridge/mt5_bridge.py",
+      "kind": "source",
+      "lines": [
+        {
+          "line": 491,
+          "count": 2
+        },
+        {
+          "line": 495,
+          "count": 1
+        },
+        {
+          "line": 496,
+          "count": 1
+        },
+        {
+          "line": 563,
+          "count": 1
+        },
+        {
+          "line": 613,
+          "count": 2
+        },
+        {
+          "line": 914,
+          "count": 1
+        },
+        {
+          "line": 918,
+          "count": 1
+        },
+        {
+          "line": 2112,
+          "count": 2
+        },
+        {
+          "line": 2113,
+          "count": 2
+        },
+        {
+          "line": 3346,
+          "count": 1
+        },
+        {
+          "line": 3352,
+          "count": 1
+        }
+      ],
+      "total": 15
+    },
+    {
+      "file": "bridge/ordermanagement.py",
+      "kind": "source",
+      "lines": [
+        {
+          "line": 129,
+          "count": 2
+        }
+      ],
+      "total": 2
+    },
+    {
+      "file": "bridge/permissionstatus.py",
+      "kind": "source",
+      "lines": [
+        {
+          "line": 6,
+          "count": 1
+        },
+        {
+          "line": 7,
+          "count": 1
+        },
+        {
+          "line": 22,
+          "count": 2
+        },
+        {
+          "line": 24,
+          "count": 2
+        },
+        {
+          "line": 48,
+          "count": 1
+        },
+        {
+          "line": 50,
+          "count": 1
+        }
+      ],
+      "total": 8
+    },
+    {
+      "file": "bridge/supervisorgate.py",
+      "kind": "source",
+      "lines": [
+        {
+          "line": 38,
+          "count": 1
+        },
+        {
+          "line": 39,
+          "count": 1
+        },
+        {
+          "line": 68,
+          "count": 2
+        }
+      ],
+      "total": 4
+    },
+    {
+      "file": "bridge/verify_mt5_auth.py",
+      "kind": "source",
+      "lines": [
+        {
+          "line": 61,
+          "count": 1
+        },
+        {
+          "line": 62,
+          "count": 1
+        }
+      ],
+      "total": 2
+    },
+    {
+      "file": "dist/AURUM_Workspace.html",
+      "kind": "generated",
+      "lines": [
+        {
+          "line": 900,
+          "count": 4
+        },
+        {
+          "line": 901,
+          "count": 2
+        },
+        {
+          "line": 2568,
+          "count": 1
+        }
+      ],
+      "total": 7
+    },
+    {
+      "file": "dist/index.html",
+      "kind": "generated",
+      "lines": [
+        {
+          "line": 900,
+          "count": 4
+        },
+        {
+          "line": 901,
+          "count": 2
+        },
+        {
+          "line": 2568,
+          "count": 1
+        }
+      ],
+      "total": 7
+    },
+    {
+      "file": "index.html",
+      "kind": "source",
+      "lines": [
+        {
+          "line": 2333,
+          "count": 1
+        }
+      ],
+      "total": 1
+    },
+    {
+      "file": "src/demosniperui.js",
+      "kind": "source",
+      "lines": [
+        {
+          "line": 22,
+          "count": 2
+        }
+      ],
+      "total": 2
+    },
+    {
+      "file": "src/mt5permissions.js",
+      "kind": "source",
+      "lines": [
+        {
+          "line": 5,
+          "count": 1
+        },
+        {
+          "line": 7,
+          "count": 1
+        }
+      ],
+      "total": 2
+    },
+    {
+      "file": "src/systemstatus.js",
+      "kind": "source",
+      "lines": [
+        {
+          "line": 24,
+          "count": 2
+        }
+      ],
+      "total": 2
+    },
+    {
+      "file": "tests/platform/mt5-forensic-parity.test.mjs",
+      "kind": "test",
+      "lines": [
+        {
+          "line": 7,
+          "count": 2
+        },
+        {
+          "line": 11,
+          "count": 2
+        }
+      ],
+      "total": 4
+    },
+    {
+      "file": "tests/platform/mt5-permissions.test.mjs",
+      "kind": "test",
+      "lines": [
+        {
+          "line": 6,
+          "count": 1
+        },
+        {
+          "line": 7,
+          "count": 1
+        },
+        {
+          "line": 18,
+          "count": 1
+        },
+        {
+          "line": 19,
+          "count": 1
+        }
+      ],
+      "total": 4
+    },
+    {
+      "file": "tests/platform/restored-demo-adapter.test.mjs",
+      "kind": "test",
+      "lines": [
+        {
+          "line": 21,
+          "count": 2
+        }
+      ],
+      "total": 2
+    },
+    {
+      "file": "tests/platform/restored-demo-controller.test.mjs",
+      "kind": "test",
+      "lines": [
+        {
+          "line": 6,
+          "count": 2
+        }
+      ],
+      "total": 2
+    },
+    {
+      "file": "tests/platform/system-repair.test.mjs",
+      "kind": "test",
+      "lines": [
+        {
+          "line": 13,
+          "count": 2
+        }
+      ],
+      "total": 2
+    },
+    {
+      "file": "tests/test_analysis_release.py",
+      "kind": "test",
+      "lines": [
+        {
+          "line": 46,
+          "count": 1
+        },
+        {
+          "line": 47,
+          "count": 1
+        }
+      ],
+      "total": 2
+    },
+    {
+      "file": "tests/test_demo_sniper_pipeline.py",
+      "kind": "test",
+      "lines": [
+        {
+          "line": 119,
+          "count": 1
+        },
+        {
+          "line": 120,
+          "count": 1
+        },
+        {
+          "line": 123,
+          "count": 1
+        },
+        {
+          "line": 124,
+          "count": 1
+        },
+        {
+          "line": 137,
+          "count": 1
+        },
+        {
+          "line": 139,
+          "count": 1
+        },
+        {
+          "line": 141,
+          "count": 1
+        },
+        {
+          "line": 143,
+          "count": 1
+        }
+      ],
+      "total": 8
+    },
+    {
+      "file": "tests/test_forensic_diagnostics.py",
+      "kind": "test",
+      "lines": [
+        {
+          "line": 41,
+          "count": 1
+        },
+        {
+          "line": 42,
+          "count": 1
+        },
+        {
+          "line": 44,
+          "count": 1
+        },
+        {
+          "line": 62,
+          "count": 1
+        },
+        {
+          "line": 66,
+          "count": 1
+        }
+      ],
+      "total": 5
+    },
+    {
+      "file": "tests/test_mt5_auth_service.py",
+      "kind": "test",
+      "lines": [
+        {
+          "line": 22,
+          "count": 1
+        },
+        {
+          "line": 23,
+          "count": 1
+        },
+        {
+          "line": 116,
+          "count": 1
+        },
+        {
+          "line": 252,
+          "count": 1
+        },
+        {
+          "line": 254,
+          "count": 1
+        },
+        {
+          "line": 325,
+          "count": 1
+        },
+        {
+          "line": 331,
+          "count": 1
+        },
+        {
+          "line": 332,
+          "count": 1
+        }
+      ],
+      "total": 8
+    },
+    {
+      "file": "tests/test_mt5_bridge_attach.py",
+      "kind": "test",
+      "lines": [
+        {
+          "line": 94,
+          "count": 1
+        }
+      ],
+      "total": 1
+    },
+    {
+      "file": "tests/test_mt5_bridge_readonly.py",
+      "kind": "test",
+      "lines": [
+        {
+          "line": 73,
+          "count": 1
+        },
+        {
+          "line": 75,
+          "count": 1
+        },
+        {
+          "line": 527,
+          "count": 1
+        },
+        {
+          "line": 684,
+          "count": 1
+        },
+        {
+          "line": 721,
+          "count": 1
+        }
+      ],
+      "total": 5
+    },
+    {
+      "file": "tests/test_supervisor_gate.py",
+      "kind": "test",
+      "lines": [
+        {
+          "line": 78,
+          "count": 1
+        }
+      ],
+      "total": 1
+    }
+  ]
+}

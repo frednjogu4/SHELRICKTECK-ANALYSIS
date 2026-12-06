@@ -1,3 +1,9 @@
+import {requestCandleEvidence} from './candlehealth.js';
+import {mountSniperCommand} from './snipercommand.js';
+import { collectSniperIndicatorProof } from './sniperindicatorproof.js';
+import { paintReadOnlyDiagnostics, explicitDerivMode, readOnlyDiagnosticRequest } from './readonlydiagnostics.js';
+import { mountMt5IdentityInspector } from './mt5identityinspector.js';
+import { mountSniperAnalysis } from './sniperanalysisui.js';
 import { buildPreNewsAdvisories, selectPreNewsUpdates, renderPreNews, preNewsText, newsCountdown } from './prenews.js';
 import { createSignalLease, signalLeaseState, entryTimeText } from './signallease.js';
 import { initSettingsPanels, renderCommandSignals } from './tradingcommand.js';
@@ -6,6 +12,7 @@ import { systemStatus, paintSystemStatus } from './systemstatus.js';
 import { readWatchlist } from './watchlist.js';
 import {createDemoSniperUI} from './demosniperui.js';
 import { mountSniperLoopPanel } from './sniperlooppanel.js';
+import { mountSupervisorGate } from './supervisorgate.js';
 import { localFetch, setLocalSessionReady } from './localfetch.js';
 /* ================================================================
  * Shelricktech Workspace — application entry
@@ -42,6 +49,7 @@ import { patternAnalyze, patternStudy, renderPatternChart, playbookHTML, perform
 import { cloudConfig, cloudSaveConfig, cloudClearConfig, cloudAuthStatus, cloudSignIn, cloudSignUp, cloudSignOut, cloudVerifyTables, cloudList, saveAnalysis, savePatternEvent, saveAlert, saveSignal } from './cloud.js';
 import { initConnectivityNotices, registerServiceWorker, removeAiKeyHeaders } from './resilience.js';
 import { candleHistory } from './derivhistory.js';
+import { currentFallbackReading } from './hostedscan.js';
 import { createHostedScanner, signalState, summarizeReadings, withheldReading, feedTimeMs, ageText } from './hostedscan.js';
 import { STATE_TIMEFRAMES, STATE_CANDLES, ADX_TREND, ADX_RANGE, VOL_WINDOW, timeframeState, summarizeStates, summaryText, feedFreshness, directionalBias, structureWords, eatMoment, TREND_WORDS, VOLATILITY_WORDS, UNAVAILABLE_WORDS, STATE_MEASURED_TEXT } from './marketstate.js';
 import { evaluateSmcSetups, SMC_SETUP_RULES } from './smcplaybook.js';
@@ -72,6 +80,8 @@ const $$ = (s,r)=> Array.from((r||document).querySelectorAll(s));
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const AUTOMATION_REPAIR_LOCK = true; // Legacy client-authored automation stays blocked; DEMO coordinator is separately gated.
 let sniperDemoUI=null;
+let sniperReadOnlyAnalysis=null;
+let sniperCommand=null;
 let sniperStopGeneration=0;
 installReadOnlyControls(document);
 let executionJournalRows=[];
@@ -194,7 +204,7 @@ try{
 function clearMt5IdentityFields(){
   forgetMt5Identity();
   clearMt5Session();
-  ['exnessLogin','mt5Login','exnessServer','mt5Server','exnessPass','mt5Pass','mt5Token'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';});
+  ['exnessLogin','mt5Login','exnessServer','mt5Server','exnessPass','mt5Pass','mt5Token','mt5AuthBridgeToken'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';});
 }
 {
   const saved=readMt5Identity();
@@ -454,7 +464,7 @@ const VIEW_META={
   gold:['Strategy Builder · Gold / USD','Transparent multi-rule setup evaluation & XAU/USD lab'],
   proscalper:['Pro Scalper','Deterministic technical analysis · execution disabled'],
   news:['News & Economic Calendar','EAT + UTC macro releases · high-impact Sniper risk windows'],
-  automation:['Sniper Entry & Broker Hub','Read-only candidate analysis and diagnostics · execution unavailable'],
+  automation:['Sniper Analysis & Broker Diagnostics','REAL and DEMO accounts are read-only in this release'],
   learn:['Calculator Lab','Risk Management · sizing, drawdown & leverage calculators'],
   backtest:['Backtesting Lab','Historical candle replay with spread, slippage & commission modelling'],
   settings:['Settings','Connections, risk defaults, Sniper rules, notifications & appearance'],
@@ -474,6 +484,8 @@ function goto(view){
   $('#topCrumb').textContent=VIEW_META[view][1];
   closeSidebar();
   render(view);
+  sniperCommand?.setActive(view==='automation');
+  if(view==='automation')sniperCommand?.sync();
   if(view==='markets'){ mktScanRefresh(); }
   if(view==='tv'){ if(typeof mountCommandTvWorkspace==='function')setTimeout(()=>mountCommandTvWorkspace(),30); }
   if(view==='trade'){ if(chartDisplayMode==='tv')setTimeout(()=>tv.mountChart($('#tvChart'),state.chart.sym),40);else refreshChartSignalPlot(true); refreshChartOutlook(true); if(typeof refreshTicketSupervisorBanner==='function')refreshTicketSupervisorBanner(); }
@@ -556,7 +568,7 @@ function signOut(){
   state.mt5LivePositions=null; state.mt5LastSnapshotAt=null; state.mt5SnapshotFailed=false;
   state.connections={deriv:false,mt5:false}; save();
   patStore.forget(); clearMt5Session(); forgetMt5Identity();
-  ['exnessLogin','mt5Login','exnessServer','mt5Server','exnessPass','mt5Pass','mt5Token','derivAppId','derivPat','derivApp','derivToken'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';});
+  ['exnessLogin','mt5Login','exnessServer','mt5Server','exnessPass','mt5Pass','mt5Token','mt5AuthBridgeToken','derivAppId','derivPat','derivApp','derivToken'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';});
   try{ bridge.disconnectBridge('signed out'); }catch(e){}
   $('#appShell').classList.remove('ready');
   $('#authScreen').classList.remove('hidden');
@@ -568,6 +580,7 @@ function signOut(){
        datacenter IPs, home/mobile networks are fine). PAT stays
        session-only. --- */
 async function connectDeriv(appId,pat){
+  invalidateReadOnlyAccountPresentation();
   if(await isCloudflareHostedApp()){
     /* Cloudflare staging authorizes directly with Deriv from this tab. The
        credential and account response are never sent to the Worker. */
@@ -578,7 +591,7 @@ async function connectDeriv(appId,pat){
     }
     patStore.set(pat);
     patStore.setAppId(appId);
-    state.broker={type:'deriv',pat,appId,account:info,mode:'cloud_readonly',limits:null};
+    state.broker={type:'deriv',pat,appId,account:info,mode:'cloud_readonly',limits:null};state.readOnlyIdentityPending=false;state.derivObservedAt=Date.now()/1000;
     state.balance=info.balance!=null?Number(info.balance):null;
     state.connections.deriv=true; save();
     store.set('session',{name:'Deriv',mode:'deriv',brokerMode:'cloud_readonly'});
@@ -590,7 +603,7 @@ async function connectDeriv(appId,pat){
   const info=await derivWsAuthorize(appId,pat);
   patStore.set(pat);
   patStore.setAppId(appId);
-  state.broker={type:'deriv',pat,appId,account:info,mode:'pat_browser',limits:gate.limits};
+  state.broker={type:'deriv',pat,appId,account:info,mode:'pat_browser',limits:gate.limits};state.readOnlyIdentityPending=false;state.derivObservedAt=Date.now()/1000;
   state.balance=info.balance!=null?Number(info.balance):null;
   state.connections.deriv=true; save();
   store.set('session',{name:'Deriv',mode:'deriv',brokerMode:'pat_browser'});
@@ -605,8 +618,10 @@ async function patConnect(appId,pat){
   return j;
 }
 async function patAfterConnect(sess,appId,pat){
+  invalidateReadOnlyAccountPresentation();
   patStore.set(pat);
-  state.broker={type:'deriv',mode:'pat_server',sid:sess.sid,accountId:sess.primary.account_id,appId,account:sess.primary,accounts:sess.accounts,limits:sess.limits,environment:sess.environment};
+  state.broker={type:'deriv',mode:'pat_server',sid:sess.sid,accountId:sess.primary.account_id,appId,account:sess.primary,accounts:sess.accounts,limits:sess.limits,environment:sess.environment};state.derivObservedAt=Date.now()/1000;
+  state.readOnlyIdentityPending=false;
   state.balance=sess.primary.balance!=null?Number(sess.primary.balance):null;
   patStore.setAppId(appId);
   state.connections.deriv=true; save();
@@ -724,29 +739,44 @@ async function patRefreshAccounts(){
   };
   return patCall(doCall);
 }
-function switchDerivAccount(accountId){
-  const b=state.broker; if(!b||b.type!=='deriv'||!Array.isArray(b.accounts))return;
-  const acct=b.accounts.find(a=>a.account_id===accountId); if(!acct)return;
-  const wasDemo=b.environment==='demo';
-  b.accountId=acct.account_id; b.account=acct;
-  b.environment=/demo|virtual/i.test(acct.account_type)?'demo':'real';
-  state.balance=acct.balance!=null?Number(acct.balance):null;
-  save(); updateSessionInfo(); renderPortfolio(); renderPatAccounts(); updateTradeHeader();
-  toast('Account switched',(b.environment==='demo'?'DEMO':'REAL')+' account · '+acct.currency+' · balance '+(acct.balance!=null?acct.balance:'—'),'ok');
-  if(wasDemo&&b.environment==='real')notify('Real account selected','Orders now execute on your REAL Deriv account within the server-side limits (max stake, max open trades, daily loss).',{tag:'trade',kind:'err'});
+async function switchDerivAccount(accountId){
+  const original=state.broker;
+  if(!original||original.type!=='deriv'||original.mode!=='pat_server')return;
+  const wasDemo=original.environment==='demo';
+  invalidateReadOnlyAccountPresentation();
+  updateAccountTopBar();
+  const revision=readOnlyAccountRevision;
+  try{
+    const accounts=await patRefreshAccounts();
+    if(state.broker!==original||revision!==readOnlyAccountRevision)return;
+    const acct=accounts.find(a=>a.account_id===accountId);
+    const environment=acct?.account_type==='demo'?'demo':acct?.account_type==='real'?'real':null;
+    if(!acct||!environment)throw new Error('ACCOUNT_IDENTITY_UNVERIFIED');
+    original.accounts=accounts;original.accountId=acct.account_id;original.account=acct;original.environment=environment;
+    state.readOnlyIdentityPending=false;state.derivObservedAt=Date.now()/1000;
+    state.balance=acct.balance!=null?Number(acct.balance):null;
+    save();updateSessionInfo();renderPortfolio();renderPatAccounts();updateTradeHeader();updateAccountTopBar();
+    toast('Read-only account verified',environment.toUpperCase()+' · REAL and DEMO accounts are read-only in this release.','ok');
+    if(wasDemo&&environment==='real')notify('Real account selected','REAL and DEMO accounts are read-only in this release. No order was requested.',{tag:'account',kind:'info'});
+  }catch{
+    // Keep the previous stored records; their on-screen financial values stay withheld.
+    if(revision===readOnlyAccountRevision)toast('Account identity unverified','Read-only account refresh failed. Previous account display was cleared; reconnect explicitly. No order or account setting was changed.','warn');
+  }
 }
+
 function renderPatAccounts(){
   const b=state.broker;
   document.querySelectorAll('[data-pat-accounts]').forEach(el=>{
     if(!b||b.type!=='deriv'||!Array.isArray(b.accounts)||!b.accounts.length){ el.innerHTML=''; el.style.display='none'; return; }
     el.style.display='block';
     const only=b.accounts.length===1;
-    el.innerHTML='<div class="faint" style="margin-bottom:6px">Trading account — tap to switch (balance + order target update instantly):</div>'
+    el.innerHTML='<div class="faint" style="margin-bottom:6px">Read-only account — selecting requires fresh identity verification. No order target or execution is available:</div>'
       +'<div style="display:flex;gap:6px;flex-wrap:wrap">'+b.accounts.map(a=>{
-        const demo=/demo|virtual/i.test(a.account_type);
+        const accountMode=explicitDerivMode(a,['real','demo'].includes(a.account_type)?a.account_type:null);
+        const demo=accountMode==='demo';
         const sel=a.account_id===b.accountId;
         return '<button type="button" class="side-btn'+(sel?' sel-buy':'')+'" data-acct="'+escHtml(a.account_id)+'" style="min-width:150px">'
-          +(demo?'DEMO':'REAL')+' · '+escHtml(a.currency)+' · '+(a.balance!=null?escHtml(String(a.balance)):'—')+(sel?' ✓':'')+'</button>';
+          +(accountMode?accountMode.toUpperCase():'UNKNOWN')+' · '+escHtml(a.currency)+' · '+(a.balance!=null?escHtml(String(a.balance)):'—')+(sel?' ✓':'')+'</button>';
       }).join('')+'</div>'
       +(only?'<div class="hint" style="margin-top:6px">Deriv returned only this account for your PAT. If your REAL account is missing, open <b>app.deriv.com</b>, add/enable a real <b>Options</b> trading account, then press “Refresh balances” — it appears here without reconnecting.</div>':'')
       +'<button type="button" class="btn ghost sm" id="patRefreshBtn" style="margin-top:8px">Refresh balances</button>';
@@ -754,11 +784,17 @@ function renderPatAccounts(){
     const rb=el.querySelector('#patRefreshBtn');
     if(rb)rb.onclick=async()=>{
       rb.disabled=true; rb.textContent='Refreshing…';
+      const original=state.broker;invalidateReadOnlyAccountPresentation();updateAccountTopBar();
+      const revision=readOnlyAccountRevision;
       try{
         const accts=await patRefreshAccounts();
+        if(state.broker!==original||revision!==readOnlyAccountRevision)return;
         state.broker.accounts=accts;
-        const cur=accts.find(a=>a.account_id===state.broker.accountId)||accts[0];
-        if(cur){ state.broker.accountId=cur.account_id; state.broker.account=cur; state.broker.environment=/demo|virtual/i.test(cur.account_type)?'demo':'real'; state.balance=cur.balance!=null?Number(cur.balance):null; }
+        const cur=accts.find(a=>a.account_id===state.broker.accountId);
+        const mode=explicitDerivMode(cur,['real','demo'].includes(cur?.account_type)?cur.account_type:null);
+        if(!cur||!mode)throw new Error('ACCOUNT_IDENTITY_UNVERIFIED');
+        state.broker.account=cur;state.broker.environment=mode;state.derivObservedAt=Date.now()/1000;state.readOnlyIdentityPending=false;
+        state.balance=cur.balance!=null?Number(cur.balance):null;
         save(); renderPatAccounts(); updateSessionInfo(); renderPortfolio();
         toast('Balances updated','Fresh balances fetched from Deriv.','ok');
       }catch(e){ toast('Refresh failed',String(e.message||e),'err'); }
@@ -793,7 +829,7 @@ async function patHeal(){
       const pat=patStore.get(), appId=(state.broker&&state.broker.appId)||patStore.getAppId();
       if(!pat||!appId)throw new Error('no_session');
       const sess=await patConnect(appId,pat);
-      state.broker={type:'deriv',mode:'pat_server',sid:sess.sid,accountId:sess.primary.account_id,appId,account:sess.primary,accounts:sess.accounts,limits:sess.limits,environment:sess.environment};
+      state.broker={type:'deriv',mode:'pat_server',sid:sess.sid,accountId:sess.primary.account_id,appId,account:sess.primary,accounts:sess.accounts,limits:sess.limits,environment:sess.environment};state.derivObservedAt=Date.now()/1000;
       state.balance=sess.primary.balance!=null?Number(sess.primary.balance):null;
       state.connections.deriv=true; save();
       renderPatAccounts(); updateSessionInfo();
@@ -848,6 +884,7 @@ async function connectMt5(url,login,password,server,token){
   sniperExecConfig.execEnabled=false;sniperExecConfig.autoProfitCloseEnabled=false;saveSniperExecConfig();
   if(typeof disableAutoTrade==='function')disableAutoTrade('off','MT5 authentication requires fresh execution authorization');
   if(!(await httpsLocalGuard(url))) throw new Error('Stopped on purpose: press Connect in the LOCAL trading app (the tab that just opened — http://127.0.0.1:8788/app). That path always works.');
+  invalidateReadOnlyAccountPresentation();
   const health=await bridge.healthBridge(url,token);
   if(!health.ok){
     const error=Object.assign(new Error(health.message),{code:health.state==='protocol'?'BRIDGE_PROTOCOL_ERROR':'BRIDGE_UNREACHABLE',step:'transport'});
@@ -857,15 +894,16 @@ async function connectMt5(url,login,password,server,token){
   ['exnessPass','mt5Pass'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
   const result=$('#mt5AuthResult');
   if(result)result.textContent=account.diagnostics?.auth_test_mode?'MT5 account authenticated successfully. AUTH TEST MODE: all bridge execution disabled.':account.readOnly
-    ?'Account authenticated; one or more MT5 permission flags are restricted or unverified. See read-only permission diagnostics.'
+    ?'Account authenticated; application execution remains READ-ONLY. Release restrictions are independent of MT5 permission flags. See diagnostics.'
     :'MT5 account authenticated successfully. '+String(account.environment||'').toUpperCase();
   const last=$('#mt5LastSuccess');if(last)last.textContent='Last successful connection: '+new Date().toLocaleString();
   const diagnostics=$('#mt5AuthDiagnostics');if(diagnostics)diagnostics.textContent=JSON.stringify(account.diagnostics||{},null,2);
   paintMt5Binding(account.diagnostics);
   mt5PermissionReport=account.diagnostics?.permissions||null;
+  mt5RuntimeDiagnosticState=account.diagnostics?.runtime_state||null;
   mt5PermissionRefreshFailed=false;
   mt5SnapshotEpoch++;
-  state.broker={type:'mt5',account};
+  state.broker={type:'mt5',account};state.readOnlyIdentityPending=false;
   mt5DealsHistoryCache=[];executionJournalRows=[];
   state.cfdSpec=null;
   goldMt5SymbolCache={name:'',at:0};
@@ -875,7 +913,7 @@ async function connectMt5(url,login,password,server,token){
       exposure, so P/L is identical at any leverage — leverage only changes
       how much margin is locked. Show the real numbers where you connect. */
     const lv=account&&account.leverage;
-    if(lv&&!account.readOnly&&!account.diagnostics?.auth_test_mode)toast(account?.environment==='demo'?'Exness DEMO account verified':account?.environment==='real'?'Exness REAL account verified':'Exness account mode unverified','MT5 reports leverage 1:'+lv+'; leverage never multiplies your P/L in this app. Authentication and permission flags do not authorize an order. Fresh risk checks and explicit per-order confirmation remain required. REAL remains read-only. Protected DEMO Sniper needs separate arming, preview and confirmation; owned-ticket targets need separate consent.','ok');
+    if(lv&&!account.readOnly&&!account.diagnostics?.auth_test_mode)toast(account?.environment==='demo'?'Exness DEMO account verified':account?.environment==='real'?'Exness REAL account verified':'Exness account mode unverified','MT5 reports leverage 1:'+lv+'; leverage never multiplies your P/L in this app. Authentication and permission flags do not authorize an order. Fresh risk checks and explicit per-order confirmation remain required. REAL remains read-only. REAL and DEMO accounts are read-only in this release; entries and closures are unavailable.','ok');
   }
   state.balance=account.balance!=null?Number(account.balance):null;
   state.connections.mt5=true; save();
@@ -885,12 +923,12 @@ async function connectMt5(url,login,password,server,token){
 }
 
 let mt5SyncBusy=false, mt5SnapshotEpoch=0;
-let mt5PermissionReport=null, mt5PermissionRefreshFailed=false, mt5PermissionBusy=false;
+let mt5PermissionReport=null, mt5PermissionRefreshFailed=false, mt5PermissionBusy=false, mt5RuntimeDiagnosticState=null;
 function paintMt5Permissions(){
   const node=$('#mt5PermissionStatus');
   if(node)node.textContent=formatMt5Permissions(mt5PermissionReport,{
     connected:state.broker?.type==='mt5'&&bridge.bridgeStatus().status==='connected',
-    refreshFailed:mt5PermissionRefreshFailed
+    refreshFailed:mt5PermissionRefreshFailed, runtimeState:mt5RuntimeDiagnosticState
   });
 }
 async function refreshMt5Permissions(){
@@ -904,6 +942,7 @@ async function refreshMt5Permissions(){
     if(reply?.type!=='diagnostics')throw new Error('Permission diagnostic unavailable');
     paintMt5Binding(reply.diagnostics);
     mt5PermissionReport=reply.diagnostics?.permissions||null;
+    mt5RuntimeDiagnosticState=reply.diagnostics?.runtime_state||null;
     mt5PermissionRefreshFailed=false;
   }catch(_error){if(epoch===mt5SnapshotEpoch)mt5PermissionRefreshFailed=true;}
   finally{mt5PermissionBusy=false;paintMt5Permissions();sniperDemoUI?.refresh();}
@@ -1105,10 +1144,12 @@ $('#exnessForm').onsubmit=async e=>{
   if(!login||!password||!server){ err.textContent='Enter your Exness account number, MT5 password, and exact Exness MT5 server.'; err.style.display='block'; return; }
   const btn=$('#exnessLoginBtn'); btn.disabled=true; btn.textContent='Connecting…';
   try{
-    const connectedAccount=await connectMt5(($('#mt5Url')||{}).value||bridge.localBridgeWs(),login,password,server,($('#mt5Token')||{}).value||'');
+    const enteredBridgeToken=($('#mt5AuthBridgeToken')?.value||'').trim();
+    if(enteredBridgeToken&&$('#mt5Token'))$('#mt5Token').value=enteredBridgeToken;
+    const connectedAccount=await connectMt5(($('#mt5Url')||{}).value||bridge.localBridgeWs(),login,password,server,enteredBridgeToken||($('#mt5Token')||{}).value||'');
     err.style.display='none';
     showApp('Exness','mt5');
-    if(!connectedAccount.readOnly&&!connectedAccount.diagnostics?.auth_test_mode)notify(connectedAccount?.environment==='demo'?'Exness DEMO account verified':connectedAccount?.environment==='real'?'Exness REAL account verified':'Exness account mode unverified','Account authenticated. Permission flags are not execution authorization; fresh risk checks and explicit per-order confirmation remain required. REAL remains read-only; protected DEMO Sniper needs separate arming, preview and confirmation.','ok');
+    if(!connectedAccount.readOnly&&!connectedAccount.diagnostics?.auth_test_mode)notify(connectedAccount?.environment==='demo'?'Exness DEMO account verified':connectedAccount?.environment==='real'?'Exness REAL account verified':'Exness account mode unverified','Account authenticated. Permission flags are not execution authorization; fresh risk checks and explicit per-order confirmation remain required. REAL and DEMO accounts are read-only in this release; entries and closures are unavailable.','ok');
   }catch(ex){
     paintMt5Binding(ex.diagnostics,ex.code==='IDENTITY_BOUND');
     const m=String(ex.message||ex);
@@ -1138,7 +1179,7 @@ $('#guestBtn').onclick=()=>{
   state.connections={deriv:false,mt5:false}; save();
   patStore.forget(); clearMt5Session(); forgetMt5Identity();
   showApp('Live','live');
-  toast('Live markets','Real prices, charts and analysis — trading locked until you connect a broker.','ok');
+  toast('Live markets','Real prices, charts and analysis — REAL and DEMO trading are unavailable in this release.','ok');
 };
 $('#logoutBtn').onclick=signOut;
 const signOutBtn=$('#signOutBtn'); if(signOutBtn) signOutBtn.onclick=signOut;
@@ -1692,7 +1733,7 @@ async function exnessSignalFor(I,includeCandles=false){
   const stale=['m1','m5','h1'].find(k=>!newest[k]||!marketCandleFresh(newest[k].time,limits[k]));
   if(stale)throw new Error('Exness latest '+({m1:'M1',m5:'M5',h1:'H1'}[stale])+' candle is stale.');
   const dec=localDecision(det),wr=dec.signal==='WAIT'?waitReason(det,{maxAgeSec:3*3600+300}):null;
-  return {symbol:I.s,price,signal:dec.signal,bias:dec.bias,confidence:dec.confidence,entry:dec.entry,stop_loss:dec.stop_loss,tp1:dec.tp1,tp2:dec.tp2,rrr:dec.rrr,mtf_signal:det.mtfSignal,data_ok:true,votes:votesSummary(det.analyses),wait_reason:wr&&wr.code,wait_detail:wr&&wr.detail,tf:'MTF 1m/5m/1h',model:'technical-exness',source:'Exness MT5 local candles',data_source:'Exness MT5 local candles · '+String(q.symbol||I.s),latest_candle_time:newest.m1.time,candle_close:closed.close,ts:Date.now(),fallback:false,...(includeCandles?{candle_sets:sets}: {})};
+  return {symbol:I.s,broker_symbol:typeof q.symbol==='string'?q.symbol:null,price,signal:dec.signal,bias:dec.bias,confidence:dec.confidence,entry:dec.entry,stop_loss:dec.stop_loss,tp1:dec.tp1,tp2:dec.tp2,rrr:dec.rrr,mtf_signal:det.mtfSignal,data_ok:true,votes:votesSummary(det.analyses),wait_reason:wr&&wr.code,wait_detail:wr&&wr.detail,tf:'MTF 1m/5m/1h',model:'technical-exness',source:'Exness MT5 local candles',data_source:'Exness MT5 local candles · '+String(q.symbol||I.s),latest_candle_time:newest.m1.time,candle_close:closed.close,ts:Date.now(),fallback:false,...(includeCandles?{candle_sets:sets}: {})};
 }
 function fallbackSourceFor(r){
   if(r&&r.source)return String(r.source);
@@ -1761,13 +1802,24 @@ async function fallbackSignalBatch(symbols,reason){
        resumed after a pause has no reading yet: the server sends a row without one (server/app.js, resumedAnswer),
        and a reading that is only marked candle_current:false is withheld here. Either way the row is the cloud's.
        A history without a finished 5-minute candle is not a pause: that answer is a WAIT which says so, and stays one. */
-    const withheld=withheldReading(r);
-    if(withheld)return withheld;
+    const current=currentFallbackReading(r);
+    if(current!==r)return current;
     const label=fallbackSourceFor(r)+' · fallback (Exness unavailable: '+reason+')';
     return Object.assign({},r,{source:label,data_source:label,fallback:true,fallback_reason:reason});
   });
 }
+let readOnlyAccountRevision=0;
+function invalidateReadOnlyAccountPresentation(){
+  readOnlyAccountRevision++;state.readOnlyIdentityPending=true;
+  state.mktScan={};state.mt5LivePositions=null;mt5PendingOrdersCache=[];mt5DealsHistoryCache=[];executionJournalRows=[];
+  for(const id of ['unifiedOpenPosBody','pendingOrdersBody','unifiedHistBody','mt5PositionsBody']){
+    const node=document.getElementById(id);if(node)node.replaceChildren();
+  }
+  document.querySelector('#sniperReadOnlyAnalysis [data-analysis="result"]')?.replaceChildren();
+}
+function readOnlyAccountScope(){const a=state.broker?.account;return [readOnlyAccountRevision,state.readOnlyIdentityPending,state.broker?.type,state.broker?.mode,a?.journal_account_key,a?.login,a?.account_id,a?.loginid,a?.server,a?.environment,a?.identity_verified].join('|');}
 async function scanSignalsPreferred(symbols){
+  const accountScope=readOnlyAccountScope();
   const unique=[...new Set((symbols||[]).map(s=>String(s||'').toUpperCase().trim()).filter(Boolean))];
   if(!unique.length)return [];
   const exness=new Map(),missed=[];
@@ -1791,6 +1843,8 @@ async function scanSignalsPreferred(symbols){
   }
   const all=new Map([...exness.entries(),...fallback.map(r=>[r.symbol,r])]);
   const out=unique.map(symbol=>contextOnlyDailyReading(all.get(symbol)||{symbol,error:'FEED_ERROR',detail:'No verified signal data.',data_source:'unavailable'}));
+  out.forEach(r=>{if(r.error)r.diagnostic_at=Math.floor(Date.now()/1000);});
+  if(accountScope!==readOnlyAccountScope())return unique.map(symbol=>({symbol,error:'ACCOUNT_CHANGED',source:'unavailable',detail:'Account changed during analysis. Retry after identity verification.'}));
   out.forEach(r=>signalRuns.observe(r)); /* live confidence: a BUY/SELL reading is followed from here on */
   return out;
 }
@@ -3845,7 +3899,7 @@ $$('.conn-btn').forEach(btn=>btn.onclick=async()=>{
     state.connections[k==='deriv'?'deriv':'mt5']=false; save();
     store.set('session',{name:state.user||'Live',mode:'live'});
     if(k==='deriv'){patStore.forget();}
-    if(k==='mt5'){clearMt5Session();forgetMt5Identity();['exnessLogin','mt5Login','exnessServer','mt5Server','exnessPass','mt5Pass','mt5Token'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';});}
+    if(k==='mt5'){clearMt5Session();forgetMt5Identity();['exnessLogin','mt5Login','exnessServer','mt5Server','exnessPass','mt5Pass','mt5Token','mt5AuthBridgeToken'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';});}
     connUI(); updateSessionInfo(); updateTradeHeader(); updateKpis();
     toast('Disconnected',(k==='deriv'?'Deriv':'Exness bridge')+' session closed.');
     return;
@@ -3859,7 +3913,7 @@ $$('.conn-btn').forEach(btn=>btn.onclick=async()=>{
          held SERVER-SIDE — never in browser code, never on the classic WS. */
       const sess=await patConnect(appId,pat);
       patStore.set(pat);
-      state.broker={type:'deriv',mode:'pat_server',sid:sess.sid,accountId:sess.primary.account_id,appId,account:sess.primary,accounts:sess.accounts,limits:sess.limits,environment:sess.environment};
+      state.broker={type:'deriv',mode:'pat_server',sid:sess.sid,accountId:sess.primary.account_id,appId,account:sess.primary,accounts:sess.accounts,limits:sess.limits,environment:sess.environment};state.derivObservedAt=Date.now()/1000;
       state.balance=sess.primary.balance!=null?Number(sess.primary.balance):null;
       patStore.setAppId(appId);
       state.connections.deriv=true; save();
@@ -6431,7 +6485,7 @@ function renderSniperView(){
   const picker=$('#sniperPickerToggle');if(picker)picker.onclick=()=>{sniperPickerOpen=!sniperPickerOpen;picker.textContent=sniperPickerOpen?'Hide unselected':'Add markets';picker.setAttribute('aria-expanded',String(sniperPickerOpen));renderSniperMarketList();};
   const refresh=$('#sniperRefreshMarkets');if(refresh)refresh.onclick=async()=>{refresh.disabled=true;refresh.textContent='Refreshing…';try{await mktScanRefresh(true);renderSniperMarketList();}finally{refresh.disabled=false;refresh.textContent='Refresh signals';}};
   const toggle=$('#sniperMonitorToggle');if(toggle)toggle.onclick=()=>{const c=$('#atChk');if(!c)return;if(!atTimer&&!sniperWatchSymbols.size){toast('Select a market first','Check at least one market for Sniper entry/exit alerts.','warn');return;}c.checked=!atTimer;c.dispatchEvent(new Event('change',{bubbles:true}));renderSniperMonitorUi();};
-  const body=$('#sniperWatchList');if(body){body.onchange=e=>{const c=e.target.closest('[data-sniper-watch]');if(c)setSniperWatch(c.dataset.sniperWatch,c.checked);};body.onclick=e=>{const b=e.target.closest('[data-sniper-view]');if(b){sniperSelectedSymbol=b.dataset.sniperView;renderSniperSelectedDetail();}};}
+  const body=$('#sniperWatchList');if(body){body.onchange=e=>{const c=e.target.closest('[data-sniper-watch]');if(c)setSniperWatch(c.dataset.sniperWatch,c.checked);};body.onclick=e=>{const b=e.target.closest('[data-sniper-view]');if(b){sniperSelectedSymbol=b.dataset.sniperView;sniperReadOnlyAnalysis?.select(sniperSelectedSymbol);renderSniperSelectedDetail();}};}
   renderSniperMonitorUi();renderSniperSignalAlerts(Object.values(state.mktScan||{}),new Set());
   if(!mktScanAt||Date.now()-mktScanAt>90*1000)mktScanRefresh(true).then(renderSniperMarketList).catch(()=>{});
 }
@@ -7139,7 +7193,7 @@ queueMicrotask(()=>{
           await connectDeriv(appId,pat);
         }else{
           const sess=await patConnect(appId,pat);
-          state.broker={type:'deriv',mode:'pat_server',sid:sess.sid,accountId:sess.primary.account_id,appId,account:sess.primary,accounts:sess.accounts,limits:sess.limits,environment:sess.environment};
+          state.broker={type:'deriv',mode:'pat_server',sid:sess.sid,accountId:sess.primary.account_id,appId,account:sess.primary,accounts:sess.accounts,limits:sess.limits,environment:sess.environment};state.derivObservedAt=Date.now()/1000;
           state.balance=sess.primary.balance!=null?Number(sess.primary.balance):null;
           state.connections.deriv=true; save(); renderPatAccounts();
         }
@@ -7524,18 +7578,22 @@ function saveSniperExecConfig() {
 }
 
 function getActiveBrokerIdentity() {
+  if(state.readOnlyIdentityPending)return {connected:false,broker:null,accountId:null,environment:null,authKey:null};
   const accountNumber=v=>v==null||(typeof v==='string'&&!v.trim())||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
   if (state.broker?.type === 'mt5' && state.broker.account) {
     const acct = state.broker.account;
     const env = acct.environment === 'demo' ? 'demo' : acct.environment === 'real' ? 'real' : null;
     if (!env) return { connected: false, broker: null, accountId: null, environment: null, authKey: null };
+    // Keep this exact identity boundary self-contained for legacy isolated consumers.
+    const freshVerified=bridge.bridgeStatus().status==='connected'&&acct.terminal_connected===true&&acct.identity_verified===true&&!state.mt5SnapshotFailed&&typeof acct.ts==='number'&&Number.isFinite(acct.ts)&&Date.now()/1000>=acct.ts&&Date.now()/1000-acct.ts<=45;
+    if (!freshVerified) return {connected:false,broker:null,accountId:null,environment:null,authKey:null};
     const rawId=String(acct.login || readMt5Identity()?.login || acct.account || 'mt5');
     const id='••••'+rawId.slice(-4);
     return {
       connected: bridge.bridgeStatus().status==='connected'&&acct.terminal_connected===true&&acct.identity_verified===true&&!state.mt5SnapshotFailed&&typeof acct.ts==='number'&&Date.now()/1000-acct.ts>=0&&Date.now()/1000-acct.ts<=45,
       broker: 'mt5',
       brokerLabel: 'EXNESS MT5',
-      accountId: id,
+      accountId: '••••'+id.slice(-4),
       environment: env,
       currency: acct.currency || 'USD',
       balance: accountNumber(acct.balance),
@@ -7548,17 +7606,17 @@ function getActiveBrokerIdentity() {
     };
   }
   const dh = state.derivHealth;
-  const proxyReady = !!(dh && dh.authorized && dh.tradingEnabled);
+  const proxyReady = !!(dh && dh.authorized === true && typeof dh.demo === 'boolean' && dh.loginid);
   if (state.broker?.type === 'deriv' && state.broker.mode !== 'cloud_readonly') {
     const acct = state.broker.account || {};
-    const isDemo = !!(acct.is_virtual || /^VR/i.test(acct.loginid || '') || /demo|virtual/i.test(acct.account_type || ''));
-    const env = isDemo ? 'demo' : 'real';
+    const env = explicitDerivMode(acct,['real','demo'].includes(acct.account_type)?acct.account_type:null);
+    if (!env || !(acct.loginid || acct.account_id)) return {connected:false,broker:null,accountId:null,environment:null,authKey:null};
     const id = String(acct.loginid || acct.account_id || 'deriv');
     return {
       connected: true,
       broker: 'deriv',
       brokerLabel: 'DERIV',
-      accountId: id,
+      accountId: '••••'+id.slice(-4),
       environment: env,
       currency: acct.currency || 'USD',
       balance: Number.isFinite(accountNumber(state.balance)) ? accountNumber(state.balance) : accountNumber(acct.balance),
@@ -7577,7 +7635,7 @@ function getActiveBrokerIdentity() {
       connected: true,
       broker: 'deriv',
       brokerLabel: 'DERIV PROXY',
-      accountId: id,
+      accountId: '••••'+id.slice(-4),
       environment: env,
       currency: dh.currency || 'USD',
       balance: Number.isFinite(accountNumber(dh.balance)) ? accountNumber(dh.balance) : accountNumber(state.balance),
@@ -7738,9 +7796,12 @@ function updateAccountTopBar() {
   if (sniperBadge) {
     const armed = isSniperExecutionArmedNow();
     const profitOn = sniperExecConfig.autoProfitCloseEnabled;
-    if (sniperExecConfig.emergencyHalted) {
+    if (state.broker?.account?.emergency_stopped === true) {
       sniperBadge.className = 'badge sell';
-      sniperBadge.textContent = 'EMERGENCY HALTED';
+      sniperBadge.textContent = 'BRIDGE EMERGENCY STOP';
+    } else if (sniperExecConfig.emergencyHalted) {
+      sniperBadge.className = 'badge wait';
+      sniperBadge.textContent = 'BROWSER PAUSED · VERIFY STOP';
     } else if ((armed || profitOn) && !automationSnapshotCheck().ok) {
       sniperBadge.className = 'badge wait';
       sniperBadge.textContent = 'AUTOMATION PAUSED · BROKER DATA';
@@ -8266,6 +8327,46 @@ function renderSniperSelectedMarketPicker() {
   updateSniperSelectedMarketPicker();
 }
 
+function initializeSniperReadOnlyAnalysis(){
+  const analysisSelect=$('#sniperAnalysisSymbol');
+  if(analysisSelect){
+    analysisSelect.replaceChildren();
+    for(const I of INSTR){const option=document.createElement('option');option.value=I.s;option.textContent=I.s+' · '+I.n;analysisSelect.append(option);}
+    analysisSelect.value=sniperSelectedSymbol||$('#chartSymbol')?.value||'EUR/USD';
+    sniperReadOnlyAnalysis=mountSniperAnalysis({root:$('#sniperReadOnlyAnalysis'),select:analysisSelect,
+      buttons:RELEASE_POLICY.executionAvailable?[]:[$('#sniperDemoReview')],scan:async symbols=>{
+        const scope=readOnlyAccountScope(),readings=await scanSignalsPreferred(symbols);
+        await Promise.all(readings.map(async reading=>{
+          if(reading.error)return;
+          const mt5=reading.source==='Exness MT5 local candles'&&!reading.fallback;
+          // Never relabel public candles as MT5 or silently substitute a supplemental source.
+          if(!mt5 && !String(reading.data_source||reading.source||'').startsWith('Deriv public candles'))return;
+          reading.indicator_proof=await collectSniperIndicatorProof({symbol:reading.symbol,
+            fetchCandles:async(tf,gran,count)=>mt5?(await bridge.bridgeHistory(reading.broker_symbol||reading.symbol,tf,count)).candles:feed.fetchPublicCandles(reading.symbol,gran,count)});
+        }));
+        if(scope!==readOnlyAccountScope())return symbols.map(symbol=>({symbol,error:'ACCOUNT_CHANGED',detail:'Account changed. Run a new read-only analysis.',source:'unavailable'}));
+        return readings;
+      },
+      onSelect:symbol=>{sniperSelectedSymbol=symbol;const label=$('#sniperDemoSymbol');if(label)label.textContent='Selected: '+symbol+' · analysis only';},
+      onResult:reading=>{state.mktScan[reading.symbol]=reading;sniperCommand?.sync();renderSniperMarketList();renderSniperSelectedDetail();renderSniperSignalAlerts(Object.values(state.mktScan),new Set());}
+    });
+    sniperCommand?.dispose();
+    sniperCommand=mountSniperCommand({view:$('#view-automation'),select:analysisSelect,analysis:sniperReadOnlyAnalysis,
+      getReadings:()=>state.mktScan,getScope:readOnlyAccountScope,
+      getCalendar:()=>({events:calendarEntries(),fetchedAt:state.calFetched,source:state.calSource,error:state.calError}),
+      fetchCandles:async(symbol,tf,count)=>{
+        const account=state.broker?.type==='mt5'?state.broker.account:null;
+        const verified=!isCloudflareReadonlyMode()&&bridge.bridgeStatus().status==='connected'&&!state.mt5SnapshotFailed
+          &&account?.identity_verified===true&&account.terminal_connected===true&&['real','demo'].includes(account.environment)
+          &&typeof account.ts==='number'&&Date.now()/1000>=account.ts&&Date.now()/1000-account.ts<=45;
+        return requestCandleEvidence({symbol,timeframe:tf,count,mt5:verified,getScope:readOnlyAccountScope,
+          bridgeHistory:bridge.bridgeHistory,fetchPublicCandles:feed.fetchPublicCandles});
+      }
+    });
+    sniperCommand?.setActive(state.view==='automation');
+  }
+}
+
 function paintSniperSizingHelp() {
   const mode = $('#sniperSizingMode')?.value || sniperExecConfig.sizingMode;
   const usd = $('#sniperFixedUsd'), lots = $('#sniperFixedLots');
@@ -8301,15 +8402,15 @@ function initializeRestoredDemoSniper(){
       const arm=$('#sniperExecToggle'),target=$('#autoProfitCloseChk');
       if(arm){arm.checked=view.armed;arm.disabled=(!view.armed&&!view.canArm)||(!view.armed&&view.busy);arm.title=view.reason;}
       if(target){target.checked=view.targetEnabled;target.disabled=(!view.targetEnabled&&!view.canTarget)||view.busy;target.title=view.canTarget?'Authorize or revoke this owned DEMO ticket target.':'Arm DEMO, refresh owned positions and select a ticket.';}
-      const restart=$('#sniperDemoAcknowledgeRestart');if(restart){restart.hidden=!view.stopped;restart.disabled=view.busy||!view.canRead;}
+      const restart=$('#sniperDemoAcknowledgeRestart');if(restart)restart.hidden=true; // Explicit challenge-based Release Stop replaces restart acknowledgment.
       const label=view.stopped?'EMERGENCY HALTED':!RELEASE_POLICY.executionAvailable?'EXECUTION UNAVAILABLE':view.armed?'ARMED DEMO · PER-ENTRY CONFIRMATION':view.connected?'CONNECTED · NOT ARMED':'BROKER NOT VERIFIED';
       const badge=$('#sniperAuthBadge'),supervisor=$('#sniperSupBadge');
       for(const node of [badge,supervisor])if(node){node.textContent=label;node.className='badge '+(view.stopped?'sell':view.armed?'wait':'gray');}
       const detail=$('#sniperSupDetail');if(detail)detail.textContent=RELEASE_POLICY.reason+' '+view.reason;
       const status=$('#sniperRuntimeStatus');if(status)status.textContent=view.last.status+' · '+(view.last.status==='DISARMED'?view.reason:(view.last.code||view.last.detail||'Backend decision received.'))+(view.last.request_id?' · request '+view.last.request_id:'');
       const banner=$('#sniperLiveVerdict');if(banner)banner.className='supervisor-banner'+(view.stopped?' rejected':'');
-      for(const [id,allowed] of [['#sniperDemoReview',view.canReview],['#sniperDemoExecute',view.canExecute],['#sniperDemoPositions',view.canRead&&!view.stopped],['#sniperDemoHistory',view.canRead]]){const node=$(id);if(node)node.disabled=view.busy||!allowed;}
-      const symbol=$('#sniperDemoSymbol');if(symbol)symbol.textContent='Selected: '+(sniperSelectedSymbol||$('#chartSymbol')?.value||'EUR/USD')+' · use chart/alert selection to change';
+      for(const [id,allowed] of [['#sniperDemoReview',view.canReview],['#sniperDemoExecute',view.canExecute],['#sniperDemoPositions',view.canRead&&!view.stopped],['#sniperDemoHistory',view.canRead]]){const node=$(id);if(node && (id!=='#sniperDemoReview'||RELEASE_POLICY.executionAvailable))node.disabled=view.busy||!allowed;}
+      const symbol=$('#sniperDemoSymbol');if(symbol)symbol.textContent='Selected: '+(sniperSelectedSymbol||$('#chartSymbol')?.value||'EUR/USD')+' · use the read-only market selector above';
       const evidence=$('#sniperDemoEvidence');if(evidence)evidence.textContent=JSON.stringify(view.last,(k,v)=>['arm_id','signature','payload'].includes(k)?undefined:v,2);
       const select=$('#sniperTargetTicket');
       if(select){
@@ -8323,7 +8424,7 @@ function initializeRestoredDemoSniper(){
       const summary=$('#secSniperAuthSummary');if(summary)summary.textContent=view.armed?'DEMO armed · explicit per-entry confirmation required':'Sniper disarmed · '+view.reason;
     }
   });
-  $('#sniperDemoReview')?.addEventListener('click',()=>void sniperDemoUI.review());
+  $('#sniperDemoReview')?.addEventListener('click',()=>{if(RELEASE_POLICY.executionAvailable)void sniperDemoUI.review();});
   $('#sniperDemoExecute')?.addEventListener('click',async()=>{await sniperDemoUI.execute();await refreshMt5Snapshot(false);});
   $('#sniperDemoPositions')?.addEventListener('click',()=>void sniperDemoUI.refreshPositions());
   $('#sniperDemoHistory')?.addEventListener('click',()=>void sniperDemoUI.history());
@@ -8425,8 +8526,8 @@ function triggerEmergencyStopAll(sourceLabel = 'UI Button') {
   if (typeof disableAutoTrade === 'function') disableAutoTrade('off', 'EMERGENCY STOP ALL triggered');
   recordPlatformAudit('EMERGENCY_STOP', 'STOP_ALL_AUTOMATION', { source: sourceLabel });
   syncSniperUiControls();
-  toast('EMERGENCY STOP ALL', 'All automated Sniper entries, monitoring loops, and auto-closures have been immediately halted.', 'err');
-  notify('EMERGENCY STOP ALL activated', 'All automated Sniper entries and auto-closures are disarmed.', { tag: 'emergency-stop', kind: 'err', status: 'INVALIDATED' });
+  toast('EMERGENCY STOP ALL', 'Local automation is disarmed and backend STOP was requested. Verify bridge/API acknowledgments; an order already sent cannot be undone.', 'err');
+  notify('EMERGENCY STOP ALL activated', 'Local automation is disarmed. Verify independent bridge/API STOP acknowledgments; no order already sent can be recalled.', { tag: 'emergency-stop', kind: 'err', status: 'INVALIDATED' });
 }
 
 async function executeSupervisedSniperEntry(candidate) {
@@ -8731,6 +8832,7 @@ async function runDynamicProfitTargetWatcher() {
 
 function initSniperAndProfitTargetEngine() {
   initializeRestoredDemoSniper();
+  initializeSniperReadOnlyAnalysis();
   ['#sniperSizingMode','#sniperFixedUsd','#sniperFixedLots'].forEach(id=>{
     $(id)?.addEventListener('change',paintSniperSizingHelp);
     $(id)?.addEventListener('input',paintSniperSizingHelp);
@@ -8819,6 +8921,7 @@ function renderUnifiedOpenPositions() {
   if (!tbody) return;
   const ident = getActiveBrokerIdentity();
   const rows = [];
+  if(!ident.connected){tbody.innerHTML='<tr><td colspan="11">Account identity unknown or stale — read-only positions withheld.</td></tr>';return;}
 
   if (ident.broker === 'mt5' && Array.isArray(state.mt5LivePositions)) {
     for (const p of state.mt5LivePositions) {
@@ -8866,8 +8969,10 @@ function renderUnifiedOpenPositions() {
 }
 
 async function refreshAndRenderPendingOrders() {
-  if (state.broker?.type === 'mt5') {
+  const accountScope=readOnlyAccountScope();
+  if (getActiveBrokerIdentity().connected && state.broker?.type === 'mt5') {
     const res = await bridge.bridgePendingOrders().catch(() => null);
+    if(accountScope!==readOnlyAccountScope()||!getActiveBrokerIdentity().connected)return;
     if (res && Array.isArray(res.list)) mt5PendingOrdersCache = res.list;
   } else {
     mt5PendingOrdersCache = [];
@@ -8879,7 +8984,7 @@ async function refreshAndRenderPendingOrders() {
     tbody.innerHTML = '<tr><td colspan="9" class="faint center">No active pending limit or stop orders.</td></tr>';
     return;
   }
-  const env = state.broker?.account?.environment || 'demo';
+  const env = getActiveBrokerIdentity().environment || 'unknown';
   tbody.innerHTML = mt5PendingOrdersCache.map((o) => {
     const ts = o.time_setup ? new Date(o.time_setup * 1000).toISOString().replace('T', ' ').slice(0, 19) : '—';
     return `<tr>
@@ -8898,10 +9003,10 @@ async function refreshAndRenderPendingOrders() {
 
 async function renderUnifiedTradeHistory(syncBroker = false) {
   if(!syncBroker)renderExecutionJournal();
-  if (syncBroker && state.broker?.type === 'mt5') {
+  if (syncBroker && getActiveBrokerIdentity().connected && state.broker?.type === 'mt5') {
     const historyIdentity=getActiveBrokerIdentity().authKey;
     const res = await bridge.bridgeDealsHistory(30).catch(() => null);
-    if(getActiveBrokerIdentity().authKey!==historyIdentity)return;
+    if(!historyIdentity||getActiveBrokerIdentity().authKey!==historyIdentity)return;
     if (res && Array.isArray(res.deals)) {
       renderExecutionJournal(res);
       const entryCostsByPos = new Map();
@@ -9239,11 +9344,27 @@ try {
   initMtfConfluenceUi();
   initSniperAndProfitTargetEngine();
   const loopPanels = Object.fromEntries([['automation', '#sniperLoopPanel'], ['overview', '#dashboardSniperLoopPanel']].map(([view, selector]) => [view,
-    mountSniperLoopPanel({ root: $(selector), request: async (path, options) => {
+    !RELEASE_POLICY.executionAvailable ? {refresh:async()=>{},paint(){},dispose(){}} : mountSniperLoopPanel({ root: $(selector), request: async (path, options) => {
       const response = await localFetch(path, { ...options, signal: AbortSignal.timeout(7000) });
       if (!response.ok) throw new Error('LOOP_BACKEND_UNAVAILABLE');
       return response.json();
     } })]));
+  const supervisorGate = mountSupervisorGate({readOnly:true,root:$('#supervisorGatePanel'),
+    context:()=>{
+      const identity=getActiveBrokerIdentity(),account=state.broker?.account||{},symbol=sniperSelectedSymbol||$('#chartSymbol')?.value;
+      const sig=state.mktScan?.[symbol];
+      // Require an exact broker symbol from the MT5 analysis itself; never guess suffixes.
+      const exactSymbol=sig?.broker_symbol||sig?.mt5_symbol;
+      const lots=sniperExecConfig.sizingMode==='fixed_lots'?sniperExecConfig.fixedLots:null;
+      const plan=sig?.source==='Exness MT5 local candles'&&!sig.fallback&&exactSymbol&&['BUY','SELL'].includes(sig.signal)&&Number(lots)>0
+        ?{symbol:exactSymbol,side:sig.signal,lots:Number(lots),sl:Number(sig.stop_loss),tp:Number(sig.tp1)}:null;
+      return {connected:!isCloudflareReadonlyMode()&&identity.broker==='mt5'&&identity.connected,binding:account.journal_account_key,browserPaused:sniperExecConfig.emergencyHalted===true,plan};
+    },command:(stage,...args)=>{
+      if (!RELEASE_POLICY.executionAvailable && stage !== 'status') return Promise.reject(Object.assign(new Error(RELEASE_POLICY.code), {code:RELEASE_POLICY.code}));
+      return bridge.supervisorCommand(stage,...args);
+    },api:(path,options)=>readOnlyDiagnosticRequest(api,path,options),confirm:askConfirm,
+    onStopReleased:()=>{sniperExecConfig.emergencyHalted=false;sniperExecConfig.execEnabled=false;sniperExecConfig.autoProfitCloseEnabled=false;saveSniperExecConfig();sniperDemoUI?.refresh();}
+  });
   const loopPanelLastRead = {};
   initSpecialistViewsAndSettingsNav();
   initDashboardChart();
@@ -9257,10 +9378,11 @@ try {
       if (state.view === 'trade') refreshTicketSupervisorBanner();
       if (state.view === 'positions') renderUnifiedOpenPositions();
       sniperDemoUI?.refresh();
+      if(state.view==='automation')supervisorGate.paint();
       const loopPanel = loopPanels[state.view];
       if (loopPanel) {
         loopPanel.paint();
-        if (Date.now() - (loopPanelLastRead[state.view] || 0) > 5000) { loopPanelLastRead[state.view] = Date.now(); void loopPanel.refresh(); }
+        if (Date.now() - (loopPanelLastRead[state.view] || 0) > 5000) { loopPanelLastRead[state.view] = Date.now(); void loopPanel.refresh(); if(state.view==='automation')void supervisorGate.refresh(); }
       }
       paintSniperRuntimeStatus();
       runDynamicProfitTargetWatcher().catch(() => {});
@@ -9289,14 +9411,21 @@ document.querySelectorAll('[data-mt5-password-toggle]').forEach(button=>{button.
 document.querySelectorAll('[data-mt5-account-mode]').forEach(select=>{select.onchange=()=>{
   document.querySelectorAll('[data-mt5-account-mode]').forEach(other=>{other.value=select.value;});
   bridge.disconnectBridge('account mode changed');clearMt5Session();clearMt5AuthView();
-  ['exnessPass','mt5Pass','exnessLogin','mt5Login','exnessServer','mt5Server'].forEach(id=>{const field=document.getElementById(id);if(field)field.value='';});
+  ['exnessPass','mt5Pass','exnessLogin','mt5Login','exnessServer','mt5Server','mt5AuthBridgeToken'].forEach(id=>{const field=document.getElementById(id);if(field)field.value='';});
 };});
 const mt5AuthDisconnect=document.getElementById('mt5AuthDisconnect');
 if(mt5AuthDisconnect)mt5AuthDisconnect.onclick=()=>{bridge.disconnectBridge('owner disconnected');clearMt5Session();clearMt5AuthView();
-  ['exnessPass','mt5Pass'].forEach(id=>{const field=document.getElementById(id);if(field)field.value='';});
+  ['exnessPass','mt5Pass','mt5AuthBridgeToken'].forEach(id=>{const field=document.getElementById(id);if(field)field.value='';});
   paintMt5Binding(null);
   const result=document.getElementById('mt5AuthResult');if(result)result.textContent='Disconnected. Trading disarmed. Bridge identity remains bound until a safe bridge restart.';
 };
+
+mountMt5IdentityInspector({root:$('#mt5IdentityInspector'),inspect:bridge.inspectBridgeIdentity,
+  getUrl:()=>$('#mt5Url')?.value||bridge.localBridgeWs(),
+  getToken:()=>($('#mt5AuthBridgeToken')?.value||$('#mt5Token')?.value||'').trim(),
+  isHosted:isCloudflareHostedApp,
+  fields:[$('#mt5AuthBridgeToken'),$('#mt5Token'),$('#mt5Url'),$('#exnessAccountMode')]
+});
 
 bridge.onBridgeStatus((status)=>{
   if((status==='not_running'||status==='error')&&state.broker?.type==='mt5')clearMt5AuthView();
@@ -9329,7 +9458,22 @@ if(executionJournalExport)executionJournalExport.onclick=()=>{
    the whole module evaluated without throwing. Keep it the LAST statement. */
 
 
+let readOnlyPresentationScope=null;
+async function refreshReadOnlyApiEvidence(){
+  try{const r=await localFetch('/api/health',{signal:AbortSignal.timeout(5000)});const h=await r.json();
+    state.apiRuntime={ok:r.ok&&h.ok===true,analysisOnly:h.release_policy?.mode==='ANALYSIS_ONLY'&&h.release_policy?.executionAvailable===false,runtime:h.runtime==='cloudflare-readonly'?'cloudflare-readonly':h.runtime==='local'?'local':null};
+  }catch{state.apiRuntime=null;}
+}
+void refreshReadOnlyApiEvidence();setInterval(refreshReadOnlyApiEvidence,30000);
 function refreshSharedSystemStatus(){
+  const scope=readOnlyAccountScope();
+  if(readOnlyPresentationScope!==null && readOnlyPresentationScope!==scope){
+    state.mktScan={};state.mt5LivePositions=[];mt5PendingOrdersCache=[];
+    document.querySelector('#sniperReadOnlyAnalysis [data-analysis="result"]')?.replaceChildren();
+    const message=document.querySelector('#sniperReadOnlyAnalysis [data-analysis="status"]');
+    if(message)message.textContent='Account changed — previous account analysis cleared. Verify identity and run analysis again.';
+  }
+  readOnlyPresentationScope=scope;
   const account=state.broker?.type==='mt5'?state.broker.account:null;
   const shared=systemStatus({buildId:document.querySelector('meta[name="aurum-build"]')?.content||null,
     hosted:isCloudflareReadonlyMode(),transport:bridge.bridgeStatus().status,account,
@@ -9337,8 +9481,14 @@ function refreshSharedSystemStatus(){
     market:feed.feedStatus(),lastTickAt:feed.lastTickAt(),
     symbol:state.view==='tv'?tvCmdState.symbol:state.view==='proscalper'?($('#psSymbol')?.value||state.chart.sym):state.chart.sym,
     timeframe:state.view==='tv'?(tvCmdState.interval==='D'?'1D':tvCmdState.interval+'m'):state.view==='proscalper'?($('#psTimeframe')?.value||'UNKNOWN'):state.view==='trade'?(chartDisplayMode==='tv'?'30m':'M5'):'M1/M5/H1',
-    emergencyStopped:sniperExecConfig.emergencyHalted===true||account?.emergency_stopped===true?true:account?.emergency_stopped===false?false:null});
+    browserPaused:sniperExecConfig.emergencyHalted===true,emergencyStopped:account?.emergency_stopped===true?true:account?.emergency_stopped===false?false:null});
   paintSystemStatus(document.getElementById('sharedSystemStatus'),shared);
+  paintReadOnlyDiagnostics(document.querySelector('[data-readonly-diagnostics]'), {status:shared, account,
+    deriv:{authenticated:state.broker?.type==='deriv'&&!state.readOnlyIdentityPending,environment:explicitDerivMode(state.broker?.account,['real','demo'].includes(state.broker?.account?.account_type)?state.broker.account.account_type:null),observedAt:state.derivObservedAt},
+    hosted:isCloudflareReadonlyMode(), apiRuntime:state.apiRuntime||null, reading:state.mktScan?.[sniperSelectedSymbol],
+    pageBuild:document.querySelector('meta[name="aurum-build"]')?.content||null});
+  sniperCommand?.updateSystem({status:shared,hosted:isCloudflareReadonlyMode(),apiRuntime:state.apiRuntime||null,
+    deriv:{authenticated:state.broker?.type==='deriv'&&!state.readOnlyIdentityPending,environment:explicitDerivMode(state.broker?.account,['real','demo'].includes(state.broker?.account?.account_type)?state.broker.account.account_type:null),observedAt:state.derivObservedAt}});
   return shared;
 }
 refreshSharedSystemStatus();

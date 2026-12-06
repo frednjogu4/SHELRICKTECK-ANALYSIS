@@ -490,6 +490,46 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         self.assertEqual(reply["candles"][0]["volume"], 123)
         self.fake_mt5.order_send.assert_not_called()
 
+    def test_h4_and_d1_history_preserve_epochs_and_never_submit(self):
+        for frame, constant, step in (("H4", 16388, 14400), ("D1", 16408, 86400)):
+            with self.subTest(frame=frame):
+                setattr(self.fake_mt5, "TIMEFRAME_" + frame, constant)
+                self.bridge.resolve_symbol = lambda _s: "TEST"
+                rows = [{"time": 1_799_971_200 + i * step, "open": 100, "high": 102,
+                         "low": 99, "close": 101, "tick_volume": 0} for i in range(60)]
+                self.fake_mt5.copy_rates_from_pos = Mock(return_value=rows)
+                reply = self.bridge.handle_history({"symbol": "TEST", "timeframe": frame})
+                self.assertEqual(reply["type"], "history")
+                self.assertEqual(reply["candles"][0]["time"], rows[0]["time"])
+                self.fake_mt5.copy_rates_from_pos.assert_called_once_with("TEST", constant, 0, 120)
+                self.fake_mt5.order_send.assert_not_called()
+
+    def test_history_invalid_rows_are_not_dropped_or_sorted_into_apparent_validity(self):
+        self.fake_mt5.TIMEFRAME_H4 = 16388
+        self.bridge.resolve_symbol = lambda _s: "TEST"
+        base = [{"time": 1_799_971_200 + i * 14400, "open": 100, "high": 102,
+                 "low": 99, "close": 101, "tick_volume": 10} for i in range(60)]
+        for update in ({"high": 1}, {"close": float("nan")}, {"close": True},
+                       {"time": base[19]["time"]}, {"time": base[19]["time"] - 1},
+                       {"tick_volume": -1}, {"time": float("inf")}):
+            with self.subTest(update=update):
+                rows = [dict(r) for r in base]
+                rows[20].update(update)
+                self.fake_mt5.copy_rates_from_pos = Mock(return_value=rows)
+                reply = self.bridge.handle_history({"symbol": "TEST", "timeframe": "H4"})
+                self.assertEqual(reply["code"], "CANDLE_HISTORY_INVALID")
+                self.assertNotIn("candles", reply)
+                self.fake_mt5.order_send.assert_not_called()
+
+    def test_history_unavailable_and_insufficient_have_distinct_safe_codes(self):
+        self.fake_mt5.TIMEFRAME_H4 = 16388
+        self.bridge.resolve_symbol = lambda _s: "TEST"
+        for value, code in ((None, "CANDLE_HISTORY_UNAVAILABLE"), ([], "CANDLE_HISTORY_INSUFFICIENT")):
+            self.fake_mt5.copy_rates_from_pos = Mock(return_value=value)
+            reply = self.bridge.handle_history({"symbol": "TEST", "timeframe": "H4"})
+            self.assertEqual(reply["code"], code)
+            self.fake_mt5.order_send.assert_not_called()
+
     def test_mt5_symbol_mapping_resolves_unique_suffix_prefix_and_visible_aliases(self):
         info = types.SimpleNamespace(name="XAUUSDm", visible=True, volume_min=0.01)
         self.fake_mt5.symbols_get.return_value = [types.SimpleNamespace(name="XAUUSDm")]

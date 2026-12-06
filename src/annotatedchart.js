@@ -83,7 +83,7 @@ export function renderAnnotatedCandlestickChart(canvas, frame, { symbol = '', ti
   const supplyDemand = supplyDemandHeuristic ? { supply: detectedZones.filter(zone => zone.side === 'supply'), demand: detectedZones.filter(zone => zone.side === 'demand') } : suppliedSupplyDemand;
   const levelNumber = item => finite(item) ? Number(item) : finite(item && (item.price ?? item.level)) ? Number(item.price ?? item.level) : null;
   const vals = rows.flatMap(c => [c.high, c.low]);
-  for (const series of [frame.ema9, frame.ema21]) for (const p of Array.isArray(series) ? series : []) if (finite(p && p.value)) vals.push(Number(p.value));
+  for (const series of [frame.ema9, frame.ema21, ...(Array.isArray(frame.lineSeries)?frame.lineSeries.map(line=>line.points):[])]) for (const p of Array.isArray(series) ? series : []) if (finite(p && p.value)) vals.push(Number(p.value));
   for (const side of ['support', 'resistance']) {
     for (const level of Array.isArray(sr[side]) ? sr[side] : []) {
       const value = levelNumber(level); if (value != null) vals.push(value);
@@ -140,6 +140,7 @@ export function renderAnnotatedCandlestickChart(canvas, frame, { symbol = '', ti
   // EMA overlays.
   drawPath(ctx, mapSeries(frame.ema9, xAtTime, yAt), '#e0b45c', 1.4);
   drawPath(ctx, mapSeries(frame.ema21, xAtTime, yAt), '#5b9cf8', 1.4);
+  for(const line of Array.isArray(frame.lineSeries)?frame.lineSeries:[])drawPath(ctx,mapSeries(line.points,xAtTime,yAt),line.color||'#98a3b6',1.2);
   // Supplied swing trendlines.
   for (const [key, color] of [['highs', '#f0616d'], ['lows', '#2ecc8f']]) {
     for (const segment of (frame.trendlines && frame.trendlines[key]) || []) {
@@ -171,6 +172,12 @@ export function renderAnnotatedCandlestickChart(canvas, frame, { symbol = '', ti
     const bodyTop = yAt(Math.max(c.open, c.close)), bodyBottom = yAt(Math.min(c.open, c.close));
     ctx.fillRect(x - candleW / 2, bodyTop, candleW, Math.max(1, bodyBottom - bodyTop));
   });
+  // Optional provider-volume histogram: never infer missing volume or call tick volume exchange volume.
+  if(frame.showVolume){
+    const supplied=new Map((frame.volumeRows||[]).filter(c=>typeof c.volume==='number'&&Number.isFinite(c.volume)&&c.volume>=0).map(c=>[Number(c.time),c.volume]));
+    const maximum=Math.max(0,...supplied.values());
+    if(maximum>0){ctx.save();ctx.globalAlpha=.28;rows.forEach((c,i)=>{const volume=supplied.get(c.time);if(volume===undefined)return;const h=volume/maximum*plotH*.18;ctx.fillStyle=c.close>=c.open?'#2ecc8f':'#f0616d';ctx.fillRect(xAtIndex(i)-candleW/2,top+plotH-h,candleW,h);});ctx.restore();}
+  }
   // The Chart & Trade signal view opts into direction/entry markers. Forex Analyst charts keep those markers off.
   const direction = overlay.signal, target = overlay.tp1 ?? overlay.tp;
   const validatedTrade = (direction === 'BUY' || direction === 'SELL') && finite(overlay.entry) && finite(overlay.sl) && finite(target);

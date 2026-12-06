@@ -38,6 +38,7 @@ test('permission freshness and revoked/missing flags fail closed independently o
 });
 test('STOP and release unavailability never masquerade as disconnect or imply a clear latch',()=>{
  for(const stop of [true,false,null]){const s=status({emergencyStopped:stop});assert.equal(s.broker,'CONNECTED');assert.equal(s.execution,'UNAVAILABLE');assert.equal(s.emergencyStop,stop===true?'LATCHED':stop===false?'CLEAR':'UNKNOWN');}
+ const paused=status({browserPaused:true,emergencyStopped:false});assert.equal(paused.browserPaused,true);assert.equal(paused.emergencyStop,'CLEAR','a browser pause cannot latch backend STOP');
  const hosted=status({hosted:true});assert.equal(hosted.broker,'UNAVAILABLE');assert.equal(hosted.transport,'UNAVAILABLE');
 });
 test('public feed state expires without requiring broker authentication; every state uses documented vocabulary',()=>{

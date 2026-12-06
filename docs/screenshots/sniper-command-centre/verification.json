@@ -1,0 +1,213 @@
+{
+  "scope": "Offline Chromium. API requests blocked; no broker credentials, terminal connection or mutation. Candle fixture is synthetic and watermarked. Not Windows or deployed Cloudflare acceptance.",
+  "checks": [
+    {
+      "name": "desktop-local",
+      "runtimeCorrect": true,
+      "oneAssessment": true,
+      "oneAnalysisButton": true,
+      "onePolicyBadge": true,
+      "noDuplicateGlobalStatus": true,
+      "oneHeader": true,
+      "noExecutionControls": true,
+      "diagnosticsCollapsed": true,
+      "unknownIdentity": true,
+      "noOverflow": true,
+      "dataStateExplicit": true,
+      "stopAndBudgetPreserved": true,
+      "noCloudMt5Claim": true,
+      "headerToolsRestore": true,
+      "noBrokerMutationRequests": true,
+      "blockedNonGetRequests": [
+        {
+          "method": "POST",
+          "path": "/api/local-session"
+        },
+        {
+          "method": "POST",
+          "path": "/api/signals/scan"
+        },
+        {
+          "method": "POST",
+          "path": "/api/signals/scan"
+        },
+        {
+          "method": "POST",
+          "path": "/api/signals/scan"
+        },
+        {
+          "method": "POST",
+          "path": "/api/signals/scan"
+        }
+      ]
+    },
+    {
+      "name": "tablet-local",
+      "runtimeCorrect": true,
+      "oneAssessment": true,
+      "oneAnalysisButton": true,
+      "onePolicyBadge": true,
+      "noDuplicateGlobalStatus": true,
+      "oneHeader": true,
+      "noExecutionControls": true,
+      "diagnosticsCollapsed": true,
+      "unknownIdentity": true,
+      "noOverflow": true,
+      "dataStateExplicit": true,
+      "stopAndBudgetPreserved": true,
+      "noCloudMt5Claim": true,
+      "headerToolsRestore": true,
+      "noBrokerMutationRequests": true,
+      "blockedNonGetRequests": [
+        {
+          "method": "POST",
+          "path": "/api/local-session"
+        },
+        {
+          "method": "POST",
+          "path": "/api/signals/scan"
+        },
+        {
+          "method": "POST",
+          "path": "/api/signals/scan"
+        },
+        {
+          "method": "POST",
+          "path": "/api/signals/scan"
+        },
+        {
+          "method": "POST",
+          "path": "/api/signals/scan"
+        }
+      ]
+    },
+    {
+      "name": "mobile-local",
+      "runtimeCorrect": true,
+      "oneAssessment": true,
+      "oneAnalysisButton": true,
+      "onePolicyBadge": true,
+      "noDuplicateGlobalStatus": true,
+      "oneHeader": true,
+      "noExecutionControls": true,
+      "diagnosticsCollapsed": true,
+      "unknownIdentity": true,
+      "noOverflow": true,
+      "dataStateExplicit": true,
+      "stopAndBudgetPreserved": true,
+      "noCloudMt5Claim": true,
+      "mobileDrawerWorks": true,
+      "headerToolsRestore": true,
+      "noBrokerMutationRequests": true,
+      "blockedNonGetRequests": [
+        {
+          "method": "POST",
+          "path": "/api/local-session"
+        },
+        {
+          "method": "POST",
+          "path": "/api/signals/scan"
+        },
+        {
+          "method": "POST",
+          "path": "/api/signals/scan"
+        },
+        {
+          "method": "POST",
+          "path": "/api/signals/scan"
+        },
+        {
+          "method": "POST",
+          "path": "/api/signals/scan"
+        }
+      ]
+    },
+    {
+      "name": "desktop-cloud-offline",
+      "runtimeCorrect": true,
+      "oneAssessment": true,
+      "oneAnalysisButton": true,
+      "onePolicyBadge": true,
+      "noDuplicateGlobalStatus": true,
+      "oneHeader": true,
+      "noExecutionControls": true,
+      "diagnosticsCollapsed": true,
+      "unknownIdentity": true,
+      "noOverflow": true,
+      "dataStateExplicit": true,
+      "stopAndBudgetPreserved": true,
+      "noCloudMt5Claim": true,
+      "headerToolsRestore": true,
+      "noBrokerMutationRequests": true,
+      "blockedNonGetRequests": [
+        {
+          "method": "POST",
+          "path": "/api/signals/scan"
+        },
+        {
+          "method": "POST",
+          "path": "/api/signals/scan"
+        },
+        {
+          "method": "POST",
+          "path": "/api/signals/scan"
+        },
+        {
+          "method": "POST",
+          "path": "/api/signals/scan"
+        },
+        {
+          "method": "POST",
+          "path": "/api/signals/scan"
+        },
+        {
+          "method": "POST",
+          "path": "/api/signals/scan"
+        }
+      ]
+    },
+    {
+      "name": "desktop-synthetic-fixture",
+      "runtimeCorrect": true,
+      "oneAssessment": true,
+      "oneAnalysisButton": true,
+      "onePolicyBadge": true,
+      "noDuplicateGlobalStatus": true,
+      "oneHeader": true,
+      "noExecutionControls": true,
+      "diagnosticsCollapsed": true,
+      "unknownIdentity": true,
+      "noOverflow": true,
+      "dataStateExplicit": true,
+      "stopAndBudgetPreserved": true,
+      "noCloudMt5Claim": true,
+      "allChartTimeframesLoad": true,
+      "volumeEvidenceExplicit": true,
+      "headerToolsRestore": true,
+      "noBrokerMutationRequests": true,
+      "blockedNonGetRequests": [
+        {
+          "method": "POST",
+          "path": "/api/local-session"
+        },
+        {
+          "method": "POST",
+          "path": "/api/signals/scan"
+        },
+        {
+          "method": "POST",
+          "path": "/api/signals/scan"
+        },
+        {
+          "method": "POST",
+          "path": "/api/signals/scan"
+        },
+        {
+          "method": "POST",
+          "path": "/api/signals/scan"
+        }
+      ]
+    }
+  ],
+  "errors": []
+}

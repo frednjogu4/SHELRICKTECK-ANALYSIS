@@ -1,0 +1,77 @@
+{
+  "scope": "Offline synthetic loop-contract integration only. No MT5 connection, broker DEMO or REAL order, release enablement, STOP change, private runtime access or deployment.",
+  "verification": {
+    "focused": {
+      "tests": 54,
+      "passed": 54,
+      "failed": 0,
+      "log": "/tmp/mt5-paper-focused.log"
+    },
+    "python": {
+      "tests": 221,
+      "passed": 219,
+      "skipped": 2,
+      "failed": 0,
+      "log": "/tmp/mt5-paper-python.log"
+    },
+    "extractedZipCommands": {
+      "passed": 2,
+      "withoutNodeModulesOrMT5": true,
+      "networkGuard": "enabled",
+      "log": "/tmp/mt5-paper-zip-runtime.log"
+    },
+    "delivery": {
+      "distFiles": 11,
+      "pcMirrorFiles": 9,
+      "zipByteParity": "passed",
+      "gitDiffCheck": "passed"
+    },
+    "full": {
+      "status": "failed",
+      "exit": 1,
+      "build": "passed",
+      "smokePassed": 402,
+      "nodeTests": 1274,
+      "nodePassed": 1273,
+      "nodeFailed": 0,
+      "nodeSkipped": 1,
+      "workerTests": 14,
+      "workerPassed": 13,
+      "workerFailed": 1,
+      "failure": {
+        "test": "the Cloudflare rate-limit binding answers 429 with Retry-After once the budget is used",
+        "actualHttpStatus": 500,
+        "expectedHttpStatus": 400,
+        "request": "empty /api/signals/scan",
+        "cause": "unconfirmed"
+      },
+      "chainedWranglerDryRun": "not reached",
+      "log": "/tmp/mt5-paper-verify.log"
+    },
+    "workerIsolated": {
+      "tests": 14,
+      "passed": 14,
+      "failed": 0,
+      "log": "/tmp/mt5-paper-worker-isolated.log",
+      "doesNotReplaceFullFailure": true
+    },
+    "separateWranglerDryRun": {
+      "status": "passed",
+      "deployed": false,
+      "log": "/tmp/mt5-paper-dry-run.log"
+    }
+  },
+  "exampleReport": "docs/audits/MT5_PAPER_SIMULATION_EXAMPLE.json",
+  "sha256": {
+    "package.json": "02e48cd650232d25c93ed658b6a539b60bcf4265fd045e51574ca2964f6edc06",
+    "scripts/simulate-local-mt5.mjs": "c9d416f4a9c8fcfe9edd86263644b7e441c53d5cc6d0e680ebe23635c0e6ae35",
+    "scripts/lib/mt5-paper-simulation.mjs": "d91199bcedcdf26a0adc09b8ff68e04c62a414e879c47f6ef03efcfcbfbfd542",
+    "scripts/fixtures/mt5-paper-session.json": "f9b6ce28e72d0f582fd29a57b48703b4869ebabd8d54e5ed6883001b4845635d",
+    "tests/platform/mt5-paper-simulation.test.mjs": "7673a6613d59b75b20774805c1f47610ff54eb071dbdf4c9ef2191a1ebf134fd",
+    "server/lib/release_policy.json": "5f82482654de7389f7bee002c383f486a3018466a1f8c12a280d99fe5cc8a089",
+    "server/lib/sniperloop.js": "5b36f586adbed9c48b32906219891690e9d84a36ad89a658cdac7f20253e41d7",
+    "FREDRICK_AURUM_LOCAL_UPDATE.zip": "9b2fae34bd66c754f4ba09228c166cb946e4038de307cb55dc4e1fb0b896f02e",
+    "FREDRICK_AURUM_DEMO_UPDATE.zip": "0d2d59f62138d4d2c30ed7dbeb6b1de3dd9e3f86591c4605cc8d9d0cc924c584"
+  },
+  "outcome": "Offline simulation implemented; broader full verification HOLD. REAL execution and all safeguards unchanged."
+}

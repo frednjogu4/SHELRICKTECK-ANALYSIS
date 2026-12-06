@@ -1,0 +1,62 @@
+{
+  "status": "PARTIAL_IMPLEMENTATION_NOT_READY",
+  "buildId": "b0f9f60c9484d",
+  "branch": "arena/a3c9e72d-shelrickteck-analysis",
+  "new_v2_operations_implemented": 0,
+  "proposed_v2_operations": 19,
+  "broker_acceptance": "NOT_PERFORMED",
+  "windows_acceptance": "NOT_PERFORMED",
+  "deployment": "NOT_PERFORMED",
+  "full_verify": {
+    "exitCode": 0,
+    "smokePassed": 402,
+    "node": {
+      "tests": 1346,
+      "passed": 1345,
+      "failed": 0,
+      "skipped": 1
+    },
+    "worker": {
+      "tests": 14,
+      "passed": 14,
+      "failed": 0
+    },
+    "wrangler": "DRY_RUN_PASS_ONLY",
+    "log": "/tmp/sniper-repair-increment-verify-final.log"
+  },
+  "python": {
+    "tests": 226,
+    "skipped": 2,
+    "successful": true,
+    "log": "/tmp/sniper-repair-increment-python-frozen.log"
+  },
+  "offline_browser": {
+    "checks": 6,
+    "errors": 0,
+    "evidence": "docs/verification/sniper-reload-repair-browser.json"
+  },
+  "original_worker_red_regression": {
+    "tests": 6,
+    "passed": 3,
+    "failed": 3,
+    "expectedFailure": true,
+    "log": "/tmp/repair-increment-sw-before.log"
+  },
+  "retained_failed_runs": [
+    "/tmp/sniper-repair-increment-verify.log",
+    "/tmp/sniper-repair-increment-python.log"
+  ],
+  "policies_unchanged": true,
+  "automatic_entries_enabled": false,
+  "real_execution_enabled": false,
+  "packages": {
+    "FREDRICK_AURUM_LOCAL_UPDATE.zip": {
+      "bytes": 2638447,
+      "sha256": "6dbd23a3ba34f8a15af2b9f01f174c7bb809cf71cd41c09ed37fd4b470e41d38"
+    },
+    "FREDRICK_AURUM_DEMO_UPDATE.zip": {
+      "bytes": 2637887,
+      "sha256": "1de3f6c934d107edcc73d9974f6f683b0d35840cc57585f9001be26eef4ebcb1"
+    }
+  }
+}

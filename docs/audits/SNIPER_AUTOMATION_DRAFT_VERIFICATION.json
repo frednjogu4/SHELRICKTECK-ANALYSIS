@@ -1,0 +1,55 @@
+{
+  "scope": "Requirements draft and pure risk review only; no live adapter, release enablement, activation, account mutation or deployment. All financial test evidence synthetic.",
+  "request": {
+    "broker": "local Windows MT5",
+    "environment": "REAL",
+    "entryMode": "automatic after explicit owner switch-on",
+    "plannedRiskPercentOfEquity": 2,
+    "separateDollarCap": null,
+    "accountWideMaxOpenPositions": 1,
+    "markets": "all app-supported and broker-verified tradable",
+    "dailyLoss": "verified saved setting, constrained by stricter backend cap"
+  },
+  "verification": {
+    "focused": {
+      "tests": 42,
+      "passed": 42,
+      "failed": 0,
+      "log": "/tmp/automation-plan-focused.log"
+    },
+    "python": {
+      "tests": 221,
+      "passed": 219,
+      "skipped": 2,
+      "failed": 0,
+      "log": "/tmp/automation-plan-python.log"
+    },
+    "full": {
+      "status": "passed",
+      "exit": 0,
+      "smokePassed": 402,
+      "tests": 1262,
+      "passed": 1261,
+      "failed": 0,
+      "skipped": 1,
+      "workerTests": 14,
+      "workerPassed": 14,
+      "build": "passed",
+      "wranglerDeploymentDryRun": "passed, no deployment",
+      "log": "/tmp/automation-plan-verify.log"
+    },
+    "distFiles": 11,
+    "pcMirrorFiles": 9,
+    "zipParity": "passed",
+    "gitDiffCheck": "passed"
+  },
+  "sha256": {
+    "server/lib/sniperautomationplan.js": "1950f0304f18893e7b748af9dedb049320cf2a9f1ac34a24228b314e3c6db40e",
+    "server/app.js": "485c179d6cab7f92f9af7ee2f79ee4d4997f8c480ae68191dc5b6b297f40568f",
+    "server/tests/sniper-automation-plan.test.mjs": "49d1e77f4ba39d7a4b46d2b4efec3dce53eb74b0f9494e4cc6c90384bd95f0b1",
+    "server/lib/release_policy.json": "5f82482654de7389f7bee002c383f486a3018466a1f8c12a280d99fe5cc8a089",
+    "FREDRICK_AURUM_LOCAL_UPDATE.zip": "e28fc983a9c7cb3c65a6a16fe65c6321b6b4c80fd4c05d0446f1196d78855569",
+    "FREDRICK_AURUM_DEMO_UPDATE.zip": "8d96f826fd7a7ec874861452453a8d7f982f03e40e8d96e661efea4af31d0eee"
+  },
+  "outcome": "Draft requirements/risk review only. Live autonomous trading support is not complete or enabled."
+}

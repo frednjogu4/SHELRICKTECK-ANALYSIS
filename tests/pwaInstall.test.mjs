@@ -17,7 +17,10 @@ test('service worker caches only the app shell and never caches API or bridge tr
   const sw = read('../public/sw.js');
   assert.match(sw, /const SHELL = \['\/app'/);
   assert.match(sw, /url\.pathname\.startsWith\('\/api\/'\) \|\| url\.pathname === '\/bridge'/);
-  assert.match(sw, /caches\.match\('\/app'\)/);
+  // Offline lookup must be confined to the worker's release, not CacheStorage-wide.
+  // Cross-release fallback is reproduced by service-worker-isolation.test.mjs.
+  assert.match(sw, /caches\.open\(VERSION\)\.then\(\(c\) => c\.match\('\/app'\)\)/);
+  assert.doesNotMatch(sw, /caches\.match\(/);
   assert.doesNotMatch(sw, /cache\.addAll\([^)]*\/api\//);
 });
 

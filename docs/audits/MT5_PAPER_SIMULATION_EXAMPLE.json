@@ -1,0 +1,154 @@
+{
+  "schema": "mt5-paper-report-v1",
+  "simulationOnly": true,
+  "executionAuthorized": false,
+  "provenance": "Synthetic fixture only — not MT5, Exness, live quotes, authorization or broker fills.",
+  "limitations": "Volatile in-memory journal and scripted outcomes. This tests protocol/risk flow, not profitability or live execution readiness.",
+  "result": "SIMULATED_CYCLE_COMPLETED",
+  "reason": "SESSION_LIMIT_REACHED",
+  "simulatedCycles": 1,
+  "simulatedNetUsd": 3.1,
+  "virtualSessionEnabled": false,
+  "scheduledChecks": 2,
+  "openPaperPositions": 0,
+  "riskReview": {
+    "status": "WITHIN_DRAFT_RISK_LIMITS",
+    "withinRiskPlan": true,
+    "executionAuthorized": false,
+    "requiresIndependentExecutionChecks": true,
+    "reasons": [],
+    "effectiveRiskPercent": 2,
+    "riskBudgetUsd": 20,
+    "plannedLossUsd": 20,
+    "effectiveDailyLossLimitUsd": 50,
+    "remainingDailyLossUsd": 50
+  },
+  "requiresReconciliation": false,
+  "journalKind": "VOLATILE_SYNTHETIC_ONLY",
+  "lastPersistedPhase": "OFF",
+  "ledger": [
+    {
+      "simulationOnly": true,
+      "type": "PAPER_JOURNAL",
+      "at": 1800000000000,
+      "phase": "SCANNING",
+      "pending": null
+    },
+    {
+      "simulationOnly": true,
+      "type": "PAPER_SCAN",
+      "at": 1800000000000,
+      "symbols": [
+        "PAPER_EURUSD",
+        "PAPER_XAUUSD"
+      ]
+    },
+    {
+      "simulationOnly": true,
+      "type": "PAPER_PREPARE",
+      "at": 1800000000000,
+      "symbol": "PAPER_XAUUSD"
+    },
+    {
+      "simulationOnly": true,
+      "type": "PAPER_RISK_REVIEW",
+      "at": 1800000000000,
+      "review": {
+        "status": "WITHIN_DRAFT_RISK_LIMITS",
+        "withinRiskPlan": true,
+        "executionAuthorized": false,
+        "requiresIndependentExecutionChecks": true,
+        "reasons": [],
+        "effectiveRiskPercent": 2,
+        "riskBudgetUsd": 20,
+        "plannedLossUsd": 20,
+        "effectiveDailyLossLimitUsd": 50,
+        "remainingDailyLossUsd": 50
+      }
+    },
+    {
+      "simulationOnly": true,
+      "type": "PAPER_JOURNAL",
+      "at": 1800000000000,
+      "phase": "ENTERING",
+      "pending": "ENTER"
+    },
+    {
+      "simulationOnly": true,
+      "type": "PAPER_ENTRY",
+      "at": 1800000000000,
+      "symbol": "PAPER_XAUUSD",
+      "direction": "SELL",
+      "intentId": "PAPER_INTENT_2"
+    },
+    {
+      "simulationOnly": true,
+      "type": "PAPER_JOURNAL",
+      "at": 1800000000000,
+      "phase": "ENTERING",
+      "pending": null
+    },
+    {
+      "simulationOnly": true,
+      "type": "PAPER_JOURNAL",
+      "at": 1800000000000,
+      "phase": "MONITORING",
+      "pending": null
+    },
+    {
+      "simulationOnly": true,
+      "type": "PAPER_JOURNAL",
+      "at": 1800000002000,
+      "phase": "CLOSING",
+      "pending": "CLOSE"
+    },
+    {
+      "simulationOnly": true,
+      "type": "PAPER_CLOSE",
+      "at": 1800000002000,
+      "symbol": "PAPER_XAUUSD",
+      "intentId": "PAPER_INTENT_3"
+    },
+    {
+      "simulationOnly": true,
+      "type": "PAPER_JOURNAL",
+      "at": 1800000002000,
+      "phase": "SETTLING",
+      "pending": null
+    },
+    {
+      "simulationOnly": true,
+      "type": "PAPER_HISTORY",
+      "at": 1800000002000,
+      "positionId": "PAPER_POSITION_1"
+    },
+    {
+      "simulationOnly": true,
+      "type": "PAPER_JOURNAL",
+      "at": 1800000002000,
+      "phase": "SETTLING",
+      "pending": null
+    },
+    {
+      "simulationOnly": true,
+      "type": "PAPER_JOURNAL",
+      "at": 1800000002000,
+      "phase": "PAUSED",
+      "pending": null
+    },
+    {
+      "simulationOnly": true,
+      "type": "PAPER_JOURNAL",
+      "at": 1800000002000,
+      "phase": "OFF",
+      "pending": null
+    },
+    {
+      "simulationOnly": true,
+      "type": "PAPER_JOURNAL",
+      "at": 1800000002000,
+      "phase": "OFF",
+      "pending": null
+    }
+  ]
+}
