@@ -1,0 +1,80 @@
+{
+  "schema": "mt5-paper-fixture-v1",
+  "synthetic": true,
+  "observedAt": 1800000000000,
+  "targetUsd": 3,
+  "account": {
+    "observedAt": 1800000000000,
+    "currency": "USD",
+    "connected": true,
+    "permissionsVerified": true,
+    "snapshotComplete": true,
+    "stopped": false,
+    "dailyNetVerified": true,
+    "dailyNetPnlUsd": 0,
+    "equityUsd": 1000,
+    "openPositionCount": 0,
+    "pendingOrderCount": 0,
+    "newsVerified": true,
+    "marginVerified": true
+  },
+  "settings": {
+    "observedAt": 1800000000000,
+    "maxDailyLossUsd": 50,
+    "protectedMaxDailyLossUsd": 100,
+    "protectedMaxRiskPercent": 2
+  },
+  "markets": [
+    {
+      "symbol": "PAPER_EURUSD",
+      "direction": "BUY",
+      "strength": 82,
+      "entry": 100,
+      "stopLoss": 99,
+      "takeProfit": 103,
+      "observedAt": 1800000000000,
+      "expiresAt": 1800000060000,
+      "appSupported": true,
+      "brokerTradable": true,
+      "costsVerified": true,
+      "brokerEstimatedStopLossUsd": 18,
+      "feesAndSlippageBufferUsd": 2
+    },
+    {
+      "symbol": "PAPER_XAUUSD",
+      "direction": "SELL",
+      "strength": 92,
+      "entry": 100,
+      "stopLoss": 101,
+      "takeProfit": 97,
+      "observedAt": 1800000000000,
+      "expiresAt": 1800000060000,
+      "appSupported": true,
+      "brokerTradable": true,
+      "costsVerified": true,
+      "brokerEstimatedStopLossUsd": 18,
+      "feesAndSlippageBufferUsd": 2
+    }
+  ],
+  "steps": [
+    {
+      "at": 1800000000000,
+      "action": "TICK",
+      "netProfitUsd": 0,
+      "costsVerified": true,
+      "closeable": true
+    },
+    {
+      "at": 1800000002000,
+      "action": "TICK",
+      "netProfitUsd": 3.5,
+      "costsVerified": true,
+      "closeable": true
+    }
+  ],
+  "settlement": {
+    "realizedNetUsd": 3.1,
+    "exitPrice": 99,
+    "costsVerified": true
+  }
+}

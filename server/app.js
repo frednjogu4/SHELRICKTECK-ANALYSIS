@@ -1,4 +1,5 @@
 import { RELEASE_POLICY } from './lib/releasepolicy.js';
+import { SNIPER_AUTOMATION_DRAFT } from './lib/sniperautomationplan.js';
 import { createSniperLoop } from './lib/sniperloop.js';
 import {createTrustedNews} from './lib/trustednews.js';
 import { budgetedAiCall } from './lib/aibudget.js';
@@ -32,7 +33,7 @@ import { waSend, waStatus, waRateOk } from './lib/wa.js';
 import { evaluateRisk, bossVerdict } from './lib/riskgate.js';
 import { validateAsterSignal } from './lib/astergate.js';
 import { buildAsterCandleEvidence, buildAsterPlanEvidence } from './lib/asterevidence.js';
-import { isTradingKilled, setTradingKilled, requireTrading } from './lib/killswitch.js';
+import { isTradingKilled, setTradingKilled, requireTrading, reviewStopRecovery, releaseStopRecovery } from './lib/killswitch.js';
 import { runPipeline } from './lib/pipeline/index.js';
 import { parseRss, biasFor, calendarTodayUtc, parseFfCalendar, calendarWeek, RSS_SOURCES } from './lib/news.js';
 import { INDEX_MAP, parseYahooChart, indexDailySignal } from './lib/indices.js';
@@ -156,6 +157,12 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   app.use(localSecurity(config));
   app.use(express.json({ limit: '512kb' }));
   app.get('/api/release-policy', (_req, res) => res.set('Cache-Control','no-store').json(RELEASE_POLICY));
+  // Requirements preview only. Never infer trading authority from a saved risk profile.
+  app.get('/api/sniper/automation-plan', (_req, res) => res.set('Cache-Control','no-store').json({
+    ...SNIPER_AUTOMATION_DRAFT,
+    executionAuthorized: false,
+    notice: 'Requirements preview only. No live adapter is installed by this endpoint; release, account authorization, STOP and independent risk checks are unchanged.',
+  }));
   const mutations = new Set(['/api/deriv/order','/api/deriv/fill','/api/deriv/confirm','/api/deriv/close',
     '/api/deriv/pat/confirm','/api/deriv/pat/close','/api/risk/fill']);
   app.use((req,res,next) => {
@@ -340,6 +347,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     res.json({
       ok: true,
       build: BOOT_ID,
+      runtime: 'local',
       release_policy: RELEASE_POLICY,
       engines: { claude: Boolean(config.apiKey), chatgpt: Boolean(config.openaiKey), perplexity: Boolean(config.perplexityKey) },
       default_model: config.model,
@@ -977,6 +985,14 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
      RE-ENABLING requires the AURUM_DIAG_KEY when one is configured. */
   app.get('/api/ctl/killswitch', connectRL, (_req, res) => {
     res.json({ ok: true, enabled: isTradingKilled() });
+  });
+  app.post('/api/ctl/killswitch/review-release', connectRL, (req, res) => {
+    res.set('Cache-Control','no-store').json(reviewStopRecovery(userOf(req)));
+  });
+  app.post('/api/ctl/killswitch/release', connectRL, (req, res) => {
+    const result = releaseStopRecovery({operator:userOf(req),reviewId:req.body?.reviewId,
+      confirmed:req.body?.confirmed,diagKey:req.headers['x-aurum-diag'] || req.body?.diag});
+    res.set('Cache-Control','no-store').status(result.ok ? 200 : 409).json(result);
   });
   app.post('/api/ctl/killswitch', connectRL, (req, res) => {
     const on = req.body?.on === true || req.body?.on === 'true' || req.body?.on === 1;

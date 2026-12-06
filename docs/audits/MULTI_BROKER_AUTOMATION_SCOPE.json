@@ -1,0 +1,102 @@
+{
+  "scope": "Requirements and implementation plan only; no activation",
+  "branch": "arena/a3c9e72d-shelrickteck-analysis",
+  "head": "f92af2688ce6",
+  "inspected_build": "bf8ab3d06d3f3",
+  "workflow_requested": "AUTOMATIC_SNIPER_AFTER_EXPLICIT_BOUNDED_OWNER_ACTIVATION",
+  "owner_declared_targets": [
+    {
+      "broker": "exness",
+      "product": "mt5_cfd",
+      "runtime": "LOCAL",
+      "environment": "demo",
+      "execution_authorized": false
+    },
+    {
+      "broker": "exness",
+      "product": "mt5_cfd",
+      "runtime": "LOCAL",
+      "environment": "real",
+      "execution_authorized": false
+    },
+    {
+      "broker": "deriv",
+      "product": "options_api",
+      "environment": "real",
+      "execution_authorized": false
+    },
+    {
+      "broker": "deriv",
+      "product": "mt5_cfd",
+      "environment": "real",
+      "execution_authorized": false
+    }
+  ],
+  "deriv_products_confirmed": "BOTH_OPTIONS_AND_MT5_CFD",
+  "deriv_environments_confirmed": true,
+  "concurrent_multi_account_scope_authorized": false,
+  "current_release": "ANALYSIS_ONLY",
+  "production_adapter_registration": "NONE_BY_DEFAULT",
+  "real_activation": "NOT_AUTHORIZED_BY_THIS_PLAN",
+  "risk_changes": false,
+  "confirmed_source_findings": [
+    "MT5_H4_HISTORY_SUPPORTED",
+    "DERIV_FOUR_HOUR_GRANULARITY_SUPPORTED",
+    "CENTRAL_CHART_AND_MTF_ASSESSMENT_USE_SEPARATE_REQUESTS",
+    "LOCAL_CENTRAL_CHART_ROUTING_REQUIRES_FRESH_EXPLICIT_ACCOUNT_EVIDENCE",
+    "EXNESS_IDENTITY_GATE_REJECTS_NON_EXNESS_COMPANY",
+    "CURRENT_LOOP_BINDING_REQUIRES_BROKER_PRODUCT_SERVER_COLLISION_REVIEW_FOR_NEW_MT5_BROKER",
+    "LEGACY_DERIV_OPTIONS_PROCESS_MEMORY_RISK_STATE_REQUIRES_DURABILITY_AND_RECONCILIATION_REVIEW",
+    "LEGACY_PAT_STALE_ERROR_TEXT_REQUOTE_LOGIC_REQUIRES_UNKNOWN_SEND_OUTCOME_REVIEW"
+  ],
+  "screenshot": {
+    "source": "User attachment Screenshot (1299).png",
+    "observed": "BTC/USD H4 candles unavailable while M1/M5/H1 assessment displays WAIT",
+    "windows_build": "NOT_VISIBLE",
+    "account_environment": "NOT_ESTABLISHED",
+    "chart_provider_error": "NOT_ESTABLISHED",
+    "root_cause": "UNPROVEN",
+    "repair_claimed": false,
+    "copied_or_uploaded": false
+  },
+  "stages": [
+    "READ_ONLY_H4_DIAGNOSIS",
+    "VERSIONED_ISOLATION_JOURNAL_AND_AUTHORIZATION_CONTRACT",
+    "EXNESS_DEMO_ADAPTER_IMPLEMENTATION",
+    "SEPARATELY_APPROVED_WINDOWS_DEMO_ACCEPTANCE",
+    "DERIV_PRODUCT_SPECIFIC_ADAPTERS_AND_ACCEPTANCE",
+    "SEPARATELY_APPROVED_PER_TARGET_REAL_RELEASE"
+  ],
+  "tests": {
+    "command": "node --import ./scripts/test-network-guard.mjs --test [targeted suites listed in report]",
+    "tests": 63,
+    "pass": 63,
+    "fail": 0,
+    "skip": 0,
+    "log": "/tmp/multi-broker-readiness-node.log",
+    "log_sha256": "70532879607cffaa449c26146f3d6cb3dc7e6366ba242c3c9c089900fd8a571d",
+    "scope": "Mocks/synthetic fixtures and test servers; no owner broker acceptance"
+  },
+  "audited_application_policy_build_and_package_hashes_unchanged": true,
+  "windows_broker_diagnostics": "NOT COLLECTED",
+  "execution_enabled": false,
+  "broker_login_or_order_check_performed": false,
+  "broker_orders_sent_modified_cancelled_closed": false,
+  "stop_or_terminal_permissions_changed": false,
+  "deployment_or_branch_change": false,
+  "next_required_evidence": [
+    "REDACTED_WINDOWS_PAGE_AND_SERVED_BUILD_IDS",
+    "CURRENT_RUNTIME_AND_VERIFIED_ENVIRONMENT",
+    "FRESH_ACCOUNT_PERMISSION_STOP_STATES",
+    "SELECTED_H4_SOURCE_AND_TYPED_ERROR_IF_AVAILABLE"
+  ],
+  "deriv_environment_scope": "REAL_ONLY_FOR_BOTH_PRODUCTS",
+  "deriv_demo_scope_authorized": false,
+  "funded_acceptance_testing_authorized": false,
+  "scope_confirmation_checks": {
+    "all_four_targets_explicit": true,
+    "execution_authorized_for_any_target": false,
+    "deriv_targets_real_only": true,
+    "no_deriv_demo_inferred": true
+  }
+}

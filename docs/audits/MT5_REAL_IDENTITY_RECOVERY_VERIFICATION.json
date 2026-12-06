@@ -1,0 +1,109 @@
+{
+  "scope": "REAL read-only identity-binding diagnostics/recovery UI; no live account authentication, account switching, terminal changes, STOP release, execution, installer run or deployment.",
+  "screenshotBuild": "b59ef8e166f33",
+  "workingBuild": {
+    "id": "bef23df989a1b",
+    "version": "1.0.0",
+    "git": "f92af2688ce6",
+    "builtAt": "2026-12-05T08:21:09+00:00"
+  },
+  "finding": "IDENTITY_BOUND is an intentional rejection of a different account/server pair, not an execution permission failure. Owner Windows state remains unverified.",
+  "verification": {
+    "focusedNode": {
+      "tests": 34,
+      "passed": 34,
+      "failed": 0,
+      "log": "/tmp/mt5-identity-focused.log"
+    },
+    "focusedPython": {
+      "tests": 29,
+      "passed": 29,
+      "failed": 0,
+      "log": "/tmp/mt5-identity-python-focused.log"
+    },
+    "python": {
+      "tests": 223,
+      "passed": 221,
+      "skipped": 2,
+      "failed": 0,
+      "log": "/tmp/mt5-identity-python.log"
+    },
+    "browser": {
+      "scope": "Offline mocked binding diagnostics only. No real API/socket/MT5 connection, account login, restart, rebind, order or STOP change.",
+      "checks": [
+        {
+          "name": "desktop",
+          "noOverflow": true,
+          "onlyReadOnlyFrames": true,
+          "noBrokerCredentials": true,
+          "passwordUnchanged": true,
+          "remainsUnauthenticated": true,
+          "resultExplicit": true,
+          "tokenNotInOutput": true,
+          "retryEnabled": true,
+          "executionLocked": true
+        },
+        {
+          "name": "mobile",
+          "noOverflow": true,
+          "onlyReadOnlyFrames": true,
+          "noBrokerCredentials": true,
+          "passwordUnchanged": true,
+          "remainsUnauthenticated": true,
+          "resultExplicit": true,
+          "tokenNotInOutput": true,
+          "retryEnabled": true,
+          "executionLocked": true
+        },
+        {
+          "name": "mobile-token-rejected",
+          "noOverflow": true,
+          "onlyReadOnlyFrames": true,
+          "noBrokerCredentials": true,
+          "passwordUnchanged": true,
+          "remainsUnauthenticated": true,
+          "resultExplicit": true,
+          "tokenNotInOutput": true,
+          "retryEnabled": true,
+          "executionLocked": true
+        }
+      ],
+      "errors": []
+    },
+    "delivery": {
+      "distFiles": 11,
+      "pcMirrorFiles": 9,
+      "bothZipParity": "passed",
+      "gitDiffCheck": "passed",
+      "packageTestsPassed": 4,
+      "packageTestLog": "/tmp/mt5-identity-final-packages.log"
+    },
+    "full": {
+      "status": "passed",
+      "exit": 0,
+      "build": "passed",
+      "smokePassed": 402,
+      "nodeTests": 1285,
+      "nodePassed": 1284,
+      "nodeFailed": 0,
+      "nodeSkipped": 1,
+      "workerTests": 14,
+      "workerPassed": 14,
+      "workerFailed": 0,
+      "wranglerDeploymentDryRun": "passed, no deployment",
+      "log": "/tmp/mt5-identity-verify.log"
+    }
+  },
+  "sha256": {
+    "src/bridge.js": "471ec650ff8e3920540ed5c5aad5e52e57c7ab1841d07febfff346fb63144bf3",
+    "src/main.js": "46cf6d07ec9a573a048918d8f284f4e314210f2ffc80970919767735fd3efa6f",
+    "src/mt5identityinspector.js": "a92677d54fdb6e612477e6e9ea19bfe8b8e016dcfcdfc3e25a542e190c8492b3",
+    "src/mt5connectionerror.js": "8db9069354e1b6b7f4f3c057b256fb2d45cbd7188597858116c171f2edad6d7e",
+    "index.html": "6e790039c8b428761a3ac534493c6e9f534bbe01dd75526a5afc95d42a13dd78",
+    "dist/index.html": "a87079418c36ee8ee8e8eb1dbd597c9c2f0fe152668ee738cbfc84edbf96c8a9",
+    "server/lib/release_policy.json": "5f82482654de7389f7bee002c383f486a3018466a1f8c12a280d99fe5cc8a089",
+    "FREDRICK_AURUM_LOCAL_UPDATE.zip": "3699aa4918e4860362de2330eb1b4f58afbcff36e13d0fb9a8a8a05187c34d26",
+    "FREDRICK_AURUM_DEMO_UPDATE.zip": "b615c26b5c0e61d5a2ebf70e3b846101704e1a0142f396b038a9451325572e7c"
+  },
+  "outcome": "Read-only identity recovery UI and inspection path verified locally. Actual owner Windows account connection remains unverified; binding guard, REAL execution block and STOP unchanged."
+}

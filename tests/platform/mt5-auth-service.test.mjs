@@ -115,3 +115,12 @@ test('health pong is transport evidence only and does not authenticate or attach
     assert.deepEqual(sent.map(m=>m.type),['ping']);
   },()=>({type:'pong'}));
 });
+
+
+test('a legacy backend read_only=false cannot override the analysis-only application state',async()=>{
+  await harness(async(b)=>{
+    const result=await b.connectBridge('ws://127.0.0.1:8788',creds);
+    assert.equal(result.readOnly,true);
+    assert.equal(result.environment,'real');
+  },m=>m.type==='auth'?{type:'auth_ok'}:logged);
+});

@@ -156,6 +156,27 @@ then restart one bridge using `START_MT5_AUTH_TEST.bat` and explicitly authentic
 Do not close positions just to clear a login error, bypass the identity guard,
 or run competing bridges. Automation and automatic position management stay OFF.
 
+### Inspect the binding before submitting an MT5 password
+
+The updated sign-in page offers **Inspect bound identity (no MT5 login)**.
+It uses an isolated private/local socket with the existing bridge-token check,
+then requests diagnostics only. It does not send an account login/password,
+change the current identity, initialize/restart MT5, clear STOP or authorize
+trading. The displayed account is masked and must be compared locally with the
+exact server; a matching suffix alone is not proof of the complete identity.
+Missing/legacy diagnostic evidence remains UNKNOWN. No retry or rebind is automatic.
+
+The optional sign-in bridge-token field is for the running installation's local
+`bridge_token.txt`, never for your MT5 password. Keep it private. Inspection
+adds no new credential-storage facility; the pre-existing local bootstrap/API
+session-token cache remains unchanged. Explicit Connect may use that token through
+the existing local token path. If the sign-in page has no inspection button,
+verify its Page build and `/build.json` against the downloaded complete update
+package. An old bridge serving another folder is not fixed by hard refresh.
+REAL sign-in remains read-only, and a genuine different account/server binding
+continues to be rejected. See `docs/MT5_REAL_IDENTITY_RECOVERY.md` in the repository
+for recovery/verification scope; no owner account was switched by this repair.
+
 The MT5 login fields now supply standard username/current-password autocomplete
 hints. Chrome/Edge may offer password saving/autofill with your consent; the app
 cannot guarantee or force a save prompt. On your own trusted PC you may manage

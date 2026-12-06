@@ -19,6 +19,7 @@
     "test:server": "node scripts/run-node-tests.mjs server",
     "test:platform": "node scripts/run-node-tests.mjs platform",
     "test:worker": "node --test tests/worker-runtime/worker-runtime.test.mjs",
+    "simulate:mt5": "node scripts/simulate-local-mt5.mjs",
     "verify:dist": "node scripts/verify-dist.mjs",
     "verify": "npm run build && npm test && npm run test:worker && wrangler deploy --dry-run --config wrangler.jsonc",
     "cf:dev": "npm run build && wrangler dev --config wrangler.jsonc --port 8790",

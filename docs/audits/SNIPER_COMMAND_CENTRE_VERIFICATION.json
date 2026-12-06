@@ -1,0 +1,397 @@
+{
+  "build_id": "bf8ab3d06d3f3",
+  "branch": "arena/a3c9e72d-shelrickteck-analysis",
+  "head": "f92af2688ce6",
+  "source_changes": "Uncommitted; prior work preserved",
+  "deployment": "NOT PERFORMED",
+  "windows_acceptance": "NOT PERFORMED",
+  "live_broker_or_provider_acceptance": "NOT PERFORMED",
+  "final_verify": {
+    "status": "PASS",
+    "exit_code": 0,
+    "log": "/tmp/sniper-command-verify-compat.log",
+    "smoke": {
+      "pass": 402
+    },
+    "node": {
+      "tests": 1330,
+      "pass": 1329,
+      "fail": 0,
+      "skip": 1
+    },
+    "worker": {
+      "tests": 14,
+      "pass": 14,
+      "fail": 0
+    },
+    "wrangler_dry_run": "PASS; NOT A DEPLOYMENT",
+    "frozen_byte_parity": "PASS"
+  },
+  "focused_tests": {
+    "tests": 27,
+    "pass": 27,
+    "fail": 0,
+    "log": "/tmp/sniper-command-focused-compat.log"
+  },
+  "existing_compatibility_test": {
+    "tests": 1,
+    "pass": 1,
+    "fail": 0,
+    "log": "/tmp/sniper-command-existing-compat.log",
+    "existing_test_modified": false
+  },
+  "python": {
+    "tests": 223,
+    "pass": 221,
+    "fail": 0,
+    "skip": 2,
+    "log": "/tmp/sniper-command-python-compat.log",
+    "broker_operations": "Mocked isolated fixtures only"
+  },
+  "command_browser": {
+    "scope": "Offline Chromium. API requests blocked; no broker credentials, terminal connection or mutation. Candle fixture is synthetic and watermarked. Not Windows or deployed Cloudflare acceptance.",
+    "checks": [
+      {
+        "name": "desktop-local",
+        "runtimeCorrect": true,
+        "oneAssessment": true,
+        "oneAnalysisButton": true,
+        "onePolicyBadge": true,
+        "noDuplicateGlobalStatus": true,
+        "oneHeader": true,
+        "noExecutionControls": true,
+        "diagnosticsCollapsed": true,
+        "unknownIdentity": true,
+        "noOverflow": true,
+        "dataStateExplicit": true,
+        "stopAndBudgetPreserved": true,
+        "noCloudMt5Claim": true,
+        "headerToolsRestore": true,
+        "noBrokerMutationRequests": true,
+        "blockedNonGetRequests": [
+          {
+            "method": "POST",
+            "path": "/api/local-session"
+          },
+          {
+            "method": "POST",
+            "path": "/api/signals/scan"
+          },
+          {
+            "method": "POST",
+            "path": "/api/signals/scan"
+          },
+          {
+            "method": "POST",
+            "path": "/api/signals/scan"
+          },
+          {
+            "method": "POST",
+            "path": "/api/signals/scan"
+          }
+        ]
+      },
+      {
+        "name": "tablet-local",
+        "runtimeCorrect": true,
+        "oneAssessment": true,
+        "oneAnalysisButton": true,
+        "onePolicyBadge": true,
+        "noDuplicateGlobalStatus": true,
+        "oneHeader": true,
+        "noExecutionControls": true,
+        "diagnosticsCollapsed": true,
+        "unknownIdentity": true,
+        "noOverflow": true,
+        "dataStateExplicit": true,
+        "stopAndBudgetPreserved": true,
+        "noCloudMt5Claim": true,
+        "headerToolsRestore": true,
+        "noBrokerMutationRequests": true,
+        "blockedNonGetRequests": [
+          {
+            "method": "POST",
+            "path": "/api/local-session"
+          },
+          {
+            "method": "POST",
+            "path": "/api/signals/scan"
+          },
+          {
+            "method": "POST",
+            "path": "/api/signals/scan"
+          },
+          {
+            "method": "POST",
+            "path": "/api/signals/scan"
+          },
+          {
+            "method": "POST",
+            "path": "/api/signals/scan"
+          }
+        ]
+      },
+      {
+        "name": "mobile-local",
+        "runtimeCorrect": true,
+        "oneAssessment": true,
+        "oneAnalysisButton": true,
+        "onePolicyBadge": true,
+        "noDuplicateGlobalStatus": true,
+        "oneHeader": true,
+        "noExecutionControls": true,
+        "diagnosticsCollapsed": true,
+        "unknownIdentity": true,
+        "noOverflow": true,
+        "dataStateExplicit": true,
+        "stopAndBudgetPreserved": true,
+        "noCloudMt5Claim": true,
+        "mobileDrawerWorks": true,
+        "headerToolsRestore": true,
+        "noBrokerMutationRequests": true,
+        "blockedNonGetRequests": [
+          {
+            "method": "POST",
+            "path": "/api/local-session"
+          },
+          {
+            "method": "POST",
+            "path": "/api/signals/scan"
+          },
+          {
+            "method": "POST",
+            "path": "/api/signals/scan"
+          },
+          {
+            "method": "POST",
+            "path": "/api/signals/scan"
+          },
+          {
+            "method": "POST",
+            "path": "/api/signals/scan"
+          }
+        ]
+      },
+      {
+        "name": "desktop-cloud-offline",
+        "runtimeCorrect": true,
+        "oneAssessment": true,
+        "oneAnalysisButton": true,
+        "onePolicyBadge": true,
+        "noDuplicateGlobalStatus": true,
+        "oneHeader": true,
+        "noExecutionControls": true,
+        "diagnosticsCollapsed": true,
+        "unknownIdentity": true,
+        "noOverflow": true,
+        "dataStateExplicit": true,
+        "stopAndBudgetPreserved": true,
+        "noCloudMt5Claim": true,
+        "headerToolsRestore": true,
+        "noBrokerMutationRequests": true,
+        "blockedNonGetRequests": [
+          {
+            "method": "POST",
+            "path": "/api/signals/scan"
+          },
+          {
+            "method": "POST",
+            "path": "/api/signals/scan"
+          },
+          {
+            "method": "POST",
+            "path": "/api/signals/scan"
+          },
+          {
+            "method": "POST",
+            "path": "/api/signals/scan"
+          },
+          {
+            "method": "POST",
+            "path": "/api/signals/scan"
+          },
+          {
+            "method": "POST",
+            "path": "/api/signals/scan"
+          }
+        ]
+      },
+      {
+        "name": "desktop-synthetic-fixture",
+        "runtimeCorrect": true,
+        "oneAssessment": true,
+        "oneAnalysisButton": true,
+        "onePolicyBadge": true,
+        "noDuplicateGlobalStatus": true,
+        "oneHeader": true,
+        "noExecutionControls": true,
+        "diagnosticsCollapsed": true,
+        "unknownIdentity": true,
+        "noOverflow": true,
+        "dataStateExplicit": true,
+        "stopAndBudgetPreserved": true,
+        "noCloudMt5Claim": true,
+        "allChartTimeframesLoad": true,
+        "volumeEvidenceExplicit": true,
+        "headerToolsRestore": true,
+        "noBrokerMutationRequests": true,
+        "blockedNonGetRequests": [
+          {
+            "method": "POST",
+            "path": "/api/local-session"
+          },
+          {
+            "method": "POST",
+            "path": "/api/signals/scan"
+          },
+          {
+            "method": "POST",
+            "path": "/api/signals/scan"
+          },
+          {
+            "method": "POST",
+            "path": "/api/signals/scan"
+          },
+          {
+            "method": "POST",
+            "path": "/api/signals/scan"
+          }
+        ]
+      }
+    ],
+    "errors": []
+  },
+  "legacy_browser": {
+    "cases": 4,
+    "fail": 0,
+    "page_errors": 0,
+    "log": "/tmp/sniper-command-legacy-browser-compat.log"
+  },
+  "historical_runs": [
+    {
+      "command": "npm test",
+      "outcome": "FAIL before smoke checks",
+      "log": "/tmp/sniper-command-npm-test.log",
+      "cause": "JS CSS import incompatible with the existing smoke esbuild output contract; moved CSS inclusion to HTML."
+    },
+    {
+      "command": "npm test",
+      "outcome": "STOPPED / incomplete with observed test failures, NOT a pass",
+      "log": "/tmp/sniper-command-npm-test-css.log",
+      "observed_failures": [
+        "419 - hosted mode: the app starts cleanly against the Worker even when every upstream provider is down",
+        "420 - hosted mode: AI keys saved on the device are never sent to the Cloudflare host",
+        "421 - hosted mode: navigation marks the current view and the menu button reports its state",
+        "422 - hosted mode: losing and regaining the network connection is announced in the live region",
+        "423 - hosted mode: the viewer subscribes the built-in watchlist on the public feed and says \"live\" only after a real tick",
+        "424 - hosted mode: the top bar names the cloud viewer and the disabled broker proxy is not probed",
+        "425 - hosted mode: nothing on screen tells the cloud user to start a local server or connect a bridge in this tab",
+        "431 - saved guest session restores only after all Sniper state initializes; production execution stays disabled",
+        "432 - Gold chart history finishing after success disposal never renders or queues a reload",
+        "433 - Gold chart history finishing after error disposal never renders or queues a reload",
+        "434 - Gold chart history finishing after replaced disposal never renders or queues a reload",
+        "435 - Gold chart still reports history errors while its view is mounted",
+        "436 - Market State history finishing after success disposal cannot render or request later timeframes",
+        "437 - Market State history finishing after error disposal cannot render or request later timeframes",
+        "438 - Market State history finishing after replaced disposal cannot render or request later timeframes",
+        "439 - Gold analysis completion after success disposal never applies data, renders or notifies",
+        "440 - Gold analysis completion after error disposal never applies data, renders or notifies",
+        "441 - Gold analysis completion after replaced disposal never applies data, renders or notifies",
+        "442 - Gold news completion after success disposal never renders or timestamps a stale view",
+        "443 - Gold news completion after error disposal never renders or timestamps a stale view",
+        "444 - Gold news completion after replaced disposal never renders or timestamps a stale view",
+        "476 - a new device on the PC app shows the Shelricktech name, tagline and logo",
+        "477 - a new device on the Cloudflare site shows the Shelricktech name, tagline and logo"
+      ],
+      "cause": "New hidden/unmeasured canvas draw during startup; fixed application rendering lifecycle and added regression."
+    },
+    {
+      "command": "npm run verify",
+      "outcome": "STOPPED / incomplete, NOT a pass",
+      "log": "/tmp/sniper-command-verify-lifecycle.log",
+      "cause": "Superseded for final structure/update/formatting requirement review; no failure recorded when stopped."
+    },
+    {
+      "command": "npm run verify",
+      "outcome": "FAIL / exit 1",
+      "log": "/tmp/sniper-command-verify-release.log",
+      "smoke_pass": 402,
+      "node": {
+        "tests": 1329,
+        "pass": 1327,
+        "fail": 1,
+        "skip": 1
+      },
+      "failed_tests": [
+        "692 - Sniper broker hub: unavailable providers produce a retryable result, not a frozen disabled button"
+      ],
+      "cause": "Existing analysis-root button selector contract broken by reparenting the button alone. Fixed by moving the intact root, hiding obsolete children, and retaining one visible original button; existing test unchanged.",
+      "worker": "NOT REACHED",
+      "wrangler_dry_run": "NOT REACHED"
+    },
+    {
+      "command": "command-centre browser harness",
+      "outcome": "FAIL / harness frame seeding errors",
+      "log": "/tmp/sniper-command-browser.log",
+      "functional_cases": 5,
+      "functional_failures": 0,
+      "page_errors": 5,
+      "cause": "Harness attempted localStorage access in sandboxed subframes; restricted fixture setup to top frame. Final browser reruns clean."
+    }
+  ],
+  "packages": [
+    {
+      "file": "FREDRICK_AURUM_LOCAL_UPDATE.zip",
+      "bytes": 2632166,
+      "sha256": "5d4906ba4da724f3ec2ab035e33547e33241ba05bc8ee498c0661130766c43f7",
+      "integrity": "PASS",
+      "matching_workspace_members": 260,
+      "mismatched_workspace_members": 0
+    },
+    {
+      "file": "FREDRICK_AURUM_DEMO_UPDATE.zip",
+      "bytes": 2631608,
+      "sha256": "9c050d223326b1aadb8bf326bd70e1725d29a2894d2877094f4bf090eb311847",
+      "integrity": "PASS",
+      "matching_workspace_members": 260,
+      "mismatched_workspace_members": 0
+    }
+  ],
+  "frozen_hashes": {
+    "index.html": "2718a4f2d2226e000cb7b15321ebf2a723755fffbb3f0dc895aaac1ce777233d",
+    "src/main.js": "0e5016cb935185e36f840adf99bdd50e4fcf5c0fd6a9e67043e808715bb0a00a",
+    "src/annotatedchart.js": "f130a16749266fcbcd1baae5dfe8f13f02f4d9101845b29cfe6e607f340eab6c",
+    "src/snipercommand.js": "8b8d83610c7c989a759d9ed832eefd50f58617f75e12cb61197fe97059b8120a",
+    "src/snipercommandmodel.js": "547fd27e5abac3ee7ba428d8f225bd5f871ef25df04a1d37e6c83dcf57f6055e",
+    "src/snipercommand.css": "0a7fffe2c2ae21e0703ea1be79777d9557dcb5efb9e57d2ab67cc41709dd1b57",
+    "tests/platform/sniper-command-centre.test.mjs": "15bbec004604ab763dcabab3ec71420f2578e438076ef52b2d684fc3437bc5b7",
+    "FREDRICK_AURUM_LOCAL_UPDATE.zip": "5d4906ba4da724f3ec2ab035e33547e33241ba05bc8ee498c0661130766c43f7",
+    "FREDRICK_AURUM_DEMO_UPDATE.zip": "9c050d223326b1aadb8bf326bd70e1725d29a2894d2877094f4bf090eb311847",
+    "dist/index.html": "ad5e986bc3b83cb07155700be42dd6e6928eee567a1e00f91abbab66979fefd0",
+    "dist/build.json": "1b3d3761e66e1c68a3458c72696105be1928ac1c029a2af57db050feefe4056a"
+  },
+  "constraints": {
+    "orders_submitted": false,
+    "orders_modified_cancelled_closed": false,
+    "stop_reset": false,
+    "execution_unlocked": false,
+    "credentials_or_terminal_settings_edited": false,
+    "production_deployment": false,
+    "branch_created_switched_or_pushed": false
+  },
+  "post_verify_checks": {
+    "dist_required_files": 11,
+    "pc_mirrored_files": 9,
+    "both_zip_sync": "PASS",
+    "git_diff_check": "PASS",
+    "final_source_build_and_package_hashes_unchanged": true
+  },
+  "delivery": {
+    "drive_file_id": "151pLK8Z3MQiIH2IUMGKEyroBj7dLB55m",
+    "name": "SHELRICKTECH_SNIPER_COMMAND_CENTRE_bf8ab3d06d3f3.zip",
+    "bytes": 2632166,
+    "view_url": "https://drive.google.com/file/d/151pLK8Z3MQiIH2IUMGKEyroBj7dLB55m/view?usp=drivesdk",
+    "permissions_checked": "One user/owner permission only, no public/domain/link sharing",
+    "user_windows_download": "NOT OBSERVED"
+  }
+}

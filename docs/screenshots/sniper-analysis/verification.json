@@ -1,0 +1,96 @@
+{
+  "scope": "Offline Chromium with every API/provider/socket request blocked. Read-only UI tests, not live provider or Windows acceptance.",
+  "checks": [
+    {
+      "name": "desktop",
+      "analysisEnabled": true,
+      "marketCount": 26,
+      "executionLocked": true,
+      "closureLocked": true,
+      "unavailableExplicit": true,
+      "retryEnabled": true,
+      "noOverflow": true,
+      "stillLocked": true,
+      "noBrokerMutationRequests": true,
+      "blockedNonGetRequests": [
+        {
+          "path": "/api/local-session",
+          "method": "POST"
+        },
+        {
+          "path": "/api/signals/scan",
+          "method": "POST"
+        },
+        {
+          "path": "/api/signals/scan",
+          "method": "POST"
+        },
+        {
+          "path": "/api/signals/scan",
+          "method": "POST"
+        }
+      ]
+    },
+    {
+      "name": "mobile",
+      "analysisEnabled": true,
+      "marketCount": 26,
+      "executionLocked": true,
+      "closureLocked": true,
+      "unavailableExplicit": true,
+      "retryEnabled": true,
+      "noOverflow": true,
+      "stillLocked": true,
+      "noBrokerMutationRequests": true,
+      "blockedNonGetRequests": [
+        {
+          "path": "/api/local-session",
+          "method": "POST"
+        },
+        {
+          "path": "/api/signals/scan",
+          "method": "POST"
+        },
+        {
+          "path": "/api/signals/scan",
+          "method": "POST"
+        },
+        {
+          "path": "/api/signals/scan",
+          "method": "POST"
+        }
+      ]
+    },
+    {
+      "name": "mobile-stop",
+      "analysisEnabled": true,
+      "marketCount": 26,
+      "executionLocked": true,
+      "closureLocked": true,
+      "unavailableExplicit": true,
+      "retryEnabled": true,
+      "noOverflow": true,
+      "stillLocked": true,
+      "noBrokerMutationRequests": true,
+      "blockedNonGetRequests": [
+        {
+          "path": "/api/local-session",
+          "method": "POST"
+        },
+        {
+          "path": "/api/signals/scan",
+          "method": "POST"
+        },
+        {
+          "path": "/api/signals/scan",
+          "method": "POST"
+        },
+        {
+          "path": "/api/signals/scan",
+          "method": "POST"
+        }
+      ]
+    }
+  ],
+  "errors": []
+}

@@ -1,0 +1,105 @@
+{
+  "scope": "Documentation-only broker-execution readiness audit, no activation",
+  "verdict": "NOT_READY",
+  "branch": "arena/a3c9e72d-shelrickteck-analysis",
+  "head": "f92af2688ce6",
+  "inspected_build": "bf8ab3d06d3f3",
+  "windows_served_build": "UNKNOWN",
+  "release_policy": {
+    "schema": "aurum-release-policy-v1",
+    "mode": "ANALYSIS_ONLY",
+    "executionAvailable": false,
+    "automaticEntries": false,
+    "automaticClosures": false,
+    "realExecution": false,
+    "code": "RELEASE_EXECUTION_UNAVAILABLE",
+    "reason": "Execution is unavailable in this release pending independent authorization and verification. Read-only analysis and diagnostics remain available. This is not an emergency stop or an account connection verdict."
+  },
+  "confirmed_source_blockers": [
+    "ANALYSIS_ONLY_RELEASE",
+    "MANUAL_ENTRY_ENGINE_DISABLED",
+    "MANUAL_CLOSE_ENGINE_DISABLED",
+    "REAL_EXECUTION_DISABLED",
+    "PRODUCTION_LOOP_ADAPTER_AND_AUTHORITY_NOT_REGISTERED",
+    "EXECUTION_CAPABILITIES_UNCERTIFIED",
+    "CLOUDFLARE_BROKER_ROUTES_UNAVAILABLE"
+  ],
+  "risk_profile": {
+    "requested_real_profile": "DRAFT_ONLY, executionAuthorized=false",
+    "draft_percent_of_equity": 2,
+    "protected_entry_percent_of_equity": 0.25,
+    "protected_daily_loss_percent": 1.0,
+    "protected_min_net_rr": 2.0,
+    "protected_max_exposure": 1,
+    "policies_changed": false
+  },
+  "owner_installation_evidence": "NOT COLLECTED; identity, mode, permissions, STOP, snapshots, costs/news and broker acceptance UNKNOWN",
+  "tests": {
+    "node": {
+      "tests": 74,
+      "pass": 74,
+      "fail": 0,
+      "skip": 0,
+      "log": "/tmp/broker-execution-readiness-node.log"
+    },
+    "python": {
+      "tests": 37,
+      "pass": 37,
+      "fail": 0,
+      "log": "/tmp/broker-execution-readiness-python.log"
+    },
+    "worker": {
+      "tests": 14,
+      "pass": 14,
+      "fail": 0,
+      "skip": 0,
+      "log": "/tmp/broker-execution-readiness-worker.log"
+    },
+    "boundary": "Isolated mock engines/test servers; not owner broker acceptance",
+    "full_verify": "Not rerun; documentation-only task",
+    "owner_windows_integration": "NOT RUN; no owner execution opt-ins enabled"
+  },
+  "owner_test_limitation": "Historical owner execution test calls internal engine; not sole external authenticated transport/release-boundary acceptance proof.",
+  "application_policy_build_package_hashes_unchanged": true,
+  "frozen_hashes": {
+    "server/lib/release_policy.json": "5f82482654de7389f7bee002c383f486a3018466a1f8c12a280d99fe5cc8a089",
+    "bridge/release_policy.json": "5f82482654de7389f7bee002c383f486a3018466a1f8c12a280d99fe5cc8a089",
+    "bridge/entry_policy.json": "4b3e9529a06e8be743b1afe3edfd51f6668e56c549fa94485f02e29d26ea5d25",
+    "server/app.js": "fd45df8e32428f8782f58d4077dff61fed12c68c2a322df564301d9329e28877",
+    "server/server.js": "73767e54a877a9dacf1c83f45216ebb776fe6f613e70e030b271750d3bc9bfad",
+    "server/lib/sniperloop.js": "5b36f586adbed9c48b32906219891690e9d84a36ad89a658cdac7f20253e41d7",
+    "server/lib/sniperautomationplan.js": "1950f0304f18893e7b748af9dedb049320cf2a9f1ac34a24228b314e3c6db40e",
+    "bridge/mt5_bridge.py": "80e6ab0a325d2182c3c1938a194f7a9b890b5a491fac5bf13fea34cd2ab07bc4",
+    "bridge/demosniper.py": "6a5f789fc1ccf5d0f854fb3474c4045782e07b37cfa4fba49dc5e47e1b8bcec4",
+    "bridge/supervisorgate.py": "f2a7ed2ec646f760dee54940bc0a24132e4798929ca935694a907ddd9732be6b",
+    "bridge/ordermanagement.py": "a24f2610850ec4b5d9f4b8622feaebfd929692a7ef645340571e55bc34735f5f",
+    "cloudflare/worker.js": "b3cbcf4a278174fc9b4be7d0e28c1528bc33bc4ea56b877cd939fed3600ff052",
+    "src/releasepolicy.js": "16e65b33ec262cfbdbfe00866b668ca437fa232a7d7ece6ee0ba0dab841be29e",
+    "dist/build.json": "1b3d3761e66e1c68a3458c72696105be1928ac1c029a2af57db050feefe4056a",
+    "FREDRICK_AURUM_LOCAL_UPDATE.zip": "5d4906ba4da724f3ec2ab035e33547e33241ba05bc8ee498c0661130766c43f7",
+    "FREDRICK_AURUM_DEMO_UPDATE.zip": "9c050d223326b1aadb8bf326bd70e1725d29a2894d2877094f4bf090eb311847"
+  },
+  "release_policy_mirrors_match": true,
+  "actions_not_performed": [
+    "BROKER_LOGIN",
+    "OWNER_TERMINAL_CONNECTION",
+    "OWNER_ORDER_CHECK",
+    "ORDER_SUBMIT_MODIFY_CANCEL_CLOSE",
+    "ARM_EXECUTION",
+    "STOP_RESET",
+    "TERMINAL_PERMISSION_CHANGE",
+    "RISK_POLICY_CHANGE",
+    "CREDENTIAL_OR_PRIVATE_DATA_EDIT",
+    "DEPLOYMENT",
+    "COMMIT_PUSH_MERGE"
+  ],
+  "next_step": "Confirm intended LOCAL broker/environment and supply only redacted read-only build/runtime/permission/STOP/snapshot/blocker evidence; no credentials or full account IDs.",
+  "owner_scope_followup": {
+    "plan": "docs/MULTI_BROKER_AUTOMATION_IMPLEMENTATION_PLAN.md",
+    "scope_record": "docs/audits/MULTI_BROKER_AUTOMATION_SCOPE.json",
+    "desired_targets_confirmed": true,
+    "live_identity_or_readiness_verified": false,
+    "execution_authorized": false,
+    "deriv_environment_scope": "REAL_ONLY_FOR_BOTH_PRODUCTS"
+  }
+}

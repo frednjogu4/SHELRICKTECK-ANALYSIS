@@ -231,7 +231,7 @@ function httpHealthProbe(url) {
 function frame(msg) {
   return new Promise((resolve, reject) => {
     if (MUTATING_BRIDGE_COMMANDS.has(msg.type)) assertExecutionAvailable();
-    if (!sock || sock.readyState !== 1) { if (httpBase) { httpFrame(msg).then(resolve, reject); return; } reject(new Error('bridge not connected')); return; }
+    if (!sock || sock.readyState !== 1) { if (httpBase) { httpFrame(msg).then(resolve, reject); return; } reject(Object.assign(new Error('bridge not connected'),{code:'BRIDGE_TRANSPORT_UNAVAILABLE'})); return; }
     const id = 'r' + reqSeq++;
     pending.set(id, { resolve, reject, timer: setTimeout(() => { pending.delete(id); reject(Object.assign(new Error(msg.type==='login'?'MT5 authentication time-out; outcome unverified. Check the terminal before retrying.':'Bridge response timed out; outcome unverified.'),{code:msg.type==='login'?'AUTH_TIMEOUT':'BRIDGE_RESPONSE_TIMEOUT',step:msg.type==='login'?'login':'response'})); }, msg.type === 'login' ? MT5_AUTH_RESPONSE_MS : msg.type?.startsWith('sniper_') ? 30000 : 8000) });
     sock.send(JSON.stringify(Object.assign({ id }, msg)));
@@ -301,7 +301,7 @@ export function connectBridge(url, input) {
           login:maskAccountId(res.account || creds.login), server:res.server || creds.server, terminal:res.terminal || '',
           leverage:res.leverage || null, environment:res.environment || null,
           demo:res.environment === 'demo' ? true : res.environment === 'real' ? false : null,
-          tradeMode:res.trade_mode ?? null, readOnly:res.read_only !== false, journal_account_key:res.journal_account_key, entry_quality_policy:res.entry_quality_policy,entry_fee_configured:res.entry_fee_configured,
+          tradeMode:res.trade_mode ?? null, readOnly:!RELEASE_POLICY.executionAvailable || res.environment==='real' || res.read_only !== false, journal_account_key:res.journal_account_key, entry_quality_policy:res.entry_quality_policy,entry_fee_configured:res.entry_fee_configured,
           diagnostics:res.diagnostics || null};
         settled = true; clearTimeout(t); creds = null;
         setStatus('connected'); resolve(account);
@@ -517,4 +517,77 @@ export async function sniperCommand(stage, payload={}) {
   return reply;
 }
 
+export async function supervisorCommand(stage, payload = {}) {
+  if (!['status','review','signoff','stop_review','stop_release'].includes(stage)) throw new Error('Unsupported supervisor stage.');
+  const reply = await frame({ ...payload, type: 'supervisor_' + stage });
+  if (reply?.type !== 'supervisor_result' || reply.ok !== true) {
+    const error = new Error(reply?.code || 'SUPERVISOR_BACKEND_UNVERIFIED'); error.code = reply?.code; throw error;
+  }
+  return reply.data;
+}
 export function emergencyStopBridge(){return frame({type:'emergency_stop'});}
+
+/** Guarded DEMO amendments/exits. Preview is non-filling; submit is never retried. */
+export async function managementCommand(stage, payload = {}) {
+  if (!['preview', 'submit', 'history'].includes(stage)) throw new Error('Unsupported management stage.');
+  const reply = await frame({ ...payload, type: 'management_' + stage });
+  if (reply?.type !== 'management_result' || !reply.request_id || reply.ok !== true) {
+    const error = new Error(reply?.code || 'MANAGEMENT_OUTCOME_UNVERIFIED_NO_RETRY');
+    error.code = reply?.code; error.result = reply; throw error;
+  }
+  return reply;
+}
+
+/** Token-authenticated identity/permission inspection BEFORE broker login.
+ * Isolated socket: never touches the account connection, sends credentials to MT5,
+ * retries, falls back to HTTP, initializes a terminal, or changes a binding/STOP.
+ */
+export function inspectBridgeIdentity(url, token, { timeoutMs = 5000 } = {}) {
+  const failure = code => Object.assign(new Error(code), { code });
+  try {
+    url = normalizeBridgeUrl(url);
+    assertBridgeSafety(url, token);
+    if (typeof location !== 'undefined' && !isLocalHost(location.origin)) throw failure('BRIDGE_DESTINATION_REJECTED');
+    if (typeof token !== 'string' || !token.trim()) throw failure('BRIDGE_TOKEN_REQUIRED');
+    token = token.trim();
+    try { url = sameOriginBridgeWs(location.href) || url; } catch (_) {}
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 5000) throw failure('BRIDGE_PROTOCOL_ERROR');
+  } catch (error) {
+    return Promise.reject(failure(['BRIDGE_TOKEN_REQUIRED','BRIDGE_PROTOCOL_ERROR'].includes(error.code) ? error.code : 'BRIDGE_DESTINATION_REJECTED'));
+  }
+  return new Promise((resolve, reject) => {
+    let ws, done = false, stage = 'auth';
+    const finish = (error, result) => {
+      if (done) return; done = true; clearTimeout(timer); token = '';
+      if (ws) { ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null; try { ws.close(); } catch (_) {} }
+      error ? reject(failure(error)) : resolve(result);
+    };
+    const timer = setTimeout(() => finish('BRIDGE_DIAGNOSTIC_TIMEOUT'), timeoutMs);
+    const send = () => {
+      try { ws.send(JSON.stringify({ id: stage === 'auth' ? 'identity-auth' : 'identity-read', type: stage, token })); }
+      catch (_) { finish('BRIDGE_TRANSPORT_UNAVAILABLE'); }
+    };
+    try { ws = new WebSocket(url); } catch (_) { finish('BRIDGE_TRANSPORT_UNAVAILABLE'); return; }
+    ws.onopen = send;
+    ws.onerror = () => finish('BRIDGE_TRANSPORT_UNAVAILABLE');
+    ws.onclose = () => finish('BRIDGE_TRANSPORT_UNAVAILABLE');
+    ws.onmessage = event => {
+      let reply;
+      try { reply = JSON.parse(event.data); } catch (_) { finish('BRIDGE_PROTOCOL_ERROR'); return; }
+      if (!reply || reply.id !== (stage === 'auth' ? 'identity-auth' : 'identity-read')) return;
+      if (reply.type === 'error') { finish(stage === 'auth' ? 'BRIDGE_TOKEN_REJECTED' : 'BRIDGE_DIAGNOSTICS_REJECTED'); return; }
+      if (stage === 'auth' && reply.type === 'auth_ok') { stage = 'diagnostics'; send(); return; }
+      if (stage === 'diagnostics' && reply.type === 'diagnostics' && reply.diagnostics && typeof reply.diagnostics === 'object' && !Array.isArray(reply.diagnostics)) {
+        const b = reply.diagnostics.binding;
+        const binding = b && typeof b === 'object' && !Array.isArray(b) ? {
+          bound: typeof b.bound === 'boolean' ? b.bound : null,
+          busy: b.busy === true,
+          account_masked: typeof b.account_masked === 'string' && /^[•*x]{3,}\d{0,4}$/.test(b.account_masked) ? b.account_masked : null,
+          server: typeof b.server === 'string' ? b.server.replace(/[\r\n\x00-\x1f]/g, ' ').slice(0, 128) : null,
+        } : null;
+        finish(null, { type: 'diagnostics', diagnostics: { binding } }); return;
+      }
+      finish('BRIDGE_PROTOCOL_ERROR');
+    };
+  });
+}

@@ -12,7 +12,7 @@ const fresh = (at, now, maxAge = 45) => {
  */
 export function systemStatus({ buildId = null, hosted = false, transport = 'not_running', account = null,
   snapshotFailed = false, permissions = null, permissionFailed = false, market = 'idle', lastTickAt = 0,
-  symbol = null, timeframe = null, emergencyStopped = null, now = Date.now()/1000 } = {}) {
+  symbol = null, timeframe = null, emergencyStopped = null, browserPaused = false, now = Date.now()/1000 } = {}) {
   const socket = hosted ? 'UNAVAILABLE' : transport === 'connecting' ? 'CONNECTING'
     : transport === 'error' ? 'ERROR' : transport === 'connected' ? 'CONNECTED' : 'DISCONNECTED';
   const accountFresh = fresh(account?.ts, now);
@@ -32,10 +32,10 @@ export function systemStatus({ buildId = null, hosted = false, transport = 'not_
     : market === 'closed' ? 'DISCONNECTED' : 'UNKNOWN';
   return Object.freeze({ buildId: typeof buildId === 'string' ? buildId : null,
     symbol, timeframe, market: marketState, marketSource: 'Deriv public ticks', lastTickAt: lastTickAt || null,
-    transport: socket, broker, mode: ['demo','real'].includes(account?.environment) ? account.environment : null,
+    transport: socket, broker, mode: broker === 'CONNECTED' && ['demo','real'].includes(account?.environment) ? account.environment : null,
     snapshotAt: nullableNumber(account?.ts), permissions: permissionState, diagnosticAt: nullableNumber(stamp),
     // Snapshot freshness is not a heartbeat. No heartbeat is claimed without evidence.
-    heartbeat: 'UNKNOWN', emergencyStop: emergencyStopped === true ? 'LATCHED' : emergencyStopped === false ? 'CLEAR' : 'UNKNOWN',
+    heartbeat: 'UNKNOWN', browserPaused: browserPaused === true, emergencyStop: emergencyStopped === true ? 'LATCHED' : emergencyStopped === false ? 'CLEAR' : 'UNKNOWN',
     execution: RELEASE_POLICY.executionAvailable ? 'UNKNOWN' : 'UNAVAILABLE', releaseCode: RELEASE_POLICY.code,
     balance: broker === 'CONNECTED' ? nullableNumber(account?.balance) : null,
     equity: broker === 'CONNECTED' ? nullableNumber(account?.equity) : null });
@@ -43,7 +43,7 @@ export function systemStatus({ buildId = null, hosted = false, transport = 'not_
 
 export function paintSystemStatus(node, status) {
   if (!node) return;
-  node.textContent = `Build ${status.buildId || 'UNKNOWN'} · ${status.symbol || 'No symbol'} / ${status.timeframe || 'UNKNOWN'} · Market ${status.market} (public ticks) · Socket ${status.transport} · Broker ${status.broker} · Permissions ${status.permissions} · STOP ${status.emergencyStop} · Execution ${status.execution}`;
+  node.textContent = `Build ${status.buildId || 'UNKNOWN'} · ${status.symbol || 'No symbol'} / ${status.timeframe || 'UNKNOWN'} · Market ${status.market} (public ticks) · Socket ${status.transport} · Broker ${status.broker} · Permissions ${status.permissions} · Bridge STOP ${status.emergencyStop} · Browser pause ${status.browserPaused ? 'ON' : 'OFF'} · Execution ${status.execution}`;
   node.dataset.brokerState = status.broker;
   node.dataset.marketState = status.market;
 }

@@ -64,26 +64,35 @@ self.addEventListener('fetch', (e) => {
 
   if (e.request.mode === 'navigate') {
     /* Online: bypass the HTTP cache so a replaced app.html reaches the screen
-       on the very next reload. Offline: the cached shell of this release. */
+       on the very next reload. Offline: only the cached shell of this release, never another version. */
     e.respondWith(
       fetch(e.request, { cache: 'no-store' })
         .then((r) => {
-          if (r && r.ok) caches.open(VERSION).then((c) => c.put('/app', r.clone())).catch(() => {});
+          if (r && r.ok) {
+            // Clone before returning: the browser may consume r while open() awaits.
+            const copy = r.clone();
+            e.waitUntil(caches.open(VERSION).then((c) => c.put('/app', copy)).catch(() => {}));
+          }
           return r;
         })
-        .catch(() => caches.match('/app').then((r) => r || Response.error()))
+        .catch(() => caches.open(VERSION).then((c) => c.match('/app')).then((r) => r || Response.error()))
     );
     return;
   }
 
   e.respondWith(
-    caches.match(e.request).then((hit) => {
+    caches.open(VERSION).then((c) => c.match(e.request)).then((hit) => {
       const refresh = fetch(e.request, { cache: 'no-cache' })
         .then((r) => {
-          if (r && r.ok) caches.open(VERSION).then((c) => c.put(e.request, r.clone())).catch(() => {});
+          if (r && r.ok) {
+            const copy = r.clone();
+            e.waitUntil(caches.open(VERSION).then((c) => c.put(e.request, copy)).catch(() => {}));
+          }
           return r;
         })
-        .catch(() => hit);
+        .catch(() => hit || Response.error());
+      // Keep the refresh alive even when a cached response wins immediately.
+      e.waitUntil(refresh.then(() => {}).catch(() => {}));
       return hit || refresh;
     })
   );

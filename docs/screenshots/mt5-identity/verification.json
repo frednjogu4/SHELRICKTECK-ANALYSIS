@@ -1,0 +1,42 @@
+{
+  "scope": "Offline mocked binding diagnostics only. No real API/socket/MT5 connection, account login, restart, rebind, order or STOP change.",
+  "checks": [
+    {
+      "name": "desktop",
+      "noOverflow": true,
+      "onlyReadOnlyFrames": true,
+      "noBrokerCredentials": true,
+      "passwordUnchanged": true,
+      "remainsUnauthenticated": true,
+      "resultExplicit": true,
+      "tokenNotInOutput": true,
+      "retryEnabled": true,
+      "executionLocked": true
+    },
+    {
+      "name": "mobile",
+      "noOverflow": true,
+      "onlyReadOnlyFrames": true,
+      "noBrokerCredentials": true,
+      "passwordUnchanged": true,
+      "remainsUnauthenticated": true,
+      "resultExplicit": true,
+      "tokenNotInOutput": true,
+      "retryEnabled": true,
+      "executionLocked": true
+    },
+    {
+      "name": "mobile-token-rejected",
+      "noOverflow": true,
+      "onlyReadOnlyFrames": true,
+      "noBrokerCredentials": true,
+      "passwordUnchanged": true,
+      "remainsUnauthenticated": true,
+      "resultExplicit": true,
+      "tokenNotInOutput": true,
+      "retryEnabled": true,
+      "executionLocked": true
+    }
+  ],
+  "errors": []
+}

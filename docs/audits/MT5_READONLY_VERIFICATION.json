@@ -1,0 +1,72 @@
+{
+  "scope": "Local Linux sandbox, mocked MT5 and offline tests only. Not Windows MT5 acceptance. No real transaction authorized or performed.",
+  "build": "bf6bd36b210aa",
+  "checks": [
+    {
+      "command": "python3 -m compileall -q bridge tests",
+      "result": "PASS"
+    },
+    {
+      "command": "python3 -m unittest discover -s tests -p 'test_forensic_diagnostics.py'",
+      "tests": 11,
+      "failed": 0
+    },
+    {
+      "command": "python3 -m unittest discover -s tests -p 'test_*.py' -v",
+      "tests": 221,
+      "failed": 0,
+      "skipped": 2
+    },
+    {
+      "command": "npm run build",
+      "node": "22.22.3",
+      "result": "PASS"
+    },
+    {
+      "command": "npx --yes --package=node@24 -c 'node --version; npm run build'",
+      "node": "24.22.3",
+      "result": "PASS"
+    },
+    {
+      "command": "npm test",
+      "node": "22.22.3",
+      "tests": 1223,
+      "passed": 1222,
+      "failed": 0,
+      "skipped": 1,
+      "smoke_passed": 402
+    },
+    {
+      "command": "Node 24 focused auth/permissions/parity/supervisor tests",
+      "tests": 31,
+      "failed": 0
+    },
+    {
+      "command": "npm run test:worker",
+      "tests": 14,
+      "failed": 0
+    },
+    {
+      "command": "npx wrangler deploy --dry-run --config wrangler.jsonc",
+      "result": "PASS",
+      "deployed": false
+    },
+    {
+      "command": "offline Chromium verifier",
+      "scenarios": 3,
+      "failed": 0,
+      "page_errors": 0
+    },
+    {
+      "command": "npm run verify:dist && npm run verify:local && python3 scripts/refresh_local_update_packages.py --check && git diff --check",
+      "result": "PASS"
+    }
+  ],
+  "private_runtime_inventory": {
+    "unchanged": true,
+    "files_present_before": 0,
+    "files_present_after": 0,
+    "limit": "Cannot attest inaccessible Windows files"
+  },
+  "final_status": "READ-ONLY \u2014 EXECUTION DISABLED"
+}

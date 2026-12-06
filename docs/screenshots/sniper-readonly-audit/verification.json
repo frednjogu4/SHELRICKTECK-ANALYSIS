@@ -1,0 +1,154 @@
+{
+  "scope": "Offline Chromium with every API/provider/socket request blocked. Read-only UI tests, not live provider or Windows acceptance.",
+  "checks": [
+    {
+      "name": "desktop",
+      "savedSessionRestored": true,
+      "executionSectionsHidden": true,
+      "newOrderHidden": true,
+      "supervisorMutationsHidden": true,
+      "runtimeSummaryVisible": true,
+      "analysisEnabled": true,
+      "marketCount": 26,
+      "executionLocked": true,
+      "closureLocked": true,
+      "unavailableExplicit": true,
+      "retryEnabled": true,
+      "noOverflow": true,
+      "stillLocked": true,
+      "savedStopUnchanged": true,
+      "pageBuildPresent": true,
+      "noBrokerMutationRequests": true,
+      "blockedNonGetRequests": [
+        {
+          "path": "/api/local-session",
+          "method": "POST"
+        },
+        {
+          "path": "/api/signals/scan",
+          "method": "POST"
+        },
+        {
+          "path": "/api/signals/scan",
+          "method": "POST"
+        },
+        {
+          "path": "/api/signals/scan",
+          "method": "POST"
+        }
+      ]
+    },
+    {
+      "name": "mobile",
+      "savedSessionRestored": true,
+      "executionSectionsHidden": true,
+      "newOrderHidden": true,
+      "supervisorMutationsHidden": true,
+      "runtimeSummaryVisible": true,
+      "analysisEnabled": true,
+      "marketCount": 26,
+      "executionLocked": true,
+      "closureLocked": true,
+      "unavailableExplicit": true,
+      "retryEnabled": true,
+      "noOverflow": true,
+      "stillLocked": true,
+      "savedStopUnchanged": true,
+      "pageBuildPresent": true,
+      "noBrokerMutationRequests": true,
+      "blockedNonGetRequests": [
+        {
+          "path": "/api/local-session",
+          "method": "POST"
+        },
+        {
+          "path": "/api/signals/scan",
+          "method": "POST"
+        },
+        {
+          "path": "/api/signals/scan",
+          "method": "POST"
+        },
+        {
+          "path": "/api/signals/scan",
+          "method": "POST"
+        }
+      ]
+    },
+    {
+      "name": "mobile-stop",
+      "savedSessionRestored": true,
+      "executionSectionsHidden": true,
+      "newOrderHidden": true,
+      "supervisorMutationsHidden": true,
+      "runtimeSummaryVisible": true,
+      "analysisEnabled": true,
+      "marketCount": 26,
+      "executionLocked": true,
+      "closureLocked": true,
+      "unavailableExplicit": true,
+      "retryEnabled": true,
+      "noOverflow": true,
+      "stillLocked": true,
+      "savedStopUnchanged": true,
+      "pageBuildPresent": true,
+      "noBrokerMutationRequests": true,
+      "blockedNonGetRequests": [
+        {
+          "path": "/api/local-session",
+          "method": "POST"
+        },
+        {
+          "path": "/api/signals/scan",
+          "method": "POST"
+        },
+        {
+          "path": "/api/signals/scan",
+          "method": "POST"
+        },
+        {
+          "path": "/api/signals/scan",
+          "method": "POST"
+        }
+      ]
+    },
+    {
+      "name": "saved-session",
+      "savedSessionRestored": true,
+      "executionSectionsHidden": true,
+      "newOrderHidden": true,
+      "supervisorMutationsHidden": true,
+      "runtimeSummaryVisible": true,
+      "analysisEnabled": true,
+      "marketCount": 26,
+      "executionLocked": true,
+      "closureLocked": true,
+      "unavailableExplicit": true,
+      "retryEnabled": true,
+      "noOverflow": true,
+      "stillLocked": true,
+      "savedStopUnchanged": true,
+      "pageBuildPresent": true,
+      "noBrokerMutationRequests": true,
+      "blockedNonGetRequests": [
+        {
+          "path": "/api/local-session",
+          "method": "POST"
+        },
+        {
+          "path": "/api/signals/scan",
+          "method": "POST"
+        },
+        {
+          "path": "/api/signals/scan",
+          "method": "POST"
+        },
+        {
+          "path": "/api/signals/scan",
+          "method": "POST"
+        }
+      ]
+    }
+  ],
+  "errors": []
+}

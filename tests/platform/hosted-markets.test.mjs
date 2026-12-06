@@ -3652,3 +3652,38 @@ test('Market state in the PC app: a fourth full look within one minute is refuse
     assert.deepEqual(app.problems.filter((line) => !/Failed to load resource|429/.test(line)), []);
   } finally { await app.close(); }
 });
+
+/* Regression: the analysis button in the broker hub must not inherit execution/account gates. */
+test('Sniper broker hub: hosted guest can analyze a selected market while execution remains disabled', async () => {
+  const app=await bootApp();
+  try {
+    await app.enter();await app.open('automation');
+    const select=app.doc.getElementById('sniperAnalysisSymbol');
+    select.value='EUR/USD';select.dispatchEvent(new app.window.Event('change',{bubbles:true}));
+    const button=app.doc.getElementById('sniperDemoReview');
+    assert.equal(button.disabled,false,'read-only analysis is not a broker/account capability');
+    app.click(button);
+    await app.waitFor(()=>/WAIT|ANALYSIS AVAILABLE/.test(app.doc.querySelector('#sniperReadOnlyAnalysis [data-analysis="state"]').textContent),'a public analysis result');
+    const output=app.doc.querySelector('#sniperReadOnlyAnalysis [data-analysis="result"]').textContent;
+    assert.match(output,/EUR\/USD/);assert.match(output,/Deriv public candles/);
+    assert.match(output,/Execution: Disabled/);
+    assert.equal(app.doc.getElementById('sniperExecToggle').disabled,true);
+    assert.equal(app.doc.getElementById('autoProfitCloseChk').disabled,true);
+    assert.equal(app.doc.getElementById('sniperDemoExecute').disabled,true);
+    assert.equal(button.disabled,false);assert.deepEqual(app.problems,[]);
+  } finally {await app.close();}
+});
+
+test('Sniper broker hub: unavailable providers produce a retryable result, not a frozen disabled button', async () => {
+  const app=await bootApp({world:{browserDeriv:'down',cloudDeriv:'down',yahoo:'down'}});
+  try {
+    await app.enter();await app.open('automation');
+    const button=app.doc.querySelector('#sniperReadOnlyAnalysis [data-analysis="run"]');
+    app.click(button);
+    await app.waitFor(()=>app.doc.querySelector('#sniperReadOnlyAnalysis [data-analysis="state"]').textContent==='UNAVAILABLE','an honest feed-unavailable result');
+    assert.equal(button.disabled,false);
+    assert.equal(app.doc.getElementById('sniperDemoReview').disabled,false);
+    assert.equal(app.doc.getElementById('sniperDemoExecute').disabled,true);
+    assert.deepEqual(app.problems,[]);
+  } finally {await app.close();}
+});

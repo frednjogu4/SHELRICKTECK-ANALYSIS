@@ -496,7 +496,7 @@ function createReadOnlyWorker({
     const origin = request.headers.get('origin');
     if (origin && origin !== url.origin) return responseJson({ error: 'cross_origin_not_allowed' }, 403);
 
-    if (isBlockedApiPath(url.pathname)) {
+    if (isBlockedApiPath(url.pathname) || /^\/api\/sniper\/loop\/(start|configure|target)\/?$/i.test(url.pathname)) {
       return responseJson({ error: 'broker_execution_routes_disabled', detail: 'This Cloudflare Worker is analysis-only; broker/account/order routes are not implemented.' }, 403);
     }
 
