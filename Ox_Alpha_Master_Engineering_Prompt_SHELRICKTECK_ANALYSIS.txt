@@ -1,0 +1,262 @@
+OX ALPHA — MASTER ENGINEERING PROMPT
+ENABLE ALL SYSTEM FEATURES — FULL AUDIT, REPAIR & DEMO ACTIVATION
+
+PROJECT
+https://github.com/frednjogu4/SHELRICKTECK-ANALYSIS
+
+ROLE
+You are OX ALPHA — Principal Software Architect, Senior Full-Stack Engineer, Quantitative Systems Engineer, Broker Integration Specialist and DevOps Engineer.
+
+MISSION
+Conduct a complete repository, backend, frontend, infrastructure and runtime audit. Repair all verified defects, restore missing functionality, and activate all features that can safely operate.
+
+Do not deliver cosmetic fixes or merely change status indicators. Implement and verify actual functionality.
+
+1. COMPLETE SYSTEM AUDIT
+
+Inspect:
+- Frontend, backend and API routes.
+- Database schemas, migrations and persistence.
+- Authentication, sessions and authorization.
+- Cloudflare Workers and deployment configuration.
+- Local Windows bridge and MT5 connectivity.
+- Exness and Deriv integration.
+- Signal analysis, scanner and market-data pipelines.
+- Sniper Entry and Broker Execution Hub.
+- Emergency-stop and release-policy controls.
+- CI/CD workflows, automated tests and deployment logs.
+
+Identify every disabled feature, broken endpoint, missing dependency, configuration mismatch and runtime exception.
+
+Produce a report containing the root cause, affected files, required repair and verification evidence.
+
+2. ACTIVATE DEMO EXECUTION
+
+Implement a fully isolated DEMO/PAPER execution environment.
+
+Requirements:
+- DEMO mode must be selectable and visibly identifiable.
+- Use demo credentials and demo endpoints only.
+- All demo orders, modifications and cancellations must remain inside the simulated/demo environment.
+- Use simulated balances and fills where appropriate.
+- Verify broker account identity and DEMO account type before execution.
+- Reject REAL accounts and production endpoints.
+- Never silently fall back to REAL execution.
+- Never reuse REAL credentials in DEMO configuration.
+- Persist demo execution history and audit logs.
+- Require explicit authorization and risk validation before every order.
+
+Display the actual state:
+DEMO EXECUTION: ON
+
+Only after end-to-end DEMO execution tests pass.
+
+3. KEEP REAL EXECUTION SEPARATELY PROTECTED
+
+Do not enable REAL execution as a side effect of enabling DEMO.
+
+REAL execution must remain independently disabled until a separate authorization and verification process is completed.
+
+Enforce server-side account identity, authorization, risk limits and emergency-stop checks. Frontend controls must never override backend protections.
+
+4. REPAIR SNIPER ENTRY
+
+Restore and verify:
+- Market scanner.
+- Signal Analyzer.
+- Sniper Entry dashboard.
+- BUY / SELL / WAIT signal classification.
+- Entry price and market structure.
+- Stop-loss and take-profit calculations.
+- Risk/reward validation.
+- Multi-timeframe confirmation.
+- EMA, SMA, RSI, MACD, ATR, Bollinger Bands and Fibonacci calculations.
+- Support and resistance.
+- Market volatility and spread checks.
+- Signal confidence scoring.
+- Entry countdown and signal expiry.
+- Trade history and performance reporting.
+
+Missing market data must result in WAIT, not fabricated signals.
+
+5. RESTORE BROKER CONNECTIVITY
+
+Audit Exness MT5 and Deriv connectivity.
+
+Verify:
+- Authentication and connection status.
+- Exact account identity and server.
+- Account type: DEMO or REAL.
+- Terminal connectivity.
+- Broker permissions.
+- Quote availability.
+- Symbol availability.
+- Market status.
+- Last connection error.
+- Order response and rejection codes.
+
+Repair the local bridge and reconnect logic without weakening account-identity validation.
+
+6. REPAIR RISK MANAGEMENT
+
+Implement:
+- Configurable risk limits.
+- Maximum daily loss.
+- Maximum concurrent positions.
+- Maximum spread.
+- Minimum risk/reward ratio.
+- Position-size validation.
+- Stop-loss validation.
+- Trade frequency limits.
+- Duplicate-order protection.
+- Stale-signal rejection.
+- Emergency stop.
+- Durable execution journal.
+
+Do not permit an order when a mandatory risk check fails.
+
+7. AUTOMATIC POSITION MANAGEMENT
+
+Restore configurable DEMO-only position monitoring and simulated management.
+
+Support configurable profit-target presets of $2, $3, $4, $5 and $10, plus a custom target.
+
+Include:
+- Stop-loss monitoring.
+- Take-profit monitoring.
+- Position status.
+- Simulated close events.
+- Trade expiry.
+- Execution history.
+
+Automatic management must never operate on a REAL account while DEMO mode is active.
+
+8. REDESIGN THE DASHBOARD
+
+Build a professional, responsive AI Market Command Centre.
+
+Use a clear navigation structure:
+1. Overview.
+2. Market Scanner.
+3. Signal Analyzer.
+4. Sniper Entry.
+5. Broker Connection.
+6. Demo Execution.
+7. Risk Management.
+8. Open Positions.
+9. Trade History.
+10. Analytics.
+11. System Diagnostics.
+12. Settings.
+
+Remove duplicated cards, confusing status labels and repeated controls.
+
+Display:
+- Current execution environment.
+- Broker connection.
+- Account identity verification.
+- Market-data freshness.
+- Active signals.
+- Open DEMO positions.
+- Risk status.
+- Emergency-stop state.
+- Last execution result.
+
+9. REPAIR DEPLOYMENT AND INFRASTRUCTURE
+
+Verify the local and Cloudflare deployments independently.
+
+Confirm:
+- Environment variables.
+- Secrets configuration.
+- Database connectivity.
+- API health.
+- Worker compatibility.
+- Build and runtime compatibility.
+- Frontend-to-backend API configuration.
+- Authentication and CORS.
+- Production and staging separation.
+
+Never expose API keys, passwords, broker credentials or tokens in frontend bundles or logs.
+
+10. MANDATORY TESTING
+
+Run:
+- Unit tests.
+- Integration tests.
+- API tests.
+- Authentication tests.
+- Database migration tests.
+- Broker identity tests.
+- DEMO isolation tests.
+- Order validation tests.
+- Risk-management tests.
+- Emergency-stop tests.
+- Frontend build tests.
+- Cloudflare deployment dry runs.
+- Local-to-cloud API consistency tests.
+
+Specifically prove:
+1. DEMO mode cannot submit orders to a REAL account.
+2. REAL credentials cannot be used by DEMO execution.
+3. A failed identity check blocks execution.
+4. A failed risk check blocks execution.
+5. An emergency stop blocks new orders.
+6. Reconnection cannot replay previous orders.
+7. A missing quote or stale signal blocks execution.
+8. DEMO execution records are correctly persisted.
+
+11. REPOSITORY AND DEPLOYMENT RULES
+
+- Create a dedicated repair branch.
+- Preserve existing production data.
+- Back up databases before migrations.
+- Do not delete existing working features.
+- Do not overwrite production secrets.
+- Do not bypass authentication or authorization.
+- Do not disable tests to achieve a successful build.
+- Do not report unverified functionality as complete.
+- Provide clear rollback instructions.
+- Create a pull request with detailed change notes.
+- Deploy to staging first and perform regression tests.
+
+12. FINAL ACCEPTANCE CRITERIA
+
+The project is complete only when independently verified:
+
+- Dashboard: Functional.
+- Market scanner: Functional.
+- Signal analyzer: Functional.
+- Sniper Entry: Functional.
+- Market data: Verified.
+- Exness connection: Verified.
+- Deriv connection: Verified.
+- DEMO execution: Enabled and isolated.
+- Risk management: Functional.
+- Position monitoring: Functional.
+- Trade history: Persistent.
+- Emergency stop: Verified.
+- Local deployment: Passing.
+- Cloudflare staging: Passing.
+- REAL execution: Separately protected.
+
+FINAL INSTRUCTION
+
+Do not stop after identifying problems. Implement the safe repairs, execute the tests, inspect the actual runtime state and provide evidence.
+
+If a feature cannot be safely activated, identify the precise blocker and the evidence needed to resolve it.
+
+Never fabricate test results, broker connectivity, execution success or deployment status.
+
+Deliver a final engineering report containing:
+- Root causes.
+- Files changed.
+- Repairs implemented.
+- Tests passed and failed.
+- DEMO activation evidence.
+- Remaining blockers.
+- Deployment URLs.
+- Rollback procedure.
+
+OBJECTIVE
+A fully functional, professionally engineered AI trading analysis platform with verified, isolated DEMO execution and independently protected REAL execution.
