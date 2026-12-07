@@ -1,0 +1,11 @@
+FREDRICK_AURUM_LOCAL_UPDATE.zip: refreshed 1 members: docs/MT5_MANUAL_EXECUTION_READINESS.md
+FREDRICK_AURUM_DEMO_UPDATE.zip: refreshed 1 members: docs/MT5_MANUAL_EXECUTION_READINESS.md
+FREDRICK_AURUM_LOCAL_UPDATE.zip: in sync
+FREDRICK_AURUM_DEMO_UPDATE.zip: in sync
+Original private/runtime preservation: 4 files checked; 0 changed; file names and contents not printed.
+Execution policies: unchanged, ANALYSIS_ONLY; DEMO/REAL execution still disabled.
+FREDRICK_AURUM_LOCAL_UPDATE.zip CRC OK; current safety code/policy/report/source amendment synchronized; no server/data; SHA256=b1a302d0b642a994386b41cac093380ff88ca308728bbdc36985bd7a8a59cf60
+FREDRICK_AURUM_DEMO_UPDATE.zip CRC OK; current safety code/policy/report/source amendment synchronized; no server/data; SHA256=3302354ca8018a1d27b2c08de010952588332a81b3a510140d7544b7e7714077
+git diff --check: PASS
+Branch: arena/a3c9e72d-shelrickteck-analysis
+HEAD: 223c66948c3e9015dea61bb16fa96b478a313d14

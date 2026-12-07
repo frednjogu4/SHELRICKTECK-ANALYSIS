@@ -1,0 +1,35 @@
+
+> shelricktech-workspace@1.0.0 build:all
+> node scripts/build-all.mjs
+
+
+=== MAIN independent build ===
+
+> shelricktech-workspace@1.0.0 build
+> vite build && node scripts/postbuild.mjs
+
+vite v7.3.8 building client environment for production...
+transforming...
+✓ 86 modules transformed.
+rendering chunks...
+[plugin vite:singlefile]
+
+[plugin vite:singlefile] Inlining: index-6wh08eA4.js
+[plugin vite:singlefile] Inlining: style-jESLAoPl.css
+computing gzip size...
+dist/index.html  1,100.30 kB │ gzip: 357.61 kB
+✓ built in 2.07s
+postbuild: build revision b78afa04e8040 (1.0.0, git 223c66948c3e) stamped index.html, sw.js, build.json
+postbuild: AURUM_Workspace.html written; dist verified (11 files)
+postbuild: PC page already equal to dist/ (9 files under bridge/)
+
+=== V2 independent build ===
+
+> shelricktech-workspace@1.0.0 build:v2
+> node scripts/build-sniper-v2.mjs
+
+Sniper v2 release identity: v2-b7dd0f2c2218dd3d
+
+=== BUILD SUMMARY ===
+MAIN: PASS
+V2: PASS

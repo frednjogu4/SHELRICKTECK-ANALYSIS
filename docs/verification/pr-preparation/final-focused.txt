@@ -1,0 +1,94 @@
+TAP version 13
+# Subtest: UPDATE_LOCAL_APP.bat and bridge/UPDATE_LOCAL_APP.ps1 use pure ASCII CRLF and share the exact PowerShell payload
+ok 1 - UPDATE_LOCAL_APP.bat and bridge/UPDATE_LOCAL_APP.ps1 use pure ASCII CRLF and share the exact PowerShell payload
+  ---
+  duration_ms: 17.558699
+  type: 'test'
+  ...
+# Subtest: PowerShell updater payload has balanced syntax, TLS 1.2, UseBasicParsing, backup, rollback, dry-run, and canonical GitHub URL
+ok 2 - PowerShell updater payload has balanced syntax, TLS 1.2, UseBasicParsing, backup, rollback, dry-run, and canonical GitHub URL
+  ---
+  duration_ms: 3.544104
+  type: 'test'
+  ...
+# Subtest: updater preserves local secrets/data, refuses unrelated processes, never stops MT5, and never exposes ports
+ok 3 - updater preserves local secrets/data, refuses unrelated processes, never stops MT5, and never exposes ports
+  ---
+  duration_ms: 0.393371
+  type: 'test'
+  ...
+# Subtest: updater file lists match scripts/refresh_local_update_packages.py across Python, PowerShell, and Node
+ok 4 - updater file lists match scripts/refresh_local_update_packages.py across Python, PowerShell, and Node
+  ---
+  duration_ms: 1.168287
+  type: 'test'
+  ...
+# Subtest: classifyPortListener stops only verified AURUM processes and rejects unrelated listeners on 8788/8787/4100
+ok 5 - classifyPortListener stops only verified AURUM processes and rejects unrelated listeners on 8788/8787/4100
+  ---
+  duration_ms: 0.477606
+  type: 'test'
+  ...
+# Subtest: separate-copy simulation: --dry-run, unrelated-port abort, full backup+update, and automatic rollback on failure
+ok 6 - separate-copy simulation: --dry-run, unrelated-port abort, full backup+update, and automatic rollback on failure
+  ---
+  duration_ms: 525.655703
+  type: 'test'
+  ...
+# Subtest: rollback is pinned to the owner-selected November 30 commit and restores its application sources with declared safety adaptations only
+ok 7 - rollback is pinned to the owner-selected November 30 commit and restores its application sources with declared safety adaptations only
+  ---
+  duration_ms: 29.08666
+  type: 'test'
+  ...
+# Subtest: rollback retains backend and broker protections byte for byte except explicitly declared follow-up safety hardening
+ok 8 - rollback retains backend and broker protections byte for byte except explicitly declared follow-up safety hardening
+  ---
+  duration_ms: 9.132382
+  type: 'test'
+  ...
+# Subtest: historical dashboard keeps execution controls unavailable and exposes an honest rollback/read-only notice
+ok 9 - historical dashboard keeps execution controls unavailable and exposes an honest rollback/read-only notice
+  ---
+  duration_ms: 639.087216
+  type: 'test'
+  ...
+# Subtest: restored index navigation describes analysis and current execution denial, not a manual-trading entitlement
+ok 10 - restored index navigation describes analysis and current execution denial, not a manual-trading entitlement
+  ---
+  duration_ms: 2.556177
+  type: 'test'
+  ...
+# Subtest: connection success text keeps permission separate from release authorization in DEMO, REAL and unknown mode
+ok 11 - connection success text keeps permission separate from release authorization in DEMO, REAL and unknown mode
+  ---
+  duration_ms: 2.240037
+  type: 'test'
+  ...
+# Subtest: README begins with the exact canonical architecture contract
+ok 12 - README begins with the exact canonical architecture contract
+  ---
+  duration_ms: 2.113537
+  type: 'test'
+  ...
+# Subtest: current quick start does not recommend broker execution or credential setup
+ok 13 - current quick start does not recommend broker execution or credential setup
+  ---
+  duration_ms: 0.566231
+  type: 'test'
+  ...
+# Subtest: legacy architecture claims remain archived, not current instructions
+ok 14 - legacy architecture claims remain archived, not current instructions
+  ---
+  duration_ms: 1.015428
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1856.773014

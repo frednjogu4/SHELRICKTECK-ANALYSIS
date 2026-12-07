@@ -1,0 +1,684 @@
+TAP version 13
+# Subtest: content ids are stable for identical bytes and differ for different bytes
+ok 1 - content ids are stable for identical bytes and differ for different bytes
+  ---
+  duration_ms: 1.336326
+  type: 'test'
+  ...
+# Subtest: stamping is idempotent: stripping, re-injecting and re-hashing yields the same id
+ok 2 - stamping is idempotent: stripping, re-injecting and re-hashing yields the same id
+  ---
+  duration_ms: 0.501244
+  type: 'test'
+  ...
+# Subtest: the service worker VERSION stamp is idempotent and release-keyed
+ok 3 - the service worker VERSION stamp is idempotent and release-keyed
+  ---
+  duration_ms: 0.212825
+  type: 'test'
+  ...
+# Subtest: dist carries ONE release id across page, manifest and service worker
+ok 4 - dist carries ONE release id across page, manifest and service worker
+  ---
+  duration_ms: 36.377615
+  type: 'test'
+  ...
+# Subtest: shipped HTML and service worker stay content-reproducible while build.json carries canonical metadata
+ok 5 - shipped HTML and service worker stay content-reproducible while build.json carries canonical metadata
+  ---
+  duration_ms: 16.234656
+  type: 'test'
+  ...
+# Subtest: every release file under bridge/ equals its dist/ counterpart byte-for-byte
+ok 6 - every release file under bridge/ equals its dist/ counterpart byte-for-byte
+  ---
+  duration_ms: 1.785746
+  type: 'test'
+  ...
+# Subtest: npm exposes the local development and sync commands
+ok 7 - npm exposes the local development and sync commands
+  ---
+  duration_ms: 0.207009
+  type: 'test'
+  ...
+# Subtest: the running page compares its stamped id with the served release
+ok 8 - the running page compares its stamped id with the served release
+  ---
+  duration_ms: 54.708721
+  type: 'test'
+  ...
+# Subtest: environment labelling distinguishes staging, loopback and LAN
+ok 9 - environment labelling distinguishes staging, loopback and LAN
+  ---
+  duration_ms: 0.252687
+  type: 'test'
+  ...
+# Subtest: the automatic refresh is gated: hidden tab, submitting form, open modal, focused or dirty input all block it
+ok 10 - the automatic refresh is gated: hidden tab, submitting form, open modal, focused or dirty input all block it
+  ---
+  duration_ms: 17.746581
+  type: 'test'
+  ...
+# Subtest: fetchBuildInfo reads /build.json without caching and fails softly
+ok 11 - fetchBuildInfo reads /build.json without caching and fails softly
+  ---
+  duration_ms: 1.104717
+  type: 'test'
+  ...
+# Subtest: a changed release shows the NEW VERSION banner once and only reloads when safe
+ok 12 - a changed release shows the NEW VERSION banner once and only reloads when safe
+  ---
+  duration_ms: 17.953239
+  type: 'test'
+  ...
+# Subtest: the PC's server folder is complete on its own: nothing under server/ needs a file from outside it
+ok 13 - the PC's server folder is complete on its own: nothing under server/ needs a file from outside it
+  ---
+  duration_ms: 11.510424
+  type: 'test'
+  ...
+# Subtest: every package the PC's server imports is installed by "npm ci --omit=dev"
+ok 14 - every package the PC's server imports is installed by "npm ci --omit=dev"
+  ---
+  duration_ms: 5.630439
+  type: 'test'
+  ...
+# Subtest: the page and the Worker read a market through the same code as the PC's server
+ok 15 - the page and the Worker read a market through the same code as the PC's server
+  ---
+  duration_ms: 4.868389
+  type: 'test'
+  ...
+# Subtest: the hint on the PC's Gold page names a window and a launcher that exist, and the reason for it holds
+ok 16 - the hint on the PC's Gold page names a window and a launcher that exist, and the reason for it holds
+  ---
+  duration_ms: 4.489109
+  type: 'test'
+  ...
+# Subtest: public release projection allowlists metadata, rejects malformed metadata and explicitly states timestamp semantics
+ok 17 - public release projection allowlists metadata, rejects malformed metadata and explicitly states timestamp semantics
+  ---
+  duration_ms: 1.166856
+  type: 'test'
+  ...
+# Subtest: missing/corrupt build files fail visibly without touching data stores
+ok 18 - missing/corrupt build files fail visibly without touching data stores
+  ---
+  duration_ms: 1.163279
+  type: 'test'
+  ...
+# Subtest: footer identifies the loaded page, never labels it with a newer served manifest
+ok 19 - footer identifies the loaded page, never labels it with a newer served manifest
+  ---
+  duration_ms: 57.176162
+  type: 'test'
+  ...
+# Subtest: Worker health exposes the deployed asset identity without contacting a provider and fails identity closed when absent
+ok 20 - Worker health exposes the deployed asset identity without contacting a provider and fails identity closed when absent
+  ---
+  duration_ms: 6.142592
+  type: 'test'
+  ...
+# Subtest: under-evaluation V2 manifest and UI carry independently verifiable identity fields
+ok 21 - under-evaluation V2 manifest and UI carry independently verifiable identity fields
+  ---
+  duration_ms: 0.460378
+  type: 'test'
+  ...
+# Subtest: health answers 200 JSON with the read-only runtime marker and full security headers
+ok 22 - health answers 200 JSON with the read-only runtime marker and full security headers
+  ---
+  duration_ms: 6.863756
+  type: 'test'
+  ...
+# Subtest: HEAD is answered like GET without a body; same-origin OPTIONS lists the allowed methods
+ok 23 - HEAD is answered like GET without a body; same-origin OPTIONS lists the allowed methods
+  ---
+  duration_ms: 1.793479
+  type: 'test'
+  ...
+# Subtest: a known route with the wrong method is 405 with an Allow header, not 501
+ok 24 - a known route with the wrong method is 405 with an Allow header, not 501
+  ---
+  duration_ms: 4.611362
+  type: 'test'
+  ...
+# Subtest: unknown API routes stay 501 JSON and never fall through to the HTML shell
+ok 25 - unknown API routes stay 501 JSON and never fall through to the HTML shell
+  ---
+  duration_ms: 4.133578
+  type: 'test'
+  ...
+# Subtest: broker, account, order and risk namespaces are refused for every method before any other handling
+ok 26 - broker, account, order and risk namespaces are refused for every method before any other handling
+  ---
+  duration_ms: 15.861956
+  type: 'test'
+  ...
+# Subtest: malformed JSON is a 400, and valid JSON that is not an object is a 400 instead of a crash
+ok 27 - malformed JSON is a 400, and valid JSON that is not an object is a 400 instead of a crash
+  ---
+  duration_ms: 23.540115
+  type: 'test'
+  ...
+# Subtest: the parser error text and the offending body are never echoed back
+ok 28 - the parser error text and the offending body are never echoed back
+  ---
+  duration_ms: 0.920515
+  type: 'test'
+  ...
+# Subtest: deeply nested and invalid-UTF-8 bodies are rejected cleanly
+ok 29 - deeply nested and invalid-UTF-8 bodies are rejected cleanly
+  ---
+  duration_ms: 6.329689
+  type: 'test'
+  ...
+# Subtest: a request body must be declared as JSON: other media types are 415
+ok 30 - a request body must be declared as JSON: other media types are 415
+  ---
+  duration_ms: 3.006021
+  type: 'test'
+  ...
+# Subtest: a body larger than the limit is 413 on every POST route
+ok 31 - a body larger than the limit is 413 on every POST route
+  ---
+  duration_ms: 2.386071
+  type: 'test'
+  ...
+# Subtest: the limit counts bytes, not characters
+ok 32 - the limit counts bytes, not characters
+  ---
+  duration_ms: 0.764869
+  type: 'test'
+  ...
+# Subtest: a streamed body without Content-Length stops being read once it passes the limit
+ok 33 - a streamed body without Content-Length stops being read once it passes the limit
+  ---
+  duration_ms: 1.230116
+  type: 'test'
+  ...
+# Subtest: a declared Content-Length over the limit is refused without reading the body, and a non-numeric one is a 400
+ok 34 - a declared Content-Length over the limit is refused without reading the body, and a non-numeric one is a 400
+  ---
+  duration_ms: 0.81257
+  type: 'test'
+  ...
+# Subtest: provider-backed routes fail closed with 503 when a rate-limit binding is missing or malformed
+ok 35 - provider-backed routes fail closed with 503 when a rate-limit binding is missing or malformed
+  ---
+  duration_ms: 4.279377
+  type: 'test'
+  ...
+# Subtest: a missing bindings object or ASSETS binding is a 503, never a healthy-looking 200
+ok 36 - a missing bindings object or ASSETS binding is a 503, never a healthy-looking 200
+  ---
+  duration_ms: 2.448444
+  type: 'test'
+  ...
+# Subtest: a denied request is 429 with Retry-After and never reaches a provider
+ok 37 - a denied request is 429 with Retry-After and never reaches a provider
+  ---
+  duration_ms: 0.896325
+  type: 'test'
+  ...
+# Subtest: rate limiting is applied before the body is parsed, so malformed requests are metered too
+ok 38 - rate limiting is applied before the body is parsed, so malformed requests are metered too
+  ---
+  duration_ms: 0.503642
+  type: 'test'
+  ...
+# Subtest: the limiter key is scoped per route group and per client address
+ok 39 - the limiter key is scoped per route group and per client address
+  ---
+  duration_ms: 0.661895
+  type: 'test'
+  ...
+# Subtest: a limiter that throws fails closed with 503 and is logged
+ok 40 - a limiter that throws fails closed with 503 and is logged
+  ---
+  duration_ms: 0.753164
+  type: 'test'
+  ...
+# Subtest: requests carrying a foreign Origin are refused on every route and method
+ok 41 - requests carrying a foreign Origin are refused on every route and method
+  ---
+  duration_ms: 2.855547
+  type: 'test'
+  ...
+# Subtest: the same origin is accepted and still receives no CORS grant
+ok 42 - the same origin is accepted and still receives no CORS grant
+  ---
+  duration_ms: 0.485164
+  type: 'test'
+  ...
+# Subtest: an upstream provider failure is a 502 JSON error, not a crash or a 500
+ok 43 - an upstream provider failure is a 502 JSON error, not a crash or a 500
+  ---
+  duration_ms: 0.988001
+  type: 'test'
+  ...
+# Subtest: plain app paths fall back to the shell; file-like, dot-file and odd paths are real 404s
+ok 44 - plain app paths fall back to the shell; file-like, dot-file and odd paths are real 404s
+  ---
+  duration_ms: 3.419247
+  type: 'test'
+  ...
+# Subtest: conditional request headers reach the asset layer and a 304 is passed through
+ok 45 - conditional request headers reach the asset layer and a 304 is passed through
+  ---
+  duration_ms: 0.341879
+  type: 'test'
+  ...
+# Subtest: a partial (Range) answer from the asset layer is passed through, not reported as an outage
+ok 46 - a partial (Range) answer from the asset layer is passed through, not reported as an outage
+  ---
+  duration_ms: 0.310326
+  type: 'test'
+  ...
+# Subtest: non-GET requests outside /api are 405 and never touch the asset layer
+ok 47 - non-GET requests outside /api are 405 and never touch the asset layer
+  ---
+  duration_ms: 0.418048
+  type: 'test'
+  ...
+# Subtest: a deployment without the shell is reported as 503 and logged
+ok 48 - a deployment without the shell is reported as 503 and logged
+  ---
+  duration_ms: 0.404096
+  type: 'test'
+  ...
+# Subtest: an unexpected exception becomes a generic JSON 500 and is logged without request secrets
+ok 49 - an unexpected exception becomes a generic JSON 500 and is logged without request secrets
+  ---
+  duration_ms: 0.526195
+  type: 'test'
+  ...
+# Subtest: an exception inside an API route is contained the same way
+ok 50 - an exception inside an API route is contained the same way
+  ---
+  duration_ms: 0.464845
+  type: 'test'
+  ...
+# Subtest: request headers that carry client-side API keys are never reflected in a response
+ok 51 - request headers that carry client-side API keys are never reflected in a response
+  ---
+  duration_ms: 1.346245
+  type: 'test'
+  ...
+# (node:1910414) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: config refuses REAL flag
+ok 52 - config refuses REAL flag
+  ---
+  duration_ms: 1.527953
+  type: 'test'
+  ...
+# Subtest: config refuses REAL mode
+ok 53 - config refuses REAL mode
+  ---
+  duration_ms: 0.35863
+  type: 'test'
+  ...
+# Subtest: config refuses risk increase
+ok 54 - config refuses risk increase
+  ---
+  duration_ms: 0.232692
+  type: 'test'
+  ...
+# Subtest: config refuses daily increase
+ok 55 - config refuses daily increase
+  ---
+  duration_ms: 0.207937
+  type: 'test'
+  ...
+# Subtest: config refuses more exposure
+ok 56 - config refuses more exposure
+  ---
+  duration_ms: 0.183451
+  type: 'test'
+  ...
+# Subtest: config refuses lower RR
+ok 57 - config refuses lower RR
+  ---
+  duration_ms: 0.173294
+  type: 'test'
+  ...
+# Subtest: config refuses bypass confluence
+ok 58 - config refuses bypass confluence
+  ---
+  duration_ms: 0.212021
+  type: 'test'
+  ...
+# Subtest: config refuses short DEMO test
+ok 59 - config refuses short DEMO test
+  ---
+  duration_ms: 0.19292
+  type: 'test'
+  ...
+# Subtest: config refuses unbounded retry
+ok 60 - config refuses unbounded retry
+  ---
+  duration_ms: 0.406527
+  type: 'test'
+  ...
+# Subtest: six independent closed timeframes; no OHLC made from last price
+ok 61 - six independent closed timeframes; no OHLC made from last price
+  ---
+  duration_ms: 5.4833
+  type: 'test'
+  ...
+# Subtest: data veto open candle
+ok 62 - data veto open candle
+  ---
+  duration_ms: 3.0021
+  type: 'test'
+  ...
+# Subtest: data veto gap
+ok 63 - data veto gap
+  ---
+  duration_ms: 1.025292
+  type: 'test'
+  ...
+# Subtest: data veto duplicate
+ok 64 - data veto duplicate
+  ---
+  duration_ms: 0.971165
+  type: 'test'
+  ...
+# Subtest: data veto invalid OHLC
+ok 65 - data veto invalid OHLC
+  ---
+  duration_ms: 0.860565
+  type: 'test'
+  ...
+# Subtest: data veto NaN
+ok 66 - data veto NaN
+  ---
+  duration_ms: 1.44518
+  type: 'test'
+  ...
+# Subtest: data veto stale H4
+ok 67 - data veto stale H4
+  ---
+  duration_ms: 2.439735
+  type: 'test'
+  ...
+# Subtest: data veto missing H1
+ok 68 - data veto missing H1
+  ---
+  duration_ms: 0.568846
+  type: 'test'
+  ...
+# Subtest: data veto missing spread
+ok 69 - data veto missing spread
+  ---
+  duration_ms: 0.768454
+  type: 'test'
+  ...
+# Subtest: data veto stale quote
+ok 70 - data veto stale quote
+  ---
+  duration_ms: 0.998661
+  type: 'test'
+  ...
+# Subtest: data veto future quote
+ok 71 - data veto future quote
+  ---
+  duration_ms: 0.501382
+  type: 'test'
+  ...
+# Subtest: data veto wrong provenance
+ok 72 - data veto wrong provenance
+  ---
+  duration_ms: 0.44143
+  type: 'test'
+  ...
+# Subtest: deterministic confluence includes output plan and at least three real checks
+ok 73 - deterministic confluence includes output plan and at least three real checks
+  ---
+  duration_ms: 0.788987
+  type: 'test'
+  ...
+# Subtest: SELL symmetry and monotonic targets
+ok 74 - SELL symmetry and monotonic targets
+  ---
+  duration_ms: 1.614317
+  type: 'test'
+  ...
+# Subtest: risk veto STOP
+ok 75 - risk veto STOP
+  ---
+  duration_ms: 2.250595
+  type: 'test'
+  ...
+# Subtest: risk veto unknown equity
+ok 76 - risk veto unknown equity
+  ---
+  duration_ms: 0.885717
+  type: 'test'
+  ...
+# Subtest: risk veto daily loss
+ok 77 - risk veto daily loss
+  ---
+  duration_ms: 0.750627
+  type: 'test'
+  ...
+# Subtest: risk veto exposure
+ok 78 - risk veto exposure
+  ---
+  duration_ms: 0.759151
+  type: 'test'
+  ...
+# Subtest: risk veto three losses
+ok 79 - risk veto three losses
+  ---
+  duration_ms: 0.666787
+  type: 'test'
+  ...
+# Subtest: risk veto missing stop
+ok 80 - risk veto missing stop
+  ---
+  duration_ms: 0.939969
+  type: 'test'
+  ...
+# Subtest: risk veto bad RR
+ok 81 - risk veto bad RR
+  ---
+  duration_ms: 0.916197
+  type: 'test'
+  ...
+# Subtest: risk veto REAL provenance
+ok 82 - risk veto REAL provenance
+  ---
+  duration_ms: 0.912797
+  type: 'test'
+  ...
+# Subtest: risk veto stale signal
+ok 83 - risk veto stale signal
+  ---
+  duration_ms: 0.671966
+  type: 'test'
+  ...
+# Subtest: risk veto wide spread
+ok 84 - risk veto wide spread
+  ---
+  duration_ms: 0.514766
+  type: 'test'
+  ...
+# Subtest: risk veto slippage
+ok 85 - risk veto slippage
+  ---
+  duration_ms: 0.565467
+  type: 'test'
+  ...
+# Subtest: risk veto low confluence
+ok 86 - risk veto low confluence
+  ---
+  duration_ms: 0.56557
+  type: 'test'
+  ...
+# Subtest: sizing includes costs and preserves protected budget
+ok 87 - sizing includes costs and preserves protected budget
+  ---
+  duration_ms: 1.145115
+  type: 'test'
+  ...
+# Subtest: journal append-only, private, exclusive and survives clean restart
+ok 88 - journal append-only, private, exclusive and survives clean restart
+  ---
+  duration_ms: 11.352437
+  type: 'test'
+  ...
+# Subtest: foreign DB rejected without altering bytes
+ok 89 - foreign DB rejected without altering bytes
+  ---
+  duration_ms: 2.89691
+  type: 'test'
+  ...
+# Subtest: automatic signal→risk→intent→confirmation under two seconds; TP modeled and journaled
+ok 90 - automatic signal→risk→intent→confirmation under two seconds; TP modeled and journaled
+  ---
+  duration_ms: 30.47008
+  type: 'test'
+  ...
+# Subtest: session authorization required and expiry blocks, no auth restoration on restart
+ok 91 - session authorization required and expiry blocks, no auth restoration on restart
+  ---
+  duration_ms: 9.682163
+  type: 'test'
+  ...
+# Subtest: unknown send never retries; restart exposes uncertainty and no replay
+ok 92 - unknown send never retries; restart exposes uncertainty and no replay
+  ---
+  duration_ms: 11.253037
+  type: 'test'
+  ...
+# Subtest: only proven NOT_SENT retries, maximum three retries
+ok 93 - only proven NOT_SENT retries, maximum three retries
+  ---
+  duration_ms: 11.668313
+  type: 'test'
+  ...
+# Subtest: write failure occurs before adapter send; fail closed
+ok 94 - write failure occurs before adapter send; fail closed
+  ---
+  duration_ms: 7.629304
+  type: 'test'
+  ...
+# Subtest: halt does not close; explicit close confirmation does and stays halted
+ok 95 - halt does not close; explicit close confirmation does and stays halted
+  ---
+  duration_ms: 23.097392
+  type: 'test'
+  ...
+# Subtest: STOP persisted across restart; no reset route
+ok 96 - STOP persisted across restart; no reset route
+  ---
+  duration_ms: 7.12707
+  type: 'test'
+  ...
+# Subtest: inherited malformed STOP is preserved and blocks
+ok 97 - inherited malformed STOP is preserved and blocks
+  ---
+  duration_ms: 0.733454
+  type: 'test'
+  ...
+# Subtest: no repaint: same closed candle ID decision frozen across feed revision
+ok 98 - no repaint: same closed candle ID decision frozen across feed revision
+  ---
+  duration_ms: 13.789091
+  type: 'test'
+  ...
+# Subtest: live public feed never invents bid/ask or volume
+ok 99 - live public feed never invents bid/ask or volume
+  ---
+  duration_ms: 6.171046
+  type: 'test'
+  ...
+# Subtest: API auth, CSRF, strict schema, REAL rejection and no legacy order routes
+ok 100 - API auth, CSRF, strict schema, REAL rejection and no legacy order routes
+  ---
+  duration_ms: 145.847282
+  type: 'test'
+  ...
+# Subtest: limit pending order rechecks risk and receives modeled fill
+ok 101 - limit pending order rechecks risk and receives modeled fill
+  ---
+  duration_ms: 9.349929
+  type: 'test'
+  ...
+# Subtest: stop pending order rechecks risk and receives modeled fill
+ok 102 - stop pending order rechecks risk and receives modeled fill
+  ---
+  duration_ms: 8.561163
+  type: 'test'
+  ...
+# Subtest: SL executes modeled loss and pending orders never activate after halt
+ok 103 - SL executes modeled loss and pending orders never activate after halt
+  ---
+  duration_ms: 8.127942
+  type: 'test'
+  ...
+# Subtest: new tests are included in the default cross-platform runner and static config matches
+ok 104 - new tests are included in the default cross-platform runner and static config matches
+  ---
+  duration_ms: 0.688426
+  type: 'test'
+  ...
+# Subtest: three consecutive modeled losses latch halt and never unlock REAL
+ok 105 - three consecutive modeled losses latch halt and never unlock REAL
+  ---
+  duration_ms: 8.252903
+  type: 'test'
+  ...
+# Subtest: synthetic daily outcomes for seven days cannot satisfy broker DEMO gate
+ok 106 - synthetic daily outcomes for seven days cannot satisfy broker DEMO gate
+  ---
+  duration_ms: 15.695401
+  type: 'test'
+  ...
+# Subtest: pending limit does not fill after session expiry
+ok 107 - pending limit does not fill after session expiry
+  ---
+  duration_ms: 8.979994
+  type: 'test'
+  ...
+# Subtest: feed drop clears all cached data and schedules read-only reconnect
+ok 108 - feed drop clears all cached data and schedules read-only reconnect
+  ---
+  duration_ms: 5.998464
+  type: 'test'
+  ...
+# Subtest: feed request protocol accepts only mapped public history, never credentials or mutation
+ok 109 - feed request protocol accepts only mapped public history, never credentials or mutation
+  ---
+  duration_ms: 6.032238
+  type: 'test'
+  ...
+# Subtest: journal rejects newer schema before changing its contents
+ok 110 - journal rejects newer schema before changing its contents
+  ---
+  duration_ms: 3.940697
+  type: 'test'
+  ...
+# Subtest: canonical decision restored after restart, rather than revising a closed-candle signal
+ok 111 - canonical decision restored after restart, rather than revising a closed-candle signal
+  ---
+  duration_ms: 7.799349
+  type: 'test'
+  ...
+# Subtest: unknown credential/config fields are rejected before public config generation
+ok 112 - unknown credential/config fields are rejected before public config generation
+  ---
+  duration_ms: 0.629026
+  type: 'test'
+  ...
+1..112
+# tests 112
+# suites 0
+# pass 112
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1905.406308

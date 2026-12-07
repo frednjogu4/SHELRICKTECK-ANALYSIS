@@ -36,6 +36,14 @@ PACKAGES = (
 PACKAGE_TREES = ("bridge", "dist", "server", "src", "scripts", "public", "cloudflare", "tests/v2")
 PACKAGE_ROOT_FILES = (
     "index.html",
+    "README.md",
+    "SUPPORTED_ARCHITECTURE.md",
+    "AUDIT_REPORT.md",
+    "docs/MT5_MANUAL_EXECUTION_READINESS.md",
+    "docs/ROLLBACK_NOVEMBER_30.md",
+    "docs/verification/rollback-november30/source-manifest.json",
+    "CLOUDFLARE_WORKER_MIGRATION.md",
+    "docs/archive/README.before-remediation.md",
     "vite.config.js",
     "wrangler.jsonc",
     "START_LOCAL_MARKET_COMMAND_CENTRE.bat",
@@ -52,6 +60,11 @@ PACKAGE_ROOT_FILES = (
     "package-lock.json",
 )
 _SKIP_NAMES = frozenset({"__pycache__", ".DS_Store"})
+
+
+def obsolete_generated_member(relative: str) -> bool:
+    """Old published V2 copies are generated assets, NOT a private journal or V2 source."""
+    return relative.rstrip("/") == "dist/v2" or relative.startswith("dist/v2/")
 
 
 def runtime_private_member(relative: str) -> bool:
@@ -77,7 +90,7 @@ def required_members() -> list[str]:
         if not base.is_dir():
             continue
         for path in sorted(base.rglob("*")):
-            if not path.is_file() or runtime_private_member(path.relative_to(ROOT).as_posix()):
+            if not path.is_file() or runtime_private_member(path.relative_to(ROOT).as_posix()) or obsolete_generated_member(path.relative_to(ROOT).as_posix()):
                 continue
             if any(part in _SKIP_NAMES for part in path.parts):
                 continue
@@ -141,6 +154,9 @@ def check_package(path: Path, refresh: bool = False) -> list[str]:
     seen_dirs: set[str] = set()
     for info, data in entries:
         relative=info.filename[len(prefix):] if info.filename.startswith(prefix) else info.filename
+        if obsolete_generated_member(relative):
+            stale.append(relative + " (obsolete generated V2 publication; source/journals retained)")
+            continue
         if runtime_private_member(relative):
             stale.append(relative + " (private runtime member must be excluded)")
             continue

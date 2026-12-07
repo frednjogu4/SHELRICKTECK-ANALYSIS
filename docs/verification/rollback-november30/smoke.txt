@@ -1,0 +1,10 @@
+
+=== PASS (397) ===
+=== FAIL (5) ===
+  x local-mode escape hatch is ONE CLICK: Open-local-app link in the bridge hint, hidden when already local -> undefined
+  x index cards: Deriv analysis-only and Exness orders restricted to broker-verified demo instruments; server daily levels stay analysis-only -> undefined
+  x Gold monitor: no-book disclaimer, pre-event alerts, signal changes only, and auto-share toggle honored -> undefined
+  x audit C3 client: Exness REAL/DEMO orders require a mode-matched preview and explicit per-order confirmation -> undefined
+  x 20g: sign-in preserves typed MT5 errors instead of masking them as bridge-down -> undefined
+
+RESULT: ISSUES FOUND

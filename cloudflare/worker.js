@@ -1,3 +1,4 @@
+import {projectBuildIdentity} from '../server/lib/buildidentitymodel.js';
 import { RELEASE_POLICY } from '../server/lib/releasepolicy.js';
 /*
  * AURUM Cloudflare Worker — read-only signal API adapter.
@@ -515,8 +516,11 @@ function createReadOnlyWorker({
     if (url.pathname === '/api/release-policy' && method === 'GET') return responseJson(RELEASE_POLICY);
 
     if (url.pathname === '/api/health' && method === 'GET') {
+      let release=projectBuildIdentity(null);
+      try{if(env.ASSETS?.fetch){const r=await env.ASSETS.fetch(new Request(new URL('/build.json',url)));if(r.ok)release=projectBuildIdentity(await r.json());}}catch{/* A missing manifest is UNKNOWN, not an inferred release. */}
       return responseJson({
         ok: true, release_policy: RELEASE_POLICY, runtime: 'cloudflare-readonly', build: 'read-only-signal-adapter-v1',
+        release,
         engines: { claude: false, chatgpt: false, perplexity: false },
         default_model: 'technical', live_feed: 'deriv-public-websocket',
         symbols: Object.keys(DERIV_CODE_MAP).filter((s) => DERIV_CODE_MAP[s]).length,

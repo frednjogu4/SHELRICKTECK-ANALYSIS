@@ -1,0 +1,14 @@
+FREDRICK_AURUM_LOCAL_UPDATE.zip: refreshed 5 members: AUDIT_REPORT.md, README.md, SUPPORTED_ARCHITECTURE.md, docs/MT5_MANUAL_EXECUTION_READINESS.md, docs/ROLLBACK_NOVEMBER_30.md
+FREDRICK_AURUM_DEMO_UPDATE.zip: refreshed 5 members: AUDIT_REPORT.md, README.md, SUPPORTED_ARCHITECTURE.md, docs/MT5_MANUAL_EXECUTION_READINESS.md, docs/ROLLBACK_NOVEMBER_30.md
+FREDRICK_AURUM_LOCAL_UPDATE.zip: in sync
+FREDRICK_AURUM_DEMO_UPDATE.zip: in sync
+
+> shelricktech-workspace@1.0.0 verify:local
+> node scripts/pc-page.mjs --check
+
+PC page verified: 9 files under bridge/ equal the built files in dist/
+Original private/runtime files: 4 checked; 0 changed; names and contents withheld.
+FREDRICK_AURUM_LOCAL_UPDATE.zip CRC/pass; synchronized code/policy/docs; no private stores, workspace downloads or generated V2 publication; SHA256=d49d081af0a216756a5ed25a858c6b9e1009e0ccb5d940df55dcc317dceb74c7
+FREDRICK_AURUM_DEMO_UPDATE.zip CRC/pass; synchronized code/policy/docs; no private stores, workspace downloads or generated V2 publication; SHA256=c3d969be48b585f7452df90232cf4a302c2ba9100dd1447dec86bfca6f65a42f
+Execution still disabled; no external order authority enabled.
+git diff --check: PASS; fixed branch unchanged.

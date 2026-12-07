@@ -1,3 +1,4 @@
+import {projectBuildIdentity} from '../lib/buildidentitymodel.js';
 import {existsSync,readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {config} from './config.js';
@@ -63,7 +64,8 @@ export class Runtime {
   this.halt();return this.execution.close(this.lastQuote);
  }
  status(){
-  return {build:JSON.parse(readFileSync(new URL('../../public/v2/build.json',import.meta.url),'utf8')).id,version:config.version,mode:'SIMULATION',realLocked:true,brokerDemoEnabled:false,now:this.clock(),
+  const release=projectBuildIdentity(JSON.parse(readFileSync(new URL('../../public/v2/build.json',import.meta.url),'utf8')));
+  return {release,build:release.id,version:config.version,mode:'SIMULATION',realLocked:true,brokerDemoEnabled:false,now:this.clock(),
    feed:{status:this.feed.status,source:'DERIV_PUBLIC_READ_ONLY',spread:'UNAVAILABLE',volume:'UNAVAILABLE',quotes:this.feed.quotes,candles:Object.fromEntries(Object.entries(this.feed.frames.XAUUSD||{}).map(([tf,rows])=>[tf,rows.slice(-80)]))},
    halted:this.execution.stopped(),reconciliationRequired:this.execution.reconciliation,analysisPaused:this.analysisPaused,session:this.execution.session,
    account:{...this.execution.account(),synthetic:true},position:this.execution.position,signals:this.signals,

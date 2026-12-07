@@ -1146,18 +1146,32 @@ def _mt5_order_plan(msg):
     }, None
 
 
+def _manual_preview_binding(environment):
+    """Server-owned preview scope; never accept an account binding from the client."""
+    if (environment not in ("demo", "real") or type(_LOCKED_LOGIN) is not int
+            or _LOCKED_LOGIN <= 0 or not _LOCKED_SERVER
+            or type(_STOP_GENERATION) is not int or _STOP_GENERATION < 0):
+        return None
+    return {"account": _journal_account_key(), "environment": environment,
+            "stop_generation": _STOP_GENERATION}
+
+
 def handle_order_preview(msg):
     """Create a 30-second, no-send preview for one explicitly selected account mode."""
+    binding = _manual_preview_binding(msg.get("environment"))
     plan, problem = _mt5_order_plan(msg)
     if problem:
         return {**err(problem)}
+    if binding is None or binding != _manual_preview_binding(plan["environment"]):
+        return {**err("Account identity or STOP generation changed during preview; no order sent."),
+                "code": "PREVIEW_BINDING_CHANGED"}
     preview_id = secrets.token_urlsafe(18)
     now = time.time()
     with _MT5_PREVIEW_LOCK:
         for key in list(_MT5_PREVIEWS):
             if now - _MT5_PREVIEWS[key]["created"] > 30:
                 _MT5_PREVIEWS.pop(key, None)
-        _MT5_PREVIEWS[preview_id] = {"created": now, "plan": plan, "signal_context": msg.get("signal_context")}
+        _MT5_PREVIEWS[preview_id] = {"created": now, "plan": plan, "signal_context": msg.get("signal_context"), "account_binding": binding}
     return {"type": "order_preview", "preview_id": preview_id,
             **{key: plan[key] for key in ("symbol", "side", "requested_usd", "lots", "exposure", "price", "sl", "tp", "risk_amount", "risk_pct", "reward_amount", "rr", "margin", "currency", "equity", "environment", "demo", "demo_daily_loss_override")},
             "max_open_positions": MT5_MAX_OPEN_POSITIONS,
@@ -1347,6 +1361,10 @@ def handle_order(msg):
                 preview = _MT5_PREVIEWS.pop(preview_id, None)
             if not preview or time.time() - preview["created"] > 30:
                 return {**err("Order preview expired; review a fresh quote and confirm again. No order was sent.")}
+            if (preview.get("account_binding") is None
+                    or preview["account_binding"] != _manual_preview_binding(environment)):
+                return {**err("Preview account identity, mode or STOP generation changed; request a new preview. No order sent."),
+                        "code": "PREVIEW_BINDING_CHANGED"}
             if msg.get("signal_context") != preview["signal_context"]:
                 return {**err("Signal context changed since preview; review again. No order sent.")}
             request_msg = {key: msg.get(key) for key in ("symbol", "side", "volume", "sl", "tp", "environment", "lots", "strict_min_volume", "demo_daily_loss_override", "signal_context", "intent_id")}
@@ -1419,6 +1437,10 @@ def handle_order(msg):
                 return {**err("EMERGENCY_STOP: no broker request sent."), "code": "EMERGENCY_STOP"}
             if str(msg.get("intent_id") or "").startswith(("snp_", "snc_")) and not _DEMO_SNIPER.context_allowed(msg, close=str(msg.get("intent_id")).startswith("snc_")):
                 return {**err("Backend DEMO authorization or news expired before send."), "code": "NEWS_OR_AUTHORIZATION_EXPIRED"}
+            if (not is_direct and (preview.get("account_binding") is None
+                    or preview["account_binding"] != _manual_preview_binding(environment))):
+                return {**err("Preview account identity, mode or STOP generation changed before send; no order sent."),
+                        "code": "PREVIEW_BINDING_CHANGED"}
             result = mt5.order_send(request)
         except Exception:
             log.exception("MT5 order send returned an ambiguous exception")
@@ -2278,6 +2300,14 @@ def _release_guard(command, fn):
                         "status":"UNAVAILABLE", "code":RELEASE_POLICY["code"],
                         "request_id":secrets.token_hex(16), "detail":RELEASE_POLICY["reason"]}
             return {"type":"error", "code":RELEASE_POLICY["code"], "message":RELEASE_POLICY["reason"]}
+        if command == "order" and (not isinstance(msg, dict)
+                or msg.get("confirmed") is not True
+                or not isinstance(msg.get("preview_id"), str)
+                or not re.fullmatch(r"[A-Za-z0-9_-]{16,80}", msg.get("preview_id", ""))
+                or msg.get("direct", False) is not False
+                or msg.get("demo_daily_loss_override", False) is not False):
+            return {"type": "error", "code": "MANUAL_PREVIEW_REQUIRED",
+                    "message": "A fresh account-bound preview and explicit per-order confirmation are mandatory. One-click and daily-loss overrides are unavailable. No order sent."}
         return fn(msg)
     return guarded
 

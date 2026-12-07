@@ -1,0 +1,370 @@
+TAP version 13
+# Subtest: Cloudflare PR preview uses the built dist assets and explicitly selects the Worker config
+ok 1 - Cloudflare PR preview uses the built dist assets and explicitly selects the Worker config
+  ---
+  duration_ms: 1.217368
+  type: 'test'
+  ...
+# Subtest: EMA 20/50/200, ADX 14 with +DI and -DI, ATR 14 and its rank equal an independent calculation
+ok 2 - EMA 20/50/200, ADX 14 with +DI and -DI, ATR 14 and its rank equal an independent calculation
+  ---
+  duration_ms: 12.08494
+  type: 'test'
+  ...
+# Subtest: the swings and the structure read from them equal the independent calculation
+ok 3 - the swings and the structure read from them equal the independent calculation
+  ---
+  duration_ms: 5.442061
+  type: 'test'
+  ...
+# Subtest: the series are the chart definitions: EMA as in indicators.js, ADX as in indicators.ext.js, ATR with Wilder smoothing
+ok 4 - the series are the chart definitions: EMA as in indicators.js, ADX as in indicators.ext.js, ATR with Wilder smoothing
+  ---
+  duration_ms: 4.276864
+  type: 'test'
+  ...
+# Subtest: the newest candle is never used: whatever it holds, the state is the same
+ok 5 - the newest candle is never used: whatever it holds, the state is the same
+  ---
+  duration_ms: 23.887615
+  type: 'test'
+  ...
+# Subtest: the live option includes the updated forming candle, timestamps it at the latest tick and marks it provisional
+ok 6 - the live option includes the updated forming candle, timestamps it at the latest tick and marks it provisional
+  ---
+  duration_ms: 3.26232
+  type: 'test'
+  ...
+# Subtest: one more finished candle moves the state on by one candle and no further
+ok 7 - one more finished candle moves the state on by one candle and no further
+  ---
+  duration_ms: 0.954668
+  type: 'test'
+  ...
+# Subtest: a swing that has been found never moves: every longer history starts with the swings of the shorter one
+ok 8 - a swing that has been found never moves: every longer history starts with the swings of the shorter one
+  ---
+  duration_ms: 31.43005
+  type: 'test'
+  ...
+# Subtest: a swing high stands above the five candles before it and is not passed by the five after it
+ok 9 - a swing high stands above the five candles before it and is not passed by the five after it
+  ---
+  duration_ms: 0.519686
+  type: 'test'
+  ...
+# Subtest: swings in turn: of two highs with no low between them the higher stays, of two such lows the lower
+ok 10 - swings in turn: of two highs with no low between them the higher stays, of two such lows the lower
+  ---
+  duration_ms: 1.35463
+  type: 'test'
+  ...
+# Subtest: trend: range below ADX 20, a trend from ADX 25 with the averages in order, unclear in between and otherwise
+ok 11 - trend: range below ADX 20, a trend from ADX 25 with the averages in order, unclear in between and otherwise
+  ---
+  duration_ms: 0.500002
+  type: 'test'
+  ...
+# Subtest: trend: the state says for how many candles it has held, and when the count may be short
+ok 12 - trend: the state says for how many candles it has held, and when the count may be short
+  ---
+  duration_ms: 2.563641
+  type: 'test'
+  ...
+# Subtest: structure: the last two swing highs and the last two swing lows, in six states
+ok 13 - structure: the last two swing highs and the last two swing lows, in six states
+  ---
+  duration_ms: 0.363046
+  type: 'test'
+  ...
+# Subtest: structure: a market whose swings spread is widening, one whose swings shrink is narrowing
+ok 14 - structure: a market whose swings spread is widening, one whose swings shrink is narrowing
+  ---
+  duration_ms: 5.25711
+  type: 'test'
+  ...
+# Subtest: volatility: the ATR of the last candle against the 200 candles before it
+ok 15 - volatility: the ATR of the last candle against the 200 candles before it
+  ---
+  duration_ms: 1.25566
+  type: 'test'
+  ...
+# Subtest: volatility: wider candles at the end of a history are extreme, narrower ones quiet
+ok 16 - volatility: wider candles at the end of a history are extreme, narrower ones quiet
+  ---
+  duration_ms: 2.600632
+  type: 'test'
+  ...
+# Subtest: too few finished candles give no state, with the count and the number needed
+ok 17 - too few finished candles give no state, with the count and the number needed
+  ---
+  duration_ms: 0.467967
+  type: 'test'
+  ...
+# Subtest: no candles, unusable rows and candles out of order give no state
+ok 18 - no candles, unusable rows and candles out of order give no state
+  ---
+  duration_ms: 1.263805
+  type: 'test'
+  ...
+# Subtest: rows that are not candles are dropped and counted; what is left decides
+ok 19 - rows that are not candles are dropped and counted; what is left decides
+  ---
+  duration_ms: 13.203972
+  type: 'test'
+  ...
+# Subtest: the four timeframes together: agreement is said, disagreement is named and not resolved
+ok 20 - the four timeframes together: agreement is said, disagreement is named and not resolved
+  ---
+  duration_ms: 0.93639
+  type: 'test'
+  ...
+# Subtest: directional bias requires all four readings, gives a transparent equal-weight vote and never calls it probability
+ok 21 - directional bias requires all four readings, gives a transparent equal-weight vote and never calls it probability
+  ---
+  duration_ms: 0.419292
+  type: 'test'
+  ...
+# Subtest: one timeframe without a state: nothing is said about the whole
+ok 22 - one timeframe without a state: nothing is said about the whole
+  ---
+  duration_ms: 0.155945
+  type: 'test'
+  ...
+# Subtest: is the feed current? the newest candle of the shortest timeframe read started less than two candle widths ago
+ok 23 - is the feed current? the newest candle of the shortest timeframe read started less than two candle widths ago
+  ---
+  duration_ms: 0.371466
+  type: 'test'
+  ...
+# Subtest: the sketch holds the last 120 candles, their two averages and the swings with their marks
+ok 24 - the sketch holds the last 120 candles, their two averages and the swings with their marks
+  ---
+  duration_ms: 4.119339
+  type: 'test'
+  ...
+# Subtest: the sketch reaches back to older swings when the structure was read from them, up to 240 candles
+ok 25 - the sketch reaches back to older swings when the structure was read from them, up to 240 candles
+  ---
+  duration_ms: 3.556782
+  type: 'test'
+  ...
+# Subtest: a moment on the Nairobi clock: the time alone today, with the date on any other day
+ok 26 - a moment on the Nairobi clock: the time alone today, with the date on any other day
+  ---
+  duration_ms: 0.448327
+  type: 'test'
+  ...
+# Subtest: the words of every state exist, and none of them is an instruction
+ok 27 - the words of every state exist, and none of them is an instruction
+  ---
+  duration_ms: 0.31741
+  type: 'test'
+  ...
+# Subtest: the page explains each line with the numbers the code uses
+ok 28 - the page explains each line with the numbers the code uses
+  ---
+  duration_ms: 1.372983
+  type: 'test'
+  ...
+# Subtest: the README gives the same thresholds as the code and the page
+ok 29 - the README gives the same thresholds as the code and the page
+  ---
+  duration_ms: 0.349794
+  type: 'test'
+  ...
+# Subtest: what the replay measured: the module, the sentence on the page and the README table carry the same figures, and none of them promises anything
+ok 30 - what the replay measured: the module, the sentence on the page and the README table carry the same figures, and none of them promises anything
+  ---
+  duration_ms: 1.595789
+  type: 'test'
+  ...
+# Subtest: nothing that makes a signal, an alert or an order reads the market state
+ok 31 - nothing that makes a signal, an alert or an order reads the market state
+  ---
+  duration_ms: 29.735921
+  type: 'test'
+  ...
+# Subtest: break-even: a win pays 1.5 times what a loss costs, so 40 in 100 are needed before the spread
+ok 32 - break-even: a win pays 1.5 times what a loss costs, so 40 in 100 are needed before the spread
+  ---
+  duration_ms: 1.928583
+  type: 'test'
+  ...
+# Subtest: ten markets were replayed; each has a figure for both timings
+ok 33 - ten markets were replayed; each has a figure for both timings
+  ---
+  duration_ms: 1.002939
+  type: 'test'
+  ...
+# Subtest: what is measured: a BUY or SELL of the 1m/5m/1h rule with its stop and target; nothing else
+ok 34 - what is measured: a BUY or SELL of the 1m/5m/1h rule with its stop and target; nothing else
+  ---
+  duration_ms: 0.417381
+  type: 'test'
+  ...
+# Subtest: the figure is the one of the reading's own market and of the timing that made it
+ok 35 - the figure is the one of the reading's own market and of the timing that made it
+  ---
+  duration_ms: 0.334124
+  type: 'test'
+  ...
+# Subtest: the sentence under a score
+ok 36 - the sentence under a score
+  ---
+  duration_ms: 13.66953
+  type: 'test'
+  ...
+# Subtest: the short form for a table cell
+ok 37 - the short form for a table cell
+  ---
+  duration_ms: 0.198795
+  type: 'test'
+  ...
+# Subtest: the line that ends an alert or a shared message
+ok 38 - the line that ends an alert or a shared message
+  ---
+  duration_ms: 0.180199
+  type: 'test'
+  ...
+# Subtest: no sentence promises anything: each says "measured" or "not measured", and none speaks of chance or profit
+ok 39 - no sentence promises anything: each says "measured" or "not measured", and none speaks of chance or profit
+  ---
+  duration_ms: 0.851137
+  type: 'test'
+  ...
+# Subtest: the README table and the page carry the same figures as the module
+ok 40 - the README table and the page carry the same figures as the module
+  ---
+  duration_ms: 1.969098
+  type: 'test'
+  ...
+# Subtest: the currencies a market is priced in
+ok 41 - the currencies a market is priced in
+  ---
+  duration_ms: 1.729814
+  type: 'test'
+  ...
+# Subtest: every listed market priced in a currency, and none for a currency this application does not follow
+ok 42 - every listed market priced in a currency, and none for a currency this application does not follow
+  ---
+  duration_ms: 0.446602
+  type: 'test'
+  ...
+# Subtest: a calendar entry concerns the markets priced in its currency
+ok 43 - a calendar entry concerns the markets priced in its currency
+  ---
+  duration_ms: 0.219599
+  type: 'test'
+  ...
+# Subtest: a company headline concerns the indices the company is a large part of, and says why
+ok 44 - a company headline concerns the indices the company is a large part of, and says why
+  ---
+  duration_ms: 3.758462
+  type: 'test'
+  ...
+# Subtest: a pair written out is that one market; a currency or its central bank is every market priced in it
+ok 45 - a pair written out is that one market; a currency or its central bank is every market priced in it
+  ---
+  duration_ms: 0.529748
+  type: 'test'
+  ...
+# Subtest: "dollar" alone is the US dollar, but not inside the name of another dollar
+ok 46 - "dollar" alone is the US dollar, but not inside the name of another dollar
+  ---
+  duration_ms: 0.374023
+  type: 'test'
+  ...
+# Subtest: metals, coins and index names; escaped titles are read as written
+ok 47 - metals, coins and index names; escaped titles are read as written
+  ---
+  duration_ms: 0.415611
+  type: 'test'
+  ...
+# Subtest: a headline that names nothing this application follows gets no market, and oil is said to be missing
+ok 48 - a headline that names nothing this application follows gets no market, and oil is said to be missing
+  ---
+  duration_ms: 0.286127
+  type: 'test'
+  ...
+# Subtest: the markets a headline points at by name are told apart from those that only share a currency
+ok 49 - the markets a headline points at by name are told apart from those that only share a currency
+  ---
+  duration_ms: 0.536942
+  type: 'test'
+  ...
+# Subtest: no result carries a direction: only names, markets and reasons
+ok 50 - no result carries a direction: only names, markets and reasons
+  ---
+  duration_ms: 1.205301
+  type: 'test'
+  ...
+# Subtest: the moment of a calendar entry: its own, or its day and UTC clock; none for an all-day entry
+ok 51 - the moment of a calendar entry: its own, or its day and UTC clock; none for an all-day entry
+  ---
+  duration_ms: 0.427806
+  type: 'test'
+  ...
+# Subtest: Nairobi time is UTC+3 all year
+ok 52 - Nairobi time is UTC+3 all year
+  ---
+  duration_ms: 0.449085
+  type: 'test'
+  ...
+# Subtest: the stand-aside period is half an hour either side of the release
+ok 53 - the stand-aside period is half an hour either side of the release
+  ---
+  duration_ms: 0.245001
+  type: 'test'
+  ...
+# Subtest: what concerns a market: only high-impact releases of its own currencies, with periods that touch joined
+ok 54 - what concerns a market: only high-impact releases of its own currencies, with periods that touch joined
+  ---
+  duration_ms: 0.917897
+  type: 'test'
+  ...
+# Subtest: the same per currency, and how far ahead a period is announced
+ok 55 - the same per currency, and how far ahead a period is announced
+  ---
+  duration_ms: 0.163026
+  type: 'test'
+  ...
+# Subtest: what each timeframe shows, from the votes of a reading
+ok 56 - what each timeframe shows, from the votes of a reading
+  ---
+  duration_ms: 0.807628
+  type: 'test'
+  ...
+# Subtest: the measured figures are the ones the README reports, and the sentence states them with their comparison
+ok 57 - the measured figures are the ones the README reports, and the sentence states them with their comparison
+  ---
+  duration_ms: 1.455798
+  type: 'test'
+  ...
+# Subtest: README begins with the exact canonical architecture contract
+ok 58 - README begins with the exact canonical architecture contract
+  ---
+  duration_ms: 1.988582
+  type: 'test'
+  ...
+# Subtest: current quick start does not recommend broker execution or credential setup
+ok 59 - current quick start does not recommend broker execution or credential setup
+  ---
+  duration_ms: 0.62517
+  type: 'test'
+  ...
+# Subtest: legacy architecture claims remain archived, not current instructions
+ok 60 - legacy architecture claims remain archived, not current instructions
+  ---
+  duration_ms: 0.991868
+  type: 'test'
+  ...
+1..60
+# tests 60
+# suites 0
+# pass 60
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 535.718615

@@ -1,0 +1,64 @@
+TAP version 13
+# Subtest: broker timeout/blocked/closed/refused words never replace a returned rejection with bridge-down advice
+ok 1 - broker timeout/blocked/closed/refused words never replace a returned rejection with bridge-down advice
+  ---
+  duration_ms: 1.200492
+  type: 'test'
+  ...
+# Subtest: typed transport failure recognizes the page is already local, without attributing it to HTTPS
+ok 2 - typed transport failure recognizes the page is already local, without attributing it to HTTPS
+  ---
+  duration_ms: 0.274925
+  type: 'test'
+  ...
+# Subtest: mode, identity, authentication, busy, token, protocol and uncertain-login errors have distinct guidance
+ok 3 - mode, identity, authentication, busy, token, protocol and uncertain-login errors have distinct guidance
+  ---
+  duration_ms: 0.311338
+  type: 'test'
+  ...
+# Subtest: generic or unknown exceptions do not establish transport failure or suggest automatic retry
+ok 4 - generic or unknown exceptions do not establish transport failure or suggest automatic retry
+  ---
+  duration_ms: 0.179035
+  type: 'test'
+  ...
+# Subtest: the actual sign-in renderer displays exact rejection as text, not HTML; local-mode link is hidden on PC
+ok 5 - the actual sign-in renderer displays exact rejection as text, not HTML; local-mode link is hidden on PC
+  ---
+  duration_ms: 57.583817
+  type: 'test'
+  ...
+# Subtest: sign-in health button probes only transport even when credential fields are populated
+ok 6 - sign-in health button probes only transport even when credential fields are populated
+  ---
+  duration_ms: 13.713867
+  type: 'test'
+  ...
+# Subtest: rollback is pinned to the owner-selected November 30 commit and restores its application sources with declared safety adaptations only
+ok 7 - rollback is pinned to the owner-selected November 30 commit and restores its application sources with declared safety adaptations only
+  ---
+  duration_ms: 26.697253
+  type: 'test'
+  ...
+# Subtest: rollback retains backend, broker transport and release-denial protections byte for byte
+ok 8 - rollback retains backend, broker transport and release-denial protections byte for byte
+  ---
+  duration_ms: 3.054267
+  type: 'test'
+  ...
+# Subtest: historical dashboard keeps execution controls unavailable and exposes an honest rollback/read-only notice
+ok 9 - historical dashboard keeps execution controls unavailable and exposes an honest rollback/read-only notice
+  ---
+  duration_ms: 631.019035
+  type: 'test'
+  ...
+1..9
+# tests 9
+# suites 0
+# pass 9
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1458.461571

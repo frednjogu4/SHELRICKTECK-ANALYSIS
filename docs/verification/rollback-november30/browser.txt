@@ -1,0 +1,7 @@
+{
+  "cases": 2,
+  "navigationChecks": 42,
+  "pageErrors": [],
+  "build": "bd77600c3165a",
+  "externalRequestsBlocked": 8
+}

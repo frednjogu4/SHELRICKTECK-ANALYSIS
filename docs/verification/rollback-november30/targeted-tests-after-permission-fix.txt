@@ -1,0 +1,805 @@
+TAP version 13
+# {"ts":"2026-12-07T13:54:52.707Z","level":"info","scope":"deriv.conn","state":"connecting","endpoint":"deriv-classic","attempt":0}
+# {"ts":"2026-12-07T13:54:52.708Z","level":"info","scope":"deriv.conn","event":"open","attempt":0,"endpoint":"deriv-classic"}
+# {"ts":"2026-12-07T13:54:52.709Z","level":"info","scope":"deriv.conn","state":"error","authError":"Deriv authorization failed"}
+# {"ts":"2026-12-07T13:54:52.709Z","level":"warn","scope":"deriv.conn","event":"reconnect","attempt":1,"delayMs":30591,"reason":"authorize_failed"}
+# {"ts":"2026-12-07T13:54:52.709Z","level":"info","scope":"deriv.conn","state":"reconnecting","delayMs":30591,"reason":"authorize_failed"}
+# {"ts":"2026-12-07T13:54:52.714Z","level":"info","scope":"deriv.conn","state":"connecting","endpoint":"deriv-classic","attempt":0}
+# {"ts":"2026-12-07T13:54:52.715Z","level":"info","scope":"deriv.conn","event":"open","attempt":0,"endpoint":"deriv-classic"}
+# {"ts":"2026-12-07T13:54:52.715Z","level":"info","scope":"deriv.conn","state":"error","authError":"Deriv authorization failed"}
+# {"ts":"2026-12-07T13:54:52.715Z","level":"warn","scope":"deriv.conn","event":"reconnect","attempt":1,"delayMs":30512,"reason":"authorize_failed"}
+# {"ts":"2026-12-07T13:54:52.715Z","level":"info","scope":"deriv.conn","state":"reconnecting","delayMs":30512,"reason":"authorize_failed"}
+# Subtest: rejected authorization never publishes authorized, even transiently
+ok 1 - rejected authorization never publishes authorized, even transiently
+  ---
+  duration_ms: 8.123958
+  type: 'test'
+  ...
+# {"ts":"2026-12-07T13:54:52.716Z","level":"info","scope":"deriv.conn","state":"connecting","endpoint":"deriv-classic","attempt":0}
+# {"ts":"2026-12-07T13:54:52.716Z","level":"info","scope":"deriv.conn","event":"open","attempt":0,"endpoint":"deriv-classic"}
+# {"ts":"2026-12-07T13:54:52.716Z","level":"info","scope":"deriv.conn","state":"error","authError":"Deriv authorization failed"}
+# {"ts":"2026-12-07T13:54:52.716Z","level":"warn","scope":"deriv.conn","event":"reconnect","attempt":1,"delayMs":30192,"reason":"authorize_failed"}
+# {"ts":"2026-12-07T13:54:52.716Z","level":"info","scope":"deriv.conn","state":"reconnecting","delayMs":30192,"reason":"authorize_failed"}
+# Subtest: authorization fails closed: missing payload
+ok 2 - authorization fails closed: missing payload
+  ---
+  duration_ms: 1.551861
+  type: 'test'
+  ...
+# {"ts":"2026-12-07T13:54:52.717Z","level":"info","scope":"deriv.conn","state":"connecting","endpoint":"deriv-classic","attempt":0}
+# {"ts":"2026-12-07T13:54:52.717Z","level":"info","scope":"deriv.conn","event":"open","attempt":0,"endpoint":"deriv-classic"}
+# {"ts":"2026-12-07T13:54:52.718Z","level":"info","scope":"deriv.conn","state":"error","authError":"Deriv authorization failed"}
+# {"ts":"2026-12-07T13:54:52.718Z","level":"warn","scope":"deriv.conn","event":"reconnect","attempt":1,"delayMs":30618,"reason":"authorize_failed"}
+# {"ts":"2026-12-07T13:54:52.718Z","level":"info","scope":"deriv.conn","state":"reconnecting","delayMs":30618,"reason":"authorize_failed"}
+# Subtest: authorization fails closed: wrong response kind
+ok 3 - authorization fails closed: wrong response kind
+  ---
+  duration_ms: 1.33047
+  type: 'test'
+  ...
+# {"ts":"2026-12-07T13:54:52.719Z","level":"info","scope":"deriv.conn","state":"connecting","endpoint":"deriv-classic","attempt":0}
+# {"ts":"2026-12-07T13:54:52.719Z","level":"info","scope":"deriv.conn","event":"open","attempt":0,"endpoint":"deriv-classic"}
+# {"ts":"2026-12-07T13:54:52.719Z","level":"info","scope":"deriv.conn","state":"error","authError":"Deriv authorization failed"}
+# {"ts":"2026-12-07T13:54:52.719Z","level":"warn","scope":"deriv.conn","event":"reconnect","attempt":1,"delayMs":31442,"reason":"authorize_failed"}
+# {"ts":"2026-12-07T13:54:52.719Z","level":"info","scope":"deriv.conn","state":"reconnecting","delayMs":31442,"reason":"authorize_failed"}
+# Subtest: authorization fails closed: empty identity
+ok 4 - authorization fails closed: empty identity
+  ---
+  duration_ms: 1.274082
+  type: 'test'
+  ...
+# {"ts":"2026-12-07T13:54:52.722Z","level":"info","scope":"deriv.conn","state":"connecting","endpoint":"deriv-classic","attempt":0}
+# {"ts":"2026-12-07T13:54:52.722Z","level":"info","scope":"deriv.conn","event":"open","attempt":0,"endpoint":"deriv-classic"}
+# {"ts":"2026-12-07T13:54:52.722Z","level":"info","scope":"deriv.conn","state":"authorized","accountPresent":true}
+# Subtest: authorization fails closed: wrong mode
+ok 5 - authorization fails closed: wrong mode
+  ---
+  duration_ms: 2.678868
+  type: 'test'
+  ...
+# {"ts":"2026-12-07T13:54:52.723Z","level":"info","scope":"deriv.conn","state":"connecting","endpoint":"deriv-classic","attempt":0}
+# {"ts":"2026-12-07T13:54:52.723Z","level":"info","scope":"deriv.conn","event":"open","attempt":0,"endpoint":"deriv-classic"}
+# {"ts":"2026-12-07T13:54:52.724Z","level":"info","scope":"deriv.conn","state":"authorized","accountPresent":true}
+# Subtest: wrong pending kind cannot elevate an unsolicited authorize reply
+ok 6 - wrong pending kind cannot elevate an unsolicited authorize reply
+  ---
+  duration_ms: 1.741349
+  type: 'test'
+  ...
+# {"ts":"2026-12-07T13:54:52.725Z","level":"info","scope":"deriv.conn","state":"connecting","endpoint":"deriv-classic","attempt":0}
+# {"ts":"2026-12-07T13:54:52.725Z","level":"info","scope":"deriv.conn","event":"open","attempt":0,"endpoint":"deriv-classic"}
+# {"ts":"2026-12-07T13:54:52.725Z","level":"info","scope":"deriv.conn","state":"authorized","accountPresent":true}
+# Subtest: account reads and raw authorization are blocked until internal authorization succeeds
+ok 7 - account reads and raw authorization are blocked until internal authorization succeeds
+  ---
+  duration_ms: 1.200373
+  type: 'test'
+  ...
+# {"ts":"2026-12-07T13:54:52.726Z","level":"info","scope":"deriv.conn","state":"connecting","endpoint":"deriv-classic","attempt":0}
+# {"ts":"2026-12-07T13:54:52.726Z","level":"info","scope":"deriv.conn","event":"open","attempt":0,"endpoint":"deriv-classic"}
+# {"ts":"2026-12-07T13:54:52.726Z","level":"info","scope":"deriv.conn","state":"authorized","accountPresent":true}
+# Subtest: subscription replay waits for authenticated reconnect
+ok 8 - subscription replay waits for authenticated reconnect
+  ---
+  duration_ms: 1.109151
+  type: 'test'
+  ...
+# {"ts":"2026-12-07T13:54:52.727Z","level":"warn","scope":"deriv.conn","event":"reconnect","attempt":1,"delayMs":31301,"reason":"socket_closed"}
+# {"ts":"2026-12-07T13:54:52.727Z","level":"info","scope":"deriv.conn","state":"reconnecting","delayMs":31301,"reason":"socket_closed"}
+# {"ts":"2026-12-07T13:54:52.728Z","level":"info","scope":"deriv.conn","state":"connecting","endpoint":"deriv-classic","attempt":0}
+# {"ts":"2026-12-07T13:54:52.728Z","level":"info","scope":"deriv.conn","event":"open","attempt":0,"endpoint":"deriv-classic"}
+# Subtest: disconnect rejects outstanding requests immediately; stale frame cannot reauthorize
+ok 9 - disconnect rejects outstanding requests immediately; stale frame cannot reauthorize
+  ---
+  duration_ms: 1.817515
+  type: 'test'
+  ...
+# {"ts":"2026-12-07T13:54:52.729Z","level":"info","scope":"deriv.conn","state":"connecting","endpoint":"deriv-classic","attempt":0}
+# {"ts":"2026-12-07T13:54:52.729Z","level":"info","scope":"deriv.conn","event":"open","attempt":0,"endpoint":"deriv-classic"}
+# {"ts":"2026-12-07T13:54:52.729Z","level":"info","scope":"deriv.conn","state":"authorized","accountPresent":true}
+# Subtest: stop while authorization is pending remains stopped after promise rejection
+ok 10 - stop while authorization is pending remains stopped after promise rejection
+  ---
+  duration_ms: 1.063384
+  type: 'test'
+  ...
+# {"ts":"2026-12-07T13:54:52.730Z","level":"info","scope":"deriv.conn","state":"connecting","endpoint":"deriv-classic","attempt":0}
+# {"ts":"2026-12-07T13:54:52.730Z","level":"info","scope":"deriv.conn","event":"open","attempt":0,"endpoint":"deriv-classic"}
+# {"ts":"2026-12-07T13:54:52.730Z","level":"info","scope":"deriv.conn","state":"authorized","accountPresent":true}
+# Subtest: synthetic account auth response and secret echo are never relayed
+ok 11 - synthetic account auth response and secret echo are never relayed
+  ---
+  duration_ms: 0.995641
+  type: 'test'
+  ...
+# {"ts":"2026-12-07T13:54:52.731Z","level":"info","scope":"deriv.conn","state":"connecting","endpoint":"deriv-classic","attempt":0}
+# {"ts":"2026-12-07T13:54:52.731Z","level":"info","scope":"deriv.conn","event":"open","attempt":0,"endpoint":"deriv-classic"}
+# {"ts":"2026-12-07T13:54:52.731Z","level":"warn","scope":"deriv.conn","event":"reconnect","attempt":1,"delayMs":31057,"reason":"socket_error"}
+# {"ts":"2026-12-07T13:54:52.731Z","level":"info","scope":"deriv.conn","state":"reconnecting","delayMs":31057,"reason":"socket_error"}
+# {"ts":"2026-12-07T13:54:52.731Z","level":"error","scope":"deriv.conn","event":"socket_error"}
+# Subtest: transport never sends mutations even with DEMO and legacy trading flag
+ok 12 - transport never sends mutations even with DEMO and legacy trading flag
+  ---
+  duration_ms: 1.11853
+  type: 'test'
+  ...
+# Subtest: public fallback never receives the server token on classic socket failure
+ok 13 - public fallback never receives the server token on classic socket failure
+  ---
+  duration_ms: 0.764064
+  type: 'test'
+  ...
+# {"ts":"2026-12-07T13:54:52.734Z","level":"info","scope":"deriv.conn","state":"connecting","endpoint":"deriv-classic","attempt":0}
+# {"ts":"2026-12-07T13:54:52.734Z","level":"info","scope":"deriv.conn","event":"open","attempt":0,"endpoint":"deriv-classic"}
+# {"ts":"2026-12-07T13:54:52.734Z","level":"info","scope":"deriv.conn","state":"authorized","accountPresent":true}
+# Subtest: custom endpoint credentials and socket errors do not leak through health or logs
+ok 14 - custom endpoint credentials and socket errors do not leak through health or logs
+  ---
+  duration_ms: 2.197877
+  type: 'test'
+  ...
+# Subtest: provider error details and codes do not escape through message subscribers
+ok 15 - provider error details and codes do not escape through message subscribers
+  ---
+  duration_ms: 0.992291
+  type: 'test'
+  ...
+# {"ts":"2026-12-07T13:54:52.912Z","level":"info","scope":"deriv.ws","event":"client_open","clients":1}
+# Subtest: relay returns an explicit denial when open transport refuses unauthenticated read
+ok 16 - relay returns an explicit denial when open transport refuses unauthenticated read
+  ---
+  duration_ms: 22.376345
+  type: 'test'
+  ...
+# {"ts":"2026-12-07T13:54:52.920Z","level":"info","scope":"deriv.ws","event":"client_close","forgotten":0}
+# {"ts":"2026-12-07T13:54:52.921Z","level":"info","scope":"deriv.ws","event":"client_open","clients":1}
+# Subtest: numeric request IDs correlate authenticated read-only response
+ok 17 - numeric request IDs correlate authenticated read-only response
+  ---
+  duration_ms: 5.200783
+  type: 'test'
+  ...
+# {"ts":"2026-12-07T13:54:52.924Z","level":"info","scope":"deriv.ws","event":"client_close","forgotten":0}
+# {"ts":"2026-12-07T13:54:52.925Z","level":"info","scope":"deriv.ws","event":"client_open","clients":1}
+# Subtest: relay refuses mixed read and mutation without invoking the transport
+ok 18 - relay refuses mixed read and mutation without invoking the transport
+  ---
+  duration_ms: 3.437992
+  type: 'test'
+  ...
+# {"ts":"2026-12-07T13:54:52.927Z","level":"info","scope":"deriv.ws","event":"client_close","forgotten":0}
+# {"ts":"2026-12-07T13:54:53.131Z","level":"warn","scope":"local.security","event":"local_auth_required"}
+# {"ts":"2026-12-07T13:54:53.142Z","level":"warn","scope":"local.security","event":"local_auth_required"}
+# {"ts":"2026-12-07T13:54:53.144Z","level":"warn","scope":"local.security","event":"local_auth_required"}
+# {"ts":"2026-12-07T13:54:53.146Z","level":"warn","scope":"local.security","event":"local_auth_required"}
+# {"ts":"2026-12-07T13:54:53.151Z","level":"warn","scope":"local.security","event":"local_auth_required"}
+# Subtest: all sensitive route families reject missing/wrong token before work
+ok 19 - all sensitive route families reject missing/wrong token before work
+  ---
+  duration_ms: 57.045192
+  type: 'test'
+  ...
+# Subtest: authorized local use and public health work without wildcard CORS
+ok 20 - authorized local use and public health work without wildcard CORS
+  ---
+  duration_ms: 5.504918
+  type: 'test'
+  ...
+# Subtest: malicious/opaque/same-site origins fail even with correct credentials; preflights grant nothing
+ok 21 - malicious/opaque/same-site origins fail even with correct credentials; preflights grant nothing
+  ---
+  duration_ms: 32.768845
+  type: 'test'
+  ...
+# Subtest: exact allowlisted origins get origin-specific CORS but not authentication bypass
+ok 22 - exact allowlisted origins get origin-specific CORS but not authentication bypass
+  ---
+  duration_ms: 3.123554
+  type: 'test'
+  ...
+# Subtest: bootstrap requires loopback Host and browser same-origin metadata
+ok 23 - bootstrap requires loopback Host and browser same-origin metadata
+  ---
+  duration_ms: 11.198268
+  type: 'test'
+  ...
+# Subtest: client identity and forwarded IP headers do not select a different operator
+ok 24 - client identity and forwarded IP headers do not select a different operator
+  ---
+  duration_ms: 4.401051
+  type: 'test'
+  ...
+# Subtest: WebSocket relay requires authentication and trusted Origin before upgrade
+ok 25 - WebSocket relay requires authentication and trusted Origin before upgrade
+  ---
+  duration_ms: 4.961549
+  type: 'test'
+  ...
+# Subtest: structured log redaction covers header-shaped secrets and nested values
+ok 26 - structured log redaction covers header-shaped secrets and nested values
+  ---
+  duration_ms: 0.422288
+  type: 'test'
+  ...
+# Subtest: production default rejects every HTTP mutation including case/trailing-slash aliases before broker I/O
+ok 27 - production default rejects every HTTP mutation including case/trailing-slash aliases before broker I/O
+  ---
+  duration_ms: 74.56589
+  type: 'test'
+  ...
+# {"ts":"2026-12-07T13:54:53.500Z","level":"info","scope":"deriv.ws","event":"client_open","clients":1}
+# Subtest: authenticated Deriv socket refuses raw/mixed/unknown mutation payloads and malformed objects
+ok 28 - authenticated Deriv socket refuses raw/mixed/unknown mutation payloads and malformed objects
+  ---
+  duration_ms: 29.299431
+  type: 'test'
+  ...
+# Subtest: emergency STOP survives a new service instance, corrupt state fails closed, explicit wrong-key recovery is rejected
+ok 29 - emergency STOP survives a new service instance, corrupt state fails closed, explicit wrong-key recovery is rejected
+  ---
+  duration_ms: 1.431495
+  type: 'test'
+  ...
+# {"ts":"2026-12-07T13:54:53.515Z","level":"info","scope":"deriv.ws","event":"client_close","forgotten":0}
+# {"ts":"2026-12-07T13:54:53.724Z","level":"info","scope":"deriv.audit","event":"classic_gate","pat":"[REDACTED]","amount":9999}
+# Subtest: classic gate: stake over max rejected
+ok 30 - classic gate: stake over max rejected
+  ---
+  duration_ms: 50.727067
+  type: 'test'
+  ...
+# {"ts":"2026-12-07T13:54:53.741Z","level":"info","scope":"deriv.audit","event":"classic_gate","pat":"[REDACTED]","amount":0}
+# {"ts":"2026-12-07T13:54:53.745Z","level":"info","scope":"deriv.audit","event":"classic_gate","pat":"[REDACTED]","amount":-5}
+# Subtest: classic gate: negative/zero stake rejected
+ok 31 - classic gate: negative/zero stake rejected
+  ---
+  duration_ms: 10.130794
+  type: 'test'
+  ...
+# {"ts":"2026-12-07T13:54:53.749Z","level":"info","scope":"deriv.audit","event":"classic_gate","pat":"[REDACTED]","amount":10}
+# {"ts":"2026-12-07T13:54:53.752Z","level":"info","scope":"deriv.audit","event":"classic_gate","pat":"[REDACTED]","amount":10}
+# {"ts":"2026-12-07T13:54:53.762Z","level":"info","scope":"deriv.audit","event":"classic_gate","pat":"[REDACTED]","amount":10}
+# Subtest: classic gate: more than max open trades rejected
+ok 32 - classic gate: more than max open trades rejected
+  ---
+  duration_ms: 17.529223
+  type: 'test'
+  ...
+# Subtest: PAT proposal path: stake limit applies before any Deriv call
+ok 33 - PAT proposal path: stake limit applies before any Deriv call
+  ---
+  duration_ms: 4.160393
+  type: 'test'
+  ...
+# {"ts":"2026-12-07T13:54:53.774Z","level":"info","scope":"deriv.audit","event":"risk_gate","user":"local","amount":10,"verdict":"BLOCKED"}
+# Subtest: generic gate (Exness path): all three limits hold
+ok 34 - generic gate (Exness path): all three limits hold
+  ---
+  duration_ms: 8.2923
+  type: 'test'
+  ...
+# {"ts":"2026-12-07T13:54:53.781Z","level":"info","scope":"deriv.audit","event":"classic_gate","pat":"[REDACTED]","amount":10}
+# {"ts":"2026-12-07T13:54:53.785Z","level":"info","scope":"deriv.audit","event":"classic_gate","pat":"[REDACTED]","amount":10}
+# {"ts":"2026-12-07T13:54:53.787Z","level":"info","scope":"deriv.audit","event":"risk_gate","user":"local","amount":10,"verdict":"BLOCKED"}
+# Subtest: daily loss limit: booked losses block the next order
+ok 35 - daily loss limit: booked losses block the next order
+  ---
+  duration_ms: 11.601823
+  type: 'test'
+  ...
+# Subtest: diagnose: forbidden without the admin key
+ok 36 - diagnose: forbidden without the admin key
+  ---
+  duration_ms: 3.005742
+  type: 'test'
+  ...
+# [test-network-guard] blocked outbound connection to api.derivws.com:443 (set AURUM_TEST_ALLOW_NETWORK=1 to allow)
+# Subtest: diagnose: works with the key and NEVER returns the PAT
+ok 37 - diagnose: works with the key and NEVER returns the PAT
+  ---
+  duration_ms: 15.673292
+  type: 'test'
+  ...
+# {"ts":"2026-12-07T13:54:53.809Z","level":"info","scope":"deriv.audit","event":"risk_gate","user":"local","amount":10,"verdict":"BLOCKED"}
+# {"ts":"2026-12-07T13:54:53.813Z","level":"info","scope":"deriv.audit","event":"risk_gate","user":"local","amount":10,"verdict":"BLOCKED"}
+# Subtest: generic MT5 risk gate fails closed when news evidence is not server-verified
+ok 38 - generic MT5 risk gate fails closed when news evidence is not server-verified
+  ---
+  duration_ms: 6.993704
+  type: 'test'
+  ...
+# Subtest: Exness risk reservations release on failed entries and commit/close exactly once
+ok 39 - Exness risk reservations release on failed entries and commit/close exactly once # SKIP no order passes the order check since 13 November 2026, so no reservation can be made through the API
+  ---
+  duration_ms: 0.275354
+  type: 'test'
+  ...
+# Subtest: content ids are stable for identical bytes and differ for different bytes
+ok 40 - content ids are stable for identical bytes and differ for different bytes
+  ---
+  duration_ms: 1.261969
+  type: 'test'
+  ...
+# Subtest: stamping is idempotent: stripping, re-injecting and re-hashing yields the same id
+ok 41 - stamping is idempotent: stripping, re-injecting and re-hashing yields the same id
+  ---
+  duration_ms: 0.413729
+  type: 'test'
+  ...
+# Subtest: the service worker VERSION stamp is idempotent and release-keyed
+ok 42 - the service worker VERSION stamp is idempotent and release-keyed
+  ---
+  duration_ms: 0.233763
+  type: 'test'
+  ...
+# Subtest: dist carries ONE release id across page, manifest and service worker
+ok 43 - dist carries ONE release id across page, manifest and service worker
+  ---
+  duration_ms: 27.767353
+  type: 'test'
+  ...
+# Subtest: shipped HTML and service worker stay content-reproducible while build.json carries canonical metadata
+ok 44 - shipped HTML and service worker stay content-reproducible while build.json carries canonical metadata
+  ---
+  duration_ms: 13.185037
+  type: 'test'
+  ...
+# Subtest: every release file under bridge/ equals its dist/ counterpart byte-for-byte
+ok 45 - every release file under bridge/ equals its dist/ counterpart byte-for-byte
+  ---
+  duration_ms: 1.826011
+  type: 'test'
+  ...
+# Subtest: npm exposes the local development and sync commands
+ok 46 - npm exposes the local development and sync commands
+  ---
+  duration_ms: 0.264581
+  type: 'test'
+  ...
+# Subtest: the running page compares its stamped id with the served release
+ok 47 - the running page compares its stamped id with the served release
+  ---
+  duration_ms: 59.558217
+  type: 'test'
+  ...
+# Subtest: environment labelling distinguishes staging, loopback and LAN
+ok 48 - environment labelling distinguishes staging, loopback and LAN
+  ---
+  duration_ms: 0.359328
+  type: 'test'
+  ...
+# Subtest: the automatic refresh is gated: hidden tab, submitting form, open modal, focused or dirty input all block it
+ok 49 - the automatic refresh is gated: hidden tab, submitting form, open modal, focused or dirty input all block it
+  ---
+  duration_ms: 25.459902
+  type: 'test'
+  ...
+# Subtest: fetchBuildInfo reads /build.json without caching and fails softly
+ok 50 - fetchBuildInfo reads /build.json without caching and fails softly
+  ---
+  duration_ms: 1.033076
+  type: 'test'
+  ...
+# Subtest: a changed release shows the NEW VERSION banner once and only reloads when safe
+ok 51 - a changed release shows the NEW VERSION banner once and only reloads when safe
+  ---
+  duration_ms: 17.041659
+  type: 'test'
+  ...
+# Subtest: the instruments of the "No data" report are the 20 built-in markets with a Deriv public feed
+ok 52 - the instruments of the "No data" report are the 20 built-in markets with a Deriv public feed
+  ---
+  duration_ms: 1.976186
+  type: 'test'
+  ...
+# Subtest: EUR/USD: 1m, 5m and 1h candles are requested as frxEURUSD and come back validated
+ok 53 - EUR/USD: 1m, 5m and 1h candles are requested as frxEURUSD and come back validated
+  ---
+  duration_ms: 13.441682
+  type: 'test'
+  ...
+# Subtest: GBP/USD: 1m, 5m and 1h candles are requested as frxGBPUSD and come back validated
+ok 54 - GBP/USD: 1m, 5m and 1h candles are requested as frxGBPUSD and come back validated
+  ---
+  duration_ms: 2.980099
+  type: 'test'
+  ...
+# Subtest: USD/JPY: 1m, 5m and 1h candles are requested as frxUSDJPY and come back validated
+ok 55 - USD/JPY: 1m, 5m and 1h candles are requested as frxUSDJPY and come back validated
+  ---
+  duration_ms: 2.991397
+  type: 'test'
+  ...
+# Subtest: AUD/USD: 1m, 5m and 1h candles are requested as frxAUDUSD and come back validated
+ok 56 - AUD/USD: 1m, 5m and 1h candles are requested as frxAUDUSD and come back validated
+  ---
+  duration_ms: 3.576881
+  type: 'test'
+  ...
+# Subtest: USD/CHF: 1m, 5m and 1h candles are requested as frxUSDCHF and come back validated
+ok 57 - USD/CHF: 1m, 5m and 1h candles are requested as frxUSDCHF and come back validated
+  ---
+  duration_ms: 3.893821
+  type: 'test'
+  ...
+# Subtest: USD/CAD: 1m, 5m and 1h candles are requested as frxUSDCAD and come back validated
+ok 58 - USD/CAD: 1m, 5m and 1h candles are requested as frxUSDCAD and come back validated
+  ---
+  duration_ms: 9.989205
+  type: 'test'
+  ...
+# Subtest: NZD/USD: 1m, 5m and 1h candles are requested as frxNZDUSD and come back validated
+ok 59 - NZD/USD: 1m, 5m and 1h candles are requested as frxNZDUSD and come back validated
+  ---
+  duration_ms: 5.400432
+  type: 'test'
+  ...
+# Subtest: EUR/JPY: 1m, 5m and 1h candles are requested as frxEURJPY and come back validated
+ok 60 - EUR/JPY: 1m, 5m and 1h candles are requested as frxEURJPY and come back validated
+  ---
+  duration_ms: 2.874815
+  type: 'test'
+  ...
+# Subtest: GBP/JPY: 1m, 5m and 1h candles are requested as frxGBPJPY and come back validated
+ok 61 - GBP/JPY: 1m, 5m and 1h candles are requested as frxGBPJPY and come back validated
+  ---
+  duration_ms: 4.444615
+  type: 'test'
+  ...
+# Subtest: EUR/GBP: 1m, 5m and 1h candles are requested as frxEURGBP and come back validated
+ok 62 - EUR/GBP: 1m, 5m and 1h candles are requested as frxEURGBP and come back validated
+  ---
+  duration_ms: 2.983961
+  type: 'test'
+  ...
+# Subtest: XAU/USD: 1m, 5m and 1h candles are requested as frxXAUUSD and come back validated
+ok 63 - XAU/USD: 1m, 5m and 1h candles are requested as frxXAUUSD and come back validated
+  ---
+  duration_ms: 2.819206
+  type: 'test'
+  ...
+# Subtest: XAG/USD: 1m, 5m and 1h candles are requested as frxXAGUSD and come back validated
+ok 64 - XAG/USD: 1m, 5m and 1h candles are requested as frxXAGUSD and come back validated
+  ---
+  duration_ms: 2.946037
+  type: 'test'
+  ...
+# Subtest: BTC/USD: 1m, 5m and 1h candles are requested as cryBTCUSD and come back validated
+ok 65 - BTC/USD: 1m, 5m and 1h candles are requested as cryBTCUSD and come back validated
+  ---
+  duration_ms: 3.124155
+  type: 'test'
+  ...
+# Subtest: ETH/USD: 1m, 5m and 1h candles are requested as cryETHUSD and come back validated
+ok 66 - ETH/USD: 1m, 5m and 1h candles are requested as cryETHUSD and come back validated
+  ---
+  duration_ms: 3.070752
+  type: 'test'
+  ...
+# Subtest: VOL 25: 1m, 5m and 1h candles are requested as R_25 and come back validated
+ok 67 - VOL 25: 1m, 5m and 1h candles are requested as R_25 and come back validated
+  ---
+  duration_ms: 3.078499
+  type: 'test'
+  ...
+# Subtest: VOL 75: 1m, 5m and 1h candles are requested as R_75 and come back validated
+ok 68 - VOL 75: 1m, 5m and 1h candles are requested as R_75 and come back validated
+  ---
+  duration_ms: 3.609033
+  type: 'test'
+  ...
+# Subtest: VOL 100: 1m, 5m and 1h candles are requested as R_100 and come back validated
+ok 69 - VOL 100: 1m, 5m and 1h candles are requested as R_100 and come back validated
+  ---
+  duration_ms: 3.329369
+  type: 'test'
+  ...
+# Subtest: BOOM 1000: 1m, 5m and 1h candles are requested as BOOM1000 and come back validated
+ok 70 - BOOM 1000: 1m, 5m and 1h candles are requested as BOOM1000 and come back validated
+  ---
+  duration_ms: 2.978779
+  type: 'test'
+  ...
+# Subtest: CRASH 1000: 1m, 5m and 1h candles are requested as CRASH1000 and come back validated
+ok 71 - CRASH 1000: 1m, 5m and 1h candles are requested as CRASH1000 and come back validated
+  ---
+  duration_ms: 2.836121
+  type: 'test'
+  ...
+# Subtest: STEP: 1m, 5m and 1h candles are requested as stpRNG and come back validated
+ok 72 - STEP: 1m, 5m and 1h candles are requested as stpRNG and come back validated
+  ---
+  duration_ms: 2.740141
+  type: 'test'
+  ...
+# Subtest: public quote-tick history is normalized and requested read-only for volume proxies
+ok 73 - public quote-tick history is normalized and requested read-only for volume proxies
+  ---
+  duration_ms: 2.155326
+  type: 'test'
+  ...
+# Subtest: index CFDs have no Deriv candle feed: refused without opening a connection
+ok 74 - index CFDs have no Deriv candle feed: refused without opening a connection
+  ---
+  duration_ms: 0.807518
+  type: 'test'
+  ...
+# Subtest: a full scan (20 markets x 3 timeframes) uses ONE connection, at most six requests in flight, and matches answers by req_id
+ok 75 - a full scan (20 markets x 3 timeframes) uses ONE connection, at most six requests in flight, and matches answers by req_id
+  ---
+  duration_ms: 28.076301
+  type: 'test'
+  ...
+# Subtest: an answer is accepted by echo_req.req_id too; unknown ids, other traffic and broken frames are ignored
+ok 76 - an answer is accepted by echo_req.req_id too; unknown ids, other traffic and broken frames are ignored
+  ---
+  duration_ms: 2.801571
+  type: 'test'
+  ...
+# Subtest: identical requests share one fetch; a series is reused for its period and fetched again afterwards
+ok 77 - identical requests share one fetch; a series is reused for its period and fetched again afterwards
+  ---
+  duration_ms: 6.591485
+  type: 'test'
+  ...
+# Subtest: acrossClosures: the request names the start of the feed's history, and its series is kept apart from the plain one
+ok 78 - acrossClosures: the request names the start of the feed's history, and its series is kept apart from the plain one
+  ---
+  duration_ms: 7.781692
+  type: 'test'
+  ...
+# Subtest: the Cloudflare Worker passes the same choice on to Deriv, only for `across_closures: true`, and keeps the two series apart
+ok 79 - the Cloudflare Worker passes the same choice on to Deriv, only for `across_closures: true`, and keeps the two series apart
+  ---
+  duration_ms: 14.808013
+  type: 'test'
+  ...
+# Subtest: the PC's candle feed sends the same two requests, and its series across closed hours is kept apart from the plain one
+ok 80 - the PC's candle feed sends the same two requests, and its series across closed hours is kept apart from the plain one
+  ---
+  duration_ms: 9.554844
+  type: 'test'
+  ...
+# Subtest: the PC's candle feed never answers one kind of request with the other: when the request across closed hours fails, it fails
+ok 81 - the PC's candle feed never answers one kind of request with the other: when the request across closed hours fails, it fails
+  ---
+  duration_ms: 2.501705
+  type: 'test'
+  ...
+# Subtest: the PC's server passes the same choice on to Deriv, only for `across_closures: true`, and keeps the two series apart
+ok 82 - the PC's server passes the same choice on to Deriv, only for `across_closures: true`, and keeps the two series apart
+  ---
+  duration_ms: 73.372619
+  type: 'test'
+  ...
+# Subtest: the PC's server keeps its own copy of each kind as well, and asks its feed for the plain series exactly as before
+ok 83 - the PC's server keeps its own copy of each kind as well, and asks its feed for the plain series exactly as before
+  ---
+  duration_ms: 23.359714
+  type: 'test'
+  ...
+# Subtest: a copy taken before a candle closed is not reused after the close, however young it is
+ok 84 - a copy taken before a candle closed is not reused after the close, however young it is
+  ---
+  duration_ms: 6.135471
+  type: 'test'
+  ...
+# Subtest: an idle connection is kept briefly for the next request and then closed
+ok 85 - an idle connection is kept briefly for the next request and then closed
+  ---
+  duration_ms: 95.038316
+  type: 'test'
+  ...
+# Subtest: a provider error, an empty answer and malformed bars are reported as "no data", never cached and never invented
+ok 86 - a provider error, an empty answer and malformed bars are reported as "no data", never cached and never invented
+  ---
+  duration_ms: 7.499531
+  type: 'test'
+  ...
+# Subtest: bars are validated by the same rule as the Cloudflare Worker
+ok 87 - bars are validated by the same rule as the Cloudflare Worker
+  ---
+  duration_ms: 1.426587
+  type: 'test'
+  ...
+# Subtest: invalid requests are refused before anything is sent
+ok 88 - invalid requests are refused before anything is sent
+  ---
+  duration_ms: 0.467355
+  type: 'test'
+  ...
+# Subtest: rate limit: the rejected burst stops, later requests wait out a pause, and a second rejection doubles the pause
+ok 89 - rate limit: the rejected burst stops, later requests wait out a pause, and a second rejection doubles the pause
+  ---
+  duration_ms: 8.437374
+  type: 'test'
+  ...
+# Subtest: the client never sends more than its own per-minute budget, whatever the page asks for
+ok 90 - the client never sends more than its own per-minute budget, whatever the page asks for
+  ---
+  duration_ms: 6.806754
+  type: 'test'
+  ...
+# Subtest: a connection that fails once is retried once on a fresh connection
+ok 91 - a connection that fails once is retried once on a fresh connection
+  ---
+  duration_ms: 7.313948
+  type: 'test'
+  ...
+# Subtest: a feed that cannot be reached: two connection attempts, then a clear failure and nothing left waiting
+ok 92 - a feed that cannot be reached: two connection attempts, then a clear failure and nothing left waiting
+  ---
+  duration_ms: 6.292178
+  type: 'test'
+  ...
+# Subtest: a connection that opens but never answers is given up after the request timeout, with one retry
+ok 93 - a connection that opens but never answers is given up after the request timeout, with one retry
+  ---
+  duration_ms: 56.847394
+  type: 'test'
+  ...
+# Subtest: a connection that never opens is given up after the connect timeout, with one retry
+ok 94 - a connection that never opens is given up after the connect timeout, with one retry
+  ---
+  duration_ms: 46.235005
+  type: 'test'
+  ...
+# Subtest: a connection closed by the feed mid-scan: unanswered and unsent requests continue on a new connection
+ok 95 - a connection closed by the feed mid-scan: unanswered and unsent requests continue on a new connection
+  ---
+  duration_ms: 10.372743
+  type: 'test'
+  ...
+# Subtest: an answer that arrives after its request was given up is ignored
+ok 96 - an answer that arrives after its request was given up is ignored
+  ---
+  duration_ms: 27.742052
+  type: 'test'
+  ...
+# Subtest: without a WebSocket implementation the failure is immediate and says so
+ok 97 - without a WebSocket implementation the failure is immediate and says so
+  ---
+  duration_ms: 0.890085
+  type: 'test'
+  ...
+# Subtest: close() fails whatever is still waiting; the diagnostics carry counters only
+ok 98 - close() fails whatever is still waiting; the diagnostics carry counters only
+  ---
+  duration_ms: 5.360558
+  type: 'test'
+  ...
+# Subtest: permission flags ON are not app automation or execution authorization
+ok 99 - permission flags ON are not app automation or execution authorization
+  ---
+  duration_ms: 1.254406
+  type: 'test'
+  ...
+# Subtest: each independent terminal, API, account and connectivity restriction is visible
+ok 100 - each independent terminal, API, account and connectivity restriction is visible
+  ---
+  duration_ms: 1.277685
+  type: 'test'
+  ...
+# Subtest: stale evidence expires even without another network response
+ok 101 - stale evidence expires even without another network response
+  ---
+  duration_ms: 0.161484
+  type: 'test'
+  ...
+# Subtest: busy, exception and disconnect never present cached flags as current
+ok 102 - busy, exception and disconnect never present cached flags as current
+  ---
+  duration_ms: 0.420981
+  type: 'test'
+  ...
+# Subtest: older bridges, missing flags and invalid timestamps remain UNKNOWN
+ok 103 - older bridges, missing flags and invalid timestamps remain UNKNOWN
+  ---
+  duration_ms: 0.269819
+  type: 'test'
+  ...
+# Subtest: renderer projects known fields, never raw connector messages
+ok 104 - renderer projects known fields, never raw connector messages
+  ---
+  duration_ms: 0.145125
+  type: 'test'
+  ...
+# Subtest: protected DEMO capabilities are not described as legacy repair locks or execution authorization
+ok 105 - protected DEMO capabilities are not described as legacy repair locks or execution authorization
+  ---
+  duration_ms: 0.240885
+  type: 'test'
+  ...
+# Subtest: rollback is pinned to the owner-selected November 30 commit and restores its application sources with declared safety adaptations only
+ok 106 - rollback is pinned to the owner-selected November 30 commit and restores its application sources with declared safety adaptations only
+  ---
+  duration_ms: 22.386548
+  type: 'test'
+  ...
+# Subtest: rollback retains backend, broker transport and release-denial protections byte for byte
+ok 107 - rollback retains backend, broker transport and release-denial protections byte for byte
+  ---
+  duration_ms: 2.814573
+  type: 'test'
+  ...
+# Subtest: historical dashboard keeps execution controls unavailable and exposes an honest rollback/read-only notice
+ok 108 - historical dashboard keeps execution controls unavailable and exposes an honest rollback/read-only notice
+  ---
+  duration_ms: 590.68056
+  type: 'test'
+  ...
+# Subtest: management preview and submit share the immutable browser release gate before transport
+ok 109 - management preview and submit share the immutable browser release gate before transport
+  ---
+  duration_ms: 1.645109
+  type: 'test'
+  ...
+# Subtest: unsupported management stages fail before transport; history cannot fabricate evidence when disconnected
+ok 110 - unsupported management stages fail before transport; history cannot fabricate evidence when disconnected
+  ---
+  duration_ms: 0.302734
+  type: 'test'
+  ...
+# Subtest: the PC's server folder is complete on its own: nothing under server/ needs a file from outside it
+ok 111 - the PC's server folder is complete on its own: nothing under server/ needs a file from outside it
+  ---
+  duration_ms: 15.606683
+  type: 'test'
+  ...
+# Subtest: every package the PC's server imports is installed by "npm ci --omit=dev"
+ok 112 - every package the PC's server imports is installed by "npm ci --omit=dev"
+  ---
+  duration_ms: 6.708598
+  type: 'test'
+  ...
+# Subtest: the page and the Worker read a market through the same code as the PC's server
+ok 113 - the page and the Worker read a market through the same code as the PC's server
+  ---
+  duration_ms: 5.727804
+  type: 'test'
+  ...
+# Subtest: the hint on the PC's Gold page names a window and a launcher that exist, and the reason for it holds
+ok 114 - the hint on the PC's Gold page names a window and a launcher that exist, and the reason for it holds
+  ---
+  duration_ms: 6.019899
+  type: 'test'
+  ...
+# Subtest: the PC serves the same build as the website: every copy under bridge/ equals its file in dist/
+ok 115 - the PC serves the same build as the website: every copy under bridge/ equals its file in dist/
+  ---
+  duration_ms: 7.309204
+  type: 'test'
+  ...
+# Subtest: every file the bridge serves for the page is one of the copies, and no copy goes unserved
+ok 116 - every file the bridge serves for the page is one of the copies, and no copy goes unserved
+  ---
+  duration_ms: 2.553128
+  type: 'test'
+  ...
+# Subtest: the build ends by refreshing the PC page
+ok 117 - the build ends by refreshing the PC page
+  ---
+  duration_ms: 0.633933
+  type: 'test'
+  ...
+# Subtest: refreshing copies what is missing or different and leaves an equal file alone
+ok 118 - refreshing copies what is missing or different and leaves an equal file alone
+  ---
+  duration_ms: 8.309881
+  type: 'test'
+  ...
+# Subtest: nothing is copied from a build that is not there
+ok 119 - nothing is copied from a build that is not there
+  ---
+  duration_ms: 2.247822
+  type: 'test'
+  ...
+1..119
+# tests 119
+# suites 0
+# pass 118
+# fail 0
+# cancelled 0
+# skipped 1
+# todo 0
+# duration_ms 3777.394649

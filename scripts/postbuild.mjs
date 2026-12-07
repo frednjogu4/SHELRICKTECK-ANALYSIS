@@ -15,7 +15,7 @@
  *    app serves them from (scripts/pc-page.mjs), so the PC app and the
  *    website are the same build. A missing source file fails the run.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { verifyDist } from './verify-dist.mjs';
@@ -24,6 +24,8 @@ import { resolveBuildManifest, injectBuildMeta, injectSwVersion } from './build-
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const dist = join(root, 'dist');
+// Deliberate allowlist: never publish the under-evaluation public/v2 prototype with main.
+for (const name of ['_headers','icons','manifest.webmanifest','sw.js']) cpSync(join(root,'public',name),join(dist,name),{recursive:true});
 // Generated Python-side policy copy: canonical source stays server-self-contained.
 writeFileSync(join(root,'bridge','release_policy.json'),readFileSync(join(root,'server','lib','release_policy.json')));
 

@@ -1,6 +1,8 @@
 {
   "version": "2.0.0",
-  "id": "v2-9f3e4a2522058267",
+  "id": "v2-b7dd0f2c2218dd3d",
+  "git": "223c66948c3e",
+  "builtAt": "2026-12-07T12:57:54+00:00",
   "files": {
     "server/v2/backtest.js": "413bbbb0c9c70ad94fb2d30a6fe14be8c07a695ba7f8c8b0e6ca4d55979b837a",
     "server/v2/config.js": "3504cd42dab111dd82674b8e7a7ca79c9ee1bcb715a1704b07c7ff2b56e68206",
@@ -12,12 +14,13 @@
     "server/v2/history.js": "1c05cfbd67424efdf2a7de4bc85f2310b73547b0c0af930027a310b3c4718274",
     "server/v2/journal.js": "67aa124d64d12f7f035c5d4a32cf32353162828fedd67fccb01baf251de8aee9",
     "server/v2/risk.js": "1bac717ebe7a2278a2a2c4d26178579a733d0729ddbbb2ba7e15e355fd278465",
-    "server/v2/runtime.js": "f16994f64c2adb802e74f6d03623d9250a7bed6f38d16e75bd24a5136a5aa754",
+    "server/v2/runtime.js": "e6c9f0dbd94c185996c37722b31c82eae4a8f3a157e13cb4032b74482122ccc0",
     "server/v2/server.js": "689185a0f83d790e01b3e6c960c9e20b157ed854919417abb3f90f52204b7f7a",
     "server/v2/signals.js": "8ed54134001757abbc483066d4251966f87e22438ff04198a94db607770174e4",
     "public/v2/config.json": "1d0a5df8538c994c9e495830820fbef80df491dd19dc5dc71dff9cd52eacbd77",
-    "public/v2/dashboard.js": "e348a9a902551b99d39dcedfc96f78e2a8f2cd7ba878b9b3d89742f40bab12a7",
-    "public/v2/index.html": "37e9511aedea135692857c9b3705dcb06d6d2dcd0d06e45f236ad25d13260045",
-    "public/v2/style.css": "5d8527596c42ad03ffe0998f3207e45e06ce2a55d7394081c3d81bc6787d049c"
+    "public/v2/dashboard.js": "3e3716534b2f6c5cae51fbebde56e059ae5c566d20804bf4fc6924d26c4f8e40",
+    "public/v2/index.html": "4917a2215e519985b59b2f2c75ec3645c7c2395f3c9cc9792763d6a14cb54534",
+    "public/v2/style.css": "5d8527596c42ad03ffe0998f3207e45e06ce2a55d7394081c3d81bc6787d049c",
+    "server/lib/buildidentitymodel.js": "f05c94cec067919645baeeecdd6ef67f2a972991f2107aad60f69041b4aa8224"
   }
 }

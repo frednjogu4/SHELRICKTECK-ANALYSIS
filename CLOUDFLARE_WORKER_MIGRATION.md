@@ -1,3 +1,5 @@
+> HISTORICAL MIGRATION RECORD — not the current supported-application runbook. Use [SUPPORTED_ARCHITECTURE.md](SUPPORTED_ARCHITECTURE.md) and the matching README for current component status, read-only boundaries and release checklist. Old credential, execution, verification or deployment statements below are historical assertions, not current acceptance evidence.
+
 # Cloudflare Worker signal API — staging migration
 
 ## What this migration implements

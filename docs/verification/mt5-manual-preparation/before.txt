@@ -1,0 +1,64 @@
+.F2026-12-07 14:21:16,710 INFO DEMO fill: BUY US30Cash 1.00 lots @ 100.0 ticket=9001
+F2026-12-07 14:21:16,712 INFO DEMO fill: BUY US30Cash 1.00 lots @ 100.0 ticket=9001
+F2026-12-07 14:21:16,714 INFO DEMO fill: BUY US30Cash 1.00 lots @ 100.0 ticket=9001
+F2026-12-07 14:21:16,717 INFO REAL fill: BUY US30Cash 1.00 lots @ 100.0 ticket=9001
+F2026-12-07 14:21:16,719 INFO DEMO fill: BUY US30Cash 1.00 lots @ 100.0 ticket=9001
+F
+======================================================================
+FAIL: test_external_registry_rejects_loss_override_even_if_a_future_release_is_authorized (test_mt5_manual_preparation.ManualPreparationTests.test_external_registry_rejects_loss_override_even_if_a_future_release_is_authorized)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/user/SHELRICKTECK-ANALYSIS/tests/test_mt5_manual_preparation.py", line 84, in test_external_registry_rejects_loss_override_even_if_a_future_release_is_authorized
+    self.assertEqual(result.get('code'), 'MANUAL_PREVIEW_REQUIRED', result)
+AssertionError: None != 'MANUAL_PREVIEW_REQUIRED' : {'type': 'error', 'message': 'Order mode, size, stop/target, quote, or risk changed since preview; review a fresh quote and confirm again. No order was sent.'}
+
+======================================================================
+FAIL: test_external_registry_rejects_one_click_even_if_a_future_release_is_authorized (test_mt5_manual_preparation.ManualPreparationTests.test_external_registry_rejects_one_click_even_if_a_future_release_is_authorized)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/user/SHELRICKTECK-ANALYSIS/tests/test_mt5_manual_preparation.py", line 76, in test_external_registry_rejects_one_click_even_if_a_future_release_is_authorized
+    self.assertEqual(result.get('code'), 'MANUAL_PREVIEW_REQUIRED', result)
+AssertionError: None != 'MANUAL_PREVIEW_REQUIRED' : {'type': 'filled', 'broker_request_id': None, 'quality': {'ok': True, 'policy': 'protected-entry-v1', 'estimated_cost_reserve': 0.0, 'initial_risk': 0.09999999999999432, 'risk_pct': 0.009999999999999431, 'net_reward': 0.29999999999999716, 'net_rr': 3.000000000000142, 'spread_stop_ratio': 0.0}, 'journal_account_key': '5157a0bb46efb545d7f88da3ba1f7b4f', 'sl': 99.9, 'tp': 100.3, 'ticket': 9001, 'deal': None, 'entry_deal_id': '', 'price': 100.0, 'requested_price': 100.0, 'slippage': 0.0, 'execution_ts': 1796653276, 'margin': 10.0, 'broker_comment': 'done', 'lots': 1.0, 'symbol': 'US30Cash', 'side': 'BUY', 'demo': True, 'environment': 'demo', 'currency': 'USD', 'requested_usd': 100.0, 'effective_notional': 100.0, 'estimated_buffered_risk': 0.1, 'risk_pct': 0.01, 'rr': 3.0, 'direct': True, 'open_positions_before': 0, 'max_open_positions': 10}
+
+======================================================================
+FAIL: test_legacy_preview_missing_binding_fails_closed (test_mt5_manual_preparation.ManualPreparationTests.test_legacy_preview_missing_binding_fails_closed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/user/SHELRICKTECK-ANALYSIS/tests/test_mt5_manual_preparation.py", line 68, in test_legacy_preview_missing_binding_fails_closed
+    self.assertEqual(result.get('code'), 'PREVIEW_BINDING_CHANGED', result)
+AssertionError: None != 'PREVIEW_BINDING_CHANGED' : {'type': 'filled', 'broker_request_id': None, 'quality': {'ok': True, 'policy': 'protected-entry-v1', 'estimated_cost_reserve': 0.0, 'initial_risk': 0.09999999999999432, 'risk_pct': 0.009999999999999431, 'net_reward': 0.29999999999999716, 'net_rr': 3.000000000000142, 'spread_stop_ratio': 0.0}, 'journal_account_key': '5157a0bb46efb545d7f88da3ba1f7b4f', 'sl': 99.9, 'tp': 100.3, 'ticket': 9001, 'deal': None, 'entry_deal_id': '', 'price': 100.0, 'requested_price': 100.0, 'slippage': 0.0, 'execution_ts': 1796653276, 'margin': 10.0, 'broker_comment': 'done', 'lots': 1.0, 'symbol': 'US30Cash', 'side': 'BUY', 'demo': True, 'environment': 'demo', 'currency': 'USD', 'requested_usd': 100.0, 'effective_notional': 100.0, 'estimated_buffered_risk': 0.1, 'risk_pct': 0.01, 'rr': 3.0, 'direct': False, 'open_positions_before': 0, 'max_open_positions': 1}
+
+======================================================================
+FAIL: test_preview_cannot_be_transferred_to_a_different_verified_account_in_either_mode (test_mt5_manual_preparation.ManualPreparationTests.test_preview_cannot_be_transferred_to_a_different_verified_account_in_either_mode) (environment='demo')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/user/SHELRICKTECK-ANALYSIS/tests/test_mt5_manual_preparation.py", line 53, in test_preview_cannot_be_transferred_to_a_different_verified_account_in_either_mode
+    self.assertEqual(result['type'], 'error', result)
+AssertionError: 'filled' != 'error'
+- filled
++ error
+ : {'type': 'filled', 'broker_request_id': None, 'quality': {'ok': True, 'policy': 'protected-entry-v1', 'estimated_cost_reserve': 0.0, 'initial_risk': 0.09999999999999432, 'risk_pct': 0.009999999999999431, 'net_reward': 0.29999999999999716, 'net_rr': 3.000000000000142, 'spread_stop_ratio': 0.0}, 'journal_account_key': '935989564651d62dd5f1a8948e51762c', 'sl': 99.9, 'tp': 100.3, 'ticket': 9001, 'deal': None, 'entry_deal_id': '', 'price': 100.0, 'requested_price': 100.0, 'slippage': 0.0, 'execution_ts': 1796653276, 'margin': 10.0, 'broker_comment': 'done', 'lots': 1.0, 'symbol': 'US30Cash', 'side': 'BUY', 'demo': True, 'environment': 'demo', 'currency': 'USD', 'requested_usd': 100.0, 'effective_notional': 100.0, 'estimated_buffered_risk': 0.1, 'risk_pct': 0.01, 'rr': 3.0, 'direct': False, 'open_positions_before': 0, 'max_open_positions': 1}
+
+======================================================================
+FAIL: test_preview_cannot_be_transferred_to_a_different_verified_account_in_either_mode (test_mt5_manual_preparation.ManualPreparationTests.test_preview_cannot_be_transferred_to_a_different_verified_account_in_either_mode) (environment='real')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/user/SHELRICKTECK-ANALYSIS/tests/test_mt5_manual_preparation.py", line 53, in test_preview_cannot_be_transferred_to_a_different_verified_account_in_either_mode
+    self.assertEqual(result['type'], 'error', result)
+AssertionError: 'filled' != 'error'
+- filled
++ error
+ : {'type': 'filled', 'broker_request_id': None, 'quality': {'ok': True, 'policy': 'protected-entry-v1', 'estimated_cost_reserve': 0.0, 'initial_risk': 0.09999999999999432, 'risk_pct': 0.009999999999999431, 'net_reward': 0.29999999999999716, 'net_rr': 3.000000000000142, 'spread_stop_ratio': 0.0}, 'journal_account_key': '935989564651d62dd5f1a8948e51762c', 'sl': 99.9, 'tp': 100.3, 'ticket': 9001, 'deal': None, 'entry_deal_id': '', 'price': 100.0, 'requested_price': 100.0, 'slippage': 0.0, 'execution_ts': 1796653276, 'margin': 10.0, 'broker_comment': 'done', 'lots': 1.0, 'symbol': 'US30Cash', 'side': 'BUY', 'demo': False, 'environment': 'real', 'currency': 'USD', 'requested_usd': 100.0, 'effective_notional': 100.0, 'estimated_buffered_risk': 0.1, 'risk_pct': 0.01, 'rr': 3.0, 'direct': False, 'open_positions_before': 0, 'max_open_positions': 1}
+
+======================================================================
+FAIL: test_preview_from_an_earlier_stop_generation_cannot_authorize_a_send (test_mt5_manual_preparation.ManualPreparationTests.test_preview_from_an_earlier_stop_generation_cannot_authorize_a_send)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/user/SHELRICKTECK-ANALYSIS/tests/test_mt5_manual_preparation.py", line 61, in test_preview_from_an_earlier_stop_generation_cannot_authorize_a_send
+    self.assertEqual(result.get('code'), 'PREVIEW_BINDING_CHANGED', result)
+AssertionError: None != 'PREVIEW_BINDING_CHANGED' : {'type': 'filled', 'broker_request_id': None, 'quality': {'ok': True, 'policy': 'protected-entry-v1', 'estimated_cost_reserve': 0.0, 'initial_risk': 0.09999999999999432, 'risk_pct': 0.009999999999999431, 'net_reward': 0.29999999999999716, 'net_rr': 3.000000000000142, 'spread_stop_ratio': 0.0}, 'journal_account_key': '5157a0bb46efb545d7f88da3ba1f7b4f', 'sl': 99.9, 'tp': 100.3, 'ticket': 9001, 'deal': None, 'entry_deal_id': '', 'price': 100.0, 'requested_price': 100.0, 'slippage': 0.0, 'execution_ts': 1796653276, 'margin': 10.0, 'broker_comment': 'done', 'lots': 1.0, 'symbol': 'US30Cash', 'side': 'BUY', 'demo': True, 'environment': 'demo', 'currency': 'USD', 'requested_usd': 100.0, 'effective_notional': 100.0, 'estimated_buffered_risk': 0.1, 'risk_pct': 0.01, 'rr': 3.0, 'direct': False, 'open_positions_before': 0, 'max_open_positions': 1}
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.030s
+
+FAILED (failures=6)

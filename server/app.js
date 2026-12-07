@@ -1,3 +1,4 @@
+import {readBuildIdentity} from './lib/buildidentity.js';
 import {mountPaperReplayApi} from './paperreplayapi.js';
 import {mountSniperSignalApi} from './snipersignalapi.js';
 import { RELEASE_POLICY } from './lib/releasepolicy.js';
@@ -350,7 +351,8 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     const stats = store.statsToday('local');
     res.json({
       ok: true,
-      build: BOOT_ID,
+      build: BOOT_ID, // legacy process-instance marker, not the release identity
+      release: readBuildIdentity(),
       runtime: 'local',
       release_policy: RELEASE_POLICY,
       engines: { claude: Boolean(config.apiKey), chatgpt: Boolean(config.openaiKey), perplexity: Boolean(config.perplexityKey) },

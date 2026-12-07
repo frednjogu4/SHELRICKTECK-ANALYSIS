@@ -1,0 +1,28 @@
+TAP version 13
+# Subtest: main build succeeds with intentionally broken V2 configuration in an isolated source copy; build:all identifies V2 failure
+ok 1 - main build succeeds with intentionally broken V2 configuration in an isolated source copy; build:all identifies V2 failure
+  ---
+  duration_ms: 5718.743526
+  type: 'test'
+  ...
+# Subtest: build:all reports main failure but still attempts independent V2 build
+ok 2 - build:all reports main failure but still attempts independent V2 build
+  ---
+  duration_ms: 776.859954
+  type: 'test'
+  ...
+# Subtest: V2 build validates arbitrary source syntax, not just config or content hashes
+ok 3 - V2 build validates arbitrary source syntax, not just config or content hashes
+  ---
+  duration_ms: 207.951848
+  type: 'test'
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 3
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 6778.68679

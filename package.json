@@ -12,7 +12,7 @@
     "update:local": "node scripts/local-updater.mjs",
     "update:local:dry-run": "node scripts/local-updater.mjs --dry-run",
     "api": "node server/server.js",
-    "build": "node scripts/build-sniper-v2.mjs && vite build && node scripts/postbuild.mjs",
+    "build": "vite build && node scripts/postbuild.mjs",
     "website": "node server/websiteserver.js",
     "preview": "vite preview",
     "test": "node --import ./scripts/test-network-guard.mjs tests/smoke.mjs && node scripts/run-node-tests.mjs",
@@ -21,7 +21,7 @@
     "test:worker": "node --test tests/worker-runtime/worker-runtime.test.mjs",
     "simulate:mt5": "node scripts/simulate-local-mt5.mjs",
     "verify:dist": "node scripts/verify-dist.mjs",
-    "verify": "npm run build && npm test && npm run test:worker && wrangler deploy --dry-run --config wrangler.jsonc",
+    "verify": "npm run build:all && npm test && npm run test:worker && wrangler deploy --dry-run --config wrangler.jsonc",
     "cf:dev": "npm run build && wrangler dev --config wrangler.jsonc --port 8790",
     "cf:preview": "npm run build && wrangler preview --config ./wrangler.jsonc",
     "cf:dry-run": "npm run build && wrangler deploy --dry-run --config wrangler.jsonc",
@@ -30,7 +30,8 @@
     "sniper:v2": "node server/v2/server.js",
     "test:v2": "node scripts/run-node-tests.mjs v2",
     "build:v2": "node scripts/build-sniper-v2.mjs",
-    "backtest:v2": "node scripts/backtest-sniper-v2.mjs"
+    "backtest:v2": "node scripts/backtest-sniper-v2.mjs",
+    "build:all": "node scripts/build-all.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.25.0",
