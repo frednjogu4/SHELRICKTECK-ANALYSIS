@@ -1,6 +1,6 @@
 import {requestCandleEvidence} from './candlehealth.js';
 import {mountSniperCommand} from './snipercommand.js';
-import { collectSniperIndicatorProof } from './sniperindicatorproof.js';
+import { createSniperEvidenceReader } from './sniperread.js';
 import { paintReadOnlyDiagnostics, explicitDerivMode, readOnlyDiagnosticRequest } from './readonlydiagnostics.js';
 import { mountMt5IdentityInspector } from './mt5identityinspector.js';
 import { mountSniperAnalysis } from './sniperanalysisui.js';
@@ -374,10 +374,10 @@ async function hydrateLoopbackBridgeToken(){
 }
 const localBridgeHydration=hydrateLoopbackBridgeToken();
 if(location.port==='8788' && ['127.0.0.1','localhost','[::1]'].includes(location.hostname))setLocalSessionReady(localBridgeHydration);
-function api(path,{method='GET',body,headers={},timeoutMs=0}={}){
+function api(path,{method='GET',body,headers={},timeoutMs=0,signal}={}){
   if(typeof fetch!=='function')return Promise.reject(new Error('fetch unavailable'));
   const request=()=>{
-    const sig=(timeoutMs&&typeof AbortSignal!=='undefined'&&AbortSignal.timeout)?AbortSignal.timeout(timeoutMs):undefined;
+    const sig=signal||((timeoutMs&&typeof AbortSignal!=='undefined'&&AbortSignal.timeout)?AbortSignal.timeout(timeoutMs):undefined);
     const reqHeaders=Object.assign({'content-type':'application/json'},headers);
     /* The Cloudflare read-only Worker is technical-only and never uses AI keys, so the per-device keys are not transmitted to it. */
     if(isCloudflareReadonlyMode())removeAiKeyHeaders(reqHeaders);
@@ -8333,26 +8333,19 @@ function initializeSniperReadOnlyAnalysis(){
     analysisSelect.replaceChildren();
     for(const I of INSTR){const option=document.createElement('option');option.value=I.s;option.textContent=I.s+' · '+I.n;analysisSelect.append(option);}
     analysisSelect.value=sniperSelectedSymbol||$('#chartSymbol')?.value||'EUR/USD';
+    const readSniperEvidence=createSniperEvidenceReader({scan:scanSignalsPreferred,getScope:readOnlyAccountScope,
+      mt5History:(symbol,tf,count)=>bridge.bridgeHistory(symbol,tf,count),
+      publicCandles:(symbol,gran,count)=>feed.fetchPublicCandles(symbol,gran,count)});
     sniperReadOnlyAnalysis=mountSniperAnalysis({root:$('#sniperReadOnlyAnalysis'),select:analysisSelect,
-      buttons:RELEASE_POLICY.executionAvailable?[]:[$('#sniperDemoReview')],scan:async symbols=>{
-        const scope=readOnlyAccountScope(),readings=await scanSignalsPreferred(symbols);
-        await Promise.all(readings.map(async reading=>{
-          if(reading.error)return;
-          const mt5=reading.source==='Exness MT5 local candles'&&!reading.fallback;
-          // Never relabel public candles as MT5 or silently substitute a supplemental source.
-          if(!mt5 && !String(reading.data_source||reading.source||'').startsWith('Deriv public candles'))return;
-          reading.indicator_proof=await collectSniperIndicatorProof({symbol:reading.symbol,
-            fetchCandles:async(tf,gran,count)=>mt5?(await bridge.bridgeHistory(reading.broker_symbol||reading.symbol,tf,count)).candles:feed.fetchPublicCandles(reading.symbol,gran,count)});
-        }));
-        if(scope!==readOnlyAccountScope())return symbols.map(symbol=>({symbol,error:'ACCOUNT_CHANGED',detail:'Account changed. Run a new read-only analysis.',source:'unavailable'}));
-        return readings;
-      },
+      buttons:RELEASE_POLICY.executionAvailable?[]:[$('#sniperDemoReview')],scan:readSniperEvidence,
       onSelect:symbol=>{sniperSelectedSymbol=symbol;const label=$('#sniperDemoSymbol');if(label)label.textContent='Selected: '+symbol+' · analysis only';},
       onResult:reading=>{state.mktScan[reading.symbol]=reading;sniperCommand?.sync();renderSniperMarketList();renderSniperSelectedDetail();renderSniperSignalAlerts(Object.values(state.mktScan),new Set());}
     });
     sniperCommand?.dispose();
     sniperCommand=mountSniperCommand({view:$('#view-automation'),select:analysisSelect,analysis:sniperReadOnlyAnalysis,
       getReadings:()=>state.mktScan,getScope:readOnlyAccountScope,
+      scanSignals:readSniperEvidence,signalRequest:api,
+      onScanResult:reading=>{state.mktScan[reading.symbol]=reading;},
       getCalendar:()=>({events:calendarEntries(),fetchedAt:state.calFetched,source:state.calSource,error:state.calError}),
       fetchCandles:async(symbol,tf,count)=>{
         const account=state.broker?.type==='mt5'?state.broker.account:null;

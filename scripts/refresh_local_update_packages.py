@@ -33,7 +33,7 @@ PACKAGES = (
 # server/, postbuild reads scripts/ and public/, and
 # START_LOCAL_MARKET_COMMAND_CENTRE.bat needs wrangler.jsonc plus the same
 # sources to run `npm run build` before serving http://127.0.0.1:8788/app.
-PACKAGE_TREES = ("bridge", "dist", "server", "src", "scripts", "public", "cloudflare")
+PACKAGE_TREES = ("bridge", "dist", "server", "src", "scripts", "public", "cloudflare", "tests/v2")
 PACKAGE_ROOT_FILES = (
     "index.html",
     "vite.config.js",
@@ -61,7 +61,7 @@ def runtime_private_member(relative: str) -> bool:
     private_names={'bridge_token.txt','terminal_path.txt','python_runtime.txt','sniper_execution_journal.jsonl','supervisor_audit.jsonl','order_management_journal.jsonl','emergency_stop.json'}
     return bool(parts & {'data','logs','node_modules','.git','.arena','__pycache__'}
                 or path.name.lower() in private_names
-                or path.name.lower().endswith('.jsonl.lock')
+                or path.name.lower().endswith(('.jsonl.lock','.sqlite-wal','.sqlite-shm','.sqlite3-wal','.sqlite3-shm','.db-wal','.db-shm'))
                 or any(p.startswith('.env') for p in parts)
                 or path.suffix.lower() in {'.log','.db','.sqlite','.sqlite3','.bak','.pyc'})
 

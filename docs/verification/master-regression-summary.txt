@@ -1,0 +1,35 @@
+Frozen source offline regression: all commands exited 0. No broker/network acceptance.
+Build b15c2a6899846 unchanged. Both ZIPs refreshed then parity-checked.
+Python: 234 tests / 232 pass / 2 skip / 0 fail. Smoke: 402 checks.
+Main .mjs TAP summary:
+{"tests": 1427, "pass": 1426, "fail": 0, "cancelled": 0, "skipped": 1}
+Supplemental .js TAP summary:
+{"tests": 11, "pass": 11, "fail": 0, "cancelled": 0, "skipped": 0}
+All main suites aggregate:
+{"tests": 1438, "pass": 1437, "fail": 0, "cancelled": 0, "skipped": 1}
+Worker runtime suite:
+{"tests": 14, "pass": 14, "fail": 0, "cancelled": 0, "skipped": 0}
+Wrangler deploy --dry-run only: passed. Bridge/dist parity 9 files. git diff --check passed. Protected policy SHA256 unchanged 3/3.
+Commands:
+#!/usr/bin/env bash
+set -euo pipefail
+npm run build
+python3 scripts/refresh_local_update_packages.py --refresh
+python3 -m unittest discover -s tests -p 'test_*.py'
+node --import ./scripts/test-network-guard.mjs tests/smoke.mjs
+NODE_OPTIONS="--import=file://$PWD/scripts/test-network-guard.mjs" node --test --test-concurrency=2 server/tests/*.test.mjs tests/*.test.mjs tests/platform/*.test.mjs
+npm run test:worker
+npx wrangler deploy --dry-run --config wrangler.jsonc
+python3 scripts/refresh_local_update_packages.py --check
+node scripts/pc-page.mjs --check
+git diff --check
+python3 - <<'PY'
+from pathlib import Path
+import json,hashlib
+p=json.loads(Path('.arena/master-upgrade-before/policy-hashes.json').read_text())
+for n,h in p.items():assert hashlib.sha256(Path(n).read_bytes()).hexdigest()==h,n
+print('Protected policy hashes unchanged (3/3)')
+PY
+
+Supplement (same frozen source):
+NODE_OPTIONS="--import=file://$PWD/scripts/test-network-guard.mjs" node --test --test-concurrency=2 server/tests/cloudflare-worker.test.js

@@ -1,0 +1,5 @@
+{
+  "fixture": "SYNTHETIC sharing violation; not an actual Windows run",
+  "baseline": "EBUSY",
+  "fixed": "PASS_NO_DATABASE_READ"
+}

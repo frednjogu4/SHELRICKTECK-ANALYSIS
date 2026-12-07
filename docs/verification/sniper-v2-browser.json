@@ -1,0 +1,31 @@
+{
+  "scope": "Standalone v2 desktop/mobile, real HTTP API and SQLite; SYNTHETIC only. No provider or owner Windows acceptance.",
+  "browserWebSecurityEnabled": true,
+  "checks": [
+    {
+      "width": 1440,
+      "label": "desktop",
+      "confirmationRequired": true,
+      "cookieFreeSessionVerified": true,
+      "automaticSignalRiskOrder": true,
+      "confirmedOrders": 1,
+      "reloadNoReplay": true,
+      "realLocked": true,
+      "explicitCloseAndHalt": true,
+      "noDocumentOverflow": true
+    },
+    {
+      "width": 390,
+      "label": "mobile",
+      "confirmationRequired": true,
+      "cookieFreeSessionVerified": true,
+      "automaticSignalRiskOrder": true,
+      "confirmedOrders": 1,
+      "reloadNoReplay": true,
+      "realLocked": true,
+      "explicitCloseAndHalt": true,
+      "noDocumentOverflow": true
+    }
+  ],
+  "errors": []
+}

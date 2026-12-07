@@ -1,0 +1,30 @@
+Full verifier exit: 0
+Commands: build/refresh, Python, guarded smoke, all Node suites, Worker, Wrangler dry-run, ZIP/PC parity, actual extracted v2 production ZIP, diff-check.
+
+FREDRICK_AURUM_LOCAL_UPDATE.zip: in sync
+FREDRICK_AURUM_DEMO_UPDATE.zip: in sync
+Ran 234 tests in 3.375s
+OK (skipped=2)
+=== PASS (402) ===
+# tests 1573
+# pass 1572
+# fail 0
+# cancelled 0
+# skipped 1
+# duration_ms 593547.090527
+# tests 14
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# duration_ms 2790.067414
+--dry-run: exiting now.
+FREDRICK_AURUM_LOCAL_UPDATE.zip: in sync
+FREDRICK_AURUM_DEMO_UPDATE.zip: in sync
+PC page verified: 9 files under bridge/ equal the built files in dist/
+
+Final current-source v2 suite: 61/61. Supplemental v2 + PC package/page suite: 70/70.
+Full run discovered the 60-test v2 revision; the additional strict-config/credential regression and final config-loader changes are covered by the final focused suites, final build, browser and production-package acceptance. Do not misreport the full run as 1574 tests.
+Final actual ZIP modeled submission-to-confirmation: 3 ms; NOT broker latency.
+Desktop/mobile: 1440/390px, web security enabled, cookie-free preview session, zero page errors, no document overflow.
+Protected risk/release policy hashes unchanged: 3/3.

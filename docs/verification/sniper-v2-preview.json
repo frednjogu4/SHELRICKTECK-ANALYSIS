@@ -1,0 +1,11 @@
+{
+  "build": "v2-5ff3a71c97a23063",
+  "version": "2.0.0",
+  "mode": "SIMULATION",
+  "realLocked": true,
+  "brokerDemoEnabled": false,
+  "halted": false,
+  "reconciliationRequired": false,
+  "feedStatus": "UNCONFIGURED",
+  "scope": "Read-only sandbox preview, not deployed broker/owner runtime"
+}

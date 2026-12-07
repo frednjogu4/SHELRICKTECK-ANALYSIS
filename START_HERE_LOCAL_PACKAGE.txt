@@ -5,6 +5,13 @@ Manual and automated entries, pending-order placement/cancellation, and manual o
 
 This is a repair candidate, not a claim of live Cloudflare parity or successful owner-Windows/MT5 acceptance. Read the actual packaged Build ID in bridge\pwa\build.json; the source revision is provenance, not a promise of deployment. The same UI is generated for dist/ and bridge/app.html.
 
+CONTINUOUS SNIPER SIGNALS ONLY — NEW RUNTIME REQUIREMENT
+The durable scanner requires Node.js 22.13 or newer (check node --version). Node 20 can still serve legacy diagnostics but cannot run this SQLite scanner. Update Node through your normal trusted installer; do not disable security or bypass a failed startup.
+The Node API process must keep running for scanning with the browser closed. The initial saved scanner scope is 20 server-supported public-feed instruments x M1/M5/M15/H1/H4/D1, SIGNALS ONLY. Six catalogue stock-index CFDs have no server candle adapter and remain unavailable; no MT5 symbol is guessed. Public analytical signals never authorize trades.
+The dashboard Continuous signal service section shows automatic signals, reference levels, history, source/close timestamps and connection/worker state. Backend Pause/Resume affects scanning only, not broker positions or emergency STOP. The saved scanning state resumes on process restart; a disconnected browser does not stop the backend. A powered-off PC or sleeping service cannot scan.
+Preserve server\data\sniper-signals.sqlite and its -wal/-shm sidecars along with all existing private data. Stop the API cleanly before an offline backup/copy, or use an SQLite-consistent backup. Never delete the signal database to fix a connection problem. To force a safe scanner-only pause at startup, set AURUM_SIGNAL_SCANNER_ENABLED=false in your private API environment. No execution is enabled.
+Use the Node API runtime for this service; START_LOCAL_MARKET_COMMAND_CENTRE.bat / Cloudflare dashboard-only mode does NOT host the durable Node worker. No actual Windows/live-provider/always-on deployment acceptance is claimed by this ZIP. Verify those separately before relying on continuous operation.
+
 BACK UP BEFORE UPDATING
 1. Inspect MT5 and existing history locally. Do not submit, cancel or close orders for acceptance.
 2. Close the intended old AURUM API/bridge consoles yourself. Do not terminate MT5, another application or an unidentified PID. The bridge launcher refuses busy ports; it no longer force-kills listeners.
@@ -38,3 +45,55 @@ Use the timestamped updater backup for application CODE only, with API/bridge st
 
 SAFE EVIDENCE TO SHARE
 Share only the Build ID, error code, masked identity/mode, timestamp/age, permission flag verdicts and reviewed/redacted process ownership. Never share passwords, bridge tokens, PATs, provider keys, .env, /local-config contents or raw network exports. Keep logs and backups private. Cloudflare staging was not deployed by this repair.
+
+MASTER AUDIT / DERIV AUTHENTICATION HARDENING (LOCAL, NOT DEPLOYED)
+- Corrects false authorized status on rejected/malformed Deriv authorization.
+- Account subscriptions wait for authorization; disconnect rejects pending reads.
+- Auth responses/token echoes and raw account IDs/provider errors are not relayed/logged.
+- The public candle feed is never used as an authenticated account fallback.
+- The transport and WebSocket relay remain read-only; DEMO/REAL execution OFF.
+- Existing protected 0.25% entry / 1% daily limits and STOP are unchanged.
+- This is NOT the completed OX ALPHA master upgrade or dedicated DEMO acceptance.
+- UI build ID alone cannot identify this backend-only patch; verify ZIP checksum
+  and packaged server files. No owner terminal, broker or live-provider test.
+
+LOCK-SAFE UPDATER + SAFE AUTOMATIC UPDATES
+The updater no longer hashes live server/data databases. SQLite/DB/WAL/SHM/journal
+files are excluded from candidate copying, code backups and rollback at any path.
+This is runtime exclusion, NOT a consistent private-database backup. Keep your data.
+An incoming archive missing an installed durable scanner is rejected, not applied.
+
+Automatic local updates require ONE-TIME setup in the exact installed folder:
+  powershell.exe -NoProfile -File .\scripts\INSTALL_AUTO_UPDATES.ps1
+The current-user Windows task checks every 5 minutes while signed in. It applies
+only a forward GitHub main commit with successful CI and when local services are
+stopped. Running/unknown services defer; it never stops/restarts MT5 or local
+services, resets STOP, restores REAL, or changes permissions. Do not stop MT5.
+Remove the task with the same command followed by -Uninstall.
+Automatic updates require internet and published main code; unmerged Arena work
+is not automatically available. No branch-preview automatic downgrade is allowed.
+
+Recover an old updater without downloading older main: extract this complete ZIP
+separately. With local app/API services safely stopped (leave MT5 alone), run from
+the NEW extracted package folder, substituting your exact existing installation:
+  node scripts/local-updater.mjs --target "C:\YOUR\EXISTING_INSTALL" --source . --dry-run
+Then repeat with --no-restart instead of --dry-run. This uses the extracted new
+package, not GitHub main. Start local services yourself when appropriate.
+Never delete/rename your SQLite files, tokens, financial journals or STOP to fix
+a sharing error. Do not send private runtime files or passwords.
+
+ISOLATED SYNTHETIC PAPER REPLAY - BROKER DEMO/REAL STILL OFF
+The local Node API now includes an authenticated Paper Replay Lab in Sniper.
+It uses a fixed synthetic scenario, NOT live quotes, a broker account or actual
+P&L. Review + explicit confirmation authorizes one virtual cycle only. Targets
+$2/$3/$4/$5/$10/custom are triggers, not guaranteed returns. Every virtual action
+passes protected risk/STOP checks and writes a durable paper intent/audit.
+New private runtime: server/data/paper-replay.sqlite plus sidecars, authority
+journal and paper-replay-runs. Never package, delete, overwrite or roll these
+back over newer records. Restart never retries an uncertain run or clears STOP.
+UNKNOWN_ENTRY/interrupted runs or unreachable custom targets can block further
+replays pending a reviewed reconciliation workflow; no reset bypass is provided.
+Deriv account endpoints are restricted to the official classic host/path and
+exact app ID; arbitrary custom account proxies are rejected before dialing.
+This ZIP is NOT broker DEMO activation or a production deployment. See the
+repository report docs/ISOLATED_PAPER_REPLAY_REPAIR.md for exact boundaries.

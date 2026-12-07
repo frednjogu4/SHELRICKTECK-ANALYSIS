@@ -1,0 +1,262 @@
+TAP version 13
+# (node:1303560) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: explicit synthetic target 2: durable cycle with protected risk, no broker activation
+ok 1 - explicit synthetic target 2: durable cycle with protected risk, no broker activation
+  ---
+  duration_ms: 31.164931
+  type: 'test'
+  ...
+# Subtest: explicit synthetic target 3: durable cycle with protected risk, no broker activation
+ok 2 - explicit synthetic target 3: durable cycle with protected risk, no broker activation
+  ---
+  duration_ms: 22.436086
+  type: 'test'
+  ...
+# Subtest: explicit synthetic target 4: durable cycle with protected risk, no broker activation
+ok 3 - explicit synthetic target 4: durable cycle with protected risk, no broker activation
+  ---
+  duration_ms: 22.450072
+  type: 'test'
+  ...
+# Subtest: explicit synthetic target 5: durable cycle with protected risk, no broker activation
+ok 4 - explicit synthetic target 5: durable cycle with protected risk, no broker activation
+  ---
+  duration_ms: 22.002029
+  type: 'test'
+  ...
+# Subtest: explicit synthetic target 10: durable cycle with protected risk, no broker activation
+ok 5 - explicit synthetic target 10: durable cycle with protected risk, no broker activation
+  ---
+  duration_ms: 22.517492
+  type: 'test'
+  ...
+# Subtest: explicit synthetic target 0.37: durable cycle with protected risk, no broker activation
+ok 6 - explicit synthetic target 0.37: durable cycle with protected risk, no broker activation
+  ---
+  duration_ms: 20.810926
+  type: 'test'
+  ...
+# Subtest: adversarial synthetic scenario STALE_QUOTE cannot enter
+ok 7 - adversarial synthetic scenario STALE_QUOTE cannot enter
+  ---
+  duration_ms: 11.282602
+  type: 'test'
+  ...
+# Subtest: adversarial synthetic scenario MISSING_QUOTE cannot enter
+ok 8 - adversarial synthetic scenario MISSING_QUOTE cannot enter
+  ---
+  duration_ms: 11.920893
+  type: 'test'
+  ...
+# Subtest: adversarial synthetic scenario REAL_IDENTITY cannot enter
+ok 9 - adversarial synthetic scenario REAL_IDENTITY cannot enter
+  ---
+  duration_ms: 12.564679
+  type: 'test'
+  ...
+# Subtest: adversarial synthetic scenario EXCESS_RISK cannot enter
+ok 10 - adversarial synthetic scenario EXCESS_RISK cannot enter
+  ---
+  duration_ms: 10.531303
+  type: 'test'
+  ...
+# Subtest: adversarial synthetic scenario DAILY_LOSS cannot enter
+ok 11 - adversarial synthetic scenario DAILY_LOSS cannot enter
+  ---
+  duration_ms: 9.980429
+  type: 'test'
+  ...
+# Subtest: adversarial synthetic scenario POSITION_LIMIT cannot enter
+ok 12 - adversarial synthetic scenario POSITION_LIMIT cannot enter
+  ---
+  duration_ms: 10.425172
+  type: 'test'
+  ...
+# Subtest: adversarial synthetic scenario STALE_SIGNAL cannot enter
+ok 13 - adversarial synthetic scenario STALE_SIGNAL cannot enter
+  ---
+  duration_ms: 11.914431
+  type: 'test'
+  ...
+# Subtest: adversarial synthetic scenario MISSING_COSTS cannot enter
+ok 14 - adversarial synthetic scenario MISSING_COSTS cannot enter
+  ---
+  duration_ms: 10.414142
+  type: 'test'
+  ...
+# Subtest: target is a trigger, not guaranteed exact profit; target above script leaves reconciliation required
+not ok 15 - target is a trigger, not guaranteed exact profit; target above script leaves reconciliation required
+  ---
+  duration_ms: 15.519206
+  type: 'test'
+  location: '/home/user/SHELRICKTECK-ANALYSIS/server/tests/paper-replay.test.mjs:34:1'
+  failureType: 'testCodeFailure'
+  error: 'PAPER_RECONCILIATION_REQUIRED'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    fail (file:///home/user/SHELRICKTECK-ANALYSIS/server/lib/paperreplay.js:11:25)
+    Object.review (file:///home/user/SHELRICKTECK-ANALYSIS/server/lib/paperreplay.js:30:57)
+    review (file:///home/user/SHELRICKTECK-ANALYSIS/server/tests/paper-replay.test.mjs:16:60)
+    Object.execute (file:///home/user/SHELRICKTECK-ANALYSIS/server/tests/paper-replay.test.mjs:17:23)
+    TestContext.<anonymous> (file:///home/user/SHELRICKTECK-ANALYSIS/server/tests/paper-replay.test.mjs:36:25)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: untrusted credentials/mode/endpoint/fixture/rules are rejected: accountId
+ok 16 - untrusted credentials/mode/endpoint/fixture/rules are rejected: accountId
+  ---
+  duration_ms: 5.316075
+  type: 'test'
+  ...
+# Subtest: untrusted credentials/mode/endpoint/fixture/rules are rejected: token
+ok 17 - untrusted credentials/mode/endpoint/fixture/rules are rejected: token
+  ---
+  duration_ms: 5.03803
+  type: 'test'
+  ...
+# Subtest: untrusted credentials/mode/endpoint/fixture/rules are rejected: endpoint
+ok 18 - untrusted credentials/mode/endpoint/fixture/rules are rejected: endpoint
+  ---
+  duration_ms: 4.524566
+  type: 'test'
+  ...
+# Subtest: untrusted credentials/mode/endpoint/fixture/rules are rejected: environment
+ok 19 - untrusted credentials/mode/endpoint/fixture/rules are rejected: environment
+  ---
+  duration_ms: 4.377612
+  type: 'test'
+  ...
+# Subtest: untrusted credentials/mode/endpoint/fixture/rules are rejected: broker
+ok 20 - untrusted credentials/mode/endpoint/fixture/rules are rejected: broker
+  ---
+  duration_ms: 4.699949
+  type: 'test'
+  ...
+# Subtest: untrusted credentials/mode/endpoint/fixture/rules are rejected: fixture
+ok 21 - untrusted credentials/mode/endpoint/fixture/rules are rejected: fixture
+  ---
+  duration_ms: 4.407211
+  type: 'test'
+  ...
+# Subtest: untrusted credentials/mode/endpoint/fixture/rules are rejected: scenario
+ok 22 - untrusted credentials/mode/endpoint/fixture/rules are rejected: scenario
+  ---
+  duration_ms: 4.340035
+  type: 'test'
+  ...
+# Subtest: untrusted credentials/mode/endpoint/fixture/rules are rejected: targetUsd
+ok 23 - untrusted credentials/mode/endpoint/fixture/rules are rejected: targetUsd
+  ---
+  duration_ms: 4.224045
+  type: 'test'
+  ...
+# Subtest: untrusted credentials/mode/endpoint/fixture/rules are rejected: targetUsd
+ok 24 - untrusted credentials/mode/endpoint/fixture/rules are rejected: targetUsd
+  ---
+  duration_ms: 4.563873
+  type: 'test'
+  ...
+# Subtest: per-run authorization is single-use, short-lived, owner-bound and command-bound
+ok 25 - per-run authorization is single-use, short-lived, owner-bound and command-bound
+  ---
+  duration_ms: 23.133831
+  type: 'test'
+  ...
+# Subtest: idempotent replay returns original report without virtual order replay; conflicting request is rejected
+ok 26 - idempotent replay returns original report without virtual order replay; conflicting request is rejected
+  ---
+  duration_ms: 22.709938
+  type: 'test'
+  ...
+# Subtest: STOP blocks new review and confirmation and persists reason/time without reset
+ok 27 - STOP blocks new review and confirmation and persists reason/time without reset
+  ---
+  duration_ms: 5.637346
+  type: 'test'
+  ...
+# Subtest: global durable STOP is checked independently; REAL policy remains unchanged
+ok 28 - global durable STOP is checked independently; REAL policy remains unchanged
+  ---
+  duration_ms: 5.093644
+  type: 'test'
+  ...
+# Subtest: STOP observed after a virtual entry never generates an automatic close or replay
+ok 29 - STOP observed after a virtual entry never generates an automatic close or replay
+  ---
+  duration_ms: 16.575614
+  type: 'test'
+  ...
+# Subtest: durable audit failure before virtual mutation fails closed
+ok 30 - durable audit failure before virtual mutation fails closed
+  ---
+  duration_ms: 7.810918
+  type: 'test'
+  ...
+# Subtest: unknown entry is retained; restart does not resume or replay it
+not ok 31 - unknown entry is retained; restart does not resume or replay it
+  ---
+  duration_ms: 16.213179
+  type: 'test'
+  location: '/home/user/SHELRICKTECK-ANALYSIS/server/tests/paper-replay.test.mjs:69:1'
+  failureType: 'testCodeFailure'
+  error: 'PAPER_RECONCILIATION_REQUIRED'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    fail (file:///home/user/SHELRICKTECK-ANALYSIS/server/lib/paperreplay.js:11:25)
+    Object.review (file:///home/user/SHELRICKTECK-ANALYSIS/server/lib/paperreplay.js:30:57)
+    TestContext.<anonymous> (file:///home/user/SHELRICKTECK-ANALYSIS/server/tests/paper-replay.test.mjs:72:26)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: exclusive process ownership cannot be stolen
+ok 32 - exclusive process ownership cannot be stolen
+  ---
+  duration_ms: 4.749946
+  type: 'test'
+  ...
+# Subtest: newer or foreign SQLite schema is rejected without editing its contents
+ok 33 - newer or foreign SQLite schema is rejected without editing its contents
+  ---
+  duration_ms: 6.383988
+  type: 'test'
+  ...
+# Subtest: interrupted reserved run blocks future mutations after restart
+ok 34 - interrupted reserved run blocks future mutations after restart
+  ---
+  duration_ms: 7.340992
+  type: 'test'
+  ...
+# Subtest: 20-run rolling frequency limit blocks new synthetic exposure
+ok 35 - 20-run rolling frequency limit blocks new synthetic exposure
+  ---
+  duration_ms: 306.853122
+  type: 'test'
+  ...
+# Subtest: paper module contains no network, credential-loading or broker submission imports
+ok 36 - paper module contains no network, credential-loading or broker submission imports
+  ---
+  duration_ms: 0.43922
+  type: 'test'
+  ...
+# Subtest: paper halt survives store/service restart and is never silently cleared
+ok 37 - paper halt survives store/service restart and is never silently cleared
+  ---
+  duration_ms: 7.675384
+  type: 'test'
+  ...
+# Subtest: paper audit rows reject update and deletion at the SQLite boundary
+ok 38 - paper audit rows reject update and deletion at the SQLite boundary
+  ---
+  duration_ms: 21.820888
+  type: 'test'
+  ...
+1..38
+# tests 38
+# suites 0
+# pass 36
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 826.656612

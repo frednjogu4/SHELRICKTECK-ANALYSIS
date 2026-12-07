@@ -1,0 +1,347 @@
+Synthetic regression-first run BEFORE implementation. Outbound network blocked.
+14 tests: 2 passed, 12 failed, 0 cancelled. Exit 1 intentionally retained.
+Initial harness-only run had unref-timer cancellations; test keepalive fixed before this complete reproduction. Existing production tests were not changed.
+
+TAP version 13
+# {"ts":"2026-12-07T09:01:19.189Z","level":"info","scope":"deriv.conn","state":"connecting","endpoint":"wss://ws.derivws.com/websockets/v3?app_id=77","attempt":0}
+# {"ts":"2026-12-07T09:01:19.191Z","level":"info","scope":"deriv.conn","event":"open","attempt":0,"endpoint":"wss://ws.derivws.com/websockets/v3?app_id=77"}
+# {"ts":"2026-12-07T09:01:19.192Z","level":"info","scope":"deriv.conn","state":"authorized"}
+# {"ts":"2026-12-07T09:01:19.194Z","level":"info","scope":"deriv.conn","state":"error","authError":"Deriv rejected the API token — check DERIV_API_TOKEN."}
+# {"ts":"2026-12-07T09:01:19.194Z","level":"warn","scope":"deriv.conn","event":"reconnect","attempt":1,"delayMs":30265,"reason":"authorize_failed"}
+# {"ts":"2026-12-07T09:01:19.194Z","level":"info","scope":"deriv.conn","state":"reconnecting","delayMs":30265,"reason":"authorize_failed"}
+# {"ts":"2026-12-07T09:01:19.196Z","level":"info","scope":"deriv.conn","state":"connecting","endpoint":"wss://ws.derivws.com/websockets/v3?app_id=77","attempt":0}
+# {"ts":"2026-12-07T09:01:19.196Z","level":"info","scope":"deriv.conn","event":"open","attempt":0,"endpoint":"wss://ws.derivws.com/websockets/v3?app_id=77"}
+# {"ts":"2026-12-07T09:01:19.196Z","level":"info","scope":"deriv.conn","state":"authorized"}
+# {"ts":"2026-12-07T09:01:19.197Z","level":"info","scope":"deriv.conn","state":"connecting","endpoint":"wss://ws.derivws.com/websockets/v3?app_id=77","attempt":0}
+# {"ts":"2026-12-07T09:01:19.197Z","level":"info","scope":"deriv.conn","event":"open","attempt":0,"endpoint":"wss://ws.derivws.com/websockets/v3?app_id=77"}
+# Subtest: rejected authorization never publishes authorized, even transiently
+not ok 1 - rejected authorization never publishes authorized, even transiently
+  ---
+  duration_ms: 7.365572
+  type: 'test'
+  location: '/home/user/SHELRICKTECK-ANALYSIS/server/tests/derivconn-security.test.mjs:25:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+
+    true !== false
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: false
+  actual: true
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/SHELRICKTECK-ANALYSIS/server/tests/derivconn-security.test.mjs:28:9)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+# Subtest: authorization fails closed: missing payload
+not ok 2 - authorization fails closed: missing payload
+  ---
+  duration_ms: 1.201006
+  type: 'test'
+  location: '/home/user/SHELRICKTECK-ANALYSIS/server/tests/derivconn-security.test.mjs:36:3'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+
+    true !== false
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: false
+  actual: true
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/SHELRICKTECK-ANALYSIS/server/tests/derivconn-security.test.mjs:37:63)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# {"ts":"2026-12-07T09:01:19.203Z","level":"info","scope":"deriv.conn","state":"connecting","endpoint":"wss://ws.derivws.com/websockets/v3?app_id=77","attempt":0}
+# {"ts":"2026-12-07T09:01:19.203Z","level":"info","scope":"deriv.conn","event":"open","attempt":0,"endpoint":"wss://ws.derivws.com/websockets/v3?app_id=77"}
+# {"ts":"2026-12-07T09:01:19.203Z","level":"info","scope":"deriv.conn","state":"authorized"}
+# {"ts":"2026-12-07T09:01:19.204Z","level":"info","scope":"deriv.conn","state":"connecting","endpoint":"wss://ws.derivws.com/websockets/v3?app_id=77","attempt":0}
+# {"ts":"2026-12-07T09:01:19.204Z","level":"info","scope":"deriv.conn","event":"open","attempt":0,"endpoint":"wss://ws.derivws.com/websockets/v3?app_id=77"}
+# {"ts":"2026-12-07T09:01:19.204Z","level":"info","scope":"deriv.conn","state":"authorized","loginid":"SYNTHETIC","currency":"USD"}
+# {"ts":"2026-12-07T09:01:19.205Z","level":"info","scope":"deriv.conn","state":"connecting","endpoint":"wss://ws.derivws.com/websockets/v3?app_id=77","attempt":0}
+# {"ts":"2026-12-07T09:01:19.205Z","level":"info","scope":"deriv.conn","event":"open","attempt":0,"endpoint":"wss://ws.derivws.com/websockets/v3?app_id=77"}
+# {"ts":"2026-12-07T09:01:19.205Z","level":"info","scope":"deriv.conn","state":"authorized","loginid":"SYNTHETIC-ACCOUNT","currency":"USD"}
+# Subtest: authorization fails closed: wrong response kind
+ok 3 - authorization fails closed: wrong response kind
+  ---
+  duration_ms: 5.791242
+  type: 'test'
+  ...
+# Subtest: authorization fails closed: empty identity
+not ok 4 - authorization fails closed: empty identity
+  ---
+  duration_ms: 0.995445
+  type: 'test'
+  location: '/home/user/SHELRICKTECK-ANALYSIS/server/tests/derivconn-security.test.mjs:36:3'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+
+    true !== false
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: false
+  actual: true
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/SHELRICKTECK-ANALYSIS/server/tests/derivconn-security.test.mjs:37:63)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: authorization fails closed: wrong mode
+not ok 5 - authorization fails closed: wrong mode
+  ---
+  duration_ms: 0.995345
+  type: 'test'
+  location: '/home/user/SHELRICKTECK-ANALYSIS/server/tests/derivconn-security.test.mjs:36:3'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+
+    true !== false
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: false
+  actual: true
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/SHELRICKTECK-ANALYSIS/server/tests/derivconn-security.test.mjs:37:63)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# {"ts":"2026-12-07T09:01:19.209Z","level":"info","scope":"deriv.conn","state":"authorized","loginid":"SYNTHETIC","currency":"USD"}
+# {"ts":"2026-12-07T09:01:19.210Z","level":"info","scope":"deriv.conn","state":"connecting","endpoint":"wss://ws.derivws.com/websockets/v3?app_id=77","attempt":0}
+# {"ts":"2026-12-07T09:01:19.210Z","level":"info","scope":"deriv.conn","event":"open","attempt":0,"endpoint":"wss://ws.derivws.com/websockets/v3?app_id=77"}
+# Subtest: wrong pending kind cannot elevate an unsolicited authorize reply
+not ok 6 - wrong pending kind cannot elevate an unsolicited authorize reply
+  ---
+  duration_ms: 4.43947
+  type: 'test'
+  location: '/home/user/SHELRICKTECK-ANALYSIS/server/tests/derivconn-security.test.mjs:40:1'
+  failureType: 'testCodeFailure'
+  error: 'Missing expected rejection.'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  operator: 'rejects'
+  stack: |-
+    async TestContext.<anonymous> (file:///home/user/SHELRICKTECK-ANALYSIS/server/tests/derivconn-security.test.mjs:44:2)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# {"ts":"2026-12-07T09:01:20.210Z","level":"info","scope":"deriv.conn","state":"error","authError":"Deriv request timed out"}
+# {"ts":"2026-12-07T09:01:20.210Z","level":"warn","scope":"deriv.conn","event":"reconnect","attempt":1,"delayMs":30245,"reason":"authorize_failed"}
+# {"ts":"2026-12-07T09:01:20.211Z","level":"info","scope":"deriv.conn","state":"reconnecting","delayMs":30245,"reason":"authorize_failed"}
+# {"ts":"2026-12-07T09:01:20.212Z","level":"info","scope":"deriv.conn","state":"connecting","endpoint":"wss://ws.derivws.com/websockets/v3?app_id=77","attempt":0}
+# {"ts":"2026-12-07T09:01:20.212Z","level":"info","scope":"deriv.conn","event":"open","attempt":0,"endpoint":"wss://ws.derivws.com/websockets/v3?app_id=77"}
+# {"ts":"2026-12-07T09:01:20.212Z","level":"info","scope":"deriv.conn","state":"authorized","loginid":"SYNTHETIC-ACCOUNT","currency":"USD"}
+# Subtest: account reads and raw authorization are blocked until internal authorization succeeds
+not ok 7 - account reads and raw authorization are blocked until internal authorization succeeds
+  ---
+  duration_ms: 1001.604111
+  type: 'test'
+  location: '/home/user/SHELRICKTECK-ANALYSIS/server/tests/derivconn-security.test.mjs:46:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+
+    2 !== 1
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 1
+  actual: 2
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/SHELRICKTECK-ANALYSIS/server/tests/derivconn-security.test.mjs:50:9)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# {"ts":"2026-12-07T09:01:20.223Z","level":"info","scope":"deriv.conn","state":"connecting","endpoint":"wss://ws.derivws.com/websockets/v3?app_id=77","attempt":0}
+# {"ts":"2026-12-07T09:01:20.223Z","level":"info","scope":"deriv.conn","event":"open","attempt":0,"endpoint":"wss://ws.derivws.com/websockets/v3?app_id=77"}
+# {"ts":"2026-12-07T09:01:20.223Z","level":"info","scope":"deriv.conn","state":"authorized","loginid":"SYNTHETIC-ACCOUNT","currency":"USD"}
+# Subtest: subscription replay waits for authenticated reconnect
+not ok 8 - subscription replay waits for authenticated reconnect
+  ---
+  duration_ms: 11.185501
+  type: 'test'
+  location: '/home/user/SHELRICKTECK-ANALYSIS/server/tests/derivconn-security.test.mjs:53:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The expression evaluated to a falsy value:
+
+      assert.ok(w.sent.some(m=>m.balance===1))
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/SHELRICKTECK-ANALYSIS/server/tests/derivconn-security.test.mjs:56:9)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# {"ts":"2026-12-07T09:01:20.225Z","level":"warn","scope":"deriv.conn","event":"reconnect","attempt":1,"delayMs":30502,"reason":"socket_closed"}
+# {"ts":"2026-12-07T09:01:20.225Z","level":"info","scope":"deriv.conn","state":"reconnecting","delayMs":30502,"reason":"socket_closed"}
+# {"ts":"2026-12-07T09:01:21.226Z","level":"info","scope":"deriv.conn","state":"connecting","endpoint":"wss://ws.derivws.com/websockets/v3?app_id=77","attempt":0}
+# {"ts":"2026-12-07T09:01:21.227Z","level":"info","scope":"deriv.conn","event":"open","attempt":0,"endpoint":"wss://ws.derivws.com/websockets/v3?app_id=77"}
+# {"ts":"2026-12-07T09:01:21.227Z","level":"info","scope":"deriv.conn","state":"error","authError":"shutting down"}
+# Subtest: disconnect rejects outstanding requests immediately; stale frame cannot reauthorize
+ok 9 - disconnect rejects outstanding requests immediately; stale frame cannot reauthorize
+  ---
+  duration_ms: 1003.369797
+  type: 'test'
+  ...
+# {"ts":"2026-12-07T09:01:21.228Z","level":"info","scope":"deriv.conn","state":"connecting","endpoint":"wss://ws.derivws.com/websockets/v3?app_id=77","attempt":0}
+# {"ts":"2026-12-07T09:01:21.228Z","level":"info","scope":"deriv.conn","event":"open","attempt":0,"endpoint":"wss://ws.derivws.com/websockets/v3?app_id=77"}
+# {"ts":"2026-12-07T09:01:21.229Z","level":"info","scope":"deriv.conn","state":"authorized","loginid":"SYNTHETIC-ACCOUNT","currency":"USD"}
+# Subtest: stop while authorization is pending remains stopped after promise rejection
+not ok 10 - stop while authorization is pending remains stopped after promise rejection
+  ---
+  duration_ms: 1.812388
+  type: 'test'
+  location: '/home/user/SHELRICKTECK-ANALYSIS/server/tests/derivconn-security.test.mjs:63:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+
+    'error' !== 'stopped'
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'stopped'
+  actual: 'error'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/SHELRICKTECK-ANALYSIS/server/tests/derivconn-security.test.mjs:64:50)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# {"ts":"2026-12-07T09:01:21.230Z","level":"info","scope":"deriv.conn","state":"connecting","endpoint":"wss://ws.derivws.com/websockets/v3?app_id=77","attempt":0}
+# {"ts":"2026-12-07T09:01:21.230Z","level":"info","scope":"deriv.conn","event":"open","attempt":0,"endpoint":"wss://ws.derivws.com/websockets/v3?app_id=77"}
+# {"ts":"2026-12-07T09:01:21.230Z","level":"info","scope":"deriv.conn","state":"authorized","loginid":"SYNTHETIC-ACCOUNT","currency":"USD"}
+# Subtest: synthetic account auth response and secret echo are never relayed
+not ok 11 - synthetic account auth response and secret echo are never relayed
+  ---
+  duration_ms: 1.649798
+  type: 'test'
+  location: '/home/user/SHELRICKTECK-ANALYSIS/server/tests/derivconn-security.test.mjs:66:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+
+    1 !== 0
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/SHELRICKTECK-ANALYSIS/server/tests/derivconn-security.test.mjs:69:22)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# {"ts":"2026-12-07T09:01:21.233Z","level":"info","scope":"deriv.conn","state":"connecting","endpoint":"wss://ws.derivws.com/websockets/v3?app_id=77","attempt":0}
+# {"ts":"2026-12-07T09:01:21.233Z","level":"info","scope":"deriv.conn","event":"open","attempt":0,"endpoint":"wss://ws.derivws.com/websockets/v3?app_id=77"}
+# {"ts":"2026-12-07T09:01:21.233Z","level":"warn","scope":"deriv.conn","event":"endpoint_fallback","from":"wss://ws.derivws.com/websockets/v3?app_id=77","to":"wss://api.derivws.com/trading/v1/options/ws/public"}
+# {"ts":"2026-12-07T09:01:21.233Z","level":"warn","scope":"deriv.conn","event":"reconnect","attempt":1,"delayMs":31005,"reason":"primary_unreachable"}
+# {"ts":"2026-12-07T09:01:21.233Z","level":"info","scope":"deriv.conn","state":"reconnecting","delayMs":31005,"reason":"primary_unreachable"}
+# {"ts":"2026-12-07T09:01:21.234Z","level":"info","scope":"deriv.conn","state":"error","authError":"shutting down"}
+# Subtest: transport never sends mutations even with DEMO and legacy trading flag
+not ok 12 - transport never sends mutations even with DEMO and legacy trading flag
+  ---
+  duration_ms: 2.719903
+  type: 'test'
+  location: '/home/user/SHELRICKTECK-ANALYSIS/server/tests/derivconn-security.test.mjs:71:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+
+    true !== false
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: false
+  actual: true
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/SHELRICKTECK-ANALYSIS/server/tests/derivconn-security.test.mjs:74:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: public fallback never receives the server token on classic socket failure
+not ok 13 - public fallback never receives the server token on classic socket failure
+  ---
+  duration_ms: 1.094205
+  type: 'test'
+  location: '/home/user/SHELRICKTECK-ANALYSIS/server/tests/derivconn-security.test.mjs:78:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+
+    true !== false
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: false
+  actual: true
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/SHELRICKTECK-ANALYSIS/server/tests/derivconn-security.test.mjs:80:9)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: custom endpoint credentials and socket errors do not leak through health or logs
+not ok 14 - custom endpoint credentials and socket errors do not leak through health or logs
+  ---
+  duration_ms: 2.13456
+  type: 'test'
+  location: '/home/user/SHELRICKTECK-ANALYSIS/server/tests/derivconn-security.test.mjs:82:1'
+  failureType: 'testCodeFailure'
+  error: 'SYNTHETIC-USER'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/SHELRICKTECK-ANALYSIS/server/tests/derivconn-security.test.mjs:89:109)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 2
+# fail 12
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2162.542803

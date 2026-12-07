@@ -49,7 +49,7 @@ export function localSecurity(config) {
     if (!originAllowed(req, config)) return deny('untrusted_origin');
     const origin = req.get('origin');
     if (origin) { res.set('Access-Control-Allow-Origin', origin); res.vary('Origin'); }
-    res.set('Access-Control-Allow-Headers', 'content-type,x-aurum-local-api-token,x-ai-claude,x-ai-openai,x-ai-perplexity,x-deriv-pat,x-deriv-appid');
+    res.set('Access-Control-Allow-Headers', 'content-type,if-match,last-event-id,x-aurum-local-api-token,x-ai-claude,x-ai-openai,x-ai-perplexity,x-deriv-pat,x-deriv-appid');
     res.set('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     if (req.path === '/api/local-session' && req.method === 'POST') {

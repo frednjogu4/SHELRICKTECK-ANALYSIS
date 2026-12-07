@@ -1,0 +1,17 @@
+{
+  "scope": "Isolated packaged production Node entrypoint; scanner forced OFF; no broker credentials/network acceptance or actual deployment.",
+  "checks": [
+    {
+      "name": "packaged Node worker/API boots with SQLite; default supported scope is complete",
+      "instruments": 20,
+      "timeframes": 6,
+      "forcedOff": true,
+      "authenticationEnforced": true
+    },
+    {
+      "name": "graceful process restart preserves private SQLite configuration/history with no fabricated signals",
+      "configurationPreserved": true
+    }
+  ],
+  "build": "b15c2a6899846"
+}

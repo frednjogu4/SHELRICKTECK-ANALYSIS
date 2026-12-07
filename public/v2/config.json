@@ -1,0 +1,61 @@
+{
+  "version": "2.0.0",
+  "mode": "SIMULATION",
+  "realLocked": true,
+  "symbols": [
+    "XAUUSD",
+    "EURUSD",
+    "GBPUSD",
+    "BTCUSD"
+  ],
+  "timeframes": {
+    "M1": 60,
+    "M5": 300,
+    "M15": 900,
+    "H1": 3600,
+    "H4": 14400,
+    "D1": 86400
+  },
+  "signal": {
+    "minimumConfirmations": 3,
+    "minimumConfidence": 7,
+    "emaFast": 50,
+    "emaSlow": 200,
+    "rsiPeriod": 14,
+    "atrPeriod": 14,
+    "minimumAtrFraction": 0.0001,
+    "maximumAtrSpike": 2,
+    "tp1R": 2,
+    "tp2R": 3
+  },
+  "risk": {
+    "riskPerTradePercent": 0.25,
+    "dailyLossPercent": 1,
+    "maxPositions": 1,
+    "consecutiveLossLimit": 3,
+    "maximumSpreadAtr": 0.15,
+    "maximumSlippageAtr": 0.1
+  },
+  "data": {
+    "maximumQuoteAgeMs": 10000,
+    "maximumCandles": 240,
+    "reconnectMaximumMs": 30000
+  },
+  "execution": {
+    "maximumSafeRetries": 3,
+    "authorizationSeconds": 60,
+    "maximumSessionOrders": 1,
+    "deadlineMs": 2000
+  },
+  "acceptance": {
+    "minimumDemoDays": 7,
+    "minimumSignals": 20,
+    "minimumFillRate": 0.98,
+    "maximumDowntimeMinutes": 30
+  },
+  "simulation": {
+    "startingEquityUsd": 10000,
+    "roundTripCostPerUnitUsd": 0.02,
+    "tp1TapeDelayMs": 5000
+  }
+}

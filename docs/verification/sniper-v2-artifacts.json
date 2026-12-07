@@ -1,0 +1,19 @@
+{
+  "build": "v2-5ff3a71c97a23063",
+  "artifacts": [
+    {
+      "file": "FREDRICK_AURUM_LOCAL_UPDATE.zip",
+      "bytes": 2772547,
+      "sha256": "33204d229189c1736862cc321977224abab20d945ee332ad34a146fb9690ce2c",
+      "privateRuntimeMembers": 0,
+      "v2SourceParity": true
+    },
+    {
+      "file": "FREDRICK_AURUM_DEMO_UPDATE.zip",
+      "bytes": 2771887,
+      "sha256": "dbb30805726adf851caf96744024a0b3c647193bc06063b393abf85b6ceddffa",
+      "privateRuntimeMembers": 0,
+      "v2SourceParity": true
+    }
+  ]
+}

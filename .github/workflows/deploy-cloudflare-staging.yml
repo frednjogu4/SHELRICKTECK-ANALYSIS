@@ -1,6 +1,10 @@
 name: Deploy Cloudflare staging
 
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       confirm_deploy:
@@ -22,15 +26,19 @@ concurrency:
 jobs:
   deploy:
     name: Deploy the staging Worker
-    if: github.ref == 'refs/heads/main' && inputs.confirm_deploy == 'deploy'
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_deploy == 'deploy') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     environment: cloudflare-staging
     timeout-minutes: 15
     steps:
-      - name: Check out main
+      - name: Check out the CI-verified commit (or manual main)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || 'main' }}
           persist-credentials: false
 
       - name: Set up Node.js 22
@@ -48,6 +56,17 @@ jobs:
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
             echo "::error::Add CLOUDFLARE_API_TOKEN as a secret on the cloudflare-staging GitHub environment."
+            exit 1
+          fi
+
+      - name: Reject a superseded release before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          CURRENT=$(gh api repos/${{ github.repository }}/commits/main --jq .sha)
+          TESTED=$(git rev-parse HEAD)
+          if [ "$CURRENT" != "$TESTED" ]; then
+            echo "::error::Main moved since this release was selected; refusing stale publication."
             exit 1
           fi
 

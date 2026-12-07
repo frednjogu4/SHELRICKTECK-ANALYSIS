@@ -2,7 +2,8 @@ name: CI
 
 # Verification only. This workflow never deploys, holds no Cloudflare token and
 # needs no secrets: `wrangler deploy --dry-run` bundles the Worker and stops
-# before anything is uploaded. Deployments stay a manual, approved step.
+# before anything is uploaded. A separate workflow publishes the configured
+# read-only Cloudflare website only after successful main push CI.
 #
 # The Node tests run with outbound network access blocked
 # (scripts/test-network-guard.mjs) and the Python bridge tests use in-test

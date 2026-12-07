@@ -1,0 +1,112 @@
+{
+  "buildId": "b15c2a6899846",
+  "mode": "SIGNALS_ONLY",
+  "executionEnabled": false,
+  "localAcceptance": "PASSED",
+  "productionReadiness": "EXTERNAL_ACCEPTANCE_PENDING",
+  "scope": {
+    "defaultEnabledInstruments": 20,
+    "timeframes": [
+      "M1",
+      "M5",
+      "M15",
+      "H1",
+      "H4",
+      "D1"
+    ],
+    "unsupportedCatalogueStockIndices": 6,
+    "strategy": "closed-breakout-atr-v1",
+    "projectedTp1R": 2.1,
+    "minimumRR": 2
+  },
+  "targetedNode": {
+    "tests": 106,
+    "passed": 106,
+    "failed": 0,
+    "log": "/tmp/sniper-durable-final-targeted.log"
+  },
+  "fullFrozenPipeline": {
+    "exitCode": 0,
+    "nodeFiles": 146,
+    "nodeTestFileConcurrency": 2,
+    "node": {
+      "tests": 1420,
+      "passed": 1419,
+      "failed": 0,
+      "skipped": 1
+    },
+    "python": {
+      "tests": 234,
+      "passed": 232,
+      "failed": 0,
+      "skipped": 2
+    },
+    "smokePassed": 402,
+    "worker": {
+      "passed": 14,
+      "failed": 0
+    },
+    "wrangler": "DRY_RUN_ONLY_EXISTING_CLOUDFLARE_RUNTIME_NOT_NODE_SCANNER_DEPLOYMENT",
+    "log": "/tmp/sniper-durable-final-verify.log"
+  },
+  "initialFailedFullRun": {
+    "exitCode": 1,
+    "node": {
+      "tests": 1417,
+      "passed": 1415,
+      "failed": 1,
+      "skipped": 1
+    },
+    "failure": "Static builtinModules does not enumerate experimental node:sqlite; unchanged dependency assertion failed. Added lazy runtime capability probing and unsupported-runtime acceptance; no existing assertion edited.",
+    "retainedEvidence": "docs/audits/SNIPER_DURABLE_INITIAL_REGRESSION.md",
+    "log": "/tmp/sniper-durable-full-verify.log"
+  },
+  "browser": {
+    "checks": 7,
+    "errors": 0,
+    "syntheticMarketData": true,
+    "evidence": "docs/verification/durable-sniper-browser.json"
+  },
+  "packagedProductionNodeSmoke": {
+    "checks": 2,
+    "scannerForcedOff": true,
+    "brokerEnvironmentEmpty": true,
+    "processRestartVerified": true,
+    "evidence": "docs/verification/durable-sniper-package.json"
+  },
+  "protectedPolicies": {
+    "hashesUnchanged": true,
+    "sha256": {
+      "server/lib/release_policy.json": "5f82482654de7389f7bee002c383f486a3018466a1f8c12a280d99fe5cc8a089",
+      "bridge/release_policy.json": "5f82482654de7389f7bee002c383f486a3018466a1f8c12a280d99fe5cc8a089",
+      "bridge/entry_policy.json": "4b3e9529a06e8be743b1afe3edfd51f6668e56c549fa94485f02e29d26ea5d25"
+    }
+  },
+  "packages": {
+    "FREDRICK_AURUM_LOCAL_UPDATE.zip": {
+      "bytes": 2687494,
+      "sha256": "0a0d786ad5cc29be547182c60fb2610da1d02492abb2039c4bd0fe1dae7b22c0"
+    },
+    "FREDRICK_AURUM_DEMO_UPDATE.zip": {
+      "bytes": 2686912,
+      "sha256": "ce493d005c3b58e1324d30b3df692eed2db76c26c21862c62fda15ffb4862153"
+    }
+  },
+  "packageParity": "PASSED",
+  "privateRuntimeMembers": "NONE_FOUND",
+  "bridgeDistParityFiles": 9,
+  "gitDiffCheck": "PASSED",
+  "delivery": {
+    "driveFileId": "1cbOtO_w2LmfRL6jnfqd2Im70JFbFnzpK",
+    "permissions": "OWNER_ONLY_CONFIRMED"
+  },
+  "notPerformed": [
+    "Live public-provider reachability/current-candle/rate-limit soak",
+    "Owner Windows Node/MT5/bridge acceptance",
+    "Actual persistent always-on hosting acceptance",
+    "Push",
+    "Merge",
+    "Production deployment",
+    "Broker execution/permission/STOP/risk changes"
+  ]
+}

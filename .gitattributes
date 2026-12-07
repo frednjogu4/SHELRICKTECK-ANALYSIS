@@ -2,3 +2,5 @@
 # Preserve their exact bytes; CR before LF is not trailing whitespace here.
 UPDATE_LOCAL_APP.bat -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
 bridge/UPDATE_LOCAL_APP.ps1 -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+# Scheduled-task installer is also a byte-preserved Windows CRLF script.
+scripts/INSTALL_AUTO_UPDATES.ps1 -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol

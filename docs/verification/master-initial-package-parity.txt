@@ -1,0 +1,20 @@
+
+> shelricktech-workspace@1.0.0 build
+> vite build && node scripts/postbuild.mjs
+
+vite v7.3.8 building client environment for production...
+transforming...
+✓ 83 modules transformed.
+rendering chunks...
+[plugin vite:singlefile]
+
+[plugin vite:singlefile] Inlining: index-BFQkdIst.js
+[plugin vite:singlefile] Inlining: style-DZkfydqW.css
+computing gzip size...
+dist/index.html  1,083.67 kB │ gzip: 352.27 kB
+✓ built in 2.22s
+postbuild: build revision b15c2a6899846 (1.0.0, git 2ff75c7d6cdd) stamped index.html, sw.js, build.json
+postbuild: AURUM_Workspace.html written; dist verified (11 files)
+postbuild: PC page already equal to dist/ (9 files under bridge/)
+FREDRICK_AURUM_LOCAL_UPDATE.zip: stale members: LOCAL_UPDATE_NOTES.txt, START_HERE_LOCAL_PACKAGE.txt, server/derivproxy.js, server/lib/derivconn.js, server/tests/derivconn-security.test.mjs (missing), server/tests/derivrelay-security.test.mjs (missing)
+FREDRICK_AURUM_DEMO_UPDATE.zip: stale members: LOCAL_UPDATE_NOTES.txt, START_HERE_LOCAL_PACKAGE.txt, server/derivproxy.js, server/lib/derivconn.js, server/tests/derivconn-security.test.mjs (missing), server/tests/derivrelay-security.test.mjs (missing)

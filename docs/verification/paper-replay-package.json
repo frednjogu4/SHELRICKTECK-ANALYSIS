@@ -1,0 +1,18 @@
+{
+  "scope": "Actual LOCAL ZIP, production Node API + SQLite + journals; SYNTHETIC PAPER REPLAY only. Scanner forced OFF, no broker credentials/transport acceptance.",
+  "checks": [
+    {
+      "name": "Production package boots authenticated PAPER runtime with protected limits, broker modes OFF"
+    },
+    {
+      "name": "Confirmed synthetic cycle writes actual packaged SQLite history and fsynced virtual-order journal; broker mutation denied"
+    },
+    {
+      "name": "Restart restores history but invalidates authorization; idempotent retry reads old report without replay"
+    },
+    {
+      "name": "Durable paper STOP survives production restart and denies new authority; no reset/rebind"
+    }
+  ],
+  "build": "b5692fbe74ab9"
+}

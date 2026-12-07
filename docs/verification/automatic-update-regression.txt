@@ -1,0 +1,52 @@
+Offline frozen-source automatic-updater regression. No Windows/broker/live deployment acceptance.
+{
+  "focusedNode": {
+    "tests": 23,
+    "pass": 23,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0
+  },
+  "fullNode": {
+    "tests": 1455,
+    "pass": 1454,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 1
+  },
+  "python": {
+    "tests": 234,
+    "passed": 232,
+    "skipped": 2,
+    "failed": 0
+  },
+  "smoke": {
+    "passed": 402
+  },
+  "worker": {
+    "tests": 14,
+    "pass": 14,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0
+  },
+  "pipelineExitCode": 0,
+  "build": "PASSED",
+  "wrangler": "DRY_RUN_PASSED_NO_DEPLOY",
+  "zipParity": "PASSED",
+  "pcPageParity": 9,
+  "diffCheck": "PASSED"
+}
+Commands:
+#!/usr/bin/env bash
+set -euo pipefail
+npm run build
+python3 scripts/refresh_local_update_packages.py --refresh
+python3 -m unittest discover -s tests -p 'test_*.py'
+node --import ./scripts/test-network-guard.mjs tests/smoke.mjs
+NODE_OPTIONS="--import=file://$PWD/scripts/test-network-guard.mjs" node --test --test-concurrency=2 server/tests/*.test.mjs server/tests/*.test.js tests/*.test.mjs tests/platform/*.test.mjs
+npm run test:worker
+npx wrangler deploy --dry-run --config wrangler.jsonc
+python3 scripts/refresh_local_update_packages.py --check
+node scripts/pc-page.mjs --check
+git diff --check

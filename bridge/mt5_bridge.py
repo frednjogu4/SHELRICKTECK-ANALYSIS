@@ -54,6 +54,7 @@ from ordermanagement import DemoOrderManagement
 from risklimits import validate_open_positions
 from marketmeta import market_category
 from localapiauth import api_proxy_authorized, local_request_allowed
+from signalstream import relay_signal_events
 
 from execution_quality import evaluate_quality, POLICY_VERSION, MAX_DAILY_LOSS_PCT, MAX_RISK_PCT, POLICY
 
@@ -2612,6 +2613,7 @@ _PROXY_FORWARD_HEADERS = (
     "X-Ai-Perplexity",
     "X-Aurum-Diag-Key",
     "X-Aurum-Session",
+    "If-Match",
 )
 
 def _proxy_api(method, path, body, ctype, fwd_headers=None):
@@ -2842,6 +2844,8 @@ def _http_answer(path, hdrs):
     if clean_path.startswith("/api/"):
         if not api_proxy_authorized(_LOCAL_API_TOKEN, hdrs.get("x-aurum-local-api-token"), (hdrs.get("__peer") or ("",))[0]):
             return 403, common + [("Content-Type", "application/json; charset=utf-8")], b'{"error":"local API access requires the bridge token"}'
+        if clean_path == "/api/sniper/signals/events":
+            return 501, common + [("Content-Type", "application/json")], b'{"error":"signal stream requires the authenticated 8788 HTTP server"}'
         method = hdrs.get("method") or "GET"
         body = hdrs.get("__body")
         st, ct, data = _proxy_api(method, path, body, hdrs.get("content-type"), hdrs)
@@ -3142,7 +3146,20 @@ def _start_http_app(port=8788):
                     host = urlparse("http://" + str(self.headers.get("Host") or "")).hostname
                 except ValueError:
                     host = ""
-                if (not _ip_is_local(host) and os.environ.get("AURUM_BRIDGE_ALLOW_LAN") != "1") or (origin and not _origin_allowed(origin)) or self.headers.get("Sec-Fetch-Site") == "cross-site":
+                path = (self.path or "/").split("?", 1)[0]
+                # A link clicked in another site is a cross-site *navigation*, not
+                # an API permission grant. Only public shell/build GETs from this
+                # PC may use this exception. Keep all commands, config, recovery,
+                # framed/subresource requests and explicit Origins behind the gate.
+                local_document_navigation = (
+                    self.command == "GET" and not origin
+                    and _ip_is_local(host) and _ip_is_local(self.client_address[0])
+                    and self.headers.get("Sec-Fetch-Mode") == "navigate"
+                    and self.headers.get("Sec-Fetch-Dest") == "document"
+                    and path in ("/app", "/app/", "/index.html", "/build.json")
+                    and not self.headers.get("Upgrade")
+                )
+                if len(self.headers.get_all("Host", [])) != 1 or len(self.headers.get_all("Origin", [])) > 1 or (not _ip_is_local(host) and os.environ.get("AURUM_BRIDGE_ALLOW_LAN") != "1") or (origin and not _origin_allowed(origin)) or (self.headers.get("Sec-Fetch-Site") == "cross-site" and not local_document_navigation):
                     self._send(403, "application/json", b'{"error":"untrusted_host_or_origin"}')
                     return
                 if self.command == "OPTIONS":
@@ -3200,6 +3217,9 @@ def _start_http_app(port=8788):
                     supplied = self.headers.get("X-Aurum-Local-Api-Token") or ""
                     if not api_proxy_authorized(_LOCAL_API_TOKEN, supplied, self.client_address[0]):
                         self._send(403, "application/json; charset=utf-8", b'{"error":"local API access requires the bridge token"}')
+                        return
+                    if self.command == "GET" and path == "/api/sniper/signals/events":
+                        relay_signal_events(self, UPSTREAM, _LOCAL_API_TOKEN)
                         return
                     n = int(self.headers.get("Content-Length") or 0)
                     if n < 0 or n > 524288:

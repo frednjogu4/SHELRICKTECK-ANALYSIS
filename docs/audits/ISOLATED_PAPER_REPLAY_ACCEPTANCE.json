@@ -1,0 +1,92 @@
+{
+  "overall": "NOT_READY",
+  "scope": "Isolated synthetic PAPER_REPLAY; not live-market paper or broker DEMO",
+  "build": "b5692fbe74ab9",
+  "branch": "arena/a3c9e72d-shelrickteck-analysis",
+  "brokerDemoEnabled": false,
+  "realExecutionEnabled": false,
+  "fullVerifierExitCode": 0,
+  "tests": {
+    "node": {
+      "total": 1513,
+      "passed": 1512,
+      "skipped": 1,
+      "failed": 0
+    },
+    "python": {
+      "total": 234,
+      "passed": 232,
+      "skipped": 2,
+      "failed": 0
+    },
+    "smokePassed": 402,
+    "workerPassed": 14,
+    "finalFocusedPassed": 98,
+    "browserChecksPassed": 4,
+    "actualProductionZipChecksPassed": 4
+  },
+  "checks": {
+    "build": "PASS",
+    "wranglerDryRun": "PASS_NOT_DEPLOYMENT",
+    "canonicalZipParity": "PASS",
+    "pcPageParity": "PASS",
+    "gitDiffCheck": "PASS",
+    "protectedPoliciesUnchanged": 3,
+    "privateRuntimeInPackages": false
+  },
+  "artifacts": [
+    {
+      "file": "FREDRICK_AURUM_LOCAL_UPDATE.zip",
+      "bytes": 2724099,
+      "sha256": "739cb72f240fc9211e7af42aa0f26dd5d72c116b0220da13bd945ea9c0c106ce",
+      "privateRuntimeMembers": 0,
+      "sourceParity": true
+    },
+    {
+      "file": "FREDRICK_AURUM_DEMO_UPDATE.zip",
+      "bytes": 2723495,
+      "sha256": "021c62b17043ca7653d2b4bc2cc7ce569c578f55aecb06abec42de2cf924e09d",
+      "privateRuntimeMembers": 0,
+      "sourceParity": true
+    }
+  ],
+  "sha256": {
+    "server/lib/paperreplay.js": "e19e2d981b32e98307468bac87ad1815c1d1416a22b789718e37f6f30c35e1f0",
+    "server/lib/paperreplaystore.js": "83e3a2ae0a0e920995130e58973b85f4869d8da9fecf61a4da93bcde3692b958",
+    "server/paperreplayapi.js": "ef501d9baf037b7b7025a86c693269ebc06e3b9122dabc038d9338390c22917b",
+    "server/lib/derivconn.js": "bc24b933d08bdc9f71d051ffa757f38732c257eee6cbe5665771081e9e852308",
+    "src/paperreplaypanel.js": "cc161d865468dfac9bbef467b505457e3e37db8f5610888962b4e969f382d3d9",
+    "docs/verification/paper-replay-browser.json": "3e30a860fe15a5ca93302b635e9b93ba2e2be10e672f62deef1c1947d23fd332",
+    "docs/verification/paper-replay-package.json": "0088373aa229cb4e5fb260777d9f769c4d89c3cba22624139e8fe5358e47b57e",
+    "docs/verification/paper-replay-artifacts.json": "bf00d437961611323570ecf513fea2bebbcce41ce0f0c9668d498fc6a248eed2",
+    "docs/verification/paper-repair-regression.txt": "4629f52a22f692e53198ce9e3f158fd671ede5333a5699ccba40f98cb01b4057",
+    "docs/verification/paper-status-development-failure.txt": "aa2dc8ba71022ee904ddabd273cfbc65904fc789591895379a79eec43af18308"
+  },
+  "deployment": {
+    "performed": false,
+    "reason": "No configured Cloudflare deployment authority; main-only workflow does not deploy current unmerged branch",
+    "configuredUrlNotFreshlyVerified": "https://cloudflare-staging.frednjogu4.workers.dev"
+  },
+  "unverified": [
+    "Owner Windows/MT5 installation and updater task",
+    "Dedicated broker DEMO identity/account/server/permissions/fills",
+    "Live-market paper and live bid/ask/news/cost/sizing evidence",
+    "Full twelve-section dashboard and strategy validation",
+    "Matching-code staging and production acceptance"
+  ],
+  "safety": {
+    "brokerOrdersSent": false,
+    "stopReset": false,
+    "accountBindingChanged": false,
+    "productionDataChanged": false
+  },
+  "evidence": [
+    "docs/verification/paper-replay-browser.json",
+    "docs/verification/paper-replay-package.json",
+    "docs/verification/paper-replay-artifacts.json",
+    "docs/verification/paper-repair-regression.txt",
+    "docs/verification/paper-status-development-failure.txt"
+  ],
+  "retainedIntermediateFailure": "docs/verification/paper-status-development-failure.txt",
+  "clockCaution": "Build/runtime timestamps reflect sandbox clock and are not independently attested event dates."
+}

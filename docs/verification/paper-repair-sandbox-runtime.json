@@ -1,0 +1,61 @@
+{
+  "scope": "Read-only sandbox services; NOT owner Windows, broker or deployed Cloudflare evidence",
+  "ports": [
+    {
+      "port": 4100,
+      "uiBuild": {
+        "httpStatus": 200,
+        "value": "b5692fbe74ab9"
+      },
+      "health": {
+        "httpStatus": 200,
+        "value": true
+      },
+      "paperAuthenticatedRoute": {
+        "httpStatus": 401
+      }
+    },
+    {
+      "port": 4180,
+      "uiBuild": {
+        "httpStatus": 200,
+        "value": "b5692fbe74ab9"
+      },
+      "health": {
+        "httpStatus": 200,
+        "value": true
+      },
+      "paperAuthenticatedRoute": {
+        "httpStatus": 401
+      }
+    },
+    {
+      "port": 4181,
+      "uiBuild": {
+        "httpStatus": 200,
+        "value": "b5692fbe74ab9"
+      },
+      "health": {
+        "httpStatus": 200,
+        "value": true
+      },
+      "paperAuthenticatedRoute": {
+        "httpStatus": 401
+      }
+    },
+    {
+      "port": 4182,
+      "uiBuild": {
+        "httpStatus": 200,
+        "value": "b5692fbe74ab9"
+      },
+      "health": {
+        "httpStatus": 200,
+        "value": true
+      },
+      "paperAuthenticatedRoute": {
+        "httpStatus": 401
+      }
+    }
+  ]
+}

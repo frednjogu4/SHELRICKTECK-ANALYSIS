@@ -18,15 +18,28 @@
 
 import WebSocket from 'ws';
 import { EventEmitter } from 'events';
-import { log, friendlyDerivError } from './log.js';
+import { log } from './log.js';
+import { RELEASE_POLICY } from './releasepolicy.js';
 
 export const DEFAULT_SPEC_WS = (appId) => `wss://ws.derivws.com/websockets/v3?app_id=${appId}`;
-/* endpoint verified reachable from all environments (authorize included) */
+/* Public-data endpoint only. Never use it as an authenticated fallback. */
 export const FALLBACK_WS = 'wss://api.derivws.com/trading/v1/options/ws/public';
 export const PING_INTERVAL_MS = 30000;
 export const REQUEST_TIMEOUT_MS = 12000;
 export const BACKOFF_BASE_MS = 1000;
 export const BACKOFF_MAX_MS = 30000;
+
+/** Account authorization may only reach the documented classic account API.
+ * Public options endpoints, arbitrary proxies, userinfo and cross-app IDs fail closed.
+ */
+export function trustedDerivAccountEndpoint(raw, appId) {
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'wss:' && ['ws.derivws.com','ws.binaryws.com'].includes(u.hostname)
+      && !u.username && !u.password && !u.port && !u.hash && u.pathname === '/websockets/v3'
+      && [...u.searchParams.keys()].length === 1 && u.searchParams.get('app_id') === appId;
+  } catch { return false; }
+}
 
 export function connConfigFromEnv(env = process.env) {
   const appId = String(env.DERIV_APP_ID || '').trim();
@@ -38,8 +51,9 @@ export function connConfigFromEnv(env = process.env) {
   if (!token) missing.push('DERIV_API_TOKEN');
   return {
     appId, token, environment, primaryUrl,
+    endpointTrusted: trustedDerivAccountEndpoint(primaryUrl, appId),
     fallbackUrl: FALLBACK_WS,
-    tradingEnabled: environment === 'demo' && String(env.DERIV_TRADING_ENABLED || 'false').toLowerCase() === 'true',
+    tradingEnabled: false, // Transport authentication is never execution authority.
     limits: {
       maxStakeUsd: Number(env.DERIV_MAX_STAKE_USD || 50),
       maxOpenTrades: Number(env.DERIV_MAX_OPEN_TRADES || 5),
@@ -59,11 +73,12 @@ export function createDerivConn(env = process.env, opts = {}) {
 
   const ee = new EventEmitter();
   let ws = null;
-  let state = cfg.configured ? 'idle' : 'not_configured';
+  let state = !cfg.configured ? 'not_configured' : cfg.endpointTrusted ? 'idle' : 'invalid_configuration';
   let authorized = false;
   let verifiedDemo = false;
+  let verifiedMode = false;
   let attempt = 0;
-  let usingFallback = false;
+  const usingFallback = false; // Public fallback cannot accept legacy authorization.
   let started = false;
   let stopped = false;
   let pingTimer = null;
@@ -78,16 +93,25 @@ export function createDerivConn(env = process.env, opts = {}) {
 
   const snapshot = () => ({
     state, authorized, environment: cfg.environment,
-    endpoint: usingFallback ? cfg.fallbackUrl : cfg.primaryUrl,
+    endpoint: endpointLabel(),
     endpointIsFallback: usingFallback,
+    endpointTrusted: cfg.endpointTrusted,
     appId: cfg.appId ? String(cfg.appId).slice(0, 4) + '…' : null,
     tokenSet: Boolean(cfg.token),          // presence only — never the value
-    tradingEnabled: cfg.tradingEnabled,
+    tradingEnabled: false,
+    executionAvailable: false,
+    executionCode: RELEASE_POLICY.code,
+    identityModeVerified: authorized && verifiedMode,
     limits: cfg.limits,
     missing: cfg.missing,
     reconnects, attempt, lastMessageAt,
     authError
   });
+
+  function endpointLabel() {
+    // Never expose custom endpoint userinfo, path or query (may hold credentials).
+    return cfg.primaryUrl === DEFAULT_SPEC_WS(cfg.appId) ? 'deriv-classic' : 'custom-configured';
+  }
 
   function setState(next, extra) {
     state = next;
@@ -111,8 +135,10 @@ export function createDerivConn(env = process.env, opts = {}) {
   function scheduleReconnect(reason) {
     if (stopped || !started) return;
     clearTimers();
+    failPending('Deriv connection interrupted');
+    streamIds.clear();
     if (ws) { try { ws.removeAllListeners(); ws.close(); } catch { /* noop */ } ws = null; }
-    authorized = false; verifiedDemo = false;
+    authorized = false; verifiedDemo = false; verifiedMode = false;
     attempt += 1;
     const delay = Math.min(BACKOFF_MAX_MS, backoffBase * 2 ** (attempt - 1));
     const jitter = Math.floor(Math.random() * Math.min(1500, delay * 0.3)); // ≤30% jitter
@@ -121,13 +147,26 @@ export function createDerivConn(env = process.env, opts = {}) {
     reconnectTimer = setTimeout(connect, delay + jitter);
   }
 
-  function send(obj) {
+  // Same read-only protocol surface as the browser relay, enforced again at
+  // the transport so internal/direct callers cannot bypass release policy.
+  const readKeys = new Set(['ping','ticks','ticks_history','active_symbols','trading_times','contracts_for',
+    'proposal','proposal_open_contract','portfolio','statement','profit_table','balance','transaction',
+    'forget','forget_all','website_status','time','req_id','passthrough','subscribe','symbol','start','end',
+    'style','count','granularity','adjust_start_time','product_type','landing_company','date_from','date_to',
+    'limit','offset','description','contract_id','amount','basis','contract_type','currency','duration',
+    'duration_unit','barrier','barrier2','date_start','date_expiry']);
+  const readOnly = obj => obj && typeof obj === 'object' && !Array.isArray(obj)
+    && Object.keys(obj).length > 0 && Object.keys(obj).every(key=>readKeys.has(key));
+
+  function send(obj, internalAuth = false) {
     if (typeof obj === 'string') { try { obj = JSON.parse(obj); } catch { return false; } }
-    if (!obj || typeof obj !== 'object') return false;
-    if (typeof obj === 'object' && (obj.buy !== undefined || obj.sell !== undefined) && (!verifiedDemo || cfg.environment !== 'demo')) return false;
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false;
+    if (internalAuth) {
+      if (obj.authorize !== cfg.token || pending.get(obj.req_id)?.kind !== 'authorize') return false;
+    } else if (!readOnly(obj) || (!authorized && !(obj.ping === 1 && Object.keys(obj).every(k=>k==='ping'||k==='req_id')))) return false;
     if (!ws || ws.readyState !== WS.OPEN) return false;
-    ws.send(typeof obj === 'string' ? obj : JSON.stringify(obj));
-    return true;
+    try { ws.send(JSON.stringify(obj)); return true; }
+    catch { return false; }
   }
 
   function handleMessage(raw) {
@@ -135,27 +174,46 @@ export function createDerivConn(env = process.env, opts = {}) {
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
 
-    /* match response -> request via req_id */
+    if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return;
+    /* Only an outstanding INTERNAL authorize request may establish identity.
+       Authentication frames never reach subscribers (echo_req includes token). */
     const rid = msg.req_id;
-    if (rid != null && pending.has(rid)) {
-      const p = pending.get(rid);
+    const p = pending.get(rid);
+    if (p) {
       pending.delete(rid);
       clearTimeout(p.timer);
-      if (msg.error) {
-        const friendly = friendlyDerivError(msg.error.code, msg.error.message);
-        p.reject(Object.assign(new Error(friendly), { deriv: true, code: msg.error.code }));
-      } else {
-        p.resolve(msg);
-      }
-      if (msg.msg_type === 'authorize') {
-        verifiedDemo = !msg.error && (msg.authorize?.is_virtual === 1 || msg.authorize?.is_virtual === true);
+      if (p.kind === 'authorize') {
+        const a = msg.authorize;
+        const virtual = a?.is_virtual;
+        const knownMode = virtual === 1 || virtual === true || virtual === 0 || virtual === false;
+        const modeMatches = !knownMode || ((virtual === 1 || virtual === true) === (cfg.environment === 'demo'));
+        const valid = !msg.error && msg.msg_type === 'authorize' && a
+          && typeof a.loginid === 'string' && a.loginid.trim()
+          && typeof a.currency === 'string' && /^[A-Z0-9]{2,12}$/.test(a.currency) && modeMatches;
+        if (!valid) {
+          authorized = false; verifiedDemo = false; verifiedMode = false;
+          authError = 'Deriv authorization rejected or identity response invalid';
+          p.reject(Object.assign(new Error(authError), {deriv:true, code:'authorization_failed'}));
+          return;
+        }
         authorized = true;
-        authError = null;
-        attempt = 0;                 // stable connection: reset backoff
-        setState('authorized', { loginid: msg.authorize?.loginid, currency: msg.authorize?.currency });
+        verifiedDemo = virtual === 1 || virtual === true;
+        verifiedMode = knownMode;
+        authError = null; attempt = 0;
+        setState('authorized', { accountPresent: true });
+        p.resolve({msg_type:'authorize', authenticated:true});
+        for (const payload of subscriptions) send({...payload, req_id:reqSeq++});
+        return;
       }
-    } else if (msg.error && (rid == null)) {
-      log.warn('deriv.conn', { event: 'unsolicited_error', code: msg.error.code });
+      if (msg.error || msg.msg_type === 'authorize') {
+        p.reject(Object.assign(new Error('Deriv request rejected or unexpected response'), {deriv:true, code:'request_failed'}));
+      } else p.resolve(msg);
+    }
+    if (msg.msg_type === 'authorize' || msg.authorize !== undefined || msg.echo_req?.authorize !== undefined) return;
+
+    if (msg.error) {
+      // Provider diagnostics can echo secrets; expose only a stable local denial.
+      msg = {msg_type:'error', req_id:rid, error:{code:'DerivRequestFailed', message:'Deriv request failed.'}};
     }
 
     /* remember subscription stream ids for clean forget on close */
@@ -174,6 +232,11 @@ export function createDerivConn(env = process.env, opts = {}) {
 
   function connect() {
     if (stopped) return;
+    if (cfg.configured && !cfg.endpointTrusted) {
+      authError = 'DERIV_ACCOUNT_ENDPOINT_UNTRUSTED';
+      setState('invalid_configuration'); return;
+    }
+    if (attempt > 0) reconnects++;
     if (!cfg.configured && !opts.allowUnconfigured) {
       /* fail fast — clear, actionable, and never crash the platform */
       setState('not_configured');
@@ -181,43 +244,47 @@ export function createDerivConn(env = process.env, opts = {}) {
       return;
     }
     const url = (!usingFallback && cfg.primaryUrl) ? cfg.primaryUrl : (usingFallback ? cfg.fallbackUrl : cfg.primaryUrl || cfg.fallbackUrl);
-    setState('connecting', { endpoint: url, attempt });
+    setState('connecting', { endpoint: endpointLabel(), attempt });
     try {
       ws = new WS(url);
     } catch (e) {
       scheduleReconnect('construct_failed');
       return;
     }
+    const socket = ws;
+    const current = () => !stopped && ws === socket;
     ws.on('open', () => {
-      log.info('deriv.conn', { event: 'open', attempt, endpoint: url });
+      if (!current()) return;
+      log.info('deriv.conn', { event: 'open', attempt, endpoint: endpointLabel() });
       /* authorize FIRST, before any account-level request */
       if (cfg.token) {
         const authReq = { authorize: cfg.token, req_id: reqSeq++ };
         const p = expect(authReq.req_id, 'authorize');
-        send(authReq);
+        if (!send(authReq, true)) {
+          const entry = pending.get(authReq.req_id);
+          clearTimeout(entry.timer); pending.delete(authReq.req_id);
+          entry.reject(new Error('Deriv authorization could not be sent'));
+        }
         p.catch((e) => {
-          authError = String(e.message || e);
+          if (!current()) return;
+          authorized = false; verifiedDemo = false; verifiedMode = false;
+          authError = 'Deriv authorization failed';
           setState('error', { authError });
           scheduleReconnect('authorize_failed');
         });
       } else {
         setState('connected');
       }
-      /* re-subscribe everything registered before the drop */
-      for (const payload of subscriptions) send(Object.assign({}, payload, { req_id: reqSeq++ }));
       startPing();
     });
-    ws.on('message', (raw) => handleMessage(String(raw)));
-    ws.on('close', () => { if (!stopped) scheduleReconnect('socket_closed'); });
-    ws.on('error', (e) => {
-      /* classic endpoint unreachable? try the verified fallback once */
-      if (!usingFallback && cfg.primaryUrl && /econn|timeout|520|522|524/i.test(String(e.message || e))) {
-        usingFallback = true;
-        log.warn('deriv.conn', { event: 'endpoint_fallback', from: cfg.primaryUrl, to: cfg.fallbackUrl });
-        scheduleReconnect('primary_unreachable');
-        return;
-      }
-      log.error('deriv.conn', { event: 'socket_error', message: String(e.message || e).slice(0, 120) });
+    ws.on('message', (raw) => { if (current()) handleMessage(String(raw)); });
+    ws.on('close', () => { if (current()) scheduleReconnect('socket_closed'); });
+    ws.on('error', () => {
+      if (!current()) return;
+      log.error('deriv.conn', { event: 'socket_error' });
+      // Retry the same configured classic endpoint, never send this token to
+      // the unauthenticated public feed. No provider error/URL text is logged.
+      scheduleReconnect('socket_error');
     });
   }
 
@@ -225,6 +292,7 @@ export function createDerivConn(env = process.env, opts = {}) {
   function request(payload, timeoutMs = reqTimeoutMs) {
     if ((payload.buy !== undefined || payload.sell !== undefined) && (!verifiedDemo || cfg.environment !== 'demo'))
       return Promise.reject(Object.assign(new Error('REAL_EXECUTION_DISABLED: verified DEMO required.'), {code:'real_execution_disabled'}));
+    if (!readOnly(payload)) return Promise.reject(Object.assign(new Error(RELEASE_POLICY.reason), {code:RELEASE_POLICY.code}));
     if (!cfg.configured) {
       return Promise.reject(Object.assign(
         new Error('Deriv module not configured — missing: ' + cfg.missing.join(', ')),
@@ -234,6 +302,7 @@ export function createDerivConn(env = process.env, opts = {}) {
     if (!ws || ws.readyState !== WS.OPEN) {
       return Promise.reject(Object.assign(new Error('Deriv connection not ready — state: ' + state), { deriv: true }));
     }
+    if (!authorized) return Promise.reject(Object.assign(new Error('Deriv authorization incomplete'), {deriv:true, code:'not_authorized'}));
     const req_id = reqSeq++;
     const body = Object.assign({}, payload, { req_id });
     if (payload.subscribe) {
@@ -241,8 +310,9 @@ export function createDerivConn(env = process.env, opts = {}) {
     }
     const p = expect(req_id, payload.subscribe ? 'subscribe' : 'request', timeoutMs);
     if (!send(body)) {
-      pending.delete(req_id);
-      return Promise.reject(Object.assign(new Error('Deriv connection closed before send'), { deriv: true }));
+      const entry = pending.get(req_id);
+      clearTimeout(entry.timer); pending.delete(req_id);
+      entry.reject(Object.assign(new Error('Deriv connection closed before send'), {deriv:true}));
     }
     return p;
   }
@@ -287,7 +357,7 @@ export function createDerivConn(env = process.env, opts = {}) {
     clearTimers();
     failPending('shutting down');
     if (ws) { try { ws.close(); } catch { /* noop */ } ws = null; }
-    authorized = false; verifiedDemo = false;
+    authorized = false; verifiedDemo = false; verifiedMode = false;
     state = 'stopped';
     ee.emit('status', snapshot());
   }
@@ -297,7 +367,7 @@ export function createDerivConn(env = process.env, opts = {}) {
     health: snapshot,
     get wsOpen() { return Boolean(ws && ws.readyState === WS.OPEN); },
     /* test seam: inject an outbound sender */
-    _send: send,
+    _send: obj => send(obj),
     _internal: { expect, handleMessage, scheduleReconnect, subscriptions, pending }
   });
 }

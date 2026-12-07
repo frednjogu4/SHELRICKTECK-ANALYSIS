@@ -1,0 +1,75 @@
+import {analyzeTimeframe} from './analyzer.js';
+
+export const SIGNAL_STRATEGY='closed-breakout-atr-v1';
+export const SIGNAL_TIMEFRAMES=Object.freeze({M1:60,M5:300,M15:900,H1:3600,H4:14400,D1:86400});
+export const SIGNAL_MODE='SIGNALS_ONLY';
+const failure=code=>({ok:false,code});
+
+/** Strict whole-series validation; never repairs, sorts, fills gaps or invents OHLC. */
+export function validatedSignalCandles(symbol,timeframe,rows,nowMs=Date.now()) {
+ const step=SIGNAL_TIMEFRAMES[timeframe],now=nowMs/1000;
+ if(!step||!Array.isArray(rows)||rows.length<61||rows.length>1000)return failure('INSUFFICIENT_HISTORY');
+ // Reuse the existing indicator engine's whole-series OHLC/numeric integrity check.
+ const integrity=analyzeTimeframe(symbol,rows,timeframe);
+ if(integrity.error)return failure('INVALID_CANDLES');
+ if(rows.some(r=>!Number.isSafeInteger(Number(r.time))||Number(r.time)%step!==0||Number(r.time)>now))return failure('INVALID_TIMESTAMP');
+ const latest=Number(rows.at(-1).time);
+ if(latest<Math.floor((now-15)/step)*step)return failure('STALE_HISTORY');
+ const closed=rows.filter(r=>Number(r.time)+step<=now).map(r=>({time:Number(r.time),open:Number(r.open),high:Number(r.high),low:Number(r.low),close:Number(r.close)}));
+ if(closed.length<60)return failure('INSUFFICIENT_CLOSED_HISTORY');
+ // Two consecutive newly closed bars are required following a session break.
+ if(closed.at(-1).time-closed.at(-2).time!==step)return failure('SESSION_RESUMING');
+ return {ok:true,closed,step,closeAt:(closed.at(-1).time+step)*1000,observedAt:nowMs};
+}
+
+/** A separately versioned analytical setup. Does not modify canonical MTF/ASTER or risk policy.
+ * Directional breakout + existing EMA/MACD/RSI confluence; swing/ATR stop;
+ * explicitly model-projected 2.1R/3R targets, never broker orders or fills.
+ */
+export function evaluateSniperSignal({symbol,timeframe,candles,source,now=Date.now()}) {
+ const checked=validatedSignalCandles(symbol,timeframe,candles,now);
+ if(!checked.ok)return checked;
+ if(typeof source!=='string'||!source.trim()||source.length>120)return failure('SOURCE_UNAVAILABLE');
+ const {closed,step,closeAt}=checked;
+ const a=analyzeTimeframe(symbol,closed,timeframe),last=closed.at(-1),previous=closed.at(-2);
+ if(a.error)return failure('INVALID_INDICATORS');
+ const side=a.signal;
+ const confirmed=side==='BUY'?a.trend==='UPTREND'&&last.close>last.open&&last.close>previous.high
+  :side==='SELL'?a.trend==='DOWNTREND'&&last.close<last.open&&last.close<previous.low:false;
+ if(!confirmed)return {...checked,code:'NO_SETUP',signal:null};
+ const atr=a.indicators.atr;
+ if(!Number.isFinite(atr)||atr<=0)return failure('INVALID_ATR');
+ const entry=last.close,dir=side==='BUY'?1:-1,window=closed.slice(-10);
+ const stop=dir>0?Math.min(...window.map(c=>c.low))-atr*.25:Math.max(...window.map(c=>c.high))+atr*.25;
+ const risk=(entry-stop)*dir,tp1=entry+dir*risk*2.1,tp2=entry+dir*risk*3;
+ if(![entry,stop,tp1,tp2,risk].every(v=>Number.isFinite(v)&&v>0)||risk/entry>.1||(tp1-entry)*dir/risk<2)return failure('INVALID_RISK_REWARD');
+ return {...checked,code:'VALID_SETUP',signal:{strategy:SIGNAL_STRATEGY,symbol,timeframe,side,entry,stop_loss:stop,tp1,tp2,
+  rr:(tp1-entry)*dir/risk,candleCloseAt:closeAt,createdAt:now,expiresAt:closeAt+3*step*1000,
+  source,mode:SIGNAL_MODE,executionEligible:false,status:'ACTIVE',lastEvaluatedAt:closeAt,
+  evidence:{biasScore:a.biasScore,trend:a.trend,atr,closedCandles:closed.length,breakoutConfirmed:true,
+   targets:'MODEL_PROJECTION_2_1R_AND_3R',news:'UNVERIFIED',spread:'UNVERIFIED',accountRisk:'NOT_EVALUATED',
+   notice:'Analytical reference only. Not a fill, execution approval, win probability or profit guarantee.'}}};
+}
+
+export const OPEN_SIGNAL_STATUSES=Object.freeze(['ACTIVE','TP1_OBSERVED']);
+/** Closed-bar observations only. No inference of an order fill or intrabar touch ordering. */
+export function advanceSniperSignal(signal,closed,now) {
+ if(!OPEN_SIGNAL_STATUSES.includes(signal.status))return null;
+ const step=SIGNAL_TIMEFRAMES[signal.timeframe]*1000,dir=signal.side==='BUY'?1:-1;
+ let status=signal.status,last=signal.lastEvaluatedAt;
+ for(const c of closed){
+  const close=(c.time*1000)+step;
+  if(close<=last||close>signal.expiresAt)continue;
+  if(close-last!==step)return {status:'UNVERIFIABLE',lastEvaluatedAt:last,reason:'HISTORY_GAP_NO_OUTCOME_INFERRED'};
+  const stopped=dir>0?c.low<=signal.stop_loss:c.high>=signal.stop_loss;
+  const tp1=dir>0?c.high>=signal.tp1:c.low<=signal.tp1;
+  const tp2=dir>0?c.high>=signal.tp2:c.low<=signal.tp2;
+  last=close;
+  if(stopped&&(tp1||tp2))return {status:'AMBIGUOUS',lastEvaluatedAt:last,reason:'STOP_AND_TARGET_IN_SAME_BAR'};
+  if(stopped)return {status:'INVALIDATED',lastEvaluatedAt:last,reason:'STOP_REFERENCE_OBSERVED_NOT_A_FILL'};
+  if(tp2)return {status:'TP2_OBSERVED',lastEvaluatedAt:last,reason:'TARGET_REFERENCE_OBSERVED_NOT_A_FILL'};
+  if(tp1)status='TP1_OBSERVED';
+ }
+ if(now>=signal.expiresAt)return {status:'EXPIRED',lastEvaluatedAt:last,reason:'SIGNAL_LIFETIME_ENDED_NO_TRADE_OUTCOME_INFERRED'};
+ return last!==signal.lastEvaluatedAt||status!==signal.status?{status,lastEvaluatedAt:last,reason:'CLOSED_CANDLE_UPDATE'}:null;
+}

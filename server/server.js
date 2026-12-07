@@ -1,3 +1,7 @@
+import {createPaperReplayStore} from './lib/paperreplaystore.js';
+import {createPaperReplayService} from './lib/paperreplay.js';
+import {isTradingKilled} from './lib/killswitch.js';
+import {createSniperSignalRuntime} from './snipersignalruntime.js';
 /* AURUM API entrypoint:  npm run api   (default http://127.0.0.1:4100) */
 
 import { fileURLToPath, pathToFileURL } from 'url';
@@ -44,7 +48,13 @@ if (isMain) {
     }, waSendSafe).catch(() => {});
   }, 15 * 60 * 1000).unref();
 
-  const app = createApp({ store, config, derivConn });
+  let signalService=null;
+  try { signalService=createSniperSignalRuntime(); }
+  catch { log.error('sniper.signals',{event:'storage_unavailable',notice:'Scanner disabled; original database retained. No execution enabled.'}); }
+  let paperService=null;
+  try { paperService=createPaperReplayService({store:createPaperReplayStore(join(dirname(fileURLToPath(import.meta.url)),'data','paper-replay.sqlite')),isStopped:isTradingKilled}); }
+  catch { log.error('paper.replay',{event:'storage_unavailable',notice:'Synthetic replay unavailable; no broker execution enabled.'}); }
+  const app = createApp({ store, config, derivConn, signalService, paperService });
 
   /* single-port production hosting: serve the built PWA from the API
      process (Render/Railway/etc). /api and the Deriv WS stay as-is. */
@@ -75,12 +85,21 @@ if (isMain) {
 
   /* keep the process alive on stray async errors — a crash restarts the
      container, which wipes in-memory PAT sessions and logs every user out */
-  process.on('unhandledRejection', (r) => { console.log('[aurum-api] unhandledRejection:', String((r && r.stack) || r).slice(0, 300)); });
-  process.on('uncaughtException', (e) => { console.log('[aurum-api] uncaughtException:', String((e && e.stack) || e).slice(0, 300)); });
+  process.on('unhandledRejection', () => { log.error('aurum.api',{event:'unexpected_async_error',detailsSuppressed:true}); });
+  process.on('uncaughtException', () => { log.error('aurum.api',{event:'unexpected_runtime_error',detailsSuppressed:true}); });
 
   const httpServer = createServer(app);
   attachDerivWs(httpServer, derivConn, config);
   derivConn.start();
+  signalService?.start();
+  let shuttingDown=false;
+  const shutdown=async()=>{
+    if(shuttingDown)return;shuttingDown=true;
+    try{await signalService?.close();paperService?.close();store.flush();}catch{/* preserve on-disk evidence */}
+    httpServer.close(()=>process.exit(0));
+    setTimeout(()=>process.exit(0),5000).unref();
+  };
+  process.once('SIGINT',shutdown);process.once('SIGTERM',shutdown);
 
   const listenHost = process.env.HOST || '127.0.0.1';
   httpServer.listen(config.port, listenHost, () => {

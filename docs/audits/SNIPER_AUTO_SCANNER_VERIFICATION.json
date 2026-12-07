@@ -1,0 +1,61 @@
+{
+  "buildId": "b065daa006e9a",
+  "scope": "AUTOMATIC_ANALYSIS_ONLY",
+  "executionEnabled": false,
+  "realExecutionEnabled": false,
+  "brokerAcceptance": "NOT_PERFORMED",
+  "ownerWindowsAcceptance": "NOT_PERFORMED",
+  "pushMergeDeployment": "NOT_PERFORMED",
+  "targetedNode": {
+    "tests": 40,
+    "passed": 40
+  },
+  "python": {
+    "tests": 228,
+    "passed": 226,
+    "skipped": 2
+  },
+  "offlineBrowser": {
+    "checks": 2,
+    "errors": 0,
+    "supportedSymbols": 26,
+    "evidence": "docs/verification/sniper-auto-scanner-browser.json"
+  },
+  "defaultFullRun": {
+    "exitCode": 1,
+    "tests": 1358,
+    "passed": 1356,
+    "failed": 1,
+    "skipped": 1,
+    "log": "/tmp/sniper-auto-scan-verify.log",
+    "failure": "existing live chart four-tile wait timed out; passed unchanged in isolation"
+  },
+  "boundedFullPipeline": {
+    "exitCode": 0,
+    "testFileConcurrency": 2,
+    "testFiles": 143,
+    "smokePassed": 402,
+    "node": {
+      "tests": 1358,
+      "passed": 1357,
+      "failed": 0,
+      "skipped": 1
+    },
+    "worker": {
+      "passed": 14,
+      "failed": 0
+    },
+    "wrangler": "DRY_RUN_ONLY",
+    "log": "/tmp/sniper-auto-scan-full-bounded.log"
+  },
+  "packages": {
+    "FREDRICK_AURUM_LOCAL_UPDATE.zip": {
+      "bytes": 2648659,
+      "sha256": "bd555d873446f13d93bdff2d1f76b646d84d71354cb9d2c8e453229429914ffe"
+    },
+    "FREDRICK_AURUM_DEMO_UPDATE.zip": {
+      "bytes": 2648097,
+      "sha256": "a8d3b1cc59194f8cb77771e271e0572bf88aa4c48632dc1305297ae31eecf8ed"
+    }
+  }
+}
