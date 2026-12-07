@@ -1,0 +1,18 @@
+ENABLE DEMO EXECUTION MODE
+
+Action: Turn ON Demo execution / Paper trading mode.
+State: Demo execution = ENABLED / ACTIVE
+
+Instructions:
+- Route all order placement, modification, and cancellation 
+  to the demo/simulated environment only.
+- Do NOT send any orders to the live/real exchange.
+- Use simulated fills, simulated balances, and test API keys 
+  (sandbox endpoints) where available.
+- All positions opened while Demo mode is ON must remain 
+  paper positions.
+- Display confirmation: "DEMO EXECUTION: ON"
+- All trades are risk-free and for testing/strategy 
+  validation only.
+
+Confirm before activation: YES
