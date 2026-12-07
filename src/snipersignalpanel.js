@@ -57,10 +57,11 @@ export function mountSniperSignalPanel({root,request,onAvailability=()=>{},onSig
   if(state==='SERVICE_UNAVAILABLE')onAvailability(false);paintConfig();render();
  }});
  async function save(value){
+  if(disposed)return;
   q('toggle').disabled=true;q('apply').disabled=true;
   try{const response=await request('/api/sniper/signals/config',{method:'POST',headers:{'if-match':String(config.revision)},body:value});
-   if(!response.ok)throw Error('CONFIGURATION_NOT_SAVED');config=(await response.json()).config;paintConfig();
-  }catch{q('connection').textContent='Scanner configuration not saved. Reconnect/reload to read current server settings; no change assumed.';}
+   if(!response.ok)throw Error('CONFIGURATION_NOT_SAVED');const saved=await response.json();if(disposed)return;config=saved.config;paintConfig();
+  }catch{if(!disposed)q('connection').textContent='Scanner configuration not saved. Reconnect/reload to read current server settings; no change assumed.';}
  }
  q('toggle').onclick=()=>{if(config)void save({enabled:!config.enabled,symbols:config.symbols,timeframes:config.timeframes,intervalMs:config.intervalMs});};
  q('apply').onclick=()=>{if(config)void save({enabled:config.enabled,symbols:[...q('instruments').querySelectorAll('input:checked')].map(n=>n.value),timeframes:[...q('timeframes').querySelectorAll('input:checked')].map(n=>n.value),intervalMs:config.intervalMs});};

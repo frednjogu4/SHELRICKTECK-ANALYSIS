@@ -1,0 +1,60 @@
+{
+  "scope": "Keep continuous scanning local; web browser-only presentation and local-only endpoint isolation. No shared backend, private history upload, broker authority or deployment.",
+  "baseline": "f5e339e",
+  "build": "b37fd4ede088c",
+  "tests": {
+    "targetedReleaseExitCode": 0,
+    "targetedNode": {
+      "total": 123,
+      "passed": 123,
+      "failed": 0,
+      "skipped": 0
+    },
+    "python": {
+      "total": 234,
+      "passed": 232,
+      "skipped": 2
+    },
+    "smokeAssertionsPassed": 402,
+    "workerPassed": 14,
+    "builtBrowserModesAndViewports": 4,
+    "builtBrowserPageErrors": 0,
+    "fullNodeSuiteRerunThisIncrement": false
+  },
+  "checks": {
+    "build": "PASS",
+    "wrangler": "PASS_DRY_RUN_NOT_DEPLOYMENT",
+    "canonicalZips": "BOTH_IN_SYNC",
+    "pcPage": "9_FILES_EQUAL",
+    "protectedPolicyMatches": 3,
+    "webRequestsToLocalSignalAndReplayServices": 0
+  },
+  "artifacts": [
+    {
+      "file": "FREDRICK_AURUM_LOCAL_UPDATE.zip",
+      "bytes": 2793938,
+      "sha256": "af83adfcc075c17ebafd68887be563986290b2266af16351fecc98cc74faf247",
+      "sourceAndBuildParity": true,
+      "privateRuntimeMembers": 0
+    },
+    {
+      "file": "FREDRICK_AURUM_DEMO_UPDATE.zip",
+      "bytes": 2793268,
+      "sha256": "37fdd0042975027824a9bb46dbd4951ac07fa06252ecf8d08d63d126bb7acf09",
+      "sourceAndBuildParity": true,
+      "privateRuntimeMembers": 0
+    }
+  ],
+  "protectedPolicySha256": {
+    "bridge/entry_policy.json": "4b3e9529a06e8be743b1afe3edfd51f6668e56c549fa94485f02e29d26ea5d25",
+    "bridge/release_policy.json": "5f82482654de7389f7bee002c383f486a3018466a1f8c12a280d99fe5cc8a089",
+    "server/lib/release_policy.json": "5f82482654de7389f7bee002c383f486a3018466a1f8c12a280d99fe5cc8a089"
+  },
+  "limitations": [
+    "Browser runtime origins and API responses intercepted; no actual staging or owner-PC acceptance",
+    "Live-provider connectivity not verified; absent data remains WAIT/unavailable",
+    "Existing staging deployment failure not repaired or retried; PR is not merged",
+    "Browser-only analysis stops on hide, close or leaving Sniper Entry; no shared history",
+    "Two browser-harness failures retained: unsupported isolated Chromium context and incorrect navigation selector; final rerun passed without weakening assertions"
+  ]
+}

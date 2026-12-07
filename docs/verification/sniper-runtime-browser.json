@@ -1,0 +1,71 @@
+{
+  "scope": "Built UI with intercepted synthetic LOCAL and CLOUDFLARE origins; no provider/broker/deployed-site/owner-Windows access. Local history here is a synthetic response, not an empirical database result.",
+  "build": "b37fd4ede088c",
+  "checks": [
+    {
+      "mode": "web",
+      "screen": "desktop",
+      "title": "WEB · BROWSER-ONLY SCANNING",
+      "privacy": "Web analysis runs only while this tab is visible in Sniper Entry. No background cloud scanner or shared signal history. Your PC’s MT5 connection, credentials and local scanner database are not connected to this web page. Start the browser scanner below.",
+      "durableHidden": true,
+      "paperHidden": true,
+      "browserHidden": false,
+      "executionLocked": true,
+      "noOverflow": true,
+      "noDurableOrReplayRequests": true,
+      "browserStartStopOnNavigation": true,
+      "noFinancialWrites": true,
+      "syntheticLocalHistoryRendered": false,
+      "nonlocalRequestsBlocked": 3
+    },
+    {
+      "mode": "web",
+      "screen": "mobile",
+      "title": "WEB · BROWSER-ONLY SCANNING",
+      "privacy": "Web analysis runs only while this tab is visible in Sniper Entry. No background cloud scanner or shared signal history. Your PC’s MT5 connection, credentials and local scanner database are not connected to this web page. Start the browser scanner below.",
+      "durableHidden": true,
+      "paperHidden": true,
+      "browserHidden": false,
+      "executionLocked": true,
+      "noOverflow": true,
+      "noDurableOrReplayRequests": true,
+      "browserStartStopOnNavigation": true,
+      "noFinancialWrites": true,
+      "syntheticLocalHistoryRendered": false,
+      "nonlocalRequestsBlocked": 3
+    },
+    {
+      "mode": "local",
+      "screen": "desktop",
+      "title": "LOCAL · CONTINUOUS SERVICE + PRIVATE HISTORY",
+      "privacy": "Continuous scanning and durable signal history stay on this PC while its Node service runs. Closing this page does not stop that service. Browser fallback below, when available, runs only in this tab. Local history is not shared with the web.",
+      "durableHidden": false,
+      "paperHidden": false,
+      "browserHidden": true,
+      "executionLocked": true,
+      "noOverflow": true,
+      "noDurableOrReplayRequests": null,
+      "browserStartStopOnNavigation": false,
+      "noFinancialWrites": true,
+      "syntheticLocalHistoryRendered": true,
+      "nonlocalRequestsBlocked": 3
+    },
+    {
+      "mode": "local",
+      "screen": "mobile",
+      "title": "LOCAL · CONTINUOUS SERVICE + PRIVATE HISTORY",
+      "privacy": "Continuous scanning and durable signal history stay on this PC while its Node service runs. Closing this page does not stop that service. Browser fallback below, when available, runs only in this tab. Local history is not shared with the web.",
+      "durableHidden": false,
+      "paperHidden": false,
+      "browserHidden": true,
+      "executionLocked": true,
+      "noOverflow": true,
+      "noDurableOrReplayRequests": null,
+      "browserStartStopOnNavigation": false,
+      "noFinancialWrites": true,
+      "syntheticLocalHistoryRendered": true,
+      "nonlocalRequestsBlocked": 3
+    }
+  ],
+  "errors": []
+}

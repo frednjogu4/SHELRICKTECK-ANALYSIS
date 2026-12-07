@@ -38,14 +38,14 @@ test('Deriv identity is explicit, fresh, allowlisted; runtime mismatch is not co
  assert.equal(commandSystemModel({...input,deriv:{...input.deriv,environment:null}}).mode,'UNKNOWN');
  assert.equal(commandSystemModel({...input,deriv:{...input.deriv,observedAt:NOW/1000-46}}).mode,'UNKNOWN');
 });
-function fixture({stored={},forbidCanvas=false,denyStorage=false,scanSignals=null,signalRequest=null,overviewTimers={},fetchCandles=async(s,tf)=>({candles:candles(tf),source:'SYNTHETIC TEST FIXTURE — NOT LIVE'}),data={}}={}){
+function fixture({stored={},forbidCanvas=false,denyStorage=false,scanSignals=null,signalRequest=null,getHosted=()=>false,overviewTimers={},fetchCandles=async(s,tf)=>({candles:candles(tf),source:'SYNTHETIC TEST FIXTURE — NOT LIVE'}),data={}}={}){
  const dom=new JSDOM(`<header class="topbar"><button id="hamburger"></button><div class="notif-bell-wrap"></div><button id="themeBtn"></button></header><section id="view-automation"><h1>Legacy duplicate</h1><section id="sniperReadOnlyAnalysis"><select id="sniperAnalysisSymbol">${COMMAND_DEFAULTS.map(s=>`<option>${s}</option>`).join('')}</select><button data-analysis="run"></button><span data-analysis="state"></span><p data-analysis="status"></p><div data-analysis="result"></div></section><div id="sniperReadOnlyDiagnostics"><pre data-readonly-diagnostics></pre></div><button id="sniperDemoExecute"></button><input id="sniperExecToggle" type="checkbox"></section>`,{url:'https://fixture.invalid'});
  const doc=dom.window.document;dom.window.HTMLCanvasElement.prototype.getContext=()=>{if(forbidCanvas)throw new Error('Hidden canvas must not render');return null;};
  const storage=dom.window.localStorage;storage.setItem('aurum_sniper_command_v1',JSON.stringify(stored));storage.setItem('aurum_sniper_v2',JSON.stringify({emergencyHalted:true,privateSetting:'preserve'}));
  const select=doc.getElementById('sniperAnalysisSymbol');let scope='one',time=NOW;
  const commandStorage=denyStorage?{getItem:storage.getItem.bind(storage),setItem(){throw new Error('Storage denied');}}:storage;
  const lock=installReadOnlyControls(doc);const legacy=mountSniperAnalysis({root:doc.getElementById('sniperReadOnlyAnalysis'),select,scan:async()=>[],now:()=>time});
- const controller=mountSniperCommand({view:doc.getElementById('view-automation'),select,analysis:legacy,getReadings:()=>data,scanSignals,signalRequest,overviewTimers,onScanResult:r=>{data[r.symbol]=r;},fetchCandles,getScope:()=>scope,storage:commandStorage,now:()=>time});
+ const controller=mountSniperCommand({view:doc.getElementById('view-automation'),select,analysis:legacy,getReadings:()=>data,scanSignals,signalRequest,getHosted,overviewTimers,onScanResult:r=>{data[r.symbol]=r;},fetchCandles,getScope:()=>scope,storage:commandStorage,now:()=>time});
  const q=k=>doc.querySelector(`[data-cc="${k}"]`);
  return {dom,doc,storage,select,controller,q,data,setScope:s=>scope=s,setTime:t=>time=t,close(){controller.dispose();legacy.dispose();lock();dom.window.close();}};
 }
@@ -198,5 +198,25 @@ test('continuous backend signals drive overview rotation without becoming canoni
   f.setTime(NOW+8000);f.controller.sync();await flushOverview();assert.equal(f.q('symbol').textContent,'US100');assert.deepEqual(calls,['EUR/USD','US100']);
   stream.enqueue(new TextEncoder().encode('id: 3\nevent: configuration\ndata: '+JSON.stringify({...config,revision:2,enabled:false})+'\n\n'));await flushOverview();assert.equal(clock.timers.size,0);assert.match(f.q('overviewStatus').textContent,/Waiting/);
   assert.equal(f.doc.getElementById('sniperDemoExecute').disabled,true);
+ }finally{f.close();}
+});
+
+test('web runtime shows browser-only scanning without probing local durable or paper services',async()=>{
+ const calls=[],f=fixture({getHosted:()=>true,signalRequest:async(path)=>{calls.push(path);return new Response('{}',{status:501});},scanSignals:async ss=>ss.map(symbol=>reading({symbol}))});
+ try{await flushOverview();assert.deepEqual(calls,[]);assert.equal(f.q('durableSignals').hidden,true);assert.equal(f.q('paperReplay').hidden,true);assert.equal(f.doc.querySelector('.cc-auto-scan').hidden,false);
+  assert.match(f.q('scannerMode').textContent,/WEB · BROWSER-ONLY/);assert.match(f.q('scannerPrivacy').textContent,/No background cloud scanner or shared signal history/);assert.match(f.q('scannerPrivacy').textContent,/credentials and local scanner database are not connected/);
+  Object.defineProperty(f.doc,'hidden',{value:false,configurable:true});f.controller.setActive(true);f.q('scanToggle').click();await flushOverview();assert.equal(f.controller.autoScan.status().enabled,true);
+  Object.defineProperty(f.doc,'hidden',{value:true,configurable:true});f.doc.dispatchEvent(new f.dom.window.Event('visibilitychange'));assert.equal(f.controller.autoScan.status().enabled,false);assert.equal(f.controller.autoScan.status().reason,'PAGE_HIDDEN');
+  Object.defineProperty(f.doc,'hidden',{value:false,configurable:true});f.doc.dispatchEvent(new f.dom.window.Event('visibilitychange'));assert.equal(f.controller.autoScan.status().enabled,false);assert.deepEqual(calls,[]);
+ }finally{f.close();}
+});
+test('local runtime retains private continuous signal UI and actual unavailable-service feedback',async()=>{
+ const calls=[],f=fixture({signalRequest:async(path)=>{calls.push(path);return new Response('{}',{status:503});}});
+ try{await flushOverview();assert.match(f.q('scannerMode').textContent,/LOCAL · CONTINUOUS/);assert.match(f.q('scannerPrivacy').textContent,/history stay on this PC/);assert.match(f.q('durableSignals').textContent,/Durable scanner unavailable/);assert.ok(calls.includes('/api/sniper/signals/snapshot'));assert.equal(f.q('durableSignals').hidden,false);assert.equal(f.doc.querySelector('.cc-auto-scan').hidden,false);}finally{f.close();}
+});
+test('late local snapshot cannot hide browser scanner after hosted runtime detection',async()=>{
+ let hosted=false,resolveSnapshot;const calls=[],f=fixture({getHosted:()=>hosted,signalRequest:async path=>{calls.push(path);if(path.endsWith('/snapshot'))return new Promise(r=>resolveSnapshot=r);return new Response('{}',{status:503});}});
+ try{await flushOverview();assert.equal(typeof resolveSnapshot,'function');hosted=true;f.controller.sync();assert.match(f.q('scannerMode').textContent,/WEB · BROWSER-ONLY/);assert.equal(f.q('durableSignals').hidden,true);
+  resolveSnapshot(Response.json({cursor:0,signals:[],active:[],config:{enabled:true,revision:1,symbols:['EUR/USD'],timeframes:['M1'],intervalMs:30000}}));await flushOverview();assert.equal(f.doc.querySelector('.cc-auto-scan').hidden,false);assert.equal(f.q('durableSignals').children.length,0);assert.ok(!calls.some(p=>p.includes('/events')));
  }finally{f.close();}
 });

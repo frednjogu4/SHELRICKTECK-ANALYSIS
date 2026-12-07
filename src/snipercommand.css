@@ -126,3 +126,9 @@ body[data-view="automation"] .main>.topbar{display:none!important}
 #sniperCommandCentre .cc-overview-follow p{max-width:540px;margin:5px 0 0;line-height:1.6}
 #sniperCommandCentre .cc-overview-follow>div:last-child{display:flex;gap:7px;flex-wrap:wrap}
 @media(prefers-reduced-motion:reduce){#sniperCommandCentre .cc-overview-follow{transition:none}}
+
+#sniperCommandCentre .cc-scanner-runtime{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 22px;border-bottom:1px solid #273144;background:#e0b45c06}
+#sniperCommandCentre .cc-scanner-runtime h2{color:var(--cc-gold);font-size:12px;letter-spacing:.04em}
+#sniperCommandCentre .cc-scanner-runtime p{margin:7px 0 0;max-width:880px}
+#sniperCommandCentre .cc-auto-scan h2 .cc-chip{display:inline-block;font-size:9px;margin-left:7px;vertical-align:middle}
+@media(max-width:700px){#sniperCommandCentre .cc-scanner-runtime{padding:15px;align-items:flex-start;flex-direction:column;gap:8px}}
