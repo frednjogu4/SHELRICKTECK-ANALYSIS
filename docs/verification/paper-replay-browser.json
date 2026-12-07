@@ -1,0 +1,27 @@
+{
+  "scope": "Built desktop/mobile UI + real API + private SQLite, fixed SYNTHETIC replay only. No Windows, live-market or broker DEMO acceptance.",
+  "build": "b5692fbe74ab9",
+  "checks": [
+    {
+      "name": "Explicit one-run synthetic replay with durable history and broker execution still disabled",
+      "width": 1440,
+      "runs": 1,
+      "noDocumentOverflow": true
+    },
+    {
+      "name": "Reload restores history without replay or broker activation",
+      "width": 1440
+    },
+    {
+      "name": "Explicit one-run synthetic replay with durable history and broker execution still disabled",
+      "width": 390,
+      "runs": 2,
+      "noDocumentOverflow": true
+    },
+    {
+      "name": "Reload restores history without replay or broker activation",
+      "width": 390
+    }
+  ],
+  "errors": []
+}

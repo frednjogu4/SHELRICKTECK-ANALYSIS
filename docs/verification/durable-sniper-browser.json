@@ -1,0 +1,39 @@
+{
+  "scope": "Built UI + Node worker + SQLite + SSE; all market data SYNTHETIC TEST FIXTURE, not live broker acceptance or owner Windows installation.",
+  "build": "b5692fbe74ab9",
+  "checks": [
+    {
+      "name": "automatic publication without Analyze/refresh",
+      "signals": 4,
+      "executionLocked": true
+    },
+    {
+      "name": "automatic repeat cycle is deduplicated",
+      "signals": 4
+    },
+    {
+      "name": "SSE reconnect replays missed signals without refresh",
+      "signals": 8
+    },
+    {
+      "name": "status lifecycle is persisted and pushed via SSE",
+      "status": "EXPIRED — no trade outcome inferred"
+    },
+    {
+      "name": "worker/database restart resumes saved configuration and scans with no browser",
+      "historyPreserved": true,
+      "signals": 14
+    },
+    {
+      "name": "mobile reload restores multiple signals/history and saved running scope",
+      "noPageOverflow": true,
+      "signals": 14
+    },
+    {
+      "name": "pause is scanner-only and preserves all signal history",
+      "mode": "SIGNALS_ONLY"
+    }
+  ],
+  "errors": [],
+  "readOnlyMarketRequests": 24
+}

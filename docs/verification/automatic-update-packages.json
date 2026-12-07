@@ -1,0 +1,24 @@
+[
+  {
+    "file": "FREDRICK_AURUM_LOCAL_UPDATE.zip",
+    "bytes": 2698583,
+    "sha256": "3dcfc15fc1ca37b2631fc228fe9f690b150ed10f80fedfc4ae112a5d99298264",
+    "checks": 2,
+    "passed": 2,
+    "sourceParity": true,
+    "privateDatabaseMembers": 0,
+    "fixture": "SYNTHETIC_NO_NETWORK_NO_BROKER",
+    "output": "PASS: locked runtime excluded; busy automatic update deferred"
+  },
+  {
+    "file": "FREDRICK_AURUM_DEMO_UPDATE.zip",
+    "bytes": 2697993,
+    "sha256": "258a958575d1e19df2dd343b547e1b337ead07fc65730f5ade1cb9f99c525489",
+    "checks": 2,
+    "passed": 2,
+    "sourceParity": true,
+    "privateDatabaseMembers": 0,
+    "fixture": "SYNTHETIC_NO_NETWORK_NO_BROKER",
+    "output": "PASS: locked runtime excluded; busy automatic update deferred"
+  }
+]

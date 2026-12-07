@@ -111,6 +111,7 @@ function Test-AurumRoot([string]$dir) {
 }
 
 function Test-IsPreservedRel([string]$relPosix) {
+  if ($relPosix -match '(?i)\.(sqlite3?|db)(-(wal|shm|journal))?$') { return $true }
   if ($preservedRelPaths -contains $relPosix) { return $true }
   foreach ($pref in $preservedDirPrefixes) {
     if ($relPosix.StartsWith($pref, [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
@@ -469,6 +470,11 @@ try {
   }
   Write-UpdateLog "      Verified incoming release Build ID: $newBuildId (git: $newGitSha)"
 
+  if ((Test-Path -LiteralPath (Join-Path $targetRoot 'server\lib\snipersignalstore.js')) -and
+      -not (Test-Path -LiteralPath (Join-Path $srcRoot 'server\lib\snipersignalstore.js'))) {
+    throw 'UPDATE_WOULD_REGRESS_CAPABILITY: incoming release lacks your durable scanner. Keep the current installation.'
+  }
+
   # Collect candidate canonical entries (relPosix -> fullSrcPath)
   $candidateList = New-Object System.Collections.Generic.List[PSCustomObject]
   foreach ($rootFile in $packageRootFiles) {
@@ -525,21 +531,19 @@ try {
     exit 0
   }
 
-  # Snapshot hashes of local-only files + server\data\* so we prove nothing secret/local was touched
+  # Snapshot stable local configuration only; mutable runtime is never read.
   $preservedBefore = @{}
   foreach ($rel in $preservedRelPaths) {
     $pFull = Join-Path $targetRoot ($rel -replace '/', '\')
+    if ($rel -match '(?i)(journal|audit)\.jsonl$|emergency_stop\.json$') { continue }
     if (Test-Path -LiteralPath $pFull -PathType Leaf) {
       $preservedBefore[$rel] = Get-FileSha256 $pFull
     }
   }
-  $serverDataDir = Join-Path $targetRoot 'server\data'
-  if (Test-Path -LiteralPath $serverDataDir -PathType Container) {
-    foreach ($df in (Get-ChildItem -LiteralPath $serverDataDir -Recurse -File -ErrorAction SilentlyContinue)) {
-      $dRel = $df.FullName.Substring($targetRoot.Length).TrimStart('\', '/') -replace '\\', '/'
-      $preservedBefore[$dRel] = Get-FileSha256 $df.FullName
-    }
-  }
+  # Private runtime is a no-read/no-write zone. SQLite/WAL and journals may
+  # be locked or legitimately change while the scanner runs. Byte hashing a
+  # live database is neither an integrity proof nor a consistent backup.
+  Write-UpdateLog '      Runtime data excluded from reads, copies and rollback (server/data, databases).'
 
   # Verify port ownership BEFORE stopping anything or touching any files
   $launchMode = 'bridge'

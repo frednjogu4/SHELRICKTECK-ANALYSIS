@@ -1,0 +1,56 @@
+{
+  "buildId": "b6eb0c3a5d309",
+  "scope": "AUTOMATIC_DETAILED_ANALYSIS_ONLY",
+  "automaticTradingComplete": false,
+  "executionEnabled": false,
+  "ownerWindowsAcceptance": "NOT_PERFORMED",
+  "brokerAcceptance": "NOT_PERFORMED",
+  "pushMergeDeploy": "NOT_PERFORMED",
+  "targeted": {
+    "passed": 53,
+    "failed": 0,
+    "log": "/tmp/sniper-full-auto-targeted-final.log",
+    "initialFailureLog": "/tmp/sniper-full-auto-targeted.log"
+  },
+  "fullPipeline": {
+    "exitCode": 0,
+    "testFiles": 144,
+    "testFileConcurrency": 2,
+    "smokePassed": 402,
+    "node": {
+      "tests": 1371,
+      "passed": 1370,
+      "failed": 0,
+      "skipped": 1
+    },
+    "python": {
+      "tests": 228,
+      "passed": 226,
+      "skipped": 2
+    },
+    "workerPassed": 14,
+    "wrangler": "DRY_RUN_ONLY",
+    "log": "/tmp/sniper-full-auto-verify.log"
+  },
+  "browser": {
+    "checks": 2,
+    "errors": 0,
+    "evidence": "docs/verification/sniper-auto-scanner-browser.json",
+    "offline": true
+  },
+  "protectedPolicyHashesUnchanged": true,
+  "packages": {
+    "FREDRICK_AURUM_LOCAL_UPDATE.zip": {
+      "bytes": 2650058,
+      "sha256": "f8fdd8482c17c0278a542a0f784127c4c94cda8b18e8e0f224552be82370badc"
+    },
+    "FREDRICK_AURUM_DEMO_UPDATE.zip": {
+      "bytes": 2649494,
+      "sha256": "acd505fc42e892cc0a6615f6a1ef63abb5e42f4a7c9e91a5e96a1b7180a900d5"
+    }
+  },
+  "delivery": {
+    "driveFileId": "1XVckYvZSDA7IQDSI4IpCIPbk0wlgkfI1",
+    "permissions": "OWNER_ONLY_CONFIRMED"
+  }
+}

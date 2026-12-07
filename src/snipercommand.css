@@ -87,3 +87,37 @@ body[data-view="automation"] .main>.topbar{display:none!important}
 #sniperCommandCentre .cc-shell-tools svg{width:16px;height:16px}
 
 #sniperCommandCentre [data-cc="markets"]{max-height:390px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#344057 #0e131d}
+
+/* Independent read-only scanner; never presents a trading activation switch. */
+#sniperCommandCentre .cc-auto-scan{display:flex;justify-content:space-between;gap:18px;padding:15px 22px;background:#141a26;border-bottom:1px solid #303c50}
+#sniperCommandCentre .cc-scan-scope{display:flex;gap:14px;flex-wrap:wrap;font-size:12px}
+#sniperCommandCentre .cc-scan-scope label{display:flex;align-items:center;gap:6px}
+#sniperCommandCentre .cc-scan-scope input{width:auto;margin:0;accent-color:#e0b45c}
+#sniperCommandCentre .cc-scan-actions{min-width:220px;max-width:390px}
+#sniperCommandCentre [data-cc="scanToggle"]{border-color:#8b7040;color:#e0b45c}
+#sniperCommandCentre [data-cc="scanToggle"][aria-checked="true"]{background:#2a2519;color:#ffe1a3}
+@media(max-width:700px){#sniperCommandCentre .cc-auto-scan{flex-direction:column;padding:15px;gap:12px}#sniperCommandCentre .cc-scan-actions{min-width:0;max-width:100%}}
+
+/* Persistent signal feed: distinct from broker execution and canonical MTF assessment. */
+#sniperCommandCentre .cc-durable-signals{padding:18px 22px;background:#111925;border-bottom:1px solid #344057}
+#sniperCommandCentre .cc-durable-signals[hidden],#sniperCommandCentre .cc-auto-scan[hidden]{display:none!important}
+#sniperCommandCentre .cc-signal-actions{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
+#sniperCommandCentre .cc-signal-options{display:flex;flex-wrap:wrap;gap:9px;padding:10px 0;max-width:950px}
+#sniperCommandCentre .cc-signal-options label{display:flex;align-items:center;gap:5px;font-size:11px}
+#sniperCommandCentre .cc-signal-options input{width:auto;accent-color:#e0b45c}
+#sniperCommandCentre .cc-signal-table{max-height:400px;overflow:auto;margin:12px 0}
+#sniperCommandCentre .cc-signal-table table{border-collapse:collapse;width:100%;min-width:760px;font-size:11px}
+#sniperCommandCentre .cc-signal-table th,#sniperCommandCentre .cc-signal-table td{padding:10px;text-align:left;border-bottom:1px solid #29374a;max-width:260px;overflow-wrap:anywhere}
+#sniperCommandCentre .cc-signal-table th{color:#e0b45c;position:sticky;top:0;background:#151e2d}
+#sniperCommandCentre [data-signals="connection"]{color:#dfc28b;font-size:12px}
+@media(max-width:700px){#sniperCommandCentre .cc-durable-signals{padding:15px;min-width:0}#sniperCommandCentre .cc-signal-table{max-width:100%}}
+
+/* A dedicated synthetic lab, never a broker execution control. */
+#sniperCommandCentre .cc-paper-replay{padding:16px 22px;border-bottom:1px solid #344057;background:#101822}
+#sniperCommandCentre .cc-paper-replay summary{cursor:pointer;color:#e0b45c;font-weight:650}
+#sniperCommandCentre .cc-paper-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0}
+#sniperCommandCentre .cc-paper-grid label{display:grid;gap:7px;color:#b4c1d2;font-size:11px}
+#sniperCommandCentre .cc-paper-replay fieldset{border:1px solid #68542f;border-radius:8px;margin:14px 0;padding:12px}
+#sniperCommandCentre .cc-paper-replay input[type=checkbox]{width:auto;margin:8px}
+#sniperCommandCentre .cc-paper-replay [hidden],#sniperCommandCentre .cc-paper-replay[hidden]{display:none!important}
+@media(max-width:700px){#sniperCommandCentre .cc-paper-replay{padding:15px}#sniperCommandCentre .cc-paper-grid{grid-template-columns:1fr}}

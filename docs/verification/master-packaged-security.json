@@ -1,0 +1,33 @@
+{
+  "fixtures": "SYNTHETIC_ONLY_NO_BROKER_NETWORK",
+  "packages": [
+    {
+      "name": "FREDRICK_AURUM_LOCAL_UPDATE.zip",
+      "bytes": 2692794,
+      "sha256": "0ebbf57d684905e1d91dc40b8f2415cbf9f03f580960fc2144f30600d8363b50",
+      "runtimeTests": {
+        "tests": 18,
+        "pass": 18,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0
+      },
+      "privateDatabaseMembers": 0,
+      "sourceParity": true
+    },
+    {
+      "name": "FREDRICK_AURUM_DEMO_UPDATE.zip",
+      "bytes": 2692208,
+      "sha256": "ab6bf94488be1913059bccd975c3df5d9baae2f5187df0c849fa8ee9a343955e",
+      "runtimeTests": {
+        "tests": 18,
+        "pass": 18,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0
+      },
+      "privateDatabaseMembers": 0,
+      "sourceParity": true
+    }
+  ]
+}

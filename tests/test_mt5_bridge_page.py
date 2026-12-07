@@ -349,6 +349,40 @@ class PcPageTests(unittest.TestCase):
         for origin in ('null','file://','http://192.168.1.5:8788','https://127.0.0.1:8788','http://127.0.0.1:8788/evil','http://127.0.0.1:9999'):
             self.assertFalse(self.bridge._origin_allowed(origin),origin)
 
+    def test_cross_site_top_level_loopback_links_open_only_public_documents(self):
+        headers = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate",
+                   "Sec-Fetch-Dest": "document"}
+        for path in ("/app", "/app/", "/index.html", "/build.json"):
+            with self.subTest(path=path):
+                status, response_headers, _ = self.get(path, headers)
+                self.assertEqual(status, 200)
+                self.assertNotIn("access-control-allow-origin", response_headers)
+        for path in ("/local-config", "/bridge", "/api/health", "/fresh", "/sw.js"):
+            with self.subTest(path=path):
+                status, _, _ = self.get(path, headers)
+                self.assertEqual(status, 403)
+
+    def test_navigation_exception_never_grants_origin_frame_fetch_or_rebinding_access(self):
+        base = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate",
+                "Sec-Fetch-Dest": "document"}
+        for update in ({"Origin": "https://evil.example"}, {"Origin": "null"},
+                       {"Host": "evil.example:8788"}, {"Sec-Fetch-Dest": "iframe"},
+                       {"Sec-Fetch-Dest": "empty", "Sec-Fetch-Mode": "cors"},
+                       {"Upgrade": "websocket"}, {"Sec-Fetch-Mode": "no-cors"}):
+            with self.subTest(update=update):
+                status, response_headers, _ = self.get("/build.json", {**base, **update})
+                self.assertEqual(status, 403)
+                self.assertNotIn("access-control-allow-origin", response_headers)
+        import http.client
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            conn.request("POST", "/app", body=b"{}", headers={**base, "Content-Type": "application/json"})
+            response = conn.getresponse()
+            self.assertEqual(response.status, 403)
+            response.read()
+        finally:
+            conn.close()
+
     def test_sw_is_no_store_and_fresh_endpoint_clears_stale_service_worker_cache(self):
         status_sw, headers_sw, _ = self.get("/sw.js")
         self.assertEqual(status_sw, 200)

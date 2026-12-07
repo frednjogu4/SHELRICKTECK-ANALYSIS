@@ -4,15 +4,15 @@ services:
     name: aurum-workspace
     runtime: node
     plan: free
-    buildCommand: npm install && npm run build
+    buildCommand: npm ci --no-fund && npm run build
     startCommand: npm start
     envVars:
       - key: DAILY_BUDGET_USD
         value: "5"
       - key: ENVIRONMENT
         value: demo
-      # Optional (enables env-token trading proxy — token stays server-side):
+      # Optional read-only account diagnostics; authentication never enables trading:
       # - key: DERIV_APP_ID
       # - key: DERIV_API_TOKEN
       #   sync: false
-    autoDeploy: true
+    autoDeploy: false # Deploy reviewed CI-approved code explicitly; free disk is ephemeral.

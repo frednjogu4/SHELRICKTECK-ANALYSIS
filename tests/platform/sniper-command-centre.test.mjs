@@ -38,14 +38,14 @@ test('Deriv identity is explicit, fresh, allowlisted; runtime mismatch is not co
  assert.equal(commandSystemModel({...input,deriv:{...input.deriv,environment:null}}).mode,'UNKNOWN');
  assert.equal(commandSystemModel({...input,deriv:{...input.deriv,observedAt:NOW/1000-46}}).mode,'UNKNOWN');
 });
-function fixture({stored={},forbidCanvas=false,denyStorage=false,fetchCandles=async(s,tf)=>({candles:candles(tf),source:'SYNTHETIC TEST FIXTURE — NOT LIVE'}),data={}}={}){
+function fixture({stored={},forbidCanvas=false,denyStorage=false,scanSignals=null,fetchCandles=async(s,tf)=>({candles:candles(tf),source:'SYNTHETIC TEST FIXTURE — NOT LIVE'}),data={}}={}){
  const dom=new JSDOM(`<header class="topbar"><button id="hamburger"></button><div class="notif-bell-wrap"></div><button id="themeBtn"></button></header><section id="view-automation"><h1>Legacy duplicate</h1><section id="sniperReadOnlyAnalysis"><select id="sniperAnalysisSymbol">${COMMAND_DEFAULTS.map(s=>`<option>${s}</option>`).join('')}</select><button data-analysis="run"></button><span data-analysis="state"></span><p data-analysis="status"></p><div data-analysis="result"></div></section><div id="sniperReadOnlyDiagnostics"><pre data-readonly-diagnostics></pre></div><button id="sniperDemoExecute"></button><input id="sniperExecToggle" type="checkbox"></section>`,{url:'https://fixture.invalid'});
  const doc=dom.window.document;dom.window.HTMLCanvasElement.prototype.getContext=()=>{if(forbidCanvas)throw new Error('Hidden canvas must not render');return null;};
  const storage=dom.window.localStorage;storage.setItem('aurum_sniper_command_v1',JSON.stringify(stored));storage.setItem('aurum_sniper_v2',JSON.stringify({emergencyHalted:true,privateSetting:'preserve'}));
  const select=doc.getElementById('sniperAnalysisSymbol');let scope='one',time=NOW;
  const commandStorage=denyStorage?{getItem:storage.getItem.bind(storage),setItem(){throw new Error('Storage denied');}}:storage;
  const lock=installReadOnlyControls(doc);const legacy=mountSniperAnalysis({root:doc.getElementById('sniperReadOnlyAnalysis'),select,scan:async()=>[],now:()=>time});
- const controller=mountSniperCommand({view:doc.getElementById('view-automation'),select,analysis:legacy,getReadings:()=>data,fetchCandles,getScope:()=>scope,storage:commandStorage,now:()=>time});
+ const controller=mountSniperCommand({view:doc.getElementById('view-automation'),select,analysis:legacy,getReadings:()=>data,scanSignals,onScanResult:r=>{data[r.symbol]=r;},fetchCandles,getScope:()=>scope,storage:commandStorage,now:()=>time});
  const q=k=>doc.querySelector(`[data-cc="${k}"]`);
  return {dom,doc,storage,select,controller,q,data,setScope:s=>scope=s,setTime:t=>time=t,close(){controller.dispose();legacy.dispose();lock();dom.window.close();}};
 }
@@ -105,4 +105,57 @@ test('last successfully verified account update is retained as not current, and 
 
 test('existing analysis root/button selector stays functional without a proxy or duplicate action',async()=>{
  const f=fixture();try{const button=f.doc.querySelector('#sniperReadOnlyAnalysis [data-analysis="run"]');assert.ok(button);assert.ok(f.q('runSlot').contains(button));assert.equal(f.doc.querySelectorAll('[data-analysis="run"]').length,1);button.click();await new Promise(r=>setTimeout(r,5));assert.equal(f.doc.querySelector('[data-analysis="state"]').textContent,'UNAVAILABLE');assert.equal(button.disabled,false);}finally{f.close();}
+});
+
+test('automatic all-supported scanner publishes source-labelled signals while trading stays locked',async()=>{
+ const calls=[],f=fixture({stored:{watchlist:['EUR/USD']},scanSignals:async ss=>{calls.push(...ss);return ss.map(symbol=>reading({symbol,source:'Synthetic scanner fixture — NOT LIVE'}));}});
+ try{
+  Object.defineProperty(f.doc,'hidden',{value:false,configurable:true});
+  assert.equal(f.q('scanToggle').getAttribute('aria-checked'),'false');assert.equal(calls.length,0);
+  const all=f.doc.querySelector('[name="ccScanScope"][value="ALL_SUPPORTED"]');all.checked=true;all.dispatchEvent(new f.dom.window.Event('change'));
+  f.q('scanToggle').click();for(let i=0;i<100;i++)await Promise.resolve();
+  assert.deepEqual(new Set(calls),new Set(COMMAND_DEFAULTS));assert.equal(f.q('markets').children.length,COMMAND_DEFAULTS.length);
+  assert.equal(f.q('scanToggle').getAttribute('aria-checked'),'true');assert.match(f.q('markets').textContent,/Synthetic scanner fixture/);
+  assert.equal(f.doc.getElementById('sniperDemoExecute').disabled,true);assert.equal(f.doc.getElementById('sniperExecToggle').disabled,true);
+  assert.equal(JSON.parse(f.storage.getItem('aurum_sniper_v2')).emergencyHalted,true);
+  f.setTime(NOW+600000);f.controller.sync();assert.equal(f.q('signal').textContent,'WAIT');
+  f.controller.setActive(false);assert.equal(f.q('scanToggle').getAttribute('aria-checked'),'false');
+ }finally{f.close();}
+});
+test('automatic scanner is OFF after remount and stops when the document is hidden',async()=>{
+ const f=fixture({scanSignals:async ss=>ss.map(symbol=>reading({symbol}))});try{
+  Object.defineProperty(f.doc,'hidden',{value:false,configurable:true});f.q('scanToggle').click();for(let i=0;i<80;i++)await Promise.resolve();
+  Object.defineProperty(f.doc,'hidden',{value:true,configurable:true});f.doc.dispatchEvent(new f.dom.window.Event('visibilitychange'));
+  assert.equal(f.controller.autoScan.status().enabled,false);assert.equal(f.controller.autoScan.status().reason,'PAGE_HIDDEN');
+  f.q('scanToggle').click();assert.equal(f.controller.autoScan.status().enabled,false);
+  assert.equal(JSON.parse(f.storage.getItem('aurum_sniper_command_v1')).autoScan,undefined);
+ }finally{f.close();}
+});
+test('automatic analysis refreshes the selected chart without clicking Analyze',async()=>{
+ const charts=[],f=fixture({stored:{watchlist:['EUR/USD'],symbol:'EUR/USD'},scanSignals:async ss=>ss.map(symbol=>reading({symbol,indicator_proof:{notice:'SYNTHETIC automatic proof',timeframes:[]}})),fetchCandles:async(s,tf)=>{charts.push([s,tf]);return {candles:candles(tf),source:'SYNTHETIC AUTOMATIC CHART'};}});
+ try{
+  Object.defineProperty(f.doc,'hidden',{value:false,configurable:true});f.q('scanToggle').click();
+  for(let i=0;i<150;i++)await Promise.resolve();
+  assert.deepEqual(charts,[['EUR/USD','M5']]);assert.match(f.q('canvas').getAttribute('aria-label'),/validated closed candles/);
+  assert.match(f.q('source').textContent,/SYNTHETIC AUTOMATIC CHART/);assert.ok(f.data['EUR/USD'].indicator_proof);
+  assert.equal(f.doc.getElementById('sniperDemoExecute').disabled,true);
+ }finally{f.close();}
+});
+test('stop during automatic chart request discards both the late chart and scan publication',async()=>{
+ let resolve;const f=fixture({stored:{watchlist:['EUR/USD'],symbol:'EUR/USD'},scanSignals:async ss=>ss.map(symbol=>reading({symbol})),fetchCandles:()=>new Promise(r=>resolve=r)});
+ try{
+  Object.defineProperty(f.doc,'hidden',{value:false,configurable:true});f.q('scanToggle').click();
+  for(let i=0;i<100;i++)await Promise.resolve();assert.equal(typeof resolve,'function');
+  f.q('scanToggle').click();assert.equal(f.controller.autoScan.status().enabled,false);assert.equal(f.controller.autoScan.start(),false);
+  resolve({candles:candles(),source:'SYNTHETIC LATE CHART'});for(let i=0;i<100;i++)await Promise.resolve();
+  assert.doesNotMatch(f.q('canvas').getAttribute('aria-label'),/validated closed candles/);assert.equal(f.data['EUR/USD'],undefined);
+  assert.equal(f.controller.autoScan.status().inFlight,0);
+ }finally{f.close();}
+});
+test('stopping before signal completion prevents the automatic chart stage from starting',async()=>{
+ let resolve;let charts=0;const f=fixture({stored:{watchlist:['EUR/USD'],symbol:'EUR/USD'},scanSignals:()=>new Promise(r=>resolve=r),fetchCandles:async()=>{charts++;return {};}});
+ try{
+  Object.defineProperty(f.doc,'hidden',{value:false,configurable:true});f.q('scanToggle').click();for(let i=0;i<50;i++)await Promise.resolve();
+  f.controller.autoScan.stop();resolve([reading()]);for(let i=0;i<100;i++)await Promise.resolve();assert.equal(charts,0);assert.equal(f.data['EUR/USD'],undefined);
+ }finally{f.close();}
 });

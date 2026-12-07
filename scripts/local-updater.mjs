@@ -144,6 +144,7 @@ export function classifyPortListener({ port, name = '', commandLine = '', window
 }
 
 function isPreservedRel(relPosix) {
+  if (/\.(?:sqlite3?|db)(?:-(?:wal|shm|journal))?$/i.test(relPosix)) return true;
   if (PRESERVED_REL_FILES.includes(relPosix)) return true;
   return PRESERVED_DIR_PREFIXES.some((pref) => relPosix.toLowerCase().startsWith(pref.toLowerCase()));
 }
@@ -234,16 +235,14 @@ export function verifyReleaseTree(srcRoot) {
 export function snapshotPreservedState(targetRoot) {
   const snap = new Map();
   for (const rel of PRESERVED_REL_FILES) {
+    if (/(?:journal|audit)\.jsonl$|emergency_stop\.json$/i.test(rel)) continue;
     const full = join(targetRoot, ...rel.split('/'));
     if (existsSync(full) && statSync(full).isFile()) {
       snap.set(rel, sha256File(full));
     }
   }
-  const dataDir = join(targetRoot, 'server', 'data');
-  for (const full of walkFiles(dataDir)) {
-    const rel = relative(targetRoot, full).split(sep).join('/');
-    snap.set(rel, sha256File(full));
-  }
+  // Never open live private runtime: locks and legitimate writes are expected.
+  // Preservation is enforced by candidate/backup/copy/rollback path exclusion.
   return snap;
 }
 
@@ -475,6 +474,11 @@ export async function runLocalUpdate({
     const targetBuildId = String(candidateManifest.id);
     writeLog(`Verified candidate release: Build ID ${targetBuildId}${candidateManifest.git ? ` (git ${candidateManifest.git})` : ''}`);
 
+    // An older main archive must not remove/strand a newer durable installation.
+    if (existsSync(join(resolvedTarget, 'server/lib/snipersignalstore.js')) &&
+        !existsSync(join(srcRoot, 'server/lib/snipersignalstore.js'))) {
+      throw new Error('UPDATE_WOULD_REGRESS_CAPABILITY: incoming release lacks the installed durable scanner. Keep the current installation.');
+    }
     const entries = collectCanonicalFiles(srcRoot);
     const changed = entries.filter(({ rel, src }) => {
       const dst = join(resolvedTarget, ...rel.split('/'));

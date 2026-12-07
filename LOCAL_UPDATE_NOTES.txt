@@ -1,3 +1,6 @@
+DURABLE SNIPER SIGNAL SERVICE — SIGNALS ONLY, NOT DEPLOYED
+Requires Node >=22.13 and a private persistent SQLite path (default server/data/sniper-signals.sqlite). Two read-only backend lanes scan all enabled supported symbols/timeframes independently of the browser. Versioned analytical signals, projected TP1 >=2R, multiple-signal history and SSE status/replay are persisted transactionally. No orders, fills, positions, STOP or execution permissions are changed. Six stock-index CFDs lack the server adapter and remain explicitly unsupported. Cloudflare/static/Wrangler dashboard-only mode cannot run this Node service. Preserve the SQLite database AND WAL/SHM sidecars during update and rollback. Follow START_HERE_LOCAL_PACKAGE.txt. Linux/synthetic tests are not owner Windows or live-provider acceptance.
+
 CURRENT REPAIR CANDIDATE — ANALYSIS ONLY (NOT DEPLOYED)
 
 This section supersedes the historical execution and live-parity claims below. Read the actual build ID in bridge\pwa\build.json and /build.json; staging has not been updated by this repair. Manual/automatic entries, pending-order mutations and closures are unavailable for DEMO and REAL. Read-only diagnostics and candidate analysis remain available when their dependencies are verified. STOP is persisted; restarting does not clear it. The launcher now refuses occupied ports instead of killing unidentified processes. Both updaters preserve emergency latches and execution journals and no longer automatically prune backups. Follow START_HERE_LOCAL_PACKAGE.txt; back up before updating. No Windows/MT5 acceptance is claimed.
@@ -79,3 +82,55 @@ This update can make the bridge target the correct running MT5 installation, but
 
 Privacy
 Do not share MT5 passwords, bridge_token.txt, terminal_path.txt, or unredacted startup logs.
+
+MASTER AUDIT / DERIV AUTHENTICATION HARDENING (LOCAL, NOT DEPLOYED)
+- Corrects false authorized status on rejected/malformed Deriv authorization.
+- Account subscriptions wait for authorization; disconnect rejects pending reads.
+- Auth responses/token echoes and raw account IDs/provider errors are not relayed/logged.
+- The public candle feed is never used as an authenticated account fallback.
+- The transport and WebSocket relay remain read-only; DEMO/REAL execution OFF.
+- Existing protected 0.25% entry / 1% daily limits and STOP are unchanged.
+- This is NOT the completed OX ALPHA master upgrade or dedicated DEMO acceptance.
+- UI build ID alone cannot identify this backend-only patch; verify ZIP checksum
+  and packaged server files. No owner terminal, broker or live-provider test.
+
+LOCK-SAFE UPDATER + SAFE AUTOMATIC UPDATES
+The updater no longer hashes live server/data databases. SQLite/DB/WAL/SHM/journal
+files are excluded from candidate copying, code backups and rollback at any path.
+This is runtime exclusion, NOT a consistent private-database backup. Keep your data.
+An incoming archive missing an installed durable scanner is rejected, not applied.
+
+Automatic local updates require ONE-TIME setup in the exact installed folder:
+  powershell.exe -NoProfile -File .\scripts\INSTALL_AUTO_UPDATES.ps1
+The current-user Windows task checks every 5 minutes while signed in. It applies
+only a forward GitHub main commit with successful CI and when local services are
+stopped. Running/unknown services defer; it never stops/restarts MT5 or local
+services, resets STOP, restores REAL, or changes permissions. Do not stop MT5.
+Remove the task with the same command followed by -Uninstall.
+Automatic updates require internet and published main code; unmerged Arena work
+is not automatically available. No branch-preview automatic downgrade is allowed.
+
+Recover an old updater without downloading older main: extract this complete ZIP
+separately. With local app/API services safely stopped (leave MT5 alone), run from
+the NEW extracted package folder, substituting your exact existing installation:
+  node scripts/local-updater.mjs --target "C:\YOUR\EXISTING_INSTALL" --source . --dry-run
+Then repeat with --no-restart instead of --dry-run. This uses the extracted new
+package, not GitHub main. Start local services yourself when appropriate.
+Never delete/rename your SQLite files, tokens, financial journals or STOP to fix
+a sharing error. Do not send private runtime files or passwords.
+
+ISOLATED SYNTHETIC PAPER REPLAY - BROKER DEMO/REAL STILL OFF
+The local Node API now includes an authenticated Paper Replay Lab in Sniper.
+It uses a fixed synthetic scenario, NOT live quotes, a broker account or actual
+P&L. Review + explicit confirmation authorizes one virtual cycle only. Targets
+$2/$3/$4/$5/$10/custom are triggers, not guaranteed returns. Every virtual action
+passes protected risk/STOP checks and writes a durable paper intent/audit.
+New private runtime: server/data/paper-replay.sqlite plus sidecars, authority
+journal and paper-replay-runs. Never package, delete, overwrite or roll these
+back over newer records. Restart never retries an uncertain run or clears STOP.
+UNKNOWN_ENTRY/interrupted runs or unreachable custom targets can block further
+replays pending a reviewed reconciliation workflow; no reset bypass is provided.
+Deriv account endpoints are restricted to the official classic host/path and
+exact app ID; arbitrary custom account proxies are rejected before dialing.
+This ZIP is NOT broker DEMO activation or a production deployment. See the
+repository report docs/ISOLATED_PAPER_REPLAY_REPAIR.md for exact boundaries.

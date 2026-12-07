@@ -1,0 +1,16 @@
+[
+  {
+    "file": "FREDRICK_AURUM_LOCAL_UPDATE.zip",
+    "bytes": 2724099,
+    "sha256": "739cb72f240fc9211e7af42aa0f26dd5d72c116b0220da13bd945ea9c0c106ce",
+    "privateRuntimeMembers": 0,
+    "sourceParity": true
+  },
+  {
+    "file": "FREDRICK_AURUM_DEMO_UPDATE.zip",
+    "bytes": 2723495,
+    "sha256": "021c62b17043ca7653d2b4bc2cc7ce569c578f55aecb06abec42de2cf924e09d",
+    "privateRuntimeMembers": 0,
+    "sourceParity": true
+  }
+]

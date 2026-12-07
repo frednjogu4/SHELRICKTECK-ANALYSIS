@@ -1,0 +1,26 @@
+Full verifier exit: 0
+Commands: npm build; canonical package refresh; Python unittest discover; guarded smoke; all Node .test.js and .test.mjs suites; Worker; Wrangler dry-run; ZIP/PC parity; git diff --check; protected policy hashes.
+
+Ran 234 tests in 3.448s
+OK (skipped=2)
+=== PASS (402) ===
+# tests 1513
+# pass 1512
+# fail 0
+# cancelled 0
+# skipped 1
+# duration_ms 636257.151419
+# tests 14
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# duration_ms 3538.152946
+--dry-run: exiting now.
+FREDRICK_AURUM_LOCAL_UPDATE.zip: in sync
+FREDRICK_AURUM_DEMO_UPDATE.zip: in sync
+PC page verified: 9 files under bridge/ equal the built files in dist/
+Protected risk/release policies unchanged (3/3 hashes)
+
+Final focused replay/security/package suite: 98 tests, 98 passed, 0 failed, 0 skipped.
+Browser and actual production ZIP runtime: four checks each passed; synthetic only.

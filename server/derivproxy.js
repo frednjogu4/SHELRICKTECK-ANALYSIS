@@ -219,7 +219,7 @@ export function attachDerivWs(httpServer, conn, config = {}) {
       if (!st) continue;
       /* forward responses this socket asked for, plus any streaming ticks
          it subscribed to; server-internal traffic stays internal */
-      if (msg.req_id != null && st.reqIds.has(msg.req_id)) {
+      if (msg.req_id != null && st.reqIds.has(String(msg.req_id))) {
         if (msg.subscription?.id) st.streams.add(msg.subscription.id);
         client.send(JSON.stringify(msg));
       } else if (msg.subscription && st.streams.has(msg.subscription.id)) {
@@ -276,7 +276,11 @@ export function attachDerivWs(httpServer, conn, config = {}) {
         return;
       }
       if (msg.req_id != null) st.reqIds.add(String(msg.req_id));
-      conn._send(msg); // verbatim passthrough (request_id preserved)
+      if (!conn._send(msg)) {
+        if (msg.req_id != null) st.reqIds.delete(String(msg.req_id));
+        client.send(JSON.stringify({req_id:msg.req_id??null,error:{code:'ProxyNotAuthorized',
+          message:'Authenticated read-only connection not ready; request was not sent.'}}));
+      }
     });
 
     client.on('close', () => {
