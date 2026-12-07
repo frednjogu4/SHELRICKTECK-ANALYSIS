@@ -1,0 +1,23 @@
+Signal overview rotation release verification
+
+Full .arena/verify-historical-backtest.sh: EXIT 0
+Build + both ZIP refresh: PASS
+Python: 234 total, 232 passed, 2 skipped
+Smoke: 402 assertions passed
+Node: 1634 total, 1633 passed, 1 skipped, 0 failed
+Worker HTTP runtime: 14 passed
+Wrangler deploy --dry-run: PASS (NOT DEPLOYMENT)
+Both canonical ZIPs: in sync
+PC page parity: 9 files equal
+Actual extracted LOCAL ZIP synthetic v2 runtime: 4 checks passed
+
+Additional checks:
+80 focused overview/scanner/command-centre/stream tests: PASS
+Chromium source-module synthetic overview rotation desktop + mobile: PASS (2)
+Chromium built UI unavailable-provider desktop + mobile: PASS (2)
+No broker/provider connectivity or financial writes in browser checks.
+Protected policies: 3/3 original SHA256 matches
+Both ZIPs: changed sources + built HTML parity, no private runtime members
+git diff --check: PASS
+
+Scope: presentation/software only. No empirical market performance, broker activation, owner installation or seven-day demonstration claimed. Historical acceptance snapshots retain their original evidence; current package hashes are in sniper-overview-artifacts.json.

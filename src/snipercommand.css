@@ -121,3 +121,8 @@ body[data-view="automation"] .main>.topbar{display:none!important}
 #sniperCommandCentre .cc-paper-replay input[type=checkbox]{width:auto;margin:8px}
 #sniperCommandCentre .cc-paper-replay [hidden],#sniperCommandCentre .cc-paper-replay[hidden]{display:none!important}
 @media(max-width:700px){#sniperCommandCentre .cc-paper-replay{padding:15px}#sniperCommandCentre .cc-paper-grid{grid-template-columns:1fr}}
+#sniperCommandCentre .cc-overview-follow{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:14px;padding:12px;border:1px solid #394334;border-radius:8px;background:#e0b45c08}
+#sniperCommandCentre .cc-overview-follow strong{color:var(--cc-gold);font-size:12px}
+#sniperCommandCentre .cc-overview-follow p{max-width:540px;margin:5px 0 0;line-height:1.6}
+#sniperCommandCentre .cc-overview-follow>div:last-child{display:flex;gap:7px;flex-wrap:wrap}
+@media(prefers-reduced-motion:reduce){#sniperCommandCentre .cc-overview-follow{transition:none}}

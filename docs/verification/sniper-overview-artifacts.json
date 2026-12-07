@@ -1,0 +1,27 @@
+{
+  "scope": "Signal overview presentation increment; no broker authorization or market-performance claim",
+  "artifacts": [
+    {
+      "file": "FREDRICK_AURUM_LOCAL_UPDATE.zip",
+      "bytes": 2791675,
+      "sha256": "e17101179e2c8ae10874e5fb347b7a2c62dc45fb8253fd2d28d3562aff2f7fe5",
+      "sourceAndBuildParity": true,
+      "privateRuntimeMembers": 0
+    },
+    {
+      "file": "FREDRICK_AURUM_DEMO_UPDATE.zip",
+      "bytes": 2791005,
+      "sha256": "cc0ccbc0d2bcc1767ee8d150143ba1f08e30d3c0227d1823fbd1540e76c8e552",
+      "sourceAndBuildParity": true,
+      "privateRuntimeMembers": 0
+    }
+  ],
+  "protectedPolicySha256": {
+    "bridge/entry_policy.json": "4b3e9529a06e8be743b1afe3edfd51f6668e56c549fa94485f02e29d26ea5d25",
+    "bridge/release_policy.json": "5f82482654de7389f7bee002c383f486a3018466a1f8c12a280d99fe5cc8a089",
+    "server/lib/release_policy.json": "5f82482654de7389f7bee002c383f486a3018466a1f8c12a280d99fe5cc8a089"
+  },
+  "protectedPoliciesUnchanged": 3,
+  "workspaceBuild": "bf56921b0232e",
+  "standaloneV2BuildUnchanged": "v2-9f3e4a2522058267"
+}

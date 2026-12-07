@@ -1,0 +1,32 @@
+{
+  "scope": "Offline built UI with providers and broker transports unavailable; not owner Windows or live broker acceptance.",
+  "checks": [
+    {
+      "name": "desktop",
+      "build": "bf56921b0232e",
+      "status": "WAITING · 26/26 checked · WAITING NEXT CYCLE · Last cycle 12:35:15 UTC",
+      "supported": 26,
+      "rendered": 26,
+      "executionLocked": true,
+      "noOverflow": true,
+      "unavailableExplicit": true,
+      "offAfterStopAndReload": true,
+      "settingsPreserved": true,
+      "noFinancialWriteRequests": true
+    },
+    {
+      "name": "mobile",
+      "build": "bf56921b0232e",
+      "status": "WAITING · 26/26 checked · WAITING NEXT CYCLE · Last cycle 12:35:21 UTC",
+      "supported": 26,
+      "rendered": 26,
+      "executionLocked": true,
+      "noOverflow": true,
+      "unavailableExplicit": true,
+      "offAfterStopAndReload": true,
+      "settingsPreserved": true,
+      "noFinancialWriteRequests": true
+    }
+  ],
+  "errors": []
+}
