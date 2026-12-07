@@ -1,0 +1,555 @@
+
+> shelricktech-workspace@1.0.0 test:v2
+> node scripts/run-node-tests.mjs v2
+
+node --test: 2 files (v2) — outbound network blocked
+TAP version 13
+# (node:1590225) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: backtest rejects missing spread
+ok 1 - backtest rejects missing spread
+  ---
+  duration_ms: 2.401603
+  type: 'test'
+  ...
+# Subtest: backtest rejects bad OHLC
+ok 2 - backtest rejects bad OHLC
+  ---
+  duration_ms: 0.523505
+  type: 'test'
+  ...
+# Subtest: backtest rejects reordered history
+ok 3 - backtest rejects reordered history
+  ---
+  duration_ms: 0.251416
+  type: 'test'
+  ...
+# Subtest: backtest rejects duplicate candle
+ok 4 - backtest rejects duplicate candle
+  ---
+  duration_ms: 0.388657
+  type: 'test'
+  ...
+# Subtest: backtest rejects missing costs
+ok 5 - backtest rejects missing costs
+  ---
+  duration_ms: 0.251147
+  type: 'test'
+  ...
+# Subtest: backtest rejects false source label
+ok 6 - backtest rejects false source label
+  ---
+  duration_ms: 0.221816
+  type: 'test'
+  ...
+# Subtest: backtest rejects unknown pair
+ok 7 - backtest rejects unknown pair
+  ---
+  duration_ms: 2.474042
+  type: 'test'
+  ...
+# Subtest: backtest rejects short history
+ok 8 - backtest rejects short history
+  ---
+  duration_ms: 0.637899
+  type: 'test'
+  ...
+# Subtest: snapshots expose only closed past bars on every timeframe
+ok 9 - snapshots expose only closed past bars on every timeframe
+  ---
+  duration_ms: 0.687443
+  type: 'test'
+  ...
+# Subtest: default strategy performs actual calculations without scripted profit or fabricated trades
+ok 10 - default strategy performs actual calculations without scripted profit or fabricated trades
+  ---
+  duration_ms: 26.667244
+  type: 'test'
+  ...
+# Subtest: trade construction uses next bar open, SL first if both touched, risk <=0.25%, and three-loss halt
+ok 11 - trade construction uses next bar open, SL first if both touched, risk <=0.25%, and three-loss halt
+  ---
+  duration_ms: 4.779344
+  type: 'test'
+  ...
+# Subtest: changing later data cannot change earlier decisions or trades
+ok 12 - changing later data cannot change earlier decisions or trades
+  ---
+  duration_ms: 11.176644
+  type: 'test'
+  ...
+# Subtest: gaps never become same-candle or deferred entries
+ok 13 - gaps never become same-candle or deferred entries
+  ---
+  duration_ms: 3.89763
+  type: 'test'
+  ...
+# Subtest: cost stress is computed, not assigned; OOS has fresh account state
+ok 14 - cost stress is computed, not assigned; OOS has fresh account state
+  ---
+  duration_ms: 7.466202
+  type: 'test'
+  ...
+# Subtest: adverse stop gap executes at worse opening price, not a guaranteed SL price
+ok 15 - adverse stop gap executes at worse opening price, not a guaranteed SL price
+  ---
+  duration_ms: 0.306701
+  type: 'test'
+  ...
+# Subtest: short exit direction, costs and both-hit conservatism are symmetric
+ok 16 - short exit direction, costs and both-hit conservatism are symmetric
+  ---
+  duration_ms: 0.17875
+  type: 'test'
+  ...
+# Subtest: risk fails closed on NaN confidence
+ok 17 - risk fails closed on NaN confidence
+  ---
+  duration_ms: 1.769365
+  type: 'test'
+  ...
+# Subtest: risk fails closed on infinite confidence
+ok 18 - risk fails closed on infinite confidence
+  ---
+  duration_ms: 1.149557
+  type: 'test'
+  ...
+# Subtest: risk fails closed on fractional exposure
+ok 19 - risk fails closed on fractional exposure
+  ---
+  duration_ms: 2.476496
+  type: 'test'
+  ...
+# Subtest: risk fails closed on fractional losses
+ok 20 - risk fails closed on fractional losses
+  ---
+  duration_ms: 0.733477
+  type: 'test'
+  ...
+# Subtest: historical cost objects cannot smuggle credential fields into reports
+ok 21 - historical cost objects cannot smuggle credential fields into reports
+  ---
+  duration_ms: 0.464216
+  type: 'test'
+  ...
+# Subtest: private CLI writes a fsynced report and durable audit, and missing data never falls back to synthetic fixtures
+ok 22 - private CLI writes a fsynced report and durable audit, and missing data never falls back to synthetic fixtures
+  ---
+  duration_ms: 214.75067
+  type: 'test'
+  ...
+# Subtest: default confluence engine produces a computed trade from a labeled fixture, without injected signals
+ok 23 - default confluence engine produces a computed trade from a labeled fixture, without injected signals
+  ---
+  duration_ms: 26.889065
+  type: 'test'
+  ...
+# Subtest: declared historical exports remain unverified evidence, never broker DEMO or REAL authority
+ok 24 - declared historical exports remain unverified evidence, never broker DEMO or REAL authority
+  ---
+  duration_ms: 51.649092
+  type: 'test'
+  ...
+# Subtest: daily loss reservation includes costs and bounds aggregate modeled losses
+not ok 25 - daily loss reservation includes costs and bounds aggregate modeled losses
+  ---
+  duration_ms: 9.266508
+  type: 'test'
+  location: '/home/user/SHELRICKTECK-ANALYSIS/tests/v2/backtest.test.mjs:60:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The expression evaluated to a falsy value:
+
+      assert.ok(segment.trades.every(t=>t.plannedRiskUsd<=25.5))
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/SHELRICKTECK-ANALYSIS/tests/v2/backtest.test.mjs:60:398)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# (node:1590249) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: config refuses REAL flag
+ok 26 - config refuses REAL flag
+  ---
+  duration_ms: 2.480761
+  type: 'test'
+  ...
+# Subtest: config refuses REAL mode
+ok 27 - config refuses REAL mode
+  ---
+  duration_ms: 0.563755
+  type: 'test'
+  ...
+# Subtest: config refuses risk increase
+ok 28 - config refuses risk increase
+  ---
+  duration_ms: 0.283309
+  type: 'test'
+  ...
+# Subtest: config refuses daily increase
+ok 29 - config refuses daily increase
+  ---
+  duration_ms: 0.279888
+  type: 'test'
+  ...
+# Subtest: config refuses more exposure
+ok 30 - config refuses more exposure
+  ---
+  duration_ms: 0.346316
+  type: 'test'
+  ...
+# Subtest: config refuses lower RR
+ok 31 - config refuses lower RR
+  ---
+  duration_ms: 0.268299
+  type: 'test'
+  ...
+# Subtest: config refuses bypass confluence
+ok 32 - config refuses bypass confluence
+  ---
+  duration_ms: 0.367933
+  type: 'test'
+  ...
+# Subtest: config refuses short DEMO test
+ok 33 - config refuses short DEMO test
+  ---
+  duration_ms: 0.180116
+  type: 'test'
+  ...
+# Subtest: config refuses unbounded retry
+ok 34 - config refuses unbounded retry
+  ---
+  duration_ms: 0.400642
+  type: 'test'
+  ...
+# Subtest: six independent closed timeframes; no OHLC made from last price
+ok 35 - six independent closed timeframes; no OHLC made from last price
+  ---
+  duration_ms: 5.379279
+  type: 'test'
+  ...
+# Subtest: data veto open candle
+ok 36 - data veto open candle
+  ---
+  duration_ms: 3.344255
+  type: 'test'
+  ...
+# Subtest: data veto gap
+ok 37 - data veto gap
+  ---
+  duration_ms: 1.04243
+  type: 'test'
+  ...
+# Subtest: data veto duplicate
+ok 38 - data veto duplicate
+  ---
+  duration_ms: 0.944064
+  type: 'test'
+  ...
+# Subtest: data veto invalid OHLC
+ok 39 - data veto invalid OHLC
+  ---
+  duration_ms: 0.851263
+  type: 'test'
+  ...
+# Subtest: data veto NaN
+ok 40 - data veto NaN
+  ---
+  duration_ms: 1.408327
+  type: 'test'
+  ...
+# Subtest: data veto stale H4
+ok 41 - data veto stale H4
+  ---
+  duration_ms: 2.369049
+  type: 'test'
+  ...
+# Subtest: data veto missing H1
+ok 42 - data veto missing H1
+  ---
+  duration_ms: 0.59943
+  type: 'test'
+  ...
+# Subtest: data veto missing spread
+ok 43 - data veto missing spread
+  ---
+  duration_ms: 0.539868
+  type: 'test'
+  ...
+# Subtest: data veto stale quote
+ok 44 - data veto stale quote
+  ---
+  duration_ms: 1.015837
+  type: 'test'
+  ...
+# Subtest: data veto future quote
+ok 45 - data veto future quote
+  ---
+  duration_ms: 0.491179
+  type: 'test'
+  ...
+# Subtest: data veto wrong provenance
+ok 46 - data veto wrong provenance
+  ---
+  duration_ms: 0.416167
+  type: 'test'
+  ...
+# Subtest: deterministic confluence includes output plan and at least three real checks
+ok 47 - deterministic confluence includes output plan and at least three real checks
+  ---
+  duration_ms: 0.746522
+  type: 'test'
+  ...
+# Subtest: SELL symmetry and monotonic targets
+ok 48 - SELL symmetry and monotonic targets
+  ---
+  duration_ms: 1.474302
+  type: 'test'
+  ...
+# Subtest: risk veto STOP
+ok 49 - risk veto STOP
+  ---
+  duration_ms: 1.72129
+  type: 'test'
+  ...
+# Subtest: risk veto unknown equity
+ok 50 - risk veto unknown equity
+  ---
+  duration_ms: 0.727754
+  type: 'test'
+  ...
+# Subtest: risk veto daily loss
+ok 51 - risk veto daily loss
+  ---
+  duration_ms: 0.679106
+  type: 'test'
+  ...
+# Subtest: risk veto exposure
+ok 52 - risk veto exposure
+  ---
+  duration_ms: 0.595644
+  type: 'test'
+  ...
+# Subtest: risk veto three losses
+ok 53 - risk veto three losses
+  ---
+  duration_ms: 0.597888
+  type: 'test'
+  ...
+# Subtest: risk veto missing stop
+ok 54 - risk veto missing stop
+  ---
+  duration_ms: 0.868765
+  type: 'test'
+  ...
+# Subtest: risk veto bad RR
+ok 55 - risk veto bad RR
+  ---
+  duration_ms: 0.89725
+  type: 'test'
+  ...
+# Subtest: risk veto REAL provenance
+ok 56 - risk veto REAL provenance
+  ---
+  duration_ms: 0.801198
+  type: 'test'
+  ...
+# Subtest: risk veto stale signal
+ok 57 - risk veto stale signal
+  ---
+  duration_ms: 0.451637
+  type: 'test'
+  ...
+# Subtest: risk veto wide spread
+ok 58 - risk veto wide spread
+  ---
+  duration_ms: 0.564761
+  type: 'test'
+  ...
+# Subtest: risk veto slippage
+ok 59 - risk veto slippage
+  ---
+  duration_ms: 0.493494
+  type: 'test'
+  ...
+# Subtest: risk veto low confluence
+ok 60 - risk veto low confluence
+  ---
+  duration_ms: 0.616818
+  type: 'test'
+  ...
+# Subtest: sizing includes costs and preserves protected budget
+ok 61 - sizing includes costs and preserves protected budget
+  ---
+  duration_ms: 0.527513
+  type: 'test'
+  ...
+# Subtest: journal append-only, private, exclusive and survives clean restart
+ok 62 - journal append-only, private, exclusive and survives clean restart
+  ---
+  duration_ms: 11.349154
+  type: 'test'
+  ...
+# Subtest: foreign DB rejected without altering bytes
+ok 63 - foreign DB rejected without altering bytes
+  ---
+  duration_ms: 2.697332
+  type: 'test'
+  ...
+# Subtest: automatic signal→risk→intent→confirmation under two seconds; TP modeled and journaled
+ok 64 - automatic signal→risk→intent→confirmation under two seconds; TP modeled and journaled
+  ---
+  duration_ms: 25.481059
+  type: 'test'
+  ...
+# Subtest: session authorization required and expiry blocks, no auth restoration on restart
+ok 65 - session authorization required and expiry blocks, no auth restoration on restart
+  ---
+  duration_ms: 6.694939
+  type: 'test'
+  ...
+# Subtest: unknown send never retries; restart exposes uncertainty and no replay
+ok 66 - unknown send never retries; restart exposes uncertainty and no replay
+  ---
+  duration_ms: 9.028953
+  type: 'test'
+  ...
+# Subtest: only proven NOT_SENT retries, maximum three retries
+ok 67 - only proven NOT_SENT retries, maximum three retries
+  ---
+  duration_ms: 11.280599
+  type: 'test'
+  ...
+# Subtest: write failure occurs before adapter send; fail closed
+ok 68 - write failure occurs before adapter send; fail closed
+  ---
+  duration_ms: 8.279062
+  type: 'test'
+  ...
+# Subtest: halt does not close; explicit close confirmation does and stays halted
+ok 69 - halt does not close; explicit close confirmation does and stays halted
+  ---
+  duration_ms: 23.419959
+  type: 'test'
+  ...
+# Subtest: STOP persisted across restart; no reset route
+ok 70 - STOP persisted across restart; no reset route
+  ---
+  duration_ms: 6.906878
+  type: 'test'
+  ...
+# Subtest: inherited malformed STOP is preserved and blocks
+ok 71 - inherited malformed STOP is preserved and blocks
+  ---
+  duration_ms: 0.678378
+  type: 'test'
+  ...
+# Subtest: no repaint: same closed candle ID decision frozen across feed revision
+ok 72 - no repaint: same closed candle ID decision frozen across feed revision
+  ---
+  duration_ms: 7.088589
+  type: 'test'
+  ...
+# Subtest: live public feed never invents bid/ask or volume
+ok 73 - live public feed never invents bid/ask or volume
+  ---
+  duration_ms: 6.094354
+  type: 'test'
+  ...
+# Subtest: API auth, CSRF, strict schema, REAL rejection and no legacy order routes
+ok 74 - API auth, CSRF, strict schema, REAL rejection and no legacy order routes
+  ---
+  duration_ms: 142.901213
+  type: 'test'
+  ...
+# Subtest: limit pending order rechecks risk and receives modeled fill
+ok 75 - limit pending order rechecks risk and receives modeled fill
+  ---
+  duration_ms: 10.217895
+  type: 'test'
+  ...
+# Subtest: stop pending order rechecks risk and receives modeled fill
+ok 76 - stop pending order rechecks risk and receives modeled fill
+  ---
+  duration_ms: 9.331202
+  type: 'test'
+  ...
+# Subtest: SL executes modeled loss and pending orders never activate after halt
+ok 77 - SL executes modeled loss and pending orders never activate after halt
+  ---
+  duration_ms: 8.709393
+  type: 'test'
+  ...
+# Subtest: new tests are included in the default cross-platform runner and static config matches
+ok 78 - new tests are included in the default cross-platform runner and static config matches
+  ---
+  duration_ms: 0.62888
+  type: 'test'
+  ...
+# Subtest: three consecutive modeled losses latch halt and never unlock REAL
+ok 79 - three consecutive modeled losses latch halt and never unlock REAL
+  ---
+  duration_ms: 9.516514
+  type: 'test'
+  ...
+# Subtest: synthetic daily outcomes for seven days cannot satisfy broker DEMO gate
+ok 80 - synthetic daily outcomes for seven days cannot satisfy broker DEMO gate
+  ---
+  duration_ms: 9.100217
+  type: 'test'
+  ...
+# Subtest: pending limit does not fill after session expiry
+ok 81 - pending limit does not fill after session expiry
+  ---
+  duration_ms: 8.608653
+  type: 'test'
+  ...
+# Subtest: feed drop clears all cached data and schedules read-only reconnect
+ok 82 - feed drop clears all cached data and schedules read-only reconnect
+  ---
+  duration_ms: 6.456296
+  type: 'test'
+  ...
+# Subtest: feed request protocol accepts only mapped public history, never credentials or mutation
+ok 83 - feed request protocol accepts only mapped public history, never credentials or mutation
+  ---
+  duration_ms: 5.615922
+  type: 'test'
+  ...
+# Subtest: journal rejects newer schema before changing its contents
+ok 84 - journal rejects newer schema before changing its contents
+  ---
+  duration_ms: 3.817241
+  type: 'test'
+  ...
+# Subtest: canonical decision restored after restart, rather than revising a closed-candle signal
+ok 85 - canonical decision restored after restart, rather than revising a closed-candle signal
+  ---
+  duration_ms: 7.741718
+  type: 'test'
+  ...
+# Subtest: unknown credential/config fields are rejected before public config generation
+ok 86 - unknown credential/config fields are rejected before public config generation
+  ---
+  duration_ms: 0.613275
+  type: 'test'
+  ...
+1..86
+# tests 86
+# suites 0
+# pass 85
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1067.621948

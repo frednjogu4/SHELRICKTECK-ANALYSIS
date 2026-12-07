@@ -1,0 +1,20 @@
+INCOMPLETE: restarted before final evidence to include physical bid-price, real-history closed-time and arithmetic-overflow guards. Not a passing full run.
+Last output:
+# Subtest: PC app on this PC: the bridge token offered by its own app server fills the empty field, for this tab only
+ok 538 - PC app on this PC: the bridge token offered by its own app server fills the empty field, for this tab only
+  ---
+  duration_ms: 2258.855657
+  type: 'test'
+  ...
+# Subtest: PC app on this PC: an answer without a token fills in the server name only
+ok 539 - PC app on this PC: an answer without a token fills in the server name only
+  ---
+  duration_ms: 2377.635601
+  type: 'test'
+  ...
+# Subtest: PC app on this PC: an answer that is not usable changes nothing and is not reported as an error
+ok 540 - PC app on this PC: an answer that is not usable changes nothing and is not reported as an error
+  ---
+  duration_ms: 7346.995881
+  type: 'test'
+  ...

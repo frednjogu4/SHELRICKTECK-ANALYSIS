@@ -1,0 +1,105 @@
+{
+  "schema": "historical-backtest-acceptance-v1",
+  "overall": "NOT_READY",
+  "scope": "Checklist increment 1: offline historical backtest engine and risk-input hardening; not all five checklist items",
+  "branch": "arena/a3c9e72d-shelrickteck-analysis",
+  "sourceBaseline": "359f670",
+  "build": "v2-9f3e4a2522058267",
+  "brokerDemoEnabled": false,
+  "realLocked": true,
+  "empiricalMarketPerformance": "NOT_RUN",
+  "verifiedDemoDays": 0,
+  "checklist": {
+    "riskLogging": "HARDENED_AND_TESTED_IN_V2_MODEL; BROKER_ACCEPTANCE_UNVERIFIED",
+    "historicalBacktestEngine": "IMPLEMENTED; VERIFIED_DATA_RUN_NOT_PERFORMED",
+    "exnessDemoExecution": "NOT_IMPLEMENTED_OR_ACTIVATED",
+    "sevenDayForwardRunner": "NOT_IMPLEMENTED_OR_STARTED",
+    "conditionalRealGatekeeper": "OUTSTANDING; EXISTING_RELEASE_LOCK_RETAINED"
+  },
+  "tests": {
+    "fullVerifierExitCode": 0,
+    "fullNode": {
+      "total": 1606,
+      "passed": 1605,
+      "failed": 0,
+      "skipped": 1
+    },
+    "focusedV2": {
+      "total": 93,
+      "passed": 93,
+      "failed": 0
+    },
+    "python": {
+      "total": 234,
+      "passed": 232,
+      "skipped": 2
+    },
+    "smokePassed": 402,
+    "workerPassed": 14,
+    "actualResearchZipChecks": 2,
+    "actualSyntheticRuntimeZipChecks": 4
+  },
+  "checks": {
+    "build": "PASS",
+    "wranglerDryRun": "PASS_NOT_DEPLOYMENT",
+    "zipAndPcParity": "PASS",
+    "privateRuntimeInZip": false,
+    "protectedPoliciesUnchanged": 3
+  },
+  "artifacts": [
+    {
+      "file": "FREDRICK_AURUM_LOCAL_UPDATE.zip",
+      "bytes": 2783502,
+      "sha256": "fadeac6f612bfd431f8b6a5c07703699ed6c432d857ad318cc9d17821baf647d",
+      "sourceParity": true,
+      "privateRuntimeMembers": 0
+    },
+    {
+      "file": "FREDRICK_AURUM_DEMO_UPDATE.zip",
+      "bytes": 2782834,
+      "sha256": "13b16f58aa89ce208e223f16c02f355463fc285ac7cf82fc091afd5921f67288",
+      "sourceParity": true,
+      "privateRuntimeMembers": 0
+    }
+  ],
+  "sourceSha256": {
+    "server/v2/risk.js": "1bac717ebe7a2278a2a2c4d26178579a733d0729ddbbb2ba7e15e355fd278465",
+    "server/v2/history.js": "1c05cfbd67424efdf2a7de4bc85f2310b73547b0c0af930027a310b3c4718274",
+    "server/v2/backtest.js": "413bbbb0c9c70ad94fb2d30a6fe14be8c07a695ba7f8c8b0e6ca4d55979b837a",
+    "scripts/backtest-sniper-v2.mjs": "13cebc91febb223a9f5146806570162ee08e13ec3b9ee5c4688d438f73b9545e",
+    "tests/v2/backtest.test.mjs": "5098db079ace75786c7852d96244f5e682c14bfd98b2cedc7aa43f5e229eb233"
+  },
+  "evidenceSha256": {
+    "docs/verification/checklist-backtest-regression.txt": "627073411db7de7b7119e1845f04d7c88ea66c652d95e82bdbe9c62a586ae6cb",
+    "docs/verification/checklist-backtest-artifacts.json": "afbcb5856e3c5d5c73013f14ce015c6ebb84e4c98ecea3d42042d227faa8c059",
+    "docs/verification/checklist-backtest-package.json": "eaec286a2ae2bfcc0418d9892eb5ce9cb3235d99b038817cb802a4d6c86aeae6",
+    "docs/verification/checklist-backtest-runtime-package.json": "7a43dc7417ca15f12eafcde56069a5cb9678759d822dd33cda254405aa11c961"
+  },
+  "protectedPolicySha256": {
+    "bridge/entry_policy.json": "4b3e9529a06e8be743b1afe3edfd51f6668e56c549fa94485f02e29d26ea5d25",
+    "bridge/release_policy.json": "5f82482654de7389f7bee002c383f486a3018466a1f8c12a280d99fe5cc8a089",
+    "server/lib/release_policy.json": "5f82482654de7389f7bee002c383f486a3018466a1f8c12a280d99fe5cc8a089"
+  },
+  "limitations": [
+    "No independently verified historical dataset or empirical strategy result",
+    "Strict H1/H4 contiguity rejects normal forex session gaps until verified calendar-aware validation exists",
+    "Broker-server H4 to UTC normalization requires verified specifications",
+    "Historical spread/costs are declared OHLC model inputs, not actual tick-level fill evidence",
+    "No full walk-forward, Monte Carlo or three-year coverage acceptance",
+    "No Exness dedicated DEMO adapter, seven-day runtime or conditional REAL promotion",
+    "No owner Windows or staging/production deployment acceptance"
+  ],
+  "safety": {
+    "brokerOrdersSent": false,
+    "stopReset": false,
+    "accountBindingChanged": false,
+    "ownerHistoryDeleted": false,
+    "productionDeployment": false
+  },
+  "retainedDevelopmentEvidence": [
+    "docs/verification/checklist-backtest-initial-fixture-failure.txt",
+    "docs/verification/checklist-backtest-equity-test-failure.txt",
+    "docs/verification/checklist-backtest-interrupted-run.txt",
+    "docs/verification/checklist-backtest-second-interrupted-run.txt"
+  ]
+}

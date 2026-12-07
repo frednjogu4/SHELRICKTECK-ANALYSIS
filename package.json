@@ -29,7 +29,8 @@
     "start": "node server/server.js",
     "sniper:v2": "node server/v2/server.js",
     "test:v2": "node scripts/run-node-tests.mjs v2",
-    "build:v2": "node scripts/build-sniper-v2.mjs"
+    "build:v2": "node scripts/build-sniper-v2.mjs",
+    "backtest:v2": "node scripts/backtest-sniper-v2.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.25.0",

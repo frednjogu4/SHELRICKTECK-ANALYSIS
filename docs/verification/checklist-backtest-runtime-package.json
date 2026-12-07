@@ -1,0 +1,10 @@
+{
+  "scope": "Actual LOCAL ZIP, standalone new v2 production runtime; synthetic only. No credentials, broker/provider network or owner Windows.",
+  "checks": [
+    "Authenticated packaged startup; broker modes OFF, no automatic session",
+    "Automatic synthetic pipeline, protected risk and SL/TP, durable confirmation",
+    "Restart retains unresolved intent, locks new entries and never replays",
+    "Halt survives restart; no legacy/broker mutation routes; synthetic cannot satisfy DEMO gate"
+  ],
+  "pipelineMs": 2
+}
