@@ -1,0 +1,52 @@
+Initial full run: 1573 tests; 1571 pass, 1 fail, 1 skip.
+Node 22 omits node:sqlite from builtinModules even though isBuiltin returns true. Existing test unchanged.
+
+not ok 1084 - every package the PC's server imports is installed by "npm ci --omit=dev"
+  ---
+  duration_ms: 4.567436
+  type: 'test'
+  location: '/home/user/SHELRICKTECK-ANALYSIS/tests/platform/pc-package.test.mjs:72:1'
+  failureType: 'testCodeFailure'
+  error: 'server/v2/journal.js imports "node:sqlite", which is not under "dependencies" in package.json'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/SHELRICKTECK-ANALYSIS/tests/platform/pc-package.test.mjs:84:14)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: the page and the Worker read a market through the same code as the PC's server
+ok 1085 - the page and the Worker read a market through the same code as the PC's server
+  ---
+  duration_ms: 4.83863
+  type: 'test'
+  ...
+# Subtest: the hint on the PC's Gold page names a window and a launcher that exist, and the reason for it holds
+ok 1086 - the hint on the PC's Gold page names a window and a launcher that exist, and the reason for it holds
+  ---
+  duration_ms: 4.454769
+  type: 'test'
+  ...
+# Subtest: the PC serves the same build as the website: every copy under bridge/ equals its file in dist/
+ok 1087 - the PC serves the same build as the website: every copy under bridge/ equals its file in dist/
+  ---
+  duration_ms: 6.351881
+  type: 'test'
+  ...
+# Subtest: every file the bridge serves for the page is one of the copies, and no copy goes unserved
+ok 1088 - every file the bridge serves for the page is one of the copies, and no copy goes unserved
+  ---
+  duration_ms: 2.52808
+  type: 'test'
+  ...
+# Subtest: the build ends by refreshing the PC page
+ok 1089 - the build ends by refreshing the PC page
+  ---
+  duration_ms: 0.6069

@@ -1,0 +1,125 @@
+{
+  "archiveCommit": "76ed4bc86730b0cebb0e665ad08937afd3d30a53",
+  "archiveType": "Content-addressed Git history; not copied runtime data",
+  "v2ImportsLegacy": false,
+  "legacyDefaultRetired": false,
+  "legacySourceRetainedForRollback": true,
+  "privateDataArchived": false,
+  "files": [
+    {
+      "path": "server/lib/paperreplay.js",
+      "sha256": "e19e2d981b32e98307468bac87ad1815c1d1416a22b789718e37f6f30c35e1f0",
+      "gitObject": "0fd1014f9474815c2b470eb5a59118d7393d396c"
+    },
+    {
+      "path": "server/lib/paperreplaystore.js",
+      "sha256": "83e3a2ae0a0e920995130e58973b85f4869d8da9fecf61a4da93bcde3692b958",
+      "gitObject": "f89510035e5d9b660751e2731b902e37cf01627a"
+    },
+    {
+      "path": "server/lib/sniperautomationplan.js",
+      "sha256": "1950f0304f18893e7b748af9dedb049320cf2a9f1ac34a24228b314e3c6db40e",
+      "gitObject": "4b60c336029ab9b4c3e381e072539cecae77d7dc"
+    },
+    {
+      "path": "server/lib/sniperloop.js",
+      "sha256": "5b36f586adbed9c48b32906219891690e9d84a36ad89a658cdac7f20253e41d7",
+      "gitObject": "9815e94e7275a4b40ad1b58d6ef16ff4d8f5981c"
+    },
+    {
+      "path": "server/lib/sniperloopjournal.js",
+      "sha256": "5ecae9e6a4d6a582bccd1f6995a2b67e7d50a0fa792fe87cc1fe79c5f7398169",
+      "gitObject": "58a7f0b5802dfc603b88a03c6d5b49e0840e7ff4"
+    },
+    {
+      "path": "server/lib/snipersignalstore.js",
+      "sha256": "5dffc1130849ed1df684473c8455a8486e819b1b428edbde1656132fe9c2b7cc",
+      "gitObject": "dd5bc4754d22bb5e4bd0f4c866109b4b900ae94f"
+    },
+    {
+      "path": "server/lib/snipersignalstrategy.js",
+      "sha256": "0c271219b81943278db251d106333820fc0705fefcee84671d343a044ebe57f3",
+      "gitObject": "fdf2644f14dfae857d87ba4ef52ec597649fdc95"
+    },
+    {
+      "path": "server/lib/snipersignalworker.js",
+      "sha256": "9f12302e3223a611fc9ac085f2f09ef3547298059d15acb56fcdde5933275ed6",
+      "gitObject": "8a0456bc4b3d79928c599bb8feca2a8934bab4cd"
+    },
+    {
+      "path": "server/paperreplayapi.js",
+      "sha256": "ef501d9baf037b7b7025a86c693269ebc06e3b9122dabc038d9338390c22917b",
+      "gitObject": "284d8fd63a40bed0f6fd43cb7a690aa58996ba02"
+    },
+    {
+      "path": "server/snipersignalapi.js",
+      "sha256": "c62083e2fa810d41b0566e46c767d898f595e3e36d76263d2170e77be04dbf22",
+      "gitObject": "d0e46d7b797a378dafd5d02d52c1c6a3b3ff4355"
+    },
+    {
+      "path": "server/snipersignalruntime.js",
+      "sha256": "1f26d5441bb8d63a3c99186bf24999deacfee9f0a84e5a2df28819acd9967fa1",
+      "gitObject": "af471d6e545f7f01bf513180ad8addc4730d3820"
+    },
+    {
+      "path": "src/paperreplaypanel.js",
+      "sha256": "cc161d865468dfac9bbef467b505457e3e37db8f5610888962b4e969f382d3d9",
+      "gitObject": "745b939c49481ccf9eca75020e27f3c5782a3e16"
+    },
+    {
+      "path": "src/sniperanalysisui.js",
+      "sha256": "964a9b9a39f88afa9d25bbc7bf124919cb7925273395ad912265b9d892177772",
+      "gitObject": "dd56474c17a4896890adce0f16d54908217360a7"
+    },
+    {
+      "path": "src/sniperautoscan.js",
+      "sha256": "5c0a2c6073e4ed5cb4aac9e1e90428786441536f3acdd2bcfd4c38e3b7fb5f3d",
+      "gitObject": "2ba705e63a5618ad659c5542014a18d77f0f5f2e"
+    },
+    {
+      "path": "src/snipercommand.css",
+      "sha256": "b898e79faa898ce6dec47c8a8b2f719c96449b4ab8ecea4ca4a3c0a05576791a",
+      "gitObject": "c80173f24df26dce870eb886f00e34b0c4843452"
+    },
+    {
+      "path": "src/snipercommand.js",
+      "sha256": "1fbc46b0abd6cfafe7658bf52c20146c431947ce8a0b3d5a707e3a8d6d21b43d",
+      "gitObject": "c85192958bbc0796a592cb1f2283e25b020d2aad"
+    },
+    {
+      "path": "src/snipercommandmodel.js",
+      "sha256": "547fd27e5abac3ee7ba428d8f225bd5f871ef25df04a1d37e6c83dcf57f6055e",
+      "gitObject": "a86681a581e032ce0a9dfbcc9dea37f4c167d513"
+    },
+    {
+      "path": "src/sniperengine.js",
+      "sha256": "9933f0ad20c18f128e049382f9b9697139f2dd1fd268843bf000e445ca3e85e1",
+      "gitObject": "560eeae601ac9cb612492f0f5a9e5e96e3305035"
+    },
+    {
+      "path": "src/sniperindicatorproof.js",
+      "sha256": "9ce846187057d9fabd96349668e2824318b0b98215747b51adf34ce217cc5fe4",
+      "gitObject": "95a6f3cc0dcb86aa05953dbfdaf4e87b70e61dee"
+    },
+    {
+      "path": "src/sniperlooppanel.js",
+      "sha256": "eb16e4398f514b858cc4a4a1dd7597cd390163cca2f6fec0ff8346a0deec9348",
+      "gitObject": "d34000b00f3b57698eb01cd187e3ce0759ee802d"
+    },
+    {
+      "path": "src/sniperread.js",
+      "sha256": "abe241d08674552485bb52ebcbef8fb3a2b1a86461dfac2a5b24de77034bbb83",
+      "gitObject": "8553100b4447b2b6e54678096f900fe60acb8af1"
+    },
+    {
+      "path": "src/snipersignalpanel.js",
+      "sha256": "7ac327b29892d6a4b032af2bda7cfa25a753f1a2b74d7e3b7b942adebe482c48",
+      "gitObject": "5321072245c9ab9d6316aaa99f4e88702a565d30"
+    },
+    {
+      "path": "src/snipersignalstream.js",
+      "sha256": "9f49bc954e9f2d7025d0faf16c234bcabb3d37d58a01a5f7c7f4a66edd2c1e26",
+      "gitObject": "02a9589bb22297c3d6718ee6bce0627e6d3e5e92"
+    }
+  ]
+}

@@ -12,7 +12,8 @@
  *   groups: server    -> server/tests/*.test.{mjs,js}
  *           app       -> tests/*.test.mjs
  *           platform  -> tests/platform/*.test.mjs
- *   no group runs all three.
+ *           v2        -> tests/v2/*.test.mjs
+ *   no group runs all four.
  *
  * Every test process is started with scripts/test-network-guard.mjs, which
  * refuses connections to anything but this machine, so a test run cannot
@@ -27,7 +28,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const GROUPS = {
   server: 'server/tests',
   app: 'tests',
-  platform: 'tests/platform'
+  platform: 'tests/platform',
+  v2: 'tests/v2'
 };
 
 const requested = process.argv.slice(2);

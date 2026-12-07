@@ -1,0 +1,251 @@
+{
+  "scope": "Standalone v2 desktop/mobile, real HTTP API and SQLite; SYNTHETIC only. No provider or owner Windows acceptance.",
+  "checks": [],
+  "errors": [],
+  "failure": {
+    "notice": "Command denied. Inspect the event journal; no automatic retry.",
+    "events": [
+      {
+        "seq": 14,
+        "at": 1796641137135,
+        "type": "SIGNAL_EVALUATED",
+        "body": {
+          "pair": "GBPUSD",
+          "timeframe": "M1",
+          "direction": "NO-TRADE",
+          "entry": null,
+          "sl": null,
+          "tp1": null,
+          "tp2": null,
+          "confidence": 1,
+          "confirmations": [],
+          "timestamp": 1796641137115,
+          "synthetic": false,
+          "reason": "M1:INSUFFICIENT_CLOSED_CANDLES",
+          "stream": "LIVE_PUBLIC"
+        }
+      },
+      {
+        "seq": 15,
+        "at": 1796641137135,
+        "type": "SIGNAL_EVALUATED",
+        "body": {
+          "pair": "GBPUSD",
+          "timeframe": "M5",
+          "direction": "NO-TRADE",
+          "entry": null,
+          "sl": null,
+          "tp1": null,
+          "tp2": null,
+          "confidence": 1,
+          "confirmations": [],
+          "timestamp": 1796641137115,
+          "synthetic": false,
+          "reason": "M5:INSUFFICIENT_CLOSED_CANDLES",
+          "stream": "LIVE_PUBLIC"
+        }
+      },
+      {
+        "seq": 16,
+        "at": 1796641137136,
+        "type": "SIGNAL_EVALUATED",
+        "body": {
+          "pair": "GBPUSD",
+          "timeframe": "M15",
+          "direction": "NO-TRADE",
+          "entry": null,
+          "sl": null,
+          "tp1": null,
+          "tp2": null,
+          "confidence": 1,
+          "confirmations": [],
+          "timestamp": 1796641137115,
+          "synthetic": false,
+          "reason": "M15:INSUFFICIENT_CLOSED_CANDLES",
+          "stream": "LIVE_PUBLIC"
+        }
+      },
+      {
+        "seq": 17,
+        "at": 1796641137137,
+        "type": "SIGNAL_EVALUATED",
+        "body": {
+          "pair": "GBPUSD",
+          "timeframe": "H1",
+          "direction": "NO-TRADE",
+          "entry": null,
+          "sl": null,
+          "tp1": null,
+          "tp2": null,
+          "confidence": 1,
+          "confirmations": [],
+          "timestamp": 1796641137115,
+          "synthetic": false,
+          "reason": "H1:INSUFFICIENT_CLOSED_CANDLES",
+          "stream": "LIVE_PUBLIC"
+        }
+      },
+      {
+        "seq": 18,
+        "at": 1796641137137,
+        "type": "SIGNAL_EVALUATED",
+        "body": {
+          "pair": "GBPUSD",
+          "timeframe": "H4",
+          "direction": "NO-TRADE",
+          "entry": null,
+          "sl": null,
+          "tp1": null,
+          "tp2": null,
+          "confidence": 1,
+          "confirmations": [],
+          "timestamp": 1796641137115,
+          "synthetic": false,
+          "reason": "H4:INSUFFICIENT_CLOSED_CANDLES",
+          "stream": "LIVE_PUBLIC"
+        }
+      },
+      {
+        "seq": 19,
+        "at": 1796641137138,
+        "type": "SIGNAL_EVALUATED",
+        "body": {
+          "pair": "GBPUSD",
+          "timeframe": "D1",
+          "direction": "NO-TRADE",
+          "entry": null,
+          "sl": null,
+          "tp1": null,
+          "tp2": null,
+          "confidence": 1,
+          "confirmations": [],
+          "timestamp": 1796641137115,
+          "synthetic": false,
+          "reason": "D1:INSUFFICIENT_CLOSED_CANDLES",
+          "stream": "LIVE_PUBLIC"
+        }
+      },
+      {
+        "seq": 20,
+        "at": 1796641137138,
+        "type": "SIGNAL_EVALUATED",
+        "body": {
+          "pair": "BTCUSD",
+          "timeframe": "M1",
+          "direction": "NO-TRADE",
+          "entry": null,
+          "sl": null,
+          "tp1": null,
+          "tp2": null,
+          "confidence": 1,
+          "confirmations": [],
+          "timestamp": 1796641137115,
+          "synthetic": false,
+          "reason": "M1:INSUFFICIENT_CLOSED_CANDLES",
+          "stream": "LIVE_PUBLIC"
+        }
+      },
+      {
+        "seq": 21,
+        "at": 1796641137138,
+        "type": "SIGNAL_EVALUATED",
+        "body": {
+          "pair": "BTCUSD",
+          "timeframe": "M5",
+          "direction": "NO-TRADE",
+          "entry": null,
+          "sl": null,
+          "tp1": null,
+          "tp2": null,
+          "confidence": 1,
+          "confirmations": [],
+          "timestamp": 1796641137115,
+          "synthetic": false,
+          "reason": "M5:INSUFFICIENT_CLOSED_CANDLES",
+          "stream": "LIVE_PUBLIC"
+        }
+      },
+      {
+        "seq": 22,
+        "at": 1796641137139,
+        "type": "SIGNAL_EVALUATED",
+        "body": {
+          "pair": "BTCUSD",
+          "timeframe": "M15",
+          "direction": "NO-TRADE",
+          "entry": null,
+          "sl": null,
+          "tp1": null,
+          "tp2": null,
+          "confidence": 1,
+          "confirmations": [],
+          "timestamp": 1796641137115,
+          "synthetic": false,
+          "reason": "M15:INSUFFICIENT_CLOSED_CANDLES",
+          "stream": "LIVE_PUBLIC"
+        }
+      },
+      {
+        "seq": 23,
+        "at": 1796641137139,
+        "type": "SIGNAL_EVALUATED",
+        "body": {
+          "pair": "BTCUSD",
+          "timeframe": "H1",
+          "direction": "NO-TRADE",
+          "entry": null,
+          "sl": null,
+          "tp1": null,
+          "tp2": null,
+          "confidence": 1,
+          "confirmations": [],
+          "timestamp": 1796641137115,
+          "synthetic": false,
+          "reason": "H1:INSUFFICIENT_CLOSED_CANDLES",
+          "stream": "LIVE_PUBLIC"
+        }
+      },
+      {
+        "seq": 24,
+        "at": 1796641137140,
+        "type": "SIGNAL_EVALUATED",
+        "body": {
+          "pair": "BTCUSD",
+          "timeframe": "H4",
+          "direction": "NO-TRADE",
+          "entry": null,
+          "sl": null,
+          "tp1": null,
+          "tp2": null,
+          "confidence": 1,
+          "confirmations": [],
+          "timestamp": 1796641137115,
+          "synthetic": false,
+          "reason": "H4:INSUFFICIENT_CLOSED_CANDLES",
+          "stream": "LIVE_PUBLIC"
+        }
+      },
+      {
+        "seq": 25,
+        "at": 1796641137141,
+        "type": "SIGNAL_EVALUATED",
+        "body": {
+          "pair": "BTCUSD",
+          "timeframe": "D1",
+          "direction": "NO-TRADE",
+          "entry": null,
+          "sl": null,
+          "tp1": null,
+          "tp2": null,
+          "confidence": 1,
+          "confirmations": [],
+          "timestamp": 1796641137115,
+          "synthetic": false,
+          "reason": "D1:INSUFFICIENT_CLOSED_CANDLES",
+          "stream": "LIVE_PUBLIC"
+        }
+      }
+    ],
+    "halted": false
+  }
+}
