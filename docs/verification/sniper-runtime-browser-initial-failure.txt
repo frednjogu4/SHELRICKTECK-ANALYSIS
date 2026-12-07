@@ -1,0 +1,27 @@
+file:///tmp/browser-check/node_modules/puppeteer-core/lib/puppeteer/common/CallbackRegistry.js:88
+            this._reject(callback, new TargetCloseError('Target closed'));
+                                   ^
+
+TargetCloseError: Protocol error (Target.createTarget): Target closed
+    at CallbackRegistry.clear (file:///tmp/browser-check/node_modules/puppeteer-core/lib/puppeteer/common/CallbackRegistry.js:88:36)
+    at #onClose (file:///tmp/browser-check/node_modules/puppeteer-core/lib/puppeteer/cdp/Connection.js:221:25)
+    at WebSocket.<anonymous> (file:///tmp/browser-check/node_modules/puppeteer-core/lib/puppeteer/node/NodeWebSocketTransport.js:61:30)
+    at callListener (/tmp/browser-check/node_modules/ws/lib/event-target.js:290:14)
+    at WebSocket.onClose (/tmp/browser-check/node_modules/ws/lib/event-target.js:220:9)
+    at WebSocket.emit (node:events:519:28)
+    at WebSocket.emitClose (/tmp/browser-check/node_modules/ws/lib/websocket.js:300:10)
+    at Receiver.receiverOnFinish (/tmp/browser-check/node_modules/ws/lib/websocket.js:1271:20)
+    at Receiver.emit (node:events:519:28)
+    at finish (node:internal/streams/writable:955:10) {
+  cause: ProtocolError
+      at <instance_members_initializer> (file:///tmp/browser-check/node_modules/puppeteer-core/lib/puppeteer/common/CallbackRegistry.js:108:14)
+      at new Callback (file:///tmp/browser-check/node_modules/puppeteer-core/lib/puppeteer/common/CallbackRegistry.js:112:16)
+      at CallbackRegistry.create (file:///tmp/browser-check/node_modules/puppeteer-core/lib/puppeteer/common/CallbackRegistry.js:27:26)
+      at Connection._rawSend (file:///tmp/browser-check/node_modules/puppeteer-core/lib/puppeteer/cdp/Connection.js:131:26)
+      at Connection.send (file:///tmp/browser-check/node_modules/puppeteer-core/lib/puppeteer/cdp/Connection.js:118:21)
+      at CdpBrowser._createPageInContext (file:///tmp/browser-check/node_modules/puppeteer-core/lib/puppeteer/cdp/Browser.js:225:53)
+      at CdpBrowserContext.newPage (file:///tmp/browser-check/node_modules/puppeteer-core/lib/puppeteer/cdp/BrowserContext.js:137:40)
+      at async file:///home/user/SHELRICKTECK-ANALYSIS/tests/browser/sniper-runtime-mode.mjs:16:59
+}
+
+Node.js v22.22.3

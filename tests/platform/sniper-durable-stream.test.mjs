@@ -52,3 +52,12 @@ test('backend unavailable is explicit and cannot display a fake running scanner'
  const dom=new JSDOM('<section></section>'),root=dom.window.document.querySelector('section');const panel=mountSniperSignalPanel({root,request:async()=>new Response('{}',{status:503})});
  try{await flush();assert.match(root.textContent,/Durable scanner unavailable/);assert.equal(root.querySelector('[data-signals="toggle"]').disabled,true);assert.equal(root.querySelectorAll('tbody tr').length,0);}finally{panel.dispose();dom.window.close();}
 });
+test('disposing a local panel during configuration readback never repaints the replacement web UI',async()=>{
+ const dom=new JSDOM('<section></section>'),root=dom.window.document.querySelector('section');let resolveSave;
+ const panel=mountSniperSignalPanel({root,request:async(path,options={})=>{
+  if(options.method==='POST')return new Promise(r=>resolveSave=r);
+  if(path.endsWith('/snapshot'))return Response.json({cursor:0,signals:[],active:[],config});
+  return new Response(new ReadableStream({start(c){c.enqueue(encoder.encode('event: heartbeat\ndata: {}\n\n'));}}),{headers:{'content-type':'text/event-stream'}});
+ }});
+ try{await flush();root.querySelector('[data-signals="toggle"]').click();await flush();assert.equal(typeof resolveSave,'function');panel.dispose();root.textContent='WEB · BROWSER-ONLY SCANNING';resolveSave(Response.json({config:{...config,revision:2,enabled:false}}));await flush();assert.equal(root.textContent,'WEB · BROWSER-ONLY SCANNING');}finally{panel.dispose();dom.window.close();}
+});

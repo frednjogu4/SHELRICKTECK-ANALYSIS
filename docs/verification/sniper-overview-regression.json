@@ -1,0 +1,31 @@
+{
+  "scope": "Software and synthetic/offline presentation checks only. No broker/provider acceptance, owner Windows or trading authority.",
+  "baseline": "d7dda6b",
+  "fullVerifierExitCode": 0,
+  "node": {
+    "total": 1634,
+    "passed": 1633,
+    "skipped": 1,
+    "failed": 0
+  },
+  "focusedOverviewScannerAndStream": {
+    "total": 80,
+    "passed": 80,
+    "failed": 0
+  },
+  "python": {
+    "total": 234,
+    "passed": 232,
+    "skipped": 2
+  },
+  "smokePassed": 402,
+  "workerPassed": 14,
+  "desktopAndMobileSyntheticBrowserChecks": 2,
+  "desktopAndMobileBuiltUnavailableProviderChecks": 2,
+  "packagedSyntheticRuntimeChecks": 4,
+  "build": "PASS",
+  "wrangler": "DRY_RUN_ONLY_PASS_NOT_DEPLOYED",
+  "zipParity": "BOTH_CANONICAL_ARCHIVES_IN_SYNC",
+  "pcPageParity": "9_FILES_EQUAL",
+  "preservation": "Protected policies unchanged (3 SHA256 matches); private runtime ZIP members 0; previous verification snapshots retained under original names."
+}

@@ -1,0 +1,26 @@
+Final full verifier exit: 0
+Build/refresh, guarded Node smoke and full .js/.mjs/v2 suites, Python, Worker, Wrangler dry-run, ZIP/PC parity, extracted runtime checks, diff-check.
+
+Ran 234 tests in 3.429s
+OK (skipped=2)
+=== PASS (402) ===
+# tests 1606
+# pass 1605
+# fail 0
+# skipped 1
+# duration_ms 587664.772478
+# tests 14
+# pass 14
+# fail 0
+# skipped 0
+# duration_ms 2900.721702
+--dry-run: exiting now.
+FREDRICK_AURUM_LOCAL_UPDATE.zip: in sync
+FREDRICK_AURUM_DEMO_UPDATE.zip: in sync
+PC page verified: 9 files under bridge/ equal the built files in dist/
+
+Latest focused v2: 93/93 passed. Final CLI argument privacy checks covered by this focused rerun and actual extracted research CLI acceptance after the full verifier started.
+Actual extracted research CLI: 2 checks passed, fixture only; no empirical market performance.
+Actual extracted v2 runtime: 4 synthetic checks passed, not broker DEMO.
+Protected risk/release policy hashes: 3/3 unchanged.
+Two interrupted verification attempts and two intermediate fixture/expectation failures retained; not counted as passing runs.

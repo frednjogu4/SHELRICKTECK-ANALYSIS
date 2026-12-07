@@ -38,14 +38,14 @@ test('Deriv identity is explicit, fresh, allowlisted; runtime mismatch is not co
  assert.equal(commandSystemModel({...input,deriv:{...input.deriv,environment:null}}).mode,'UNKNOWN');
  assert.equal(commandSystemModel({...input,deriv:{...input.deriv,observedAt:NOW/1000-46}}).mode,'UNKNOWN');
 });
-function fixture({stored={},forbidCanvas=false,denyStorage=false,scanSignals=null,fetchCandles=async(s,tf)=>({candles:candles(tf),source:'SYNTHETIC TEST FIXTURE — NOT LIVE'}),data={}}={}){
+function fixture({stored={},forbidCanvas=false,denyStorage=false,scanSignals=null,signalRequest=null,getHosted=()=>false,overviewTimers={},fetchCandles=async(s,tf)=>({candles:candles(tf),source:'SYNTHETIC TEST FIXTURE — NOT LIVE'}),data={}}={}){
  const dom=new JSDOM(`<header class="topbar"><button id="hamburger"></button><div class="notif-bell-wrap"></div><button id="themeBtn"></button></header><section id="view-automation"><h1>Legacy duplicate</h1><section id="sniperReadOnlyAnalysis"><select id="sniperAnalysisSymbol">${COMMAND_DEFAULTS.map(s=>`<option>${s}</option>`).join('')}</select><button data-analysis="run"></button><span data-analysis="state"></span><p data-analysis="status"></p><div data-analysis="result"></div></section><div id="sniperReadOnlyDiagnostics"><pre data-readonly-diagnostics></pre></div><button id="sniperDemoExecute"></button><input id="sniperExecToggle" type="checkbox"></section>`,{url:'https://fixture.invalid'});
  const doc=dom.window.document;dom.window.HTMLCanvasElement.prototype.getContext=()=>{if(forbidCanvas)throw new Error('Hidden canvas must not render');return null;};
  const storage=dom.window.localStorage;storage.setItem('aurum_sniper_command_v1',JSON.stringify(stored));storage.setItem('aurum_sniper_v2',JSON.stringify({emergencyHalted:true,privateSetting:'preserve'}));
  const select=doc.getElementById('sniperAnalysisSymbol');let scope='one',time=NOW;
  const commandStorage=denyStorage?{getItem:storage.getItem.bind(storage),setItem(){throw new Error('Storage denied');}}:storage;
  const lock=installReadOnlyControls(doc);const legacy=mountSniperAnalysis({root:doc.getElementById('sniperReadOnlyAnalysis'),select,scan:async()=>[],now:()=>time});
- const controller=mountSniperCommand({view:doc.getElementById('view-automation'),select,analysis:legacy,getReadings:()=>data,scanSignals,onScanResult:r=>{data[r.symbol]=r;},fetchCandles,getScope:()=>scope,storage:commandStorage,now:()=>time});
+ const controller=mountSniperCommand({view:doc.getElementById('view-automation'),select,analysis:legacy,getReadings:()=>data,scanSignals,signalRequest,getHosted,overviewTimers,onScanResult:r=>{data[r.symbol]=r;},fetchCandles,getScope:()=>scope,storage:commandStorage,now:()=>time});
  const q=k=>doc.querySelector(`[data-cc="${k}"]`);
  return {dom,doc,storage,select,controller,q,data,setScope:s=>scope=s,setTime:t=>time=t,close(){controller.dispose();legacy.dispose();lock();dom.window.close();}};
 }
@@ -157,5 +157,66 @@ test('stopping before signal completion prevents the automatic chart stage from 
  try{
   Object.defineProperty(f.doc,'hidden',{value:false,configurable:true});f.q('scanToggle').click();for(let i=0;i<50;i++)await Promise.resolve();
   f.controller.autoScan.stop();resolve([reading()]);for(let i=0;i<100;i++)await Promise.resolve();assert.equal(charts,0);assert.equal(f.data['EUR/USD'],undefined);
+ }finally{f.close();}
+});
+
+// Synthetic display integration only: no provider/broker or financial writes.
+const flushOverview=async()=>{for(let i=0;i<150;i++)await Promise.resolve();};
+const overviewTimers=()=>{let id=0;const timers=new Map();return {timers,setTimeoutImpl:(fn,ms)=>{timers.set(++id,{fn,ms});return id;},clearTimeoutImpl:key=>timers.delete(key)};};
+test('automatic scanner rotates actual overview, chart and assessment through ranked fresh signals; manual inspection pauses',async()=>{
+ const clock=overviewTimers(),calls=[],f=fixture({overviewTimers:clock,stored:{symbol:'XAU/USD',watchlist:['EUR/USD','US100','GBP/USD']},scanSignals:async ss=>ss.map(symbol=>reading({symbol,signal:symbol==='GBP/USD'?'WAIT':'BUY',confidence:symbol==='US100'?90:80})),fetchCandles:async(s,tf)=>{calls.push(s);return {candles:candles(tf),source:'SYNTHETIC ROTATION TEST'};}});
+ try{
+  Object.defineProperty(f.doc,'hidden',{value:false,configurable:true});f.controller.setActive(true);f.q('scanToggle').click();await flushOverview();
+  assert.ok(['EUR/USD','US100'].includes(f.q('symbol').textContent));const first=f.q('symbol').textContent;
+  f.setTime(NOW+8000);f.controller.sync();await flushOverview();assert.notEqual(f.q('symbol').textContent,first);assert.notEqual(f.q('symbol').textContent,'GBP/USD');
+  assert.match(f.q('canvas').getAttribute('aria-label'),new RegExp(f.q('symbol').textContent));assert.match(f.q('overviewStatus').textContent,/2 · .*BUY/);assert.equal(f.q('signal').textContent,'BUY');
+  assert.ok(calls.includes('EUR/USD')&&calls.includes('US100'));assert.equal(JSON.parse(f.storage.getItem('aurum_sniper_command_v1')).symbol,'XAU/USD');
+  await f.controller.select('GBP/USD');assert.equal(f.q('overviewToggle').textContent,'Resume overview');f.setTime(NOW+16000);f.controller.sync();assert.equal(f.q('symbol').textContent,'GBP/USD');
+  f.q('overviewToggle').click();await flushOverview();assert.notEqual(f.q('symbol').textContent,'GBP/USD');f.q('overviewNext').click();await flushOverview();
+  f.setTime(NOW+600000);f.controller.sync();await flushOverview();assert.match(f.q('overviewStatus').textContent,/No fresh validated/);assert.equal(f.q('signal').textContent,'WAIT');assert.equal(clock.timers.size,0);
+  assert.equal(f.doc.getElementById('sniperDemoExecute').disabled,true);assert.equal(JSON.parse(f.storage.getItem('aurum_sniper_v2')).emergencyHalted,true);
+ }finally{f.close();assert.equal(clock.timers.size,0);}
+});
+test('leaving or hiding view during automatic overview chart request rejects late candle publication',async()=>{
+ for(const reason of ['hidden','navigation','stop']){
+  let resolve;const clock=overviewTimers(),f=fixture({overviewTimers:clock,stored:{symbol:'XAU/USD',watchlist:['EUR/USD']},scanSignals:async ss=>ss.map(symbol=>reading({symbol})),fetchCandles:()=>new Promise(r=>resolve=r)});
+  try{Object.defineProperty(f.doc,'hidden',{value:false,configurable:true});f.controller.setActive(true);f.q('scanToggle').click();await flushOverview();assert.equal(f.q('symbol').textContent,'EUR/USD');assert.equal(typeof resolve,'function');
+   if(reason==='hidden'){Object.defineProperty(f.doc,'hidden',{value:true,configurable:true});f.doc.dispatchEvent(new f.dom.window.Event('visibilitychange'));}else if(reason==='navigation')f.controller.setActive(false);else f.q('scanToggle').click();
+   resolve({candles:candles(),source:'SYNTHETIC LATE OVERVIEW'});await flushOverview();assert.equal(f.q('price').textContent,'—');assert.equal(clock.timers.size,0);
+  }finally{f.close();}
+ }
+});
+test('continuous backend signals drive overview rotation without becoming canonical assessment or execution candidates',async()=>{
+ let stream;const clock=overviewTimers(),calls=[];
+ const config={enabled:true,revision:1,symbols:['EUR/USD','US100'],timeframes:['M1'],intervalMs:30000};
+ const signals=['EUR/USD','US100'].map((symbol,i)=>({id:'synthetic-'+i,revision:1,symbol,timeframe:'M1',side:'BUY',status:'ACTIVE',mode:'SIGNALS_ONLY',executionEligible:false,source:'SYNTHETIC BACKEND DISPLAY TEST',entry:100,stop_loss:99,tp1:102.1,tp2:103,rr:2.1,candleCloseAt:NOW-30000,lastEvaluatedAt:NOW-30000,expiresAt:NOW+150000}));
+ const f=fixture({overviewTimers:clock,stored:{symbol:'XAU/USD'},signalRequest:async path=>path.endsWith('/snapshot')?Response.json({cursor:2,signals,active:signals,config}):new Response(new ReadableStream({start(c){stream=c;}}),{headers:{'content-type':'text/event-stream'}}),fetchCandles:async(s,tf)=>{calls.push(s);return {candles:candles(tf),source:'SYNTHETIC BACKEND CHART'};}});
+ try{Object.defineProperty(f.doc,'hidden',{value:false,configurable:true});f.controller.setActive(true);await flushOverview();
+  // Stream CONNECTED is established by first event, not a successful snapshot alone.
+  stream.enqueue(new TextEncoder().encode('event: heartbeat\ndata: {}\n\n'));await flushOverview();assert.equal(f.q('symbol').textContent,'EUR/USD');
+  assert.equal(f.q('signal').textContent,'WAIT');assert.deepEqual(f.data,{});assert.match(f.q('overviewStatus').textContent,/Continuous signal service/);
+  f.setTime(NOW+8000);f.controller.sync();await flushOverview();assert.equal(f.q('symbol').textContent,'US100');assert.deepEqual(calls,['EUR/USD','US100']);
+  stream.enqueue(new TextEncoder().encode('id: 3\nevent: configuration\ndata: '+JSON.stringify({...config,revision:2,enabled:false})+'\n\n'));await flushOverview();assert.equal(clock.timers.size,0);assert.match(f.q('overviewStatus').textContent,/Waiting/);
+  assert.equal(f.doc.getElementById('sniperDemoExecute').disabled,true);
+ }finally{f.close();}
+});
+
+test('web runtime shows browser-only scanning without probing local durable or paper services',async()=>{
+ const calls=[],f=fixture({getHosted:()=>true,signalRequest:async(path)=>{calls.push(path);return new Response('{}',{status:501});},scanSignals:async ss=>ss.map(symbol=>reading({symbol}))});
+ try{await flushOverview();assert.deepEqual(calls,[]);assert.equal(f.q('durableSignals').hidden,true);assert.equal(f.q('paperReplay').hidden,true);assert.equal(f.doc.querySelector('.cc-auto-scan').hidden,false);
+  assert.match(f.q('scannerMode').textContent,/WEB · BROWSER-ONLY/);assert.match(f.q('scannerPrivacy').textContent,/No background cloud scanner or shared signal history/);assert.match(f.q('scannerPrivacy').textContent,/credentials and local scanner database are not connected/);
+  Object.defineProperty(f.doc,'hidden',{value:false,configurable:true});f.controller.setActive(true);f.q('scanToggle').click();await flushOverview();assert.equal(f.controller.autoScan.status().enabled,true);
+  Object.defineProperty(f.doc,'hidden',{value:true,configurable:true});f.doc.dispatchEvent(new f.dom.window.Event('visibilitychange'));assert.equal(f.controller.autoScan.status().enabled,false);assert.equal(f.controller.autoScan.status().reason,'PAGE_HIDDEN');
+  Object.defineProperty(f.doc,'hidden',{value:false,configurable:true});f.doc.dispatchEvent(new f.dom.window.Event('visibilitychange'));assert.equal(f.controller.autoScan.status().enabled,false);assert.deepEqual(calls,[]);
+ }finally{f.close();}
+});
+test('local runtime retains private continuous signal UI and actual unavailable-service feedback',async()=>{
+ const calls=[],f=fixture({signalRequest:async(path)=>{calls.push(path);return new Response('{}',{status:503});}});
+ try{await flushOverview();assert.match(f.q('scannerMode').textContent,/LOCAL · CONTINUOUS/);assert.match(f.q('scannerPrivacy').textContent,/history stay on this PC/);assert.match(f.q('durableSignals').textContent,/Durable scanner unavailable/);assert.ok(calls.includes('/api/sniper/signals/snapshot'));assert.equal(f.q('durableSignals').hidden,false);assert.equal(f.doc.querySelector('.cc-auto-scan').hidden,false);}finally{f.close();}
+});
+test('late local snapshot cannot hide browser scanner after hosted runtime detection',async()=>{
+ let hosted=false,resolveSnapshot;const calls=[],f=fixture({getHosted:()=>hosted,signalRequest:async path=>{calls.push(path);if(path.endsWith('/snapshot'))return new Promise(r=>resolveSnapshot=r);return new Response('{}',{status:503});}});
+ try{await flushOverview();assert.equal(typeof resolveSnapshot,'function');hosted=true;f.controller.sync();assert.match(f.q('scannerMode').textContent,/WEB · BROWSER-ONLY/);assert.equal(f.q('durableSignals').hidden,true);
+  resolveSnapshot(Response.json({cursor:0,signals:[],active:[],config:{enabled:true,revision:1,symbols:['EUR/USD'],timeframes:['M1'],intervalMs:30000}}));await flushOverview();assert.equal(f.doc.querySelector('.cc-auto-scan').hidden,false);assert.equal(f.q('durableSignals').children.length,0);assert.ok(!calls.some(p=>p.includes('/events')));
  }finally{f.close();}
 });

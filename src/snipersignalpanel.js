@@ -2,7 +2,7 @@ import {createSignalSubscription} from './snipersignalstream.js';
 const time=v=>Number.isFinite(v)&&v>0?new Date(v).toISOString().replace('T',' ').replace('.000Z',' UTC'):'Unknown';
 const price=v=>Number.isFinite(v)?String(Number(v.toPrecision(8))):'Unavailable';
 /** Durable analytical signals are not copied into execution candidates/canonical MTF state. */
-export function mountSniperSignalPanel({root,request,onAvailability=()=>{},now=Date.now}){
+export function mountSniperSignalPanel({root,request,onAvailability=()=>{},onSignalsChanged=()=>{},now=Date.now}){
  const doc=root.ownerDocument;root.innerHTML=`<header><h2>Continuous signal service <span class="cc-chip">SIGNALS ONLY</span></h2><p class="cc-muted">Backend worker · durable history · model-projected targets · no broker execution. Scanning continues after signals and while this page is closed, while the Node service remains running.</p></header><p data-signals="connection" role="status" aria-live="polite">Connecting to durable signal service…</p><p data-signals="worker" class="cc-muted"></p><div class="cc-signal-actions"><button type="button" data-signals="toggle" disabled>Scanner unavailable</button><details><summary>Enabled instruments & timeframes</summary><p class="cc-muted">Unsupported server instruments cannot be enabled. History is preserved when scope changes.</p><div data-signals="instruments" class="cc-signal-options"></div><div data-signals="timeframes" class="cc-signal-options"></div><button type="button" data-signals="apply" disabled>Save scanner scope</button></details></div><p data-signals="coverage" class="cc-muted"></p><p class="cc-muted">TP/stop observations are closed-candle reference touches, NOT fills or realised profit. Unknown news, spread and account risk do not grant execution approval.</p><div class="cc-signal-table"><table aria-label="Persistent analytical signal history"><thead><tr>${['Market / timeframe','Setup','Entry / SL','TP1 / TP2','RR','Status','Candle close / source'].map(t=>'<th>'+t+'</th>').join('')}</tr></thead><tbody data-signals="rows"></tbody></table></div><p data-signals="empty">No validated signals received. WAIT is not a signal.</p><button type="button" data-signals="older" disabled>Load older history</button>`;
  const q=k=>root.querySelector(`[data-signals="${k}"]`);let config=null,catalog=[],disposed=false,nextBefore=null,scopeBuilt=false,connected=false,displayedRevision=null;const records=new Map();
  function upsert(row){
@@ -10,6 +10,7 @@ export function mountSniperSignalPanel({root,request,onAvailability=()=>{},now=D
   const old=records.get(row.id);if(!old||row.revision>old.revision)records.set(row.id,row);
   if(records.size>2000){const oldest=[...records.values()].filter(s=>!['ACTIVE','TP1_OBSERVED'].includes(s.status)).sort((a,b)=>a.candleCloseAt-b.candleCloseAt)[0];if(oldest)records.delete(oldest.id);}
  }
+ function notifyOverview(){if(!disposed)onSignalsChanged({signals:[...records.values()],connected,enabled:config?.enabled===true,symbols:config?.symbols||[]});}
  function render(){
   const rows=[...records.values()].sort((a,b)=>b.candleCloseAt-a.candleCloseAt||a.id.localeCompare(b.id));q('rows').replaceChildren();
   for(const row of rows){
@@ -21,13 +22,14 @@ export function mountSniperSignalPanel({root,request,onAvailability=()=>{},now=D
    q('rows').append(tr);
   }
   q('empty').hidden=rows.length>0;
+  notifyOverview();
   q('older').disabled=!nextBefore||records.size>=2000;
   if(records.size>=2000)q('older').textContent='2,000 displayed — full history remains available via API';
  }
  function paintConfig(){
   if(!config)return;
   q('toggle').textContent=config.enabled?'Pause backend scanning':'Resume backend scanning';q('toggle').disabled=!connected;
-  q('apply').disabled=!connected;
+  q('apply').disabled=!connected;notifyOverview();
   if(scopeBuilt&&displayedRevision!==config.revision){displayedRevision=config.revision;for(const node of q('instruments').querySelectorAll('input'))node.checked=config.symbols.includes(node.value);for(const node of q('timeframes').querySelectorAll('input'))node.checked=config.timeframes.includes(node.value);}
  }
  function snapshot(data){
@@ -55,10 +57,11 @@ export function mountSniperSignalPanel({root,request,onAvailability=()=>{},now=D
   if(state==='SERVICE_UNAVAILABLE')onAvailability(false);paintConfig();render();
  }});
  async function save(value){
+  if(disposed)return;
   q('toggle').disabled=true;q('apply').disabled=true;
   try{const response=await request('/api/sniper/signals/config',{method:'POST',headers:{'if-match':String(config.revision)},body:value});
-   if(!response.ok)throw Error('CONFIGURATION_NOT_SAVED');config=(await response.json()).config;paintConfig();
-  }catch{q('connection').textContent='Scanner configuration not saved. Reconnect/reload to read current server settings; no change assumed.';}
+   if(!response.ok)throw Error('CONFIGURATION_NOT_SAVED');const saved=await response.json();if(disposed)return;config=saved.config;paintConfig();
+  }catch{if(!disposed)q('connection').textContent='Scanner configuration not saved. Reconnect/reload to read current server settings; no change assumed.';}
  }
  q('toggle').onclick=()=>{if(config)void save({enabled:!config.enabled,symbols:config.symbols,timeframes:config.timeframes,intervalMs:config.intervalMs});};
  q('apply').onclick=()=>{if(config)void save({enabled:config.enabled,symbols:[...q('instruments').querySelectorAll('input:checked')].map(n=>n.value),timeframes:[...q('timeframes').querySelectorAll('input:checked')].map(n=>n.value),intervalMs:config.intervalMs});};

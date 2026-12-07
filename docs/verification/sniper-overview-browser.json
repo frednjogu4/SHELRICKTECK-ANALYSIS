@@ -1,0 +1,28 @@
+{
+  "scope": "Chromium source-module UI with explicitly SYNTHETIC signals and candles, no broker/provider access or execution authority; not an owner installation test.",
+  "checks": [
+    {
+      "name": "desktop",
+      "first": "EUR/USD",
+      "second": "US100",
+      "automaticEightSecondRotation": true,
+      "manualPauseResume": true,
+      "nextSignal": true,
+      "stopsOnNavigation": true,
+      "noOverflow": true,
+      "noNonlocalOrWriteRequests": true
+    },
+    {
+      "name": "mobile",
+      "first": "EUR/USD",
+      "second": "US100",
+      "automaticEightSecondRotation": true,
+      "manualPauseResume": true,
+      "nextSignal": true,
+      "stopsOnNavigation": true,
+      "noOverflow": true,
+      "noNonlocalOrWriteRequests": true
+    }
+  ],
+  "errors": []
+}

@@ -1,0 +1,20 @@
+INCOMPLETE: first full verifier intentionally stopped to harden additional unknown STOP/time/confluence risk cases found during review. Not a passing full run.
+Last output:
+# Subtest: daily index card: legacy BUY 74 with zero levels is context-only and cannot load an order
+ok 749 - daily index card: legacy BUY 74 with zero levels is context-only and cannot load an order
+  ---
+  duration_ms: 5815.501793
+  type: 'test'
+  ...
+# Subtest: one candle connection serves the whole table: the browser opens two sockets in all, not one per market
+ok 750 - one candle connection serves the whole table: the browser opens two sockets in all, not one per market
+  ---
+  duration_ms: 6110.69076
+  type: 'test'
+  ...
+# Subtest: neither the browser nor the cloud can reach Deriv: all 20 instruments say "Feed unavailable", with both reasons and a Retry
+ok 751 - neither the browser nor the cloud can reach Deriv: all 20 instruments say "Feed unavailable", with both reasons and a Retry
+  ---
+  duration_ms: 5111.32024
+  type: 'test'
+  ...

@@ -1,0 +1,11 @@
+file:///tmp/browser-check/node_modules/puppeteer-core/lib/puppeteer/api/ElementHandle.js:496
+                    throw new Error(`Error: failed to find element matching selector "${selector}"`);
+                          ^
+
+Error: Error: failed to find element matching selector "[data-view="dashboard"]"
+    at CdpElementHandle.$eval (file:///tmp/browser-check/node_modules/puppeteer-core/lib/puppeteer/api/ElementHandle.js:496:27)
+    at async CdpFrame.$eval (file:///tmp/browser-check/node_modules/puppeteer-core/lib/puppeteer/api/Frame.js:469:20)
+    at async CdpPage.$eval (file:///tmp/browser-check/node_modules/puppeteer-core/lib/puppeteer/api/Page.js:439:16)
+    at async file:///home/user/SHELRICKTECK-ANALYSIS/tests/browser/sniper-runtime-mode.mjs:42:4
+
+Node.js v22.22.3

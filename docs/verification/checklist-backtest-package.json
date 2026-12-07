@@ -1,0 +1,8 @@
+{
+  "scope": "Actual LOCAL ZIP offline research CLI; synthetic flat fixture only, NOT empirical market results.",
+  "checks": [
+    "Packaged CLI computes honest no-trade/null metrics without scripted outcomes or a synthetic fallback",
+    "Private report/input/source digests and durable completion receipt match actual packaged bytes"
+  ],
+  "build": "v2-9f3e4a2522058267"
+}

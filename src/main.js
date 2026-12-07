@@ -8344,7 +8344,7 @@ function initializeSniperReadOnlyAnalysis(){
     sniperCommand?.dispose();
     sniperCommand=mountSniperCommand({view:$('#view-automation'),select:analysisSelect,analysis:sniperReadOnlyAnalysis,
       getReadings:()=>state.mktScan,getScope:readOnlyAccountScope,
-      scanSignals:readSniperEvidence,signalRequest:api,
+      scanSignals:readSniperEvidence,signalRequest:api,getHosted:isCloudflareReadonlyMode,
       onScanResult:reading=>{state.mktScan[reading.symbol]=reading;},
       getCalendar:()=>({events:calendarEntries(),fetchedAt:state.calFetched,source:state.calSource,error:state.calError}),
       fetchCandles:async(symbol,tf,count)=>{
