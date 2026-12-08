@@ -1,8 +1,8 @@
 {
   "version": "2.0.0",
-  "id": "v2-b7dd0f2c2218dd3d",
-  "git": "223c66948c3e",
-  "builtAt": "2026-12-07T12:57:54+00:00",
+  "id": "v2-7acead7a43b7495d",
+  "git": "0ee48d07d304",
+  "builtAt": "2026-12-08T21:36:13+00:00",
   "files": {
     "server/v2/backtest.js": "413bbbb0c9c70ad94fb2d30a6fe14be8c07a695ba7f8c8b0e6ca4d55979b837a",
     "server/v2/config.js": "3504cd42dab111dd82674b8e7a7ca79c9ee1bcb715a1704b07c7ff2b56e68206",
@@ -13,14 +13,19 @@
     "server/v2/gates.js": "4ef1e6f876ae451a0722236de267ea62ba7ac5075b546232149c386b3566b13a",
     "server/v2/history.js": "1c05cfbd67424efdf2a7de4bc85f2310b73547b0c0af930027a310b3c4718274",
     "server/v2/journal.js": "67aa124d64d12f7f035c5d4a32cf32353162828fedd67fccb01baf251de8aee9",
+    "server/v2/market-analysis.js": "bb8f0cd7eea1afb991b9a965fd19c631d451dc3b4eaa4a76e4358cd26d227d10",
+    "server/v2/market-contract.js": "aed8c37ed448c488e610aaf88766a878c5574475ff1b5e84071a9fd9d109c19d",
     "server/v2/risk.js": "1bac717ebe7a2278a2a2c4d26178579a733d0729ddbbb2ba7e15e355fd278465",
-    "server/v2/runtime.js": "e6c9f0dbd94c185996c37722b31c82eae4a8f3a157e13cb4032b74482122ccc0",
-    "server/v2/server.js": "689185a0f83d790e01b3e6c960c9e20b157ed854919417abb3f90f52204b7f7a",
+    "server/v2/runtime.js": "c2fd268eeb31dfd15f285f3485257716bb03b24da2d6e669696b1b054b0fe07c",
+    "server/v2/server.js": "fe8b3b84a5767d86c5707fd6ff447fe4c08ca05fccf38487463dcce24103a1b9",
     "server/v2/signals.js": "8ed54134001757abbc483066d4251966f87e22438ff04198a94db607770174e4",
+    "server/v2/technical.js": "bbcecb14bffd16c42b573e9a243b8ad33531d95cc12606aa1a4bce5cf3e2e2fb",
+    "server/v2/trade-plan.js": "d425348f59d183961e1327ff9bf84825ecc688545dff56d4f375c17ffa246e99",
     "public/v2/config.json": "1d0a5df8538c994c9e495830820fbef80df491dd19dc5dc71dff9cd52eacbd77",
-    "public/v2/dashboard.js": "3e3716534b2f6c5cae51fbebde56e059ae5c566d20804bf4fc6924d26c4f8e40",
-    "public/v2/index.html": "4917a2215e519985b59b2f2c75ec3645c7c2395f3c9cc9792763d6a14cb54534",
-    "public/v2/style.css": "5d8527596c42ad03ffe0998f3207e45e06ce2a55d7394081c3d81bc6787d049c",
+    "public/v2/dashboard.js": "523dcb5f6d2118d357efc3a23ea311ad7696bf10188a50f69b2ffd7bedffcbec",
+    "public/v2/evidence-panel.js": "565fb0a5f7e825a0fe83bf9b6f1201211b0eff2eb777e8785bdc3e4713f23e7c",
+    "public/v2/index.html": "33a88809e88423d60a8af87c49693320559f60253f8a93445f23ec3c49b3fcab",
+    "public/v2/style.css": "9d2319f6002f0d96163087e5ee89a497f37520bfd7956cbc69bebf74b97e802b",
     "server/lib/buildidentitymodel.js": "f05c94cec067919645baeeecdd6ef67f2a972991f2107aad60f69041b4aa8224"
   }
 }

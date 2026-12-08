@@ -31,6 +31,7 @@ export function createV2App(runtime){
   next();
  });
  app.get('/api/v2/status',(_q,r)=>r.json({...runtime.status(),csrf}));
+ app.get('/api/v2/market-analysis',(_q,r)=>r.json(runtime.marketStatus()));
  const command=(path,keys,fn)=>app.post('/api/v2/'+path,(q,r)=>{
   if(!q.body||Array.isArray(q.body)||Object.keys(q.body).some(k=>!keys.includes(k)))return r.status(400).json({error:'STRICT_COMMAND'});
   try{const result=fn(q.body);r.json(result??{ok:true});}catch{r.status(409).json({error:'COMMAND_DENIED'});}

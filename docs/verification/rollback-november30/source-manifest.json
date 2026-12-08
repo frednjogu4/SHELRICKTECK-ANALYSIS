@@ -746,6 +746,48 @@
           "after": "                        \"request_id\":secrets.token_hex(16), \"detail\":RELEASE_POLICY[\"reason\"]}\n            return {\"type\":\"error\", \"code\":RELEASE_POLICY[\"code\"], \"message\":RELEASE_POLICY[\"reason\"]}\n        if command == \"order\" and (not isinstance(msg, dict)\n                or msg.get(\"confirmed\") is not True\n                or not isinstance(msg.get(\"preview_id\"), str)\n                or not re.fullmatch(r\"[A-Za-z0-9_-]{16,80}\", msg.get(\"preview_id\", \"\"))\n                or msg.get(\"direct\", False) is not False\n                or msg.get(\"demo_daily_loss_override\", False) is not False):\n            return {\"type\": \"error\", \"code\": \"MANUAL_PREVIEW_REQUIRED\",\n                    \"message\": \"A fresh account-bound preview and explicit per-order confirmation are mandatory. One-click and daily-loss overrides are unavailable. No order sent.\"}\n        return fn(msg)\n    return guarded\n"
         }
       ]
+    },
+    {
+      "path": "server/v2/runtime.js",
+      "baselineSha256": "e6c9f0dbd94c185996c37722b31c82eae4a8f3a157e13cb4032b74482122ccc0",
+      "afterSha256": "c2fd268eeb31dfd15f285f3485257716bb03b24da2d6e669696b1b054b0fe07c",
+      "reason": "Owner requested forward Sniper rebuild after audit. Add isolated read-only evidence/indicator read model; no broker execution authority or release lock changed. Historical baseline remains reversible, not silently replaced.",
+      "evidence": "docs/SNIPER_REBUILD_AUDIT_AND_PLAN.md; tests/v2/market-readmodel.test.mjs",
+      "changes": [
+        {
+          "before": "import {PublicFeed} from './data.js';",
+          "after": "import {PublicFeed,SYMBOLS as PUBLIC_SYMBOLS} from './data.js';\nimport {MARKET_SYMBOLS,MARKET_TIMEFRAMES} from './market-contract.js';\nimport {MarketDecisionBook} from './market-analysis.js';"
+        },
+        {
+          "before": "this.journal=journal;this.clock=clock;this.feed=",
+          "after": "this.marketBook=new MarketDecisionBook(journal);this.marketSignals=[];this.marketUpdatedAt=null;\n  this.journal=journal;this.clock=clock;this.feed="
+        },
+        {
+          "before": "   // Live analysis is independent;",
+          "after": "   this.marketSignals=MARKET_SYMBOLS.flatMap(symbol=>Object.keys(MARKET_TIMEFRAMES).map(timeframe=>this.marketBook.evaluate({symbol,brokerSymbol:PUBLIC_SYMBOLS[symbol]??null,source:'DERIV_PUBLIC',synthetic:false,frames:this.feed.frames[symbol],quote:this.feed.quotes[symbol]},timeframe,now)));\n   this.marketUpdatedAt=now;\n   // Live analysis is independent;"
+        },
+        {
+          "before": " status(){\n",
+          "after": " marketStatus(){return {schema:'sniper-market-read-model-v2',authority:'READ_ONLY_RESEARCH',executionAuthorized:false,realExecution:false,brokerDemoEnabled:false,symbols:MARKET_SYMBOLS,timeframes:MARKET_TIMEFRAMES,updatedAt:this.marketUpdatedAt,signals:this.marketSignals,limitations:['Public feed lacks independent bid/ask; execution-grade analysis must WAIT.','MT5 and Deriv DEMO adapters are not connected to this read model.','Synthetic model sessions are separate and never broker DEMO evidence.']};}\n status(){\n"
+        },
+        {
+          "before": "   gates:readiness(this.journal),config,events:",
+          "after": "   marketAnalysis:this.marketStatus(),gates:readiness(this.journal),config,events:"
+        }
+      ]
+    },
+    {
+      "path": "server/v2/server.js",
+      "baselineSha256": "689185a0f83d790e01b3e6c960c9e20b157ed854919417abb3f90f52204b7f7a",
+      "afterSha256": "fe8b3b84a5767d86c5707fd6ff447fe4c08ca05fccf38487463dcce24103a1b9",
+      "reason": "Owner requested forward Sniper rebuild after audit. Add isolated read-only evidence/indicator read model; no broker execution authority or release lock changed. Historical baseline remains reversible, not silently replaced.",
+      "evidence": "docs/SNIPER_REBUILD_AUDIT_AND_PLAN.md; tests/v2/market-readmodel.test.mjs",
+      "changes": [
+        {
+          "before": " app.get('/api/v2/status',(_q,r)=>r.json({...runtime.status(),csrf}));",
+          "after": " app.get('/api/v2/status',(_q,r)=>r.json({...runtime.status(),csrf}));\n app.get('/api/v2/market-analysis',(_q,r)=>r.json(runtime.marketStatus()));"
+        }
+      ]
     }
   ]
 }
