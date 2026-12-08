@@ -1,0 +1,303 @@
+{
+  "failedCases": [
+    {
+      "number": 542,
+      "name": "saved guest session restores only after all Sniper state initializes; production execution stays disabled",
+      "location": "tests/platform/app-shell.test.mjs:649:1"
+    },
+    {
+      "number": 543,
+      "name": "Gold chart history finishing after success disposal never renders or queues a reload",
+      "location": "tests/platform/app-shell.test.mjs:661:2"
+    },
+    {
+      "number": 544,
+      "name": "Gold chart history finishing after error disposal never renders or queues a reload",
+      "location": "tests/platform/app-shell.test.mjs:661:2"
+    },
+    {
+      "number": 545,
+      "name": "Gold chart history finishing after replaced disposal never renders or queues a reload",
+      "location": "tests/platform/app-shell.test.mjs:661:2"
+    },
+    {
+      "number": 547,
+      "name": "Market State history finishing after success disposal cannot render or request later timeframes",
+      "location": "tests/platform/app-shell.test.mjs:701:2"
+    },
+    {
+      "number": 548,
+      "name": "Market State history finishing after error disposal cannot render or request later timeframes",
+      "location": "tests/platform/app-shell.test.mjs:701:2"
+    },
+    {
+      "number": 549,
+      "name": "Market State history finishing after replaced disposal cannot render or request later timeframes",
+      "location": "tests/platform/app-shell.test.mjs:701:2"
+    },
+    {
+      "number": 550,
+      "name": "Gold analysis completion after success disposal never applies data, renders or notifies",
+      "location": "tests/platform/app-shell.test.mjs:727:2"
+    },
+    {
+      "number": 551,
+      "name": "Gold analysis completion after error disposal never applies data, renders or notifies",
+      "location": "tests/platform/app-shell.test.mjs:727:2"
+    },
+    {
+      "number": 552,
+      "name": "Gold analysis completion after replaced disposal never applies data, renders or notifies",
+      "location": "tests/platform/app-shell.test.mjs:727:2"
+    },
+    {
+      "number": 553,
+      "name": "Gold news completion after success disposal never renders or timestamps a stale view",
+      "location": "tests/platform/app-shell.test.mjs:743:2"
+    },
+    {
+      "number": 554,
+      "name": "Gold news completion after error disposal never renders or timestamps a stale view",
+      "location": "tests/platform/app-shell.test.mjs:743:2"
+    },
+    {
+      "number": 555,
+      "name": "Gold news completion after replaced disposal never renders or timestamps a stale view",
+      "location": "tests/platform/app-shell.test.mjs:743:2"
+    },
+    {
+      "number": 747,
+      "name": "the reported fault \u2014 the Shelricktech cloud cannot reach Deriv, the browser can: all 20 instruments show a live reading",
+      "location": "tests/platform/hosted-markets.test.mjs:414:1"
+    },
+    {
+      "number": 751,
+      "name": "neither the browser nor the cloud can reach Deriv: all 20 instruments say \"Feed unavailable\", with both reasons and a Retry",
+      "location": "tests/platform/hosted-markets.test.mjs:540:1"
+    },
+    {
+      "number": 756,
+      "name": "this browser is blocked from Deriv but the cloud is healthy: all 20 instruments show the cloud's reading, labelled as such",
+      "location": "tests/platform/hosted-markets.test.mjs:662:1"
+    },
+    {
+      "number": 759,
+      "name": "best-market panel, the reported case: an index that scores higher than every live market is no longer the pick",
+      "location": "tests/platform/hosted-markets.test.mjs:755:1"
+    },
+    {
+      "number": 770,
+      "name": "analyzer when neither side reaches Deriv: both reasons, in sentences, and nothing estimated",
+      "location": "tests/platform/hosted-markets.test.mjs:1032:1"
+    },
+    {
+      "number": 772,
+      "name": "a feed that goes silent: the table is scanned again on a clock and stops showing the old readings as live",
+      "location": "tests/platform/hosted-markets.test.mjs:1063:1"
+    },
+    {
+      "number": 781,
+      "name": "live confidence, Gold monitor: the score is shown, moves with the gold price, and is withdrawn with the analysis",
+      "location": "tests/platform/hosted-markets.test.mjs:1498:1"
+    },
+    {
+      "number": 820,
+      "name": "Market state after a weekend, read through the Shelricktech cloud: the cloud asks Deriv across the closed hours as well",
+      "location": "tests/platform/hosted-markets.test.mjs:3446:1"
+    },
+    {
+      "number": 821,
+      "name": "Market state in the PC app: the same view, with the candles read through the PC's own server",
+      "location": "tests/platform/hosted-markets.test.mjs:3469:1"
+    },
+    {
+      "number": 822,
+      "name": "Market state after a weekend in the PC app: the PC's server asks for the candles across the closed hours as well",
+      "location": "tests/platform/hosted-markets.test.mjs:3500:1"
+    },
+    {
+      "number": 827,
+      "name": "Sniper broker hub: hosted guest can analyze a selected market while execution remains disabled",
+      "location": "tests/platform/hosted-markets.test.mjs:3657:1"
+    },
+    {
+      "number": 828,
+      "name": "Sniper broker hub: unavailable providers produce a retryable result, not a frozen disabled button",
+      "location": "tests/platform/hosted-markets.test.mjs:3677:1"
+    },
+    {
+      "number": 871,
+      "name": "neither side can reach Deriv: every Deriv market is \"unavailable\" with both reasons, and carries no signal",
+      "location": "tests/platform/hosted-scan.test.mjs:191:1"
+    },
+    {
+      "number": 873,
+      "name": "a browser that cannot reach Deriv is not asked again for a minute: the cloud is asked directly, and no more often than needed",
+      "location": "tests/platform/hosted-scan.test.mjs:228:1"
+    },
+    {
+      "number": 888,
+      "name": "index CFDs: read by the cloud, reused for a minute, and \"unavailable\" with the reason when the cloud fails",
+      "location": "tests/platform/hosted-scan.test.mjs:611:1"
+    },
+    {
+      "number": 892,
+      "name": "the cloud refuses or does not answer (rate limit, network): index readings say why, Deriv readings are unaffected",
+      "location": "tests/platform/hosted-scan.test.mjs:702:1"
+    },
+    {
+      "number": 893,
+      "name": "a symbol the cloud does not know, duplicates and empty entries: one answer per symbol asked, never a rejection",
+      "location": "tests/platform/hosted-scan.test.mjs:713:1"
+    },
+    {
+      "number": 894,
+      "name": "browser: false (sign-in screen) \u2014 this browser asks Deriv nothing; one cloud request carries every symbol",
+      "location": "tests/platform/hosted-scan.test.mjs:727:1"
+    },
+    {
+      "number": 970,
+      "name": "both MT5 forms support browser-managed username/current-password without token autofill",
+      "location": "tests/platform/mt5-binding.test.mjs:24:1"
+    },
+    {
+      "number": 1025,
+      "name": "manual market and pending orders reject $1 notional locally, without any send or size increase",
+      "location": "tests/platform/mt5-ticket-sizing.test.mjs:50:1"
+    },
+    {
+      "number": 1026,
+      "name": "explicit broker-valid lots with protective SL/TP override USD without modifying lots",
+      "location": "tests/platform/mt5-ticket-sizing.test.mjs:63:1"
+    },
+    {
+      "number": 1027,
+      "name": "manual sizing is single-flight; a ticket changed while fetching specs cannot dispatch",
+      "location": "tests/platform/mt5-ticket-sizing.test.mjs:70:1"
+    },
+    {
+      "number": 1028,
+      "name": "actual preview request and send carry the same explicit lots and minimum guard",
+      "location": "tests/platform/mt5-ticket-sizing.test.mjs:79:1"
+    },
+    {
+      "number": 1031,
+      "name": "mismatched bridge lot preview or edits during confirmation cannot place an order",
+      "location": "tests/platform/mt5-ticket-sizing.test.mjs:104:1"
+    },
+    {
+      "number": 1137,
+      "name": "rescheduled release and technical reversal create new revision but never a trade payload",
+      "location": "tests/platform/pre-news.test.mjs:56:1"
+    },
+    {
+      "number": 1139,
+      "name": "actual app notification dispatcher issues typed read-only news records and persists revision dedupe",
+      "location": "tests/platform/pre-news.test.mjs:74:1"
+    },
+    {
+      "number": 1140,
+      "name": "generic success notifications cannot fabricate a BUY direction or zero-percent confidence",
+      "location": "tests/platform/pre-news.test.mjs:84:1"
+    },
+    {
+      "number": 1171,
+      "name": "restored controls use fresh account/permission evidence and masked display identity",
+      "location": "tests/platform/restored-demo-adapter.test.mjs:27:1"
+    },
+    {
+      "number": 1172,
+      "name": "same restored interface makes REAL read-only, and stale account evidence cannot look connected",
+      "location": "tests/platform/restored-demo-adapter.test.mjs:41:1"
+    },
+    {
+      "number": 1173,
+      "name": "owner restart acknowledgement never clears backend STOP, arms or sends; repeated STOP during consent keeps local latch",
+      "location": "tests/platform/restored-demo-adapter.test.mjs:49:1"
+    },
+    {
+      "number": 1225,
+      "name": "actual manual re-check rejects WAIT, reversal, offline, empty and expired linked signals",
+      "location": "tests/platform/signallease-command.test.mjs:68:1"
+    },
+    {
+      "number": 1226,
+      "name": "real signal-card handler locks SELL and blocks expired/reversed setups even if clicked programmatically",
+      "location": "tests/platform/signallease-command.test.mjs:83:1"
+    },
+    {
+      "number": 130,
+      "name": "tests/platform/sniper-analysis-ui.test.mjs",
+      "location": "tests/platform/sniper-analysis-ui.test.mjs:1:1"
+    },
+    {
+      "number": 1249,
+      "name": "actual Sniper entry skips closed forex, then supervises and fills the next open instrument",
+      "location": "tests/platform/sniper-candidates.test.mjs:72:1"
+    },
+    {
+      "number": 133,
+      "name": "tests/platform/sniper-command-centre.test.mjs",
+      "location": "tests/platform/sniper-command-centre.test.mjs:1:1"
+    },
+    {
+      "number": 138,
+      "name": "tests/platform/sniper-overview.test.mjs",
+      "location": "tests/platform/sniper-overview.test.mjs:1:1"
+    },
+    {
+      "number": 1295,
+      "name": "real: actual page mutation controls are inaccessible and programmatic events never reach handlers",
+      "location": "tests/platform/sniper-readonly-presentation.test.mjs:16:52"
+    },
+    {
+      "number": 1296,
+      "name": "demo: actual page mutation controls are inaccessible and programmatic events never reach handlers",
+      "location": "tests/platform/sniper-readonly-presentation.test.mjs:16:52"
+    },
+    {
+      "number": 1297,
+      "name": "unknown: actual page mutation controls are inaccessible and programmatic events never reach handlers",
+      "location": "tests/platform/sniper-readonly-presentation.test.mjs:16:52"
+    },
+    {
+      "number": 1312,
+      "name": "account switch waits for refreshed identity and discards superseded responses without editing stored data",
+      "location": "tests/platform/sniper-readonly-presentation.test.mjs:116:1"
+    },
+    {
+      "number": 142,
+      "name": "tests/platform/sniper-readonly-repair.test.mjs",
+      "location": "tests/platform/sniper-readonly-repair.test.mjs:1:1"
+    },
+    {
+      "number": 1319,
+      "name": "sizing controls explain mode and disable irrelevant lot input without changing saved sizes",
+      "location": "tests/platform/sniper-sizing.test.mjs:45:1"
+    },
+    {
+      "number": 1352,
+      "name": "TradingView symbol/timeframe survive refresh; frame load remains UNKNOWN, never authenticated data",
+      "location": "tests/platform/tradingview-status.test.mjs:15:1"
+    },
+    {
+      "number": 1353,
+      "name": "no response/error/offline states never claim an unrelated feed works",
+      "location": "tests/platform/tradingview-status.test.mjs:23:1"
+    },
+    {
+      "number": 1354,
+      "name": "unsupported symbols have no invented chart; pane titles render as text, not HTML",
+      "location": "tests/platform/tradingview-status.test.mjs:29:1"
+    },
+    {
+      "number": 1355,
+      "name": "command chart keeps an honest dark notice when the device is offline, even after iframe load",
+      "location": "tests/platform/tradingview-status.test.mjs:35:1"
+    }
+  ],
+  "baselineFailedCount": 59,
+  "currentFailedCount": 59,
+  "newFailures": [],
+  "baselineFailuresNoLongerReported": []
+}

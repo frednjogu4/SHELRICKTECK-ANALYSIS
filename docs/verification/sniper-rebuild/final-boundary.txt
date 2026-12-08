@@ -1,0 +1,130 @@
+TAP version 13
+# Subtest: rollback is pinned to the owner-selected November 30 commit and restores its application sources with declared safety adaptations only
+ok 1 - rollback is pinned to the owner-selected November 30 commit and restores its application sources with declared safety adaptations only
+  ---
+  duration_ms: 30.37509
+  type: 'test'
+  ...
+# Subtest: rollback retains backend and broker protections byte for byte except explicitly declared follow-up safety hardening
+ok 2 - rollback retains backend and broker protections byte for byte except explicitly declared follow-up safety hardening
+  ---
+  duration_ms: 7.674862
+  type: 'test'
+  ...
+# Subtest: historical dashboard keeps execution controls unavailable and exposes an honest rollback/read-only notice
+ok 3 - historical dashboard keeps execution controls unavailable and exposes an honest rollback/read-only notice
+  ---
+  duration_ms: 626.577085
+  type: 'test'
+  ...
+# Subtest: restored index navigation describes analysis and current execution denial, not a manual-trading entitlement
+ok 4 - restored index navigation describes analysis and current execution denial, not a manual-trading entitlement
+  ---
+  duration_ms: 2.699035
+  type: 'test'
+  ...
+# Subtest: connection success text keeps permission separate from release authorization in DEMO, REAL and unknown mode
+ok 5 - connection success text keeps permission separate from release authorization in DEMO, REAL and unknown mode
+  ---
+  duration_ms: 2.238963
+  type: 'test'
+  ...
+# Subtest: README begins with the exact canonical architecture contract
+ok 6 - README begins with the exact canonical architecture contract
+  ---
+  duration_ms: 2.389004
+  type: 'test'
+  ...
+# Subtest: current quick start does not recommend broker execution or credential setup
+ok 7 - current quick start does not recommend broker execution or credential setup
+  ---
+  duration_ms: 0.750664
+  type: 'test'
+  ...
+# Subtest: legacy architecture claims remain archived, not current instructions
+ok 8 - legacy architecture claims remain archived, not current instructions
+  ---
+  duration_ms: 1.182022
+  type: 'test'
+  ...
+# Subtest: identical hidden/private file is compared but not modified or exposed
+ok 9 - identical hidden/private file is compared but not modified or exposed
+  ---
+  duration_ms: 4.44807
+  type: 'test'
+  ...
+# Subtest: missing backup file fails closed
+ok 10 - missing backup file fails closed
+  ---
+  duration_ms: 1.020835
+  type: 'test'
+  ...
+# Subtest: different content with equal size is detected
+ok 11 - different content with equal size is detected
+  ---
+  duration_ms: 2.310939
+  type: 'test'
+  ...
+# Subtest: extra backup files are reported rather than silently accepted
+ok 12 - extra backup files are reported rather than silently accepted
+  ---
+  duration_ms: 1.732617
+  type: 'test'
+  ...
+# Subtest: source and backup cannot be the same directory
+ok 13 - source and backup cannot be the same directory
+  ---
+  duration_ms: 1.140802
+  type: 'test'
+  ...
+# Subtest: missing source never passes
+ok 14 - missing source never passes
+  ---
+  duration_ms: 0.781912
+  type: 'test'
+  ...
+# Subtest: empty source never passes
+ok 15 - empty source never passes
+  ---
+  duration_ms: 0.750466
+  type: 'test'
+  ...
+# Subtest: symlink/junction traversal is rejected
+ok 16 - symlink/junction traversal is rejected
+  ---
+  duration_ms: 1.201218
+  type: 'test'
+  ...
+# Subtest: busy ports block comparison even if no named runtime is seen
+ok 17 - busy ports block comparison even if no named runtime is seen
+  ---
+  duration_ms: 0.276382
+  type: 'test'
+  ...
+# Subtest: a background runtime with no listener also blocks comparison
+ok 18 - a background runtime with no listener also blocks comparison
+  ---
+  duration_ms: 0.220958
+  type: 'test'
+  ...
+# Subtest: only the diagnostic runtime itself is exempt
+ok 19 - only the diagnostic runtime itself is exempt
+  ---
+  duration_ms: 0.095747
+  type: 'test'
+  ...
+# Subtest: non-Windows execution cannot claim Windows acceptance
+ok 20 - non-Windows execution cannot claim Windows acceptance
+  ---
+  duration_ms: 32.420335
+  type: 'test'
+  ...
+1..20
+# tests 20
+# suites 0
+# pass 20
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1259.614294

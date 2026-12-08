@@ -1,0 +1,15 @@
+
+ ⛅️ wrangler 4.156.2 (update available 4.172.0)
+───────────────────────────────────────────────
+[custom build] Running: node scripts/verify-dist.mjs
+[custom build] dist verified: 11 files in /home/user/SHELRICKTECK-ANALYSIS/dist
+[custom build]
+✨ Read 12 files from the assets directory /home/user/SHELRICKTECK-ANALYSIS/dist
+Total Upload: 96.60 KiB / gzip: 27.56 KiB
+Your Worker has access to the following bindings:
+Binding                                         Resource
+env.AURUM_SIGNAL_LIMITER (8 requests/60s)       Rate Limit
+env.AURUM_MARKET_LIMITER (60 requests/60s)      Rate Limit
+env.ASSETS                                      Assets
+
+--dry-run: exiting now.

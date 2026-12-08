@@ -1,0 +1,28 @@
+TAP version 13
+# Subtest: rollback is pinned to the owner-selected November 30 commit and restores its application sources with declared safety adaptations only
+ok 1 - rollback is pinned to the owner-selected November 30 commit and restores its application sources with declared safety adaptations only
+  ---
+  duration_ms: 27.327011
+  type: 'test'
+  ...
+# Subtest: rollback retains backend and broker protections byte for byte except explicitly declared follow-up safety hardening
+ok 2 - rollback retains backend and broker protections byte for byte except explicitly declared follow-up safety hardening
+  ---
+  duration_ms: 8.875427
+  type: 'test'
+  ...
+# Subtest: historical dashboard keeps execution controls unavailable and exposes an honest rollback/read-only notice
+ok 3 - historical dashboard keeps execution controls unavailable and exposes an honest rollback/read-only notice
+  ---
+  duration_ms: 584.014182
+  type: 'test'
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 3
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 972.228981
