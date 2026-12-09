@@ -1,3 +1,4 @@
+import {projectBuildIdentity} from '../server/lib/buildidentitymodel.js';
 /*
  * Build revision, update detection and delivery diagnostics.
  *
@@ -23,6 +24,15 @@
 const DEFAULT_INTERVAL_MS = 30000;
 const AUTO_REFRESH_GRACE_MS = 4000;
 const FIRST_POLL_DELAY_MS = 8000;
+
+/** The footer describes this loaded page only, not a newer manifest awaiting refresh. */
+export function renderReleaseIdentity(doc,info){
+  const footer=doc?.getElementById('releaseIdentity');if(!footer)return;
+  const id=pageBuildMeta(doc),release=info?.ok&&info.id===id?projectBuildIdentity(info):projectBuildIdentity(null);
+  footer.textContent=release.status==='AVAILABLE'
+    ? `READ-ONLY · v${release.version} · ${release.id} · source ${release.git} · release timestamp ${release.builtAt} (source commit time)`
+    : `READ-ONLY · page ${id||'development'} · release metadata unavailable; check /build.json and refresh after service recovery.`;
+}
 
 /** The release id stamped into the current page, or null (unbuilt dev page). */
 export function pageBuildMeta(doc) {
@@ -163,6 +173,7 @@ export function initBuildUpdateWatch(options = {}) {
   let disposed = false;
   let lastRemote = null;
   const pageId = pageBuildMeta(doc);
+  renderReleaseIdentity(doc,null);
 
   const markTouched = (e) => {
     const t = e && e.target;
@@ -228,6 +239,8 @@ export function initBuildUpdateWatch(options = {}) {
   async function poll() {
     if (disposed) return;
     const info = await fetchBuildInfo(fetchImpl, (win.location && win.location.origin || '') + '/build.json');
+    if(disposed)return;
+    renderReleaseIdentity(doc,info);
     if (!info.ok || !info.id) return;
     lastRemote = info;
     if (idsDiffer(pageId, info.id)) showBanner(info);

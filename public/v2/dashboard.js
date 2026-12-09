@@ -15,6 +15,7 @@ async function command(path,body){
 }
 function render(s){
  state=s;csrf=s.csrf;
+ const release=s.release;$('#release-identity').textContent=release?.status==='AVAILABLE'?`V2 RESEARCH · v${release.version} · ${release.id} · source ${release.git} · release timestamp ${release.builtAt} (source commit time)`:'V2 RESEARCH · release metadata unavailable';
  $('#risk-rate').replaceChildren(document.createTextNode(number(s.config.risk.riskPerTradePercent)),node('span','%'));
  $('#risk-limits').textContent=number(s.config.risk.dailyLossPercent)+'% daily loss · one position maximum';
  $('#demo-count').replaceChildren(document.createTextNode(String(s.gates.brokerDemoDaysVerified)+' '),node('span','/ '+s.gates.requiredDemoDays));$('#connection').textContent='Local durable runtime connected';$('#connection-dot').style.background='var(--green)';

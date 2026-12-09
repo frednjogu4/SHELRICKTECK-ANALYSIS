@@ -1,0 +1,9 @@
+FREDRICK_AURUM_LOCAL_UPDATE.zip: refreshed 1 members: docs/ROLLBACK_NOVEMBER_30.md
+FREDRICK_AURUM_DEMO_UPDATE.zip: refreshed 1 members: docs/ROLLBACK_NOVEMBER_30.md
+FREDRICK_AURUM_LOCAL_UPDATE.zip: in sync
+FREDRICK_AURUM_DEMO_UPDATE.zip: in sync
+Private/runtime preservation: 4 files checked; 0 changed. File names and contents withheld from this public receipt.
+FREDRICK_AURUM_LOCAL_UPDATE.zip CRC OK; docs, source manifest and built UI byte-identical; no server/data or generated V2 publication; SHA256=a8db97d191468d7ccdc4c2926a4624e3b5bbaf312a6a2e6aaa9a9fbee6ed6694
+FREDRICK_AURUM_DEMO_UPDATE.zip CRC OK; docs, source manifest and built UI byte-identical; no server/data or generated V2 publication; SHA256=e32816b31e1188a04de55919782f56803ab09ba75663bb19999e34f6075113dd
+Final build: bd77600c3165a
+Branch and HEAD unchanged; no Git history rewrite.

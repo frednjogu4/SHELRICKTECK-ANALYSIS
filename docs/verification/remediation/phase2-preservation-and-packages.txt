@@ -1,0 +1,13 @@
+FREDRICK_AURUM_LOCAL_UPDATE.zip: refreshed 4 members: AUDIT_REPORT.md, scripts/refresh_local_update_packages.py, CLOUDFLARE_WORKER_MIGRATION.md (missing), docs/archive/README.before-remediation.md (missing)
+FREDRICK_AURUM_DEMO_UPDATE.zip: refreshed 4 members: AUDIT_REPORT.md, scripts/refresh_local_update_packages.py, CLOUDFLARE_WORKER_MIGRATION.md (missing), docs/archive/README.before-remediation.md (missing)
+FREDRICK_AURUM_LOCAL_UPDATE.zip: in sync
+FREDRICK_AURUM_DEMO_UPDATE.zip: in sync
+
+> shelricktech-workspace@1.0.0 verify:local
+> node scripts/pc-page.mjs --check
+
+PC page verified: 9 files under bridge/ equal the built files in dist/
+Historical store SHA-256: 1 checked; 0 changed
+FREDRICK_AURUM_LOCAL_UPDATE.zip CRC OK; generated V2 unpublished; V2 source retained; canonical docs byte-identical; SHA-256 03b8b78631f6411c699fce97328ee557aabc75e597b8500d5636fbd685a989db
+FREDRICK_AURUM_DEMO_UPDATE.zip CRC OK; generated V2 unpublished; V2 source retained; canonical docs byte-identical; SHA-256 6858208d5cc61bf3965b6b186b87be139ac2f343238fb057d358b0c525a8a2b5
+git diff --check: PASS

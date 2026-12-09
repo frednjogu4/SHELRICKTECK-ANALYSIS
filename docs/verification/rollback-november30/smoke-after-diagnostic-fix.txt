@@ -1,0 +1,7 @@
+
+=== PASS (400) ===
+=== FAIL (2) ===
+  x index cards: Deriv analysis-only and Exness orders restricted to broker-verified demo instruments; server daily levels stay analysis-only -> undefined
+  x audit C3 client: Exness REAL/DEMO orders require a mode-matched preview and explicit per-order confirmation -> undefined
+
+RESULT: ISSUES FOUND

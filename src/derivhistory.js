@@ -1,6 +1,5 @@
-import { validatePublicCandles } from './candlevalidation.js';
 /* ================================================================
- * Shelricktech — Deriv public candle history for the browser.
+ * AURUM — Deriv public candle history for the browser.
  *
  * Why this exists: the cloud viewer analyses the Deriv-backed markets in the
  * visitor's own browser. A scan needs three candle series per market, so the
@@ -290,15 +289,9 @@ export function createCandleClient({
         fail(job, new CandleError('provider', text + (code ? ' [' + code + ']' : ''), { providerCode: code }));
       }
     } else {
-      let data;
-      try {
-        data = job.kind === 'ticks' ? normalizeTicks(msg.history)
-          : validatePublicCandles(msg.candles || (msg.history && msg.history.candles));
-      } catch {
-        fail(job, new CandleError('empty', 'Deriv returned invalid or incomplete candle history; no partial series is used.'));
-        pump();
-        return;
-      }
+      const data = job.kind === 'ticks'
+        ? normalizeTicks(msg.history)
+        : normalizeCandles(msg.candles || (msg.history && msg.history.candles));
       if (!data.length) fail(job, new CandleError('empty', job.kind === 'ticks'
         ? 'Deriv returned no usable quote ticks for this market.'
         : 'Deriv returned no usable candles for this market and timeframe.'));
@@ -371,7 +364,7 @@ export function createCandleClient({
     return promise;
   }
 
-  /** Candles for one of the built-in Shelricktech symbols (EUR/USD, VOL 75, ...). `options` as for fetchCandlesByCode. */
+  /** Candles for one of the built-in AURUM symbols (EUR/USD, VOL 75, ...). `options` as for fetchCandlesByCode. */
   function fetchCandles(symbol, granularity = 60, count = 120, options = {}) {
     const code = DERIV_CODE_MAP[symbol];
     if (!code) return Promise.reject(new CandleError('unmapped', 'No verified Deriv candle mapping for ' + symbol + '.'));

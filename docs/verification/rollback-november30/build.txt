@@ -1,0 +1,17 @@
+
+> shelricktech-workspace@1.0.0 build
+> vite build && node scripts/postbuild.mjs
+
+vite v7.3.8 building client environment for production...
+transforming...
+✓ 61 modules transformed.
+rendering chunks...
+[plugin vite:singlefile]
+
+[plugin vite:singlefile] Inlining: index-BfkIHpOV.js
+computing gzip size...
+dist/index.html  943.60 kB │ gzip: 306.26 kB
+✓ built in 2.29s
+postbuild: build revision bd77600c3165a (1.0.0, git 223c66948c3e) stamped index.html, sw.js, build.json
+postbuild: AURUM_Workspace.html written; dist verified (11 files)
+postbuild: PC page refreshed (bridge/app.html, bridge/pwa/build.json, bridge/pwa/sw.js)

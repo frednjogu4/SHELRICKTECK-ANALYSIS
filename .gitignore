@@ -48,3 +48,7 @@ bridge/order_management_journal.jsonl*
 *.sqlite-shm
 *.sqlite3-wal
 *.sqlite3-shm
+
+# Private workspace deliveries, including explicitly unverified historical archives.
+# Never publish them as part of the reviewed application release.
+/downloads/

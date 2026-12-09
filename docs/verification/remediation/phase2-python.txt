@@ -1,0 +1,77 @@
+......2026-12-07 13:26:00,586 INFO local app server: http://127.0.0.1:0/app (this PC)  |  http://169.254.0.21:0/app (phone, same wifi)
+2026-12-07 13:26:00,587 INFO app release: b78afa04e8040 (app.html /home/user/SHELRICKTECK-ANALYSIS/bridge/app.html)
+2026-12-07 13:26:00,588 INFO local HTTP response completed
+2026-12-07 13:26:00,588 INFO trading socket connected (8788, same port as the app)
+2026-12-07 13:26:00,589 INFO trading socket closed
+..2026-12-07 13:26:01,102 INFO DEMO fill: BUY US30Cash 0.01 lots @ 100.0 ticket=9001
+.2026-12-07 13:26:01,110 INFO DEMO fill: BUY US30Cash 0.01 lots @ 100.0 ticket=9001
+........2026-12-07 13:26:01,227 INFO DEMO fill: BUY US30Cash 0.01 lots @ 100.0 ticket=9001
+2026-12-07 13:26:01,231 INFO DEMO close: #9001 US30Cash 0.01 lots @ 100.0
+.........2026-12-07 13:26:01,258 INFO local app server: http://127.0.0.1:0/app (this PC)  |  http://169.254.0.21:0/app (phone, same wifi)
+2026-12-07 13:26:01,259 INFO app release: b78afa04e8040 (app.html /home/user/SHELRICKTECK-ANALYSIS/bridge/app.html)
+2026-12-07 13:26:01,259 INFO local HTTP response completed
+2026-12-07 13:26:01,260 INFO trading socket connected (8788, same port as the app)
+2026-12-07 13:26:01,260 WARNING unauthenticated sniper_scan rejected on 8788 (drive-by protection)
+2026-12-07 13:26:01,351 INFO trading socket closed
+.2026-12-07 13:26:01,764 INFO client connected (('127.0.0.1', 1234))
+2026-12-07 13:26:01,765 WARNING unauthenticated sniper_arm rejected (drive-by protection)
+2026-12-07 13:26:01,777 INFO client disconnected
+........2026-12-07 13:26:01,839 INFO DEMO fill: BUY US30Cash 1.00 lots @ 100.0 ticket=9001
+..................2026-12-07 13:26:01,868 INFO reusing the MT5 terminal already attached at bridge startup
+2026-12-07 13:26:01,868 INFO logged in: account ending 3456 (USD)
+.........2026-12-07 13:26:01,878 INFO reusing the MT5 terminal already attached at bridge startup
+.2026-12-07 13:26:01,880 INFO reusing the MT5 terminal already attached at bridge startup
+..2026-12-07 13:26:01,883 INFO reusing the MT5 terminal already attached at bridge startup
+2026-12-07 13:26:01,883 INFO reusing the MT5 terminal already attached at bridge startup
+....2026-12-07 13:26:01,891 INFO reusing the MT5 terminal already attached at bridge startup
+.2026-12-07 13:26:01,892 INFO reusing the MT5 terminal already attached at bridge startup
+2026-12-07 13:26:01,893 ERROR MT5 login server mismatch; refusing to authorize this connection
+2026-12-07 13:26:01,893 INFO reusing the MT5 terminal already attached at bridge startup
+.2026-12-07 13:26:01,894 INFO reusing the MT5 terminal already attached at bridge startup
+2026-12-07 13:26:01,894 INFO logged in: account ending 3456 (USD)
+2026-12-07 13:26:01,895 INFO reusing the MT5 terminal already attached at bridge startup
+2026-12-07 13:26:01,895 INFO reusing the MT5 terminal already attached at bridge startup
+.2026-12-07 13:26:01,896 WARNING AURUM_MT5_PATH is not set; using the MetaTrader5 default terminal. Verify the connected server is Exness before login.
+2026-12-07 13:26:01,896 WARNING initialize(default terminal) failed: (-10005, 'IPC timeout')
+2026-12-07 13:26:01,897 ERROR MetaTrader5.initialize() failed: (-10005, 'IPC timeout')
+2026-12-07 13:26:01,897 ERROR   -- is the MT5 terminal running? Open it, log in once, then run this again.
+...2026-12-07 13:26:01,902 ERROR Configured AURUM_MT5_PATH does not exist: /nonexistent/terminal64.exe
+2026-12-07 13:26:01,902 ERROR MetaTrader5.initialize() failed: Configured AURUM_MT5_PATH does not exist: /nonexistent/terminal64.exe
+2026-12-07 13:26:01,902 ERROR   -- is the MT5 terminal running? Open it, log in once, then run this again.
+.2026-12-07 13:26:01,904 INFO reusing the MT5 terminal already attached at bridge startup
+.2026-12-07 13:26:01,906 INFO reusing the MT5 terminal already attached at bridge startup
+2026-12-07 13:26:01,906 INFO logged in: account ending 3456 (USD)
+2026-12-07 13:26:01,906 INFO reusing the MT5 terminal already attached at bridge startup
+2026-12-07 13:26:01,906 INFO reusing the MT5 terminal already attached at bridge startup
+2026-12-07 13:26:01,906 INFO logged in: account ending 3456 (USD)
+.2026-12-07 13:26:01,908 INFO reusing the MT5 terminal already attached at bridge startup
+2026-12-07 13:26:01,908 INFO logged in: account ending 3456 (USD)
+..2026-12-07 13:26:01,912 INFO reusing the MT5 terminal already attached at bridge startup
+2026-12-07 13:26:01,912 INFO logged in: account ending 3456 (USD)
+2026-12-07 13:26:01,912 INFO reusing the MT5 terminal already attached at bridge startup
+2026-12-07 13:26:01,912 INFO logged in: account ending 3456 (USD)
+.....2026-12-07 13:26:01,925 INFO reusing the MT5 terminal already attached at bridge startup
+2026-12-07 13:26:01,925 INFO terminal reports read-only trade permissions; compatible with this verification build
+2026-12-07 13:26:01,925 INFO logged in: account ending 3456 (USD)
+2026-12-07 13:26:01,925 INFO reusing the MT5 terminal already attached at bridge startup
+2026-12-07 13:26:01,925 INFO logged in: account ending 3456 (USD)
+.......................................................................2026-12-07 13:26:03,568 INFO DEMO close: #101 XAUUSD 0.01 lots @ 100.0
+.......2026-12-07 13:26:03,577 INFO DEMO close: #7788 US30Cash 0.25 lots @ 100.2
+........2026-12-07 13:26:03,587 INFO DEMO fill: BUY EURUSD 0.01 lots @ 100.0 ticket=9001
+2026-12-07 13:26:03,589 INFO DEMO fill: SELL EURUSD 0.01 lots @ 100.0 ticket=9001
+2026-12-07 13:26:03,590 INFO DEMO fill: BUY XAUUSD 0.01 lots @ 100.0 ticket=9001
+2026-12-07 13:26:03,591 INFO DEMO fill: SELL XAUUSD 0.01 lots @ 100.0 ticket=9001
+2026-12-07 13:26:03,593 INFO DEMO fill: BUY US30Cash 0.10 lots @ 100.0 ticket=9001
+2026-12-07 13:26:03,594 INFO DEMO fill: SELL US30Cash 0.10 lots @ 100.0 ticket=9001
+2026-12-07 13:26:03,596 INFO DEMO fill: BUY BTCUSD 0.00 lots @ 100.0 ticket=9001
+2026-12-07 13:26:03,598 INFO DEMO fill: SELL BTCUSD 0.00 lots @ 100.0 ticket=9001
+2026-12-07 13:26:03,601 INFO DEMO fill: BUY AAPL 1.00 lots @ 100.0 ticket=9001
+2026-12-07 13:26:03,603 INFO DEMO fill: SELL AAPL 1.00 lots @ 100.0 ticket=9001
+2026-12-07 13:26:03,605 INFO DEMO fill: BUY OIL 0.05 lots @ 100.0 ticket=9001
+2026-12-07 13:26:03,606 INFO DEMO fill: SELL OIL 0.05 lots @ 100.0 ticket=9001
+..2026-12-07 13:26:03,609 INFO DEMO fill: BUY US30Cash 1.00 lots @ 100.0 ticket=9001
+......................................ss.....................
+----------------------------------------------------------------------
+Ran 234 tests in 3.453s
+
+OK (skipped=2)

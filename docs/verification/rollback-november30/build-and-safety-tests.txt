@@ -1,0 +1,126 @@
+TAP version 13
+# Subtest: rollback is pinned to the owner-selected November 30 commit and restores its application sources with declared safety adaptations only
+ok 1 - rollback is pinned to the owner-selected November 30 commit and restores its application sources with declared safety adaptations only
+  ---
+  duration_ms: 22.971085
+  type: 'test'
+  ...
+# Subtest: rollback retains backend, broker transport and release-denial protections byte for byte
+ok 2 - rollback retains backend, broker transport and release-denial protections byte for byte
+  ---
+  duration_ms: 2.925499
+  type: 'test'
+  ...
+# Subtest: historical dashboard keeps execution controls unavailable and exposes an honest rollback/read-only notice
+ok 3 - historical dashboard keeps execution controls unavailable and exposes an honest rollback/read-only notice
+  ---
+  duration_ms: 563.991172
+  type: 'test'
+  ...
+# Subtest: public release projection allowlists metadata, rejects malformed metadata and explicitly states timestamp semantics
+ok 4 - public release projection allowlists metadata, rejects malformed metadata and explicitly states timestamp semantics
+  ---
+  duration_ms: 1.169225
+  type: 'test'
+  ...
+# Subtest: missing/corrupt build files fail visibly without touching data stores
+ok 5 - missing/corrupt build files fail visibly without touching data stores
+  ---
+  duration_ms: 0.976716
+  type: 'test'
+  ...
+# Subtest: footer identifies the loaded page, never labels it with a newer served manifest
+ok 6 - footer identifies the loaded page, never labels it with a newer served manifest
+  ---
+  duration_ms: 57.496762
+  type: 'test'
+  ...
+# Subtest: Worker health exposes the deployed asset identity without contacting a provider and fails identity closed when absent
+ok 7 - Worker health exposes the deployed asset identity without contacting a provider and fails identity closed when absent
+  ---
+  duration_ms: 5.786237
+  type: 'test'
+  ...
+# Subtest: under-evaluation V2 manifest and UI carry independently verifiable identity fields
+ok 8 - under-evaluation V2 manifest and UI carry independently verifiable identity fields
+  ---
+  duration_ms: 0.409623
+  type: 'test'
+  ...
+# Subtest: canonical Express health returns the built dashboard identity separately from process-instance build
+ok 9 - canonical Express health returns the built dashboard identity separately from process-instance build
+  ---
+  duration_ms: 149.37477
+  type: 'test'
+  ...
+# Intentionally broken V2: npm run build exit=0; npm run build:all exit=1
+# === BUILD SUMMARY ===
+# MAIN: PASS
+# V2: FAIL
+# Intentionally broken MAIN: npm run build:all exit=1
+# === BUILD SUMMARY ===
+# MAIN: FAIL
+# V2: PASS
+# Subtest: main build succeeds with intentionally broken V2 configuration in an isolated source copy; build:all identifies V2 failure
+ok 10 - main build succeeds with intentionally broken V2 configuration in an isolated source copy; build:all identifies V2 failure
+  ---
+  duration_ms: 4906.23448
+  type: 'test'
+  ...
+# Subtest: build:all reports main failure but still attempts independent V2 build
+ok 11 - build:all reports main failure but still attempts independent V2 build
+  ---
+  duration_ms: 650.999818
+  type: 'test'
+  ...
+# Subtest: V2 build validates arbitrary source syntax, not just config or content hashes
+ok 12 - V2 build validates arbitrary source syntax, not just config or content hashes
+  ---
+  duration_ms: 182.893372
+  type: 'test'
+  ...
+# Subtest: offline reload cannot downgrade to another release cache
+ok 13 - offline reload cannot downgrade to another release cache
+  ---
+  duration_ms: 28.430506
+  type: 'test'
+  ...
+# Subtest: missing current offline shell fails rather than resurrecting an old dashboard
+ok 14 - missing current offline shell fails rather than resurrecting an old dashboard
+  ---
+  duration_ms: 2.393964
+  type: 'test'
+  ...
+# Subtest: online reload reads the network and safely persists a clone after body consumption
+ok 15 - online reload reads the network and safely persists a clone after body consumption
+  ---
+  duration_ms: 3.113399
+  type: 'test'
+  ...
+# Subtest: static assets never use another release cache
+ok 16 - static assets never use another release cache
+  ---
+  duration_ms: 1.280919
+  type: 'test'
+  ...
+# Subtest: API, release and financial control requests bypass caches and worker fetch
+ok 17 - API, release and financial control requests bypass caches and worker fetch
+  ---
+  duration_ms: 1.218679
+  type: 'test'
+  ...
+# Subtest: cache write failure cannot turn a valid online page into a failed navigation
+ok 18 - cache write failure cannot turn a valid online page into a failed navigation
+  ---
+  duration_ms: 1.57174
+  type: 'test'
+  ...
+1..18
+# tests 18
+# suites 0
+# pass 18
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 7401.546573

@@ -1,0 +1,125 @@
+TAP version 13
+# Subtest: main build succeeds with intentionally broken V2 configuration in an isolated source copy; build:all identifies V2 failure
+not ok 1 - main build succeeds with intentionally broken V2 configuration in an isolated source copy; build:all identifies V2 failure
+  ---
+  duration_ms: 207.197668
+  type: 'test'
+  location: '/home/user/SHELRICKTECK-ANALYSIS/tests/platform/remediation-build-isolation.test.mjs:15:1'
+  failureType: 'testCodeFailure'
+  error: |-
+
+    > shelricktech-workspace@1.0.0 build
+    > node scripts/build-sniper-v2.mjs && vite build && node scripts/postbuild.mjs
+
+    file:///tmp/aurum-build-isolation-UgFmoq/server/v2/config.js:1
+    export const config = ; // INTENTIONAL SYNTHETIC BUILD FAILURE
+                          ^
+
+    SyntaxError: Unexpected token ';'
+        at compileSourceTextModule (node:internal/modules/esm/utils:346:16)
+        at ModuleLoader.moduleStrategy (node:internal/modules/esm/translators:110:18)
+        at #translate (node:internal/modules/esm/loader:559:20)
+        at afterLoad (node:internal/modules/esm/loader:612:29)
+        at ModuleLoader.loadAndTranslate (node:internal/modules/esm/loader:617:12)
+        at #createModuleJob (node:internal/modules/esm/loader:640:36)
+        at #getJobFromResolveResult (node:internal/modules/esm/loader:353:34)
+        at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:321:41)
+
+    Node.js v22.22.3
+
+
+    1 !== 0
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1
+  operator: 'strictEqual'
+  stack: |-
+    compileSourceTextModule (node:internal/modules/esm/utils:346:16)
+    ModuleLoader.moduleStrategy (node:internal/modules/esm/translators:110:18)
+    #translate (node:internal/modules/esm/loader:559:20)
+    afterLoad (node:internal/modules/esm/loader:612:29)
+    ModuleLoader.loadAndTranslate (node:internal/modules/esm/loader:617:12)
+    #createModuleJob (node:internal/modules/esm/loader:640:36)
+    #getJobFromResolveResult (node:internal/modules/esm/loader:353:34)
+    ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:321:41)
+    TestContext.<anonymous> (file:///home/user/SHELRICKTECK-ANALYSIS/tests/platform/remediation-build-isolation.test.mjs:17:37)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+# Subtest: build:all reports main failure but still attempts independent V2 build
+not ok 2 - build:all reports main failure but still attempts independent V2 build
+  ---
+  duration_ms: 145.687408
+  type: 'test'
+  location: '/home/user/SHELRICKTECK-ANALYSIS/tests/platform/remediation-build-isolation.test.mjs:20:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The input did not match the regular expression /MAIN: FAIL/. Input:
+
+    'npm error Missing script: "build:all"\n' +
+      'npm error\n' +
+      'npm error Did you mean this?\n' +
+      'npm error   npm run build:v2 # run the "build:v2" package script\n' +
+      'npm error\n' +
+      'npm error To see a list of scripts, run:\n' +
+      'npm error   npm run\n' +
+      'npm error A complete log of this run can be found in: /home/user/.npm/_logs/2026-12-07T13_17_59_595Z-debug-0.log\n'
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual: |-
+    npm error Missing script: "build:all"
+    npm error
+    npm error Did you mean this?
+    npm error   npm run build:v2 # run the "build:v2" package script
+    npm error
+    npm error To see a list of scripts, run:
+    npm error   npm run
+    npm error A complete log of this run can be found in: /home/user/.npm/_logs/2026-12-07T13_17_59_595Z-debug-0.log
+
+  operator: 'match'
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/SHELRICKTECK-ANALYSIS/tests/platform/remediation-build-isolation.test.mjs:22:70)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: V2 build validates arbitrary source syntax, not just config or content hashes
+not ok 3 - V2 build validates arbitrary source syntax, not just config or content hashes
+  ---
+  duration_ms: 177.885864
+  type: 'test'
+  location: '/home/user/SHELRICKTECK-ANALYSIS/tests/platform/remediation-build-isolation.test.mjs:24:1'
+  failureType: 'testCodeFailure'
+  error: 'Expected "actual" to be strictly unequal to: 0'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 0
+  operator: 'notStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/SHELRICKTECK-ANALYSIS/tests/platform/remediation-build-isolation.test.mjs:26:105)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 0
+# fail 3
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 605.163295

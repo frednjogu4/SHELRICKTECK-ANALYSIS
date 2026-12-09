@@ -1,0 +1,98 @@
+
+> shelricktech-workspace@1.0.0 test:worker
+> node --test tests/worker-runtime/worker-runtime.test.mjs
+
+TAP version 13
+# Subtest: the app shell is served at / with the static security headers
+ok 1 - the app shell is served at / with the static security headers
+  ---
+  duration_ms: 2894.790678
+  type: 'test'
+  ...
+# Subtest: /index.html redirects to the canonical / instead of duplicating the page
+ok 2 - /index.html redirects to the canonical / instead of duplicating the page
+  ---
+  duration_ms: 9.207164
+  type: 'test'
+  ...
+# Subtest: static files are served with their own content types and the security headers
+ok 3 - static files are served with their own content types and the security headers
+  ---
+  duration_ms: 27.077757
+  type: 'test'
+  ...
+# Subtest: the _headers configuration file is not published
+ok 4 - the _headers configuration file is not published
+  ---
+  duration_ms: 81.60758
+  type: 'test'
+  ...
+# Subtest: /app (the PWA start URL) and other plain paths get the shell through the Worker fallback
+ok 5 - /app (the PWA start URL) and other plain paths get the shell through the Worker fallback
+  ---
+  duration_ms: 700.153359
+  type: 'test'
+  ...
+# Subtest: paths that match no file are real 404s, not the HTML shell with status 200
+ok 6 - paths that match no file are real 404s, not the HTML shell with status 200
+  ---
+  duration_ms: 188.819024
+  type: 'test'
+  ...
+# Subtest: non-GET requests to pages and files are 405
+ok 7 - non-GET requests to pages and files are 405
+  ---
+  duration_ms: 57.215637
+  type: 'test'
+  ...
+# Subtest: /api and everything under it is answered by the Worker as JSON, also for browser navigations
+ok 8 - /api and everything under it is answered by the Worker as JSON, also for browser navigations
+  ---
+  duration_ms: 109.409499
+  type: 'test'
+  ...
+# Subtest: HEAD, OPTIONS and wrong methods on API routes
+ok 9 - HEAD, OPTIONS and wrong methods on API routes
+  ---
+  duration_ms: 42.207788
+  type: 'test'
+  ...
+# Subtest: broker, account, order and risk namespaces stay disabled
+ok 10 - broker, account, order and risk namespaces stay disabled
+  ---
+  duration_ms: 76.238896
+  type: 'test'
+  ...
+# Subtest: cross-origin API requests and preflights are refused without any CORS grant
+ok 11 - cross-origin API requests and preflights are refused without any CORS grant
+  ---
+  duration_ms: 54.60199
+  type: 'test'
+  ...
+# Subtest: malformed, mistyped and oversized request bodies are rejected with precise status codes
+ok 12 - malformed, mistyped and oversized request bodies are rejected with precise status codes
+  ---
+  duration_ms: 67.641356
+  type: 'test'
+  ...
+# Subtest: a streamed upload without Content-Length is cut off at the limit
+ok 13 - a streamed upload without Content-Length is cut off at the limit
+  ---
+  duration_ms: 25.984366
+  type: 'test'
+  ...
+# Subtest: the Cloudflare rate-limit binding answers 429 with Retry-After once the budget is used
+ok 14 - the Cloudflare rate-limit binding answers 429 with Retry-After once the budget is used
+  ---
+  duration_ms: 131.57771
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4743.705305

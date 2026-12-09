@@ -14,6 +14,7 @@ export default defineConfig({
     proxy: { '/api': 'http://localhost:4100' }   // Express API (npm run api)
   },
   build: {
+    copyPublicDir: false, // postbuild copies main assets only; V2 is an independent artifact
     target: 'es2019',
     cssCodeSplit: false,
     assetsInlineLimit: 100000000,

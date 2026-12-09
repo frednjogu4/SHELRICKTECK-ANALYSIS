@@ -1,0 +1,60 @@
+TAP version 13
+# Subtest: production default rejects every HTTP mutation including case/trailing-slash aliases before broker I/O
+ok 1 - production default rejects every HTTP mutation including case/trailing-slash aliases before broker I/O
+  ---
+  duration_ms: 76.939517
+  type: 'test'
+  ...
+# {"ts":"2026-12-07T14:23:41.241Z","level":"info","scope":"deriv.ws","event":"client_open","clients":1}
+# Subtest: authenticated Deriv socket refuses raw/mixed/unknown mutation payloads and malformed objects
+ok 2 - authenticated Deriv socket refuses raw/mixed/unknown mutation payloads and malformed objects
+  ---
+  duration_ms: 36.004283
+  type: 'test'
+  ...
+# Subtest: emergency STOP survives a new service instance, corrupt state fails closed, explicit wrong-key recovery is rejected
+ok 3 - emergency STOP survives a new service instance, corrupt state fails closed, explicit wrong-key recovery is rejected
+  ---
+  duration_ms: 1.68955
+  type: 'test'
+  ...
+# {"ts":"2026-12-07T14:23:41.251Z","level":"info","scope":"deriv.ws","event":"client_close","forgotten":0}
+# Subtest: rollback is pinned to the owner-selected November 30 commit and restores its application sources with declared safety adaptations only
+ok 4 - rollback is pinned to the owner-selected November 30 commit and restores its application sources with declared safety adaptations only
+  ---
+  duration_ms: 27.525748
+  type: 'test'
+  ...
+# Subtest: rollback retains backend and broker protections byte for byte except explicitly declared follow-up safety hardening
+ok 5 - rollback retains backend and broker protections byte for byte except explicitly declared follow-up safety hardening
+  ---
+  duration_ms: 5.738634
+  type: 'test'
+  ...
+# Subtest: historical dashboard keeps execution controls unavailable and exposes an honest rollback/read-only notice
+ok 6 - historical dashboard keeps execution controls unavailable and exposes an honest rollback/read-only notice
+  ---
+  duration_ms: 722.6432
+  type: 'test'
+  ...
+# Subtest: management preview and submit share the immutable browser release gate before transport
+ok 7 - management preview and submit share the immutable browser release gate before transport
+  ---
+  duration_ms: 1.672641
+  type: 'test'
+  ...
+# Subtest: unsupported management stages fail before transport; history cannot fabricate evidence when disconnected
+ok 8 - unsupported management stages fail before transport; history cannot fabricate evidence when disconnected
+  ---
+  duration_ms: 0.28042
+  type: 'test'
+  ...
+1..8
+# tests 8
+# suites 0
+# pass 8
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1525.002784

@@ -1,0 +1,4 @@
+FREDRICK_AURUM_LOCAL_UPDATE.zip: refreshed 13 members: AUDIT_REPORT.md, PACKAGE_MANIFEST.txt, bridge/app.html, bridge/pwa/build.json, bridge/pwa/sw.js, dist/AURUM_Workspace.html, dist/build.json, dist/index.html, dist/sw.js, docs/MT5_MANUAL_EXECUTION_READINESS.md, docs/ROLLBACK_NOVEMBER_30.md, docs/verification/rollback-november30/source-manifest.json, src/main.js
+FREDRICK_AURUM_DEMO_UPDATE.zip: refreshed 13 members: AUDIT_REPORT.md, PACKAGE_MANIFEST.txt, bridge/app.html, bridge/pwa/build.json, bridge/pwa/sw.js, dist/AURUM_Workspace.html, dist/build.json, dist/index.html, dist/sw.js, docs/MT5_MANUAL_EXECUTION_READINESS.md, docs/ROLLBACK_NOVEMBER_30.md, docs/verification/rollback-november30/source-manifest.json, src/main.js
+FREDRICK_AURUM_LOCAL_UPDATE.zip: in sync
+FREDRICK_AURUM_DEMO_UPDATE.zip: in sync

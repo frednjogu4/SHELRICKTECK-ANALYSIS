@@ -1,0 +1,46 @@
+TAP version 13
+# Subtest: UPDATE_LOCAL_APP.bat and bridge/UPDATE_LOCAL_APP.ps1 use pure ASCII CRLF and share the exact PowerShell payload
+ok 1 - UPDATE_LOCAL_APP.bat and bridge/UPDATE_LOCAL_APP.ps1 use pure ASCII CRLF and share the exact PowerShell payload
+  ---
+  duration_ms: 13.724277
+  type: 'test'
+  ...
+# Subtest: PowerShell updater payload has balanced syntax, TLS 1.2, UseBasicParsing, backup, rollback, dry-run, and canonical GitHub URL
+ok 2 - PowerShell updater payload has balanced syntax, TLS 1.2, UseBasicParsing, backup, rollback, dry-run, and canonical GitHub URL
+  ---
+  duration_ms: 3.242617
+  type: 'test'
+  ...
+# Subtest: updater preserves local secrets/data, refuses unrelated processes, never stops MT5, and never exposes ports
+ok 3 - updater preserves local secrets/data, refuses unrelated processes, never stops MT5, and never exposes ports
+  ---
+  duration_ms: 0.47427
+  type: 'test'
+  ...
+# Subtest: updater file lists match scripts/refresh_local_update_packages.py across Python, PowerShell, and Node
+ok 4 - updater file lists match scripts/refresh_local_update_packages.py across Python, PowerShell, and Node
+  ---
+  duration_ms: 1.194396
+  type: 'test'
+  ...
+# Subtest: classifyPortListener stops only verified AURUM processes and rejects unrelated listeners on 8788/8787/4100
+ok 5 - classifyPortListener stops only verified AURUM processes and rejects unrelated listeners on 8788/8787/4100
+  ---
+  duration_ms: 0.698198
+  type: 'test'
+  ...
+# Subtest: separate-copy simulation: --dry-run, unrelated-port abort, full backup+update, and automatic rollback on failure
+ok 6 - separate-copy simulation: --dry-run, unrelated-port abort, full backup+update, and automatic rollback on failure
+  ---
+  duration_ms: 526.402269
+  type: 'test'
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 6
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 627.548812

@@ -90,12 +90,11 @@ export function notify(title, body, opts = {}) {
     title,
     body: body || '',
     signalType: opts.signalType || 'INFO',
-    newsEvent: opts.newsEvent || null,
     source: opts.source || '',
     entry: opts.entry ?? null, stopLoss: opts.stopLoss ?? null, takeProfit: opts.takeProfit ?? null,
     expiresAtMs: opts.expiresAtMs || null,
     symbol: opts.symbol || '',
-    direction: opts.direction || (kind === 'err' ? 'WARN' : 'INFO'),
+    direction: opts.direction || (kind === 'ok' ? 'BUY' : kind === 'err' ? 'WARN' : 'INFO'),
     strength: opts.strength ?? null,
     timeframe: opts.timeframe || '',
     broker: opts.broker || 'ALL',
@@ -136,15 +135,10 @@ export function pushNotificationItem(item = {}, opts = {}) {
     title: String(item.title || 'Market Signal'),
     body: String(item.body || ''),
     signalType: String(item.signalType || 'INFO'),
-    newsEvent: item.signalType === 'NEWS_ALERT' && item.newsEvent ? {
-      id:String(item.newsEvent.id||''),releaseAtMs:Number(item.newsEvent.releaseAtMs)||null,
-      impact:String(item.newsEvent.impact||''),revision:String(item.newsEvent.revision||''),
-      sourceFetchedAtMs:Number(item.newsEvent.sourceFetchedAtMs)||null
-    } : null,
     source: String(item.source || ''),
     symbol: String(item.symbol || ''),
     direction: String(item.direction || 'INFO').toUpperCase(),
-    strength: item.strength!=null&&item.strength!==''&&typeof item.strength!=='boolean'&&Number.isFinite(Number(item.strength)) ? Math.max(0,Math.min(100,Math.round(Number(item.strength)))) : null,
+    strength: Number.isFinite(Number(item.strength)) ? Math.round(Number(item.strength)) : null,
     timeframe: String(item.timeframe || ''),
     broker: String(item.broker || 'ALL').toUpperCase(),
     accountMode: String(item.accountMode || '').toUpperCase(),
@@ -162,9 +156,6 @@ export function pushNotificationItem(item = {}, opts = {}) {
           && previous.broker === record.broker && previous.status === 'ACTIVE'
           && previous.direction !== record.direction) previous.status = 'INVALIDATED';
     }
-  }
-  if(record.newsEvent?.id){
-    for(const previous of store)if(previous.signalType==='NEWS_ALERT'&&previous.newsEvent?.id===record.newsEvent.id&&previous.status==='ACTIVE')previous.status='SUPERSEDED';
   }
   store.unshift(record);
   if (store.length > MAX_STORED) store.length = MAX_STORED;

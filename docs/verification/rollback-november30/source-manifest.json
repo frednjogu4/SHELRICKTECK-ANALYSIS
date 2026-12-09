@@ -1,0 +1,751 @@
+{
+  "targetCommit": "26f40a6b29dd5c7dd2c8f3f49a9120b9b352e57e",
+  "targetCommitTime": "2026-11-30T21:36:05+00:00",
+  "mode": "HISTORICAL_APP_WITH_RETAINED_SAFETY_BACKEND",
+  "restored": [
+    {
+      "path": "src/annotatedchart.js",
+      "sourceSha256": "69ed19f0e97d975ba1643665647f682aebe1875f97f498a900f2ff9a8a05b4da",
+      "adaptations": []
+    },
+    {
+      "path": "src/bestpick.js",
+      "sourceSha256": "b378d7fbb6d6ff0be68b165bca70e9b301daf3deb31077512169c114a48f246d",
+      "adaptations": []
+    },
+    {
+      "path": "src/closedcandles.js",
+      "sourceSha256": "877b3a162b23a4ec330cae800a839fae9f83619103f1a099e1dd2e30107238aa",
+      "adaptations": []
+    },
+    {
+      "path": "src/cloud.js",
+      "sourceSha256": "1889093e2a105927a83657dabb7a3c0b0411f4f3f0bfde61bcbd0c5a48770310",
+      "adaptations": []
+    },
+    {
+      "path": "src/commandcentre.js",
+      "sourceSha256": "9f4b3494c1cf064c586a83c781d64c5bd8849b60600bd44bc76b0844a01cd5cb",
+      "adaptations": []
+    },
+    {
+      "path": "src/derivhistory.js",
+      "sourceSha256": "58a421c5421d57cf4aa38ae8fd32665db359598299bf8d8c68337ff933063fe5",
+      "adaptations": []
+    },
+    {
+      "path": "src/executionjournal.js",
+      "sourceSha256": "676e0a5eb897151b65d588f68ab9a62f36821cedbc937b07a137160f52b4b4b2",
+      "adaptations": []
+    },
+    {
+      "path": "src/exposurereconcile.js",
+      "sourceSha256": "30fd9d90ae2cb2e92b83df2a659490082549595f5b7bb4990585a6c9174f762f",
+      "adaptations": []
+    },
+    {
+      "path": "src/goldchart.js",
+      "sourceSha256": "e7596a7cd1646c7c1384d3c4999f6dd55a83adfe2cadb954abedfd1405449a53",
+      "adaptations": []
+    },
+    {
+      "path": "src/hostedscan.js",
+      "sourceSha256": "8997901cc9489af3fd6eee9e239715d2a73b0df7d4eba4fb160ad30b569efcbb",
+      "adaptations": []
+    },
+    {
+      "path": "src/main.js",
+      "sourceSha256": "71d0955ab29d035b242c340d6e50002933335f91369fb0b51ef9f4bf5e2e2871",
+      "adaptations": [
+        {
+          "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
+          "after": "import { RELEASE_POLICY, installReadOnlyControls, assertExecutionAvailable } from './releasepolicy.js';\ninstallReadOnlyControls(document);\nimport { localFetch, setLocalSessionReady } from './localfetch.js';"
+        },
+        {
+          "before": "async function patConfirm(ticket){",
+          "after": "async function patConfirm(ticket){\n  assertExecutionAvailable(); // Retained READ-ONLY boundary: no broker action during historical-code rollback."
+        },
+        {
+          "before": "async function patClose(contractId,stake){",
+          "after": "async function patClose(contractId,stake){\n  assertExecutionAvailable(); // Retained READ-ONLY boundary: no broker action during historical-code rollback."
+        },
+        {
+          "before": "async function placeMt5ManualOrder({I,amt,sl,tp}){",
+          "after": "async function placeMt5ManualOrder({I,amt,sl,tp}){\n  assertExecutionAvailable(); // Retained READ-ONLY boundary: no broker action during historical-code rollback."
+        },
+        {
+          "before": "async function executeDerivDirect({mode,I,amt,sl,tp,tp2,px,dur}){",
+          "after": "async function executeDerivDirect({mode,I,amt,sl,tp,tp2,px,dur}){\n  assertExecutionAvailable(); // Retained READ-ONLY boundary: no broker action during historical-code rollback."
+        },
+        {
+          "before": "async function placeOrder(){",
+          "after": "async function placeOrder(){\n  assertExecutionAvailable(); // Retained READ-ONLY boundary: no broker action during historical-code rollback."
+        },
+        {
+          "before": "async function closeWithBroker(p,exitPx,reason){",
+          "after": "async function closeWithBroker(p,exitPx,reason){\n  assertExecutionAvailable(); // Retained READ-ONLY boundary: no broker action during historical-code rollback."
+        },
+        {
+          "before": "async function closeMt5BrokerPosition(p,skipConfirm=false){",
+          "after": "async function closeMt5BrokerPosition(p,skipConfirm=false){\n  assertExecutionAvailable(); // Retained READ-ONLY boundary: no broker action during historical-code rollback."
+        },
+        {
+          "before": "async function closeAllMt5BrokerPositions(){",
+          "after": "async function closeAllMt5BrokerPositions(){\n  assertExecutionAvailable(); // Retained READ-ONLY boundary: no broker action during historical-code rollback."
+        },
+        {
+          "before": "function executeNewsSignal(it){",
+          "after": "function executeNewsSignal(it){\n  assertExecutionAvailable(); // Retained READ-ONLY boundary: no broker action during historical-code rollback."
+        },
+        {
+          "before": "async function executeSupervisedSniperEntry(candidate) {",
+          "after": "async function executeSupervisedSniperEntry(candidate) {\n  assertExecutionAvailable(); // Retained READ-ONLY boundary: no broker action during historical-code rollback."
+        },
+        {
+          "before": "function connectDerivButtonLabel(){return cloudflareReadonlyUi?'Connect Deriv (read-only)':'Connect Deriv & trade';}",
+          "after": "function connectDerivButtonLabel(){return 'Connect Deriv (read-only)';}"
+        },
+        {
+          "before": "net estimated reward:risk at least 1.5,",
+          "after": "net estimated reward:risk at least 2.0,"
+        },
+        {
+          "before": "Real prices, charts and analysis \u2014 trading locked until you connect a broker.",
+          "after": "Real prices, charts and analysis \u2014 execution is unavailable in this read-only release."
+        },
+        {
+          "before": "/* ---------- restore session ---------- */\napplyTheme();\n(function(){",
+          "after": "/* ---------- restore session ---------- */\napplyTheme();\nqueueMicrotask(()=>{"
+        },
+        {
+          "before": "  showApp(restoredName,'live');\n})();",
+          "after": "  showApp(restoredName,'live');\n});"
+        },
+        {
+          "before": "else notify('Deriv connected','Live account linked \u2014 trading enabled.','ok');",
+          "after": "else notify('Deriv connected','Account authenticated for read-only information \u2014 execution unavailable in this release.','ok');"
+        },
+        {
+          "before": "",
+          "after": "import { formatMt5ConnectionError } from './mt5connectionerror.js';\n"
+        },
+        {
+          "before": "$('#exnessForm').onsubmit",
+          "after": "function paintMt5ConnectionFailure(error){\n  const display=formatMt5ConnectionError(error,{hostname:location.hostname,protocol:location.protocol});\n  const err=$('#authErr');if(err){err.textContent=display.text;err.style.whiteSpace='pre-line';err.style.display='block';}\n  const result=$('#mt5AuthResult');if(result)result.textContent=display.text;\n  const local=['localhost','127.0.0.1','[::1]'].includes(location.hostname);\n  document.getElementById('openLocalMode')?.classList.toggle('hidden',local);\n  return display;\n}\nconst mt5AuthBuild=$('#mt5AuthBuild');\nif(mt5AuthBuild)mt5AuthBuild.textContent=document.querySelector('meta[name=\"aurum-build\"]')?.content||'development / unstamped page';\n$('#mt5AuthHealth')?.addEventListener('click',async()=>{\n  const button=$('#mt5AuthHealth'),result=$('#mt5AuthHealthResult');\n  if(await isCloudflareHostedApp()){result.textContent='MT5 is local only. Open the installed PC app; no local probe sent from this hosted page.';return;}\n  button.disabled=true;result.textContent='Checking local trading transport only. No credentials or login sent\u2026';\n  try{\n    const health=await bridge.healthBridge(bridge.localBridgeWs());\n    result.textContent=(health.ok?health.transport==='http'?'HTTP bridge responds; WebSocket is unverified. Protected DEMO Sniper needs WebSocket.':'Trading socket health pong received. This is NOT MT5 account authentication or execution authorization.':formatMt5ConnectionError({message:health.message,code:health.state==='protocol'?'BRIDGE_PROTOCOL_ERROR':'BRIDGE_UNREACHABLE'},{hostname:location.hostname,protocol:location.protocol}).text);\n  }catch(error){result.textContent=formatMt5ConnectionError(error,{hostname:location.hostname,protocol:location.protocol}).text;}\n  finally{button.disabled=false;}\n});\n$('#exnessForm').onsubmit"
+        },
+        {
+          "before": "    const onPc=/localhost|127\\.0\\.0\\.1/.test(location.hostname);\n    { const ol=document.getElementById('openLocalMode'); if(ol)ol.classList.toggle('hidden',onPc); } /* already local -> the link is pointless */\n    const httpsLead=(location.protocol==='https:'&&!onPc)?'<b>This HTTPS app is blocked by the browser from opening the PC\\'s local bridge socket \u2014 the bridge itself is fine.</b> Guaranteed path: on the PC open <span class=\\'mono\\'>http://127.0.0.1:8788/app</span> \u2014 or double-click the <b>\u201cFredrick TRADING (local app)\u201d</b> desktop icon that SETUP_AND_RUN.bat creates \u2014 and connect there. ':'';\n    err.innerHTML=httpsLead+(/unreachable|timeout|refused|closed|blocked/i.test(m)\n      ? '<b>Bridge not reachable.</b> 1) On the trading PC run <b>SETUP_AND_RUN.bat</b> and keep Exness MT5 open \u2014 the bridge window prints its address; the local token is in bridge_token.txt. 2) '+(onPc?'Open this app on the PC (<span class=\\'mono\\'>http://127.0.0.1:8788/app</span>).':'You are on another device (phone/tablet): set <b>Bridge URL</b> to the address the bridge window prints (e.g. <span class=\\'mono\\'>ws://192.168.1.10:8787</span>) and copy the <b>bridge token</b> locally from <span class=\\'mono\\'>bridge_token.txt</span> \u2014 <span class=\\'mono\\'>127.0.0.1</span> from a phone is the phone itself, not your PC. Easiest: open <span class=\\'mono\\'>http://PC-IP:8788/app</span> exactly as printed by the bridge window (same wifi).')+' 3) If a padlock warning appears on the https app: padlock \u2192 Site settings \u2192 Insecure content \u2192 Allow, reload (the http://PC-IP:8788/app route has no such warning).'\n      : '<b>'+escHtml(m)+'</b>')+' <div class=\"tiny faint\" style=\"margin-top:6px\">The account number and MT5 server must MATCH: use the exact Exness server shown in the Exness Personal Area. A trading password is required for manual orders on either account mode; an investor/read-only password can connect for viewing only. Keep passwords local.</div>';\n",
+          "after": "    paintMt5ConnectionFailure(ex);\n"
+        },
+        {
+          "before": "pushWA('\ud83d\udfe1 Gold/USD scheduled-news alert\\n'+message+'\\nAURUM analysis only \u2014 no order sent.');",
+          "after": "pushWA('\ud83d\udfe1 Gold/USD scheduled-news alert\\n'+message+'\\nShelricktech analysis only \u2014 no order sent.');"
+        },
+        {
+          "before": "function openSignalSymbol(sym){\n  if(INSTRUMENT_MAP[sym]){\n    setChartSymbol(sym); goto('trade');\n    if(INSTRUMENT_MAP[sym].c==='indices'){\n      toast('Index CFD \u00b7 Exness manual orders',state.broker?.type==='mt5'?'The verified Exness '+String(state.broker.account?.environment||'unknown').toUpperCase()+' account can use manual orders only, after a fresh bridge preview and explicit confirmation.':'Connect the local Exness MT5 bridge; REAL and DEMO orders require broker-verified account mode, strict risk checks and per-order confirmation. Automation stays disabled.',{kind:'warn'});\n    }\n    return;\n  }\n  const tv=INDEX_TV[sym];\n  if(tv)window.open('https://www.tradingview.com/chart/?symbol='+encodeURIComponent(tv),'_blank','noopener');\n  toast('Index \u2014 no Deriv order route','This index is not orderable through Deriv. Exness manual orders are possible only for instruments the local MT5 bridge resolves as tradable on a verified REAL or DEMO account. Every order requires a fresh preview and explicit confirmation; automation and app-side closes remain disabled.',{kind:'warn'});\n}\n",
+          "after": "function openSignalSymbol(sym){\n  const scope='This index is not orderable through Deriv. '+RELEASE_POLICY.reason+' REAL remains read-only. Exness DEMO orders require a broker-resolved tradable instrument, fresh preview and explicit confirmation; these prerequisites alone do not authorize this execution-disabled release.';\n  if(INSTRUMENT_MAP[sym]){\n    setChartSymbol(sym); goto('trade');\n    if(INSTRUMENT_MAP[sym].c==='indices')toast('Index CFD \u00b7 analysis only',scope,{kind:'warn'});\n    return;\n  }\n  const tv=INDEX_TV[sym];\n  if(tv)window.open('https://www.tradingview.com/chart/?symbol='+encodeURIComponent(tv),'_blank','noopener');\n  toast('Index \u2014 no Deriv order route',scope,{kind:'warn'});\n}\n"
+        },
+        {
+          "before": "function connUI(){",
+          "after": "function mt5ConnectionScopeNotice(environment){\n  const mode=environment==='demo'?'DEMO':environment==='real'?'REAL':'UNVERIFIED';\n  return 'MT5 account mode: '+mode+'. '+RELEASE_POLICY.reason+' REAL remains read-only. DEMO entries require a fresh preview, independent release authorization and strict broker risk checks. This release has no such authorization; both DEMO and REAL execution remain disabled. Connection and permission flags do not authorize trading.';\n}\nfunction connUI(){"
+        },
+        {
+          "before": "verifiedEnv?`Local MT5 verified the ${env.toUpperCase()} account. Orders are manual only and require a fresh preview, strict bridge risk checks and explicit per-order confirmation. App automation and closes remain disabled.`:'MT5 did not verify REAL or DEMO mode; app order entry remains blocked.'",
+          "after": "mt5ConnectionScopeNotice(env)"
+        },
+        {
+          "before": "verifiedEnv?'Verified MT5 account; manual orders only with per-order confirmation and local risk checks. App automation and closes remain disabled.':'MT5 did not verify REAL or DEMO mode; app order entry remains blocked.'",
+          "after": "mt5ConnectionScopeNotice(env)"
+        }
+      ]
+    },
+    {
+      "path": "src/marketdata.js",
+      "sourceSha256": "e98a8159e5cd47d37d8611bbacc6df032e004c9da8460d4069292ee8929498db",
+      "adaptations": []
+    },
+    {
+      "path": "src/marketstate.js",
+      "sourceSha256": "068be1ae277ddb2026f104a14551c36cfef95097bf312eb4fbfb171015e01403",
+      "adaptations": []
+    },
+    {
+      "path": "src/measured.js",
+      "sourceSha256": "356e8a89925711a58f878de94c84ba7ecc4cf64899c3777ea54969da592b317a",
+      "adaptations": []
+    },
+    {
+      "path": "src/mt5Risk.js",
+      "sourceSha256": "3a771907c049c03380b950edb8620f853344d27b0bc21f935f0eb9e1ae237ff2",
+      "adaptations": []
+    },
+    {
+      "path": "src/mt5identity.js",
+      "sourceSha256": "bbf3c253a907d296a53d941903d8fe701a22b1085bf5309abf63f826128610bc",
+      "adaptations": []
+    },
+    {
+      "path": "src/mt5sizing.js",
+      "sourceSha256": "be2e8bfca08a97273494125ce9ed157e92e9b667000b30ad35fbdbd57be34ebc",
+      "adaptations": []
+    },
+    {
+      "path": "src/newsimpact.js",
+      "sourceSha256": "b436cfb397356d46d7242bdb14da4571f75b5a8c84ce4d7656bacd46462feb44",
+      "adaptations": []
+    },
+    {
+      "path": "src/notificationsignals.js",
+      "sourceSha256": "e4a1dd3e1e6b4903642720ea6cad7776d003108cac5046734560913d343c1d48",
+      "adaptations": []
+    },
+    {
+      "path": "src/notify.js",
+      "sourceSha256": "03d9fc4fdbab381e8606a448d80fe9109cf30690932191f722bdf7ea21cf5501",
+      "adaptations": []
+    },
+    {
+      "path": "src/patterns.js",
+      "sourceSha256": "b093cf464f15d469b90253cb734857e385ea55f9b2696d9c826651ead1343f9a",
+      "adaptations": []
+    },
+    {
+      "path": "src/provenance.js",
+      "sourceSha256": "990203d48f69b28c80fba54794689d85868d5a3f8e6a6c178414f5e653aae847",
+      "adaptations": []
+    },
+    {
+      "path": "src/schedulednews.js",
+      "sourceSha256": "29856fa6aa4807592d407a4a8a4544b691d744d6819c30aaa39402a936cd2cfc",
+      "adaptations": []
+    },
+    {
+      "path": "src/shortoutlook.js",
+      "sourceSha256": "e1204f154af22c1ffa6ae261b4bd4560dd07cec912a8b000b4696505d4a79838",
+      "adaptations": []
+    },
+    {
+      "path": "src/signalrun.js",
+      "sourceSha256": "f357cba0f0c56aa08f30c79030371081db74479cf88d50577473501b95887844",
+      "adaptations": []
+    },
+    {
+      "path": "src/sizer.js",
+      "sourceSha256": "ac4fa9a26f719228f6b7194328c333593b043719d068db025ee01f25984f46b7",
+      "adaptations": []
+    },
+    {
+      "path": "src/smcplaybook.js",
+      "sourceSha256": "121b68dab1281bb9e8246fe9a4bd52dc60ec25875442b84cfa5800a0c2efcdc3",
+      "adaptations": []
+    },
+    {
+      "path": "src/sniperengine.js",
+      "sourceSha256": "9933f0ad20c18f128e049382f9b9697139f2dd1fd268843bf000e445ca3e85e1",
+      "adaptations": []
+    },
+    {
+      "path": "src/supervisor.js",
+      "sourceSha256": "b562fff959f542d7f5e5e34f2b54e816be0a8e88138c8b001105f778e51ca62d",
+      "adaptations": []
+    },
+    {
+      "path": "src/tradingview.js",
+      "sourceSha256": "3bdd249fedbde29a04fafba913230148a837a5655e705d87cdfea5e98d9d23fc",
+      "adaptations": []
+    },
+    {
+      "path": "src/vault.js",
+      "sourceSha256": "1c87a7e1e4ab81d461fad1a4a42d9ccf4563356aec09bd01ac6466eb9389c2db",
+      "adaptations": []
+    },
+    {
+      "path": "index.html",
+      "sourceSha256": "c69ac1f39a4f4a764f9cc265ef2fe8b1aaf4e1a0c40695c2e23927b66c777071",
+      "adaptations": [
+        {
+          "before": "    <main class=\"content\" id=\"content\">",
+          "after": "    <main class=\"content\" id=\"content\">\n      <aside id=\"rollbackNotice\" role=\"note\" style=\"padding:10px 14px;margin-bottom:12px;border:1px solid #b79758;border-radius:8px;color:var(--text-2)\">30 November 2026 application baseline \u00b7 READ-ONLY safety protections retained. Broker execution remains unavailable.</aside>"
+        },
+        {
+          "before": "    </main>",
+          "after": "      <footer id=\"releaseIdentity\" role=\"contentinfo\" aria-label=\"Running application release\" style=\"padding:16px;color:var(--text-2);font-size:12px;overflow-wrap:anywhere\">READ-ONLY \u00b7 release metadata unavailable until /build.json is verified.</footer>\n    </main>"
+        }
+      ]
+    }
+  ],
+  "retainedSafety": [
+    {
+      "path": "bridge/AUTO_START.bat",
+      "sha256": "36fa77a7aae1798d2ed7c8f78201490b9890bace9b36602f1f3dbaf54b69e1df"
+    },
+    {
+      "path": "bridge/README.md",
+      "sha256": "91b1d5672100014f66e7a33e8166dd4d8308bebb6f0db885dfd118cda1f6274f"
+    },
+    {
+      "path": "bridge/REMOVE_AUTO_START.bat",
+      "sha256": "cb6b13333220d07c95a6bae73a05240b0ee2e25d19200ada1e9d069137fc9b51"
+    },
+    {
+      "path": "bridge/SETUP_AND_RUN.bat",
+      "sha256": "31a3fa651b86956d81a3c14ad9131901e6e1549637fa8f4737b47c8510ffee57"
+    },
+    {
+      "path": "bridge/START_MT5_AUTH_TEST.bat",
+      "sha256": "e77e62b6f68fe2be1ef635f60f87a68dc8ca75a55b56d0f04a31d449ab7a8e3f"
+    },
+    {
+      "path": "bridge/START_MT5_IF_CLOSED.ps1",
+      "sha256": "82a35688a7479c5c104783d64d00b74ef1b959fe362c177fdb3f83372b9cc662"
+    },
+    {
+      "path": "bridge/START_PROTECTED_LOCAL.bat",
+      "sha256": "2835db763fc2eca21f90d90c13bca6ab400efb4b00425f0007d60bc95e5e5929"
+    },
+    {
+      "path": "bridge/demosniper.py",
+      "sha256": "6a5f789fc1ccf5d0f854fb3474c4045782e07b37cfa4fba49dc5e47e1b8bcec4"
+    },
+    {
+      "path": "bridge/diagnosticstate.py",
+      "sha256": "bfe60c3a3f9af6315e1ca6745d5f868fb03fab621ffb1f333760e17764967ef7"
+    },
+    {
+      "path": "bridge/entry_policy.json",
+      "sha256": "4b3e9529a06e8be743b1afe3edfd51f6668e56c549fa94485f02e29d26ea5d25"
+    },
+    {
+      "path": "bridge/execution_quality.py",
+      "sha256": "ce5f57c5669248f77dc8b9e403ca96bff3df0d76529f5b789b4d40aa9ed24853"
+    },
+    {
+      "path": "bridge/localapiauth.py",
+      "sha256": "30f1ba26309ddb554db0cd95eafad9b45d25b05e60234a9b0b8bf4fc855b185b"
+    },
+    {
+      "path": "bridge/marketmeta.py",
+      "sha256": "4ddc1f119839d895f34a4583955543b5d165a15d35a9269a9d2795bb57c6a9ef"
+    },
+    {
+      "path": "bridge/mt5_bridge.py",
+      "sha256": "24491038f57be442890c5cebbd60effa1c07dcd78b579be2967111e1edf6f03f"
+    },
+    {
+      "path": "bridge/news_policy.json",
+      "sha256": "b7e1153e5f5b450747a8ddd7d8ebf6115684d742a36a2a26e0f6a1f752d662e0"
+    },
+    {
+      "path": "bridge/ordermanagement.py",
+      "sha256": "a24f2610850ec4b5d9f4b8622feaebfd929692a7ef645340571e55bc34735f5f"
+    },
+    {
+      "path": "bridge/permissionstatus.py",
+      "sha256": "2e328973dc71cbde3fbdaa7373b096f5205d54dd5178e6870c55d79bb4cfdaa9"
+    },
+    {
+      "path": "bridge/release_policy.json",
+      "sha256": "5f82482654de7389f7bee002c383f486a3018466a1f8c12a280d99fe5cc8a089"
+    },
+    {
+      "path": "bridge/requirements.txt",
+      "sha256": "6c4d5e29ebc87baf71d237012825f6b40de3f47ab5059a11e29c95b0ee5a668b"
+    },
+    {
+      "path": "bridge/risklimits.py",
+      "sha256": "a4b6465b3a7f507cf55f657b10a3024e5539f80f0b434e218a90813063076ccd"
+    },
+    {
+      "path": "bridge/signalstream.py",
+      "sha256": "c96b06cb6aa3fedc4a98360d9774fe27c811e588ce5450be0eebc8ad65cba9d5"
+    },
+    {
+      "path": "bridge/stopstate.py",
+      "sha256": "5d09bb1de60f0126370b706f2ce899fdf412a8c4273f065d07010f6405da7fb9"
+    },
+    {
+      "path": "bridge/supervisorgate.py",
+      "sha256": "f2a7ed2ec646f760dee54940bc0a24132e4798929ca935694a907ddd9732be6b"
+    },
+    {
+      "path": "bridge/trusted_news.py",
+      "sha256": "8483d62345aeb1f466a20aee2efd676e27c299ed73687fd293d01c6b02c62413"
+    },
+    {
+      "path": "bridge/verify_mt5_auth.py",
+      "sha256": "64c087b3ace7f1aef66a266dbcdd815a8fafc7bc2c27adece104b384388b4d72"
+    },
+    {
+      "path": "cloudflare/news.js",
+      "sha256": "4b812d847c05c40f472f39c61cde02b8d4dab1987b960149657607de2a409477"
+    },
+    {
+      "path": "cloudflare/platform.js",
+      "sha256": "d5c56e529d24e7006082c67da37007256348ac94e53c6ec04a83c115f8571b34"
+    },
+    {
+      "path": "cloudflare/worker.js",
+      "sha256": "fbeacd1a1dfa45525e89109c78313ebe8bf21a2c9e1f02a53970b2fae481386b"
+    },
+    {
+      "path": "server/app.js",
+      "sha256": "0322dee54b1a457cdd0799a41a36fcdb6e5152cdb3dcad48c42b07afb5b40245"
+    },
+    {
+      "path": "server/derivproxy.js",
+      "sha256": "9c0e3566783e6494774d3529e9570e0f210828ae7e8b6789f541ab9fbab8ae81"
+    },
+    {
+      "path": "server/lib/aibudget.js",
+      "sha256": "2682ffc69a8889a777f5d6a21504b8bbf836b25753ad4070624d829034c6a410"
+    },
+    {
+      "path": "server/lib/analyzer.js",
+      "sha256": "9fadc0f1f87c22cb6ad3639b813ab727854844125b2b052122fc8d3b70d85f08"
+    },
+    {
+      "path": "server/lib/asterevidence.js",
+      "sha256": "f5ab09c2223b1aa6b5a96a78e1d8f55fa150fba063ee95bc96fc96db898c7343"
+    },
+    {
+      "path": "server/lib/astergate.js",
+      "sha256": "59dd6ca86d3e3bc7fbfff956d31daf96fb2585763148719f350c66d9e84f6274"
+    },
+    {
+      "path": "server/lib/backtest.js",
+      "sha256": "dad75ebdff266e678abc69f4c40f09cec9d59fdc4e9fde90c791444dfb1ee0b6"
+    },
+    {
+      "path": "server/lib/buildidentity.js",
+      "sha256": "c50bf5ac94991e2ad9af8e79f5176b92ee39e4432ab8d38b540f4e8b6776a03a"
+    },
+    {
+      "path": "server/lib/buildidentitymodel.js",
+      "sha256": "f05c94cec067919645baeeecdd6ef67f2a972991f2107aad60f69041b4aa8224"
+    },
+    {
+      "path": "server/lib/candlevalidation.js",
+      "sha256": "ac1e25c09772ec72f5b0a89261f11d5b9947a3d39ff1c70a23f5dafb093f6d47"
+    },
+    {
+      "path": "server/lib/closedcandles.js",
+      "sha256": "efb8d8da2bb0994be3bffdfa101bffce3bb36550ebdc8943308ba428d0d8bece"
+    },
+    {
+      "path": "server/lib/decision.js",
+      "sha256": "4756878f08927444c80fd1e524e251ac7dc6f5dd8eeb285bbfa918d5b9b02b63"
+    },
+    {
+      "path": "server/lib/derivconn.js",
+      "sha256": "bc24b933d08bdc9f71d051ffa757f38732c257eee6cbe5665771081e9e852308"
+    },
+    {
+      "path": "server/lib/derivfeed.js",
+      "sha256": "a5cf6e5079cedfd700cdae9dce5939aa9b5643873e3e77918725f153a35422e7"
+    },
+    {
+      "path": "server/lib/derivpat.js",
+      "sha256": "c0c0c9148f1849526c0faaf3e2d0e386ee0227ff59100a60c516f8b388580bc2"
+    },
+    {
+      "path": "server/lib/entrypolicy.js",
+      "sha256": "6dbf9f92787bbd9d2632f09e6584bf7d3777d06c2a30e81e5043721bb061ed2c"
+    },
+    {
+      "path": "server/lib/forexanalyst.js",
+      "sha256": "bf581516a8dc2fa44e966855d1ec0e7df2bf4db34626b0d69f14e63e22d0a844"
+    },
+    {
+      "path": "server/lib/indicators.ext.js",
+      "sha256": "a5044761564fca9203d7b0526de9db12cdc50309c7f6c2f36a0df695dc768751"
+    },
+    {
+      "path": "server/lib/indicators.js",
+      "sha256": "3983641adddb8b58e50745cb2ad0741192a9fc2e5f7efed7bd3e4e600676c755"
+    },
+    {
+      "path": "server/lib/indices.js",
+      "sha256": "a57a2cb5d7dbac040a7a15d8465502c644a9f7316ab67c7aba5330d667d5da8d"
+    },
+    {
+      "path": "server/lib/killswitch.js",
+      "sha256": "3654cfe98f4cfa59ec39be5b375ed5a5d87a335752a912945c087733783c97c1"
+    },
+    {
+      "path": "server/lib/limits.js",
+      "sha256": "00a4d9bed3860ee02f430b534f58cd20d578937c4623876916dbe4bb7334d34b"
+    },
+    {
+      "path": "server/lib/localdecision.js",
+      "sha256": "7ab0031f3437b271dc78cd9e30a42aa1fb6a26099b4916100ae8073e45f0fee6"
+    },
+    {
+      "path": "server/lib/localsecurity.js",
+      "sha256": "ceb449aa2ef6b3c2e71639c46e3fac7a5878a31c41088be34945763c8b7a96bb"
+    },
+    {
+      "path": "server/lib/log.js",
+      "sha256": "0b39f258199d53e755a673b655696168a56bbf084779b8a6783e388edf18b992"
+    },
+    {
+      "path": "server/lib/markethours.js",
+      "sha256": "2ad4c2678dc29c5c0ae61e5509823f355a218778f4700e3502b68fc021144bce"
+    },
+    {
+      "path": "server/lib/news.js",
+      "sha256": "50bf3986eefd7f8503808abceef0545645df9e03bbf1baebca75cbedfc67909d"
+    },
+    {
+      "path": "server/lib/news_policy.json",
+      "sha256": "b7e1153e5f5b450747a8ddd7d8ebf6115684d742a36a2a26e0f6a1f752d662e0"
+    },
+    {
+      "path": "server/lib/paperreplay.js",
+      "sha256": "e19e2d981b32e98307468bac87ad1815c1d1416a22b789718e37f6f30c35e1f0"
+    },
+    {
+      "path": "server/lib/paperreplaystore.js",
+      "sha256": "83e3a2ae0a0e920995130e58973b85f4869d8da9fecf61a4da93bcde3692b958"
+    },
+    {
+      "path": "server/lib/patterns.js",
+      "sha256": "2803ed3e666327ff4e7e4378a2d06e49557a4a8423acb3c7da1bf4ea070c15e3"
+    },
+    {
+      "path": "server/lib/pipeline/charts.js",
+      "sha256": "873d2eca4a612cee1a58c60a75f3e934f15226756b257254cc76d8a875b9342d"
+    },
+    {
+      "path": "server/lib/pipeline/index.js",
+      "sha256": "c2eb0535b841bf47070decdc051a26ba5b8b881cbb0827d6c1be212764827e8c"
+    },
+    {
+      "path": "server/lib/pipeline/news.js",
+      "sha256": "2da5ceb2824e93ce1991d5ae92d353e9578fbd4b813aeb7ad238a6e4c1c40e47"
+    },
+    {
+      "path": "server/lib/pipeline/scout.js",
+      "sha256": "1f3e150205a276ceab054039683cf1545b8d7a001e5744b90412a6da49431b40"
+    },
+    {
+      "path": "server/lib/pipeline/strategy.js",
+      "sha256": "b13414e68444a9b41d9aca332b3f63f7e216e9820964035abb18d4b48b475cdb"
+    },
+    {
+      "path": "server/lib/proscalper.js",
+      "sha256": "840aacb27345f91ff403a594d57c488fdbed2cc329bfa228633e23f431af8782"
+    },
+    {
+      "path": "server/lib/release_policy.json",
+      "sha256": "5f82482654de7389f7bee002c383f486a3018466a1f8c12a280d99fe5cc8a089"
+    },
+    {
+      "path": "server/lib/releasepolicy.js",
+      "sha256": "d0560fbb482b68253faf9d4328fbf5a02f7293eca92cf9d59917278666745993"
+    },
+    {
+      "path": "server/lib/riskgate.js",
+      "sha256": "35cfc54043c4741b18a3326be84fe874c58df26c69e5157c3485e42231512610"
+    },
+    {
+      "path": "server/lib/riskintelligence.js",
+      "sha256": "59e97931da9ea6e162ca5fffdb9bea9f7e7dca143b9f1a52c3cc5d91e5947c5a"
+    },
+    {
+      "path": "server/lib/setups.js",
+      "sha256": "032dd14c4ff2e2db314e71f6db7af6f5621284e39348c028a3246cd123339a4d"
+    },
+    {
+      "path": "server/lib/setupsBacktest.js",
+      "sha256": "2a830fa44b8b17b5a341ff4b1e08a93e4692cce70f0a4087b2ad24a425df6263"
+    },
+    {
+      "path": "server/lib/sniperautomationplan.js",
+      "sha256": "1950f0304f18893e7b748af9dedb049320cf2a9f1ac34a24228b314e3c6db40e"
+    },
+    {
+      "path": "server/lib/sniperloop.js",
+      "sha256": "5b36f586adbed9c48b32906219891690e9d84a36ad89a658cdac7f20253e41d7"
+    },
+    {
+      "path": "server/lib/sniperloopjournal.js",
+      "sha256": "5ecae9e6a4d6a582bccd1f6995a2b67e7d50a0fa792fe87cc1fe79c5f7398169"
+    },
+    {
+      "path": "server/lib/snipersignalstore.js",
+      "sha256": "5dffc1130849ed1df684473c8455a8486e819b1b428edbde1656132fe9c2b7cc"
+    },
+    {
+      "path": "server/lib/snipersignalstrategy.js",
+      "sha256": "0c271219b81943278db251d106333820fc0705fefcee84671d343a044ebe57f3"
+    },
+    {
+      "path": "server/lib/snipersignalworker.js",
+      "sha256": "9f12302e3223a611fc9ac085f2f09ef3547298059d15acb56fcdde5933275ed6"
+    },
+    {
+      "path": "server/lib/store.js",
+      "sha256": "32d382337e0f570ce1b71287c25fb10f6612348f8c9fce3a13e4873b9fe0209a"
+    },
+    {
+      "path": "server/lib/strength.js",
+      "sha256": "20e48a815020134697bb3d95c730105a9b172f53eeed668b661b59e3859e4a12"
+    },
+    {
+      "path": "server/lib/symbols.js",
+      "sha256": "db9677652c08bbb5a65d56a42fd433d3f9331678df602aa82b18932feb2b1214"
+    },
+    {
+      "path": "server/lib/tradederiv.js",
+      "sha256": "5bb8f3265fc1f571eb55625d89b85a4a357b7224e4eee56b6a913a39d384c59b"
+    },
+    {
+      "path": "server/lib/trustednews.js",
+      "sha256": "b29c41403986a176c4ec531b116f83b48cd1ab26e20608a1beeefaa8b642e8d2"
+    },
+    {
+      "path": "server/lib/wa.js",
+      "sha256": "98f7688a6527bfafac7792ec4e6b307ee139f61c656f1a18e21d46973c70624d"
+    },
+    {
+      "path": "server/paperreplayapi.js",
+      "sha256": "ef501d9baf037b7b7025a86c693269ebc06e3b9122dabc038d9338390c22917b"
+    },
+    {
+      "path": "server/server.js",
+      "sha256": "e8d91f10e18c9e17a263fe4f39042b5988c93f9f167eeada2f76a723d51faee1"
+    },
+    {
+      "path": "server/snipersignalapi.js",
+      "sha256": "c62083e2fa810d41b0566e46c767d898f595e3e36d76263d2170e77be04dbf22"
+    },
+    {
+      "path": "server/snipersignalruntime.js",
+      "sha256": "1f26d5441bb8d63a3c99186bf24999deacfee9f0a84e5a2df28819acd9967fa1"
+    },
+    {
+      "path": "server/v2/backtest.js",
+      "sha256": "413bbbb0c9c70ad94fb2d30a6fe14be8c07a695ba7f8c8b0e6ca4d55979b837a"
+    },
+    {
+      "path": "server/v2/config.js",
+      "sha256": "3504cd42dab111dd82674b8e7a7ca79c9ee1bcb715a1704b07c7ff2b56e68206"
+    },
+    {
+      "path": "server/v2/config.json",
+      "sha256": "1d0a5df8538c994c9e495830820fbef80df491dd19dc5dc71dff9cd52eacbd77"
+    },
+    {
+      "path": "server/v2/data.js",
+      "sha256": "30d76f11bb97419091f54cc7213977e75ff1334d8821e8824eee7422ce9e0d61"
+    },
+    {
+      "path": "server/v2/execution.js",
+      "sha256": "d957081964d1c50ce882224e44b9c96daf129bb73924dfa7f6c98b47545651da"
+    },
+    {
+      "path": "server/v2/fixtures.js",
+      "sha256": "17ce421a2cf91a663da9d9b7ce23d5aa1f5dffaf2361f2573efc1275c2430ea4"
+    },
+    {
+      "path": "server/v2/gates.js",
+      "sha256": "4ef1e6f876ae451a0722236de267ea62ba7ac5075b546232149c386b3566b13a"
+    },
+    {
+      "path": "server/v2/history.js",
+      "sha256": "1c05cfbd67424efdf2a7de4bc85f2310b73547b0c0af930027a310b3c4718274"
+    },
+    {
+      "path": "server/v2/journal.js",
+      "sha256": "67aa124d64d12f7f035c5d4a32cf32353162828fedd67fccb01baf251de8aee9"
+    },
+    {
+      "path": "server/v2/risk.js",
+      "sha256": "1bac717ebe7a2278a2a2c4d26178579a733d0729ddbbb2ba7e15e355fd278465"
+    },
+    {
+      "path": "server/v2/runtime.js",
+      "sha256": "e6c9f0dbd94c185996c37722b31c82eae4a8f3a157e13cb4032b74482122ccc0"
+    },
+    {
+      "path": "server/v2/server.js",
+      "sha256": "689185a0f83d790e01b3e6c960c9e20b157ed854919417abb3f90f52204b7f7a"
+    },
+    {
+      "path": "server/v2/signals.js",
+      "sha256": "8ed54134001757abbc483066d4251966f87e22438ff04198a94db607770174e4"
+    },
+    {
+      "path": "server/websiteserver.js",
+      "sha256": "9d7a9ff096ab4b1b8ec6a9c57954547df1767771c6578ae39a4829b5273eac0b"
+    },
+    {
+      "path": "src/bridge.js",
+      "sha256": "905afd6159d65cba7648e7a07b7eea44defd4a73cf088f07f03c406f3436485a"
+    },
+    {
+      "path": "src/buildinfo.js",
+      "sha256": "ff23249716371c580925de10a5aeb4943887b663a895d483646daf2d2b60c30c"
+    },
+    {
+      "path": "src/derivproxy.js",
+      "sha256": "4bba4ae2e771e8a9448c54251b28f2b3f35c59c8e439c5a43328291c281a5484"
+    },
+    {
+      "path": "src/derivws.js",
+      "sha256": "c5338785f344dccd2d4402f046acc2058fba9a4af42b10c8246d2d1921db5744"
+    },
+    {
+      "path": "src/localfetch.js",
+      "sha256": "f8a78ed6dca72d593a1e9e21d3ba84c4ea77963ac4b3a33ee0cd83f010679f4d"
+    },
+    {
+      "path": "src/mt5connectionerror.js",
+      "sha256": "8db9069354e1b6b7f4f3c057b256fb2d45cbd7188597858116c171f2edad6d7e"
+    },
+    {
+      "path": "src/mt5permissions.js",
+      "sha256": "d69e0633acd79526d140e62726f56a1720993ef62f9175e6f092815f39a1f7ba"
+    },
+    {
+      "path": "src/releasepolicy.js",
+      "sha256": "16e65b33ec262cfbdbfe00866b668ca437fa232a7d7ece6ee0ba0dab841be29e"
+    },
+    {
+      "path": "src/resilience.js",
+      "sha256": "8da003f52d9c79a7c656c3e67692b35638870334739056cc9ca715b31322aeef"
+    }
+  ],
+  "untouchedNewerCode": "Newer unused source/research modules are retained, not activated or deleted. Backend, bridge, Worker, tests, updaters, CI and dependency/security configuration remain at the pre-rollback working-tree state unless explicitly documented.",
+  "safetyAmendments": [
+    {
+      "path": "bridge/mt5_bridge.py",
+      "baselineSha256": "24491038f57be442890c5cebbd60effa1c07dcd78b579be2967111e1edf6f03f",
+      "afterSha256": "0d6c17db12dfc68c292032bad6a62d8c724950e2965baffd67373662bb132b7c",
+      "reason": "Owner subsequently requested confirmed Exness MT5 DEMO/REAL trading. This amendment hardens preview account/STOP binding and rejects one-click/override at external dispatch; it does NOT enable execution. Durable journal and owner-PC acceptance remain blockers.",
+      "evidence": "docs/verification/mt5-manual-preparation/after.txt",
+      "changes": [
+        {
+          "before": "\n\ndef handle_order_preview(msg):\n    \"\"\"Create a 30-second, no-send preview for one explicitly selected account mode.\"\"\"\n    plan, problem = _mt5_order_plan(msg)\n    if problem:\n        return {**err(problem)}\n    preview_id = secrets.token_urlsafe(18)\n    now = time.time()\n",
+          "after": "\n\ndef _manual_preview_binding(environment):\n    \"\"\"Server-owned preview scope; never accept an account binding from the client.\"\"\"\n    if (environment not in (\"demo\", \"real\") or type(_LOCKED_LOGIN) is not int\n            or _LOCKED_LOGIN <= 0 or not _LOCKED_SERVER\n            or type(_STOP_GENERATION) is not int or _STOP_GENERATION < 0):\n        return None\n    return {\"account\": _journal_account_key(), \"environment\": environment,\n            \"stop_generation\": _STOP_GENERATION}\n\n\ndef handle_order_preview(msg):\n    \"\"\"Create a 30-second, no-send preview for one explicitly selected account mode.\"\"\"\n    binding = _manual_preview_binding(msg.get(\"environment\"))\n    plan, problem = _mt5_order_plan(msg)\n    if problem:\n        return {**err(problem)}\n    if binding is None or binding != _manual_preview_binding(plan[\"environment\"]):\n        return {**err(\"Account identity or STOP generation changed during preview; no order sent.\"),\n                \"code\": \"PREVIEW_BINDING_CHANGED\"}\n    preview_id = secrets.token_urlsafe(18)\n    now = time.time()\n"
+        },
+        {
+          "before": "            if now - _MT5_PREVIEWS[key][\"created\"] > 30:\n                _MT5_PREVIEWS.pop(key, None)\n        _MT5_PREVIEWS[preview_id] = {\"created\": now, \"plan\": plan, \"signal_context\": msg.get(\"signal_context\")}\n    return {\"type\": \"order_preview\", \"preview_id\": preview_id,\n            **{key: plan[key] for key in (\"symbol\", \"side\", \"requested_usd\", \"lots\", \"exposure\", \"price\", \"sl\", \"tp\", \"risk_amount\", \"risk_pct\", \"reward_amount\", \"rr\", \"margin\", \"currency\", \"equity\", \"environment\", \"demo\", \"demo_daily_loss_override\")},\n",
+          "after": "            if now - _MT5_PREVIEWS[key][\"created\"] > 30:\n                _MT5_PREVIEWS.pop(key, None)\n        _MT5_PREVIEWS[preview_id] = {\"created\": now, \"plan\": plan, \"signal_context\": msg.get(\"signal_context\"), \"account_binding\": binding}\n    return {\"type\": \"order_preview\", \"preview_id\": preview_id,\n            **{key: plan[key] for key in (\"symbol\", \"side\", \"requested_usd\", \"lots\", \"exposure\", \"price\", \"sl\", \"tp\", \"risk_amount\", \"risk_pct\", \"reward_amount\", \"rr\", \"margin\", \"currency\", \"equity\", \"environment\", \"demo\", \"demo_daily_loss_override\")},\n"
+        },
+        {
+          "before": "            if not preview or time.time() - preview[\"created\"] > 30:\n                return {**err(\"Order preview expired; review a fresh quote and confirm again. No order was sent.\")}\n            if msg.get(\"signal_context\") != preview[\"signal_context\"]:\n                return {**err(\"Signal context changed since preview; review again. No order sent.\")}\n",
+          "after": "            if not preview or time.time() - preview[\"created\"] > 30:\n                return {**err(\"Order preview expired; review a fresh quote and confirm again. No order was sent.\")}\n            if (preview.get(\"account_binding\") is None\n                    or preview[\"account_binding\"] != _manual_preview_binding(environment)):\n                return {**err(\"Preview account identity, mode or STOP generation changed; request a new preview. No order sent.\"),\n                        \"code\": \"PREVIEW_BINDING_CHANGED\"}\n            if msg.get(\"signal_context\") != preview[\"signal_context\"]:\n                return {**err(\"Signal context changed since preview; review again. No order sent.\")}\n"
+        },
+        {
+          "before": "            if str(msg.get(\"intent_id\") or \"\").startswith((\"snp_\", \"snc_\")) and not _DEMO_SNIPER.context_allowed(msg, close=str(msg.get(\"intent_id\")).startswith(\"snc_\")):\n                return {**err(\"Backend DEMO authorization or news expired before send.\"), \"code\": \"NEWS_OR_AUTHORIZATION_EXPIRED\"}\n            result = mt5.order_send(request)\n        except Exception:\n",
+          "after": "            if str(msg.get(\"intent_id\") or \"\").startswith((\"snp_\", \"snc_\")) and not _DEMO_SNIPER.context_allowed(msg, close=str(msg.get(\"intent_id\")).startswith(\"snc_\")):\n                return {**err(\"Backend DEMO authorization or news expired before send.\"), \"code\": \"NEWS_OR_AUTHORIZATION_EXPIRED\"}\n            if (not is_direct and (preview.get(\"account_binding\") is None\n                    or preview[\"account_binding\"] != _manual_preview_binding(environment))):\n                return {**err(\"Preview account identity, mode or STOP generation changed before send; no order sent.\"),\n                        \"code\": \"PREVIEW_BINDING_CHANGED\"}\n            result = mt5.order_send(request)\n        except Exception:\n"
+        },
+        {
+          "before": "                        \"request_id\":secrets.token_hex(16), \"detail\":RELEASE_POLICY[\"reason\"]}\n            return {\"type\":\"error\", \"code\":RELEASE_POLICY[\"code\"], \"message\":RELEASE_POLICY[\"reason\"]}\n        return fn(msg)\n    return guarded\n",
+          "after": "                        \"request_id\":secrets.token_hex(16), \"detail\":RELEASE_POLICY[\"reason\"]}\n            return {\"type\":\"error\", \"code\":RELEASE_POLICY[\"code\"], \"message\":RELEASE_POLICY[\"reason\"]}\n        if command == \"order\" and (not isinstance(msg, dict)\n                or msg.get(\"confirmed\") is not True\n                or not isinstance(msg.get(\"preview_id\"), str)\n                or not re.fullmatch(r\"[A-Za-z0-9_-]{16,80}\", msg.get(\"preview_id\", \"\"))\n                or msg.get(\"direct\", False) is not False\n                or msg.get(\"demo_daily_loss_override\", False) is not False):\n            return {\"type\": \"error\", \"code\": \"MANUAL_PREVIEW_REQUIRED\",\n                    \"message\": \"A fresh account-bound preview and explicit per-order confirmation are mandatory. One-click and daily-loss overrides are unavailable. No order sent.\"}\n        return fn(msg)\n    return guarded\n"
+        }
+      ]
+    }
+  ]
+}
