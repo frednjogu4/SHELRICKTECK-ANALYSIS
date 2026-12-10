@@ -10,6 +10,7 @@ import { join, dirname } from 'path';
 import express from 'express';
 import { existsSync } from 'fs';
 import { createStore } from './lib/store.js';
+import {listenAddress} from './lib/listenaddress.js';
 import { createApp, configFromEnv } from './app.js';
 import { createDerivConn } from './lib/derivconn.js';
 import { attachDerivWs } from './derivproxy.js';
@@ -22,7 +23,9 @@ import { waSend as waSendSafe } from './lib/wa.js';
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 
 if (isMain) {
-  const config = configFromEnv();
+  const onRender=process.env.RENDER==='true'||Boolean(process.env.RENDER_SERVICE_ID);
+  const binding=listenAddress(process.env,{cloud:onRender});
+  const config={...configFromEnv(),port:binding.port};
   const store = createStore(join(dirname(fileURLToPath(import.meta.url)), 'data', 'store.json'));
 
   /* server-side Deriv session: token from env only (fail-fast state,
@@ -83,26 +86,26 @@ if (isMain) {
     console.log('[aurum-api] dist/ not built — API only (run `npm run build` for the UI)');
   }
 
-  /* keep the process alive on stray async errors — a crash restarts the
-     container, which wipes in-memory PAT sessions and logs every user out */
-  process.on('unhandledRejection', () => { log.error('aurum.api',{event:'unexpected_async_error',detailsSuppressed:true}); });
-  process.on('uncaughtException', () => { log.error('aurum.api',{event:'unexpected_runtime_error',detailsSuppressed:true}); });
-
   const httpServer = createServer(app);
   attachDerivWs(httpServer, derivConn, config);
-  derivConn.start();
-  signalService?.start();
   let shuttingDown=false;
-  const shutdown=async()=>{
+  const shutdown=async(exitCode=0)=>{
     if(shuttingDown)return;shuttingDown=true;
+    setTimeout(()=>process.exit(exitCode),5000).unref();
+    derivConn.stop();
     try{await signalService?.close();paperService?.close();store.flush();}catch{/* preserve on-disk evidence */}
-    httpServer.close(()=>process.exit(0));
-    setTimeout(()=>process.exit(0),5000).unref();
+    httpServer.close(()=>process.exit(exitCode));
   };
-  process.once('SIGINT',shutdown);process.once('SIGTERM',shutdown);
+  process.once('SIGINT',()=>void shutdown());process.once('SIGTERM',()=>void shutdown());
+  const fatal=()=>{log.error('aurum.api',{event:'fatal_http_or_runtime_error',detailsSuppressed:true});void shutdown(1);};
+  httpServer.once('error',fatal);
+  process.once('unhandledRejection',fatal);process.once('uncaughtException',fatal);
 
-  const listenHost = process.env.HOST || '127.0.0.1';
+  const listenHost = onRender ? '0.0.0.0' : process.env.HOST || '127.0.0.1';
   httpServer.listen(config.port, listenHost, () => {
+    // Optional background work must not delay or compete with the public listener.
+    derivConn.start();
+    signalService?.start();
     const eng = [config.apiKey && 'claude', config.openaiKey && 'chatgpt', config.perplexityKey && 'perplexity'].filter(Boolean);
     console.log(`[aurum-api] listening on http://${listenHost}:${config.port}`);
     console.log(`[aurum-api] feed=deriv-public engines=${eng.length ? eng.join('+') : 'none (technical mode)'} budget=$${config.dailyBudgetUsd}/day`);

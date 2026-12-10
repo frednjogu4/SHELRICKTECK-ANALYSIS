@@ -788,6 +788,40 @@
           "after": " app.get('/api/v2/status',(_q,r)=>r.json({...runtime.status(),csrf}));\n app.get('/api/v2/market-analysis',(_q,r)=>r.json(runtime.marketStatus()));"
         }
       ]
+    },
+    {
+      "path": "server/server.js",
+      "baselineSha256": "e8d91f10e18c9e17a263fe4f39042b5988c93f9f167eeada2f76a723d51faee1",
+      "afterSha256": "01fc716315d6a063b0505d8cd9bdd75084b8f0cd2c28c901673addaa2b17f731",
+      "reason": "Minimal Render HTTP binding, readiness and fatal-startup repair; original historical baseline preserved.",
+      "evidence": "docs/RENDER_PORT_TIMEOUT_REPORT.md",
+      "changes": [
+        {
+          "before": "/* keep the process alive on stray async errors \u2014 a crash restarts the\n     container, which wipes in-memory PAT sessions and logs every user out */\n  process.on('unhandledRejection', () => { log.error('aurum.api',{event:'unexpected_async_error',detailsSuppressed:true}); });\n  process.on('uncaughtException', () => { log.error('aurum.api',{event:'unexpected_runtime_error',detailsSuppressed:true}); });\n\n  const httpServer = createServer(app);\n  attachDerivWs(httpServer, derivConn, config);\n  derivConn.start();\n  signalService?.start();\n  let shuttingDown=false;\n  const shutdown=async()=>{\n    if(shuttingDown)return;shuttingDown=true;\n    try{await signalService?.close();paperService?.close();store.flush();}catch{/* preserve on-disk evidence */}\n    httpServer.close(()=>process.exit(0));\n    setTimeout(()=>process.exit(0),5000).unref();\n  };\n  process.once('SIGINT',shutdown);process.once('SIGTERM',shutdown);\n\n  const listenHost = process.env.HOST || '127.0.0.1';\n  httpServer.listen(config.port, listenHost, () => {",
+          "after": "const httpServer = createServer(app);\n  attachDerivWs(httpServer, derivConn, config);\n  let shuttingDown=false;\n  const shutdown=async(exitCode=0)=>{\n    if(shuttingDown)return;shuttingDown=true;\n    setTimeout(()=>process.exit(exitCode),5000).unref();\n    derivConn.stop();\n    try{await signalService?.close();paperService?.close();store.flush();}catch{/* preserve on-disk evidence */}\n    httpServer.close(()=>process.exit(exitCode));\n  };\n  process.once('SIGINT',()=>void shutdown());process.once('SIGTERM',()=>void shutdown());\n  const fatal=()=>{log.error('aurum.api',{event:'fatal_http_or_runtime_error',detailsSuppressed:true});void shutdown(1);};\n  httpServer.once('error',fatal);\n  process.once('unhandledRejection',fatal);process.once('uncaughtException',fatal);\n\n  const listenHost = onRender ? '0.0.0.0' : process.env.HOST || '127.0.0.1';\n  httpServer.listen(config.port, listenHost, () => {\n    // Optional background work must not delay or compete with the public listener.\n    derivConn.start();\n    signalService?.start();"
+        },
+        {
+          "before": "config = configFromEnv()",
+          "after": "onRender=process.env.RENDER==='true'||Boolean(process.env.RENDER_SERVICE_ID);\n  const binding=listenAddress(process.env,{cloud:onRender});\n  const config={...configFromEnv(),port:binding.port}"
+        },
+        {
+          "before": "",
+          "after": "listenAddress} from './lib/listenaddress.js';\nimport {"
+        }
+      ]
+    },
+    {
+      "path": "server/app.js",
+      "baselineSha256": "0322dee54b1a457cdd0799a41a36fcdb6e5152cdb3dcad48c42b07afb5b40245",
+      "afterSha256": "de001fb5f92df3747360e96855c60b5d14c40939d1f84af49b02ca4b80361d8c",
+      "reason": "Minimal Render HTTP binding, readiness and fatal-startup repair; original historical baseline preserved.",
+      "evidence": "docs/RENDER_PORT_TIMEOUT_REPORT.md",
+      "changes": [
+        {
+          "before": "",
+          "after": "// Readiness of this constructed application/listener only; no provider/account claims.\n  app.get('/healthz', (_req,res)=>res.set('Cache-Control','no-store').json({ok:true}));\n  "
+        }
+      ]
     }
   ]
 }

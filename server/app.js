@@ -157,6 +157,8 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     next();
   });
 
+  // Readiness of this constructed application/listener only; no provider/account claims.
+  app.get('/healthz', (_req,res)=>res.set('Cache-Control','no-store').json({ok:true}));
   app.use(localSecurity(config));
   app.use(express.json({ limit: '512kb' }));
   mountSniperSignalApi(app,signalService,config);
