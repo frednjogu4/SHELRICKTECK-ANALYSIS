@@ -63,6 +63,8 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         m.ORDER_TYPE_SELL = 1
         m.TRADE_ACTION_DEAL = 1
         m.ORDER_TIME_GTC = 0
+        m.ORDER_FILLING_FOK = 0
+        m.ORDER_FILLING_RETURN = 2
         m.ORDER_FILLING_IOC = 1
         m.TRADE_RETCODE_DONE = 10009
         m.TRADE_RETCODE_DONE_PARTIAL = 10010
@@ -76,7 +78,7 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         m.symbol_info = Mock(return_value=types.SimpleNamespace(
             name="US30Cash", visible=True, trade_mode=4, volume_min=0.01, volume_max=100.0,
             volume_step=0.01, trade_contract_size=1.0, point=0.01,
-            digits=2, trade_stops_level=0, trade_filling_mode=0, expiration_mode=4
+            digits=2, trade_stops_level=0, trade_filling_mode=0, filling_mode=2, trade_exemode=2, trade_tick_size=0.01, expiration_mode=4
         ))
         m.symbol_info_tick = Mock(return_value=types.SimpleNamespace(bid=100.0, ask=100.0, time=int(time.time())))
         m.symbols_get = Mock(return_value=[])
@@ -323,6 +325,7 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         self.fake_mt5.order_send.assert_not_called()
 
     def target_position(self):
+        self.fake_mt5.symbol_info.return_value.name = "XAUUSD"
         return types.SimpleNamespace(ticket=101, symbol="XAUUSD", type=0, volume=0.01,
             price_open=100, price_current=103, profit=3.5, swap=-0.1, sl=95, tp=110)
 

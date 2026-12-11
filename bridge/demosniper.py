@@ -1,6 +1,7 @@
 """Authoritative DEMO execution coordinator. Browser supplies IDs, never signals/news clearance.
 The MT5 adapter owns candles, account, plan, send, acknowledgement and positions.
 """
+import copy
 import hashlib
 from contextlib import contextmanager
 import json
@@ -11,6 +12,7 @@ import threading
 import time
 from pathlib import Path
 from trusted_news import NewsBlocked
+from mt5support import closed_deal_components
 
 class Rejected(Exception):
     def __init__(self, code, detail=None):
@@ -28,16 +30,48 @@ class DemoSniper:
         self.used_signals = set()
         self.journal = Path(journal or os.environ.get('AURUM_SNIPER_JOURNAL', Path(__file__).with_name('sniper_execution_journal.jsonl')))
         self.journal_error = None
+        self._journal_bytes = b''
         try:
-            if self.journal.exists():
-                if self.journal.stat().st_size > 5_000_000:
-                    raise ValueError('journal full')
-                for line in self.journal.read_text().splitlines():
-                    row = json.loads(line)
-                    self.records[row['intent_id']] = row
-                    self.used_signals.add(row['candidate_id'])
+            self.load()
         except Exception:
             self.journal_error = 'JOURNAL_UNVERIFIABLE'
+            self.b['_MT5_ORDER_UNCERTAIN'] = True
+
+    @staticmethod
+    def validate_row(row, previous=None):
+        statuses = {'SENDING', 'EXECUTED', 'REJECTED', 'OUTCOME_UNKNOWN', 'CLOSED', 'CLOSE_REJECTED_NO_RETRY'}
+        if (not isinstance(row, dict) or row.get('status') not in statuses
+                or any(not isinstance(row.get(k), str) or not row[k] or len(row[k]) > 256
+                       for k in ('intent_id', 'candidate_id', 'binding', 'symbol'))
+                or type(row.get('at')) not in (int, float) or not math.isfinite(row['at']) or row['at'] <= 0):
+            raise ValueError('JOURNAL_INVALID')
+        if previous:
+            if any(row[k] != previous[k] for k in ('intent_id', 'candidate_id', 'binding', 'symbol')):
+                raise ValueError('JOURNAL_IDENTITY_CHANGED')
+            if row['at'] < previous['at']:
+                raise ValueError('JOURNAL_TIME_REVERSED')
+            if row['status'] != previous['status'] and previous['status'] != 'SENDING':
+                raise ValueError('JOURNAL_TERMINAL_STATE_CHANGED')
+
+    def load(self):
+        """Atomic replay of this existing journal; never discard or repair owner bytes."""
+        if self.journal_error:
+            raise ValueError(self.journal_error)
+        data = b''
+        if self.journal.exists():
+            with self.journal.open('rb') as stream:
+                data = stream.read(5_000_001)
+        if len(data) > 5_000_000 or data and not data.endswith(b'\n') or not data.startswith(self._journal_bytes):
+            raise ValueError('JOURNAL_TORN_TRUNCATED_OR_REPLACED')
+        records, used = {}, set()
+        for line in data.decode('utf-8').splitlines():
+            row = json.loads(line, parse_constant=lambda _: (_ for _ in ()).throw(ValueError('nonfinite')))
+            self.validate_row(row, records.get(row.get('intent_id')) if isinstance(row, dict) else None)
+            records[row['intent_id']] = row
+            used.add(row['candidate_id'])
+        self.records, self.used_signals, self._journal_bytes = records, used, data
+        if any(r['status'] in ('SENDING', 'OUTCOME_UNKNOWN') for r in records.values()):
+            self.b['_MT5_ORDER_UNCERTAIN'] = True
 
     @contextmanager
     def journal_lease(self):
@@ -45,6 +79,7 @@ class DemoSniper:
         stream = None
         locked = False
         try:
+            self.journal.parent.mkdir(parents=True, exist_ok=True)
             stream = open(str(self.journal)+'.lock', 'a+b')
             if os.name == 'nt':
                 import msvcrt
@@ -56,16 +91,13 @@ class DemoSniper:
                 import fcntl
                 fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             locked = True
-            if self.journal.exists():
-                if self.journal.stat().st_size > 5_000_000:
-                    raise ValueError('journal full')
-                for line in self.journal.read_text().splitlines():
-                    row = json.loads(line)
-                    self.records[row['intent_id']] = row
-                    self.used_signals.add(row['candidate_id'])
+            self.load()
         except Exception:
             if stream is not None:
                 stream.close()
+            if locked:
+                self.journal_error = 'JOURNAL_UNVERIFIABLE'
+                self.b['_MT5_ORDER_UNCERTAIN'] = True
             raise Rejected('JOURNAL_BUSY_OR_UNVERIFIABLE')
         try:
             yield
@@ -100,17 +132,23 @@ class DemoSniper:
 
     def save(self, row):
         try:
-            if self.journal.exists() and self.journal.stat().st_size > 5_000_000:
+            if self.journal_error:
+                raise ValueError(self.journal_error)
+            self.validate_row(row, self.records.get(row.get('intent_id')))
+            payload = json.dumps(row, allow_nan=False)+'\n'
+            if len(self._journal_bytes) + len(payload.encode('utf-8')) > 5_000_000:
                 raise OSError('full')
             fd = os.open(self.journal, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-            with os.fdopen(fd, 'a') as f:
-                f.write(json.dumps(row, allow_nan=False)+'\n')
+            with os.fdopen(fd, 'a', encoding='utf-8', newline='\n') as f:
+                f.write(payload)
                 f.flush()
                 os.fsync(f.fileno())
-            self.records[row['intent_id']] = dict(row)
+            self._journal_bytes += payload.encode('utf-8')
+            self.records[row['intent_id']] = copy.deepcopy(row)
             self.used_signals.add(row['candidate_id'])
         except Exception:
             self.journal_error = 'JOURNAL_WRITE_FAILED'
+            self.b['_MT5_ORDER_UNCERTAIN'] = True
             raise Rejected(self.journal_error)
 
     def gate(self, binding=None, armed=False, arm_id=None):
@@ -231,25 +269,31 @@ class DemoSniper:
             return {'type':'sniper_result','ok':False,'stage':stage,'request_id':request_id,'intent_id':msg.get('intent_id'),'status':'OUTCOME_UNKNOWN' if uncertain else 'REJECTED','code':'BACKEND_EVIDENCE_UNAVAILABLE','detail':'Broker/backend evidence unavailable; no retry authorized.'}
 
     def reconcile_closed(self, binding):
-        """Do not confuse the trigger quote with the eventual broker-realized net."""
-        for record in list(self.records.values()):
-            if record['binding'] != binding or record['status'] != 'CLOSED' or record.get('realized_net_status') == 'VERIFIED':
+        """Linked deal components only: never certify complete account costs/P&L."""
+        for saved in list(self.records.values()):
+            if saved['binding'] != binding or saved['status'] != 'CLOSED':
                 continue
-            try:
-                deals = self.b['mt5'].history_deals_get(position=record['position_id'])
-                ack_deal = record['ack']['deal']
-                if not deals or not any(d.ticket == ack_deal and d.position_id == record['position_id'] and d.entry in (1, 2, 3) for d in deals):
-                    continue
-                if not any(d.entry == 0 for d in deals):
-                    continue
-                if any(d.position_id != record['position_id'] or d.symbol != record['symbol'] or d.magic != self.b['MAGIC'] for d in deals):
-                    continue
-                values = [float(getattr(d, k)) for d in deals for k in ('profit','commission','swap','fee')]
-                if not all(math.isfinite(v) for v in values):
-                    continue
-                record.update(realized_net=sum(values),realized_net_status='VERIFIED',realized_deal_ids=[d.ticket for d in deals])
+            record = copy.deepcopy(saved)
+            # Older VERIFIED rows were not volume-balanced. Revoke that optimistic label.
+            if record.get('realized_net_status') == 'VERIFIED':
+                record.update(realized_net=None, realized_net_status='PENDING_DEALS', costs_verified=False)
                 self.save(record)
-            except (AttributeError, TypeError, ValueError):
+            try:
+                positions = self.b['mt5'].positions_get()
+                if positions is None or any(getattr(p, 'ticket', None) == record['position_id']
+                                            or getattr(p, 'identifier', None) == record['position_id'] for p in positions):
+                    continue
+                deals = self.b['mt5'].history_deals_get(position=record['position_id'])
+                net, tickets = closed_deal_components(deals, position_id=record['position_id'],
+                    symbol=record['symbol'], magic=self.b['MAGIC'], exit_ticket=record['ack']['deal'])
+                if self.b['_locked_identity_error']() or self.b['_journal_account_key']() != binding:
+                    continue
+                record.update(realized_net=net, realized_net_status='LINKED_DEAL_COMPONENTS_OBSERVED',
+                              realized_deal_ids=tickets, costs_verified=False,
+                              settlement_notice='Linked deal components only; account-level charges/history completeness unverified.')
+                if record != saved:
+                    self.save(record)
+            except (AttributeError, TypeError, ValueError, KeyError):
                 continue
 
     def dispatch(self, stage, msg):
@@ -361,7 +405,12 @@ class DemoSniper:
                 raise Rejected('SIGNAL_CHANGED_RESCAN')
             news=self.news(p['request']['symbol'],binding)
             self.gate(binding,True,msg.get('arm_id'))
-            record={'intent_id':intent,'candidate_id':p['candidate_id'],'binding':binding,'symbol':p['request']['symbol'],'status':'SENDING','at':self.now()}
+            record={'intent_id':intent,'candidate_id':p['candidate_id'],'binding':binding,'symbol':p['request']['symbol'],'status':'SENDING','at':self.now(),
+                    'broker':'exness-mt5','environment':'demo','side':p['request']['side'],
+                    'request':{k:p['request'][k] for k in ('symbol','side','volume','lots','sl','tp') if k in p['request']},
+                    'validated_preview':{k:copy.deepcopy(p['preview'][k]) for k in ('symbol','side','lots','price','sl','tp','quote_time','quality','risk_pct','margin') if k in p['preview']},
+                    'authorization':{'confirmed_demo':True,'account_binding_verified':True,'risk_preview_passed':True},
+                    'signal':copy.deepcopy(p['request']['signal_context'])}
             self.save(record)  # durable before broker I/O; never ambiguous replay after restart
             self.active.context={'intent_id':intent,'binding':binding,'arm_id':msg['arm_id'],'news':news}
             try:
