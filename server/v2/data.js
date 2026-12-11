@@ -1,3 +1,4 @@
+import {PUBLIC_DATA_SCOPE} from '../lib/publicdatascope.js';
 import WebSocket from 'ws';
 import {config} from './config.js';
 export const SYMBOLS=Object.freeze({XAUUSD:'frxXAUUSD',EURUSD:'frxEURUSD',GBPUSD:'frxGBPUSD',BTCUSD:'cryBTCUSD'});
@@ -24,6 +25,7 @@ export class PublicFeed {
   this.stopped=false;this.connect();
  }
  connect(){
+  if(!PUBLIC_DATA_SCOPE.derivPublicData){this.status='DISABLED';return;}
   if(this.stopped)return;
   this.status='CONNECTING';
   const socket=this.socket=new this.Socket('wss://ws.derivws.com/websockets/v3?app_id='+this.appId);

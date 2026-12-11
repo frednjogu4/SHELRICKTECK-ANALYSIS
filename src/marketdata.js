@@ -1,3 +1,4 @@
+import {PUBLIC_DATA_SCOPE,assertDerivPublicConnectivity} from '../server/lib/publicdatascope.js';
 /* ================================================================
  * AURUM — browser live-price engine (Deriv PUBLIC feed, no key).
  *
@@ -30,6 +31,7 @@ export function fetchPublicCandles(symbol, granularity = 60, count = 120, { time
       if (ws) { ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null; try { ws.close(); } catch (_e) {} }
       fn(value);
     };
+    assertDerivPublicConnectivity();
     try { ws = new WebSocketImpl(DERIV_PUBLIC_URL); }
     catch (e) { reject(new Error('Could not connect to Deriv public candle feed.')); return; }
     timer = setTimeout(() => done(reject, new Error('Timed out waiting for Deriv public candles.')), timeoutMs);
@@ -96,7 +98,7 @@ function deliverDynamicTick(code, tick, subscription) {
   if (!sub) return;
   if (subscription && subscription.id != null) sub.subscriptionId = subscription.id;
   const quoteValue = Number(tick && tick.quote);
-  if (!Number.isFinite(quoteValue) || quoteValue <= 0) return;
+  if (!Number.isFinite(quoteValue) || quoteValue <= 0 || !validTickTime(Number(tick?.epoch)*1000)) return;
   lastValidTickAt = Date.now();
   setStatus('live');
   const epoch = Number(tick.epoch) || 0;
@@ -171,11 +173,13 @@ export function onTick(cb) { tickCbs.add(cb); return () => tickCbs.delete(cb); }
 /** Live quote or null (null = no data yet — callers must show '—'). */
 export function quote(sym) {
   const q = prices[sym];
-  return q ? { px: q.px, open: q.open, hist: q.hist, time: q.time, chg: q.open ? ((q.px - q.open) / q.open) * 100 : 0 } : null;
+  return q && validTickTime(q.time) ? { px: q.px, open: q.open, hist: q.hist, time: q.time, chg: q.open ? ((q.px - q.open) / q.open) * 100 : 0 } : null;
 }
 
+function validTickTime(time) { return Number.isFinite(time) && time <= Date.now() && Date.now()-time <= 30000; }
+
 function handleTick(sym, px, time) {
-  if (!Number.isFinite(Number(px)) || Number(px) <= 0) return;
+  if (!Number.isFinite(Number(px)) || Number(px) <= 0 || !validTickTime(Number(time))) return;
   lastValidTickAt = Date.now();
   noteTickClock(Number(time), lastValidTickAt);
   setStatus('live');
@@ -286,6 +290,7 @@ function connect() {
 
 /** Start the feed (idempotent). Returns current status. */
 export function startFeed() {
+  if (!PUBLIC_DATA_SCOPE.derivPublicData) {setStatus('disabled');return status;}
   if (started) return status;
   started = true;
   backoff = 1000;

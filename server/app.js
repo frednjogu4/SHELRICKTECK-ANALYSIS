@@ -1,3 +1,4 @@
+import {mountSniperSimulationApi} from './snipersimulationruntime.js';
 import {readBuildIdentity} from './lib/buildidentity.js';
 import {mountPaperReplayApi} from './paperreplayapi.js';
 import {mountSniperSignalApi} from './snipersignalapi.js';
@@ -134,7 +135,7 @@ function reusablePublicAnalysis(payload, now = Date.now()) {
   return Number.isFinite(Number(payload.latest_candle_time)) && Number(payload.latest_candle_time) > 0;
 }
 
-export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, signalService = null, paperService = null }) {
+export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, paperService = null }) {
   const app = express();
   const analysisCache = new Map();
   app.set('trust proxy', false); /* behind the Railway LB: req.ip = real client so per-IP rate limits key correctly */
@@ -163,6 +164,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   app.use(express.json({ limit: '512kb' }));
   mountSniperSignalApi(app,signalService,config);
   mountPaperReplayApi(app,paperService);
+  mountSniperSimulationApi(app,simulationService);
   app.get('/api/release-policy', (_req, res) => res.set('Cache-Control','no-store').json(RELEASE_POLICY));
   // Requirements preview only. Never infer trading authority from a saved risk profile.
   app.get('/api/sniper/automation-plan', (_req, res) => res.set('Cache-Control','no-store').json({

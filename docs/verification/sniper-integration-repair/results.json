@@ -1,0 +1,85 @@
+{
+  "scope": "local public read-only market data and opt-in SIMULATION; no live-money execution",
+  "branch": "arena/a3c9e72d-shelrickteck-analysis",
+  "startingHead": "91ce012e921c64ad4a025771f1ccc9c0058cf017",
+  "providerVerified": false,
+  "windowsTerminalVerified": false,
+  "deploymentPerformed": false,
+  "pushed": false,
+  "verification": {
+    "taskOnlySnapshotNode": {
+      "tests": 43,
+      "passed": 43,
+      "failed": 0
+    },
+    "focusedRegressionNode": {
+      "tests": 119,
+      "passed": 119,
+      "failed": 0
+    },
+    "newPython": {
+      "tests": 4,
+      "passed": 4,
+      "failed": 0
+    },
+    "taskOnlyBuilds": {
+      "MAIN": "PASS",
+      "V2": "PASS"
+    },
+    "workingTreeBuilds": {
+      "MAIN": "PASS",
+      "V2": "PASS"
+    },
+    "fullNodeFileAudit": {
+      "baselineFiles": 192,
+      "baselinePassedFiles": 146,
+      "baselineFailedFiles": 46,
+      "currentFiles": 194,
+      "currentPassedFiles": 158,
+      "currentFailedFiles": 36,
+      "baselineTAP": {
+        "tests": 1994,
+        "pass": 1751,
+        "fail": 235,
+        "cancelled": 7,
+        "skipped": 1
+      },
+      "currentTAP": {
+        "tests": 2031,
+        "pass": 1908,
+        "fail": 115,
+        "cancelled": 7,
+        "skipped": 1
+      },
+      "note": "Full audit precedes three additional passing browser/expiry/idempotency tests. Only newly failing prior assertions require blanket public-data disable; original untracked test file is preserved."
+    },
+    "fullPython": {
+      "baselineTests": 332,
+      "currentTests": 336,
+      "failuresEach": 72,
+      "errorsEach": 1,
+      "skippedEach": 2,
+      "sameNormalizedFailureEvents": true
+    },
+    "npmTest": "NONZERO: same legacy smoke/source assertions; complete Node groups separately audited",
+    "lint": "NO_SCRIPT",
+    "typecheck": "NO_SCRIPT",
+    "javascriptSyntax": "16 changed modules/tests PASS",
+    "earlierFocusedWithLegacyRelay": "124/125; baseline account-scope 403 vs expected 401"
+  },
+  "remainingBlockers": [
+    "Full legacy suites are not green",
+    "Three preserved Exness-only assertions conflict with newly authorized public market access",
+    "Provider public market verification not possible under sandbox host allowlist",
+    "Owner Windows terminal/session/catalogue/heartbeat and installed version unavailable",
+    "No broker execution adapter or live-money authority qualified"
+  ],
+  "preservation": {
+    "baselineFiles": 2097,
+    "changedExistingFiles": 12,
+    "unchangedExistingFiles": 2085,
+    "missing": 0,
+    "ownerStoresChanged": false,
+    "installerBytesChanged": false
+  }
+}

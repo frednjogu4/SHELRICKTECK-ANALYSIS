@@ -1,0 +1,105 @@
+{
+  "base": "91ce012e921c64ad4a025771f1ccc9c0058cf017",
+  "files": [
+    {
+      "path": "bridge/diagnosticstate.py",
+      "blob": "09db3dfd6a8658a8cfdccd8df068281e4379e861",
+      "workingTreeMatchesCommit": true
+    },
+    {
+      "path": "cloudflare/worker.js",
+      "blob": "11d60e90f6cd3b6a834050b75889a55beedca482",
+      "workingTreeMatchesCommit": false
+    },
+    {
+      "path": "index.html",
+      "blob": "d46057b4eb5706f59f1f1da1917e178ea5feb6d2",
+      "workingTreeMatchesCommit": false
+    },
+    {
+      "path": "scripts/mt5-readonly-preflight.py",
+      "blob": "15f3c25291821489ffdff083582ab102275cdb73",
+      "workingTreeMatchesCommit": true
+    },
+    {
+      "path": "server/app.js",
+      "blob": "2a7c96d52896d26c25e1d7bc79699967a6da8a26",
+      "workingTreeMatchesCommit": false
+    },
+    {
+      "path": "server/lib/derivfeed.js",
+      "blob": "38a820f2cece409db33229e5d2a96a396e773f17",
+      "workingTreeMatchesCommit": true
+    },
+    {
+      "path": "server/lib/publicdatascope.js",
+      "blob": "c83cf3caf4218d453e10746d08be1ffd9b1c4927",
+      "workingTreeMatchesCommit": true
+    },
+    {
+      "path": "server/lib/snipersimulation.js",
+      "blob": "a9c813da3da61948aafd525e4fd47f73119a16bd",
+      "workingTreeMatchesCommit": true
+    },
+    {
+      "path": "server/server.js",
+      "blob": "d5df00aae8f337f57f158aa33c20e82e79daa595",
+      "workingTreeMatchesCommit": false
+    },
+    {
+      "path": "server/snipersimulationruntime.js",
+      "blob": "07676633c0f84b333bd85056846087e212fa858d",
+      "workingTreeMatchesCommit": true
+    },
+    {
+      "path": "server/tests/sniper-simulation.test.mjs",
+      "blob": "fe8038fb6255528bc73ba045d53069149e6a7a1b",
+      "workingTreeMatchesCommit": true
+    },
+    {
+      "path": "server/v2/data.js",
+      "blob": "0d094b0a628c4e6e6615d1653159794c1a27e064",
+      "workingTreeMatchesCommit": true
+    },
+    {
+      "path": "src/derivhistory.js",
+      "blob": "3d7a3f703f142277dfa164630509216b529d16c4",
+      "workingTreeMatchesCommit": false
+    },
+    {
+      "path": "src/main.js",
+      "blob": "a245d6861618c3caa0ce134d8666c9ee8c5d36af",
+      "workingTreeMatchesCommit": false
+    },
+    {
+      "path": "src/marketdata.js",
+      "blob": "421142c8ce4aa2b1a4a53c6d5716a08a3dd45c6a",
+      "workingTreeMatchesCommit": true
+    },
+    {
+      "path": "src/patterns.js",
+      "blob": "3d64c448b93fc30623c32067381b721df7a0149f",
+      "workingTreeMatchesCommit": true
+    },
+    {
+      "path": "src/snipersimulationpanel.js",
+      "blob": "4fcd5e0cd32b48d5e18b774c1121903b3e6bc47b",
+      "workingTreeMatchesCommit": true
+    },
+    {
+      "path": "tests/derivLiveCatalog.test.mjs",
+      "blob": "43a01f7c2dbb7d4fdf885c6dd0d5cd4fbad311ff",
+      "workingTreeMatchesCommit": true
+    },
+    {
+      "path": "tests/platform/sniper-simulation-panel.test.mjs",
+      "blob": "ce60371e33f52f4a2cdd8920c4a1a751ae077e42",
+      "workingTreeMatchesCommit": true
+    },
+    {
+      "path": "tests/test_sniper_runtime_preflight.py",
+      "blob": "bd5a02f5c0e2f641377fd07df7d6c13058b2b3d9",
+      "workingTreeMatchesCommit": true
+    }
+  ]
+}

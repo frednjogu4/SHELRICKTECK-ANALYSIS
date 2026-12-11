@@ -1,3 +1,4 @@
+import {createSniperSimulationRuntime} from './snipersimulationruntime.js';
 import {createPaperReplayStore} from './lib/paperreplaystore.js';
 import {createPaperReplayService} from './lib/paperreplay.js';
 import {isTradingKilled} from './lib/killswitch.js';
@@ -57,7 +58,10 @@ if (isMain) {
   let paperService=null;
   try { paperService=createPaperReplayService({store:createPaperReplayStore(join(dirname(fileURLToPath(import.meta.url)),'data','paper-replay.sqlite')),isStopped:isTradingKilled}); }
   catch { log.error('paper.replay',{event:'storage_unavailable',notice:'Synthetic replay unavailable; no broker execution enabled.'}); }
-  const app = createApp({ store, config, derivConn, signalService, paperService });
+  let simulationService=null;
+  try { simulationService=createSniperSimulationRuntime({signalService}); }
+  catch { log.error('sniper.simulation',{event:'service_unavailable',notice:'Simulation unavailable; no broker execution enabled.'}); }
+  const app = createApp({ store, config, derivConn, signalService, paperService, simulationService });
 
   /* single-port production hosting: serve the built PWA from the API
      process (Render/Railway/etc). /api and the Deriv WS stay as-is. */
@@ -93,7 +97,7 @@ if (isMain) {
     if(shuttingDown)return;shuttingDown=true;
     setTimeout(()=>process.exit(exitCode),5000).unref();
     derivConn.stop();
-    try{await signalService?.close();paperService?.close();store.flush();}catch{/* preserve on-disk evidence */}
+    try{simulationService?.close();await signalService?.close();paperService?.close();store.flush();}catch{/* preserve on-disk evidence */}
     httpServer.close(()=>process.exit(exitCode));
   };
   process.once('SIGINT',()=>void shutdown());process.once('SIGTERM',()=>void shutdown());

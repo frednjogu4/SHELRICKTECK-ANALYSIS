@@ -1,0 +1,28 @@
+{
+  "baselineFiles": 192,
+  "currentFiles": 194,
+  "newFailures": {
+    "tests/exness-account-modes.test.mjs": [
+      "Worker refuses Deriv namespaces and cannot bypass scope through an injected request adapter",
+      "browser Deriv public, account, candle and relay APIs make zero network attempts",
+      "server Deriv boundaries open zero sockets and send zero REST calls even with injected adapters"
+    ]
+  },
+  "fixedFiles": [
+    "server/tests/derivpublicclient.test.mjs",
+    "server/tests/marketcatalog.test.mjs",
+    "tests/derivLiveCatalog.test.mjs",
+    "tests/platform/deriv-history.test.mjs",
+    "tests/platform/hosted-scan.test.mjs",
+    "tests/platform/pc-server-reading.test.mjs",
+    "tests/platform/reaudit-regressions.test.mjs",
+    "tests/platform/sniper-readonly-repair.test.mjs",
+    "tests/platform/worker-diagnostics.test.mjs",
+    "tests/platform/worker-index-reading.test.mjs",
+    "tests/render-startup.test.mjs"
+  ],
+  "newTestFiles": [
+    "server/tests/sniper-simulation.test.mjs",
+    "tests/platform/sniper-simulation-panel.test.mjs"
+  ]
+}

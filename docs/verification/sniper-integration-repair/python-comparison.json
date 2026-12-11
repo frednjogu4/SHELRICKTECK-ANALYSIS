@@ -1,0 +1,7 @@
+{
+  "baseline": "332 tests, 72 failures, 1 error, 2 skipped",
+  "current": "336 tests, 72 failures, 1 error, 2 skipped",
+  "sameNormalizedFailureEvents": true,
+  "normalization": "Only AttachMessageTests dynamic since timestamp",
+  "addedTests": 4
+}

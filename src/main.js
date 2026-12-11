@@ -1,3 +1,4 @@
+import {mountSniperSimulationPanel} from './snipersimulationpanel.js';
 import { formatMt5ConnectionError } from './mt5connectionerror.js';
 import { RELEASE_POLICY, installReadOnlyControls, assertExecutionAvailable } from './releasepolicy.js';
 installReadOnlyControls(document);
@@ -9178,6 +9179,17 @@ if(executionJournalExport)executionJournalExport.onclick=()=>{
   const blob=new Blob([journalCsv(executionJournalRows)],{type:'text/csv;charset=utf-8'});
   const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='execution-quality-journal.csv';link.click();URL.revokeObjectURL(url);
 };
+
+// Public-market SIMULATION is independent of broker/account and synthetic replay controls.
+if ((isPrivateBridgePage() || ['localhost','127.0.0.1','[::1]'].includes(location.hostname)) && !isCloudflareReadonlyMode()) {
+  const simulationParent=document.getElementById('view-automation');
+  if(simulationParent){
+    const host=document.createElement('section');host.className='card';host.id='sniperPublicSimulation';
+    simulationParent.append(host);
+    const simulationPanel=mountSniperSimulationPanel({root:host,request:(path,options={})=>api(path,options)});
+    window.addEventListener('pagehide',()=>simulationPanel.dispose(),{once:true});
+  }
+}
 
 /* Startup marker for the guard script in index.html: reaching this line means
    the whole module evaluated without throwing. Keep it the LAST statement. */
