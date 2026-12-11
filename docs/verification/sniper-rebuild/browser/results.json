@@ -1,0 +1,33 @@
+{
+  "scope": "Actual isolated local V2 runtime, provider unconfigured, no synthetic session authorized, no broker credentials or requests. Desktop/mobile read-model navigation and disconnect withdrawal only.",
+  "cases": [
+    {
+      "name": "desktop",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "instrumentRows": 9,
+      "timeframes": 7,
+      "allWaitingWithoutProvider": true,
+      "m30Selection": true,
+      "unarmed": true,
+      "disconnectWithdrawn": true
+    },
+    {
+      "name": "mobile",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "instrumentRows": 9,
+      "timeframes": 7,
+      "allWaitingWithoutProvider": true,
+      "m30Selection": true,
+      "unarmed": true,
+      "disconnectWithdrawn": true
+    }
+  ],
+  "pageErrors": [],
+  "externalRequestsBlocked": 0
+}

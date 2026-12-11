@@ -1,0 +1,178 @@
+[
+  {
+    "change": "M",
+    "path": "FREDRICK_AURUM_DEMO_UPDATE.zip"
+  },
+  {
+    "change": "M",
+    "path": "FREDRICK_AURUM_LOCAL_UPDATE.zip"
+  },
+  {
+    "change": "A",
+    "path": "docs/SNIPER_REBUILD_AUDIT_AND_PLAN.md"
+  },
+  {
+    "change": "A",
+    "path": "docs/SNIPER_REBUILD_INCREMENT_REPORT.md"
+  },
+  {
+    "change": "M",
+    "path": "docs/verification/rollback-november30/source-manifest.json"
+  },
+  {
+    "change": "A",
+    "path": "docs/verification/sniper-rebuild/browser.txt"
+  },
+  {
+    "change": "A",
+    "path": "docs/verification/sniper-rebuild/browser/desktop.png"
+  },
+  {
+    "change": "A",
+    "path": "docs/verification/sniper-rebuild/browser/mobile.png"
+  },
+  {
+    "change": "A",
+    "path": "docs/verification/sniper-rebuild/browser/results.json"
+  },
+  {
+    "change": "A",
+    "path": "docs/verification/sniper-rebuild/core-first.txt"
+  },
+  {
+    "change": "A",
+    "path": "docs/verification/sniper-rebuild/failures.json"
+  },
+  {
+    "change": "A",
+    "path": "docs/verification/sniper-rebuild/final-boundary.txt"
+  },
+  {
+    "change": "A",
+    "path": "docs/verification/sniper-rebuild/full-verify-interrupted.txt"
+  },
+  {
+    "change": "A",
+    "path": "docs/verification/sniper-rebuild/full-verify.txt"
+  },
+  {
+    "change": "A",
+    "path": "docs/verification/sniper-rebuild/npm-audit.txt"
+  },
+  {
+    "change": "A",
+    "path": "docs/verification/sniper-rebuild/packages.txt"
+  },
+  {
+    "change": "A",
+    "path": "docs/verification/sniper-rebuild/preservation.txt"
+  },
+  {
+    "change": "A",
+    "path": "docs/verification/sniper-rebuild/python.txt"
+  },
+  {
+    "change": "A",
+    "path": "docs/verification/sniper-rebuild/restoration-boundary.txt"
+  },
+  {
+    "change": "A",
+    "path": "docs/verification/sniper-rebuild/source-inventory.json"
+  },
+  {
+    "change": "A",
+    "path": "docs/verification/sniper-rebuild/v2-after.txt"
+  },
+  {
+    "change": "A",
+    "path": "docs/verification/sniper-rebuild/v2-before.txt"
+  },
+  {
+    "change": "A",
+    "path": "docs/verification/sniper-rebuild/v2-integrated-first.txt"
+  },
+  {
+    "change": "A",
+    "path": "docs/verification/sniper-rebuild/worker-dry-run.txt"
+  },
+  {
+    "change": "A",
+    "path": "docs/verification/sniper-rebuild/worker.txt"
+  },
+  {
+    "change": "A",
+    "path": "docs/verification/windows-rollback-check/unit-tests.txt"
+  },
+  {
+    "change": "M",
+    "path": "public/v2/build.json"
+  },
+  {
+    "change": "M",
+    "path": "public/v2/dashboard.js"
+  },
+  {
+    "change": "A",
+    "path": "public/v2/evidence-panel.js"
+  },
+  {
+    "change": "M",
+    "path": "public/v2/index.html"
+  },
+  {
+    "change": "M",
+    "path": "public/v2/style.css"
+  },
+  {
+    "change": "A",
+    "path": "scripts/windows-rollback-check.cjs"
+  },
+  {
+    "change": "A",
+    "path": "server/v2/market-analysis.js"
+  },
+  {
+    "change": "A",
+    "path": "server/v2/market-contract.js"
+  },
+  {
+    "change": "M",
+    "path": "server/v2/runtime.js"
+  },
+  {
+    "change": "M",
+    "path": "server/v2/server.js"
+  },
+  {
+    "change": "A",
+    "path": "server/v2/technical.js"
+  },
+  {
+    "change": "A",
+    "path": "server/v2/trade-plan.js"
+  },
+  {
+    "change": "A",
+    "path": "tests/platform/windows-rollback-check.test.mjs"
+  },
+  {
+    "change": "A",
+    "path": "tests/v2/market-core.test.mjs"
+  },
+  {
+    "change": "A",
+    "path": "tests/v2/market-fixture.mjs"
+  },
+  {
+    "change": "A",
+    "path": "tests/v2/market-readmodel.test.mjs"
+  },
+  {
+    "change": "A",
+    "path": "tests/v2/trade-plan.test.mjs"
+  },
+  {
+    "change": "A",
+    "path": "docs/verification/sniper-rebuild/changed-files.json"
+  }
+]

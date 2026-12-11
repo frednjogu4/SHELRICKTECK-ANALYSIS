@@ -1,0 +1,16 @@
+{
+  "schema": "mt5-readonly-preflight-v1",
+  "system": "Linux",
+  "machine": "x86_64",
+  "python_bits": 64,
+  "package_available": false,
+  "broker_verification": "UNVERIFIED",
+  "account_mode": "UNKNOWN",
+  "terminal_connected": null,
+  "execution_enabled": false,
+  "blockers": [
+    "WINDOWS_OWNER_PC_REQUIRED",
+    "METATRADER5_DEPENDENCY_MISSING"
+  ],
+  "notice": "Dependency inspection only. Run authenticated diagnostics on the owner Windows PC for fresh terminal, server and account-mode evidence. No initialize/login/order/shutdown call was made."
+}

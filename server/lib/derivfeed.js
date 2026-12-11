@@ -1,3 +1,4 @@
+import {assertDerivPublicRequest} from './publicdatascope.js';
 /* ================================================================
  * AURUM — Deriv live feed (server side)
  * TWO endpoints, on purpose:
@@ -20,9 +21,11 @@ export const DERIV_PUBLIC_URL = 'wss://api.derivws.com/trading/v1/options/ws/pub
 export const DERIV_SYMBOLS = DERIV_CODE_MAP;
 
 /** One-shot request over a short-lived socket. */
-export function derivRequest(payload, timeoutMs = 8000, wsUrl = DERIV_PUBLIC_URL) {
+export function derivRequest(payload, timeoutMs = 8000, wsUrl = DERIV_PUBLIC_URL, {WebSocketImpl=WebSocket} = {}) {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(wsUrl);
+    assertDerivPublicRequest(payload);
+    if (wsUrl !== DERIV_PUBLIC_URL) throw new Error('PUBLIC_ENDPOINT_REQUIRED');
+    const ws = new WebSocketImpl(wsUrl);
     let settled = false;
     const done = (fn, v) => { if (settled) return; settled = true; clearTimeout(t); try { ws.close(); } catch (e) {} fn(v); };
     const t = setTimeout(() => done(reject, new Error('deriv timeout')), timeoutMs);
@@ -34,15 +37,15 @@ export function derivRequest(payload, timeoutMs = 8000, wsUrl = DERIV_PUBLIC_URL
         const code = m.error.code ? ' [' + m.error.code + ']' : '';
         return done(reject, new Error(String(m.error.message || 'deriv error') + code));
       }
+      if (m.ping === 'pong' && payload.ping) return done(resolve, m);
       if (m.msg_type === 'candles' || m.candles) return done(resolve, m.candles);
       if (m.tick && !payload.subscribe) return done(resolve, m.tick);
-      for (const k of ['proposal', 'buy', 'sell', 'proposal_open_contract', 'active_symbols']) {
+      for (const k of ['active_symbols']) {
         if (m[k] !== undefined && m[k] !== null) return done(resolve, m);
       }
-      if (m.authorize) return done(resolve, m.authorize);
-      if (m.balance) return done(resolve, m.balance);
     });
     ws.on('error', (e) => done(reject, e));
+    ws.on('close', () => done(reject, new Error('DERIV_PUBLIC_DISCONNECTED')));
   });
 }
 
@@ -51,7 +54,9 @@ export async function fetchTickByCode(code, { requestImpl = derivRequest } = {})
   const dsym = String(code || '');
   if (!/^[A-Za-z0-9_]{2,32}$/.test(dsym)) throw new Error('invalid Deriv market code');
   const tick = await requestImpl({ ticks: dsym, req_id: 1 }, 8000);
-  if (!tick || !Number.isFinite(Number(tick.quote))) throw new Error('Deriv returned no current tick for ' + dsym);
+  if (!tick || !Number.isFinite(Number(tick.quote)) || Number(tick.quote) <= 0
+    || !Number.isSafeInteger(Number(tick.epoch)) || Number(tick.epoch) * 1000 > Date.now() + 1000
+    || Date.now() - Number(tick.epoch) * 1000 > 15000 || tick.symbol && tick.symbol !== dsym) throw new Error('Deriv returned no current tick for ' + dsym);
   return { code: dsym, quote: Number(tick.quote), epoch: Number(tick.epoch) || null };
 }
 
@@ -61,8 +66,8 @@ export async function fetchActiveSymbols({ force = false, requestImpl = derivReq
   const raw = response && response.active_symbols;
   if (!Array.isArray(raw)) throw new Error('Deriv returned no active-symbol list');
   const rows = raw.map((s) => ({
-    code: String(s.underlying_symbol || ''),
-    name: String(s.underlying_symbol_name || s.underlying_symbol || ''),
+    code: String(s.underlying_symbol || s.symbol || ''),
+    name: String(s.underlying_symbol_name || s.display_name || s.underlying_symbol || s.symbol || ''),
     market: String(s.market || ''),
     submarket: String(s.submarket || ''),
     subgroup: String(s.subgroup || ''),

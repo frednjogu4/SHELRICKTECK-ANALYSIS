@@ -2,7 +2,9 @@ import {projectBuildIdentity} from '../lib/buildidentitymodel.js';
 import {existsSync,readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {config} from './config.js';
-import {PublicFeed} from './data.js';
+import {PublicFeed,SYMBOLS as PUBLIC_SYMBOLS} from './data.js';
+import {MARKET_SYMBOLS,MARKET_TIMEFRAMES} from './market-contract.js';
+import {MarketDecisionBook} from './market-analysis.js';
 import {analyze} from './signals.js';
 import {SimulationExecution} from './execution.js';
 import {syntheticSnapshot} from './fixtures.js';
@@ -17,6 +19,7 @@ export function inheritedStop(root=process.cwd()){
 }
 export class Runtime {
  constructor({journal,appId,clock=Date.now,isStopped=inheritedStop}){
+  this.marketBook=new MarketDecisionBook(journal);this.marketSignals=[];this.marketUpdatedAt=null;
   this.journal=journal;this.clock=clock;this.feed=new PublicFeed({journal,appId,clock});
   this.execution=new SimulationExecution({journal,clock,isStopped});this.signals=[];this.published=new Map();this.decisions=new Map(journal.all('SIGNAL_EVALUATED').filter(e=>e.body.id).map(e=>[e.body.stream+':'+e.body.id,e.body]));this.simulation=null;this.lastQuote=null;this.analysisPaused=false;
   this.journal.append('RUNTIME_STARTED',{version:config.version,realLocked:true,automaticResume:false});
@@ -38,6 +41,8 @@ export class Runtime {
     }
     this.execution.mark(this.lastQuote);
    }
+   this.marketSignals=MARKET_SYMBOLS.flatMap(symbol=>Object.keys(MARKET_TIMEFRAMES).map(timeframe=>this.marketBook.evaluate({symbol,brokerSymbol:PUBLIC_SYMBOLS[symbol]??null,source:'DERIV_PUBLIC',synthetic:false,frames:this.feed.frames[symbol],quote:this.feed.quotes[symbol]},timeframe,now)));
+   this.marketUpdatedAt=now;
    // Live analysis is independent; live signals NEVER route into synthetic execution.
    for(const pair of config.symbols){
     for(const timeframe of Object.keys(config.timeframes)){
@@ -63,13 +68,14 @@ export class Runtime {
   if(confirmation!=='CLOSE ALL SYNTHETIC POSITIONS')throw Error('EXPLICIT_CLOSE_CONFIRMATION_REQUIRED');
   this.halt();return this.execution.close(this.lastQuote);
  }
+ marketStatus(){return {schema:'sniper-market-read-model-v2',authority:'READ_ONLY_RESEARCH',executionAuthorized:false,realExecution:false,brokerDemoEnabled:false,symbols:MARKET_SYMBOLS,timeframes:MARKET_TIMEFRAMES,updatedAt:this.marketUpdatedAt,signals:this.marketSignals,limitations:['Public feed lacks independent bid/ask; execution-grade analysis must WAIT.','MT5 and Deriv DEMO adapters are not connected to this read model.','Synthetic model sessions are separate and never broker DEMO evidence.']};}
  status(){
   const release=projectBuildIdentity(JSON.parse(readFileSync(new URL('../../public/v2/build.json',import.meta.url),'utf8')));
   return {release,build:release.id,version:config.version,mode:'SIMULATION',realLocked:true,brokerDemoEnabled:false,now:this.clock(),
    feed:{status:this.feed.status,source:'DERIV_PUBLIC_READ_ONLY',spread:'UNAVAILABLE',volume:'UNAVAILABLE',quotes:this.feed.quotes,candles:Object.fromEntries(Object.entries(this.feed.frames.XAUUSD||{}).map(([tf,rows])=>[tf,rows.slice(-80)]))},
    halted:this.execution.stopped(),reconciliationRequired:this.execution.reconciliation,analysisPaused:this.analysisPaused,session:this.execution.session,
    account:{...this.execution.account(),synthetic:true},position:this.execution.position,signals:this.signals,
-   gates:readiness(this.journal),config,events:this.journal.read(100)};
+   marketAnalysis:this.marketStatus(),gates:readiness(this.journal),config,events:this.journal.read(100)};
  }
  close(){clearInterval(this.timer);this.feed.stop();this.execution.session=null;this.simulation=null;this.journal.close();}
 }

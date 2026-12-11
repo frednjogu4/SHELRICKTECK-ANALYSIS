@@ -746,6 +746,82 @@
           "after": "                        \"request_id\":secrets.token_hex(16), \"detail\":RELEASE_POLICY[\"reason\"]}\n            return {\"type\":\"error\", \"code\":RELEASE_POLICY[\"code\"], \"message\":RELEASE_POLICY[\"reason\"]}\n        if command == \"order\" and (not isinstance(msg, dict)\n                or msg.get(\"confirmed\") is not True\n                or not isinstance(msg.get(\"preview_id\"), str)\n                or not re.fullmatch(r\"[A-Za-z0-9_-]{16,80}\", msg.get(\"preview_id\", \"\"))\n                or msg.get(\"direct\", False) is not False\n                or msg.get(\"demo_daily_loss_override\", False) is not False):\n            return {\"type\": \"error\", \"code\": \"MANUAL_PREVIEW_REQUIRED\",\n                    \"message\": \"A fresh account-bound preview and explicit per-order confirmation are mandatory. One-click and daily-loss overrides are unavailable. No order sent.\"}\n        return fn(msg)\n    return guarded\n"
         }
       ]
+    },
+    {
+      "path": "server/v2/runtime.js",
+      "baselineSha256": "e6c9f0dbd94c185996c37722b31c82eae4a8f3a157e13cb4032b74482122ccc0",
+      "afterSha256": "c2fd268eeb31dfd15f285f3485257716bb03b24da2d6e669696b1b054b0fe07c",
+      "reason": "Owner requested forward Sniper rebuild after audit. Add isolated read-only evidence/indicator read model; no broker execution authority or release lock changed. Historical baseline remains reversible, not silently replaced.",
+      "evidence": "docs/SNIPER_REBUILD_AUDIT_AND_PLAN.md; tests/v2/market-readmodel.test.mjs",
+      "changes": [
+        {
+          "before": "import {PublicFeed} from './data.js';",
+          "after": "import {PublicFeed,SYMBOLS as PUBLIC_SYMBOLS} from './data.js';\nimport {MARKET_SYMBOLS,MARKET_TIMEFRAMES} from './market-contract.js';\nimport {MarketDecisionBook} from './market-analysis.js';"
+        },
+        {
+          "before": "this.journal=journal;this.clock=clock;this.feed=",
+          "after": "this.marketBook=new MarketDecisionBook(journal);this.marketSignals=[];this.marketUpdatedAt=null;\n  this.journal=journal;this.clock=clock;this.feed="
+        },
+        {
+          "before": "   // Live analysis is independent;",
+          "after": "   this.marketSignals=MARKET_SYMBOLS.flatMap(symbol=>Object.keys(MARKET_TIMEFRAMES).map(timeframe=>this.marketBook.evaluate({symbol,brokerSymbol:PUBLIC_SYMBOLS[symbol]??null,source:'DERIV_PUBLIC',synthetic:false,frames:this.feed.frames[symbol],quote:this.feed.quotes[symbol]},timeframe,now)));\n   this.marketUpdatedAt=now;\n   // Live analysis is independent;"
+        },
+        {
+          "before": " status(){\n",
+          "after": " marketStatus(){return {schema:'sniper-market-read-model-v2',authority:'READ_ONLY_RESEARCH',executionAuthorized:false,realExecution:false,brokerDemoEnabled:false,symbols:MARKET_SYMBOLS,timeframes:MARKET_TIMEFRAMES,updatedAt:this.marketUpdatedAt,signals:this.marketSignals,limitations:['Public feed lacks independent bid/ask; execution-grade analysis must WAIT.','MT5 and Deriv DEMO adapters are not connected to this read model.','Synthetic model sessions are separate and never broker DEMO evidence.']};}\n status(){\n"
+        },
+        {
+          "before": "   gates:readiness(this.journal),config,events:",
+          "after": "   marketAnalysis:this.marketStatus(),gates:readiness(this.journal),config,events:"
+        }
+      ]
+    },
+    {
+      "path": "server/v2/server.js",
+      "baselineSha256": "689185a0f83d790e01b3e6c960c9e20b157ed854919417abb3f90f52204b7f7a",
+      "afterSha256": "fe8b3b84a5767d86c5707fd6ff447fe4c08ca05fccf38487463dcce24103a1b9",
+      "reason": "Owner requested forward Sniper rebuild after audit. Add isolated read-only evidence/indicator read model; no broker execution authority or release lock changed. Historical baseline remains reversible, not silently replaced.",
+      "evidence": "docs/SNIPER_REBUILD_AUDIT_AND_PLAN.md; tests/v2/market-readmodel.test.mjs",
+      "changes": [
+        {
+          "before": " app.get('/api/v2/status',(_q,r)=>r.json({...runtime.status(),csrf}));",
+          "after": " app.get('/api/v2/status',(_q,r)=>r.json({...runtime.status(),csrf}));\n app.get('/api/v2/market-analysis',(_q,r)=>r.json(runtime.marketStatus()));"
+        }
+      ]
+    },
+    {
+      "path": "server/server.js",
+      "baselineSha256": "e8d91f10e18c9e17a263fe4f39042b5988c93f9f167eeada2f76a723d51faee1",
+      "afterSha256": "01fc716315d6a063b0505d8cd9bdd75084b8f0cd2c28c901673addaa2b17f731",
+      "reason": "Minimal Render HTTP binding, readiness and fatal-startup repair; original historical baseline preserved.",
+      "evidence": "docs/RENDER_PORT_TIMEOUT_REPORT.md",
+      "changes": [
+        {
+          "before": "/* keep the process alive on stray async errors \u2014 a crash restarts the\n     container, which wipes in-memory PAT sessions and logs every user out */\n  process.on('unhandledRejection', () => { log.error('aurum.api',{event:'unexpected_async_error',detailsSuppressed:true}); });\n  process.on('uncaughtException', () => { log.error('aurum.api',{event:'unexpected_runtime_error',detailsSuppressed:true}); });\n\n  const httpServer = createServer(app);\n  attachDerivWs(httpServer, derivConn, config);\n  derivConn.start();\n  signalService?.start();\n  let shuttingDown=false;\n  const shutdown=async()=>{\n    if(shuttingDown)return;shuttingDown=true;\n    try{await signalService?.close();paperService?.close();store.flush();}catch{/* preserve on-disk evidence */}\n    httpServer.close(()=>process.exit(0));\n    setTimeout(()=>process.exit(0),5000).unref();\n  };\n  process.once('SIGINT',shutdown);process.once('SIGTERM',shutdown);\n\n  const listenHost = process.env.HOST || '127.0.0.1';\n  httpServer.listen(config.port, listenHost, () => {",
+          "after": "const httpServer = createServer(app);\n  attachDerivWs(httpServer, derivConn, config);\n  let shuttingDown=false;\n  const shutdown=async(exitCode=0)=>{\n    if(shuttingDown)return;shuttingDown=true;\n    setTimeout(()=>process.exit(exitCode),5000).unref();\n    derivConn.stop();\n    try{await signalService?.close();paperService?.close();store.flush();}catch{/* preserve on-disk evidence */}\n    httpServer.close(()=>process.exit(exitCode));\n  };\n  process.once('SIGINT',()=>void shutdown());process.once('SIGTERM',()=>void shutdown());\n  const fatal=()=>{log.error('aurum.api',{event:'fatal_http_or_runtime_error',detailsSuppressed:true});void shutdown(1);};\n  httpServer.once('error',fatal);\n  process.once('unhandledRejection',fatal);process.once('uncaughtException',fatal);\n\n  const listenHost = onRender ? '0.0.0.0' : process.env.HOST || '127.0.0.1';\n  httpServer.listen(config.port, listenHost, () => {\n    // Optional background work must not delay or compete with the public listener.\n    derivConn.start();\n    signalService?.start();"
+        },
+        {
+          "before": "config = configFromEnv()",
+          "after": "onRender=process.env.RENDER==='true'||Boolean(process.env.RENDER_SERVICE_ID);\n  const binding=listenAddress(process.env,{cloud:onRender});\n  const config={...configFromEnv(),port:binding.port}"
+        },
+        {
+          "before": "",
+          "after": "listenAddress} from './lib/listenaddress.js';\nimport {"
+        }
+      ]
+    },
+    {
+      "path": "server/app.js",
+      "baselineSha256": "0322dee54b1a457cdd0799a41a36fcdb6e5152cdb3dcad48c42b07afb5b40245",
+      "afterSha256": "de001fb5f92df3747360e96855c60b5d14c40939d1f84af49b02ca4b80361d8c",
+      "reason": "Minimal Render HTTP binding, readiness and fatal-startup repair; original historical baseline preserved.",
+      "evidence": "docs/RENDER_PORT_TIMEOUT_REPORT.md",
+      "changes": [
+        {
+          "before": "",
+          "after": "// Readiness of this constructed application/listener only; no provider/account claims.\n  app.get('/healthz', (_req,res)=>res.set('Cache-Control','no-store').json({ok:true}));\n  "
+        }
+      ]
     }
   ]
 }

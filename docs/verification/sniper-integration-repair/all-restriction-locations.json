@@ -1,0 +1,2542 @@
+[
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "README.md",
+    "line": 3
+  },
+  {
+    "term": "executionAvailable",
+    "file": "README.md",
+    "line": 3
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "SUPPORTED_ARCHITECTURE.md",
+    "line": 3
+  },
+  {
+    "term": "executionAvailable",
+    "file": "SUPPORTED_ARCHITECTURE.md",
+    "line": 3
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "bridge/app.html",
+    "line": 892
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "bridge/app.html",
+    "line": 892
+  },
+  {
+    "term": "executionAvailable",
+    "file": "bridge/app.html",
+    "line": 892
+  },
+  {
+    "term": "automaticEntries",
+    "file": "bridge/app.html",
+    "line": 892
+  },
+  {
+    "term": "automaticClosures",
+    "file": "bridge/app.html",
+    "line": 892
+  },
+  {
+    "term": "realExecution",
+    "file": "bridge/app.html",
+    "line": 892
+  },
+  {
+    "term": "executionAvailable",
+    "file": "bridge/app.html",
+    "line": 899
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "bridge/app.html",
+    "line": 903
+  },
+  {
+    "term": "executionAvailable",
+    "file": "bridge/app.html",
+    "line": 1012
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "bridge/demosniper.py",
+    "line": 289
+  },
+  {
+    "term": "executionAvailable",
+    "file": "bridge/diagnosticstate.py",
+    "line": 27
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "bridge/diagnosticstate.py",
+    "line": 28
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "bridge/diagnosticstate.py",
+    "line": 39
+  },
+  {
+    "term": "MT5_MANUAL_ORDER_EXECUTION_ENABLED",
+    "file": "bridge/mt5_bridge.py",
+    "line": 87
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "bridge/mt5_bridge.py",
+    "line": 886
+  },
+  {
+    "term": "MT5_MANUAL_ORDER_EXECUTION_ENABLED",
+    "file": "bridge/mt5_bridge.py",
+    "line": 922
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "bridge/mt5_bridge.py",
+    "line": 944
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "bridge/mt5_bridge.py",
+    "line": 945
+  },
+  {
+    "term": "MT5_MANUAL_ORDER_EXECUTION_ENABLED",
+    "file": "bridge/mt5_bridge.py",
+    "line": 1379
+  },
+  {
+    "term": "MT5_MANUAL_ORDER_EXECUTION_ENABLED",
+    "file": "bridge/mt5_bridge.py",
+    "line": 1762
+  },
+  {
+    "term": "executionAvailable",
+    "file": "bridge/mt5_bridge.py",
+    "line": 2193
+  },
+  {
+    "term": "MT5_MANUAL_ORDER_EXECUTION_ENABLED",
+    "file": "bridge/mt5_bridge.py",
+    "line": 2194
+  },
+  {
+    "term": "executionAvailable",
+    "file": "bridge/mt5_bridge.py",
+    "line": 2333
+  },
+  {
+    "term": "realExecution",
+    "file": "bridge/mt5_bridge.py",
+    "line": 2334
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "bridge/mt5_bridge.py",
+    "line": 2334
+  },
+  {
+    "term": "MT5_MANUAL_ORDER_EXECUTION_ENABLED",
+    "file": "bridge/mt5_bridge.py",
+    "line": 2335
+  },
+  {
+    "term": "executionAvailable",
+    "file": "bridge/mt5_bridge.py",
+    "line": 2385
+  },
+  {
+    "term": "executionAvailable",
+    "file": "bridge/ordermanagement.py",
+    "line": 111
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "bridge/ordermanagement.py",
+    "line": 112
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "bridge/release_policy.json",
+    "line": 3
+  },
+  {
+    "term": "executionAvailable",
+    "file": "bridge/release_policy.json",
+    "line": 4
+  },
+  {
+    "term": "automaticEntries",
+    "file": "bridge/release_policy.json",
+    "line": 5
+  },
+  {
+    "term": "automaticClosures",
+    "file": "bridge/release_policy.json",
+    "line": 6
+  },
+  {
+    "term": "realExecution",
+    "file": "bridge/release_policy.json",
+    "line": 7
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "bridge/release_policy.json",
+    "line": 8
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "bridge/supervisorgate.py",
+    "line": 47
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "dist/AURUM_Workspace.html",
+    "line": 892
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "dist/AURUM_Workspace.html",
+    "line": 892
+  },
+  {
+    "term": "executionAvailable",
+    "file": "dist/AURUM_Workspace.html",
+    "line": 892
+  },
+  {
+    "term": "automaticEntries",
+    "file": "dist/AURUM_Workspace.html",
+    "line": 892
+  },
+  {
+    "term": "automaticClosures",
+    "file": "dist/AURUM_Workspace.html",
+    "line": 892
+  },
+  {
+    "term": "realExecution",
+    "file": "dist/AURUM_Workspace.html",
+    "line": 892
+  },
+  {
+    "term": "executionAvailable",
+    "file": "dist/AURUM_Workspace.html",
+    "line": 899
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "dist/AURUM_Workspace.html",
+    "line": 903
+  },
+  {
+    "term": "executionAvailable",
+    "file": "dist/AURUM_Workspace.html",
+    "line": 1012
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "dist/index.html",
+    "line": 892
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "dist/index.html",
+    "line": 892
+  },
+  {
+    "term": "executionAvailable",
+    "file": "dist/index.html",
+    "line": 892
+  },
+  {
+    "term": "automaticEntries",
+    "file": "dist/index.html",
+    "line": 892
+  },
+  {
+    "term": "automaticClosures",
+    "file": "dist/index.html",
+    "line": 892
+  },
+  {
+    "term": "realExecution",
+    "file": "dist/index.html",
+    "line": 892
+  },
+  {
+    "term": "executionAvailable",
+    "file": "dist/index.html",
+    "line": 899
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "dist/index.html",
+    "line": 903
+  },
+  {
+    "term": "executionAvailable",
+    "file": "dist/index.html",
+    "line": 1012
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/BROKER_EXECUTION_READINESS_AUDIT.md",
+    "line": 22
+  },
+  {
+    "term": "MT5_MANUAL_ORDER_EXECUTION_ENABLED",
+    "file": "docs/BROKER_EXECUTION_READINESS_AUDIT.md",
+    "line": 25
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "docs/BROKER_EXECUTION_READINESS_AUDIT.md",
+    "line": 26
+  },
+  {
+    "term": "sniperLoopOptions",
+    "file": "docs/BROKER_EXECUTION_READINESS_AUDIT.md",
+    "line": 27
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/COMPLETE_REAUDIT.md",
+    "line": 3
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/COMPLETE_REAUDIT.md",
+    "line": 8
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/COMPLETE_REAUDIT.md",
+    "line": 24
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/COMPLETE_REAUDIT.md",
+    "line": 115
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/DEMO_ISOLATION_REVIEW.md",
+    "line": 5
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/ENTERPRISE_ARCHITECTURE_AUDIT.md",
+    "line": 5
+  },
+  {
+    "term": "executionAvailable",
+    "file": "docs/EXNESS_DEMO_AUTO_ENTRY.md",
+    "line": 52
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/GUARDED_MANUAL_MARKET_ORDERS.md",
+    "line": 9
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "docs/GUARDED_MANUAL_MARKET_ORDERS.md",
+    "line": 9
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/GUARDED_MANUAL_MARKET_ORDERS.md",
+    "line": 118
+  },
+  {
+    "term": "createSniperLoop",
+    "file": "docs/ISOLATED_PAPER_REPLAY_REPAIR.md",
+    "line": 19
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/MASTER_REPAIR_VERIFICATION.md",
+    "line": 48
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/MT5_MANUAL_EXECUTION_READINESS.md",
+    "line": 7
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "docs/MT5_MANUAL_EXECUTION_READINESS.md",
+    "line": 7
+  },
+  {
+    "term": "executionAvailable",
+    "file": "docs/MT5_MANUAL_EXECUTION_READINESS.md",
+    "line": 61
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "docs/MT5_MANUAL_EXECUTION_READINESS.md",
+    "line": 61
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/PROFESSIONAL_REPAIR_DELIVERY.md",
+    "line": 87
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "docs/REAL_EXECUTION_SAFETY_REVIEW.md",
+    "line": 19
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/RELIABILITY_CONTINUATION.md",
+    "line": 109
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/REMEDIATION_STATUS.md",
+    "line": 7
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/ROLLBACK_NOVEMBER_30.md",
+    "line": 18
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/SNIPER_AUTOMATIC_SCANNER.md",
+    "line": 64
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/SNIPER_AUTOMATIC_WORKFLOW.md",
+    "line": 51
+  },
+  {
+    "term": "sniperLoopOptions",
+    "file": "docs/SNIPER_CONTINUOUS_LOOP.md",
+    "line": 44
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/SNIPER_EXECUTION_BACKEND_API_SPEC.md",
+    "line": 30
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "docs/SNIPER_EXECUTION_BACKEND_API_SPEC.md",
+    "line": 173
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/SNIPER_EXECUTION_BUILD_CHECKLIST.md",
+    "line": 5
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/SNIPER_READONLY_HUB_AUDIT.md",
+    "line": 97
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/SNIPER_READONLY_HUB_AUDIT.md",
+    "line": 99
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/SNIPER_REBUILD_AUDIT_AND_PLAN.md",
+    "line": 43
+  },
+  {
+    "term": "executionAvailable",
+    "file": "docs/SNIPER_REBUILD_AUDIT_AND_PLAN.md",
+    "line": 43
+  },
+  {
+    "term": "automaticEntries",
+    "file": "docs/SNIPER_REBUILD_AUDIT_AND_PLAN.md",
+    "line": 43
+  },
+  {
+    "term": "automaticClosures",
+    "file": "docs/SNIPER_REBUILD_AUDIT_AND_PLAN.md",
+    "line": 43
+  },
+  {
+    "term": "realExecution",
+    "file": "docs/SNIPER_REBUILD_AUDIT_AND_PLAN.md",
+    "line": 43
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/SUPERVISOR_GATE_REPAIR.md",
+    "line": 5
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/SYSTEM_AUDIT_AND_PRE_NEWS.md",
+    "line": 30
+  },
+  {
+    "term": "executionAvailable",
+    "file": "docs/SYSTEM_AUDIT_AND_PRE_NEWS.md",
+    "line": 30
+  },
+  {
+    "term": "automaticEntries",
+    "file": "docs/SYSTEM_AUDIT_AND_PRE_NEWS.md",
+    "line": 30
+  },
+  {
+    "term": "automaticClosures",
+    "file": "docs/SYSTEM_AUDIT_AND_PRE_NEWS.md",
+    "line": 30
+  },
+  {
+    "term": "realExecution",
+    "file": "docs/SYSTEM_AUDIT_AND_PRE_NEWS.md",
+    "line": 30
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "docs/SYSTEM_AUDIT_AND_PRE_NEWS.md",
+    "line": 32
+  },
+  {
+    "term": "MT5_MANUAL_ORDER_EXECUTION_ENABLED",
+    "file": "docs/SYSTEM_AUDIT_AND_PRE_NEWS.md",
+    "line": 32
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/TRADING_COMMAND_IMPLEMENTATION.md",
+    "line": 7
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/UNIFIED_RISK_CONTRACT.md",
+    "line": 5
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/api/sniper-execution-v2.openapi.json",
+    "line": 6
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/api/test_sniper_execution_contract.py",
+    "line": 42
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/api/test_sniper_execution_contract.py",
+    "line": 135
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/audits/BROKER_EXECUTION_READINESS.json",
+    "line": 10
+  },
+  {
+    "term": "executionAvailable",
+    "file": "docs/audits/BROKER_EXECUTION_READINESS.json",
+    "line": 11
+  },
+  {
+    "term": "automaticEntries",
+    "file": "docs/audits/BROKER_EXECUTION_READINESS.json",
+    "line": 12
+  },
+  {
+    "term": "automaticClosures",
+    "file": "docs/audits/BROKER_EXECUTION_READINESS.json",
+    "line": 13
+  },
+  {
+    "term": "realExecution",
+    "file": "docs/audits/BROKER_EXECUTION_READINESS.json",
+    "line": 14
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "docs/audits/BROKER_EXECUTION_READINESS.json",
+    "line": 15
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/audits/BROKER_EXECUTION_READINESS.json",
+    "line": 19
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "docs/audits/BROKER_EXECUTION_READINESS.json",
+    "line": 22
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/audits/COMPLETE_AUDIT_RUNTIME.json",
+    "line": 16
+  },
+  {
+    "term": "executionAvailable",
+    "file": "docs/audits/COMPLETE_AUDIT_RUNTIME.json",
+    "line": 17
+  },
+  {
+    "term": "automaticEntries",
+    "file": "docs/audits/COMPLETE_AUDIT_RUNTIME.json",
+    "line": 18
+  },
+  {
+    "term": "automaticClosures",
+    "file": "docs/audits/COMPLETE_AUDIT_RUNTIME.json",
+    "line": 19
+  },
+  {
+    "term": "realExecution",
+    "file": "docs/audits/COMPLETE_AUDIT_RUNTIME.json",
+    "line": 20
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/audits/COMPLETE_TECHNICAL_AUDIT.md",
+    "line": 96
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/audits/DEMO_PAPER_REPAIR_AUDIT.md",
+    "line": 15
+  },
+  {
+    "term": "realExecution",
+    "file": "docs/audits/ISOLATED_PAPER_REPLAY_ACCEPTANCE.json",
+    "line": 7
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "docs/audits/MASTER_UPGRADE_AUDIT.md",
+    "line": 58
+  },
+  {
+    "term": "executionAvailable",
+    "file": "docs/audits/MT5_READONLY_FORENSIC_AUDIT.md",
+    "line": 7
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "docs/audits/MT5_READONLY_FORENSIC_AUDIT.md",
+    "line": 8
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "docs/audits/MT5_READONLY_FORENSIC_AUDIT.md",
+    "line": 9
+  },
+  {
+    "term": "MT5_MANUAL_ORDER_EXECUTION_ENABLED",
+    "file": "docs/audits/MT5_READONLY_FORENSIC_AUDIT.md",
+    "line": 9
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/audits/MT5_READONLY_FORENSIC_AUDIT.md",
+    "line": 29
+  },
+  {
+    "term": "executionAvailable",
+    "file": "docs/audits/MT5_READONLY_FORENSIC_AUDIT.md",
+    "line": 29
+  },
+  {
+    "term": "executionAvailable",
+    "file": "docs/audits/MT5_READONLY_FORENSIC_AUDIT.md",
+    "line": 49
+  },
+  {
+    "term": "automaticEntries",
+    "file": "docs/audits/MT5_READONLY_FORENSIC_AUDIT.md",
+    "line": 49
+  },
+  {
+    "term": "automaticClosures",
+    "file": "docs/audits/MT5_READONLY_FORENSIC_AUDIT.md",
+    "line": 49
+  },
+  {
+    "term": "realExecution",
+    "file": "docs/audits/MT5_READONLY_FORENSIC_AUDIT.md",
+    "line": 49
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/audits/MT5_READONLY_FORENSIC_AUDIT.md",
+    "line": 107
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/audits/MT5_READONLY_FORENSIC_AUDIT.md",
+    "line": 115
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "docs/audits/MT5_READONLY_FORENSIC_AUDIT.md",
+    "line": 135
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/audits/MT5_READONLY_RUNTIME.json",
+    "line": 21
+  },
+  {
+    "term": "executionAvailable",
+    "file": "docs/audits/MT5_READONLY_RUNTIME.json",
+    "line": 22
+  },
+  {
+    "term": "automaticEntries",
+    "file": "docs/audits/MT5_READONLY_RUNTIME.json",
+    "line": 23
+  },
+  {
+    "term": "automaticClosures",
+    "file": "docs/audits/MT5_READONLY_RUNTIME.json",
+    "line": 24
+  },
+  {
+    "term": "realExecution",
+    "file": "docs/audits/MT5_READONLY_RUNTIME.json",
+    "line": 25
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/audits/MT5_READONLY_RUNTIME.json",
+    "line": 28
+  },
+  {
+    "term": "executionAvailable",
+    "file": "docs/audits/MT5_READONLY_RUNTIME.json",
+    "line": 29
+  },
+  {
+    "term": "automaticEntries",
+    "file": "docs/audits/MT5_READONLY_RUNTIME.json",
+    "line": 30
+  },
+  {
+    "term": "automaticClosures",
+    "file": "docs/audits/MT5_READONLY_RUNTIME.json",
+    "line": 31
+  },
+  {
+    "term": "realExecution",
+    "file": "docs/audits/MT5_READONLY_RUNTIME.json",
+    "line": 32
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/audits/MT5_READONLY_RUNTIME.json",
+    "line": 70
+  },
+  {
+    "term": "executionAvailable",
+    "file": "docs/audits/MT5_READONLY_RUNTIME.json",
+    "line": 71
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "docs/audits/MT5_READONLY_RUNTIME.json",
+    "line": 72
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/audits/MULTI_BROKER_AUTOMATION_SCOPE.json",
+    "line": 38
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/audits/SNIPER_AUTOMATIC_ANALYSIS_VERIFICATION.json",
+    "line": 3
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/audits/SNIPER_AUTO_SCANNER_VERIFICATION.json",
+    "line": 3
+  },
+  {
+    "term": "realExecution",
+    "file": "docs/audits/SNIPER_AUTO_SCANNER_VERIFICATION.json",
+    "line": 5
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/audits/SNIPER_REPAIR_RUNTIME.json",
+    "line": 53
+  },
+  {
+    "term": "executionAvailable",
+    "file": "docs/audits/SNIPER_REPAIR_RUNTIME.json",
+    "line": 54
+  },
+  {
+    "term": "automaticEntries",
+    "file": "docs/audits/SNIPER_REPAIR_RUNTIME.json",
+    "line": 55
+  },
+  {
+    "term": "automaticClosures",
+    "file": "docs/audits/SNIPER_REPAIR_RUNTIME.json",
+    "line": 56
+  },
+  {
+    "term": "realExecution",
+    "file": "docs/audits/SNIPER_REPAIR_RUNTIME.json",
+    "line": 57
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "docs/audits/SNIPER_REPAIR_RUNTIME.json",
+    "line": 58
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/audits/SNIPER_REPAIR_RUNTIME.json",
+    "line": 102
+  },
+  {
+    "term": "executionAvailable",
+    "file": "docs/audits/SNIPER_REPAIR_RUNTIME.json",
+    "line": 103
+  },
+  {
+    "term": "automaticEntries",
+    "file": "docs/audits/SNIPER_REPAIR_RUNTIME.json",
+    "line": 104
+  },
+  {
+    "term": "automaticClosures",
+    "file": "docs/audits/SNIPER_REPAIR_RUNTIME.json",
+    "line": 105
+  },
+  {
+    "term": "realExecution",
+    "file": "docs/audits/SNIPER_REPAIR_RUNTIME.json",
+    "line": 106
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "docs/audits/SNIPER_REPAIR_RUNTIME.json",
+    "line": 107
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/audits/SNIPER_REPAIR_VERIFICATION.json",
+    "line": 82
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/audits/SNIPER_WEB_LOCAL_REPAIR.md",
+    "line": 7
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/complete-recovery/platform-slow-recheck.txt",
+    "line": 585
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/complete-recovery/platform-slow-recheck.txt",
+    "line": 586
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/demo-isolation/node22-final-full.txt",
+    "line": 9079
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/demo-isolation/node22-final-full.txt",
+    "line": 9080
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/demo-isolation/node24-final-full.txt",
+    "line": 1714
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/enterprise/full-verify-final.txt",
+    "line": 9257
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/enterprise/full-verify-final.txt",
+    "line": 9258
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/enterprise/full-verify.txt",
+    "line": 9269
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/enterprise/full-verify.txt",
+    "line": 9270
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "docs/verification/exness-account-modes/python-full.txt",
+    "line": 141
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "docs/verification/exness-account-modes/python-full.txt",
+    "line": 142
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "docs/verification/exness-account-modes/python-full.txt",
+    "line": 144
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "docs/verification/exness-account-modes/python-full.txt",
+    "line": 709
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "docs/verification/exness-account-modes/python-full.txt",
+    "line": 710
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "docs/verification/exness-account-modes/python-full.txt",
+    "line": 712
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "docs/verification/exness-account-modes/python-full.txt",
+    "line": 742
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "docs/verification/exness-account-modes/python-full.txt",
+    "line": 743
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "docs/verification/exness-account-modes/python-full.txt",
+    "line": 745
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/guarded-manual-orders/verify-final.txt",
+    "line": 9126
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/guarded-manual-orders/verify-final.txt",
+    "line": 9127
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/guarded-manual-orders/verify.txt",
+    "line": 9159
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/guarded-manual-orders/verify.txt",
+    "line": 9160
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/hybrid-cloud/full-node22.txt",
+    "line": 12591
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/hybrid-cloud/full-node22.txt",
+    "line": 12592
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/hybrid-cloud/full-node24.txt",
+    "line": 1719
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "docs/verification/local-manual-foundation/python-full.txt",
+    "line": 149
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "docs/verification/local-manual-foundation/python-full.txt",
+    "line": 150
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "docs/verification/local-manual-foundation/python-full.txt",
+    "line": 152
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "docs/verification/local-manual-foundation/python-full.txt",
+    "line": 717
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "docs/verification/local-manual-foundation/python-full.txt",
+    "line": 718
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "docs/verification/local-manual-foundation/python-full.txt",
+    "line": 720
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "docs/verification/local-manual-foundation/python-full.txt",
+    "line": 750
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "docs/verification/local-manual-foundation/python-full.txt",
+    "line": 751
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "docs/verification/local-manual-foundation/python-full.txt",
+    "line": 753
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/mt5-manual-preparation/preservation.txt",
+    "line": 6
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/pr-preparation/full-verify.txt",
+    "line": 9078
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/pr-preparation/full-verify.txt",
+    "line": 9079
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/professional-repair/full-verify.txt",
+    "line": 9100
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/professional-repair/full-verify.txt",
+    "line": 9101
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/real-execution-plan/review.json",
+    "line": 28
+  },
+  {
+    "term": "executionAvailable",
+    "file": "docs/verification/real-execution-plan/review.json",
+    "line": 29
+  },
+  {
+    "term": "automaticEntries",
+    "file": "docs/verification/real-execution-plan/review.json",
+    "line": 30
+  },
+  {
+    "term": "automaticClosures",
+    "file": "docs/verification/real-execution-plan/review.json",
+    "line": 31
+  },
+  {
+    "term": "realExecution",
+    "file": "docs/verification/real-execution-plan/review.json",
+    "line": 32
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "docs/verification/real-execution-plan/review.json",
+    "line": 33
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/real-execution-plan/review.json",
+    "line": 38
+  },
+  {
+    "term": "executionAvailable",
+    "file": "docs/verification/real-execution-plan/review.json",
+    "line": 39
+  },
+  {
+    "term": "automaticEntries",
+    "file": "docs/verification/real-execution-plan/review.json",
+    "line": 40
+  },
+  {
+    "term": "automaticClosures",
+    "file": "docs/verification/real-execution-plan/review.json",
+    "line": 41
+  },
+  {
+    "term": "realExecution",
+    "file": "docs/verification/real-execution-plan/review.json",
+    "line": 42
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "docs/verification/real-execution-plan/review.json",
+    "line": 43
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/reaudit/node22-full.txt",
+    "line": 8707
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/reaudit/node22-full.txt",
+    "line": 8708
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/reaudit/node22-repaired-full.txt",
+    "line": 9002
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/reaudit/node22-repaired-full.txt",
+    "line": 9003
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/reaudit/node24-full.txt",
+    "line": 1652
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/reaudit/node24-repaired-full.txt",
+    "line": 1691
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/reaudit/readmodel-second.txt",
+    "line": 826
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/reaudit/readmodel-second.txt",
+    "line": 827
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/reaudit/readmodel-third.txt",
+    "line": 812
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/reaudit/readmodel-third.txt",
+    "line": 813
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/reliability/full-verify-final.txt",
+    "line": 9008
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/reliability/full-verify-final.txt",
+    "line": 9009
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/remediation/final-results.json",
+    "line": 3
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/remediation/node22-final-source.txt",
+    "line": 8971
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/remediation/node22-final-source.txt",
+    "line": 8972
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/remediation/node22-full.txt",
+    "line": 18384
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/remediation/node22-full.txt",
+    "line": 18385
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/remediation/node24-final-source.txt",
+    "line": 1704
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/remediation/node24-full.txt",
+    "line": 1696
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/remediation/phase2-full-verify.txt",
+    "line": 8615
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/remediation/phase2-full-verify.txt",
+    "line": 8616
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/render-port-timeout/index-npm-test.txt",
+    "line": 9040
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/render-port-timeout/index-npm-test.txt",
+    "line": 9041
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/render-repair/full-node22.txt",
+    "line": 12784
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/render-repair/full-node22.txt",
+    "line": 12785
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/render-repair/full-node24.txt",
+    "line": 1719
+  },
+  {
+    "term": "executionAvailable",
+    "file": "docs/verification/rollback-november30/source-manifest.json",
+    "line": 306
+  },
+  {
+    "term": "realExecution",
+    "file": "docs/verification/rollback-november30/source-manifest.json",
+    "line": 1307
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/sniper-rebuild/full-verify.txt",
+    "line": 9080
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/sniper-rebuild/full-verify.txt",
+    "line": 9081
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/system-reaudit/delivery-node22.txt",
+    "line": 569
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/system-reaudit/delivery-node22.txt",
+    "line": 570
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/system-reaudit/delivery-node24.txt",
+    "line": 97
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/system-reaudit/focused-final-node22.txt",
+    "line": 190
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/system-reaudit/focused-final-node22.txt",
+    "line": 191
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/system-reaudit/focused-final-node24.txt",
+    "line": 32
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/system-reaudit/focused-first.txt",
+    "line": 258
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/system-reaudit/focused-first.txt",
+    "line": 259
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/system-reaudit/focused-node22.txt",
+    "line": 178
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/system-reaudit/focused-node22.txt",
+    "line": 179
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/system-reaudit/focused-node24.txt",
+    "line": 30
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/system-reaudit/node22-final-full.txt",
+    "line": 12496
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/system-reaudit/node22-final-full.txt",
+    "line": 12497
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/system-reaudit/node22-full.txt",
+    "line": 12520
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/system-reaudit/node22-full.txt",
+    "line": 12521
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/system-reaudit/node24-final-full.txt",
+    "line": 1714
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "docs/verification/system-reaudit/node24-full.txt",
+    "line": 1714
+  },
+  {
+    "term": "createSniperLoop",
+    "file": "scripts/lib/mt5-paper-simulation.mjs",
+    "line": 6
+  },
+  {
+    "term": "executionAvailable",
+    "file": "scripts/lib/mt5-paper-simulation.mjs",
+    "line": 102
+  },
+  {
+    "term": "automaticEntries",
+    "file": "scripts/lib/mt5-paper-simulation.mjs",
+    "line": 102
+  },
+  {
+    "term": "automaticClosures",
+    "file": "scripts/lib/mt5-paper-simulation.mjs",
+    "line": 102
+  },
+  {
+    "term": "realExecution",
+    "file": "scripts/lib/mt5-paper-simulation.mjs",
+    "line": 102
+  },
+  {
+    "term": "createSniperLoop",
+    "file": "scripts/lib/mt5-paper-simulation.mjs",
+    "line": 103
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "scripts/staging-safety.mjs",
+    "line": 41
+  },
+  {
+    "term": "executionAvailable",
+    "file": "scripts/staging-safety.mjs",
+    "line": 41
+  },
+  {
+    "term": "realExecution",
+    "file": "scripts/staging-safety.mjs",
+    "line": 41
+  },
+  {
+    "term": "createSniperLoop",
+    "file": "server/app.js",
+    "line": 11
+  },
+  {
+    "term": "sniperLoopOptions",
+    "file": "server/app.js",
+    "line": 142
+  },
+  {
+    "term": "executionAvailable",
+    "file": "server/app.js",
+    "line": 191
+  },
+  {
+    "term": "sniperLoopOptions",
+    "file": "server/app.js",
+    "line": 198
+  },
+  {
+    "term": "createSniperLoop",
+    "file": "server/app.js",
+    "line": 198
+  },
+  {
+    "term": "sniperLoopOptions",
+    "file": "server/app.js",
+    "line": 199
+  },
+  {
+    "term": "sniperLoopOptions",
+    "file": "server/app.js",
+    "line": 201
+  },
+  {
+    "term": "executionAvailable",
+    "file": "server/app.js",
+    "line": 208
+  },
+  {
+    "term": "executionAvailable",
+    "file": "server/app.js",
+    "line": 214
+  },
+  {
+    "term": "executionAvailable",
+    "file": "server/lib/derivconn.js",
+    "line": 103
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "server/lib/derivconn.js",
+    "line": 296
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "server/lib/derivpat.js",
+    "line": 206
+  },
+  {
+    "term": "executionAvailable",
+    "file": "server/lib/executionmode.js",
+    "line": 28
+  },
+  {
+    "term": "realExecution",
+    "file": "server/lib/executionmode.js",
+    "line": 28
+  },
+  {
+    "term": "executionAvailable",
+    "file": "server/lib/executionmode.js",
+    "line": 29
+  },
+  {
+    "term": "createSniperLoop",
+    "file": "server/lib/paperreplay.js",
+    "line": 3
+  },
+  {
+    "term": "createSniperLoop",
+    "file": "server/lib/paperreplay.js",
+    "line": 4
+  },
+  {
+    "term": "executionAvailable",
+    "file": "server/lib/paperreplay.js",
+    "line": 9
+  },
+  {
+    "term": "automaticEntries",
+    "file": "server/lib/paperreplay.js",
+    "line": 9
+  },
+  {
+    "term": "automaticClosures",
+    "file": "server/lib/paperreplay.js",
+    "line": 9
+  },
+  {
+    "term": "realExecution",
+    "file": "server/lib/paperreplay.js",
+    "line": 9
+  },
+  {
+    "term": "realExecution",
+    "file": "server/lib/paperreplay.js",
+    "line": 25
+  },
+  {
+    "term": "createSniperLoop",
+    "file": "server/lib/paperreplay.js",
+    "line": 49
+  },
+  {
+    "term": "createSniperLoop",
+    "file": "server/lib/paperreplay.js",
+    "line": 78
+  },
+  {
+    "term": "createSniperLoop",
+    "file": "server/lib/paperreplaystore.js",
+    "line": 3
+  },
+  {
+    "term": "createSniperLoop",
+    "file": "server/lib/paperreplaystore.js",
+    "line": 11
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "server/lib/release_policy.json",
+    "line": 3
+  },
+  {
+    "term": "executionAvailable",
+    "file": "server/lib/release_policy.json",
+    "line": 4
+  },
+  {
+    "term": "automaticEntries",
+    "file": "server/lib/release_policy.json",
+    "line": 5
+  },
+  {
+    "term": "automaticClosures",
+    "file": "server/lib/release_policy.json",
+    "line": 6
+  },
+  {
+    "term": "realExecution",
+    "file": "server/lib/release_policy.json",
+    "line": 7
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "server/lib/release_policy.json",
+    "line": 8
+  },
+  {
+    "term": "createSniperLoop",
+    "file": "server/lib/sniperloop.js",
+    "line": 24
+  },
+  {
+    "term": "executionAvailable",
+    "file": "server/lib/sniperloop.js",
+    "line": 64
+  },
+  {
+    "term": "automaticEntries",
+    "file": "server/lib/sniperloop.js",
+    "line": 64
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "server/lib/sniperloop.js",
+    "line": 65
+  },
+  {
+    "term": "automaticClosures",
+    "file": "server/lib/sniperloop.js",
+    "line": 65
+  },
+  {
+    "term": "realExecution",
+    "file": "server/lib/sniperloop.js",
+    "line": 65
+  },
+  {
+    "term": "executionAvailable",
+    "file": "server/lib/sniperloop.js",
+    "line": 249
+  },
+  {
+    "term": "automaticEntries",
+    "file": "server/lib/sniperloop.js",
+    "line": 249
+  },
+  {
+    "term": "automaticClosures",
+    "file": "server/lib/sniperloop.js",
+    "line": 249
+  },
+  {
+    "term": "createSniperLoop",
+    "file": "server/lib/sniperloopjournal.js",
+    "line": 8
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "server/lib/tradederiv.js",
+    "line": 63
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "server/lib/tradederiv.js",
+    "line": 100
+  },
+  {
+    "term": "realExecution",
+    "file": "server/paperreplayapi.js",
+    "line": 4
+  },
+  {
+    "term": "realExecution",
+    "file": "server/paperreplayapi.js",
+    "line": 8
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "server/tests/derivrelay-security.test.mjs",
+    "line": 29
+  },
+  {
+    "term": "executionAvailable",
+    "file": "server/tests/executionmode.test.mjs",
+    "line": 12
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "server/tests/executionmode.test.mjs",
+    "line": 16
+  },
+  {
+    "term": "executionAvailable",
+    "file": "server/tests/executionmode.test.mjs",
+    "line": 16
+  },
+  {
+    "term": "realExecution",
+    "file": "server/tests/executionmode.test.mjs",
+    "line": 16
+  },
+  {
+    "term": "realExecution",
+    "file": "server/tests/executionmode.test.mjs",
+    "line": 21
+  },
+  {
+    "term": "executionAvailable",
+    "file": "server/tests/helpers/authenticated-api.mjs",
+    "line": 6
+  },
+  {
+    "term": "createSniperLoop",
+    "file": "server/tests/local-execution-offline.test.mjs",
+    "line": 9
+  },
+  {
+    "term": "createSniperLoop",
+    "file": "server/tests/local-execution-offline.test.mjs",
+    "line": 210
+  },
+  {
+    "term": "createSniperLoop",
+    "file": "server/tests/local-execution-offline.test.mjs",
+    "line": 212
+  },
+  {
+    "term": "createSniperLoop",
+    "file": "server/tests/local-execution-offline.test.mjs",
+    "line": 221
+  },
+  {
+    "term": "executionAvailable",
+    "file": "server/tests/local-execution-offline.test.mjs",
+    "line": 224
+  },
+  {
+    "term": "realExecution",
+    "file": "server/tests/local-execution-offline.test.mjs",
+    "line": 225
+  },
+  {
+    "term": "realExecution",
+    "file": "server/tests/paper-replay-api.test.mjs",
+    "line": 26
+  },
+  {
+    "term": "executionAvailable",
+    "file": "server/tests/paper-replay-api.test.mjs",
+    "line": 36
+  },
+  {
+    "term": "realExecution",
+    "file": "server/tests/paper-replay-api.test.mjs",
+    "line": 36
+  },
+  {
+    "term": "realExecution",
+    "file": "server/tests/paper-replay.test.mjs",
+    "line": 22
+  },
+  {
+    "term": "executionAvailable",
+    "file": "server/tests/paper-replay.test.mjs",
+    "line": 29
+  },
+  {
+    "term": "realExecution",
+    "file": "server/tests/paper-replay.test.mjs",
+    "line": 29
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "server/tests/paper-replay.test.mjs",
+    "line": 94
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "server/tests/release-policy.test.mjs",
+    "line": 24
+  },
+  {
+    "term": "executionAvailable",
+    "file": "server/tests/release-policy.test.mjs",
+    "line": 27
+  },
+  {
+    "term": "executionAvailable",
+    "file": "server/tests/sniper-automation-plan.test.mjs",
+    "line": 29
+  },
+  {
+    "term": "realExecution",
+    "file": "server/tests/sniper-automation-plan.test.mjs",
+    "line": 29
+  },
+  {
+    "term": "executionAvailable",
+    "file": "server/tests/sniper-automation-plan.test.mjs",
+    "line": 33
+  },
+  {
+    "term": "realExecution",
+    "file": "server/tests/sniper-automation-plan.test.mjs",
+    "line": 33
+  },
+  {
+    "term": "executionAvailable",
+    "file": "server/tests/sniper-automation-plan.test.mjs",
+    "line": 113
+  },
+  {
+    "term": "realExecution",
+    "file": "server/tests/sniper-automation-plan.test.mjs",
+    "line": 113
+  },
+  {
+    "term": "createSniperLoop",
+    "file": "server/tests/sniper-loop.test.mjs",
+    "line": 6
+  },
+  {
+    "term": "createSniperLoop",
+    "file": "server/tests/sniper-loop.test.mjs",
+    "line": 7
+  },
+  {
+    "term": "executionAvailable",
+    "file": "server/tests/sniper-loop.test.mjs",
+    "line": 10
+  },
+  {
+    "term": "automaticEntries",
+    "file": "server/tests/sniper-loop.test.mjs",
+    "line": 10
+  },
+  {
+    "term": "automaticClosures",
+    "file": "server/tests/sniper-loop.test.mjs",
+    "line": 10
+  },
+  {
+    "term": "realExecution",
+    "file": "server/tests/sniper-loop.test.mjs",
+    "line": 10
+  },
+  {
+    "term": "createSniperLoop",
+    "file": "server/tests/sniper-loop.test.mjs",
+    "line": 38
+  },
+  {
+    "term": "executionAvailable",
+    "file": "server/tests/sniper-loop.test.mjs",
+    "line": 105
+  },
+  {
+    "term": "automaticEntries",
+    "file": "server/tests/sniper-loop.test.mjs",
+    "line": 105
+  },
+  {
+    "term": "automaticClosures",
+    "file": "server/tests/sniper-loop.test.mjs",
+    "line": 105
+  },
+  {
+    "term": "realExecution",
+    "file": "server/tests/sniper-loop.test.mjs",
+    "line": 105
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "server/tests/sniper-loop.test.mjs",
+    "line": 107
+  },
+  {
+    "term": "executionAvailable",
+    "file": "server/tests/sniper-loop.test.mjs",
+    "line": 156
+  },
+  {
+    "term": "createSniperLoop",
+    "file": "server/tests/sniper-loop.test.mjs",
+    "line": 204
+  },
+  {
+    "term": "createSniperLoop",
+    "file": "server/tests/sniper-loop.test.mjs",
+    "line": 210
+  },
+  {
+    "term": "createSniperLoop",
+    "file": "server/tests/sniper-loop.test.mjs",
+    "line": 211
+  },
+  {
+    "term": "createSniperLoop",
+    "file": "server/tests/sniper-loop.test.mjs",
+    "line": 213
+  },
+  {
+    "term": "createSniperLoop",
+    "file": "server/tests/sniper-loop.test.mjs",
+    "line": 214
+  },
+  {
+    "term": "createSniperLoop",
+    "file": "server/tests/sniper-loop.test.mjs",
+    "line": 215
+  },
+  {
+    "term": "sniperLoopOptions",
+    "file": "server/tests/sniper-loop.test.mjs",
+    "line": 222
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "server/tests/sniper-loop.test.mjs",
+    "line": 231
+  },
+  {
+    "term": "executionAvailable",
+    "file": "server/tests/sniper-loop.test.mjs",
+    "line": 233
+  },
+  {
+    "term": "automaticEntries",
+    "file": "server/tests/sniper-loop.test.mjs",
+    "line": 233
+  },
+  {
+    "term": "automaticClosures",
+    "file": "server/tests/sniper-loop.test.mjs",
+    "line": 233
+  },
+  {
+    "term": "realExecution",
+    "file": "server/tests/sniper-loop.test.mjs",
+    "line": 233
+  },
+  {
+    "term": "sniperLoopOptions",
+    "file": "server/tests/sniper-loop.test.mjs",
+    "line": 240
+  },
+  {
+    "term": "executionAvailable",
+    "file": "server/v2/manual-market-orders.js",
+    "line": 76
+  },
+  {
+    "term": "realExecution",
+    "file": "server/v2/manual-market-orders.js",
+    "line": 76
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "server/v2/manual-market-orders.js",
+    "line": 78
+  },
+  {
+    "term": "executionAvailable",
+    "file": "server/v2/manual-market-orders.js",
+    "line": 78
+  },
+  {
+    "term": "realExecution",
+    "file": "server/v2/manual-market-orders.js",
+    "line": 80
+  },
+  {
+    "term": "realExecution",
+    "file": "server/v2/runtime.js",
+    "line": 71
+  },
+  {
+    "term": "MT5_MANUAL_ORDER_EXECUTION_ENABLED",
+    "file": "src/bridge.js",
+    "line": 29
+  },
+  {
+    "term": "MT5_MANUAL_ORDER_EXECUTION_ENABLED",
+    "file": "src/bridge.js",
+    "line": 354
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "src/demosniperui.js",
+    "line": 15
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "src/demosniperui.js",
+    "line": 19
+  },
+  {
+    "term": "executionAvailable",
+    "file": "src/demosniperui.js",
+    "line": 19
+  },
+  {
+    "term": "executionAvailable",
+    "file": "src/demosniperui.js",
+    "line": 36
+  },
+  {
+    "term": "executionAvailable",
+    "file": "src/demosniperui.js",
+    "line": 87
+  },
+  {
+    "term": "executionAvailable",
+    "file": "src/demosniperui.js",
+    "line": 119
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "src/derivws.js",
+    "line": 67
+  },
+  {
+    "term": "executionAvailable",
+    "file": "src/main.js",
+    "line": 3952
+  },
+  {
+    "term": "executionAvailable",
+    "file": "src/main.js",
+    "line": 3956
+  },
+  {
+    "term": "executionAvailable",
+    "file": "src/main.js",
+    "line": 3957
+  },
+  {
+    "term": "executionAvailable",
+    "file": "src/main.js",
+    "line": 3958
+  },
+  {
+    "term": "executionAvailable",
+    "file": "src/main.js",
+    "line": 3962
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "src/readonlydiagnostics.js",
+    "line": 29
+  },
+  {
+    "term": "executionAvailable",
+    "file": "src/releasepolicy.js",
+    "line": 13
+  },
+  {
+    "term": "executionAvailable",
+    "file": "src/releasepolicy.js",
+    "line": 31
+  },
+  {
+    "term": "executionAvailable",
+    "file": "src/releasepolicy.js",
+    "line": 44
+  },
+  {
+    "term": "executionAvailable",
+    "file": "src/systemstatus.js",
+    "line": 39
+  },
+  {
+    "term": "realExecution",
+    "file": "tests/browser/paper-replay-package.mjs",
+    "line": 19
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "tests/browser/sniper-runtime-mode.mjs",
+    "line": 23
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/browser/sniper-runtime-mode.mjs",
+    "line": 23
+  },
+  {
+    "term": "realExecution",
+    "file": "tests/local-manual-gates.test.mjs",
+    "line": 14
+  },
+  {
+    "term": "MT5_MANUAL_ORDER_EXECUTION_ENABLED",
+    "file": "tests/platform/app-shell.test.mjs",
+    "line": 116
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/platform/demo-ticket-isolation.test.mjs",
+    "line": 23
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/platform/mt5-forensic-parity.test.mjs",
+    "line": 8
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/platform/mt5-paper-simulation.test.mjs",
+    "line": 120
+  },
+  {
+    "term": "realExecution",
+    "file": "tests/platform/mt5-paper-simulation.test.mjs",
+    "line": 120
+  },
+  {
+    "term": "automaticEntries",
+    "file": "tests/platform/mt5-paper-simulation.test.mjs",
+    "line": 121
+  },
+  {
+    "term": "automaticClosures",
+    "file": "tests/platform/mt5-paper-simulation.test.mjs",
+    "line": 121
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "tests/platform/mt5-ticket-sizing.test.mjs",
+    "line": 150
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "tests/platform/november30-rollback.test.mjs",
+    "line": 23
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/platform/november30-rollback.test.mjs",
+    "line": 23
+  },
+  {
+    "term": "automaticEntries",
+    "file": "tests/platform/november30-rollback.test.mjs",
+    "line": 23
+  },
+  {
+    "term": "automaticClosures",
+    "file": "tests/platform/november30-rollback.test.mjs",
+    "line": 23
+  },
+  {
+    "term": "realExecution",
+    "file": "tests/platform/november30-rollback.test.mjs",
+    "line": 23
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/platform/order-management-client.test.mjs",
+    "line": 7
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/platform/remediation-build-identity.test.mjs",
+    "line": 36
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/platform/restoration-execution-notices.test.mjs",
+    "line": 7
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/platform/restored-demo-adapter.test.mjs",
+    "line": 18
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "tests/platform/restored-demo-adapter.test.mjs",
+    "line": 43
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/platform/restored-demo-controller.test.mjs",
+    "line": 7
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "tests/platform/sniper-candidates.test.mjs",
+    "line": 198
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "tests/platform/sniper-readonly-presentation.test.mjs",
+    "line": 92
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/platform/sniper-readonly-presentation.test.mjs",
+    "line": 99
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/platform/sniper-readonly-repair.test.mjs",
+    "line": 110
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "tests/platform/staging-safety.test.mjs",
+    "line": 14
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/platform/staging-safety.test.mjs",
+    "line": 14
+  },
+  {
+    "term": "realExecution",
+    "file": "tests/platform/staging-safety.test.mjs",
+    "line": 14
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "tests/platform/staging-safety.test.mjs",
+    "line": 33
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/platform/staging-safety.test.mjs",
+    "line": 33
+  },
+  {
+    "term": "realExecution",
+    "file": "tests/platform/staging-safety.test.mjs",
+    "line": 33
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "tests/platform/supervisor-gate.test.mjs",
+    "line": 6
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "tests/platform/supervisor-gate.test.mjs",
+    "line": 31
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "tests/platform/supervisor-gate.test.mjs",
+    "line": 40
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/platform/system-reaudit-regressions.test.mjs",
+    "line": 92
+  },
+  {
+    "term": "realExecution",
+    "file": "tests/platform/system-reaudit-regressions.test.mjs",
+    "line": 92
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/platform/system-repair.test.mjs",
+    "line": 17
+  },
+  {
+    "term": "automaticClosures",
+    "file": "tests/platform/system-repair.test.mjs",
+    "line": 17
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/platform/system-repair.test.mjs",
+    "line": 18
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/platform/system-repair.test.mjs",
+    "line": 81
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "tests/platform/system-repair.test.mjs",
+    "line": 83
+  },
+  {
+    "term": "MT5_MANUAL_ORDER_EXECUTION_ENABLED",
+    "file": "tests/test_analysis_release.py",
+    "line": 31
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "tests/test_analysis_release.py",
+    "line": 34
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/test_analysis_release.py",
+    "line": 41
+  },
+  {
+    "term": "ANALYSIS_ONLY",
+    "file": "tests/test_analysis_release.py",
+    "line": 53
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/test_demo_external_isolation.py",
+    "line": 26
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "tests/test_demo_external_isolation.py",
+    "line": 26
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/test_demo_external_isolation.py",
+    "line": 35
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "tests/test_demo_external_isolation.py",
+    "line": 35
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/test_demo_external_isolation.py",
+    "line": 41
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/test_demo_external_isolation.py",
+    "line": 49
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/test_exness_account_modes.py",
+    "line": 138
+  },
+  {
+    "term": "MT5_MANUAL_ORDER_EXECUTION_ENABLED",
+    "file": "tests/test_exness_demo_auto_entry.py",
+    "line": 22
+  },
+  {
+    "term": "MT5_MANUAL_ORDER_EXECUTION_ENABLED",
+    "file": "tests/test_exness_demo_auto_entry.py",
+    "line": 58
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/test_exness_demo_auto_entry.py",
+    "line": 172
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "tests/test_exness_demo_auto_entry.py",
+    "line": 172
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "tests/test_forensic_diagnostics.py",
+    "line": 46
+  },
+  {
+    "term": "MT5_MANUAL_ORDER_EXECUTION_ENABLED",
+    "file": "tests/test_forensic_diagnostics.py",
+    "line": 108
+  },
+  {
+    "term": "MT5_MANUAL_ORDER_EXECUTION_ENABLED",
+    "file": "tests/test_forensic_diagnostics.py",
+    "line": 112
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/test_local_manual_execution.py",
+    "line": 393
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/test_local_manual_execution.py",
+    "line": 410
+  },
+  {
+    "term": "realExecution",
+    "file": "tests/test_local_manual_execution.py",
+    "line": 410
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "tests/test_local_manual_execution.py",
+    "line": 410
+  },
+  {
+    "term": "MT5_MANUAL_ORDER_EXECUTION_ENABLED",
+    "file": "tests/test_local_manual_execution.py",
+    "line": 410
+  },
+  {
+    "term": "MT5_MANUAL_ORDER_EXECUTION_ENABLED",
+    "file": "tests/test_mt5_auth_service.py",
+    "line": 121
+  },
+  {
+    "term": "MT5_MANUAL_ORDER_EXECUTION_ENABLED",
+    "file": "tests/test_mt5_auth_service.py",
+    "line": 217
+  },
+  {
+    "term": "MT5_MANUAL_ORDER_EXECUTION_ENABLED",
+    "file": "tests/test_mt5_bridge_readonly.py",
+    "line": 56
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "tests/test_mt5_bridge_readonly.py",
+    "line": 114
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "tests/test_mt5_bridge_readonly.py",
+    "line": 118
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "tests/test_mt5_bridge_readonly.py",
+    "line": 134
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "tests/test_mt5_bridge_readonly.py",
+    "line": 200
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "tests/test_mt5_bridge_readonly.py",
+    "line": 206
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "tests/test_mt5_bridge_readonly.py",
+    "line": 322
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "tests/test_mt5_bridge_readonly.py",
+    "line": 444
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "tests/test_mt5_bridge_readonly.py",
+    "line": 446
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "tests/test_mt5_bridge_readonly.py",
+    "line": 475
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "tests/test_mt5_manual_preparation.py",
+    "line": 26
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "tests/test_mt5_manual_preparation.py",
+    "line": 34
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "tests/test_mt5_manual_preparation.py",
+    "line": 49
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/test_mt5_manual_preparation.py",
+    "line": 74
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/test_mt5_manual_preparation.py",
+    "line": 82
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "tests/test_mt5_manual_preparation.py",
+    "line": 92
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/test_mt5_manual_preparation.py",
+    "line": 117
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "tests/test_mt5_manual_preparation.py",
+    "line": 118
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "tests/test_mt5_manual_preparation.py",
+    "line": 121
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/test_order_management.py",
+    "line": 27
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/test_order_management.py",
+    "line": 99
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/test_order_management.py",
+    "line": 104
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/test_order_management.py",
+    "line": 177
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "tests/test_order_management.py",
+    "line": 179
+  },
+  {
+    "term": "MT5_MANUAL_ORDER_EXECUTION_ENABLED",
+    "file": "tests/test_release_packages.py",
+    "line": 15
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "tests/test_supervisor_gate.py",
+    "line": 50
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/test_supervisor_gate.py",
+    "line": 67
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/test_supervisor_gate.py",
+    "line": 111
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/v2/manual-market-orders.test.mjs",
+    "line": 13
+  },
+  {
+    "term": "realExecution",
+    "file": "tests/v2/manual-market-orders.test.mjs",
+    "line": 13
+  },
+  {
+    "term": "RELEASE_EXECUTION_UNAVAILABLE",
+    "file": "tests/v2/manual-market-orders.test.mjs",
+    "line": 33
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/v2/manual-market-orders.test.mjs",
+    "line": 34
+  },
+  {
+    "term": "realExecution",
+    "file": "tests/v2/manual-market-orders.test.mjs",
+    "line": 34
+  },
+  {
+    "term": "realExecution",
+    "file": "tests/v2/manual-market-orders.test.mjs",
+    "line": 70
+  },
+  {
+    "term": "REAL_EXECUTION_DISABLED",
+    "file": "tests/v2/manual-market-orders.test.mjs",
+    "line": 70
+  },
+  {
+    "term": "executionAvailable",
+    "file": "tests/v2/manual-market-orders.test.mjs",
+    "line": 83
+  },
+  {
+    "term": "realExecution",
+    "file": "tests/v2/manual-market-orders.test.mjs",
+    "line": 83
+  },
+  {
+    "term": "realExecution",
+    "file": "tests/v2/market-readmodel.test.mjs",
+    "line": 14
+  }
+]

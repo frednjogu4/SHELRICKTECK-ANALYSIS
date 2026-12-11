@@ -1,9 +1,34 @@
 import {analyzeTimeframe} from './analyzer.js';
+import {createHash} from 'node:crypto';
 
 export const SIGNAL_STRATEGY='closed-breakout-atr-v1';
 export const SIGNAL_TIMEFRAMES=Object.freeze({M1:60,M5:300,M15:900,H1:3600,H4:14400,D1:86400});
 export const SIGNAL_MODE='SIGNALS_ONLY';
+// Permanent, user-visible disclaimer; an alert is information, never an order.
+export const INFORMATIONAL_LABEL='INFORMATIONAL SIGNAL — NOT AN ORDER OR TRADE AUTHORIZATION.';
+// Lifecycle statuses an alert may carry (addendum section A).
+export const SIGNAL_STATUSES=Object.freeze(['ACTIVE','EXPIRED','INVALIDATED','CONFLICTED']);
 const failure=code=>({ok:false,code});
+
+// Stable identity independent of volatile timestamps/quotes. Mirrors the store's
+// signalId so a durable signal id stays constant across restarts.
+export const signalId=s=>createHash('sha256').update(JSON.stringify(
+  [s.strategy,s.source,s.symbol,s.timeframe,s.candleCloseAt,s.side])).digest('hex');
+
+// Two simultaneously open, opposite-side signals for the same market/timeframe are
+// conflicting: neither is an executable confirmation. Display-only; stored status
+// is preserved so the durable worker keeps advancing the underlying signal.
+export function detectConflicts(signals){
+  const active=(signals||[]).filter(s=>s&&OPEN_SIGNAL_STATUSES.includes(s.status));
+  const byKey={};
+  for(const s of active){const k=s.symbol+'|'+s.timeframe;(byKey[k]=byKey[k]||[]).push(s);}
+  const conflicted=new Set();
+  for(const list of Object.values(byKey)){
+    const buys=list.filter(s=>s.side==='BUY'),sells=list.filter(s=>s.side==='SELL');
+    if(buys.length&&sells.length)for(const s of list)conflicted.add(s.id||s.signal_id);
+  }
+  return signals.map(s=>conflicted.has(s.id||s.signal_id)?{...s,status:'CONFLICTED',reason:'CONFLICTING_ACTIVE_SIGNAL'}:s);
+}
 
 /** Strict whole-series validation; never repairs, sorts, fills gaps or invents OHLC. */
 export function validatedSignalCandles(symbol,timeframe,rows,nowMs=Date.now()) {
@@ -43,12 +68,29 @@ export function evaluateSniperSignal({symbol,timeframe,candles,source,now=Date.n
  const stop=dir>0?Math.min(...window.map(c=>c.low))-atr*.25:Math.max(...window.map(c=>c.high))+atr*.25;
  const risk=(entry-stop)*dir,tp1=entry+dir*risk*2.1,tp2=entry+dir*risk*3;
  if(![entry,stop,tp1,tp2,risk].every(v=>Number.isFinite(v)&&v>0)||risk/entry>.1||(tp1-entry)*dir/risk<2)return failure('INVALID_RISK_REWARD');
- return {...checked,code:'VALID_SETUP',signal:{strategy:SIGNAL_STRATEGY,symbol,timeframe,side,entry,stop_loss:stop,tp1,tp2,
-  rr:(tp1-entry)*dir/risk,candleCloseAt:closeAt,createdAt:now,expiresAt:closeAt+3*step*1000,
-  source,mode:SIGNAL_MODE,executionEligible:false,status:'ACTIVE',lastEvaluatedAt:closeAt,
+ const round=v=>Number(Number(v).toFixed(8));
+ // Unique signal identity, derived from the stable content tuple (mirrors the store
+ // row key). Kept under `signal_id` so it does not collide with the store's own
+ // `id`-based deduplication on commit.
+ const signal_id=signalId({strategy:SIGNAL_STRATEGY,source,symbol,timeframe,side,candleCloseAt:closeAt});
+ const rEntry=round(entry),rStop=round(stop),rTp1=round(tp1),rTp2=round(tp2),rAtr=round(atr);
+ const signal={signal_id,strategy:SIGNAL_STRATEGY,instrument:symbol,broker_symbol:String(symbol).replace('/',''),
+  symbol,timeframe,direction:side,side,generated_at:now,createdAt:now,
+  current_quote:{reference:true,bid:rEntry,ask:rEntry,value:rEntry},
+  quote_timestamp:closeAt,
+  proposed_entry:rEntry,entry:rEntry,
+  proposed_take_profit:[rTp1,rTp2],tp1:rTp1,tp2:rTp2,
+  proposed_stop_loss:rStop,stop_loss:rStop,
+  rr:(tp1-entry)*dir/risk,expiry:closeAt+3*step*1000,expiresAt:closeAt+3*step*1000,
+  confidence:null,
+  rationale:`Closed-bar breakout with EMA/MACD/RSI confluence; swing/ATR stop; model-projected ${((tp1-entry)*dir/risk).toFixed(2)}R and 3R targets.`,
+  indicators:{atr:rAtr,trend:a.trend,biasScore:a.biasScore},
+  market_data_source:source,source,mode:SIGNAL_MODE,executionEligible:false,
+  informational_label:INFORMATIONAL_LABEL,status:'ACTIVE',lastEvaluatedAt:closeAt,candleCloseAt:closeAt,
   evidence:{biasScore:a.biasScore,trend:a.trend,atr,closedCandles:closed.length,breakoutConfirmed:true,
    targets:'MODEL_PROJECTION_2_1R_AND_3R',news:'UNVERIFIED',spread:'UNVERIFIED',accountRisk:'NOT_EVALUATED',
-   notice:'Analytical reference only. Not a fill, execution approval, win probability or profit guarantee.'}}};
+   notice:'Analytical reference only. Not a fill, execution approval, win probability or profit guarantee.'}};
+ return {...checked,code:'VALID_SETUP',signal};
 }
 
 export const OPEN_SIGNAL_STATUSES=Object.freeze(['ACTIVE','TP1_OBSERVED']);

@@ -1,3 +1,4 @@
+import {assertDerivPublicRequest} from '../server/lib/publicdatascope.js';
 import {projectBuildIdentity} from '../server/lib/buildidentitymodel.js';
 import { RELEASE_POLICY } from '../server/lib/releasepolicy.js';
 /*
@@ -130,6 +131,7 @@ function makeDerivRequest(WebSocketImpl, url = DERIV_PUBLIC_URL) {
     };
     const timer = setTimeout(() => finish(false, feedError('timeout', 'Deriv public feed timed out')), timeoutMs);
     try {
+      assertDerivPublicRequest(payload);
       socket = new WebSocketImpl(url);
       socket.addEventListener('open', () => {
         try { socket.send(JSON.stringify(payload)); }
@@ -245,7 +247,8 @@ function createReadOnlyWorker({
   now = () => Date.now(),
   log = logEvent
 } = {}) {
-  const derivRequest = requestImpl || makeDerivRequest(WebSocketImpl);
+  const requestProvider = requestImpl || makeDerivRequest(WebSocketImpl);
+  const derivRequest = (...args) => {assertDerivPublicRequest(args[0]);return requestProvider(...args);};
   const cache = createBoundedCache(CANDLE_CACHE_MAX_ENTRIES);
   const yahooCache = new Map();
   let activeSymbolsCache = { at: 0, rows: null };

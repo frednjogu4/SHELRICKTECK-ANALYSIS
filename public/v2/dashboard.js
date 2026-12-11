@@ -1,3 +1,4 @@
+import {renderMarketEvidence} from './evidence-panel.js';
 const $=s=>document.querySelector(s);
 const capability=document.querySelector('meta[name="v2-session"]')?.content;
 const authHeaders=()=>capability?{'X-V2-Session':capability}:{};
@@ -15,6 +16,7 @@ async function command(path,body){
 }
 function render(s){
  state=s;csrf=s.csrf;
+ renderMarketEvidence(document,s.marketAnalysis,$('#market-evidence-tf').value,s.now);
  const release=s.release;$('#release-identity').textContent=release?.status==='AVAILABLE'?`V2 RESEARCH · v${release.version} · ${release.id} · source ${release.git} · release timestamp ${release.builtAt} (source commit time)`:'V2 RESEARCH · release metadata unavailable';
  $('#risk-rate').replaceChildren(document.createTextNode(number(s.config.risk.riskPerTradePercent)),node('span','%'));
  $('#risk-limits').textContent=number(s.config.risk.dailyLossPercent)+'% daily loss · one position maximum';
@@ -66,8 +68,8 @@ function renderChart(){
 }
 async function refresh(){
  if(refreshing)return;refreshing=true;
- try{const response=await fetch('/api/v2/status',{cache:'no-store',headers:authHeaders()});if(!response.ok)throw Error();render(await response.json());}
- catch{csrf=null;$('#connection').textContent='Runtime unavailable';$('#connection-dot').style.background='var(--red)';$('#system-state').textContent='UNKNOWN';$('#authorize').disabled=true;notice('Connection lost. No new command will be sent. Check the local runtime; do not retry uncertain orders.',true);}
+ try{const response=await fetch('/api/v2/status',{cache:'no-store',headers:authHeaders(),signal:AbortSignal.timeout(8000)});if(!response.ok)throw Error();render(await response.json());}
+ catch{csrf=null;state=null;renderMarketEvidence(document,null,$('#market-evidence-tf').value);$('#connection').textContent='Runtime unavailable';$('#connection-dot').style.background='var(--red)';$('#system-state').textContent='UNKNOWN';$('#authorize').disabled=true;notice('Connection lost. No new command will be sent. Check the local runtime; do not retry uncertain orders.',true);}
  finally{refreshing=false;}
 }
 $('#authorize-check').addEventListener('change',()=>{$('#authorize').disabled=!$('#authorize-check').checked||!csrf||state?.halted||!!state?.session;});
@@ -77,10 +79,12 @@ $('#authorize').addEventListener('click',async()=>{
  catch(e){notice(e.message,true);}finally{await refresh();}
 });
 $('#halt').addEventListener('click',async()=>{try{await command('halt',{});notice('Durable halt recorded. No automatic liquidation. No reset endpoint.');}catch(e){notice(e.message,true);}});
-$('#real-mode').addEventListener('click',()=>notice('REAL is locked: verified backtest, seven broker DEMO days and independent authorization are missing. No REAL adapter exists.',true));
+$('#real-mode').addEventListener('click',()=>notice('REAL remains read-only. DEMO acceptance never unlocks REAL execution. No REAL adapter exists.',true));
 $('#sim-mode').addEventListener('click',()=>notice('SIMULATION uses built-in fixtures. It is not broker DEMO and does not count toward the seven-day gate.'));
 $('#close-all').addEventListener('click',()=>$('#close-dialog').showModal());$('#cancel-close').addEventListener('click',()=>$('#close-dialog').close());
 $('#confirm-close').addEventListener('click',async()=>{try{await command('close-all',{confirmation:'CLOSE ALL SYNTHETIC POSITIONS'});notice('Synthetic close confirmed and durable halt recorded. No broker action.');}catch(e){notice(e.message,true);}finally{$('#close-dialog').close();}});
 for(const button of document.querySelectorAll('[data-tf]'))button.addEventListener('click',()=>{selectedTf=button.dataset.tf;for(const b of document.querySelectorAll('[data-tf]'))b.classList.toggle('active',b===button);if(state)render(state);});
 setInterval(()=>{$('#clock').textContent=new Date().toISOString().slice(11,19)+' UTC';},1000);
 await refresh();setInterval(refresh,1500);
+
+$('#market-evidence-tf').addEventListener('change',()=>renderMarketEvidence(document,state?.marketAnalysis,$('#market-evidence-tf').value,state?.now??Date.now()));

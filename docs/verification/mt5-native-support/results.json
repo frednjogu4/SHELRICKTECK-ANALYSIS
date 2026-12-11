@@ -1,0 +1,74 @@
+{
+  "scope": "Existing native MT5 support paths and journals; no live submission enabled",
+  "base": "ed5de8f8e7e5fcb6191528546e1ed9a1bf99c37f",
+  "branch": "arena/a3c9e72d-shelrickteck-analysis",
+  "newPythonTests": {
+    "tests": 21,
+    "passed": 21
+  },
+  "focusedPython": {
+    "tests": 134,
+    "passed": 134,
+    "excludedKnownBaselineTest": "test_order_management.OrderManagementTests.test_public_registry_is_release_guarded_and_authenticated",
+    "excludedTestIncludedInFullSuite": true
+  },
+  "stagedNativeHandlerAndPipeline": {
+    "tests": 47,
+    "passed": 47
+  },
+  "nodeRegression": {
+    "tests": 138,
+    "passed": 138
+  },
+  "builds": {
+    "baseline": {
+      "MAIN": "PASS",
+      "V2": "PASS"
+    },
+    "current": {
+      "MAIN": "PASS",
+      "V2": "PASS"
+    }
+  },
+  "fullPython": {
+    "baselineTests": 366,
+    "currentTests": 387,
+    "failuresEach": 72,
+    "errorsEach": 1,
+    "skippedEach": 2,
+    "sameFailureEvents": true,
+    "normalization": "Only volatile AttachMessageTests since timestamp",
+    "globallyGreen": false
+  },
+  "preservation": {
+    "inventoriedBefore": 2132,
+    "unchanged": 2127,
+    "intentionallyModified": [
+      "bridge/demosniper.py",
+      "bridge/mt5_bridge.py",
+      "bridge/ordermanagement.py",
+      "tests/test_demo_sniper_pipeline.py",
+      "tests/test_mt5_bridge_readonly.py"
+    ],
+    "deleted": [],
+    "ownerDataChanged": false,
+    "priorUncommittedNativeEdits": "Preserved as unstaged; task-only handler patch staged"
+  },
+  "environment": {
+    "nativeSDK": "injected fakes only",
+    "realExnessAcceptance": false,
+    "WindowsAcceptance": false,
+    "liveMoneySubmissionEnabled": false,
+    "ordersSentToBroker": 0,
+    "deployment": false,
+    "pushed": false
+  },
+  "limitations": [
+    "No production manual native adapter or independent activation factor registered",
+    "Legacy direct/manual/pending caches are not production durable execution support",
+    "Legacy fill/EXECUTED is ACK only, not independently reconciled native entry",
+    "Linked deal sums do not prove account history completeness or all costs",
+    "Existing release archives preserved and stale",
+    "No full pre-intent security audit or automatic unknown-outcome recovery approval"
+  ]
+}

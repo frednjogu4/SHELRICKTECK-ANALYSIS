@@ -1,0 +1,406 @@
+TAP version 13
+# Subtest: all requested instruments and seven timeframes are explicit, without broker alias guessing
+ok 1 - all requested instruments and seven timeframes are explicit, without broker alias guessing
+  ---
+  duration_ms: 5.303155
+  type: 'test'
+  ...
+# Subtest: evidence rejects missing bid
+ok 2 - evidence rejects missing bid
+  ---
+  duration_ms: 2.217584
+  type: 'test'
+  ...
+# Subtest: evidence rejects crossed ask
+ok 3 - evidence rejects crossed ask
+  ---
+  duration_ms: 1.775146
+  type: 'test'
+  ...
+# Subtest: evidence rejects stale quote
+ok 4 - evidence rejects stale quote
+  ---
+  duration_ms: 1.64216
+  type: 'test'
+  ...
+# Subtest: evidence rejects future quote
+ok 5 - evidence rejects future quote
+  ---
+  duration_ms: 1.051254
+  type: 'test'
+  ...
+# Subtest: evidence rejects unknown provenance
+ok 6 - evidence rejects unknown provenance
+  ---
+  duration_ms: 1.043707
+  type: 'test'
+  ...
+# Subtest: evidence rejects mislabelled fixture
+ok 7 - evidence rejects mislabelled fixture
+  ---
+  duration_ms: 1.206856
+  type: 'test'
+  ...
+# Subtest: evidence rejects unresolved instrument
+ok 8 - evidence rejects unresolved instrument
+  ---
+  duration_ms: 1.033901
+  type: 'test'
+  ...
+# Subtest: evidence rejects missing M30
+ok 9 - evidence rejects missing M30
+  ---
+  duration_ms: 1.440566
+  type: 'test'
+  ...
+# Subtest: evidence rejects short EMA warmup
+ok 10 - evidence rejects short EMA warmup
+  ---
+  duration_ms: 1.121455
+  type: 'test'
+  ...
+# Subtest: evidence rejects coerced price
+ok 11 - evidence rejects coerced price
+  ---
+  duration_ms: 1.279294
+  type: 'test'
+  ...
+# Subtest: evidence rejects invalid wick
+ok 12 - evidence rejects invalid wick
+  ---
+  duration_ms: 1.124389
+  type: 'test'
+  ...
+# Subtest: evidence rejects duplicate bar
+ok 13 - evidence rejects duplicate bar
+  ---
+  duration_ms: 1.080789
+  type: 'test'
+  ...
+# Subtest: evidence rejects forming bar
+ok 14 - evidence rejects forming bar
+  ---
+  duration_ms: 1.54676
+  type: 'test'
+  ...
+# Subtest: evidence rejects gap
+ok 15 - evidence rejects gap
+  ---
+  duration_ms: 2.243401
+  type: 'test'
+  ...
+# Subtest: evidence rejects unknown symbol
+ok 16 - evidence rejects unknown symbol
+  ---
+  duration_ms: 1.275229
+  type: 'test'
+  ...
+# Subtest: gap with full warmup is rejected, never silently bridged
+ok 17 - gap with full warmup is rejected, never silently bridged
+  ---
+  duration_ms: 0.871433
+  type: 'test'
+  ...
+# Subtest: seeded EMA and Wilder RSI/ATR agree with independent retained implementations
+ok 18 - seeded EMA and Wilder RSI/ATR agree with independent retained implementations
+  ---
+  duration_ms: 2.04335
+  type: 'test'
+  ...
+# Subtest: known constant and linear indicator results
+ok 19 - known constant and linear indicator results
+  ---
+  duration_ms: 1.002109
+  type: 'test'
+  ...
+# Subtest: bad indicator inputs and insufficient warmup never emit a numeric-looking signal
+ok 20 - bad indicator inputs and insufficient warmup never emit a numeric-looking signal
+  ---
+  duration_ms: 0.526613
+  type: 'test'
+  ...
+# Subtest: complete fixture creates an evidenced BUY research plan, not an eligible DEMO order
+ok 21 - complete fixture creates an evidenced BUY research plan, not an eligible DEMO order
+  ---
+  duration_ms: 10.995171
+  type: 'test'
+  ...
+# Subtest: mirrored fixture produces a SELL research plan with correctly ordered stops
+ok 22 - mirrored fixture produces a SELL research plan with correctly ordered stops
+  ---
+  duration_ms: 10.877546
+  type: 'test'
+  ...
+# Subtest: M30 evidence participates independently in alignment
+ok 23 - M30 evidence participates independently in alignment
+  ---
+  duration_ms: 1.638002
+  type: 'test'
+  ...
+# Subtest: SAR, Fibonacci and confirmed pivots are explicitly historical/closed evidence
+ok 24 - SAR, Fibonacci and confirmed pivots are explicitly historical/closed evidence
+  ---
+  duration_ms: 0.812883
+  type: 'test'
+  ...
+# Subtest: first closed decision persists before exposure, and restores after restart
+ok 25 - first closed decision persists before exposure, and restores after restart
+  ---
+  duration_ms: 9.800876
+  type: 'test'
+  ...
+# Subtest: revising closed candle data cannot repaint a published decision
+ok 26 - revising closed candle data cannot repaint a published decision
+  ---
+  duration_ms: 8.969815
+  type: 'test'
+  ...
+# Subtest: canonical plan expiry does not renew because a new quote arrives
+ok 27 - canonical plan expiry does not renew because a new quote arrives
+  ---
+  duration_ms: 6.13088
+  type: 'test'
+  ...
+# Subtest: journal failure cannot expose an unpublished canonical decision
+ok 28 - journal failure cannot expose an unpublished canonical decision
+  ---
+  duration_ms: 3.67
+  type: 'test'
+  ...
+# Subtest: verified-shape fake broker evidence yields only a DEMO monetary plan, never send authority
+ok 29 - verified-shape fake broker evidence yields only a DEMO monetary plan, never send authority
+  ---
+  duration_ms: 18.627768
+  type: 'test'
+  ...
+# Subtest: planner fails closed: REAL account
+ok 30 - planner fails closed: REAL account
+  ---
+  duration_ms: 11.661834
+  type: 'test'
+  ...
+# Subtest: planner fails closed: unknown mode
+ok 31 - planner fails closed: unknown mode
+  ---
+  duration_ms: 6.75955
+  type: 'test'
+  ...
+# Subtest: planner fails closed: login mismatch
+ok 32 - planner fails closed: login mismatch
+  ---
+  duration_ms: 5.950929
+  type: 'test'
+  ...
+# Subtest: planner fails closed: exact server mismatch
+ok 33 - planner fails closed: exact server mismatch
+  ---
+  duration_ms: 4.961994
+  type: 'test'
+  ...
+# Subtest: planner fails closed: Deriv unsupported product
+ok 34 - planner fails closed: Deriv unsupported product
+  ---
+  duration_ms: 4.725703
+  type: 'test'
+  ...
+# Subtest: planner fails closed: old financials
+ok 35 - planner fails closed: old financials
+  ---
+  duration_ms: 4.896247
+  type: 'test'
+  ...
+# Subtest: planner fails closed: permission off
+ok 36 - planner fails closed: permission off
+  ---
+  duration_ms: 5.270831
+  type: 'test'
+  ...
+# Subtest: planner fails closed: unreconciled positions
+ok 37 - planner fails closed: unreconciled positions
+  ---
+  duration_ms: 4.253513
+  type: 'test'
+  ...
+# Subtest: planner fails closed: latched STOP
+ok 38 - planner fails closed: latched STOP
+  ---
+  duration_ms: 4.960395
+  type: 'test'
+  ...
+# Subtest: planner fails closed: unknown STOP
+ok 39 - planner fails closed: unknown STOP
+  ---
+  duration_ms: 5.220515
+  type: 'test'
+  ...
+# Subtest: planner fails closed: stale news
+ok 40 - planner fails closed: stale news
+  ---
+  duration_ms: 3.456701
+  type: 'test'
+  ...
+# Subtest: planner fails closed: no news
+ok 41 - planner fails closed: no news
+  ---
+  duration_ms: 2.987371
+  type: 'test'
+  ...
+# Subtest: planner fails closed: loosened entry risk
+ok 42 - planner fails closed: loosened entry risk
+  ---
+  duration_ms: 5.328721
+  type: 'test'
+  ...
+# Subtest: planner fails closed: loosened RR
+ok 43 - planner fails closed: loosened RR
+  ---
+  duration_ms: 3.337451
+  type: 'test'
+  ...
+# Subtest: planner fails closed: unknown option
+ok 44 - planner fails closed: unknown option
+  ---
+  duration_ms: 3.136359
+  type: 'test'
+  ...
+# Subtest: planner fails closed: open position
+ok 45 - planner fails closed: open position
+  ---
+  duration_ms: 3.481988
+  type: 'test'
+  ...
+# Subtest: planner fails closed: pending exposure
+ok 46 - planner fails closed: pending exposure
+  ---
+  duration_ms: 3.326536
+  type: 'test'
+  ...
+# Subtest: planner fails closed: three consecutive losses
+ok 47 - planner fails closed: three consecutive losses
+  ---
+  duration_ms: 2.817296
+  type: 'test'
+  ...
+# Subtest: planner fails closed: daily cap
+ok 48 - planner fails closed: daily cap
+  ---
+  duration_ms: 3.351567
+  type: 'test'
+  ...
+# Subtest: planner fails closed: reserved daily risk
+ok 49 - planner fails closed: reserved daily risk
+  ---
+  duration_ms: 3.444059
+  type: 'test'
+  ...
+# Subtest: planner fails closed: missing losses
+ok 50 - planner fails closed: missing losses
+  ---
+  duration_ms: 4.800603
+  type: 'test'
+  ...
+# Subtest: planner fails closed: synthetic signal
+ok 51 - planner fails closed: synthetic signal
+  ---
+  duration_ms: 8.672899
+  type: 'test'
+  ...
+# Subtest: planner fails closed: stale signal
+ok 52 - planner fails closed: stale signal
+  ---
+  duration_ms: 3.012086
+  type: 'test'
+  ...
+# Subtest: planner fails closed: different quote instrument
+ok 53 - planner fails closed: different quote instrument
+  ---
+  duration_ms: 3.35011
+  type: 'test'
+  ...
+# Subtest: planner fails closed: quote account mismatch
+ok 54 - planner fails closed: quote account mismatch
+  ---
+  duration_ms: 3.404402
+  type: 'test'
+  ...
+# Subtest: planner fails closed: spread spike
+ok 55 - planner fails closed: spread spike
+  ---
+  duration_ms: 2.702881
+  type: 'test'
+  ...
+# Subtest: planner fails closed: reversed SL
+ok 56 - planner fails closed: reversed SL
+  ---
+  duration_ms: 8.332186
+  type: 'test'
+  ...
+# Subtest: planner fails closed: missing contract value
+ok 57 - planner fails closed: missing contract value
+  ---
+  duration_ms: 4.248958
+  type: 'test'
+  ...
+# Subtest: planner fails closed: wrong monetary currency
+ok 58 - planner fails closed: wrong monetary currency
+  ---
+  duration_ms: 3.450609
+  type: 'test'
+  ...
+# Subtest: planner fails closed: different specification identity
+ok 59 - planner fails closed: different specification identity
+  ---
+  duration_ms: 4.081909
+  type: 'test'
+  ...
+# Subtest: planner fails closed: missing costs
+ok 60 - planner fails closed: missing costs
+  ---
+  duration_ms: 4.110422
+  type: 'test'
+  ...
+# Subtest: planner fails closed: unverified margin
+ok 61 - planner fails closed: unverified margin
+  ---
+  duration_ms: 3.966079
+  type: 'test'
+  ...
+# Subtest: planner fails closed: wrong margin side
+ok 62 - planner fails closed: wrong margin side
+  ---
+  duration_ms: 4.257924
+  type: 'test'
+  ...
+# Subtest: planner fails closed: min lot exceeds budget
+ok 63 - planner fails closed: min lot exceeds budget
+  ---
+  duration_ms: 4.237021
+  type: 'test'
+  ...
+# Subtest: planner fails closed: huge commission net RR
+ok 64 - planner fails closed: huge commission net RR
+  ---
+  duration_ms: 2.777167
+  type: 'test'
+  ...
+# Subtest: tighter settings reduce size; minimum lot is never exempted from risk
+ok 65 - tighter settings reduce size; minimum lot is never exempted from risk
+  ---
+  duration_ms: 5.960335
+  type: 'test'
+  ...
+# Subtest: no mutation of account, STOP or input evidence
+ok 66 - no mutation of account, STOP or input evidence
+  ---
+  duration_ms: 3.852601
+  type: 'test'
+  ...
+1..66
+# tests 66
+# suites 0
+# pass 66
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 470.307872

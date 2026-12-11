@@ -1,0 +1,82 @@
+TAP version 13
+# Subtest: identical hidden/private file is compared but not modified or exposed
+ok 1 - identical hidden/private file is compared but not modified or exposed
+  ---
+  duration_ms: 4.519202
+  type: 'test'
+  ...
+# Subtest: missing backup file fails closed
+ok 2 - missing backup file fails closed
+  ---
+  duration_ms: 1.267758
+  type: 'test'
+  ...
+# Subtest: different content with equal size is detected
+ok 3 - different content with equal size is detected
+  ---
+  duration_ms: 2.375342
+  type: 'test'
+  ...
+# Subtest: extra backup files are reported rather than silently accepted
+ok 4 - extra backup files are reported rather than silently accepted
+  ---
+  duration_ms: 1.413791
+  type: 'test'
+  ...
+# Subtest: source and backup cannot be the same directory
+ok 5 - source and backup cannot be the same directory
+  ---
+  duration_ms: 2.684353
+  type: 'test'
+  ...
+# Subtest: missing source never passes
+ok 6 - missing source never passes
+  ---
+  duration_ms: 1.423092
+  type: 'test'
+  ...
+# Subtest: empty source never passes
+ok 7 - empty source never passes
+  ---
+  duration_ms: 1.151593
+  type: 'test'
+  ...
+# Subtest: symlink/junction traversal is rejected
+ok 8 - symlink/junction traversal is rejected
+  ---
+  duration_ms: 1.531271
+  type: 'test'
+  ...
+# Subtest: busy ports block comparison even if no named runtime is seen
+ok 9 - busy ports block comparison even if no named runtime is seen
+  ---
+  duration_ms: 0.341916
+  type: 'test'
+  ...
+# Subtest: a background runtime with no listener also blocks comparison
+ok 10 - a background runtime with no listener also blocks comparison
+  ---
+  duration_ms: 0.243399
+  type: 'test'
+  ...
+# Subtest: only the diagnostic runtime itself is exempt
+ok 11 - only the diagnostic runtime itself is exempt
+  ---
+  duration_ms: 0.133992
+  type: 'test'
+  ...
+# Subtest: non-Windows execution cannot claim Windows acceptance
+ok 12 - non-Windows execution cannot claim Windows acceptance
+  ---
+  duration_ms: 37.168427
+  type: 'test'
+  ...
+1..12
+# tests 12
+# suites 0
+# pass 12
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 133.908034

@@ -51,3 +51,35 @@ def readonly_diagnostic_state(*, auth, permissions, environment, stopped, releas
             'permission_flags_on': current and all(p.get(k) is v for k, v in flags.items()),
             'stop_latched': stopped if type(stopped) is bool else None,
             'code': blockers[0], 'blockers': blockers}
+
+
+def readonly_runtime_preflight(*, system=None, machine=None, python_bits=None, package_available=None):
+    """Dependency/platform evidence without importing MT5, login or terminal mutation.
+
+    Also usable when mt5_bridge cannot start because MetaTrader5 is absent.
+    Not a Windows certification or a terminal/account connectivity probe.
+    """
+    import importlib.util
+    import platform
+    import struct
+    system = platform.system() if system is None else system
+    machine = platform.machine() if machine is None else machine
+    python_bits = struct.calcsize('P') * 8 if python_bits is None else python_bits
+    if package_available is None:
+        try:
+            package_available = importlib.util.find_spec('MetaTrader5') is not None
+        except (ImportError, ValueError):
+            package_available = False
+    blockers = []
+    if system != 'Windows':
+        blockers.append('WINDOWS_OWNER_PC_REQUIRED')
+    if python_bits != 64:
+        blockers.append('PYTHON_64BIT_REQUIRED')
+    if package_available is not True:
+        blockers.append('METATRADER5_DEPENDENCY_MISSING')
+    return {'schema': 'mt5-readonly-preflight-v1', 'system': system, 'machine': machine,
+            'python_bits': python_bits, 'package_available': package_available is True,
+            'broker_verification': 'UNVERIFIED', 'account_mode': 'UNKNOWN',
+            'terminal_connected': None, 'execution_enabled': False,
+            'blockers': blockers,
+            'notice': 'Dependency inspection only. Run authenticated diagnostics on the owner Windows PC for fresh terminal, server and account-mode evidence. No initialize/login/order/shutdown call was made.'}

@@ -35,7 +35,7 @@ class DemoPipelineTests(unittest.TestCase):
         def send(request):
             result=self.m.order_send.return_value
             if result is not None:
-                result.request=types.SimpleNamespace(**request);result.request_id=12345
+                result.request=types.SimpleNamespace(**request);result.request_id=12345;result.volume=request['volume']
             return result
         self.m.order_send.side_effect=send
         self.temp=tempfile.TemporaryDirectory()
@@ -356,15 +356,15 @@ class DemoPipelineTests(unittest.TestCase):
         self.assertTrue(self.b._MT5_ORDER_UNCERTAIN);self.assertEqual(self.m.order_send.call_count,1)
 
     def test_21_realized_net_requires_both_entry_exit_deals_and_all_costs(self):
-        record={'intent_id':'snc_mock123456789012','candidate_id':'close:42','binding':self.binding,'symbol':'US30Cash','position_id':42,'status':'CLOSED','ack':{'deal':13},'realized_net':None,'realized_net_status':'PENDING_DEALS'}
+        record={'intent_id':'snc_mock123456789012','candidate_id':'close:42','binding':self.binding,'symbol':'US30Cash','position_id':42,'status':'CLOSED','ack':{'deal':13},'realized_net':None,'realized_net_status':'PENDING_DEALS','at':time.time()}
         self.engine.save(record)
         self.m.history_deals_get.return_value=[]
         self.cmd('history');self.assertIsNone(self.engine.records[record['intent_id']]['realized_net'])
         def deal(ticket,entry,profit,commission,swap=0,fee=0):
-            return types.SimpleNamespace(ticket=ticket,entry=entry,position_id=42,symbol='US30Cash',magic=self.b.MAGIC,profit=profit,commission=commission,swap=swap,fee=fee)
+            return types.SimpleNamespace(ticket=ticket,entry=entry,type=0 if entry==0 else 1,volume=.01,position_id=42,symbol='US30Cash',magic=self.b.MAGIC,profit=profit,commission=commission,swap=swap,fee=fee)
         self.m.history_deals_get.return_value=[deal(12,0,0,-.2),deal(13,1,4,-.2,-.1,-.1)]
         self.cmd('history');r=self.engine.records[record['intent_id']]
-        self.assertEqual(r['realized_net_status'],'VERIFIED');self.assertAlmostEqual(r['realized_net'],3.4)
+        self.assertEqual(r['realized_net_status'],'LINKED_DEAL_COMPONENTS_OBSERVED');self.assertFalse(r['costs_verified']);self.assertAlmostEqual(r['realized_net'],3.4)
 
     def test_22_competing_coordinator_process_lease_blocks_send_and_refreshes_dedup(self):
         from demosniper import DemoSniper

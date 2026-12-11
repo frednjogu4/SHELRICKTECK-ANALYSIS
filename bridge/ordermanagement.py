@@ -2,6 +2,7 @@
 Each mutation needs an account/session-bound preview, explicit confirmation,
 fsynced intent and a fresh broker check. Ambiguous outcomes are never retried.
 """
+from mt5support import retcode_outcome
 from contextlib import contextmanager
 import copy
 import json
@@ -45,15 +46,24 @@ class DemoOrderManagement:
             text = self.path.read_text(encoding='utf-8')
             if text and not text.endswith('\n'):
                 raise ValueError('JOURNAL_TORN_WRITE')
+            records = {}
             for line in text.splitlines():
                 row = json.loads(line)
                 if row.get('schema') != 'demo-management-v1' or row.get('status') not in ('SENDING', 'ACKNOWLEDGED', 'REJECTED', 'OUTCOME_UNKNOWN'):
                     raise ValueError('JOURNAL_INVALID')
                 if not isinstance(row.get('intent_id'), str) or not isinstance(row.get('binding'), str):
                     raise ValueError('JOURNAL_INVALID')
-                self.records[row['intent_id']] = row
+                old = records.get(row['intent_id'])
+                if old and (any(old.get(k) != row.get(k) for k in ('binding', 'action', 'ticket', 'symbol', 'request'))
+                            or old['status'] != 'SENDING' and row['status'] != old['status']):
+                    raise ValueError('JOURNAL_INCONSISTENT_TRANSITION')
+                records[row['intent_id']] = row
+            if any(key not in records for key in self.records):
+                raise ValueError('JOURNAL_TRUNCATED')
+            self.records = records
         except Exception:
             self.error = 'MANAGEMENT_JOURNAL_UNVERIFIABLE'
+            self.b['_MT5_ORDER_UNCERTAIN'] = True
         finally:
             # Survive restart: legacy/manual/Sniper paths also honor this latch.
             if self.unresolved():
@@ -335,7 +345,7 @@ class DemoOrderManagement:
                                 row.update(status='ACKNOWLEDGED',code='BROKER_DONE',broker_request_id=request_id_broker,
                                            price=getattr(result,'price',None) if finite(getattr(result,'price',None)) else None,
                                            volume=request.get('volume'),deal=getattr(result,'deal',None) if type(getattr(result,'deal',None)) is int else None)
-                        elif type(retcode) is int and retcode in (10004,10006,10013,10014,10015,10016,10017,10018,10019,10020,10021,10022,10024,10027,10029,10030):
+                        elif retcode_outcome(result) == 'REJECTED':
                             row.update(status='REJECTED',code='BROKER_REJECTED_NO_RETRY')
                         else:
                             row.update(status='OUTCOME_UNKNOWN',code='PARTIAL_PENDING_OR_UNKNOWN_OUTCOME')

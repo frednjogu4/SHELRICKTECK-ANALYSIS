@@ -43,6 +43,7 @@ import sys
 import threading
 import time
 
+from mt5support import filling_modes, request_problem, retcode_outcome
 from demosniper import DemoSniper
 from trusted_news import verify_attestation, NewsBlocked
 
@@ -286,16 +287,8 @@ def usd_to_lots(info, price, usd):
 
 
 def fillings_for(info):
-    """Broker-dependent filling modes; try in a sensible order."""
-    mode = getattr(info, "trade_filling_mode", 0) or 0
-    out = []
-    if mode & 1:
-        out.append(mt5.ORDER_FILLING_RETURN)
-    if mode & 2:
-        out.append(mt5.ORDER_FILLING_IOC)
-    if mode & 4:
-        out.append(mt5.ORDER_FILLING_FOK)
-    return out or [mt5.ORDER_FILLING_IOC]
+    """Use verified native symbol flags; never probe by sending fallback orders."""
+    return filling_modes(info)
 
 
 def norm_price(info, price):
@@ -404,6 +397,15 @@ def _auth_diagnostics(refresh_state=None):
         "execution_enabled_meaning": "Bridge capability only, not permission or authorization",
         "permissions": permissions,
         "binding": _binding_diagnostics(),
+        "execution_support": {
+            "native_submission": "DISABLED_RELEASE_POLICY",
+            "sniper_journal": "UNVERIFIABLE" if getattr(globals().get("_DEMO_SNIPER"), "journal_error", None) else "NO_READ_ERROR_OBSERVED",
+            "management_journal": "UNVERIFIABLE" if getattr(globals().get("_ORDER_MANAGEMENT"), "error", None) else "NOT_EVALUATED_BY_DIAGNOSTICS",
+            "outcome_uncertain": bool(globals().get("_MT5_ORDER_UNCERTAIN", False)),
+            "symbol": "NOT_EVALUATED_BY_DIAGNOSTICS", "quote": "NOT_EVALUATED_BY_DIAGNOSTICS",
+            "risk": "NOT_EVALUATED_BY_DIAGNOSTICS", "authorization": "NOT_GRANTED_BY_DIAGNOSTICS",
+            "broker_transaction": "NOT_PROVEN_BY_CONNECTION",
+        },
     }
 
 
@@ -1133,7 +1135,7 @@ def _mt5_order_plan(msg):
     if daily_net <= -daily_limit and not demo_daily_loss_override:
         return None, f"{env_label} daily-loss limit reached ({MT5_MAX_DAILY_LOSS_PCT:.1f}% of equity); no order was sent."
     return {
-        "quality": quality,
+        "quality": quality, "quote_time": getattr(tick, "time_msc", 0) / 1000 or tick.time,
         "demo_daily_loss_override": demo_daily_loss_override,
         "symbol": symbol, "side": side, "requested_usd": requested_usd,
         "lots": lots, "raw_lots": raw_lots, "exposure": exposure,
@@ -1178,7 +1180,7 @@ def handle_order_preview(msg):
             "max_risk_pct": MT5_MAX_RISK_PCT,
             "max_daily_loss_pct": MT5_MAX_DAILY_LOSS_PCT,
             "min_reward_risk": MT5_MIN_REWARD_RISK,
-            "quality": plan["quality"], "manual_only": True}
+            "quality": plan["quality"], "quote_time": plan.get("quote_time"), "manual_only": True}
 
 
 def _mt5_direct_order_plan(msg):
@@ -1441,9 +1443,13 @@ def handle_order(msg):
                     or preview["account_binding"] != _manual_preview_binding(environment))):
                 return {**err("Preview account identity, mode or STOP generation changed before send; no order sent."),
                         "code": "PREVIEW_BINDING_CHANGED"}
+            request_issue = request_problem(request, info, tick, now=time.time(),
+                                            max_quote_age=POLICY["maxQuoteAgeSeconds"])
+            if request_issue:
+                return {**err("Native request validation failed; no order sent."), "code": request_issue}
             result = mt5.order_send(request)
         except Exception:
-            log.exception("MT5 order send returned an ambiguous exception")
+            log.warning("MT5 order send outcome unknown; provider exception suppressed")
             _MT5_ORDER_UNCERTAIN = True
             reply = {**err(f"{env_label} order outcome is uncertain. Inspect MT5 positions/history; no further app order will be sent until the outcome is understood. No automatic retry was made.")}
             _MT5_ORDER_REPLIES[intent_id] = reply
@@ -1454,18 +1460,18 @@ def handle_order(msg):
         elif result is None:
             _MT5_ORDER_UNCERTAIN = True
             reply = {**err(f"{env_label} order outcome is uncertain (MT5 returned no result). Inspect positions/history; no further app order will be sent until the outcome is understood. No automatic retry was made.")}
-        elif result.retcode in tuple(code for code in (
+        elif getattr(result, "retcode", None) in tuple(code for code in (
                 getattr(mt5, "TRADE_RETCODE_DONE_PARTIAL", None),
                 getattr(mt5, "TRADE_RETCODE_PLACED", None)) if code is not None):
             _MT5_ORDER_UNCERTAIN = True
             reply = {**err(f"MT5 reports a partial or pending {env_label} order. Inspect positions/history; no further app order will be sent until the outcome is understood. Do not retry.")}
-        elif result.retcode == getattr(mt5, "TRADE_RETCODE_DONE", -1):
+        elif getattr(result, "retcode", None) == getattr(mt5, "TRADE_RETCODE_DONE", -1):
             exec_px = float(getattr(result, "price", send_price) or send_price)
             log.info("%s fill: %s %s %.2f lots @ %s ticket=%s", env_label, plan["side"], plan["symbol"], plan["lots"], exec_px, result.order)
-            reply = {"type": "filled", "broker_request_id": getattr(result,"request_id",None), "quality": quality, "journal_account_key": _journal_account_key(), "sl": plan["sl"], "tp": plan["tp"], "ticket": result.order, "deal": getattr(result, "deal", None), "entry_deal_id": str(getattr(result, "deal", "") or ""), "price": exec_px,
+            reply = {"type": "filled", "evidence_status": "ACKNOWLEDGED_NOT_POSITION_VERIFIED", "broker_request_id": getattr(result,"request_id",None), "quality": quality, "journal_account_key": _journal_account_key(), "sl": plan["sl"], "tp": plan["tp"], "ticket": result.order, "deal": getattr(result, "deal", None), "entry_deal_id": str(getattr(result, "deal", "") or ""), "price": exec_px,
                      "requested_price": send_price, "slippage": round(exec_px - send_price, 6),
                      "execution_ts": int(time.time()), "margin": round(float(actual_margin), 2),
-                     "broker_comment": str(getattr(result, "comment", "") or ""),
+                     "broker_comment": "BROKER_DONE",
                      "lots": plan["lots"], "symbol": plan["symbol"], "side": plan["side"],
                      "demo": plan["demo"], "environment": plan["environment"],
                      "currency": plan["currency"], "requested_usd": plan["requested_usd"],
@@ -1475,8 +1481,13 @@ def handle_order(msg):
                      "rr": round(plan["rr"], 3) if plan["rr"] is not None else None,
                      "direct": is_direct,
                      "open_positions_before": open_gate["count"], "max_open_positions": pos_cap}
+        elif retcode_outcome(result) == "REJECTED":
+            reply = {**err("MT5 explicitly rejected the order; no retry authorized."),
+                     "code": "BROKER_REJECTED", "retcode": result.retcode}
         else:
-            reply = {**err(f"{env_label} order rejected by MT5 (retcode={getattr(result, 'retcode', None)}): {getattr(result, 'comment', '')}. No retry was made.")}
+            _MT5_ORDER_UNCERTAIN = True
+            reply = {**err("MT5 order outcome is unknown; inspect positions/history. Never retry."),
+                     "code": "BROKER_OUTCOME_UNKNOWN"}
         _MT5_ORDER_REPLIES[intent_id] = reply
         if len(_MT5_ORDER_REPLIES) > 256:
             _MT5_ORDER_REPLIES.pop(next(iter(_MT5_ORDER_REPLIES)))
@@ -1510,8 +1521,17 @@ def _sniper_ack_matches(result, request):
     """MT5 must echo the exact submitted request and a broker request identifier."""
     echoed = getattr(result, "request", None)
     request_id = getattr(result, "request_id", None)
-    return (type(request_id) is int and request_id > 0 and echoed is not None
-            and all(getattr(echoed, key, None) == value for key, value in request.items()))
+    matches = (type(request_id) is int and request_id > 0 and echoed is not None
+               and all(type(getattr(echoed, key, None)) is type(value)
+                       and getattr(echoed, key, None) == value for key, value in request.items()))
+    if not matches or retcode_outcome(result) != "ACKNOWLEDGED":
+        return matches
+    # DONE alone cannot substantiate even a complete acknowledgement. No price fallback.
+    return (all(type(getattr(result, k, None)) is int and getattr(result, k) > 0 for k in ("order", "deal"))
+            and type(getattr(result, "volume", None)) in (int, float)
+            and math.isfinite(result.volume) and abs(result.volume - request["volume"]) <= 1e-8
+            and type(getattr(result, "price", None)) in (int, float)
+            and math.isfinite(result.price) and result.price > 0)
 
 
 def handle_close(msg):
@@ -1595,9 +1615,13 @@ def handle_close(msg):
                 return {**err("EMERGENCY_STOP: no broker request sent."), "code": "EMERGENCY_STOP"}
             if str(msg.get("intent_id") or "").startswith(("snp_", "snc_")) and not _DEMO_SNIPER.context_allowed(msg, close=str(msg.get("intent_id")).startswith("snc_")):
                 return {**err("Backend DEMO authorization or news expired before send."), "code": "NEWS_OR_AUTHORIZATION_EXPIRED"}
+            request_issue = request_problem(request, info, tick, now=time.time(),
+                                            max_quote_age=POLICY["maxQuoteAgeSeconds"])
+            if request_issue:
+                return {**err("Native request validation failed; no order sent."), "code": request_issue}
             result = mt5.order_send(request)
         except Exception:
-            log.exception("MT5 close send returned an ambiguous exception")
+            log.warning("MT5 close send outcome unknown; provider exception suppressed")
             _MT5_ORDER_UNCERTAIN = True
             reply = {**err(f"{env_label} close outcome for #{ticket} is uncertain. Inspect MT5 positions/history; no automatic retry was made.")}
             _MT5_CLOSE_REPLIES[intent_id] = reply
@@ -1608,10 +1632,11 @@ def handle_close(msg):
         elif result is None:
             _MT5_ORDER_UNCERTAIN = True
             reply = {**err(f"{env_label} close outcome for #{ticket} is uncertain (MT5 returned no result). Inspect MT5 positions/history; no automatic retry was made.")}
-        elif result.retcode == getattr(mt5, "TRADE_RETCODE_DONE", -1):
+        elif getattr(result, "retcode", None) == getattr(mt5, "TRADE_RETCODE_DONE", -1):
             log.info("%s close: #%s %s %.2f lots @ %s", env_label, pos.ticket, pos.symbol, float(pos.volume), getattr(result, "price", close_price))
             reply = {
                 "type": "closed",
+                "evidence_status": "ACKNOWLEDGED_NOT_SETTLEMENT_VERIFIED",
                 "journal_account_key": _journal_account_key(),
                 "broker_request_id": getattr(result,"request_id",None),
                 "ticket": int(pos.ticket),
@@ -1627,11 +1652,16 @@ def handle_close(msg):
                 "environment": environment,
                 "demo": environment == "demo",
             }
-        elif result.retcode in (getattr(mt5, "TRADE_RETCODE_DONE_PARTIAL", -2), getattr(mt5, "TRADE_RETCODE_PLACED", -3)):
+        elif getattr(result, "retcode", None) in (getattr(mt5, "TRADE_RETCODE_DONE_PARTIAL", -2), getattr(mt5, "TRADE_RETCODE_PLACED", -3)):
             _MT5_ORDER_UNCERTAIN = True
             reply = {**err(f"{env_label} close outcome for #{ticket} is partial or pending and uncertain. Inspect MT5; no automatic retry was made.")}
+        elif retcode_outcome(result) == "REJECTED":
+            reply = {**err("MT5 explicitly rejected the close; no retry authorized."),
+                     "code": "BROKER_REJECTED", "retcode": result.retcode}
         else:
-            reply = {**err(f"{env_label} close rejected by MT5 (retcode={getattr(result, 'retcode', None)}): {getattr(result, 'comment', '')}. No retry was made.")}
+            _MT5_ORDER_UNCERTAIN = True
+            reply = {**err("MT5 close outcome is unknown; inspect positions/history. Never retry."),
+                     "code": "BROKER_OUTCOME_UNKNOWN"}
         _MT5_CLOSE_REPLIES[intent_id] = reply
         if len(_MT5_CLOSE_REPLIES) > 256:
             _MT5_CLOSE_REPLIES.pop(next(iter(_MT5_CLOSE_REPLIES)))
@@ -1823,7 +1853,7 @@ def handle_place_pending(msg):
                 "magic": MAGIC,
                 "comment": "AURUM-PEND-" + env_label + "-" + intent_id[:6],
                 "type_time": getattr(mt5, "ORDER_TIME_SPECIFIED", 2), "expiration": expiration,
-                "type_filling": fillings_for(info)[0],
+                "type_filling": mt5.ORDER_FILLING_RETURN,  # Pending requests use RETURN, not market masks.
             }
             pending_sent = True
             if _EMERGENCY_STOP:

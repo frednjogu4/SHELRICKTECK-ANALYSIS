@@ -1,0 +1,66 @@
+[
+  {
+    "path": "cloudflare/worker.js",
+    "exit": 0
+  },
+  {
+    "path": "server/app.js",
+    "exit": 0
+  },
+  {
+    "path": "server/lib/derivfeed.js",
+    "exit": 0
+  },
+  {
+    "path": "server/lib/publicdatascope.js",
+    "exit": 0
+  },
+  {
+    "path": "server/lib/snipersimulation.js",
+    "exit": 0
+  },
+  {
+    "path": "server/server.js",
+    "exit": 0
+  },
+  {
+    "path": "server/snipersimulationruntime.js",
+    "exit": 0
+  },
+  {
+    "path": "server/tests/sniper-simulation.test.mjs",
+    "exit": 0
+  },
+  {
+    "path": "server/v2/data.js",
+    "exit": 0
+  },
+  {
+    "path": "src/derivhistory.js",
+    "exit": 0
+  },
+  {
+    "path": "src/main.js",
+    "exit": 0
+  },
+  {
+    "path": "src/marketdata.js",
+    "exit": 0
+  },
+  {
+    "path": "src/patterns.js",
+    "exit": 0
+  },
+  {
+    "path": "src/snipersimulationpanel.js",
+    "exit": 0
+  },
+  {
+    "path": "tests/derivLiveCatalog.test.mjs",
+    "exit": 0
+  },
+  {
+    "path": "tests/platform/sniper-simulation-panel.test.mjs",
+    "exit": 0
+  }
+]

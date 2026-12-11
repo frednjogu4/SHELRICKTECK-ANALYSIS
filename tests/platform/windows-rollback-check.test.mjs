@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {createRequire} from 'node:module';
+import {spawnSync} from 'node:child_process';
+const require=createRequire(import.meta.url);
+const {compareFolders,assessRuntime}=require('../../scripts/windows-rollback-check.cjs');
+function fixture(t){const root=fs.mkdtempSync(path.join(os.tmpdir(),'aurum-readonly-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));const a=path.join(root,'a'),b=path.join(root,'b');fs.mkdirSync(a);fs.mkdirSync(b);fs.writeFileSync(path.join(a,'.env'),'fake-fixture-only');fs.writeFileSync(path.join(b,'.env'),'fake-fixture-only');return {a,b};}
+test('identical hidden/private file is compared but not modified or exposed',t=>{const {a,b}=fixture(t);const before=fs.readFileSync(path.join(a,'.env'));const result=compareFolders(a,b);assert.deepEqual(result,{status:'MATCH',checked:1,missing:0,different:0,extra:0});assert.deepEqual(fs.readFileSync(path.join(a,'.env')),before);assert.doesNotMatch(JSON.stringify(result),/fake-fixture|\.env/);});
+test('missing backup file fails closed',t=>{const {a,b}=fixture(t);fs.unlinkSync(path.join(b,'.env'));assert.equal(compareFolders(a,b).missing,1);});
+test('different content with equal size is detected',t=>{const {a,b}=fixture(t);fs.writeFileSync(path.join(b,'.env'),'FAKE-fixture-only');assert.equal(compareFolders(a,b).different,1);});
+test('extra backup files are reported rather than silently accepted',t=>{const {a,b}=fixture(t);fs.writeFileSync(path.join(b,'extra'),'x');assert.equal(compareFolders(a,b).extra,1);});
+test('source and backup cannot be the same directory',t=>{const {a}=fixture(t);assert.equal(compareFolders(a,a).reason,'SAME_FOLDER');});
+test('missing source never passes',t=>{const {a,b}=fixture(t);assert.equal(compareFolders(path.join(a,'missing'),b).reason,'FOLDER_MISSING');});
+test('empty source never passes',t=>{const {a,b}=fixture(t);fs.unlinkSync(path.join(a,'.env'));assert.equal(compareFolders(a,b).reason,'EMPTY_SOURCE');});
+test('symlink/junction traversal is rejected',t=>{const {a,b}=fixture(t);fs.symlinkSync(b,path.join(a,'external'),'junction');assert.throws(()=>compareFolders(a,b),/LINK_FOUND/);});
+test('busy ports block comparison even if no named runtime is seen',()=>{assert.equal(assessRuntime({ports:[{port:8788}],runtimes:[]},100),'PORTS_BUSY');});
+test('a background runtime with no listener also blocks comparison',()=>{assert.equal(assessRuntime({ports:[],runtimes:[{pid:101}]},100),'OTHER_RUNTIME_RUNNING');});
+test('only the diagnostic runtime itself is exempt',()=>{assert.equal(assessRuntime({ports:[],runtimes:[{pid:100}]},100),null);assert.equal(assessRuntime({},100),'STATE_UNVERIFIED');});
+test('non-Windows execution cannot claim Windows acceptance',()=>{if(process.platform==='win32')return;const result=spawnSync(process.execPath,['scripts/windows-rollback-check.cjs'],{encoding:'utf8'});assert.equal(result.status,2);assert.match(result.stdout,/must run on the owner Windows PC/);});

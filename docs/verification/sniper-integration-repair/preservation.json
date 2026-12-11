@@ -1,0 +1,23 @@
+{
+  "baselineHead": "91ce012e921c64ad4a025771f1ccc9c0058cf017",
+  "baselineFileCount": 2097,
+  "changed": [
+    "bridge/diagnosticstate.py",
+    "cloudflare/worker.js",
+    "index.html",
+    "server/app.js",
+    "server/lib/derivfeed.js",
+    "server/server.js",
+    "server/v2/data.js",
+    "src/derivhistory.js",
+    "src/main.js",
+    "src/marketdata.js",
+    "src/patterns.js",
+    "tests/derivLiveCatalog.test.mjs"
+  ],
+  "missing": [],
+  "unchanged": 2085,
+  "brokerScopeUnchanged": true,
+  "privateDatabaseFilesChanged": [],
+  "installersChanged": []
+}

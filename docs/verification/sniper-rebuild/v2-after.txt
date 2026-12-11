@@ -1,0 +1,1047 @@
+
+> shelricktech-workspace@1.0.0 test:v2
+> node scripts/run-node-tests.mjs v2
+
+node --test: 5 files (v2) — outbound network blocked
+TAP version 13
+# (node:2204617) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: backtest rejects missing spread
+ok 1 - backtest rejects missing spread
+  ---
+  duration_ms: 2.190147
+  type: 'test'
+  ...
+# Subtest: backtest rejects bad OHLC
+ok 2 - backtest rejects bad OHLC
+  ---
+  duration_ms: 0.344559
+  type: 'test'
+  ...
+# Subtest: backtest rejects reordered history
+ok 3 - backtest rejects reordered history
+  ---
+  duration_ms: 0.257003
+  type: 'test'
+  ...
+# Subtest: backtest rejects duplicate candle
+ok 4 - backtest rejects duplicate candle
+  ---
+  duration_ms: 0.418918
+  type: 'test'
+  ...
+# Subtest: backtest rejects missing costs
+ok 5 - backtest rejects missing costs
+  ---
+  duration_ms: 0.279427
+  type: 'test'
+  ...
+# Subtest: backtest rejects false source label
+ok 6 - backtest rejects false source label
+  ---
+  duration_ms: 0.7307
+  type: 'test'
+  ...
+# Subtest: backtest rejects unknown pair
+ok 7 - backtest rejects unknown pair
+  ---
+  duration_ms: 1.611032
+  type: 'test'
+  ...
+# Subtest: backtest rejects short history
+ok 8 - backtest rejects short history
+  ---
+  duration_ms: 0.640142
+  type: 'test'
+  ...
+# Subtest: snapshots expose only closed past bars on every timeframe
+ok 9 - snapshots expose only closed past bars on every timeframe
+  ---
+  duration_ms: 0.676733
+  type: 'test'
+  ...
+# Subtest: default strategy performs actual calculations without scripted profit or fabricated trades
+ok 10 - default strategy performs actual calculations without scripted profit or fabricated trades
+  ---
+  duration_ms: 30.47516
+  type: 'test'
+  ...
+# Subtest: trade construction uses next bar open, SL first if both touched, risk <=0.25%, and three-loss halt
+ok 11 - trade construction uses next bar open, SL first if both touched, risk <=0.25%, and three-loss halt
+  ---
+  duration_ms: 4.625792
+  type: 'test'
+  ...
+# Subtest: changing later data cannot change earlier decisions or trades
+ok 12 - changing later data cannot change earlier decisions or trades
+  ---
+  duration_ms: 10.745643
+  type: 'test'
+  ...
+# Subtest: gaps never become same-candle or deferred entries
+ok 13 - gaps never become same-candle or deferred entries
+  ---
+  duration_ms: 2.801861
+  type: 'test'
+  ...
+# Subtest: cost stress is computed, not assigned; OOS has fresh account state
+ok 14 - cost stress is computed, not assigned; OOS has fresh account state
+  ---
+  duration_ms: 4.761361
+  type: 'test'
+  ...
+# Subtest: adverse stop gap executes at worse opening price, not a guaranteed SL price
+ok 15 - adverse stop gap executes at worse opening price, not a guaranteed SL price
+  ---
+  duration_ms: 0.159921
+  type: 'test'
+  ...
+# Subtest: short exit direction, costs and both-hit conservatism are symmetric
+ok 16 - short exit direction, costs and both-hit conservatism are symmetric
+  ---
+  duration_ms: 0.099585
+  type: 'test'
+  ...
+# Subtest: risk fails closed on NaN confidence
+ok 17 - risk fails closed on NaN confidence
+  ---
+  duration_ms: 1.38573
+  type: 'test'
+  ...
+# Subtest: risk fails closed on infinite confidence
+ok 18 - risk fails closed on infinite confidence
+  ---
+  duration_ms: 1.069819
+  type: 'test'
+  ...
+# Subtest: risk fails closed on fractional exposure
+ok 19 - risk fails closed on fractional exposure
+  ---
+  duration_ms: 0.893802
+  type: 'test'
+  ...
+# Subtest: risk fails closed on fractional losses
+ok 20 - risk fails closed on fractional losses
+  ---
+  duration_ms: 0.696611
+  type: 'test'
+  ...
+# Subtest: historical cost objects cannot smuggle credential fields into reports
+ok 21 - historical cost objects cannot smuggle credential fields into reports
+  ---
+  duration_ms: 0.39424
+  type: 'test'
+  ...
+# Subtest: private CLI writes a fsynced report and durable audit, and missing data never falls back to synthetic fixtures
+ok 22 - private CLI writes a fsynced report and durable audit, and missing data never falls back to synthetic fixtures
+  ---
+  duration_ms: 289.751919
+  type: 'test'
+  ...
+# Subtest: default confluence engine produces a computed trade from a labeled fixture, without injected signals
+ok 23 - default confluence engine produces a computed trade from a labeled fixture, without injected signals
+  ---
+  duration_ms: 28.119131
+  type: 'test'
+  ...
+# Subtest: declared historical exports remain unverified evidence, never broker DEMO or REAL authority
+ok 24 - declared historical exports remain unverified evidence, never broker DEMO or REAL authority
+  ---
+  duration_ms: 60.317645
+  type: 'test'
+  ...
+# Subtest: daily loss reservation includes costs and bounds aggregate modeled losses
+ok 25 - daily loss reservation includes costs and bounds aggregate modeled losses
+  ---
+  duration_ms: 4.611225
+  type: 'test'
+  ...
+# Subtest: risk rejects unknown STOP
+ok 26 - risk rejects unknown STOP
+  ---
+  duration_ms: 0.480499
+  type: 'test'
+  ...
+# Subtest: risk rejects missing signal time
+ok 27 - risk rejects missing signal time
+  ---
+  duration_ms: 0.457396
+  type: 'test'
+  ...
+# Subtest: risk rejects NaN signal time
+ok 28 - risk rejects NaN signal time
+  ---
+  duration_ms: 0.382213
+  type: 'test'
+  ...
+# Subtest: risk rejects NaN clock
+ok 29 - risk rejects NaN clock
+  ---
+  duration_ms: 0.674203
+  type: 'test'
+  ...
+# Subtest: risk rejects fabricated confirmations
+ok 30 - risk rejects fabricated confirmations
+  ---
+  duration_ms: 0.515286
+  type: 'test'
+  ...
+# Subtest: historical data rejects physically nonpositive bid prices and future/open exported bars
+ok 31 - historical data rejects physically nonpositive bid prices and future/open exported bars
+  ---
+  duration_ms: 1.108692
+  type: 'test'
+  ...
+# Subtest: nonfinite modeled settlement fails instead of serializing false null profits
+ok 32 - nonfinite modeled settlement fails instead of serializing false null profits
+  ---
+  duration_ms: 0.150371
+  type: 'test'
+  ...
+# (node:2204649) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: config refuses REAL flag
+ok 33 - config refuses REAL flag
+  ---
+  duration_ms: 1.528701
+  type: 'test'
+  ...
+# Subtest: config refuses REAL mode
+ok 34 - config refuses REAL mode
+  ---
+  duration_ms: 0.402284
+  type: 'test'
+  ...
+# Subtest: config refuses risk increase
+ok 35 - config refuses risk increase
+  ---
+  duration_ms: 0.183073
+  type: 'test'
+  ...
+# Subtest: config refuses daily increase
+ok 36 - config refuses daily increase
+  ---
+  duration_ms: 0.179128
+  type: 'test'
+  ...
+# Subtest: config refuses more exposure
+ok 37 - config refuses more exposure
+  ---
+  duration_ms: 0.191117
+  type: 'test'
+  ...
+# Subtest: config refuses lower RR
+ok 38 - config refuses lower RR
+  ---
+  duration_ms: 0.159272
+  type: 'test'
+  ...
+# Subtest: config refuses bypass confluence
+ok 39 - config refuses bypass confluence
+  ---
+  duration_ms: 0.208042
+  type: 'test'
+  ...
+# Subtest: config refuses short DEMO test
+ok 40 - config refuses short DEMO test
+  ---
+  duration_ms: 0.172815
+  type: 'test'
+  ...
+# Subtest: config refuses unbounded retry
+ok 41 - config refuses unbounded retry
+  ---
+  duration_ms: 0.430721
+  type: 'test'
+  ...
+# Subtest: six independent closed timeframes; no OHLC made from last price
+ok 42 - six independent closed timeframes; no OHLC made from last price
+  ---
+  duration_ms: 5.119985
+  type: 'test'
+  ...
+# Subtest: data veto open candle
+ok 43 - data veto open candle
+  ---
+  duration_ms: 3.129221
+  type: 'test'
+  ...
+# Subtest: data veto gap
+ok 44 - data veto gap
+  ---
+  duration_ms: 1.015331
+  type: 'test'
+  ...
+# Subtest: data veto duplicate
+ok 45 - data veto duplicate
+  ---
+  duration_ms: 0.866091
+  type: 'test'
+  ...
+# Subtest: data veto invalid OHLC
+ok 46 - data veto invalid OHLC
+  ---
+  duration_ms: 0.844996
+  type: 'test'
+  ...
+# Subtest: data veto NaN
+ok 47 - data veto NaN
+  ---
+  duration_ms: 1.498126
+  type: 'test'
+  ...
+# Subtest: data veto stale H4
+ok 48 - data veto stale H4
+  ---
+  duration_ms: 2.285618
+  type: 'test'
+  ...
+# Subtest: data veto missing H1
+ok 49 - data veto missing H1
+  ---
+  duration_ms: 0.531367
+  type: 'test'
+  ...
+# Subtest: data veto missing spread
+ok 50 - data veto missing spread
+  ---
+  duration_ms: 0.546988
+  type: 'test'
+  ...
+# Subtest: data veto stale quote
+ok 51 - data veto stale quote
+  ---
+  duration_ms: 1.000219
+  type: 'test'
+  ...
+# Subtest: data veto future quote
+ok 52 - data veto future quote
+  ---
+  duration_ms: 0.459713
+  type: 'test'
+  ...
+# Subtest: data veto wrong provenance
+ok 53 - data veto wrong provenance
+  ---
+  duration_ms: 0.413627
+  type: 'test'
+  ...
+# Subtest: deterministic confluence includes output plan and at least three real checks
+ok 54 - deterministic confluence includes output plan and at least three real checks
+  ---
+  duration_ms: 1.213811
+  type: 'test'
+  ...
+# Subtest: SELL symmetry and monotonic targets
+ok 55 - SELL symmetry and monotonic targets
+  ---
+  duration_ms: 1.428873
+  type: 'test'
+  ...
+# Subtest: risk veto STOP
+ok 56 - risk veto STOP
+  ---
+  duration_ms: 1.77182
+  type: 'test'
+  ...
+# Subtest: risk veto unknown equity
+ok 57 - risk veto unknown equity
+  ---
+  duration_ms: 0.642686
+  type: 'test'
+  ...
+# Subtest: risk veto daily loss
+ok 58 - risk veto daily loss
+  ---
+  duration_ms: 0.702528
+  type: 'test'
+  ...
+# Subtest: risk veto exposure
+ok 59 - risk veto exposure
+  ---
+  duration_ms: 0.682218
+  type: 'test'
+  ...
+# Subtest: risk veto three losses
+ok 60 - risk veto three losses
+  ---
+  duration_ms: 0.567753
+  type: 'test'
+  ...
+# Subtest: risk veto missing stop
+ok 61 - risk veto missing stop
+  ---
+  duration_ms: 0.748649
+  type: 'test'
+  ...
+# Subtest: risk veto bad RR
+ok 62 - risk veto bad RR
+  ---
+  duration_ms: 0.869928
+  type: 'test'
+  ...
+# Subtest: risk veto REAL provenance
+ok 63 - risk veto REAL provenance
+  ---
+  duration_ms: 0.72746
+  type: 'test'
+  ...
+# Subtest: risk veto stale signal
+ok 64 - risk veto stale signal
+  ---
+  duration_ms: 0.544127
+  type: 'test'
+  ...
+# Subtest: risk veto wide spread
+ok 65 - risk veto wide spread
+  ---
+  duration_ms: 0.523969
+  type: 'test'
+  ...
+# Subtest: risk veto slippage
+ok 66 - risk veto slippage
+  ---
+  duration_ms: 0.511648
+  type: 'test'
+  ...
+# Subtest: risk veto low confluence
+ok 67 - risk veto low confluence
+  ---
+  duration_ms: 0.592766
+  type: 'test'
+  ...
+# Subtest: sizing includes costs and preserves protected budget
+ok 68 - sizing includes costs and preserves protected budget
+  ---
+  duration_ms: 0.540605
+  type: 'test'
+  ...
+# Subtest: journal append-only, private, exclusive and survives clean restart
+ok 69 - journal append-only, private, exclusive and survives clean restart
+  ---
+  duration_ms: 10.139247
+  type: 'test'
+  ...
+# Subtest: foreign DB rejected without altering bytes
+ok 70 - foreign DB rejected without altering bytes
+  ---
+  duration_ms: 2.533025
+  type: 'test'
+  ...
+# Subtest: automatic signal→risk→intent→confirmation under two seconds; TP modeled and journaled
+ok 71 - automatic signal→risk→intent→confirmation under two seconds; TP modeled and journaled
+  ---
+  duration_ms: 30.952764
+  type: 'test'
+  ...
+# Subtest: session authorization required and expiry blocks, no auth restoration on restart
+ok 72 - session authorization required and expiry blocks, no auth restoration on restart
+  ---
+  duration_ms: 6.807854
+  type: 'test'
+  ...
+# Subtest: unknown send never retries; restart exposes uncertainty and no replay
+ok 73 - unknown send never retries; restart exposes uncertainty and no replay
+  ---
+  duration_ms: 8.458149
+  type: 'test'
+  ...
+# Subtest: only proven NOT_SENT retries, maximum three retries
+ok 74 - only proven NOT_SENT retries, maximum three retries
+  ---
+  duration_ms: 11.176042
+  type: 'test'
+  ...
+# Subtest: write failure occurs before adapter send; fail closed
+ok 75 - write failure occurs before adapter send; fail closed
+  ---
+  duration_ms: 7.737603
+  type: 'test'
+  ...
+# Subtest: halt does not close; explicit close confirmation does and stays halted
+ok 76 - halt does not close; explicit close confirmation does and stays halted
+  ---
+  duration_ms: 23.774727
+  type: 'test'
+  ...
+# Subtest: STOP persisted across restart; no reset route
+ok 77 - STOP persisted across restart; no reset route
+  ---
+  duration_ms: 7.134065
+  type: 'test'
+  ...
+# Subtest: inherited malformed STOP is preserved and blocks
+ok 78 - inherited malformed STOP is preserved and blocks
+  ---
+  duration_ms: 0.790557
+  type: 'test'
+  ...
+# Subtest: no repaint: same closed candle ID decision frozen across feed revision
+ok 79 - no repaint: same closed candle ID decision frozen across feed revision
+  ---
+  duration_ms: 7.289228
+  type: 'test'
+  ...
+# Subtest: live public feed never invents bid/ask or volume
+ok 80 - live public feed never invents bid/ask or volume
+  ---
+  duration_ms: 5.969532
+  type: 'test'
+  ...
+# Subtest: API auth, CSRF, strict schema, REAL rejection and no legacy order routes
+ok 81 - API auth, CSRF, strict schema, REAL rejection and no legacy order routes
+  ---
+  duration_ms: 139.611845
+  type: 'test'
+  ...
+# Subtest: limit pending order rechecks risk and receives modeled fill
+ok 82 - limit pending order rechecks risk and receives modeled fill
+  ---
+  duration_ms: 8.786476
+  type: 'test'
+  ...
+# Subtest: stop pending order rechecks risk and receives modeled fill
+ok 83 - stop pending order rechecks risk and receives modeled fill
+  ---
+  duration_ms: 8.78176
+  type: 'test'
+  ...
+# Subtest: SL executes modeled loss and pending orders never activate after halt
+ok 84 - SL executes modeled loss and pending orders never activate after halt
+  ---
+  duration_ms: 8.558448
+  type: 'test'
+  ...
+# Subtest: new tests are included in the default cross-platform runner and static config matches
+ok 85 - new tests are included in the default cross-platform runner and static config matches
+  ---
+  duration_ms: 0.490755
+  type: 'test'
+  ...
+# Subtest: three consecutive modeled losses latch halt and never unlock REAL
+ok 86 - three consecutive modeled losses latch halt and never unlock REAL
+  ---
+  duration_ms: 9.783852
+  type: 'test'
+  ...
+# Subtest: synthetic daily outcomes for seven days cannot satisfy broker DEMO gate
+ok 87 - synthetic daily outcomes for seven days cannot satisfy broker DEMO gate
+  ---
+  duration_ms: 9.336057
+  type: 'test'
+  ...
+# Subtest: pending limit does not fill after session expiry
+ok 88 - pending limit does not fill after session expiry
+  ---
+  duration_ms: 8.449696
+  type: 'test'
+  ...
+# Subtest: feed drop clears all cached data and schedules read-only reconnect
+ok 89 - feed drop clears all cached data and schedules read-only reconnect
+  ---
+  duration_ms: 5.942253
+  type: 'test'
+  ...
+# Subtest: feed request protocol accepts only mapped public history, never credentials or mutation
+ok 90 - feed request protocol accepts only mapped public history, never credentials or mutation
+  ---
+  duration_ms: 5.75207
+  type: 'test'
+  ...
+# Subtest: journal rejects newer schema before changing its contents
+ok 91 - journal rejects newer schema before changing its contents
+  ---
+  duration_ms: 3.755074
+  type: 'test'
+  ...
+# Subtest: canonical decision restored after restart, rather than revising a closed-candle signal
+ok 92 - canonical decision restored after restart, rather than revising a closed-candle signal
+  ---
+  duration_ms: 8.191419
+  type: 'test'
+  ...
+# Subtest: unknown credential/config fields are rejected before public config generation
+ok 93 - unknown credential/config fields are rejected before public config generation
+  ---
+  duration_ms: 0.638719
+  type: 'test'
+  ...
+# Subtest: research runtime status exposes its independent release identity without granting broker capability
+ok 94 - research runtime status exposes its independent release identity without granting broker capability
+  ---
+  duration_ms: 6.37282
+  type: 'test'
+  ...
+# Subtest: all requested instruments and seven timeframes are explicit, without broker alias guessing
+ok 95 - all requested instruments and seven timeframes are explicit, without broker alias guessing
+  ---
+  duration_ms: 5.615373
+  type: 'test'
+  ...
+# Subtest: evidence rejects missing bid
+ok 96 - evidence rejects missing bid
+  ---
+  duration_ms: 2.118618
+  type: 'test'
+  ...
+# Subtest: evidence rejects crossed ask
+ok 97 - evidence rejects crossed ask
+  ---
+  duration_ms: 1.53446
+  type: 'test'
+  ...
+# Subtest: evidence rejects stale quote
+ok 98 - evidence rejects stale quote
+  ---
+  duration_ms: 1.30359
+  type: 'test'
+  ...
+# Subtest: evidence rejects future quote
+ok 99 - evidence rejects future quote
+  ---
+  duration_ms: 1.286719
+  type: 'test'
+  ...
+# Subtest: evidence rejects unknown provenance
+ok 100 - evidence rejects unknown provenance
+  ---
+  duration_ms: 0.984551
+  type: 'test'
+  ...
+# Subtest: evidence rejects mislabelled fixture
+ok 101 - evidence rejects mislabelled fixture
+  ---
+  duration_ms: 1.251266
+  type: 'test'
+  ...
+# Subtest: evidence rejects unresolved instrument
+ok 102 - evidence rejects unresolved instrument
+  ---
+  duration_ms: 0.985443
+  type: 'test'
+  ...
+# Subtest: evidence rejects missing M30
+ok 103 - evidence rejects missing M30
+  ---
+  duration_ms: 1.382466
+  type: 'test'
+  ...
+# Subtest: evidence rejects short EMA warmup
+ok 104 - evidence rejects short EMA warmup
+  ---
+  duration_ms: 1.131765
+  type: 'test'
+  ...
+# Subtest: evidence rejects coerced price
+ok 105 - evidence rejects coerced price
+  ---
+  duration_ms: 1.303372
+  type: 'test'
+  ...
+# Subtest: evidence rejects invalid wick
+ok 106 - evidence rejects invalid wick
+  ---
+  duration_ms: 1.044137
+  type: 'test'
+  ...
+# Subtest: evidence rejects duplicate bar
+ok 107 - evidence rejects duplicate bar
+  ---
+  duration_ms: 1.113196
+  type: 'test'
+  ...
+# Subtest: evidence rejects forming bar
+ok 108 - evidence rejects forming bar
+  ---
+  duration_ms: 1.525212
+  type: 'test'
+  ...
+# Subtest: evidence rejects gap
+ok 109 - evidence rejects gap
+  ---
+  duration_ms: 2.009137
+  type: 'test'
+  ...
+# Subtest: evidence rejects unknown symbol
+ok 110 - evidence rejects unknown symbol
+  ---
+  duration_ms: 1.270844
+  type: 'test'
+  ...
+# Subtest: gap with full warmup is rejected, never silently bridged
+ok 111 - gap with full warmup is rejected, never silently bridged
+  ---
+  duration_ms: 0.865175
+  type: 'test'
+  ...
+# Subtest: seeded EMA and Wilder RSI/ATR agree with independent retained implementations
+ok 112 - seeded EMA and Wilder RSI/ATR agree with independent retained implementations
+  ---
+  duration_ms: 2.04726
+  type: 'test'
+  ...
+# Subtest: known constant and linear indicator results
+ok 113 - known constant and linear indicator results
+  ---
+  duration_ms: 0.936608
+  type: 'test'
+  ...
+# Subtest: bad indicator inputs and insufficient warmup never emit a numeric-looking signal
+ok 114 - bad indicator inputs and insufficient warmup never emit a numeric-looking signal
+  ---
+  duration_ms: 0.523831
+  type: 'test'
+  ...
+# Subtest: complete fixture creates an evidenced BUY research plan, not an eligible DEMO order
+ok 115 - complete fixture creates an evidenced BUY research plan, not an eligible DEMO order
+  ---
+  duration_ms: 9.795008
+  type: 'test'
+  ...
+# Subtest: mirrored fixture produces a SELL research plan with correctly ordered stops
+ok 116 - mirrored fixture produces a SELL research plan with correctly ordered stops
+  ---
+  duration_ms: 9.972483
+  type: 'test'
+  ...
+# Subtest: M30 evidence participates independently in alignment
+ok 117 - M30 evidence participates independently in alignment
+  ---
+  duration_ms: 1.503681
+  type: 'test'
+  ...
+# Subtest: SAR, Fibonacci and confirmed pivots are explicitly historical/closed evidence
+ok 118 - SAR, Fibonacci and confirmed pivots are explicitly historical/closed evidence
+  ---
+  duration_ms: 0.783736
+  type: 'test'
+  ...
+# Subtest: first closed decision persists before exposure, and restores after restart
+ok 119 - first closed decision persists before exposure, and restores after restart
+  ---
+  duration_ms: 9.926476
+  type: 'test'
+  ...
+# Subtest: revising closed candle data cannot repaint a published decision
+ok 120 - revising closed candle data cannot repaint a published decision
+  ---
+  duration_ms: 9.013067
+  type: 'test'
+  ...
+# Subtest: canonical plan expiry does not renew because a new quote arrives
+ok 121 - canonical plan expiry does not renew because a new quote arrives
+  ---
+  duration_ms: 6.182884
+  type: 'test'
+  ...
+# Subtest: journal failure cannot expose an unpublished canonical decision
+ok 122 - journal failure cannot expose an unpublished canonical decision
+  ---
+  duration_ms: 3.612919
+  type: 'test'
+  ...
+# (node:2204664) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: actual V2 runtime evaluates nine instruments times seven frames, all WAIT when provider unavailable
+ok 123 - actual V2 runtime evaluates nine instruments times seven frames, all WAIT when provider unavailable
+  ---
+  duration_ms: 24.906189
+  type: 'test'
+  ...
+# Subtest: a public last price is never promoted into independent bid and ask
+ok 124 - a public last price is never promoted into independent bid and ask
+  ---
+  duration_ms: 32.393255
+  type: 'test'
+  ...
+# Subtest: read model route uses existing auth and refuses broker mutation namespaces
+ok 125 - read model route uses existing auth and refuses broker mutation namespaces
+  ---
+  duration_ms: 72.85438
+  type: 'test'
+  ...
+# Subtest: dashboard renders all symbols as WAIT without making up prices
+ok 126 - dashboard renders all symbols as WAIT without making up prices
+  ---
+  duration_ms: 74.214622
+  type: 'test'
+  ...
+# Subtest: dashboard distinguishes fixture research from broker DEMO and withdraws levels on disconnect
+ok 127 - dashboard distinguishes fixture research from broker DEMO and withdraws levels on disconnect
+  ---
+  duration_ms: 19.543734
+  type: 'test'
+  ...
+# Subtest: dashboard withholds expired plans and stale read model even if last direction was BUY
+ok 128 - dashboard withholds expired plans and stale read model even if last direction was BUY
+  ---
+  duration_ms: 11.458946
+  type: 'test'
+  ...
+# Subtest: provider-supplied rejection strings are text, never executable markup
+ok 129 - provider-supplied rejection strings are text, never executable markup
+  ---
+  duration_ms: 11.758866
+  type: 'test'
+  ...
+# Subtest: actual dashboard mounts evidence renderer and clears it when transport fails
+ok 130 - actual dashboard mounts evidence renderer and clears it when transport fails
+  ---
+  duration_ms: 0.298534
+  type: 'test'
+  ...
+# Subtest: verified-shape fake broker evidence yields only a DEMO monetary plan, never send authority
+ok 131 - verified-shape fake broker evidence yields only a DEMO monetary plan, never send authority
+  ---
+  duration_ms: 14.300894
+  type: 'test'
+  ...
+# Subtest: planner fails closed: REAL account
+ok 132 - planner fails closed: REAL account
+  ---
+  duration_ms: 8.390486
+  type: 'test'
+  ...
+# Subtest: planner fails closed: unknown mode
+ok 133 - planner fails closed: unknown mode
+  ---
+  duration_ms: 5.2137
+  type: 'test'
+  ...
+# Subtest: planner fails closed: login mismatch
+ok 134 - planner fails closed: login mismatch
+  ---
+  duration_ms: 4.822314
+  type: 'test'
+  ...
+# Subtest: planner fails closed: exact server mismatch
+ok 135 - planner fails closed: exact server mismatch
+  ---
+  duration_ms: 4.606851
+  type: 'test'
+  ...
+# Subtest: planner fails closed: Deriv unsupported product
+ok 136 - planner fails closed: Deriv unsupported product
+  ---
+  duration_ms: 4.199459
+  type: 'test'
+  ...
+# Subtest: planner fails closed: old financials
+ok 137 - planner fails closed: old financials
+  ---
+  duration_ms: 4.301284
+  type: 'test'
+  ...
+# Subtest: planner fails closed: permission off
+ok 138 - planner fails closed: permission off
+  ---
+  duration_ms: 4.329615
+  type: 'test'
+  ...
+# Subtest: planner fails closed: unreconciled positions
+ok 139 - planner fails closed: unreconciled positions
+  ---
+  duration_ms: 3.625404
+  type: 'test'
+  ...
+# Subtest: planner fails closed: latched STOP
+ok 140 - planner fails closed: latched STOP
+  ---
+  duration_ms: 3.953156
+  type: 'test'
+  ...
+# Subtest: planner fails closed: unknown STOP
+ok 141 - planner fails closed: unknown STOP
+  ---
+  duration_ms: 3.940852
+  type: 'test'
+  ...
+# Subtest: planner fails closed: stale news
+ok 142 - planner fails closed: stale news
+  ---
+  duration_ms: 3.214231
+  type: 'test'
+  ...
+# Subtest: planner fails closed: no news
+ok 143 - planner fails closed: no news
+  ---
+  duration_ms: 2.636409
+  type: 'test'
+  ...
+# Subtest: planner fails closed: loosened entry risk
+ok 144 - planner fails closed: loosened entry risk
+  ---
+  duration_ms: 3.252747
+  type: 'test'
+  ...
+# Subtest: planner fails closed: loosened RR
+ok 145 - planner fails closed: loosened RR
+  ---
+  duration_ms: 3.220123
+  type: 'test'
+  ...
+# Subtest: planner fails closed: unknown option
+ok 146 - planner fails closed: unknown option
+  ---
+  duration_ms: 2.712078
+  type: 'test'
+  ...
+# Subtest: planner fails closed: open position
+ok 147 - planner fails closed: open position
+  ---
+  duration_ms: 3.175111
+  type: 'test'
+  ...
+# Subtest: planner fails closed: pending exposure
+ok 148 - planner fails closed: pending exposure
+  ---
+  duration_ms: 3.085436
+  type: 'test'
+  ...
+# Subtest: planner fails closed: three consecutive losses
+ok 149 - planner fails closed: three consecutive losses
+  ---
+  duration_ms: 2.645714
+  type: 'test'
+  ...
+# Subtest: planner fails closed: daily cap
+ok 150 - planner fails closed: daily cap
+  ---
+  duration_ms: 3.235135
+  type: 'test'
+  ...
+# Subtest: planner fails closed: reserved daily risk
+ok 151 - planner fails closed: reserved daily risk
+  ---
+  duration_ms: 3.063958
+  type: 'test'
+  ...
+# Subtest: planner fails closed: missing losses
+ok 152 - planner fails closed: missing losses
+  ---
+  duration_ms: 4.234389
+  type: 'test'
+  ...
+# Subtest: planner fails closed: synthetic signal
+ok 153 - planner fails closed: synthetic signal
+  ---
+  duration_ms: 8.298748
+  type: 'test'
+  ...
+# Subtest: planner fails closed: stale signal
+ok 154 - planner fails closed: stale signal
+  ---
+  duration_ms: 3.17141
+  type: 'test'
+  ...
+# Subtest: planner fails closed: different quote instrument
+ok 155 - planner fails closed: different quote instrument
+  ---
+  duration_ms: 2.602916
+  type: 'test'
+  ...
+# Subtest: planner fails closed: quote account mismatch
+ok 156 - planner fails closed: quote account mismatch
+  ---
+  duration_ms: 3.143542
+  type: 'test'
+  ...
+# Subtest: planner fails closed: spread spike
+ok 157 - planner fails closed: spread spike
+  ---
+  duration_ms: 2.762898
+  type: 'test'
+  ...
+# Subtest: planner fails closed: reversed SL
+ok 158 - planner fails closed: reversed SL
+  ---
+  duration_ms: 4.568288
+  type: 'test'
+  ...
+# Subtest: planner fails closed: missing contract value
+ok 159 - planner fails closed: missing contract value
+  ---
+  duration_ms: 3.928887
+  type: 'test'
+  ...
+# Subtest: planner fails closed: wrong monetary currency
+ok 160 - planner fails closed: wrong monetary currency
+  ---
+  duration_ms: 4.118155
+  type: 'test'
+  ...
+# Subtest: planner fails closed: different specification identity
+ok 161 - planner fails closed: different specification identity
+  ---
+  duration_ms: 2.93046
+  type: 'test'
+  ...
+# Subtest: planner fails closed: missing costs
+ok 162 - planner fails closed: missing costs
+  ---
+  duration_ms: 3.771144
+  type: 'test'
+  ...
+# Subtest: planner fails closed: unverified margin
+ok 163 - planner fails closed: unverified margin
+  ---
+  duration_ms: 4.017168
+  type: 'test'
+  ...
+# Subtest: planner fails closed: wrong margin side
+ok 164 - planner fails closed: wrong margin side
+  ---
+  duration_ms: 2.667891
+  type: 'test'
+  ...
+# Subtest: planner fails closed: min lot exceeds budget
+ok 165 - planner fails closed: min lot exceeds budget
+  ---
+  duration_ms: 2.689454
+  type: 'test'
+  ...
+# Subtest: planner fails closed: huge commission net RR
+ok 166 - planner fails closed: huge commission net RR
+  ---
+  duration_ms: 2.734596
+  type: 'test'
+  ...
+# Subtest: tighter settings reduce size; minimum lot is never exempted from risk
+ok 167 - tighter settings reduce size; minimum lot is never exempted from risk
+  ---
+  duration_ms: 5.856793
+  type: 'test'
+  ...
+# Subtest: no mutation of account, STOP or input evidence
+ok 168 - no mutation of account, STOP or input evidence
+  ---
+  duration_ms: 3.741901
+  type: 'test'
+  ...
+# Subtest: malformed planning inputs fail closed rather than throwing
+ok 169 - malformed planning inputs fail closed rather than throwing
+  ---
+  duration_ms: 3.360609
+  type: 'test'
+  ...
+# Subtest: broker price tick quantization is reflected in risk and targets
+ok 170 - broker price tick quantization is reflected in risk and targets
+  ---
+  duration_ms: 2.6793
+  type: 'test'
+  ...
+# Subtest: off-grid quote cannot become an order plan
+ok 171 - off-grid quote cannot become an order plan
+  ---
+  duration_ms: 2.603257
+  type: 'test'
+  ...
+1..171
+# tests 171
+# suites 0
+# pass 171
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2211.961153

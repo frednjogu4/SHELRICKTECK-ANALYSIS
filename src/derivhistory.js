@@ -1,3 +1,4 @@
+import {PUBLIC_DATA_SCOPE} from '../server/lib/publicdatascope.js';
 /* ================================================================
  * AURUM — Deriv public candle history for the browser.
  *
@@ -305,6 +306,7 @@ export function createCandleClient({
   }
 
   function enqueue(job) {
+    if(!PUBLIC_DATA_SCOPE.derivPublicData){fail(job,new CandleError("disabled","DERIV_CONNECTIVITY_DISABLED"));return;}
     if (typeof socketClass() !== 'function') {
       fail(job, new CandleError('no-websocket', 'This browser has no WebSocket support, so Deriv candle history cannot be requested.'));
       return;

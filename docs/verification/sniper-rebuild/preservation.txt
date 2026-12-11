@@ -1,0 +1,6 @@
+Original private/runtime files: 4 checked; 0 changed. Paths and contents withheld.
+FREDRICK_AURUM_LOCAL_UPDATE.zip CRC PASS, source/policy parity PASS; no private runtime stores, historical downloads or published V2 dist assets. SHA256=c79d7a5c6cd5a50c60b6ac1becccebf2790b2d73d9cafb2e79e19925bb7dd925
+FREDRICK_AURUM_DEMO_UPDATE.zip CRC PASS, source/policy parity PASS; no private runtime stores, historical downloads or published V2 dist assets. SHA256=cb5a4eb70a1f83f30a29d19b6c194fbf862eed00d6103543a968320e3febef8e
+DEMO/REAL financial mutations remain release-denied; REAL bridge code lock unchanged.
+Limited known-credential/private-key signature scan of changed source, receipts and ZIP contents: 0 candidates. Not a complete secret audit.
+No migration, old-history deletion, STOP reset, broker connection/order, owner-PC replacement, git push or staging deployment performed in this increment.

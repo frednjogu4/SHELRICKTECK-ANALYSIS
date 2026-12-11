@@ -6,7 +6,10 @@ services:
     plan: free
     buildCommand: npm ci --no-fund && npm run build
     startCommand: npm start
+    healthCheckPath: /healthz
     envVars:
+      - key: HOST
+        value: 0.0.0.0
       - key: DAILY_BUDGET_USD
         value: "5"
       - key: ENVIRONMENT

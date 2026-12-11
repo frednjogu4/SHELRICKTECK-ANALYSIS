@@ -1,3 +1,4 @@
+import {assertDerivPublicConnectivity} from '../server/lib/publicdatascope.js';
 /* ================================================================
  * AURUM — chart pattern UI module (client).
  * Talks to /api/patterns/* (server does detection on real candles).
@@ -20,6 +21,7 @@ export function browserCandles(symbol, granularity = 300, count = 120, timeoutMs
     const I = INSTRUMENTS.find((x) => x.s === symbol) || INSTRUMENTS.find((x) => x.s.toUpperCase() === String(symbol).toUpperCase());
     if (!I || !I.deriv) { reject(Object.assign(new Error('unknown symbol ' + symbol), { code: 'invalid_symbol' })); return; }
     let ws;
+    assertDerivPublicConnectivity();
     try { ws = new WebSocket(DERIV_PUBLIC_URL); } catch (e) { reject(new Error('websocket unavailable')); return; }
     const done = (fn, arg) => { try { ws.close(); } catch {} fn(arg); };
     const timer = setTimeout(() => done(reject, Object.assign(new Error('candle fetch timed out'), { code: 'feed_timeout' })), timeoutMs);
