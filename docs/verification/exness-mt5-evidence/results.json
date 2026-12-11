@@ -1,0 +1,43 @@
+{
+  "scope": "Exness MT5 native evidence component only; unregistered and read-only",
+  "base": "406c3417d44758a88900198cca83e16eb65d1c12",
+  "branch": "arena/a3c9e72d-shelrickteck-analysis",
+  "newPythonTests": {
+    "tests": 30,
+    "passed": 30
+  },
+  "pythonRegression": {
+    "tests": 187,
+    "passed": 187
+  },
+  "nodeRegression": {
+    "tests": 48,
+    "passed": 48
+  },
+  "builds": {
+    "MAIN": "PASS",
+    "V2": "PASS"
+  },
+  "fullPython": {
+    "baselineTests": 336,
+    "currentTests": 366,
+    "failuresEach": 72,
+    "errorsEach": 1,
+    "skippedEach": 2,
+    "sameFailureEvents": true,
+    "normalization": "Only volatile AttachMessageTests since timestamp"
+  },
+  "preservation": {
+    "inventoriedBefore": 2126,
+    "unchanged": 2126,
+    "changed": [],
+    "missing": []
+  },
+  "providerVerified": false,
+  "windowsVerified": false,
+  "terminalConnected": false,
+  "executionEnabled": false,
+  "orderSends": 0,
+  "deployed": false,
+  "pushed": false
+}
