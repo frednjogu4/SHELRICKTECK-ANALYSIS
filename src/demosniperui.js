@@ -106,7 +106,9 @@ export function createDemoSniperUI({context,command,confirm,render,now=()=>Date.
       const p=preview;preview=null;
       if(!p||!isArmed()||now()-p.at>30||context().selectionKey!==p.selectionKey)throw new Error('FRESH_PREVIEW_AND_DEMO_ARM_REQUIRED');
       const generation=version;
-      if(!await confirm('Execute ONE approved DEMO entry?',`${p.preview.symbol} ${p.preview.side} · ${p.preview.lots} lots · SL ${p.preview.sl} / TP ${p.preview.tp} · estimated stop risk ${p.preview.risk_amount} ${p.preview.currency}. Backend rechecks news, identity, quote and risk. Unknown outcomes must never be retried.`, 'Execute DEMO'))return;
+      const c=context();
+      const detail=`${p.preview.symbol} ${p.preview.side} · ORDER TYPE MARKET · ${p.preview.lots} lots · SL ${p.preview.sl} / TP ${p.preview.tp} · estimated stop risk ${p.preview.risk_amount} ${p.preview.currency} · broker ${c.broker?String(c.broker).toUpperCase():'UNKNOWN'} · account mode ${c.environment?String(c.environment).toUpperCase():'UNKNOWN'}. Backend rechecks news, identity, quote and risk. Unknown outcomes must never be retried.`;
+      if(!await confirm('Execute ONE approved DEMO entry?',detail, 'Execute DEMO'))return;
       const c=context();
       if(generation!==version||!isArmed()||now()-p.at>30||c.binding!==p.scope||c.selectionKey!==p.selectionKey)throw new Error('AUTHORIZATION_CHANGED: no entry submitted.');
       try{last=await call('execute',{intent_id:p.intent_id,confirmed_demo:true});}
