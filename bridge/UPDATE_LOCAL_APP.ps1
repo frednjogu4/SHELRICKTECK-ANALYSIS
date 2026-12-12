@@ -12,10 +12,25 @@ if ($rawArgs -match '--target\s+"([^"]+)"') {
 $dryRun = [bool]($rawArgs -match '(^|\s)--dry-run(\s|$)')
 $skipRestart = [bool](($rawArgs -match '(^|\s)--no-restart(\s|$)') -or $dryRun)
 
+# Which branch to install from.
+#   - The default is the branch this updater shipped on, NOT main: this build
+#     carries manual MT5 execution, and installing main would silently downgrade
+#     the dashboard back to the analysis-only release.
+#   - Override with --branch <name> or AURUM_UPDATE_BRANCH.
+$sourceBranch = if ($env:AURUM_UPDATE_BRANCH) {
+  $env:AURUM_UPDATE_BRANCH.Trim()
+} elseif ($rawArgs -match '--branch\s+(\S+)') {
+  $Matches[1].Trim()
+} else {
+  'arena/04ee550f-shelrickteck-analysis'
+}
+$canonicalMainZip = 'https://codeload.github.com/frednjogu4/SHELRICKTECK-ANALYSIS/zip/refs/heads/main'
 $zipUrl = if ($env:AURUM_UPDATE_ZIP_URL) {
   $env:AURUM_UPDATE_ZIP_URL
+} elseif ($sourceBranch -eq 'main') {
+  $canonicalMainZip
 } else {
-  'https://codeload.github.com/frednjogu4/SHELRICKTECK-ANALYSIS/zip/refs/heads/main'
+  'https://codeload.github.com/frednjogu4/SHELRICKTECK-ANALYSIS/zip/refs/heads/' + $sourceBranch
 }
 
 $packageTrees = @('bridge', 'server', 'src', 'scripts', 'public', 'cloudflare')
@@ -389,7 +404,7 @@ try {
   $extractDir = Join-Path $tempDir 'extracted'
   New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
 
-  Write-UpdateLog "[2/7] Downloading & verifying latest approved release..."
+  Write-UpdateLog "[2/7] Downloading & verifying approved release from branch $sourceBranch..."
   [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
   if ($zipUrl -match '^https?://') {
     Invoke-WebRequest -UseBasicParsing -Uri $zipUrl -OutFile $zipFile -TimeoutSec 120
@@ -441,6 +456,21 @@ try {
     throw "Release consistency check failed: bridge\app.html and bridge\pwa\sw.js do not match Build ID $newBuildId."
   }
   Write-UpdateLog "      Verified incoming release Build ID: $newBuildId (git: $newGitSha)"
+
+  # Refuse a silent downgrade.
+  # Editing the release policy is the operator's decision; an UPDATER must never make
+  # it as a side effect of refreshing files. If the installed dashboard has manual
+  # execution open and the incoming release does not, stop before touching anything.
+  $oldPolicyPath = Join-Path $targetRoot 'server\lib\release_policy.json'
+  $newPolicyPath = Join-Path $srcRoot 'server\lib\release_policy.json'
+  if ((Test-Path -LiteralPath $oldPolicyPath -PathType Leaf) -and (Test-Path -LiteralPath $newPolicyPath -PathType Leaf)) {
+    $oldPolicy = $null; $newPolicy = $null
+    try { $oldPolicy = Get-Content -LiteralPath $oldPolicyPath -Raw -Encoding UTF8 | ConvertFrom-Json } catch {}
+    try { $newPolicy = Get-Content -LiteralPath $newPolicyPath -Raw -Encoding UTF8 | ConvertFrom-Json } catch {}
+    if ($oldPolicy -and $newPolicy -and ($oldPolicy.executionAvailable -eq $true) -and ($newPolicy.executionAvailable -ne $true)) {
+      throw ("UPDATE_WOULD_DISABLE_EXECUTION: your installed dashboard has manual execution enabled, but the release on branch '" + $sourceBranch + "' has it disabled (" + [string]$newPolicy.code + "). Nothing was changed. To move to that branch deliberately, pass --branch explicitly and accept the downgrade, or keep this installation.")
+    }
+  }
 
   if ((Test-Path -LiteralPath (Join-Path $targetRoot 'server\lib\snipersignalstore.js')) -and
       -not (Test-Path -LiteralPath (Join-Path $srcRoot 'server\lib\snipersignalstore.js'))) {
@@ -497,6 +527,12 @@ try {
     if ((Get-FileSha256 $dstCheck) -ne (Get-FileSha256 $entry.Src)) { $changedCount++ }
   }
 
+
+  # Already on this build: nothing to replace, so do not restart services for no reason.
+  if (-not $dryRun -and $changedCount -eq 0 -and $oldBuildId -eq $newBuildId) {
+    Write-UpdateLog "[OK] Already running Build ID $newBuildId from branch ''$sourceBranch'' - no files changed, no services restarted."
+    exit 0
+  }
   if ($dryRun) {
     Write-UpdateLog "[DRY-RUN OK] $changedCount of $($candidateList.Count) canonical file(s) would update ($oldBuildId -> $newBuildId, git $newGitSha)."
     Write-UpdateLog "             Zero files were modified and zero processes were stopped."

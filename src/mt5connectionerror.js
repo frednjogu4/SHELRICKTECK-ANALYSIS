@@ -13,6 +13,11 @@ export function formatMt5ConnectionError(error, {hostname='', protocol=''}={}) {
   } else if(code==='IDENTITY_BOUND'||code==='SERVER_MISMATCH'||code==='BROKER_MISMATCH') {
     category='identity';title='MT5 identity verification rejected';
     help='Use Inspect bound identity (no MT5 login) on this sign-in page. Compare the masked account and exact server locally with Exness Personal Area and the selected MT5 installation. If they match, select REAL or DEMO explicitly and Connect yourself. A different binding is not cleared by browser disconnect: inspect existing positions and account state before any owner-managed bridge restart. No automatic rebind or login retry is performed.';
+  } else if(code==='SESSION_CONSENT_REQUIRED') {
+    /* Not a failure at all: the operator simply has not ticked the read-only consent
+       box. Say where it is and what it does, and keep the "nothing was sent" fact. */
+    category='consent';title='Read-only session consent not given yet';
+    help='Tick "I consent to a read-only MT5 session" on the Exness form, then press Connect again. Nothing was sent to MT5 — no login was attempted, because consent is checked before any credential leaves this page. The session is read-only: it reads balance, positions and history to verify the connection and places no order.';
   } else if(code==='AUTHORIZATION_FAILED') {
     category='authentication';title='MT5 rejected account authentication';
     help='Check the selected REAL/DEMO mode, exact Exness server and password locally. Confirm the terminal is online. Do not share passwords or bridge tokens.';

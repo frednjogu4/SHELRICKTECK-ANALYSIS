@@ -61,8 +61,11 @@ $sourceBranch = if ($env:AURUM_UPDATE_BRANCH) {
 } else {
   'arena/04ee550f-shelrickteck-analysis'
 }
+$canonicalMainZip = 'https://codeload.github.com/frednjogu4/SHELRICKTECK-ANALYSIS/zip/refs/heads/main'
 $zipUrl = if ($env:AURUM_UPDATE_ZIP_URL) {
   $env:AURUM_UPDATE_ZIP_URL
+} elseif ($sourceBranch -eq 'main') {
+  $canonicalMainZip
 } else {
   'https://codeload.github.com/frednjogu4/SHELRICKTECK-ANALYSIS/zip/refs/heads/' + $sourceBranch
 }
@@ -564,7 +567,7 @@ try {
 
   # Already on this build: nothing to replace, so do not restart services for no reason.
   if (-not $dryRun -and $changedCount -eq 0 -and $oldBuildId -eq $newBuildId) {
-    Write-UpdateLog "[OK] Already running Build ID $newBuildId from branch ''$sourceBranch'' — no files changed, no services restarted."
+    Write-UpdateLog "[OK] Already running Build ID $newBuildId from branch ''$sourceBranch'' - no files changed, no services restarted."
     exit 0
   }
   if ($dryRun) {

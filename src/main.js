@@ -932,7 +932,14 @@ async function httpsLocalGuard(url){
   });
 }
 async function connectMt5(url,login,password,server,token,sessionOptions={}){
-  if(sessionOptions.consent!==true)throw new Error('Explicit read-only session consent is required before connecting.');
+  /* The consent gate is real, but it must not be a dead end. When the operator has not
+     ticked it yet, point at the exact box on the form they are looking at and focus it,
+     so "required" is an instruction rather than a puzzle. Nothing is auto-ticked. */
+  if(sessionOptions.consent!==true){
+    const box=sessionOptions.consentNode||document.querySelector('[data-mt5-session-consent]');
+    if(box){try{box.focus();if(box.scrollIntoView)box.scrollIntoView({block:'center'});}catch(e){}}
+    throw Object.assign(new Error('Explicit read-only session consent is required before connecting.'),{code:'SESSION_CONSENT_REQUIRED',step:'consent',needsConsent:true});
+  }
   const selectedMode=sessionOptions.environment||'';
   document.querySelectorAll('[data-mt5-session-consent]').forEach(node=>node.checked=false);
   if(!['real','demo'].includes(selectedMode))throw new Error('Select REAL or DEMO explicitly before connecting.');
@@ -1198,7 +1205,7 @@ $('#exnessForm').onsubmit=async e=>{
   if(!login||!password||!server){ err.textContent='Enter your Exness account number, MT5 password, and exact Exness MT5 server.'; err.style.display='block'; return; }
   const btn=$('#exnessLoginBtn'); btn.disabled=true; btn.textContent='Connecting…';
   try{
-    const connectedAccount=await connectMt5(($('#mt5Url')||{}).value||bridge.localBridgeWs(),login,password,server,($('#mt5Token')||{}).value||'',{consent:$('#exnessSessionConsent')?.checked===true,environment:$('#exnessAccountMode')?.value});
+    const connectedAccount=await connectMt5(($('#mt5Url')||{}).value||bridge.localBridgeWs(),login,password,server,($('#mt5Token')||{}).value||'',{consent:$('#exnessSessionConsent')?.checked===true,consentNode:$('#exnessSessionConsent'),environment:$('#exnessAccountMode')?.value});
     err.style.display='none';
     showApp('Exness','mt5');
     if(!connectedAccount.readOnly&&!connectedAccount.diagnostics?.auth_test_mode)notify(connectedAccount?.environment==='demo'?'Exness DEMO account verified':connectedAccount?.environment==='real'?'Exness REAL account verified':'Exness account mode unverified','Account authenticated for read-only diagnostics. Broker permission flags do not authorize this application to place, modify or close orders; DEMO and REAL remain read-only.','ok');
@@ -3972,7 +3979,7 @@ $$('.conn-btn').forEach(btn=>btn.onclick=async()=>{
       if(!login||!password)throw new Error('Enter your Exness account number and MT5 password.');
       if(!server)throw new Error('Enter the exact Exness MT5 server shown in the Exness Personal Area.');
       const bridgeToken=($('#mt5Token')&&$('#mt5Token').value.trim())||'';
-      await connectMt5(url,login,password,server,bridgeToken,{consent:$('#mt5SessionConsent')?.checked===true,environment:$('#mt5AccountMode')?.value});
+      await connectMt5(url,login,password,server,bridgeToken,{consent:$('#mt5SessionConsent')?.checked===true,consentNode:$('#mt5SessionConsent'),environment:$('#mt5AccountMode')?.value});
       const env=state.broker?.account?.environment,verifiedEnv=env==='demo'||env==='real';
       toast(verifiedEnv?'Exness '+env.toUpperCase()+' connected':'Exness mode unverified',mt5ConnectionScopeNotice(env),'ok');
       notify(verifiedEnv?'Exness '+env.toUpperCase()+' connected':'Exness mode unverified',mt5ConnectionScopeNotice(env),{tag:'connect',kind:'ok'});
