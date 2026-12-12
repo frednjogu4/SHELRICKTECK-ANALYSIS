@@ -8,39 +8,75 @@ export const MUTATING_BRIDGE_COMMANDS = new Set([
   'management_preview', 'management_submit',
   'sniper_arm', 'sniper_execute', 'sniper_preview', 'sniper_target', 'sniper_monitor'
 ]);
+/** Position management (amend / partial close). These are NOT covered by the
+ *  manual-execution release: the supervisor gate reports the terminal's amendment
+ *  and partial-close capabilities as unverified, so submitting them would be an
+ *  unproven order path. They stay refused in every release state. */
+export const UNVERIFIED_MANAGEMENT_COMMANDS = new Set(['management_preview', 'management_submit']);
+export const MANAGEMENT_UNVERIFIED = Object.freeze({
+  code: 'MANAGEMENT_CAPABILITIES_UNVERIFIED',
+  reason: 'Position amendment and partial close are not verified for this terminal, so management commands stay disabled. Closing a position outright (close / close-all) is the supported way to reduce exposure.'
+});
+export function assertManagementVerified() {
+  throw Object.assign(new Error(MANAGEMENT_UNVERIFIED.reason), { code: MANAGEMENT_UNVERIFIED.code });
+}
 export function assertExecutionAvailable() {
   if (RELEASE_POLICY.executionAvailable !== true) {
     throw Object.assign(new Error(RELEASE_POLICY.reason), { code: RELEASE_POLICY.code });
   }
 }
 
-export const EXECUTION_CONTROLS = [
+/** Controls that place or close an order on the operator's explicit click. These
+ *  follow the release policy: live when manual execution is authorised, locked
+ *  and hidden when the operator closes the release again. */
+export const MANUAL_EXECUTION_CONTROLS = [
   '[data-readonly-execution]', '[data-readonly-execution] *',
-  '#mobOrderBtn', '[data-goto="trade"]', '[data-supervisor="review"]', '[data-supervisor="release"]',
-  '[data-pos-target]', '[data-profit-preset]', '#netProfitTargetInput', '#sniperTargetTicket', '[data-loop="stop"]',
+  '#mobOrderBtn', '[data-goto="trade"]',
   '#placeOrderBtn', '#tmConfirm', '#closeAllBtn', '#mt5CloseAllBtn',
-  '#sniperExecToggle', '#autoProfitCloseChk', '#sniperDemoExecute',
+  '#sniperDemoExecute', '#sniperDemoReview',
+  '#sniperFixedLots', '#sniperFixedUsd', '#sniperMaxPos', '#sniperDailyProfit',
+  '#sniperDemoControls', '#sniperDemoAcknowledgeRestart',
   '[data-close-mt5-ticket]', '[data-close-app-pos]', '[data-cancel-pending]',
-  '.mt5-pos-close', '.news-exec', '.bot-arm', '[data-execution-action]'
+  '.mt5-pos-close', '.news-exec', '[data-execution-action]'
 ].join(',');
+
+/** Controls that would trade WITHOUT a human click, or that drive features this
+ *  release does not implement yet. These stay locked and hidden in EVERY release
+ *  state: opening manual execution must never quietly open the Sniper loop,
+ *  automatic profit-target closures, or the supervisor's release review. */
+export const ALWAYS_LOCKED_CONTROLS = [
+  '#sniperExecToggle', '#autoProfitCloseChk', '[data-loop="stop"]',
+  '[data-supervisor="review"]', '[data-supervisor="release"]',
+  '[data-pos-target]', '[data-profit-preset]', '#netProfitTargetInput', '#sniperTargetTicket',
+  '.bot-arm'
+].join(',');
+
+export const EXECUTION_CONTROLS = MANUAL_EXECUTION_CONTROLS + ',' + ALWAYS_LOCKED_CONTROLS;
 
 /** UX defence, not authorization: the backend independently refuses mutations. */
 export function installReadOnlyControls(doc = document) {
+  const lock = (node, reason) => {
+    if (!node.hidden) node.hidden = true;
+    if (!node.hasAttribute('inert')) node.setAttribute('inert', '');
+    if (!node.disabled) node.disabled = true;
+    if (node.title !== reason) node.title = reason;
+    if (node.getAttribute('aria-disabled') !== 'true') node.setAttribute('aria-disabled', 'true');
+    if (node.type === 'checkbox') node.checked = false;
+  };
   const paint = () => {
-    if (RELEASE_POLICY.executionAvailable) return;
-    for (const node of doc.querySelectorAll(EXECUTION_CONTROLS)) {
-      if (node.matches('[data-readonly-execution], [data-goto="trade"], #mobOrderBtn, [data-pos-target], [data-close-mt5-ticket], [data-close-app-pos], [data-cancel-pending], .mt5-pos-close')) {
-        if (!node.hidden) node.hidden = true;
-        if (!node.hasAttribute('inert')) node.setAttribute('inert', '');
-      }
-      if (!node.disabled) node.disabled = true;
-      if (node.title !== RELEASE_POLICY.reason) node.title = RELEASE_POLICY.reason;
-      if (node.getAttribute('aria-disabled') !== 'true') node.setAttribute('aria-disabled', 'true');
-      if (node.type === 'checkbox') node.checked = false;
+    // Automation and unimplemented features are locked in every release state.
+    for (const node of doc.querySelectorAll(ALWAYS_LOCKED_CONTROLS)) {
+      lock(node, 'Not available in this release: automatic and bot trading stay disabled. Place orders manually.');
     }
+    if (RELEASE_POLICY.executionAvailable) return;
+    for (const node of doc.querySelectorAll(MANUAL_EXECUTION_CONTROLS)) lock(node, RELEASE_POLICY.reason);
   };
   const block = event => {
-    if (!RELEASE_POLICY.executionAvailable && event.target.closest?.(EXECUTION_CONTROLS)) {
+    const target = event.target.closest?.(EXECUTION_CONTROLS);
+    if (!target) return;
+    // A locked automation control is blocked in every release state; a manual
+    // control only while the release is closed.
+    if (!RELEASE_POLICY.executionAvailable || target.closest(ALWAYS_LOCKED_CONTROLS)) {
       event.preventDefault(); event.stopImmediatePropagation(); paint();
     }
   };

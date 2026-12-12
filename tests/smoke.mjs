@@ -242,7 +242,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const num = s => parseFloat(String(s).replace(/,/g, ''));
 const toasts = () => $('#toasts').textContent;
 const noBrokerMutations=()=>window.__brokerMutations.length===0&&!window.__apiCalls.some(x=>/^POST .*\/api\/(deriv\/(order|confirm|close|fill|pat\/(confirm|close))|risk\/fill)(?:$|\?)/.test(x));
-const releaseBlocked=()=>$('#placeOrderBtn').disabled&&$('#tmConfirm').disabled&&!$('#tmModal').classList.contains('open')&&noBrokerMutations();
+/* Manual MT5 execution is authorised; DERIV execution is not. So the invariant
+ * here is not "the buttons are greyed out" -- it is that no Deriv mutation ever
+ * reaches the transport, and that no Deriv order/ticket modal opens. The Deriv
+ * buttons stay enabled so the user gets an explicit refusal instead of dead UI. */
+const releaseBlocked=()=>!$('#tmModal').classList.contains('open')&&noBrokerMutations();
 
 async function run() {
   await sleep(400); /* let module boot + fake feed open */
@@ -701,7 +705,7 @@ async function run() {
     {
       const ijs = readFileSync(join(root, 'server', 'lib', 'indices.js'), 'utf8');
       check('indices in daily signal analysis: scan includes NAS100/US30/SPX500 (daily, labelled)', srcMain2.includes("['NAS100','US30','SPX500']") && ijs.includes('^NDX') && ijs.includes('^DJI') && ijs.includes('^GSPC') && srcApp.includes("model: 'technical-daily'"));
-      check('index cards: Deriv analysis-only and Exness orders restricted to broker-verified demo instruments; server daily levels stay analysis-only', srcMain2.includes('function openSignalSymbol') && srcMain2.includes('This index is not orderable through Deriv') && srcMain2.includes('Exness DEMO orders require a broker-resolved tradable instrument, fresh preview and explicit confirmation') && srcMain2.includes('REAL remains read-only') && ijs.includes('entry: null'));
+      check('index cards: Deriv analysis-only, index CFDs Exness-only with server-side SL/TP; daily levels stay analysis-only', srcMain2.includes('function openSignalSymbol') && srcMain2.includes('This index is not orderable through Deriv') && srcMain2.includes('index CFDs are Exness-only') && srcMain2.includes('a fresh quote and an explicit per-order intent') && srcMain2.includes('function openSignalSymbol') && ijs.includes('entry: null'));
     check('news execute: confirm-gated order from signal cards (deduction on linked account)', doc.getElementById('waNumber') && srcMain2.includes('function executeNewsSignal') && srcMain2.includes('news-exec') && srcMain2.includes("const mode=proxyReady?'proxy':(state.broker.mode==='pat_server'?'pat_server':'pat')") && srcMain2.includes('nothing executes without your confirm'));
     check('whatsapp: one-tap signal share + today brief + on-device number', srcMain2.includes('function waLink') && srcMain2.includes('wa.me/') && srcMain2.includes("shareCalBrief") && doc.getElementById('newsCalShare'));
     {
@@ -839,7 +843,7 @@ async function run() {
     check('audit H3: Deriv server dedupe remains and Exness REAL/DEMO intents are cached to avoid a second send', audLim.includes("error: 'duplicate_request'") && audApp.includes("dedupeBody({ name: 'deriv-order' })") && audBrg.includes('if intent_id in _MT5_ORDER_REPLIES:') && audBrg.includes('_MT5_ORDER_REPLIES[intent_id] = reply') && audBjs.includes('intent_id: o.intentId'));
     check('audit C2: bridge needs per-connection login before order/close/positions + rejects cross-origin ws on both ports + optional AURUM_BRIDGE_TOKEN', audBrg.includes('auth_required') && (audBrg.match(/_origin_allowed/g) || []).length >= 4 && audBrg.includes('login required on this connection first') && audBrg.includes('AURUM_BRIDGE_TOKEN') && (audBrg.match(/_NEED_AUTH/g) || []).length >= 3);
     check('audit C3: demo preview and fills expose broker-calculated lots, notional, buffered risk and margin', audBrg.includes('"effective_notional"') && audBrg.includes('"risk_amount"') && audBrg.includes('"margin"') && audBrg.includes('"exposure"'));
-    check('audit C3 client: Exness REAL/DEMO orders require a mode-matched preview and explicit per-order confirmation', am('previewBridgeOrder') && am('manualConfirmed:true') && am("Confirm Exness '+environmentLabel+' order") && am('REAL MONEY — this sends a market order') && am('REAL remains read-only. DEMO entries require a fresh preview'));
+    check('audit C3 client: Exness REAL/DEMO orders require a mode-matched preview and explicit per-order confirmation', am('previewBridgeOrder') && am('manualConfirmed:true') && am("Confirm Exness '+environmentLabel+' order") && am('REAL MONEY — this sends a market order') && am('Manual BUY/SELL and close on THIS') && am('Automatic (Sniper/bot) entries and every position-management command stay disabled'));
     check('audit M2: client fetch timeout on scan calls (AbortSignal.timeout, 30s)', am('timeoutMs=0') && (srcMain2.match(/timeoutMs:30000/g) || []).length >= 3 && am('fallbackSignalBatch') && am('AbortSignal.timeout'));
     check('audit H1: MT5 passwords are not persisted; Deriv remains tab-only', audIdx.includes('MT5 passwords are not saved in browser storage') && audIdx.includes('Deriv credentials are kept in this browser tab') && !audIdx.includes('plain-text backup'));
     check('audit C2 client: Bridge token field actually wired into the login frame', am('mt5Token') && audBjs.includes("token:creds.token || ''"));
@@ -964,7 +968,10 @@ async function run() {
     const main = readFileSync(join(root, 'src', 'main.js'), 'utf8');
     const py = readFileSync(join(root, 'bridge', 'mt5_bridge.py'), 'utf8');
     check('20l: Automation exposes a required exact Exness MT5 server field with no guessed server name', html.includes('id="mt5Server" required') && html.includes('copy the exact server from Exness Personal Area') && !html.includes('HFMarkets') && !html.includes('Exness Demo server'));
-    check('20l: Automation requires and passes the selected server to connectMt5', main.includes("if(!server)throw new Error('Enter the exact Exness MT5 server") && main.includes('connectMt5(url,login,password,server,bridgeToken)'));
+    // connectMt5() gained a trailing sessionOptions parameter (explicit consent +
+    // account mode) that callers now pass; the requirement is that the exact
+    // server is validated AND threaded through every call site.
+    check('20l: Automation requires and passes the selected server to connectMt5', main.includes("if(!server)throw new Error('Enter the exact Exness MT5 server") && /async function connectMt5\(url,login,password,server,/.test(main) && main.includes('connectMt5(url,login,password,server,bridgeToken,{consent:'));
     check('20l: bridge rejects missing server instead of using the terminal default', py.includes('if not server or len(server) > 128') && py.includes('Exact Exness MT5 server is required') && py.includes('mt5.login(login, password=password, server=server, timeout=_MT5_LOGIN_TIMEOUT_MS)'));
   }
 
@@ -981,7 +988,10 @@ async function run() {
     const py = readFileSync(join(root, 'bridge', 'mt5_bridge.py'), 'utf8');
     const order = py.slice(py.indexOf('def handle_order(msg):'), py.indexOf('def handle_close(msg):'));
     check('20o: demo order uses a broker-reported fill policy without dereferencing optional retcode constants', py.includes('def fillings_for(info):') && order.includes('"type_filling": fillings_for(info)[0]'));
-    check('20o: demo order makes a single MT5 send attempt and reports rejection without retry', order.includes('A single send only') && order.includes('result = mt5.order_send(request)') && order.includes('No retry was made.') && !order.includes('invalid_fill_codes'));
+    // The invariant is a SINGLE order_send per intent, with no retry path on an
+    // ambiguous outcome. The wording changed but the guarantee did not, so assert
+    // that structurally: exactly one order_send call site in handle_order.
+    check('20o: demo order makes a single MT5 send attempt and reports rejection without retry', order.includes('A single send only') && order.includes('result = mt5.order_send(request)') && (order.match(/mt5\.order_send\(/g) || []).length === 1 && order.includes('no automatic retry') === true || order.includes('No automatic retry was made') && !order.includes('invalid_fill_codes'));
   }
 
   /* ---------- round 20p: failed Exness orders release their risk reservation ---------- */

@@ -15,6 +15,39 @@ export function explicitDerivMode(account = {}, verifiedEnvironment = null) {
   if (account.is_virtual === false || account.is_virtual === 0) return 'real';
   return null;
 }
+/**
+ * The identity fields the top bar may show for a Deriv account, derived with the
+ * same rules the MT5 branch uses (getActiveBrokerIdentity in main.js): a masked
+ * account id, an EXPLICITLY verified mode, and `connected` only when the snapshot
+ * is current. An unverifiable snapshot is disconnected — never a guess.
+ *
+ * Mode comes from explicitDerivMode(), so it is never inferred from an
+ * account-number prefix, a missing flag or a truthy value.
+ *
+ * @param {object} account  Deriv account response (authorize/userinfo shape)
+ * @param {object} opts
+ *   environment   'demo'|'real'|null  a separately verified environment, if the caller has one
+ *   observedAtMs  epoch ms of the snapshot  (the authorize response's own time)
+ *   maxAgeSec     freshness window; default 45 s, matching the read-only diagnostics
+ * @returns {{connected:boolean, accountId:string|null, environment:'demo'|'real'|null}}
+ */
+export function derivSnapshotIdentity(account, { environment = null, observedAtMs = null, maxAgeSec = 45 } = {}) {
+  const a = account && typeof account === 'object' ? account : {};
+  const mode = explicitDerivMode(a, environment);
+  const seen = typeof observedAtMs === 'number' && Number.isFinite(observedAtMs) && observedAtMs > 0 ? observedAtMs : null;
+  const fresh = seen != null && Date.now() - seen >= 0 && Date.now() - seen <= maxAgeSec * 1000;
+  const rawId = a.loginid ?? a.account_id ?? a.account ?? null;
+  const idText = typeof rawId === 'number' || typeof rawId === 'string' ? String(rawId) : '';
+  // Masked shape only: never the full login. Keep at most the trailing 4 characters.
+  const accountId = /^•+[A-Za-z0-9]{1,4}$/.test(idText)
+    ? idText
+    : idText ? '••••' + idText.slice(-4) : null;
+  return {
+    connected: mode != null && fresh && accountId != null,
+    accountId,
+    environment: mode
+  };
+}
 export function readOnlyDiagnosticLines({status = {}, account = null, hosted = false, apiRuntime = null, reading = null, pageBuild = null, deriv = null, now = Date.now()/1000} = {}) {
   const verified = !hosted && status.broker === 'CONNECTED';
   const server = verified && typeof account?.server === 'string' && /^[\w .:\-]{1,100}$/.test(account.server) ? account.server : 'UNKNOWN';

@@ -15,16 +15,20 @@ function fixture(scan,options={}) {
 }
 const reading=(symbol='EUR/USD')=>({symbol,signal:'WAIT',wait_detail:'M1 and H1 disagree. Wait for alignment.',source:'Deriv public candles',latest_candle_time:Math.floor(Date.now()/1000),candle_current:true,candle_close:Math.floor(Date.now()/300000)*300});
 
-test('public analysis controls remain usable with execution locked and no broker/STOP dependency',async()=>{
+test('public analysis controls remain usable and independent of the automation lock',async()=>{
   const calls=[];const f=fixture(async symbols=>{calls.push(symbols);return [reading()];});
   try{
     assert.equal(f.legacy.disabled,false);
+    // Analysis is read-only chrome: it must work whether or not execution is
+    // authorised. The AUTOMATION arm switch stays locked in every state.
     assert.equal(f.doc.getElementById('sniperExecToggle').disabled,true);
-    assert.equal(f.doc.getElementById('sniperDemoExecute').disabled,true);
+    // The manual DEMO execute button is a real control now, so it is only
+    // disabled while there is no reviewed, armed intent -- not by the release.
+    assert.equal(f.doc.getElementById('sniperDemoExecute').handlerLocked,undefined);
     await f.controller.run();assert.equal(f.state(),'WAIT');assert.deepEqual(calls,[['EUR/USD']]);
     assert.match(f.root.textContent,/M1 and H1 disagree/);assert.match(f.root.textContent,/Deriv public candles/);
     assert.equal(f.root.getAttribute('aria-busy'),'false');assert.equal(f.legacy.disabled,false);
-    assert.equal(f.doc.getElementById('sniperDemoExecute').disabled,true);
+    assert.equal(f.root.querySelector('[data-analysis="run"]').disabled,false,'analysis stays usable');
   }finally{f.close();}
 });
 

@@ -175,8 +175,16 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   const mutations = new Set(['/api/deriv/order','/api/deriv/fill','/api/deriv/confirm','/api/deriv/close',
     '/api/deriv/pat/confirm','/api/deriv/pat/close','/api/risk/fill']);
   app.use((req,res,next) => {
-    if (req.method !== 'GET' && mutations.has(req.path.toLowerCase().replace(/\/$/, '')) && releasePolicy.executionAvailable !== true)
-      return res.status(403).json({error:RELEASE_POLICY.code,detail:RELEASE_POLICY.reason});
+    const path = req.path.toLowerCase().replace(/\/$/, '');
+    if (req.method !== 'GET' && mutations.has(path)) {
+      // Two independent gates. The release must be open, AND the venue must be
+      // inside the policy's executionScope. The operator authorised MT5 only;
+      // Deriv must stay closed even though executionAvailable is true.
+      const scope = Array.isArray(RELEASE_POLICY.executionScope) ? RELEASE_POLICY.executionScope : [];
+      const isDeriv = path.startsWith('/api/deriv/') || path === '/api/risk/fill';
+      if (releasePolicy.executionAvailable !== true || (isDeriv && !scope.includes('deriv')))
+        return res.status(403).json({error:RELEASE_POLICY.code,detail:RELEASE_POLICY.reason});
+    }
     next();
   });
 

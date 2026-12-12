@@ -18,6 +18,9 @@ class FakeSocket {
 
 async function startFeed(t, tag) {
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] });
+  /* Node's mock clock starts at epoch 0, where every fixture timestamp looks like the
+     future and the engine correctly refuses it. Put the clock next to the fixtures. */
+  t.mock.timers.setTime(1900000000 * 1000);
   const original = globalThis.WebSocket;
   globalThis.WebSocket = FakeSocket;
   const feed = await import('../../src/marketdata.js?' + tag);
@@ -52,7 +55,10 @@ test('the first valid tick moves a waiting feed to live, and 30 quiet seconds mo
   t.mock.timers.tick(15000);
   assert.equal(feed.feedStatus(), 'stale');
 
-  socket.message({ msg_type: 'tick', tick: { symbol: 'frxEURUSD', quote: 1.5, epoch: 1900000000 } });
+  /* The tick's own time must be the mocked "now": the engine deliberately drops a
+     tick stamped in the future or more than 30 seconds old, and this test has
+     already advanced the clock 35 seconds. */
+  socket.message({ msg_type: 'tick', tick: { symbol: 'frxEURUSD', quote: 1.5, epoch: Math.floor(Date.now() / 1000) } });
   assert.equal(feed.feedStatus(), 'live');
 
   t.mock.timers.tick(20000);
@@ -89,15 +95,21 @@ test('the feed clock is the newest tick\'s own time, and it never moves backward
   const newest = { epochMs: 1900000002000, seenAtMs: Date.now() };
   assert.deepEqual(feed.feedClock(), newest, 'a tick from any market moves the clock on');
 
-  /* A tick that is older than the newest one — delivered late, or the last tick of a
-     market that has since closed — is a price, but says nothing about the time. */
+  /* A tick delivered out of order — still fresh, but older than the newest one — is
+     taken as a price yet must not pull the clock backwards. */
   t.mock.timers.tick(1000);
-  socket.message({ msg_type: 'tick', tick: { symbol: 'frxUSDCAD', quote: 1.25, epoch: 1899990000 } });
-  assert.deepEqual(feed.feedClock(), newest);
+  socket.message({ msg_type: 'tick', tick: { symbol: 'frxUSDCAD', quote: 1.25, epoch: 1900000001 } });
+  assert.deepEqual(feed.feedClock(), newest, 'an out-of-order tick does not move the clock back');
   assert.equal(feed.quote('USD/CAD').px, 1.25, 'the price itself is still taken');
 
   socket.message({ msg_type: 'tick', tick: { symbol: 'frxUSDCAD', quote: 1.26 } });
   assert.deepEqual(feed.feedClock(), newest, 'a tick without a timestamp does not move the clock');
+
+  /* A tick older than the freshness window is not a price at all: the engine refuses
+     it rather than showing a quote it cannot date. */
+  socket.message({ msg_type: 'tick', tick: { symbol: 'USD/CAD', quote: 1.99, epoch: 1899990000 } });
+  assert.notEqual(feed.quote('USD/CAD').px, 1.99, 'a stale tick never overwrites a live price');
+  assert.deepEqual(feed.feedClock(), newest);
 
   const copy = feed.feedClock();
   copy.epochMs = 0;

@@ -9,11 +9,17 @@ PACKAGES = ("FREDRICK_AURUM_LOCAL_UPDATE.zip", "FREDRICK_AURUM_DEMO_UPDATE.zip")
 
 
 class LocalUpdatePackageParityTests(unittest.TestCase):
-    def test_update_archives_ship_canonical_page_and_analysis_only_bridge(self):
+    def test_update_archives_ship_canonical_page_and_release_guarded_bridge(self):
         page = (ROOT / "dist" / "index.html").read_bytes()
         bridge = (ROOT / "bridge" / "mt5_bridge.py").read_bytes()
-        self.assertIn(b"MT5_MANUAL_ORDER_EXECUTION_ENABLED = False", bridge)
-        self.assertIn(b"MT5_MANUAL_CLOSE_ENABLED = False", bridge)
+        # The manual-execution flags must be DERIVED from the one canonical policy
+        # file rather than hardcoded, so there is a single switch to audit. And an
+        # auth-test-mode bridge must hard-disable them regardless of that policy.
+        self.assertIn(b'MT5_MANUAL_ORDER_EXECUTION_ENABLED = RELEASE_POLICY.get("executionAvailable") is True', bridge)
+        self.assertIn(b'MT5_MANUAL_CLOSE_ENABLED = RELEASE_POLICY.get("executionAvailable") is True', bridge)
+        self.assertIn(b"if MT5_AUTH_TEST_MODE:", bridge)
+        # Automation (Sniper loop, auto-closures) stays locked in every shipped build.
+        self.assertIn(b"AUTOMATION_REPAIR_LOCK = True", bridge)
         digest = hashlib.sha256(page).hexdigest().encode()
         for package in PACKAGES:
             prefix = Path(package).stem + "/"

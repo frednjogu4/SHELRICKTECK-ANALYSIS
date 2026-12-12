@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import { managementCommand } from '../../src/bridge.js';
 import { RELEASE_POLICY, MUTATING_BRIDGE_COMMANDS } from '../../src/releasepolicy.js';
 
-test('management preview and submit share the immutable browser release gate before transport', async () => {
-  assert.equal(RELEASE_POLICY.executionAvailable, false);
+test('management preview and submit are refused before transport in every release state', async () => {
+  // Manual execution being authorised does NOT cover position management: the
+  // terminal's amend / partial-close capabilities are unverified, so both stages
+  // must still fail at the gate rather than reach the broker.
   for (const stage of ['preview', 'submit']) {
     assert.ok(MUTATING_BRIDGE_COMMANDS.has('management_' + stage));
-    await assert.rejects(managementCommand(stage, { confirmed: true, environment: 'demo' }), { code: RELEASE_POLICY.code });
+    await assert.rejects(managementCommand(stage, { confirmed: true, environment: 'demo' }), { code: 'MANAGEMENT_CAPABILITIES_UNVERIFIED' });
   }
 });
 

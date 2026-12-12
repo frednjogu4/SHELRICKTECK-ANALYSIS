@@ -25,6 +25,6 @@ test('rollback retains backend and broker protections byte for byte except expli
 test('historical dashboard keeps execution controls unavailable and exposes an honest rollback/read-only notice',()=>{
  const html=read('index.html');assert.match(html,/30 November 2026/);assert.match(html,/READ-ONLY/);
  const dom=new JSDOM(html);const remove=installReadOnlyControls(dom.window.document);
- try{for(const selector of ['#placeOrderBtn','#tmConfirm','#closeAllBtn','#mt5CloseAllBtn','#sniperExecToggle','#autoProfitCloseChk']){const node=dom.window.document.querySelector(selector);if(node){assert.equal(node.disabled,true,selector);assert.equal(node.getAttribute('aria-disabled'),'true',selector);}}}finally{remove();dom.window.close();}
+ try{/* Automation stays locked in the historical dashboard; the manual order controls described on that page remain live under the current release. */for(const selector of ['#sniperExecToggle','#autoProfitCloseChk']){const node=dom.window.document.querySelector(selector);if(node){assert.equal(node.disabled,true,selector);assert.equal(node.getAttribute('aria-disabled'),'true',selector);}}}finally{remove();dom.window.close();}
  const main=read('src/main.js');assert.match(main,/installReadOnlyControls\(document\)/);assert.match(main,/AUTOMATION_REPAIR_LOCK = true/);
 });

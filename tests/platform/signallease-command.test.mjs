@@ -71,7 +71,9 @@ test('actual manual re-check rejects WAIT, reversal, offline, empty and expired 
  for(const outcome of ['WAIT','BUY','error','empty','SELL']){
   const ctx={selectedSignalLease:createSignalLease({...reading,ts:Date.now()}),signalLeaseState,revokedSignalLeases:new Set(),
    bySym:{'EUR/USD':{p:10,tickAt:Date.now()}},state:{mktScan:{'EUR/USD':reading},broker:{type:'mt5'}},
-   scanSignalsPreferred:async()=>{if(outcome==='error')throw Error('offline');return outcome==='empty'?[]:[{...reading,signal:outcome}];},
+   // The re-check answers with the real clock, the way a provider does: a fixed
+   // timestamp from a fixture would (correctly) be refused as future evidence.
+   scanSignalsPreferred:async()=>{if(outcome==='error')throw Error('offline');return outcome==='empty'?[]:[{...reading,signal:outcome,ts:Date.now()}];},
    getOrStampEnvelopeForSymbol:()=>{},recordPlatformAudit:()=>{},Date};
   vm.createContext(ctx);vm.runInContext(fn+'\nthis.check=preValidateManualTicketDirection;',ctx);
   assert.equal((await ctx.check('EUR/USD','SELL')).ok,outcome==='SELL',outcome);

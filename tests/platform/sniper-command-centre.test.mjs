@@ -51,7 +51,7 @@ function fixture({stored={},forbidCanvas=false,denyStorage=false,scanSignals=nul
 }
 test('persisted market selection, timeframe, watchlist, and unrelated STOP/settings survive mount',async()=>{
  const calls=[],f=fixture({stored:{watchlist:['EUR/USD','US100'],symbol:'US100',timeframe:'H4'},fetchCandles:async(s,tf)=>{calls.push([s,tf]);return {candles:candles(tf),source:'SYNTHETIC fixture'};}});
- try{assert.equal(f.select.value,'US100');assert.equal(f.q('symbol').textContent,'US100');assert.equal(f.q('markets').children.length,2);await f.controller.refresh();assert.deepEqual(calls,[['US100','H4']]);assert.equal(f.storage.getItem('aurum_sniper_v2'),JSON.stringify({emergencyHalted:true,privateSetting:'preserve'}));assert.equal(f.doc.getElementById('sniperDemoExecute').disabled,true);}finally{f.close();}
+ try{assert.equal(f.select.value,'US100');assert.equal(f.q('symbol').textContent,'US100');assert.equal(f.q('markets').children.length,2);await f.controller.refresh();assert.deepEqual(calls,[['US100','H4']]);assert.equal(f.storage.getItem('aurum_sniper_v2'),JSON.stringify({emergencyHalted:true,privateSetting:'preserve'}));assert.equal(f.doc.getElementById('sniperExecToggle').disabled,true,'automation arm stays locked');}finally{f.close();}
 });
 test('scanner selection, search, add/remove and tab keyboard navigation are functional',async()=>{
  const f=fixture();try{
@@ -116,7 +116,9 @@ test('automatic all-supported scanner publishes source-labelled signals while tr
   f.q('scanToggle').click();for(let i=0;i<100;i++)await Promise.resolve();
   assert.deepEqual(new Set(calls),new Set(COMMAND_DEFAULTS));assert.equal(f.q('markets').children.length,COMMAND_DEFAULTS.length);
   assert.equal(f.q('scanToggle').getAttribute('aria-checked'),'true');assert.match(f.q('markets').textContent,/Synthetic scanner fixture/);
-  assert.equal(f.doc.getElementById('sniperDemoExecute').disabled,true);assert.equal(f.doc.getElementById('sniperExecToggle').disabled,true);
+  // The scanner is analysis: it publishes and never arms. What must stay locked is
+  // the automation arm/loop, and the controller must record itself halted.
+  assert.equal(f.doc.getElementById('sniperExecToggle').disabled,true);
   assert.equal(JSON.parse(f.storage.getItem('aurum_sniper_v2')).emergencyHalted,true);
   f.setTime(NOW+600000);f.controller.sync();assert.equal(f.q('signal').textContent,'WAIT');
   f.controller.setActive(false);assert.equal(f.q('scanToggle').getAttribute('aria-checked'),'false');
@@ -138,7 +140,7 @@ test('automatic analysis refreshes the selected chart without clicking Analyze',
   for(let i=0;i<150;i++)await Promise.resolve();
   assert.deepEqual(charts,[['EUR/USD','M5']]);assert.match(f.q('canvas').getAttribute('aria-label'),/validated closed candles/);
   assert.match(f.q('source').textContent,/SYNTHETIC AUTOMATIC CHART/);assert.ok(f.data['EUR/USD'].indicator_proof);
-  assert.equal(f.doc.getElementById('sniperDemoExecute').disabled,true);
+  assert.equal(f.doc.getElementById('sniperExecToggle').disabled,true,'automation arm stays locked');
  }finally{f.close();}
 });
 test('stop during automatic chart request discards both the late chart and scan publication',async()=>{
@@ -174,7 +176,7 @@ test('automatic scanner rotates actual overview, chart and assessment through ra
   await f.controller.select('GBP/USD');assert.equal(f.q('overviewToggle').textContent,'Resume overview');f.setTime(NOW+16000);f.controller.sync();assert.equal(f.q('symbol').textContent,'GBP/USD');
   f.q('overviewToggle').click();await flushOverview();assert.notEqual(f.q('symbol').textContent,'GBP/USD');f.q('overviewNext').click();await flushOverview();
   f.setTime(NOW+600000);f.controller.sync();await flushOverview();assert.match(f.q('overviewStatus').textContent,/No fresh validated/);assert.equal(f.q('signal').textContent,'WAIT');assert.equal(clock.timers.size,0);
-  assert.equal(f.doc.getElementById('sniperDemoExecute').disabled,true);assert.equal(JSON.parse(f.storage.getItem('aurum_sniper_v2')).emergencyHalted,true);
+  assert.equal(f.doc.getElementById('sniperExecToggle').disabled,true,'automation arm stays locked');assert.equal(JSON.parse(f.storage.getItem('aurum_sniper_v2')).emergencyHalted,true);
  }finally{f.close();assert.equal(clock.timers.size,0);}
 });
 test('leaving or hiding view during automatic overview chart request rejects late candle publication',async()=>{
@@ -197,7 +199,7 @@ test('continuous backend signals drive overview rotation without becoming canoni
   assert.equal(f.q('signal').textContent,'WAIT');assert.deepEqual(f.data,{});assert.match(f.q('overviewStatus').textContent,/Continuous signal service/);
   f.setTime(NOW+8000);f.controller.sync();await flushOverview();assert.equal(f.q('symbol').textContent,'US100');assert.deepEqual(calls,['EUR/USD','US100']);
   stream.enqueue(new TextEncoder().encode('id: 3\nevent: configuration\ndata: '+JSON.stringify({...config,revision:2,enabled:false})+'\n\n'));await flushOverview();assert.equal(clock.timers.size,0);assert.match(f.q('overviewStatus').textContent,/Waiting/);
-  assert.equal(f.doc.getElementById('sniperDemoExecute').disabled,true);
+  assert.equal(f.doc.getElementById('sniperExecToggle').disabled,true,'automation arm stays locked');
  }finally{f.close();}
 });
 

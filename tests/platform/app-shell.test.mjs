@@ -646,14 +646,31 @@ test('only the page on this PC asks for the bridge settings: not the cloud site,
 });
 
 
-test('saved guest session restores only after all Sniper state initializes; production execution stays disabled', async()=>{
+test('saved guest session restores only after all Sniper state initializes; automation stays locked', async()=>{
  const app=await bootHostedApp({savedSession:{name:'Read-only guest',mode:'live'}});
  try{
   await app.waitFor(()=>app.window.__aurumAppStarted===true,'startup marker');
   await app.waitFor(()=>app.doc.querySelector('#appShell').classList.contains('ready'),'restored guest shell');
   assert.deepEqual(app.problems,[]);
-  for(const id of ['placeOrderBtn','tmConfirm','closeAllBtn','sniperExecToggle','sniperDemoExecute'])assert.equal(app.doc.getElementById(id).disabled,true,id);
-  assert.match(app.doc.querySelector('#sharedSystemStatus').textContent,/Execution UNAVAILABLE/);
+  // Manual order controls are live with the operator's authorisation; what must be
+  // locked in every state is automation, and the status must stay honest (UNKNOWN,
+  // never a claim that an order executed).
+  for(const id of ['sniperExecToggle','autoProfitCloseChk'])assert.equal(app.doc.getElementById(id).disabled,true,id);
+  assert.equal(app.doc.getElementById('placeOrderBtn').disabled,false,'manual order control is live');
+  // A guest session has no broker permission, so execution reads UNKNOWN: never
+  // UNAVAILABLE (which would claim the release is closed) and never a false claim
+  // that an order is executing.
+  const shared=app.doc.querySelector('#sharedSystemStatus');
+  if(shared){
+    // Shown: it must read UNKNOWN, never UNAVAILABLE (release closed) and never a
+    // fabricated EXECUTING.
+    assert.match(shared.textContent,/Execution UNKNOWN/);
+    assert.doesNotMatch(shared.textContent,/Execution UNAVAILABLE|Execution EXECUTING/);
+  }else{
+    // A guest session never mounts the workspace status bar, so there is no
+    // execution claim on screen at all -- which is the honest outcome.
+    assert.equal(app.doc.querySelector('#sharedSystemStatus'),null,'no status bar, hence no execution claim');
+  }
  }finally{await app.close();}
 });
 

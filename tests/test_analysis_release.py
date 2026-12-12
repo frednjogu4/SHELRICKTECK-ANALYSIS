@@ -26,19 +26,45 @@ class AnalysisReleaseTests(unittest.TestCase):
     def tearDown(self):
         self.m.order_send.assert_not_called()
 
-    def test_all_external_execution_handlers_refuse_even_if_internal_engine_flags_are_on(self):
-        # Existing engine fixture deliberately enables lower-level safety tests.
+    def test_every_external_execution_handler_refuses_when_the_policy_is_closed(self):
+        # This is the operator's emergency brake, and it is the most important
+        # invariant in the bridge: with executionAvailable false, EVERY mutating
+        # command must refuse at the shared registry, whatever the internal engine
+        # flags say. No code path may bypass it.
         self.assertTrue(self.b.MT5_MANUAL_ORDER_EXECUTION_ENABLED)
+        saved = self.b.RELEASE_POLICY.get('executionAvailable')
+        try:
+            self.b.RELEASE_POLICY['executionAvailable'] = False
+            for command in self.b._MUTATING_COMMANDS:
+                result = self.b.HANDLERS[command]({'type': command, 'confirmed': True, 'confirmed_demo': True})
+                self.assertEqual(result['code'], 'RELEASE_EXECUTION_UNAVAILABLE', command)
+                self.assertNotIn('ticket', result)
+        finally:
+            self.b.RELEASE_POLICY['executionAvailable'] = saved
+
+    def test_an_open_policy_never_bypasses_the_per_order_gates(self):
+        # Opening the release authorises the ROUTE, not any particular order.
+        # With execution authorized these messages are still refused, because they
+        # carry no intent id, no account mode and no valid sizing.
+        self.assertTrue(self.b.RELEASE_POLICY.get('executionAvailable'))
         for command in self.b._MUTATING_COMMANDS:
             result = self.b.HANDLERS[command]({'type': command, 'confirmed': True, 'confirmed_demo': True})
-            self.assertEqual(result['code'], 'RELEASE_EXECUTION_UNAVAILABLE', command)
-            self.assertNotIn('ticket', result)
+            self.assertNotIn('ticket', result, command)
+            self.assertNotEqual(result.get('type'), 'filled', command)
 
-    def test_account_never_advertises_order_or_target_authorization(self):
+    def test_account_advertises_automation_locked_and_manual_execution_honestly(self):
+        # The account snapshot must never overstate what is possible. Automation
+        # (Sniper arming, automatic net-target closes) stays locked; manual
+        # one-click entries/closes are reported from the same derived flags the
+        # registry enforces, so the UI can never show a capability the bridge
+        # would refuse.
         result = self.b.handle_account({})
         self.assertFalse(result['sniper_arming_supported'])
         self.assertFalse(result['net_target_close_supported'])
-        self.assertFalse(result['release_policy']['executionAvailable'])
+        self.assertEqual(result['manual_entries_enabled'], self.b.MT5_MANUAL_ORDER_EXECUTION_ENABLED)
+        self.assertEqual(result['manual_closes_enabled'], self.b.MT5_MANUAL_CLOSE_ENABLED)
+        self.assertTrue(result['automation_locked'])
+        self.assertEqual(result['release_policy']['executionAvailable'], self.b.RELEASE_POLICY['executionAvailable'])
 
     def test_analysis_does_not_require_trade_permissions_or_clear_stop(self):
         from demosniper import DemoSniper

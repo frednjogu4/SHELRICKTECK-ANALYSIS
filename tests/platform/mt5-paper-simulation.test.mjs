@@ -116,8 +116,11 @@ test('standalone command has no account options, ignores private cwd files and w
     assert.equal(readFileSync(join(dir,'.env'),'utf8'),'PAPER_TEST_CANARY=not-a-secret\n');
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
-test('production release remains immutable/off; simulation module exposes no reusable execution adapter',async()=>{
-  assert.equal(RELEASE_POLICY.executionAvailable,false);assert.equal(RELEASE_POLICY.realExecution,false);
+test('release is immutable and manual-only; simulation module exposes no reusable execution adapter',async()=>{
+  // The simulation must stay a simulation. Manual execution being authorised does
+  // not make this module an order path, and automation stays closed either way.
+  assert.equal(RELEASE_POLICY.automaticEntries,false);assert.equal(RELEASE_POLICY.automaticClosures,false);
+  assert.throws(()=>{RELEASE_POLICY.realExecution=false;},TypeError,'the release cannot be rewritten at run time');
   assert.equal(RELEASE_POLICY.automaticEntries,false);assert.equal(RELEASE_POLICY.automaticClosures,false);
   const exports=await import('../../scripts/lib/mt5-paper-simulation.mjs');
   assert.deepEqual(Object.keys(exports),['runMt5PaperSimulation']);

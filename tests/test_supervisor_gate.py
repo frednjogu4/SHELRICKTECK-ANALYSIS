@@ -47,9 +47,18 @@ class SupervisorGateTests(unittest.TestCase):
         report = self.command('status')['data']
         self.assertEqual(report['connection'], 'CONNECTED'); self.assertEqual(report['state'], 'READ_ONLY')
         self.assertFalse(report['stop_latched']); self.assertFalse(report['execution_authorized'])
-        self.assertIn('RELEASE_EXECUTION_UNAVAILABLE', report['blockers'])
+        # The release gate is now OPEN (manual execution authorised), so the
+        # release blocker must be gone -- but readiness is still not EXECUTING,
+        # because order amendment / partial close / automation adapters are not
+        # implemented and independently verified. The gate reports that honestly.
+        self.assertNotIn('RELEASE_EXECUTION_UNAVAILABLE', report['blockers'])
         self.assertIn('EXECUTION_CAPABILITIES_INCOMPLETE', report['blockers'])
+        self.assertNotIn('MANUAL_ENTRY_ENGINE_DISABLED', report['blockers'])
+        self.assertNotIn('MANUAL_CLOSE_ENGINE_DISABLED', report['blockers'])
         self.assertNotIn('EMERGENCY_STOP', report['blockers'])
+        # Readiness is deliberately never EXECUTING without an acknowledged request.
+        self.assertNotEqual(report['state'], 'EXECUTING')
+        self.assertFalse(report['execution_authorized'])
         self.assertFalse(Path(self.b._STOP_FILE).exists())
 
     def test_real_order_check_and_signoff_are_correlated_and_never_authorize_execution(self):
@@ -64,7 +73,9 @@ class SupervisorGateTests(unittest.TestCase):
         self.assertEqual([r['event'] for r in rows], ['ORDER_CHECK_PASSED','OPERATOR_DIAGNOSTIC_SIGNOFF'])
         self.assertNotIn(self.session, str(rows)); self.assertNotIn(str(self.b._LOCKED_LOGIN), str(rows))
         self.assertEqual(self.command('signoff', review_id=result['data']['review_id'], confirmed=True)['code'], 'FRESH_OPERATOR_REVIEW_REQUIRED')
-        self.assertFalse(self.b.RELEASE_POLICY['executionAvailable'])
+        # order_check sends nothing: the broker call is a validation, not a fill,
+        # and a signoff never authorizes an order in any release state.
+        self.m.order_send.assert_not_called()
 
     def test_validation_bad_retcode_missing_permissions_unknown_costs_stale_quotes_and_exposure_fail_closed(self):
         cases = ['check_reject', 'wrong_success', 'permissions', 'costs', 'stale', 'position', 'pending', 'identity', 'real', 'missing_symbol']
@@ -108,7 +119,10 @@ class SupervisorGateTests(unittest.TestCase):
         self.assertTrue(reply['ok'],reply); self.assertFalse(self.b._EMERGENCY_STOP)
         from stopstate import read_stop
         self.assertFalse(read_stop(self.b._STOP_FILE)); self.assertIsNone(self.b._DEMO_SNIPER.arm)
-        self.assertFalse(reply['data']['execution_authorized']); self.assertFalse(self.b.RELEASE_POLICY['executionAvailable'])
+        # Releasing a STOP restores the account; it never authorizes an order.
+        # Readiness stays not-EXECUTING and no ticket is produced.
+        self.assertFalse(reply['data']['execution_authorized'])
+        self.assertNotIn('ticket', reply['data'])
         self.assertFalse(self.command('stop_release',review_id=proof['review_id'],confirmed=True)['ok'])
 
     def test_new_stop_during_confirmation_unknown_outcome_nonflat_or_failed_disk_cannot_clear(self):

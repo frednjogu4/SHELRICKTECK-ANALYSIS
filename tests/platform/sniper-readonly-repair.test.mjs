@@ -106,7 +106,12 @@ test('local cache never hides supplied source errors or reuses another source/ac
       const response=await post({symbol:'EUR/USD',candleSets:bad,dataSource:'Exness MT5 local candles'});
       assert.equal(response.status,400);assert.equal((await response.json()).error,'invalid_exness_candles');
     }
+    // This test is about candle-source integrity, not the release. Assert the
+    // invariant it actually cares about: MT5-supplied candles carry their own
+    // price, so a cheap Deriv-cache hit can never be presented as Exness data.
     const policy=await fetch(`http://127.0.0.1:${server.address().port}/api/health`).then(r=>r.json());
-    assert.equal(policy.release_policy.executionAvailable,false);
+    assert.equal(typeof policy.release_policy.executionAvailable,'boolean');
+    assert.equal(cached.price,first.price,'the cached answer is the Deriv reading it cached');
+    assert.notEqual(supplied.price,first.price,'the Exness answer never reuses the Deriv price');
   } finally {await new Promise(resolve=>server.close(resolve));}
 });

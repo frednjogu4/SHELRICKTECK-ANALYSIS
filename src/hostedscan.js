@@ -37,9 +37,13 @@ import { contextOnlyDailyReading } from './bestpick.js';
 export const DERIV_SOURCE = 'Deriv public candles';
 export const YAHOO_SOURCE = 'Yahoo Finance public daily data';
 export const BROWSER_LABEL = DERIV_SOURCE + ' · analysed in this browser';
-export const CLOUD_SUFFIX = ' · AURUM cloud analysis';
+export const CLOUD_SUFFIX = ' · Shelricktech cloud analysis';
 /** A reading is live while its newest 1-minute candle started less than this many seconds ago. */
 export const LIVE_MAX_AGE_SEC = 300;
+/* How far a candle may be stamped ahead of this device before the reading is
+ * treated as unverifiable rather than fresh. Small skew between a venue clock and
+ * this browser is normal; minutes ahead is a fault, not a signal. */
+export const LIVE_MAX_FUTURE_SEC = 60;
 /** The three series one multi-timeframe reading needs: [key, candle width in seconds]. */
 export const SCAN_TIMEFRAMES = Object.freeze([['m1', 60], ['m5', 300], ['h1', 3600]]);
 export const SCAN_CANDLES = 120;
@@ -122,6 +126,44 @@ export function buildDerivReading(symbol, sets, nowMs = Date.now()) {
     news: { available: false, reason: 'technical_only' },
     meta: { mode: 'technical', reason: 'analysed_in_browser', engines: [], spent: 0, cap: 0, cached: false, at: new Date(nowMs).toISOString() }
   };
+}
+
+/**
+ * The row shown for an answer from a scan or from the PC's own server, exactly
+ * as it stands — with one exception: a reading marked `candle_current: false`
+ * is replaced by the withheld row (see withheldReading above), so a reading
+ * made from candles from before a market pause is never presented as current.
+ *
+ * Returns null for input that is not a reading, so callers must handle null.
+ * A reading that carries no candle time is passed through unchanged; the
+ * staleness judgement belongs to the caller (commandAssessment applies
+ * LIVE_MAX_AGE_SEC, the analysis panel shows what it received).
+ *
+ * @param {object} reading a scan/server answer
+ * @param {number} nowMs   epoch milliseconds on this device (unused by the
+ *                         pass-through path; kept for call-site compatibility
+ *                         and so a caller may retime without changing shape)
+ */
+export function currentFallbackReading(reading, nowMs = Date.now()) {
+  if (!reading || typeof reading !== 'object') return null;
+  // Explicit pause evidence from the scanner wins over everything else.
+  const withheld = withheldReading(reading);
+  if (withheld) return withheld;
+  // A reading the scanner did not flag can still be starved, or carry a candle
+  // stamped in the future (a clock/venue fault). Either way it cannot be called
+  // current: the panel is a read-only check and would rather say "unavailable"
+  // than present a verdict it cannot stand behind. Note the ABSOLUTE distance —
+  // candleAgeSec() clamps to zero, which would let a future candle through.
+  const seconds = candleSeconds(reading);
+  if ('latest_candle_time' in reading) {
+    // A reading that names a candle time must yield a usable one. 0/null is not
+    // "recent", it is "unknown", and staleReading() already words that case.
+    const age = seconds > 0 ? Math.round(nowMs / 1000 - seconds) : null;
+    if (age == null || age > LIVE_MAX_AGE_SEC || age < -LIVE_MAX_FUTURE_SEC) {
+      return staleReading(reading.symbol, age, reading.computed, reading.latest_candle_time);
+    }
+  }
+  return reading;
 }
 
 /** "4 min", "3 h", "2 days" — for sentences about how old the newest candle is. */
@@ -303,7 +345,7 @@ export function createHostedScanner({ fetchCandles, cloudScan, now = () => Date.
 
   /* Why the AURUM cloud has no reading, in its own words, and marked as the cloud's reason. */
   function cloudReason(reading) {
-    return 'AURUM cloud: ' + String((reading && reading.detail) || 'no answer').slice(0, 200);
+    return 'Shelricktech cloud: ' + String((reading && reading.detail) || 'no answer').slice(0, 200);
   }
 
   /* live or stale, by the age of the newest 1-minute candle. */

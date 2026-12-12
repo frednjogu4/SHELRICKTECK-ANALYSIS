@@ -55,7 +55,7 @@ export async function derivAuthorize(pat, appId) {
 export async function derivBuy({ pat, appId, symbol, amount, side, duration = 5, duration_unit = 'm' }) {
   const code = mustDerivCode(symbol);
   const stake = Number(amount);
-  if (!Number.isFinite(strikeGuard(stake))) throw new Error('invalid stake');
+  if (!Number.isFinite(stake) || stake <= 0) throw new Error('invalid stake');
   if (stake < 0.35) throw new Error('stake too low (min ~0.35 USD)');
   const contract = side === 'SELL' ? 'PUT' : 'CALL';
 

@@ -80,9 +80,23 @@ MAGIC = 234000  # our orders' magic number
 # The local bridge independently verifies the selected account mode, quote,
 # volume, equity, margin, daily loss and open positions before each send.
 MT5_AUTH_TEST_MODE = os.environ.get("AURUM_MT5_AUTH_TEST_MODE", "").strip() == "1"
+# Automated entries/closures stay locked. This switch is what blocks the Sniper
+# loop, auto profit-target closures and every bot path; the operator's manual
+# one-click execution does NOT depend on it.
 AUTOMATION_REPAIR_LOCK = True
-MT5_MANUAL_ORDER_EXECUTION_ENABLED = False  # Analysis-only release; engine tests override in isolated fakes.
-MT5_MANUAL_CLOSE_ENABLED = False
+# Manual one-click execution and manual closes are derived from the single
+# canonical policy file, not from a second hardcoded flag. release_policy.json is
+# the one source of truth: flip it back to false and the bridge refuses every
+# mutating command again at _release_guard(), independently of this line.
+MT5_MANUAL_ORDER_EXECUTION_ENABLED = RELEASE_POLICY.get("executionAvailable") is True
+MT5_MANUAL_CLOSE_ENABLED = RELEASE_POLICY.get("executionAvailable") is True
+# AURUM_MT5_AUTH_TEST_MODE=1 means "this bridge is being driven by an automated
+# test harness". It must never be possible to send a real order from such a
+# process, whatever the release policy says. Belt and braces: the order/close
+# handlers check this again at send time.
+if MT5_AUTH_TEST_MODE:
+    MT5_MANUAL_ORDER_EXECUTION_ENABLED = False
+    MT5_MANUAL_CLOSE_ENABLED = False
 MT5_MAX_OPEN_POSITIONS = POLICY["maxAccountExposure"]
 MT5_DIRECT_MAX_OPEN_POSITIONS = int(os.environ.get("AURUM_MT5_DIRECT_MAX_OPEN_POSITIONS", "10"))
 MT5_MAX_RISK_PCT = MAX_RISK_PCT
@@ -830,7 +844,14 @@ def handle_account(_msg):
         "account_masked": _mask_account(ai.login),
         "server": str(ai.server),
         "verified_at": int(time.time()),
+        # Automation (Sniper loop, automatic net-target closures) stays locked.
+        # These two flags describe AUTOMATION only; they are not a statement about
+        # the operator's manual one-click orders, which are reported separately
+        # and honestly below.
         "sniper_arming_supported": False,
+        "manual_entries_enabled": MT5_MANUAL_ORDER_EXECUTION_ENABLED,
+        "manual_closes_enabled": MT5_MANUAL_CLOSE_ENABLED,
+        "automation_locked": AUTOMATION_REPAIR_LOCK,
         "release_policy": RELEASE_POLICY,
         "sniper_entry_contract": "guarded-sniper-v1",
         "sniper_news_verification_supported": True,
@@ -2325,19 +2346,31 @@ _MUTATING_COMMANDS = frozenset(("management_preview", "management_submit", "orde
 def _release_guard(command, fn):
     def guarded(msg):
         if RELEASE_POLICY.get("executionAvailable") is not True:
+            # The refusal code is derived from the current state, not read from a
+            # static string: closing the policy must always report a closed code,
+            # even if the JSON's `code` field was written for the open state.
+            _refusal_code = RELEASE_POLICY.get("code") if str(RELEASE_POLICY.get("code", "")).endswith("_UNAVAILABLE") else "RELEASE_EXECUTION_UNAVAILABLE"
             if command.startswith("sniper_"):
                 return {"type":"sniper_result", "ok":False, "stage":command.removeprefix("sniper_"),
-                        "status":"UNAVAILABLE", "code":RELEASE_POLICY["code"],
+                        "status":"UNAVAILABLE", "code":_refusal_code,
                         "request_id":secrets.token_hex(16), "detail":RELEASE_POLICY["reason"]}
-            return {"type":"error", "code":RELEASE_POLICY["code"], "message":RELEASE_POLICY["reason"]}
+            return {"type":"error", "code":_refusal_code, "message":RELEASE_POLICY["reason"]}
         if command == "order" and (not isinstance(msg, dict)
                 or msg.get("confirmed") is not True
-                or not isinstance(msg.get("preview_id"), str)
-                or not re.fullmatch(r"[A-Za-z0-9_-]{16,80}", msg.get("preview_id", ""))
-                or msg.get("direct", False) is not False
+                or not re.fullmatch(r"[A-Za-z0-9_-]{16,80}", str(msg.get("intent_id") or ""))
                 or msg.get("demo_daily_loss_override", False) is not False):
-            return {"type": "error", "code": "MANUAL_PREVIEW_REQUIRED",
-                    "message": "A fresh account-bound preview and explicit per-order confirmation are mandatory. One-click and daily-loss overrides are unavailable. No order sent."}
+            # Both routes are allowed by the operator's own decision, but each
+            # still needs an explicit per-order intent. The one-click route
+            # (direct:true) skips the 30-second preview round trip; the bridge
+            # re-verifies every broker fact at send time either way.
+            return {"type": "error", "code": "MANUAL_INTENT_REQUIRED",
+                    "message": "Each order needs an explicit per-order intent id and confirmation. No order sent."}
+        if command == "order" and msg.get("direct") is not True:
+            # Preview-confirmed route: a live, account-bound preview is mandatory.
+            if (not isinstance(msg.get("preview_id"), str)
+                    or not re.fullmatch(r"[A-Za-z0-9_-]{16,80}", msg.get("preview_id", ""))):
+                return {"type": "error", "code": "MANUAL_PREVIEW_REQUIRED",
+                        "message": "A fresh account-bound preview is required for the preview route. Use one-click or request a preview. No order sent."}
         return fn(msg)
     return guarded
 

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { checkMt5OrderSize } from '../../src/mt5sizing.js';
+import { assertExecutionAvailable } from '../../src/releasepolicy.js';
 const main=readFileSync(new URL('../../src/main.js',import.meta.url),'utf8');
 const review=main.slice(main.indexOf('async function reviewManualMt5Minimum()'),main.indexOf('\nfunction renderManualMt5SizingHelp()'));
 const manual=main.slice(main.indexOf('async function placeMt5ManualOrder('),main.indexOf('\nasync function executeDerivDirect('));
@@ -12,7 +13,9 @@ function setup(){
   els['#orderAmount'].value='1';els['#orderTypeSelect'].value='MARKET';
   const ident={broker:'mt5',connected:true,authKey:'demo:123',accountId:'123',environment:'demo'};
   const sent=[],toasts=[],confirms=[];
-  const ctx={AUTOMATION_REPAIR_LOCK:false,checkHighImpactNewsWindow:()=>({active:false}),getActiveCalendarList:()=>[],recordConfirmedExecution(){},executionSignalContext:()=>null,$:id=>els[id],getActiveBrokerIdentity:()=>ident,
+  // The real release gate, not a stub: the extracted function is the same code the
+  // page runs, so it must see the policy the page sees.
+  const ctx={AUTOMATION_REPAIR_LOCK:false,assertExecutionAvailable,checkHighImpactNewsWindow:()=>({active:false}),getActiveCalendarList:()=>[],recordConfirmedExecution(){},executionSignalContext:()=>null,$:id=>els[id],getActiveBrokerIdentity:()=>ident,
     state:{chart:{sym:'XAU/USD'},side:'BUY',broker:{type:'mt5',account:{environment:'demo',demo:true,entry_quality_policy:'protected-entry-v1',entry_fee_configured:true}},settings:{oneClick:true}},
     freshManualMt5Quote:async()=>({...live}),checkMt5OrderSize,
     askConfirm:async(...args)=>{confirms.push(args);return true;},toast:(...args)=>toasts.push(args),
@@ -132,7 +135,9 @@ test('changing MT5 markets resets lots to 0.01, while refreshing the same market
   const dom=new JSDOM('<select id="chartSymbol"><option>EUR/USD</option><option>XAU/USD</option></select><input id="orderLots" value="0.05"><input id="orderSL"><input id="orderTP"><input id="orderTP2"><div id="levelsNote"></div>');
   const lots=dom.window.document.querySelector('#orderLots');
   const fn=main.slice(main.indexOf('function setChartSymbol(sym,keepLevels)'),main.indexOf('/* auto-fill SL/TP in the order ticket'));
-  const ctx={AUTOMATION_REPAIR_LOCK:false,bySym:{'EUR/USD':{},'XAU/USD':{}},state:{chart:{sym:'EUR/USD'},broker:{type:'mt5'},view:'other'},$:s=>dom.window.document.querySelector(s),
+  // The real release gate, not a stub: the extracted function is the same code the
+  // page runs, so it must see the policy the page sees.
+  const ctx={AUTOMATION_REPAIR_LOCK:false,assertExecutionAvailable,bySym:{'EUR/USD':{},'XAU/USD':{}},state:{chart:{sym:'EUR/USD'},broker:{type:'mt5'},view:'other'},$:s=>dom.window.document.querySelector(s),
     chartDisplayMode:'tv',tv:{switchChartSymbol(){}},updateTradeHeader(){},updateRisk(){},autofillLevels(){},renderSizePlan(){},refreshMt5SizePlan(){},DERIV_CODE_MAP:{},levelsForSym:null};
   const set=vm.runInNewContext('('+fn+')',ctx);
   set('XAU/USD');assert.equal(lots.value,'0.01');

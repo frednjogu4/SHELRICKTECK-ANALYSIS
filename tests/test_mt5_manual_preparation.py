@@ -69,12 +69,22 @@ class ManualPreparationTests(unittest.TestCase):
         self.assertEqual(result.get('code'), 'PREVIEW_BINDING_CHANGED', result)
         self.m.order_send.assert_not_called()
 
-    def test_external_registry_rejects_one_click_even_if_a_future_release_is_authorized(self):
+    def test_external_registry_allows_one_click_only_with_an_explicit_intent(self):
         # Exercise the actual dispatch wrapper, not a new test-only API.
+        # One-click is an authorised route, but only behind a per-order intent id.
         with patch.dict(self.b.RELEASE_POLICY, {'executionAvailable': True}):
             result = self.b.HANDLERS['order'](self.request(direct=True, confirmed=True,
                 intent_id='directManualTest123456'))
-        self.assertEqual(result.get('code'), 'MANUAL_PREVIEW_REQUIRED', result)
+        self.assertEqual(result['type'], 'filled', result)
+        self.assertEqual(result['direct'], True)
+        self.assertEqual(self.m.order_send.call_count, 1)
+
+    def test_one_click_without_an_intent_never_reaches_the_broker(self):
+        with patch.dict(self.b.RELEASE_POLICY, {'executionAvailable': True}):
+            result = self.b.HANDLERS['order']({'type': 'order', 'symbol': 'US30Cash',
+                'side': 'BUY', 'volume': 100.0, 'environment': 'demo',
+                'confirmed': True, 'direct': True})
+        self.assertEqual(result.get('code'), 'MANUAL_INTENT_REQUIRED', result)
         self.m.order_send.assert_not_called()
 
     def test_external_registry_rejects_loss_override_even_if_a_future_release_is_authorized(self):
@@ -82,7 +92,9 @@ class ManualPreparationTests(unittest.TestCase):
         with patch.dict(self.b.RELEASE_POLICY, {'executionAvailable': True}):
             result = self.b.HANDLERS['order'](self.request(preview_id=preview_id,
                 confirmed=True, intent_id='manualOverrideTest12345', demo_daily_loss_override=True))
-        self.assertEqual(result.get('code'), 'MANUAL_PREVIEW_REQUIRED', result)
+        # The DEMO daily-loss override stays blocked at the registry in every
+        # release state: loss protection cannot be waved through from a message.
+        self.assertEqual(result.get('code'), 'MANUAL_INTENT_REQUIRED', result)
         self.m.order_send.assert_not_called()
 
     def test_unchanged_confirmed_preview_reaches_only_the_fake_broker_once_in_both_modes(self):
@@ -113,12 +125,18 @@ class ManualPreparationTests(unittest.TestCase):
         self.assertEqual(result.get('code'), 'PREVIEW_BINDING_CHANGED', result)
         self.m.order_send.assert_not_called()
 
-    def test_default_release_and_real_locks_are_still_closed(self):
-        self.assertFalse(self.b.RELEASE_POLICY['executionAvailable'])
+    def test_closing_the_policy_still_refuses_every_order_at_the_registry(self):
+        # This is the operator's emergency brake. Whatever the shipped policy
+        # says, flipping executionAvailable back to False must make the registry
+        # refuse every mutating command again, with no code change and no restart
+        # path that could bypass it.
+        with patch.dict(self.b.RELEASE_POLICY, {'executionAvailable': False}):
+            for direct in (True, False):
+                result = self.b.HANDLERS['order'](self.request(direct=direct, confirmed=True,
+                    intent_id='disabledRelease1234567', preview_id='synthetic-not-issued'))
+                self.assertEqual(result['code'], 'RELEASE_EXECUTION_UNAVAILABLE', (direct, result))
         self.assertTrue(self.b.REAL_EXECUTION_DISABLED)
-        result = self.b.HANDLERS['order'](self.request(confirmed=True,
-            intent_id='disabledRelease1234567', preview_id='synthetic-not-issued'))
-        self.assertEqual(result['code'], 'RELEASE_EXECUTION_UNAVAILABLE')
+        self.m.order_send.assert_not_called()
         self.m.order_send.assert_not_called()
 
 

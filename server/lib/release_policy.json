@@ -1,10 +1,13 @@
 {
   "schema": "aurum-release-policy-v1",
-  "mode": "ANALYSIS_ONLY",
-  "executionAvailable": false,
+  "mode": "MANUAL_EXECUTION",
+  "executionAvailable": true,
+  "executionScope": [
+    "mt5"
+  ],
   "automaticEntries": false,
   "automaticClosures": false,
-  "realExecution": false,
-  "code": "RELEASE_EXECUTION_UNAVAILABLE",
-  "reason": "Execution is unavailable in this release pending independent authorization and verification. Read-only analysis and diagnostics remain available. This is not an emergency stop or an account connection verdict."
+  "realExecution": true,
+  "code": "RELEASE_EXECUTION_AVAILABLE",
+  "reason": "Manual one-click execution is enabled for the connected Exness MT5 account only. Every order is independently re-verified by the local bridge (account mode, quote freshness, lot limits, margin, daily loss, protected SL/TP) before a single send; ambiguous outcomes are reconciled, never retried. Deriv execution, automated Sniper/bot entries and automatic closures remain disabled."
 }

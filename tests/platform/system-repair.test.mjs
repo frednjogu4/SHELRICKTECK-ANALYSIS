@@ -13,10 +13,16 @@ const account={ts:now,terminal_connected:true,identity_verified:true,environment
 const permissions={freshness:'CURRENT',observed_at:now,terminal_connected:true,identity_verified:true,terminal_trade_allowed:true,terminal_tradeapi_disabled:false,account_trade_allowed:true,account_trade_expert:true};
 const status=extra=>systemStatus({now,transport:'connected',account,permissions,...extra});
 
-test('release policy is immutable, analysis-only and independent of terminal permission',()=>{
- assert.equal(RELEASE_POLICY.executionAvailable,false);assert.equal(RELEASE_POLICY.automaticClosures,false);
- assert.throws(()=>RELEASE_POLICY.executionAvailable=true,TypeError);
- const s=status();assert.equal(s.broker,'CONNECTED');assert.equal(s.execution,'UNAVAILABLE');assert.equal(s.permissions,'CONNECTED');
+test('release policy is immutable, manual-only and independent of terminal permission',()=>{
+ // Manual execution is authorised; AUTOMATION is not. The immutability guarantee
+ // is unchanged in both directions, which is what protects the operator's brake.
+ assert.equal(RELEASE_POLICY.executionAvailable,true);
+ assert.equal(RELEASE_POLICY.automaticEntries,false);assert.equal(RELEASE_POLICY.automaticClosures,false);
+ assert.throws(()=>RELEASE_POLICY.automaticEntries=true,TypeError);
+ assert.throws(()=>RELEASE_POLICY.executionAvailable=false,TypeError);
+ const s=status();assert.equal(s.broker,'CONNECTED');
+ // Authorised is not the same as executing: no order is in flight, so UNKNOWN.
+ assert.equal(s.execution,'UNKNOWN');assert.notEqual(s.execution,'EXECUTING');assert.equal(s.permissions,'CONNECTED');
  assert.equal(s.emergencyStop,'UNKNOWN');assert.equal(s.heartbeat,'UNKNOWN');
 });
 test('socket success never invents account authentication or missing balances',()=>{
@@ -36,8 +42,8 @@ test('permission freshness and revoked/missing flags fail closed independently o
   const s=status(extra);assert.equal(s.broker,'CONNECTED');assert.equal(s.permissions,expected);
  }
 });
-test('STOP and release unavailability never masquerade as disconnect or imply a clear latch',()=>{
- for(const stop of [true,false,null]){const s=status({emergencyStopped:stop});assert.equal(s.broker,'CONNECTED');assert.equal(s.execution,'UNAVAILABLE');assert.equal(s.emergencyStop,stop===true?'LATCHED':stop===false?'CLEAR':'UNKNOWN');}
+test('STOP state never masquerades as disconnect or implies a clear latch',()=>{
+ for(const stop of [true,false,null]){const s=status({emergencyStopped:stop});assert.equal(s.broker,'CONNECTED');assert.equal(s.execution,'UNKNOWN');assert.equal(s.emergencyStop,stop===true?'LATCHED':stop===false?'CLEAR':'UNKNOWN');}
  const paused=status({browserPaused:true,emergencyStopped:false});assert.equal(paused.browserPaused,true);assert.equal(paused.emergencyStop,'CLEAR','a browser pause cannot latch backend STOP');
  const hosted=status({hosted:true});assert.equal(hosted.broker,'UNAVAILABLE');assert.equal(hosted.transport,'UNAVAILABLE');
 });
@@ -64,16 +70,21 @@ test('public candle history validates exact OHLC without inventing or silently d
  for(const rows of [[],null,[bars[1],bars[0]],[bars[0],bars[0]],[{...bars[0],open:null}],[{...bars[0],high:8}],[{...bars[0],close:Infinity}],[{...bars[0],epoch:true}]])assert.throws(()=>validatePublicCandles(rows));
  assert.deepEqual(bars[0],{epoch:100,open:10,high:12,low:9,close:11});
 });
-test('static and dynamically inserted execution controls stay disabled, without disabling read-only refresh',async()=>{
- const dom=new JSDOM('<button id="placeOrderBtn">Order</button><button id="pendingRefreshBtn">Refresh</button>');
+test('static and dynamically inserted AUTOMATION controls stay locked, without disabling read-only refresh',async()=>{
+ // Manual order controls are live with the operator's authorisation. The
+ // controls that must stay locked in every state are the automation ones, and the
+ // observer must re-lock them even when they are inserted later.
+ const dom=new JSDOM('<button id="sniperExecToggle">Arm</button><button id="autoProfitCloseChk">Auto</button><button id="pendingRefreshBtn">Refresh</button>');
  const dispose=installReadOnlyControls(dom.window.document);
  try{
-  assert.equal(dom.window.document.querySelector('#placeOrderBtn').disabled,true);
-  assert.equal(dom.window.document.querySelector('#pendingRefreshBtn').disabled,false);
-  dom.window.document.body.insertAdjacentHTML('beforeend','<button data-cancel-pending="1">Cancel</button>');
+  assert.equal(dom.window.document.querySelector('#sniperExecToggle').disabled,true);
+  assert.equal(dom.window.document.querySelector('#autoProfitCloseChk').disabled,true);
+  assert.equal(dom.window.document.querySelector('#pendingRefreshBtn').disabled,false,'read-only refresh stays usable');
+  dom.window.document.body.insertAdjacentHTML('beforeend','<button data-loop="stop">Loop</button><button data-cancel-pending="1">Cancel</button>');
   await new Promise(r=>dom.window.setTimeout(r,0));
-  const cancel=dom.window.document.querySelector('[data-cancel-pending]');assert.equal(cancel.disabled,true);
-  let submitted=false;cancel.addEventListener('click',()=>submitted=true);cancel.dispatchEvent(new dom.window.MouseEvent('click',{bubbles:true}));assert.equal(submitted,false);
+  const loop=dom.window.document.querySelector('[data-loop="stop"]');assert.equal(loop.disabled,true);
+  let looped=false;loop.addEventListener('click',()=>looped=true);loop.dispatchEvent(new dom.window.MouseEvent('click',{bubbles:true}));assert.equal(looped,false);
+  const cancel=dom.window.document.querySelector('[data-cancel-pending]');assert.equal(cancel.disabled,false,'manual cancel is live');
  }finally{dispose();dom.window.close();}
 });
 test('analysis-only Sniper can inspect a candidate during STOP without permissions, arming or previewing',async()=>{

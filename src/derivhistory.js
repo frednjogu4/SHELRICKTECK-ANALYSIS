@@ -74,13 +74,44 @@ export function sameCandle(thenMs, nowMs, granularity) {
  */
 export function normalizeCandles(raw) {
   if (!Array.isArray(raw)) return [];
+  // A price is either already a number or a decimal string ("1.2345"); a string
+  // is normalized. Anything else — boolean, array, object, null — is corruption,
+  // and Number() would happily turn it into 1 or 0 and fabricate a price. Such a
+  // bar is dropped by returning NaN, which the filter below rejects.
+  const price = (...values) => {
+    for (const value of values) {
+      if (typeof value === 'number') return value;
+      if (typeof value === 'string') {
+        const text = value.trim();
+        return text === '' ? NaN : Number(text);
+      }
+      if (value === undefined || value === null) continue;
+      return NaN;
+    }
+    return NaN;
+  };
+  const epoch = price;
+  // Structural corruption is not a gap to be tolerated: a boolean or object
+  // where a price belongs means the answer cannot be trusted as a whole. Returning
+  // [] makes the transport report "no data" and refuse to cache it, so the caller
+  // retries cleanly instead of analysing a series with a hole in it.
+  // Only a WRONG TYPE is structural. A missing or null row/field is an ordinary
+  // gap that the per-row filter drops, and that the caller may still analyse with
+  // one fewer bar. `true` where a price belongs is different: Number(true) is 1,
+  // so silently coercing it would invent a price that the venue never quoted.
+  const structurallyCorrupt = raw.some((c) => c !== null && typeof c === 'object'
+    && ['open', 'high', 'low', 'close'].some((k) => {
+      const v = c[k];
+      return v !== undefined && v !== null && typeof v !== 'number' && typeof v !== 'string';
+    }));
+  if (structurallyCorrupt) return [];
   return raw.map((c) => ({
-    time: Number(c && (c.epoch ?? c.time)),
-    open: Number(c && c.open),
-    high: Number(c && c.high),
-    low: Number(c && c.low),
-    close: Number(c && c.close),
-    volume: Number(c && c.volume) || 0
+    time: epoch(c && c.epoch, c && c.time),
+    open: price(c && c.open),
+    high: price(c && c.high),
+    low: price(c && c.low),
+    close: price(c && c.close),
+    volume: Number.isFinite(price(c && c.volume)) ? price(c && c.volume) : 0
   })).filter((c) => Number.isFinite(c.time) && c.time > 0 &&
     [c.open, c.high, c.low, c.close].every((n) => Number.isFinite(n) && n > 0) &&
     c.high >= Math.max(c.open, c.close, c.low) && c.low <= Math.min(c.open, c.close, c.high));

@@ -1,4 +1,4 @@
-import { RELEASE_POLICY, MUTATING_BRIDGE_COMMANDS, assertExecutionAvailable } from './releasepolicy.js';
+import { RELEASE_POLICY, MUTATING_BRIDGE_COMMANDS, UNVERIFIED_MANAGEMENT_COMMANDS, assertExecutionAvailable, assertManagementVerified } from './releasepolicy.js';
 /* ================================================================
  * Shelricktech — Exness (MT5) bridge client.
  * Talks to the LOCAL bridge process the user runs next to MetaTrader
@@ -530,6 +530,10 @@ export function emergencyStopBridge(){return frame({type:'emergency_stop'});}
 /** Guarded DEMO amendments/exits. Preview is non-filling; submit is never retried. */
 export async function managementCommand(stage, payload = {}) {
   if (!['preview', 'submit', 'history'].includes(stage)) throw new Error('Unsupported management stage.');
+  /* Preview AND submit are refused before transport. The gate is checked here, at the
+     single point every caller passes through, so a caller that forgets it cannot
+     reach the broker; history stays readable. */
+  if (UNVERIFIED_MANAGEMENT_COMMANDS.has('management_' + stage)) assertManagementVerified();
   const reply = await frame({ ...payload, type: 'management_' + stage });
   if (reply?.type !== 'management_result' || !reply.request_id || reply.ok !== true) {
     const error = new Error(reply?.code || 'MANAGEMENT_OUTCOME_UNVERIFIED_NO_RETRY');

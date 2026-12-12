@@ -15,7 +15,7 @@
     "build": "vite build && node scripts/postbuild.mjs",
     "website": "node server/websiteserver.js",
     "preview": "vite preview",
-    "test": "node --import ./scripts/test-network-guard.mjs tests/smoke.mjs && node scripts/run-node-tests.mjs",
+    "test": "node scripts/check-modules.mjs && node --import ./scripts/test-network-guard.mjs tests/smoke.mjs && node scripts/run-node-tests.mjs",
     "test:server": "node scripts/run-node-tests.mjs server",
     "test:platform": "node scripts/run-node-tests.mjs platform",
     "test:worker": "node --test tests/worker-runtime/worker-runtime.test.mjs",
@@ -31,7 +31,8 @@
     "test:v2": "node scripts/run-node-tests.mjs v2",
     "build:v2": "node scripts/build-sniper-v2.mjs",
     "backtest:v2": "node scripts/backtest-sniper-v2.mjs",
-    "build:all": "node scripts/build-all.mjs"
+    "build:all": "node scripts/build-all.mjs",
+    "check:modules": "node scripts/check-modules.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.25.0",
