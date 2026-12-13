@@ -17,7 +17,7 @@ for(const folder of ['server/v2','public/v2'])for(const name of readdirSync(join
  if(name==='build.json'||!(/\.(?:js|json|html|css)$/.test(name)))continue;
  const path=folder+'/'+name;files[path]=createHash('sha256').update(readFileSync(join(root,path))).digest('hex');
 }
-files['server/lib/buildidentitymodel.js']=createHash('sha256').update(readFileSync(join(root,'server/lib/buildidentitymodel.js'))).digest('hex');
+for(const path of ['server/lib/buildidentitymodel.js','server/lib/platformcontract.js','server/lib/entrypolicy.js','server/lib/releasepolicy.js','server/lib/release_policy.json','bridge/entry_policy.json'])files[path]=createHash('sha256').update(readFileSync(join(root,path))).digest('hex');
 const id='v2-'+createHash('sha256').update(JSON.stringify(files)).digest('hex').slice(0,16);
 const path=join(root,'public/v2/build.json');let previous=null;try{previous=JSON.parse(readFileSync(path,'utf8'));}catch{}
 const metadata=previous?.id===id&&previous.git&&previous.builtAt?{git:previous.git,builtAt:previous.builtAt}:gitBuildMetadata(root);

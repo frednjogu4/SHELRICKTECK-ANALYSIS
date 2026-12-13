@@ -1,3 +1,4 @@
+import {redact} from '../server/lib/log.js';
 /*
  * AURUM Cloudflare Worker — generic HTTP / platform helpers.
  *
@@ -161,7 +162,7 @@ export function isAppShellPath(pathname) {
  * headers, query strings and bodies are never logged.
  */
 export function logEvent(level, event, fields = {}) {
-  const line = JSON.stringify({ level, event, ...fields });
+  const line = JSON.stringify({ ...redact(fields), level, event:redact(event) });
   if (level === 'error') console.error(line);
   else console.warn(line);
 }

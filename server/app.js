@@ -1,4 +1,8 @@
 import {mountSniperSimulationApi} from './snipersimulationruntime.js';
+import {BROKER_SCOPE} from './lib/brokerscope.js';
+import {createExecutionModeService} from './lib/executionmode.js';
+import {ENTRY_POLICY} from './lib/entrypolicy.js';
+import {platformStatus} from './lib/platformcontract.js';
 import {readBuildIdentity} from './lib/buildidentity.js';
 import {mountPaperReplayApi} from './paperreplayapi.js';
 import {mountSniperSignalApi} from './snipersignalapi.js';
@@ -162,10 +166,19 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   app.get('/healthz', (_req,res)=>res.set('Cache-Control','no-store').json({ok:true}));
   app.use(localSecurity(config));
   app.use(express.json({ limit: '512kb' }));
+  app.get('/api/broker-scope', (_req,res)=>res.set('Cache-Control','no-store').json(BROKER_SCOPE));
+  app.use((req,res,next)=>{
+    if(!BROKER_SCOPE.derivConnectivity&&/^\/api\/deriv(?:\/|$)/i.test(req.path))return res.status(403).json({error:'DERIV_CONNECTIVITY_DISABLED',broker:'EXNESS',derivStatus:'DISABLED'});
+    next();
+  });
   mountSniperSignalApi(app,signalService,config);
   mountPaperReplayApi(app,paperService);
   mountSniperSimulationApi(app,simulationService);
+  app.get('/api/platform/status', (_req,res)=>res.set('Cache-Control','no-store').json(platformStatus({runtime:'local',release:readBuildIdentity(),entryPolicy:ENTRY_POLICY})));
   app.get('/api/release-policy', (_req, res) => res.set('Cache-Control','no-store').json(RELEASE_POLICY));
+  // Diagnostic only: no broker adapter/authorization is installed by this route.
+  const executionMode=createExecutionModeService({runtime:'local'});
+  app.get('/api/execution-mode', (_req,res)=>res.set('Cache-Control','no-store').json(executionMode.status()));
   // Requirements preview only. Never infer trading authority from a saved risk profile.
   app.get('/api/sniper/automation-plan', (_req, res) => res.set('Cache-Control','no-store').json({
     ...SNIPER_AUTOMATION_DRAFT,
@@ -688,6 +701,9 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
           confidence: dec.confidence,
           entry: dec.entry, stop_loss: dec.stop_loss, tp1: dec.tp1, tp2: dec.tp2,
           rrr: dec.rrr, tf: 'MTF 1m/5m/1h', model: 'technical',
+          /* This scan reads Deriv public candles only (feed: 'deriv-public'). Naming it lets the
+             page tie a reading to its source (src/signallease.js) instead of guessing. */
+          source: 'Deriv public candles',
           latest_candle_time: latestCandleTime, candle_close: closed.close, candle_current: closed.current,
           ts: Date.now()
         };

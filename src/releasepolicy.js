@@ -5,6 +5,7 @@ import { RELEASE_POLICY } from '../server/lib/releasepolicy.js';
 export { RELEASE_POLICY };
 export const MUTATING_BRIDGE_COMMANDS = new Set([
   'order', 'close', 'place_pending', 'cancel_pending', 'preview_order',
+  'manual_grant', 'manual_preview', 'manual_submit',
   'management_preview', 'management_submit',
   'sniper_arm', 'sniper_execute', 'sniper_preview', 'sniper_target', 'sniper_monitor'
 ]);
@@ -18,7 +19,7 @@ export const EXECUTION_CONTROLS = [
   '[data-readonly-execution]', '[data-readonly-execution] *',
   '#mobOrderBtn', '[data-goto="trade"]', '[data-supervisor="review"]', '[data-supervisor="release"]',
   '[data-pos-target]', '[data-profit-preset]', '#netProfitTargetInput', '#sniperTargetTicket', '[data-loop="stop"]',
-  '#placeOrderBtn', '#tmConfirm', '#closeAllBtn', '#mt5CloseAllBtn',
+  '#ticketOneClickChk', '#oneClickChk', '#placeOrderBtn', '#tmConfirm', '#closeAllBtn', '#mt5CloseAllBtn',
   '#sniperExecToggle', '#autoProfitCloseChk', '#sniperDemoExecute',
   '[data-close-mt5-ticket]', '[data-close-app-pos]', '[data-cancel-pending]',
   '.mt5-pos-close', '.news-exec', '.bot-arm', '[data-execution-action]'

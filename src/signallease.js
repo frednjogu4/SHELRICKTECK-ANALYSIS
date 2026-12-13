@@ -1,7 +1,7 @@
 /* A signal's display lifetime is not broker execution authority. Never renew a
  * reading from the render clock, infer a side from price, or rewrite its side. */
 export function signalTime(value) {
-  if(value==null||value===''||typeof value==='boolean')return null;
+  if(!['number','string'].includes(typeof value)||value==='')return null;
   const n=typeof value==='string'&&!/^\d+(\.\d+)?$/.test(value)?Date.parse(value):Number(value);
   const ms=n<1e11?n*1000:n;
   return Number.isFinite(ms)&&ms>0&&ms<=8640000000000000?ms:null;
@@ -23,15 +23,15 @@ export function createSignalLease(reading={}) {
   const expiry=generatedAtMs&&interval?generatedAtMs+Math.min(interval,300000):null;
   const expiresAtMs=supplied&&expiry?Math.min(supplied,expiry):expiry;
   const direction=['BUY','SELL'].includes(reading.signal)?reading.signal:null;
-  const source=String(reading.data_source||reading.source||'');
+  const source=String(reading.data_source||reading.source||'').trim();
   const daily=/daily|yahoo/i.test(source)||/^D\d+$/.test(timeframe)||/daily|\b\d+d\b/i.test(String(reading.timeframe??reading.tf??''));
   const price=v=>typeof v==='number'||(typeof v==='string'&&v.trim())?Number(v):NaN;
   const entry=price(reading.entry),stop=price(reading.stop_loss),target=price(reading.tp1);
   const ordered=direction==='BUY'?stop<entry&&entry<target:target<entry&&entry<stop;
   const complete=[entry,stop,target].every(n=>Number.isFinite(n)&&n>0)&&ordered;
-  return Object.freeze({id:String(reading.signalId||JSON.stringify([reading.symbol,direction,generatedAtMs,entry,stop,target,source])),symbol:String(reading.symbol||''),direction,timeframe,source,generatedAtMs,expiresAtMs,
-    strength:reading.confidence==null||reading.confidence===''||typeof reading.confidence==='boolean'||!Number.isFinite(Number(reading.confidence))?null:Math.max(0,Math.min(100,Number(reading.confidence))),
-    complete:complete&&!reading.error&&!['INCOMPLETE','CONTEXT_ONLY'].includes(reading.analysis_status)&&!daily,entry,stop,target});
+  return Object.freeze({id:JSON.stringify([reading.signalId??null,reading.revision??null,reading.symbol,direction,timeframe,generatedAtMs,entry,stop,target,source]),symbol:String(reading.symbol||''),direction,timeframe,source,generatedAtMs,expiresAtMs,
+    strength:!['number','string'].includes(typeof reading.confidence)||String(reading.confidence).trim()===''||!Number.isFinite(Number(reading.confidence))||Number(reading.confidence)<0||Number(reading.confidence)>100?null:Number(reading.confidence),
+    complete:complete&&!!source&&!reading.error&&!['INCOMPLETE','CONTEXT_ONLY'].includes(reading.analysis_status)&&!daily,entry,stop,target});
 }
 export function signalLeaseState(lease,{nowMs=Date.now(),latestDirection=lease?.direction,symbol=lease?.symbol,intendedSide=lease?.direction}={}) {
   const blocked=(status,reason)=>({valid:false,status,reason,remainingSec:0,countdown:status});

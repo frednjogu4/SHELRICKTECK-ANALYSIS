@@ -113,7 +113,9 @@ test('Exness ticket drives a mode-matched preview and explicitly confirmed manua
   assert.match(mt5Handler, /REAL MONEY/);
   assert.doesNotMatch(entry, /const mt5ReadOnly=state\.broker\?\.type==='mt5'/);
   const bridgeClient = readFileSync(join(root, 'src', 'bridge.js'), 'utf8');
-  assert.match(bridgeClient, /const MT5_MANUAL_ORDER_EXECUTION_ENABLED = true/);
+  // The engine flag follows the release: an analysis-only release must not even arm the client engine.
+  const releasePolicy = JSON.parse(readFileSync(join(root, 'server', 'lib', 'release_policy.json'), 'utf8'));
+  assert.match(bridgeClient, releasePolicy.executionAvailable === true ? /const MT5_MANUAL_ORDER_EXECUTION_ENABLED = true/ : /const MT5_MANUAL_ORDER_EXECUTION_ENABLED = false/);
 });
 
 test('live MT5 positions refresh periodically and refresh immediately when the app becomes active', () => {

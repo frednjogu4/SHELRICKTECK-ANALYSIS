@@ -1,4 +1,12 @@
 import test from 'node:test';
+import {BROKER_SCOPE} from '../../server/lib/brokerscope.js';
+/* Shape of a verified read-only Exness login reply (bridge/accountsession.py). */
+function verifiedLogged(environment='real',account='••••0993',server='Exness-Exact') {
+  const t=Date.now()/1000;
+  return {type:'logged',broker:'EXNESS',authentication:'verified',identity_verified:true,terminal_connected:true,environment,
+    trade_mode:environment==='demo'?0:2,demo:environment==='demo',currency:'USD',server,account,journal_account_key:'mock-journal-binding',balance:10,read_only:false,
+    session:{contract:BROKER_SCOPE.sessionContract,consent:'CONSENTED_READ_ONLY',ref:'mock-session-ref',environment,currency:'USD',started_at:t-1,verified_at:t,expires_at:t+899}};
+}
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { mountMt5IdentityInspector } from '../../src/mt5identityinspector.js';
@@ -30,12 +38,12 @@ test('pre-login inspection sends token auth and diagnostics only, masks/project 
 });
 test('inspection leaves an existing authenticated account/socket intact',async()=>{
   await harness(async(b,sent,sockets)=>{
-    await b.connectBridge('ws://127.0.0.1:8788',{login:'123456789',password:'MOCK_PASSWORD',server:'Exness-Mock',environment:'real',token:'mock-local-token'});
+    await b.connectBridge('ws://127.0.0.1:8788',{login:'123456789',password:'MOCK_PASSWORD',server:'Exness-Mock',environment:'real',token:'mock-local-token',sessionConsent:BROKER_SCOPE.sessionConsent});
     const before=b.bridgeStatus();sent.length=0;
     await b.inspectBridgeIdentity('ws://127.0.0.1:8788','mock-local-token');
     assert.deepEqual(b.bridgeStatus(),before);assert.equal(sockets[0].closed,false);assert.equal(sockets[1].closed,true);
     assert.deepEqual(sent.map(m=>m.type),['auth','diagnostics']);
-  },m=>m.type==='auth'?{type:'auth_ok'}:m.type==='login'?{type:'logged',account:'••••6789',environment:'real',server:'Exness-Mock'}:diagnostic);
+  },m=>m.type==='auth'?{type:'auth_ok'}:m.type==='login'?verifiedLogged('real','••••6789','Exness-Mock'):diagnostic);
 });
 test('missing token and public/lookalike/credentialed bridge URLs never open a socket',async()=>{
   await harness(async(b,sent,sockets,http)=>{

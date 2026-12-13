@@ -29,6 +29,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { JSDOM, VirtualConsole } from 'jsdom';
 import { createReadOnlyWorker } from '../../cloudflare/worker.js';
+import { BROKER_SCOPE } from '../../server/lib/brokerscope.js';
 import { DERIV_INSTRUMENTS, INDEX_INSTRUMENTS, derivCandleRows, basePriceFor, yahooChartFixture, nowSec } from './helpers/market-fixtures.mjs';
 import { tradingDayText } from '../../src/bestpick.js';
 import { runDeterministicAnalysis } from '../../server/lib/analyzer.js';
@@ -250,7 +251,7 @@ async function bootApp({ origin = HOSTED_ORIGIN, world = {}, pcApi = null, pcSer
           window.setTimeout(() => {
             if (closing || this.readyState !== 1) return;
             if (toBridge) {
-              const answer = bridgeApi(message) || { type: 'error', message: 'not part of this test' };
+              const answer = bridgeApi(message, window) || { type: 'error', message: 'not part of this test' }; /* window: the page's own (movable) clock */
               if (this.onmessage) this.onmessage({ data: JSON.stringify({ id: message.id, ...answer }) });
               return;
             }
@@ -290,7 +291,13 @@ async function bootApp({ origin = HOSTED_ORIGIN, world = {}, pcApi = null, pcSer
         let response;
         if (pcServerBase) {
           const answer = await fetch(pcServerBase + url.pathname + url.search, { method: record.method, headers: { 'content-type': 'application/json' }, body: init.body });
-          response = new Response(await answer.text(), { status: answer.status, headers: { 'content-type': 'application/json' } });
+          let text = await answer.text();
+          /* On a PC the server and the page share one clock; here the test moves only the page's. Scan
+             stamps (`ts`, the generation time a signal lease runs from) are put on the page's clock. */
+          if (isScan && clock.shiftMs) {
+            try { const json = JSON.parse(text); const shift = (r) => { if (r && Number.isFinite(r.ts)) r.ts += clock.shiftMs; }; shift(json); (json.results || []).forEach(shift); text = JSON.stringify(json); } catch { /* not JSON: pass through */ }
+          }
+          response = new Response(text, { status: answer.status, headers: { 'content-type': 'application/json' } });
         } else if (pcApi) {
           const answer = pcApi(url.pathname, body) || { status: 404, body: { error: 'not_part_of_this_test' } };
           response = new Response(JSON.stringify(answer.body), { status: answer.status || 200, headers: { 'content-type': 'application/json' } });
@@ -1301,6 +1308,7 @@ const PIP = 0.0001;
 /* A BUY scored 70, read 6 pips below the price the feed ticks at: 12-pip stop, 18-pip target. */
 const LIVE_BUY = {
   get latest_candle_time() { return nowSec(); }, // Read time of this mocked provider response, not a process-start timestamp.
+  get ts() { return nowSec() * 1000; }, // Generation time, as the real scan stamps every result (server/app.js); signal leases need it.
   symbol: 'EUR/USD', signal: 'BUY', bias: 'bullish', confidence: 70, mtf_signal: 'BUY_CONFIRMED', votes: 'written by the test', data_ok: true,
   entry: EUR_TICK - 6 * PIP, price: EUR_TICK - 6 * PIP, stop_loss: EUR_TICK - 18 * PIP, tp1: EUR_TICK + 12 * PIP, tp2: EUR_TICK + 26 * PIP,
   tf: 'MTF 1m/5m/1h', model: 'technical', source: 'Deriv public candles'
@@ -1319,7 +1327,8 @@ const liveScanApi = (path, body) => {
 const pushTick = (app, code, quote) => {
   const stream = app.sockets.find((entry) => entry.sent.some((message) => message.style === 'ticks'));
   assert.ok(stream, 'the price stream is open');
-  stream.socket.onmessage({ data: JSON.stringify({ msg_type: 'tick', tick: { symbol: code, quote, epoch: nowSec() } }) });
+  /* Stamped on the page's clock: src/marketdata.js drops ticks more than 30 s old (validTickTime), and a test may have moved that clock. */
+  stream.socket.onmessage({ data: JSON.stringify({ msg_type: 'tick', tick: { symbol: code, quote, epoch: Math.floor(app.window.Date.now() / 1000) } }) });
 };
 const NO_LEVELS = 'Daily index reading from daily closing prices: it has no entry, stop or target, so nothing here moves with the price and there is no measured result. Levels need minute-by-minute prices, which for indices come only from Exness MT5 in the PC app.';
 /* What the replay measured (src/measured.js). A reading written by these tests names no 5-minute close, the way a PC server
@@ -1753,12 +1762,16 @@ function bridgeMarket(symbol, { name, level, digits }) {
   return assert.fail('the rule reads none of the bridge fixtures as BUY or SELL any more: add a series that it does');
 }
 /* `markets` is keyed by the name the application asks the bridge for. */
-const exnessBridge = (markets) => (frame) => {
+const exnessBridge = (markets) => { let loggedServer = null; return (frame, page) => {
   const account = { balance: 1000, equity: 1000, margin_free: 1000, currency: 'USD', leverage: 100, environment:'demo', read_only:false };
+  /* What the bridge adds to every login/account reply of a verified read-only session (bridge/accountsession.py). */
+  const verified = (server) => { const t = (page ? page.Date.now() : Date.now()) / 1000; return { broker: 'EXNESS', authentication: 'verified', identity_verified: true, terminal_connected: true,
+    trade_mode: 0, demo: true, server, account: '••••0001', journal_account_key: 'test-journal-binding',
+    session: { contract: BROKER_SCOPE.sessionContract, consent: 'CONSENTED_READ_ONLY', ref: 'test-session-ref', environment: 'demo', currency: 'USD', started_at: t - 1, verified_at: t, expires_at: t + 899 } }; };
   const market = (asked) => Object.values(markets).find((entry) => entry && entry.known && (markets[asked] === entry || entry.name === asked)) || null;
   if (frame.type === 'ping') return { type: 'pong' };
-  if (frame.type === 'login') return { type: 'logged', account: '10000001', server: frame.server, ...account };
-  if (frame.type === 'account') return { type: 'account', ...account };
+  if (frame.type === 'login') { loggedServer = frame.server; return { type: 'logged', ...account, ...verified(frame.server) }; }
+  if (frame.type === 'account') return { type: 'account', ...account, ...verified(loggedServer) };
   if (frame.type === 'positions') return { type: 'positions', list: [] };
   if (frame.type === 'symbols') return { type: 'symbols', symbols: Object.values(markets).filter((entry) => entry && entry.known).map((entry) => ({ symbol: entry.name, visible: true })) };
   if (frame.type === 'history') {
@@ -1773,7 +1786,7 @@ const exnessBridge = (markets) => (frame) => {
     return { type: 'quotes', quotes: (frame.symbols || []).map(market).filter(Boolean).map((m) => ({ symbol: m.name, bid: m.price - half(m), ask: m.price + half(m), time: nowSec(), digits: m.digits })) };
   }
   return null;
-};
+}; };
 async function connectExness(app) {
   await app.open('settings');
   app.doc.getElementById('exnessAccountMode').value = 'demo';
@@ -1781,6 +1794,7 @@ async function connectExness(app) {
   app.doc.getElementById('mt5Login').value = '10000001';
   app.doc.getElementById('mt5Server').value = 'Written-By-The-Test';
   app.doc.getElementById('mt5Pass').value = 'written by the test';
+  app.doc.getElementById('mt5SessionConsent').checked = true; /* explicit read-only session consent, as a person ticks it */
   app.click(app.doc.querySelector('.conn-btn[data-conn="mt5"]'));
   await app.waitFor(() => /^\s*Connected/.test(app.doc.getElementById('mt5Status').textContent), 'the Exness connection');
 }
@@ -2888,7 +2902,7 @@ test('PC app, its own server: a chart chosen right after a pause gets no reading
 
 /* `candle_current: false` alone does not say why. With a close the market has just resumed after a pause; without
    one (candle_close 0) the history holds no finished 5-minute candle, which is missing history and not a pause. */
-const NO_CANDLES_NOTE = (symbol) => 'No confirmed setup for ' + symbol + ' yet (feed error) \u2014 SL/TP fill when the timeframes align.';
+const NO_CANDLES_NOTE = (symbol) => 'No confirmed setup for ' + symbol + ' yet (feed error) \u2014 no analytical references applied.';
 
 test('PC app, its own server: a history without a finished 5-minute candle is not called a pause; the row and the ticket show the WAIT with its own reason', async () => {
   /* USD/JPY: one candle per timeframe, the one that is forming. Every other market has its whole history. */

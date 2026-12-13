@@ -1,3 +1,4 @@
+import {assertDerivConnectivity} from './brokerscope.js';
 import { log } from './log.js';
 /* ================================================================
  * AURUM — Deriv NEW-API PAT sessions (server-side only).
@@ -129,7 +130,7 @@ export function normalizeAccounts(list) {
 }
 
 export function createPatModule(deps = {}) {
-  const doFetch = deps.fetchImpl || ((u, o) => fetch(u, o));
+  const doFetch = (...args) => {assertDerivConnectivity();return (deps.fetchImpl || fetch)(...args);};
   const WS = deps.wsImpl || WebSocket;
 
   const sessions = new Map(); // sid -> { pat, appId, createdAt }
@@ -169,6 +170,7 @@ export function createPatModule(deps = {}) {
       const ex = sockets.get(sid);
       if (ex && ex.accountId === accountId && ex.ws.readyState === 1 && ex.expiresAt > Date.now()) return resolve(ex.ws);
       if (ex && ex.ws) { if (ex.iv) clearInterval(ex.iv); try { ex.ws.close(); } catch (e) {} }
+      assertDerivConnectivity();
       const ws = new WS(wsUrl);
       let iv = null;
       const t = setTimeout(() => { if (iv) clearInterval(iv); try { ws.close(); } catch (e) {} reject(new Error('Timed out connecting to Deriv (OTP socket).')); }, 10000);
@@ -259,11 +261,11 @@ export function createPatModule(deps = {}) {
         let msg = 'Deriv rejected the PAT (REST ' + r.status + ')';
         if (raw) msg += ': ' + (typeof raw === 'string' ? raw : JSON.stringify(raw));
         if (r.status === 401) {
-          msg += ' — checklist: token active? created with the Trade scope? App-ID copied EXACTLY from your Deriv application? (a Classic token will always 401 here — it must be a new-API PAT)';
+          msg += ' — checklist: token active? read-only account scopes supported? App-ID copied EXACTLY from your Deriv application? (a Classic token will always 401 here — it must be a new-API PAT)';
           /* shape booleans only — no token material, ever */
           msg += ' (shape check: PAT box starts with pat_: ' + (/^pat_/.test(String(pat)) ? 'yes' : 'NO — likely a Classic token') + ' · boxes possibly swapped: ' + (/^pat_/.test(String(appId)) ? 'YES — a pat_ token is in the App-ID box' : 'not detected') + ')';
         }
-        else if (r.status === 403) msg += ' — Deriv refused the request: verify PAT scopes (Trade + Read) and any IP restrictions on your application.';
+        else if (r.status === 403) msg += ' — Deriv refused the request: verify read-only account scopes and application restrictions; do not add trading permissions to bypass a failure.';
         auditLog('accounts', { status: r.status, deriv_code: null, pat: mask(pat), app_id: mask(appId) });
         throw Object.assign(new Error(msg), { code: r.status === 401 ? 'bad_pat' : 'rest_error', status: r.status });
       }

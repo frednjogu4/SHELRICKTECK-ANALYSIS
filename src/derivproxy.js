@@ -1,3 +1,4 @@
+import {BROKER_SCOPE,assertDerivConnectivity} from '../server/lib/brokerscope.js';
 import { assertExecutionAvailable } from './releasepolicy.js';
 import { localFetch } from './localfetch.js';
 /* ================================================================
@@ -8,6 +9,7 @@ import { localFetch } from './localfetch.js';
  * ================================================================ */
 
 export async function derivHealth() {
+  if(!BROKER_SCOPE.derivConnectivity)return {state:'disabled',authorized:false,derivStatus:'DISABLED'};
   try {
     const r = await localFetch('/api/deriv/health');
     return await r.json();
@@ -17,6 +19,7 @@ export async function derivHealth() {
 }
 
 export async function derivCandles(symbol, granularity = 300, count = 300) {
+  assertDerivConnectivity();
   const r = await localFetch(`/api/deriv/candles?symbol=${encodeURIComponent(symbol)}&granularity=${granularity}&count=${count}`);
   const j = await r.json();
   if (!r.ok) throw new Error(j.message || j.error || 'candles failed');
@@ -25,6 +28,7 @@ export async function derivCandles(symbol, granularity = 300, count = 300) {
 
 /** Step 1 of the confirm flow: get a QUOTE (nothing is bought). */
 export async function derivProposal({ symbol, side, amount, duration = 5, duration_unit = 'm' }) {
+  assertDerivConnectivity();
   const r = await localFetch('/api/deriv/proposal', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ symbol, side, amount, duration, duration_unit })
@@ -36,6 +40,7 @@ export async function derivProposal({ symbol, side, amount, duration = 5, durati
 
 /** Step 2: user pressed "Confirm trade" — now the buy happens. */
 export async function derivConfirm(ticket) {
+  assertDerivConnectivity();
   assertExecutionAvailable();
   const r = await localFetch('/api/deriv/confirm', {
     method: 'POST', headers: { 'content-type': 'application/json' },
@@ -47,6 +52,7 @@ export async function derivConfirm(ticket) {
 }
 
 export async function derivClose(contractId) {
+  assertDerivConnectivity();
   assertExecutionAvailable();
   const r = await localFetch('/api/deriv/close', {
     method: 'POST', headers: { 'content-type': 'application/json' },
@@ -63,6 +69,7 @@ const _subs = new Set();
 const _subscribed = new Set(); // symbols with an active ticks subscription
 
 export function tickFeed(symbol, onTick) {
+  if(!BROKER_SCOPE.derivConnectivity)return ()=>{};
   const listener = (t) => {
     if (t && t.error && !t.symbol) return;              // subscription errors
     if (t && t.symbol && t.symbol !== symbol) return;   // other feeds

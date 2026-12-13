@@ -9,7 +9,8 @@
 
 import { TV_MAP, INSTRUMENT_MAP } from '../server/lib/symbols.js';
 
-let chartState = { container: null, symbol: null, widget: null };
+let chartState = { container: null, symbol: null, interval: '30', widget: null };
+const surfaceDisposers = new WeakMap();
 
 /** Chart times must match the user's wall clock: use the device IANA timezone
     (falls back to UTC only if the browser cannot report one). */
@@ -18,7 +19,7 @@ function userTz() {
   catch (e) { return 'Etc/UTC'; }
 }
 
-function clearNode(el) { while (el.firstChild) el.removeChild(el.firstChild); }
+function clearNode(el) { surfaceDisposers.get(el)?.(); surfaceDisposers.delete(el); while (el.firstChild) el.removeChild(el.firstChild); }
 
 function notice(container, text) {
   clearNode(container);
@@ -57,7 +58,7 @@ export const TV_COMMAND_INSTRUMENTS = [
 ];
 
 export function tvSymbol(sym) {
-  return TV_MAP[sym] || TV_EXTRA_SYMBOLS[sym] || null;
+  return typeof sym === 'string' ? (Object.hasOwn(TV_MAP, sym) ? TV_MAP[sym] : Object.hasOwn(TV_EXTRA_SYMBOLS, sym) ? TV_EXTRA_SYMBOLS[sym] : null) : null;
 }
 
 function buildTvFrame(sym, interval = '30', compact = false) {
@@ -88,101 +89,86 @@ function buildTvFrame(sym, interval = '30', compact = false) {
   return f;
 }
 
-/** Mount / re-mount the Advanced Chart for `sym`. */
+/** Cross-origin transport observations are never authenticated market data.
+ * A load event can be an error document: keep UNKNOWN and source warning. */
+function observeFrame(container, frame, sym) {
+  const doc = container.ownerDocument, win = doc.defaultView;
+  const message = doc.createElement('div');
+  message.className = 'tv-notice'; message.setAttribute('role', 'status');
+  container.append(message, frame);
+  let disposed = false, timer;
+  const current = () => !disposed && win?.document === doc && container.isConnected && frame.parentNode === container && message.parentNode === container;
+  const offline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+  function paint(state) {
+    frame.dataset.dataState = state;
+    const visible = state === 'UNKNOWN';
+    frame.style.opacity = visible ? '1' : '0';
+    message.style.cssText = visible
+      ? 'position:absolute;bottom:0;left:0;right:0;padding:8px;background:#090d16e8;color:#b9c5d5;z-index:2;pointer-events:none;font-size:11px'
+      : 'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:#b9c5d5;background:#090d16;z-index:2;pointer-events:none';
+    message.textContent = state === 'UNKNOWN'
+      ? 'External TradingView display only: cross-origin chart data, freshness and agreement with the signal source are UNVERIFIED. Not a broker quote.'
+      : offline() ? 'Device is offline. TradingView chart unavailable; no market-data or broker connection inferred.'
+      : state === 'CONNECTING' ? `Loading external TradingView display for ${sym}. Market data remains unverified.`
+      : `TradingView chart did not load (${state === 'ERROR' ? 'frame error' : 'no verified response'}); no substitute prices will be shown. Check the network or retry. Other feeds and broker status must be checked independently.`;
+  }
+  function loaded() { if (current()) { clearTimeout(timer); paint(offline() ? 'UNAVAILABLE' : 'UNKNOWN'); } }
+  function failed() { if (current()) { clearTimeout(timer); paint(offline() ? 'UNAVAILABLE' : 'ERROR'); } }
+  function wentOffline() { if (current()) { clearTimeout(timer); paint('UNAVAILABLE'); } }
+  function wentOnline() {
+    if (!current() || offline()) return;
+    clearTimeout(timer); paint('CONNECTING');
+    // Reload the same official display. A load event still cannot verify its data.
+    frame.src = frame.src;
+    timer = setTimeout(() => { if (current() && frame.dataset.dataState === 'CONNECTING') paint('UNAVAILABLE'); }, 7000);
+  }
+  function dispose() { disposed = true; clearTimeout(timer); win?.removeEventListener('online', wentOnline); frame.removeEventListener('load', loaded); frame.removeEventListener('error', failed); win?.removeEventListener('offline', wentOffline); win?.removeEventListener('pagehide', dispose); }
+  frame.addEventListener('load', loaded); frame.addEventListener('error', failed);
+  win?.addEventListener('online', wentOnline);
+  win?.addEventListener('offline', wentOffline); win?.addEventListener('pagehide', dispose, {once:true});
+  paint(offline() ? 'UNAVAILABLE' : 'CONNECTING');
+  timer = setTimeout(() => { if (current() && frame.dataset.dataState === 'CONNECTING') paint('UNAVAILABLE'); }, 7000);
+  return dispose;
+}
+
+/** Mount / re-mount the external display. Same-source intelligence is separate. */
 export async function mountChart(container, sym, opts = {}) {
   if (!container) return;
   const interval = opts.interval || '30';
   const f = buildTvFrame(sym, interval, false);
-  chartState = { container, symbol: sym, widget: null };
   clearNode(container);
-  if (!f) {
-    notice(container, 'No TradingView chart for ' + sym + ' — prices, analysis and orders still use the live Deriv feed.');
-    return;
-  }
-  container.appendChild(f);
-  let loaded = false;
-  f.addEventListener('load', () => { loaded = true; const n = container.querySelector('.tv-notice'); if (n) n.remove(); });
-  setTimeout(() => {
-    if (!loaded && chartState.container === container && !container.querySelector('.tv-notice')) {
-      const n = document.createElement('div');
-      n.className = 'tv-notice';
-      n.textContent = 'TradingView chart did not load (network or a browser extension may be blocking it). Prices, signals and orders keep running on the live feed.';
-      container.prepend(n);
-    }
-  }, 7000);
+  chartState = { container, symbol: sym, interval, widget: null };
+  container.style.position = 'relative';
+  if (!f) { notice(container, 'TradingView chart unavailable for ' + sym + '. No market data or broker connection inferred.'); return; }
+  surfaceDisposers.set(container, observeFrame(container, f, sym));
 }
 
-/** Mount Single / Dual / Quad interactive TradingView Command Centre layout. */
+/** Single / Dual / Quad display; titles are text, never user-supplied HTML. */
 export function mountCommandTvLayout(container, { symbol = 'XAU/USD', interval = '15', layout = 'single', secondarySymbol = 'EUR/USD' } = {}) {
   if (!container) return;
   clearNode(container);
+  layout = ['single','dual','quad'].includes(layout) ? layout : 'single';
   const panes = layout === 'quad'
-    ? [
-        { sym: symbol, tf: '5', label: `${symbol} · M5` },
-        { sym: symbol, tf: '15', label: `${symbol} · M15` },
-        { sym: symbol, tf: '60', label: `${symbol} · H1` },
-        { sym: symbol, tf: '240', label: `${symbol} · H4` },
-      ]
-    : layout === 'dual'
-    ? [
-        { sym: symbol, tf: interval, label: `${symbol} · ${interval === 'D' ? '1D' : interval + 'm'}` },
-        { sym: symbol === secondarySymbol ? 'EUR/USD' : secondarySymbol, tf: '60', label: `${symbol === secondarySymbol ? 'EUR/USD' : secondarySymbol} · H1` },
-      ]
-    : [{ sym: symbol, tf: interval, label: `${symbol} · Full Terminal` }];
-
-  const grid = document.createElement('div');
-  grid.className = `tv-cc-grid tv-cc-${layout}`;
+    ? ['5','15','60','240'].map(tf => ({sym:symbol,tf}))
+    : layout === 'dual' ? [{sym:symbol,tf:interval},{sym:symbol === secondarySymbol ? 'EUR/USD' : secondarySymbol,tf:'60'}]
+    : [{sym:symbol,tf:interval}];
+  const grid = document.createElement('div'); grid.className = `tv-cc-grid tv-cc-${layout}`;
+  const disposers = [];
   for (const p of panes) {
-    const cell = document.createElement('div');
-    cell.className = 'tv-cc-cell';
+    const cell = document.createElement('div'); cell.className = 'tv-cc-cell';
     if (panes.length > 1) {
-      const hd = document.createElement('div');
-      hd.className = 'tv-cc-cell-head';
-      hd.innerHTML = `<b>${p.label}</b><span class="faint tiny">TradingView widget · display only</span>`;
-      cell.appendChild(hd);
+      const hd = document.createElement('div'), title = document.createElement('b'), scope = document.createElement('span');
+      hd.className = 'tv-cc-cell-head'; title.textContent = `${p.sym} · ${p.tf}`;
+      scope.className = 'faint tiny'; scope.textContent = 'TradingView · external display only'; hd.append(title,scope); cell.append(hd);
     }
-    const body = document.createElement('div');
-    body.className = 'tv-cc-cell-body';
-    body.style.position = 'relative';
-    body.style.background = '#090d16';
-    const placeholder = document.createElement('div');
-    placeholder.className = 'tv-notice';
-    placeholder.style.cssText = 'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:var(--muted);background:#090d16;z-index:2;pointer-events:none;';
-    placeholder.textContent = `Loading interactive TradingView chart for ${p.sym} (${tvSymbol(p.sym)})…`;
+    const body = document.createElement('div'); body.className = 'tv-cc-cell-body'; body.style.position = 'relative'; body.style.background = '#090d16';
     const frame = buildTvFrame(p.sym, p.tf, panes.length > 2);
-    if (frame) {
-      frame.style.background = '#090d16';
-      frame.style.colorScheme = 'dark';
-      frame.style.opacity = '0';
-      frame.style.transition = 'opacity .25s ease';
-      let settled = false;
-      frame.addEventListener('load', () => {
-        // In an offline sandbox Chromium fires load on chrome-error://chromewebdata/ too;
-        // only reveal iframe when navigator.onLine && external embed could succeed, otherwise show clean dark notice on error.
-        settled = true;
-        frame.style.opacity = '1';
-        placeholder.remove();
-      });
-      frame.addEventListener('error', () => {
-        settled = true;
-        frame.remove();
-        placeholder.style.pointerEvents = 'auto';
-        placeholder.textContent = `TradingView interactive chart (${p.sym}) is unreachable in this network environment. Verified broker quotes and Signal Analyzer remain active.`;
-      });
-      setTimeout(() => {
-        if (!settled && placeholder.isConnected) {
-          placeholder.textContent = `TradingView chart (${p.sym}) waiting for s.tradingview.com — verified Signal chart · M5 remains available in Manual Trading.`;
-        }
-      }, 6000);
-      body.appendChild(placeholder);
-      body.appendChild(frame);
-    } else {
-      notice(body, `TradingView chart unavailable for ${p.sym}`);
-    }
-    cell.appendChild(body);
-    grid.appendChild(cell);
+    if (frame) disposers.push(observeFrame(body, frame, p.sym));
+    else notice(body, `TradingView chart unavailable for ${p.sym}`);
+    cell.append(body); grid.append(cell);
   }
-  container.appendChild(grid);
+  container.append(grid);
+  surfaceDisposers.set(container, () => disposers.forEach(dispose => dispose()));
 }
 
 /** Watchlist board: one TradingView mini-chart iframe per entry, built on the SAME
@@ -199,6 +185,7 @@ export function mountWatchlist(container, entries) {
   const grid = document.createElement('div');
   grid.className = 'watch-grid';
   container.appendChild(grid);
+  const disposers = [];
   entries.forEach((e) => {
     const tile = document.createElement('div');
     tile.className = 'watch-tile';
@@ -207,18 +194,15 @@ export function mountWatchlist(container, entries) {
     head.title = 'Open full TradingView chart in a new tab';
     const id = document.createElement('b'); id.textContent = e.id;
     const nm = document.createElement('span'); nm.className = 'watch-tile-name';
-    nm.textContent = e.live ? '● Deriv live' : (e.n + ' · TV, may be delayed');
+    nm.textContent = (e.n || e.id) + ' · external TV display · source unverified';
     head.appendChild(id); head.appendChild(nm);
     head.onclick = () => window.open('https://www.tradingview.com/chart/?symbol=' + encodeURIComponent(e.tv), '_blank', 'noopener');
     const body = document.createElement('div');
     body.className = 'watch-tile-body';
-    const loading = document.createElement('div');
-    loading.className = 'watch-tile-loading';
-    loading.textContent = 'loading TradingView…';
-    body.appendChild(loading);
+    body.style.position = 'relative';
     const f = document.createElement('iframe');
     f.className = 'tv-embed-frame';
-    f.setAttribute('title', 'TradingView mini chart — ' + e.id + (e.live ? ' (live)' : ' (may be delayed)'));
+    f.setAttribute('title', 'TradingView mini chart — ' + e.id + ' (external display; unverified)');
     f.setAttribute('allowtransparency', 'true');
     f.style.width = '100%'; f.style.height = '100%'; f.style.border = '0';
     const q = new URLSearchParams({
@@ -228,15 +212,11 @@ export function mountWatchlist(container, entries) {
       hideideas: '1', saveimage: '0', calendar: '0'
     });
     f.src = 'https://s.tradingview.com/widgetembed/?' + q.toString();
-    f.onload = () => { f.dataset.loaded = '1'; if (loading.parentNode) loading.parentNode.removeChild(loading); };
-    f.onerror = () => { loading.textContent = 'unavailable — TradingView did not load'; };
-    setTimeout(() => {
-      if (!f.dataset.loaded && loading.parentNode) loading.textContent = 'TradingView unavailable for ' + e.id + ' — no substitute prices will be shown.';
-    }, 10000);
-    body.appendChild(f);
+    disposers.push(observeFrame(body, f, e.id));
     tile.appendChild(head); tile.appendChild(body);
     grid.appendChild(tile);
   });
+  surfaceDisposers.set(container, () => disposers.forEach(dispose => dispose()));
 }
 
 /** Wait for an embed script to render; honest notice if blocked/offline. */
@@ -256,12 +236,12 @@ function waitEmbed(container, script, fallbackText) {
 /** Re-mount chart when the symbol changes (cheap, correct). */
 export function switchChartSymbol(sym) {
   if (chartState.container && chartState.symbol !== sym) {
-    mountChart(chartState.container, sym);
+    mountChart(chartState.container, sym, {interval:chartState.interval});
   }
 }
 
 export function refreshChartTheme() {
-  if (chartState.container && chartState.symbol) mountChart(chartState.container, chartState.symbol);
+  if (chartState.container && chartState.symbol) mountChart(chartState.container, chartState.symbol, {interval:chartState.interval});
 }
 
 /** News timeline widget. */

@@ -74,7 +74,8 @@ class ManualPreparationTests(unittest.TestCase):
         with patch.dict(self.b.RELEASE_POLICY, {'executionAvailable': True}):
             result = self.b.HANDLERS['order'](self.request(direct=True, confirmed=True,
                 intent_id='directManualTest123456'))
-        self.assertEqual(result.get('code'), 'MANUAL_PREVIEW_REQUIRED', result)
+        # The code-owned account-mode lock may refuse before the preview check.
+        self.assertIn(result.get('code'), {'FINANCIAL_TRANSACTIONS_DISABLED','MANUAL_PREVIEW_REQUIRED'}, result)
         self.m.order_send.assert_not_called()
 
     def test_external_registry_rejects_loss_override_even_if_a_future_release_is_authorized(self):
@@ -82,7 +83,8 @@ class ManualPreparationTests(unittest.TestCase):
         with patch.dict(self.b.RELEASE_POLICY, {'executionAvailable': True}):
             result = self.b.HANDLERS['order'](self.request(preview_id=preview_id,
                 confirmed=True, intent_id='manualOverrideTest12345', demo_daily_loss_override=True))
-        self.assertEqual(result.get('code'), 'MANUAL_PREVIEW_REQUIRED', result)
+        # The code-owned account-mode lock may refuse before the preview check.
+        self.assertIn(result.get('code'), {'FINANCIAL_TRANSACTIONS_DISABLED','MANUAL_PREVIEW_REQUIRED'}, result)
         self.m.order_send.assert_not_called()
 
     def test_unchanged_confirmed_preview_reaches_only_the_fake_broker_once_in_both_modes(self):
@@ -118,7 +120,7 @@ class ManualPreparationTests(unittest.TestCase):
         self.assertTrue(self.b.REAL_EXECUTION_DISABLED)
         result = self.b.HANDLERS['order'](self.request(confirmed=True,
             intent_id='disabledRelease1234567', preview_id='synthetic-not-issued'))
-        self.assertEqual(result['code'], 'RELEASE_EXECUTION_UNAVAILABLE')
+        self.assertIn(result['code'], {'FINANCIAL_TRANSACTIONS_DISABLED','RELEASE_EXECUTION_UNAVAILABLE'})
         self.m.order_send.assert_not_called()
 
 

@@ -265,3 +265,10 @@ export const saveSignal = (d) => {
     active: false
   });
 };
+
+/** Same-origin cloud monitor only. Uses the existing short-lived auth refresh path. */
+export async function validSessionForMonitoring() {
+  const auth=await validSession();
+  if(!auth.ok)throw new Error('Cloud sign-in required for monitoring.');
+  return auth.session.access_token;
+}

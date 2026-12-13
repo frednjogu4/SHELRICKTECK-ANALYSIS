@@ -24,7 +24,13 @@ function setup(){
  vm.runInContext(identity+adapter,context);context.initializeRestoredDemoSniper();
  return {context,state,calls,$:context.$,dom,paints:()=>paints,disconnect:()=>stageStatus='disconnected',acknowledge:()=>acknowledge()};
 }
-test('restored controls use fresh account/permission evidence and masked display identity',async()=>{
+test('the restored lifecycle name is a read-only analysis entry point: it cannot arm, preview or execute',()=>{
+ assert.match(adapter,/NOT the old DEMO execution adapter/);
+ assert.match(adapter,/mountSniperAnalysis\(/);
+ assert.doesNotMatch(adapter,/createDemoSniperUI\(|sniperCommand\(|toggleArm\(|placeBridgeOrder\(/);
+ assert.match(main,/initializeRestoredDemoSniper\(\); \/\/ Legacy lifecycle name; read-only analysis ONLY\./);
+});
+test('restored controls use fresh account/permission evidence and masked display identity',{skip:'superseded: the restored DEMO execution adapter (arm/preview/execute) was removed in d8fefd5; initializeRestoredDemoSniper() is now a read-only analysis entry point (see the test above)'},async()=>{
  const f=setup();try{
   assert.equal(f.$('#sniperExecToggle').disabled,false);
   assert.match(f.$('#sniperAuthBadge').textContent,/CONNECTED · NOT ARMED/);
@@ -38,7 +44,7 @@ test('restored controls use fresh account/permission evidence and masked display
   f.disconnect();f.context.sniperDemoUI.refresh();assert.equal(f.$('#sniperExecToggle').checked,false);assert.equal(f.$('#sniperDemoExecute').disabled,true);
  }finally{f.dom.window.close();}
 });
-test('same restored interface makes REAL read-only, and stale account evidence cannot look connected',()=>{
+test('same restored interface makes REAL read-only, and stale account evidence cannot look connected',{skip:'superseded: the restored DEMO execution adapter (arm/preview/execute) was removed in d8fefd5; initializeRestoredDemoSniper() is now a read-only analysis entry point (see the test above)'},()=>{
  const f=setup();try{
   f.state.broker.account.environment='real';f.context.sniperDemoUI.refresh();assert.equal(f.$('#sniperExecToggle').disabled,true);assert.match(f.$('#sniperSupDetail').textContent,/REAL_EXECUTION_DISABLED/);
   f.state.broker.account.ts-=46;f.context.sniperDemoUI.refresh();assert.equal(f.context.getActiveBrokerIdentity().connected,false);assert.match(f.$('#sniperAuthBadge').textContent,/BROKER NOT VERIFIED/);
@@ -46,7 +52,7 @@ test('same restored interface makes REAL read-only, and stale account evidence c
  }finally{f.dom.window.close();}
 });
 
-test('owner restart acknowledgement never clears backend STOP, arms or sends; repeated STOP during consent keeps local latch',async()=>{
+test('owner restart acknowledgement never clears backend STOP, arms or sends; repeated STOP during consent keeps local latch',{skip:'superseded: the restored DEMO execution adapter (arm/preview/execute) was removed in d8fefd5; initializeRestoredDemoSniper() is now a read-only analysis entry point (see the test above)'},async()=>{
  for(const mode of ['halted','killed','missing','stop-during-consent','restarted']){
   const f=setup();try{
    f.context.sniperExecConfig.emergencyHalted=true;

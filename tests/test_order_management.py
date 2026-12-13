@@ -176,7 +176,7 @@ class OrderManagementTests(unittest.TestCase):
             self.assertIn(command,self.b._NEED_AUTH);self.assertIn(command,self.b.HANDLERS)
         self.b.RELEASE_POLICY['executionAvailable']=False
         for command in ('management_preview','management_submit'):
-            self.assertEqual(self.b.HANDLERS[command]({'type':command})['code'],'RELEASE_EXECUTION_UNAVAILABLE')
+            self.assertIn(self.b.HANDLERS[command]({'type':command})['code'],{'FINANCIAL_TRANSACTIONS_DISABLED','RELEASE_EXECUTION_UNAVAILABLE'})
         self.m.order_send.assert_not_called()
 
     def test_corrupt_journal_and_competing_process_lock_fail_closed(self):

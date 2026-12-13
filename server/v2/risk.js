@@ -1,7 +1,7 @@
 import {config} from './config.js';
 import {quoteValid} from './data.js';
 export function checkRisk({signal,quote,equity,dayStartEquity,dailyLoss,positions,consecutiveLosses,stopped,now=Date.now()}){
- const deny=reason=>({ok:false,reason});
+ const deny=reason=>({ok:false,executionAuthorized:false,reason});
  if(typeof stopped!=='boolean')return deny('UNKNOWN_STOP_STATE');
  if(stopped)return deny('STOPPED');
  if(!signal||!['BUY','SELL'].includes(signal.direction)||signal.synthetic!==true||signal.candleState!=='CLOSED')return deny('SIMULATION_ONLY_CLOSED_SIGNAL');
@@ -23,9 +23,10 @@ export function checkRisk({signal,quote,equity,dayStartEquity,dailyLoss,position
  // and USD 0.02 per unit round trip; never treated as broker lot sizing.
  const perUnitLoss=Math.abs(entry-sl)+2*atr*config.risk.maximumSlippageAtr+config.simulation.roundTripCostPerUnitUsd;
  const reward=sign*(tp1-entry)-2*atr*config.risk.maximumSlippageAtr-config.simulation.roundTripCostPerUnitUsd;
+ if(!Number.isFinite(perUnitLoss)||!Number.isFinite(reward)||!Number.isFinite(reward/perUnitLoss))return deny('FINANCIAL_OVERFLOW');
  if(reward/perUnitLoss<config.signal.tp1R)return deny('NET_RR');
  const budget=Math.min(equity*config.risk.riskPerTradePercent/100,dayStartEquity*config.risk.dailyLossPercent/100-dailyLoss);
  const units=Math.floor(budget/perUnitLoss*1000)/1000;
- if(!(units>0))return deny('SIZE');
- return {ok:true,units,plannedLoss:units*perUnitLoss,netRR:reward/perUnitLoss,mode:'SYNTHETIC_UNITS_NOT_BROKER_LOTS'};
+ if(!(units>0)||!Number.isFinite(units)||!Number.isFinite(units*perUnitLoss)||units*perUnitLoss>budget)return deny('SIZE');
+ return {ok:true,executionAuthorized:false,units,plannedLoss:units*perUnitLoss,netRR:reward/perUnitLoss,mode:'SYNTHETIC_UNITS_NOT_BROKER_LOTS'};
 }

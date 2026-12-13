@@ -400,6 +400,10 @@ table.tbl{width:100%; border-collapse:collapse; font-size:13.5px}
   .ms-controls label.field{min-width:0; flex:1 1 100%}
   .ms-summary{font-size:15.5px}
 }
+/* Reuse existing settings tabs without hiding accessibility state or overflowing the page. */
+.settings-panel-mode>.split{display:block}.settings-panel-mode>.split>.grid{display:block!important}.settings-panel-mode>.split>.grid>.card:not([hidden]){margin-bottom:16px}
+#view-settings .card,#view-settings .set-row{min-width:0;overflow-wrap:anywhere}#view-settings input,#view-settings select{max-width:100%}
+#localSyntheticPaperReplay{margin-top:16px;padding:16px}#localSyntheticPaperReplay .cc-paper-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:12px}#localSyntheticPaperReplay label{display:block}#localSyntheticPaperReplay select,#localSyntheticPaperReplay input{max-width:100%}#localSyntheticPaperReplay .cc-signal-table{overflow-x:auto}#localSyntheticPaperReplay td,#localSyntheticPaperReplay th{padding:8px;text-align:left}
 </style>
 <style>
 /* ============ View-specific ============ */
@@ -895,7 +899,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
       <div class="logo"><img id="authLogo" alt="Shelricktech Investment logo" style="width:76px;height:76px;border-radius:18px;object-fit:cover;box-shadow:0 8px 28px rgba(0,0,0,.4)"> <span id="authWelcome" class="auth-welcome">Good evening, trader</span></div>
       <h1>Shelricktech Investment <em>Trading Analysis</em> Tool</h1>
       <div class="hint tiny faint" style="margin-top:6px">&#8482; Designed by Fredrick K under Shelricktech Investment.</div>
-      <div class="auth-oneline">Live Deriv prices &middot; TradingView charts &amp; news &middot; AI guidance &mdash; real market data only, nothing simulated.</div>
+      <div class="auth-oneline">Exness REAL / DEMO account verification &middot; financial transactions and Deriv connectivity DISABLED.</div>
     </div>
     <div>
       <div id="authMotivation" class="hint" style="margin-top:10px"></div>
@@ -905,18 +909,18 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
         <div class="tiny faint" style="margin-top:6px">Live scan of six major forex pairs, read again every 10 minutes &middot; an index read from daily closes has its own line and is not ranked against them &middot; indices are analysis-only (CFD via Exness).</div>
       </div>
     </div>
-    <div class="auth-foot" id="authFoot">Real market data &middot; trading activates only when you connect your own account.</div>
+    <div class="auth-foot" id="authFoot">Exness verification only &middot; connecting an account never enables trading.</div>
   </div>
   <div class="auth-form-side">
     <div class="auth-card">
       <h2>Connect</h2>
       <div class="side-seg" style="margin:10px 0 14px">
-        <button class="side-btn sel-buy" type="button" id="authTabDeriv">Deriv</button>
-        <button class="side-btn" type="button" id="authTabMt5">MT5 / Exness</button>
+        <button class="side-btn" type="button" id="authTabDeriv" disabled aria-disabled="true">Deriv DISABLED</button>
+        <button class="side-btn sel-buy" type="button" id="authTabMt5">EXNESS · REAL / DEMO</button>
       </div>
       <div class="auth-err" id="authErr"></div>
 
-      <div id="authPaneDeriv">
+      <div id="authPaneDeriv" hidden inert>
       <form id="derivForm" autocomplete="off">
         <div class="side-seg" style="margin-bottom:10px">
           <button class="side-btn sel-buy" type="button" id="derivKindClassic">Classic token</button>
@@ -925,29 +929,31 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
         <label class="field"><span>Deriv App ID <span class="faint">(copy EXACTLY from your Deriv application — may contain letters)</span></span>
           <input class="input" id="derivAppId" type="text" placeholder="paste exactly, e.g. 1089 or a1B2c3D4…">
         </label>
-        <label class="field"><span id="derivPatLabel">Deriv API token (classic — Trade scope)</span>
+        <label class="field"><span id="derivPatLabel">Deriv API token (classic — Read-only scope)</span>
           <input class="input" id="derivPat" type="password" placeholder="your Deriv API token">
         </label>
         <div class="hint" id="rememberNote">Deriv credentials are kept in this browser tab’s session storage so refresh can reconnect. They are cleared when you disconnect or sign out; use only on a device you control.</div>
-        <button class="btn primary lg" type="submit" id="derivLoginBtn">Connect Deriv &amp; trade</button>
-        <p class="auth-note" id="derivKindNote">Classic token: <b>home.deriv.com</b> &rarr; API Tokens &rarr; <b>Trade</b> scope. Runs from your browser.</p>
+        <button class="btn primary lg" type="submit" id="derivLoginBtn">Connect Deriv (read-only)</button>
+        <p class="auth-note" id="derivKindNote">Classic token: <b>home.deriv.com</b> &rarr; API Tokens &rarr; <b>Read only</b> scope. DEMO and REAL remain read-only.</p>
       </form>
       <div id="patAccounts" data-pat-accounts style="margin-top:12px"></div>
       </div>
 
-      <div id="authPaneMt5" class="hidden">
-      <form id="exnessForm" autocomplete="off">
+      <div id="authPaneMt5">
+      <form id="exnessForm" autocomplete="on">
         <div class="hint">Broker: Exness · authenticated local Windows MT5 bridge only</div>
         <label class="field"><span>Account mode</span><select class="input" id="exnessAccountMode" data-mt5-account-mode required><option value="">Select REAL or DEMO</option><option value="real">REAL</option><option value="demo">DEMO</option></select></label>
         <label class="field"><span>Exness MT5 account login</span>
-          <input class="input" id="exnessLogin" type="text" inputmode="numeric" pattern="[0-9]{1,20}" required placeholder="account number">
+          <input class="input" id="exnessLogin" name="exness-login" autocomplete="section-exness username" type="text" inputmode="numeric" pattern="[0-9]{1,20}" required placeholder="account number">
         </label>
         <label class="field"><span>MT5 account password</span>
-          <input class="input" id="exnessPass" type="password" autocomplete="off" required placeholder="trading password for manual REAL/DEMO orders; investor is view-only"><button class="btn ghost sm" type="button" data-mt5-password-toggle="exnessPass">Show password</button>
+          <input class="input" id="exnessPass" name="exness-password" type="password" autocomplete="section-exness current-password" required placeholder="MT5 password for account diagnostics; investor is view-only; DEMO and REAL remain read-only"><button class="btn ghost sm" type="button" data-mt5-password-toggle="exnessPass">Show password</button>
         </label>
         <label class="field"><span>Exact Exness MT5 server (required)</span>
           <input class="input" id="exnessServer" type="text" required placeholder="exact server name from Exness Personal Area">
         </label>
+        <label class="row tiny" style="gap:8px"><input type="checkbox" id="exnessSessionConsent" data-mt5-session-consent required> I consent to this Exness read-only verification session only (15 minutes). No trading is authorized.</label>
+        <p class="hint">Broker: EXNESS · Deriv status: DISABLED · financial transactions: DISABLED</p>
         <button class="btn lg" type="submit" id="exnessLoginBtn" style="width:100%">Connect Exness locally</button>
         <p class="auth-note">MT5 passwords are not saved in browser storage. After refresh or disconnect, explicitly authenticate again. The local bridge and MT5 terminal must remain running.</p>
         <button class="btn ghost sm" type="button" id="mt5AuthDisconnect">Disconnect MT5</button>
@@ -1116,6 +1122,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
     <!-- Permanently visible live Account Status Bar (Section 3) -->
     <div class="acct-topbar" id="accountTopBar" role="region" aria-label="Live Broker Account Status">
       <div class="acct-metrics">
+        <span id="sharedSystemStatus" class="tiny muted" role="status" aria-live="polite">Execution UNAVAILABLE · Broker UNKNOWN · Permissions UNKNOWN · STOP UNKNOWN</span>
         <span class="pill" id="topBarBrokerPill"><span class="dot off" id="topBarBrokerDot"></span><span id="topBarBrokerText">Broker: Disconnected</span></span>
         <span class="badge gray" id="topBarModeBadge">NO ACCOUNT</span>
         <span class="acct-metric"><span class="k">Bal</span><span class="v" id="topBarBalance">—</span></span>
@@ -1129,10 +1136,27 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
       <div class="acct-actions">
         <span class="tiny faint mono" id="topBarSyncTs">Sync: awaiting broker</span>
         <span class="badge gray" id="topBarSniperBadge">SNIPER OFF</span>
-        <button class="btn ghost sm" type="button" id="topBarSwitchBrokerBtn" data-goto="automation" title="Switch or connect Deriv / Exness account">Accounts</button>
+        <button class="btn ghost sm" type="button" id="topBarSwitchBrokerBtn" data-goto="automation" title="Connect or verify Exness REAL / DEMO (read-only)">Accounts</button>
         <button class="btn-stop-all" type="button" id="topBarEmergencyStop" title="Emergency halt all automated Sniper entries and auto-closures immediately">STOP ALL</button>
       </div>
     </div>
+
+    <section class="card" id="exnessAccountStatus" aria-label="Verified Exness account mode and session" data-mode="UNVERIFIED" style="margin:12px 20px;border:2px solid var(--brand)">
+      <h2>EXNESS · verified account mode &amp; session</h2>
+      <p class="tiny">Mode is determined by the authenticated backend, never the selected frontend label. Disconnection, expiry or account changes require fresh authentication and explicit consent. No connection is claimed until verification succeeds.</p>
+      <dl style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
+        <div><dt class="tiny muted">Broker</dt><dd data-account="broker" style="margin:0;font-weight:700;overflow-wrap:anywhere">EXNESS</dd></div>
+        <div><dt class="tiny muted">Account mode</dt><dd data-account="mode" style="margin:0;font-weight:700;overflow-wrap:anywhere;font-size:24px">UNVERIFIED</dd></div>
+        <div><dt class="tiny muted">Masked identity</dt><dd data-account="identity" style="margin:0;font-weight:700;overflow-wrap:anywhere">WITHHELD</dd></div>
+        <div><dt class="tiny muted">Broker server</dt><dd data-account="server" style="margin:0;font-weight:700;overflow-wrap:anywhere">UNVERIFIED</dd></div>
+        <div><dt class="tiny muted">Account currency</dt><dd data-account="currency" style="margin:0;font-weight:700;overflow-wrap:anywhere">UNVERIFIED</dd></div>
+        <div><dt class="tiny muted">Connection</dt><dd data-account="connection" style="margin:0;font-weight:700;overflow-wrap:anywhere">NOT VERIFIED / RESTRICTED</dd></div>
+        <div><dt class="tiny muted">Session consent</dt><dd data-account="consent" style="margin:0;font-weight:700;overflow-wrap:anywhere">NOT VALID — AUTHENTICATE WITH FRESH CONSENT</dd></div>
+        <div><dt class="tiny muted">Last successful verification</dt><dd data-account="verifiedAt" style="margin:0;font-weight:700;overflow-wrap:anywhere">No current successful verification</dd></div>
+        <div><dt class="tiny muted">Deriv status</dt><dd data-account="deriv" style="margin:0;font-weight:700;overflow-wrap:anywhere">SEPARATE CONNECTION</dd></div>
+        <div><dt class="tiny muted">Financial transactions</dt><dd data-account="transactions" style="margin:0;font-weight:700;overflow-wrap:anywhere">DISABLED</dd></div>
+      </dl>
+    </section>
 
     <!-- Signal Notification Centre Slide-Over Drawer (Section 9) -->
     <aside class="notif-drawer" id="notifDrawer" aria-label="Signal Notification Centre">
@@ -1143,14 +1167,18 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
         </div>
         <div class="row" style="gap:6px">
           <button class="btn ghost sm" type="button" id="notifMarkAllBtn">Mark read</button>
-          <button class="btn ghost sm" type="button" id="notifClearBtn">Clear</button>
+          <button class="btn ghost sm" type="button" id="notifClearBtn">Archive read / resolved</button>
           <button class="icon-btn" type="button" id="notifCloseBtn" aria-label="Close Notification Centre">&times;</button>
         </div>
       </div>
       <div class="notif-drawer-filters">
+        <input class="input" id="notifSearch" type="search" aria-label="Search signal history" placeholder="Search instrument, direction, source or event" style="width:100%;min-width:0">
+        <label class="row tiny"><input type="checkbox" id="notifIncludeArchived" checked> Include archived history</label>
         <select class="input" id="notifFilterStatus" style="width:auto;padding:5px 26px 5px 9px;font-size:12px" aria-label="Filter notification status">
           <option value="ALL">All statuses</option>
           <option value="ACTIVE">Active setups</option>
+          <option value="WAIT">Wait / unavailable</option>
+          <option value="COMPLETED">Completed</option>
           <option value="EXECUTED">Executed</option>
           <option value="CLOSED">Closed</option>
           <option value="INVALIDATED">Invalidated</option>
@@ -1534,17 +1562,17 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
               </label>
               <div class="hint" id="levelsNote">Pick a market — suggested SL/TP from its live analysis appear here automatically.</div>
               <div class="hint" id="resaleNote" style="margin-top:6px">Early exit (resale): pick a market to see its family guidance.</div>
-              <div class="hint" style="margin-top:6px">Deriv binaries: your stake is committed to expiry and the <b>maximum loss is exactly your stake</b>. Your SL/TP levels are watched live — acted on the moment Deriv allows early exit; if the contract is locked you get one clear alert while it rides to settlement (it can still recover).</div>
+              <div class="hint" style="margin-top:6px">Deriv early exit is <b>UNVERIFIED / BLOCKED</b> unless the broker confirms that the exact DEMO contract can be sold. Analytical SL/TP references are not broker protection, and this release does not run profit-target closes. No fill, loss-cap or early-exit guarantee.</div>
               <div class="card hidden" id="sizePlan" hidden style="display:none;background:var(--surface-2);margin:10px 0">
                 <div class="card-head" style="margin-bottom:6px"><h3 style="font-size:14px">Position sizer (adaptive, formula shown)</h3></div>
                 <div id="sizePlanBody" class="tiny">Pick a market and set a stop-loss — the size plan appears here. Nothing is assumed: missing inputs are listed, never invented.</div>
               </div>
-              <div class="row between" id="ticketOneClickRow" style="margin:8px 0;padding:6px 10px;border-radius:8px;background:var(--surface-2);border:1px solid var(--border)">
-                <span class="tiny"><b>⚡ 1-click live execution</b> <span class="faint" id="ticketOneClickSub">(instant order on click)</span></span>
-                <label class="switch" title="Execute manual Exness &amp; Deriv orders immediately without a separate preview modal"><input type="checkbox" id="ticketOneClickChk"><i></i></label>
+              <div class="row between" hidden inert data-readonly-execution id="ticketOneClickRow" style="margin:8px 0;padding:6px 10px;border-radius:8px;background:var(--surface-2);border:1px solid var(--border)">
+                <span class="tiny"><b>1-click unavailable</b> <span class="faint" id="ticketOneClickSub">(DEMO release blocked)</span></span>
+                <label class="switch" title="Inactive legacy preference; cannot authorize execution"><input type="checkbox" id="ticketOneClickChk"><i></i></label>
               </div>
               <button class="btn buy lg" id="placeOrderBtn" style="width:100%">Place BUY order</button>
-              <p class="hint">Manual live (<b>REAL and DEMO</b>) market &amp; pending order execution and position closing are enabled on the local app (<span class="mono">http://127.0.0.1:8788/app</span>) for <b>Exness MT5</b> and <b>Deriv</b>. Every order runs through the AI Trade Supervisor for fresh quote &amp; direction validation before dispatch. Stop risk is estimated, not guaranteed. Risk: <b id="riskTxt">—</b> if stop-loss is hit.</p>
+              <p class="hint"><b id="ticketExecutionStatus">DEMO BLOCKED — execution release and broker adapters unverified.</b> REAL accounts and Cloudflare are read-only. Account connection, saved preferences and AI analysis do not authorize orders or closes. Broker-calculated risk: <b id="riskTxt">UNVERIFIED</b>; no loss or fill guarantee.</p>
             </div>
             <div class="card">
               <div class="card-head"><h3>Instrument info</h3></div>
@@ -2121,8 +2149,8 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
       <section class="view" id="view-automation">
         <div class="view-head">
           <div>
-            <h1>Sniper Entry &amp; Broker Execution Hub</h1>
-            <p class="sub">Explicit per-account automated Sniper entry, dynamic net-profit target auto-closure ($2 / $3 / $4 / $5 / $10 / custom), and authenticated Deriv &amp; Exness MT5 connectivity.</p>
+            <h1>Exness account verification &amp; analysis</h1>
+            <p class="sub">Exness REAL and DEMO modes are verified by the local backend. All financial transactions, Sniper entries and automatic closures are DISABLED. Deriv connectivity is DISABLED.</p>
           </div>
           <div class="row wrap" style="gap:8px">
             <span class="badge gray" id="sniperAuthBadge">SNIPER EXECUTION OFF</span>
@@ -2130,8 +2158,26 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           </div>
         </div>
 
+        <section class="card" id="sniperReadOnlyAnalysis" aria-labelledby="sniperAnalysisHeading" aria-busy="false" style="margin-bottom:16px">
+          <div class="card-head"><div><h2 id="sniperAnalysisHeading">Market analysis</h2><p class="sub">Verified provider candles only. No broker account, execution authorization or STOP release required.</p></div><span class="badge gray" data-analysis="state">READY</span></div>
+          <label for="sniperAnalysisSymbol">Market</label>
+          <select id="sniperAnalysisSymbol"><option value="XAU/USD">XAU/USD · Gold</option></select>
+          <button type="button" class="btn primary" data-analysis="run">Analyze selected market (read-only)</button>
+          <button type="button" class="btn" id="sniperDemoReview" hidden>Analyze selected market (read-only)</button>
+          <p data-analysis="status" role="status" aria-live="polite">Select a market to read available candles.</p>
+          <div data-analysis="result" aria-live="polite"></div>
+        </section>
+        <button type="button" id="sniperDemoExecute" data-readonly-execution hidden disabled>Broker execution unavailable</button>
+        <section class="card" id="exnessDemoAutoEntry" hidden inert aria-labelledby="exnessDemoAutoTitle" style="margin-bottom:16px;border-color:var(--brand)">
+          <h2 id="exnessDemoAutoTitle">Exness DEMO · automatic Sniper entries</h2>
+          <p class="sub">OFF by default. Enabling is session-only consent to place qualifying DEMO orders <b>without a per-trade confirmation dialog</b>. Requires the matching authenticated local Exness bridge. REAL, Deriv, manual one-click and automatic closures remain blocked; Cloudflare stays read-only.</p>
+          <label class="field"><span>One approved market (locked while enabled)</span><select class="input" data-demo-auto="symbol" aria-label="Exness DEMO auto-entry market"></select></label>
+          <label class="row" style="gap:10px"><input type="checkbox" data-demo-auto="toggle" disabled> Enable Exness DEMO automatic entries</label>
+          <p class="tiny muted">Server limits: fixed 0.01 lots (no minimum-lot inflation), maximum estimated stop risk $10, one account-wide open/pending position, daily loss $25 or 1% of equity (lower applies), maximum 20 attempts/day. Fresh backend signal, news, quote, spread, free-margin and broker gates still apply. No guarantee of profit or maximum realized loss. Lease expires after 30 minutes; disconnect, STOP, account change, page reload or uncertain outcome requires explicit re-enabling. Existing SL/TP remain active.</p>
+          <p data-demo-auto="status" role="status" aria-live="polite">OFF — connect and verify Exness DEMO first.</p>
+        </section>
         <!-- Automated Sniper Execution & Dynamic Profit Target Control Deck -->
-        <div class="card" id="sniperExecDeck" style="margin-bottom:16px;border-color:var(--brand)">
+        <div class="card" id="sniperExecDeck" data-readonly-execution hidden inert style="margin-bottom:16px;border-color:var(--brand)">
           <div class="card-head wrap">
             <div>
               <h3>Automated Sniper Execution &amp; Dynamic Net-Profit Closure</h3>
@@ -2236,17 +2282,17 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
 
         <div class="notice warn" style="margin-bottom:16px">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
-          <div><b>Exness REAL &amp; DEMO and Deriv REAL &amp; DEMO execution on the local app (<span class="mono">http://127.0.0.1:8788/app</span>).</b> Both 1-click manual orders and explicitly authorized Sniper automation re-fetch a fresh broker quote, verify exact account mode, re-validate signal direction/expiry, check spread &amp; free margin, and enforce single-send idempotency before every order or profit-target close. Cloudflare staging remains read-only.</div>
+          <div><b>EXNESS account verification only.</b> Backend-verified REAL / DEMO modes, masked identity, explicit session consent and fresh authentication after changes. All financial transactions and Deriv connectivity are DISABLED. Cloudflare staging remains read-only.</div>
         </div>
 
         <div class="grid c3" id="connGrid">
-          <div class="conn-card" data-conn="deriv">
+          <div class="conn-card" data-conn="deriv" inert>
             <div class="conn-head">
               <div class="conn-logo" style="color:#f0616d">DX</div>
               <div><h3>Deriv</h3><div class="sub">Live account &middot; PAT &middot; server-held session</div></div>
             </div>
             <div class="status-line" id="derivStatus"><span class="dot off"></span> Not connected</div>
-            <label class="field" style="margin:0"><span>Deriv PAT (Trade scope)</span><input class="input" type="password" id="derivToken" placeholder="your PAT — kept on our server only"></label>
+            <label class="field" style="margin:0"><span>Deriv PAT (read-only account access)</span><input class="input" type="password" id="derivToken" placeholder="your PAT — kept on our server only"></label>
             <label class="field" style="margin:0"><span>Deriv-App-ID <span class="faint">(copy EXACTLY — may contain letters)</span></span><input class="input" id="derivApp" placeholder="paste exactly from your Deriv application"></label>
             <button class="btn primary conn-btn" data-conn="deriv">Connect Deriv</button>
           </div>
@@ -2264,10 +2310,11 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
             <label class="field" style="margin:0"><span>Bridge URL</span><input class="input" id="mt5Url" placeholder="ws://127.0.0.1:8787" title="From a phone/tablet: use the PC address the bridge window prints, e.g. ws://192.168.1.10:8787">
               <div class="hint">If it says unreachable: (1) is the black bridge window open with "listening"? (2) the cloud page may be blocked from reaching your PC — the guaranteed path is the bridge's own app: <a id="openLocalMode" href="http://127.0.0.1:8788/app" target="_blank" rel="noopener" style="color:var(--brand);font-weight:700">Open the local trading app (Exness works there) ↗</a>. To allow the cloud page instead: padlock → Site settings → Insecure content → Allow, and allow Local-network access, then reload.</div></label>
             <label class="field" style="margin:0"><span>Account mode</span><select class="input" id="mt5AccountMode" data-mt5-account-mode required><option value="">Select REAL or DEMO</option><option value="real">REAL</option><option value="demo">DEMO</option></select></label>
-            <label class="field" style="margin:0"><span>Account login</span><input class="input" id="mt5Login" inputmode="numeric" pattern="[0-9]{1,20}" required placeholder="account number"></label>
+            <label class="field" style="margin:0"><span>Account login</span><input class="input" id="mt5Login" name="mt5-login" autocomplete="section-mt5 username" inputmode="numeric" pattern="[0-9]{1,20}" required placeholder="account number"></label>
             <label class="field" style="margin:0"><span>MT5 server (enter exact server for this account)</span><input class="input" id="mt5Server" required placeholder="copy the exact server from Exness Personal Area"></label>
-            <label class="field" style="margin:0"><span>MT5 account password</span><input class="input" type="password" autocomplete="off" id="mt5Pass" required placeholder="trading password for manual REAL/DEMO orders; investor is view-only"><button class="btn ghost sm" type="button" data-mt5-password-toggle="mt5Pass">Show password</button></label>
+            <label class="field" style="margin:0"><span>MT5 account password</span><input class="input" type="password" autocomplete="section-mt5 current-password" id="mt5Pass" name="mt5-password" required placeholder="MT5 password for account diagnostics; investor is view-only; DEMO and REAL remain read-only"><button class="btn ghost sm" type="button" data-mt5-password-toggle="mt5Pass">Show password</button></label>
             <label class="field" style="margin:0"><span>Bridge token <span class="faint">(required when configured, including on this PC)</span></span><input class="input" type="password" autocomplete="off" id="mt5Token" placeholder="shared secret — use local bridge_token.txt"><div class="hint">When the bridge has a token configured, it is required on every device. Use the token from the running installation's local bridge_token.txt; it stays in this browser tab only and is also required for phone access to the local analysis API.</div></label>
+            <label class="row tiny" style="gap:8px"><input type="checkbox" id="mt5SessionConsent" data-mt5-session-consent> I consent to this Exness read-only verification session only (15 minutes). No trading is authorized.</label>
             <button class="btn primary conn-btn" data-conn="mt5">Connect Exness locally</button>
             <div class="hint">MT5 passwords are never saved in browser storage. Refresh requires explicit authentication; account-mode changes clear credential inputs.</div>
             <button class="btn ghost sm" id="mt5ForgetSettings" type="button" style="margin-top:6px">Forget saved Exness details</button>
@@ -2280,7 +2327,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
               <div><h3>Live markets only</h3><div class="sub">Browse &amp; analyse &middot; trading locked</div></div>
             </div>
             <div class="status-line" id="liveStatus"><span class="dot live"></span> Active — no broker</div>
-            <p class="hint" style="margin-top:10px">Real prices, TradingView charts, news and AI analysis all work without signing in. Connect Deriv (PAT or Classic token) or Exness MT5 on the local app (<span class="mono">http://127.0.0.1:8788/app</span>) to enable manual REAL and DEMO 1-click order execution and position closing.</p>
+            <p class="hint" style="margin-top:10px">Real prices, TradingView charts, news and AI analysis all work without signing in. Connect Deriv (PAT or Classic token) or Exness MT5 on the local app (<span class="mono">http://127.0.0.1:8788/app</span>) for account diagnostics and analysis. REAL and Cloudflare remain read-only; DEMO execution is blocked until independently verified.</p>
             <button class="btn conn-btn" data-conn="live" disabled>Always on without a broker</button>
           </div>
         </div>

@@ -1,4 +1,7 @@
 import {assertDerivPublicRequest} from '../server/lib/publicdatascope.js';
+import ENTRY_POLICY from '../bridge/entry_policy.json' with {type:'json'};
+import {platformStatus} from '../server/lib/platformcontract.js';
+import {deploymentSha} from './deployment.js';
 import {projectBuildIdentity} from '../server/lib/buildidentitymodel.js';
 import { RELEASE_POLICY } from '../server/lib/releasepolicy.js';
 /*
@@ -43,6 +46,7 @@ const INDEX_YAHOO = Object.freeze({
    (known route, wrong method) or 501 (route not migrated). */
 const API_ROUTES = new Map([
   ['/api/health', ['GET']],
+  ['/api/platform/status', ['GET']],
   ['/api/release-policy', ['GET']],
   ['/api/signals/usage', ['GET']],
   ['/api/signals/history', ['GET']],
@@ -518,12 +522,18 @@ function createReadOnlyWorker({
 
     if (url.pathname === '/api/release-policy' && method === 'GET') return responseJson(RELEASE_POLICY);
 
+    if (url.pathname === '/api/platform/status' && method === 'GET') {
+      let release=null;
+      try{if(env.ASSETS?.fetch){const response=await env.ASSETS.fetch(new Request(new URL('/build.json',url)));if(response.ok)release=await response.json();}}catch{/* Missing metadata is not a verified deployment. */}
+      return responseJson(platformStatus({runtime:'cloudflare-readonly',release,deploymentSha:deploymentSha(env),entryPolicy:ENTRY_POLICY,now:now()}));
+    }
+
     if (url.pathname === '/api/health' && method === 'GET') {
       let release=projectBuildIdentity(null);
       try{if(env.ASSETS?.fetch){const r=await env.ASSETS.fetch(new Request(new URL('/build.json',url)));if(r.ok)release=projectBuildIdentity(await r.json());}}catch{/* A missing manifest is UNKNOWN, not an inferred release. */}
       return responseJson({
         ok: true, release_policy: RELEASE_POLICY, runtime: 'cloudflare-readonly', build: 'read-only-signal-adapter-v1',
-        release,
+        release, deploymentSha:deploymentSha(env),
         engines: { claude: false, chatgpt: false, perplexity: false },
         default_model: 'technical', live_feed: 'deriv-public-websocket',
         symbols: Object.keys(DERIV_CODE_MAP).filter((s) => DERIV_CODE_MAP[s]).length,
@@ -698,6 +708,7 @@ function createReadOnlyWorker({
     try { info = await res.json(); } catch { return responseJson({ error: 'build_manifest_unreadable' }, 500); }
     info.service = 'cloudflare-staging';
     info.environment = 'staging';
+    info.deploymentSha = deploymentSha(env);
     const sha = (typeof env.CF_PAGES_COMMIT_SHA === 'string' && env.CF_PAGES_COMMIT_SHA) || null;
     if (!info.git && sha) info.git = String(sha).slice(0, 12).toLowerCase();
     return new Response(JSON.stringify(info) + '\n', {

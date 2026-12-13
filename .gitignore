@@ -52,3 +52,12 @@ bridge/order_management_journal.jsonl*
 # Private workspace deliveries, including explicitly unverified historical archives.
 # Never publish them as part of the reviewed application release.
 /downloads/
+
+# Isolated generated general-application shell; never replace MAIN/V2 builds.
+/artifacts/nontrading/
+/artifacts/.shell-build-*/
+
+# Reserved future manual-entry ledger and private OS lock; never package.
+bridge/manual_execution.sqlite3*
+*.sqlite-journal
+*.sqlite3-journal

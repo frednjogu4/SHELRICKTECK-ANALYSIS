@@ -1,3 +1,4 @@
+import {BROKER_SCOPE} from './brokerscope.js';
 /* ================================================================
  * AURUM — persistent Deriv connection manager (server-side only).
  *
@@ -231,6 +232,7 @@ export function createDerivConn(env = process.env, opts = {}) {
   }
 
   function connect() {
+    if (!BROKER_SCOPE.derivConnectivity) {authorized=false;setState("disabled");return;}
     if (stopped) return;
     if (cfg.configured && !cfg.endpointTrusted) {
       authError = 'DERIV_ACCOUNT_ENDPOINT_UNTRUSTED';
