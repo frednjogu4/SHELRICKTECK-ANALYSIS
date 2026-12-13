@@ -1,0 +1,70 @@
+# PROPOSAL — NOT APPLIED. Render reads only the repository-root render.yaml, which is unchanged.
+# Owner decision (batch 2): Render stays as it is. Applying this needs separate approval (paid plans).
+# Preparation only. Do not Apply until docs/HYBRID_CLOUD_RUNBOOK.md gates pass.
+# Chosen plans below are paid; current prices/region availability require dashboard confirmation.
+# Production: separate Blueprint + database + auth project, reviewed config and explicit approval.
+databases:
+  - name: shelrickteck-staging-postgres
+    databaseName: shelrickteck_staging
+    user: shelrickteck_staging
+    plan: basic-256mb
+    region: frankfurt
+    ipAllowList: []
+services:
+  - type: web
+    name: shelrickteck-staging
+    runtime: node
+    plan: starter
+    region: frankfurt
+    autoDeploy: false
+    buildCommand: npm ci --no-fund && npm run build
+    startCommand: npm run start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 22.16.0
+      - key: HOST
+        value: 0.0.0.0
+      - key: SHELRICKTECK_RUNTIME
+        value: render-readonly
+      - key: SHELRICKTECK_ENVIRONMENT
+        value: staging
+      - key: PUBLIC_ORIGIN
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: AGENT_SESSION_SIGNING_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: shelrickteck-staging-postgres
+          property: connectionString
+  - type: worker
+    name: shelrickteck-staging-analysis
+    runtime: node
+    plan: starter
+    region: frankfurt
+    autoDeploy: false
+    buildCommand: npm ci --no-fund
+    startCommand: npm run hybrid:worker
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 22.16.0
+      - key: SHELRICKTECK_RUNTIME
+        value: render-readonly
+      - key: SHELRICKTECK_ENVIRONMENT
+        value: staging
+      - key: HYBRID_SCAN_SYMBOLS
+        value: XAU/USD,EUR/USD,USD/JPY
+      - key: HYBRID_SCAN_TIMEFRAMES
+        value: M1,M5,H1
+      - key: DATABASE_URL
+        fromDatabase:
+          name: shelrickteck-staging-postgres
+          property: connectionString

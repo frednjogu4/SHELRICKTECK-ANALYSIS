@@ -23,9 +23,7 @@ import { waSend as waSendSafe } from './lib/wa.js';
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 
-if (isMain && (process.env.RENDER || process.env.SHELRICKTECK_RUNTIME)) {
-  console.error('CLOUD_RUNTIME_REQUIRED: use npm run hybrid:start; local single-operator API cannot be published on Render.');process.exitCode=1;
-} else if (isMain) {
+if (isMain) {
   const onRender=process.env.RENDER==='true'||Boolean(process.env.RENDER_SERVICE_ID);
   const binding = listenAddress(process.env,{cloud:onRender});
   const config = {...configFromEnv(),port:binding.port};
@@ -107,7 +105,7 @@ if (isMain && (process.env.RENDER || process.env.SHELRICKTECK_RUNTIME)) {
   httpServer.once('error',fatal);
   process.once('unhandledRejection',fatal);process.once('uncaughtException',fatal);
 
-  // Local installer contract stays explicit; Render uses the separate cloud launcher.
+  // The current render.yaml runs this server with `npm start`; the hybrid launcher is not wired (docs/render-proposals/).
   const listenHost = onRender ? '0.0.0.0' : process.env.HOST || '127.0.0.1';
   httpServer.listen(config.port, listenHost, () => {
     // Optional background work must not delay or compete with the public listener.

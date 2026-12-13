@@ -1,0 +1,20 @@
+# PROPOSAL ONLY — goes with docs/render-proposals/render.hybrid.yaml, which is NOT applied.
+# Documentation template ONLY. Populate private Render settings; never commit filled copies.
+SHELRICKTECK_RUNTIME=render-readonly
+SHELRICKTECK_ENVIRONMENT=staging
+HOST=0.0.0.0
+# PORT supplied by Render; optional local default4100.
+PUBLIC_ORIGIN=
+# Chosen STAGING Supabase auth project; not an approval to access production.
+SUPABASE_URL=
+SUPABASE_PUBLISHABLE_KEY=
+# Render-generated private secret >=32bytes. Never put broker passwords here.
+AGENT_SESSION_SIGNING_KEY=
+# PostgreSQL from private Render binding. TLS certificate verification required.
+DATABASE_URL=
+# Optional verified CA certificate in private environment if default trust insufficient.
+HYBRID_DATABASE_CA_PEM=
+HYBRID_SCAN_SYMBOLS=XAU/USD,EUR/USD,USD/JPY
+HYBRID_SCAN_TIMEFRAMES=M1,M5,H1
+# Deliberately NOT enabled: production approval, migration approval, member approval.
+# No broker PAT, MT5 password, local API credential, live-execution or paper-enable variable.

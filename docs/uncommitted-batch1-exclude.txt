@@ -8,16 +8,11 @@
 ^public/v2/manual-order-review\.js$
 ^tests/v2/manual-market-orders\.test\.mjs$
 ^tests/v2/manual-order-review\.test\.mjs$
-^server/hybrid/
-^server/shell/
-^src/shell/
-^scripts/(build-shell|check-shell-db|hybrid-db|start-hybrid|start)\.mjs$
-^tests/(hybrid-cloud|nontrading-shell|render-startup|shell-diagnostics)\.test\.mjs$
-^tests/fixtures/nontrading-shell-process\.mjs$
-^render(\.shell)?\.yaml$
-^package(-lock)?\.json$
-^\.env\.example$
+^render\.shell\.yaml$
 ^docs/verification/
 ^\.cache/
 ^downloads/
 __pycache__|\.pyc$
+^docs/(EXNESS_DEMO_AUTO_ENTRY|GUARDED_MANUAL_MARKET_ORDERS|REAL_EXECUTION_SAFETY_REVIEW|LOCAL_BROKER_EXECUTION_PROPOSAL|DEMO_ISOLATION_REVIEW|RENDER_DEPLOYMENT_REPAIR)\.md$
+# render.yaml stays as on main (owner decision); the working-tree version is a paid-plan proposal kept in docs/render-proposals/
+^render\.yaml$

@@ -1,0 +1,36 @@
+# PROPOSAL — NOT APPLIED. Render reads only the repository-root render.yaml, which is unchanged.
+# Owner decision (batch 2): Render stays as it is. Applying this needs separate approval (paid plans).
+# REVIEW TEMPLATE ONLY — do not Apply or provision services from this file.
+# Proposed settings for EXISTING srv-dcctfdui0phs7389fat0 after authorized review.
+# The original render.yaml, deployed main, existing services/databases and workflows are unchanged.
+services:
+  - type: web
+    name: shelrickteck-analysis
+    runtime: node
+    branch: main
+    autoDeploy: false
+    buildCommand: npm ci --include=dev --no-fund && npm run build:shell
+    startCommand: npm run start:shell
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 22.22.3
+      - key: APP_ENVIRONMENT
+        value: staging
+      - key: APP_PUBLIC_ORIGIN
+        sync: false
+      - key: APP_DATABASE_URL
+        sync: false
+      - key: APP_AUTH_URL
+        sync: false
+      - key: APP_AUTH_PUBLISHABLE_KEY
+        sync: false
+      - key: APP_SESSION_SIGNING_KEY
+        sync: false
+      - key: APP_SESSION_ENCRYPTION_KEY
+        sync: false
+# Render supplies PORT. No workers, broker/provider keys, financial routes or database creation.
+# For the existing service, do not relabel production as staging; confirm its environment first.
+# Production additionally requires APP_PRODUCTION_APPROVED=NONTRADING_REVIEWED after review.
