@@ -981,7 +981,7 @@ async function run() {
     const py = readFileSync(join(root, 'bridge', 'mt5_bridge.py'), 'utf8');
     const order = py.slice(py.indexOf('def handle_order(msg):'), py.indexOf('def handle_close(msg):'));
     check('20o: demo order uses a broker-reported fill policy without dereferencing optional retcode constants', py.includes('def fillings_for(info):') && order.includes('"type_filling": fillings_for(info)[0]'));
-    check('20o: demo order makes a single MT5 send attempt and reports rejection without retry', order.includes('A single send only') && order.includes('result = mt5.order_send(request)') && order.includes('No retry was made.') && !order.includes('invalid_fill_codes'));
+    check('20o: demo order makes a single MT5 send attempt and reports rejection without retry', order.includes('A single send only') && order.includes('result = mt5.order_send(request)') && (order.includes('No retry was made.') || order.includes('no retry authorized.')) && !order.includes('invalid_fill_codes'));
   }
 
   /* ---------- round 20p: failed Exness orders release their risk reservation ---------- */
