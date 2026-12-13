@@ -106,9 +106,26 @@ jobs:
             echo '::error::Protected staging environment token is not configured.'
             exit 1
           fi
-          node --input-type=module -e 'import {validateStaging,parseJsonc} from "./scripts/staging-safety.mjs"; import {readFileSync} from "node:fs"; validateStaging(parseJsonc(readFileSync("wrangler.jsonc","utf8")),{expectedAccount:process.env.CLOUDFLARE_ACCOUNT_ID??""});'
+          # The account check below is a safety control: it is kept, but now says what is missing.
+          if ! printf '%s' "${CLOUDFLARE_ACCOUNT_ID:-}" | grep -Eq '^[a-f0-9]{32}$'; then
+            echo '::error title=Staging account not configured::Set the variable CLOUDFLARE_ACCOUNT_ID (the 32-character Cloudflare account ID - not a secret) on the cloudflare-staging environment or the repository, then re-run this workflow. Nothing was published.'
+            exit 1
+          fi
+          if ! check=$(node --input-type=module -e 'import {validateStaging,parseJsonc} from "./scripts/staging-safety.mjs"; import {readFileSync} from "node:fs"; validateStaging(parseJsonc(readFileSync("wrangler.jsonc","utf8")),{expectedAccount:process.env.CLOUDFLARE_ACCOUNT_ID??""});' 2>&1); then
+            printf '%s\n' "$check"
+            echo "::error title=Staging target validation failed::$(printf '%s' "$check" | grep -Eo 'STAGING_[A-Z_]+' | head -n 1) - nothing was published."
+            exit 1
+          fi
           SHA=$(git rev-parse HEAD)
-          npx wrangler deploy --config wrangler.jsonc --name cloudflare-staging --keep-vars --var "AURUM_DEPLOY_SHA:$SHA"
+          if output=$(npx wrangler deploy --config wrangler.jsonc --name cloudflare-staging --keep-vars --var "AURUM_DEPLOY_SHA:$SHA" 2>&1); then
+            printf '%s\n' "$output"
+          else
+            status=$?
+            printf '%s\n' "$output"
+            # The Actions log bundle is not always reachable; surface the token-redacted tail as a check annotation.
+            printf '%s\n' "$output" | python3 -c 'import os,sys; s=sys.stdin.read(); secret=os.environ.get("CLOUDFLARE_API_TOKEN", ""); s=s.replace(secret, "[REDACTED]") if secret else s; lines=s.splitlines()[-16:]; msg=" | ".join(lines).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"); print("::error title=Cloudflare staging deploy failed::" + msg)'
+            exit "$status"
+          fi
 
       - name: Verify staging SHA, health, assets and execution denial
         run: |
