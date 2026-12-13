@@ -22,6 +22,7 @@ import {PUBLIC_DATA_SCOPE} from '../server/lib/publicdatascope.js';
  * ================================================================ */
 
 import { DERIV_CODE_MAP } from '../server/lib/symbols.js';
+import {validatePublicCandles} from '../server/lib/candlevalidation.js';
 import { DERIV_PUBLIC_URL } from './marketdata.js';
 
 /** Candle widths Deriv serves, in seconds. */
@@ -290,9 +291,17 @@ export function createCandleClient({
         fail(job, new CandleError('provider', text + (code ? ' [' + code + ']' : ''), { providerCode: code }));
       }
     } else {
-      const data = job.kind === 'ticks'
-        ? normalizeTicks(msg.history)
-        : normalizeCandles(msg.candles || (msg.history && msg.history.candles));
+      let data;
+      try {
+        // Validate the entire provider answer before coercion/filtering can hide
+        // a corrupt bar. Failures are rejected and never enter the cache.
+        data = job.kind === 'ticks' ? normalizeTicks(msg.history)
+          : validatePublicCandles(msg.candles || (msg.history && msg.history.candles));
+      } catch (_) {
+        fail(job, new CandleError('empty', 'Deriv returned no usable complete candle series: invalid or unordered evidence.'));
+        pump();
+        return;
+      }
       if (!data.length) fail(job, new CandleError('empty', job.kind === 'ticks'
         ? 'Deriv returned no usable quote ticks for this market.'
         : 'Deriv returned no usable candles for this market and timeframe.'));

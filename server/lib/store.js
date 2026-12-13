@@ -77,7 +77,18 @@ export function createStore(filePath = join(process.cwd(), 'server', 'data', 'st
       return row;
     },
     usageToday(user, day = todayKey()) {
-      return data.usage.filter((u) => (!user || u.user === user) && (u.day || todayKey(Date.parse(u.created_at))) === day);
+      return data.usage.filter((u) => {
+        if (user && u?.user !== user) return false;
+        // Legacy rows have created_at but no day. Read them without a migration
+        // or rewrite; an unknown accounting day must never waive budget history.
+        const parsed = new Date(typeof u?.created_at === 'string' && u.created_at.trim() ? u.created_at : NaN);
+        const key = u?.day || (Number.isFinite(parsed.getTime()) ? todayKey(parsed) : null);
+        const calendar = typeof key === 'string' ? new Date(key + 'T00:00:00Z') : new Date(NaN);
+        if (typeof key !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(key) || !Number.isFinite(calendar.getTime()) || calendar.toISOString().slice(0,10) !== key) {
+          throw Object.assign(new Error('Usage accounting date is unverifiable; preserve the original store and review a backup.'), {code:'STORE_USAGE_DATE_UNVERIFIABLE'});
+        }
+        return key === day;
+      });
     },
     statsToday(user, day = todayKey()) {
       const rows = this.usageToday(user, day);

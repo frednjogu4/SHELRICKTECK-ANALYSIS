@@ -1,3 +1,4 @@
+import {signalTime} from './signallease.js';
 import { sniperMarketAllowed } from './sniperengine.js';
 
 /* Notification records are discovery hints, never executable order payloads.
@@ -9,12 +10,19 @@ export function signalNotificationFields(reading = {}, { symbol = reading.symbol
   const source = String(reading.data_source || reading.source || '');
   const daily = /daily|\b1d\b/i.test(timeframe) || /yahoo/i.test(source);
   const actionable = ['BUY', 'SELL'].includes(direction) && !reading.error && !daily && Number(reading.confidence) > 0;
+  const generatedAtMs = signalTime(reading.generatedAtMs ?? reading.ts ?? reading.updatedAt);
+  const suppliedExpiry = signalTime(reading.expiresAtMs);
+  const expiresAtMs = generatedAtMs ? Math.min(generatedAtMs + NOTIFICATION_SIGNAL_MAX_AGE_MS, suppliedExpiry ?? Infinity) : null;
+  const score = v => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100 ? v : null;
   return {
+    generatedAtMs,
+    signalId: reading.signalId ?? reading.id ?? null, revision: reading.revision ?? null,
     signalType: actionable ? 'ENTRY_SIGNAL' : 'CONTEXT',
-    symbol: symbol || '', direction: direction || 'INFO', strength: reading.confidence ?? null,
+    symbol: symbol || '', direction: direction || 'INFO', strength: score(reading.strength), confidence: score(reading.confidence),
     timeframe, source,
     entry: reading.entry ?? null, stopLoss: reading.stop_loss ?? null, takeProfit: reading.tp1 ?? null,
-    expiresAtMs: nowMs + NOTIFICATION_SIGNAL_MAX_AGE_MS,
+    expiresAtMs,
+    status: !actionable ? 'WAIT' : !generatedAtMs || generatedAtMs > nowMs ? 'WAIT' : expiresAtMs <= nowMs ? 'EXPIRED' : 'ACTIVE',
   };
 }
 

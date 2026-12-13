@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
+import {assertExecutionAvailable as actualReleaseGuard} from '../../src/releasepolicy.js';
 import { checkMt5OrderSize } from '../../src/mt5sizing.js';
 const main=readFileSync(new URL('../../src/main.js',import.meta.url),'utf8');
 const review=main.slice(main.indexOf('async function reviewManualMt5Minimum()'),main.indexOf('\nfunction renderManualMt5SizingHelp()'));
@@ -12,7 +13,9 @@ function setup(){
   els['#orderAmount'].value='1';els['#orderTypeSelect'].value='MARKET';
   const ident={broker:'mt5',connected:true,authKey:'demo:123',accountId:'123',environment:'demo'};
   const sent=[],toasts=[],confirms=[];
-  const ctx={AUTOMATION_REPAIR_LOCK:false,checkHighImpactNewsWindow:()=>({active:false}),getActiveCalendarList:()=>[],recordConfirmedExecution(){},executionSignalContext:()=>null,$:id=>els[id],getActiveBrokerIdentity:()=>ident,
+  // Isolated algorithm fixture: all bridge methods below are in-memory fakes.
+  // Policy denial is independently tested with the REAL guard, not this stub.
+  const ctx={assertExecutionAvailable:()=>{},AUTOMATION_REPAIR_LOCK:false,checkHighImpactNewsWindow:()=>({active:false}),getActiveCalendarList:()=>[],recordConfirmedExecution(){},executionSignalContext:()=>null,$:id=>els[id],getActiveBrokerIdentity:()=>ident,
     state:{chart:{sym:'XAU/USD'},side:'BUY',broker:{type:'mt5',account:{environment:'demo',demo:true,entry_quality_policy:'protected-entry-v1',entry_fee_configured:true}},settings:{oneClick:true}},
     freshManualMt5Quote:async()=>({...live}),checkMt5OrderSize,
     askConfirm:async(...args)=>{confirms.push(args);return true;},toast:(...args)=>toasts.push(args),
@@ -139,4 +142,11 @@ test('changing MT5 markets resets lots to 0.01, while refreshing the same market
   lots.value='0.08';set('XAU/USD');assert.equal(lots.value,'0.08');
   set('EUR/USD');assert.equal(lots.value,'0.01');
   dom.window.close();
+});
+
+test('real release guard rejects extracted manual path before any mocked preview or send',async()=>{
+ const {ctx,sent}=setup();ctx.assertExecutionAvailable=actualReleaseGuard;
+ const fn=vm.runInNewContext('('+manual+')',ctx);
+ await assert.rejects(fn({I:{s:'XAU/USD'},amt:1,sl:1424,tp:1425}),{code:'RELEASE_EXECUTION_UNAVAILABLE'});
+ assert.equal(sent.length,0);
 });

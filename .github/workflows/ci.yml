@@ -11,7 +11,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop, "arena/**", "feature/**"]
   pull_request:
   workflow_dispatch:
 
@@ -52,6 +52,9 @@ jobs:
       # High and critical dependency advisories are release blockers.
       - name: Fail on high or critical dependency advisories
         run: npm audit --audit-level=high
+
+      - name: Validate staging target without account credentials
+        run: node scripts/staging-safety.mjs validate
 
       # build -> smoke + node:test suites -> Worker in the real workerd runtime
       # -> wrangler deploy --dry-run (which re-checks dist/ first).

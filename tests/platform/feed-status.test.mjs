@@ -16,8 +16,10 @@ class FakeSocket {
   message(payload) { this.onmessage && this.onmessage({ data: JSON.stringify(payload) }); }
 }
 
-async function startFeed(t, tag) {
-  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] });
+/* marketdata.js accepts only ticks that are at most 30 s old and not from the future
+   (validTickTime), so the mock clock starts at the fixtures' tick time. */
+async function startFeed(t, tag, now = 0) {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now });
   const original = globalThis.WebSocket;
   globalThis.WebSocket = FakeSocket;
   const feed = await import('../../src/marketdata.js?' + tag);
@@ -45,7 +47,7 @@ test('an open socket that never delivers a price leaves "connecting" after 30 se
 });
 
 test('the first valid tick moves a waiting feed to live, and 30 quiet seconds move it back to stale', async (t) => {
-  const { feed, socket } = await startFeed(t, 'feed-status-recover');
+  const { feed, socket } = await startFeed(t, 'feed-status-recover', 1900000000000 - 35000);
   socket.open();
   t.mock.timers.tick(20000);
   socket.message({ msg_type: 'history', history: { prices: [], times: [] } });
@@ -74,7 +76,7 @@ test('a quote that is not a positive number never makes the feed live', async (t
 });
 
 test('the feed clock is the newest tick\'s own time, and it never moves backwards', async (t) => {
-  const { feed, socket } = await startFeed(t, 'feed-clock');
+  const { feed, socket } = await startFeed(t, 'feed-clock', 1900000000000);
   socket.open();
   assert.equal(feed.feedClock(), null, 'no tick yet: no clock');
 
@@ -89,10 +91,10 @@ test('the feed clock is the newest tick\'s own time, and it never moves backward
   const newest = { epochMs: 1900000002000, seenAtMs: Date.now() };
   assert.deepEqual(feed.feedClock(), newest, 'a tick from any market moves the clock on');
 
-  /* A tick that is older than the newest one — delivered late, or the last tick of a
-     market that has since closed — is a price, but says nothing about the time. */
+  /* A tick that is older than the newest one but still fresh (delivered late) is a
+     price, but says nothing about the time. Ticks older than 30 s are dropped. */
   t.mock.timers.tick(1000);
-  socket.message({ msg_type: 'tick', tick: { symbol: 'frxUSDCAD', quote: 1.25, epoch: 1899990000 } });
+  socket.message({ msg_type: 'tick', tick: { symbol: 'frxUSDCAD', quote: 1.25, epoch: 1899999990 } });
   assert.deepEqual(feed.feedClock(), newest);
   assert.equal(feed.quote('USD/CAD').px, 1.25, 'the price itself is still taken');
 

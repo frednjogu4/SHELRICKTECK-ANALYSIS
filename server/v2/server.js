@@ -1,3 +1,5 @@
+import {ENTRY_POLICY} from '../lib/entrypolicy.js';
+import {platformStatus} from '../lib/platformcontract.js';
 import express from 'express';
 import {readFileSync} from 'node:fs';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
@@ -6,6 +8,16 @@ import {resolve} from 'node:path';
 import {EventJournal} from './journal.js';
 import {Runtime} from './runtime.js';
 const ROOT=fileURLToPath(new URL('../../',import.meta.url));
+// Local-only by default. A preview bind is an explicit non-production opt-in,
+// not network identity/RBAC. Validate before opening any private journal.
+export function v2ListenOptions(env={}) {
+ const raw=env.SNIPER_V2_PORT??'4190';
+ if(!/^\d{1,5}$/.test(String(raw))||Number(raw)<1||Number(raw)>65535)throw Error('INVALID_V2_PORT');
+ const host=env.SNIPER_V2_HOST||'127.0.0.1';
+ if(!['127.0.0.1','localhost','::1'].includes(host)&&!(host==='0.0.0.0'&&env.SNIPER_V2_PREVIEW==='1'))throw Error('V2_LOCAL_BIND_REQUIRED');
+ return {host,port:Number(raw)};
+}
+
 // No capability in URL/localStorage/logs. Same-origin bootstrap supports cookie-blocked preview frames.
 export function createV2App(runtime){
  const app=express(),session=randomBytes(32).toString('hex');const csrf=randomBytes(32).toString('hex');
@@ -30,6 +42,7 @@ export function createV2App(runtime){
   }
   next();
  });
+ app.get('/api/v2/platform/status',(_q,r)=>r.json(platformStatus({runtime:'v2-research',release:runtime.status().release,entryPolicy:ENTRY_POLICY})));
  app.get('/api/v2/status',(_q,r)=>r.json({...runtime.status(),csrf}));
  app.get('/api/v2/market-analysis',(_q,r)=>r.json(runtime.marketStatus()));
  const command=(path,keys,fn)=>app.post('/api/v2/'+path,(q,r)=>{
@@ -45,9 +58,10 @@ export function createV2App(runtime){
  return app;
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+ const listen=v2ListenOptions(process.env);
  const journal=new EventJournal(resolve(ROOT,'server/data/sniper-v2/events.sqlite'));
  const runtime=new Runtime({journal,appId:process.env.SNIPER_V2_PUBLIC_APP_ID});
- const server=createV2App(runtime).listen(Number(process.env.SNIPER_V2_PORT||4190),'0.0.0.0',()=>{console.log('Sniper v2 dashboard ready; SIMULATION only, broker DEMO/REAL OFF.');runtime.start();});
+ const server=createV2App(runtime).listen(listen.port,listen.host,()=>{console.log('Sniper v2 dashboard ready; SIMULATION only, broker DEMO/REAL OFF.');runtime.start();});
  for(const sig of ['SIGTERM','SIGINT'])process.once(sig,()=>{server.close(()=>{runtime.close();process.exit(0);});});
  process.on('uncaughtException',()=>{try{runtime.halt();}finally{console.error('V2 fatal module failure; execution halted.');process.exitCode=1;server.close(()=>runtime.close());}});
  process.on('unhandledRejection',()=>{try{runtime.halt();}catch{}console.error('V2 asynchronous module failure; execution halted.');});

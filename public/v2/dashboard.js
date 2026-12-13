@@ -1,3 +1,4 @@
+import {renderWorkflow,withdrawDashboard} from './workflow.js';
 import {renderMarketEvidence} from './evidence-panel.js';
 const $=s=>document.querySelector(s);
 const capability=document.querySelector('meta[name="v2-session"]')?.content;
@@ -9,13 +10,15 @@ const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefi
 function notice(text,error=false){$('#notice').textContent=text;$('#notice').classList.toggle('error',error);}
 async function command(path,body){
  if(!csrf)throw Error('Runtime unavailable; no command sent.');
- const response=await fetch('/api/v2/'+path,{method:'POST',headers:{...authHeaders(),'Content-Type':'application/json','X-V2-CSRF':csrf},body:JSON.stringify(body)});
+ const response=await fetch('/api/v2/'+path,{method:'POST',headers:{...authHeaders(),'Content-Type':'application/json','X-V2-CSRF':csrf},body:JSON.stringify(body),signal:AbortSignal.timeout(8000)}).catch(()=>{throw Error('Command outcome unverified. Reconnect and reconcile; do not retry automatically.');});
  if(!response.ok)throw Error(`Command denied (HTTP ${response.status}). Inspect the event journal; no automatic retry.`);
  const result=await response.json();if(result.ok===false)throw Error(result.reason||'Action not confirmed.');
  await refresh();return result;
 }
 function render(s){
  state=s;csrf=s.csrf;
+ renderWorkflow(document,s);
+ $('#halt').disabled=false;$('#confirm-close').disabled=!s.position;
  renderMarketEvidence(document,s.marketAnalysis,$('#market-evidence-tf').value,s.now);
  const release=s.release;$('#release-identity').textContent=release?.status==='AVAILABLE'?`V2 RESEARCH · v${release.version} · ${release.id} · source ${release.git} · release timestamp ${release.builtAt} (source commit time)`:'V2 RESEARCH · release metadata unavailable';
  $('#risk-rate').replaceChildren(document.createTextNode(number(s.config.risk.riskPerTradePercent)),node('span','%'));
@@ -29,7 +32,7 @@ function render(s){
  $('#close-all').disabled=!s.position;
  $('#order-count').textContent=s.gates.syntheticOrders;
  const confirmed=[...s.events].reverse().find(e=>e.type==='ORDER_CONFIRMED');$('#latency').textContent=confirmed?confirmed.body.elapsedMs+' ms':'—';
- const rows=s.signals.filter(signal=>signal.timeframe===selectedTf);
+ const rows=s.signals.filter(signal=>{const q=s.feed.quotes[signal.pair];return signal.timeframe===selectedTf&&(signal.stream==='SIMULATION'||q&&Number.isFinite(q.last)&&Number.isSafeInteger(q.at)&&q.at<=s.now&&s.now-q.at<=10000);});
  $('#signal-rows').replaceChildren(...(rows.length?rows.map(signal=>{
   const tr=node('tr'),pair=node('td',signal.pair);pair.append(node('small',signal.stream==='SIMULATION'?'SYNTHETIC FIXTURE':'LIVE PUBLIC · '+signal.timeframe));
   const dir=node('td');dir.append(node('span',signal.direction,'direction '+signal.direction));
@@ -51,11 +54,12 @@ function render(s){
  renderChart();
 }
 function renderChart(){
- if(!state)return;const rows=state.feed.candles?.[selectedTf]||[];
- const chart=$('#price-chart');chart.replaceChildren();$('#chart-empty').hidden=rows.length===0?false:true;chart.hidden=rows.length===0;
+ if(!state)return;let rows=state.feed.candles?.[selectedTf]||[];
  const q=state.feed.quotes.XAUUSD;
- if(q)$('#quote-detail').textContent=`Public last: ${number(q.last)} · ${new Date(q.at).toISOString()} · bid/ask and volume unavailable`;
- if(!rows.length)return;
+ if(!q||!Number.isFinite(q.last)||!Number.isSafeInteger(q.at)||q.at>state.now||state.now-q.at>10000)rows=[];
+ const chart=$('#price-chart');chart.replaceChildren();$('#chart-empty').hidden=rows.length===0?false:true;chart.hidden=rows.length===0;
+ if(q&&rows.length)$('#quote-detail').textContent=`Public last: ${number(q.last)} · ${new Date(q.at).toISOString()} · bid/ask and volume unavailable`;
+ if(!rows.length){$('#quote-detail').textContent='Fresh public quote/candles unavailable. Previous chart withdrawn; no inferred prices.';return;}
  const min=Math.min(...rows.map(r=>r.low)),max=Math.max(...rows.map(r=>r.high)),span=max-min||1;
  const y=v=>190-(v-min)/span*170;const width=720/rows.length;
  for(const [i,r] of rows.entries()){
@@ -68,17 +72,18 @@ function renderChart(){
 }
 async function refresh(){
  if(refreshing)return;refreshing=true;
- try{const response=await fetch('/api/v2/status',{cache:'no-store',headers:authHeaders(),signal:AbortSignal.timeout(8000)});if(!response.ok)throw Error();render(await response.json());}
- catch{csrf=null;state=null;renderMarketEvidence(document,null,$('#market-evidence-tf').value);$('#connection').textContent='Runtime unavailable';$('#connection-dot').style.background='var(--red)';$('#system-state').textContent='UNKNOWN';$('#authorize').disabled=true;notice('Connection lost. No new command will be sent. Check the local runtime; do not retry uncertain orders.',true);}
+ try{const response=await fetch('/api/v2/status',{cache:'no-store',headers:authHeaders(),signal:AbortSignal.timeout(8000)});if(!response.ok)throw Error();const next=await response.json();if(!Number.isSafeInteger(next.now)||next.now>Date.now()+1000||Date.now()-next.now>10000)throw Error('STALE_RUNTIME');render(next);}
+ catch{csrf=null;state=null;renderMarketEvidence(document,null,$('#market-evidence-tf').value);withdrawDashboard(document);$('#connection').textContent='Runtime unavailable';$('#connection-dot').style.background='var(--red)';$('#system-state').textContent='UNKNOWN';$('#authorize').disabled=true;notice('Connection lost. No new command will be sent. Check the local runtime; do not retry uncertain orders.',true);}
  finally{refreshing=false;}
 }
-$('#authorize-check').addEventListener('change',()=>{$('#authorize').disabled=!$('#authorize-check').checked||!csrf||state?.halted||!!state?.session;});
+$('#authorize-check').addEventListener('change',()=>{$('#authorize').disabled=!$('#authorize-check').checked||!csrf||state?.halted||state?.analysisPaused||!!state?.session;});
 $('#authorize').addEventListener('click',async()=>{
  $('#authorize').disabled=true;
  try{await command('simulation',{confirmation:'AUTHORIZE SYNTHETIC AUTOMATION'});$('#authorize-check').checked=false;notice('One synthetic session authorized for 60 seconds. Broker DEMO and REAL remain OFF.');}
  catch(e){notice(e.message,true);}finally{await refresh();}
 });
 $('#halt').addEventListener('click',async()=>{try{await command('halt',{});notice('Durable halt recorded. No automatic liquidation. No reset endpoint.');}catch(e){notice(e.message,true);}});
+$('#account-preference').addEventListener('change',()=>renderWorkflow(document,state));
 $('#real-mode').addEventListener('click',()=>notice('REAL remains read-only. DEMO acceptance never unlocks REAL execution. No REAL adapter exists.',true));
 $('#sim-mode').addEventListener('click',()=>notice('SIMULATION uses built-in fixtures. It is not broker DEMO and does not count toward the seven-day gate.'));
 $('#close-all').addEventListener('click',()=>$('#close-dialog').showModal());$('#cancel-close').addEventListener('click',()=>$('#close-dialog').close());

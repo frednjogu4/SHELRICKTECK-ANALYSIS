@@ -109,8 +109,8 @@ export function createDemoSniperUI({context,command,confirm,render,now=()=>Date.
       const c=context();
       const detail=`${p.preview.symbol} ${p.preview.side} · ORDER TYPE MARKET · ${p.preview.lots} lots · SL ${p.preview.sl} / TP ${p.preview.tp} · estimated stop risk ${p.preview.risk_amount} ${p.preview.currency} · broker ${c.broker?String(c.broker).toUpperCase():'UNKNOWN'} · account mode ${c.environment?String(c.environment).toUpperCase():'UNKNOWN'}. Backend rechecks news, identity, quote and risk. Unknown outcomes must never be retried.`;
       if(!await confirm('Execute ONE approved DEMO entry?',detail, 'Execute DEMO'))return;
-      const c=context();
-      if(generation!==version||!isArmed()||now()-p.at>30||c.binding!==p.scope||c.selectionKey!==p.selectionKey)throw new Error('AUTHORIZATION_CHANGED: no entry submitted.');
+      const after=context(); // re-read after the confirmation dialog: the account/market may have changed meanwhile
+      if(generation!==version||!isArmed()||now()-p.at>30||after.binding!==p.scope||after.selectionKey!==p.selectionKey)throw new Error('AUTHORIZATION_CHANGED: no entry submitted.');
       try{last=await call('execute',{intent_id:p.intent_id,confirmed_demo:true});}
       catch(error){if(!error.result)error.result={status:'OUTCOME_UNVERIFIED',intent_id:p.intent_id,detail:'No automatic retry. Inspect backend history and MT5 before another action. '+error.message};throw error;}
     });

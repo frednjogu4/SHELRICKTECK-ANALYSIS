@@ -3,7 +3,7 @@ import {createPaperReplayStore} from './lib/paperreplaystore.js';
 import {createPaperReplayService} from './lib/paperreplay.js';
 import {isTradingKilled} from './lib/killswitch.js';
 import {createSniperSignalRuntime} from './snipersignalruntime.js';
-/* AURUM API entrypoint:  npm run api   (default http://127.0.0.1:4100) */
+/* Shelricktech local API entrypoint:  npm run api   (default http://127.0.0.1:4100) */
 
 import { fileURLToPath, pathToFileURL } from 'url';
 import { createServer } from 'http';
@@ -23,10 +23,12 @@ import { waSend as waSendSafe } from './lib/wa.js';
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 
-if (isMain) {
+if (isMain && (process.env.RENDER || process.env.SHELRICKTECK_RUNTIME)) {
+  console.error('CLOUD_RUNTIME_REQUIRED: use npm run hybrid:start; local single-operator API cannot be published on Render.');process.exitCode=1;
+} else if (isMain) {
   const onRender=process.env.RENDER==='true'||Boolean(process.env.RENDER_SERVICE_ID);
-  const binding=listenAddress(process.env,{cloud:onRender});
-  const config={...configFromEnv(),port:binding.port};
+  const binding = listenAddress(process.env,{cloud:onRender});
+  const config = {...configFromEnv(),port:binding.port};
   const store = createStore(join(dirname(fileURLToPath(import.meta.url)), 'data', 'store.json'));
 
   /* server-side Deriv session: token from env only (fail-fast state,
@@ -85,9 +87,9 @@ if (isMain) {
       res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(join(distDir, 'index.html'));
     });
-    console.log('[aurum-api] serving dist/ (UI + API on one port)');
+    console.log('[Shelricktech] serving dist/ (UI + API on one port)');
   } else {
-    console.log('[aurum-api] dist/ not built — API only (run `npm run build` for the UI)');
+    console.log('[Shelricktech] dist/ not built — API only (run `npm run build` for the UI)');
   }
 
   const httpServer = createServer(app);
@@ -105,19 +107,20 @@ if (isMain) {
   httpServer.once('error',fatal);
   process.once('unhandledRejection',fatal);process.once('uncaughtException',fatal);
 
+  // Local installer contract stays explicit; Render uses the separate cloud launcher.
   const listenHost = onRender ? '0.0.0.0' : process.env.HOST || '127.0.0.1';
   httpServer.listen(config.port, listenHost, () => {
     // Optional background work must not delay or compete with the public listener.
     derivConn.start();
     signalService?.start();
     const eng = [config.apiKey && 'claude', config.openaiKey && 'chatgpt', config.perplexityKey && 'perplexity'].filter(Boolean);
-    console.log(`[aurum-api] listening on http://${listenHost}:${config.port}`);
-    console.log(`[aurum-api] feed=deriv-public engines=${eng.length ? eng.join('+') : 'none (technical mode)'} budget=$${config.dailyBudgetUsd}/day`);
+    console.log(`[Shelricktech] listening on http://${listenHost}:${config.port}`);
+    console.log(`[Shelricktech] feed=deriv-public engines=${eng.length ? eng.join('+') : 'none (technical mode)'} budget=$${config.dailyBudgetUsd}/day`);
     const h = derivConn.health();
     if (h.state === 'not_configured') {
-      log.warn('deriv.conn', { event: 'not_configured', missing: h.missing, hint: 'trading endpoints return 503 until set (see .env.example)' });
+      log.warn('deriv.conn', { event: 'not_configured', missing: h.missing, hint: 'Optional read-only account monitoring is not configured; public analysis remains keyless. Broker transactions remain disabled (see .env.example).'  });
     } else {
-      console.log(`[aurum-api] deriv=${h.environment} trading=${h.tradingEnabled ? 'ON' : 'OFF(default)'} endpoint=${h.endpoint}`);
+      console.log(`[Shelricktech] deriv=${h.environment} trading=${h.tradingEnabled ? 'ON' : 'OFF(default)'} endpoint=${h.endpoint}`);
     }
   });
 }

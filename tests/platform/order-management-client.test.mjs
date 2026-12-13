@@ -14,5 +14,6 @@ test('management preview and submit share the immutable browser release gate bef
 test('unsupported management stages fail before transport; history cannot fabricate evidence when disconnected', async () => {
   await assert.rejects(managementCommand('enable'), /Unsupported management stage/);
   assert.equal(MUTATING_BRIDGE_COMMANDS.has('management_history'), false);
-  await assert.rejects(managementCommand('history'), /bridge not connected/);
+  // Fails closed before transport: no authenticated session, no bridge.
+  await assert.rejects(managementCommand('history'), /bridge not connected|Fresh Exness authentication/);
 });

@@ -114,7 +114,8 @@ window.fetch = function(url, opts){
         symbol: s, price: gold ? 4102.4 : 1.105 + i, mtf_signal: gold ? 'WAIT' : (i % 2 ? 'SELL_CONFIRMED' : 'BUY_CONFIRMED'), data_ok: true,
         bias: gold ? 'neutral' : (i % 2 ? 'bearish' : 'bullish'), votes: gold ? '1m WAIT · 5m WAIT · 1h WAIT' : '1m +3 BUY · 5m +2 WAIT · 1h +3 BUY',
         signal: gold ? 'WAIT' : (i % 2 ? 'SELL' : 'BUY'), confidence: gold ? 0 : 66 + i, entry: gold ? null : 1.104 + i, stop_loss: gold ? null : 1.099 + i,
-        tp1: gold ? null : 1.112 + i, tp2: gold ? null : 1.118 + i, tf: 'MTF 1m/5m/1h', model: 'technical', ts: Date.now()
+        tp1: gold ? null : 1.112 + i, tp2: gold ? null : 1.118 + i, tf: 'MTF 1m/5m/1h', model: 'technical', ts: Date.now(),
+        source: 'Deriv public candles' // as the PC server's scan names it (server/app.js); signal leases require a named source
       };
     }) };
     if (window.__deferScanSymbol && syms.length === 1 && syms[0] === window.__deferScanSymbol) {
@@ -517,7 +518,8 @@ async function run() {
     const beforeCount = (store.k('positions') || []).length;
     $('#ticketOneClickChk').checked = true;
     $('#ticketOneClickChk').dispatchEvent(new window.Event('change', { bubbles: true }));
-    check('1-click mode updates ticket badge', $('#ticketMode').textContent.includes('1-click'), $('#ticketMode').textContent);
+    // Analysis-only release: 1-click (instant order on click) cannot be switched on at all.
+    check('analysis-only release: 1-click cannot be enabled (badge + checkbox stay off)', !$('#ticketMode').textContent.includes('1-click') && $('#ticketOneClickChk').checked === false && $('#ticketOneClickChk').disabled === true, $('#ticketMode').textContent);
     $('#orderAmount').value = '25';
     click($('#placeOrderBtn'));
     await sleep(200);
@@ -616,7 +618,7 @@ async function run() {
   check('per-position profit target (alert + auto-close if resale allowed)', srcMain2.includes('profitTarget') && srcMain2.includes('Profit target reached'));
   check('Close always attempts the real sell + explains locks', srcMain2.includes('closing automatically (resale allowed)') || srcMain2.includes('Deriv locks this contract to expiry'));
   check('binary stops: never fake-close; sell early only if resale unlocked, else one alert', srcMain2.includes('binaries never follow the CFD stop path') && srcMain2.includes('binAlerted'));
-  check('resale-unlock notification + pre-buy lock disclosure', srcMain2.includes('Early exit unlocked') && doc.body.innerHTML.includes('maximum loss is exactly your stake'));
+  check('resale-unlock notification + pre-buy lock disclosure', srcMain2.includes('Early exit unlocked') && doc.body.innerHTML.includes('Deriv early exit is <b>UNVERIFIED / BLOCKED</b>'));
   check('XSS: Deriv error text and AI risk text escaped before innerHTML', srcMain2.includes("escHtml(String(e.message||e))") && srcMain2.includes("map(r => '<li>' + escHtml(r) + '</li>')"));
   check('Calculator Lab view wired into navigation', doc.querySelector('.nav-item[data-view="learn"]') && srcMain2.includes("learn:['Calculator Lab'"));
   check('hypothetical P&L math: fees+slippage both sides, break-even shown', srcMain2.includes('Break-even exit') && srcMain2.includes('slip*2*units'));
@@ -661,7 +663,8 @@ async function run() {
       check('index CFDs: US30/NAS100/SPX500/US100/GER40/UK100 as Exness-only instruments', cnt(/c: 'indices'/g) === 6 && /Dow Jones 30 CFD/.test(symIdx) && /Germany 40 CFD/.test(symIdx) && !/US30.*deriv:/.test(symIdx));
       check('index quotes: bridge quote/search ops + client pump (no Deriv subscribe for indices)', py.includes('def handle_quote') && py.includes('def handle_search') && bjs2.includes('export function quoteBridge') && bjs2.includes('export function searchBridge') && srcMain2.includes('async function pumpIndexQuotes') && mdjs.includes('if (!I.deriv) return;'));
       check('index signals are Exness-first or clearly labelled Yahoo fallback; disarmed Sniper only analyses', srcMain2.includes('Exness MT5 local candles') && srcMain2.includes('Yahoo Finance public daily data') && srcMain2.includes('labelled fallback') && srcMain2.includes('Sniper execution is OFF (monitoring only)'));
-      check('index CFD note: stop-anytime + server-side SL/TP', srcMain2.includes('CFD — stop anytime ✓') && srcMain2.includes('SL/TP execute on Exness') && srcMain2.includes('even with this app closed'));
+      // Analysis-only release: the note must not promise closes or broker-side SL/TP it cannot verify.
+      check('index CFD note: closes need an owned position + broker confirmation; no automatic close is claimed', srcMain2.includes('Exness closes require a current owned position, fresh quote and broker confirmation') && srcMain2.includes('No automatic close is available in this release') && !srcMain2.includes('even with this app closed'));
       check('Exness login: terminal/credential diagnostics, exact-server + company identity checks, and PC/phone guidance', py.includes('step terminal, code') && py.includes('step login, code') && py.includes('investor') && py.includes('Exact Exness MT5 server is required') && py.includes('actual_server.casefold() != server.casefold()') && py.includes('"exness" not in company.casefold()') && mt5ErrorText.includes('START_ALL_LOCAL.bat') && mt5ErrorText.includes('loopback points to that device, not the trading PC') && mt5ErrorText.includes('exact Exness server') && !srcMain2.includes('Account 54998262'));
     }
     check('news timeline: UPCOMING / JUST RELEASED (15 min) / PAST 2 HOURS sections with exact UTC times + live countdowns', srcMain2.includes('JUST RELEASED — current news (last 15 min)') && srcMain2.includes('UPCOMING TODAY — exact times, live countdown') && srcMain2.includes('PAST 2 HOURS') && srcMain2.includes('function newsBucket(') && srcMain2.includes('function newsTLabel(') && srcMain2.includes('data-nt=') && srcMain2.includes('crossed a boundary -> re-section') && srcMain2.includes('{ updateNewsValidity(); updateNewsTimeline(); }'));
@@ -797,13 +800,13 @@ async function run() {
     {
       const symJs = readFileSync(join(root, 'server', 'lib', 'symbols.js'), 'utf8');
       check('resale families: every orderable instrument tagged (synthetics usually / forex rarely / metals+crypto unknown, guidance-only)', (symJs.match(/resale: '/g)||[]).length===26 && symJs.includes("resale: 'usually'") && symJs.includes("resale: 'rarely'") && symJs.includes("resale: 'unknown'") && /live-tested/.test(symJs) && /GUIDANCE ONLY/.test(symJs));
-      check('ticket early-exit tag: live per-market guidance + honesty suffix', doc.getElementById('resaleNote') && srcMain2.includes('function renderResaleNote') && srcMain2.includes('Deriv decides per contract') && srcMain2.includes('usually NOT allowed') && srcMain2.includes('not verified') && srcMain2.includes('Close always tries the real sell first'));
+      check('ticket early-exit tag: live per-market guidance + honesty suffix', doc.getElementById('resaleNote') && srcMain2.includes('function renderResaleNote') && srcMain2.includes('Deriv decides per contract') && srcMain2.includes('a symbol family is not proof of resale capability') && srcMain2.includes('not verified') && srcMain2.includes('No automatic close is available in this release') && !srcMain2.includes('Close always tries the real sell first'));
       check('Sniper legacy scan filters remain optional, entries disarmed by default', (() => { const card=doc.querySelector('#autoTradeCard'), chk=doc.getElementById('atResale'); return !!(card&&chk&&card.contains(chk)&&!chk.checked); })() && srcMain2.includes('if(c.prefResale==null)c.prefResale=false;') && srcMain2.includes("universe.filter(I=>I.resale==='usually')") && srcMain2.includes('Sniper execution is OFF (monitoring only)'));
     check('sniper loss guard counts Exness closes (3 straight losses stand it down on any broker)', srcMain2.includes('loss-streak guard counts Exness/CFD closes too') && srcMain2.includes('atSession.consecLosses=(atSession.consecLosses||0)+1;') && srcMain2.includes("disableAutoTrade('loss','3 losses in a row — stood down (loss guard)')"));
     }
     check('binary expiry: human countdown (never bare 1510m) + wall-clock settle time + own 1s ticker', srcMain2.includes('function expiresFmt') && srcMain2.includes("return Math.floor(h/24)+'d '+(h%24)+'h'") && (srcMain2.match(/expiresFmt\(/g)||[]).length >= 3 && srcMain2.includes("setInterval(()=>{ try{ if(state.view==='portfolio')paintExpiries(); }catch(e){} },1000)"));
     check('binary row: duration and Deriv-locked/target states remain visible; automated entry requires explicit per-account authorization', srcMain2.includes('Deriv-locked · rides to expiry') && srcMain2.includes('TARGET HIT — settles automatically') && srcMain2.includes('alerts only (Deriv-locked)') && srcMain2.includes(' · '+"'+durLbl+' contract") && srcMain2.includes('Sniper execution is disarmed for this account'));
-    check('close confirm warns upfront when Deriv already reported no-resale', srcMain2.includes('the sell will likely be refused') && srcMain2.includes('QUEUES the force close'));
+    check('close confirm warns upfront when Deriv already reported no-resale (no automatic-close promise)', srcMain2.includes('Deriv last reported a resale restriction') && srcMain2.includes('cannot guarantee closure timing or losses') && !srcMain2.includes('QUEUES the force close'));
     {
       const mh = readFileSync(join(root, 'server', 'lib', 'markethours.js'), 'utf8');
       const mhT = readFileSync(join(root, 'server', 'tests', 'markethours.test.mjs'), 'utf8');
@@ -929,7 +932,7 @@ async function run() {
   {
     const pyB = readFileSync(join(root, 'bridge', 'mt5_bridge.py'), 'utf8');
     const brB = readFileSync(join(root, 'src', 'bridge.js'), 'utf8');
-    check('20h: bridge announces its bundle version on the ping handshake (both sockets)', (pyB.match(/"bridge": BRIDGE_BUNDLE/g) || []).length >= 2 && pyB.includes('BRIDGE_BUNDLE = "21a"'));
+    check('20h: bridge announces its bundle version on the ping handshake (both sockets)', (pyB.match(/"bridge": BRIDGE_BUNDLE/g) || []).length >= 2 && pyB.includes('BRIDGE_BUNDLE = "23-manual-foundation-readonly"'));
     check('20h: diagnoseBridge walks env / http / socket / token / MT5 login step by step', brB.includes('export async function diagnoseBridge') && brB.includes('Bridge HTTP reachable') && brB.includes('Trading socket') && brB.includes('MT5 login'));
     check('20h: app exposes the Test bridge button + doctor panel', srcMain2.includes('bridgeTestBtn') && srcMain2.includes('bridgeDoctor') && doc.documentElement.outerHTML.includes('id="bridgeTestBtn"'));
   }
@@ -964,7 +967,7 @@ async function run() {
     const main = readFileSync(join(root, 'src', 'main.js'), 'utf8');
     const py = readFileSync(join(root, 'bridge', 'mt5_bridge.py'), 'utf8');
     check('20l: Automation exposes a required exact Exness MT5 server field with no guessed server name', html.includes('id="mt5Server" required') && html.includes('copy the exact server from Exness Personal Area') && !html.includes('HFMarkets') && !html.includes('Exness Demo server'));
-    check('20l: Automation requires and passes the selected server to connectMt5', main.includes("if(!server)throw new Error('Enter the exact Exness MT5 server") && main.includes('connectMt5(url,login,password,server,bridgeToken)'));
+    check('20l: Automation requires and passes the selected server to connectMt5', main.includes("if(!server)throw new Error('Enter the exact Exness MT5 server") && main.includes("connectMt5(url,login,password,server,bridgeToken,{consent:$('#mt5SessionConsent')"));
     check('20l: bridge rejects missing server instead of using the terminal default', py.includes('if not server or len(server) > 128') && py.includes('Exact Exness MT5 server is required') && py.includes('mt5.login(login, password=password, server=server, timeout=_MT5_LOGIN_TIMEOUT_MS)'));
   }
 
@@ -973,7 +976,7 @@ async function run() {
     const req = readFileSync(join(root, 'bridge', 'requirements.txt'), 'utf8');
     const py = readFileSync(join(root, 'bridge', 'mt5_bridge.py'), 'utf8');
     check('20m: bridge installer upgrades MetaTrader5 to the latest version available for Python 3.13', req.includes('MetaTrader5>=5.0.6231'));
-    check('20m: bridge window identifies the current IPC-compatible bundle', py.includes('BRIDGE_BUNDLE = "21a"'));
+    check('20m: bridge window identifies the current IPC-compatible bundle', py.includes('BRIDGE_BUNDLE = "23-manual-foundation-readonly"'));
   }
 
   /* ---------- round 20o: MetaTrader5 invalid-fill constant compatibility ---------- */

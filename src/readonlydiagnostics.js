@@ -59,3 +59,22 @@ export async function readOnlyDiagnosticRequest(request, path, options = {}) {
   if(path === '/api/ctl/killswitch')return {enabled:typeof body?.enabled==='boolean'?body.enabled:null};
   return {ok:body?.ok===true,runtime:['local','cloudflare-readonly'].includes(body?.runtime)?body.runtime:null};
 }
+
+/** Presentation identity from a received Deriv account snapshot, never a render-time heartbeat.
+ * Missing account metrics stay unknown; balance is not equity or free margin.
+ */
+export function derivSnapshotIdentity(account = {}, {environment = null, observedAtMs = null, nowMs = Date.now()} = {}) {
+  const mode = explicitDerivMode(account, environment);
+  const flagMode = explicitDerivMode(account);
+  const id = account.loginid ?? account.account_id;
+  const current = typeof observedAtMs === 'number' && Number.isFinite(observedAtMs)
+    && observedAtMs > 0 && nowMs >= observedAtMs && nowMs - observedAtMs <= 45000;
+  const currency = typeof account.currency === 'string' && /^[A-Z]{3}$/.test(account.currency) ? account.currency : null;
+  const money = value => currency && typeof value === 'number' && Number.isFinite(value) ? value : null;
+  const validId = ['string','number'].includes(typeof id) && /^[A-Za-z0-9_-]{1,80}$/.test(String(id));
+  const connected = current && !!mode && validId && (!flagMode || flagMode === mode);
+  return {connected, environment: connected ? mode : null, accountId: connected ? '••••' + String(id).slice(-4) : null,
+    currency, balance: money(account.balance), equity: money(account.equity), freeMargin: money(account.margin_free),
+    marginLevel: null, dailyRealizedPl: money(account.daily_realized_pl),
+    syncTsSec: typeof observedAtMs === 'number' && Number.isFinite(observedAtMs) ? observedAtMs / 1000 : 0};
+}

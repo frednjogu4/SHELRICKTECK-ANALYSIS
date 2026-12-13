@@ -43,6 +43,8 @@ import sys
 import threading
 import time
 
+from accountsession import (AccountSessions, SessionRejected, identity as session_identity,
+                            CONSENT as SESSION_CONSENT, ACCOUNT_MODE_ONLY)
 from mt5support import filling_modes, request_problem, retcode_outcome
 from demosniper import DemoSniper
 from trusted_news import verify_attestation, NewsBlocked
@@ -52,6 +54,7 @@ from diagnosticstate import readonly_diagnostic_state
 from stopstate import read_stop, persist_stop, release_stop
 from supervisorgate import SupervisorGate, ReviewRejected, append_audit, number
 from ordermanagement import DemoOrderManagement
+from manualexecution import CONTRACT as MANUAL_CONTRACT, ManualRejected
 from risklimits import validate_open_positions
 from marketmeta import market_category
 from localapiauth import api_proxy_authorized, local_request_allowed
@@ -136,20 +139,22 @@ def _account_environment(trade_mode):
         return None
     demo_mode = getattr(mt5, "ACCOUNT_TRADE_MODE_DEMO", None)
     real_mode = getattr(mt5, "ACCOUNT_TRADE_MODE_REAL", None)
-    if demo_mode is not None and trade_mode == demo_mode:
+    if type(demo_mode) is not int or type(real_mode) is not int or demo_mode == real_mode:
+        return None
+    if trade_mode == demo_mode:
         return "demo"
     if real_mode is not None and trade_mode == real_mode:
         return "real"
     return None
 
 
-_NEED_AUTH = ("management_preview", "management_submit", "management_history", "supervisor_status", "supervisor_review", "supervisor_signoff", "supervisor_stop_review", "supervisor_stop_release", "sniper_analysis", "sniper_arm", "sniper_disarm", "sniper_scan", "sniper_preview", "sniper_execute", "sniper_monitor", "sniper_target", "sniper_history", "sniper_target_clear", "emergency_stop", "order", "preview_order", "close", "positions", "pending_orders", "place_pending", "cancel_pending", "deals_history", "account", "quote", "search", "symbols", "history")
+_NEED_AUTH = ("manual_status", "manual_grant", "manual_preview", "manual_submit", "manual_revoke", "management_preview", "management_submit", "management_history", "supervisor_status", "supervisor_review", "supervisor_signoff", "supervisor_stop_review", "supervisor_stop_release", "sniper_analysis", "sniper_arm", "sniper_disarm", "sniper_scan", "sniper_preview", "sniper_execute", "sniper_monitor", "sniper_target", "sniper_history", "sniper_target_clear", "emergency_stop", "order", "preview_order", "close", "positions", "pending_orders", "place_pending", "cancel_pending", "deals_history", "account", "quote", "search", "symbols", "history")
 _BRIDGE_TOKEN = os.environ.get("AURUM_BRIDGE_TOKEN", "").strip()
 _LOCAL_API_AUTH = os.environ.get("AURUM_LOCAL_API_AUTH", "").strip() == "1"
 _LOCAL_API_TOKEN = (os.environ.get("AURUM_LOCAL_API_TOKEN", "") or _BRIDGE_TOKEN).strip()
 if _LOCAL_API_AUTH and not _LOCAL_API_TOKEN:
     sys.exit("Local API auth is required but its local token is missing. Re-run SETUP_AND_RUN_LOCAL.bat.")
-BRIDGE_BUNDLE = "21a"  # Exness MT5-local adapter build
+BRIDGE_BUNDLE = "23-manual-foundation-readonly"  # Exness MT5-local adapter build
 
 
 def _ip_is_local(ip):
@@ -172,7 +177,7 @@ def _token_ok(msg, remote=False):
     REMOTE devices (phone/tablet over the LAN) are refused until a token exists
     - SETUP_AND_RUN.bat writes bridge_token.txt and exports it automatically."""
     if _BRIDGE_TOKEN:
-        return str(msg.get("token") or "") == _BRIDGE_TOKEN
+        return secrets.compare_digest(str(msg.get("token") or ""), _BRIDGE_TOKEN)
     if remote:
         return False  # remote access is NEVER allowed without a shared secret
     return False  # execution requires an installation token even on loopback
@@ -485,6 +490,11 @@ def handle_login(msg):
         if reply.get("type") == "error":
             reply["message"] = _without_account(reply.get("message", ""),
                                                   (msg.get("login", ""), msg.get("password", ""), ""))
+            # Tokens sent with the login (installation/bridge tokens) must never be echoed
+            # back even if a native error repeats them.
+            for _secret in (msg.get("token"), msg.get("bridgeToken"), msg.get("bridge_token"), _BRIDGE_TOKEN):
+                if isinstance(_secret, str) and len(_secret) >= 4:
+                    reply["message"] = reply["message"].replace(_secret, "[token]")
         _AUTH_LAST.update(status="authenticated" if reply.get("type") == "logged" else "failed",
                           step=reply.get("step", "verified" if reply.get("type") == "logged" else "terminal"),
                           last_error_code=reply.get("mt5_code", reply.get("code")))
@@ -609,6 +619,7 @@ def _handle_login(msg):
         "sniper_entry_contract": "guarded-sniper-v1",
         "sniper_news_verification_supported": True,
         "sniper_backend_contract": "demo-sniper-v1",
+        "demo_auto_entry_contract": None, "financial_transactions": "DISABLED", "deriv_status": "DISABLED",
         "entry_quality_policy": POLICY_VERSION,
         "entry_fee_configured": QUALITY_FEE_PER_LOT is not None and math.isfinite(QUALITY_FEE_PER_LOT) and QUALITY_FEE_PER_LOT >= 0,
         "journal_account_key": _journal_account_key(),
@@ -802,7 +813,7 @@ def handle_account(_msg):
     identity_error = _locked_identity_error()
     if identity_error:
         return {**err(identity_error)}
-    ai = mt5.account_info()
+    ai = _msg.get("_verified_account") or mt5.account_info()
     if ai is None:
         code, desc = _last_error()
         return {**err(f"MT5 account info unavailable (code {code}: {desc})")}
@@ -835,6 +846,7 @@ def handle_account(_msg):
         "sniper_entry_contract": "guarded-sniper-v1",
         "sniper_news_verification_supported": True,
         "sniper_backend_contract": "demo-sniper-v1",
+        "demo_auto_entry_contract": None, "financial_transactions": "DISABLED", "deriv_status": "DISABLED",
         "entry_quality_policy": POLICY_VERSION,
         "entry_fee_configured": QUALITY_FEE_PER_LOT is not None and math.isfinite(QUALITY_FEE_PER_LOT) and QUALITY_FEE_PER_LOT >= 0,
         "journal_account_key": _journal_account_key(),
@@ -880,15 +892,21 @@ def handle_emergency_stop(_msg):
         persisted = _persist_emergency_stop()
     _DEMO_SNIPER.revoke()
     _SUPERVISOR.revoke()
+    _revoke_manual()
     return {"type": "emergency_stopped", "execution_enabled": False, "persisted": persisted,
             "reset": "independent_owner_recovery_required", "code": "EMERGENCY_STOP" if persisted else "STOP_PERSISTENCE_FAILED"}
+
+
+def _demo_auto_scope(msg=None):
+    # Exness DEMO auto-entry is not shipped in this release: no DEMO bypass of the manual-order lock.
+    return False
 
 
 def _mt5_manual_account_gate(expected_environment=None):
     """Verify account mode, exact identity, currency, terminal and permissions."""
     if _EMERGENCY_STOP:
         return None, "EMERGENCY_STOP: bridge execution is latched OFF; no frontend request can clear it."
-    if not MT5_MANUAL_ORDER_EXECUTION_ENABLED:
+    if not MT5_MANUAL_ORDER_EXECUTION_ENABLED and not (expected_environment == "demo" and _demo_auto_scope()):
         return None, "Exness manual order execution is turned off in this bridge."
     if expected_environment not in ("demo", "real"):
         return None, "Select DEMO or REAL explicitly before requesting an order preview; no order was sent."
@@ -998,6 +1016,12 @@ def _protected_entry(msg, account, info, tick, side, lots, entry, sl, tp):
             return None, "Today's net broker P/L is unverifiable. No order sent."
         if daily <= -float(account.equity)*MAX_DAILY_LOSS_PCT/100:
             return None, "Protected daily-loss limit reached (1.0% of current equity); DEMO bypass cannot override this policy. No order sent."
+        if _demo_auto_scope(msg):
+            if abs(lots - 0.01) > 1e-9:
+                return None, "Exness DEMO auto entry requires exactly 0.01 broker-valid lots; no rounding or inflation."
+            problem = _DEMO_SNIPER.auto_risk_problem(msg, account, quality, daily)
+            if problem:
+                return None, problem
         return quality, None
     except (ValueError, TypeError, AttributeError, OverflowError, ZeroDivisionError):
         return None, "Protected entry quote, cost or risk calculation unavailable. No order sent."
@@ -1339,7 +1363,7 @@ def handle_order(msg):
     global _MT5_ORDER_UNCERTAIN
     environment = str(msg.get("environment") or "").strip().lower()
     env_label = environment.upper() if environment in ("demo", "real") else "MT5"
-    if not MT5_MANUAL_ORDER_EXECUTION_ENABLED:
+    if not MT5_MANUAL_ORDER_EXECUTION_ENABLED and not _demo_auto_scope(msg):
         return {**err("Exness manual order execution is disabled; no order was sent.")}
     if msg.get("confirmed") is not True:
         return {**err("Explicit per-order confirmation is required; no order was sent.")}
@@ -2297,10 +2321,59 @@ def handle_supervisor(msg):
         return {'type': 'supervisor_result', 'ok': False, 'code': 'SUPERVISOR_EVIDENCE_OR_AUDIT_UNAVAILABLE'}
 
 
+# No native adapter or activation-factor verifier is installed for this new
+# workflow. This is deliberately code-owned, not an env/request configuration.
+_MANUAL_EXECUTION = None
+
+
+def _revoke_manual(session=None):
+    if _MANUAL_EXECUTION is not None:
+        _MANUAL_EXECUTION.revoke(session)
+
+
+def handle_manual(msg):
+    stage = str(msg.get('type') or '').removeprefix('manual_')
+    if stage == 'status':
+        return {'type':'manual_result', 'contract':MANUAL_CONTRACT,
+                'state':'DISABLED', 'execution_enabled':False,
+                'implemented_contract_actions':['MARKET_ENTRY'], 'operational_actions':[],
+                'code':'MANUAL_ACTIVATION_PREREQUISITES_UNVERIFIED',
+                'detail':'Manual confirmation and durable-intent infrastructure only. No production native adapter or verified step-up provider is installed. No trading is authorized.'}
+    if stage == 'revoke':
+        if _MANUAL_EXECUTION is not None:
+            _MANUAL_EXECUTION.revoke(msg.get('_session'))
+        return {'type':'manual_result', 'state':'DISABLED', 'execution_enabled':False}
+    # Independent barriers; even a future release-policy edit cannot configure
+    # an adapter, factor provider, or risk policy through a browser payload.
+    if (ACCOUNT_MODE_ONLY or RELEASE_POLICY.get('executionAvailable') is not True
+            or RELEASE_POLICY.get('realExecution') is not True or REAL_EXECUTION_DISABLED
+            or MT5_MANUAL_ORDER_EXECUTION_ENABLED is not True or MT5_AUTH_TEST_MODE):
+        return {'type':'error', 'code':'FINANCIAL_TRANSACTIONS_DISABLED',
+                'message':'Manual REAL execution is disabled; no order sent.'}
+    if _MANUAL_EXECUTION is None:
+        return {'type':'error', 'code':'MANUAL_ACTIVATION_PREREQUISITES_UNVERIFIED',
+                'message':'A reviewed native adapter, risk policy and activation factor are not installed.'}
+    try:
+        session = msg.get('_session')
+        if stage == 'grant':
+            result = _MANUAL_EXECUTION.grant(session, consent=msg.get('consent'), proof=msg.get('proof'))
+        elif stage == 'preview':
+            result = _MANUAL_EXECUTION.preview(session, msg.get('grant'), msg.get('request'))
+        elif stage == 'submit':
+            result = _MANUAL_EXECUTION.submit(session, msg.get('grant'), msg.get('preview_id'), confirmed=msg.get('confirmed'))
+        else:
+            raise ManualRejected('MANUAL_STAGE_UNSUPPORTED')
+        return {'type':'manual_result', 'data':result}
+    except ManualRejected as error:
+        return {'type':'error', 'code':error.code, 'message':'Manual action was not confirmed as executed. Review its safe status; never blindly retry.'}
+    except Exception:
+        return {'type':'error', 'code':'MANUAL_EVIDENCE_UNAVAILABLE', 'message':'Manual evidence unavailable; details suppressed. No retry authorized.'}
+
+
 _DEMO_SNIPER = DemoSniper(globals(), _sniper_news, watcher=True)
 _ORDER_MANAGEMENT = DemoOrderManagement(globals(), os.path.join(os.path.dirname(__file__), 'order_management_journal.jsonl'))
 
-HANDLERS = {**{("management_"+stage): _ORDER_MANAGEMENT.run for stage in ("preview", "submit", "history")}, **{("supervisor_"+stage): handle_supervisor for stage in ("status", "review", "signoff", "stop_review", "stop_release")}, **{("sniper_"+stage): _DEMO_SNIPER.run for stage in ("arm", "disarm", "scan", "preview", "execute", "monitor", "target", "target_clear", "history", "analysis")},
+HANDLERS = {**{("manual_"+stage): handle_manual for stage in ("status", "grant", "preview", "submit", "revoke")}, **{("management_"+stage): _ORDER_MANAGEMENT.run for stage in ("preview", "submit", "history")}, **{("supervisor_"+stage): handle_supervisor for stage in ("status", "review", "signoff", "stop_review", "stop_release")}, **{("sniper_"+stage): _DEMO_SNIPER.run for stage in ("arm", "disarm", "scan", "preview", "execute", "monitor", "target", "target_clear", "history", "analysis")},
     "emergency_stop": handle_emergency_stop,
     "login": handle_login,
     "diagnostics": handle_diagnostics,
@@ -2330,6 +2403,12 @@ def _release_guard(command, fn):
                         "status":"UNAVAILABLE", "code":RELEASE_POLICY["code"],
                         "request_id":secrets.token_hex(16), "detail":RELEASE_POLICY["reason"]}
             return {"type":"error", "code":RELEASE_POLICY["code"], "message":RELEASE_POLICY["reason"]}
+        # Independent DEMO boundary, even if a future code-owned release is opened.
+        # Client environment/REAL flags never choose the authenticated account mode.
+        account, problem = _mt5_manual_account_gate("demo")
+        if problem or account is None:
+            return {"type": "error", "code": "DEMO_ACCOUNT_REQUIRED",
+                    "message": "A fresh authenticated DEMO account is required; no broker mutation was sent."}
         if command == "order" and (not isinstance(msg, dict)
                 or msg.get("confirmed") is not True
                 or not isinstance(msg.get("preview_id"), str)
@@ -2345,6 +2424,73 @@ def _release_guard(command, fn):
 # remain testable with fakes; no caller-supplied flag enables the release.
 for _command in _MUTATING_COMMANDS:
     HANDLERS[_command] = _release_guard(_command, HANDLERS[_command])
+
+# Every externally reachable account read is scoped to explicit socket/HTTP
+# consent. Transport authed booleans alone are not a valid session.
+_ACCOUNT_SESSIONS = AccountSessions()
+# New coordinator has its own closed release/adapter/factor gates. Never
+# relax or repurpose the legacy DEMO-only wrapper for the new protocol.
+_MANUAL_COMMANDS = frozenset(("manual_grant", "manual_preview", "manual_submit"))
+_FINANCIAL_COMMANDS = _MUTATING_COMMANDS | _MANUAL_COMMANDS  # DEMO auto-entry is not shipped in this release
+
+def _account_session_guard(command, fn):
+    def guarded(msg):
+        session = msg.get('_session')
+        if command in _FINANCIAL_COMMANDS and ACCOUNT_MODE_ONLY:
+            return {"type":"error", "code":"FINANCIAL_TRANSACTIONS_DISABLED",
+                    "message":"Exness account verification only. All financial transactions are disabled."}
+        if command == 'login':
+            _ACCOUNT_SESSIONS.revoke(session)
+            _revoke_manual(session)
+            if msg.get('session_consent') != SESSION_CONSENT or not session:
+                return {"type":"error", "code":"SESSION_CONSENT_REQUIRED", "message":"Explicit read-only consent is required for this connected session."}
+            if msg.get('environment') not in ('real', 'demo'):
+                return {"type":"error", "code":"SESSION_MODE_REQUIRED", "message":"Select REAL or DEMO explicitly before authentication."}
+        try:
+            if command == 'login':
+                reply = fn(msg)
+                if reply.get('type') != 'logged':
+                    return reply
+                account, terminal = mt5.account_info(), mt5.terminal_info()
+                mode = _account_environment(getattr(account, 'trade_mode', None))
+                fingerprint = session_identity(account, terminal, mode)
+                if (mode != msg['environment'] or not _account_matches_binding(account)
+                        or reply.get('environment') != mode or reply.get('currency') != fingerprint[3]):
+                    raise SessionRejected('SESSION_IDENTITY_CHANGED')
+                state = _ACCOUNT_SESSIONS.grant(session, fingerprint, msg['session_consent'])
+            else:
+                if _locked_identity_error():
+                    raise SessionRejected('SESSION_IDENTITY_OR_CONNECTION_CHANGED')
+                account, terminal = mt5.account_info(), mt5.terminal_info()
+                fingerprint = session_identity(account, terminal, _account_environment(getattr(account, 'trade_mode', None)))
+                state = _ACCOUNT_SESSIONS.check(session, fingerprint)
+                reply = fn({**msg, '_verified_account': account})
+                # Do not return a snapshot if the account changed during this read.
+                after = mt5.account_info()
+                _ACCOUNT_SESSIONS.check(session, session_identity(after, mt5.terminal_info(), _account_environment(getattr(after, 'trade_mode', None))))
+                if reply.get('type') == 'error':
+                    return reply
+                if command == 'account' and (reply.get('environment') != fingerprint[4] or reply.get('currency') != fingerprint[3]):
+                    raise SessionRejected('SESSION_IDENTITY_CHANGED')
+            return {**reply, 'session': state, 'broker': 'EXNESS', 'deriv_status':'DISABLED',
+                    'financial_transactions':'DISABLED', 'read_only':True,
+                    'authentication':'verified', 'identity_verified':True, 'terminal_connected':True,
+                    'account':_mask_account(account.login), 'bridge_bundle':BRIDGE_BUNDLE}
+        except SessionRejected as error:
+            _ACCOUNT_SESSIONS.revoke(session)
+            _revoke_manual(session)
+            _DEMO_SNIPER.revoke(session)
+            return {"type":"error", "code":error.code,
+                    "message":"Exness read-only session is not valid. Authenticate again with fresh explicit consent; cached account data is not a connection."}
+        except Exception:
+            _ACCOUNT_SESSIONS.revoke(session)
+            _revoke_manual(session)
+            return {"type":"error", "code":"SESSION_VERIFICATION_FAILED", "message":"Account verification unavailable. Fresh authentication and consent are required."}
+    return guarded
+
+for _command in set(_NEED_AUTH) | {'login'}:
+    if _command not in ('emergency_stop', 'sniper_disarm', 'sniper_target_clear', 'manual_revoke'):
+        HANDLERS[_command] = _account_session_guard(_command, HANDLERS[_command])
 
 
 # ---------------------------------------------------------------- server
@@ -2432,6 +2578,8 @@ async def handler(ws, path=None):
         pass
     finally:
         _DEMO_SNIPER.close_session(sniper_session)
+        _ACCOUNT_SESSIONS.revoke(sniper_session)
+        _revoke_manual(sniper_session)
         log.info("client disconnected")
 
 
@@ -2938,6 +3086,7 @@ def _http_bridge_command(body, peer, sid=""):
                 _HTTP_SESSIONS.pop(key,None)
         if len(_HTTP_SESSIONS)>=512:
             return {**err("Local session limit reached; close unused sessions and retry later."),"id":mid}
+    msg["_session"] = "http:" + sid
     st = _HTTP_SESSIONS.setdefault(sid, {"authed": False, "fails": 0, "t": _t.time()})
     if len(_HTTP_SESSIONS) > 512:
         for k in [k for k, v in _HTTP_SESSIONS.items() if _t.time() - v.get("t", 0) > 43200]:
@@ -2948,6 +3097,13 @@ def _http_bridge_command(body, peer, sid=""):
     if kind == "auth":
         return ({"id": mid, "type": "auth_ok"} if _token_ok(msg, remote)
                 else {**err("bridge token rejected - copy the local secret from bridge_token.txt into the Bridge token field on your device"), "id": mid})
+    if kind == "disconnect":
+        if not _token_ok(msg, remote):
+            return {"id":mid,"type":"error","code":"BRIDGE_TOKEN_REJECTED","message":"Bridge authentication required."}
+        _ACCOUNT_SESSIONS.revoke(msg["_session"])
+        _revoke_manual(msg["_session"])
+        _HTTP_SESSIONS.pop(sid, None)
+        return {"id":mid,"type":"disconnected"}
     if kind == "login":
         st["authed"] = False
         if st.get("fails", 0) >= 5:
@@ -3081,9 +3237,11 @@ def _start_http_app(port=8788):
             except (ConnectionError, OSError):
                 pass
             except Exception as e:
-                log.warning("ws 8788 ended: %s", e)
+                log.warning("ws 8788 ended; exception details suppressed")
             finally:
                 _DEMO_SNIPER.close_session(self._sniper_session)
+                _ACCOUNT_SESSIONS.revoke(self._sniper_session)
+                _revoke_manual(self._sniper_session)
                 log.info("trading socket closed")
         def _recv_exact(self, n):
             buf = b""

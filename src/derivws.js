@@ -1,3 +1,4 @@
+import {assertDerivConnectivity} from '../server/lib/brokerscope.js';
 import { assertExecutionAvailable } from './releasepolicy.js';
 /* ================================================================
  * Shelricktech — Deriv OFFICIAL API from the browser (PAT mode only).
@@ -45,6 +46,7 @@ function friendlyClassic(msg) {
 function specCall(appId, pat, payload, timeoutMs = 12000) {
   return new Promise((resolve, reject) => {
     let ws;
+    assertDerivConnectivity();
     try { ws = new WebSocket(SPEC_WS(appId)); }
     catch (e) { return reject(new Error('WebSocket unavailable: ' + e.message)); }
     let settled = false;

@@ -9,7 +9,7 @@ import { sniperMarketAllowed, trySniperCandidates, sniperScanBatch } from '../..
 const now = 1800000000000;
 const context = { broker: 'mt5', environment: 'demo', knownSymbols: new Set(['EUR/USD', 'XAU/USD', 'BTC/USD', 'VOL10']),
   instruments: [{s:'VOL10',c:'synthetics'}] };
-const fields = signalNotificationFields({symbol:'EUR/USD',signal:'SELL',confidence:85,entry:10,stop_loss:11,tp1:8,source:'Exness MT5'}, {}, now);
+const fields = signalNotificationFields({symbol:'EUR/USD',signal:'SELL',confidence:85,entry:10,stop_loss:11,tp1:8,source:'Exness MT5',ts:now}, {}, now); // expiry runs from the signal's own generation time
 const entry = {id:'signal-1', ...fields, broker:'ALL', accountMode:'', status:'ACTIVE', createdAtMs:now};
 test('structured BUY/SELL entries are candidates; selection is independent of read/unread filters', () => {
   assert.equal(fields.direction, 'SELL');
@@ -39,7 +39,7 @@ test('newest signal per symbol is deduplicated; explicit symbol/timeframe/synthe
   assert.equal(notificationSignalCandidates([{...entry,symbol:'VOL10'}],{...context,allowSynthetics:true},now).length,1);
 });
 test('notify preserves explicit entry metadata, SELL direction and expiry; subsequent fills/invalidation remove candidates', () => {
-  const reading={symbol:'XAU/USD',signal:'SELL',confidence:88,entry:2500,stop_loss:2505,tp1:2490,source:'MT5'};
+  const reading={symbol:'XAU/USD',signal:'SELL',confidence:88,entry:2500,stop_loss:2505,tp1:2490,source:'MT5',ts:Date.now()};
   notify('Gold signal test','Signal only',{tag:'notification-sniper-test',...signalNotificationFields(reading)});
   const record=listNotifications().find(n=>n.symbol==='XAU/USD'&&n.signalType==='ENTRY_SIGNAL');
   assert.equal(record.direction,'SELL');

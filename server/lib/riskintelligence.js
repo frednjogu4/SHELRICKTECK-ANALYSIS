@@ -26,11 +26,12 @@ function normalizeCandles(input) {
   const rows = [];
   let previousTime = 0;
   for (const raw of input) {
-    const timeRaw = Number(raw?.time ?? raw?.epoch);
+    const timeRaw = raw?.time ?? raw?.epoch;
+    if (typeof timeRaw !== 'number' || !Number.isFinite(timeRaw)) return null;
     const time = timeRaw > 1e12 ? timeRaw / 1000 : timeRaw;
-    const open = Number(raw?.open), high = Number(raw?.high);
-    const low = Number(raw?.low), close = Number(raw?.close);
-    const volume = Number(raw?.volume ?? 0);
+    const open = raw?.open, high = raw?.high;
+    const low = raw?.low, close = raw?.close;
+    const volume = raw?.volume ?? 0;
     if (![time, open, high, low, close].every(Number.isFinite) ||
         time <= previousTime || time <= 0 ||
         Math.min(open, high, low, close) <= 0 ||
@@ -112,11 +113,11 @@ export function analyzeRiskIntelligence({
   }
 
   const latest = candles[candles.length - 1];
-  const ageSeconds = Math.max(0, nowMs / 1000 - latest.time);
-  if (ageSeconds > timeframeSeconds * 2) {
+  const ageSeconds = nowMs / 1000 - latest.time;
+  if (ageSeconds < 0 || ageSeconds > timeframeSeconds * 2) {
     return {
       ok: false, symbol, posture: 'UNKNOWN', regime: 'UNKNOWN',
-      reason: 'STALE_CANDLE_SERIES',
+      reason: ageSeconds < 0 ? 'FUTURE_CANDLE_SERIES' : 'STALE_CANDLE_SERIES',
       dataQuality: { valid: true, stale: true, bars: candles.length, ageSeconds },
       metrics: null
     };

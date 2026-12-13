@@ -31,7 +31,8 @@ class AnalysisReleaseTests(unittest.TestCase):
         self.assertTrue(self.b.MT5_MANUAL_ORDER_EXECUTION_ENABLED)
         for command in self.b._MUTATING_COMMANDS:
             result = self.b.HANDLERS[command]({'type': command, 'confirmed': True, 'confirmed_demo': True})
-            self.assertEqual(result['code'], 'RELEASE_EXECUTION_UNAVAILABLE', command)
+            # The code-owned account-mode lock may refuse before the release gate.
+            self.assertIn(result['code'], {'FINANCIAL_TRANSACTIONS_DISABLED','RELEASE_EXECUTION_UNAVAILABLE'}, command)
             self.assertNotIn('ticket', result)
 
     def test_account_never_advertises_order_or_target_authorization(self):

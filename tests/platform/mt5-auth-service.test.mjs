@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {BROKER_SCOPE} from '../../server/lib/brokerscope.js';
+/* Shape of a verified read-only Exness login reply (bridge/accountsession.py). */
+function verifiedLogged(environment='real',account='••••0993',server='Exness-Exact') {
+  const t=Date.now()/1000;
+  return {type:'logged',broker:'EXNESS',authentication:'verified',identity_verified:true,terminal_connected:true,environment,
+    trade_mode:environment==='demo'?0:2,demo:environment==='demo',currency:'USD',server,account,journal_account_key:'mock-journal-binding',balance:10,read_only:false,
+    session:{contract:BROKER_SCOPE.sessionContract,consent:'CONSENTED_READ_ONLY',ref:'mock-session-ref',environment,currency:'USD',started_at:t-1,verified_at:t,expires_at:t+899}};
+}
 let seq=0;
 async function harness(run, reply) {
   const original={WebSocket:globalThis.WebSocket,fetch:globalThis.fetch};
@@ -17,8 +25,7 @@ async function harness(run, reply) {
   const bridge=await import('../../src/bridge.js?auth-service='+seq++);
   try{await run(bridge,sent,http);}finally{bridge.disconnectBridge();Object.assign(globalThis,original);}
 }
-const creds={login:'9007199254740993',password:' leading and trailing ! ',server:'Exness-Exact',environment:'real',token:'local-secret'};
-const logged={type:'logged',account:'••••0993',server:'Exness-Exact',environment:'real',balance:10,read_only:false};
+const creds={login:'9007199254740993',password:' leading and trailing ! ',server:'Exness-Exact',environment:'real',token:'local-secret',sessionConsent:BROKER_SCOPE.sessionConsent};
 
 test('account remains a string and password bytes/server/mode are unchanged',async()=>{
   await harness(async(b,sent)=>{
@@ -27,7 +34,7 @@ test('account remains a string and password bytes/server/mode are unchanged',asy
     assert.equal(request.login,creds.login);assert.equal(request.password,creds.password);
     assert.equal(request.server,creds.server);assert.equal(request.environment,'real');
     assert.equal(result.environment,'real');assert.equal(b.bridgeStatus().status,'connected');
-  },m=>m.type==='auth'?{type:'auth_ok'}:logged);
+  },m=>m.type==='auth'?{type:'auth_ok'}:verifiedLogged());
 });
 test('broker rejection has one credential submission, preserves diagnostics, no HTTP replay',async()=>{
   await harness(async(b,sent,http)=>{
@@ -52,19 +59,19 @@ test('mode mismatch never exposes a demo balance to a real connection',async()=>
   await harness(async(b)=>{
     await assert.rejects(b.connectBridge('ws://127.0.0.1:8788',creds),/mode/);
     assert.equal(b.bridgeStatus().account,null);
-  },m=>m.type==='auth'?{type:'auth_ok'}:{...logged,environment:'demo'});
+  },m=>m.type==='auth'?{type:'auth_ok'}:{...verifiedLogged(),environment:'demo'});
 });
 test('private-bridge restriction prevents external credential transmission',async()=>{
   await harness(async(b,sent,http)=>{
     await assert.rejects(b.connectBridge('wss://example.com',creds),/private\/local/);
     assert.equal(sent.length,0);assert.equal(http.length,0);
-  },()=>logged);
+  },()=>verifiedLogged());
 });
 test('invalid numeric input is rejected without opening a credential request',async()=>{
   await harness(async(b,sent)=>{
     for(const login of ['1e6','12,345','-1','1.2','0'])await assert.rejects(b.connectBridge('ws://127.0.0.1:8788',{...creds,login}),/account number/);
     assert.equal(sent.length,0);
-  },()=>logged);
+  },()=>verifiedLogged());
 });
 test('legacy browser password persistence is removed and mode/password controls exist',()=>{
   const main=readFileSync('src/main.js','utf8');
@@ -82,7 +89,7 @@ test('diagnostics cannot transmit credentials to a public or lookalike private h
       assert.equal(steps[0].ok,false);
     }
     assert.equal(sent.length,0);assert.equal(http.length,0);
-  },()=>logged);
+  },()=>verifiedLogged());
 });
 
 test('permission refresh sends diagnostics only on the existing authenticated transport',async()=>{
@@ -97,7 +104,7 @@ test('permission refresh sends diagnostics only on the existing authenticated tr
     assert.equal(sent[0].password,undefined);
     assert.equal(sent[0].login,undefined);
     assert.equal(http.length,0);
-  },m=>m.type==='auth'?{type:'auth_ok'}:m.type==='diagnostics'?{type:'diagnostics',diagnostics:{permissions:{freshness:'CURRENT'}}}:logged);
+  },m=>m.type==='auth'?{type:'auth_ok'}:m.type==='diagnostics'?{type:'diagnostics',diagnostics:{permissions:{freshness:'CURRENT'}}}:verifiedLogged());
 });
 
 test('health requires a pong, not merely a correlated reply; never sends login credentials',async()=>{
@@ -106,7 +113,7 @@ test('health requires a pong, not merely a correlated reply; never sends login c
     assert.equal(result.ok,false);assert.equal(result.state,'protocol');
     assert.ok(sent.length>0);assert.ok(sent.every(m=>m.type==='ping'));
     assert.ok(sent.every(m=>!('login' in m)&&!('password' in m)&&!('token' in m)));
-  },()=>({...logged}));
+  },()=>(verifiedLogged()));
 });
 test('health pong is transport evidence only and does not authenticate or attach account data',async()=>{
   await harness(async(b,sent)=>{
@@ -122,5 +129,5 @@ test('a legacy backend read_only=false cannot override the analysis-only applica
     const result=await b.connectBridge('ws://127.0.0.1:8788',creds);
     assert.equal(result.readOnly,true);
     assert.equal(result.environment,'real');
-  },m=>m.type==='auth'?{type:'auth_ok'}:logged);
+  },m=>m.type==='auth'?{type:'auth_ok'}:verifiedLogged());
 });

@@ -1,3 +1,4 @@
+import {assertExecutionAvailable as actualReleaseGuard} from '../../src/releasepolicy.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -74,7 +75,8 @@ test('actual Sniper entry skips closed forex, then supervises and fills the next
   const entry = main.slice(main.indexOf('async function executeSupervisedSniperEntry'), main.indexOf('\nasync function runDynamicProfitTargetWatcher'));
   const submitted = [], supervised = [], audits = [];
   const ident = { connected: true, broker: 'mt5', authKey: 'mt5:123:demo', environment: 'demo', accountId: '123', equity: 100 };
-  const ctx = {AUTOMATION_REPAIR_LOCK:false,
+  // In-memory algorithm fixture, never a production release-policy override.
+  const ctx = {assertExecutionAvailable:()=>{},AUTOMATION_REPAIR_LOCK:false,
     recordConfirmedExecution(){},executionSignalContext:()=>null,
     getActiveBrokerIdentity: () => ident,
     isSniperExecutionArmedNow: () => true,
@@ -186,4 +188,12 @@ test('actual Sniper entry skips closed forex, then supervises and fills the next
   assert.equal(submitted[0].tp,110);
   assert.doesNotMatch(main, /marketStatus\(I\.c,/);
   assert.match(main, /trySniperCandidates\(sigs,/);
+});
+
+test('real release guard rejects extracted Sniper entry before touching any broker transport',async()=>{
+ const main=readFileSync(new URL('../../src/main.js',import.meta.url),'utf8');
+ const entry=main.slice(main.indexOf('async function executeSupervisedSniperEntry'),main.indexOf('\nasync function runDynamicProfitTargetWatcher'));
+ let calls=0;const context={assertExecutionAvailable:actualReleaseGuard,bridge:{placeBridgeOrder:()=>calls++}};
+ const execute=vm.runInNewContext('('+entry+')',context);
+ await assert.rejects(execute({}),{code:'RELEASE_EXECUTION_UNAVAILABLE'});assert.equal(calls,0);
 });

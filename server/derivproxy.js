@@ -1,3 +1,4 @@
+import {BROKER_SCOPE} from './lib/brokerscope.js';
 import { RELEASE_POLICY } from './lib/releasepolicy.js';
 import { requestAuthorized } from './lib/localsecurity.js';
 /* ================================================================
@@ -208,6 +209,7 @@ export function attachDerivWs(httpServer, conn, config = {}) {
     let pathname = '';
     try { pathname = new URL(req.url, 'http://x').pathname; } catch { /* noop */ }
     if (pathname !== '/api/deriv') { socket.destroy(); return; }
+    if (!BROKER_SCOPE.derivConnectivity) {socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');return;}
     if (!requestAuthorized(req, config)) { socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n'); return; }
     wss.handleUpgrade(req, socket, head, (client) => wss.emit('connection', client, req));
   });

@@ -1,3 +1,5 @@
+import {BROKER_SCOPE} from '../server/lib/brokerscope.js';
+import {verifyExnessSnapshot} from './exnessaccount.js';
 import { RELEASE_POLICY, MUTATING_BRIDGE_COMMANDS, assertExecutionAvailable } from './releasepolicy.js';
 /* ================================================================
  * Shelricktech — Exness (MT5) bridge client.
@@ -23,10 +25,8 @@ import { RELEASE_POLICY, MUTATING_BRIDGE_COMMANDS, assertExecutionAvailable } fr
  *   -> {id, type:'history', symbol, timeframe:'M1'|'M5'|'H1', count}
  * ================================================================ */
 
-// Manual-only real and demo orders are available after explicit per-order
-// confirmation. The local bridge verifies the exact MT5 mode and reapplies
-// strict risk caps. App-side closes and automated entries remain disabled.
-const MT5_MANUAL_ORDER_EXECUTION_ENABLED = true; // Engine capability only; immutable release gate in frame() refuses execution.
+// Account-verification release: no manual, automatic, REAL or DEMO orders.
+const MT5_MANUAL_ORDER_EXECUTION_ENABLED = false;
 
 const statusCbs = new Set();
 let sock = null;
@@ -179,7 +179,10 @@ export function searchBridge(query) {
   return frame({ type: 'search', query });
 }
 
-export function bridgeStatus() { return { status: st, account }; }
+export function bridgeStatus() {
+  if(account){try{verifyExnessSnapshot(account,{expectedMode:account.environment});}catch{disconnectBridge('Exness session expired or unverified. Authenticate again with fresh consent.');}}
+  return {status:st,account};
+}
 export function onBridgeStatus(cb) { statusCbs.add(cb); cb(st, { account }); return () => statusCbs.delete(cb); }
 
 /* ---- 20j: plain-HTTP command transport ----
@@ -191,13 +194,14 @@ let httpSid = null;
 let httpToken = '';
 let diagnosticToken = ''; // In-memory only; cleared on disconnect/failure.
 function httpUrlFrom(wsUrl) { return String(wsUrl || '').replace(/^ws/i, 'http').replace(/\/$/, ''); }
-function newSid() { return 's' + Math.random().toString(36).slice(2, 12); }
+function newSid() { const bytes=crypto.getRandomValues(new Uint8Array(24));return 's'+Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join(''); }
 function responseError(m) {
   const error = new Error(m.message || 'bridge error');
   error.bridgeResponse = true;
   error.code = m.code || null;
   error.diagnostics = m.diagnostics || null;
   error.step = m.step || null;
+  if(/^SESSION_|^ACCOUNT_IDENTITY_/.test(error.code||''))disconnectBridge('Session invalid. Authenticate explicitly again.');
   return error;
 }
 const MT5_AUTH_RESPONSE_MS = 20000;
@@ -230,7 +234,10 @@ function httpHealthProbe(url) {
 }
 function frame(msg) {
   return new Promise((resolve, reject) => {
+    // Release gate first: mutating commands are refused by policy before any session or transport check.
     if (MUTATING_BRIDGE_COMMANDS.has(msg.type)) assertExecutionAvailable();
+    if (msg.type==='sniper_auto_arm'||msg.type==='sniper_auto_cycle') {reject(Object.assign(new Error('Financial transactions are DISABLED.'),{code:'FINANCIAL_TRANSACTIONS_DISABLED'}));return;}
+    if(!['login','auth','ping','diagnostics','emergency_stop','sniper_auto_disarm','sniper_disarm','sniper_target_clear','manual_revoke'].includes(msg.type)&&!bridgeStatus().account){reject(Object.assign(new Error('Fresh Exness authentication and consent required.'),{code:'SESSION_AUTHENTICATION_REQUIRED'}));return;}
     if (!sock || sock.readyState !== 1) { if (httpBase) { httpFrame(msg).then(resolve, reject); return; } reject(Object.assign(new Error('bridge not connected'),{code:'BRIDGE_TRANSPORT_UNAVAILABLE'})); return; }
     const id = 'r' + reqSeq++;
     pending.set(id, { resolve, reject, timer: setTimeout(() => { pending.delete(id); reject(Object.assign(new Error(msg.type==='login'?'MT5 authentication time-out; outcome unverified. Check the terminal before retrying.':'Bridge response timed out; outcome unverified.'),{code:msg.type==='login'?'AUTH_TIMEOUT':'BRIDGE_RESPONSE_TIMEOUT',step:msg.type==='login'?'login':'response'})); }, msg.type === 'login' ? MT5_AUTH_RESPONSE_MS : msg.type?.startsWith('sniper_') ? 30000 : 8000) });
@@ -251,6 +258,7 @@ export function connectBridge(url, input) {
   let creds = { ...input };
   return new Promise((resolve, reject) => {
     try {
+      if(creds.sessionConsent!==BROKER_SCOPE.sessionConsent||!['real','demo'].includes(creds.environment))throw Object.assign(new Error('Select REAL or DEMO and explicitly consent to this read-only session.'),{code:'SESSION_CONSENT_REQUIRED'});
       assertBridgeSafety(url, creds.token);
       if ((typeof creds.login === 'number' && !Number.isSafeInteger(creds.login)) || !/^[0-9]{1,20}$/.test(String(creds.login || '')) || BigInt(creds.login) <= 0n || BigInt(creds.login) > 9223372036854775807n)
         throw new Error('Verify the MT5 account number: digits only, no formatting.');
@@ -292,17 +300,13 @@ export function connectBridge(url, input) {
         if (generation !== connectGeneration || settled) throw new Error('Connection attempt cancelled.');
         loginSent = true;
         const res = await frame({type:'login', login:String(creds.login), password:creds.password,
-          server:creds.server, environment:creds.environment, token:creds.token || ''});
+          server:creds.server, environment:creds.environment, session_consent:creds.sessionConsent, token:creds.token || ''});
         if (generation !== connectGeneration || settled) throw new Error('Connection attempt cancelled.');
         if (!res || res.type !== 'logged') throw responseError(res || {message:'MT5 did not confirm authentication.'});
         if (creds.environment && res.environment !== creds.environment)
           throw responseError({code:'MODE_MISMATCH',step:'verification',message:'Authenticated account mode does not match the selected REAL/DEMO mode.'});
-        account = {balance:res.balance, equity:res.equity, margin_free:res.margin_free, currency:res.currency,
-          login:maskAccountId(res.account || creds.login), server:res.server || creds.server, terminal:res.terminal || '',
-          leverage:res.leverage || null, environment:res.environment || null,
-          demo:res.environment === 'demo' ? true : res.environment === 'real' ? false : null,
-          tradeMode:res.trade_mode ?? null, readOnly:!RELEASE_POLICY.executionAvailable || res.environment==='real' || res.read_only !== false, journal_account_key:res.journal_account_key, entry_quality_policy:res.entry_quality_policy,entry_fee_configured:res.entry_fee_configured,
-          diagnostics:res.diagnostics || null};
+        const verified=verifyExnessSnapshot(res,{expectedMode:creds.environment});
+        account={...verified,login:verified.account,equity:res.equity,leverage:res.leverage || null,tradeMode:verified.trade_mode,readOnly:true,diagnostics:res.diagnostics||null};
         settled = true; clearTimeout(t); creds = null;
         setStatus('connected'); resolve(account);
       } catch (e) { fail(e instanceof Error ? e : new Error('MT5 authentication failed.')); }
@@ -334,6 +338,8 @@ export function connectBridge(url, input) {
 }
 
 export function disconnectBridge(reason) {
+  // Best-effort HTTP revocation; never retain/reuse this transport's SID.
+  if(httpBase&&httpSid)httpFrame({type:'disconnect',token:httpToken}).catch(()=>{});
   diagnosticToken = '';
   connectGeneration++;
   pending.forEach((p) => { clearTimeout(p.timer); p.reject(new Error(reason || 'disconnected')); });
@@ -416,9 +422,13 @@ export function cancelBridgePendingOrder(o) {
 }
 export function bridgeDealsHistory(days = 30) { return frame({ type: 'deals_history', days }); }
 export async function bridgeAccount() {
-  const snapshot=await frame({ type: 'account' });
-  if(account)account={...account,balance:snapshot.balance,equity:snapshot.equity,margin:snapshot.margin,margin_free:snapshot.margin_free,margin_level:snapshot.margin_level,profit:snapshot.profit,daily_realized_pl:snapshot.daily_realized_pl,open_positions_count:snapshot.open_positions_count,pending_orders_count:snapshot.pending_orders_count,currency:snapshot.currency,leverage:snapshot.leverage,environment:snapshot.environment||null,demo:snapshot.environment==='demo'?true:snapshot.environment==='real'?false:null,tradeMode:snapshot.trade_mode??null,ts:snapshot.ts||Math.floor(Date.now()/1000)};
-  return snapshot;
+  const previous=bridgeStatus().account;
+  if(!previous)throw Object.assign(new Error('Fresh Exness authentication required.'),{code:'SESSION_AUTHENTICATION_REQUIRED'});
+  try {
+    const snapshot=await frame({type:'account'});
+    account=verifyExnessSnapshot(snapshot,{previous,expectedMode:previous.environment});
+    return account;
+  } catch(error) {disconnectBridge('Account/session changed or expired. Authenticate again with fresh consent.');throw error;}
 }
 export function bridgeSymbols() { return frame({ type: 'symbols' }); }
 export function bridgeHistory(symbol, timeframe, count = 120) { return frame({ type: 'history', symbol, timeframe, count }); }
@@ -590,4 +600,18 @@ export function inspectBridgeIdentity(url, token, { timeoutMs = 5000 } = {}) {
       finish('BRIDGE_PROTOCOL_ERROR');
     };
   });
+}
+
+/** New local manual protocol, still disabled by immutable release scope.
+ * No UI toggle, implicit grant, factor fallback, auto-confirmation or retries.
+ */
+export function manualExecutionStatus(){return frame({type:'manual_status'});}
+export function manualExecutionCommand(stage,payload={}){
+  const fields={grant:['consent','proof'],preview:['grant','request'],submit:['grant','preview_id','confirmed'],revoke:[]};
+  if(!Object.hasOwn(fields,stage)||!payload||typeof payload!=='object'||Array.isArray(payload)
+      ||Object.keys(payload).some(key=>!fields[stage].includes(key)))
+    return Promise.reject(Object.assign(new Error('Unsupported manual action or payload.'),{code:'MANUAL_REQUEST_INVALID'}));
+  if(stage!=='revoke'&&!BROKER_SCOPE.financialTransactions)
+    return Promise.reject(Object.assign(new Error('Manual execution remains disabled; activation prerequisites are unverified.'),{code:'FINANCIAL_TRANSACTIONS_DISABLED'}));
+  return frame({...payload,type:'manual_'+stage});
 }
