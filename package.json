@@ -31,18 +31,29 @@
     "test:v2": "node scripts/run-node-tests.mjs v2",
     "build:v2": "node scripts/build-sniper-v2.mjs",
     "backtest:v2": "node scripts/backtest-sniper-v2.mjs",
-    "build:all": "node scripts/build-all.mjs"
+    "build:all": "node scripts/build-all.mjs",
+    "hybrid:worker": "node server/hybrid/worker.js",
+    "hybrid:db:check": "node scripts/hybrid-db.mjs --check",
+    "hybrid:db:migrate": "node scripts/hybrid-db.mjs --migrate",
+    "hybrid:start": "node scripts/start-hybrid.mjs",
+    "build:shell": "node scripts/build-shell.mjs",
+    "start:shell": "node artifacts/nontrading/server.cjs",
+    "test:shell": "npm run build:shell && node --import ./scripts/test-network-guard.mjs --test tests/nontrading-shell.test.mjs",
+    "shell:db:check": "node scripts/check-shell-db.mjs"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "esbuild": "^0.25.0",
     "jsdom": "^26.0.0",
     "vite": "^7.0.0",
     "vite-plugin-singlefile": "^2.2.0",
-    "wrangler": "4.156.2"
+    "wrangler": "4.156.2",
+    "yaml": "^2.9.1"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.129.0",
     "express": "^4.22.3",
+    "pg": "^8.23.1",
     "ws": "^8.23.1"
   },
   "overrides": {

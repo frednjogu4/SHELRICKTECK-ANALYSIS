@@ -695,9 +695,10 @@
     },
     {
       "path": "server/server.js",
-      "sha256": "626af68817d3642aee4b006690d05a0bf0ea998a267ef74caaf0792179797cc4",
+      "sha256": "eb77b6160dea5b86f9d27cf120f61eec9d0792e3e084b3b5f60dd420d52f80b6",
       "previousSha256s": [
-        "e8d91f10e18c9e17a263fe4f39042b5988c93f9f167eeada2f76a723d51faee1"
+        "e8d91f10e18c9e17a263fe4f39042b5988c93f9f167eeada2f76a723d51faee1",
+        "626af68817d3642aee4b006690d05a0bf0ea998a267ef74caaf0792179797cc4"
       ]
     },
     {
@@ -915,8 +916,8 @@
     },
     {
       "path": "server/server.js",
-      "baselineSha256": "626af68817d3642aee4b006690d05a0bf0ea998a267ef74caaf0792179797cc4",
-      "afterSha256": "f1047e66284e08e421cfff08484ef77a592403d862bd25e0975bafb808ff9799",
+      "baselineSha256": "eb77b6160dea5b86f9d27cf120f61eec9d0792e3e084b3b5f60dd420d52f80b6",
+      "afterSha256": "224066d6c9571a2e290c6442e2c3df67afd62f70f208705301620493a8701c1c",
       "reason": "Minimal Render HTTP binding, readiness and fatal-startup repair; original historical baseline preserved.",
       "evidence": "docs/RENDER_PORT_TIMEOUT_REPORT.md",
       "changes": [
@@ -929,6 +930,10 @@
         {
           "baselineSha256": "e8d91f10e18c9e17a263fe4f39042b5988c93f9f167eeada2f76a723d51faee1",
           "afterSha256": "01fc716315d6a063b0505d8cd9bdd75084b8f0cd2c28c901673addaa2b17f731"
+        },
+        {
+          "baselineSha256": "626af68817d3642aee4b006690d05a0bf0ea998a267ef74caaf0792179797cc4",
+          "afterSha256": "f1047e66284e08e421cfff08484ef77a592403d862bd25e0975bafb808ff9799"
         }
       ],
       "retiredChanges": [
@@ -1011,6 +1016,17 @@
         "src/releasepolicy.js"
       ],
       "retiredPatches": 5
+    },
+    {
+      "repinnedAt": "2026-12-13",
+      "mainCommit": "8f9cc2f000b8812fd2d46ee207b06abbeebed8ff",
+      "approvedBy": "Owner decision (batch 2): \"Code only; Render stays as is\"",
+      "reason": "server/server.js: removed the batch-1 guard that refused `npm start` when RENDER was set, so the unchanged render.yaml service keeps starting. Covered by tests/render-startup.test.mjs (current Render service test). mainCommit is the parent of this change.",
+      "restored": [],
+      "retainedSafety": [
+        "server/server.js"
+      ],
+      "retiredPatches": 0
     }
   ]
 }

@@ -1,4 +1,4 @@
-# Uncommitted work audit (working tree vs `main`): batch 1
+# Uncommitted work audit (working tree vs `main`): batches 1–2
 
 Status: **batch 1 committed** (analysis/UI work, MT5 read-only session consent, tests repaired).
 Everything that turns on automatic or live order entry is still left out. The release policy is
@@ -63,3 +63,25 @@ reviewed `main`:
 - 5 declared patches whose text no longer exists were moved to `retiredAdaptations` / `retiredChanges`.
 - The `repins` record names the main commit, the reason and the approval.
 - Checked: one unreviewed edit to a pinned file makes the test fail again.
+
+## Batch 2 (owner decisions: infrastructure as code only; docs only for shipped work)
+- **Committed, dormant:** `server/hybrid/`, `server/shell/`, `src/shell/`, `scripts/start.mjs`,
+  `scripts/start-hybrid.mjs`, `scripts/hybrid-db.mjs`, `scripts/build-shell.mjs`, `scripts/check-shell-db.mjs`,
+  their tests, plus the `pg`, `@electric-sql/pglite` and `yaml` packages (`npm audit`: 0 vulnerabilities).
+  Extra `npm run` scripts are added, but **`npm start` is unchanged** and nothing starts the new code.
+- **Render unchanged:** `render.yaml` is untouched. The proposed paid blueprints, runbook and env template are in
+  `docs/render-proposals/` (README explains). Tests read the proposals from there and also assert that the
+  current `render.yaml` and `npm start` are unchanged.
+- **Fix to batch 1:** batch 1 brought in a `server/server.js` guard that refused `npm start` whenever
+  `RENDER` was set, which would stop the current Render service on its next deploy. It is removed, and a new
+  test starts `server/server.js` with `RENDER=true` and checks `/healthz`. That test fails if the guard returns.
+- **`.env.example`:** the Deriv section now matches the code (read-scope token; `DERIV_TRADING_ENABLED`
+  cannot enable transactions). The brand is Shelricktech, and an untrue claim about Render tokens was dropped.
+- **Docs committed:** 24 reports for work on `main`. Four have a status banner where they mention excluded
+  parts or the Deriv-disabled decision that was reversed: EXNESS_ACCOUNT_MODES, LOCAL_MANUAL_EXECUTION_FOUNDATION,
+  HYBRID_CLOUD_REPORT and HYBRID_CLOUD_AUDIT.
+- **Docs not committed:** EXNESS_DEMO_AUTO_ENTRY, GUARDED_MANUAL_MARKET_ORDERS, REAL_EXECUTION_SAFETY_REVIEW,
+  LOCAL_BROKER_EXECUTION_PROPOSAL, DEMO_ISOLATION_REVIEW (excluded features / unapproved proposals),
+  RENDER_DEPLOYMENT_REPAIR (describes the launcher switch that was not applied), and all new
+  `docs/verification/**` raw logs. Docs are point-in-time reports; some cite those uncommitted logs.
+- Still excluded: everything in `docs/uncommitted-batch1-exclude.txt`.
