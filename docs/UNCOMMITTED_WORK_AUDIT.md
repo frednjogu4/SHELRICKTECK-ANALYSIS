@@ -51,10 +51,15 @@ Exact exclusions are in `docs/uncommitted-batch1-exclude.txt`.
 - `npm run build:all` PASS; smoke 402/402; Python 394 OK (2 skipped); Worker runtime 14/14;
   `wrangler deploy --dry-run` PASS; both update ZIPs refreshed, `--check` in sync, with no auto-entry or
   order modules inside.
-- Full Node suite: 2020 tests, 2011 pass, 7 skipped, **2 fail**: the preexisting November 30 manifest pins below (`main` had 65 failures). tests/exness-account-modes.test.mjs: 5/5 clean reruns.
+- Full Node suite: 2020 tests, 2011 pass, 7 skipped; the 2 November 30 manifest failures (also on `main`, which had 65) are resolved by the re-pin below. tests/exness-account-modes.test.mjs: 5/5 clean reruns.
 
-## Known preexisting failure (also fails on `main`, left as is)
-- tests/platform/november30-rollback.test.mjs (2 tests): byte-pins ~30 files to hashes in
-  docs/verification/rollback-november30/source-manifest.json. Those files had already drifted on `main`.
-  The test forbids rewriting the baseline, so the manifest needs a deliberate owner-reviewed re-pin. It
-  should not be silently re-blessed.
+## November 30 rollback manifest: re-pinned (owner decision)
+tests/platform/november30-rollback.test.mjs byte-pins ~30 files to
+docs/verification/rollback-november30/source-manifest.json. Those files had already drifted on `main`
+through reviewed, merged PRs, so the 2 tests failed there as well. The owner chose to re-pin them to the
+reviewed `main`:
+- 10 restored and 24 retained-safety entries carry the new hashes. Every earlier hash is kept on its
+  entry (`previousSourceSha256s` / `previousSha256s` / `previousPins`).
+- 5 declared patches whose text no longer exists were moved to `retiredAdaptations` / `retiredChanges`.
+- The `repins` record names the main commit, the reason and the approval.
+- Checked: one unreviewed edit to a pinned file makes the test fail again.

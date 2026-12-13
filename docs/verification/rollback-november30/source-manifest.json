@@ -20,8 +20,11 @@
     },
     {
       "path": "src/cloud.js",
-      "sourceSha256": "1889093e2a105927a83657dabb7a3c0b0411f4f3f0bfde61bcbd0c5a48770310",
-      "adaptations": []
+      "sourceSha256": "98abf9ad5b46b6a48447f4f0e367469bc9e3e3fc2b14ba85be39011f0360674c",
+      "adaptations": [],
+      "previousSourceSha256s": [
+        "1889093e2a105927a83657dabb7a3c0b0411f4f3f0bfde61bcbd0c5a48770310"
+      ]
     },
     {
       "path": "src/commandcentre.js",
@@ -30,8 +33,11 @@
     },
     {
       "path": "src/derivhistory.js",
-      "sourceSha256": "58a421c5421d57cf4aa38ae8fd32665db359598299bf8d8c68337ff933063fe5",
-      "adaptations": []
+      "sourceSha256": "e9eb2854c85af60ab4a4f8b3a6228dc805b525ed8af58a15be34aadff8d9be4d",
+      "adaptations": [],
+      "previousSourceSha256s": [
+        "58a421c5421d57cf4aa38ae8fd32665db359598299bf8d8c68337ff933063fe5"
+      ]
     },
     {
       "path": "src/executionjournal.js",
@@ -50,12 +56,15 @@
     },
     {
       "path": "src/hostedscan.js",
-      "sourceSha256": "8997901cc9489af3fd6eee9e239715d2a73b0df7d4eba4fb160ad30b569efcbb",
-      "adaptations": []
+      "sourceSha256": "46148250ff768c27ef0665e7a3c6b3bee01ae137562d277d5f8c76d14a94cd7a",
+      "adaptations": [],
+      "previousSourceSha256s": [
+        "8997901cc9489af3fd6eee9e239715d2a73b0df7d4eba4fb160ad30b569efcbb"
+      ]
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "71d0955ab29d035b242c340d6e50002933335f91369fb0b51ef9f4bf5e2e2871",
+      "sourceSha256": "ba286bdf74455107d24e1af8dda823c540d11daa2f7890cb3838da2b037e3f82",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -102,16 +111,12 @@
           "after": "async function executeSupervisedSniperEntry(candidate) {\n  assertExecutionAvailable(); // Retained READ-ONLY boundary: no broker action during historical-code rollback."
         },
         {
-          "before": "function connectDerivButtonLabel(){return cloudflareReadonlyUi?'Connect Deriv (read-only)':'Connect Deriv & trade';}",
-          "after": "function connectDerivButtonLabel(){return 'Connect Deriv (read-only)';}"
-        },
-        {
           "before": "net estimated reward:risk at least 1.5,",
           "after": "net estimated reward:risk at least 2.0,"
         },
         {
-          "before": "Real prices, charts and analysis \u2014 trading locked until you connect a broker.",
-          "after": "Real prices, charts and analysis \u2014 execution is unavailable in this read-only release."
+          "before": "Real prices, charts and analysis — trading locked until you connect a broker.",
+          "after": "Real prices, charts and analysis — execution is unavailable in this read-only release."
         },
         {
           "before": "/* ---------- restore session ---------- */\napplyTheme();\n(function(){",
@@ -122,8 +127,8 @@
           "after": "  showApp(restoredName,'live');\n});"
         },
         {
-          "before": "else notify('Deriv connected','Live account linked \u2014 trading enabled.','ok');",
-          "after": "else notify('Deriv connected','Account authenticated for read-only information \u2014 execution unavailable in this release.','ok');"
+          "before": "else notify('Deriv connected','Live account linked — trading enabled.','ok');",
+          "after": "else notify('Deriv connected','Account authenticated for read-only information — execution unavailable in this release.','ok');"
         },
         {
           "before": "",
@@ -131,19 +136,19 @@
         },
         {
           "before": "$('#exnessForm').onsubmit",
-          "after": "function paintMt5ConnectionFailure(error){\n  const display=formatMt5ConnectionError(error,{hostname:location.hostname,protocol:location.protocol});\n  const err=$('#authErr');if(err){err.textContent=display.text;err.style.whiteSpace='pre-line';err.style.display='block';}\n  const result=$('#mt5AuthResult');if(result)result.textContent=display.text;\n  const local=['localhost','127.0.0.1','[::1]'].includes(location.hostname);\n  document.getElementById('openLocalMode')?.classList.toggle('hidden',local);\n  return display;\n}\nconst mt5AuthBuild=$('#mt5AuthBuild');\nif(mt5AuthBuild)mt5AuthBuild.textContent=document.querySelector('meta[name=\"aurum-build\"]')?.content||'development / unstamped page';\n$('#mt5AuthHealth')?.addEventListener('click',async()=>{\n  const button=$('#mt5AuthHealth'),result=$('#mt5AuthHealthResult');\n  if(await isCloudflareHostedApp()){result.textContent='MT5 is local only. Open the installed PC app; no local probe sent from this hosted page.';return;}\n  button.disabled=true;result.textContent='Checking local trading transport only. No credentials or login sent\u2026';\n  try{\n    const health=await bridge.healthBridge(bridge.localBridgeWs());\n    result.textContent=(health.ok?health.transport==='http'?'HTTP bridge responds; WebSocket is unverified. Protected DEMO Sniper needs WebSocket.':'Trading socket health pong received. This is NOT MT5 account authentication or execution authorization.':formatMt5ConnectionError({message:health.message,code:health.state==='protocol'?'BRIDGE_PROTOCOL_ERROR':'BRIDGE_UNREACHABLE'},{hostname:location.hostname,protocol:location.protocol}).text);\n  }catch(error){result.textContent=formatMt5ConnectionError(error,{hostname:location.hostname,protocol:location.protocol}).text;}\n  finally{button.disabled=false;}\n});\n$('#exnessForm').onsubmit"
+          "after": "function paintMt5ConnectionFailure(error){\n  const display=formatMt5ConnectionError(error,{hostname:location.hostname,protocol:location.protocol});\n  const err=$('#authErr');if(err){err.textContent=display.text;err.style.whiteSpace='pre-line';err.style.display='block';}\n  const result=$('#mt5AuthResult');if(result)result.textContent=display.text;\n  const local=['localhost','127.0.0.1','[::1]'].includes(location.hostname);\n  document.getElementById('openLocalMode')?.classList.toggle('hidden',local);\n  return display;\n}\nconst mt5AuthBuild=$('#mt5AuthBuild');\nif(mt5AuthBuild)mt5AuthBuild.textContent=document.querySelector('meta[name=\"aurum-build\"]')?.content||'development / unstamped page';\n$('#mt5AuthHealth')?.addEventListener('click',async()=>{\n  const button=$('#mt5AuthHealth'),result=$('#mt5AuthHealthResult');\n  if(await isCloudflareHostedApp()){result.textContent='MT5 is local only. Open the installed PC app; no local probe sent from this hosted page.';return;}\n  button.disabled=true;result.textContent='Checking local trading transport only. No credentials or login sent…';\n  try{\n    const health=await bridge.healthBridge(bridge.localBridgeWs());\n    result.textContent=(health.ok?health.transport==='http'?'HTTP bridge responds; WebSocket is unverified. Protected DEMO Sniper needs WebSocket.':'Trading socket health pong received. This is NOT MT5 account authentication or execution authorization.':formatMt5ConnectionError({message:health.message,code:health.state==='protocol'?'BRIDGE_PROTOCOL_ERROR':'BRIDGE_UNREACHABLE'},{hostname:location.hostname,protocol:location.protocol}).text);\n  }catch(error){result.textContent=formatMt5ConnectionError(error,{hostname:location.hostname,protocol:location.protocol}).text;}\n  finally{button.disabled=false;}\n});\n$('#exnessForm').onsubmit"
         },
         {
-          "before": "    const onPc=/localhost|127\\.0\\.0\\.1/.test(location.hostname);\n    { const ol=document.getElementById('openLocalMode'); if(ol)ol.classList.toggle('hidden',onPc); } /* already local -> the link is pointless */\n    const httpsLead=(location.protocol==='https:'&&!onPc)?'<b>This HTTPS app is blocked by the browser from opening the PC\\'s local bridge socket \u2014 the bridge itself is fine.</b> Guaranteed path: on the PC open <span class=\\'mono\\'>http://127.0.0.1:8788/app</span> \u2014 or double-click the <b>\u201cFredrick TRADING (local app)\u201d</b> desktop icon that SETUP_AND_RUN.bat creates \u2014 and connect there. ':'';\n    err.innerHTML=httpsLead+(/unreachable|timeout|refused|closed|blocked/i.test(m)\n      ? '<b>Bridge not reachable.</b> 1) On the trading PC run <b>SETUP_AND_RUN.bat</b> and keep Exness MT5 open \u2014 the bridge window prints its address; the local token is in bridge_token.txt. 2) '+(onPc?'Open this app on the PC (<span class=\\'mono\\'>http://127.0.0.1:8788/app</span>).':'You are on another device (phone/tablet): set <b>Bridge URL</b> to the address the bridge window prints (e.g. <span class=\\'mono\\'>ws://192.168.1.10:8787</span>) and copy the <b>bridge token</b> locally from <span class=\\'mono\\'>bridge_token.txt</span> \u2014 <span class=\\'mono\\'>127.0.0.1</span> from a phone is the phone itself, not your PC. Easiest: open <span class=\\'mono\\'>http://PC-IP:8788/app</span> exactly as printed by the bridge window (same wifi).')+' 3) If a padlock warning appears on the https app: padlock \u2192 Site settings \u2192 Insecure content \u2192 Allow, reload (the http://PC-IP:8788/app route has no such warning).'\n      : '<b>'+escHtml(m)+'</b>')+' <div class=\"tiny faint\" style=\"margin-top:6px\">The account number and MT5 server must MATCH: use the exact Exness server shown in the Exness Personal Area. A trading password is required for manual orders on either account mode; an investor/read-only password can connect for viewing only. Keep passwords local.</div>';\n",
+          "before": "    const onPc=/localhost|127\\.0\\.0\\.1/.test(location.hostname);\n    { const ol=document.getElementById('openLocalMode'); if(ol)ol.classList.toggle('hidden',onPc); } /* already local -> the link is pointless */\n    const httpsLead=(location.protocol==='https:'&&!onPc)?'<b>This HTTPS app is blocked by the browser from opening the PC\\'s local bridge socket — the bridge itself is fine.</b> Guaranteed path: on the PC open <span class=\\'mono\\'>http://127.0.0.1:8788/app</span> — or double-click the <b>“Fredrick TRADING (local app)”</b> desktop icon that SETUP_AND_RUN.bat creates — and connect there. ':'';\n    err.innerHTML=httpsLead+(/unreachable|timeout|refused|closed|blocked/i.test(m)\n      ? '<b>Bridge not reachable.</b> 1) On the trading PC run <b>SETUP_AND_RUN.bat</b> and keep Exness MT5 open — the bridge window prints its address; the local token is in bridge_token.txt. 2) '+(onPc?'Open this app on the PC (<span class=\\'mono\\'>http://127.0.0.1:8788/app</span>).':'You are on another device (phone/tablet): set <b>Bridge URL</b> to the address the bridge window prints (e.g. <span class=\\'mono\\'>ws://192.168.1.10:8787</span>) and copy the <b>bridge token</b> locally from <span class=\\'mono\\'>bridge_token.txt</span> — <span class=\\'mono\\'>127.0.0.1</span> from a phone is the phone itself, not your PC. Easiest: open <span class=\\'mono\\'>http://PC-IP:8788/app</span> exactly as printed by the bridge window (same wifi).')+' 3) If a padlock warning appears on the https app: padlock → Site settings → Insecure content → Allow, reload (the http://PC-IP:8788/app route has no such warning).'\n      : '<b>'+escHtml(m)+'</b>')+' <div class=\"tiny faint\" style=\"margin-top:6px\">The account number and MT5 server must MATCH: use the exact Exness server shown in the Exness Personal Area. A trading password is required for manual orders on either account mode; an investor/read-only password can connect for viewing only. Keep passwords local.</div>';\n",
           "after": "    paintMt5ConnectionFailure(ex);\n"
         },
         {
-          "before": "pushWA('\ud83d\udfe1 Gold/USD scheduled-news alert\\n'+message+'\\nAURUM analysis only \u2014 no order sent.');",
-          "after": "pushWA('\ud83d\udfe1 Gold/USD scheduled-news alert\\n'+message+'\\nShelricktech analysis only \u2014 no order sent.');"
+          "before": "pushWA('🟡 Gold/USD scheduled-news alert\\n'+message+'\\nAURUM analysis only — no order sent.');",
+          "after": "pushWA('🟡 Gold/USD scheduled-news alert\\n'+message+'\\nShelricktech analysis only — no order sent.');"
         },
         {
-          "before": "function openSignalSymbol(sym){\n  if(INSTRUMENT_MAP[sym]){\n    setChartSymbol(sym); goto('trade');\n    if(INSTRUMENT_MAP[sym].c==='indices'){\n      toast('Index CFD \u00b7 Exness manual orders',state.broker?.type==='mt5'?'The verified Exness '+String(state.broker.account?.environment||'unknown').toUpperCase()+' account can use manual orders only, after a fresh bridge preview and explicit confirmation.':'Connect the local Exness MT5 bridge; REAL and DEMO orders require broker-verified account mode, strict risk checks and per-order confirmation. Automation stays disabled.',{kind:'warn'});\n    }\n    return;\n  }\n  const tv=INDEX_TV[sym];\n  if(tv)window.open('https://www.tradingview.com/chart/?symbol='+encodeURIComponent(tv),'_blank','noopener');\n  toast('Index \u2014 no Deriv order route','This index is not orderable through Deriv. Exness manual orders are possible only for instruments the local MT5 bridge resolves as tradable on a verified REAL or DEMO account. Every order requires a fresh preview and explicit confirmation; automation and app-side closes remain disabled.',{kind:'warn'});\n}\n",
-          "after": "function openSignalSymbol(sym){\n  const scope='This index is not orderable through Deriv. '+RELEASE_POLICY.reason+' REAL remains read-only. Exness DEMO orders require a broker-resolved tradable instrument, fresh preview and explicit confirmation; these prerequisites alone do not authorize this execution-disabled release.';\n  if(INSTRUMENT_MAP[sym]){\n    setChartSymbol(sym); goto('trade');\n    if(INSTRUMENT_MAP[sym].c==='indices')toast('Index CFD \u00b7 analysis only',scope,{kind:'warn'});\n    return;\n  }\n  const tv=INDEX_TV[sym];\n  if(tv)window.open('https://www.tradingview.com/chart/?symbol='+encodeURIComponent(tv),'_blank','noopener');\n  toast('Index \u2014 no Deriv order route',scope,{kind:'warn'});\n}\n"
+          "before": "function openSignalSymbol(sym){\n  if(INSTRUMENT_MAP[sym]){\n    setChartSymbol(sym); goto('trade');\n    if(INSTRUMENT_MAP[sym].c==='indices'){\n      toast('Index CFD · Exness manual orders',state.broker?.type==='mt5'?'The verified Exness '+String(state.broker.account?.environment||'unknown').toUpperCase()+' account can use manual orders only, after a fresh bridge preview and explicit confirmation.':'Connect the local Exness MT5 bridge; REAL and DEMO orders require broker-verified account mode, strict risk checks and per-order confirmation. Automation stays disabled.',{kind:'warn'});\n    }\n    return;\n  }\n  const tv=INDEX_TV[sym];\n  if(tv)window.open('https://www.tradingview.com/chart/?symbol='+encodeURIComponent(tv),'_blank','noopener');\n  toast('Index — no Deriv order route','This index is not orderable through Deriv. Exness manual orders are possible only for instruments the local MT5 bridge resolves as tradable on a verified REAL or DEMO account. Every order requires a fresh preview and explicit confirmation; automation and app-side closes remain disabled.',{kind:'warn'});\n}\n",
+          "after": "function openSignalSymbol(sym){\n  const scope='This index is not orderable through Deriv. '+RELEASE_POLICY.reason+' REAL remains read-only. Exness DEMO orders require a broker-resolved tradable instrument, fresh preview and explicit confirmation; these prerequisites alone do not authorize this execution-disabled release.';\n  if(INSTRUMENT_MAP[sym]){\n    setChartSymbol(sym); goto('trade');\n    if(INSTRUMENT_MAP[sym].c==='indices')toast('Index CFD · analysis only',scope,{kind:'warn'});\n    return;\n  }\n  const tv=INDEX_TV[sym];\n  if(tv)window.open('https://www.tradingview.com/chart/?symbol='+encodeURIComponent(tv),'_blank','noopener');\n  toast('Index — no Deriv order route',scope,{kind:'warn'});\n}\n"
         },
         {
           "before": "function connUI(){",
@@ -157,12 +162,26 @@
           "before": "verifiedEnv?'Verified MT5 account; manual orders only with per-order confirmation and local risk checks. App automation and closes remain disabled.':'MT5 did not verify REAL or DEMO mode; app order entry remains blocked.'",
           "after": "mt5ConnectionScopeNotice(env)"
         }
+      ],
+      "previousSourceSha256s": [
+        "71d0955ab29d035b242c340d6e50002933335f91369fb0b51ef9f4bf5e2e2871"
+      ],
+      "retiredAdaptations": [
+        {
+          "before": "function connectDerivButtonLabel(){return cloudflareReadonlyUi?'Connect Deriv (read-only)':'Connect Deriv & trade';}",
+          "after": "function connectDerivButtonLabel(){return 'Connect Deriv (read-only)';}",
+          "retiredAt": "2026-12-13",
+          "why": "patched text no longer present in the reviewed file"
+        }
       ]
     },
     {
       "path": "src/marketdata.js",
-      "sourceSha256": "e98a8159e5cd47d37d8611bbacc6df032e004c9da8460d4069292ee8929498db",
-      "adaptations": []
+      "sourceSha256": "4fdf5f26c4f9d2d66a720b6eddee7b594780cbacb950a3ef3ff772c2ff6c1da9",
+      "adaptations": [],
+      "previousSourceSha256s": [
+        "e98a8159e5cd47d37d8611bbacc6df032e004c9da8460d4069292ee8929498db"
+      ]
     },
     {
       "path": "src/marketstate.js",
@@ -196,18 +215,27 @@
     },
     {
       "path": "src/notificationsignals.js",
-      "sourceSha256": "e4a1dd3e1e6b4903642720ea6cad7776d003108cac5046734560913d343c1d48",
-      "adaptations": []
+      "sourceSha256": "4a93b2f692cdecb6ba8154212b7a8be2712a77e7ad1ef478840e7671c30d2c3c",
+      "adaptations": [],
+      "previousSourceSha256s": [
+        "e4a1dd3e1e6b4903642720ea6cad7776d003108cac5046734560913d343c1d48"
+      ]
     },
     {
       "path": "src/notify.js",
-      "sourceSha256": "03d9fc4fdbab381e8606a448d80fe9109cf30690932191f722bdf7ea21cf5501",
-      "adaptations": []
+      "sourceSha256": "1c94b1e75e0f2a63093f98709b40d1a4f39381667b0f01669ba62ece6b34fb06",
+      "adaptations": [],
+      "previousSourceSha256s": [
+        "03d9fc4fdbab381e8606a448d80fe9109cf30690932191f722bdf7ea21cf5501"
+      ]
     },
     {
       "path": "src/patterns.js",
-      "sourceSha256": "b093cf464f15d469b90253cb734857e385ea55f9b2696d9c826651ead1343f9a",
-      "adaptations": []
+      "sourceSha256": "ce74a7daedc1d912846b7c23b3ae99d8057e2e1c5321727d940c4c2a19b10a9a",
+      "adaptations": [],
+      "previousSourceSha256s": [
+        "b093cf464f15d469b90253cb734857e385ea55f9b2696d9c826651ead1343f9a"
+      ]
     },
     {
       "path": "src/provenance.js",
@@ -251,8 +279,11 @@
     },
     {
       "path": "src/tradingview.js",
-      "sourceSha256": "3bdd249fedbde29a04fafba913230148a837a5655e705d87cdfea5e98d9d23fc",
-      "adaptations": []
+      "sourceSha256": "691d35cc4696041604a3169d1096c3ea84e86a6b1152071f772027e1c8645161",
+      "adaptations": [],
+      "previousSourceSha256s": [
+        "3bdd249fedbde29a04fafba913230148a837a5655e705d87cdfea5e98d9d23fc"
+      ]
     },
     {
       "path": "src/vault.js",
@@ -261,16 +292,19 @@
     },
     {
       "path": "index.html",
-      "sourceSha256": "c69ac1f39a4f4a764f9cc265ef2fe8b1aaf4e1a0c40695c2e23927b66c777071",
+      "sourceSha256": "47f422b549443b88fe4653ea71e4657f2d86135da45e9518a8c4442bced664f4",
       "adaptations": [
         {
           "before": "    <main class=\"content\" id=\"content\">",
-          "after": "    <main class=\"content\" id=\"content\">\n      <aside id=\"rollbackNotice\" role=\"note\" style=\"padding:10px 14px;margin-bottom:12px;border:1px solid #b79758;border-radius:8px;color:var(--text-2)\">30 November 2026 application baseline \u00b7 READ-ONLY safety protections retained. Broker execution remains unavailable.</aside>"
+          "after": "    <main class=\"content\" id=\"content\">\n      <aside id=\"rollbackNotice\" role=\"note\" style=\"padding:10px 14px;margin-bottom:12px;border:1px solid #b79758;border-radius:8px;color:var(--text-2)\">30 November 2026 application baseline · READ-ONLY safety protections retained. Broker execution remains unavailable.</aside>"
         },
         {
           "before": "    </main>",
-          "after": "      <footer id=\"releaseIdentity\" role=\"contentinfo\" aria-label=\"Running application release\" style=\"padding:16px;color:var(--text-2);font-size:12px;overflow-wrap:anywhere\">READ-ONLY \u00b7 release metadata unavailable until /build.json is verified.</footer>\n    </main>"
+          "after": "      <footer id=\"releaseIdentity\" role=\"contentinfo\" aria-label=\"Running application release\" style=\"padding:16px;color:var(--text-2);font-size:12px;overflow-wrap:anywhere\">READ-ONLY · release metadata unavailable until /build.json is verified.</footer>\n    </main>"
         }
+      ],
+      "previousSourceSha256s": [
+        "c69ac1f39a4f4a764f9cc265ef2fe8b1aaf4e1a0c40695c2e23927b66c777071"
       ]
     }
   ],
@@ -305,11 +339,17 @@
     },
     {
       "path": "bridge/demosniper.py",
-      "sha256": "6a5f789fc1ccf5d0f854fb3474c4045782e07b37cfa4fba49dc5e47e1b8bcec4"
+      "sha256": "706dae88738edcdf7f797b00bae55ae79d694ecf5ab0f855e181bff80e65ee6c",
+      "previousSha256s": [
+        "6a5f789fc1ccf5d0f854fb3474c4045782e07b37cfa4fba49dc5e47e1b8bcec4"
+      ]
     },
     {
       "path": "bridge/diagnosticstate.py",
-      "sha256": "bfe60c3a3f9af6315e1ca6745d5f868fb03fab621ffb1f333760e17764967ef7"
+      "sha256": "482476983fbc9aa4555b4688924d5d5cf641dd31ebd092bff4b57c5b063ae17d",
+      "previousSha256s": [
+        "bfe60c3a3f9af6315e1ca6745d5f868fb03fab621ffb1f333760e17764967ef7"
+      ]
     },
     {
       "path": "bridge/entry_policy.json",
@@ -329,7 +369,10 @@
     },
     {
       "path": "bridge/mt5_bridge.py",
-      "sha256": "24491038f57be442890c5cebbd60effa1c07dcd78b579be2967111e1edf6f03f"
+      "sha256": "f7029ef33ba6cd7367636aa2be55f3e974955ff0ba31eb2a8a7f505127a2da45",
+      "previousSha256s": [
+        "24491038f57be442890c5cebbd60effa1c07dcd78b579be2967111e1edf6f03f"
+      ]
     },
     {
       "path": "bridge/news_policy.json",
@@ -337,7 +380,10 @@
     },
     {
       "path": "bridge/ordermanagement.py",
-      "sha256": "a24f2610850ec4b5d9f4b8622feaebfd929692a7ef645340571e55bc34735f5f"
+      "sha256": "ab7427833972eed74fd66c8e39b32c7e300460cc371892a6e7df91ad68250ceb",
+      "previousSha256s": [
+        "a24f2610850ec4b5d9f4b8622feaebfd929692a7ef645340571e55bc34735f5f"
+      ]
     },
     {
       "path": "bridge/permissionstatus.py",
@@ -353,7 +399,10 @@
     },
     {
       "path": "bridge/risklimits.py",
-      "sha256": "a4b6465b3a7f507cf55f657b10a3024e5539f80f0b434e218a90813063076ccd"
+      "sha256": "544934ef083863d9bff7a977df73cc89580b7608dd26918c447b66513d9fb7ac",
+      "previousSha256s": [
+        "a4b6465b3a7f507cf55f657b10a3024e5539f80f0b434e218a90813063076ccd"
+      ]
     },
     {
       "path": "bridge/signalstream.py",
@@ -381,19 +430,31 @@
     },
     {
       "path": "cloudflare/platform.js",
-      "sha256": "d5c56e529d24e7006082c67da37007256348ac94e53c6ec04a83c115f8571b34"
+      "sha256": "42813866098beaaa4c8cd22c94926b164a661b5216ce0cf8f75766ba9f8a9c75",
+      "previousSha256s": [
+        "d5c56e529d24e7006082c67da37007256348ac94e53c6ec04a83c115f8571b34"
+      ]
     },
     {
       "path": "cloudflare/worker.js",
-      "sha256": "fbeacd1a1dfa45525e89109c78313ebe8bf21a2c9e1f02a53970b2fae481386b"
+      "sha256": "4d543fbc96e4cda10d4a7fc5f96c373e45db67572748ccd18258b77ac0fc1891",
+      "previousSha256s": [
+        "fbeacd1a1dfa45525e89109c78313ebe8bf21a2c9e1f02a53970b2fae481386b"
+      ]
     },
     {
       "path": "server/app.js",
-      "sha256": "0322dee54b1a457cdd0799a41a36fcdb6e5152cdb3dcad48c42b07afb5b40245"
+      "sha256": "d47622e0321cf91475e11cff88b1b05e2899790215dfa9a44ca8897c1ee7fbf2",
+      "previousSha256s": [
+        "0322dee54b1a457cdd0799a41a36fcdb6e5152cdb3dcad48c42b07afb5b40245"
+      ]
     },
     {
       "path": "server/derivproxy.js",
-      "sha256": "9c0e3566783e6494774d3529e9570e0f210828ae7e8b6789f541ab9fbab8ae81"
+      "sha256": "2afede6894fcd3297a2e9680194aa91f9c39db18a66d17f58a9de45e122cfa76",
+      "previousSha256s": [
+        "9c0e3566783e6494774d3529e9570e0f210828ae7e8b6789f541ab9fbab8ae81"
+      ]
     },
     {
       "path": "server/lib/aibudget.js",
@@ -437,15 +498,24 @@
     },
     {
       "path": "server/lib/derivconn.js",
-      "sha256": "bc24b933d08bdc9f71d051ffa757f38732c257eee6cbe5665771081e9e852308"
+      "sha256": "94d76dd71c7290317626c1337099bf1f89a7dcf9e5e64620ea3958630a244354",
+      "previousSha256s": [
+        "bc24b933d08bdc9f71d051ffa757f38732c257eee6cbe5665771081e9e852308"
+      ]
     },
     {
       "path": "server/lib/derivfeed.js",
-      "sha256": "a5cf6e5079cedfd700cdae9dce5939aa9b5643873e3e77918725f153a35422e7"
+      "sha256": "76035169840ec362dda907c5be968641aa4ee2a6471fcb321e2cd64b49049f41",
+      "previousSha256s": [
+        "a5cf6e5079cedfd700cdae9dce5939aa9b5643873e3e77918725f153a35422e7"
+      ]
     },
     {
       "path": "server/lib/derivpat.js",
-      "sha256": "c0c0c9148f1849526c0faaf3e2d0e386ee0227ff59100a60c516f8b388580bc2"
+      "sha256": "fba36729fb0d5b7bcc39639a3f5cc56f5a6c7ba5cdcbb40f532abc0fce341609",
+      "previousSha256s": [
+        "c0c0c9148f1849526c0faaf3e2d0e386ee0227ff59100a60c516f8b388580bc2"
+      ]
     },
     {
       "path": "server/lib/entrypolicy.js",
@@ -485,7 +555,10 @@
     },
     {
       "path": "server/lib/log.js",
-      "sha256": "0b39f258199d53e755a673b655696168a56bbf084779b8a6783e388edf18b992"
+      "sha256": "02c50156b4bc41660258eb1e25c0ee040f3fc9ea6fce6f42cc64d33f6a95dfa9",
+      "previousSha256s": [
+        "0b39f258199d53e755a673b655696168a56bbf084779b8a6783e388edf18b992"
+      ]
     },
     {
       "path": "server/lib/markethours.js",
@@ -549,7 +622,10 @@
     },
     {
       "path": "server/lib/riskintelligence.js",
-      "sha256": "59e97931da9ea6e162ca5fffdb9bea9f7e7dca143b9f1a52c3cc5d91e5947c5a"
+      "sha256": "7e79bf5cd8118c4fff7bc680adec247d202a45c90a7250d4b7a4830c30bb7772",
+      "previousSha256s": [
+        "59e97931da9ea6e162ca5fffdb9bea9f7e7dca143b9f1a52c3cc5d91e5947c5a"
+      ]
     },
     {
       "path": "server/lib/setups.js",
@@ -577,7 +653,10 @@
     },
     {
       "path": "server/lib/snipersignalstrategy.js",
-      "sha256": "0c271219b81943278db251d106333820fc0705fefcee84671d343a044ebe57f3"
+      "sha256": "f484e4bff6b59476514c643267540b11f2f3725c4a456a8a0dea8c525b95b331",
+      "previousSha256s": [
+        "0c271219b81943278db251d106333820fc0705fefcee84671d343a044ebe57f3"
+      ]
     },
     {
       "path": "server/lib/snipersignalworker.js",
@@ -585,7 +664,10 @@
     },
     {
       "path": "server/lib/store.js",
-      "sha256": "32d382337e0f570ce1b71287c25fb10f6612348f8c9fce3a13e4873b9fe0209a"
+      "sha256": "9a4901588d3526ae4149fc45f2f1001304833926121c4e20fe65539191162693",
+      "previousSha256s": [
+        "32d382337e0f570ce1b71287c25fb10f6612348f8c9fce3a13e4873b9fe0209a"
+      ]
     },
     {
       "path": "server/lib/strength.js",
@@ -613,7 +695,10 @@
     },
     {
       "path": "server/server.js",
-      "sha256": "e8d91f10e18c9e17a263fe4f39042b5988c93f9f167eeada2f76a723d51faee1"
+      "sha256": "626af68817d3642aee4b006690d05a0bf0ea998a267ef74caaf0792179797cc4",
+      "previousSha256s": [
+        "e8d91f10e18c9e17a263fe4f39042b5988c93f9f167eeada2f76a723d51faee1"
+      ]
     },
     {
       "path": "server/snipersignalapi.js",
@@ -637,7 +722,10 @@
     },
     {
       "path": "server/v2/data.js",
-      "sha256": "30d76f11bb97419091f54cc7213977e75ff1334d8821e8824eee7422ce9e0d61"
+      "sha256": "de4dae828d252e0b6e204f24a0bebd3191d7a7310b810208c52653b954905efd",
+      "previousSha256s": [
+        "30d76f11bb97419091f54cc7213977e75ff1334d8821e8824eee7422ce9e0d61"
+      ]
     },
     {
       "path": "server/v2/execution.js",
@@ -661,7 +749,10 @@
     },
     {
       "path": "server/v2/risk.js",
-      "sha256": "1bac717ebe7a2278a2a2c4d26178579a733d0729ddbbb2ba7e15e355fd278465"
+      "sha256": "a353ecb64e08bef5ef7f6cb94a5dd011ea76d2841647d13a12d94f6c3de4dbe8",
+      "previousSha256s": [
+        "1bac717ebe7a2278a2a2c4d26178579a733d0729ddbbb2ba7e15e355fd278465"
+      ]
     },
     {
       "path": "server/v2/runtime.js",
@@ -669,7 +760,10 @@
     },
     {
       "path": "server/v2/server.js",
-      "sha256": "689185a0f83d790e01b3e6c960c9e20b157ed854919417abb3f90f52204b7f7a"
+      "sha256": "cbf48d6feadd69c79ec9a4c05131e655cddbeb315f4c8212bc88fa7053767fc8",
+      "previousSha256s": [
+        "689185a0f83d790e01b3e6c960c9e20b157ed854919417abb3f90f52204b7f7a"
+      ]
     },
     {
       "path": "server/v2/signals.js",
@@ -681,7 +775,10 @@
     },
     {
       "path": "src/bridge.js",
-      "sha256": "905afd6159d65cba7648e7a07b7eea44defd4a73cf088f07f03c406f3436485a"
+      "sha256": "aefdeff072b940ff3093c3b15eeb7db3a19961cfe849331c706377406c06f84e",
+      "previousSha256s": [
+        "905afd6159d65cba7648e7a07b7eea44defd4a73cf088f07f03c406f3436485a"
+      ]
     },
     {
       "path": "src/buildinfo.js",
@@ -689,11 +786,17 @@
     },
     {
       "path": "src/derivproxy.js",
-      "sha256": "4bba4ae2e771e8a9448c54251b28f2b3f35c59c8e439c5a43328291c281a5484"
+      "sha256": "fd87a99ae0b665b1b8ba15b7fc68a3bb65cd19635536a04b164960e299b5e820",
+      "previousSha256s": [
+        "4bba4ae2e771e8a9448c54251b28f2b3f35c59c8e439c5a43328291c281a5484"
+      ]
     },
     {
       "path": "src/derivws.js",
-      "sha256": "c5338785f344dccd2d4402f046acc2058fba9a4af42b10c8246d2d1921db5744"
+      "sha256": "d77c2a0d6f2996de040ffb605210425f221f803fd29b7dfa3d4291801e59b950",
+      "previousSha256s": [
+        "c5338785f344dccd2d4402f046acc2058fba9a4af42b10c8246d2d1921db5744"
+      ]
     },
     {
       "path": "src/localfetch.js",
@@ -709,7 +812,10 @@
     },
     {
       "path": "src/releasepolicy.js",
-      "sha256": "16e65b33ec262cfbdbfe00866b668ca437fa232a7d7ece6ee0ba0dab841be29e"
+      "sha256": "245c9d0579be248be89b63651dd699a41eedd165176ebcd461e6e0f4537456df",
+      "previousSha256s": [
+        "16e65b33ec262cfbdbfe00866b668ca437fa232a7d7ece6ee0ba0dab841be29e"
+      ]
     },
     {
       "path": "src/resilience.js",
@@ -720,8 +826,8 @@
   "safetyAmendments": [
     {
       "path": "bridge/mt5_bridge.py",
-      "baselineSha256": "24491038f57be442890c5cebbd60effa1c07dcd78b579be2967111e1edf6f03f",
-      "afterSha256": "0d6c17db12dfc68c292032bad6a62d8c724950e2965baffd67373662bb132b7c",
+      "baselineSha256": "f7029ef33ba6cd7367636aa2be55f3e974955ff0ba31eb2a8a7f505127a2da45",
+      "afterSha256": "ddb139475009c8e38cdce78560331d737e9ae358137a2400591c8ed422ecc622",
       "reason": "Owner subsequently requested confirmed Exness MT5 DEMO/REAL trading. This amendment hardens preview account/STOP binding and rejects one-click/override at external dispatch; it does NOT enable execution. Durable journal and owner-PC acceptance remain blockers.",
       "evidence": "docs/verification/mt5-manual-preparation/after.txt",
       "changes": [
@@ -736,14 +842,26 @@
         {
           "before": "            if not preview or time.time() - preview[\"created\"] > 30:\n                return {**err(\"Order preview expired; review a fresh quote and confirm again. No order was sent.\")}\n            if msg.get(\"signal_context\") != preview[\"signal_context\"]:\n                return {**err(\"Signal context changed since preview; review again. No order sent.\")}\n",
           "after": "            if not preview or time.time() - preview[\"created\"] > 30:\n                return {**err(\"Order preview expired; review a fresh quote and confirm again. No order was sent.\")}\n            if (preview.get(\"account_binding\") is None\n                    or preview[\"account_binding\"] != _manual_preview_binding(environment)):\n                return {**err(\"Preview account identity, mode or STOP generation changed; request a new preview. No order sent.\"),\n                        \"code\": \"PREVIEW_BINDING_CHANGED\"}\n            if msg.get(\"signal_context\") != preview[\"signal_context\"]:\n                return {**err(\"Signal context changed since preview; review again. No order sent.\")}\n"
-        },
+        }
+      ],
+      "previousPins": [
+        {
+          "baselineSha256": "24491038f57be442890c5cebbd60effa1c07dcd78b579be2967111e1edf6f03f",
+          "afterSha256": "0d6c17db12dfc68c292032bad6a62d8c724950e2965baffd67373662bb132b7c"
+        }
+      ],
+      "retiredChanges": [
         {
           "before": "            if str(msg.get(\"intent_id\") or \"\").startswith((\"snp_\", \"snc_\")) and not _DEMO_SNIPER.context_allowed(msg, close=str(msg.get(\"intent_id\")).startswith(\"snc_\")):\n                return {**err(\"Backend DEMO authorization or news expired before send.\"), \"code\": \"NEWS_OR_AUTHORIZATION_EXPIRED\"}\n            result = mt5.order_send(request)\n        except Exception:\n",
-          "after": "            if str(msg.get(\"intent_id\") or \"\").startswith((\"snp_\", \"snc_\")) and not _DEMO_SNIPER.context_allowed(msg, close=str(msg.get(\"intent_id\")).startswith(\"snc_\")):\n                return {**err(\"Backend DEMO authorization or news expired before send.\"), \"code\": \"NEWS_OR_AUTHORIZATION_EXPIRED\"}\n            if (not is_direct and (preview.get(\"account_binding\") is None\n                    or preview[\"account_binding\"] != _manual_preview_binding(environment))):\n                return {**err(\"Preview account identity, mode or STOP generation changed before send; no order sent.\"),\n                        \"code\": \"PREVIEW_BINDING_CHANGED\"}\n            result = mt5.order_send(request)\n        except Exception:\n"
+          "after": "            if str(msg.get(\"intent_id\") or \"\").startswith((\"snp_\", \"snc_\")) and not _DEMO_SNIPER.context_allowed(msg, close=str(msg.get(\"intent_id\")).startswith(\"snc_\")):\n                return {**err(\"Backend DEMO authorization or news expired before send.\"), \"code\": \"NEWS_OR_AUTHORIZATION_EXPIRED\"}\n            if (not is_direct and (preview.get(\"account_binding\") is None\n                    or preview[\"account_binding\"] != _manual_preview_binding(environment))):\n                return {**err(\"Preview account identity, mode or STOP generation changed before send; no order sent.\"),\n                        \"code\": \"PREVIEW_BINDING_CHANGED\"}\n            result = mt5.order_send(request)\n        except Exception:\n",
+          "retiredAt": "2026-12-13",
+          "why": "patched text no longer present in the reviewed file"
         },
         {
           "before": "                        \"request_id\":secrets.token_hex(16), \"detail\":RELEASE_POLICY[\"reason\"]}\n            return {\"type\":\"error\", \"code\":RELEASE_POLICY[\"code\"], \"message\":RELEASE_POLICY[\"reason\"]}\n        return fn(msg)\n    return guarded\n",
-          "after": "                        \"request_id\":secrets.token_hex(16), \"detail\":RELEASE_POLICY[\"reason\"]}\n            return {\"type\":\"error\", \"code\":RELEASE_POLICY[\"code\"], \"message\":RELEASE_POLICY[\"reason\"]}\n        if command == \"order\" and (not isinstance(msg, dict)\n                or msg.get(\"confirmed\") is not True\n                or not isinstance(msg.get(\"preview_id\"), str)\n                or not re.fullmatch(r\"[A-Za-z0-9_-]{16,80}\", msg.get(\"preview_id\", \"\"))\n                or msg.get(\"direct\", False) is not False\n                or msg.get(\"demo_daily_loss_override\", False) is not False):\n            return {\"type\": \"error\", \"code\": \"MANUAL_PREVIEW_REQUIRED\",\n                    \"message\": \"A fresh account-bound preview and explicit per-order confirmation are mandatory. One-click and daily-loss overrides are unavailable. No order sent.\"}\n        return fn(msg)\n    return guarded\n"
+          "after": "                        \"request_id\":secrets.token_hex(16), \"detail\":RELEASE_POLICY[\"reason\"]}\n            return {\"type\":\"error\", \"code\":RELEASE_POLICY[\"code\"], \"message\":RELEASE_POLICY[\"reason\"]}\n        if command == \"order\" and (not isinstance(msg, dict)\n                or msg.get(\"confirmed\") is not True\n                or not isinstance(msg.get(\"preview_id\"), str)\n                or not re.fullmatch(r\"[A-Za-z0-9_-]{16,80}\", msg.get(\"preview_id\", \"\"))\n                or msg.get(\"direct\", False) is not False\n                or msg.get(\"demo_daily_loss_override\", False) is not False):\n            return {\"type\": \"error\", \"code\": \"MANUAL_PREVIEW_REQUIRED\",\n                    \"message\": \"A fresh account-bound preview and explicit per-order confirmation are mandatory. One-click and daily-loss overrides are unavailable. No order sent.\"}\n        return fn(msg)\n    return guarded\n",
+          "retiredAt": "2026-12-13",
+          "why": "patched text no longer present in the reviewed file"
         }
       ]
     },
@@ -778,8 +896,8 @@
     },
     {
       "path": "server/v2/server.js",
-      "baselineSha256": "689185a0f83d790e01b3e6c960c9e20b157ed854919417abb3f90f52204b7f7a",
-      "afterSha256": "fe8b3b84a5767d86c5707fd6ff447fe4c08ca05fccf38487463dcce24103a1b9",
+      "baselineSha256": "cbf48d6feadd69c79ec9a4c05131e655cddbeb315f4c8212bc88fa7053767fc8",
+      "afterSha256": "788bf3eefe7bb4f5c13d756549b67238ed70be0636083acbda84f393503251a1",
       "reason": "Owner requested forward Sniper rebuild after audit. Add isolated read-only evidence/indicator read model; no broker execution authority or release lock changed. Historical baseline remains reversible, not silently replaced.",
       "evidence": "docs/SNIPER_REBUILD_AUDIT_AND_PLAN.md; tests/v2/market-readmodel.test.mjs",
       "changes": [
@@ -787,33 +905,51 @@
           "before": " app.get('/api/v2/status',(_q,r)=>r.json({...runtime.status(),csrf}));",
           "after": " app.get('/api/v2/status',(_q,r)=>r.json({...runtime.status(),csrf}));\n app.get('/api/v2/market-analysis',(_q,r)=>r.json(runtime.marketStatus()));"
         }
+      ],
+      "previousPins": [
+        {
+          "baselineSha256": "689185a0f83d790e01b3e6c960c9e20b157ed854919417abb3f90f52204b7f7a",
+          "afterSha256": "fe8b3b84a5767d86c5707fd6ff447fe4c08ca05fccf38487463dcce24103a1b9"
+        }
       ]
     },
     {
       "path": "server/server.js",
-      "baselineSha256": "e8d91f10e18c9e17a263fe4f39042b5988c93f9f167eeada2f76a723d51faee1",
-      "afterSha256": "01fc716315d6a063b0505d8cd9bdd75084b8f0cd2c28c901673addaa2b17f731",
+      "baselineSha256": "626af68817d3642aee4b006690d05a0bf0ea998a267ef74caaf0792179797cc4",
+      "afterSha256": "f1047e66284e08e421cfff08484ef77a592403d862bd25e0975bafb808ff9799",
       "reason": "Minimal Render HTTP binding, readiness and fatal-startup repair; original historical baseline preserved.",
       "evidence": "docs/RENDER_PORT_TIMEOUT_REPORT.md",
       "changes": [
         {
-          "before": "/* keep the process alive on stray async errors \u2014 a crash restarts the\n     container, which wipes in-memory PAT sessions and logs every user out */\n  process.on('unhandledRejection', () => { log.error('aurum.api',{event:'unexpected_async_error',detailsSuppressed:true}); });\n  process.on('uncaughtException', () => { log.error('aurum.api',{event:'unexpected_runtime_error',detailsSuppressed:true}); });\n\n  const httpServer = createServer(app);\n  attachDerivWs(httpServer, derivConn, config);\n  derivConn.start();\n  signalService?.start();\n  let shuttingDown=false;\n  const shutdown=async()=>{\n    if(shuttingDown)return;shuttingDown=true;\n    try{await signalService?.close();paperService?.close();store.flush();}catch{/* preserve on-disk evidence */}\n    httpServer.close(()=>process.exit(0));\n    setTimeout(()=>process.exit(0),5000).unref();\n  };\n  process.once('SIGINT',shutdown);process.once('SIGTERM',shutdown);\n\n  const listenHost = process.env.HOST || '127.0.0.1';\n  httpServer.listen(config.port, listenHost, () => {",
-          "after": "const httpServer = createServer(app);\n  attachDerivWs(httpServer, derivConn, config);\n  let shuttingDown=false;\n  const shutdown=async(exitCode=0)=>{\n    if(shuttingDown)return;shuttingDown=true;\n    setTimeout(()=>process.exit(exitCode),5000).unref();\n    derivConn.stop();\n    try{await signalService?.close();paperService?.close();store.flush();}catch{/* preserve on-disk evidence */}\n    httpServer.close(()=>process.exit(exitCode));\n  };\n  process.once('SIGINT',()=>void shutdown());process.once('SIGTERM',()=>void shutdown());\n  const fatal=()=>{log.error('aurum.api',{event:'fatal_http_or_runtime_error',detailsSuppressed:true});void shutdown(1);};\n  httpServer.once('error',fatal);\n  process.once('unhandledRejection',fatal);process.once('uncaughtException',fatal);\n\n  const listenHost = onRender ? '0.0.0.0' : process.env.HOST || '127.0.0.1';\n  httpServer.listen(config.port, listenHost, () => {\n    // Optional background work must not delay or compete with the public listener.\n    derivConn.start();\n    signalService?.start();"
+          "before": "",
+          "after": "listenAddress} from './lib/listenaddress.js';\nimport {"
+        }
+      ],
+      "previousPins": [
+        {
+          "baselineSha256": "e8d91f10e18c9e17a263fe4f39042b5988c93f9f167eeada2f76a723d51faee1",
+          "afterSha256": "01fc716315d6a063b0505d8cd9bdd75084b8f0cd2c28c901673addaa2b17f731"
+        }
+      ],
+      "retiredChanges": [
+        {
+          "before": "/* keep the process alive on stray async errors — a crash restarts the\n     container, which wipes in-memory PAT sessions and logs every user out */\n  process.on('unhandledRejection', () => { log.error('aurum.api',{event:'unexpected_async_error',detailsSuppressed:true}); });\n  process.on('uncaughtException', () => { log.error('aurum.api',{event:'unexpected_runtime_error',detailsSuppressed:true}); });\n\n  const httpServer = createServer(app);\n  attachDerivWs(httpServer, derivConn, config);\n  derivConn.start();\n  signalService?.start();\n  let shuttingDown=false;\n  const shutdown=async()=>{\n    if(shuttingDown)return;shuttingDown=true;\n    try{await signalService?.close();paperService?.close();store.flush();}catch{/* preserve on-disk evidence */}\n    httpServer.close(()=>process.exit(0));\n    setTimeout(()=>process.exit(0),5000).unref();\n  };\n  process.once('SIGINT',shutdown);process.once('SIGTERM',shutdown);\n\n  const listenHost = process.env.HOST || '127.0.0.1';\n  httpServer.listen(config.port, listenHost, () => {",
+          "after": "const httpServer = createServer(app);\n  attachDerivWs(httpServer, derivConn, config);\n  let shuttingDown=false;\n  const shutdown=async(exitCode=0)=>{\n    if(shuttingDown)return;shuttingDown=true;\n    setTimeout(()=>process.exit(exitCode),5000).unref();\n    derivConn.stop();\n    try{await signalService?.close();paperService?.close();store.flush();}catch{/* preserve on-disk evidence */}\n    httpServer.close(()=>process.exit(exitCode));\n  };\n  process.once('SIGINT',()=>void shutdown());process.once('SIGTERM',()=>void shutdown());\n  const fatal=()=>{log.error('aurum.api',{event:'fatal_http_or_runtime_error',detailsSuppressed:true});void shutdown(1);};\n  httpServer.once('error',fatal);\n  process.once('unhandledRejection',fatal);process.once('uncaughtException',fatal);\n\n  const listenHost = onRender ? '0.0.0.0' : process.env.HOST || '127.0.0.1';\n  httpServer.listen(config.port, listenHost, () => {\n    // Optional background work must not delay or compete with the public listener.\n    derivConn.start();\n    signalService?.start();",
+          "retiredAt": "2026-12-13",
+          "why": "patched text no longer present in the reviewed file"
         },
         {
           "before": "config = configFromEnv()",
-          "after": "onRender=process.env.RENDER==='true'||Boolean(process.env.RENDER_SERVICE_ID);\n  const binding=listenAddress(process.env,{cloud:onRender});\n  const config={...configFromEnv(),port:binding.port}"
-        },
-        {
-          "before": "",
-          "after": "listenAddress} from './lib/listenaddress.js';\nimport {"
+          "after": "onRender=process.env.RENDER==='true'||Boolean(process.env.RENDER_SERVICE_ID);\n  const binding=listenAddress(process.env,{cloud:onRender});\n  const config={...configFromEnv(),port:binding.port}",
+          "retiredAt": "2026-12-13",
+          "why": "patched text no longer present in the reviewed file"
         }
       ]
     },
     {
       "path": "server/app.js",
-      "baselineSha256": "0322dee54b1a457cdd0799a41a36fcdb6e5152cdb3dcad48c42b07afb5b40245",
-      "afterSha256": "de001fb5f92df3747360e96855c60b5d14c40939d1f84af49b02ca4b80361d8c",
+      "baselineSha256": "d47622e0321cf91475e11cff88b1b05e2899790215dfa9a44ca8897c1ee7fbf2",
+      "afterSha256": "f9c22406d016252f0185294eb44c7e6cc242fc6ee2ec5a75e3cbe4bbeb5d2b22",
       "reason": "Minimal Render HTTP binding, readiness and fatal-startup repair; original historical baseline preserved.",
       "evidence": "docs/RENDER_PORT_TIMEOUT_REPORT.md",
       "changes": [
@@ -821,7 +957,60 @@
           "before": "",
           "after": "// Readiness of this constructed application/listener only; no provider/account claims.\n  app.get('/healthz', (_req,res)=>res.set('Cache-Control','no-store').json({ok:true}));\n  "
         }
+      ],
+      "previousPins": [
+        {
+          "baselineSha256": "0322dee54b1a457cdd0799a41a36fcdb6e5152cdb3dcad48c42b07afb5b40245",
+          "afterSha256": "de001fb5f92df3747360e96855c60b5d14c40939d1f84af49b02ca4b80361d8c"
+        }
       ]
+    }
+  ],
+  "repins": [
+    {
+      "repinnedAt": "2026-12-13",
+      "mainCommit": "510ddea76b3d0cb8983fedeb1a4c4acacc102123",
+      "approvedBy": "Owner decision: \"Re-pin to current main\" (batch-1 review)",
+      "reason": "Files covered by this manifest were changed on main by reviewed, merged PRs after the 30 November rollback. Hashes are re-pinned to the reviewed main so that any FURTHER unreviewed change fails again. The earlier pins are kept on each entry (previous*). Declared patches whose text no longer exists in the file were moved to retired* lists. Release policy stays ANALYSIS_ONLY.",
+      "restored": [
+        "src/cloud.js",
+        "src/derivhistory.js",
+        "src/hostedscan.js",
+        "src/main.js",
+        "src/marketdata.js",
+        "src/notificationsignals.js",
+        "src/notify.js",
+        "src/patterns.js",
+        "src/tradingview.js",
+        "index.html"
+      ],
+      "retainedSafety": [
+        "bridge/demosniper.py",
+        "bridge/diagnosticstate.py",
+        "bridge/mt5_bridge.py",
+        "bridge/ordermanagement.py",
+        "bridge/risklimits.py",
+        "cloudflare/platform.js",
+        "cloudflare/worker.js",
+        "server/app.js",
+        "server/derivproxy.js",
+        "server/lib/derivconn.js",
+        "server/lib/derivfeed.js",
+        "server/lib/derivpat.js",
+        "server/lib/log.js",
+        "server/lib/riskintelligence.js",
+        "server/lib/snipersignalstrategy.js",
+        "server/lib/store.js",
+        "server/server.js",
+        "server/v2/data.js",
+        "server/v2/risk.js",
+        "server/v2/server.js",
+        "src/bridge.js",
+        "src/derivproxy.js",
+        "src/derivws.js",
+        "src/releasepolicy.js"
+      ],
+      "retiredPatches": 5
     }
   ]
 }
