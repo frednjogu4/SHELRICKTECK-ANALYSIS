@@ -20,8 +20,8 @@ test('scope defaults to all, persists across normalization, and separates forex 
 });
 test('market group is a saved Sniper rule, not a session filter or a replacement for other analysis pages',()=>{
   const doc=new JSDOM(html).window.document;
-  const select=doc.getElementById('sniperMarketScope');
-  assert.deepEqual([...select.options].map(o=>o.value),['ALL','FOREX','INDICES','SELECTED']);
+  assert.equal(doc.getElementById('sniperMarketScope'),null,'the old rules form left Sniper Entry; the read-only dashboard cannot edit engine rules');
+  assert.deepEqual(normalizeSniperConfig({marketScope:'INDICES'}).marketScope,'INDICES','a saved market group is still honoured');
   assert.match(main,/marketScope: \$\('#sniperMarketScope'\)\?\.value/);
   assert.match(main,/\$\('#sniperMarketScope'\)\.value = sniperExecConfig.marketScope/);
   const watcher=main.slice(main.indexOf('async function runDynamicProfitTargetWatcher'),main.indexOf('function initSniperAndProfitTargetEngine'));
@@ -85,7 +85,8 @@ test('exact-market selection is normalized, saved and enforced with an empty sel
 });
 
 test('searchable checkbox picker retains filtered-out selections and the save handler persists exact symbols',()=>{
-  const doc=new JSDOM(html).window.document;
+  const doc=new JSDOM(`<select id="sniperMarketScope"><option>ALL</option><option>FOREX</option><option>INDICES</option><option>SELECTED</option></select>
+    <div id="sniperSelectedMarketPicker" class="hidden"><input id="sniperMarketSearchInput"><div id="sniperMarketChoices"></div><div id="sniperMarketSelectionCount"></div></div>`).window.document;
   const $=s=>doc.querySelector(s),$$=s=>Array.from(doc.querySelectorAll(s));
   const context=vm.createContext({$, $$, INSTR:instruments.map(i=>({...i,n:i.s==='XAU/USD'?'Gold spot':i.s})),
     sniperExecConfig:normalizeSniperConfig({marketScope:'SELECTED',selectedMarkets:['US30']}),

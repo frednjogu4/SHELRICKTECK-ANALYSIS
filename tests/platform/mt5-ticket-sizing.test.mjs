@@ -127,7 +127,7 @@ test('ticket starts at editable 0.01 lots and the adaptive sizer is hidden',asyn
   const sizer=doc.querySelector('#sizePlan');
   assert.equal(sizer.hidden,true);
   assert.equal(dom.window.getComputedStyle(sizer).display,'none');
-  assert.equal(doc.querySelector('#sniperFixedLots').value,'0.01');
+  assert.equal(doc.querySelector('#sniperFixedLots'),null,'the old Sniper sizing form was removed with its deck');
   lots.value='0.05';assert.equal(lots.value,'0.05');
   dom.window.close();
 });

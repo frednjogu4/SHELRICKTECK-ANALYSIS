@@ -654,7 +654,8 @@ test('saved guest session restores only after all Sniper state initializes; prod
   await app.waitFor(()=>app.window.__aurumAppStarted===true,'startup marker');
   await app.waitFor(()=>app.doc.querySelector('#appShell').classList.contains('ready'),'restored guest shell');
   assert.deepEqual(app.problems,[]);
-  for(const id of ['placeOrderBtn','tmConfirm','closeAllBtn','sniperExecToggle','sniperDemoExecute'])assert.equal(app.doc.getElementById(id).disabled,true,id);
+  for(const id of ['placeOrderBtn','tmConfirm','closeAllBtn'])assert.equal(app.doc.getElementById(id).disabled,true,id);
+  for(const id of ['sniperExecToggle','sniperDemoExecute','autoProfitCloseChk'])assert.equal(app.doc.getElementById(id),null,id+' was removed with the old Sniper Entry deck');
   assert.match(app.doc.querySelector('#sharedSystemStatus').textContent,/Execution UNAVAILABLE/);
  }finally{await app.close();}
 });

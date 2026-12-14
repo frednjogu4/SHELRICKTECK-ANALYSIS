@@ -33,7 +33,7 @@ try{
   await page.$eval('[data-paper="confirm"]',n=>n.click());await page.$eval('[data-paper="execute"]',n=>n.click());
   await page.waitForFunction(()=>document.querySelector('[data-paper="result"]').textContent.includes('SYNTHETIC_CYCLE_COMPLETED'));
   await page.waitForFunction(n=>document.querySelectorAll('[data-paper="rows"] tr').length===n,{},before+1);
-  assert.equal(service.history('local').runs.length,before+1);assert.equal(await page.$eval('#sniperDemoExecute',n=>n.disabled),true);
+  assert.equal(service.history('local').runs.length,before+1);assert.equal(await page.$('#sniperDemoExecute'),null);
   const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth+1);assert.equal(overflow,false,'no horizontal document overflow');
   report.checks.push({name:'Explicit one-run synthetic replay with durable history and broker execution still disabled',width,runs:before+1,noDocumentOverflow:true});
   await page.reload({waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.__aurumAppStarted===true);await page.$eval('[data-view="automation"]',n=>n.click());

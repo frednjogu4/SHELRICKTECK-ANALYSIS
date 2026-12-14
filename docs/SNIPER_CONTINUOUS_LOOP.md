@@ -1,5 +1,7 @@
 # Sniper Entry & Broker Execution Hub — continuous-loop implementation
 
+> **Superseded (14 Dec 2026):** the Sniper Entry interface described here was replaced by the single read-only Sniper Entry dashboard. Modules and tests named below that were removed are listed in [`SNIPER_ENTRY_REDESIGN.md`](SNIPER_ENTRY_REDESIGN.md). This file is kept as a historical record.
+
 ## Delivery status: PARTIAL — live trading is not enabled
 
 This change implements a server-side continuous-loop coordinator, durable intent storage, authenticated control/status endpoints and execution telemetry in the existing dashboard and Broker Execution Hub. It does **not** register production Deriv or MT5 adapters, lift the analysis-only release, change terminal settings, clear STOP, deploy, or place trades. Do not use its simulated test results as broker acceptance.

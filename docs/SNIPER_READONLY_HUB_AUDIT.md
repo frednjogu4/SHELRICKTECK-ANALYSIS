@@ -1,5 +1,7 @@
 # Sniper Hub read-only audit and repair
 
+> **Superseded (14 Dec 2026):** the Sniper Entry interface described here was replaced by the single read-only Sniper Entry dashboard. Modules and tests named below that were removed are listed in [`SNIPER_ENTRY_REDESIGN.md`](SNIPER_ENTRY_REDESIGN.md). This file is kept as a historical record.
+
 ## Scope and delivery status
 
 This repair is analysis-only for REAL and DEMO. No broker was contacted for a login, order, preview, position amendment/closure, pending-order mutation, or permission/terminal change. No production settings, secrets, account binding or emergency STOP were changed. Node network-guard tests and mocked Python/Chromium evidence are not Windows/broker acceptance.

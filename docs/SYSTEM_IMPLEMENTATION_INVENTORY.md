@@ -1,5 +1,7 @@
 # Existing-system implementation inventory — audit before edits
 
+> **Superseded (14 Dec 2026):** the Sniper Entry interface described here was replaced by the single read-only Sniper Entry dashboard. Modules and tests named below that were removed are listed in [`SNIPER_ENTRY_REDESIGN.md`](SNIPER_ENTRY_REDESIGN.md). This file is kept as a historical record.
+
 ## Scope and change control
 
 Request scope: repair existing SHELRICKTECK, **no broker orders for either DEMO or REAL**, separate PAPER TRADE records and Cloudflare read-only. This supersedes the earlier DEMO-execution request. Current branch `arena/a3c9e72d-shelrickteck-analysis`, HEAD `b914e2fbec81a2fcf9dc1566d4dbd203ee4a7f17`; dirty changes preserved. Machine census before editing: `verification/system-reaudit/inventory-before.json` (443 source/config/test files, hashes and complete dirty-state listing). This census excludes private runtime/dependencies/generated distributions; it is not semantic certification of every file. Four protected SQLite/sidecar byte hashes match prior preservation baseline. No owner DB opened, migrated, replaced or restored.

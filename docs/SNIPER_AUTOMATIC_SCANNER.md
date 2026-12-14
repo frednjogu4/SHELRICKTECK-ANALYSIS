@@ -1,5 +1,7 @@
 # Sniper Entry — automatic read-only market scanner
 
+> **Superseded (14 Dec 2026):** the Sniper Entry interface described here was replaced by the single read-only Sniper Entry dashboard. Modules and tests named below that were removed are listed in [`SNIPER_ENTRY_REDESIGN.md`](SNIPER_ENTRY_REDESIGN.md). This file is kept as a historical record.
+
 > Historical first scanner increment, build b065daa006e9a. The subsequent automatic detailed-analysis/chart extension and its current verification/delivery status are documented in [SNIPER_AUTOMATIC_WORKFLOW.md](SNIPER_AUTOMATIC_WORKFLOW.md). Execution remains unavailable; neither increment completes the requested automatic-trading workflow.
 
 ## Delivered behavior

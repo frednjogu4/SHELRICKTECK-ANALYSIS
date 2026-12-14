@@ -91,8 +91,7 @@ test('close transport preserves target for terminal recheck; invalid targets nev
 
 test('net-target-first control is opt-in and a custom target edit does not silently enable automatic closing',()=>{
   const html=readFileSync(new URL('../../index.html',import.meta.url),'utf8');
-  assert.match(html,/id="sniperNetTargetPrimary"/);
-  assert.doesNotMatch(html,/id="sniperNetTargetPrimary"[^>]*\bchecked\b/);
+  assert.doesNotMatch(html,/id="(sniperNetTargetPrimary|autoProfitCloseChk|netProfitTargetInput)"/,'the read-only Sniper Entry dashboard has no automatic-close or target controls');
   const a=main.indexOf("  $('#netProfitTargetInput')?.addEventListener('change'");
   const b=main.indexOf("  $('#sniperSaveRulesBtn')",a);
   const handler=main.slice(a,b);

@@ -26,7 +26,7 @@ for(const environment of ['real','demo','unknown'])test(`${environment}: actual 
    }
   }
   assert.equal(mutations,0);
-  assert.equal(doc.querySelector('[data-analysis="run"]').disabled,false);
+  for(const key of ['refresh','symbol','timeframe','historyRefresh','filterSymbol'])assert.equal(doc.querySelector(`#sniperDashboard [data-sd="${key}"]`).disabled,false,key+': read-only analysis controls stay usable');
   assert.equal(doc.getElementById('sniperStopAllBtn').disabled,false,'emergency STOP stays available');
   const s=systemStatus({now,transport:'connected',account:{...account,environment}});
   assert.equal(s.mode,environment==='unknown'?null:environment);

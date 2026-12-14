@@ -1,5 +1,7 @@
 # Sniper Command Centre redesign
 
+> **Superseded (14 Dec 2026):** the Sniper Entry interface described here was replaced by the single read-only Sniper Entry dashboard. Modules and tests named below that were removed are listed in [`SNIPER_ENTRY_REDESIGN.md`](SNIPER_ENTRY_REDESIGN.md). This file is kept as a historical record.
+
 ## Scope and boundaries
 
 Content build **`bf8ab3d06d3f3`**. This is a local source/package redesign on the fixed session branch `arena/a3c9e72d-shelrickteck-analysis`, based on checkout HEAD `f92af2688ce6`. It is **not** a deployment, a Windows installation, broker acceptance, or trading activation. The separate branch requested for this task cannot be created in this session; the required existing branch is retained. Prior uncommitted repair work has been preserved rather than reset.

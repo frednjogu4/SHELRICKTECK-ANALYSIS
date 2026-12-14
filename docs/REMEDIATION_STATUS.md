@@ -2,6 +2,8 @@
 
 # Remediation acceptance report
 
+> **Superseded (14 Dec 2026):** the Sniper Entry interface described here was replaced by the single read-only Sniper Entry dashboard. Modules and tests named below that were removed are listed in [`SNIPER_ENTRY_REDESIGN.md`](SNIPER_ENTRY_REDESIGN.md). This file is kept as a historical record.
+
 > **Subsequent DEMO-only request:** [DEMO_ISOLATION_REVIEW.md](DEMO_ISOLATION_REVIEW.md) contains the newer changes and acceptance results. Counts and build identities below are historical. Execution release remains closed pending backend/broker acceptance.
 
 **PARTIAL — RELEASE BLOCKED. DEMO and REAL remain READ_ONLY / ANALYSIS_ONLY.**

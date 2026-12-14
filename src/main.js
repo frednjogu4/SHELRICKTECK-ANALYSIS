@@ -1,6 +1,6 @@
 import {mountSniperSimulationPanel} from './snipersimulationpanel.js';
 import {BROKER_SCOPE} from '../server/lib/brokerscope.js';
-import {mountExnessAccountStatus} from './exnessaccount.js';
+import {mountExnessAccountStatus,accountPresentation} from './exnessaccount.js';
 let exnessDemoAuto = null;
 import {mountPaperReplayPanel} from './paperreplaypanel.js';
 import {initSettingsPanels} from './tradingcommand.js';
@@ -10,7 +10,7 @@ const revokedSignalLeases = new Set();
 let selectedSignalLease = null;
 const signalCardRefreshers = new WeakMap();
 import {systemStatus,paintSystemStatus} from './systemstatus.js';
-import {mountSniperAnalysis} from './sniperanalysisui.js';
+import {mountSniperDashboard} from './sniperdashboard.js';
 import {buildPreNewsAdvisories,selectPreNewsUpdates,preNewsText} from './prenews.js';
 import {captureViewLease} from './viewlease.js';
 import {initPlatformWorkspace} from './platformworkspace.js';
@@ -79,7 +79,7 @@ import { patternAnalyze, patternStudy, renderPatternChart, playbookHTML, perform
 import { cloudConfig, cloudSaveConfig, cloudClearConfig, cloudAuthStatus, cloudSignIn, cloudSignUp, cloudSignOut, cloudVerifyTables, cloudList, saveAnalysis, savePatternEvent, saveAlert, saveSignal } from './cloud.js';
 import { initConnectivityNotices, registerServiceWorker, removeAiKeyHeaders } from './resilience.js';
 import { candleHistory } from './derivhistory.js';
-import { createHostedScanner, signalState, summarizeReadings, withheldReading, feedTimeMs, ageText } from './hostedscan.js';
+import { createHostedScanner, signalState, summarizeReadings, withheldReading, feedTimeMs, ageText, currentFallbackReading } from './hostedscan.js';
 import { STATE_TIMEFRAMES, STATE_CANDLES, ADX_TREND, ADX_RANGE, VOL_WINDOW, timeframeState, summarizeStates, summaryText, feedFreshness, directionalBias, structureWords, eatMoment, TREND_WORDS, VOLATILITY_WORDS, UNAVAILABLE_WORDS, STATE_MEASURED_TEXT } from './marketstate.js';
 import { evaluateSmcSetups, SMC_SETUP_RULES } from './smcplaybook.js';
 import { closedCandleSets, nextReadingCheck } from './closedcandles.js';
@@ -471,6 +471,8 @@ $('#themeBtn').onclick=()=>{
 };
 
 /* ---------- navigation ---------- */
+/* Canonical read-only Sniper Entry dashboard controller (src/sniperdashboard.js); set at startup. */
+let sniperDashboardController=null;
 const VIEW_META={
   overview:['Market Command Centre','Workspace · unified market and portfolio overview'],
   markets:['Market Scanner','All instruments · live multi-asset quotes & signals'],
@@ -488,7 +490,7 @@ const VIEW_META={
   gold:['Strategy Builder · Gold / USD','Transparent multi-rule setup evaluation & XAU/USD lab'],
   proscalper:['Pro Scalper','Deterministic technical analysis · execution disabled'],
   news:['News & Economic Calendar','EAT + UTC macro releases · high-impact Sniper risk windows'],
-  automation:['Sniper Entry & Broker Hub','Per-account automated Sniper execution · dynamic $2–$10+ net profit close'],
+  automation:['Sniper Entry','Read-only market & signal analysis · informational levels · no order execution'],
   learn:['Calculator Lab','Risk Management · sizing, drawdown & leverage calculators'],
   backtest:['Backtesting Lab','Historical candle replay with spread, slippage & commission modelling'],
   settings:['Settings','Connections, risk defaults, Sniper rules, notifications & appearance'],
@@ -508,6 +510,7 @@ function goto(view){
   $('#topCrumb').textContent=VIEW_META[view][1];
   closeSidebar();
   render(view);
+  if(sniperDashboardController){ if(view==='automation')void sniperDashboardController.start(); else sniperDashboardController.stop(); }
   if(view==='markets'){ mktScanRefresh(); }
   if(view==='tv'){ if(typeof mountCommandTvWorkspace==='function')setTimeout(()=>mountCommandTvWorkspace(),30); }
   if(view==='trade'){ if(chartDisplayMode==='tv')setTimeout(()=>tv.mountChart($('#tvChart'),state.chart.sym),40);else refreshChartSignalPlot(true); refreshChartOutlook(true); if(typeof refreshTicketSupervisorBanner==='function')refreshTicketSupervisorBanner(); }
@@ -527,7 +530,7 @@ document.addEventListener('click',e=>{
   const g=e.target.closest('[data-goto]'); if(g){
     goto(g.dataset.goto);
     const target=g.dataset.gotoSection;
-    if(target)setTimeout(()=>{ const section=document.getElementById(target); if(section&&section.scrollIntoView)section.scrollIntoView({behavior:'smooth',block:'start'}); },40);
+    if(target)setTimeout(()=>{ if(/^[A-Za-z][\w-]*$/.test(target))document.querySelector(`#settingsSubnav [data-set-jump="${target}"]`)?.click(); const section=document.getElementById(target); if(section&&section.scrollIntoView)section.scrollIntoView({behavior:'smooth',block:'start'}); },40);
   }
 });
 /* The countdowns and stand-aside states of the News view, and the release note in the line above the chart,
@@ -6391,10 +6394,9 @@ function render(view){
     case 'gold': renderGold(); break;
     case 'proscalper': renderProScalper(); break;
     case 'portfolio': renderPortfolio(); scheduleMt5SnapshotRefresh(); break;
-    case 'automation': connUI(); renderBots(); break;
     case 'learn': learnInit(); break;
     case 'watch': renderWatch(); break;
-    case 'settings': loadKeysUI(); refreshNotifBtn(); azFetchBudget(); bindBrand(); applyBrand(); break;
+    case 'settings': loadKeysUI(); refreshNotifBtn(); azFetchBudget(); bindBrand(); applyBrand(); connUI(); renderBots(); break;
   }
 }
 function psFrames(tf){ return tf==='1m'?['5m','1h']:['15m','1h']; }
@@ -8422,23 +8424,25 @@ function paintSniperSizingHelp() {
 
 function initializeRestoredDemoSniper() {
   // Compatibility lifecycle entry point, NOT the old DEMO execution adapter.
-  // Compose only the existing public/read-only analysis controller; idempotent.
+  // Mount the canonical read-only Sniper Entry dashboard; idempotent. It reads candles, the
+  // existing scan, durable signal history and the read-only Exness status. No broker command.
   if(initializeRestoredDemoSniper.controller)return initializeRestoredDemoSniper.controller;
-const sniperAnalysisSelect = $('#sniperAnalysisSymbol');
-if (sniperAnalysisSelect) {
-  sniperAnalysisSelect.replaceChildren(...INSTR.map(instrument => {
-    const option = document.createElement('option');
-    option.value = instrument.s; option.textContent = instrument.s + ' · ' + instrument.n;
-    return option;
-  }));
-  sniperAnalysisSelect.value = 'XAU/USD';
-  const analysisController = mountSniperAnalysis({
-    root: $('#sniperReadOnlyAnalysis'), select: sniperAnalysisSelect,
-    buttons: [$('#sniperDemoReview')], scan: symbols => scanSignalsPreferred(symbols)
-  });
-  initializeRestoredDemoSniper.controller=analysisController;
-  window.addEventListener('pagehide', () => {analysisController.dispose();initializeRestoredDemoSniper.controller=null;}, {once:true});
-}
+  const dashboardRoot = $('#sniperDashboard');
+  if (dashboardRoot) {
+    const controller = mountSniperDashboard({
+      root: dashboardRoot, instruments: INSTR,
+      scan: symbols => Promise.resolve(scanSignalsPreferred(symbols)).then(rows => (Array.isArray(rows) ? rows : []).map(row => currentFallbackReading(row, Date.now()))),
+      candles: (symbol, granularity, count) => historyCandles(symbol, granularity, count, {acrossClosures:true}),
+      analyze: analyzeTimeframe,
+      request: (path, options = {}) => api(path, options),
+      account: () => { const status = bridge.bridgeStatus(); return {presentation: accountPresentation(status), bridgeState: status.status}; },
+      isHosted: () => isCloudflareHostedApp()
+    });
+    initializeRestoredDemoSniper.controller = controller;
+    sniperDashboardController = controller;
+    if (state.view === 'automation') void controller.start();
+    window.addEventListener('pagehide', () => {controller.dispose();initializeRestoredDemoSniper.controller=null;sniperDashboardController=null;}, {once:true});
+  }
   return initializeRestoredDemoSniper.controller || null;
 }
 
@@ -9458,7 +9462,7 @@ function mountLocalPaperReplay() {
   if (isPrivateBridgePage() && !isCloudflareReadonlyMode()) {
     const host = document.createElement('section'); host.className = 'card'; host.id = 'localSyntheticPaperReplay';
     host.setAttribute('aria-label', 'PAPER TRADE synthetic replay — not live market paper trading');
-    $('#sniperReadOnlyAnalysis')?.after(host);
+    $('#settingsToolPanels')?.append(host);
     replayPanel = mountPaperReplayPanel({root:host,request:(path,options={}) => api(path,options)});
     window.addEventListener('pagehide', () => replayPanel?.dispose(), {once:true});
   }
@@ -9466,7 +9470,7 @@ function mountLocalPaperReplay() {
 
 // Public-market SIMULATION is independent of broker/account and synthetic replay controls.
 if ((isPrivateBridgePage() || ['localhost','127.0.0.1','[::1]'].includes(location.hostname)) && !isCloudflareReadonlyMode()) {
-  const simulationParent=document.getElementById('view-automation');
+  const simulationParent=document.getElementById('settingsToolPanels');
   if(simulationParent){
     const host=document.createElement('section');host.className='card';host.id='sniperPublicSimulation';
     simulationParent.append(host);

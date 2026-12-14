@@ -3667,37 +3667,40 @@ test('Market state in the PC app: a fourth full look within one minute is refuse
   } finally { await app.close(); }
 });
 
-/* Regression: the analysis button in the broker hub must not inherit execution/account gates. */
-test('Sniper broker hub: hosted guest can analyze a selected market while execution remains disabled', async () => {
+/* Regression: the read-only Sniper Entry dashboard must not inherit execution/account gates. */
+const sd=(app,key)=>app.doc.querySelector(`#sniperDashboard [data-sd="${key}"]`);
+test('Sniper Entry dashboard: hosted guest analyzes a selected market from public candles, with no execution control', async () => {
   const app=await bootApp();
   try {
     await app.enter();await app.open('automation');
-    const select=app.doc.getElementById('sniperAnalysisSymbol');
+    assert.equal(app.doc.querySelectorAll('.nav-item.active[data-view="automation"]').length,1);
+    const select=sd(app,'symbol');
     select.value='EUR/USD';select.dispatchEvent(new app.window.Event('change',{bubbles:true}));
-    const button=app.doc.getElementById('sniperDemoReview');
-    assert.equal(button.disabled,false,'read-only analysis is not a broker/account capability');
-    app.click(button);
-    await app.waitFor(()=>/WAIT|ANALYSIS AVAILABLE/.test(app.doc.querySelector('#sniperReadOnlyAnalysis [data-analysis="state"]').textContent),'a public analysis result');
-    const output=app.doc.querySelector('#sniperReadOnlyAnalysis [data-analysis="result"]').textContent;
-    assert.match(output,/EUR\/USD/);assert.match(output,/Deriv public candles/);
-    assert.match(output,/Execution: Disabled/);
-    assert.equal(app.doc.getElementById('sniperExecToggle').disabled,true);
-    assert.equal(app.doc.getElementById('autoProfitCloseChk').disabled,true);
-    assert.equal(app.doc.getElementById('sniperDemoExecute').disabled,true);
-    assert.equal(button.disabled,false);assert.deepEqual(app.problems,[]);
+    await app.waitFor(()=>sd(app,'marketSymbol').textContent==='EUR/USD'&&/FRESH DATA|STALE DATA/.test(sd(app,'marketState').textContent),'public EUR/USD candles analysed');
+    assert.match(sd(app,'price').textContent,/^\d+\.\d+$/);
+    assert.match(sd(app,'ema20').textContent,/^\d+\.\d+$/);
+    await app.waitFor(()=>['WAIT','WATCH','ANALYSIS COMPLETE','DATA UNAVAILABLE'].includes(sd(app,'signalStatus').textContent),'a signal status');
+    assert.equal(sd(app,'refresh').disabled,false,'read-only analysis is not a broker/account capability');
+    assert.equal(sd(app,'acctMode').textContent,'UNVERIFIED','a hosted guest never sees an account mode');
+    const view=app.doc.getElementById('view-automation');
+    for(const id of ['sniperExecToggle','autoProfitCloseChk','sniperDemoExecute','sniperDemoReview'])assert.equal(app.doc.getElementById(id),null,id);
+    assert.equal(view.querySelectorAll('[data-execution-action],[data-readonly-execution],[data-close-mt5-ticket]').length,0);
+    assert.deepEqual(app.problems.filter(line=>!/Failed to load resource|404|429|503/.test(line)),[]);
   } finally {await app.close();}
 });
 
-test('Sniper broker hub: unavailable providers produce a retryable result, not a frozen disabled button', async () => {
+test('Sniper Entry dashboard: unavailable providers show DATA UNAVAILABLE and a retryable refresh, not a frozen button', async () => {
   const app=await bootApp({world:{browserDeriv:'down',cloudDeriv:'down',yahoo:'down'}});
   try {
     await app.enter();await app.open('automation');
-    const button=app.doc.querySelector('#sniperReadOnlyAnalysis [data-analysis="run"]');
-    app.click(button);
-    await app.waitFor(()=>app.doc.querySelector('#sniperReadOnlyAnalysis [data-analysis="state"]').textContent==='UNAVAILABLE','an honest feed-unavailable result');
+    await app.waitFor(()=>sd(app,'marketState').textContent==='DATA UNAVAILABLE','an honest feed-unavailable result');
+    assert.equal(sd(app,'price').textContent,'DATA UNAVAILABLE','no price is invented');
+    assert.equal(sd(app,'refEntry').textContent,'—','no reference level is invented');
+    const button=sd(app,'refresh');
     assert.equal(button.disabled,false);
-    assert.equal(app.doc.getElementById('sniperDemoReview').disabled,false);
-    assert.equal(app.doc.getElementById('sniperDemoExecute').disabled,true);
-    assert.deepEqual(app.problems,[]);
+    app.click(button);
+    await app.waitFor(()=>button.disabled===false,'refresh settles and stays retryable');
+    assert.equal(sd(app,'marketState').textContent,'DATA UNAVAILABLE');
+    assert.deepEqual(app.problems.filter(line=>!/Failed to load resource|404|429|503/.test(line)),[]);
   } finally {await app.close();}
 });

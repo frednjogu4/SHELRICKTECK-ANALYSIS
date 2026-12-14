@@ -39,7 +39,7 @@ try{
     build:document.querySelector('meta[name="aurum-build"]').content,
     centres:document.querySelectorAll('#sniperCommandCentre').length,
     visible:!!document.querySelector('#sniperCommandCentre').getBoundingClientRect().width,
-    executionLocked:document.getElementById('sniperDemoExecute').disabled,
+    executionLocked:!document.getElementById('sniperDemoExecute'),
     stop:JSON.parse(localStorage.getItem('aurum_sniper_v2')).emergencyHalted,
     preserved:localStorage.getItem('repair_preservation_fixture'),
     noOverflow:document.documentElement.scrollWidth<=innerWidth+2,

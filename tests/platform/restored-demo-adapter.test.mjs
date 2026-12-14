@@ -26,7 +26,7 @@ function setup(){
 }
 test('the restored lifecycle name is a read-only analysis entry point: it cannot arm, preview or execute',()=>{
  assert.match(adapter,/NOT the old DEMO execution adapter/);
- assert.match(adapter,/mountSniperAnalysis\(/);
+ assert.match(adapter,/mountSniperDashboard\(/);
  assert.doesNotMatch(adapter,/createDemoSniperUI\(|sniperCommand\(|toggleArm\(|placeBridgeOrder\(/);
  assert.match(main,/initializeRestoredDemoSniper\(\); \/\/ Legacy lifecycle name; read-only analysis ONLY\./);
 });

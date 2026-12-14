@@ -52,7 +52,7 @@ try{
  await desktop.waitForFunction(()=>document.querySelectorAll('[data-signals="rows"] tr').length===4,{timeout:15000});
  assert.equal(await desktop.$eval('.cc-auto-scan',n=>n.hidden),true);
  assert.ok(await desktop.$eval('[data-signals="rows"]',n=>n.textContent.includes('SYNTHETIC BROWSER FIXTURE')));
- assert.equal(await desktop.$eval('#sniperDemoExecute',n=>n.disabled),true);
+ assert.equal(await desktop.$('#sniperDemoExecute'),null,'the old execution deck is gone');
  report.checks.push({name:'automatic publication without Analyze/refresh',signals:4,executionLocked:true});
  const initialEvents=service.store.watermark();await service.worker.tick();assert.equal(service.store.watermark(),initialEvents);assert.equal(service.store.history().length,4);
  report.checks.push({name:'automatic repeat cycle is deduplicated',signals:4});
