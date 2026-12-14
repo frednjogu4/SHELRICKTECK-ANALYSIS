@@ -20,6 +20,7 @@ import { RELEASE_POLICY, installReadOnlyControls, assertExecutionAvailable } fro
 installReadOnlyControls(document);
 import { localFetch, setLocalSessionReady } from './localfetch.js';
 import { localManualAvailable, localManualCapability, localManualLimitsText, isLocalAppOrigin } from './localmanual.js';
+import { atrUnitFromReading, riskTemplateLevels, templateEntry, TEMPLATE_STOP_ATR } from './levelstemplate.js';
 // Owner-authorized local manual scope: describe it truthfully on the PC-local app only.
 {
   const consent=document.getElementById('mt5SessionConsent');
@@ -32,6 +33,16 @@ import { localManualAvailable, localManualCapability, localManualLimitsText, isL
     if(!notice)return;
     const cap=localManualCapability();
     notice.textContent=cap?'30 November 2026 application baseline · Manual Exness market orders and closes are enabled in this PC-local app only (fresh preview + your confirmation for each, max '+cap.maxLotsPerOrder+' lots, '+cap.maxRiskPct+'% risk, '+cap.maxDailyLossPct+'% daily-loss stop). Pending orders and automatic trading stay off; hosted pages stay read-only.':baseline;
+    /* Order ticket status line: say what this page can actually do right now. */
+    const status=document.getElementById('ticketExecutionStatus'),oneClick=document.getElementById('ticketOneClickSub');
+    if(status){
+      if(!status.dataset.baseline)status.dataset.baseline=status.textContent;
+      status.textContent=cap?'LOCAL MANUAL ENABLED — Exness '+cap.environments.map(e=>e.toUpperCase()).join(' + ')+' market orders: fresh preview + your confirmation for each (max '+cap.maxLotsPerOrder+' lots, '+cap.maxRiskPct+'% risk, '+cap.maxDailyLossPct+'% daily-loss stop).':status.dataset.baseline;
+    }
+    if(oneClick){
+      if(!oneClick.dataset.baseline)oneClick.dataset.baseline=oneClick.textContent;
+      oneClick.textContent=cap?'(off — every order needs its own confirmation)':oneClick.dataset.baseline;
+    }
   };
   document.addEventListener('aurum:local-manual-change',paintNotice);
 }
@@ -2308,6 +2319,42 @@ function setChartSymbol(sym,keepLevels){
 let levelsForSym=null;
 let levelsRequestSeq=0;
 ['orderSL','orderTP','orderTP2'].forEach((id)=>{ const el=document.getElementById(id); if(el)el.addEventListener('input',()=>{ levelsForSym='__manual__'; }); });
+function clearTicketLevels(){
+  ['orderSL','orderTP','orderTP2'].forEach(id=>{const el=$('#'+id);if(el)el.value='';});
+  levelsForSym=null;updateRisk();
+}
+/* Risk template when the analysis has no confirmed setup for the chosen side: SL 1.5×ATR, TP1 2.5R, TP2 4R
+   around the fresh Exness quote (ask for BUY, bid for SELL) or the live price. A protection/sizing aid, not a
+   signal — it never picks the direction and every order still needs the bridge preview and confirmation. */
+function applyRiskTemplate(sym,sig,why){
+  const note=$('#levelsNote');
+  const I=bySym[sym],d=(I&&I.d)!=null?I.d:5;
+  const spec=state.cfdSpec&&state.cfdSpec.sym===sym?state.cfdSpec:null;
+  const quoteAge=spec&&Number.isFinite(spec.quoteAt)?Date.now()-spec.quoteAt:Infinity;
+  const fresh=!!spec&&quoteAge>=-5000&&quoteAge<=60000;
+  const ref=templateEntry({side:state.side,brokerBid:fresh?spec.bid:null,brokerAsk:fresh?spec.ask:null,livePrice:I&&I.p,readingPrice:sig&&(sig.price??sig.entry)});
+  const unit=atrUnitFromReading(sig);
+  const lv=ref&&unit?riskTemplateLevels({side:state.side,entry:ref.price,unit,digits:d}):null;
+  if(!lv){
+    clearTicketLevels();
+    if(note)note.textContent=why+' Volatility for a risk template is unavailable right now — enter SL/TP yourself.';
+    return false;
+  }
+  $('#orderSL')&&($('#orderSL').value=lv.sl.toFixed(d));
+  $('#orderTP')&&($('#orderTP').value=lv.tp1.toFixed(d));
+  $('#orderTP2')&&($('#orderTP2').value=lv.tp2.toFixed(d));
+  levelsForSym=sym;
+  if(note)note.textContent=why+' Auto-filled a '+state.side+' risk template from the '+ref.source+' '+ref.price.toFixed(d)
+    +': SL '+TEMPLATE_STOP_ATR+'×ATR, TP1 '+lv.rr1.toFixed(1)+'R, TP2 '+lv.rr2.toFixed(1)+'R. Not a signal — review the levels, then preview; the bridge rechecks caps, spread and costs.';
+  updateRisk();
+  if(typeof renderSizePlan==='function')renderSizePlan();
+  return true;
+}
+/* The template follows the BUY/SELL choice; levels the trader typed are kept. */
+function refillTicketLevelsForSide(){
+  if(levelsForSym==='__manual__'||!state.chart?.sym)return;
+  autofillLevels(state.chart.sym);
+}
 async function autofillLevels(sym){
   loadCalendar().catch(()=>{}); /* scheduled releases for the line above the chart; at most one read in ten minutes */
   const requestId=++levelsRequestSeq;
@@ -2351,16 +2398,13 @@ async function autofillLevels(sym){
       return;
     }
     if(sig.signal!=='BUY'&&sig.signal!=='SELL'){
-      ['orderSL','orderTP','orderTP2'].forEach(id=>{const el=$('#'+id);if(el)el.value='';});
-      levelsForSym=null;updateRisk();
-      note.textContent='No confirmed setup for '+sym+' yet ('+(sig.wait_reason||'waiting').toLowerCase().replace(/_/g,' ')+') — no analytical references applied.';
+      /* No confirmed setup: fill a volatility-based risk template for the side the trader chose (src/levelstemplate.js). */
+      applyRiskTemplate(sym,sig,'No confirmed setup for '+sym+' yet ('+(sig.wait_reason||'waiting').toLowerCase().replace(/_/g,' ')+').');
       return;
     }
     const candidate=createSignalLease(sig),candidateState=signalLeaseState(candidate,{symbol:sym,intendedSide:state.side});
     if(!candidateState.valid){
-      ['orderSL','orderTP','orderTP2'].forEach(id=>{const el=$('#'+id);if(el)el.value='';});
-      levelsForSym=null;updateRisk();
-      note.textContent=(candidateState.status==='EXPIRED'?'EXPIRED':candidateState.status)+' — '+candidateState.reason+' Select a fresh matching reference; direction was not changed.';
+      applyRiskTemplate(sym,sig,(candidateState.status==='EXPIRED'?'EXPIRED':candidateState.status)+' — '+candidateState.reason+' Direction was not changed.');
       return;
     }
     const I=bySym[sym]; const d=(I&&I.d)!=null?I.d:5;
@@ -2371,7 +2415,9 @@ async function autofillLevels(sym){
     if($('#orderTP2'))$('#orderTP2').value=t2;
     levelsForSym=sym;
     // Only an explicit signal-card selection may choose a direction. Async analysis never flips it.
-    note.textContent='Levels from live analysis — '+candidate.direction+' · '+(candidate.strength??'unknown')+'% confidence. Analytical references only; no order authorized.';
+    const sigEntry=Number(sig.entry),rr1=Number.isFinite(sigEntry)&&Math.abs(sigEntry-Number(sig.stop_loss))>0?Math.abs(Number(sig.tp1)-sigEntry)/Math.abs(sigEntry-Number(sig.stop_loss)):null;
+    note.textContent='Levels from live analysis — '+candidate.direction+' · '+(candidate.strength??'unknown')+'% confidence. Analytical references only; no order authorized.'
+      +(rr1!=null&&rr1<2&&state.broker?.type==='mt5'?' TP1 is about '+rr1.toFixed(1)+'R; the Exness preview needs at least 2.0 net reward:risk and may refuse it.':'');
     const a=$('#levelsAgain'); if(a)a.onclick=(e)=>{ e.preventDefault(); autofillLevels(sym); };
     updateRisk();
   }catch(e){ if(!isCurrent())return; if(note)note.textContent='Live levels unavailable for '+sym+' right now.'; }
@@ -2552,8 +2598,8 @@ function syncSide(){
   btn.textContent='Place '+state.side+' order';
   btn.classList.toggle('buy',buy); btn.classList.toggle('sell',!buy);
 }
-$('#sideBuy').onclick=()=>{ state.side='BUY'; syncSide(); renderSizePlan(); };
-$('#sideSell').onclick=()=>{ state.side='SELL'; syncSide(); renderSizePlan(); };
+$('#sideBuy').onclick=()=>{ const changed=state.side!=='BUY'; state.side='BUY'; syncSide(); renderSizePlan(); if(changed)refillTicketLevelsForSide(); };
+$('#sideSell').onclick=()=>{ const changed=state.side!=='SELL'; state.side='SELL'; syncSide(); renderSizePlan(); if(changed)refillTicketLevelsForSide(); };
 $$('#view-trade .quick-amts button').forEach(b=>b.onclick=()=>{ $('#orderAmount').value=b.dataset.amt; updateRisk(); renderSizePlan(); });
 /* duration chips + live settle preview: the time frame is a visible choice,
    never a dropdown silently left on yesterday's value */

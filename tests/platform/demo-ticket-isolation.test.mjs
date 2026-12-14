@@ -5,6 +5,7 @@ import {readFileSync} from 'node:fs';
 import {JSDOM} from 'jsdom';
 import {createSignalLease,signalLeaseState} from '../../src/signallease.js';
 import {installReadOnlyControls} from '../../src/releasepolicy.js';
+import {atrUnitFromReading,riskTemplateLevels,templateEntry,TEMPLATE_STOP_ATR} from '../../src/levelstemplate.js';
 const main=readFileSync(new URL('../../src/main.js',import.meta.url),'utf8');
 const html=readFileSync(new URL('../../index.html',import.meta.url),'utf8');
 function cut(start,end){return main.slice(main.indexOf(start),main.indexOf(end,main.indexOf(start)));}
@@ -39,13 +40,34 @@ function autoFixture(patch){
  const dom=new JSDOM('<div id="levelsNote"></div><input id="orderSL" value="old"><input id="orderTP" value="old"><input id="orderTP2" value="old">');
  const reading={symbol:'EUR/USD',signal:'BUY',confidence:90,entry:100,stop_loss:99,tp1:103,tp2:104,ts:Date.now(),tf:'5m',source:'isolated provider fixture',...patch};
  const ctx={$:q=>dom.window.document.querySelector(q),loadCalendar:async()=>{},levelsRequestSeq:0,levelsForSym:null,state:{chart:{sym:'EUR/USD'},side:'BUY',mktScan:{}},isCloudflareHostedApp:async()=>false,
- api:async()=>({ok:true,json:async()=>({results:[reading]})}),withheldReading:()=>null,updateChartLevels(){},signalState:()=>null,updateRisk(){},createSignalLease,signalLeaseState,bySym:{'EUR/USD':{d:2}},syncSide(){throw Error('Async reading must not choose side');}};
- vm.createContext(ctx);vm.runInContext(cut('async function autofillLevels(sym){','\nfunction setChartDisplayMode(')+';this.run=autofillLevels;',ctx);return {dom,ctx,close:()=>dom.window.close()};
+ api:async()=>({ok:true,json:async()=>({results:[reading]})}),withheldReading:()=>null,updateChartLevels(){},signalState:()=>null,updateRisk(){},createSignalLease,signalLeaseState,bySym:{'EUR/USD':{d:2}},syncSide(){throw Error('Async reading must not choose side');},
+ atrUnitFromReading,riskTemplateLevels,templateEntry,TEMPLATE_STOP_ATR};
+ vm.createContext(ctx);vm.runInContext(cut('function clearTicketLevels(){','\nfunction setChartDisplayMode(')+';this.run=autofillLevels;',ctx);return {dom,ctx,close:()=>dom.window.close()};
 }
-test('WAIT, incomplete, expired and contradictory automatic readings clear old references and never flip BUY/SELL',async()=>{
- for(const patch of [{signal:'WAIT'},{analysis_status:'INCOMPLETE'},{ts:Date.now()-300001},{signal:'SELL',stop_loss:101,tp1:97}]){
-  const f=autoFixture(patch);try{await f.ctx.run('EUR/USD');assert.equal(f.ctx.state.side,'BUY');assert.equal(f.ctx.$('#orderSL').value,'');assert.equal(f.ctx.$('#orderTP').value,'');if(patch.ts)assert.match(f.ctx.$('#levelsNote').textContent,/EXPIRED/);}finally{f.close();}
+test('a WAIT whose volatility cannot be verified clears old references and never flips BUY/SELL',async()=>{
+ /* entry 100, stop 99, tp1 103: not the WAIT contract (stop and tp1 one ATR apart), so no unit is read from it. */
+ const f=autoFixture({signal:'WAIT'});try{await f.ctx.run('EUR/USD');assert.equal(f.ctx.state.side,'BUY');assert.equal(f.ctx.$('#orderSL').value,'');assert.equal(f.ctx.$('#orderTP').value,'');assert.match(f.ctx.$('#levelsNote').textContent,/No confirmed setup.*enter SL\/TP yourself/);}finally{f.close();}
+});
+test('WAIT with a verifiable ATR auto-fills a risk template for the chosen side, labelled as not a signal',async()=>{
+ for(const side of ['BUY','SELL']){
+  const f=autoFixture({signal:'WAIT',entry:100,stop_loss:99,tp1:101,tp2:102});f.ctx.state.side=side;
+  try{await f.ctx.run('EUR/USD');assert.equal(f.ctx.state.side,side);
+   /* stop 1.5 ATR, TP1 2.5R, TP2 4R around the reading price */
+   assert.deepEqual([f.ctx.$('#orderSL').value,f.ctx.$('#orderTP').value,f.ctx.$('#orderTP2').value],side==='BUY'?['98.50','103.75','106.00']:['101.50','96.25','94.00']);
+   assert.match(f.ctx.$('#levelsNote').textContent,new RegExp(side+' risk template.*Not a signal'));assert.doesNotMatch(f.ctx.$('#levelsNote').textContent,/authorized|guarantee/);
+  }finally{f.close();}
  }
+});
+test('incomplete, expired and contradictory readings give a template for the chosen side and never flip BUY/SELL',async()=>{
+ for(const patch of [{analysis_status:'INCOMPLETE'},{ts:Date.now()-300001},{signal:'SELL',stop_loss:101.5,tp1:97}]){
+  const f=autoFixture({stop_loss:98.5,...patch});try{await f.ctx.run('EUR/USD');assert.equal(f.ctx.state.side,'BUY');
+   assert.ok(Number(f.ctx.$('#orderSL').value)<100&&Number(f.ctx.$('#orderTP').value)>100,'BUY protection below / target above: '+f.ctx.$('#orderSL').value+' / '+f.ctx.$('#orderTP').value);
+   assert.match(f.ctx.$('#levelsNote').textContent,/risk template/);if(patch.ts)assert.match(f.ctx.$('#levelsNote').textContent,/EXPIRED/);}finally{f.close();}
+ }
+});
+test('levels the trader typed are never replaced by the template',async()=>{
+ const f=autoFixture({signal:'WAIT',entry:100,stop_loss:99,tp1:101});f.ctx.levelsForSym='__manual__';f.ctx.$('#orderSL').value='97';
+ try{await f.ctx.run('EUR/USD');assert.equal(f.ctx.$('#orderSL').value,'97');assert.match(f.ctx.$('#levelsNote').innerHTML,/kept/);}finally{f.close();}
 });
 test('fresh matching analytical references render without claiming a direction switch or execution authority',async()=>{
  const f=autoFixture({});try{await f.ctx.run('EUR/USD');assert.equal(f.ctx.$('#orderSL').value,'99.00');assert.equal(f.ctx.$('#orderTP').value,'103.00');assert.equal(f.ctx.state.side,'BUY');assert.match(f.ctx.$('#levelsNote').textContent,/no order authorized/);}finally{f.close();}

@@ -64,7 +64,7 @@
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "d76174ab5eaf4b701b7cf2c9982ac98a9680899b1b8188d3aa5b168a4c84e2d5",
+      "sourceSha256": "70ce5e5ce295d8e8ba409288c85c6e82380d303c7dc5cd94beb23fcee16219aa",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -149,7 +149,8 @@
       ],
       "previousSourceSha256s": [
         "71d0955ab29d035b242c340d6e50002933335f91369fb0b51ef9f4bf5e2e2871",
-        "ba286bdf74455107d24e1af8dda823c540d11daa2f7890cb3838da2b037e3f82"
+        "ba286bdf74455107d24e1af8dda823c540d11daa2f7890cb3838da2b037e3f82",
+        "d76174ab5eaf4b701b7cf2c9982ac98a9680899b1b8188d3aa5b168a4c84e2d5"
       ],
       "retiredAdaptations": [
         {
@@ -1062,6 +1063,17 @@
         "src/releasepolicy.js"
       ],
       "retiredPatches": 4
+    },
+    {
+      "repinnedAt": "2026-12-14",
+      "mainCommit": "6441c2ee720c3ad8a51c048d1dd975d9644fa32c",
+      "approvedBy": "Owner request (14 Dec 2026): \"auto fill SL and TP not auto filling\" — local manual ticket follow-up within local-manual-v1",
+      "reason": "Order ticket auto-fills a volatility-based SL/TP risk template (stop 1.5 ATR, TP1 2.5R, TP2 4R) for the trader-chosen side when the analysis has no confirmed setup; it never picks a direction or places an order, typed levels are kept, and the bridge preview + confirmation still decide. The ticket status line now reflects the local manual capability. No execution scope, cap or hosted policy changed. Hashes re-pinned; earlier pins kept on each entry.",
+      "restored": [
+        "src/main.js"
+      ],
+      "retainedSafety": [],
+      "retiredPatches": 0
     }
   ]
 }

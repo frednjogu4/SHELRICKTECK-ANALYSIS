@@ -54,6 +54,17 @@ The bridge enforces all of this. The browser only hides controls and is not trus
   - `place_pending`, `cancel_pending`, `management_*`, `sniper_*`;
   - "close all" in the UI.
 
+## Ticket SL/TP auto-fill
+
+The order ticket fills Stop-loss, Take-profit 1 and Take-profit 2 automatically when a market is chosen or BUY/SELL is switched:
+
+- **Confirmed setup matching the chosen side:** the analysis levels are used, as before. On Exness the note warns when TP1 is under 2R, because the bridge needs at least 2.0 net reward:risk.
+- **No confirmed setup, an expired reading, or a reading for the other side:** a *risk template* for the side you chose (`src/levelstemplate.js`). The stop is 1.5 × the ATR the analysis used, TP1 is 2.5R and TP2 is 4R. They are measured from the fresh Exness quote (ask for BUY, bid for SELL), or from the live price if there is no fresh quote. The note says it is a template and not a signal.
+- **No verifiable ATR** (feed error, market paused or closed): the fields are cleared and the note asks you to enter SL/TP yourself.
+- **Levels you typed are never replaced.** Use the note's link to go back to auto-fill.
+
+The template never picks a direction and never sends anything. The bridge preview still applies the lot, risk, daily-loss, spread and cost checks, and every order still needs your confirmation.
+
 ## Setup on the PC
 
 1. Install the refreshed local update ZIP and restart the bridge.

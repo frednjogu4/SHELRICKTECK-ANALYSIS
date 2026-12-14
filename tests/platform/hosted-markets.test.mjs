@@ -2902,7 +2902,7 @@ test('PC app, its own server: a chart chosen right after a pause gets no reading
 
 /* `candle_current: false` alone does not say why. With a close the market has just resumed after a pause; without
    one (candle_close 0) the history holds no finished 5-minute candle, which is missing history and not a pause. */
-const NO_CANDLES_NOTE = (symbol) => 'No confirmed setup for ' + symbol + ' yet (feed error) \u2014 no analytical references applied.';
+const NO_CANDLES_NOTE = (symbol) => 'No confirmed setup for ' + symbol + ' yet (feed error). Volatility for a risk template is unavailable right now \u2014 enter SL/TP yourself.';
 
 test('PC app, its own server: a history without a finished 5-minute candle is not called a pause; the row and the ticket show the WAIT with its own reason', async () => {
   /* USD/JPY: one candle per timeframe, the one that is forming. Every other market has its whole history. */

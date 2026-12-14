@@ -104,7 +104,7 @@ def manifest(page: bytes) -> bytes:
         "FREDRICK AURUM LOCAL UPDATE PACKAGE",
         "Source: canonical repository working tree; package copies of repository files are byte-for-byte synchronized.",
         "Contains the local PC runtime, built page, PWA assets, MT5 bridge, API and frontend source, build scripts, and launchers (START_ALL_LOCAL.bat and the dashboard-only START_LOCAL_MARKET_COMMAND_CENTRE.bat).",
-        "Execution scope: ANALYSIS ONLY. Manual/automated entries, pending-order changes and automatic/manual position closures are unavailable for DEMO and REAL. Read-only broker data, diagnostics and candidate analysis remain available when their independent dependencies are verified. Release policy does not clear emergency STOP or authorize execution.",
+        "Execution scope (local-manual-v1, bridge/manual_execution_policy.json): in the PC-local app only (http://127.0.0.1:8788/app), manually confirmed Exness DEMO and REAL market orders with SL/TP and confirmed closes; each order needs a fresh bridge preview and explicit confirmation; caps 0.10 lots per order, 1% risk at the stop, new orders stop after a 3% daily loss. Pending orders, modifications, one-click and automatic entries/closures stay unavailable; hosted pages stay read-only. Release policy does not clear emergency STOP.",
         "No credentials, bridge token, account details, machine-specific MT5 path, logs, or node_modules are included.",
         "Install steps: see START_HERE_LOCAL_PACKAGE.txt.",
         f"Built app SHA-256: {hashlib.sha256(page).hexdigest()}",
