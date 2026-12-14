@@ -40,7 +40,7 @@ function autoFixture(patch){
  const dom=new JSDOM('<div id="levelsNote"></div><input id="orderSL" value="old"><input id="orderTP" value="old"><input id="orderTP2" value="old">');
  const reading={symbol:'EUR/USD',signal:'BUY',confidence:90,entry:100,stop_loss:99,tp1:103,tp2:104,ts:Date.now(),tf:'5m',source:'isolated provider fixture',...patch};
  const ctx={$:q=>dom.window.document.querySelector(q),loadCalendar:async()=>{},levelsRequestSeq:0,levelsForSym:null,state:{chart:{sym:'EUR/USD'},side:'BUY',mktScan:{}},isCloudflareHostedApp:async()=>false,
- api:async()=>({ok:true,json:async()=>({results:[reading]})}),withheldReading:()=>null,updateChartLevels(){},signalState:()=>null,updateRisk(){},createSignalLease,signalLeaseState,bySym:{'EUR/USD':{d:2}},syncSide(){throw Error('Async reading must not choose side');},
+ localMarketScan:async()=>reading,setTimeout:()=>0,clearTimeout(){},withheldReading:()=>null,updateChartLevels(){},signalState:()=>null,updateRisk(){},createSignalLease,signalLeaseState,bySym:{'EUR/USD':{d:2}},syncSide(){throw Error('Async reading must not choose side');},
  atrUnitFromReading,riskTemplateLevels,templateEntry,TEMPLATE_STOP_ATR};
  vm.createContext(ctx);vm.runInContext(cut('function clearTicketLevels(){','\nfunction setChartDisplayMode(')+';this.run=autofillLevels;',ctx);return {dom,ctx,close:()=>dom.window.close()};
 }
@@ -71,4 +71,43 @@ test('levels the trader typed are never replaced by the template',async()=>{
 });
 test('fresh matching analytical references render without claiming a direction switch or execution authority',async()=>{
  const f=autoFixture({});try{await f.ctx.run('EUR/USD');assert.equal(f.ctx.$('#orderSL').value,'99.00');assert.equal(f.ctx.$('#orderTP').value,'103.00');assert.equal(f.ctx.state.side,'BUY');assert.match(f.ctx.$('#levelsNote').textContent,/no order authorized/);}finally{f.close();}
+});
+test('when the request fails, the ticket uses the fresh reading the chart already shows',async()=>{
+ const f=autoFixture({});f.ctx.localMarketScan=async()=>({symbol:'EUR/USD',error:'FEED_ERROR',detail:'Signal service is busy',data_source:'unavailable'});
+ f.ctx.state.mktScan['EUR/USD']={symbol:'EUR/USD',signal:'BUY',confidence:90,entry:100,stop_loss:99,tp1:103,tp2:104,ts:Date.now(),tf:'5m',source:'isolated provider fixture'};
+ try{await f.ctx.run('EUR/USD');assert.equal(f.ctx.$('#orderSL').value,'99.00');assert.equal(f.ctx.$('#orderTP').value,'103.00');}finally{f.close();}
+});
+test('a failed reading says so and is retried in 30 seconds instead of leaving the ticket empty for good',async()=>{
+ const f=autoFixture({});const timers=[];f.ctx.setTimeout=(fn,ms)=>{timers.push(ms);return 1;};
+ f.ctx.localMarketScan=async()=>({symbol:'EUR/USD',error:'FEED_ERROR',detail:'Signal service is busy',data_source:'unavailable'});
+ try{await f.ctx.run('EUR/USD');assert.match(f.ctx.$('#levelsNote').textContent,/trying again in 30 seconds/);assert.deepEqual(timers,[30000]);}finally{f.close();}
+});
+test('a newer reading for the chart market reaches the ticket; typed levels stay',async()=>{
+ const f=autoFixture({});vm.runInContext('this.sync=syncTicketLevelsFromChart;',f.ctx);
+ try{
+  f.ctx.sync('EUR/USD',{symbol:'EUR/USD',signal:'BUY',confidence:90,entry:100,stop_loss:99,tp1:103,tp2:104,ts:Date.now(),tf:'5m',source:'isolated provider fixture'});
+  assert.equal(f.ctx.$('#orderSL').value,'99.00');
+  vm.runInContext("levelsForSym='__manual__';",f.ctx);f.ctx.$('#orderSL').value='98.7';
+  f.ctx.sync('EUR/USD',{symbol:'EUR/USD',signal:'BUY',confidence:91,entry:100.5,stop_loss:99.5,tp1:103.5,tp2:104.5,ts:Date.now()+1,tf:'5m',source:'isolated provider fixture'});
+  assert.equal(f.ctx.$('#orderSL').value,'98.7');
+  /* an old or failed reading never fills the ticket */
+  vm.runInContext('levelsForSym=null;',f.ctx);f.ctx.$('#orderSL').value='';
+  f.ctx.sync('EUR/USD',{symbol:'EUR/USD',signal:'BUY',entry:100,stop_loss:99,tp1:103,ts:Date.now()-120000});
+  f.ctx.sync('EUR/USD',{symbol:'EUR/USD',error:'FEED_ERROR'});
+  assert.equal(f.ctx.$('#orderSL').value,'');
+ }finally{f.close();}
+});
+test('PC scans: concurrent requests for the same markets share one server call, later ones read afresh; 429 is named',async()=>{
+ let calls=0,status=200;
+ const ctx={isCloudflareReadonlyMode:()=>false,Map,Date,Promise,Error,
+  api:async(_p,{body})=>{calls++;await new Promise(r=>setTimeout(r,5));return {ok:status===200,status,json:async()=>status===200?{results:body.symbols.map(symbol=>({symbol,signal:'WAIT',ts:Date.now()}))}:{error:'rate_limited',limit_per_min:12}};}};
+ vm.createContext(ctx);vm.runInContext(cut('const pcScanInflight','/* ---- Cloud viewer')+';this.scan=apiSignalScan;',ctx);
+ const [a,b]=await Promise.all([ctx.scan(['EUR/USD','GBP/USD']),ctx.scan(['EUR/USD'])]);
+ assert.equal(calls,1);assert.equal(a.size,2);assert.equal(b.get('EUR/USD').signal,'WAIT');
+ await ctx.scan(['EUR/USD','GBP/USD']);assert.equal(calls,2,'a later request reads the markets again');
+ status=429;await assert.rejects(ctx.scan(['USD/JPY']),/busy \(12 scans a minute/);
+});
+test('the verified Exness account panel is shown on the Market Command Centre only',()=>{
+ assert.match(html,/body:not\(\[data-view="overview"\]\) #exnessAccountStatus\{display:none\}/);
+ const dom=new JSDOM(html);try{assert.equal(dom.window.document.querySelector('#exnessAccountStatus').closest('.view'),null);}finally{dom.window.close();}
 });

@@ -74,6 +74,9 @@ export function configFromEnv(env = process.env) {
     corsOrigin: String(env.CORS_ORIGIN || '').trim(),
     derivRatePerMin: Number(env.DERIV_PROXY_RATE_PER_MIN || 60),
     backtestRatePerMin: Number(env.BACKTEST_RATE_PER_MIN || 12),
+    /* The PC app on this computer reaches the scan through the local bridge (loopback peer). Its many panels share
+       one user, so its scans get their own, larger allowance; remote peers keep backtestRatePerMin. */
+    localScanRatePerMin: Number(env.LOCAL_SCAN_RATE_PER_MIN || 120),
     /* setups module: ANALYSIS-ONLY, opt-in. Default OFF — the endpoints below
        return 503 setups_disabled until AURUM_SETUPS_ENABLED=true. */
     setupsEnabled: String(env.AURUM_SETUPS_ENABLED || '').trim().toLowerCase() === 'true',
@@ -619,7 +622,11 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   /* ---- technical-only scan on REAL candles (no AI cost) ----
      Used by the scanner grid: honest deterministic signals, $0 AI. */
   const idxCache = new Map(); /* index -> {at, candles} (15-min TTL) */
-  app.post('/api/signals/scan', rateLimit({ max: config.backtestRatePerMin, name: 'scan' }), async (req, res) => {
+  const scanRemoteRL = rateLimit({ max: config.backtestRatePerMin, name: 'scan' });
+  const scanLocalRL = rateLimit({ max: config.localScanRatePerMin, name: 'scan-local' });
+  /* The TCP peer, not a forwarded header: only a process on this computer (the PC bridge) counts as local. */
+  const loopbackPeer = (req) => /^(127\.|::1$|::ffff:127\.)/.test(String(req.socket?.remoteAddress || ''));
+  app.post('/api/signals/scan', (req, res, next) => (loopbackPeer(req) ? scanLocalRL : scanRemoteRL)(req, res, next), async (req, res) => {
     const wanted = Array.isArray(req.body?.symbols) ? req.body.symbols.slice(0, 14) : [];
     if (!wanted.length) return res.status(400).json({ error: 'symbols_required' });
     const out = await Promise.all(wanted.map(async (rawSym) => {

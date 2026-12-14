@@ -62,6 +62,11 @@ The order ticket fills Stop-loss, Take-profit 1 and Take-profit 2 automatically 
 - **No confirmed setup, an expired reading, or a reading for the other side:** a *risk template* for the side you chose (`src/levelstemplate.js`). The stop is 1.5 × the ATR the analysis used, TP1 is 2.5R and TP2 is 4R. They are measured from the fresh Exness quote (ask for BUY, bid for SELL), or from the live price if there is no fresh quote. The note says it is a template and not a signal.
 - **No verifiable ATR** (feed error, market paused or closed): the fields are cleared and the note asks you to enter SL/TP yourself.
 - **Levels you typed are never replaced.** Use the note's link to go back to auto-fill.
+- **The ticket follows the chart.** When a newer reading for the chart's market arrives from any panel, the ticket updates. If its own request fails (busy or unreachable), it uses the fresh reading the chart already shows and tries again after 30 seconds.
+- **BUY / SELL prices** show the fresh Exness ask and bid when the bridge has a quote; otherwise they show the live public price.
+
+### Scan limit on the PC
+The PC server allows 12 scan requests a minute per remote client. The PC app reaches it through the local bridge (a loopback peer) and gets its own allowance of 120 a minute (`LOCAL_SCAN_RATE_PER_MIN`), and requests already on their way are shared. Going over the old limit was what blanked the Markets table ("NO DATA · source: unavailable") and left the ticket empty. Remote peers, including Render, keep 12 a minute.
 
 The template never picks a direction and never sends anything. The bridge preview still applies the lot, risk, daily-loss, spread and cost checks, and every order still needs your confirmation.
 

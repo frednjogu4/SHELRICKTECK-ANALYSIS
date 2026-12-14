@@ -409,6 +409,8 @@ table.tbl{width:100%; border-collapse:collapse; font-size:13.5px}
 /* ============ View-specific ============ */
 /* unified command centre */
 body[data-view="overview"] .mob-order-bar{display:none}
+/* The verified Exness account panel belongs to the Market Command Centre only. */
+body:not([data-view="overview"]) #exnessAccountStatus{display:none}
 .command-section{margin-top:16px}
 .command-head{align-items:flex-start}
 .command-section-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap}
