@@ -85,7 +85,11 @@ class ExnessAccountModeTests(unittest.TestCase):
         reply=self.login();self.assertEqual(reply['type'],'logged',reply)
         self.assertEqual(reply['currency'],'EUR');self.assertTrue(reply['read_only'])
         result=self.b.HANDLERS['order']({'type':'order','_session':self.request['_session'],'confirmed':True,'environment':'real'})
-        self.assertEqual(result['code'],'FINANCIAL_TRANSACTIONS_DISABLED')
+        self.assertEqual(result['code'],'LOCAL_APP_REQUIRED')
+        result=self.b.HANDLERS['order']({'type':'order','_session':self.request['_session'],'confirmed':True,'environment':'real',
+                                          'preview_id':'fixture-preview-12345','_local_app':self.b._LOCAL_APP_PEER})
+        # Investor/read-only permissions and non-USD currency are never trading authority.
+        self.assertEqual(result['code'],'ACCOUNT_MODE_MISMATCH')
 
     def test_expiry_is_absolute_and_account_reads_do_not_renew_consent(self):
         first=self.login();expiry=first['session']['expires_at']
@@ -136,7 +140,8 @@ class ExnessAccountModeTests(unittest.TestCase):
         for command in self.b._FINANCIAL_COMMANDS:
             with self.subTest(command=command):
                 result=self.b.HANDLERS[command]({'type':command,'_session':self.request['_session'],'environment':'demo','confirmed':True,'session_consent':self.consent,'executionAvailable':True})
-                self.assertEqual(result['code'],'FINANCIAL_TRANSACTIONS_DISABLED')
+                # Local manual order/close need the PC-local app transport; everything else stays disabled.
+                self.assertEqual(result['code'],'LOCAL_APP_REQUIRED' if command in self.b._LOCAL_MANUAL_COMMANDS else 'FINANCIAL_TRANSACTIONS_DISABLED')
         # The previous DEMO auto-entry protocol is not shipped at all: no handler, no
         # financial registry entry, and the DEMO sniper cannot arm it via a raw stage.
         for stage in ['auto_arm','auto_cycle','auto_disarm']:

@@ -15,7 +15,8 @@ function setup(){
   const sent=[],toasts=[],confirms=[];
   // Isolated algorithm fixture: all bridge methods below are in-memory fakes.
   // Policy denial is independently tested with the REAL guard, not this stub.
-  const ctx={assertExecutionAvailable:()=>{},AUTOMATION_REPAIR_LOCK:false,checkHighImpactNewsWindow:()=>({active:false}),getActiveCalendarList:()=>[],recordConfirmedExecution(){},executionSignalContext:()=>null,$:id=>els[id],getActiveBrokerIdentity:()=>ident,
+  // RELEASE_POLICY models a hypothetically open generic release; the local manual scope is tested separately below.
+  const ctx={assertExecutionAvailable:()=>{},RELEASE_POLICY:{executionAvailable:true},localManualAvailable:()=>false,localManualLimitsText:()=>'',AUTOMATION_REPAIR_LOCK:false,checkHighImpactNewsWindow:()=>({active:false}),getActiveCalendarList:()=>[],recordConfirmedExecution(){},executionSignalContext:()=>null,$:id=>els[id],getActiveBrokerIdentity:()=>ident,
     state:{chart:{sym:'XAU/USD'},side:'BUY',broker:{type:'mt5',account:{environment:'demo',demo:true,entry_quality_policy:'protected-entry-v1',entry_fee_configured:true}},settings:{oneClick:true}},
     freshManualMt5Quote:async()=>({...live}),checkMt5OrderSize,
     askConfirm:async(...args)=>{confirms.push(args);return true;},toast:(...args)=>toasts.push(args),
@@ -149,4 +150,32 @@ test('real release guard rejects extracted manual path before any mocked preview
  const fn=vm.runInNewContext('('+manual+')',ctx);
  await assert.rejects(fn({I:{s:'XAU/USD'},amt:1,sl:1424,tp:1425}),{code:'RELEASE_EXECUTION_UNAVAILABLE'});
  assert.equal(sent.length,0);
+});
+
+test('local manual scope: closed generic release still previews + confirms every market order and refuses pending/one-click',async()=>{
+ const {ctx,els,sent,confirms,toasts}=setup();
+ ctx.assertExecutionAvailable=actualReleaseGuard;ctx.RELEASE_POLICY={executionAvailable:false};
+ ctx.localManualAvailable=(action,env)=>action==='order'&&env==='demo';ctx.localManualLimitsText=()=>'Local manual limits: at most 0.1 lots per order.';
+ ctx.state.settings.oneClick=true;
+ const previews=[];
+ ctx.bridge.previewBridgeOrder=async o=>{previews.push(o);return{type:'order_preview',preview_id:'fixture-preview-0001',environment:'demo',demo:true,manual_only:true,local_manual:true,
+   side:'BUY',symbol:'XAUUSD',lots:o.lots,requested_usd:1,exposure:1424.26,price:1424.26,sl:o.sl,tp:o.tp,risk_amount:1,reward_amount:3,risk_pct:0.1,rr:3,margin:5,currency:'USD',
+   max_lots_per_order:0.1,max_risk_pct:1,max_daily_loss_pct:3};};
+ els['#orderLots'].value='0.01';els['#orderSL'].value='1420';els['#orderTP'].value='1440';els['#strictMinLotChk'].checked=false;
+ const fn=vm.runInNewContext('('+manual+')',ctx);
+ await fn({I:{s:'XAU/USD',d:2},amt:1,sl:1420,tp:1440});
+ assert.equal(previews.length,1,'a fresh bridge preview is always requested');
+ assert.equal(confirms.length,1,'every local manual order is explicitly confirmed');
+ assert.match(confirms[0][1],/Local manual limits/);
+ assert.equal(sent.length,1);assert.equal(sent[0].direct,undefined);assert.equal(sent[0].previewId,'fixture-preview-0001');assert.equal(sent[0].manualConfirmed,true);
+ // Pending ticket types are refused before any bridge call.
+ els['#orderTypeSelect'].value='BUY_LIMIT';els['#orderEntryPrice'].value='1400';
+ await fn({I:{s:'XAU/USD',d:2},amt:1,sl:1390,tp:1440});
+ assert.equal(sent.length,1);assert.equal(previews.length,1);
+ assert.match(String(toasts.at(-1)?.[1]),/Pending \(limit\/stop\) orders are not enabled/);
+ // REAL is refused when the bridge capability does not list it.
+ ctx.state.broker.account={environment:'real',demo:false,entry_quality_policy:'protected-entry-v1',entry_fee_configured:true};
+ els['#orderTypeSelect'].value='MARKET';
+ await assert.rejects(fn({I:{s:'XAU/USD',d:2},amt:1,sl:1420,tp:1440}),{code:'RELEASE_EXECUTION_UNAVAILABLE'});
+ assert.equal(sent.length,1);
 });
