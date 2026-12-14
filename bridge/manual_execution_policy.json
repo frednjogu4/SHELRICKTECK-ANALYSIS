@@ -1,0 +1,20 @@
+{
+  "schema": "aurum-local-manual-execution-v1",
+  "version": "local-manual-v1",
+  "enabled": true,
+  "authorizedBy": "Account owner, 14 December 2026: manually confirmed execution only",
+  "environments": ["demo", "real"],
+  "actions": ["order", "close"],
+  "orderTypes": ["MARKET"],
+  "pendingOrders": false,
+  "modifications": false,
+  "automaticEntries": false,
+  "automaticClosures": false,
+  "oneClick": false,
+  "localAppOnly": true,
+  "localAppOrigins": ["http://127.0.0.1:8788", "http://localhost:8788"],
+  "perOrderConfirmation": true,
+  "maxLotsPerOrder": 0.10,
+  "maxRiskPct": 1.0,
+  "maxDailyLossPct": 3.0
+}

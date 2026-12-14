@@ -27,7 +27,14 @@ class DemoExternalIsolationTests(unittest.TestCase):
             for command in self.b._MUTATING_COMMANDS:
                 inner = Mock(side_effect=AssertionError('No REAL dispatch'))
                 result = self.b._release_guard(command, inner)({'environment':'demo','confirmed':True})
-                self.assertEqual(result['code'], 'DEMO_ACCOUNT_REQUIRED', command)
+                if command in self.b._LOCAL_MANUAL_COMMANDS:
+                    # Owner-authorized local manual path: a non-local caller is refused first.
+                    self.assertEqual(result['code'], 'LOCAL_APP_REQUIRED', command)
+                    local = self.b._release_guard(command, inner)({'environment':'demo','confirmed':True,
+                        'preview_id':'fixture-preview-12345', '_local_app': self.b._LOCAL_APP_PEER})
+                    self.assertEqual(local['code'], 'ACCOUNT_MODE_MISMATCH', command)
+                else:
+                    self.assertEqual(result['code'], 'DEMO_ACCOUNT_REQUIRED', command)
                 inner.assert_not_called()
 
     def test_actual_registry_rejects_real_before_internal_order_close_pending_or_sniper(self):
@@ -35,13 +42,16 @@ class DemoExternalIsolationTests(unittest.TestCase):
         with patch.dict(self.b.RELEASE_POLICY, {'executionAvailable': True}), patch.object(self.b, 'REAL_EXECUTION_DISABLED', False):
             for command in self.b._MUTATING_COMMANDS:
                 result = self.b.HANDLERS[command]({'type':command,'environment':'demo','confirmed':True,'confirmed_demo':True})
-                self.assertIn(result['code'], {'FINANCIAL_TRANSACTIONS_DISABLED','DEMO_ACCOUNT_REQUIRED'}, command)
+                expected = {'LOCAL_APP_REQUIRED','SESSION_AUTHENTICATION_REQUIRED'} if command in self.b._LOCAL_MANUAL_COMMANDS else {'FINANCIAL_TRANSACTIONS_DISABLED','DEMO_ACCOUNT_REQUIRED'}
+                self.assertIn(result['code'], expected, command)
 
     def test_demo_one_click_and_missing_preview_cannot_dispatch(self):
         with patch.dict(self.b.RELEASE_POLICY, {'executionAvailable': True}):
             for request in [{'confirmed':True,'direct':True}, {'confirmed':True}, {'confirmed':True,'preview_id':'fixture-preview-12345','demo_daily_loss_override':True}]:
                 inner = Mock(side_effect=AssertionError('No unreviewed DEMO send'))
                 result = self.b._release_guard('order', inner)(request)
+                self.assertEqual(result['code'], 'LOCAL_APP_REQUIRED')
+                result = self.b._release_guard('order', inner)({**request, 'environment':'demo', '_local_app': self.b._LOCAL_APP_PEER})
                 self.assertEqual(result['code'], 'MANUAL_PREVIEW_REQUIRED')
                 inner.assert_not_called()
 
@@ -53,6 +63,6 @@ class DemoExternalIsolationTests(unittest.TestCase):
                 if kind == 'identity': self.m.account_info.return_value.login += 1
                 if kind == 'STOP': self.b._EMERGENCY_STOP = True
                 inner = Mock(side_effect=AssertionError('No dispatch'))
-                result = self.b._release_guard('close', inner)({'environment':'demo','confirmed':True})
-                self.assertEqual(result['code'], 'DEMO_ACCOUNT_REQUIRED')
+                result = self.b._release_guard('close', inner)({'environment':'demo','confirmed':True,'_local_app': self.b._LOCAL_APP_PEER})
+                self.assertEqual(result['code'], 'ACCOUNT_MODE_MISMATCH')
                 inner.assert_not_called()

@@ -19,6 +19,22 @@ import { formatMt5ConnectionError } from './mt5connectionerror.js';
 import { RELEASE_POLICY, installReadOnlyControls, assertExecutionAvailable } from './releasepolicy.js';
 installReadOnlyControls(document);
 import { localFetch, setLocalSessionReady } from './localfetch.js';
+import { localManualAvailable, localManualCapability, localManualLimitsText, isLocalAppOrigin } from './localmanual.js';
+// Owner-authorized local manual scope: describe it truthfully on the PC-local app only.
+{
+  const consent=document.getElementById('mt5SessionConsent');
+  if(consent&&isLocalAppOrigin()&&consent.parentElement?.lastChild?.nodeType===3){
+    consent.parentElement.lastChild.textContent=' I consent to this Exness verification session (15 minutes). Connecting authorizes no trade: in this PC-local app every manual order and close needs its own explicit confirmation, and nothing trades automatically.';
+  }
+  const notice=document.getElementById('rollbackNotice');
+  const baseline=notice?.textContent||'';
+  const paintNotice=()=>{
+    if(!notice)return;
+    const cap=localManualCapability();
+    notice.textContent=cap?'30 November 2026 application baseline · Manual Exness market orders and closes are enabled in this PC-local app only (fresh preview + your confirmation for each, max '+cap.maxLotsPerOrder+' lots, '+cap.maxRiskPct+'% risk, '+cap.maxDailyLossPct+'% daily-loss stop). Pending orders and automatic trading stay off; hosted pages stay read-only.':baseline;
+  };
+  document.addEventListener('aurum:local-manual-change',paintNotice);
+}
 /* ================================================================
  * AURUM Workspace — application entry
  * REAL DATA ONLY: Exness-first MT5 candles for signals with clearly-labelled
@@ -2633,7 +2649,8 @@ function executionSignalContext(envelope){
 }
 
 async function placeMt5ManualOrder({I,amt,sl,tp}){
-  assertExecutionAvailable(); // Retained READ-ONLY boundary: no broker action during historical-code rollback.
+  // Owner-authorized local-manual-v1: PC-local app + verified account only; otherwise the READ-ONLY boundary applies.
+  if(!localManualAvailable('order',state.broker?.account?.environment))assertExecutionAvailable();
   const acct=state.broker?.account;
   if(state.broker?.type!=="mt5"||!acct||!['demo','real'].includes(acct.environment)||acct.demo!==(acct.environment==='demo')){
     toast('Verified Exness account required','MT5 must explicitly verify whether the connected account is REAL or DEMO before app orders are available.','warn');
@@ -2686,6 +2703,10 @@ async function placeMt5ManualOrder({I,amt,sl,tp}){
 
   if(cleanSl<=0||cleanTp<=0){toast('Protected entry required','Every new MT5 entry requires broker-side stop-loss AND take-profit. No order sent.','warn');return;}
 
+  if(orderKind!=='MARKET'&&RELEASE_POLICY.executionAvailable!==true){
+    toast('Market orders only','Pending (limit/stop) orders are not enabled. Switch the ticket to MARKET, or place pending orders directly in MetaTrader 5. No order sent.','warn');
+    return;
+  }
   if(orderKind!=='MARKET'){
     const entryPrice=parseFloat($('#orderEntryPrice')?.value||'');
     if(!Number.isFinite(entryPrice)||entryPrice<=0){
@@ -2712,7 +2733,8 @@ async function placeMt5ManualOrder({I,amt,sl,tp}){
     return;
   }
 
-  const directOneClick=!!state.settings.oneClick&&!isCloudflareReadonlyMode();
+  // One-click stays off unless the generic release ever opens it; local manual orders always preview + confirm.
+  const directOneClick=RELEASE_POLICY.executionAvailable===true&&!!state.settings.oneClick&&!isCloudflareReadonlyMode();
   if(cleanSl<=0||cleanTp<=0){
     toast('Stop and target required',environmentLabel+' preview orders require both a valid stop-loss and take-profit (including 1-click execution); no order was sent.','warn');
     return;
@@ -2736,7 +2758,7 @@ async function placeMt5ManualOrder({I,amt,sl,tp}){
     }
     const preview=await bridge.previewBridgeOrder({environment,symbol:I.s.replace('/',''),side:state.side,volume:amt,lots:explicitLots,strictMinVolume,signalContext,demoDailyLossOverride,sl,tp});
     const gateStatus=$('#entryQualityStatus');if(gateStatus)gateStatus.textContent='TRADE READY at this preview only — broker checks rerun at send. No profit probability implied.';
-    if(preview.environment!==environment||preview.demo!==demo||preview.manual_only!==true)throw new Error('The MT5 preview does not match the verified account mode; no order was sent. Reconnect and inspect the terminal account.');
+    if(preview.environment!==environment||preview.demo!==demo||preview.manual_only!==true||(RELEASE_POLICY.executionAvailable!==true&&preview.local_manual!==true))throw new Error('The MT5 preview does not match the verified account mode; no order was sent. Reconnect and inspect the terminal account.');
     if(preview.side!==intendedSide||!Number.isFinite(Number(preview.lots))||Math.abs(Number(preview.lots)-ticketSize.lots)>1e-8)throw new Error('The bridge preview does not match the selected direction/lot size. No order sent. Update the local bridge and review a fresh ticket.');
     const risk=fmtAcctMoney(preview.risk_amount,preview.currency);
     const reward=fmtAcctMoney(preview.reward_amount,preview.currency);
@@ -2750,7 +2772,7 @@ async function placeMt5ManualOrder({I,amt,sl,tp}){
       +'Current '+(preview.side==='BUY'?'ask':'bid')+' '+fmtPx(preview.price,I.d)+' · stop '+fmtPx(preview.sl,I.d)+' · target '+fmtPx(preview.tp,I.d)+'\n'
       +'Buffered estimated stop risk '+risk+' ('+Number(preview.risk_pct).toFixed(2)+'% of equity) · target estimate '+reward+' · R:R '+Number(preview.rr).toFixed(2)+' · margin '+margin+'\n\n'
       +(demoDailyLossOverride?'DEMO daily-loss cap override is ON for this order. Other limits remain active.\n':'')
-      +'Protected limits: maximum 0.25% estimated risk including cost reserves, 1% realized daily loss, one account-wide position/pending entry, net estimated reward:risk at least 2.0, spread at most 20% of stop distance. Unknown fee configuration blocks entries. DEMO override cannot bypass these protections. Quote and limits are rechecked by the local MT5 bridge at send time. Preview expires in 30 seconds.\n'
+      +(preview.local_manual===true?(localManualLimitsText()||('Local manual limits: at most '+preview.max_lots_per_order+' lots, '+preview.max_risk_pct+'% estimated risk, '+preview.max_daily_loss_pct+'% daily loss.'))+' Pending orders and automatic trading are off.\n':'Protected limits: maximum 0.25% estimated risk including cost reserves, 1% realized daily loss, one account-wide position/pending entry, net estimated reward:risk at least 2.0, spread at most 20% of stop distance. Unknown fee configuration blocks entries. DEMO override cannot bypass these protections. Quote and limits are rechecked by the local MT5 bridge at send time. Preview expires in 30 seconds.\n')
       +'Close positions anytime from Open Positions, Portfolio → Live MT5 positions, or MetaTrader 5. Market orders may slip and a stop does not guarantee the final loss.';
     if(btn)btn.textContent='Waiting for '+environmentLabel+' confirmation…';
     const confirmed=await askConfirm('Confirm Exness '+environmentLabel+' order',details,'Place '+environmentLabel+' order');
@@ -2844,7 +2866,7 @@ async function executeDerivDirect({mode,I,amt,sl,tp,tp2,px,dur}){
 }
 
 async function placeOrder(){
-  assertExecutionAvailable(); // Retained READ-ONLY boundary: no broker action during historical-code rollback.
+  if(!(state.broker?.type==='mt5'&&localManualAvailable('order',state.broker?.account?.environment)))assertExecutionAvailable(); // READ-ONLY boundary except the owner-authorized local manual scope.
   if(isCloudflareReadonlyMode()){
     toast('Read-only staging','Cloudflare staging is analysis-only. It cannot request trade quotes, buy, or close Deriv contracts. Use the PC-local app for Exness.','warn');
     return;
@@ -3571,7 +3593,9 @@ function paintExpiries(){
 setInterval(()=>{ try{ if(state.view==='portfolio')paintExpiries(); }catch(e){} },1000);
 const mt5ClosingTickets=new Set();
 async function closeMt5BrokerPosition(p,skipConfirm=false){
-  assertExecutionAvailable(); // Retained READ-ONLY boundary: no broker action during historical-code rollback.
+  const localManualClose=localManualAvailable('close',state.broker?.account?.environment);
+  if(!localManualClose)assertExecutionAvailable(); // READ-ONLY boundary except the owner-authorized local manual scope.
+  if(localManualClose)skipConfirm=false; // Local manual scope: every close is explicitly confirmed.
   if(isCloudflareReadonlyMode()){
     toast('Read-only staging','Cloudflare staging cannot close Exness positions. Use http://127.0.0.1:8788/app or MT5 directly.','warn');
     return false;
@@ -3584,7 +3608,7 @@ async function closeMt5BrokerPosition(p,skipConfirm=false){
   const ticket=Number(p?.ticket);
   if(!Number.isInteger(ticket)||ticket<=0||mt5ClosingTickets.has(ticket))return false;
   const environment=acct.environment, envLabel=environment.toUpperCase();
-  if(!skipConfirm&&state.settings.confirmClose){
+  if(!skipConfirm&&(state.settings.confirmClose||localManualClose)){
     const ok=await askConfirm('Close Exness '+envLabel+' position?','Close MT5 #' + ticket + ' · ' + (p.side||'') + ' ' + (p.symbol||'') + ' · ' + fmtPx(Number(p.volume),2) + ' lots at market?','Close #' + ticket);
     if(!ok)return false;
   }
@@ -3841,6 +3865,10 @@ function renderBots(){
 }
 function mt5ConnectionScopeNotice(environment){
   const mode=environment==='demo'?'DEMO':environment==='real'?'REAL':'UNVERIFIED';
+  if(localManualAvailable('order',environment)){
+    return 'MT5 account mode: '+mode+'. Manual market orders and closes are enabled in this PC-local app only: every order needs a fresh preview and your explicit confirmation, and every close is confirmed. '
+      +localManualLimitsText()+' '+(mode==='REAL'?'REAL MONEY: losses affect your real balance. ':'')+'Hosted pages stay read-only. Connection and permission flags alone do not authorize trading.';
+  }
   return 'MT5 account mode: '+mode+'. '+RELEASE_POLICY.reason+' REAL remains read-only. DEMO entries require a fresh preview, independent release authorization and strict broker risk checks. This release has no such authorization; both DEMO and REAL execution remain disabled. Connection and permission flags do not authorize trading.';
 }
 function connUI(){

@@ -13,7 +13,7 @@ MAX_ENTRY_DRIFT_R = POLICY['maxEntryDriftR']
 
 
 def evaluate_quality(*, side, bid, ask, entry, sl, tp, equity, loss, reward,
-                     spread_cost, slippage_cost, fees, signal=None, now=None):
+                     spread_cost, slippage_cost, fees, signal=None, now=None, max_risk_pct=None):
     def fail(code, reason):
         return {'ok': False, 'code': code, 'reason': reason + ' No order sent.'}
     values = [bid, ask, entry, sl, tp, equity, loss, reward, spread_cost, slippage_cost, fees]
@@ -32,8 +32,15 @@ def evaluate_quality(*, side, bid, ask, entry, sl, tp, equity, loss, reward,
     costs = spread_cost + slippage_cost + fees
     risk = abs(loss) + costs
     net_reward = reward - costs
-    if risk/equity*100 > MAX_RISK_PCT + 1e-9:
-        return fail('RISK_CAP', 'Estimated stop risk including cost reserves exceeds 0.25% of equity; reduce lots explicitly.')
+    # The owner-approved local manual cap may be passed explicitly; it can never
+    # exceed 1% and otherwise the protected-entry policy cap applies.
+    risk_cap = MAX_RISK_PCT
+    if max_risk_pct is not None:
+        if isinstance(max_risk_pct, bool) or not isinstance(max_risk_pct, (int, float)) or not math.isfinite(max_risk_pct) or not 0 < max_risk_pct <= 1.0:
+            return fail('RISK_CAP', 'Risk cap configuration is invalid.')
+        risk_cap = float(max_risk_pct)
+    if risk/equity*100 > risk_cap + 1e-9:
+        return fail('RISK_CAP', f'Estimated stop risk including cost reserves exceeds {risk_cap:g}% of equity; reduce lots explicitly.')
     if net_reward <= 0 or net_reward/risk < MIN_NET_RR:
         return fail('NET_RR', f'Estimated reward/risk after cost reserves is below {MIN_NET_RR:g}; WAIT, do not stretch the target to pass.')
     if signal is not None:

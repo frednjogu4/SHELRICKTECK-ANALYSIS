@@ -1,6 +1,7 @@
 import {BROKER_SCOPE} from '../server/lib/brokerscope.js';
 import {verifyExnessSnapshot} from './exnessaccount.js';
 import { RELEASE_POLICY, MUTATING_BRIDGE_COMMANDS, assertExecutionAvailable } from './releasepolicy.js';
+import { LOCAL_MANUAL_BRIDGE_COMMANDS, localManualAvailable, setLocalManualCapability } from './localmanual.js';
 /* ================================================================
  * Shelricktech — Exness (MT5) bridge client.
  * Talks to the LOCAL bridge process the user runs next to MetaTrader
@@ -25,8 +26,10 @@ import { RELEASE_POLICY, MUTATING_BRIDGE_COMMANDS, assertExecutionAvailable } fr
  *   -> {id, type:'history', symbol, timeframe:'M1'|'M5'|'H1', count}
  * ================================================================ */
 
-// Account-verification release: no manual, automatic, REAL or DEMO orders.
+// Generic release flag stays closed (no automatic, one-click or hosted orders).
 const MT5_MANUAL_ORDER_EXECUTION_ENABLED = false;
+// Owner-authorized exception: local-manual-v1 market open/close from the PC-local app
+// only, after the local bridge advertises the capability (see ./localmanual.js).
 
 const statusCbs = new Set();
 let sock = null;
@@ -235,7 +238,10 @@ function httpHealthProbe(url) {
 function frame(msg) {
   return new Promise((resolve, reject) => {
     // Release gate first: mutating commands are refused by policy before any session or transport check.
-    if (MUTATING_BRIDGE_COMMANDS.has(msg.type)) assertExecutionAvailable();
+    if (MUTATING_BRIDGE_COMMANDS.has(msg.type)
+        && !(Object.hasOwn(LOCAL_MANUAL_BRIDGE_COMMANDS, msg.type)
+             && localManualAvailable(LOCAL_MANUAL_BRIDGE_COMMANDS[msg.type], msg.environment)
+             && msg.net_target_usd == null && msg.direct !== true && msg.demo_daily_loss_override !== true)) assertExecutionAvailable();
     if (msg.type==='sniper_auto_arm'||msg.type==='sniper_auto_cycle') {reject(Object.assign(new Error('Financial transactions are DISABLED.'),{code:'FINANCIAL_TRANSACTIONS_DISABLED'}));return;}
     if(!['login','auth','ping','diagnostics','emergency_stop','sniper_auto_disarm','sniper_disarm','sniper_target_clear','manual_revoke'].includes(msg.type)&&!bridgeStatus().account){reject(Object.assign(new Error('Fresh Exness authentication and consent required.'),{code:'SESSION_AUTHENTICATION_REQUIRED'}));return;}
     if (!sock || sock.readyState !== 1) { if (httpBase) { httpFrame(msg).then(resolve, reject); return; } reject(Object.assign(new Error('bridge not connected'),{code:'BRIDGE_TRANSPORT_UNAVAILABLE'})); return; }
@@ -275,7 +281,7 @@ export function connectBridge(url, input) {
       clearTimeout(t);
       creds = null;
       httpBase = null; httpSid = null;httpToken='';diagnosticToken='';
-      const ws = sock; sock = null; account = null;
+      const ws = sock; sock = null; account = null; setLocalManualCapability(null);
       if (ws) { ws.onclose = null; try { ws.close(); } catch (_) {} }
       setStatus('error', error.message);
       reject(error);
@@ -307,6 +313,7 @@ export function connectBridge(url, input) {
           throw responseError({code:'MODE_MISMATCH',step:'verification',message:'Authenticated account mode does not match the selected REAL/DEMO mode.'});
         const verified=verifyExnessSnapshot(res,{expectedMode:creds.environment});
         account={...verified,login:verified.account,equity:res.equity,leverage:res.leverage || null,tradeMode:verified.trade_mode,readOnly:true,diagnostics:res.diagnostics||null};
+        setLocalManualCapability(res.local_manual_execution);
         settled = true; clearTimeout(t); creds = null;
         setStatus('connected'); resolve(account);
       } catch (e) { fail(e instanceof Error ? e : new Error('MT5 authentication failed.')); }
@@ -329,7 +336,7 @@ export function connectBridge(url, input) {
     ws.onclose = () => {
       if (generation !== connectGeneration || sock !== ws) return;
       pending.forEach(p => {clearTimeout(p.timer); p.reject(new Error('bridge closed'));}); pending.clear();
-      sock = null; account = null; diagnosticToken = '';
+      sock = null; account = null; diagnosticToken = ''; setLocalManualCapability(null);
       if (!settled) fail(new Error('Bridge connection closed during authentication.'));
       else setStatus('not_running', 'Connection lost. Trading disarmed; reconnect explicitly.');
     };
@@ -348,11 +355,12 @@ export function disconnectBridge(reason) {
   if (sock) { try { sock.close(); } catch (e) { /* noop */ } }
   sock = null;
   account = null;
+  setLocalManualCapability(null);
   setStatus('not_running');
 }
 
-function verifiedOrderEnvironment(environment) {
-  return MT5_MANUAL_ORDER_EXECUTION_ENABLED
+function verifiedOrderEnvironment(environment, action = 'order') {
+  return (MT5_MANUAL_ORDER_EXECUTION_ENABLED || localManualAvailable(action, environment))
     && (environment === 'demo' || environment === 'real')
     && account
     && account.environment === environment
@@ -384,7 +392,7 @@ export function placeBridgeOrder(o) {
 }
 export function closeBridgeOrder(o) {
   const req = (o && typeof o === 'object') ? o : { ticket: o };
-  if (!verifiedOrderEnvironment(req?.environment)) return Promise.reject(new Error('MT5 account mode does not match the explicitly selected REAL or DEMO close. Reconnect and verify the account; no close order was sent.'));
+  if (!verifiedOrderEnvironment(req?.environment, 'close')) return Promise.reject(new Error('MT5 account mode does not match the explicitly selected REAL or DEMO close. Reconnect and verify the account; no close order was sent.'));
   const ticket = Number(req.ticket);
   if (req?.manualConfirmed !== true || !Number.isInteger(ticket) || ticket <= 0 || !req.intentId) {
     return Promise.reject(new Error('Explicit per-close confirmation, valid MT5 ticket, and unique intent id are required. No close order was sent.'));
@@ -427,6 +435,7 @@ export async function bridgeAccount() {
   try {
     const snapshot=await frame({type:'account'});
     account=verifyExnessSnapshot(snapshot,{previous,expectedMode:previous.environment});
+    setLocalManualCapability(snapshot.local_manual_execution);
     return account;
   } catch(error) {disconnectBridge('Account/session changed or expired. Authenticate again with fresh consent.');throw error;}
 }

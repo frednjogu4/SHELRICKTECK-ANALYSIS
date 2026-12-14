@@ -1036,7 +1036,7 @@ async function run() {
       py.includes('"tick_value"') && py.includes('"tick_size"') && py.includes('"trade_stops_level"')
       && py.includes('"spec_source": "local MT5 terminal"') && py.includes('market_category(_path, _desc, sym)'));
     check('20v: broker minimum lot stays exempt from the notional cap while the risk guard still binds',
-      py.includes('floor_exposure') && py.includes('MT5_MAX_RISK_PCT + 1e-9') && sizer.includes('Below the broker minimum'));
+      py.includes('floor_exposure') && py.includes('risk_pct > max_risk_pct + 1e-9') && py.includes('max_risk_pct = LOCAL_MANUAL_POLICY["maxRiskPct"] if local_manual else MT5_MAX_RISK_PCT') && sizer.includes('Below the broker minimum'));
   }
 
   /* ---------- round 20t: live read-only MT5 account + positions refresh ---------- */
@@ -1049,7 +1049,7 @@ async function run() {
     check('20t: bridge client exposes account refresh while preserving read-only positions query', bridgeClient.includes("export async function bridgeAccount() {") && bridgeClient.includes("export function bridgePositions() { return frame({ type: 'positions' }); }"));
     check('20t: Exness account/positions poll automatically and refresh immediately on tab focus or return', main.includes('bridge.bridgeAccount()') && main.includes('bridge.bridgePositions()') && main.includes('setInterval(scheduleMt5SnapshotRefresh,MT5_SNAPSHOT_REFRESH_MS)') && main.includes("window.addEventListener('focus',scheduleMt5SnapshotRefresh)") && main.includes("document.addEventListener('visibilitychange'") && html.includes('id="mt5PositionsCard"'));
     check('20t: Exness account ID is masked in bridge response and logs', py.includes('"account": _mask_account(ai.login)') && py.includes('MT5 account ending %s') && !py.includes('log.info("MT5 account %s @ %s'));
-    check('20t: Exness REAL/DEMO orders require an exact broker-verified mode and a manual order gate', main.includes('REAL MONEY — this sends a market order') && py.includes('def _mt5_manual_account_gate(expected_environment=None):') && py.includes('actual_environment != expected_environment') && py.includes('Explicit per-order confirmation is required') && py.includes('app automation remains disabled'));
+    check('20t: Exness REAL/DEMO orders require an exact broker-verified mode and a manual order gate', main.includes('REAL MONEY — this sends a market order') && py.includes('def _mt5_manual_account_gate(expected_environment=None, local_manual=False):') && py.includes('actual_environment != expected_environment') && py.includes('Explicit per-order confirmation is required') && py.includes('app automation remains disabled'));
   }
 
   /* ---------- round 20u: broker-authoritative Exness cap reconciles stale cloud opens safely ---------- */

@@ -64,7 +64,7 @@
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "ba286bdf74455107d24e1af8dda823c540d11daa2f7890cb3838da2b037e3f82",
+      "sourceSha256": "d76174ab5eaf4b701b7cf2c9982ac98a9680899b1b8188d3aa5b168a4c84e2d5",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -79,24 +79,12 @@
           "after": "async function patClose(contractId,stake){\n  assertExecutionAvailable(); // Retained READ-ONLY boundary: no broker action during historical-code rollback."
         },
         {
-          "before": "async function placeMt5ManualOrder({I,amt,sl,tp}){",
-          "after": "async function placeMt5ManualOrder({I,amt,sl,tp}){\n  assertExecutionAvailable(); // Retained READ-ONLY boundary: no broker action during historical-code rollback."
-        },
-        {
           "before": "async function executeDerivDirect({mode,I,amt,sl,tp,tp2,px,dur}){",
           "after": "async function executeDerivDirect({mode,I,amt,sl,tp,tp2,px,dur}){\n  assertExecutionAvailable(); // Retained READ-ONLY boundary: no broker action during historical-code rollback."
         },
         {
-          "before": "async function placeOrder(){",
-          "after": "async function placeOrder(){\n  assertExecutionAvailable(); // Retained READ-ONLY boundary: no broker action during historical-code rollback."
-        },
-        {
           "before": "async function closeWithBroker(p,exitPx,reason){",
           "after": "async function closeWithBroker(p,exitPx,reason){\n  assertExecutionAvailable(); // Retained READ-ONLY boundary: no broker action during historical-code rollback."
-        },
-        {
-          "before": "async function closeMt5BrokerPosition(p,skipConfirm=false){",
-          "after": "async function closeMt5BrokerPosition(p,skipConfirm=false){\n  assertExecutionAvailable(); // Retained READ-ONLY boundary: no broker action during historical-code rollback."
         },
         {
           "before": "async function closeAllMt5BrokerPositions(){",
@@ -151,10 +139,6 @@
           "after": "function openSignalSymbol(sym){\n  const scope='This index is not orderable through Deriv. '+RELEASE_POLICY.reason+' REAL remains read-only. Exness DEMO orders require a broker-resolved tradable instrument, fresh preview and explicit confirmation; these prerequisites alone do not authorize this execution-disabled release.';\n  if(INSTRUMENT_MAP[sym]){\n    setChartSymbol(sym); goto('trade');\n    if(INSTRUMENT_MAP[sym].c==='indices')toast('Index CFD · analysis only',scope,{kind:'warn'});\n    return;\n  }\n  const tv=INDEX_TV[sym];\n  if(tv)window.open('https://www.tradingview.com/chart/?symbol='+encodeURIComponent(tv),'_blank','noopener');\n  toast('Index — no Deriv order route',scope,{kind:'warn'});\n}\n"
         },
         {
-          "before": "function connUI(){",
-          "after": "function mt5ConnectionScopeNotice(environment){\n  const mode=environment==='demo'?'DEMO':environment==='real'?'REAL':'UNVERIFIED';\n  return 'MT5 account mode: '+mode+'. '+RELEASE_POLICY.reason+' REAL remains read-only. DEMO entries require a fresh preview, independent release authorization and strict broker risk checks. This release has no such authorization; both DEMO and REAL execution remain disabled. Connection and permission flags do not authorize trading.';\n}\nfunction connUI(){"
-        },
-        {
           "before": "verifiedEnv?`Local MT5 verified the ${env.toUpperCase()} account. Orders are manual only and require a fresh preview, strict bridge risk checks and explicit per-order confirmation. App automation and closes remain disabled.`:'MT5 did not verify REAL or DEMO mode; app order entry remains blocked.'",
           "after": "mt5ConnectionScopeNotice(env)"
         },
@@ -164,13 +148,38 @@
         }
       ],
       "previousSourceSha256s": [
-        "71d0955ab29d035b242c340d6e50002933335f91369fb0b51ef9f4bf5e2e2871"
+        "71d0955ab29d035b242c340d6e50002933335f91369fb0b51ef9f4bf5e2e2871",
+        "ba286bdf74455107d24e1af8dda823c540d11daa2f7890cb3838da2b037e3f82"
       ],
       "retiredAdaptations": [
         {
           "before": "function connectDerivButtonLabel(){return cloudflareReadonlyUi?'Connect Deriv (read-only)':'Connect Deriv & trade';}",
           "after": "function connectDerivButtonLabel(){return 'Connect Deriv (read-only)';}",
           "retiredAt": "2026-12-13",
+          "why": "patched text no longer present in the reviewed file"
+        },
+        {
+          "before": "async function placeMt5ManualOrder({I,amt,sl,tp}){",
+          "after": "async function placeMt5ManualOrder({I,amt,sl,tp}){\n  assertExecutionAvailable(); // Retained READ-ONLY boundary: no broker action during historical-code rollback.",
+          "retiredAt": "2026-12-14",
+          "why": "patched text no longer present in the reviewed file"
+        },
+        {
+          "before": "async function placeOrder(){",
+          "after": "async function placeOrder(){\n  assertExecutionAvailable(); // Retained READ-ONLY boundary: no broker action during historical-code rollback.",
+          "retiredAt": "2026-12-14",
+          "why": "patched text no longer present in the reviewed file"
+        },
+        {
+          "before": "async function closeMt5BrokerPosition(p,skipConfirm=false){",
+          "after": "async function closeMt5BrokerPosition(p,skipConfirm=false){\n  assertExecutionAvailable(); // Retained READ-ONLY boundary: no broker action during historical-code rollback.",
+          "retiredAt": "2026-12-14",
+          "why": "patched text no longer present in the reviewed file"
+        },
+        {
+          "before": "function connUI(){",
+          "after": "function mt5ConnectionScopeNotice(environment){\n  const mode=environment==='demo'?'DEMO':environment==='real'?'REAL':'UNVERIFIED';\n  return 'MT5 account mode: '+mode+'. '+RELEASE_POLICY.reason+' REAL remains read-only. DEMO entries require a fresh preview, independent release authorization and strict broker risk checks. This release has no such authorization; both DEMO and REAL execution remain disabled. Connection and permission flags do not authorize trading.';\n}\nfunction connUI(){",
+          "retiredAt": "2026-12-14",
           "why": "patched text no longer present in the reviewed file"
         }
       ]
@@ -357,7 +366,10 @@
     },
     {
       "path": "bridge/execution_quality.py",
-      "sha256": "ce5f57c5669248f77dc8b9e403ca96bff3df0d76529f5b789b4d40aa9ed24853"
+      "sha256": "fe16f111fa48b328b626930c2bdc9636f1039a3e3f96b47f4dfe319af9f55b35",
+      "previousSha256s": [
+        "ce5f57c5669248f77dc8b9e403ca96bff3df0d76529f5b789b4d40aa9ed24853"
+      ]
     },
     {
       "path": "bridge/localapiauth.py",
@@ -369,9 +381,10 @@
     },
     {
       "path": "bridge/mt5_bridge.py",
-      "sha256": "f7029ef33ba6cd7367636aa2be55f3e974955ff0ba31eb2a8a7f505127a2da45",
+      "sha256": "9bdd691ea7ad151fd627013725c23ba27ec0dfc09c04fb289c9c1fd81e3b0778",
       "previousSha256s": [
-        "24491038f57be442890c5cebbd60effa1c07dcd78b579be2967111e1edf6f03f"
+        "24491038f57be442890c5cebbd60effa1c07dcd78b579be2967111e1edf6f03f",
+        "f7029ef33ba6cd7367636aa2be55f3e974955ff0ba31eb2a8a7f505127a2da45"
       ]
     },
     {
@@ -776,9 +789,10 @@
     },
     {
       "path": "src/bridge.js",
-      "sha256": "aefdeff072b940ff3093c3b15eeb7db3a19961cfe849331c706377406c06f84e",
+      "sha256": "30ed452ab936c96a8cfc70b7fef8a67b852b3df4ca7852617bfb96933d9c9b6f",
       "previousSha256s": [
-        "905afd6159d65cba7648e7a07b7eea44defd4a73cf088f07f03c406f3436485a"
+        "905afd6159d65cba7648e7a07b7eea44defd4a73cf088f07f03c406f3436485a",
+        "aefdeff072b940ff3093c3b15eeb7db3a19961cfe849331c706377406c06f84e"
       ]
     },
     {
@@ -813,9 +827,10 @@
     },
     {
       "path": "src/releasepolicy.js",
-      "sha256": "245c9d0579be248be89b63651dd699a41eedd165176ebcd461e6e0f4537456df",
+      "sha256": "8a1497be742298a8efc38916de8243714c95dc9931f85e27bc5ef920fe76d6bd",
       "previousSha256s": [
-        "16e65b33ec262cfbdbfe00866b668ca437fa232a7d7ece6ee0ba0dab841be29e"
+        "16e65b33ec262cfbdbfe00866b668ca437fa232a7d7ece6ee0ba0dab841be29e",
+        "245c9d0579be248be89b63651dd699a41eedd165176ebcd461e6e0f4537456df"
       ]
     },
     {
@@ -827,8 +842,8 @@
   "safetyAmendments": [
     {
       "path": "bridge/mt5_bridge.py",
-      "baselineSha256": "f7029ef33ba6cd7367636aa2be55f3e974955ff0ba31eb2a8a7f505127a2da45",
-      "afterSha256": "ddb139475009c8e38cdce78560331d737e9ae358137a2400591c8ed422ecc622",
+      "baselineSha256": "9bdd691ea7ad151fd627013725c23ba27ec0dfc09c04fb289c9c1fd81e3b0778",
+      "afterSha256": "88f7643239b3393e4ba4406dd03b96709fe0dc09262f0b7da7bcaa89e7ff889f",
       "reason": "Owner subsequently requested confirmed Exness MT5 DEMO/REAL trading. This amendment hardens preview account/STOP binding and rejects one-click/override at external dispatch; it does NOT enable execution. Durable journal and owner-PC acceptance remain blockers.",
       "evidence": "docs/verification/mt5-manual-preparation/after.txt",
       "changes": [
@@ -849,6 +864,10 @@
         {
           "baselineSha256": "24491038f57be442890c5cebbd60effa1c07dcd78b579be2967111e1edf6f03f",
           "afterSha256": "0d6c17db12dfc68c292032bad6a62d8c724950e2965baffd67373662bb132b7c"
+        },
+        {
+          "baselineSha256": "f7029ef33ba6cd7367636aa2be55f3e974955ff0ba31eb2a8a7f505127a2da45",
+          "afterSha256": "ddb139475009c8e38cdce78560331d737e9ae358137a2400591c8ed422ecc622"
         }
       ],
       "retiredChanges": [
@@ -1027,6 +1046,22 @@
         "server/server.js"
       ],
       "retiredPatches": 0
+    },
+    {
+      "repinnedAt": "2026-12-14",
+      "mainCommit": "1165767a8b6c299e1383e61b9c8277e6cccb5bbe",
+      "approvedBy": "Owner decision (14 Dec 2026): \"granted for any manual execution\"; scope confirmed: DEMO+REAL, market open with SL/TP + close, PC-local app only, caps 0.10 lots / 1% risk / 3% daily loss",
+      "reason": "Owner-authorized local-manual-v1: the local MT5 bridge accepts preview-confirmed market orders and confirmed closes only from the PC-local app (loopback + http://127.0.0.1:8788 origin). Hosted release_policy.json files stay ANALYSIS_ONLY; pending orders, modifications, one-click, Sniper/automatic entries and closures stay disabled. Hashes re-pinned so any further unreviewed change fails again; earlier pins kept on each entry.",
+      "restored": [
+        "src/main.js"
+      ],
+      "retainedSafety": [
+        "bridge/execution_quality.py",
+        "bridge/mt5_bridge.py",
+        "src/bridge.js",
+        "src/releasepolicy.js"
+      ],
+      "retiredPatches": 4
     }
   ]
 }

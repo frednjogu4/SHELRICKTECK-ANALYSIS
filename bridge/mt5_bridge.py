@@ -75,6 +75,98 @@ except ValueError:
 with open(os.path.join(os.path.dirname(__file__), "release_policy.json"), encoding="utf-8") as _policy_file:
     RELEASE_POLICY = json.load(_policy_file)
 
+
+def _load_local_manual_policy(path=None):
+    """Owner-authorized, local-only MANUAL execution scope. Anything malformed fails closed.
+
+    This is separate from RELEASE_POLICY on purpose: the hosted/server release stays
+    ANALYSIS_ONLY, and automatic entries/closures, pending orders, modifications,
+    one-click and the manual_* coordinator are never opened by this file."""
+    closed = {"enabled": False, "version": None, "environments": (), "actions": (),
+              "maxLotsPerOrder": 0.0, "maxRiskPct": 0.0, "maxDailyLossPct": 0.0, "localAppOrigins": ()}
+    try:
+        with open(path or os.path.join(os.path.dirname(__file__), "manual_execution_policy.json"), encoding="utf-8") as handle:
+            raw = json.load(handle)
+        def positive(name, ceiling):
+            value = raw.get(name)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 < value <= ceiling:
+                raise ValueError(name)
+            return float(value)
+        environments = tuple(raw.get("environments") or ())
+        actions = tuple(raw.get("actions") or ())
+        origins = tuple(raw.get("localAppOrigins") or ())
+        if (raw.get("schema") != "aurum-local-manual-execution-v1" or raw.get("version") != "local-manual-v1"
+                or raw.get("enabled") is not True or raw.get("localAppOnly") is not True
+                or raw.get("perOrderConfirmation") is not True
+                or any(raw.get(flag) is not False for flag in ("pendingOrders", "modifications", "automaticEntries", "automaticClosures", "oneClick"))
+                or raw.get("orderTypes") != ["MARKET"]
+                or not environments or any(env not in ("demo", "real") for env in environments)
+                or not actions or any(action not in ("order", "close") for action in actions)
+                or not origins or any(origin not in ("http://127.0.0.1:8788", "http://localhost:8788") for origin in origins)):
+            return closed
+        return {"enabled": True, "version": "local-manual-v1", "environments": environments, "actions": actions,
+                "localAppOrigins": origins,
+                # Hard ceilings: even an edited file cannot exceed the owner-approved caps.
+                "maxLotsPerOrder": positive("maxLotsPerOrder", 0.10),
+                "maxRiskPct": positive("maxRiskPct", 1.0),
+                "maxDailyLossPct": positive("maxDailyLossPct", 3.0)}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return closed
+
+
+LOCAL_MANUAL_POLICY = _load_local_manual_policy()
+# Unforgeable markers: JSON from any client can never produce these objects.
+_LOCAL_APP_PEER = object()   # set only by the three local transports after peer/origin checks
+_LOCAL_MANUAL_GRANT = object()  # set only by the release guard after every local-manual check
+_LOCAL_MANUAL_COMMANDS = {"preview_order": "order", "order": "order", "close": "close"}
+
+
+def _local_manual(msg, action=None):
+    """True only for a request the release guard admitted on the local-manual path."""
+    return (isinstance(msg, dict) and msg.get("_local_manual") is _LOCAL_MANUAL_GRANT
+            and LOCAL_MANUAL_POLICY["enabled"] is True
+            and (action is None or action in LOCAL_MANUAL_POLICY["actions"]))
+
+
+def _strict_loopback(ip):
+    import ipaddress
+    try:
+        address = ipaddress.ip_address(str(ip or "").split("%")[0])
+    except ValueError:
+        return False
+    return address.is_loopback or bool(getattr(address, "ipv4_mapped", None) and address.ipv4_mapped.is_loopback)
+
+
+def _local_app_context(peer, origin):
+    """Mark a request as coming from the PC-local app: loopback peer AND the 8788 app origin."""
+    ip = peer[0] if isinstance(peer, (tuple, list)) and peer else peer
+    clean_origin = str(origin or "").strip().rstrip("/").lower()
+    if _strict_loopback(ip) and clean_origin in LOCAL_MANUAL_POLICY["localAppOrigins"]:
+        return _LOCAL_APP_PEER
+    return None
+
+
+def _transport_manual_capability(msg):
+    """Report local manual execution only to the PC-local app transport; others stay read-only."""
+    if isinstance(msg, dict) and msg.get("_local_app") is _LOCAL_APP_PEER:
+        return local_manual_capability()
+    return {"version": None, "enabled": False, "environments": [], "actions": []}
+
+
+def local_manual_capability():
+    """Public, non-secret description of what the local app may request."""
+    policy = LOCAL_MANUAL_POLICY
+    if policy["enabled"] is not True:
+        return {"version": None, "enabled": False, "environments": [], "actions": []}
+    return {"version": policy["version"], "enabled": True, "local_app_only": True,
+            "environments": list(policy["environments"]), "actions": list(policy["actions"]),
+            "order_types": ["MARKET"], "pending_orders": False, "modifications": False,
+            "automatic_entries": False, "automatic_closures": False, "one_click": False,
+            "per_order_confirmation": True,
+            "max_lots_per_order": policy["maxLotsPerOrder"], "max_risk_pct": policy["maxRiskPct"],
+            "max_daily_loss_pct": policy["maxDailyLossPct"],
+            "max_open_positions": POLICY["maxAccountExposure"]}
+
 HOST = os.environ.get("AURUM_BRIDGE_HOST", "127.0.0.1")
 PORT = 8787
 MAGIC = 234000  # our orders' magic number
@@ -89,6 +181,8 @@ MT5_MANUAL_CLOSE_ENABLED = False
 MT5_MAX_OPEN_POSITIONS = POLICY["maxAccountExposure"]
 MT5_DIRECT_MAX_OPEN_POSITIONS = int(os.environ.get("AURUM_MT5_DIRECT_MAX_OPEN_POSITIONS", "10"))
 MT5_MAX_RISK_PCT = MAX_RISK_PCT
+# Owner-approved hard cap on every local manual order; refused, never rounded down silently.
+MT5_MAX_LOTS_PER_ORDER = 0.10
 MT5_MAX_DAILY_LOSS_PCT = MAX_DAILY_LOSS_PCT
 MT5_DIRECT_MAX_DAILY_LOSS_PCT = float(os.environ.get("AURUM_MT5_DIRECT_MAX_DAILY_LOSS_PCT", "20.0"))
 MT5_MIN_REWARD_RISK = 1.2
@@ -621,6 +715,7 @@ def _handle_login(msg):
         "sniper_backend_contract": "demo-sniper-v1",
         "demo_auto_entry_contract": None, "financial_transactions": "DISABLED", "deriv_status": "DISABLED",
         "entry_quality_policy": POLICY_VERSION,
+        "local_manual_execution": _transport_manual_capability(msg),
         "entry_fee_configured": QUALITY_FEE_PER_LOT is not None and math.isfinite(QUALITY_FEE_PER_LOT) and QUALITY_FEE_PER_LOT >= 0,
         "journal_account_key": _journal_account_key(),
         "read_only": True,  # Release scope, independent of observed terminal permissions.
@@ -848,6 +943,7 @@ def handle_account(_msg):
         "sniper_backend_contract": "demo-sniper-v1",
         "demo_auto_entry_contract": None, "financial_transactions": "DISABLED", "deriv_status": "DISABLED",
         "entry_quality_policy": POLICY_VERSION,
+        "local_manual_execution": _transport_manual_capability(_msg),
         "entry_fee_configured": QUALITY_FEE_PER_LOT is not None and math.isfinite(QUALITY_FEE_PER_LOT) and QUALITY_FEE_PER_LOT >= 0,
         "journal_account_key": _journal_account_key(),
         "net_target_close_supported": False,
@@ -902,12 +998,18 @@ def _demo_auto_scope(msg=None):
     return False
 
 
-def _mt5_manual_account_gate(expected_environment=None):
-    """Verify account mode, exact identity, currency, terminal and permissions."""
+def _mt5_manual_account_gate(expected_environment=None, local_manual=False):
+    """Verify account mode, exact identity, currency, terminal and permissions.
+
+    ``local_manual`` is True only for requests the release guard admitted on the
+    owner-authorized, PC-local, per-order-confirmed path (never automation)."""
+    local_manual = local_manual is True and LOCAL_MANUAL_POLICY["enabled"] is True
     if _EMERGENCY_STOP:
         return None, "EMERGENCY_STOP: bridge execution is latched OFF; no frontend request can clear it."
-    if not MT5_MANUAL_ORDER_EXECUTION_ENABLED and not (expected_environment == "demo" and _demo_auto_scope()):
+    if not MT5_MANUAL_ORDER_EXECUTION_ENABLED and not local_manual and not (expected_environment == "demo" and _demo_auto_scope()):
         return None, "Exness manual order execution is turned off in this bridge."
+    if local_manual and expected_environment not in LOCAL_MANUAL_POLICY["environments"]:
+        return None, "This account mode is not enabled for local manual execution; no order was sent."
     if expected_environment not in ("demo", "real"):
         return None, "Select DEMO or REAL explicitly before requesting an order preview; no order was sent."
     identity_error = _locked_identity_error()
@@ -928,7 +1030,7 @@ def _mt5_manual_account_gate(expected_environment=None):
     actual_environment = "demo" if mode == demo_mode else "real" if mode == real_mode else None
     if actual_environment is None or actual_environment != expected_environment:
         return None, "Selected account mode does not match the currently verified MT5 account; no order was sent. Reconnect and review the account label."
-    if actual_environment == "real" and REAL_EXECUTION_DISABLED:
+    if actual_environment == "real" and REAL_EXECUTION_DISABLED and not (local_manual and "real" in LOCAL_MANUAL_POLICY["environments"]):
         return None, "REAL_EXECUTION_DISABLED: real-account execution is disabled during investigation; read-only verification remains available."
     if str(getattr(account, "currency", "")).upper() != "USD":
         return None, "Manual MT5 order sizing currently requires a USD-denominated account; no order was sent."
@@ -1002,7 +1104,8 @@ def _protected_entry(msg, account, info, tick, side, lots, entry, sl, tp):
             equity=float(account.equity), loss=loss, reward=reward,
             spread_cost=abs(spread) if spread is not None else None,
             slippage_cost=abs(slip) if slip is not None else None,
-            fees=QUALITY_FEE_PER_LOT*lots, signal=msg.get("signal_context"), now=now)
+            fees=QUALITY_FEE_PER_LOT*lots, signal=msg.get("signal_context"), now=now,
+            max_risk_pct=LOCAL_MANUAL_POLICY["maxRiskPct"] if _local_manual(msg, "order") else None)
         if not quality['ok']:
             return None, quality['reason']
         pending = mt5.orders_get() if hasattr(mt5, "orders_get") else None
@@ -1014,8 +1117,9 @@ def _protected_entry(msg, account, info, tick, side, lots, entry, sl, tp):
         daily = _mt5_daily_net()
         if daily is None or not math.isfinite(daily):
             return None, "Today's net broker P/L is unverifiable. No order sent."
-        if daily <= -float(account.equity)*MAX_DAILY_LOSS_PCT/100:
-            return None, "Protected daily-loss limit reached (1.0% of current equity); DEMO bypass cannot override this policy. No order sent."
+        daily_cap = LOCAL_MANUAL_POLICY["maxDailyLossPct"] if _local_manual(msg, "order") else MAX_DAILY_LOSS_PCT
+        if daily <= -float(account.equity)*daily_cap/100:
+            return None, f"Protected daily-loss limit reached ({daily_cap:.1f}% of current equity); DEMO bypass cannot override this policy. No order sent."
         if _demo_auto_scope(msg):
             if abs(lots - 0.01) > 1e-9:
                 return None, "Exness DEMO auto entry requires exactly 0.01 broker-valid lots; no rounding or inflation."
@@ -1033,12 +1137,17 @@ def _mt5_order_plan(msg):
     if environment not in ("demo", "real"):
         return None, "Select DEMO or REAL explicitly; no order was sent."
     env_label = environment.upper()
-    account, problem = _mt5_manual_account_gate(environment)
+    local_manual = _local_manual(msg, "order")
+    account, problem = _mt5_manual_account_gate(environment, local_manual=local_manual)
     if problem:
         return None, problem
     demo_daily_loss_override = msg.get("demo_daily_loss_override") is True
     if demo_daily_loss_override and environment != "demo":
         return None, "Daily-loss override is DEMO-only; REAL account loss protection remains enforced. No order was sent."
+    if demo_daily_loss_override and local_manual:
+        return None, "Daily-loss overrides are not available for local manual execution. No order was sent."
+    max_risk_pct = LOCAL_MANUAL_POLICY["maxRiskPct"] if local_manual else MT5_MAX_RISK_PCT
+    max_daily_loss_pct = LOCAL_MANUAL_POLICY["maxDailyLossPct"] if local_manual else MT5_MAX_DAILY_LOSS_PCT
     requested_symbol = str(msg.get("symbol") or "").strip()
     symbol = resolve_symbol(requested_symbol)
     if not symbol:
@@ -1109,6 +1218,8 @@ def _mt5_order_plan(msg):
             lots = usd_to_lots(info, price, requested_usd)
         if lots <= 0:
             raise ValueError
+        if local_manual and lots > MT5_MAX_LOTS_PER_ORDER + 1e-9:
+            return None, f"Order size {lots:g} lots exceeds the {MT5_MAX_LOTS_PER_ORDER:g}-lot per-order cap. Reduce lots explicitly; no order was sent."
         exposure = lots * contract_size * price
         # Refuse broker-minimum rounding that silently enlarges the requested notional.
         # The broker's own minimum lot is exempt: the floor cannot be reduced below, the
@@ -1136,8 +1247,8 @@ def _mt5_order_plan(msg):
         buffered_risk = abs(loss) * 1.25
         risk_pct = buffered_risk / equity * 100
         rr = reward / abs(loss)
-        if risk_pct > MT5_MAX_RISK_PCT + 1e-9:
-            return None, f"Estimated buffered stop risk is {risk_pct:.3f}% of {env_label} equity; this {env_label} path caps it at {MT5_MAX_RISK_PCT:.2f}%. No order was sent."
+        if risk_pct > max_risk_pct + 1e-9:
+            return None, f"Estimated buffered stop risk is {risk_pct:.3f}% of {env_label} equity; this {env_label} path caps it at {max_risk_pct:.2f}%. No order was sent."
         if rr < MT5_MIN_REWARD_RISK:
             return None, f"Reward-to-risk is {rr:.2f}; the {env_label} path requires at least {MT5_MIN_REWARD_RISK:.1f}. No order was sent."
         if margin > free_margin * 0.8:
@@ -1155,9 +1266,9 @@ def _mt5_order_plan(msg):
     daily_net = _mt5_daily_net()
     if daily_net is None:
         return None, "Today's broker-reported account P/L could not be verified; no order was sent."
-    daily_limit = equity * MT5_MAX_DAILY_LOSS_PCT / 100
+    daily_limit = equity * max_daily_loss_pct / 100
     if daily_net <= -daily_limit and not demo_daily_loss_override:
-        return None, f"{env_label} daily-loss limit reached ({MT5_MAX_DAILY_LOSS_PCT:.1f}% of equity); no order was sent."
+        return None, f"{env_label} daily-loss limit reached ({max_daily_loss_pct:.1f}% of equity); no order was sent."
     return {
         "quality": quality, "quote_time": getattr(tick, "time_msc", 0) / 1000 or tick.time,
         "demo_daily_loss_override": demo_daily_loss_override,
@@ -1169,6 +1280,8 @@ def _mt5_order_plan(msg):
         "equity": equity, "daily_net": daily_net, "daily_limit": daily_limit,
         "point": price_point, "trade_mode": trade_mode,
         "environment": environment, "demo": environment == "demo",
+        "local_manual": local_manual, "max_risk_pct": max_risk_pct, "max_daily_loss_pct": max_daily_loss_pct,
+        "max_lots_per_order": MT5_MAX_LOTS_PER_ORDER,
     }, None
 
 
@@ -1201,8 +1314,10 @@ def handle_order_preview(msg):
     return {"type": "order_preview", "preview_id": preview_id,
             **{key: plan[key] for key in ("symbol", "side", "requested_usd", "lots", "exposure", "price", "sl", "tp", "risk_amount", "risk_pct", "reward_amount", "rr", "margin", "currency", "equity", "environment", "demo", "demo_daily_loss_override")},
             "max_open_positions": MT5_MAX_OPEN_POSITIONS,
-            "max_risk_pct": MT5_MAX_RISK_PCT,
-            "max_daily_loss_pct": MT5_MAX_DAILY_LOSS_PCT,
+            "max_risk_pct": plan["max_risk_pct"],
+            "max_daily_loss_pct": plan["max_daily_loss_pct"],
+            "max_lots_per_order": plan["max_lots_per_order"],
+            "local_manual": plan["local_manual"],
             "min_reward_risk": MT5_MIN_REWARD_RISK,
             "quality": plan["quality"], "quote_time": plan.get("quote_time"), "manual_only": True}
 
@@ -1363,11 +1478,15 @@ def handle_order(msg):
     global _MT5_ORDER_UNCERTAIN
     environment = str(msg.get("environment") or "").strip().lower()
     env_label = environment.upper() if environment in ("demo", "real") else "MT5"
-    if not MT5_MANUAL_ORDER_EXECUTION_ENABLED and not _demo_auto_scope(msg):
+    local_manual = _local_manual(msg, "order")
+    if not MT5_MANUAL_ORDER_EXECUTION_ENABLED and not local_manual and not _demo_auto_scope(msg):
         return {**err("Exness manual order execution is disabled; no order was sent.")}
     if msg.get("confirmed") is not True:
         return {**err("Explicit per-order confirmation is required; no order was sent.")}
     is_direct = msg.get("direct") is True
+    if local_manual and (is_direct or msg.get("demo_daily_loss_override") is True):
+        return {**err("Local manual execution requires a fresh preview and explicit confirmation; one-click and daily-loss overrides are unavailable. No order was sent."),
+                "code": "MANUAL_PREVIEW_REQUIRED"}
     preview_id = str(msg.get("preview_id") or "")
     intent_id = str(msg.get("intent_id") or "")
     if environment not in ("demo", "real") or (not is_direct and not preview_id) or not re.fullmatch(r"[A-Za-z0-9_-]{16,80}", intent_id):
@@ -1393,7 +1512,10 @@ def handle_order(msg):
                         "code": "PREVIEW_BINDING_CHANGED"}
             if msg.get("signal_context") != preview["signal_context"]:
                 return {**err("Signal context changed since preview; review again. No order sent.")}
-            request_msg = {key: msg.get(key) for key in ("symbol", "side", "volume", "sl", "tp", "environment", "lots", "strict_min_volume", "demo_daily_loss_override", "signal_context", "intent_id")}
+            if preview["plan"].get("local_manual") is not local_manual:
+                return {**err("Preview was not created on this execution path; request a new preview. No order sent."),
+                        "code": "PREVIEW_PATH_CHANGED"}
+            request_msg = {key: msg.get(key) for key in ("symbol", "side", "volume", "sl", "tp", "environment", "lots", "strict_min_volume", "demo_daily_loss_override", "signal_context", "intent_id", "_local_manual")}
             plan, problem = _mt5_order_plan(request_msg)
             if problem:
                 return {**err(problem)}
@@ -1407,9 +1529,11 @@ def handle_order(msg):
                 return {**err("Order mode, size, stop/target, quote, or risk changed since preview; review a fresh quote and confirm again. No order was sent.")}
             pos_cap = MT5_MAX_OPEN_POSITIONS
         try:
-            account, account_problem = _mt5_manual_account_gate(plan["environment"])
+            account, account_problem = _mt5_manual_account_gate(plan["environment"], local_manual=local_manual)
             if account_problem:
                 return {**err(account_problem)}
+            if local_manual and float(plan["lots"]) > MT5_MAX_LOTS_PER_ORDER + 1e-9:
+                return {**err(f"Order size exceeds the {MT5_MAX_LOTS_PER_ORDER:g}-lot per-order cap; no order was sent."), "code": "LOT_CAP"}
             info = mt5.symbol_info(plan["symbol"])
             tick = mt5.symbol_info_tick(plan["symbol"])
             positions = mt5.positions_get()
@@ -1437,7 +1561,7 @@ def handle_order(msg):
                     raise RuntimeError("fresh MT5 risk calculation unavailable")
                 actual_risk = abs(float(actual_loss)) * 1.25
                 if (not math.isfinite(actual_risk) or actual_loss >= 0
-                        or actual_risk > float(account.equity) * MT5_MAX_RISK_PCT / 100
+                        or actual_risk > float(account.equity) * (LOCAL_MANUAL_POLICY["maxRiskPct"] if local_manual else MT5_MAX_RISK_PCT) / 100
                         or float(actual_margin) > float(account.margin_free) * 0.8):
                     return {**err(f"Fresh {env_label} stop risk or margin exceeds the confirmed limit; no order was sent.")}
             try:
@@ -1561,10 +1685,14 @@ def _sniper_ack_matches(result, request):
 def handle_close(msg):
     """Close one open Exness REAL or DEMO position by ticket with explicit manual confirmation."""
     global _MT5_ORDER_UNCERTAIN
-    if not MT5_MANUAL_CLOSE_ENABLED:
+    local_manual = _local_manual(msg, "close")
+    if not MT5_MANUAL_CLOSE_ENABLED and not local_manual:
         return {**err("App-side Exness position closing is disabled. Manage or close REAL/DEMO positions directly in MetaTrader 5.")}
     if not isinstance(msg, dict) or msg.get("confirmed") is not True:
         return {**err("Explicit per-close confirmation is required; no close order was sent.")}
+    if local_manual and msg.get("net_target_usd") is not None:
+        return {**err("Automatic net-target closures are not part of local manual execution; use a deliberate manual close."),
+                "code": "AUTOMATIC_CLOSURE_DISABLED"}
     environment = str(msg.get("environment") or "").strip().lower()
     env_label = environment.upper() if environment in ("demo", "real") else "MT5"
     intent_id = str(msg.get("intent_id") or "")
@@ -1577,7 +1705,7 @@ def handle_close(msg):
     with _ORDER_LOCK:
         if intent_id in _MT5_CLOSE_REPLIES:
             return _MT5_CLOSE_REPLIES[intent_id]
-        account, account_problem = _mt5_manual_account_gate(environment)
+        account, account_problem = _mt5_manual_account_gate(environment, local_manual=local_manual)
         if account_problem:
             return {**err(account_problem)}
         try:
@@ -2207,6 +2335,7 @@ def _supervisor_context():
             'costs_verified': number(QUALITY_FEE_PER_LOT) and QUALITY_FEE_PER_LOT >= 0,
             'release_enabled': RELEASE_POLICY.get('executionAvailable') is True,
             'manual_entries_enabled': MT5_MANUAL_ORDER_EXECUTION_ENABLED, 'manual_closes_enabled': MT5_MANUAL_CLOSE_ENABLED,
+            'local_manual_execution': local_manual_capability(),
             # Not implemented end-to-end: pending modifications/SLTP/partial-close + live loop adapter.
             # Neither an operator click nor a successful order_check can enable missing capabilities.
             'capabilities_verified': False, 'stopped': _EMERGENCY_STOP, 'stop_generation': _STOP_GENERATION}
@@ -2395,8 +2524,39 @@ HANDLERS = {**{("manual_"+stage): handle_manual for stage in ("status", "grant",
 
 _MUTATING_COMMANDS = frozenset(("management_preview", "management_submit", "order", "close", "place_pending", "cancel_pending", "preview_order",
                                "sniper_arm", "sniper_execute", "sniper_preview", "sniper_target", "sniper_monitor"))
+def _local_manual_guarded(command, fn, msg):
+    """Owner-authorized local manual path: market open (preview + confirm) and close only."""
+    def refuse(code, message):
+        return {"type": "error", "code": code, "message": message}
+    action = _LOCAL_MANUAL_COMMANDS[command]
+    if not isinstance(msg, dict) or action not in LOCAL_MANUAL_POLICY["actions"]:
+        return refuse("LOCAL_MANUAL_ACTION_DISABLED", "This action is not enabled for local manual execution; no broker request was sent.")
+    if msg.get("_local_app") is not _LOCAL_APP_PEER:
+        return refuse("LOCAL_APP_REQUIRED", "Orders and closes are accepted only from the PC-local app at http://127.0.0.1:8788/app on this computer. Hosted and remote surfaces are read-only; no broker request was sent.")
+    if str(msg.get("intent_id") or "").startswith(("snp_", "snc_")) or msg.get("net_target_usd") is not None:
+        return refuse("AUTOMATIC_EXECUTION_DISABLED", "Automatic entries and closures are not authorized; no broker request was sent.")
+    if msg.get("demo_daily_loss_override", False) is not False or msg.get("direct", False) is not False:
+        return refuse("MANUAL_PREVIEW_REQUIRED", "One-click and daily-loss overrides are unavailable. No order sent.")
+    if command == "order" and (msg.get("confirmed") is not True
+            or not isinstance(msg.get("preview_id"), str)
+            or not re.fullmatch(r"[A-Za-z0-9_-]{16,80}", msg.get("preview_id", ""))):
+        return refuse("MANUAL_PREVIEW_REQUIRED", "A fresh account-bound preview and explicit per-order confirmation are mandatory. No order sent.")
+    if command == "close" and msg.get("confirmed") is not True:
+        return refuse("MANUAL_CONFIRMATION_REQUIRED", "Explicit per-close confirmation is required; no close order was sent.")
+    environment = str(msg.get("environment") or "").strip().lower()
+    if environment not in LOCAL_MANUAL_POLICY["environments"]:
+        return refuse("ACCOUNT_MODE_REQUIRED", "Select the verified REAL or DEMO account explicitly; no broker request was sent.")
+    # The client-selected mode must equal the mode MT5 itself reports; never relabelled.
+    account, problem = _mt5_manual_account_gate(environment, local_manual=True)
+    if problem or account is None:
+        return refuse("ACCOUNT_MODE_MISMATCH", problem or "A fresh authenticated account is required; no broker request was sent.")
+    return fn({**msg, "_local_manual": _LOCAL_MANUAL_GRANT})
+
+
 def _release_guard(command, fn):
     def guarded(msg):
+        if command in _LOCAL_MANUAL_COMMANDS and LOCAL_MANUAL_POLICY["enabled"] is True:
+            return _local_manual_guarded(command, fn, msg)
         if RELEASE_POLICY.get("executionAvailable") is not True:
             if command.startswith("sniper_"):
                 return {"type":"sniper_result", "ok":False, "stage":command.removeprefix("sniper_"),
@@ -2436,7 +2596,8 @@ _FINANCIAL_COMMANDS = _MUTATING_COMMANDS | _MANUAL_COMMANDS  # DEMO auto-entry i
 def _account_session_guard(command, fn):
     def guarded(msg):
         session = msg.get('_session')
-        if command in _FINANCIAL_COMMANDS and ACCOUNT_MODE_ONLY:
+        if (command in _FINANCIAL_COMMANDS and ACCOUNT_MODE_ONLY
+                and not (command in _LOCAL_MANUAL_COMMANDS and LOCAL_MANUAL_POLICY["enabled"] is True)):
             return {"type":"error", "code":"FINANCIAL_TRANSACTIONS_DISABLED",
                     "message":"Exness account verification only. All financial transactions are disabled."}
         if command == 'login':
@@ -2522,6 +2683,7 @@ async def handler(ws, path=None):
                 await ws.send(json.dumps({**err("invalid JSON")}))
                 continue
             msg["_session"] = sniper_session
+            msg["_local_app"] = _local_app_context(remote, _origin)
             mid = msg.get("id")
             kind = msg.get("type")
             if kind == "ping":  # health check from the web app
@@ -3047,7 +3209,7 @@ def _http_answer(path, hdrs):
         common.append(("Access-Control-Allow-Origin", origin))
     clean_path = (path or "/").split("?", 1)[0]
     if clean_path.rstrip("/") == "/bridge" and (hdrs.get("method") or "GET").upper() == "POST":
-        reply = _http_bridge_command(hdrs.get("__body"), hdrs.get("__peer"), hdrs.get("__sid") or "")
+        reply = _http_bridge_command(hdrs.get("__body"), hdrs.get("__peer"), hdrs.get("__sid") or "", hdrs.get("Origin"))
         return 200, common + [("Content-Type", "application/json; charset=utf-8")], json.dumps(reply).encode()
     if clean_path.startswith("/api/"):
         if not api_proxy_authorized(_LOCAL_API_TOKEN, hdrs.get("x-aurum-local-api-token"), (hdrs.get("__peer") or ("",))[0]):
@@ -3067,7 +3229,7 @@ def _http_answer(path, hdrs):
 
 _HTTP_SESSIONS = {}  # 20j: sid -> {"authed": bool, "fails": int, "t": float}
 
-def _http_bridge_command(body, peer, sid=""):
+def _http_bridge_command(body, peer, sid="", origin=None):
     """20j: run one bridge command over plain HTTP (POST /bridge) so the app
     keeps working when a VPN/proxy/antivirus intercepts the websocket upgrade.
     Same protocol, same gates (token, login-first) — just a different pipe."""
@@ -3087,6 +3249,7 @@ def _http_bridge_command(body, peer, sid=""):
         if len(_HTTP_SESSIONS)>=512:
             return {**err("Local session limit reached; close unused sessions and retry later."),"id":mid}
     msg["_session"] = "http:" + sid
+    msg["_local_app"] = _local_app_context(peer, origin)
     st = _HTTP_SESSIONS.setdefault(sid, {"authed": False, "fails": 0, "t": _t.time()})
     if len(_HTTP_SESSIONS) > 512:
         for k in [k for k, v in _HTTP_SESSIONS.items() if _t.time() - v.get("t", 0) > 43200]:
@@ -3314,6 +3477,7 @@ def _start_http_app(port=8788):
                         self._ws_send({**err("bridge token rejected - copy the local secret from bridge_token.txt into the Bridge token field on your device"), "id": mid})
                     continue
                 msg["_session"] = self._sniper_session
+                msg["_local_app"] = _local_app_context(getattr(self, "client_address", None), self.headers.get("Origin"))
                 if kind == "login":
                     _DEMO_SNIPER.revoke()
                     self._authed = False
@@ -3428,7 +3592,7 @@ def _start_http_app(port=8788):
                         self._send(413, "text/plain", b"request too large")
                         return
                     body = self.rfile.read(n) if n else b""
-                    reply = _http_bridge_command(body, self.client_address, self.headers.get("X-Aurum-Session") or "")
+                    reply = _http_bridge_command(body, self.client_address, self.headers.get("X-Aurum-Session") or "", self.headers.get("Origin"))
                     self._send(200, "application/json; charset=utf-8", json.dumps(reply).encode())
                     return
                 if path.startswith("/api/"):
