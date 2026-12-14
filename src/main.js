@@ -20,6 +20,7 @@ import { RELEASE_POLICY, installReadOnlyControls, assertExecutionAvailable } fro
 installReadOnlyControls(document);
 import { localFetch, setLocalSessionReady } from './localfetch.js';
 import { localManualAvailable, localManualCapability, localManualLimitsText, isLocalAppOrigin } from './localmanual.js';
+import { atrUnitFromReading, riskTemplateLevels, templateEntry, TEMPLATE_STOP_ATR } from './levelstemplate.js';
 // Owner-authorized local manual scope: describe it truthfully on the PC-local app only.
 {
   const consent=document.getElementById('mt5SessionConsent');
@@ -32,6 +33,16 @@ import { localManualAvailable, localManualCapability, localManualLimitsText, isL
     if(!notice)return;
     const cap=localManualCapability();
     notice.textContent=cap?'30 November 2026 application baseline · Manual Exness market orders and closes are enabled in this PC-local app only (fresh preview + your confirmation for each, max '+cap.maxLotsPerOrder+' lots, '+cap.maxRiskPct+'% risk, '+cap.maxDailyLossPct+'% daily-loss stop). Pending orders and automatic trading stay off; hosted pages stay read-only.':baseline;
+    /* Order ticket status line: say what this page can actually do right now. */
+    const status=document.getElementById('ticketExecutionStatus'),oneClick=document.getElementById('ticketOneClickSub');
+    if(status){
+      if(!status.dataset.baseline)status.dataset.baseline=status.textContent;
+      status.textContent=cap?'LOCAL MANUAL ENABLED — Exness '+cap.environments.map(e=>e.toUpperCase()).join(' + ')+' market orders: fresh preview + your confirmation for each (max '+cap.maxLotsPerOrder+' lots, '+cap.maxRiskPct+'% risk, '+cap.maxDailyLossPct+'% daily-loss stop).':status.dataset.baseline;
+    }
+    if(oneClick){
+      if(!oneClick.dataset.baseline)oneClick.dataset.baseline=oneClick.textContent;
+      oneClick.textContent=cap?'(off — every order needs its own confirmation)':oneClick.dataset.baseline;
+    }
   };
   document.addEventListener('aurum:local-manual-change',paintNotice);
 }
@@ -1739,15 +1750,43 @@ function fallbackSourceFor(r){
   return ['US30','NAS100','SPX500'].includes(String(r&&r.symbol||''))?'Yahoo Finance public daily data':'Deriv public candles';
 }
 /* One request per 14 symbols to the AURUM signal API: the local server on a PC, the read-only Worker when hosted. */
+/* PC app: many panels (Markets, Command Centre, Signal Analyzer, chart, ticket, Sniper) ask for the same markets
+   at the same moment. A request already on its way is shared instead of repeated, so the PC server's scan limit
+   is not used up by duplicates (going over it used to blank every row as "NO DATA · source: unavailable" and
+   leave the ticket without levels). Every new request still reads the markets afresh. The Cloudflare viewer is unchanged. */
+const pcScanInflight=new Map();
+async function apiSignalScanRequest(chunk){
+  const res=await api('/api/signals/scan',{method:'POST',body:{symbols:chunk},timeoutMs:30000});
+  const j=await res.json().catch(()=>({}));
+  if(res.status===429)throw new Error('Signal service is busy ('+(j.limit_per_min||'rate')+' scans a minute on this PC); it is read again shortly.');
+  if(!res.ok)throw new Error(j.detail||j.error||('fallback scan HTTP '+res.status));
+  const found=new Map();
+  for(const r of j.results||[])found.set(r.symbol,r);
+  return found;
+}
 async function apiSignalScan(symbols){
   const found=new Map();
-  for(let i=0;i<symbols.length;i+=14){
-    const chunk=symbols.slice(i,i+14);
-    const res=await api('/api/signals/scan',{method:'POST',body:{symbols:chunk},timeoutMs:30000});
-    const j=await res.json().catch(()=>({}));
-    if(!res.ok)throw new Error(j.detail||j.error||('fallback scan HTTP '+res.status));
-    for(const r of j.results||[])found.set(r.symbol,r);
+  if(isCloudflareReadonlyMode()){
+    for(let i=0;i<symbols.length;i+=14){
+      for(const [k,v] of await apiSignalScanRequest(symbols.slice(i,i+14)))found.set(k,v);
+    }
+    return found;
   }
+  const waits=[],need=[];
+  for(const symbol of symbols){
+    const pending=pcScanInflight.get(symbol);
+    if(pending){waits.push(pending.then(m=>{if(m.has(symbol))found.set(symbol,m.get(symbol));}));continue;}
+    need.push(symbol);
+  }
+  for(let i=0;i<need.length;i+=14){
+    const chunk=need.slice(i,i+14);
+    const request=apiSignalScanRequest(chunk);
+    chunk.forEach(symbol=>pcScanInflight.set(symbol,request));
+    const done=()=>chunk.forEach(symbol=>{if(pcScanInflight.get(symbol)===request)pcScanInflight.delete(symbol);});
+    request.then(done,done);
+    waits.push(request.then(m=>{for(const [symbol,row] of m)found.set(symbol,row);}));
+  }
+  await Promise.all(waits);
   return found;
 }
 /* ---- Cloud viewer: who analyses what ----
@@ -2308,6 +2347,42 @@ function setChartSymbol(sym,keepLevels){
 let levelsForSym=null;
 let levelsRequestSeq=0;
 ['orderSL','orderTP','orderTP2'].forEach((id)=>{ const el=document.getElementById(id); if(el)el.addEventListener('input',()=>{ levelsForSym='__manual__'; }); });
+function clearTicketLevels(){
+  ['orderSL','orderTP','orderTP2'].forEach(id=>{const el=$('#'+id);if(el)el.value='';});
+  levelsForSym=null;updateRisk();
+}
+/* Risk template when the analysis has no confirmed setup for the chosen side: SL 1.5×ATR, TP1 2.5R, TP2 4R
+   around the fresh Exness quote (ask for BUY, bid for SELL) or the live price. A protection/sizing aid, not a
+   signal — it never picks the direction and every order still needs the bridge preview and confirmation. */
+function applyRiskTemplate(sym,sig,why){
+  const note=$('#levelsNote');
+  const I=bySym[sym],d=(I&&I.d)!=null?I.d:5;
+  const spec=state.cfdSpec&&state.cfdSpec.sym===sym?state.cfdSpec:null;
+  const quoteAge=spec&&Number.isFinite(spec.quoteAt)?Date.now()-spec.quoteAt:Infinity;
+  const fresh=!!spec&&quoteAge>=-5000&&quoteAge<=60000;
+  const ref=templateEntry({side:state.side,brokerBid:fresh?spec.bid:null,brokerAsk:fresh?spec.ask:null,livePrice:I&&I.p,readingPrice:sig&&(sig.price??sig.entry)});
+  const unit=atrUnitFromReading(sig);
+  const lv=ref&&unit?riskTemplateLevels({side:state.side,entry:ref.price,unit,digits:d}):null;
+  if(!lv){
+    clearTicketLevels();
+    if(note)note.textContent=why+' Volatility for a risk template is unavailable right now — enter SL/TP yourself.';
+    return false;
+  }
+  $('#orderSL')&&($('#orderSL').value=lv.sl.toFixed(d));
+  $('#orderTP')&&($('#orderTP').value=lv.tp1.toFixed(d));
+  $('#orderTP2')&&($('#orderTP2').value=lv.tp2.toFixed(d));
+  levelsForSym=sym;
+  if(note)note.textContent=why+' Auto-filled a '+state.side+' risk template from the '+ref.source+' '+ref.price.toFixed(d)
+    +': SL '+TEMPLATE_STOP_ATR+'×ATR, TP1 '+lv.rr1.toFixed(1)+'R, TP2 '+lv.rr2.toFixed(1)+'R. Not a signal — review the levels, then preview; the bridge rechecks caps, spread and costs.';
+  updateRisk();
+  if(typeof renderSizePlan==='function')renderSizePlan();
+  return true;
+}
+/* The template follows the BUY/SELL choice; levels the trader typed are kept. */
+function refillTicketLevelsForSide(){
+  if(levelsForSym==='__manual__'||!state.chart?.sym)return;
+  autofillLevels(state.chart.sym);
+}
 async function autofillLevels(sym){
   loadCalendar().catch(()=>{}); /* scheduled releases for the line above the chart; at most one read in ten minutes */
   const requestId=++levelsRequestSeq;
@@ -2315,21 +2390,21 @@ async function autofillLevels(sym){
   const note=$('#levelsNote'); if(!note)return;
   try{
     let sig;
+    const shown=state.mktScan[sym];
     if(await isCloudflareHostedApp()){
       /* Cloud viewer: the same reading the Markets table shows (this browser first, Shelricktech cloud as labelled fallback). */
       sig=(await hostedSignalBatch([sym]))[0];
       if(!isCurrent())return; /* a slower answer for the previous symbol is stale */
     }else{
-      const r=await api('/api/signals/scan',{method:'POST',body:{symbols:[sym]},timeoutMs:30000});
-      if(!isCurrent())return;
-      if(!r.ok)throw 0;
-      const j=await r.json();
+      sig=(await localMarketScan(bySym[sym]||{s:sym}));
       if(!isCurrent())return; /* a slower response for the previous symbol is stale */
-      sig=(j.results||[])[0];
       /* A market that has just resumed after a pause has no reading yet (closedcandles.js): nothing from before
          the pause may fill the ticket. The PC's server sends a row without a reading; one that is only marked is
          withheld here, by the decision the Markets table uses (withheldReading). */
       sig=(sig&&withheldReading(sig))||sig;
+      /* The request itself failed (busy or unreachable), not a market state: keep using the fresh reading the
+         chart strip already shows for this market rather than leaving the ticket empty. */
+      if((!sig||(sig.error&&!signalState(sig)))&&ticketReadingFresh(shown))sig=shown;
     }
     /* shared: chart strip + markets badges. A cloud-viewer state (stale, no data, unavailable) replaces
        an older reading too, so levels from before a market closed never stay on screen as current. */
@@ -2343,24 +2418,53 @@ async function autofillLevels(sym){
         ['orderSL','orderTP','orderTP2'].forEach((id)=>{ const el=$('#'+id); if(el)el.value=''; });
         levelsForSym=null; updateRisk();
       }
-      note.textContent=sig&&signalState(sig)&&sig.detail?String(sig.detail):'Live levels unavailable for '+sym+' right now.'; return;
+      const closed=sig&&signalState(sig)==='stale';
+      note.textContent=sig&&signalState(sig)&&sig.detail?String(sig.detail):'Live levels unavailable for '+sym+' right now — trying again in 30 seconds.';
+      if(!closed)scheduleTicketLevelsRetry(sym); return;
     }
+    ticketReadingFp=ticketReadingFingerprint(sym,sig);
+    applyTicketLevels(sym,sig);
+  }catch(e){ if(!isCurrent())return; if(note)note.textContent='Live levels unavailable for '+sym+' right now — trying again in 30 seconds.'; scheduleTicketLevelsRetry(sym); }
+}
+/* A reading the ticket may use as it stands: a BUY/SELL/WAIT row (not an error) read in the last 90 seconds. */
+function ticketReadingFresh(r){
+  if(!r||r.error)return false;
+  const at=Number(r.ts||r.at||0);
+  return at>0&&Date.now()-at>=-5000&&Date.now()-at<90000;
+}
+function ticketReadingFingerprint(sym,r){
+  return r&&!r.error?[sym,state.side,r.signal,r.entry,r.stop_loss,r.tp1,r.tp2,r.ts||r.at||''].join('|'):'';
+}
+let ticketReadingFp='',ticketLevelsRetryTimer=null;
+function scheduleTicketLevelsRetry(sym){
+  clearTimeout(ticketLevelsRetryTimer);
+  ticketLevelsRetryTimer=setTimeout(()=>{ if(state.chart.sym===sym&&levelsForSym!=='__manual__')autofillLevels(sym); },30000);
+}
+/* When a newer reading for the chart's market arrives from any panel, the ticket follows it (typed levels stay). */
+function syncTicketLevelsFromChart(sym,r){
+  if(!r||r.error||levelsForSym==='__manual__'||!ticketReadingFresh(r))return;
+  const fp=ticketReadingFingerprint(sym,r);
+  if(!fp||fp===ticketReadingFp)return;
+  ticketReadingFp=fp;
+  clearTimeout(ticketLevelsRetryTimer);
+  applyTicketLevels(sym,r);
+}
+function applyTicketLevels(sym,sig){
+  const note=$('#levelsNote'); if(!note||!sig)return;
+  {
     if(levelsForSym==='__manual__'){ /* user/AI applied levels meanwhile — do not stomp */
       note.innerHTML='Ticket levels kept (applied manually / from the AI signal) — <a href="#" id="levelsAgain">use live signal levels instead</a>.';
       const a=$('#levelsAgain'); if(a)a.onclick=(e)=>{ e.preventDefault(); levelsForSym=null; autofillLevels(sym); };
       return;
     }
     if(sig.signal!=='BUY'&&sig.signal!=='SELL'){
-      ['orderSL','orderTP','orderTP2'].forEach(id=>{const el=$('#'+id);if(el)el.value='';});
-      levelsForSym=null;updateRisk();
-      note.textContent='No confirmed setup for '+sym+' yet ('+(sig.wait_reason||'waiting').toLowerCase().replace(/_/g,' ')+') — no analytical references applied.';
+      /* No confirmed setup: fill a volatility-based risk template for the side the trader chose (src/levelstemplate.js). */
+      applyRiskTemplate(sym,sig,'No confirmed setup for '+sym+' yet ('+(sig.wait_reason||'waiting').toLowerCase().replace(/_/g,' ')+').');
       return;
     }
     const candidate=createSignalLease(sig),candidateState=signalLeaseState(candidate,{symbol:sym,intendedSide:state.side});
     if(!candidateState.valid){
-      ['orderSL','orderTP','orderTP2'].forEach(id=>{const el=$('#'+id);if(el)el.value='';});
-      levelsForSym=null;updateRisk();
-      note.textContent=(candidateState.status==='EXPIRED'?'EXPIRED':candidateState.status)+' — '+candidateState.reason+' Select a fresh matching reference; direction was not changed.';
+      applyRiskTemplate(sym,sig,(candidateState.status==='EXPIRED'?'EXPIRED':candidateState.status)+' — '+candidateState.reason+' Direction was not changed.');
       return;
     }
     const I=bySym[sym]; const d=(I&&I.d)!=null?I.d:5;
@@ -2371,10 +2475,12 @@ async function autofillLevels(sym){
     if($('#orderTP2'))$('#orderTP2').value=t2;
     levelsForSym=sym;
     // Only an explicit signal-card selection may choose a direction. Async analysis never flips it.
-    note.textContent='Levels from live analysis — '+candidate.direction+' · '+(candidate.strength??'unknown')+'% confidence. Analytical references only; no order authorized.';
+    const sigEntry=Number(sig.entry),rr1=Number.isFinite(sigEntry)&&Math.abs(sigEntry-Number(sig.stop_loss))>0?Math.abs(Number(sig.tp1)-sigEntry)/Math.abs(sigEntry-Number(sig.stop_loss)):null;
+    note.textContent='Levels from live analysis — '+candidate.direction+' · '+(candidate.strength??'unknown')+'% confidence. Analytical references only; no order authorized.'
+      +(rr1!=null&&rr1<2&&state.broker?.type==='mt5'?' TP1 is about '+rr1.toFixed(1)+'R; the Exness preview needs at least 2.0 net reward:risk and may refuse it.':'');
     const a=$('#levelsAgain'); if(a)a.onclick=(e)=>{ e.preventDefault(); autofillLevels(sym); };
     updateRisk();
-  }catch(e){ if(!isCurrent())return; if(note)note.textContent='Live levels unavailable for '+sym+' right now.'; }
+  }
 }
 function setChartDisplayMode(mode,refresh=true){
   const nextMode=mode==='tv'?'tv':'signal';
@@ -2469,6 +2575,7 @@ function updateChartLevels(){
   }
   out+=chartEventHtml(I.s);
   if(el.dataset.h!==out){ el.innerHTML=out; el.dataset.h=out; }
+  syncTicketLevelsFromChart(I.s,r);
 }
 function updateChartSignalOverlay(I){
   const overlay=$('#chartSignalOverlay');if(!overlay)return;
@@ -2514,8 +2621,11 @@ function updateTradeHeader(){
   const chEl=$('#chartChg');
   chEl.textContent=fmtPct(ch,true);
   chEl.className='mono small '+(ch==null?'':(ch>=0?'up':'down'));
-  $('#bidPx').textContent=fmtPx(I.p,I.d);
-  $('#askPx').textContent=fmtPx(I.p,I.d);
+  /* Under BUY the price a buy fills at (ask), under SELL the bid: the fresh Exness quote when the bridge has one,
+     otherwise the live public price. */
+  const q=state.cfdSpec&&state.cfdSpec.sym===I.s&&Number.isFinite(state.cfdSpec.quoteAt)&&Math.abs(Date.now()-state.cfdSpec.quoteAt)<=60000?state.cfdSpec:null;
+  $('#bidPx').textContent=fmtPx(q&&Number(q.ask)>0?Number(q.ask):I.p,I.d);
+  $('#askPx').textContent=fmtPx(q&&Number(q.bid)>0?Number(q.bid):I.p,I.d);
   updateRisk();
   const mode=$('#ticketMode');
   const ocTag=state.settings.oneClick?' · 1-click':'';
@@ -2552,8 +2662,8 @@ function syncSide(){
   btn.textContent='Place '+state.side+' order';
   btn.classList.toggle('buy',buy); btn.classList.toggle('sell',!buy);
 }
-$('#sideBuy').onclick=()=>{ state.side='BUY'; syncSide(); renderSizePlan(); };
-$('#sideSell').onclick=()=>{ state.side='SELL'; syncSide(); renderSizePlan(); };
+$('#sideBuy').onclick=()=>{ const changed=state.side!=='BUY'; state.side='BUY'; syncSide(); renderSizePlan(); if(changed)refillTicketLevelsForSide(); };
+$('#sideSell').onclick=()=>{ const changed=state.side!=='SELL'; state.side='SELL'; syncSide(); renderSizePlan(); if(changed)refillTicketLevelsForSide(); };
 $$('#view-trade .quick-amts button').forEach(b=>b.onclick=()=>{ $('#orderAmount').value=b.dataset.amt; updateRisk(); renderSizePlan(); });
 /* duration chips + live settle preview: the time frame is a visible choice,
    never a dropdown silently left on yesterday's value */

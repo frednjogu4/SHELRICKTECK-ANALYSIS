@@ -133,3 +133,26 @@ test('client keeps pending, one-click and net-target closes outside the local sc
   const supervised = main.slice(main.indexOf('async function executeSupervisedSniperEntry(candidate) {'));
   assert.match(supervised.slice(0, 200), /assertExecutionAvailable\(\);/);
 });
+
+test('order ticket status line follows the local manual capability and returns to the blocked text without it', async () => {
+  const vm = await import('node:vm');
+  const main = read('src/main.js');
+  const start = main.indexOf('// Owner-authorized local manual scope');
+  const block = main.slice(start, main.indexOf('/* ====', start));
+  const dom = new JSDOM(read('index.html'));
+  let cap = null;
+  const ctx = { document: dom.window.document, isLocalAppOrigin: () => true, localManualCapability: () => cap };
+  vm.createContext(ctx); vm.runInContext(block, ctx);
+  const status = dom.window.document.getElementById('ticketExecutionStatus'), sub = dom.window.document.getElementById('ticketOneClickSub');
+  const fire = () => dom.window.document.dispatchEvent(new dom.window.Event('aurum:local-manual-change'));
+  try {
+    assert.match(status.textContent, /DEMO BLOCKED/);
+    cap = { environments: ['demo', 'real'], maxLotsPerOrder: 0.1, maxRiskPct: 1, maxDailyLossPct: 3 }; fire();
+    assert.match(status.textContent, /^LOCAL MANUAL ENABLED — Exness DEMO \+ REAL market orders: fresh preview \+ your confirmation for each \(max 0\.1 lots, 1% risk, 3% daily-loss stop\)/);
+    assert.doesNotMatch(status.textContent, /BLOCKED|automatic/i);
+    assert.match(sub.textContent, /every order needs its own confirmation/);
+    cap = null; fire();
+    assert.match(status.textContent, /DEMO BLOCKED/);
+    assert.match(sub.textContent, /DEMO release blocked/);
+  } finally { dom.window.close(); }
+});

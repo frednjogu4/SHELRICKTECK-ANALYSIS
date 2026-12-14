@@ -64,7 +64,7 @@
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "d76174ab5eaf4b701b7cf2c9982ac98a9680899b1b8188d3aa5b168a4c84e2d5",
+      "sourceSha256": "d80807bce2d8b7d656d443681806ec6046c8782be48ebc11ed5487dafb861124",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -149,7 +149,9 @@
       ],
       "previousSourceSha256s": [
         "71d0955ab29d035b242c340d6e50002933335f91369fb0b51ef9f4bf5e2e2871",
-        "ba286bdf74455107d24e1af8dda823c540d11daa2f7890cb3838da2b037e3f82"
+        "ba286bdf74455107d24e1af8dda823c540d11daa2f7890cb3838da2b037e3f82",
+        "d76174ab5eaf4b701b7cf2c9982ac98a9680899b1b8188d3aa5b168a4c84e2d5",
+        "70ce5e5ce295d8e8ba409288c85c6e82380d303c7dc5cd94beb23fcee16219aa"
       ],
       "retiredAdaptations": [
         {
@@ -301,7 +303,7 @@
     },
     {
       "path": "index.html",
-      "sourceSha256": "47f422b549443b88fe4653ea71e4657f2d86135da45e9518a8c4442bced664f4",
+      "sourceSha256": "9435b8327d7d7bcc57482a494fc7626d628d6a9a4bb6911775d2cc2c0e159cb8",
       "adaptations": [
         {
           "before": "    <main class=\"content\" id=\"content\">",
@@ -313,7 +315,8 @@
         }
       ],
       "previousSourceSha256s": [
-        "c69ac1f39a4f4a764f9cc265ef2fe8b1aaf4e1a0c40695c2e23927b66c777071"
+        "c69ac1f39a4f4a764f9cc265ef2fe8b1aaf4e1a0c40695c2e23927b66c777071",
+        "47f422b549443b88fe4653ea71e4657f2d86135da45e9518a8c4442bced664f4"
       ]
     }
   ],
@@ -457,9 +460,10 @@
     },
     {
       "path": "server/app.js",
-      "sha256": "d47622e0321cf91475e11cff88b1b05e2899790215dfa9a44ca8897c1ee7fbf2",
+      "sha256": "eed55599fb4d9876c17261298a0f99a3af600eeeddb194b0a4ece07cb428fd93",
       "previousSha256s": [
-        "0322dee54b1a457cdd0799a41a36fcdb6e5152cdb3dcad48c42b07afb5b40245"
+        "0322dee54b1a457cdd0799a41a36fcdb6e5152cdb3dcad48c42b07afb5b40245",
+        "d47622e0321cf91475e11cff88b1b05e2899790215dfa9a44ca8897c1ee7fbf2"
       ]
     },
     {
@@ -972,8 +976,8 @@
     },
     {
       "path": "server/app.js",
-      "baselineSha256": "d47622e0321cf91475e11cff88b1b05e2899790215dfa9a44ca8897c1ee7fbf2",
-      "afterSha256": "f9c22406d016252f0185294eb44c7e6cc242fc6ee2ec5a75e3cbe4bbeb5d2b22",
+      "baselineSha256": "eed55599fb4d9876c17261298a0f99a3af600eeeddb194b0a4ece07cb428fd93",
+      "afterSha256": "7b64cf5f88621d5059198e72981eb0198df21abfe1b30c1c75c3a267a2670543",
       "reason": "Minimal Render HTTP binding, readiness and fatal-startup repair; original historical baseline preserved.",
       "evidence": "docs/RENDER_PORT_TIMEOUT_REPORT.md",
       "changes": [
@@ -986,6 +990,10 @@
         {
           "baselineSha256": "0322dee54b1a457cdd0799a41a36fcdb6e5152cdb3dcad48c42b07afb5b40245",
           "afterSha256": "de001fb5f92df3747360e96855c60b5d14c40939d1f84af49b02ca4b80361d8c"
+        },
+        {
+          "baselineSha256": "d47622e0321cf91475e11cff88b1b05e2899790215dfa9a44ca8897c1ee7fbf2",
+          "afterSha256": "f9c22406d016252f0185294eb44c7e6cc242fc6ee2ec5a75e3cbe4bbeb5d2b22"
         }
       ]
     }
@@ -1062,6 +1070,31 @@
         "src/releasepolicy.js"
       ],
       "retiredPatches": 4
+    },
+    {
+      "repinnedAt": "2026-12-14",
+      "mainCommit": "6441c2ee720c3ad8a51c048d1dd975d9644fa32c",
+      "approvedBy": "Owner request (14 Dec 2026): \"auto fill SL and TP not auto filling\" — local manual ticket follow-up within local-manual-v1",
+      "reason": "Order ticket auto-fills a volatility-based SL/TP risk template (stop 1.5 ATR, TP1 2.5R, TP2 4R) for the trader-chosen side when the analysis has no confirmed setup; it never picks a direction or places an order, typed levels are kept, and the bridge preview + confirmation still decide. The ticket status line now reflects the local manual capability. No execution scope, cap or hosted policy changed. Hashes re-pinned; earlier pins kept on each entry.",
+      "restored": [
+        "src/main.js"
+      ],
+      "retainedSafety": [],
+      "retiredPatches": 0
+    },
+    {
+      "repinnedAt": "2026-12-14",
+      "mainCommit": "714422d12513af2e40380a9a3202287d080e40a3",
+      "approvedBy": "Owner report (14 Dec 2026): Exness account panel on every tab, signals not showing, SL/TP not auto-filling",
+      "reason": "Exness account panel limited to the Market Command Centre; PC scans: in-flight requests shared and loopback (PC bridge) scans get their own 120/min allowance (remote peers keep 12/min); ticket follows the chart reading, falls back to it when a request fails and retries in 30s; BUY/SELL show the fresh Exness ask/bid. No execution scope, cap or hosted policy changed. Hashes re-pinned; earlier pins kept on each entry.",
+      "restored": [
+        "src/main.js",
+        "index.html"
+      ],
+      "retainedSafety": [
+        "server/app.js"
+      ],
+      "retiredPatches": 0
     }
   ]
 }
