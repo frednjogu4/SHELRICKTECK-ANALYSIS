@@ -36,7 +36,7 @@ try{
   await send('Emulation.setDeviceMetricsOverride',{width,height:1000,deviceScaleFactor:1,mobile:width<768},session);
   await evaluate(`document.querySelector('.nav-item[data-view="overview"]')?.click()`);
   await evaluate(`new Promise(r=>setTimeout(r,300))`);
-  const row=await evaluate(`({width:innerWidth,scrollWidth:document.documentElement.scrollWidth,view:document.querySelector('.view.active')?.id,nav:document.querySelectorAll('.nav-item').length,centres:document.querySelectorAll('#commandTitle').length,repairTogglesDisabled:['sniperExecToggle','autoProfitCloseChk'].every(id=>document.getElementById(id)?.disabled),localStorageContainsAiKeys:localStorage.getItem('aurum_aikeys')!==null})`);
+  const row=await evaluate(`({width:innerWidth,scrollWidth:document.documentElement.scrollWidth,view:document.querySelector('.view.active')?.id,nav:document.querySelectorAll('.nav-item').length,centres:document.querySelectorAll('#commandTitle').length,repairTogglesDisabled:['sniperExecToggle','autoProfitCloseChk'].every(id=>{const n=document.getElementById(id);return !n||n.disabled;}),localStorageContainsAiKeys:localStorage.getItem('aurum_aikeys')!==null})`);
   assert.equal(row.view,'view-overview');assert.equal(row.centres,1);assert.equal(row.repairTogglesDisabled,true);assert.ok(row.scrollWidth<=width);assert.equal(row.localStorageContainsAiKeys,false);
   results.push(row);
   const shot=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false},session);writeFileSync('.arena/dashboard-'+width+'.png',Buffer.from(shot.data,'base64'));

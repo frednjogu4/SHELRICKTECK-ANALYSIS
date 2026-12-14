@@ -35,7 +35,7 @@ try{
     noFalseRecovery:root.querySelector('[data-supervisor="release"]').hidden,
     noDisconnectedValidation:root.querySelector('[data-supervisor="review"]').disabled,
     redundantBadgesHidden:hidden('sniperAuthBadge')&&hidden('sniperSupBadge')&&hidden('sniperSupDetail'),
-    liveExecutionLocked:document.getElementById('sniperExecToggle').disabled&&document.getElementById('placeOrderBtn').disabled};
+    liveExecutionLocked:!document.getElementById('sniperExecToggle')&&document.getElementById('placeOrderBtn').disabled};
   },{name,browserPaused}));
   await page.$eval('#supervisorGatePanel',n=>n.scrollIntoView({block:'center'}));await page.screenshot({path:join(output,name+'.png')});await page.close();
  }

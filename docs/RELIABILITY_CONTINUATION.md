@@ -1,5 +1,7 @@
 # Reliability continuation — audit before source edits
 
+> **Superseded (14 Dec 2026):** the Sniper Entry interface described here was replaced by the single read-only Sniper Entry dashboard. Modules and tests named below that were removed are listed in [`SNIPER_ENTRY_REDESIGN.md`](SNIPER_ENTRY_REDESIGN.md). This file is kept as a historical record.
+
 ## Scope and authority
 
 Continue the whole-platform directive from enterprise audit/report, on the mandatory existing feature branch. Images are UX references only: no screenshot prices, P&L, confidence, claimed TP/BE or chart paths become live data. REAL read-only; no broker commands, permissions/STOP changes, owner-data writes or production publication.

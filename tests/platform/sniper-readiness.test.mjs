@@ -35,7 +35,8 @@ test('entry and auto-close paths use readiness; runtime reason is visible on the
   assert.match(entry, /quoteTsMs = q0.time \? q0.time \* 1000 : 0/);
   assert.match(watcher, /!automationSnapshotCheck\(\)\.ok/);
   assert.match(watcher, /authorizedKey !== ident.authKey/);
-  assert.match(html, /id="sniperRuntimeStatus" role="status"/);
+  assert.doesNotMatch(html, /id="sniperRuntimeStatus"/, 'the old automation hub was replaced by the read-only dashboard');
+  assert.match(main, /const el = \$\('#sniperRuntimeStatus'\);\n  if \(el\)/, 'the engine status painter tolerates the removed hub');
   assert.match(main, /AUTOMATION PAUSED · BROKER DATA/);
   assert.match(main, /sniperRuntimeStatus = text/);
 });

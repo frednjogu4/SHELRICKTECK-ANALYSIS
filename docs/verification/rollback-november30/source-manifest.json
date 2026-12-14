@@ -64,7 +64,7 @@
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "d80807bce2d8b7d656d443681806ec6046c8782be48ebc11ed5487dafb861124",
+      "sourceSha256": "1fa66dbafb07dc11c7797875ab04ad88f982a72502ad1089d60adcbd6c79e354",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -151,7 +151,8 @@
         "71d0955ab29d035b242c340d6e50002933335f91369fb0b51ef9f4bf5e2e2871",
         "ba286bdf74455107d24e1af8dda823c540d11daa2f7890cb3838da2b037e3f82",
         "d76174ab5eaf4b701b7cf2c9982ac98a9680899b1b8188d3aa5b168a4c84e2d5",
-        "70ce5e5ce295d8e8ba409288c85c6e82380d303c7dc5cd94beb23fcee16219aa"
+        "70ce5e5ce295d8e8ba409288c85c6e82380d303c7dc5cd94beb23fcee16219aa",
+        "d80807bce2d8b7d656d443681806ec6046c8782be48ebc11ed5487dafb861124"
       ],
       "retiredAdaptations": [
         {
@@ -303,7 +304,7 @@
     },
     {
       "path": "index.html",
-      "sourceSha256": "9435b8327d7d7bcc57482a494fc7626d628d6a9a4bb6911775d2cc2c0e159cb8",
+      "sourceSha256": "3b000159d66e0b294a07190da38e644930946613193065b496d6cfbc4ba4c19d",
       "adaptations": [
         {
           "before": "    <main class=\"content\" id=\"content\">",
@@ -316,7 +317,8 @@
       ],
       "previousSourceSha256s": [
         "c69ac1f39a4f4a764f9cc265ef2fe8b1aaf4e1a0c40695c2e23927b66c777071",
-        "47f422b549443b88fe4653ea71e4657f2d86135da45e9518a8c4442bced664f4"
+        "47f422b549443b88fe4653ea71e4657f2d86135da45e9518a8c4442bced664f4",
+        "9435b8327d7d7bcc57482a494fc7626d628d6a9a4bb6911775d2cc2c0e159cb8"
       ]
     }
   ],
@@ -1094,6 +1096,18 @@
       "retainedSafety": [
         "server/app.js"
       ],
+      "retiredPatches": 0
+    },
+    {
+      "repinnedAt": "2026-12-14",
+      "mainCommit": "91e8715181017e50e6fbad33f08b38e960e3bfbc",
+      "approvedBy": "Owner request (14 Dec 2026): SYSTEM REDESIGN PROMPT — replace the existing Sniper Entry dashboard with one read-only dashboard",
+      "reason": "Sniper Entry (#view-automation) replaced by a single read-only market/signal analysis dashboard (src/sniperdashboard.js + src/sniperdashboardmodel.js): verified closed candles, existing analyzer indicators, informational reference levels, durable signal history, read-only account verification and system health. The old execution deck, rules forms, DEMO-auto panel, command-centre and overview modules were removed; connection cards, bot library and simulation/replay moved unchanged to Settings > Connections & tools. No execution scope, cap, release policy or hosted policy changed; the dashboard has no order path. Hashes re-pinned; earlier pins kept on each entry.",
+      "restored": [
+        "src/main.js",
+        "index.html"
+      ],
+      "retainedSafety": [],
       "retiredPatches": 0
     }
   ]

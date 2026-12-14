@@ -51,7 +51,7 @@ try{
     remainsUnauthenticated:!document.getElementById('appShell').classList.contains('ready'),
     resultExplicit:rejected?text.includes('Identity could not be inspected'):text.includes('NOT account authentication')&&text.includes('••••4321'),
     tokenNotInOutput:!text.includes('OFFLINE_MOCK_TOKEN'),retryEnabled:!root.querySelector('button').disabled,
-    executionLocked:document.getElementById('sniperExecToggle').disabled&&document.getElementById('sniperDemoExecute').disabled};
+    executionLocked:!document.getElementById('sniperExecToggle')&&!document.getElementById('sniperDemoExecute')};
   },{name,rejected}));
   await page.$eval('#mt5IdentityInspector',n=>n.scrollIntoView({block:'center'}));
   await (await page.$('#mt5IdentityInspector')).screenshot({path:join(output,name+'.png')});await page.close();

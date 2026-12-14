@@ -1,5 +1,7 @@
 # Signal-driven market overview
 
+> **Superseded (14 Dec 2026):** the Sniper Entry interface described here was replaced by the single read-only Sniper Entry dashboard. Modules and tests named below that were removed are listed in [`SNIPER_ENTRY_REDESIGN.md`](SNIPER_ENTRY_REDESIGN.md). This file is kept as a historical record.
+
 The Automatic market scanner now advances the actual **Market overview** selection, chart, provenance and shared assessment, rather than refreshing only one selected chart.
 
 ## Use

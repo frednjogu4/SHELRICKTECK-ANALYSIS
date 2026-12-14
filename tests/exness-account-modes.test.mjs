@@ -35,7 +35,7 @@ test('real DOM status is text-only; both forms require separate unchecked consen
  assert.equal(root.dataset.mode,'DEMO');assert.equal(root.querySelector('[data-account=deriv]').textContent,DERIV_ACCOUNT_LABEL);
  status.status='error';tick();assert.equal(root.dataset.mode,'UNVERIFIED');
  const consents=[...d.querySelectorAll('[data-mt5-session-consent]')];assert.equal(consents.length,2);for(const n of consents)assert.equal(n.checked,false);
- assert.ok(d.querySelector('#exnessDemoAutoEntry').hidden);view.dispose();dom.window.close();
+ assert.equal(d.querySelector('#exnessDemoAutoEntry'),null,'the hidden DEMO-auto panel was removed with the old Sniper deck');view.dispose();dom.window.close();
 });
 test('superseded DEMO-auto is not shipped: not mounted, no client command, no bridge handler',async()=>{
  const main=readFileSync('src/main.js','utf8'),bridge=readFileSync('src/bridge.js','utf8'),py=readFileSync('bridge/mt5_bridge.py','utf8');
