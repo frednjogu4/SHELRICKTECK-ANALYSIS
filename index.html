@@ -372,35 +372,14 @@ table.tbl{width:100%; border-collapse:collapse; font-size:13.5px}
 body[data-view="overview"] .mob-order-bar{display:none}
 /* The verified Exness account panel belongs to the Market Command Centre only. */
 body:not([data-view="overview"]) #exnessAccountStatus{display:none}
-.command-section{margin-top:16px}
+/* Market Command Centre (src/command/styles.ts styles the React app). These rules cover the static fallback and the blocks it adopts. */
+#view-overview.mcc-host{background:#0A0E16;margin:-4px;padding:4px;border-radius:12px}
 .command-head{align-items:flex-start}
-.command-section-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap}
-.command-section-head h2,.command-section .card-head h2{font-size:15px;font-weight:680}
-.command-section-head .sub,.command-section .card-head .sub{font-size:12px;color:var(--text-3);margin-top:3px}
-.command-status-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.command-market-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-.command-market{display:block;width:100%;min-width:0;text-align:left;padding:14px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--text);cursor:pointer}
-.command-market:hover{border-color:var(--text-3);background:var(--surface-2)}
-.command-market-head,.command-market-foot{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.command-market-symbol{font-weight:700;letter-spacing:.01em}
-.command-market-name{display:block;color:var(--text-3);font-size:11px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.command-market-price{display:block;font:650 18px/1.25 var(--mono);font-variant-numeric:tabular-nums;margin:12px 0 8px;overflow-wrap:anywhere}
-.command-market-change{font:600 12px var(--mono);font-variant-numeric:tabular-nums}
-.command-market-meta{font-size:10.5px;color:var(--text-3);text-align:right}
-.command-market-meta span{display:block}
-.command-market .fresh-badge{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--text-2)}
-.command-market .fresh-badge.live{color:var(--green)}
-.command-market .fresh-badge.stale{color:var(--amber)}
-.command-market .fresh-badge.unavailable{color:var(--red)}
-.command-best-pick{margin-top:8px;padding:12px 14px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-2);line-height:1.7;overflow-wrap:anywhere}
-.command-kpis{margin-top:4px}
-.command-nav-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
-.command-nav-link{min-width:0;text-align:left;padding:12px 14px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);font-weight:650;cursor:pointer}
-.command-nav-link:hover{border-color:var(--text-3);background:var(--surface-2)}
-.command-nav-link span{display:block;margin-top:3px;color:var(--text-3);font-size:11.5px;font-weight:400;line-height:1.4}
-.command-nav-note{margin-top:9px;line-height:1.5}
-@media(max-width:960px){.command-market-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.command-nav-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:640px){.command-market-grid,.command-nav-grid{grid-template-columns:1fr}.command-status-row{align-items:flex-start}.command-status-row .pill{max-width:100%;white-space:normal}.command-market{padding:12px}.command-section-head{align-items:flex-start}.command-best-pick{padding:10px}}
+.command-legacy{display:grid;gap:12px;margin-top:12px}
+.command-status-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0}
+.command-best-pick{margin-top:8px;padding:12px 14px;border:1px solid #1A2130;border-radius:var(--radius-sm);background:#141A26;line-height:1.7;overflow-wrap:anywhere}
+.command-kpis{margin:4px 0 10px}
+@media(max-width:640px){.command-status-row{align-items:flex-start}.command-status-row .pill{max-width:100%;white-space:normal}}
 .news-concern{margin-top:4px; line-height:1.9}
 .news-mkt{display:inline-flex; align-items:center; gap:4px; margin-right:8px; white-space:nowrap}
 .news-mkt a{font-weight:600}
@@ -1163,77 +1142,49 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
     <main class="content" id="content">
       <aside id="rollbackNotice" role="note" style="padding:10px 14px;margin-bottom:12px;border:1px solid #b79758;border-radius:8px;color:var(--text-2)">30 November 2026 application baseline · READ-ONLY safety protections retained. Broker execution remains unavailable.</aside>
 
-      <!-- Unified read-only command centre. Detailed workflows remain on their specialist pages. -->
-      <section class="view active" id="view-overview" aria-labelledby="commandTitle">
-        <div class="view-head command-head">
-          <div>
-            <h1 id="commandTitle">Market Command Centre</h1>
-            <p class="sub">One current view of verified market data, analysis status and portfolio totals.</p>
+      <!-- Market Command Centre: React + TypeScript (src/command), mounted into #commandCentreRoot.
+           Presentation and monitoring only; signals come from the existing engine. The static header below is
+           the no-script fallback and is replaced when the app mounts. -->
+      <section class="view active mcc-host" id="view-overview" aria-labelledby="commandTitle">
+        <div id="commandCentreRoot" class="mcc-root">
+          <div class="view-head command-head">
+            <div>
+              <h1 id="commandTitle">MARKET COMMAND CENTRE</h1>
+              <p class="sub">Global Market Intelligence | AI Analysis | Real-Time Monitoring</p>
+            </div>
           </div>
-          <button class="btn ghost sm" type="button" data-goto="settings">Connection details</button>
         </div>
 
-        <section class="card command-section" aria-labelledby="marketStatusTitle">
-          <div class="card-head">
-            <div><h2 id="marketStatusTitle">Market Status</h2><div class="sub">Provider state only; detailed diagnostics are in Settings · Connections.</div></div>
-            <span class="tiny faint" id="marketStatusUpdated">Waiting for provider status</span>
+        <!-- Kept for the rest of the app, which writes to these elements by id. The Command Centre adopts each
+             block into its own panel (engine best pick → Top Opportunities, provider status → System Health,
+             portfolio → Portfolio). -->
+        <div id="commandLegacy" class="command-legacy">
+          <div id="ccBestBlock" class="command-best" aria-labelledby="analysisSummaryTitle">
+            <h3 id="analysisSummaryTitle" class="tiny faint">Best complete live setup (same summary as the sign-in screen)</h3>
+            <div id="analysisSummaryMeta" class="tiny faint">No current analysis scan.</div>
+            <div id="ovBest" class="command-best-pick" aria-live="polite"></div>
           </div>
-          <div class="command-status-row">
-            <span class="pill" id="feedPill" aria-live="polite"><span class="dot" id="feedDot"></span> <span id="feedText">Deriv feed · connecting…</span></span>
-            <span class="pill" id="derivPill" title="Deriv proxy status"><span class="dot" id="derivDot"></span> <span id="derivText">proxy · …</span></span>
-            <span class="tiny faint" id="marketStatusSource">Price source: Deriv public live feed · no connected broker required for these quotes.</span>
+          <div id="ccProviderBlock" class="command-provider" aria-labelledby="marketStatusTitle">
+            <h3 id="marketStatusTitle" class="tiny faint">Market data providers</h3>
+            <div class="command-status-row">
+              <span class="pill" id="feedPill" aria-live="polite"><span class="dot" id="feedDot"></span> <span id="feedText">Deriv feed · connecting…</span></span>
+              <span class="pill" id="derivPill" title="Deriv proxy status"><span class="dot" id="derivDot"></span> <span id="derivText">proxy · …</span></span>
+              <span class="tiny faint" id="marketStatusUpdated">Waiting for provider status</span>
+            </div>
+            <div id="ovProvenance" class="tiny faint" aria-live="polite"></div>
+            <button class="btn ghost sm" type="button" data-goto="settings" data-goto-section="settingsConnectionsTools">Connection details</button>
           </div>
-        </section>
-
-        <section class="command-section" aria-labelledby="marketOverviewTitle">
-          <div class="command-section-head">
-            <div><h2 id="marketOverviewTitle">Market Overview</h2><p class="sub">Live snapshot from verified Deriv ticks. Each quote carries its own time and freshness.</p><div id="ovProvenance" class="tiny faint" style="margin-top:6px;line-height:1.5" aria-live="polite"></div></div>
-            <button class="btn ghost sm" data-goto="markets">Open Markets</button>
+          <div id="ccPortfolioBlock" class="command-portfolio" aria-labelledby="portfolioOverviewTitle">
+            <h3 id="portfolioOverviewTitle" class="sr-only">Portfolio overview</h3>
+            <div class="grid c4 command-kpis">
+              <div class="kpi"><div class="label">Balance</div><div class="value" id="pfBalance">Not connected</div><div class="delta">Broker balance</div></div>
+              <div class="kpi"><div class="label">Equity</div><div class="value" id="pfEquity">Not connected</div><div class="delta"><span class="v" id="pfEquityDelta">—</span> floating P&amp;L</div></div>
+              <div class="kpi"><div class="label">Open P&amp;L</div><div class="value" id="pfPl">—</div><div class="delta"><span class="v" id="pfPlCount">Positions unavailable</span></div></div>
+              <div class="kpi"><div class="label">Closed trades</div><div class="value" id="pfClosed">—</div><div class="delta"><span class="v" id="pfClosedSub">No closed-trade data</span></div></div>
+            </div>
+            <button class="btn ghost sm" type="button" data-goto="portfolio">Open Portfolio</button>
           </div>
-          <div class="command-market-grid" id="commandMarkets" aria-live="polite"></div>
-        </section>
-
-        <section class="card command-section" aria-labelledby="analysisSummaryTitle">
-          <div class="card-head">
-            <div><h2 id="analysisSummaryTitle">Analysis Summary</h2><div class="sub">Best complete live setup only; incomplete plans are not ranked or presented as trade signals.</div></div>
-            <button class="btn ghost sm" data-goto="signals">Open Signal Analyzer</button>
-          </div>
-          <div id="analysisSummaryMeta" class="tiny faint">No current analysis scan.</div>
-          <div id="ovBest" class="command-best-pick" aria-live="polite"></div>
-        </section>
-
-        <section class="card command-section" aria-labelledby="portfolioOverviewTitle">
-          <div class="card-head">
-            <div><h2 id="portfolioOverviewTitle">Portfolio Overview</h2><div class="sub">One authoritative summary; full positions and trade history remain in Portfolio.</div></div>
-            <button class="btn ghost sm" data-goto="portfolio">Open Portfolio</button>
-          </div>
-          <div class="grid c4 command-kpis">
-            <div class="kpi"><div class="label">Balance</div><div class="value" id="pfBalance">Not connected</div><div class="delta">Broker balance</div></div>
-            <div class="kpi"><div class="label">Equity</div><div class="value" id="pfEquity">Not connected</div><div class="delta"><span class="v" id="pfEquityDelta">—</span> floating P&amp;L</div></div>
-            <div class="kpi"><div class="label">Open P&amp;L</div><div class="value" id="pfPl">—</div><div class="delta"><span class="v" id="pfPlCount">Positions unavailable</span></div></div>
-            <div class="kpi"><div class="label">Closed trades</div><div class="value" id="pfClosed">—</div><div class="delta"><span class="v" id="pfClosedSub">No closed-trade data</span></div></div>
-          </div>
-        </section>
-
-        <section class="command-section" aria-labelledby="workspaceNavTitle">
-          <div class="command-section-head"><div><h2 id="workspaceNavTitle">Workspace Navigation</h2><p class="sub">Specialist tools stay separate; this overview does not duplicate their tables or controls.</p></div></div>
-          <nav class="command-nav-grid" aria-label="Workspace sections">
-            <button class="command-nav-link" data-goto="markets">Market Scanner <span>Live catalogue and market scan</span></button>
-            <button class="command-nav-link" data-goto="tv">TradingView Charts <span>Single, dual &amp; quad interactive charts</span></button>
-            <button class="command-nav-link" data-goto="watch">Watchlist <span>Pinned markets and mini-charts</span></button>
-            <button class="command-nav-link" data-goto="trade">Manual Trading <span>Market &amp; pending ticket workspace</span></button>
-            <button class="command-nav-link" data-goto="signals">Signal Analyzer <span>Chart, indicators and validated signal status</span></button>
-            <button class="command-nav-link" data-goto="automation">Sniper Entry <span>Read-only market &amp; signal analysis dashboard</span></button>
-            <button class="command-nav-link" data-goto="positions">Open Positions <span>Live broker P&amp;L &amp; dynamic target close</span></button>
-            <button class="command-nav-link" data-goto="intelligence">AI Intelligence <span>Facts vs AI scenario synthesis</span></button>
-            <button class="command-nav-link" data-goto="news">News &amp; Calendar <span>EAT + UTC macro releases &amp; risk windows</span></button>
-            <button class="command-nav-link" data-goto="portfolio" data-goto-section="closedHistoryCard">Portfolio &amp; Reports <span>Account exposure &amp; closed trades</span></button>
-            <button class="command-nav-link" data-goto="backtest">Backtesting <span>Historical replay with spread &amp; fees</span></button>
-            <button class="command-nav-link" data-goto="settings">Settings <span>Connections, risk, alerts &amp; preferences</span></button>
-            <button class="command-nav-link" data-goto="security">Security &amp; Audit <span>Credential safety &amp; automation audit log</span></button>
-          </nav>
-          <p class="tiny faint command-nav-note">Analysis History, Reports, Security and Audit link to their existing specialist sections; no new routes or execution flows are introduced.</p>
-        </section>
+        </div>
       </section>
 
       <!-- ======= MARKETS ======= -->

@@ -267,13 +267,15 @@ async function run() {
   /* 2 — unified, read-only command centre */
   check('no global ticker duplicates the market snapshot', !$('#tickerTrack'));
   check('feed label lives in Market Status', $('#feedText').textContent.includes('Deriv'), $('#feedText').textContent);
-  check('Market Overview renders six market cards', $('#commandMarkets').children.length === 6, $('#commandMarkets').children.length);
+  check('Market Command Centre (React) mounted once', doc.querySelectorAll('#view-overview [data-command-ready]').length === 1 && doc.querySelectorAll('#commandTitle').length === 1);
+  check('Command Centre watchlist lists the 19 agreed instruments', doc.querySelectorAll('#mccWatch tbody tr[data-symbol]').length === 19, doc.querySelectorAll('#mccWatch tbody tr[data-symbol]').length);
+  check('Command Centre has no order / execute control', ![...doc.querySelectorAll('#view-overview button')].some(b => /new order|place order|execute/i.test(b.textContent)));
   check('Portfolio balance is unavailable rather than a fabricated zero', $('#pfBalance').textContent === 'Not connected', $('#pfBalance').textContent);
   check('overview has no duplicate mover/signal/position/news panels', !$('#ovMovers') && !$('#ovSignals') && !$('#ovPositions') && !$('#ovNews'));
   check('best-pick analysis has one authoritative workspace panel', $('#view-overview #ovBest') && !$('#ovDaily'));
   check('Connection details are in Settings', $('#settingsConnections') && $('#settingsConnections').contains($('#atHealth')));
-  const firstPx = $('#commandMarkets').querySelector('.command-market-price');
-  check('verified market price rendered', firstPx && firstPx.textContent !== 'Unavailable', firstPx && firstPx.textContent);
+  const firstPx = $('#mccWatch tr[data-symbol="EURUSD"] .c-price');
+  check('verified market price rendered', firstPx && /\d/.test(firstPx.textContent), firstPx && firstPx.textContent);
 
   /* 3 — all views navigate */
   for (const v of ['markets','trade','signals','news','portfolio','automation','settings','overview']) {
