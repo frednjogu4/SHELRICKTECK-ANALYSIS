@@ -76,36 +76,63 @@ with open(os.path.join(os.path.dirname(__file__), "release_policy.json"), encodi
     RELEASE_POLICY = json.load(_policy_file)
 
 
+_LOCAL_MANUAL_V2_ACTIONS = ("order", "close", "pending", "modify", "partial_close", "cancel_pending")
+_LOCAL_MANUAL_V2_ORDER_TYPES = ["MARKET", "BUY_LIMIT", "SELL_LIMIT", "BUY_STOP", "SELL_STOP"]
+
+
 def _load_local_manual_policy(path=None):
     """Owner-authorized, local-only MANUAL execution scope. Anything malformed fails closed.
 
     This is separate from RELEASE_POLICY on purpose: the hosted/server release stays
-    ANALYSIS_ONLY, and automatic entries/closures, pending orders, modifications,
-    one-click and the manual_* coordinator are never opened by this file."""
-    closed = {"enabled": False, "version": None, "environments": (), "actions": (),
+    ANALYSIS_ONLY. local-manual-v1 opens market orders and full closes; local-manual-v2
+    (owner extension, 15 Dec 2026) adds pending orders, SL/TP modification, partial
+    close and pending cancellation. Automatic entries/closures, one-click and the
+    manual_* coordinator are never opened by this file, and the caps cannot be raised."""
+    closed = {"enabled": False, "version": None, "environments": (), "actions": (), "orderTypes": (),
               "maxLotsPerOrder": 0.0, "maxRiskPct": 0.0, "maxDailyLossPct": 0.0, "localAppOrigins": ()}
     try:
         with open(path or os.path.join(os.path.dirname(__file__), "manual_execution_policy.json"), encoding="utf-8") as handle:
             raw = json.load(handle)
+        if not isinstance(raw, dict):
+            return closed
         def positive(name, ceiling):
             value = raw.get(name)
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 < value <= ceiling:
                 raise ValueError(name)
             return float(value)
-        environments = tuple(raw.get("environments") or ())
-        actions = tuple(raw.get("actions") or ())
-        origins = tuple(raw.get("localAppOrigins") or ())
-        if (raw.get("schema") != "aurum-local-manual-execution-v1" or raw.get("version") != "local-manual-v1"
-                or raw.get("enabled") is not True or raw.get("localAppOnly") is not True
-                or raw.get("perOrderConfirmation") is not True
-                or any(raw.get(flag) is not False for flag in ("pendingOrders", "modifications", "automaticEntries", "automaticClosures", "oneClick"))
-                or raw.get("orderTypes") != ["MARKET"]
-                or not environments or any(env not in ("demo", "real") for env in environments)
-                or not actions or any(action not in ("order", "close") for action in actions)
-                or not origins or any(origin not in ("http://127.0.0.1:8788", "http://localhost:8788") for origin in origins)):
+        def strings(name):
+            value = raw.get(name)
+            if not isinstance(value, list) or not value or any(not isinstance(item, str) for item in value) or len(set(value)) != len(value):
+                raise ValueError(name)
+            return tuple(value)
+        environments = strings("environments")
+        actions = strings("actions")
+        origins = strings("localAppOrigins")
+        version = raw.get("version")
+        common_ok = (raw.get("enabled") is True and raw.get("localAppOnly") is True
+                     and raw.get("perOrderConfirmation") is True
+                     and all(raw.get(flag) is False for flag in ("automaticEntries", "automaticClosures", "oneClick"))
+                     and all(env in ("demo", "real") for env in environments)
+                     and all(origin in ("http://127.0.0.1:8788", "http://localhost:8788") for origin in origins))
+        if not common_ok:
             return closed
-        return {"enabled": True, "version": "local-manual-v1", "environments": environments, "actions": actions,
-                "localAppOrigins": origins,
+        if raw.get("schema") == "aurum-local-manual-execution-v1" and version == "local-manual-v1":
+            if (any(raw.get(flag) is not False for flag in ("pendingOrders", "modifications"))
+                    or raw.get("orderTypes") != ["MARKET"]
+                    or any(action not in ("order", "close") for action in actions)):
+                return closed
+            order_types = ("MARKET",)
+        elif raw.get("schema") == "aurum-local-manual-execution-v2" and version == "local-manual-v2":
+            # The v2 scope is fixed: exactly these flags, actions and order types, nothing wider.
+            if (any(raw.get(flag) is not True for flag in ("pendingOrders", "modifications", "partialClose", "cancelPending"))
+                    or raw.get("orderTypes") != _LOCAL_MANUAL_V2_ORDER_TYPES
+                    or any(action not in _LOCAL_MANUAL_V2_ACTIONS for action in actions)):
+                return closed
+            order_types = tuple(_LOCAL_MANUAL_V2_ORDER_TYPES)
+        else:
+            return closed
+        return {"enabled": True, "version": version, "environments": environments, "actions": actions,
+                "orderTypes": order_types, "localAppOrigins": origins,
                 # Hard ceilings: even an edited file cannot exceed the owner-approved caps.
                 "maxLotsPerOrder": positive("maxLotsPerOrder", 0.10),
                 "maxRiskPct": positive("maxRiskPct", 1.0),
@@ -118,7 +145,26 @@ LOCAL_MANUAL_POLICY = _load_local_manual_policy()
 # Unforgeable markers: JSON from any client can never produce these objects.
 _LOCAL_APP_PEER = object()   # set only by the three local transports after peer/origin checks
 _LOCAL_MANUAL_GRANT = object()  # set only by the release guard after every local-manual check
-_LOCAL_MANUAL_COMMANDS = {"preview_order": "order", "order": "order", "close": "close"}
+_LOCAL_MANUAL_COMMANDS = {"preview_order": "order", "order": "order", "close": "close",
+                          "preview_pending": "pending", "place_pending": "pending",
+                          "management_preview": None, "management_submit": None}
+# Commands that only local-manual-v2 opens. A caller without the local-app marker falls
+# through to the ordinary (closed) release guard, exactly as before v2.
+_LOCAL_MANUAL_V2_COMMANDS = frozenset(("preview_pending", "place_pending", "management_preview", "management_submit"))
+# Guarded management actions (bridge/ordermanagement.py) and the policy action each needs.
+_LOCAL_MANUAL_MANAGEMENT_ACTIONS = {"modify_position": "modify", "modify_pending": "modify",
+                                    "partial_close": "partial_close", "close_position": "close",
+                                    "cancel_pending": "cancel_pending"}
+
+
+def _local_manual_action(command, msg):
+    """Policy action a local-manual command needs (management commands carry it in `action`)."""
+    if command not in _LOCAL_MANUAL_COMMANDS:
+        return None
+    action = _LOCAL_MANUAL_COMMANDS[command]
+    if action is None:
+        action = _LOCAL_MANUAL_MANAGEMENT_ACTIONS.get(msg.get("action")) if isinstance(msg, dict) else None
+    return action
 
 
 def _local_manual(msg, action=None):
@@ -158,9 +204,12 @@ def local_manual_capability():
     policy = LOCAL_MANUAL_POLICY
     if policy["enabled"] is not True:
         return {"version": None, "enabled": False, "environments": [], "actions": []}
+    actions = list(policy["actions"])
     return {"version": policy["version"], "enabled": True, "local_app_only": True,
-            "environments": list(policy["environments"]), "actions": list(policy["actions"]),
-            "order_types": ["MARKET"], "pending_orders": False, "modifications": False,
+            "environments": list(policy["environments"]), "actions": actions,
+            "order_types": list(policy.get("orderTypes") or ("MARKET",)),
+            "pending_orders": "pending" in actions, "modifications": "modify" in actions,
+            "partial_close": "partial_close" in actions, "cancel_pending": "cancel_pending" in actions,
             "automatic_entries": False, "automatic_closures": False, "one_click": False,
             "per_order_confirmation": True,
             "max_lots_per_order": policy["maxLotsPerOrder"], "max_risk_pct": policy["maxRiskPct"],
@@ -242,7 +291,7 @@ def _account_environment(trade_mode):
     return None
 
 
-_NEED_AUTH = ("manual_status", "manual_grant", "manual_preview", "manual_submit", "manual_revoke", "management_preview", "management_submit", "management_history", "supervisor_status", "supervisor_review", "supervisor_signoff", "supervisor_stop_review", "supervisor_stop_release", "sniper_analysis", "sniper_arm", "sniper_disarm", "sniper_scan", "sniper_preview", "sniper_execute", "sniper_monitor", "sniper_target", "sniper_history", "sniper_target_clear", "emergency_stop", "order", "preview_order", "close", "positions", "pending_orders", "place_pending", "cancel_pending", "deals_history", "account", "quote", "search", "symbols", "history")
+_NEED_AUTH = ("manual_status", "manual_grant", "manual_preview", "manual_submit", "manual_revoke", "management_preview", "management_submit", "management_history", "supervisor_status", "supervisor_review", "supervisor_signoff", "supervisor_stop_review", "supervisor_stop_release", "sniper_analysis", "sniper_arm", "sniper_disarm", "sniper_scan", "sniper_preview", "sniper_execute", "sniper_monitor", "sniper_target", "sniper_history", "sniper_target_clear", "emergency_stop", "order", "preview_order", "close", "positions", "pending_orders", "preview_pending", "place_pending", "cancel_pending", "deals_history", "account", "quote", "search", "symbols", "history")
 _BRIDGE_TOKEN = os.environ.get("AURUM_BRIDGE_TOKEN", "").strip()
 _LOCAL_API_AUTH = os.environ.get("AURUM_LOCAL_API_AUTH", "").strip() == "1"
 _LOCAL_API_TOKEN = (os.environ.get("AURUM_LOCAL_API_TOKEN", "") or _BRIDGE_TOKEN).strip()
@@ -1105,7 +1154,7 @@ def _protected_entry(msg, account, info, tick, side, lots, entry, sl, tp):
             spread_cost=abs(spread) if spread is not None else None,
             slippage_cost=abs(slip) if slip is not None else None,
             fees=QUALITY_FEE_PER_LOT*lots, signal=msg.get("signal_context"), now=now,
-            max_risk_pct=LOCAL_MANUAL_POLICY["maxRiskPct"] if _local_manual(msg, "order") else None)
+            max_risk_pct=LOCAL_MANUAL_POLICY["maxRiskPct"] if _local_manual(msg) else None)
         if not quality['ok']:
             return None, quality['reason']
         pending = mt5.orders_get() if hasattr(mt5, "orders_get") else None
@@ -1117,7 +1166,7 @@ def _protected_entry(msg, account, info, tick, side, lots, entry, sl, tp):
         daily = _mt5_daily_net()
         if daily is None or not math.isfinite(daily):
             return None, "Today's net broker P/L is unverifiable. No order sent."
-        daily_cap = LOCAL_MANUAL_POLICY["maxDailyLossPct"] if _local_manual(msg, "order") else MAX_DAILY_LOSS_PCT
+        daily_cap = LOCAL_MANUAL_POLICY["maxDailyLossPct"] if _local_manual(msg) else MAX_DAILY_LOSS_PCT
         if daily <= -float(account.equity)*daily_cap/100:
             return None, f"Protected daily-loss limit reached ({daily_cap:.1f}% of current equity); DEMO bypass cannot override this policy. No order sent."
         if _demo_auto_scope(msg):
@@ -1894,15 +1943,174 @@ def handle_pending_orders(_msg):
             "sl": float(getattr(o, "sl", 0.0) or 0.0),
             "tp": float(getattr(o, "tp", 0.0) or 0.0),
             "time_setup": int(getattr(o, "time_setup", 0) or 0),
+            "time_expiration": int(getattr(o, "time_expiration", 0) or 0),
+            "magic": getattr(o, "magic", None),
             "comment": str(getattr(o, "comment", "") or ""),
         })
     return {"type": "pending_orders", "list": out, "ts": int(time.time())}
 
 
+_PENDING_KINDS = ("BUY_LIMIT", "SELL_LIMIT", "BUY_STOP", "SELL_STOP")
+LOCAL_MANUAL_MAX_PENDING_EXPIRY_SECONDS = 30 * 86400
+
+
+def _pending_kind_map():
+    return {
+        "BUY_LIMIT": getattr(mt5, "ORDER_TYPE_BUY_LIMIT", 2),
+        "SELL_LIMIT": getattr(mt5, "ORDER_TYPE_SELL_LIMIT", 3),
+        "BUY_STOP": getattr(mt5, "ORDER_TYPE_BUY_STOP", 4),
+        "SELL_STOP": getattr(mt5, "ORDER_TYPE_SELL_STOP", 5),
+    }
+
+
+def _mt5_pending_plan(msg, local_manual):
+    """Verify one pending entry (no send). Returns (plan, None) or (None, error_reply)."""
+    environment = str(msg.get("environment") or "").strip().lower()
+    order_kind = str(msg.get("order_type") or "").strip().upper()
+    if order_kind not in _PENDING_KINDS:
+        return None, {**err("Pending order_type must be BUY_LIMIT, SELL_LIMIT, BUY_STOP, or SELL_STOP.")}
+    account, problem = _mt5_manual_account_gate(environment, local_manual=local_manual)
+    if problem:
+        return None, {**err(problem)}
+    requested_symbol = str(msg.get("symbol") or "").strip()
+    symbol = resolve_symbol(requested_symbol)
+    if not symbol:
+        return None, {**err(_symbol_match_error(requested_symbol))}
+    info = mt5.symbol_info(symbol)
+    tick = mt5.symbol_info_tick(symbol)
+    if info is None or tick is None:
+        return None, {**err("Symbol specifications or live tick unavailable; no pending order was sent.")}
+    try:
+        entry_price = float(msg.get("entry_price"))
+        raw_sl = msg.get("sl")
+        raw_tp = msg.get("tp")
+        sl = float(raw_sl) if raw_sl not in (None, "", 0, "0") else 0.0
+        tp = float(raw_tp) if raw_tp not in (None, "", 0, "0") else 0.0
+        if not math.isfinite(entry_price) or entry_price <= 0 or not math.isfinite(sl) or sl < 0 or not math.isfinite(tp) or tp < 0:
+            raise ValueError
+        bid, ask = float(tick.bid), float(tick.ask)
+        point = float(info.point)
+        stops_dist = int(getattr(info, "trade_stops_level", 0) or 0) * point
+        if order_kind == "BUY_LIMIT" and entry_price >= ask - stops_dist:
+            return None, {**err("BUY_LIMIT entry price must be below the current ask (respecting broker stop distance).")}
+        if order_kind == "BUY_STOP" and entry_price <= ask + stops_dist:
+            return None, {**err("BUY_STOP entry price must be above the current ask (respecting broker stop distance).")}
+        if order_kind == "SELL_LIMIT" and entry_price <= bid + stops_dist:
+            return None, {**err("SELL_LIMIT entry price must be above the current bid (respecting broker stop distance).")}
+        if order_kind == "SELL_STOP" and entry_price >= bid - stops_dist:
+            return None, {**err("SELL_STOP entry price must be below the current bid (respecting broker stop distance).")}
+        is_buy = order_kind.startswith("BUY")
+        if sl > 0:
+            if is_buy and sl >= entry_price:
+                return None, {**err("For a BUY pending order, stop-loss must be below entry_price.")}
+            if not is_buy and sl <= entry_price:
+                return None, {**err("For a SELL pending order, stop-loss must be above entry_price.")}
+        if tp > 0:
+            if is_buy and tp <= entry_price:
+                return None, {**err("For a BUY pending order, take-profit must be above entry_price.")}
+            if not is_buy and tp >= entry_price:
+                return None, {**err("For a SELL pending order, take-profit must be below entry_price.")}
+        vmin = float(info.volume_min)
+        vmax = float(info.volume_max)
+        vstep = float(info.volume_step or 0.01)
+        csize = float(info.trade_contract_size)
+        floor_exp = vmin * csize * entry_price
+        if msg.get("lots") not in (None, "", 0, "0"):
+            explicit_lots = float(msg.get("lots"))
+            if not math.isfinite(explicit_lots) or explicit_lots <= 0:
+                raise ValueError
+            if explicit_lots + 1e-12 < vmin:
+                return None, {**err(f"Requested volume ({explicit_lots:g} lots) is below broker minimum ({vmin:g} lots ≈ ${floor_exp:,.2f} notional); order was NOT increased.")}
+            if explicit_lots - 1e-12 > vmax:
+                return None, {**err(f"Requested volume ({explicit_lots:g} lots) exceeds broker maximum ({vmax:g} lots).")}
+            lots = round((int((explicit_lots + 1e-12) / vstep) * vstep) if vstep > 0 else explicit_lots, 8)
+            if lots + 1e-12 < vmin:
+                return None, {**err(f"Requested volume ({explicit_lots:g} lots) rounds below the broker minimum ({vmin:g} lots); no pending order was sent.")}
+        else:
+            req_usd = float(msg.get("volume"))
+            if bool(msg.get("strict_min_volume")) and req_usd + 1e-6 < floor_exp:
+                return None, {**err(f"Requested exposure (${req_usd:,.2f}) is below broker minimum ({vmin:g} lots ≈ ${floor_exp:,.2f} notional); order was NOT increased.")}
+            lots = usd_to_lots(info, entry_price, req_usd)
+        if lots <= 0:
+            raise ValueError
+        if local_manual and lots > MT5_MAX_LOTS_PER_ORDER + 1e-9:
+            return None, {**err(f"Order size {lots:g} lots exceeds the {MT5_MAX_LOTS_PER_ORDER:g}-lot per-order cap. Reduce lots explicitly; no pending order was sent."),
+                          "code": "LOT_CAP"}
+        quality, problem = _protected_entry(msg, account, info, tick, "BUY" if is_buy else "SELL", lots, entry_price, norm_price(info, sl), norm_price(info, tp))
+        if problem:
+            return None, {**err(problem)}
+        expiration_mode = int(getattr(info, "expiration_mode", 0) or 0)
+        now = time.time()
+        if local_manual:
+            # Trader-chosen expiry: good-till-cancelled (0/None) or a specified time ≤ 30 days ahead.
+            raw_expiry = msg.get("expires_at")
+            if raw_expiry in (None, "", 0, "0"):
+                if not expiration_mode & 1:
+                    return None, {**err("Broker does not verify good-till-cancelled pending orders for this symbol; choose an expiry time. No order sent.")}
+                expiration = 0
+            else:
+                expiration = int(float(raw_expiry))
+                if not expiration_mode & 4:
+                    return None, {**err("Broker does not verify specified-time expiry for this symbol; protected pending entry is blocked.")}
+                if not now + 60 < expiration <= now + LOCAL_MANUAL_MAX_PENDING_EXPIRY_SECONDS:
+                    return None, {**err("Pending expiry must be at least one minute and at most 30 days ahead. No order sent.")}
+        else:
+            if not expiration_mode & 4:
+                return None, {**err("Broker does not verify specified-time expiry for this symbol; protected pending entry is blocked.")}
+            expiration = int(min(now+300, float(msg["signal_context"]["expires_at"]) if msg.get("signal_context") else now+300))
+            if expiration <= now+5:
+                return None, {**err("Signal expires too soon for a pending order. No order sent.")}
+        action_type = mt5.ORDER_TYPE_BUY if is_buy else mt5.ORDER_TYPE_SELL
+        margin_result = mt5.order_calc_margin(action_type, symbol, lots, entry_price)
+        margin = float(margin_result) if margin_result is not None else None
+    except (TypeError, ValueError, OverflowError, AttributeError, ZeroDivisionError, KeyError):
+        return None, {**err("Pending order validation failed; no order sent.")}
+    return {
+        "environment": environment, "demo": environment == "demo", "symbol": symbol, "order_type": order_kind,
+        "side": "BUY" if is_buy else "SELL", "lots": lots, "entry_price": norm_price(info, entry_price),
+        "sl": norm_price(info, sl) if sl > 0 else 0.0, "tp": norm_price(info, tp) if tp > 0 else 0.0,
+        "expiration": expiration, "quality": quality, "point": point, "currency": str(account.currency),
+        "equity": float(account.equity), "margin": margin, "bid": bid, "ask": ask,
+        "risk_amount": quality.get("initial_risk"), "risk_pct": quality.get("risk_pct"),
+        "reward_amount": quality.get("net_reward"), "rr": quality.get("net_rr"),
+        "local_manual": local_manual, "info": info,
+    }, None
+
+
+def handle_pending_preview(msg):
+    """30-second, no-send preview of one local-manual pending order (local-manual-v2 only)."""
+    if not _local_manual(msg, "pending"):
+        return {**err("Pending order previews are available only on the local manual path; no order was sent.")}
+    environment = str(msg.get("environment") or "").strip().lower()
+    binding = _manual_preview_binding(environment)
+    with _ORDER_LOCK:
+        if _MT5_ORDER_UNCERTAIN:
+            return {**err("A previous MT5 order outcome is uncertain. Inspect MT5 before sending new orders.")}
+        plan, problem = _mt5_pending_plan(msg, True)
+    if problem:
+        return problem
+    if binding is None or binding != _manual_preview_binding(plan["environment"]):
+        return {**err("Account identity or STOP generation changed during preview; no order sent."), "code": "PREVIEW_BINDING_CHANGED"}
+    preview_id = secrets.token_urlsafe(18)
+    now = time.time()
+    stored = {key: value for key, value in plan.items() if key != "info"}
+    with _MT5_PREVIEW_LOCK:
+        for key in list(_MT5_PREVIEWS):
+            if now - _MT5_PREVIEWS[key]["created"] > 30:
+                _MT5_PREVIEWS.pop(key, None)
+        _MT5_PREVIEWS[preview_id] = {"created": now, "kind": "pending", "plan": stored, "signal_context": None, "account_binding": binding}
+    return {"type": "pending_preview", "preview_id": preview_id, "expires_in": 30,
+            **{key: plan[key] for key in ("environment", "demo", "symbol", "order_type", "side", "lots", "entry_price", "sl", "tp",
+                                          "expiration", "currency", "equity", "margin", "risk_amount", "risk_pct", "reward_amount", "rr", "bid", "ask")},
+            "max_lots_per_order": MT5_MAX_LOTS_PER_ORDER, "max_risk_pct": LOCAL_MANUAL_POLICY["maxRiskPct"],
+            "max_daily_loss_pct": LOCAL_MANUAL_POLICY["maxDailyLossPct"], "local_manual": True, "manual_only": True}
+
+
 def handle_place_pending(msg):
     """Submit a verified BUY_LIMIT, SELL_LIMIT, BUY_STOP or SELL_STOP pending order."""
     global _MT5_ORDER_UNCERTAIN
-    if not MT5_MANUAL_ORDER_EXECUTION_ENABLED:
+    local_manual = _local_manual(msg, "pending")
+    if not MT5_MANUAL_ORDER_EXECUTION_ENABLED and not local_manual:
         return {**err("Exness manual order execution is disabled; no pending order was sent.")}
     if not isinstance(msg, dict) or msg.get("confirmed") is not True:
         return {**err("Explicit per-order confirmation is required; no pending order was sent.")}
@@ -1912,104 +2120,60 @@ def handle_place_pending(msg):
     if environment not in ("demo", "real") or not re.fullmatch(r"[A-Za-z0-9_-]{16,80}", intent_id):
         return {**err("Explicit account mode (demo or real) and unique intent_id are required; no pending order was sent.")}
     order_kind = str(msg.get("order_type") or "").strip().upper()
-    kind_map = {
-        "BUY_LIMIT": getattr(mt5, "ORDER_TYPE_BUY_LIMIT", 2),
-        "SELL_LIMIT": getattr(mt5, "ORDER_TYPE_SELL_LIMIT", 3),
-        "BUY_STOP": getattr(mt5, "ORDER_TYPE_BUY_STOP", 4),
-        "SELL_STOP": getattr(mt5, "ORDER_TYPE_SELL_STOP", 5),
-    }
+    kind_map = _pending_kind_map()
     if order_kind not in kind_map:
         return {**err("Pending order_type must be BUY_LIMIT, SELL_LIMIT, BUY_STOP, or SELL_STOP.")}
+    preview_id = str(msg.get("preview_id") or "")
+    if local_manual and not re.fullmatch(r"[A-Za-z0-9_-]{16,80}", preview_id):
+        return {**err("A fresh account-bound pending preview is required; no pending order was sent."), "code": "MANUAL_PREVIEW_REQUIRED"}
     with _ORDER_LOCK:
         if intent_id in _MT5_ORDER_REPLIES:
             return _MT5_ORDER_REPLIES[intent_id]
         if _MT5_ORDER_UNCERTAIN:
             return {**err("A previous MT5 order outcome is uncertain. Inspect MT5 before sending new orders.")}
-        account, problem = _mt5_manual_account_gate(environment)
+        preview = None
+        if local_manual:
+            with _MT5_PREVIEW_LOCK:
+                preview = _MT5_PREVIEWS.pop(preview_id, None)
+            if not preview or preview.get("kind") != "pending" or time.time() - preview["created"] > 30:
+                return {**err("Pending order preview expired; review a fresh quote and confirm again. No order was sent.")}
+            if preview.get("account_binding") is None or preview["account_binding"] != _manual_preview_binding(environment):
+                return {**err("Preview account identity, mode or STOP generation changed; request a new preview. No order sent."),
+                        "code": "PREVIEW_BINDING_CHANGED"}
+        plan, problem = _mt5_pending_plan(msg, local_manual)
         if problem:
-            return {**err(problem)}
-        requested_symbol = str(msg.get("symbol") or "").strip()
-        symbol = resolve_symbol(requested_symbol)
-        if not symbol:
-            return {**err(_symbol_match_error(requested_symbol))}
-        info = mt5.symbol_info(symbol)
-        tick = mt5.symbol_info_tick(symbol)
-        if info is None or tick is None:
-            return {**err("Symbol specifications or live tick unavailable; no pending order was sent.")}
+            return problem
+        if local_manual:
+            old = preview["plan"]
+            if any(plan[key] != old[key] for key in ("environment", "symbol", "order_type", "side", "lots", "entry_price", "sl", "tp", "expiration")):
+                return {**err("Pending order type, size, entry, stop/target or expiry changed since preview; review again. No order was sent.")}
+            if old.get("risk_amount") is not None and plan.get("risk_amount") is not None and abs(plan["risk_amount"] - old["risk_amount"]) > max(abs(old["risk_amount"]) * 0.05, 0.01):
+                return {**err("Pending order risk changed since preview; review again. No order was sent.")}
+        info = plan["info"]
         pending_sent = False
         try:
-            entry_price = float(msg.get("entry_price"))
-            raw_sl = msg.get("sl")
-            raw_tp = msg.get("tp")
-            sl = float(raw_sl) if raw_sl not in (None, "", 0, "0") else 0.0
-            tp = float(raw_tp) if raw_tp not in (None, "", 0, "0") else 0.0
-            if not math.isfinite(entry_price) or entry_price <= 0 or sl < 0 or tp < 0:
-                raise ValueError
-            bid, ask = float(tick.bid), float(tick.ask)
-            point = float(info.point)
-            stops_dist = int(getattr(info, "trade_stops_level", 0) or 0) * point
-            if order_kind == "BUY_LIMIT" and entry_price >= ask - stops_dist:
-                return {**err("BUY_LIMIT entry price must be below the current ask (respecting broker stop distance).")}
-            if order_kind == "BUY_STOP" and entry_price <= ask + stops_dist:
-                return {**err("BUY_STOP entry price must be above the current ask (respecting broker stop distance).")}
-            if order_kind == "SELL_LIMIT" and entry_price <= bid + stops_dist:
-                return {**err("SELL_LIMIT entry price must be above the current bid (respecting broker stop distance).")}
-            if order_kind == "SELL_STOP" and entry_price >= bid - stops_dist:
-                return {**err("SELL_STOP entry price must be below the current bid (respecting broker stop distance).")}
-            is_buy = order_kind.startswith("BUY")
-            if sl > 0:
-                if is_buy and sl >= entry_price:
-                    return {**err("For a BUY pending order, stop-loss must be below entry_price.")}
-                if not is_buy and sl <= entry_price:
-                    return {**err("For a SELL pending order, stop-loss must be above entry_price.")}
-            if tp > 0:
-                if is_buy and tp <= entry_price:
-                    return {**err("For a BUY pending order, take-profit must be above entry_price.")}
-                if not is_buy and tp >= entry_price:
-                    return {**err("For a SELL pending order, take-profit must be below entry_price.")}
-            vmin = float(info.volume_min)
-            vmax = float(info.volume_max)
-            vstep = float(info.volume_step or 0.01)
-            csize = float(info.trade_contract_size)
-            floor_exp = vmin * csize * entry_price
-            if msg.get("lots") not in (None, "", 0, "0"):
-                explicit_lots = float(msg.get("lots"))
-                if explicit_lots + 1e-12 < vmin:
-                    return {**err(f"Requested volume ({explicit_lots:g} lots) is below broker minimum ({vmin:g} lots ≈ ${floor_exp:,.2f} notional); order was NOT increased.")}
-                if explicit_lots - 1e-12 > vmax:
-                    return {**err(f"Requested volume ({explicit_lots:g} lots) exceeds broker maximum ({vmax:g} lots).")}
-                lots = round((int((explicit_lots + 1e-12) / vstep) * vstep) if vstep > 0 else explicit_lots, 8)
-            else:
-                req_usd = float(msg.get("volume"))
-                if bool(msg.get("strict_min_volume")) and req_usd + 1e-6 < floor_exp:
-                    return {**err(f"Requested exposure (${req_usd:,.2f}) is below broker minimum ({vmin:g} lots ≈ ${floor_exp:,.2f} notional); order was NOT increased.")}
-                lots = usd_to_lots(info, entry_price, req_usd)
-            if lots <= 0:
-                raise ValueError
-            quality, problem = _protected_entry(msg, account, info, tick, "BUY" if is_buy else "SELL", lots, entry_price, norm_price(info, sl), norm_price(info, tp))
-            if problem:
-                return {**err(problem)}
-            if not int(getattr(info, "expiration_mode", 0) or 0) & 4:
-                return {**err("Broker does not verify specified-time expiry for this symbol; protected pending entry is blocked.")}
-            expiration = int(min(time.time()+300, float(msg["signal_context"]["expires_at"]) if msg.get("signal_context") else time.time()+300))
-            if expiration <= time.time()+5:
-                return {**err("Signal expires too soon for a pending order. No order sent.")}
+            expiration = plan["expiration"]
             req = {
                 "action": getattr(mt5, "TRADE_ACTION_PENDING", 5),
-                "symbol": symbol,
-                "volume": lots,
+                "symbol": plan["symbol"],
+                "volume": plan["lots"],
                 "type": kind_map[order_kind],
-                "price": norm_price(info, entry_price),
-                "sl": norm_price(info, sl) if sl > 0 else 0.0,
-                "tp": norm_price(info, tp) if tp > 0 else 0.0,
+                "price": plan["entry_price"],
+                "sl": plan["sl"],
+                "tp": plan["tp"],
                 "magic": MAGIC,
                 "comment": "AURUM-PEND-" + env_label + "-" + intent_id[:6],
-                "type_time": getattr(mt5, "ORDER_TIME_SPECIFIED", 2), "expiration": expiration,
                 "type_filling": mt5.ORDER_FILLING_RETURN,  # Pending requests use RETURN, not market masks.
             }
-            pending_sent = True
+            if expiration:
+                req.update(type_time=getattr(mt5, "ORDER_TIME_SPECIFIED", 2), expiration=expiration)
+            else:
+                req.update(type_time=getattr(mt5, "ORDER_TIME_GTC", 0))
             if _EMERGENCY_STOP:
                 return {**err("EMERGENCY_STOP: no broker request sent."), "code": "EMERGENCY_STOP"}
+            if local_manual and (preview.get("account_binding") is None or preview["account_binding"] != _manual_preview_binding(environment)):
+                return {**err("Preview account identity, mode or STOP generation changed before send; no order sent."), "code": "PREVIEW_BINDING_CHANGED"}
+            pending_sent = True
             result = mt5.order_send(req)
         except Exception:
             if pending_sent:
@@ -2027,21 +2191,33 @@ def handle_place_pending(msg):
         if result is not None and getattr(result, "retcode", None) in placed_codes:
             reply = {
                 "type": "pending_placed", "expires_at": expiration,
+                "evidence_status": "ACKNOWLEDGED_NOT_ORDER_VERIFIED",
+                "broker_request_id": getattr(result, "request_id", None),
                 "ticket": int(getattr(result, "order", 0) or 0),
-                "symbol": symbol,
+                "symbol": plan["symbol"],
                 "order_type": order_kind,
-                "side": "BUY" if order_kind.startswith("BUY") else "SELL",
-                "lots": lots,
-                "entry_price": norm_price(info, entry_price),
-                "sl": norm_price(info, sl) if sl > 0 else 0.0,
-                "tp": norm_price(info, tp) if tp > 0 else 0.0,
+                "side": plan["side"],
+                "lots": plan["lots"],
+                "entry_price": plan["entry_price"],
+                "sl": plan["sl"],
+                "tp": plan["tp"],
                 "environment": environment,
                 "demo": environment == "demo",
+                "local_manual": local_manual,
                 "ts": int(time.time()),
             }
+        elif retcode_outcome(result) == "REJECTED":
+            reply = {**err(f"{env_label} pending order rejected by MT5 (retcode={getattr(result, 'retcode', None)}): {getattr(result, 'comment', '')}."),
+                     "code": "BROKER_REJECTED", "retcode": getattr(result, "retcode", None)}
+        elif local_manual:
+            _MT5_ORDER_UNCERTAIN = True
+            reply = {**err(f"{env_label} pending order outcome is unknown (retcode={getattr(result, 'retcode', None)}). Inspect MT5 orders; no retry was made."),
+                     "code": "BROKER_OUTCOME_UNKNOWN"}
         else:
             reply = {**err(f"{env_label} pending order rejected by MT5 (retcode={getattr(result, 'retcode', None)}): {getattr(result, 'comment', '')}.")}
         _MT5_ORDER_REPLIES[intent_id] = reply
+        if len(_MT5_ORDER_REPLIES) > 256:
+            _MT5_ORDER_REPLIES.pop(next(iter(_MT5_ORDER_REPLIES)))
         return reply
 
 
@@ -2151,6 +2327,17 @@ def handle_deals_history(msg):
     return {"type": "deals_history", "deals": out, "journal_account_key": _journal_account_key(), "truncated": len(all_deals) > 300, "days": days, "ts": int(time.time())}
 
 
+def _first_attr(obj, *names):
+    """First finite numeric attribute among names (booleans and non-numbers are ignored)."""
+    for name in names:
+        value = getattr(obj, name, None)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        if math.isfinite(float(value)):
+            return value
+    return None
+
+
 def handle_quote(msg):
     """Live ticks for the app's charts/ticket/P&L: {type:'quote', symbols:['US30',…]}
     -> {type:'quotes', quotes:[{symbol(resolved), bid, ask, time}]}"""
@@ -2187,9 +2374,20 @@ def handle_quote(msg):
                     "currency_margin": getattr(_inf, "currency_margin", None),
                     "trade_mode": getattr(_inf, "trade_mode", None), "digits": getattr(_inf, "digits", None),
                     "point": getattr(_inf, "point", None),
-                    "tick_size": getattr(_inf, "tick_size", None),
-                    "tick_value": getattr(_inf, "tick_value", None),
+                    # MetaTrader5 exposes trade_tick_size / trade_tick_value (deposit currency per tick per lot).
+                    "tick_size": _first_attr(_inf, "trade_tick_size", "tick_size"),
+                    "tick_value": _first_attr(_inf, "trade_tick_value", "tick_value"),
+                    "tick_value_loss": getattr(_inf, "trade_tick_value_loss", None),
+                    "tick_value_profit": getattr(_inf, "trade_tick_value_profit", None),
                     "trade_stops_level": getattr(_inf, "trade_stops_level", None),
+                    "trade_freeze_level": getattr(_inf, "trade_freeze_level", None),
+                    "expiration_mode": getattr(_inf, "expiration_mode", None),
+                    "filling_mode": getattr(_inf, "filling_mode", None),
+                    # Broker session statistics (read-only; None when the terminal does not supply them).
+                    "day_high": _first_attr(_inf, "bidhigh"),
+                    "day_low": _first_attr(_inf, "bidlow"),
+                    "session_open": _first_attr(_inf, "session_open"),
+                    "price_change_pct": _first_attr(_inf, "price_change"),
                     "path": _path, "description": _desc,
                     "category": market_category(_path, _desc, sym),
                     "spec_source": "local MT5 terminal",
@@ -2262,9 +2460,10 @@ def handle_history(msg):
         "H1": getattr(mt5, "TIMEFRAME_H1", None),
         "H4": getattr(mt5, "TIMEFRAME_H4", None),
         "D1": getattr(mt5, "TIMEFRAME_D1", None),
+        "W1": getattr(mt5, "TIMEFRAME_W1", None),
     }
     if frame not in frames or frames[frame] is None:
-        return {**err("Timeframe must be M1, M5, M15, M30, H1, H4, or D1."), "code": "CANDLE_TIMEFRAME_UNSUPPORTED"}
+        return {**err("Timeframe must be M1, M5, M15, M30, H1, H4, D1, or W1."), "code": "CANDLE_TIMEFRAME_UNSUPPORTED"}
     try:
         count = max(50, min(300, int(msg.get("count") or 120)))
     except (TypeError, ValueError, OverflowError):
@@ -2511,6 +2710,7 @@ HANDLERS = {**{("manual_"+stage): handle_manual for stage in ("status", "grant",
     "close": handle_close,
     "positions": handle_positions,
     "pending_orders": handle_pending_orders,
+    "preview_pending": handle_pending_preview,
     "place_pending": handle_place_pending,
     "cancel_pending": handle_cancel_pending,
     "deals_history": handle_deals_history,
@@ -2522,14 +2722,18 @@ HANDLERS = {**{("manual_"+stage): handle_manual for stage in ("status", "grant",
 }
 
 
-_MUTATING_COMMANDS = frozenset(("management_preview", "management_submit", "order", "close", "place_pending", "cancel_pending", "preview_order",
+_MUTATING_COMMANDS = frozenset(("management_preview", "management_submit", "order", "close", "preview_pending", "place_pending", "cancel_pending", "preview_order",
                                "sniper_arm", "sniper_execute", "sniper_preview", "sniper_target", "sniper_monitor"))
 def _local_manual_guarded(command, fn, msg):
-    """Owner-authorized local manual path: market open (preview + confirm) and close only."""
+    """Owner-authorized local manual path (PC-local app, explicit per-action confirmation).
+
+    v1: market open (preview + confirm) and full close. v2 adds pending orders (preview +
+    confirm), SL/TP modification, partial close and pending cancellation through the guarded
+    management preview/submit. Automation, one-click and overrides stay refused."""
     def refuse(code, message):
         return {"type": "error", "code": code, "message": message}
-    action = _LOCAL_MANUAL_COMMANDS[command]
-    if not isinstance(msg, dict) or action not in LOCAL_MANUAL_POLICY["actions"]:
+    action = _local_manual_action(command, msg)
+    if not isinstance(msg, dict) or action is None or action not in LOCAL_MANUAL_POLICY["actions"]:
         return refuse("LOCAL_MANUAL_ACTION_DISABLED", "This action is not enabled for local manual execution; no broker request was sent.")
     if msg.get("_local_app") is not _LOCAL_APP_PEER:
         return refuse("LOCAL_APP_REQUIRED", "Orders and closes are accepted only from the PC-local app at http://127.0.0.1:8788/app on this computer. Hosted and remote surfaces are read-only; no broker request was sent.")
@@ -2537,12 +2741,19 @@ def _local_manual_guarded(command, fn, msg):
         return refuse("AUTOMATIC_EXECUTION_DISABLED", "Automatic entries and closures are not authorized; no broker request was sent.")
     if msg.get("demo_daily_loss_override", False) is not False or msg.get("direct", False) is not False:
         return refuse("MANUAL_PREVIEW_REQUIRED", "One-click and daily-loss overrides are unavailable. No order sent.")
-    if command == "order" and (msg.get("confirmed") is not True
+    if command in ("order", "place_pending") and (msg.get("confirmed") is not True
             or not isinstance(msg.get("preview_id"), str)
             or not re.fullmatch(r"[A-Za-z0-9_-]{16,80}", msg.get("preview_id", ""))):
         return refuse("MANUAL_PREVIEW_REQUIRED", "A fresh account-bound preview and explicit per-order confirmation are mandatory. No order sent.")
     if command == "close" and msg.get("confirmed") is not True:
         return refuse("MANUAL_CONFIRMATION_REQUIRED", "Explicit per-close confirmation is required; no close order was sent.")
+    if command == "management_submit" and (msg.get("confirmed") is not True
+            or not isinstance(msg.get("intent_id"), str) or not 16 <= len(msg.get("intent_id", "")) <= 128):
+        return refuse("MANUAL_CONFIRMATION_REQUIRED", "A fresh management preview and explicit confirmation are required; no broker request was sent.")
+    if command in ("preview_pending", "place_pending"):
+        order_type = str(msg.get("order_type") or "").strip().upper()
+        if order_type not in LOCAL_MANUAL_POLICY.get("orderTypes", ()) or order_type == "MARKET":
+            return refuse("LOCAL_MANUAL_ACTION_DISABLED", "This pending order type is not enabled for local manual execution; no order was sent.")
     environment = str(msg.get("environment") or "").strip().lower()
     if environment not in LOCAL_MANUAL_POLICY["environments"]:
         return refuse("ACCOUNT_MODE_REQUIRED", "Select the verified REAL or DEMO account explicitly; no broker request was sent.")
@@ -2555,7 +2766,9 @@ def _local_manual_guarded(command, fn, msg):
 
 def _release_guard(command, fn):
     def guarded(msg):
-        if command in _LOCAL_MANUAL_COMMANDS and LOCAL_MANUAL_POLICY["enabled"] is True:
+        if (command in _LOCAL_MANUAL_COMMANDS and LOCAL_MANUAL_POLICY["enabled"] is True
+                and not (command in _LOCAL_MANUAL_V2_COMMANDS
+                         and (not isinstance(msg, dict) or msg.get("_local_app") is not _LOCAL_APP_PEER))):
             return _local_manual_guarded(command, fn, msg)
         if RELEASE_POLICY.get("executionAvailable") is not True:
             if command.startswith("sniper_"):
@@ -2597,7 +2810,8 @@ def _account_session_guard(command, fn):
     def guarded(msg):
         session = msg.get('_session')
         if (command in _FINANCIAL_COMMANDS and ACCOUNT_MODE_ONLY
-                and not (command in _LOCAL_MANUAL_COMMANDS and LOCAL_MANUAL_POLICY["enabled"] is True)):
+                and not (command in _LOCAL_MANUAL_COMMANDS and LOCAL_MANUAL_POLICY["enabled"] is True
+                         and (command not in _LOCAL_MANUAL_V2_COMMANDS or msg.get("_local_app") is _LOCAL_APP_PEER))):
             return {"type":"error", "code":"FINANCIAL_TRANSACTIONS_DISABLED",
                     "message":"Exness account verification only. All financial transactions are disabled."}
         if command == 'login':

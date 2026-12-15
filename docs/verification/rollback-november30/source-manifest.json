@@ -65,7 +65,7 @@
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "34c3b2c48031f56741ea49c20d15d7e893f024a86c2187f322eb606032db9430",
+      "sourceSha256": "ab2cb0e959501659f57332f49227f4b4d630bdd9b53efe660b5ae32f619c2eca",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -155,7 +155,8 @@
         "70ce5e5ce295d8e8ba409288c85c6e82380d303c7dc5cd94beb23fcee16219aa",
         "d80807bce2d8b7d656d443681806ec6046c8782be48ebc11ed5487dafb861124",
         "1fa66dbafb07dc11c7797875ab04ad88f982a72502ad1089d60adcbd6c79e354",
-        "8055ed855513f21d70ba7225539a84cf4698c0780dfaa7e96b0dfe655313de71"
+        "8055ed855513f21d70ba7225539a84cf4698c0780dfaa7e96b0dfe655313de71",
+        "34c3b2c48031f56741ea49c20d15d7e893f024a86c2187f322eb606032db9430"
       ],
       "retiredAdaptations": [
         {
@@ -307,7 +308,7 @@
     },
     {
       "path": "index.html",
-      "sourceSha256": "547422597c28e6427598dd31552078fa9a51f31d2b19a17c766a88cd6dde8a43",
+      "sourceSha256": "5a868f39f71733206e3f76b044dda6a1b0ebbd53c4ac11df9f5643db8171998f",
       "adaptations": [
         {
           "before": "    <main class=\"content\" id=\"content\">",
@@ -323,7 +324,8 @@
         "47f422b549443b88fe4653ea71e4657f2d86135da45e9518a8c4442bced664f4",
         "9435b8327d7d7bcc57482a494fc7626d628d6a9a4bb6911775d2cc2c0e159cb8",
         "3b000159d66e0b294a07190da38e644930946613193065b496d6cfbc4ba4c19d",
-        "05e921cb53587372a652ce75aaeae025dc562bf92796d26a087f8a8802794708"
+        "05e921cb53587372a652ce75aaeae025dc562bf92796d26a087f8a8802794708",
+        "547422597c28e6427598dd31552078fa9a51f31d2b19a17c766a88cd6dde8a43"
       ]
     }
   ],
@@ -391,10 +393,11 @@
     },
     {
       "path": "bridge/mt5_bridge.py",
-      "sha256": "9bdd691ea7ad151fd627013725c23ba27ec0dfc09c04fb289c9c1fd81e3b0778",
+      "sha256": "635b53ff98f20e9179b1d48de04bac1f820d25559fe5ea9e068a052332af1ab2",
       "previousSha256s": [
         "24491038f57be442890c5cebbd60effa1c07dcd78b579be2967111e1edf6f03f",
-        "f7029ef33ba6cd7367636aa2be55f3e974955ff0ba31eb2a8a7f505127a2da45"
+        "f7029ef33ba6cd7367636aa2be55f3e974955ff0ba31eb2a8a7f505127a2da45",
+        "9bdd691ea7ad151fd627013725c23ba27ec0dfc09c04fb289c9c1fd81e3b0778"
       ]
     },
     {
@@ -403,9 +406,10 @@
     },
     {
       "path": "bridge/ordermanagement.py",
-      "sha256": "ab7427833972eed74fd66c8e39b32c7e300460cc371892a6e7df91ad68250ceb",
+      "sha256": "fb4cf1592afce6daa2d244dddf9b76d5fc3f9b37592a76aba4ee6cfbdf50331c",
       "previousSha256s": [
-        "a24f2610850ec4b5d9f4b8622feaebfd929692a7ef645340571e55bc34735f5f"
+        "a24f2610850ec4b5d9f4b8622feaebfd929692a7ef645340571e55bc34735f5f",
+        "ab7427833972eed74fd66c8e39b32c7e300460cc371892a6e7df91ad68250ceb"
       ]
     },
     {
@@ -800,10 +804,11 @@
     },
     {
       "path": "src/bridge.js",
-      "sha256": "30ed452ab936c96a8cfc70b7fef8a67b852b3df4ca7852617bfb96933d9c9b6f",
+      "sha256": "90984699d1188b048209c5c0864a1d4da44138342ebb67b11aa93212e3c1aa3b",
       "previousSha256s": [
         "905afd6159d65cba7648e7a07b7eea44defd4a73cf088f07f03c406f3436485a",
-        "aefdeff072b940ff3093c3b15eeb7db3a19961cfe849331c706377406c06f84e"
+        "aefdeff072b940ff3093c3b15eeb7db3a19961cfe849331c706377406c06f84e",
+        "30ed452ab936c96a8cfc70b7fef8a67b852b3df4ca7852617bfb96933d9c9b6f"
       ]
     },
     {
@@ -838,10 +843,11 @@
     },
     {
       "path": "src/releasepolicy.js",
-      "sha256": "8a1497be742298a8efc38916de8243714c95dc9931f85e27bc5ef920fe76d6bd",
+      "sha256": "71bdb4fff103e906292e5e8192cd728e27cd240db1ca9b43f08bfc2b1c0c7608",
       "previousSha256s": [
         "16e65b33ec262cfbdbfe00866b668ca437fa232a7d7ece6ee0ba0dab841be29e",
-        "245c9d0579be248be89b63651dd699a41eedd165176ebcd461e6e0f4537456df"
+        "245c9d0579be248be89b63651dd699a41eedd165176ebcd461e6e0f4537456df",
+        "8a1497be742298a8efc38916de8243714c95dc9931f85e27bc5ef920fe76d6bd"
       ]
     },
     {
@@ -853,8 +859,8 @@
   "safetyAmendments": [
     {
       "path": "bridge/mt5_bridge.py",
-      "baselineSha256": "9bdd691ea7ad151fd627013725c23ba27ec0dfc09c04fb289c9c1fd81e3b0778",
-      "afterSha256": "88f7643239b3393e4ba4406dd03b96709fe0dc09262f0b7da7bcaa89e7ff889f",
+      "baselineSha256": "635b53ff98f20e9179b1d48de04bac1f820d25559fe5ea9e068a052332af1ab2",
+      "afterSha256": "872105e5b06a3fd05860805fa11a4ab7c9fad883e0730e031944224e2f9ed88c",
       "reason": "Owner subsequently requested confirmed Exness MT5 DEMO/REAL trading. This amendment hardens preview account/STOP binding and rejects one-click/override at external dispatch; it does NOT enable execution. Durable journal and owner-PC acceptance remain blockers.",
       "evidence": "docs/verification/mt5-manual-preparation/after.txt",
       "changes": [
@@ -879,6 +885,10 @@
         {
           "baselineSha256": "f7029ef33ba6cd7367636aa2be55f3e974955ff0ba31eb2a8a7f505127a2da45",
           "afterSha256": "ddb139475009c8e38cdce78560331d737e9ae358137a2400591c8ed422ecc622"
+        },
+        {
+          "baselineSha256": "9bdd691ea7ad151fd627013725c23ba27ec0dfc09c04fb289c9c1fd81e3b0778",
+          "afterSha256": "88f7643239b3393e4ba4406dd03b96709fe0dc09262f0b7da7bcaa89e7ff889f"
         }
       ],
       "retiredChanges": [
@@ -1125,6 +1135,23 @@
         "index.html"
       ],
       "retainedSafety": [],
+      "retiredPatches": 0
+    },
+    {
+      "repinnedAt": "2026-12-15",
+      "mainCommit": "8b2260bdd7a96a21b158e6e447ce810e46f24ff6",
+      "approvedBy": "Owner request (15 Dec 2026): redesign Manual Trading into a professional workstation; scope chosen in the app: extend_all (pending orders, SL/TP tightening, partial close, pending cancel) on DEMO+REAL, PC-local app only, same caps 0.10 lots / 1% risk / 3% daily loss",
+      "reason": "Owner-authorized local-manual-v2: the local MT5 bridge additionally accepts preview-confirmed pending orders and confirmed management actions (tighten SL/TP, partial close, cancel pending) only from the PC-local app; only app-owned (magic) tickets, stops never widened or removed, no retry, unknown outcomes latch. Manual Trading Centre UI (src/manual) mounted on #view-trade. Hosted release_policy.json files stay ANALYSIS_ONLY; one-click, Sniper/automatic entries and closures stay disabled. Hashes re-pinned so any further unreviewed change fails again; earlier pins kept on each entry.",
+      "restored": [
+        "src/main.js",
+        "index.html"
+      ],
+      "retainedSafety": [
+        "bridge/mt5_bridge.py",
+        "bridge/ordermanagement.py",
+        "src/bridge.js",
+        "src/releasepolicy.js"
+      ],
       "retiredPatches": 0
     }
   ]

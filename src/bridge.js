@@ -1,7 +1,7 @@
 import {BROKER_SCOPE} from '../server/lib/brokerscope.js';
 import {verifyExnessSnapshot} from './exnessaccount.js';
 import { RELEASE_POLICY, MUTATING_BRIDGE_COMMANDS, assertExecutionAvailable } from './releasepolicy.js';
-import { LOCAL_MANUAL_BRIDGE_COMMANDS, localManualAvailable, setLocalManualCapability } from './localmanual.js';
+import { LOCAL_MANUAL_BRIDGE_COMMANDS, LOCAL_MANUAL_MANAGEMENT_ACTIONS, localManualAvailable, setLocalManualCapability } from './localmanual.js';
 /* ================================================================
  * Shelricktech — Exness (MT5) bridge client.
  * Talks to the LOCAL bridge process the user runs next to MetaTrader
@@ -28,7 +28,7 @@ import { LOCAL_MANUAL_BRIDGE_COMMANDS, localManualAvailable, setLocalManualCapab
 
 // Generic release flag stays closed (no automatic, one-click or hosted orders).
 const MT5_MANUAL_ORDER_EXECUTION_ENABLED = false;
-// Owner-authorized exception: local-manual-v1 market open/close from the PC-local app
+// Owner-authorized exception: local-manual-v1/v2 manual actions from the PC-local app
 // only, after the local bridge advertises the capability (see ./localmanual.js).
 
 const statusCbs = new Set();
@@ -235,13 +235,20 @@ function httpHealthProbe(url) {
     } catch (e) { return false; }
   })();
 }
+/** Owner-authorized local manual frames (UX gate; the bridge re-checks everything). */
+function localManualFrameAllowed(msg) {
+  if (msg.net_target_usd != null || msg.direct === true || msg.demo_daily_loss_override === true) return false;
+  if (Object.hasOwn(LOCAL_MANUAL_BRIDGE_COMMANDS, msg.type)) return localManualAvailable(LOCAL_MANUAL_BRIDGE_COMMANDS[msg.type], msg.environment);
+  if (msg.type === 'management_preview' || msg.type === 'management_submit') {
+    const action = Object.hasOwn(LOCAL_MANUAL_MANAGEMENT_ACTIONS, msg.action) ? LOCAL_MANUAL_MANAGEMENT_ACTIONS[msg.action] : null;
+    return !!action && localManualAvailable(action, msg.environment);
+  }
+  return false;
+}
 function frame(msg) {
   return new Promise((resolve, reject) => {
     // Release gate first: mutating commands are refused by policy before any session or transport check.
-    if (MUTATING_BRIDGE_COMMANDS.has(msg.type)
-        && !(Object.hasOwn(LOCAL_MANUAL_BRIDGE_COMMANDS, msg.type)
-             && localManualAvailable(LOCAL_MANUAL_BRIDGE_COMMANDS[msg.type], msg.environment)
-             && msg.net_target_usd == null && msg.direct !== true && msg.demo_daily_loss_override !== true)) assertExecutionAvailable();
+    if (MUTATING_BRIDGE_COMMANDS.has(msg.type) && !localManualFrameAllowed(msg)) assertExecutionAvailable();
     if (msg.type==='sniper_auto_arm'||msg.type==='sniper_auto_cycle') {reject(Object.assign(new Error('Financial transactions are DISABLED.'),{code:'FINANCIAL_TRANSACTIONS_DISABLED'}));return;}
     if(!['login','auth','ping','diagnostics','emergency_stop','sniper_auto_disarm','sniper_disarm','sniper_target_clear','manual_revoke'].includes(msg.type)&&!bridgeStatus().account){reject(Object.assign(new Error('Fresh Exness authentication and consent required.'),{code:'SESSION_AUTHENTICATION_REQUIRED'}));return;}
     if (!sock || sock.readyState !== 1) { if (httpBase) { httpFrame(msg).then(resolve, reject); return; } reject(Object.assign(new Error('bridge not connected'),{code:'BRIDGE_TRANSPORT_UNAVAILABLE'})); return; }
@@ -407,19 +414,30 @@ export function closeBridgeOrder(o) {
 }
 export function bridgePositions() { return frame({ type: 'positions' }); }
 export function bridgePendingOrders() { return frame({ type: 'pending_orders' }); }
-export function placeBridgePendingOrder(o) {
-  if (!verifiedOrderEnvironment(o?.environment)) return Promise.reject(new Error('MT5 account mode does not match the explicitly selected REAL or DEMO pending order.'));
-  if (o?.manualConfirmed !== true || !o.intentId) return Promise.reject(new Error('Explicit confirmation and unique intentId are required for pending orders.'));
+function pendingPayload(o) {
   const sl = Number.isFinite(Number(o.sl)) && Number(o.sl) > 0 ? Number(o.sl) : 0;
   const tp = Number.isFinite(Number(o.tp)) && Number(o.tp) > 0 ? Number(o.tp) : 0;
   const payload = {
-    type: 'place_pending', environment: o.environment, symbol: o.symbol,
-    order_type: o.orderType, entry_price: Number(o.entryPrice), volume: Number(o.volume || 0),
-    sl, tp, intent_id: o.intentId, confirmed: true
+    environment: o.environment, symbol: o.symbol,
+    order_type: o.orderType, entry_price: Number(o.entryPrice), volume: Number(o.volume || 0), sl, tp
   };
   if (Number.isFinite(Number(o.lots)) && Number(o.lots) > 0) payload.lots = Number(o.lots);
   if (o.signalContext) payload.signal_context = o.signalContext;
   if (o.strictMinVolume) payload.strict_min_volume = true;
+  const expiry = Number(o.expiresAt);
+  if (Number.isInteger(expiry) && expiry > 0) payload.expires_at = expiry;
+  return payload;
+}
+/** Local manual (v2): 30-second no-send preview of one pending order. */
+export function previewBridgePendingOrder(o) {
+  if (!verifiedOrderEnvironment(o?.environment, 'pending')) return Promise.reject(new Error('MT5 account mode does not match the explicitly selected REAL or DEMO pending order. Reconnect and verify the account; no order was sent.'));
+  return frame({ type: 'preview_pending', ...pendingPayload(o) });
+}
+export function placeBridgePendingOrder(o) {
+  if (!verifiedOrderEnvironment(o?.environment, 'pending')) return Promise.reject(new Error('MT5 account mode does not match the explicitly selected REAL or DEMO pending order.'));
+  if (o?.manualConfirmed !== true || !o.intentId) return Promise.reject(new Error('Explicit confirmation and unique intentId are required for pending orders.'));
+  const payload = { type: 'place_pending', ...pendingPayload(o), intent_id: o.intentId, confirmed: true };
+  if (o.previewId) payload.preview_id = o.previewId;
   return frame(payload);
 }
 export function cancelBridgePendingOrder(o) {
@@ -545,6 +563,20 @@ export async function supervisorCommand(stage, payload = {}) {
   return reply.data;
 }
 export function emergencyStopBridge(){return frame({type:'emergency_stop'});}
+
+/** Local manual (v2) SL/TP changes, partial closes and pending cancellations via the guarded
+ * management preview/submit. The account must be verified in the explicitly selected mode. */
+export async function localManagementCommand(stage, payload = {}) {
+  if (stage !== 'preview' && stage !== 'submit') throw new Error('Unsupported management stage.');
+  const action = Object.hasOwn(LOCAL_MANUAL_MANAGEMENT_ACTIONS, payload.action) ? LOCAL_MANUAL_MANAGEMENT_ACTIONS[payload.action] : null;
+  if (!action || !verifiedOrderEnvironment(payload.environment, action)) {
+    throw Object.assign(new Error('This change is available only in the PC-local app with a verified Exness account in the selected mode. Nothing was sent.'), { code: 'LOCAL_MANUAL_UNAVAILABLE' });
+  }
+  if (stage === 'submit' && (payload.confirmed !== true || typeof payload.intent_id !== 'string')) {
+    throw Object.assign(new Error('A fresh preview and explicit confirmation are required. Nothing was sent.'), { code: 'MANUAL_CONFIRMATION_REQUIRED' });
+  }
+  return managementCommand(stage, payload);
+}
 
 /** Guarded DEMO amendments/exits. Preview is non-filling; submit is never retried. */
 export async function managementCommand(stage, payload = {}) {

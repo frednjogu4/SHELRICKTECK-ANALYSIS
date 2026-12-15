@@ -172,10 +172,31 @@ test('local manual scope: closed generic release still previews + confirms every
  els['#orderTypeSelect'].value='BUY_LIMIT';els['#orderEntryPrice'].value='1400';
  await fn({I:{s:'XAU/USD',d:2},amt:1,sl:1390,tp:1440});
  assert.equal(sent.length,1);assert.equal(previews.length,1);
- assert.match(String(toasts.at(-1)?.[1]),/Pending \(limit\/stop\) orders are not enabled/);
+ assert.match(String(toasts.at(-1)?.[1]),/Pending \(limit\/stop\) orders need the PC-local app with the local-manual-v2 bridge/);
  // REAL is refused when the bridge capability does not list it.
  ctx.state.broker.account={environment:'real',demo:false,entry_quality_policy:'protected-entry-v1',entry_fee_configured:true};
  els['#orderTypeSelect'].value='MARKET';
  await assert.rejects(fn({I:{s:'XAU/USD',d:2},amt:1,sl:1420,tp:1440}),{code:'RELEASE_EXECUTION_UNAVAILABLE'});
  assert.equal(sent.length,1);
+});
+
+test('local manual v2: a pending ticket gets a fresh pending preview, an explicit confirmation, then is placed with that preview id',async()=>{
+ const {ctx,els,sent,confirms,toasts}=setup();
+ ctx.assertExecutionAvailable=actualReleaseGuard;ctx.RELEASE_POLICY={executionAvailable:false};
+ ctx.localManualAvailable=(action,env)=>['order','pending'].includes(action)&&env==='demo';ctx.localManualLimitsText=()=>'';
+ const previews=[];
+ ctx.bridge.previewBridgePendingOrder=async o=>{previews.push(o);return{type:'pending_preview',preview_id:'fixture-pending-0001',environment:'demo',demo:true,local_manual:true,
+   order_type:o.orderType,symbol:'XAUUSD',lots:0.01,entry_price:1400,sl:o.sl,tp:o.tp,risk_amount:1,risk_pct:0.1,currency:'USD',expiration:0};};
+ els['#orderLots'].value='0.01';els['#strictMinLotChk'].checked=false;
+ els['#orderTypeSelect'].value='BUY_LIMIT';els['#orderEntryPrice'].value='1400';els['#orderSL'].value='1390';els['#orderTP'].value='1440';
+ const fn=vm.runInNewContext('('+manual+')',ctx);
+ await fn({I:{s:'XAU/USD',d:2},amt:1,sl:1390,tp:1440});
+ assert.equal(previews.length,1);assert.equal(previews[0].orderType,'BUY_LIMIT');
+ assert.equal(confirms.length,1);assert.match(confirms[0][1],/good till cancelled/);
+ assert.equal(sent.length,1);assert.equal(sent[0].previewId,'fixture-pending-0001');assert.equal(sent[0].manualConfirmed,true);assert.ok(sent[0].intentId);
+ // Declining the confirmation sends nothing.
+ ctx.askConfirm=async()=>false;
+ await fn({I:{s:'XAU/USD',d:2},amt:1,sl:1390,tp:1440});
+ assert.equal(previews.length,2);assert.equal(sent.length,1);
+ assert.match(String(toasts.at(-1)?.[0]),/Pending order cancelled/);
 });

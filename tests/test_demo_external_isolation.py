@@ -27,11 +27,19 @@ class DemoExternalIsolationTests(unittest.TestCase):
             for command in self.b._MUTATING_COMMANDS:
                 inner = Mock(side_effect=AssertionError('No REAL dispatch'))
                 result = self.b._release_guard(command, inner)({'environment':'demo','confirmed':True})
-                if command in self.b._LOCAL_MANUAL_COMMANDS:
+                if command in set(self.b._LOCAL_MANUAL_COMMANDS) - self.b._LOCAL_MANUAL_V2_COMMANDS:
                     # Owner-authorized local manual path: a non-local caller is refused first.
                     self.assertEqual(result['code'], 'LOCAL_APP_REQUIRED', command)
                     local = self.b._release_guard(command, inner)({'environment':'demo','confirmed':True,
                         'preview_id':'fixture-preview-12345', '_local_app': self.b._LOCAL_APP_PEER})
+                    self.assertEqual(local['code'], 'ACCOUNT_MODE_MISMATCH', command)
+                elif command in self.b._LOCAL_MANUAL_V2_COMMANDS:
+                    # v2-only commands: a non-local caller takes the unchanged closed path; the
+                    # local app is still refused on an account whose mode does not match.
+                    self.assertEqual(result['code'], 'DEMO_ACCOUNT_REQUIRED', command)
+                    extra = {'order_type': 'BUY_LIMIT'} if 'pending' in command else {'action': 'modify_position', 'intent_id': 'i' * 20}
+                    local = self.b._release_guard(command, inner)({'environment':'demo','confirmed':True,
+                        'preview_id':'fixture-preview-12345', '_local_app': self.b._LOCAL_APP_PEER, **extra})
                     self.assertEqual(local['code'], 'ACCOUNT_MODE_MISMATCH', command)
                 else:
                     self.assertEqual(result['code'], 'DEMO_ACCOUNT_REQUIRED', command)
@@ -42,7 +50,7 @@ class DemoExternalIsolationTests(unittest.TestCase):
         with patch.dict(self.b.RELEASE_POLICY, {'executionAvailable': True}), patch.object(self.b, 'REAL_EXECUTION_DISABLED', False):
             for command in self.b._MUTATING_COMMANDS:
                 result = self.b.HANDLERS[command]({'type':command,'environment':'demo','confirmed':True,'confirmed_demo':True})
-                expected = {'LOCAL_APP_REQUIRED','SESSION_AUTHENTICATION_REQUIRED'} if command in self.b._LOCAL_MANUAL_COMMANDS else {'FINANCIAL_TRANSACTIONS_DISABLED','DEMO_ACCOUNT_REQUIRED'}
+                expected = {'LOCAL_APP_REQUIRED','SESSION_AUTHENTICATION_REQUIRED'} if command in set(self.b._LOCAL_MANUAL_COMMANDS) - self.b._LOCAL_MANUAL_V2_COMMANDS else {'FINANCIAL_TRANSACTIONS_DISABLED','DEMO_ACCOUNT_REQUIRED','SESSION_AUTHENTICATION_REQUIRED'}
                 self.assertIn(result['code'], expected, command)
 
     def test_demo_one_click_and_missing_preview_cannot_dispatch(self):

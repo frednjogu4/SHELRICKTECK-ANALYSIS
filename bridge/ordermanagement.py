@@ -116,12 +116,28 @@ class DemoOrderManagement:
     def unresolved(self, except_intent=None):
         return bool(self.error) or any(r['status'] in ('SENDING', 'OUTCOME_UNKNOWN') for key,r in self.records.items() if key!=except_intent)
 
+    def local(self, msg):
+        """True only when the bridge release guard admitted this request on the owner-authorized
+        local-manual path (PC-local app marker, explicit confirmation, MT5-matched mode)."""
+        try:
+            return self.b['_local_manual'](msg) is True
+        except Exception:
+            return False
+
     def gate(self, msg, binding=None, sending_intent=None):
         b = self.b
-        if b['RELEASE_POLICY'].get('executionAvailable') is not True:
-            raise ManagementRejected('RELEASE_EXECUTION_UNAVAILABLE')
-        if msg.get('environment') != 'demo':
-            raise ManagementRejected('DEMO_MANAGEMENT_ONLY')
+        local = self.local(msg)
+        if local:
+            # Owner extension (local-manual-v2): DEMO or REAL, mode must equal what MT5 reports.
+            environment = msg.get('environment')
+            if environment not in b['LOCAL_MANUAL_POLICY']['environments']:
+                raise ManagementRejected('ACCOUNT_MODE_NOT_ENABLED')
+        else:
+            if b['RELEASE_POLICY'].get('executionAvailable') is not True:
+                raise ManagementRejected('RELEASE_EXECUTION_UNAVAILABLE')
+            if msg.get('environment') != 'demo':
+                raise ManagementRejected('DEMO_MANAGEMENT_ONLY')
+            environment = 'demo'
         if b['MT5_AUTH_TEST_MODE']:
             raise ManagementRejected('AUTH_TEST_EXECUTION_DISABLED')
         if b['_EMERGENCY_STOP']:
@@ -129,24 +145,36 @@ class DemoOrderManagement:
         sniper = b['_DEMO_SNIPER']
         if b['_MT5_ORDER_UNCERTAIN'] or self.unresolved(sending_intent) or sniper.journal_error or any(r.get('status') in ('SENDING', 'OUTCOME_UNKNOWN') for r in sniper.records.values()):
             raise ManagementRejected('OUTCOME_RECONCILIATION_REQUIRED')
-        if b['MT5_MANUAL_CLOSE_ENABLED'] is not True:
+        if not local and b['MT5_MANUAL_CLOSE_ENABLED'] is not True:
             raise ManagementRejected('MT5_MANAGEMENT_ENGINE_DISABLED')
         if b['_locked_identity_error']():
             raise ManagementRejected('ACCOUNT_IDENTITY_UNVERIFIED')
         account,terminal=b['mt5'].account_info(),b['mt5'].terminal_info()
-        if account is None or terminal is None or getattr(account,'trade_mode',None)!=b['mt5'].ACCOUNT_TRADE_MODE_DEMO or getattr(account,'login',None)!=b['_LOCKED_LOGIN'] or str(getattr(account,'server','')).casefold()!=str(b['_LOCKED_SERVER']).casefold():
-            raise ManagementRejected('DEMO_ACCOUNT_IDENTITY_MISMATCH')
-        if any(getattr(obj,name,None) is not True for obj,name in ((account,'trade_expert'),(account,'trade_allowed'),(terminal,'connected'),(terminal,'trade_allowed'))) or getattr(terminal,'tradeapi_disabled',None) is not False:
+        mode_name = 'ACCOUNT_TRADE_MODE_DEMO' if environment == 'demo' else 'ACCOUNT_TRADE_MODE_REAL'
+        expected_mode = getattr(b['mt5'], mode_name, None)
+        if (account is None or terminal is None or expected_mode is None or getattr(account,'trade_mode',None)!=expected_mode
+                or getattr(account,'login',None)!=b['_LOCKED_LOGIN'] or str(getattr(account,'server','')).casefold()!=str(b['_LOCKED_SERVER']).casefold()):
+            raise ManagementRejected('ACCOUNT_IDENTITY_OR_MODE_MISMATCH' if local else 'DEMO_ACCOUNT_IDENTITY_MISMATCH')
+        if local:
+            # Same permission facts as local-manual market orders; an explicit API disable still blocks.
+            if (any(getattr(obj,name,None) is not True for obj,name in ((account,'trade_allowed'),(terminal,'connected'),(terminal,'trade_allowed')))
+                    or getattr(terminal,'tradeapi_disabled',False) is True or getattr(account,'trade_expert',True) is False):
+                raise ManagementRejected('MT5_API_PERMISSION_UNVERIFIED')
+        elif any(getattr(obj,name,None) is not True for obj,name in ((account,'trade_expert'),(account,'trade_allowed'),(terminal,'connected'),(terminal,'trade_allowed'))) or getattr(terminal,'tradeapi_disabled',None) is not False:
             raise ManagementRejected('MT5_API_PERMISSION_UNVERIFIED')
         # Reducing exposure must not be blocked merely because free margin/equity fell.
         key = b['_journal_account_key']()
         if not isinstance(msg.get('binding'), str) or msg['binding'] != key or binding is not None and key != binding:
             raise ManagementRejected('ACCOUNT_BINDING_MISMATCH')
-        if msg.get('_session') not in b['_DEMO_SNIPER'].sessions:
+        if local:
+            # The account-session guard already verified this socket/HTTP session's consent.
+            if not isinstance(msg.get('_session'), str) or not msg['_session']:
+                raise ManagementRejected('AUTHENTICATED_SESSION_REQUIRED')
+        elif msg.get('_session') not in b['_DEMO_SNIPER'].sessions:
             raise ManagementRejected('PERSISTENT_AUTHENTICATED_SOCKET_REQUIRED')
         return account, key
 
-    def build(self, msg):
+    def build(self, msg, local=False):
         action, ticket = msg.get('action'), msg.get('ticket')
         if action not in self.ACTIONS or type(ticket) is not int or ticket <= 0:
             raise ManagementRejected('VALID_ACTION_AND_EXACT_TICKET_REQUIRED')
@@ -226,7 +254,16 @@ class DemoOrderManagement:
             return {'action':m.TRADE_ACTION_SLTP,'position':ticket,'symbol':symbol,'sl':sl,'tp':tp,'magic':self.b['MAGIC']}, fingerprint, side
         entry, expires = msg.get('entry_price'), msg.get('expiration')
         old_expiry = getattr(p, 'time_expiration', None)
-        if not positive(entry) or type(expires) is not int or not finite(old_expiry) or not self.now()+5 < expires <= min(old_expiry,self.now()+300):
+        if local:
+            # Local manual pending orders may be good-till-cancelled (expiry 0). An amendment
+            # can keep or shorten the expiry, never extend it, and never adds lots or stop risk.
+            if not positive(entry) or type(expires) is not int or not finite(old_expiry) or old_expiry < 0:
+                raise ManagementRejected('PENDING_PRICE_OR_EXPIRY_INVALID')
+            if expires != 0 and not (self.now()+60 < expires and (old_expiry == 0 or expires <= old_expiry)):
+                raise ManagementRejected('PENDING_PRICE_OR_EXPIRY_INVALID')
+            if expires == 0 and old_expiry != 0:
+                raise ManagementRejected('PENDING_EXPIRY_EXTENSION_FORBIDDEN')
+        elif not positive(entry) or type(expires) is not int or not finite(old_expiry) or not self.now()+5 < expires <= min(old_expiry,self.now()+300):
             raise ManagementRejected('PENDING_PRICE_OR_EXPIRY_INVALID')
         if abs(p.price_open-price) <= freeze_points*point:
             raise ManagementRejected('PENDING_ORDER_FROZEN')
@@ -247,11 +284,17 @@ class DemoOrderManagement:
         from execution_quality import evaluate_quality
         spread=m.order_calc_profit(action_type,symbol,volume,entry,entry-direction*(ask-bid))
         slip=m.order_calc_profit(action_type,symbol,volume,entry,entry-direction*point*slip_points)
+        policy = self.b['LOCAL_MANUAL_POLICY']
         quality=evaluate_quality(side=side,bid=bid,ask=ask,entry=entry,sl=sl,tp=tp,equity=account.equity,loss=loss,reward=reward,
-                                 spread_cost=abs(spread) if finite(spread) else None,slippage_cost=abs(slip) if finite(slip) else None,fees=fee*volume)
+                                 spread_cost=abs(spread) if finite(spread) else None,slippage_cost=abs(slip) if finite(slip) else None,fees=fee*volume,
+                                 max_risk_pct=policy['maxRiskPct'] if local else None)
         daily=self.b['_mt5_daily_net']()
-        if not quality['ok'] or not finite(daily) or daily<=-account.equity*.01:
+        daily_fraction = policy['maxDailyLossPct']/100 if local else .01
+        if not quality['ok'] or not finite(daily) or daily<=-account.equity*daily_fraction:
             raise ManagementRejected('PENDING_RISK_COST_OR_DAILY_LIMIT')
+        if local and expires == 0:
+            return {'action':m.TRADE_ACTION_MODIFY,'order':ticket,'symbol':symbol,'price':entry,'sl':sl,'tp':tp,
+                    'type_time':m.ORDER_TIME_GTC,'expiration':0,'magic':self.b['MAGIC']}, fingerprint, side
         return {'action':m.TRADE_ACTION_MODIFY,'order':ticket,'symbol':symbol,'price':entry,'sl':sl,'tp':tp,
                 'type_time':m.ORDER_TIME_SPECIFIED,'expiration':expires,'magic':self.b['MAGIC']}, fingerprint, side
 
@@ -266,14 +309,17 @@ class DemoOrderManagement:
         try:
             with self.lock, self.b['_ORDER_LOCK'], self.lease():
                 if stage=='history':
-                    if self.b['_locked_identity_error']() or msg.get('_session') not in self.b['_DEMO_SNIPER'].sessions or msg.get('binding')!=self.b['_journal_account_key']():
+                    local_reader = (msg.get('_local_app') is self.b.get('_LOCAL_APP_PEER') and self.b['LOCAL_MANUAL_POLICY']['enabled'] is True
+                                    and isinstance(msg.get('_session'), str) and bool(msg.get('_session')))
+                    if self.b['_locked_identity_error']() or (msg.get('_session') not in self.b['_DEMO_SNIPER'].sessions and not local_reader) or msg.get('binding')!=self.b['_journal_account_key']():
                         raise ManagementRejected('ACCOUNT_BINDING_OR_SESSION_UNVERIFIED')
                     rows=[r for r in self.records.values() if r['binding']==msg['binding']]
                     return {'type':'management_result','ok':True,'request_id':request_id,'data':{'records':copy.deepcopy(rows)}}
+                local=self.local(msg)
                 account,binding=self.gate(msg)
                 if stage=='preview':
                     generation = self.b['_STOP_GENERATION']
-                    request,fingerprint,side=self.build(msg); self.check(request); self.gate(msg,binding)
+                    request,fingerprint,side=self.build(msg, local=local); self.check(request); self.gate(msg,binding)
                     if generation != self.b['_STOP_GENERATION']:
                         raise ManagementRejected('MANAGEMENT_STOP_CHANGED_DURING_CHECK')
                     intent=secrets.token_urlsafe(32)
@@ -282,8 +328,9 @@ class DemoOrderManagement:
                         raise ManagementRejected('PREVIEW_LIMIT_REACHED')
                     original={k:copy.deepcopy(msg[k]) for k in ('environment','binding','action','ticket','lots','sl','tp','entry_price','expiration') if k in msg}
                     self.previews[intent]={'at':self.now(),'session':msg['_session'],'binding':binding,'generation':self.b['_STOP_GENERATION'],
-                                           'input':original,'request':request,'fingerprint':fingerprint,'side':side}
-                    data={'intent_id':intent,'expires_at':self.now()+30,'action':msg['action'],'request':request,'position_side':side,'order_sent':False}
+                                           'input':original,'request':request,'fingerprint':fingerprint,'side':side,'local':local}
+                    data={'intent_id':intent,'expires_at':self.now()+30,'action':msg['action'],'request':request,'position_side':side,'order_sent':False,
+                          'environment':msg.get('environment'),'local_manual':local,'fingerprint':copy.deepcopy(fingerprint)}
                 elif stage=='submit':
                     intent=msg.get('intent_id')
                     if not isinstance(intent, str) or not 16 <= len(intent) <= 128:
@@ -297,8 +344,11 @@ class DemoOrderManagement:
                     p=self.previews.pop(intent,None)
                     if msg.get('confirmed') is not True or not p or p['session']!=msg['_session'] or p['binding']!=binding or not 0<=self.now()-p['at']<=30 or p['generation']!=self.b['_STOP_GENERATION']:
                         raise ManagementRejected('FRESH_CONFIRMED_MANAGEMENT_PREVIEW_REQUIRED')
+                    # A preview made on one path can never be submitted on the other, nor for another action/mode.
+                    if p.get('local', False) is not local or (local and (msg.get('action')!=p['input'].get('action') or msg.get('environment')!=p['input'].get('environment'))):
+                        raise ManagementRejected('PREVIEW_PATH_OR_ACTION_CHANGED')
                     plan={**p['input'],'_session':msg['_session']}
-                    request,fingerprint,side=self.build(plan)
+                    request,fingerprint,side=self.build(plan, local=local)
                     if fingerprint!=p['fingerprint']:
                         raise ManagementRejected('POSITION_OR_PENDING_ORDER_CHANGED')
                     old=p['request']
@@ -311,16 +361,17 @@ class DemoOrderManagement:
                     elif request.get('price')!=old.get('price'):
                         raise ManagementRejected('MANAGEMENT_PLAN_CHANGED')
                     self.check(request); self.gate(msg,binding)
-                    current,current_fingerprint,_=self.build(plan)
+                    current,current_fingerprint,_=self.build(plan, local=local)
                     if current!=request or current_fingerprint!=fingerprint:
                         raise ManagementRejected('MANAGEMENT_EVIDENCE_CHANGED_DURING_CHECK')
                     if self.now()-p['at']>30 or p['generation']!=self.b['_STOP_GENERATION']:
                         raise ManagementRejected('MANAGEMENT_PREVIEW_EXPIRED_OR_STOP_CHANGED')
                     row={'schema':'demo-management-v1','intent_id':intent,'binding':binding,'status':'SENDING','action':p['input']['action'],
-                         'position_side':side,'at':self.now(),'symbol':request['symbol'],'ticket':p['input']['ticket'],'request':request}
+                         'position_side':side,'at':self.now(),'symbol':request['symbol'],'ticket':p['input']['ticket'],'request':request,
+                         'environment':p['input'].get('environment'),'path':'local-manual' if local else 'demo-management'}
                     self.save(row)  # SENDING is durable BEFORE the only broker send.
                     try:
-                        current,current_fingerprint,_=self.build(plan)
+                        current,current_fingerprint,_=self.build(plan, local=local)
                         if current!=request or current_fingerprint!=fingerprint:
                             raise ManagementRejected('MANAGEMENT_EVIDENCE_CHANGED_DURING_RESERVATION')
                         self.gate(msg,binding,sending_intent=intent)

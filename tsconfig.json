@@ -25,5 +25,5 @@
     "noEmit": true,
     "types": []
   },
-  "include": ["src/scanner/**/*.ts", "src/scanner/**/*.tsx", "src/command/**/*.ts", "src/command/**/*.tsx"]
+  "include": ["src/scanner/**/*.ts", "src/scanner/**/*.tsx", "src/command/**/*.ts", "src/command/**/*.tsx", "src/manual/**/*.ts", "src/manual/**/*.tsx"]
 }

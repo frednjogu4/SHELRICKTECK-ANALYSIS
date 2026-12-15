@@ -1315,6 +1315,8 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
         <div class="view-head">
           <div><h1>Manual Trading Centre</h1><p class="sub">Switch between the interactive TradingView chart and a Shelricktech M5 chart using the signal’s own verified candle source. TradingView times follow your device clock; market &amp; pending limit/stop orders validate live direction, spread, margin and minimum lot rules before execution.</p></div>
         </div>
+        <div id="manualCentreRoot" class="mtc-root" aria-label="Manual Trading Centre workstation"></div>
+        <div id="tradeLegacy">
         <div class="split">
           <div class="chart-shell">
             <div class="chart-toolbar">
@@ -1405,7 +1407,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
                 </label>
               </div>
               <div id="entryQualityStatus" class="hint" role="status">Directional bias is not trade-ready. A fresh protected broker gate must pass. Calendar restrictions apply when release data is available; no calendar data is not proof of no news.</div>
-              <div class="notice warn tiny">Protected MT5 entries: SL + TP required, risk ≤0.25%, daily loss ≤1%, one position/pending entry, estimated net R:R ≥1.5. Configure verified round-trip fees per lot on the local bridge; unknown fees block entries. These are safeguards, not profit guarantees.</div>
+              <div class="notice warn tiny">Protected MT5 entries: SL + TP required, risk ≤1% (with cost reserves), new orders stop after a 3% realized daily loss, one position/pending entry, estimated net R:R ≥2.0. Configure verified round-trip fees per lot on the local bridge; unknown fees block entries. These are safeguards, not profit guarantees.</div>
               <div class="notice warn tiny" id="mt5TicketSizingHelp" role="status" aria-live="polite">MT5: starts at 0.01 lots. Adjust as needed; broker limits apply.</div>
               <button type="button" class="btn sm ghost hidden" id="reviewMt5MinSizeBtn" style="margin:8px 0 12px">Review broker minimum lots (no order)</button>
               <label class="row tiny" style="gap:7px;margin-bottom:10px;cursor:pointer">
@@ -1463,6 +1465,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
               <ul class="info-list" id="instrInfo"></ul>
             </div>
           </div>
+        </div>
         </div>
       </section>
 

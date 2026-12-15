@@ -5,7 +5,7 @@ import { localManualControlSelector } from './localmanual.js';
 // account permission or browser toggle can authorize an execution release.
 export { RELEASE_POLICY };
 export const MUTATING_BRIDGE_COMMANDS = new Set([
-  'order', 'close', 'place_pending', 'cancel_pending', 'preview_order',
+  'order', 'close', 'preview_pending', 'place_pending', 'cancel_pending', 'preview_order',
   'manual_grant', 'manual_preview', 'manual_submit',
   'management_preview', 'management_submit',
   'sniper_arm', 'sniper_execute', 'sniper_preview', 'sniper_target', 'sniper_monitor'
@@ -23,7 +23,7 @@ export const EXECUTION_CONTROLS = [
   '#ticketOneClickChk', '#oneClickChk', '#placeOrderBtn', '#tmConfirm', '#closeAllBtn', '#mt5CloseAllBtn',
   '#sniperExecToggle', '#autoProfitCloseChk', '#sniperDemoExecute',
   '[data-close-mt5-ticket]', '[data-close-app-pos]', '[data-cancel-pending]',
-  '.mt5-pos-close', '.news-exec', '.bot-arm', '[data-execution-action]'
+  '.mt5-pos-close', '.news-exec', '.bot-arm', '[data-execution-action]', '[data-mtc-exec]'
 ].join(',');
 
 /** UX defence, not authorization: the backend independently refuses mutations. */

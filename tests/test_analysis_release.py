@@ -34,7 +34,7 @@ class AnalysisReleaseTests(unittest.TestCase):
             # The code-owned account-mode lock may refuse before the release gate. The
             # owner-authorized local manual commands refuse any caller without a
             # verified local-app session.
-            expected = {'LOCAL_APP_REQUIRED','SESSION_AUTHENTICATION_REQUIRED'} if command in self.b._LOCAL_MANUAL_COMMANDS else {'FINANCIAL_TRANSACTIONS_DISABLED','RELEASE_EXECUTION_UNAVAILABLE'}
+            expected = {'LOCAL_APP_REQUIRED','SESSION_AUTHENTICATION_REQUIRED'} if command in set(self.b._LOCAL_MANUAL_COMMANDS) - self.b._LOCAL_MANUAL_V2_COMMANDS else {'FINANCIAL_TRANSACTIONS_DISABLED','RELEASE_EXECUTION_UNAVAILABLE'}
             self.assertIn(result['code'], expected, command)
             self.assertNotIn('ticket', result)
 

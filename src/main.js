@@ -13,6 +13,7 @@ import {mountSniperDashboard} from './sniperdashboard.js';
 import {mountSignalAnalyzer} from './signalanalyzer.js';
 import {mountMarketScanner} from './scanner/mount.tsx';
 import {mountCommandCentre} from './command/mount.tsx';
+import {mountManualCentre} from './manual/mount.tsx';
 import {buildAnalysis,SA_TIMEFRAMES,SA_CANDLE_COUNT} from './signalanalyzermodel.js';
 import {buildPreNewsAdvisories,selectPreNewsUpdates,preNewsText} from './prenews.js';
 import {captureViewLease} from './viewlease.js';
@@ -518,9 +519,10 @@ function goto(view){
   if(signalAnalyzerController){ if(view==='signals')void signalAnalyzerController.start(); else signalAnalyzerController.stop(); }
   if(marketScanner&&view!=='markets')marketScanner.stop();
   if(commandCentre&&view!=='overview')commandCentre.stop();
+  if(manualCentre&&view!=='trade')manualCentre.stop();
   if(view==='markets'){ mktScanRefresh(); }
   if(view==='tv'){ if(typeof mountCommandTvWorkspace==='function')setTimeout(()=>mountCommandTvWorkspace(),30); }
-  if(view==='trade'){ if(chartDisplayMode==='tv')setTimeout(()=>tv.mountChart($('#tvChart'),state.chart.sym),40);else refreshChartSignalPlot(true); refreshChartOutlook(true); if(typeof refreshTicketSupervisorBanner==='function')refreshTicketSupervisorBanner(); }
+  if(view==='trade'){ refreshManualCentre(); if(!manualCentre){ if(chartDisplayMode==='tv')setTimeout(()=>tv.mountChart($('#tvChart'),state.chart.sym),40);else refreshChartSignalPlot(true); refreshChartOutlook(true); if(typeof refreshTicketSupervisorBanner==='function')refreshTicketSupervisorBanner(); } }
   if(view==='positions'){ if(typeof renderUnifiedOpenPositions==='function')renderUnifiedOpenPositions(); }
   if(view==='pending'){ if(typeof refreshAndRenderPendingOrders==='function')refreshAndRenderPendingOrders(); }
   if(view==='history'){ if(typeof renderUnifiedTradeHistory==='function')renderUnifiedTradeHistory(); }
@@ -2084,6 +2086,65 @@ function ensureCommandCentre(){
   }
   return commandCentre;
 }
+/* Manual Trading Centre workstation (src/manual). Broker data and execution go through the
+   local MT5 bridge only (src/bridge.js); hosted pages see it read-only with a clear notice. */
+let manualCentre=null;
+function ensureManualCentre(){
+  if(manualCentre)return manualCentre;
+  const root=document.getElementById('manualCentreRoot');
+  if(!root)return null;
+  try{
+    manualCentre=mountManualCentre(root,{
+      instruments:INSTR,
+      feedQuote:commandQuote,
+      canAnalyze:sym=>{const I=bySym[sym];return !!I&&(!!I.deriv||state.broker?.type==='mt5');},
+      analyze:sharedAnalysis,
+      dailyCandles:sym=>historyCandles(sym,SA_TIMEFRAMES.D1,SA_CANDLE_COUNT,{acrossClosures:true}).then(h=>({candles:Array.isArray(h&&h.candles)?h.candles:[],source:typeof h?.source==='string'&&h.source.trim()?h.source.trim().slice(0,80):'Provider candle history'})),
+      bridge:{
+        status:()=>bridge.bridgeStatus().status,
+        quotes:syms=>bridge.quoteBridge(syms),
+        positions:()=>bridge.bridgePositions(),
+        pending:()=>bridge.bridgePendingOrders(),
+        deals:days=>bridge.bridgeDealsHistory(days),
+        history:(sym,tf,count)=>bridge.bridgeHistory(sym,tf,count),
+        previewOrder:o=>bridge.previewBridgeOrder(o),
+        placeOrder:o=>bridge.placeBridgeOrder(o),
+        closeOrder:o=>bridge.closeBridgeOrder(o),
+        previewPending:o=>bridge.previewBridgePendingOrder(o),
+        placePending:o=>bridge.placeBridgePendingOrder(o),
+        management:(stage,payload)=>bridge.localManagementCommand(stage,payload)
+      },
+      account:()=>state.readOnlyIdentityPending?null:(state.broker?.type==='mt5'?state.broker.account:null),
+      brokerType:()=>state.broker?.type||null,
+      capability:()=>localManualCapability(),
+      localApp:()=>isLocalAppOrigin(),
+      hosted:()=>isCloudflareReadonlyMode(),
+      snapshotFailed:()=>!!state.mt5SnapshotFailed,
+      refreshAccount:()=>refreshMt5Snapshot(false),
+      audit:(action,detail)=>{ if(typeof recordPlatformAudit==='function')recordPlatformAudit('MANUAL_TRADING',action,detail); },
+      notify:(title,body,kind)=>toast(title,body,kind),
+      openConnections:()=>goto('settings'),
+      storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})(),
+      now:()=>Date.now(),
+      setInterval:(fn,ms)=>setInterval(fn,ms),
+      clearInterval:id=>clearInterval(id),
+      setTimeout:(fn,ms)=>setTimeout(fn,ms)
+    });
+  }catch(e){
+    console.error('Manual Trading Centre failed to start',e);
+    const note=document.createElement('div'); note.className='empty'; note.setAttribute('role','alert');
+    note.innerHTML='<b>Manual Trading Centre failed to start</b>'+escHtml(String(e&&e.message||e).slice(0,160))+' The classic ticket below is still available.';
+    root.appendChild(note);
+    manualCentre=null;
+  }
+  return manualCentre;
+}
+function refreshManualCentre(){
+  const mc=ensureManualCentre(); if(!mc)return null;
+  if(state.view==='trade'&&enteredWorkspace)mc.start(); else mc.stop();
+  mc.refresh();
+  return mc;
+}
 function refreshCommandCentre(){
   const cc=ensureCommandCentre(); if(!cc)return;
   if(state.view==='overview'&&enteredWorkspace)cc.start(); else cc.stop();
@@ -2840,8 +2901,8 @@ async function placeMt5ManualOrder({I,amt,sl,tp}){
 
   if(cleanSl<=0||cleanTp<=0){toast('Protected entry required','Every new MT5 entry requires broker-side stop-loss AND take-profit. No order sent.','warn');return;}
 
-  if(orderKind!=='MARKET'&&RELEASE_POLICY.executionAvailable!==true){
-    toast('Market orders only','Pending (limit/stop) orders are not enabled. Switch the ticket to MARKET, or place pending orders directly in MetaTrader 5. No order sent.','warn');
+  if(orderKind!=='MARKET'&&RELEASE_POLICY.executionAvailable!==true&&!localManualAvailable('pending',environment)){
+    toast('Market orders only','Pending (limit/stop) orders need the PC-local app with the local-manual-v2 bridge. Switch the ticket to MARKET, or place pending orders directly in MetaTrader 5. No order sent.','warn');
     return;
   }
   if(orderKind!=='MARKET'){
@@ -2851,13 +2912,21 @@ async function placeMt5ManualOrder({I,amt,sl,tp}){
       return;
     }
     const btnP=$('#placeOrderBtn'),oldP=btnP?btnP.textContent:'';
-    if(btnP){btnP.disabled=true;btnP.textContent='Placing '+environmentLabel+' '+orderKind+'…';}
+    if(btnP){btnP.disabled=true;btnP.textContent='Checking '+environmentLabel+' '+orderKind+'…';}
     try{
       const intentId=Date.now().toString(36)+Math.random().toString(36).slice(2,16);
-      const pendRes=await bridge.placeBridgePendingOrder({
-        environment,symbol:I.s.replace('/',''),orderType:orderKind,entryPrice,volume:amt,
-        lots:explicitLots,strictMinVolume,signalContext,sl:cleanSl,tp:cleanTp,intentId,manualConfirmed:true
-      });
+      const pendingOrder={environment,symbol:I.s.replace('/',''),orderType:orderKind,entryPrice,volume:amt,
+        lots:explicitLots,strictMinVolume,signalContext,sl:cleanSl,tp:cleanTp};
+      // Local manual (v2): fresh bridge preview, then an explicit confirmation of the exact order.
+      const pendPreview=await bridge.previewBridgePendingOrder(pendingOrder);
+      if(pendPreview?.type!=='pending_preview'||pendPreview.environment!==environment||(RELEASE_POLICY.executionAvailable!==true&&pendPreview.local_manual!==true))throw new Error(pendPreview?.message||'The bridge did not verify a pending preview for the selected account. No order sent.');
+      const okP=await askConfirm('Confirm '+environmentLabel+' '+orderKind,
+        orderKind+' '+I.s+' · '+pendPreview.lots+' lots @ '+pendPreview.entry_price+' · SL '+pendPreview.sl+' · TP '+pendPreview.tp
+        +' · risk '+fmtAcctMoney(pendPreview.risk_amount,pendPreview.currency)+' ('+Number(pendPreview.risk_pct).toFixed(2)+'%) · expiry '+(pendPreview.expiration?new Date(pendPreview.expiration*1000).toLocaleString():'good till cancelled')
+        +'. The preview is valid for 30 seconds; the bridge re-checks everything before sending.','Place '+environmentLabel+' pending order');
+      if(!okP){toast('Pending order cancelled','Nothing was sent.','ok');return;}
+      if(btnP)btnP.textContent='Placing '+environmentLabel+' '+orderKind+'…';
+      const pendRes=await bridge.placeBridgePendingOrder({...pendingOrder,previewId:pendPreview.preview_id,intentId,manualConfirmed:true});
       if(pendRes.type!=='pending_placed')throw new Error(pendRes.message||'MT5 pending order was not confirmed.');
       if(typeof recordPlatformAudit==='function')recordPlatformAudit('MANUAL_PENDING',orderKind,{symbol:I.s,ticket:pendRes.ticket,lots:pendRes.lots,entryPrice:pendRes.entry_price,environment});
       toast(environmentLabel+' pending order placed',orderKind+' '+I.s+' · ticket #'+pendRes.ticket+' · '+pendRes.lots+' lots @ '+pendRes.entry_price,'ok');
@@ -5722,7 +5791,7 @@ function render(view){
   switch(view){
     case 'overview': renderOverview(); break;
     case 'markets': renderMarkets(); break;
-    case 'trade': updateTradeHeader(); syncSide(); msInit({followChart:true}); break;
+    case 'trade': updateTradeHeader(); syncSide(); msInit({followChart:true}); refreshManualCentre(); break;
     case 'state': msInit(); break;
     case 'signals': initSignalAnalyzer(); break;
     case 'sniper': renderSniperView(); break;
