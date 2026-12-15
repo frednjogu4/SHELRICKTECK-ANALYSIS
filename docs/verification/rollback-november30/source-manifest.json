@@ -66,7 +66,7 @@
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "f624bde8ce9c2270e635bd3f417493d3ee18723c3c50f39db4ffb20365d7b0f9",
+      "sourceSha256": "aef3e634807c781c00a3136981df3ff8bccf538bf1fabad1cfd6f34f5d09cf75",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -162,7 +162,8 @@
         "37b29c83f8fbc5cc04236000ac169e0eda7e4f3d8b9bb6465b45dd43955a7df0",
         "e5752a413de649e7a8cf0259466386b57f06a502a5bed593f418c42894383ada",
         "1f90e16dcde22e720d3811a0163c430b67b2489716e360965b1e145d06063bdb",
-        "b34a8c5b71b4acbaf7353a6f29adf670df0c1dece442f130ed8da7877883bbcf"
+        "b34a8c5b71b4acbaf7353a6f29adf670df0c1dece442f130ed8da7877883bbcf",
+        "f624bde8ce9c2270e635bd3f417493d3ee18723c3c50f39db4ffb20365d7b0f9"
       ],
       "retiredAdaptations": [
         {
@@ -315,7 +316,7 @@
     },
     {
       "path": "index.html",
-      "sourceSha256": "0e66e27931aad2a673ffde1338f3f0ad5bb3106c16b042747423e2cf16fdb2ad",
+      "sourceSha256": "75125a71ef93234facbf11fbbb338c1bb3821963cacc5328740ff6632d3c0e53",
       "adaptations": [
         {
           "before": "    <main class=\"content\" id=\"content\">",
@@ -337,7 +338,8 @@
         "e544a09572427cda46211a363b7d6cc2bd273bfdcd366ca0858adcce1fe5fcb6",
         "6b15cf81ed9b49ab0fef739f18c76b191cb03344c1ca3b44488d9a8be921b0e8",
         "0ff79ad97f98012b41a246eff8a64087a658738b6e66070c04ca1317f12b8dd1",
-        "8a4cd67ae71a5143ef6c783e1f52bb1728f6cd65e52eb833ec7348d2d8fd6a43"
+        "8a4cd67ae71a5143ef6c783e1f52bb1728f6cd65e52eb833ec7348d2d8fd6a43",
+        "0e66e27931aad2a673ffde1338f3f0ad5bb3106c16b042747423e2cf16fdb2ad"
       ]
     }
   ],
@@ -1245,6 +1247,18 @@
       "mainCommit": "72abe0793097101a72d77f07668f0ea7a16f043c",
       "approvedBy": "Owner request (TIMEFRAME STRENGTH MATRIX — Sniper Entry): add a seven-timeframe strength matrix for the selected instrument to Sniper Entry",
       "reason": "Timeframe Strength Matrix (src/strategy/matrix.ts, matrixmount.tsx, MatrixCard.tsx) mounted in #sniperStrengthMatrixRoot on Sniper Entry (#view-automation) above the existing market card: the Strategy Builder engine and saved settings on D1/H4/H3/H1/M15/M5/M1 of the instrument selected in the Sniper Entry selector; H3 from closed H1; candles through the app history path (browser Deriv on hosted, app server in the PC app); M15+ reused until their candle closes (max 180 s); per-timeframe N/A, never inferred; refresh every 60 s only while Sniper Entry is open and visible. Analysis only: no order/bridge-trade path. Release policy unchanged. Hashes re-pinned so any further unreviewed change fails again; earlier pins kept on each entry.",
+      "restored": [
+        "src/main.js",
+        "index.html"
+      ],
+      "retainedSafety": [],
+      "retiredPatches": 0
+    },
+    {
+      "repinnedAt": "2026-12-15",
+      "mainCommit": "f8821443b8a85fb9ff1706cee713128d83c5f9b0",
+      "approvedBy": "Owner request (MASTER REDESIGN PROMPT — TRADINGVIEW COMMAND CENTRE): rebuild the TradingView Command Centre into a professional charting workstation",
+      "reason": "Chart Desk (src/chartdesk) replaces the widget-only #view-tv content: own canvas charts on the app history path (historyCandles) and the MT5 bridge history (bridgeHistory), 15 timeframes with H2/H3/H6/H8/H12/W1/MN1 built from closed base candles (H3 from H1, never H4/H1 in its place), 7 chart types, 19 indicators with templates, 15 drawing tools saved per instrument/timeframe, SMC overlays with documented rules, 1-8 chart layouts with sync, layout manager in localStorage, watchlist from the existing Watchlist service, alert and news markers from the existing Sniper Alert ledger and calendar; request budget, cache, de-duplication, stale detection; third-party widget kept display-only as a reference pane and fallback. Analysis only: no order/bridge-trade path. Release policy unchanged. Hashes re-pinned so any further unreviewed change fails again; earlier pins kept on each entry.",
       "restored": [
         "src/main.js",
         "index.html"

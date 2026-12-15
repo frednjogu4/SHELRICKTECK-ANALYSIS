@@ -954,7 +954,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
       </button>
       <button class="nav-item" data-view="tv">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M7 14l3-4 3 2 4-5"/><path d="M8 21h8"/></svg>
-        TradingView Charts
+        Chart Command Centre
       </button>
       <button class="nav-item" data-view="watch">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 17.5 5.5 11l1.4-1.4L12 14.7l5.1-5.1 1.4 1.4L12 17.5Z"/><path d="M12 12.6 5.5 6.1 6.9 4.7 12 9.8l5.1-5.1 1.4 1.4L12 12.6Z" opacity=".45"/></svg>
@@ -1260,60 +1260,17 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           <div id="watchTvOutlooks" class="grid c2" style="gap:8px;margin-top:8px"></div>
         </div>
       </section>
-      <!-- ======= TRADINGVIEW COMMAND CENTRE (Section 10) ======= -->
+      <!-- ======= TRADINGVIEW COMMAND CENTRE (Section 10): Chart Desk (src/chartdesk) ======= -->
       <section class="view" id="view-tv">
-        <div class="view-head">
+        <div class="view-head cd-view-head">
           <div>
-            <h1>TradingView Command Centre</h1>
-            <p class="sub">Interactive multi-asset candlestick charting, drawing tools &amp; multi-timeframe layouts. Display-only TradingView quotes are explicitly separated from verified broker execution feeds.</p>
-          </div>
-          <div class="row wrap" style="gap:8px">
-            <button class="btn ghost sm" type="button" id="tvSendToTicketBtn">Open in Manual Trading ↗</button>
-            <button class="btn primary sm" type="button" id="tvAnalyzeMtfBtn" title="Open the read-only Signal Analyzer on this market">Signal Analyzer ↗</button>
+            <h1>Chart Command Centre</h1>
+            <p class="sub">SHELRICKTECK Chart Desk on verified candles: drawings, indicators, smart-money overlays and multi-timeframe structure. Analysis and education only; nothing here places or changes an order.</p>
           </div>
         </div>
-        <div class="card" style="margin-bottom:14px">
-          <div class="row between wrap" style="gap:10px">
-            <div class="row wrap" style="gap:8px">
-              <label class="tiny">Instrument
-                <select class="input sm mono" id="tvCmdSymbol" style="display:block;margin-top:4px;min-width:190px;font-weight:700"></select>
-              </label>
-              <label class="tiny">Timeframe
-                <select class="input sm mono" id="tvCmdTf" style="display:block;margin-top:4px;width:auto">
-                  <option value="1">1m</option>
-                  <option value="5">5m</option>
-                  <option value="15" selected>15m</option>
-                  <option value="30">30m</option>
-                  <option value="60">1H</option>
-                  <option value="240">4H</option>
-                  <option value="D">1D</option>
-                </select>
-              </label>
-              <label class="tiny">Layout
-                <select class="input sm" id="tvCmdLayout" style="display:block;margin-top:4px;width:auto">
-                  <option value="single" selected>Single Full Terminal</option>
-                  <option value="dual">Dual Split (Active + EUR/USD)</option>
-                  <option value="quad">Quad MTF (M5 / M15 / H1 / H4)</option>
-                </select>
-              </label>
-            </div>
-            <div class="row wrap" id="tvQuickSymbols" style="gap:6px">
-              <button type="button" class="chip active" data-tv-sym="XAU/USD">XAU/USD</button>
-              <button type="button" class="chip" data-tv-sym="EUR/USD">EUR/USD</button>
-              <button type="button" class="chip" data-tv-sym="GBP/USD">GBP/USD</button>
-              <button type="button" class="chip" data-tv-sym="USD/JPY">USD/JPY</button>
-              <button type="button" class="chip" data-tv-sym="BTC/USD">BTC/USD</button>
-              <button type="button" class="chip" data-tv-sym="NAS100">NAS100</button>
-              <button type="button" class="chip" data-tv-sym="US30">US30</button>
-              <button type="button" class="chip" data-tv-sym="US500">US500</button>
-              <button type="button" class="chip" data-tv-sym="WTI/USD">WTI Oil</button>
-            </div>
-          </div>
-          <div class="tiny faint mono" id="tvCmdMeta" style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border-soft)">
-            Chart feed: TradingView official widget (display-only) · Execution quote: connect Deriv or Exness MT5 for verified broker pricing.
-          </div>
-        </div>
-        <div id="tvCommandMount" class="card flush" style="padding:10px"></div>
+        <div id="chartDeskRoot"></div>
+        <!-- Fallback only: the display-only reference chart is mounted here if the Chart Desk cannot start. -->
+        <div id="tvCommandMount" class="card flush" style="padding:10px" hidden></div>
       </section>
 
       <section class="view" id="view-trade">
