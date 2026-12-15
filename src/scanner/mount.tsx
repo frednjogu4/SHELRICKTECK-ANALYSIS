@@ -20,6 +20,9 @@ export interface ScannerController {
   scoreFor(symbol: string): PublishedScore | null;
 }
 
+const SETTINGS_EVENT = 'shelricktech:scanner-settings-change';
+const SCAN_INTERVALS = [90, 120, 300, 600] as const;
+
 export function mountMarketScanner(root: HTMLElement, deps: ScannerDeps): ScannerController {
   if (!document.getElementById('msx-style')) {
     const style = document.createElement('style');
@@ -28,6 +31,20 @@ export function mountMarketScanner(root: HTMLElement, deps: ScannerDeps): Scanne
     document.head.appendChild(style);
   }
   const store = new ScannerStore(deps);
+  const onSettingsChange = (event: Event) => {
+    const detail = (event as CustomEvent<unknown>).detail;
+    if (!detail || typeof detail !== 'object') return;
+    const input = detail as { automation?: Record<string, unknown>; intervalSec?: unknown };
+    const patch: Record<string, boolean> = {};
+    for (const key of ['autoScan', 'autoDetect', 'notifications', 'history', 'marketAlerts'] as const) {
+      if (typeof input.automation?.[key] === 'boolean') patch[key] = input.automation[key] as boolean;
+    }
+    if (Object.keys(patch).length) store.setAutomation(patch);
+    if (typeof input.intervalSec === 'number' && SCAN_INTERVALS.includes(input.intervalSec as typeof SCAN_INTERVALS[number])) {
+      store.setIntervalSec(input.intervalSec);
+    }
+  };
+  window.addEventListener(SETTINGS_EVENT, onSettingsChange);
   const leaseFor = (symbol: string): number | null => {
     const raw = deps.reading(symbol);
     return raw ? deps.lease(raw).expiresAt : null;
@@ -47,6 +64,7 @@ export function mountMarketScanner(root: HTMLElement, deps: ScannerDeps): Scanne
     autoScanEnabled: () => store.autoScanEnabled(),
     scoreFor: (symbol) => store.scoreFor(symbol),
     dispose: () => {
+      window.removeEventListener(SETTINGS_EVENT, onSettingsChange);
       store.dispose();
       const current = reactRoot; reactRoot = null;
       if (current) current.unmount();
