@@ -25,5 +25,5 @@
     "noEmit": true,
     "types": []
   },
-  "include": ["src/scanner/**/*.ts", "src/scanner/**/*.tsx", "src/command/**/*.ts", "src/command/**/*.tsx", "src/manual/**/*.ts", "src/manual/**/*.tsx", "src/watch/**/*.ts", "src/watch/**/*.tsx", "src/news/**/*.ts", "src/news/**/*.tsx", "src/alerts/**/*.ts", "src/alerts/**/*.tsx", "src/strategy/**/*.ts", "src/strategy/**/*.tsx"]
+  "include": ["src/scanner/**/*.ts", "src/scanner/**/*.tsx", "src/command/**/*.ts", "src/command/**/*.tsx", "src/manual/**/*.ts", "src/manual/**/*.tsx", "src/watch/**/*.ts", "src/watch/**/*.tsx", "src/news/**/*.ts", "src/news/**/*.tsx", "src/alerts/**/*.ts", "src/alerts/**/*.tsx", "src/strategy/**/*.ts", "src/strategy/**/*.tsx", "src/chartdesk/**/*.ts", "src/chartdesk/**/*.tsx"]
 }

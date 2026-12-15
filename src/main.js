@@ -19,6 +19,7 @@ import {mountNewsIntel} from './news/mount.tsx';
 import {mountSniperAlerts} from './alerts/mount.tsx';
 import {mountStrategyBuilder} from './strategy/mount.tsx';
 import {mountStrengthMatrix} from './strategy/matrixmount.tsx';
+import {mountChartDesk} from './chartdesk/mount.tsx';
 import {currentSession as sniperAlertSession} from './news/time.ts';
 import {createSignalSubscription} from './snipersignalstream.js';
 import {playSignalChime} from './notify.js';
@@ -491,7 +492,7 @@ let signalAnalyzerController=null;
 const VIEW_META={
   overview:['Market Command Centre','Workspace · unified market and portfolio overview'],
   markets:['Market Scanner','All instruments · live multi-asset quotes & signals'],
-  tv:['TradingView Command Centre','Interactive multi-pane charts · drawing tools · display-only vs broker execution'],
+  tv:['Chart Command Centre','Chart Desk · verified candles · drawings · indicators · smart-money overlays'],
   watch:['Watchlist','Real-time market monitoring · lists, alerts & instrument detail'],
   trade:['Manual Trading Centre','Market & pending limit/stop ticket · live pre-order AI Supervisor'],
   positions:['Open Positions','Live broker positions · net P&L after fees · dynamic monetary target close'],
@@ -535,9 +536,10 @@ function goto(view){
   if(newsIntel&&view!=='news')newsIntel.stop();
   if(sniperAlerts&&view!=='sniper')sniperAlerts.stop();
   if(strategyBuilder&&view!=='gold')strategyBuilder.stop();
+  if(chartDesk&&view!=='tv')chartDesk.stop();
   if(view==='news')refreshNewsIntel();
   if(view==='markets'){ mktScanRefresh(); }
-  if(view==='tv'){ if(typeof mountCommandTvWorkspace==='function')setTimeout(()=>mountCommandTvWorkspace(),30); }
+  if(view==='tv')setTimeout(()=>{ const d=ensureChartDesk(); if(d&&state.view==='tv'){ ensureWatchlistCentre(); if(sniperAlertsUsed)ensureSniperAlerts(); d.start(); } },30);
   if(view==='trade'){ refreshManualCentre(); if(!manualCentre){ if(chartDisplayMode==='tv')setTimeout(()=>tv.mountChart($('#tvChart'),state.chart.sym),40);else refreshChartSignalPlot(true); refreshChartOutlook(true); if(typeof refreshTicketSupervisorBanner==='function')refreshTicketSupervisorBanner(); } }
   if(view==='positions'){ if(typeof renderUnifiedOpenPositions==='function')renderUnifiedOpenPositions(); }
   if(view==='pending'){ if(typeof refreshAndRenderPendingOrders==='function')refreshAndRenderPendingOrders(); }
@@ -2232,7 +2234,7 @@ function ensureWatchlistCentre(){
       nav:{
         chart:t=>{
           const sym=watchTarget(t);
-          if(sym&&tv.tvSymbol(sym)){ tvCmdState.symbol=sym; const sel=$('#tvCmdSymbol'); if(sel)sel.value=sym; goto('tv'); return; }
+          if(sym&&openChartDesk(sym))return;
           if(sym){ setChartSymbol(sym); goto('trade'); return; }
           toast('No chart','No chart source is mapped for '+t.display+'.','warn');
         },
@@ -2278,6 +2280,7 @@ function refreshWatchCentre(){
 /* Alerts keep running on the page's tick when the Watchlist is not on screen: the terminal is mounted at the first tick when active alerts exist. */
 const watchAlertsStored=(()=>{try{const d=JSON.parse(window.localStorage.getItem('shelricktech-watchlist-v2')||'null');return !!(d&&Array.isArray(d.alerts)&&d.alerts.some(a=>a&&a.active!==false));}catch(_e){return false;}})();
 function watchTick(){
+  if(chartDesk)chartDesk.onTick();
   if(watchCentre){ watchCentre.onTick(); return; }
   if(watchAlertsStored){ const wc=ensureWatchlistCentre(); if(wc){ wc.stop(); wc.onTick(); } }
 }
@@ -2303,7 +2306,7 @@ function ensureNewsIntel(){
       nav:(target,sym)=>{
         if(target==='command'){ goto('overview'); return true; }
         if(!sym||!bySym[sym])return false;
-        if(target==='chart'){ if(tv.tvSymbol(sym)){ tvCmdState.symbol=sym; const sel=$('#tvCmdSymbol'); if(sel)sel.value=sym; goto('tv'); } else { setChartSymbol(sym); goto('trade'); } return true; }
+        if(target==='chart'){ if(openChartDesk(sym)){ /* opened in the Chart Desk */ } else { setChartSymbol(sym); goto('trade'); } return true; }
         if(target==='scanner'){ goto('markets'); const sc=ensureMarketScanner(); if(sc)sc.select(sym); return true; }
         if(target==='signals'){ goto('signals'); initSignalAnalyzer()?.select(sym); return true; }
         if(target==='sniper'){ goto('sniper'); sniperSelectedSymbol=sym; try{ renderSniperSelectedDetail(); }catch(_e){} return true; }
@@ -2344,6 +2347,7 @@ function refreshNewsIntel(){
    ================================================================ */
 let sniperAlerts=null;
 let strategyBuilder=null; /* Strategy Builder | Gold / USD (src/strategy) — mounted on the first visit to the Gold view */
+let chartDesk=null; /* Chart Desk (src/chartdesk) — the TradingView Command Centre view, mounted on its first visit */
 function sniperAlertAsset(sym){
   const I=bySym[sym]||INSTRUMENT_MAP[sym]; const c=I&&I.c;
   if(/^XA[UG]\//.test(String(sym)))return 'metals';
@@ -2379,7 +2383,7 @@ function ensureSniperAlerts(){
         if(target==='watchlist'){ goto('watch'); return true; }
         if(target==='news'){ goto('news'); return true; }
         if(!sym||!bySym[sym])return false;
-        if(target==='chart'){ if(tv.tvSymbol(sym)){ tvCmdState.symbol=sym; const sel=$('#tvCmdSymbol'); if(sel)sel.value=sym; goto('tv'); } else { setChartSymbol(sym); goto('trade'); } return true; }
+        if(target==='chart'){ if(openChartDesk(sym)){ /* opened in the Chart Desk */ } else { setChartSymbol(sym); goto('trade'); } return true; }
         if(target==='scanner'){ goto('markets'); const sc=ensureMarketScanner(); if(sc)sc.select(sym); return true; }
         if(target==='signals'){ goto('signals'); initSignalAnalyzer()?.select(sym); return true; }
         return false;
@@ -7299,7 +7303,6 @@ let mt5PendingOrdersCache = [];
 let mt5DealsHistoryCache = [];
 const activeSignalEnvelopes = {};
 let lastMtfConfluenceBySym = {};
-let tvCmdState = { symbol: 'XAU/USD', interval: '15', layout: 'single' };
 
 try {
   const savedAudit = JSON.parse(localStorage.getItem(AUDIT_STORAGE_KEY) || '[]');
@@ -7624,69 +7627,75 @@ function initNotificationCentreUi() {
   renderNotificationDrawer();
 }
 
-/* ---------- 3. TradingView Command Centre (Section 10) ---------- */
-function mountCommandTvWorkspace() {
-  const sel = $('#tvCmdSymbol');
-  if (sel && !sel.options.length) {
-    const seen = new Set();
-    const allItems = [...(tv.TV_COMMAND_INSTRUMENTS || []), ...INSTR.map((i) => ({ s: i.s, label: `${i.n} · ${i.s}`, cat: i.c }))];
-    for (const item of allItems) {
-      if (seen.has(item.s) || !tv.tvSymbol(item.s)) continue;
-      seen.add(item.s);
-      const opt = document.createElement('option');
-      opt.value = item.s;
-      opt.textContent = item.label;
-      sel.appendChild(opt);
-    }
-    sel.value = tvCmdState.symbol;
-  }
-  const container = $('#tvCommandMount');
-  if (container && typeof tv.mountCommandTvLayout === 'function') {
-    tv.mountCommandTvLayout(container, tvCmdState);
-  }
-  updateTvCommandMeta();
+/* ---------- 3. TradingView Command Centre (Section 10): the Chart Desk (src/chartdesk) ----------
+   Own canvas charting on the app's verified candle paths (the one history path, historyCandles, and the
+   MT5 bridge's history). Read-only: no order path. The third-party widget stays available only as a
+   display-only "reference" pane, and as the fallback below if the desk cannot start. */
+const CHART_DESK_TV_INTERVAL={M1:'1',M3:'3',M5:'5',M15:'15',M30:'30',H1:'60',H2:'120',H3:'180',H4:'240',H6:'360',H8:'480',H12:'720',D1:'D',W1:'W',MN1:'M'};
+function chartDeskMt5Ready(){ return !isCloudflareReadonlyMode()&&bridge.bridgeStatus().status==='CONNECTED'&&state.broker?.type==='mt5'&&!state.readOnlyIdentityPending; }
+function chartDeskWatchlist(){
+  if(!watchCentre)return null; /* the Watchlist service's own list, read when that module is running in this page */
+  try{
+    const snap=watchCentre.store().getSnapshot();
+    return {name:String(snap.list.name||''),symbols:snap.list.symbols.slice(0,60),rows:snap.rows.map(r=>({display:r.display,last:r.last,change:r.change,market:String(r.market||''),quoteSource:r.quoteSource}))};
+  }catch(_e){ return null; }
 }
-
-function updateTvCommandMeta() {
-  const metaEl = $('#tvCmdMeta');
-  if (!metaEl) return;
-  const sym = tvCmdState.symbol;
-  const I = bySym[sym];
-  const brokerPx = I && I.p != null ? `${fmtPx(I.p, I.d)} (public display tick; broker/source equivalence UNVERIFIED)` : 'display-only symbol (no broker stream mapped)';
-  metaEl.textContent = `Active chart: ${sym} (${tv.tvSymbol(sym) || 'unmapped'}) · Layout: ${tvCmdState.layout.toUpperCase()} · Timeframe: ${tvCmdState.interval === 'D' ? '1D' : tvCmdState.interval + 'm'} · Chart provider: TradingView official widget (display-only) · Independent display price (not a broker quote): ${brokerPx}`;
+function chartDeskAlerts(){
+  if(!sniperAlerts)return null;
+  try{ return sniperAlerts.store().getSnapshot().alerts; }catch(_e){ return null; }
 }
-
-function initTradingViewCommandCentreUi() {
-  $('#tvCmdSymbol')?.addEventListener('change', (e) => {
-    tvCmdState.symbol = e.target.value;
-    $$('#tvQuickSymbols .chip').forEach((b) => b.classList.toggle('active', b.dataset.tvSym === tvCmdState.symbol));
-    mountCommandTvWorkspace();
-  });
-  $('#tvCmdTf')?.addEventListener('change', (e) => {
-    tvCmdState.interval = e.target.value;
-    mountCommandTvWorkspace();
-  });
-  $('#tvCmdLayout')?.addEventListener('change', (e) => {
-    tvCmdState.layout = e.target.value;
-    mountCommandTvWorkspace();
-  });
-  $('#tvQuickSymbols')?.addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-tv-sym]');
-    if (!btn) return;
-    tvCmdState.symbol = btn.dataset.tvSym;
-    if ($('#tvCmdSymbol')) $('#tvCmdSymbol').value = tvCmdState.symbol;
-    $$('#tvQuickSymbols .chip').forEach((b) => b.classList.toggle('active', b === btn));
-    mountCommandTvWorkspace();
-  });
-  $('#tvSendToTicketBtn')?.addEventListener('click', () => {
-    if (bySym[tvCmdState.symbol]) setChartSymbol(tvCmdState.symbol);
-    goto('trade');
-  });
-  $('#tvAnalyzeMtfBtn')?.addEventListener('click', () => {
-    /* Opens the read-only Signal Analyzer on the chart's market. */
-    goto('signals');
-    initSignalAnalyzer()?.select(tvCmdState.symbol);
-  });
+function chartDeskReference(el,sym,tf){
+  const mapped=tv.tvSymbol(sym)?sym:null;
+  if(!mapped){ el.textContent='No reference chart mapping for '+String(sym).slice(0,20)+'.'; return; }
+  tv.mountCommandTvLayout(el,{symbol:mapped,interval:CHART_DESK_TV_INTERVAL[tf]||'60',layout:'single'});
+}
+function ensureChartDesk(){
+  if(chartDesk)return chartDesk;
+  const root=document.getElementById('chartDeskRoot');
+  if(!root)return null;
+  let storage=null; try{ storage=window.localStorage; }catch(_e){ storage=null; }
+  try{
+    chartDesk=mountChartDesk(root,{
+      catalogue:INSTR,
+      app:(sym,granularity,count)=>historyCandles(sym,granularity,count,{acrossClosures:true}),
+      mt5:(symbol,tf,count)=>bridge.bridgeHistory(symbol,tf,count),
+      mt5Ready:chartDeskMt5Ready,
+      quote:sym=>{ const q=commandQuote(sym); return {price:q.price,at:q.at}; },
+      feed:()=>({status:String(feed.feedStatus()||'idle'),lastTickAt:Number(feed.lastTickAt())||0}),
+      watchlist:chartDeskWatchlist,
+      alerts:chartDeskAlerts,
+      calendar:()=>{ if(!state.calAt&&!calendarPending)void loadCalendar(false); return {entries:calendarEntries(),source:String(state.calSource||''),error:String(state.calError||'')}; },
+      storage,
+      visible:()=>state.view==='tv'&&!document.hidden,
+      now:()=>Date.now(),
+      setInterval:(fn,ms)=>setInterval(fn,ms), clearInterval:id=>clearInterval(id),
+      setTimeout:(fn,ms)=>setTimeout(fn,ms), clearTimeout:id=>clearTimeout(id),
+      nav:(target,symbol)=>{
+        const sym=symbol&&bySym[symbol]?symbol:null;
+        if(target==='trade'){ if(sym)setChartSymbol(sym); goto('trade'); return; }
+        if(target==='signals'){ goto('signals'); if(sym)initSignalAnalyzer()?.select(sym); return; }
+        if(target==='sniper'){ goto('sniper'); return; }
+        if(target==='news'){ goto('news'); return; }
+        if(target==='watch'){ goto('watch'); return; }
+      },
+      referenceMount:chartDeskReference
+    });
+    window.addEventListener('pagehide',()=>{chartDesk?.dispose();chartDesk=null;},{once:true});
+  }catch(e){
+    chartDesk=null;
+    const note=document.createElement('div'); note.className='empty'; note.setAttribute('role','alert');
+    note.innerHTML='<b>Chart Desk failed to start</b>'+escHtml(String(e&&e.message||e).slice(0,160))+' The display-only reference chart is shown instead.';
+    root.appendChild(note);
+    const fb=document.getElementById('tvCommandMount'); if(fb){ fb.hidden=false; tv.mountCommandTvLayout(fb,{symbol:'XAU/USD',interval:'15',layout:'single'}); }
+  }
+  return chartDesk;
+}
+/* Deep links from other modules ("chart" buttons): open the market on the Chart Desk. */
+function openChartDesk(sym){
+  const d=ensureChartDesk();
+  if(!d||!sym||!d.setSymbol(sym))return false;
+  goto('tv');
+  return true;
 }
 
 /* ---------- 4. Pre-Order Direction Validation & AI Trade Supervisor Banner (Sections 7 & 19) ---------- */
@@ -8988,7 +8997,6 @@ function initSpecialistViewsAndSettingsNav() {
 
 try {
   initNotificationCentreUi();
-  initTradingViewCommandCentreUi();
   initManualTicketEnhancements();
   $$('[data-demo-loss-override]').forEach(input=>input.addEventListener('change',changeDemoDailyLossOverride));
   initMtfConfluenceUi();
