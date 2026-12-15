@@ -17,6 +17,7 @@ import {mountManualCentre} from './manual/mount.tsx';
 import {mountWatchlist} from './watch/mount.tsx';
 import {mountNewsIntel} from './news/mount.tsx';
 import {mountSniperAlerts} from './alerts/mount.tsx';
+import {mountStrategyBuilder} from './strategy/mount.tsx';
 import {currentSession as sniperAlertSession} from './news/time.ts';
 import {createSignalSubscription} from './snipersignalstream.js';
 import {playSignalChime} from './notify.js';
@@ -529,6 +530,7 @@ function goto(view){
   if(watchCentre&&view!=='watch')watchCentre.stop();
   if(newsIntel&&view!=='news')newsIntel.stop();
   if(sniperAlerts&&view!=='sniper')sniperAlerts.stop();
+  if(strategyBuilder&&view!=='gold')strategyBuilder.stop();
   if(view==='news')refreshNewsIntel();
   if(view==='markets'){ mktScanRefresh(); }
   if(view==='tv'){ if(typeof mountCommandTvWorkspace==='function')setTimeout(()=>mountCommandTvWorkspace(),30); }
@@ -2337,6 +2339,7 @@ function refreshNewsIntel(){
    route to orders, the bridge's trade commands or Sniper Entry execution.
    ================================================================ */
 let sniperAlerts=null;
+let strategyBuilder=null; /* Strategy Builder | Gold / USD (src/strategy) — mounted on the first visit to the Gold view */
 function sniperAlertAsset(sym){
   const I=bySym[sym]||INSTRUMENT_MAP[sym]; const c=I&&I.c;
   if(/^XA[UG]\//.test(String(sym)))return 'metals';
@@ -5161,7 +5164,47 @@ function paintExposureReconcile(){
     }));
   }catch(_e){}
 }
+/* ================================================================
+   Strategy Builder | Gold / USD — multi-timeframe structure analysis
+   (D1 / H4 / H3 / H1 / M15 / M5 / M1). Read-only: it receives candles from
+   the Gold page's selected source and a verified quote; it has no route to
+   orders or to the bridge's trade commands.
+   ================================================================ */
+function strategyBuilderQuote(){
+  const price=goldLivePrice();if(!(price>0))return null;
+  if(goldUsingExnessResult()&&goldMt5Quote)return {value:price,at:goldEpochMs(goldMt5Quote.time),source:'Exness MT5'+(goldMt5Quote.symbol?' ('+goldMt5Quote.symbol+')':''),spread:null};
+  const I=bySym[GOLD_SYMBOL];
+  return I&&I.t?{value:price,at:goldEpochMs(I.t),source:'Deriv public tick',spread:null}:null;
+}
+function ensureStrategyBuilder(){
+  if(strategyBuilder)return strategyBuilder;
+  const root=document.getElementById('strategyBuilderRoot');
+  if(!root)return null;
+  try{
+    strategyBuilder=mountStrategyBuilder(root,{
+      source:()=>goldDataSource()==='mt5'?'mt5':'deriv',
+      /* the app's one history path: this browser reads Deriv only on the hosted site; the PC / local app asks its own server */
+      deriv:(granularity,count)=>historyCandles(GOLD_SYMBOL,granularity,count,{acrossClosures:true}).then(j=>j.candles),
+      mt5Symbol:()=>resolveGoldMt5Symbol(),
+      mt5:(symbol,tf,count)=>bridge.bridgeHistory(symbol,tf,count),
+      quote:()=>strategyBuilderQuote(),
+      visible:()=>state.view==='gold'&&!document.hidden,
+      storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})(),
+      now:()=>Date.now(),
+      setInterval:(fn,ms)=>setInterval(fn,ms),
+      clearInterval:id=>clearInterval(id)
+    });
+    window.addEventListener('pagehide',()=>{strategyBuilder?.dispose();strategyBuilder=null;},{once:true});
+  }catch(e){
+    const note=document.createElement('div'); note.className='empty'; note.setAttribute('role','alert');
+    note.innerHTML='<b>Strategy Builder failed to start</b>'+escHtml(String(e&&e.message||e).slice(0,160))+' The Gold monitor below still works.';
+    root.appendChild(note);
+    strategyBuilder=null;
+  }
+  return strategyBuilder;
+}
 function renderGold(){
+  const sb=ensureStrategyBuilder();if(sb)sb.start();
   const src=$('#goldSourceSelect');if(src){src.value=state.settings.goldSource||'auto';src.onchange=()=>{
     const next=['auto','deriv','mt5'].includes(src.value)?src.value:'auto';state.settings.goldSource=next;save();
     state.goldAnalysis=null;goldRuns.forget(GOLD_SYMBOL);goldAnalysisAt=0;goldNextAttemptAt=0;goldAnalysisError='';goldMt5Quote=null;goldChartRows=[];goldChartSource='';goldChartError='';goldChartAt=0;renderGoldChart();refreshGoldChart(true);
