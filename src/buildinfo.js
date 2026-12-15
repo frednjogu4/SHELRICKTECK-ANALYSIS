@@ -126,6 +126,8 @@ export async function fetchUpstreamCheck(fetchImpl, url) {
       remoteId: j.remoteId || j.upstreamId || null,
       remoteGit: j.remoteGit || j.upstreamGit || null,
       remoteBuiltAt: j.remoteBuiltAt || j.upstreamBuiltAt || null,
+      localBuiltAt: j.localBuiltAt || j.installedBuiltAt || null,
+      remoteNewer: j.remoteNewer === true ? true : j.remoteNewer === false ? false : null,
       updateAvailable: j.updateAvailable === true
     };
   } catch {
@@ -270,10 +272,44 @@ export function initBuildUpdateWatch(options = {}) {
   };
 }
 
+/** Readable UTC build time for the update notice ("2026-12-15 14:11 UTC"), or null. */
+export function buildTimeLabel(v) {
+  if (typeof v !== 'string' || !v.trim()) return null;
+  const t = Date.parse(v);
+  if (!Number.isFinite(t)) return null;
+  return new Date(t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+}
+
+/**
+ * Wording of the local update notice from a /update-check reply. The content id
+ * decides whether the builds differ; the build times only say which is newer,
+ * and only when both manifests carry one. Returns null when nothing should show
+ * (same build, or the installed build is the newer one — e.g. a developer build).
+ */
+export function upstreamNoticeText(res) {
+  if (!res || !res.updateAvailable || !res.remoteId) return null;
+  if (res.remoteNewer === false) return null;
+  const remoteAt = buildTimeLabel(res.remoteBuiltAt), localAt = buildTimeLabel(res.localBuiltAt);
+  const title = res.remoteNewer === true ? 'NEWER BUILD ON GITHUB MAIN' : 'GITHUB MAIN HAS A DIFFERENT BUILD';
+  const installed = 'Installed: ' + String(res.localId || 'unknown') + (localAt ? ' (built ' + localAt + ')' : '');
+  const published = 'GitHub main: ' + String(res.remoteId) + (remoteAt ? ' (built ' + remoteAt + ')' : '') +
+    (res.remoteGit ? ' · built on commit ' + String(res.remoteGit).slice(0, 8) : '');
+  const why = res.remoteNewer === true
+    ? 'The published build is newer than the one this PC runs.'
+    : 'The build times are not available, so which one is newer cannot be shown.';
+  const steps = 'To update: close this app, then double-click UPDATE_LOCAL_APP.bat in the app folder. It backs up the current files first and rolls back if a check fails. Your settings and records are kept. Nothing is installed automatically.';
+  return { title, installed, published, why, steps };
+}
+
+const UPSTREAM_DISMISS_KEY = 'shelricktech-upstream-notice-dismissed';
+
 /**
  * Packaged-mode upstream release notice on LOCAL: polls /update-check softly and
  * shows a non-intrusive notice when GitHub main has a different build.
- * Opaque content hashes do not prove recency or release approval. Never runs shell commands.
+ * It waits while the sign-in / connect screen is open (it would cover the form),
+ * and a dismissal is remembered for that published build only.
+ * Opaque content hashes do not prove recency or release approval; build times
+ * are used only when both manifests carry one. Never runs shell commands.
  */
 export function initUpstreamReleaseNotice(options = {}) {
   const {
@@ -292,38 +328,63 @@ export function initUpstreamReleaseNotice(options = {}) {
   if (env === 'STAGING (Cloudflare)') return { dispose() {} };
 
   let notice = null;
-  let dismissedId = null;
   let disposed = false;
+  let retry = null;
+  let last = null;
+  const store = (() => { try { return win.localStorage || null; } catch { return null; } })();
+  const dismissed = () => { try { return store ? store.getItem(UPSTREAM_DISMISS_KEY) : null; } catch { return null; } };
+  const remember = (id) => { try { if (store) store.setItem(UPSTREAM_DISMISS_KEY, String(id)); } catch { /* storage unavailable: dismissed for this visit */ } };
+  let dismissedId = dismissed();
+  const authOpen = () => {
+    const a = doc.getElementById('authScreen');
+    return !!(a && !a.classList.contains('hidden') && !a.hidden);
+  };
+
+  function removeNotice() { if (notice) { notice.remove(); notice = null; } }
 
   function showUpstreamBanner(res) {
-    if (!res || !res.updateAvailable || !res.remoteId || res.remoteId === dismissedId) return;
+    const text = upstreamNoticeText(res);
+    if (!text) { removeNotice(); return; }
+    if (res.remoteId === dismissedId) return;
     if (doc.getElementById('updateBanner')) return;
+    if (authOpen()) {
+      removeNotice();
+      if (retry === null && !disposed) retry = setTimeoutImpl(() => { retry = null; if (last) showUpstreamBanner(last); }, 15000);
+      return;
+    }
     if (!notice) {
       notice = doc.createElement('div');
       notice.id = 'upstreamUpdateBanner';
       notice.setAttribute('role', 'status');
       const style = doc.createElement('style');
       style.id = 'upstreamUpdateBannerStyle';
-      style.textContent = '#upstreamUpdateBanner{position:fixed;right:16px;bottom:16px;z-index:1195;display:flex;gap:10px;align-items:center;flex-wrap:wrap;' +
-        'max-width:min(460px,calc(100vw - 32px));padding:12px 14px;border:1px solid var(--line,#2a3648);border-radius:10px;' +
-        'background:#0f1724;box-shadow:0 12px 32px rgba(0,0,0,.45);font-size:12.5px;line-height:1.45}' +
-        '#upstreamUpdateBanner b{display:block;width:100%;font-size:11.5px;letter-spacing:.06em;color:#e8b96a}' +
+      style.textContent = '#upstreamUpdateBanner{position:fixed;right:16px;bottom:16px;z-index:1195;display:flex;gap:6px;align-items:center;flex-wrap:wrap;' +
+        'max-width:min(480px,calc(100vw - 32px));padding:12px 14px;border:1px solid #1A2130;border-radius:10px;' +
+        'background:#10151F;color:#F4F6FA;box-shadow:0 12px 32px rgba(0,0,0,.45);font-size:12.5px;line-height:1.45}' +
+        '#upstreamUpdateBanner b{display:block;width:100%;font-size:11.5px;letter-spacing:.06em;color:#E0B45C}' +
+        '#upstreamUpdateBanner .ub-line{display:block;width:100%;color:#9AA4B5;font-family:ui-monospace,Consolas,monospace;font-size:11.5px;overflow-wrap:anywhere}' +
+        '#upstreamUpdateBanner .ub-text{display:block;width:100%}' +
         '#upstreamUpdateBanner .ub-actions{display:flex;gap:8px;margin-left:auto}';
       if (!doc.getElementById('upstreamUpdateBannerStyle')) doc.head.appendChild(style);
       doc.body.appendChild(notice);
     }
-    const gitLabel = res.remoteGit ? ' (git ' + String(res.remoteGit).slice(0, 8) + ')' : '';
     notice.replaceChildren();
     const title = doc.createElement('b');
-    title.textContent = 'UPSTREAM BUILD DIFFERS · ' + String(res.remoteId) + gitLabel;
-    const detail = doc.createElement('span');
-    detail.textContent = 'A different build is published on GitHub main; this is not proof it is newer. Review the installed package and backup instructions before running UPDATE_LOCAL_APP.bat. No update is installed automatically.';
-    const actions = doc.createElement('span'); actions.className='ub-actions';
-    const dismiss = doc.createElement('button');dismiss.type='button';dismiss.className='btn ghost sm ub-dismiss';dismiss.textContent='Dismiss';actions.append(dismiss);
-    notice.append(title,detail,actions);
-    notice.querySelector('.ub-dismiss').addEventListener('click', () => {
+    title.textContent = text.title;
+    const l1 = doc.createElement('span'); l1.className = 'ub-line'; l1.textContent = text.installed;
+    const l2 = doc.createElement('span'); l2.className = 'ub-line'; l2.textContent = text.published;
+    const detail = doc.createElement('span'); detail.className = 'ub-text';
+    detail.textContent = text.why + ' ' + text.steps;
+    const actions = doc.createElement('span'); actions.className = 'ub-actions';
+    const dismiss = doc.createElement('button'); dismiss.type = 'button'; dismiss.className = 'btn ghost sm ub-dismiss';
+    dismiss.textContent = 'Dismiss for this build';
+    dismiss.title = 'Hide this notice until GitHub main publishes another build';
+    actions.append(dismiss);
+    notice.append(title, l1, l2, detail, actions);
+    dismiss.addEventListener('click', () => {
       dismissedId = res.remoteId;
-      if (notice) { notice.remove(); notice = null; }
+      remember(res.remoteId);
+      removeNotice();
     });
   }
 
@@ -331,7 +392,8 @@ export function initUpstreamReleaseNotice(options = {}) {
     if (disposed) return;
     const origin = (win.location && win.location.origin) || '';
     const res = await fetchUpstreamCheck(fetchImpl, origin + '/update-check');
-    if (res.ok && res.updateAvailable) showUpstreamBanner(res);
+    if (disposed) return;
+    if (res.ok) { last = res; if (res.updateAvailable) showUpstreamBanner(res); else removeNotice(); }
   }
 
   const first = setTimeoutImpl(check, firstDelayMs);
@@ -342,7 +404,8 @@ export function initUpstreamReleaseNotice(options = {}) {
       disposed = true;
       clearTimeoutImpl(first);
       clearIntervalImpl(timer);
-      if (notice) { notice.remove(); notice = null; }
+      if (retry !== null) clearTimeoutImpl(retry);
+      removeNotice();
     }
   };
 }
@@ -402,9 +465,12 @@ export async function fillDiagnostics(options = {}) {
   } else {
     const up = await fetchUpstreamCheck(fetchImpl, origin + '/update-check' + (forceUpstream ? '?force=1' : ''));
     if (up.ok) {
-      set('diagUpstream', up.updateAvailable
-        ? `Update available: ${up.remoteId} (run UPDATE_LOCAL_APP.bat)`
-        : `Up to date (${up.remoteId || pageId || 'verified'})`);
+      const when = buildTimeLabel(up.remoteBuiltAt);
+      set('diagUpstream', !up.updateAvailable
+        ? `Up to date (${up.remoteId || pageId || 'verified'})`
+        : up.remoteNewer === false
+          ? `This PC runs a newer build than GitHub main (${up.remoteId}); no update needed`
+          : `Update available: ${up.remoteId}${when ? ' built ' + when : ''} (close the app, run UPDATE_LOCAL_APP.bat)`);
     } else {
       set('diagUpstream', 'Offline or unchecked');
     }

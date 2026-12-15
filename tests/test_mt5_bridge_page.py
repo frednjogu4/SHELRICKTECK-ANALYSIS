@@ -257,6 +257,25 @@ class PcPageTests(unittest.TestCase):
         finally:
             self.bridge._UPSTREAM_MANIFEST_FETCHER = orig_fetcher
 
+    def test_update_check_reports_build_time_recency_only_when_both_times_are_known(self):
+        import json as _json
+        newer = self.bridge._built_at_newer
+        self.assertIs(newer("2026-12-15T14:11:00Z", "2026-11-01T08:00:00Z"), True)
+        self.assertIs(newer("2026-11-01T08:00:00Z", "2026-12-15T14:11:00Z"), False)
+        self.assertIsNone(newer("2026-12-15T14:11:00Z", None))
+        self.assertIsNone(newer("garbage", "2026-11-01T08:00:00Z"))
+        self.assertIsNone(newer("2026-12-15T14:11:00", "2026-11-01T08:00:00Z"))
+        orig_fetcher = self.bridge._UPSTREAM_MANIFEST_FETCHER
+        try:
+            self.bridge._UPSTREAM_MANIFEST_FETCHER = lambda _url, _t: {"id": "fffffffffffff", "builtAt": "not-a-time"}
+            j = _json.loads(self.get("/update-check?force=1")[2])
+            self.assertEqual(j["updateAvailable"], True)
+            self.assertIsNone(j["remoteNewer"])
+            self.assertIn("localBuiltAt", j)
+            self.assertEqual(j["localBuiltAt"], j["installedBuiltAt"])
+        finally:
+            self.bridge._UPSTREAM_MANIFEST_FETCHER = orig_fetcher
+
     def test_api_proxy_preserves_query_strings_deriv_headers_and_delete_method(self):
         import json as _json
         from http.server import BaseHTTPRequestHandler, HTTPServer
