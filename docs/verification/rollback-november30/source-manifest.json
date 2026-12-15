@@ -66,7 +66,7 @@
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "1f90e16dcde22e720d3811a0163c430b67b2489716e360965b1e145d06063bdb",
+      "sourceSha256": "b34a8c5b71b4acbaf7353a6f29adf670df0c1dece442f130ed8da7877883bbcf",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -160,7 +160,8 @@
         "34c3b2c48031f56741ea49c20d15d7e893f024a86c2187f322eb606032db9430",
         "ab2cb0e959501659f57332f49227f4b4d630bdd9b53efe660b5ae32f619c2eca",
         "37b29c83f8fbc5cc04236000ac169e0eda7e4f3d8b9bb6465b45dd43955a7df0",
-        "e5752a413de649e7a8cf0259466386b57f06a502a5bed593f418c42894383ada"
+        "e5752a413de649e7a8cf0259466386b57f06a502a5bed593f418c42894383ada",
+        "1f90e16dcde22e720d3811a0163c430b67b2489716e360965b1e145d06063bdb"
       ],
       "retiredAdaptations": [
         {
@@ -313,7 +314,7 @@
     },
     {
       "path": "index.html",
-      "sourceSha256": "0ff79ad97f98012b41a246eff8a64087a658738b6e66070c04ca1317f12b8dd1",
+      "sourceSha256": "8a4cd67ae71a5143ef6c783e1f52bb1728f6cd65e52eb833ec7348d2d8fd6a43",
       "adaptations": [
         {
           "before": "    <main class=\"content\" id=\"content\">",
@@ -333,7 +334,8 @@
         "547422597c28e6427598dd31552078fa9a51f31d2b19a17c766a88cd6dde8a43",
         "5a868f39f71733206e3f76b044dda6a1b0ebbd53c4ac11df9f5643db8171998f",
         "e544a09572427cda46211a363b7d6cc2bd273bfdcd366ca0858adcce1fe5fcb6",
-        "6b15cf81ed9b49ab0fef739f18c76b191cb03344c1ca3b44488d9a8be921b0e8"
+        "6b15cf81ed9b49ab0fef739f18c76b191cb03344c1ca3b44488d9a8be921b0e8",
+        "0ff79ad97f98012b41a246eff8a64087a658738b6e66070c04ca1317f12b8dd1"
       ]
     }
   ],
@@ -1222,6 +1224,18 @@
         "server/lib/snipersignalworker.js",
         "server/snipersignalapi.js"
       ],
+      "retiredPatches": 0
+    },
+    {
+      "repinnedAt": "2026-12-15",
+      "mainCommit": "b676235c61c8c0c03a08600fba2169ac350006f5",
+      "approvedBy": "Owner request (MASTER DEVELOPMENT PROMPT — REDESIGN STRATEGY BUILDER — GOLD / USD): rebuild the Strategy Builder into a multi-timeframe strategy intelligence engine",
+      "reason": "Strategy Builder (src/strategy) mounted in #strategyBuilderRoot at the top of #view-gold above the kept legacy Gold monitor (all legacy ids kept): independent D1/H4/H3/H1/M15/M5/M1 analysis from the Gold page source (Deriv public candles or Exness MT5 history, never mixed); H3 aggregated from closed H1 candles in 3-hour UTC buckets; close-confirmed BOS/CHOCH with provisional kept apart; sweeps distinct from liquidity levels; documented OB/FVG rules; 7-component evidence score with separate bullish/bearish/unresolved shares, coverage and N/A; direction- and coverage-aware MTF overall; versioned audited settings; analysis ledger with candle fingerprints and reproduction check; SAMPLE demonstration labelled and never stored. Analysis only: no order/bridge-trade path. Release policy unchanged: hosted stays ANALYSIS_ONLY. Hashes re-pinned so any further unreviewed change fails again; earlier pins kept on each entry.",
+      "restored": [
+        "src/main.js",
+        "index.html"
+      ],
+      "retainedSafety": [],
       "retiredPatches": 0
     }
   ]
