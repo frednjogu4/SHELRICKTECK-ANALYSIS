@@ -220,7 +220,7 @@ before(async () => {
     // Test-only access to the real async chart task, never included in a build.
     stdin: { contents: readFileSync(join(root,'src','main.js'),'utf8') + '\nwindow.__goldChartTest={refresh:refreshGoldChart,state:()=>({busy:goldChartBusy,reload:goldChartReload,rows:goldChartRows.length,error:goldChartError})};window.__goldAsyncTest={analysis:gate=>{goldDerivFallback=()=>gate;state.settings.goldSource="deriv";return runGoldAnalysis();},news:()=>refreshGoldNews(true),state:()=>({analysisBusy:goldAnalysisBusy,newsBusy:goldNewsBusy,hasAnalysis:!!state.goldAnalysis,newsAt:goldNewsAt})};window.__marketStateTest={refresh:()=>{msView.sym="EUR/USD";return msLoad({force:true});},state:()=>({busy:msView.busy,readings:Object.keys(msView.readings).length})};', resolveDir: join(root,'src'), sourcefile:'main.js' },
     bundle: true, write: false, format: 'iife',
-    absWorkingDir: root, define: { 'import.meta.env': '{}' }, logLevel: 'silent'
+    absWorkingDir: root, define: { 'import.meta.env': '{}', 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent'
   });
   bundleCode = bundle.outputFiles[0].text;
 });

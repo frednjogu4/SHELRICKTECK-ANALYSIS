@@ -8,6 +8,7 @@
  * GET (plus the existing candle-history read). All dynamic text is written with
  * textContent; the chart is built with SVG DOM calls only.
  */
+import { scannerScoreText } from './scannerscore.js';
 import {
   SA_TIMEFRAMES, SA_DEFAULT_TIMEFRAME, SA_CANDLE_COUNT, SA_REFRESH_MS, SA_HISTORY_REFRESH_MS, SA_HISTORY_PAGE, SA_DEVICE_HISTORY_MAX, SA_LEVEL_NOTICE,
   buildAnalysis, buildSignal, summaryCards, indicatorRows, confirmationCount, assessment, deviceRecord, historyRows,
@@ -20,7 +21,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const COLORS = { up: '#2ECC8F', down: '#F0616D', ema20: '#4F8FF7', ema50: '#F39A3D', ema200: '#A06BF2', bb: '#8AA0B8', gold: '#E0B45C', grid: 'rgba(255,255,255,.06)', text: '#7A8496' };
 
 export function mountSignalAnalyzer({
-  root, instruments = [], scan, candles, analyze, request, isHosted = async () => false, user = () => '',
+  root, instruments = [], scan, candles, analyze, request, isHosted = async () => false, user = () => '', scannerScore = () => null,
   defaultSymbol = 'EUR/USD', now = Date.now, storage = globalThis.localStorage,
   timers = { setInterval: globalThis.setInterval.bind(globalThis), clearInterval: globalThis.clearInterval.bind(globalThis) }
 } = {}) {
@@ -220,7 +221,7 @@ export function mountSignalAnalyzer({
     if (!s) {
       text('sigBanner', st.busy ? 'Analyzing…' : 'Waiting for analysis…'); tone('sigBanner', 'muted');
       for (const k of ['sigSymbol', 'sigStatus', 'sigRef', 'sigSupport', 'sigResistance', 'sigStructure', 'sigConfirm', 'sigAssessment']) text(k, '—');
-      q('sigRationale')?.replaceChildren(); text('sigNotice', SA_LEVEL_NOTICE); return;
+      q('sigRationale')?.replaceChildren(); text('sigNotice', SA_LEVEL_NOTICE); paintScannerScore(); return;
     }
     const toneOf = { 'ANALYSIS COMPLETE': 'good', WATCH: 'warn', WAIT: 'muted', 'DATA UNAVAILABLE': 'bad' }[s.status] || 'muted';
     const dirWord = a ? (a.direction === 'BULLISH' ? 'Bullish' : a.direction === 'BEARISH' ? 'Bearish' : 'Neutral') : '';
@@ -238,6 +239,15 @@ export function mountSignalAnalyzer({
     const lines = s.status === 'DATA UNAVAILABLE' ? [s.statusDetail || s.detail || 'No verified analysis.'] : [s.statusDetail, ...(s.rationale || [])].filter(Boolean);
     q('sigRationale')?.replaceChildren(...lines.slice(0, 6).map(line => el('li', '', line)));
     text('sigNotice', SA_LEVEL_NOTICE + (s.source && s.source !== 'Unavailable' ? ' Validated scan source: ' + s.source + ' (' + (s.timeframe || 'MTF') + ').' : ''));
+    paintScannerScore();
+  }
+
+  /* The Market Scanner's shared setup score for this market (computed there, shown here; never recomputed). */
+  function paintScannerScore() {
+    let published = null;
+    try { published = scannerScore(st.symbol); } catch { published = null; }
+    const view = scannerScoreText(published, st.symbol, now());
+    text('sigScanner', view.text); tone('sigScanner', view.tone);
   }
 
   function paintHealth() {

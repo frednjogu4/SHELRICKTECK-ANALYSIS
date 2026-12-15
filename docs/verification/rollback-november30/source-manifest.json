@@ -56,15 +56,16 @@
     },
     {
       "path": "src/hostedscan.js",
-      "sourceSha256": "46148250ff768c27ef0665e7a3c6b3bee01ae137562d277d5f8c76d14a94cd7a",
+      "sourceSha256": "b9f73548ef3055f5c82e52885ed040a73034b4e0bb50577369c7fcac57b90f11",
       "adaptations": [],
       "previousSourceSha256s": [
-        "8997901cc9489af3fd6eee9e239715d2a73b0df7d4eba4fb160ad30b569efcbb"
+        "8997901cc9489af3fd6eee9e239715d2a73b0df7d4eba4fb160ad30b569efcbb",
+        "46148250ff768c27ef0665e7a3c6b3bee01ae137562d277d5f8c76d14a94cd7a"
       ]
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "8055ed855513f21d70ba7225539a84cf4698c0780dfaa7e96b0dfe655313de71",
+      "sourceSha256": "854628108a9a259478381881aadd942fa663b2251310bdeeee7437d8dcbc84d1",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -153,7 +154,8 @@
         "d76174ab5eaf4b701b7cf2c9982ac98a9680899b1b8188d3aa5b168a4c84e2d5",
         "70ce5e5ce295d8e8ba409288c85c6e82380d303c7dc5cd94beb23fcee16219aa",
         "d80807bce2d8b7d656d443681806ec6046c8782be48ebc11ed5487dafb861124",
-        "1fa66dbafb07dc11c7797875ab04ad88f982a72502ad1089d60adcbd6c79e354"
+        "1fa66dbafb07dc11c7797875ab04ad88f982a72502ad1089d60adcbd6c79e354",
+        "8055ed855513f21d70ba7225539a84cf4698c0780dfaa7e96b0dfe655313de71"
       ],
       "retiredAdaptations": [
         {
@@ -305,7 +307,7 @@
     },
     {
       "path": "index.html",
-      "sourceSha256": "05e921cb53587372a652ce75aaeae025dc562bf92796d26a087f8a8802794708",
+      "sourceSha256": "f007ed3438513b1c49171bdc560c7ed08f6d844d545861b502acf5bdf0494914",
       "adaptations": [
         {
           "before": "    <main class=\"content\" id=\"content\">",
@@ -320,7 +322,8 @@
         "c69ac1f39a4f4a764f9cc265ef2fe8b1aaf4e1a0c40695c2e23927b66c777071",
         "47f422b549443b88fe4653ea71e4657f2d86135da45e9518a8c4442bced664f4",
         "9435b8327d7d7bcc57482a494fc7626d628d6a9a4bb6911775d2cc2c0e159cb8",
-        "3b000159d66e0b294a07190da38e644930946613193065b496d6cfbc4ba4c19d"
+        "3b000159d66e0b294a07190da38e644930946613193065b496d6cfbc4ba4c19d",
+        "05e921cb53587372a652ce75aaeae025dc562bf92796d26a087f8a8802794708"
       ]
     }
   ],

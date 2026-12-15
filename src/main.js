@@ -11,6 +11,8 @@ let selectedSignalLease = null;
 import {systemStatus,paintSystemStatus} from './systemstatus.js';
 import {mountSniperDashboard} from './sniperdashboard.js';
 import {mountSignalAnalyzer} from './signalanalyzer.js';
+import {mountMarketScanner} from './scanner/mount.tsx';
+import {buildAnalysis,SA_TIMEFRAMES,SA_CANDLE_COUNT} from './signalanalyzermodel.js';
 import {buildPreNewsAdvisories,selectPreNewsUpdates,preNewsText} from './prenews.js';
 import {captureViewLease} from './viewlease.js';
 import {initPlatformWorkspace} from './platformworkspace.js';
@@ -177,6 +179,8 @@ function liveScore(r){
 function liveNoteFor(r,short){return r&&!r.error?liveViewOf(r,short).note:'';}
 /* What paintLiveConfidence() needs to redo that computation on every tick. `role` is Conf, Bar or Note. */
 function setLiveData(el,r,role){el.dataset['live'+role]=r.symbol;el.dataset.liveSide=r.signal||'';el.dataset.liveBase=String(Number(r.confidence)||0);el.dataset.liveLevels=hasLevels(r)?'1':'0';el.dataset.liveFeed=feedOfReading(r);el.dataset.liveDaily=isDailyReading(r)?'1':'0';}
+/* The same attributes as an object, for the React Market Scanner (src/scanner). */
+function liveDataAttrs(r,role,short){const o={['data-live-'+role]:String(r.symbol),'data-live-side':String(r.signal||''),'data-live-base':String(Number(r.confidence)||0),'data-live-levels':hasLevels(r)?'1':'0','data-live-feed':String(feedOfReading(r)),'data-live-daily':isDailyReading(r)?'1':'0'};if(short)o['data-live-short']='1';return o;}
 function liveData(r,role,short){return ' data-live-'+role+'="'+escHtml(r.symbol)+'" data-live-side="'+escHtml(r.signal||'')+'" data-live-base="'+(Number(r.confidence)||0)+'" data-live-levels="'+(hasLevels(r)?1:0)+'" data-live-feed="'+feedOfReading(r)+'" data-live-daily="'+(isDailyReading(r)?1:0)+'"'+(short?' data-live-short="1"':'');}
 /* '<b data-live-conf="EUR/USD" …>75%</b>': a score that paintLiveConfidence() keeps current between renders. */
 function liveScoreHtml(r,tag='b'){
@@ -271,7 +275,7 @@ const state={
   side:'BUY',
   signals:[],
   scanStatus:'idle',
-  mkt:{ q:'', cat:'all', sort:'change' }
+  mkt:{}
 };
 state.settings.autotrade=Object.assign(
   { on:false, conf:70, stake:10, target:25, maxTrades:10, dir:'both', brakes:'run' },
@@ -511,6 +515,7 @@ function goto(view){
   render(view);
   if(sniperDashboardController){ if(view==='automation')void sniperDashboardController.start(); else sniperDashboardController.stop(); }
   if(signalAnalyzerController){ if(view==='signals')void signalAnalyzerController.start(); else signalAnalyzerController.stop(); }
+  if(marketScanner&&view!=='markets')marketScanner.stop();
   if(view==='markets'){ mktScanRefresh(); }
   if(view==='tv'){ if(typeof mountCommandTvWorkspace==='function')setTimeout(()=>mountCommandTvWorkspace(),30); }
   if(view==='trade'){ if(chartDisplayMode==='tv')setTimeout(()=>tv.mountChart($('#tvChart'),state.chart.sym),40);else refreshChartSignalPlot(true); refreshChartOutlook(true); if(typeof refreshTicketSupervisorBanner==='function')refreshTicketSupervisorBanner(); }
@@ -1264,7 +1269,7 @@ function wireFeed(){
     /* first ~24 ticks: keep re-rendering so movers/signals settle as
        quotes and session changes come in; afterwards throttle */
     if(state.view==='overview'&&(tickN%10===0||tickN<=24)) renderOverview();
-    if(state.view==='markets'&&tickN%5===0){ renderMarkets(true); if(tickN%60===0) mktScanRefresh(); }
+    if(state.view==='markets'&&tickN%5===0){ renderMarkets(true); if(tickN%60===0&&scannerAutoScanOn()) mktScanRefresh(); }
     if(state.view==='watch'&&tickN%2===0) renderWatchLive();
   });
   feed.startFeed();
@@ -1297,7 +1302,7 @@ function tickUI(){
       el.className=keep+' '+(pl==null?'':(pl>=0?'up':'down')); }
   });
   if(state.view==='trade'){ updateTradeHeader(); durPreviewUpdate(); updateChartLevels(); }
-  if(state.view==='markets') updateMarketStatusBadges();
+  if(state.view==='markets') marketScanner?.refresh();
   if(state.view==='news'){ updateNewsValidity(); updateNewsTimeline(); }
   if(state.view==='portfolio') updatePortfolioLive();
   if(state.view==='overview') updateKpis();
@@ -1599,15 +1604,6 @@ $('#newsBriefBtn').onclick=fetchNewsBrief;
 /* ================================================================
    MARKETS TABLE (live only)
    ================================================================ */
-function sparkSvg(I){
-  const h=I.hist.slice(-30);
-  if(h.length<2)return '<svg class="spark" width="64" height="22" viewBox="0 0 64 22" aria-hidden="true"></svg>';
-  const mn=Math.min(...h), mx=Math.max(...h), rg=(mx-mn)||1;
-  const pts=h.map((v,i)=>(i/(h.length-1)*62).toFixed(1)+','+(20-((v-mn)/rg)*18-1).toFixed(1)).join(' ');
-  const ch=chgOf(I);
-  const up=ch==null||ch>=0;
-  return '<svg class="spark" width="64" height="22" viewBox="0 0 64 22" aria-hidden="true"><polyline points="'+pts+'" fill="none" stroke="'+(up?'var(--green)':'var(--red)')+'" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>';
-}
 /* ---- Markets SIGNAL column: powered by the REAL scanner (MTF 1m/5m/1h) ---- */
 state.mktScan = state.mktScan || {};      // symbol -> scan result
 let mktScanBusy = false;
@@ -1838,33 +1834,37 @@ function scanLevelsHtml(I){
     +(t2?' \u00b7 <span style="color:var(--green)">TP2</span> '+t2:'')
     +'</div>';
 }
-function signalBadge(I){
+/* The Signal cell of the Market Scanner: the engine's own state, worded as the Markets table always worded it. */
+function signalCellFor(I){
   const r=state.mktScan[I.s];
+  const source=r?String(r.data_source||r.source||'unavailable'):'';
+  const cell=(kind,text,title,extra)=>Object.assign({kind,text,title:String(title||''),retry:false,live:null,liveText:'',source},extra||{});
   if(r){
     if(r.error){
       /* Cloud viewer states: stale (market closed or feed paused — a retry cannot help), no data, feed unavailable. */
       const st=signalState(r);
-      if(st==='stale')return '<span class="badge gray" title="'+escHtml(r.detail||'')+'">Stale data</span>';
-      return '<span class="badge gray" title="'+escHtml(r.detail||'No verified candle data; analysis resumes when a supported feed is available.')+'">'+(st==='unavailable'?'Feed unavailable':'No data')+' <button type="button" class="btn sm ghost msig-retry" aria-label="Retry scan for '+escHtml(I.s)+'" style="padding:0 5px;margin-left:4px">Retry</button></span>';
+      if(st==='stale')return cell('stale','Stale data',r.detail||'');
+      return cell(st==='unavailable'?'unavailable':'nodata',st==='unavailable'?'Feed unavailable':'No data ',r.detail||'No verified candle data; analysis resumes when a supported feed is available.',{retry:true});
     }
-    const v=escHtml(r.votes||'');
+    const v=String(r.votes||'');
     const partial=r.data_ok===false?' (some timeframes lack data — not confirmable)':'';
-    if(r.signal==='BUY')  return '<span class="badge buy" title="MTF confirmed — '+v+'">Buy '+liveScoreHtml(r,'span')+'</span>';
-    if(r.signal==='SELL') return '<span class="badge sell" title="MTF confirmed — '+v+'">Sell '+liveScoreHtml(r,'span')+'</span>';
-    if(r.bias==='bullish') return '<span class="badge lean lean-up" title="Direction leans up but timeframes are not fully confirmed'+partial+' — '+v+'">▲ Lean up</span>';
-    if(r.bias==='bearish')return '<span class="badge lean lean-dn" title="Direction leans down but timeframes are not fully confirmed'+partial+' — '+v+'">▼ Lean down</span>';
+    if(r.signal==='BUY'||r.signal==='SELL'){
+      const score=liveScore(r);
+      return cell(r.signal==='BUY'?'buy':'sell',r.signal==='BUY'?'Buy ':'Sell ','MTF confirmed — '+v,{live:score==null?null:liveDataAttrs(r,'conf'),liveText:score==null?'—':score+'%'});
+    }
+    if(r.bias==='bullish')return cell('lean-up','▲ Lean up','Direction leans up but timeframes are not fully confirmed'+partial+' — '+v);
+    if(r.bias==='bearish')return cell('lean-down','▼ Lean down','Direction leans down but timeframes are not fully confirmed'+partial+' — '+v);
     const wr=r.wait_reason?(' ['+r.wait_reason+']'):'';
     const short={MTF_CONFLICT:'TFs disagree',MTF_NO_ALIGNMENT:'no alignment',MTF_LEAN_NOT_CONFIRMED:'lean unconfirmed',INSUFFICIENT_CANDLES:'data short',STALE_DATA:'stale feed',FEED_ERROR:'feed error'}[r.wait_reason]||'';
-    return '<span class="badge wait" title="Wait'+wr+partial+' — '+(r.wait_detail||('no alignment — '+v))+'">Wait'+(short?' · '+escHtml(short):'')+'</span>';
+    return cell('wait','Wait'+(short?' · '+short:''),'Wait'+wr+partial+' — '+(r.wait_detail||('no alignment — '+v)));
   }
-  if(state.mktScanFailed) return '<span class="badge gray">Scan unavailable <button type="button" class="btn sm ghost msig-retry" style="padding:0 8px;margin-left:6px">Retry</button></span>';
-  return '<span class="badge gray">Scanning…</span>'; /* first scan in flight — honest, never a dead ellipsis */
+  if(state.mktScanFailed)return cell('scan-failed','Scan unavailable ','',{retry:true});
+  return cell('scanning','Scanning…',''); /* first scan in flight — honest, never a dead ellipsis */
 }
-function signalSourceHTML(I){const r=state.mktScan[I.s];return r?'<div class="tiny faint" style="margin-top:3px">source: '+escHtml(r.data_source||r.source||'unavailable')+'</div>':'';}
 /* Cloud viewer: one line that says how many markets are live, stale, without data or unavailable. */
 function renderMarketScanStatus(){
   const el=document.getElementById('mktScanStatus'); if(!el)return;
-  const rows=isCloudflareReadonlyMode()?INSTR.map(I=>state.mktScan[I.s]).filter(r=>r&&signalState(r)):[];
+  const rows=isCloudflareReadonlyMode()?scannerInstruments().map(I=>state.mktScan[I.s]).filter(r=>r&&signalState(r)):[];
   if(!rows.length){ el.classList.add('hidden'); return; }
   const c=summarizeReadings(rows), parts=[];
   if(c.live)parts.push(c.live+' live');
@@ -1876,74 +1876,91 @@ function renderMarketScanStatus(){
   if(el.textContent!==text)el.textContent=text;
   el.classList.remove('hidden');
 }
-const strength=I=>{ const ch=chgOf(I); return ch==null?-1:Math.abs(ch); };
-function shortActiveWindow(inst){
-  const full=typicalActiveWindow(inst);
-  if(full.includes('London–New York overlap'))return 'LDN/NY · ~16–20 EAT';
-  if(full.includes('Asia/Tokyo'))return 'Asia · ~03–09 EAT';
-  if(full.includes('London session'))return 'London · ~10–19 EAT';
-  if(full.includes('US cash-session'))return 'US open · 16:30/17:30 EAT';
-  if(full.includes('European cash-session'))return 'Europe open · ~10 EAT';
-  if(full.includes('London cash-session'))return 'London open · ~10–11 EAT';
-  if(full.includes('24/7 synthetic'))return '24/7 · no fixed session';
-  if(full.includes('24/7 availability'))return '24/7 · activity varies';
-  if(full.includes('overlapping London/US'))return 'London/US · ~16–20 EAT';
-  return 'Broker hours vary';
+/* ================================================================
+   MARKET SCANNER (React + TypeScript, src/scanner)
+   The scanner shows the 12 agreed markets. It reads the existing scan
+   (state.mktScan, from scanSignalsPreferred), the existing timeframe
+   analysis (historyCandles + analyzeTimeframe + buildAnalysis) and the
+   live price stream. It has no order, ticket or position path.
+   ================================================================ */
+let marketScanner=null;
+const SCANNER_SYMBOLS=['XAU/USD','EUR/USD','GBP/USD','USD/JPY','GBP/JPY','AUD/USD','US30','NAS100','SPX500','GER40','BTC/USD','ETH/USD'];
+function scannerInstruments(){return SCANNER_SYMBOLS.map(s=>bySym[s]).filter(Boolean);}
+function scannerAutoScanOn(){return marketScanner?marketScanner.autoScanEnabled():true;}
+function scannerQuote(sym){
+  const I=bySym[sym];
+  if(!I)return {price:null,at:0,changePct:null};
+  const p=Number(I.p),t=Number(I.t);
+  return {price:Number.isFinite(p)&&p>0?p:null,at:Number.isFinite(t)&&t>0?(t<1e11?t*1000:t):0,changePct:chgOf(I)};
 }
-function renderMarkets(soft){
-  if(!soft||!$('#mktBody').children.length){
-    let rows=INSTR.filter(I=>
-      (state.mkt.cat==='all'||I.c===state.mkt.cat)&&
-      (!state.mkt.q||I.s.toLowerCase().includes(state.mkt.q)||I.n.toLowerCase().includes(state.mkt.q))
-    );
-    if(state.mkt.sort==='change_desc') rows.sort((a,b)=>(chgOf(b)??-999)-(chgOf(a)??-999));
-    else if(state.mkt.sort==='change_asc') rows.sort((a,b)=>(chgOf(a)??999)-(chgOf(b)??999));
-    else if(state.mkt.sort==='name') rows.sort((a,b)=>a.n.localeCompare(b.n));
-    else rows.sort((a,b)=>strength(b)-strength(a));
-    const body=$('#mktBody'); body.innerHTML='';
-    rows.forEach(I=>{
-      const ch=chgOf(I);
-      const tr=document.createElement('tr');
-      const pinned=state.watchlist.some(w=>w.id===I.s);
-      tr.innerHTML=
-        '<td><div class="sym-cell"><button type="button" class="watch-pin'+(pinned?' on':'')+'" data-sym="'+I.s+'" title="Pin to watchlist" aria-label="Pin '+I.s+' to watchlist">'+(pinned?'★':'☆')+'</button>'+
-        '<div class="sym-avatar">'+I.s.replace(/[^A-Z0-9]/g,'').slice(0,3)+'</div>'+
-        '<div class="mkt-symbol-text" title="'+escHtml(I.n+' · '+typicalActiveWindow(I))+'"><div class="sym-name">'+I.s+' <span class="badge gray" data-mstat="'+I.s+'" style="font-size:9px;padding:1px 5px;vertical-align:middle">…</span></div><div class="sym-full">Typical: '+escHtml(shortActiveWindow(I))+'</div></div></div></td>'+
-        '<td class="num mono" data-px="'+I.s+'">'+fmtPx(I.p,I.d)+'</td>'+
-        '<td class="num mono '+(ch==null?'':(ch>=0?'up':'down'))+'" data-chg="'+I.s+'">'+fmtPct(ch,true)+'</td>'+
-        '<td class="num">'+sparkSvg(I)+'</td>'+
-        '<td data-msig="'+I.s+'">'+signalBadge(I)+scanLevelsHtml(I)+signalSourceHTML(I)+'</td>'+
-        '<td class="num"><button class="btn sm mkt-trade" data-sym="'+I.s+'">Trade</button></td>';
-      body.appendChild(tr);
+function scannerConnection(){
+  const fs=feed.feedStatus(),last=feed.lastTickAt();
+  const tickFresh=last>0&&Date.now()-last<60000;
+  const feedState=fs==='live'&&tickFresh?'CONNECTED':fs==='live'||fs==='connecting'||fs==='reconnecting'?'DEGRADED':fs==='idle'?'CHECKING':'DISCONNECTED';
+  const feedDetail={live:tickFresh?'Live prices are arriving.':'Connected; waiting for fresh ticks.',connecting:'Connecting to the price feed…',reconnecting:'Price feed reconnecting…',stale:'No recent ticks from the price feed.',unavailable:'The price feed could not be opened'+(feedStatusDetail?' ('+feedStatusDetail.slice(0,120)+')':'')+'.',stopped:'Price feed stopped.',idle:'Price feed not started yet.'}[fs]||'';
+  const scanned=Object.values(state.mktScan||{});
+  const backendState=state.mktScanFailed?'DISCONNECTED':!mktScanAt&&!scanned.length?'CHECKING':scanned.some(r=>r&&!r.error)?'CONNECTED':'DEGRADED';
+  const backendDetail=state.mktScanFailed?'The last scan returned no verified reading from any signal source.':backendState==='CHECKING'?'First scan in progress.':backendState==='CONNECTED'?(isCloudflareReadonlyMode()?'Shelricktech cloud signal service (read-only) and this browser':'Local Shelricktech signal service on this PC'):'The signal service answered, but no market had a verified reading.';
+  return {backend:{state:backendState,detail:backendDetail},feed:{state:feedState,detail:feedDetail,lastTickAt:last||0},mode:isCloudflareReadonlyMode()?'WEB':'PC',broker:state.broker?.type||''};
+}
+function scannerCalendar(sym,nowMs){
+  const list=calendarEntries();
+  if(!list)return {phase:'unknown',detail:'Economic calendar not loaded'};
+  let ex=null; try{ex=exposureFor(sym,list,nowMs,{dayUtc:state.calDay||''});}catch(_e){ex=null;}
+  if(!ex)return {phase:'clear',detail:'No high-impact release within 3 hours'};
+  const names=(ex.events||[]).map(e=>e.country+' '+e.event).slice(0,2).join(', ');
+  if(ex.phase==='aside')return {phase:'aside',detail:'High-impact release '+names+' — stand aside until '+eatClock(ex.until)+' EAT'};
+  return {phase:'ahead',detail:'High-impact release '+names+' at '+eatClock(ex.t)+' EAT'};
+}
+function scannerAnalysis(sym,tf){
+  const gran=SA_TIMEFRAMES[tf];
+  /* Cloud viewer: while this browser's Deriv connection is known to fail, read through the Shelricktech cloud at once. */
+  const browser=!(hostedScannerInstance&&hostedScannerInstance.browserPaused&&hostedScannerInstance.browserPaused());
+  return historyCandles(sym,gran,SA_CANDLE_COUNT,{acrossClosures:true,browser}).then(history=>buildAnalysis({symbol:sym,timeframe:tf,history,analyze:analyzeTimeframe,nowMs:Date.now()}));
+}
+function ensureMarketScanner(){
+  if(marketScanner)return marketScanner;
+  const root=document.getElementById('marketScannerRoot');
+  if(!root)return null;
+  try{
+    marketScanner=mountMarketScanner(root,{
+      instruments:INSTR,
+      quote:scannerQuote,
+      market:sym=>marketStateFor(bySym[sym]),
+      pinned:sym=>state.watchlist.some(w=>w.id===sym),
+      togglePin:sym=>{
+        const I=INSTRUMENT_MAP[sym]; if(!I)return;
+        if(state.watchlist.some(w=>w.id===sym))state.watchlist=state.watchlist.filter(w=>w.id!==sym);
+        else { state.watchlist.push({id:I.s,n:I.n,tv:I.tv,live:true}); toast('Pinned','Added to your Watchlist page — find it in the sidebar.','ok'); }
+        saveWatchlist();
+      },
+      reading:sym=>{const r=state.mktScan[sym];return r?currentFallbackReading(r,Date.now()):null;},
+      signalCell:sym=>signalCellFor(bySym[sym]),
+      scanState:()=>({busy:mktScanBusy,lastAt:mktScanAt,failed:!!state.mktScanFailed}),
+      scanNow:force=>{ if(force&&hostedScannerInstance)hostedScannerInstance.retryBrowser(); return mktScanRefresh(force); },
+      canAnalyze:sym=>{const I=bySym[sym];return !!I&&(!!I.deriv||state.broker?.type==='mt5');},
+      analyze:scannerAnalysis,
+      connection:scannerConnection,
+      calendar:scannerCalendar,
+      lease:raw=>{try{const l=createSignalLease(raw);return {expiresAt:l.expiresAtMs||null};}catch(_e){return {expiresAt:null};}},
+      notify:(title,body,kind)=>notify(title,body,{tag:'scanner-'+title,kind}),
+      openSignalAnalyzer:sym=>{goto('signals');initSignalAnalyzer()?.select(sym);},
+      publishScores:scores=>{state.scannerScores=scores;},
+      storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})(),
+      now:()=>Date.now(),
+      setTimeout:(fn,ms)=>setTimeout(fn,ms),
+      clearTimeout:id=>clearTimeout(id)
     });
-    updateMarketStatusBadges();
-    $$('.mkt-trade',body).forEach(b=>b.onclick=()=>{ setChartSymbol(b.dataset.sym); goto('trade'); });
-    $$('.watch-pin',body).forEach(b=>b.onclick=()=>{
-      const sym=b.dataset.sym, I=INSTRUMENT_MAP[sym];
-      if(state.watchlist.some(w=>w.id===sym))state.watchlist=state.watchlist.filter(w=>w.id!==sym);
-      else { state.watchlist.push({id:I.s,n:I.n,tv:I.tv,live:true}); toast('Pinned','Added to your Watchlist page — find it in the sidebar.','ok'); }
-      saveWatchlist(); renderMarkets(true);
-    });
-    $('#mktEmpty').classList.toggle('hidden',rows.length>0);
-    $('#mktTable').classList.toggle('hidden',rows.length===0);
-  }else{
-    $$('#mktBody [data-px]').forEach(td=>{
-      const I=bySym[td.dataset.px]; if(!I)return;
-      td.textContent=fmtPx(I.p,I.d);
-      const tr=td.closest('tr');
-      const chCell=tr.querySelector('[data-chg]');
-      if(chCell){ const ch=chgOf(I); chCell.textContent=fmtPct(ch,true); chCell.className='num mono '+(ch==null?'':(ch>=0?'up':'down')); }
-      const sp=tr.querySelector('.spark polyline');
-      if(sp&&I.hist.length>1){
-        const h=I.hist.slice(-30),mn=Math.min(...h),mx=Math.max(...h),rg=(mx-mn)||1;
-        sp.setAttribute('points',h.map((v,i)=>(i/(h.length-1)*62).toFixed(1)+','+(20-((v-mn)/rg)*18-1).toFixed(1)).join(' '));
-        const ch=chgOf(I);
-        sp.setAttribute('stroke',ch==null||ch>=0?'var(--green)':'var(--red)');
-      }
-      const sigCell=tr.querySelector('[data-msig]');
-      if(sigCell){ const html=signalBadge(I)+scanLevelsHtml(I)+signalSourceHTML(I); if(sigCell.dataset.h!==html){ sigCell.innerHTML=html; sigCell.dataset.h=html; } }
-    });
+    window.addEventListener('pagehide',()=>{marketScanner?.dispose();marketScanner=null;},{once:true});
+  }catch(e){
+    root.innerHTML='<div class="empty"><b>Market Scanner failed to start</b>'+escHtml(String(e&&e.message||e).slice(0,160))+'</div>';
+    marketScanner=null;
   }
+  return marketScanner;
+}
+function renderMarkets(_soft){
+  const sc=ensureMarketScanner();
+  if(sc){ if(state.view==='markets')sc.start(); else sc.refresh(); }
   renderMarketScanStatus();
 }
 /* Cloud viewer: the Markets scan also repeats on a clock, and when the tab is
@@ -1951,48 +1968,30 @@ function renderMarkets(soft){
    silent price feed the last readings would stay on screen with nothing to mark
    them as old. mktScanRefresh() itself allows one scan per 90 seconds. */
 function hostedMarketsRescan(){
-  if(isCloudflareReadonlyMode()&&enteredWorkspace&&state.view==='markets'&&!document.hidden)mktScanRefresh();
+  if(isCloudflareReadonlyMode()&&enteredWorkspace&&state.view==='markets'&&!document.hidden&&scannerAutoScanOn())mktScanRefresh();
 }
 setInterval(hostedMarketsRescan,30000);
 document.addEventListener('visibilitychange',hostedMarketsRescan);
-/* retry delegation for the markets signal column */
-{ const mb=document.getElementById('mktBody');
-  if(mb&&!mb.__sigRetry){ mb.__sigRetry=1;
-    mb.addEventListener('click',(e)=>{ const b=e.target.closest('.msig-retry'); if(b){ e.preventDefault();
-      /* Cloud viewer: a retry asked for by a person tries this browser's own Deriv connection again at once. */
-      if(hostedScannerInstance)hostedScannerInstance.retryBrowser();
-      mktScanRefresh(true); } }); } }
 { const hn=document.getElementById('mktHoursNote'); if(hn)hn.textContent=MARKET_HOURS_NOTE; }
-/* market session badges: OPEN (green) / BREAK (amber) / CLOSED (red), plus an
+/* market session state: OPEN (green) / BREAK (amber) / CLOSED (red), plus an
    honest QUIET state when the schedule says open but the feed stopped ticking */
-function updateMarketStatusBadges(){
-  $$('#mktBody [data-mstat]').forEach(el=>{
-    const I=bySym[el.dataset.mstat]; if(!I)return;
-    let st=marketStatus(I);
-    if(I.c==='indices'){
-      const age=I.t?Date.now()-I.t:Infinity;
-      const fresh=state.broker&&state.broker.type==='mt5'&&age>=0&&age<30000&&I.mt5QuoteSymbol;
-      const mode=Number(I.mt5TradeMode);
-      if(fresh&&[1,2,4].includes(mode)) st={status:'open',label:'OPEN*',detail:'Fresh Exness MT5 tick; terminal trade mode permits at least one entry side. Confirm exact symbol hours and restrictions in MT5.'};
-      else if(fresh&&mode===3) st={status:null,label:'CLOSE ONLY',detail:'Fresh Exness MT5 tick; terminal is in close-only mode, so new entries are not indicated.'};
-      else if(fresh&&mode===0) st={status:'closed',label:'NO ENTRY',detail:'Fresh Exness MT5 tick; terminal reports this symbol disabled for trading.'};
-      else st={status:null,label:'UNKNOWN',detail:'No fresh Exness MT5 tick with a verified terminal trade mode; market open/closed is not confirmed.'};
-    }
-    let txt=st.label, tip=st.detail;
-    if(st.open&&I.p!=null&&I.t&&(Date.now()-I.t)>300000){ txt='QUIET'; tip='Typical schedule says open, but the quote is stale by 5+ minutes; this does not prove the market is closed.'; }
-    el.textContent=txt;
-    el.className='badge '+(st.status==='open'?'buy':st.status==='closed'?'sell':'gray');
-    if(st.status==='break'||st.label==='CLOSE ONLY')el.style.color='var(--amber)'; else el.style.color='';
-    el.title=tip;
-  });
+function marketStateFor(I){
+  if(!I)return {label:'UNKNOWN',tone:'muted',detail:'Unknown market.'};
+  let st=marketStatus(I);
+  if(I.c==='indices'){
+    const age=I.t?Date.now()-I.t:Infinity;
+    const fresh=state.broker&&state.broker.type==='mt5'&&age>=0&&age<30000&&I.mt5QuoteSymbol;
+    const mode=Number(I.mt5TradeMode);
+    if(fresh&&[1,2,4].includes(mode)) st={status:'open',label:'OPEN*',detail:'Fresh Exness MT5 tick; terminal trade mode permits at least one entry side. Confirm exact symbol hours and restrictions in MT5.'};
+    else if(fresh&&mode===3) st={status:'break',label:'CLOSE ONLY',detail:'Fresh Exness MT5 tick; terminal is in close-only mode, so new entries are not indicated.'};
+    else if(fresh&&mode===0) st={status:'closed',label:'NO ENTRY',detail:'Fresh Exness MT5 tick; terminal reports this symbol disabled for trading.'};
+    else st={status:null,label:'UNKNOWN',detail:'No fresh Exness MT5 tick with a verified terminal trade mode; market open/closed is not confirmed.'};
+  }
+  let label=st.label, detail=st.detail;
+  if(st.open&&I.p!=null&&I.t&&(Date.now()-I.t)>300000){ label='QUIET'; detail='Typical schedule says open, but the quote is stale by 5+ minutes; this does not prove the market is closed.'; }
+  const tone=label==='QUIET'?'muted':st.status==='open'?'good':st.status==='closed'?'bad':st.status==='break'?'gold':'muted';
+  return {label,tone,detail:String(detail||'')+' Typical: '+typicalActiveWindow(I)};
 }
-$('#mktSearch').oninput=e=>{ state.mkt.q=e.target.value.trim().toLowerCase(); renderMarkets(); };
-$('#mktSort').onchange=e=>{ state.mkt.sort=e.target.value; renderMarkets(); };
-$$('#mktCats .chip').forEach(c=>c.onclick=()=>{
-  state.mkt.cat=c.dataset.cat;
-  $$('#mktCats .chip').forEach(x=>x.classList.toggle('active',x===c));
-  renderMarkets();
-});
 
 /* ---------- broker-discovered, analysis-only catalogue ---------- */
 let discoveredMarkets=[];
@@ -4055,8 +4054,8 @@ function learnDrawdown(payload){
    `acrossClosures`: the newest `count` candles there are. Without it Deriv
    answers with the candles of the last `count` candle widths of time, which
    are fewer after a weekend (src/derivhistory.js, fetchCandlesByCode). */
-async function historyCandles(sym,granularity,count,{acrossClosures=false}={}){
-  if(DERIV_CODE_MAP[sym]&&await isCloudflareHostedApp()){
+async function historyCandles(sym,granularity,count,{acrossClosures=false,browser=true}={}){
+  if(browser&&DERIV_CODE_MAP[sym]&&await isCloudflareHostedApp()){
     try{
       const candles=await candleHistory.fetchCandles(sym,granularity,count,{acrossClosures});
       if(candles.length>=30)return {source:'Deriv public feed, read by this browser',instrument:sym,granularity,count:candles.length,fetched_at:new Date().toISOString(),candles};
@@ -7504,6 +7503,7 @@ function initSignalAnalyzer() {
     analyze: analyzeTimeframe,
     request: (path, options = {}) => api(path, options),
     user: () => state.user || '',
+    scannerScore: sym => (state.scannerScores && state.scannerScores[sym]) || null,
     isHosted: () => isCloudflareHostedApp()
   });
   if (state.view === 'signals') void signalAnalyzerController.start();
@@ -7537,6 +7537,7 @@ function initializeRestoredDemoSniper() {
       analyze: analyzeTimeframe,
       request: (path, options = {}) => api(path, options),
       account: () => { const status = bridge.bridgeStatus(); return {presentation: accountPresentation(status), bridgeState: status.status}; },
+      scannerScore: sym => (state.scannerScores && state.scannerScores[sym]) || null,
       isHosted: () => isCloudflareHostedApp()
     });
     initializeRestoredDemoSniper.controller = controller;

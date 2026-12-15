@@ -18,7 +18,7 @@ const bundle = await build({
   write: false,
   format: 'iife',
   absWorkingDir: root,
-  define: { 'import.meta.env': '{}' },
+  define: { 'import.meta.env': '{}', 'process.env.NODE_ENV': '"production"' },
   logLevel: 'silent'
 });
 const bundleCode = bundle.outputFiles[0].text;
@@ -282,17 +282,33 @@ async function run() {
     check('title for ' + v, $('#topTitle').textContent.length > 0);
   }
 
-  /* 4 — markets (real universe only) */
+  /* 4 — Market Scanner (React + TypeScript, the 12 agreed markets; analysis only) */
   click(doc.querySelector('.nav-item[data-view="markets"]'));
-  check('market rows', $('#mktBody').children.length === 26, $('#mktBody').children.length);
-  $('#mktSearch').value = 'btc'; input($('#mktSearch'));
+  await new Promise((r) => setTimeout(r, 30));
+  check('scanner mounted', !!doc.querySelector('#marketScannerRoot .msx[data-scanner-ready="1"]'));
+  check('scanner header', /MARKET SCANNER/.test(($('#marketScannerRoot h1') || {}).textContent || ''));
+  check('scanner rows: the 12 agreed markets', $('#mktBody').children.length === 12, $('#mktBody').children.length);
+  check('scanner has no Trade / ticket button', !doc.querySelector('#mktBody .mkt-trade') && !/\bTrade\b/.test([...doc.querySelectorAll('#mktBody button')].map((b) => b.textContent).join(' ')));
+  const setNative = (el, value) => { const proto = Object.getPrototypeOf(el); Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value); el.dispatchEvent(new window.Event('input', { bubbles: true })); };
+  setNative($('#msxSearch'), 'btc');
+  await new Promise((r) => setTimeout(r, 0));
   check('search filters', $('#mktBody').children.length === 1, $('#mktBody').children.length);
-  $('#mktSearch').value = ''; input($('#mktSearch'));
-  click(doc.querySelector('#mktCats .chip[data-cat="crypto"]'));
+  setNative($('#msxSearch'), '');
+  await new Promise((r) => setTimeout(r, 0));
+  click(doc.querySelector('[data-filter="asset"] [data-asset="Crypto"]'));
+  await new Promise((r) => setTimeout(r, 0));
   check('crypto filter', $('#mktBody').children.length === 2, $('#mktBody').children.length);
-  click(doc.querySelector('#mktCats .chip[data-cat="all"]'));
-  click(doc.querySelector('.mkt-trade'));
-  check('trade btn -> chart view', $('#view-trade').classList.contains('active'));
+  click(doc.querySelector('[data-filter="asset"] [data-asset="ALL"]'));
+  await new Promise((r) => setTimeout(r, 0));
+  check('all asset classes again', $('#mktBody').children.length === 12, $('#mktBody').children.length);
+  click(doc.querySelector('#mktBody [data-view-analysis="EUR/USD"]'));
+  await new Promise((r) => setTimeout(r, 0));
+  check('View Analysis opens the intelligence panel', !!doc.querySelector('#msxPanel[data-symbol="EUR/USD"]'));
+  click(doc.getElementById('msxPanelClose'));
+  await new Promise((r) => setTimeout(r, 0));
+  check('intelligence panel closes', !doc.getElementById('msxPanel'));
+  check('broker-discovered catalogue kept below the scanner', !!doc.getElementById('brokerMarketsCard'));
+  click(doc.querySelector('.nav-item[data-view="trade"]'));
 
   /* 5 — chart & ticket (TradingView container, gated orders) */
   check('chart symbol options', $('#chartSymbol').options.length === 26, $('#chartSymbol').options.length);
@@ -549,6 +565,9 @@ async function run() {
   const srcBridge = readFileSync(join(root, 'src', 'bridge.js'), 'utf8');
   check('chart uses direct widgetembed iframe (no AAPL-default race)', srcTv.includes('widgetembed') && !srcTv.includes('embed-widget-advanced-chart'));
   const srcMain2 = readFileSync(join(root, 'src', 'main.js'), 'utf8');
+  const srcScannerTable = readFileSync(join(root, 'src', 'scanner', 'components', 'ScannerTable.tsx'), 'utf8');
+  const srcScannerPanel = readFileSync(join(root, 'src', 'scanner', 'components', 'IntelligencePanel.tsx'), 'utf8');
+  const srcScannerStyles = readFileSync(join(root, 'src', 'scanner', 'styles.ts'), 'utf8');
   const mt5ErrorText = readFileSync(join(root, 'src', 'mt5connectionerror.js'), 'utf8');
   check('boot restore uses PAT path with stored App ID', srcMain2.includes('patStore.getAppId') && srcMain2.includes('patConnect(appId,pat)'));
   check('silent PAT session heal on server restart', srcMain2.includes('async function patHeal') && srcMain2.includes('patCall('));
@@ -556,7 +575,7 @@ async function run() {
   check('server keeps alive on stray async errors', srcSrv.includes('unhandledRejection') && srcSrv.includes('uncaughtException'));
   const srcFeed = readFileSync(join(root, 'server', 'lib', 'derivfeed.js'), 'utf8');
   check('candle layer: cache + dedup + concurrency cap', srcFeed.includes('createCandleFetcher') && srcFeed.includes('inFlight') && srcFeed.includes('maxActive'));
-  check('markets WAIT badge shows the reason inline', srcMain2.includes("' · '+escHtml(short)") || srcMain2.includes("short?' · '+escHtml(short)"));
+  check('markets WAIT badge shows the reason inline', srcMain2.includes("function signalCellFor(I)") && srcMain2.includes("short?' · '+short"));
   check('ticket auto-fills SL/TP from live analysis', srcMain2.includes('async function autofillLevels') && srcMain2.includes('autofillLevels(sym)'));
   check('levels note element in ticket', doc.querySelectorAll('#levelsNote').length === 1);
   check('stale-tab reload banner wired', srcMain2.includes('buildBanner') && srcMain2.includes('aurum_build'));
@@ -597,7 +616,7 @@ async function run() {
     const tvjs = readFileSync(join(root, 'src', 'tradingview.js'), 'utf8');
     const html = doc.body.innerHTML;
     check('watchlist: owner index list as default (5 entries, TV symbols)', (syms.match(/id: '(NAS100|NASDAQ|US30|SPX500|US100)'/g)||[]).length===5 && syms.includes('TVC:NDX') && syms.includes('TVC:DJI') && syms.includes('TVC:SPX'));
-    check('watchlist UI: chips + pin toggle + persistent store', doc.querySelector('#watchChips') && srcMain2.includes('watch-pin') && srcMain2.includes("store.set('watchlist'"));
+    check('watchlist UI: chips + pin toggle + persistent store', doc.querySelector('#watchChips') && srcScannerTable.includes('watch-pin') && srcMain2.includes("store.set('watchlist'") && srcMain2.includes('togglePin'));
     check('watchlist is its OWN view: nav item, live tick painter, markets card removed', doc.querySelector('.nav-item[data-view="watch"]') && srcMain2.includes('renderWatchLive') && srcMain2.includes("state.view==='watch'&&tickN%2===0") && !doc.querySelector('#watchCard'));
     check('watch live tiles: real streamed charts + Trade shortcut', srcMain2.includes('watchCanvas') && srcMain2.includes("data-wpx=") && srcMain2.includes("setChartSymbol(b.dataset.sym); goto('trade')"));
     check('watchlist honesty: indices labelled TradingView/delayed, never Deriv-live', tvjs.includes('widgetembed') && !tvjs.includes('embed-widget-market-overview') && html.includes('may be delayed') && tvjs.includes('no substitute prices'));
@@ -637,13 +656,13 @@ async function run() {
     check('mobile quick-order bar on trade view + drawer scroll lock', doc.getElementById('mobOrderBtn') && doc.querySelector('#ticketCard .card-head h3') && doc.querySelector('#ticketCard .card-head h3').textContent==='Order ticket' && srcMain2.includes("document.body.style.overflow='hidden'") && srcMain2.includes("data-view',view"));
     check('sell RateLimit handled honestly + Close in-flight guard', srcMain2.includes('Deriv is limiting sells') && srcMain2.includes('__selling') && srcApp.includes('sell_throttled') && srcApp.includes('sellAt'));
     check('expired contracts show settling (no stale P&L in equity)', srcMain2.includes('if(p.settling)return null;') && srcMain2.includes('p.settling=true'));
-    check('markets SIGNAL column never dead: cells soft-repainted from live scan, honest Scanning/Unavailable+Retry states, scan kicks on open', srcMain2.includes('td data-msig=') && srcMain2.includes("const sigCell=tr.querySelector('[data-msig]')") && srcMain2.includes("if(state.mktScanFailed) return") && srcMain2.includes("Scanning\u2026") && srcMain2.includes("msig-retry") && srcMain2.includes("let mktScanAt = 0;") && srcMain2.includes('localMarketsFallback()') && srcMain2.includes('state.mktScanFailed=true') && srcMain2.includes("{ renderMarkets(true); mktScanRefresh(); }"));
-    check('Markets scans Exness MTF first with labelled Deriv/Yahoo fallback and visible source notes', srcMain2.includes('async function localMarketScan(I)') && srcMain2.includes('scanSignalsPreferred') && srcMain2.includes("bridge.bridgeHistory(I.s,'M1',120)") && srcMain2.includes('marketCandleFresh') && srcMain2.includes('fallbackSignalBatch') && srcMain2.includes('function signalSourceHTML'));
-    check('markets compact responsive table keeps key columns together without horizontal width forcing', srcMain2.includes('function shortActiveWindow(inst)') && srcMain2.includes('market-levels') && readFileSync(join(root,'index.html'),'utf8').includes('#mktTable{table-layout:fixed;width:100%}') && readFileSync(join(root,'index.html'),'utf8').includes('@media(max-width:640px)') && readFileSync(join(root,'index.html'),'utf8').includes('#mktTable th:nth-child(3),#mktTable td:nth-child(3){display:none}'));
+    check('markets SIGNAL column never dead: scanner cells repaint from the live scan, honest Scanning/Unavailable+Retry states, scan kicks on open', srcScannerTable.includes('data-msig=') && srcScannerTable.includes('msig-retry') && srcMain2.includes('function signalCellFor(I)') && srcMain2.includes("Scanning\u2026") && srcMain2.includes("let mktScanAt = 0;") && srcMain2.includes('localMarketsFallback()') && srcMain2.includes('state.mktScanFailed=true') && srcMain2.includes("{ renderMarkets(true); mktScanRefresh(); }"));
+    check('Markets scans Exness MTF first with labelled Deriv/Yahoo fallback and visible source notes', srcMain2.includes('async function localMarketScan(I)') && srcMain2.includes('scanSignalsPreferred') && srcMain2.includes("bridge.bridgeHistory(I.s,'M1',120)") && srcMain2.includes('marketCandleFresh') && srcMain2.includes('fallbackSignalBatch') && srcScannerTable.includes('source: '));
+    check('market scanner table is responsive: scrolls inside its own wrapper on wide screens, stacks into labelled cards on phones', srcScannerTable.includes('msx-table-wrap') && srcScannerTable.includes('data-label') && srcScannerStyles.includes('@media (max-width:760px)') && srcScannerStyles.includes('td::before{content:attr(data-label)') && !readFileSync(join(root,'index.html'),'utf8').includes('#mktTable th:nth-child(5){width:32%}'));
   check('local-mode escape hatch is ONE CLICK: Open-local-app link in the bridge hint, hidden when already local', readFileSync(join(root, 'index.html'), 'utf8').includes('id="openLocalMode"') && srcMain2.includes("getElementById('openLocalMode')") && srcMain2.includes("?.classList.toggle('hidden',local)"));
   check('leverage transparency: bridge leverage surfaced + notional/margin math shown on Exness connect (stake = exposure; leverage never multiplies P/L)', srcBridge.includes('leverage:res.leverage || null') && srcMain2.includes('leverage never multiplies your P/L in this app'));
   check('sniper edge guardrails: synthetics excluded from AUTO by default (toggleable), health record W/L/net + break-even shown, day-ledger persists so the guard survives reloads, closes re-check the guard', srcMain2.includes("if(!c.atSynth)universe=universe.filter(I=>I.c!=='synthetics');") && srcMain2.includes("&&(c.atSynth||I.c!=='synthetics')") && srcMain2.includes('function atHealth()') && srcMain2.includes('just to break even at this payout') && srcMain2.includes("store.get('history',[])") && srcMain2.includes('function histPersist()') && srcMain2.includes('function guardRecheckAfterClose()') && srcMain2.includes("if(c.conf===60){ c.conf=70;") && doc.getElementById('atSynth') && doc.getElementById('atHealth') && doc.getElementById('guardStatus') && srcMain2.includes('OFF \\u2014 nothing stops a bad day') && srcMain2.includes("try{ store.set('history',[]); }catch(e){}"));
-  check('entry/SL/TP levels and market sources remain visible in Markets/chart/watchlist', srcMain2.includes('function scanLevelsHtml(I)') && srcMain2.includes('signalSourceHTML(I)') && srcMain2.includes('function updateChartLevels()') && srcMain2.includes('const sr=state.mktScan[cv.dataset.wcv];') && srcMain2.includes("try{ mktScanRefresh(); }catch(e){}") && readFileSync(join(root, 'index.html'), 'utf8').includes('id="chartLevels"'));
+  check('entry/SL/TP levels and market sources remain visible in Markets/chart/watchlist', srcMain2.includes('function scanLevelsHtml(I)') && srcScannerPanel.includes('Stop loss') && srcScannerTable.includes('source: ') && srcMain2.includes('function updateChartLevels()') && srcMain2.includes('const sr=state.mktScan[cv.dataset.wcv];') && srcMain2.includes("try{ mktScanRefresh(); }catch(e){}") && readFileSync(join(root, 'index.html'), 'utf8').includes('id="chartLevels"'));
   check('charts work over Exness: watchlisted indices are quote-pumped via the bridge, tiles honestly labelled, TV embed has a load-failure notice', srcMain2.includes("const watch=(state.watchlist||[]).map((w)=>w.id).filter((id)=>bySym[id]&&bySym[id].c==='indices');") && srcMain2.includes("'● Exness live · bridge':'● Exness — connect bridge'") && srcMain2.includes("'waiting for Exness bridge quotes…'") && srcTv.includes("TradingView chart did not load"));
   check('daily loss guard: default 25, adjustable, blocks manual + news + sniper when tripped', doc.getElementById('lossGuardAmt') && doc.getElementById('lossGuardAmt').value==='25' && srcMain2.includes('function lossGuardTripped()') && srcMain2.includes('if(guardStopIfTripped())return;') && srcMain2.includes('Daily loss guard hit') && srcMain2.includes('beWinRateText(stake,payout)'));
   check('break-even win rate shown in the confirm sheet (payout asymmetry visible BEFORE buying)', doc.getElementById('tmBE') && (srcMain2.match(/beWinRateText\(/g)||[]).length >= 4 && srcMain2.includes('of these trades must WIN just to break even') && srcMain2.includes('size accordingly'));
@@ -750,7 +769,7 @@ async function run() {
       const mh = readFileSync(join(root, 'server', 'lib', 'markethours.js'), 'utf8');
       const mhT = readFileSync(join(root, 'server', 'tests', 'markethours.test.mjs'), 'utf8');
       check('market open/closed: shared UTC schedule module + unit tests (24/7, weekend, daily break, unknown honest)', mh.includes('export function marketStatus') && mh.includes('reopens Sun 22:00 UTC') && mh.includes('21:00\u201322:00 daily break') === false && /daily break/.test(mh) && /schedule unknown/.test(mh) && mhT.includes('weekend closed'));
-      check('market badges live in Markets table + ticket status row + guidance note', srcMain2.includes("from '../server/lib/markethours.js'") && srcMain2.includes('data-mstat="') && srcMain2.includes("if(state.view==='markets') updateMarketStatusBadges()") && srcMain2.includes("['Market status',ms.label") && srcMain2.includes('QUIET') && doc.getElementById('mktHoursNote') && srcMain2.includes('MARKET_HOURS_NOTE'));
+      check('market badges live in Markets table + ticket status row + guidance note', srcMain2.includes("from '../server/lib/markethours.js'") && srcScannerTable.includes('data-mstat=') && srcMain2.includes('function marketStateFor(I)') && srcMain2.includes("['Market status',ms.label") && srcMain2.includes('QUIET') && doc.getElementById('mktHoursNote') && srcMain2.includes('MARKET_HOURS_NOTE'));
     }
     check('dedicated Gold/USD panel exposes signal levels, source, event calendar and analysis-only controls', !!doc.getElementById('view-gold') && !!doc.getElementById('goldSignal') && !!doc.getElementById('goldSourceSelect') && !!doc.getElementById('goldEntry') && !!doc.getElementById('goldSL') && !!doc.getElementById('goldTP1') && !!doc.getElementById('goldTP2') && !!doc.getElementById('goldEvents') && !!doc.getElementById('goldShareBtn') && srcMain2.includes('waLink(goldSignalMessage(state.goldAnalysis))') && srcMain2.includes("body:{symbol:GOLD_SYMBOL,force:true,technicalOnly:true,withNews:false}") && srcMain2.includes('Exness MT5 local candles') && srcMain2.includes('goldDerivFallback') && srcMain2.includes('Deriv public candles · labelled fallback'));
     check('Gold source is explicit and persisted: Auto follows broker; Deriv can be selected without silently switching; Exness remains selectable', srcMain2.includes('function goldDataSource()') && srcMain2.includes("state.settings.goldSource||'auto'") && srcMain2.includes("state.settings.goldSource=next") && srcMain2.includes("if(goldDataSource()==='mt5')") && doc.getElementById('goldSourceSelect').querySelector('option[value="deriv"]'));
@@ -1015,7 +1034,7 @@ async function run() {
     const html = readFileSync(join(root, 'index.html'), 'utf8');
     const feed = readFileSync(join(root, 'server', 'lib', 'derivfeed.js'), 'utf8');
     const server = readFileSync(join(root, 'server', 'app.js'), 'utf8');
-    check('20v: markets UI can load and filter broker-discovered symbols by source and asset class', html.includes('id="loadDerivMarkets"') && html.includes('id="loadMt5Markets"') && html.includes('id="brokerMarketCategory"') && html.includes('data-cat="indices"'));
+    check('20v: markets UI can load and filter broker-discovered symbols by source and asset class', html.includes('id="loadDerivMarkets"') && html.includes('id="loadMt5Markets"') && html.includes('id="brokerMarketCategory"') && html.includes('<option value="indices">Indices</option>'));
     check('20v: Exness market catalogue and candles are authenticated and read locally from MT5', py.includes('"symbols", "history"') && py.includes('mt5.symbols_get()') && py.includes('mt5.copy_rates_from_pos') && client.includes("frame({ type: 'symbols' })") && client.includes("type: 'history'"));
     check('20v: Exness market metadata is conservatively classified; unrecognized products remain Other', meta.includes('return "etfs"') && meta.includes('return "bonds"') && meta.includes('return "energies"') && meta.includes('return "other"'));
     check('20v: Deriv catalogue uses active_symbols and dynamically fetches only active-symbol ticks/candles', feed.includes("active_symbols: 'brief'") && server.includes("/api/markets/deriv/candles") && server.includes("/api/markets/deriv/tick") && server.includes('market_not_active_on_deriv'));

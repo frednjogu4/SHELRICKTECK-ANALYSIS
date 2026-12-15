@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 
 // Hybrid architecture: `npm run dev` for the cloud-connected dev app,
@@ -6,7 +7,8 @@ import { viteSingleFile } from 'vite-plugin-singlefile';
 // no cloud features baked in beyond whatever is in .env at build time).
 export default defineConfig({
   base: './',
-  plugins: [viteSingleFile()],
+  // React + TypeScript for the Market Scanner (src/scanner); the rest of the app stays plain JS.
+  plugins: [react(), viteSingleFile()],
   server: {
     host: process.env.HOST || '127.0.0.1',
     port: 5173,

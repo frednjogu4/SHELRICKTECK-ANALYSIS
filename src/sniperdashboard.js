@@ -6,6 +6,7 @@
  * command, order, close, modify or automation path: none of its inputs can
  * submit a transaction. All dynamic text is written with textContent.
  */
+import { scannerScoreText } from './scannerscore.js';
 import {
   SD_TIMEFRAMES, SD_DEFAULT_TIMEFRAME, SD_CANDLE_COUNT, SD_REFRESH_MS, SD_HISTORY_REFRESH_MS, SD_MAX_ERRORS, SD_LEVEL_NOTICE,
   marketAnalysis, signalAnalysis, historyView, accountView, healthView, validSymbol,
@@ -16,7 +17,7 @@ const STORE_KEY = 'shelricktech-sniper-dashboard-v1';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 export function mountSniperDashboard({
-  root, instruments = [], scan, candles, analyze, request, account = () => ({ presentation: null, bridgeState: 'disconnected' }),
+  root, instruments = [], scan, candles, analyze, request, account = () => ({ presentation: null, bridgeState: 'disconnected' }), scannerScore = () => null,
   isHosted = async () => false, now = Date.now, storage = globalThis.localStorage,
   timers = { setInterval: globalThis.setInterval.bind(globalThis), clearInterval: globalThis.clearInterval.bind(globalThis) }
 } = {}) {
@@ -251,6 +252,7 @@ export function mountSniperDashboard({
 
   function paintSignal() {
     const s = st.signal, card = q('signalCard');
+    paintScannerScore();
     if (!s) { if (card) card.dataset.state = 'LOADING'; text('signalStatus', st.running ? 'LOADING' : 'READY'); tone('signalStatus', 'muted'); text('signalStatusDetail', 'Waiting for the latest analysis…'); q('rationale')?.replaceChildren(); return; }
     if (card) card.dataset.state = s.status;
     text('signalStatus', s.status); tone('signalStatus', s.status === 'ANALYSIS COMPLETE' ? 'good' : s.status === 'WATCH' ? 'warn' : s.status === 'WAIT' ? 'muted' : 'bad');
@@ -276,6 +278,14 @@ export function mountSniperDashboard({
     text('signalIndicators', m ? `RSI ${fmtNum(m.rsi, 1)} · MACD hist ${fmtNum(m.macd.histogram, d)} · EMA20 ${formatPrice(m.ema20, d)} · ATR ${formatPrice(m.atr, d)} (${m.timeframe})` : 'Unavailable');
     const list = q('rationale');
     if (list) list.replaceChildren(...(s.rationale || [s.detail || 'No rationale available.']).map(line => { const li = doc.createElement('li'); li.textContent = line; return li; }));
+  }
+
+  /* The Market Scanner's shared setup score, for comparison only: this dashboard's status above comes from its own verification. */
+  function paintScannerScore() {
+    let published = null;
+    try { published = scannerScore(st.symbol); } catch { published = null; }
+    const view = scannerScoreText(published, st.symbol, now());
+    text('signalScanner', view.text + ' (for comparison — Sniper verifies independently)'); tone('signalScanner', view.tone);
   }
 
   function paintAccount() {
