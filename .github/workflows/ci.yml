@@ -56,6 +56,10 @@ jobs:
       - name: Validate staging target without account credentials
         run: node scripts/staging-safety.mjs validate
 
+      # Strict TypeScript check of the Market Scanner (src/scanner/**).
+      - name: Type-check
+        run: npm run typecheck
+
       # build -> smoke + node:test suites -> Worker in the real workerd runtime
       # -> wrangler deploy --dry-run (which re-checks dist/ first).
       - name: Build, test and dry-run the deployment

@@ -416,6 +416,8 @@ export function createHostedScanner({ fetchCandles, cloudScan, now = () => Date.
 
   /** A person asked for a retry: the next scan tries this browser again instead of waiting out the pause. */
   function retryBrowser() { browserPausedUntil = 0; }
+  /** True while this browser's own Deriv connection is known to fail (other readers go to the cloud meanwhile). */
+  function browserPaused() { return now() < browserPausedUntil; }
 
-  return { scan, retryBrowser };
+  return { scan, retryBrowser, browserPaused };
 }

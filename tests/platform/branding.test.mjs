@@ -207,7 +207,7 @@ let bundleCode = '';
 before(async () => {
   const bundle = await build({
     entryPoints: [join(root, 'src', 'main.js')], bundle: true, write: false, format: 'iife',
-    absWorkingDir: root, define: { 'import.meta.env': '{}' }, logLevel: 'silent'
+    absWorkingDir: root, define: { 'import.meta.env': '{}', 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent'
   });
   bundleCode = bundle.outputFiles[0].text;
 });

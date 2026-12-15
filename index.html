@@ -173,46 +173,7 @@ table.tbl{width:100%; border-collapse:collapse; font-size:13.5px}
 }
 .sym-name{font-weight:650; font-size:13.5px; line-height:1.2}
 .sym-full{font-size:11.5px; color:var(--text-3)}
-/* Markets table: keep every key column on-screen; clip/tooltip long values rather than forcing horizontal scroll. */
-#mktTable{table-layout:fixed;width:100%}
-#mktTable th:nth-child(1){width:26%}
-#mktTable th:nth-child(2){width:13%}
-#mktTable th:nth-child(3){width:8%}
-#mktTable th:nth-child(4){width:9%}
-#mktTable th:nth-child(5){width:32%}
-#mktTable th:nth-child(6){width:12%}
-#mktTable th,#mktTable td{padding:8px 8px}
-#mktTable td{overflow:hidden;text-overflow:ellipsis}
-#mktTable .sym-cell{gap:6px;min-width:0}
-#mktTable .mkt-symbol-text{min-width:0;overflow:hidden}
-#mktTable .sym-name{font-size:12.5px}
-#mktTable .sym-full{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#mktTable .sym-avatar{width:26px;height:26px}
-#mktTable .spark{width:52px;height:18px}
-#mktTable [data-msig] .badge{max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
-#mktTable .market-levels{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;font-size:9.5px}
-#mktTable .mkt-trade{min-width:0;padding:5px 8px;font-size:11px}
-@media(max-width:1050px){
-  #mktTable th,#mktTable td{padding:7px 5px}
-}
-@media(max-width:640px){
-  #mktTable th,#mktTable td{padding:7px 3px;font-size:11px}
-  #mktTable th:nth-child(1){width:33%}
-  #mktTable th:nth-child(2){width:20%}
-  #mktTable th:nth-child(3),#mktTable td:nth-child(3){display:none}
-  #mktTable th:nth-child(4){width:11%}
-  #mktTable th:nth-child(5){width:25%}
-  #mktTable th:nth-child(6){width:11%}
-  #mktTable .sym-cell{gap:3px}
-  #mktTable .sym-avatar{display:none}
-  #mktTable .watch-pin{width:16px;min-width:16px;padding:0;font-size:12px}
-  #mktTable .sym-name{font-size:11px}
-  #mktTable .sym-full{font-size:9px}
-  #mktTable .spark{width:34px;height:16px}
-  #mktTable .market-levels{display:none}
-  #mktTable .mkt-trade{padding:4px 3px;font-size:9px}
-  #mktTable [data-msig] .badge{padding:3px 4px;font-size:9px}
-}
+/* Market Scanner table (#mktTable): sized by src/scanner/styles.ts (.msx-table) — wide screens scroll inside .msx-table-wrap, phones get stacked cards. */
 .empty{
   text-align:center; padding:34px 16px; color:var(--text-3); font-size:13.5px;
 }
@@ -1277,40 +1238,10 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
 
       <!-- ======= MARKETS ======= -->
       <section class="view" id="view-markets">
-        <div class="view-head">
-          <div><h1>Markets</h1><p class="sub">Browse the core mapped markets and discover additional symbols from your connected brokers; source and data availability are shown.</p></div>
-        </div>
-        <div class="toolbar">
-          <input class="input" id="mktSearch" type="search" placeholder="Search symbol or name…  (e.g. BTC, EUR/USD, Gold)" aria-label="Search markets">
-          <div class="mkt-cat" id="mktCats">
-            <button class="chip active" data-cat="all">All</button>
-            <button class="chip" data-cat="forex">Forex</button>
-            <button class="chip" data-cat="indices">Indices</button>
-            <button class="chip" data-cat="crypto">Crypto</button>
-            <button class="chip" data-cat="commodities">Commodities</button>
-            <button class="chip" data-cat="synthetics">Synthetics</button>
-          </div>
-          <select class="input" id="mktSort" style="width:auto" aria-label="Sort markets">
-            <option value="signal">Sort: signal strength</option>
-            <option value="change_desc">Change % &#9660;</option>
-            <option value="change_asc">Change % &#9650;</option>
-            <option value="name">Name A&ndash;Z</option>
-          </select>
-        </div>
-        <p class="hint" id="mktHoursNote" style="margin:-6px 0 10px"></p>
-        <p class="hint hidden" id="mktScanStatus" style="margin:-4px 0 10px"></p>
-        <div class="card flush">
-          <div class="tbl-wrap">
-            <table class="tbl" id="mktTable">
-              <thead><tr>
-                <th>Instrument</th><th class="right">Price</th><th class="right">24h</th>
-                <th class="right">Trend</th><th>Signal</th><th class="right">Action</th>
-              </tr></thead>
-              <tbody id="mktBody"></tbody>
-            </table>
-          </div>
-          <div class="empty hidden" id="mktEmpty"><b>No instruments match</b>Try a different search or category.</div>
-        </div>
+        <!-- Market Scanner: React + TypeScript (src/scanner), mounted by src/main.js. Analysis only: no order path. -->
+        <div id="marketScannerRoot" class="market-scanner-root" aria-label="Market Scanner"><div class="empty"><b>Loading the Market Scanner…</b>Live readings appear here once the first scan has run.</div></div>
+        <p class="hint" id="mktHoursNote" style="margin:10px 0 0"></p>
+        <p class="hint hidden" id="mktScanStatus" style="margin:4px 0 0"></p>
         <div class="card" id="brokerMarketsCard" style="margin-top:14px">
           <div class="row between wrap" style="gap:10px;margin-bottom:8px">
             <div><h3 style="margin:0">Broker-discovered markets</h3><div class="sub">Full Deriv active-market catalogue. Live quotes stream only for markets you explicitly follow (maximum 20 at once); the public feed connects directly from this browser. Exness symbols and history stay PC-local.</div></div>
@@ -1715,6 +1646,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
                 <dt>Trend structure</dt><dd data-sa="sigStructure">—</dd>
                 <dt>Indicator confirmation</dt><dd data-sa="sigConfirm">—</dd>
                 <dt>Overall assessment</dt><dd data-sa="sigAssessment">—</dd>
+                <dt>Market Scanner score</dt><dd data-sa="sigScanner" data-tone="muted">—</dd>
               </dl>
               <h3 class="sa-h3">Rationale</h3>
               <ul class="sa-rationale" data-sa="sigRationale"></ul>
@@ -2123,6 +2055,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
                 <div><dt>Support</dt><dd data-sd="signalSupport">—</dd></div>
                 <div><dt>Resistance</dt><dd data-sd="signalResistance">—</dd></div>
                 <div><dt>Technical indicators</dt><dd class="sd-small" data-sd="signalIndicators">—</dd></div>
+                <div><dt>Market Scanner score</dt><dd class="sd-small" data-sd="signalScanner" data-tone="muted">—</dd></div>
               </dl>
               <h3 class="sd-h3">Signal rationale</h3>
               <ul class="sd-rationale" data-sd="rationale"></ul>

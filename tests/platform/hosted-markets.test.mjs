@@ -48,6 +48,11 @@ const PC_ORIGIN = 'http://127.0.0.1:8788';
 const PUBLIC_FEED = 'wss://api.derivws.com/trading/v1/options/ws/public';
 const DERIV_SYMBOLS = DERIV_INSTRUMENTS.map((instrument) => instrument.s);
 const INDEX_SYMBOLS = INDEX_INSTRUMENTS.map((instrument) => instrument.s);
+/* The Market Scanner (src/scanner) shows the 12 agreed markets; its table rows are checked for these.
+   Every catalogue market is still scanned (other views read state.mktScan), so request counts stay per catalogue. */
+const SCANNER_SYMBOLS = ['XAU/USD', 'EUR/USD', 'GBP/USD', 'USD/JPY', 'GBP/JPY', 'AUD/USD', 'US30', 'NAS100', 'SPX500', 'GER40', 'BTC/USD', 'ETH/USD'];
+const SCANNER_DERIV = DERIV_SYMBOLS.filter((symbol) => SCANNER_SYMBOLS.includes(symbol));
+const SCANNER_INDEX = INDEX_SYMBOLS.filter((symbol) => SCANNER_SYMBOLS.includes(symbol));
 const TEST_KEYS = { claude: 'TEST-CLAUDE-KEY-VALUE', openai: 'TEST-OPENAI-KEY-VALUE', perplexity: 'TEST-PPLX-KEY-VALUE' };
 
 const BROWSER_SOURCE = 'source: Deriv public candles · analysed in this browser';
@@ -67,7 +72,7 @@ let bundleCode = '';
 before(async () => {
   const bundle = await build({
     entryPoints: [join(root, 'src', 'main.js')], bundle: true, write: false, format: 'iife',
-    absWorkingDir: root, define: { 'import.meta.env': '{}' }, logLevel: 'silent'
+    absWorkingDir: root, define: { 'import.meta.env': '{}', 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent'
   });
   bundleCode = bundle.outputFiles[0].text;
 });
@@ -392,11 +397,11 @@ async function bootApp({ origin = HOSTED_ORIGIN, world = {}, pcApi = null, pcSer
       click(doc.querySelector('.nav-item[data-view="' + view + '"]'));
       await waitFor(() => doc.getElementById('view-' + view).classList.contains('active'), 'the ' + view + ' view');
     },
-    /** Into the Markets view, and until every one of the 26 rows has left "Scanning…". */
+    /** Into the Market Scanner, and until every one of its 12 rows has left "Scanning…". */
     async openMarkets() {
       await this.enter();
       await this.open('markets');
-      await waitFor(() => [...DERIV_SYMBOLS, ...INDEX_SYMBOLS].every((symbol) => row(symbol).badge && !/Scanning/.test(row(symbol).badge)), 'a reading or a state in every row');
+      await waitFor(() => SCANNER_SYMBOLS.every((symbol) => row(symbol).badge && !/Scanning/.test(row(symbol).badge)), 'a reading or a state in every row');
     },
     visibleText(scope) {
       const copy = (scope || doc.body).cloneNode(true);
@@ -418,18 +423,18 @@ async function bootApp({ origin = HOSTED_ORIGIN, world = {}, pcApi = null, pcSer
 
 /* ---------------------------------------------------------------- the reported fault */
 
-test('the reported fault — the Shelricktech cloud cannot reach Deriv, the browser can: all 20 instruments show a live reading', async () => {
+test('the reported fault — the Shelricktech cloud cannot reach Deriv, the browser can: all 12 scanner markets show a live reading', async () => {
   const app = await bootApp({ world: { cloudDeriv: 'down' } });
   try {
     await app.openMarkets();
 
-    for (const symbol of DERIV_SYMBOLS) {
+    for (const symbol of SCANNER_DERIV) {
       const row = app.row(symbol);
       assert.match(row.badge, READING, `${symbol}: a reading, not a placeholder (saw "${row.badge}")`);
       assert.equal(row.source, BROWSER_SOURCE, `${symbol}: says where the reading was computed`);
       assert.equal(row.hasRetry, false, `${symbol}: nothing to retry`);
     }
-    for (const symbol of INDEX_SYMBOLS) {
+    for (const symbol of SCANNER_INDEX) {
       const row = app.row(symbol);
       assert.match(row.badge, READING, `${symbol}: index reading`);
       assert.equal(row.source, CLOUD_INDEX_SOURCE, symbol);
@@ -442,7 +447,7 @@ test('the reported fault — the Shelricktech cloud cannot reach Deriv, the brow
 
     const status = app.doc.getElementById('mktScanStatus');
     assert.ok(!status.classList.contains('hidden'), 'the status line is shown');
-    assert.match(status.textContent, /^Signal column: 20 live · 6 daily index readings · scanned \d\d:\d\d:\d\d\. Deriv markets are analysed in this browser from Deriv public candles; index readings come from the Shelricktech cloud\. Nothing is estimated\.$/);
+    assert.match(status.textContent, /^Signal column: 8 live · 4 daily index readings · scanned \d\d:\d\d:\d\d\. Deriv markets are analysed in this browser from Deriv public candles; index readings come from the Shelricktech cloud\. Nothing is estimated\.$/);
 
     const sentToApi = app.scannedByApiAfterEntering();
     assert.ok(sentToApi.length > 0, 'the cloud is still asked for the index CFDs');
@@ -479,28 +484,35 @@ test('one candle connection serves the whole table: the browser opens two socket
     for (const socket of app.sockets) assert.equal(socket.url, PUBLIC_FEED);
     const [prices, candles] = app.sockets;
     assert.ok(prices.sent.every((message) => message.subscribe === 1 && message.style === 'ticks'), 'the first socket is the price stream');
-    assert.ok(candles.sent.length >= 60, 'the second socket carried the 20 x 3 candle requests');
     assert.ok(candles.sent.every((message) => message.style === 'candles' && message.subscribe === undefined), 'history requests only, no subscription');
-    /* The readings are asked for as they always were: 120 candles up to the latest, without a start.
-       Only the Market state view asks for candles across closed hours. */
-    for (const message of candles.sent) assert.deepEqual(Object.keys(message).sort(), ['count', 'end', 'granularity', 'req_id', 'style', 'ticks_history'], message.ticks_history + ' ' + message.granularity);
-    const asked = new Set(candles.sent.map((message) => message.ticks_history + '|' + message.granularity));
+    /* The readings are asked for as they always were: 120 candles up to the latest, without a start. */
+    const scanSent = candles.sent.filter((message) => message.start === undefined);
+    assert.ok(scanSent.length >= 60, 'the second socket carried the 20 x 3 candle requests of the scan');
+    for (const message of scanSent) assert.deepEqual(Object.keys(message).sort(), ['count', 'end', 'granularity', 'req_id', 'style', 'ticks_history'], message.ticks_history + ' ' + message.granularity);
+    const asked = new Set(scanSent.map((message) => message.ticks_history + '|' + message.granularity));
     for (const instrument of DERIV_INSTRUMENTS) for (const granularity of [60, 300, 3600]) {
       assert.ok(asked.has(instrument.deriv + '|' + granularity), `${instrument.s} ${granularity}s was requested as ${instrument.deriv}`);
     }
-    assert.equal(candles.sent.length, asked.size, 'no series was requested twice');
+    assert.equal(scanSent.length, asked.size, 'no scan series was requested twice');
+    /* The Market Scanner's indicator columns read closed candles across closed hours (like the Signal Analyzer):
+       only for its own markets, on its timeframe and H4 / D1, over the same connection, each series once. */
+    const scannerSent = candles.sent.filter((message) => message.start !== undefined);
+    const scannerDeriv = new Set(DERIV_INSTRUMENTS.filter((instrument) => SCANNER_DERIV.includes(instrument.s)).map((instrument) => instrument.deriv));
+    for (const message of scannerSent) assert.ok(scannerDeriv.has(message.ticks_history), message.ticks_history + ' is a scanner market');
+    const scannerSeries = new Set(scannerSent.map((message) => message.ticks_history + '|' + message.granularity + '|' + message.start));
+    assert.equal(scannerSent.length, scannerSeries.size, 'no scanner series was requested twice');
     assert.deepEqual(app.problems, []);
   } finally { await app.close(); }
 });
 
 /* ---------------------------------------------------------------- unavailable */
 
-test('neither the browser nor the cloud can reach Deriv: all 20 instruments say "Feed unavailable", with both reasons and a Retry', async () => {
+test('neither the browser nor the cloud can reach Deriv: all 12 scanner markets say "Feed unavailable", with both reasons and a Retry', async () => {
   const app = await bootApp({ world: { browserDeriv: 'down', cloudDeriv: 'down' } });
   try {
     await app.openMarkets();
 
-    for (const symbol of DERIV_SYMBOLS) {
+    for (const symbol of SCANNER_DERIV) {
       const row = app.row(symbol);
       assert.equal(row.badge, 'Feed unavailable', symbol);
       assert.equal(row.source, 'source: Deriv public feed unreachable', symbol);
@@ -508,8 +520,8 @@ test('neither the browser nor the cloud can reach Deriv: all 20 instruments say 
       assert.equal(row.hasRetry, true, `${symbol}: a Retry is offered`);
       assert.equal(row.levels, false, `${symbol}: no levels without data`);
     }
-    for (const symbol of INDEX_SYMBOLS) assert.equal(app.row(symbol).source, CLOUD_INDEX_SOURCE, `${symbol}: index readings do not depend on Deriv`);
-    assert.match(app.doc.getElementById('mktScanStatus').textContent, /^Signal column: 6 daily index readings · 20 unavailable · /);
+    for (const symbol of SCANNER_INDEX) assert.equal(app.row(symbol).source, CLOUD_INDEX_SOURCE, `${symbol}: index readings do not depend on Deriv`);
+    assert.match(app.doc.getElementById('mktScanStatus').textContent, /^Signal column: 4 daily index readings · 8 unavailable · /);
 
     /* One structured line for support, with market names and reasons only. */
     const lines = app.warnings.filter((line) => line.startsWith('[aurum] '));
@@ -524,20 +536,20 @@ test('neither the browser nor the cloud can reach Deriv: all 20 instruments say 
     /* The feed comes back: Retry gives every market its reading. */
     app.state.browserDeriv = 'ok';
     app.click(app.row('EUR/USD').retry);
-    await app.waitFor(() => DERIV_SYMBOLS.every((symbol) => READING.test(app.row(symbol).badge)), 'readings after Retry');
-    for (const symbol of DERIV_SYMBOLS) assert.equal(app.row(symbol).source, BROWSER_SOURCE, symbol);
+    await app.waitFor(() => SCANNER_DERIV.every((symbol) => READING.test(app.row(symbol).badge)), 'readings after Retry');
+    for (const symbol of SCANNER_DERIV) assert.equal(app.row(symbol).source, BROWSER_SOURCE, symbol);
     assert.deepEqual(app.problems, []);
   } finally { await app.close(); }
 });
 
 /* ---------------------------------------------------------------- stale */
 
-test('old candles (market closed or feed paused): all 20 instruments say "Stale data" and show no signal', async () => {
+test('old candles (market closed or feed paused): all 12 scanner markets say "Stale data" and show no signal', async () => {
   const app = await bootApp({ world: { candleAgeSec: 2 * 3600 } });
   try {
     await app.openMarkets();
 
-    for (const symbol of DERIV_SYMBOLS) {
+    for (const symbol of SCANNER_DERIV) {
       const row = app.row(symbol);
       assert.equal(row.badge, 'Stale data', symbol);
       assert.equal(row.source, 'source: Deriv public candles · last candle 2 h ago', symbol);
@@ -545,7 +557,7 @@ test('old candles (market closed or feed paused): all 20 instruments say "Stale 
       assert.equal(row.hasRetry, false, `${symbol}: a retry cannot make a closed market current`);
       assert.equal(row.levels, false, `${symbol}: no entry, stop or target from old candles`);
     }
-    assert.match(app.doc.getElementById('mktScanStatus').textContent, /^Signal column: 6 daily index readings · 20 stale \(market closed or feed paused\) · /);
+    assert.match(app.doc.getElementById('mktScanStatus').textContent, /^Signal column: 4 daily index readings · 8 stale \(market closed or feed paused\) · /);
 
     const toasts = [...app.doc.querySelectorAll('#toasts .toast b')].map((el) => el.textContent);
     for (const symbol of DERIV_SYMBOLS) assert.ok(!toasts.some((title) => title.includes(symbol)), `no signal notice for ${symbol} from old candles`);
@@ -557,11 +569,11 @@ test('old candles (market closed or feed paused): all 20 instruments say "Stale 
 
 /* ---------------------------------------------------------------- no data */
 
-test('Deriv answers without candles: all 20 instruments say "No data", and the cloud is not asked for them', async () => {
+test('Deriv answers without candles: all 12 scanner markets say "No data", and the cloud is not asked for them', async () => {
   const app = await bootApp({ world: { browserDeriv: 'empty' } });
   try {
     await app.openMarkets();
-    for (const symbol of DERIV_SYMBOLS) {
+    for (const symbol of SCANNER_DERIV) {
       const row = app.row(symbol);
       assert.equal(row.badge, 'No data', symbol);
       assert.equal(row.source, 'source: Deriv public candles · no usable history', symbol);
@@ -569,7 +581,7 @@ test('Deriv answers without candles: all 20 instruments say "No data", and the c
       assert.equal(row.hasRetry, true, symbol);
       assert.equal(row.levels, false, symbol);
     }
-    assert.match(app.doc.getElementById('mktScanStatus').textContent, /^Signal column: 6 daily index readings · 20 with no data · /);
+    assert.match(app.doc.getElementById('mktScanStatus').textContent, /^Signal column: 4 daily index readings · 8 with no data · /);
     for (const symbol of app.scannedByApiAfterEntering()) assert.ok(INDEX_SYMBOLS.includes(symbol), `${symbol}: Deriv said it has no history, so the cloud is not asked the same question`);
     assert.deepEqual(app.problems, []);
   } finally { await app.close(); }
@@ -577,16 +589,16 @@ test('Deriv answers without candles: all 20 instruments say "No data", and the c
 
 /* ---------------------------------------------------------------- cloud as the fallback */
 
-test('this browser is blocked from Deriv but the cloud is healthy: all 20 instruments show the cloud\'s reading, labelled as such', async () => {
+test('this browser is blocked from Deriv but the cloud is healthy: all 12 scanner markets show the cloud\'s reading, labelled as such', async () => {
   const app = await bootApp({ world: { browserDeriv: 'down' } });
   try {
     await app.openMarkets();
-    for (const symbol of DERIV_SYMBOLS) {
+    for (const symbol of SCANNER_DERIV) {
       const row = app.row(symbol);
       assert.match(row.badge, READING, symbol);
       assert.equal(row.source, CLOUD_DERIV_SOURCE, symbol);
     }
-    assert.match(app.doc.getElementById('mktScanStatus').textContent, /^Signal column: 20 live · 6 daily index readings · /);
+    assert.match(app.doc.getElementById('mktScanStatus').textContent, /^Signal column: 8 live · 4 daily index readings · /);
 
     /* These visitors depend on the cloud for every reading, and the Worker allows each visitor
        8 scan requests a minute (wrangler.jsonc). The four scans of entering the workspace and
@@ -989,7 +1001,7 @@ test('a feed that goes silent: the table is scanned again on a clock and stops s
   const app = await bootApp({ world: { cloudDeriv: 'down' } });
   try {
     await app.openMarkets();
-    for (const symbol of DERIV_SYMBOLS) assert.match(app.row(symbol).badge, READING, symbol);
+    for (const symbol of SCANNER_DERIV) assert.match(app.row(symbol).badge, READING, symbol);
     await app.waitFor(() => !app.window.__aurumDiagnostics().markets.busy, 'initial Markets scan completed');
     const scansBefore = app.window.__aurumDiagnostics().markets.started;
 
@@ -1002,15 +1014,15 @@ test('a feed that goes silent: the table is scanned again on a clock and stops s
     app.state.browserDeriv = 'down';
     app.advanceClock(91000);
     app.runIntervals(30000);
-    await app.waitFor(() => DERIV_SYMBOLS.every((symbol) => app.row(symbol).badge === 'Feed unavailable'), 'the table after the clock-driven scan');
+    await app.waitFor(() => SCANNER_DERIV.every((symbol) => app.row(symbol).badge === 'Feed unavailable'), 'the table after the clock-driven scan');
     assert.equal(app.window.__aurumDiagnostics().markets.started, scansBefore + 1, 'one table scan after 91 seconds');
-    for (const symbol of DERIV_SYMBOLS) assert.equal(app.row(symbol).levels, false, `${symbol}: the old levels are gone`);
+    for (const symbol of SCANNER_DERIV) assert.equal(app.row(symbol).levels, false, `${symbol}: the old levels are gone`);
 
     /* Coming back to the tab asks again at once. */
     app.state.browserDeriv = 'ok';
     app.advanceClock(91000);
     app.doc.dispatchEvent(new app.window.Event('visibilitychange'));
-    await app.waitFor(() => DERIV_SYMBOLS.every((symbol) => READING.test(app.row(symbol).badge)), 'readings after returning to the tab');
+    await app.waitFor(() => SCANNER_DERIV.every((symbol) => READING.test(app.row(symbol).badge)), 'readings after returning to the tab');
     assert.deepEqual(app.problems, []);
   } finally { await app.close(); }
 });
@@ -1063,7 +1075,7 @@ test('PC app: scans go to the local API as before — no candle connection from 
   try {
     await app.openMarkets();
 
-    for (const symbol of DERIV_SYMBOLS) {
+    for (const symbol of SCANNER_DERIV) {
       const row = app.row(symbol);
       if (failing.has(symbol)) {
         assert.equal(row.badge, 'No data', `${symbol}: the PC wording for a failed market is unchanged`);
@@ -2037,10 +2049,17 @@ test('the line above the chart: direction with its score, what each timeframe sh
     await app.waitFor(() => { app.runIntervals(1000); return /Fixture added release/.test(flat(strip)); }, 'the release that was added to the calendar');
     assert.match(flat(strip), new RegExp('High-impact release (\\w{3} )?' + eat(start + 150 * 60000) + ' EAT · USD Fixture added release · no new trade from ' + eat(start + 120 * 60000) + ' EAT$'));
 
-    /* In the Markets view a Wait shows no levels either. */
+    /* In the Market Scanner no levels are shown either: the euro reading is a Wait, and by now (82 min later) its candles are old,
+       so the row says STALE and the setup preview says why there is none. */
     await app.open('markets');
-    await app.waitFor(() => app.doc.querySelector('.market-levels'), 'levels of a Buy or Sell reading');
-    for (const levels of app.doc.querySelectorAll('.market-levels')) assert.doesNotMatch(flat(levels), /unconfirmed|≈/);
+    await app.waitFor(() => /Lean down/.test(flat(app.doc.querySelector('#mktBody td[data-msig="EUR/USD"] .badge') || { textContent: '' })), 'the euro Wait (leaning down) in the scanner');
+    app.doc.querySelector('#mktBody [data-view-analysis="EUR/USD"]').click();
+    await app.waitFor(() => app.doc.querySelector('#msxPanel[data-symbol="EUR/USD"] #msxPreview'), 'the euro intelligence panel');
+    const preview = app.doc.querySelector('#msxPreview');
+    assert.ok(preview.querySelector('[data-preview="blocked"]'), flat(preview));
+    assert.match(flat(app.doc.querySelector('#mktBody td[data-msig="EUR/USD"]').closest('tr').querySelector('[data-mstatus]') || app.doc.querySelector('#mktBody td[data-msig="EUR/USD"]').closest('tr')), /STALE/);
+    assert.match(flat(preview), /Data is stale — no setup preview is shown for old candles\./);
+    assert.doesNotMatch(flat(preview), /Stop loss|TP1|unconfirmed|1\.0992|≈/, 'the placeholder levels of a Wait are not shown');
     assert.deepEqual(app.problems, []);
   } finally { await app.close(); }
 });
@@ -2327,7 +2346,7 @@ test('PC app, its own server: every row of the Markets table says which 5-minute
   try {
     await app.openMarkets();
     const PC_SOURCE = 'Deriv public candles \u00b7 fallback (Exness unavailable: Exness bridge is not connected in this tab.)';
-    for (const symbol of DERIV_SYMBOLS) {
+    for (const symbol of SCANNER_DERIV) {
       const row = app.row(symbol);
       assert.match(row.badge, /^(Buy|Sell)/, `${symbol}: the chosen market reads as a direction`);
       assert.equal(row.source, 'source: ' + PC_SOURCE, symbol);

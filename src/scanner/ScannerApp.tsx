@@ -1,0 +1,54 @@
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
+import type { ScannerStore } from './store.ts';
+import { applyFilters, overview, sessionsAt, SESSIONS } from './model.ts';
+import type { Timeframe } from './types.ts';
+import { Header } from './components/Header.tsx';
+import { Metrics } from './components/Metrics.tsx';
+import { FiltersBar } from './components/FiltersBar.tsx';
+import { ScannerTable } from './components/ScannerTable.tsx';
+import { IntelligencePanel } from './components/IntelligencePanel.tsx';
+import { HistoryPanel } from './components/HistoryPanel.tsx';
+import { AutomationPanel, SettingsDrawer } from './components/AutomationPanel.tsx';
+
+export function ScannerApp({ store, now, leaseFor }: { store: ScannerStore; now: () => number; leaseFor: (symbol: string) => number | null }) {
+  const snap = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const f = snap.filters;
+  const rows = useMemo(() => applyFilters(snap.rows, f), [snap.rows, f]);
+  const o = useMemo(() => overview(snap.rows), [snap.rows]);
+  const selectedRow = snap.selected ? snap.rows.find(r => r.inst.symbol === snap.selected) ?? null : null;
+  const close = useCallback(() => store.select(null), [store]);
+  const t = now();
+  const open = sessionsAt(t);
+  const sessionText = open.length ? SESSIONS.filter(s => open.includes(s.id) && s.id !== 'OVERLAP').map(s => s.label).join(' + ') : 'No major FX session (weekend or between sessions)';
+  const firstLoad = snap.scan.lastAt === 0 && snap.rows.every(r => !r.reading);
+  return (
+    <div className="msx" data-scanner-ready="1">
+      <Header snap={snap} now={now} onScanNow={() => { void store.scanNow(); }} onAutoScan={(v) => store.setAutomation({ autoScan: v })} onSettings={() => setSettingsOpen(true)} />
+      <Metrics o={o} loading={firstLoad} />
+      <FiltersBar f={f} universe={snap.universe} shown={rows.length} onChange={(p) => store.setFilters(p)} onReset={() => store.resetFilters()} />
+      <div className="msx-context">
+        <span>Sessions now: <b>{sessionText}</b></span>
+        <span>Indicators on <b>{f.timeframe}</b> closed candles · engine signal from M1 / M5 / H1</span>
+        {snap.scan.failed && <span className="t-bad">Last scan failed — readings below may be old. Press SCAN NOW to retry.</span>}
+      </div>
+      <ScannerTable rows={rows} tf={f.timeframe} selected={snap.selected}
+        analysisState={(s) => store.analysisState(s, f.timeframe)}
+        onSelect={(s) => store.select(s)} onRetry={() => { void store.scanNow(); }} onPin={store.canPin() ? (s) => store.togglePin(s) : null}
+        emptyText="Change or reset the filters to see more markets." />
+      <div className="msx-lower">
+        <HistoryPanel records={snap.history} universe={snap.universe} persisted={snap.historyPersisted} enabled={snap.automation.history && snap.automation.autoDetect} />
+        <AutomationPanel a={snap.automation} onChange={(p) => store.setAutomation(p)} />
+      </div>
+      {selectedRow && (
+        <IntelligencePanel row={selectedRow} tf={f.timeframe} now={t}
+          analysis={(tf: Timeframe) => store.analysis(selectedRow.inst.symbol, tf)}
+          analysisState={(tf: Timeframe) => store.analysisState(selectedRow.inst.symbol, tf)}
+          expiresAt={leaseFor(selectedRow.inst.symbol)} onClose={close}
+          onOpenAnalyzer={() => store.openSignalAnalyzer(selectedRow.inst.symbol)} />
+      )}
+      <SettingsDrawer open={settingsOpen} intervalSec={snap.intervalSec} a={snap.automation} historyCount={snap.history.length}
+        onInterval={(s) => store.setIntervalSec(s)} onAutomation={(p) => store.setAutomation(p)} onClearHistory={() => store.clearHistory()} onClose={() => setSettingsOpen(false)} />
+    </div>
+  );
+}
