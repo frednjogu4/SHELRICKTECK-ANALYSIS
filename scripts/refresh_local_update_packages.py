@@ -46,7 +46,6 @@ PACKAGE_ROOT_FILES = (
     "CLOUDFLARE_WORKER_MIGRATION.md",
     "docs/archive/README.before-remediation.md",
     "vite.config.js",
-    "tsconfig.json",
     "wrangler.jsonc",
     "START_LOCAL_MARKET_COMMAND_CENTRE.bat",
     "START_ALL_LOCAL.bat",

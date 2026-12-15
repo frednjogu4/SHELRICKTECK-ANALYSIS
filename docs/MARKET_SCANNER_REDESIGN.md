@@ -85,7 +85,7 @@ Also new: `src/scannerscore.js`.
 
 **Build.**
 - `package.json`: `react`, `react-dom`, `typescript`, `@types/react`, `@types/react-dom`, `@vitejs/plugin-react` ~5.2, and the `typecheck` script.
-- `tsconfig.json` (strict) and `vite.config.js` (React plugin). The single-file build is unchanged.
+- `tsconfig.json` (strict) and `vite.config.js` (React plugin). The single-file build is unchanged. (`tsconfig.json` is a development file; the PC update package does not need it at runtime.)
 - CI runs `npm run typecheck`.
 
 **Backend.** No backend, API, auth, database, broker or environment changes.
