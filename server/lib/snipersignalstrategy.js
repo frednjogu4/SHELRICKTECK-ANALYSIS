@@ -88,9 +88,23 @@ export function evaluateSniperSignal({symbol,timeframe,candles,source,now=Date.n
   market_data_source:source,source,mode:SIGNAL_MODE,executionEligible:false,
   informational_label:INFORMATIONAL_LABEL,status:'ACTIVE',lastEvaluatedAt:closeAt,candleCloseAt:closeAt,
   evidence:{biasScore:a.biasScore,trend:a.trend,atr,closedCandles:closed.length,breakoutConfirmed:true,
+   // The measured values this decision used, as read at the candle close (additive; no effect on the decision).
+   readings:signalReadings(a,closed,closeAt),
    targets:'MODEL_PROJECTION_2_1R_AND_3R',news:'UNVERIFIED',spread:'UNVERIFIED',accountRisk:'NOT_EVALUATED',
    notice:'Analytical reference only. Not a fill, execution approval, win probability or profit guarantee.'}};
  return {...checked,code:'VALID_SETUP',signal};
+}
+
+/** Indicator values and the breakout reference exactly as evaluated; null when not computed. */
+function signalReadings(a,closed,closeAt){
+ const n=v=>Number.isFinite(v)?Number(Number(v).toFixed(8)):null,i=a.indicators||{},last=closed.at(-1),previous=closed.at(-2),window=closed.slice(-10);
+ return {observedAt:closeAt,price:n(last.close),
+  rsi:n(i.rsi),macd:i.macd?{line:n(i.macd.line),signal:n(i.macd.signal),histogram:n(i.macd.histogram)}:null,
+  bollinger:i.bb?{upper:n(i.bb.upper),mid:n(i.bb.mid),lower:n(i.bb.lower)}:null,
+  ema20:n(i.ema20),ema50:n(i.ema50),ema200:n(i.ema200),atr:n(i.atr),
+  breakout:{previousHigh:n(previous.high),previousLow:n(previous.low),close:n(last.close),open:n(last.open)},
+  swing:{high:n(Math.max(...window.map(c=>c.high))),low:n(Math.min(...window.map(c=>c.low))),bars:window.length},
+  volume:null};
 }
 
 export const OPEN_SIGNAL_STATUSES=Object.freeze(['ACTIVE','TP1_OBSERVED']);

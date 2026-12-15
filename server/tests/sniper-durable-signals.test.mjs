@@ -174,3 +174,33 @@ test('missing built-in SQLite capability fails before touching storage and does 
  try{process.getBuiltinModule=()=>undefined;assert.throws(()=>createSniperSignalStore('must-not-be-created.sqlite',{defaults}),/SIGNAL_SQLITE_RUNTIME_UNAVAILABLE/);assert.equal(typeof createApp,'function');}
  finally{process.getBuiltinModule=original;}
 });
+test('alert centre endpoints: recorded readings, revisions/:id history, stats, duplicate counters, auth and id validation',async()=>{
+ const f=fixture(),token='synthetic-local-test-token';const config={...configFromEnv({}),localApiToken:token};
+ const app=createApp({store:createStore(join(f.dir,'legacy.json')),config,signalService:f});
+ const server=await new Promise(r=>{const s=app.listen(0,'127.0.0.1',()=>r(s));});const base='http://127.0.0.1:'+server.address().port;
+ const req=(path,options={})=>fetch(base+'/api/sniper/signals'+path,{...options,headers:{'x-aurum-local-api-token':token,...options.headers}});
+ try{
+  await f.worker.tick();
+  const sig=f.store.history()[0];
+  /* the engine records the values it decided on, for the alert detail */
+  const r=sig.evidence.readings;
+  assert.ok(r&&Number.isFinite(r.rsi)&&Number.isFinite(r.ema20)&&Number.isFinite(r.ema50)&&Number.isFinite(r.atr)&&r.macd&&Number.isFinite(r.macd.histogram));
+  assert.ok(r.breakout&&Number.isFinite(r.breakout.close)&&r.swing&&r.swing.bars===10);
+  assert.equal(r.volume,null,'no volume is invented');
+  assert.match(sig.evidence.notice,/Analytical reference only/);
+  /* a second cycle on the same candles is refused as a duplicate and counted */
+  await f.worker.tick();
+  assert.equal(f.store.history().length,4);
+  assert.ok(f.worker.status().counters.duplicatesPrevented>=4);
+  assert.equal((await fetch(base+'/api/sniper/signals/stats')).status,401);
+  const stats=await(await req('/stats')).json();
+  assert.equal(stats.mode,'SIGNALS_ONLY');assert.equal(stats.total,4);assert.equal(stats.revisions,4);
+  assert.equal(Object.values(stats.byStatus).reduce((a,b)=>a+b,0),4);
+  const revs=await(await req('/revisions/'+sig.id)).json();
+  assert.equal(revs.id,sig.id);assert.equal(revs.revisions.length,1);assert.equal(revs.revisions[0].type,'signal.created');assert.equal(revs.revisions[0].data.revision,1);
+  assert.equal((await req('/revisions/not-a-signal-id')).status,400);
+  assert.equal((await req('/revisions/'+'0'.repeat(64))).status,200);
+  assert.deepEqual((await(await req('/revisions/'+'0'.repeat(64))).json()).revisions,[]);
+  assert.ok(!('executionEnabled' in stats)||stats.executionEnabled===false);
+ }finally{server.closeAllConnections();await new Promise(r=>server.close(r));await f.close();}
+});

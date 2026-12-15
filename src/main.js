@@ -16,6 +16,10 @@ import {mountCommandCentre} from './command/mount.tsx';
 import {mountManualCentre} from './manual/mount.tsx';
 import {mountWatchlist} from './watch/mount.tsx';
 import {mountNewsIntel} from './news/mount.tsx';
+import {mountSniperAlerts} from './alerts/mount.tsx';
+import {currentSession as sniperAlertSession} from './news/time.ts';
+import {createSignalSubscription} from './snipersignalstream.js';
+import {playSignalChime} from './notify.js';
 import {buildAnalysis,SA_TIMEFRAMES,SA_CANDLE_COUNT} from './signalanalyzermodel.js';
 import {buildPreNewsAdvisories,selectPreNewsUpdates,preNewsText} from './prenews.js';
 import {captureViewLease} from './viewlease.js';
@@ -493,7 +497,7 @@ const VIEW_META={
   intelligence:['AI Market Intelligence','Observed market facts vs AI technical & macro scenarios'],
   state:['Market state','Four timeframes · live directional bias'],
   signals:['Signal Analyzer','Advanced market analysis and signal detection · read-only · no order execution'],
-  sniper:['Sniper Alerts','Monitored market setups · entry/exit notifications'],
+  sniper:['Sniper Alerts','Sniper Alert Centre · signal lifecycle · notifications · analysis only'],
   gold:['Strategy Builder · Gold / USD','Transparent multi-rule setup evaluation & XAU/USD lab'],
   proscalper:['Pro Scalper','Deterministic technical analysis · execution disabled'],
   news:['News & Economic Calendar','EAT + UTC macro releases · high-impact Sniper risk windows'],
@@ -524,6 +528,7 @@ function goto(view){
   if(manualCentre&&view!=='trade')manualCentre.stop();
   if(watchCentre&&view!=='watch')watchCentre.stop();
   if(newsIntel&&view!=='news')newsIntel.stop();
+  if(sniperAlerts&&view!=='sniper')sniperAlerts.stop();
   if(view==='news')refreshNewsIntel();
   if(view==='markets'){ mktScanRefresh(); }
   if(view==='tv'){ if(typeof mountCommandTvWorkspace==='function')setTimeout(()=>mountCommandTvWorkspace(),30); }
@@ -2324,6 +2329,84 @@ function refreshNewsIntel(){
   if(state.view==='news')ni.start(); else ni.stop();
   return ni;
 }
+
+/* ================================================================
+   SNIPER ALERT CENTRE — React + TypeScript module (src/alerts/**).
+   Alert delivery only: it receives the durable engine stream and each
+   Sniper monitor scan, keeps the alert lifecycle and notifies. It has no
+   route to orders, the bridge's trade commands or Sniper Entry execution.
+   ================================================================ */
+let sniperAlerts=null;
+function sniperAlertAsset(sym){
+  const I=bySym[sym]||INSTRUMENT_MAP[sym]; const c=I&&I.c;
+  if(/^XA[UG]\//.test(String(sym)))return 'metals';
+  return ['forex','indices','crypto','stocks','commodities','synthetics'].includes(c)?c:'other';
+}
+function ensureSniperAlerts(){
+  if(sniperAlerts)return sniperAlerts;
+  const root=document.getElementById('sniperAlertsRoot');
+  if(!root)return null;
+  try{
+    sniperAlerts=mountSniperAlerts(root,{
+      request:(path,signal)=>api(path,{signal}),
+      hosted:()=>isCloudflareReadonlyMode(),
+      health:()=>{
+        const b=commandBroker(),c=atCfg(),fetched=Number(state.calFetched)>0?(Number(state.calFetched)<1e11?Number(state.calFetched)*1000:Number(state.calFetched)):null;
+        return {feed:{status:String(feed.feedStatus()||'idle'),detail:String(feedStatusDetail||''),lastTickAt:Number(feed.lastTickAt())||0},
+          broker:{transport:String(b.transport||'UNKNOWN'),broker:String(b.broker||'UNKNOWN'),execution:String(b.execution||'UNAVAILABLE')},
+          monitor:{on:!!atTimer,intervalMs:AT_INTERVAL,minConfidence:Number(c.conf)||70,watched:[...sniperWatchSymbols]},
+          calendar:{loaded:!!calendarEntries(),fetchedAt:fetched,error:String(state.calError||'')}};
+      },
+      news:sym=>scannerCalendar(sym,Date.now()),
+      market:sym=>{const q=commandQuote(sym);if(!bySym[sym])return null;return {price:q.price,bid:q.bid,ask:q.ask,at:q.at,digits:bySym[sym].d||2,source:q.bid!==null?'Broker bid/ask (MT5 bridge)':'Public price feed'};},
+      session:now=>sniperAlertSession(now),
+      assetClassOf:sniperAlertAsset,
+      inApp:(title,body,o)=>notify(title,body,{tag:o.tag,kind:o.kind,browser:false,sound:false,source:'Sniper Alert Centre',symbol:o.symbol,timeframe:o.timeframe,dedupeMs:60000}),
+      browserPermission:()=>notifState(),
+      requestBrowserPermission:()=>enableNotifications(),
+      browserNotify:(title,body,tag)=>new Notification(title,{body,tag}),
+      chime:kind=>playSignalChime(kind),
+      nav:(target,sym)=>{
+        if(target==='sniper-entry'){ goto('automation'); return true; }
+        if(target==='command'){ goto('overview'); return true; }
+        if(target==='watchlist'){ goto('watch'); return true; }
+        if(target==='news'){ goto('news'); return true; }
+        if(!sym||!bySym[sym])return false;
+        if(target==='chart'){ if(tv.tvSymbol(sym)){ tvCmdState.symbol=sym; const sel=$('#tvCmdSymbol'); if(sel)sel.value=sym; goto('tv'); } else { setChartSymbol(sym); goto('trade'); } return true; }
+        if(target==='scanner'){ goto('markets'); const sc=ensureMarketScanner(); if(sc)sc.select(sym); return true; }
+        if(target==='signals'){ goto('signals'); initSignalAnalyzer()?.select(sym); return true; }
+        return false;
+      },
+      subscribe:h=>createSignalSubscription({request:(path,{signal})=>api(path,{signal}),onSnapshot:h.onSnapshot,onEvent:h.onEvent,onStatus:h.onStatus}),
+      storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})(),
+      now:()=>Date.now(),
+      setInterval:(fn,ms)=>setInterval(fn,ms),
+      clearInterval:id=>clearInterval(id),
+      setTimeout:(fn,ms)=>setTimeout(fn,ms),
+      clearTimeout:id=>clearTimeout(id)
+    });
+    window.addEventListener('pagehide',()=>{sniperAlerts?.dispose();sniperAlerts=null;},{once:true});
+  }catch(e){
+    const note=document.createElement('div'); note.className='empty'; note.setAttribute('role','alert');
+    note.innerHTML='<b>Sniper Alert Centre failed to start</b>'+escHtml(String(e&&e.message||e).slice(0,160))+' The monitored-markets controls below still work.';
+    root.appendChild(note);
+    sniperAlerts=null;
+  }
+  return sniperAlerts;
+}
+/* The Sniper monitor notifier asks the alert centre which channels to use (category switches, scope, rate limit). */
+function sniperNotify(cat,symbol,title,body,opts){
+  let d=null;
+  try{ const c=ensureSniperAlerts(); d=c?c.monitorDelivery(cat,symbol,title):null; }catch(_e){ d=null; }
+  if(!d){ notify(title,body,opts); return; }
+  if(!d.allowed)return;
+  if(d.inApp){ notify(title,body,Object.assign({},opts,{browser:d.browser,sound:d.sound})); return; }
+  if(d.browser){ try{ new Notification('SHELRICKTECH · '+title,{body,tag:opts&&opts.tag}); }catch(_e){} }
+  if(d.sound)playSignalChime(opts&&opts.kind==='warn'?'warn':'buy');
+}
+/* Alerts keep arriving from other views once the centre has been used on this device. */
+const sniperAlertsUsed=(()=>{try{return !!window.localStorage.getItem('shelricktech-sniper-alerts-v1');}catch(_e){return false;}})();
+if(sniperAlertsUsed)setTimeout(()=>{ const c=ensureSniperAlerts(); if(c){ c.start(); if(state.view!=='sniper')c.stop(); } },9000);
 /* News alerts keep checking from other views: the module is mounted (hidden, slower refresh) when its alerts are on. */
 const newsIntelAlertsStored=(()=>{try{const d=JSON.parse(window.localStorage.getItem('shelricktech-news-v1')||'null');return !!(d&&d.alerts&&d.alerts.enabled&&!d.demo);}catch(_e){return false;}})();
 if(newsIntelAlertsStored)setTimeout(()=>{ if(!newsIntel){ const ni=ensureNewsIntel(); if(ni&&state.view!=='news')ni.stop(); } },8000);
@@ -6163,6 +6246,7 @@ function setSniperWatch(symbol,on){
   if(on&&atTimer)autoTradeCycle();
 }
 function renderSniperView(){
+  const alertCentre=ensureSniperAlerts(); if(alertCentre)alertCentre.start();
   renderSniperMarketList();
   const search=$('#sniperMarketSearch');if(search)search.oninput=renderSniperMarketList;
   const picker=$('#sniperPickerToggle');if(picker)picker.onclick=()=>{sniperPickerOpen=!sniperPickerOpen;picker.textContent=sniperPickerOpen?'Hide unselected':'Add markets';picker.setAttribute('aria-expanded',String(sniperPickerOpen));renderSniperMarketList();};
@@ -6227,7 +6311,7 @@ function emitSniperSignalAlerts(qualified,allResults){
     if(old&&old.signal===r.signal&&old.source===source)continue;
     const fingerprint=[r.signal,source,'levels-v1'].join('|');
     const details='Market: '+r.symbol+' · '+r.signal+' '+(Number(r.confidence)||0)+'%\nTimeframe: '+String(r.tf||'—')+'\nEntry: '+level(r.symbol,r.entry)+' · SL: '+level(r.symbol,r.stop_loss)+' · TP1: '+level(r.symbol,r.tp1)+' · TP2 / exit: '+level(r.symbol,r.tp2)+'\nSource: '+source+'\nSignal alert only — no order was placed.'+(measuredLine(r)?'\n'+measuredLine(r):'');
-    notify('Sniper entry setup · '+r.symbol,details,{tag:'sniper-'+r.symbol+'-entry',kind:r.signal==='BUY'?'ok':'warn',...signalNotificationFields(r)});
+    sniperNotify('confirmation',r.symbol,'Sniper entry setup · '+r.symbol,details,{tag:'sniper-'+r.symbol+'-entry',kind:r.signal==='BUY'?'ok':'warn',...signalNotificationFields(r)});
     active[r.symbol]={signal:r.signal,source,entry:r.entry,stop_loss:r.stop_loss,tp1:r.tp1,tp2:r.tp2,tf:r.tf||'',stage:0,startedAt:Date.now(),fingerprint};
     started.add(r.symbol);
   }
@@ -6240,14 +6324,14 @@ function emitSniperSignalAlerts(qualified,allResults){
     if(!isDaily&&price>0){
       const buy=setup.signal==='BUY',sl=Number(setup.stop_loss),tp1=Number(setup.tp1),tp2=Number(setup.tp2);
       const slHit=sl>0&&(buy?price<=sl:price>=sl),tp1Hit=tp1>0&&(buy?price>=tp1:price<=tp1),tp2Hit=tp2>0&&(buy?price>=tp2:price<=tp2);
-      if(slHit){updateNotificationStatusBySignal(symbol,setup.signal,'INVALIDATED','Setup stop level touched.');notify('Sniper SL touched · '+symbol,'Market: '+symbol+' · '+setup.signal+' setup stop level touched at '+level(symbol,price)+' (SL '+level(symbol,sl)+'). Source: '+String(r.data_source||r.source||setup.source)+'. Analysis only — no position was closed.',{tag:'sniper-'+symbol+'-sl',kind:'warn'});setup.closed=true;setup.closedReason='SL';continue;}
-      if(tp1Hit&&!setup.tp1Notified){updateNotificationStatusBySignal(symbol,setup.signal,'CLOSED','Setup target reached; fresh analysis required.');setup.tp1Notified=true;setup.stage=Math.max(1,Number(setup.stage)||0);notify('Sniper TP1 reached · '+symbol,'Market: '+symbol+' · price '+level(symbol,price)+' reached TP1 '+level(symbol,tp1)+'. TP2/exit reference: '+level(symbol,tp2)+' · SL: '+level(symbol,sl)+'. Source: '+String(r.data_source||r.source||setup.source)+'. Analysis only — no order was closed.',{tag:'sniper-'+symbol+'-tp1',kind:'ok'});}
-      if(tp2Hit){updateNotificationStatusBySignal(symbol,setup.signal,'CLOSED','Setup exit target reached.');notify('Sniper exit target reached · '+symbol,'Market: '+symbol+' · price '+level(symbol,price)+' reached TP2/exit reference '+level(symbol,tp2)+'. Source: '+String(r.data_source||r.source||setup.source)+'. Analysis only — no position was closed.',{tag:'sniper-'+symbol+'-tp2',kind:'ok'});setup.closed=true;setup.closedReason='TP2';continue;}
+      if(slHit){updateNotificationStatusBySignal(symbol,setup.signal,'INVALIDATED','Setup stop level touched.');sniperNotify('levels',symbol,'Sniper SL touched · '+symbol,'Market: '+symbol+' · '+setup.signal+' setup stop level touched at '+level(symbol,price)+' (SL '+level(symbol,sl)+'). Source: '+String(r.data_source||r.source||setup.source)+'. Analysis only — no position was closed.',{tag:'sniper-'+symbol+'-sl',kind:'warn'});setup.closed=true;setup.closedReason='SL';continue;}
+      if(tp1Hit&&!setup.tp1Notified){updateNotificationStatusBySignal(symbol,setup.signal,'CLOSED','Setup target reached; fresh analysis required.');setup.tp1Notified=true;setup.stage=Math.max(1,Number(setup.stage)||0);sniperNotify('levels',symbol,'Sniper TP1 reached · '+symbol,'Market: '+symbol+' · price '+level(symbol,price)+' reached TP1 '+level(symbol,tp1)+'. TP2/exit reference: '+level(symbol,tp2)+' · SL: '+level(symbol,sl)+'. Source: '+String(r.data_source||r.source||setup.source)+'. Analysis only — no order was closed.',{tag:'sniper-'+symbol+'-tp1',kind:'ok'});}
+      if(tp2Hit){updateNotificationStatusBySignal(symbol,setup.signal,'CLOSED','Setup exit target reached.');sniperNotify('levels',symbol,'Sniper exit target reached · '+symbol,'Market: '+symbol+' · price '+level(symbol,price)+' reached TP2/exit reference '+level(symbol,tp2)+'. Source: '+String(r.data_source||r.source||setup.source)+'. Analysis only — no position was closed.',{tag:'sniper-'+symbol+'-tp2',kind:'ok'});setup.closed=true;setup.closedReason='TP2';continue;}
       setup.lastPrice=price;
     }
     if(!current.has(symbol)){
       updateNotificationStatusBySignal(symbol,setup.signal,'INVALIDATED','Setup withdrawn.');
-      notify('Sniper setup withdrawn · '+symbol,'Market: '+symbol+' no longer meets the selected Sniper filters. No TP/SL touch was confirmed; no order was placed. Latest source: '+String(r.data_source||r.source||setup.source)+'.',{tag:'sniper-'+symbol+'-withdrawn',kind:'warn'});
+      sniperNotify('invalidation',symbol,'Sniper setup withdrawn · '+symbol,'Market: '+symbol+' no longer meets the selected Sniper filters. No TP/SL touch was confirmed; no order was placed. Latest source: '+String(r.data_source||r.source||setup.source)+'.',{tag:'sniper-'+symbol+'-withdrawn',kind:'warn'});
       delete active[symbol];
     }
   }
@@ -6417,6 +6501,7 @@ async function autoTradeCycle(){
       .sort((a,b)=>(b.confidence||0)-(a.confidence||0));
     renderSniperSignalAlerts(data.results||[],new Set(sigs.map(r=>r.symbol)));
     emitSniperSignalAlerts(sigs,results);
+    try{ ensureSniperAlerts()?.observe(results,sigs.map(r=>r.symbol),Number(c.conf)||70,[...sniperWatchSymbols]); }catch(_e){}
     if(!sigs.length){
       /* best candidate across all checked markets (direction-aware) for the hunting display */
       const cands=(data.results||[]).filter(r=>!r.error&&(r.signal==='BUY'||r.signal==='SELL')&&(c.dir==='both'||r.signal===c.dir));

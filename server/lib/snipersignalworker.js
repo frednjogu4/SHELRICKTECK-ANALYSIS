@@ -20,8 +20,10 @@ export function createSniperSignalWorker({store,fetchHistory,catalog=SIGNAL_CATA
  timeoutMs=12000,setTimeoutImpl=setTimeout,clearTimeoutImpl=clearTimeout,setIntervalImpl=setInterval,clearIntervalImpl=clearInterval}={}) {
  const owner=randomUUID();let epoch=null,launched=false,closed=false,running=false,timer=null,heartbeat=null;
  let phase='OFF',reason=null,lastCycleCompletedAt=null,cycle=0,previousClock=now();const pending=new Set();
+ // Counted since this process started (not persisted): repeat detections the store refused, and reads without usable data.
+ const counters={startedAt:now(),duplicatesPrevented:0,unavailableReads:0,lastSignalCreatedAt:null};
  const status=()=>({mode:'SIGNALS_ONLY',executionEnabled:false,phase,reason,running,inFlight:pending.size,cycle,lastCycleCompletedAt,
-  config:store.settings(),catalog,timeframes:SIGNAL_TIMEFRAMES,jobs:store.diagnostics()});
+  config:store.settings(),catalog,timeframes:SIGNAL_TIMEFRAMES,jobs:store.diagnostics(),counters:{...counters}});
  const schedule=delay=>{if(!launched||closed||timer!==null||running||pending.size)return;timer=setTimeoutImpl(()=>{timer=null;void tick();},delay);timer?.unref?.();};
  const configValue=()=>{const {revision,...value}=store.settings();return {revision,...validateSignalConfig(value,catalog)};};
  const current=revision=>!closed&&epoch!==null&&store.settings().revision===revision&&store.settings().enabled;
@@ -60,9 +62,11 @@ export function createSniperSignalWorker({store,fetchHistory,catalog=SIGNAL_CATA
      }
      if(!current(revision))return;
      const updates=checked.ok?store.open(symbol,timeframe).map(s=>{const patch=advanceSniperSignal(s,checked.closed,now());return patch?{...s,...patch}:null;}).filter(Boolean):[];
-     store.commit({owner,epoch,revision,updates,signal:checked.signal||null,
+     const committed=store.commit({owner,epoch,revision,updates,signal:checked.signal||null,
       job:{symbol,timeframe,checkedAt:now(),code:checked.code,source:checked.ok?SIGNAL_CATALOG.find(i=>i.symbol===symbol)?.source||'Configured read-only provider':null,
        candleCloseAt:checked.closeAt||null,available:checked.ok===true}});
+     if(checked.signal){if(committed&&committed.created)counters.lastSignalCreatedAt=now();else counters.duplicatesPrevented++;}
+     if(!checked.ok)counters.unavailableReads++;
     }
    }));
    if(!current(revision)){phase='RECONFIGURED';return false;}
