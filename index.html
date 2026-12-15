@@ -1942,6 +1942,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           </header>
 
           <nav class="sd-sections" data-sd="sections" aria-label="Sniper Entry sections">
+            <button type="button" data-sd-jump="sdMatrix">Strength matrix</button>
             <button type="button" data-sd-jump="sdMarket">Market analysis</button>
             <button type="button" data-sd-jump="sdSignal">Signal analysis</button>
             <button type="button" data-sd-jump="sdHistory">Signals history</button>
@@ -1959,6 +1960,10 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
             <button type="button" class="sd-btn" data-sd="refresh">Refresh analysis</button>
             <p class="sd-refresh" data-sd="refreshState" role="status" aria-live="polite">Paused — open Sniper Entry to resume.</p>
           </div>
+
+          <section class="sd-card sd-matrix" id="sdMatrix" aria-labelledby="sdMatrixTitle">
+            <div id="sniperStrengthMatrixRoot"><h2 id="sdMatrixTitle">Timeframe strength matrix</h2><p class="sd-sub">Loads when Sniper Entry is open.</p></div>
+          </section>
 
           <div class="sd-grid">
             <section class="sd-card sd-market" id="sdMarket" data-sd="marketCard" aria-labelledby="sdMarketTitle">

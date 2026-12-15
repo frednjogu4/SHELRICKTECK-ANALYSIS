@@ -61,8 +61,8 @@ export interface LoadResult { readonly series: Record<Tf, Series>; readonly feed
  */
 export const RAW_CACHE_SEC = 180;
 export type RawCache = Map<string, { at: number; rows: unknown }>;
-export function cachedFetch(cache: RawCache | null, key: string, g: number, nowSec: number, fetch: () => Promise<unknown>): Promise<unknown> {
-  if (!cache || g < 3600) return fetch();
+export function cachedFetch(cache: RawCache | null, key: string, g: number, nowSec: number, fetch: () => Promise<unknown>, minG = 3600): Promise<unknown> {
+  if (!cache || g < minG) return fetch();
   const hit = cache.get(key);
   if (hit && nowSec - hit.at < RAW_CACHE_SEC && Math.floor(hit.at / g) === Math.floor(nowSec / g)) return Promise.resolve(hit.rows);
   return fetch().then(rows => { cache.set(key, { at: nowSec, rows }); return rows; });
