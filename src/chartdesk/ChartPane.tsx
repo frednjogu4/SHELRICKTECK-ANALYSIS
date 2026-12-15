@@ -14,10 +14,10 @@ import { DRAW_POINTS, newDrawingId, setPoint } from './drawings.ts';
 import { indLabel } from './indicators.ts';
 import {
   AXIS_W, autoRange, clampViewport, drawBase, drawCrosshair, drawDraft, fitViewport, fmtPrice, hitDrawing, indexAt, indexOfTime,
-  layoutOf, markerRects, priceAt, timeOfIndex, observeSize, type Scene, type Viewport
+  layoutOf, markerRects, priceAt, timeOfIndex, observeSize, type PriceLevel, type Scene, type Viewport
 } from './render.ts';
 
-interface Props { readonly store: DeskStore; readonly pane: PaneView; readonly active: boolean; readonly tool: DrawKind | null; readonly selectedId: string | null; readonly single: boolean; readonly referenceMount: (el: HTMLElement, symbol: string, tf: string) => void }
+interface Props { readonly store: DeskStore; readonly pane: PaneView; readonly active: boolean; readonly tool: DrawKind | null; readonly selectedId: string | null; readonly single: boolean; readonly referenceMount: (el: HTMLElement, symbol: string, tf: string) => void; readonly levels?: readonly PriceLevel[] | undefined }
 
 type Drag =
   | { kind: 'pan'; x0: number; y0: number; vp: Viewport; moved: boolean }
@@ -30,7 +30,7 @@ type Drag =
 
 const statusTone = (s: string): string => (s === 'OK' ? 'good' : s === 'STALE' || s === 'INSUFFICIENT' || s === 'QUEUED' || s === 'LOADING' ? 'warn' : 'bad');
 
-export function ChartPane({ store, pane, active, tool, selectedId, single, referenceMount }: Props) {
+export function ChartPane({ store, pane, active, tool, selectedId, single, referenceMount, levels }: Props) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const baseRef = useRef<HTMLCanvasElement | null>(null);
   const overRef = useRef<HTMLCanvasElement | null>(null);
@@ -142,7 +142,8 @@ export function ChartPane({ store, pane, active, tool, selectedId, single, refer
       showVolume: pane.cfg.showVolume, overlays: pane.overlays, subs: pane.subs.filter(x => x.inst.visible), smc: pane.smc, layers: pane.cfg.smc,
       drawings: pane.drawings, selected: selectedId, markers: pane.markers, watermark: `${pane.cfg.symbol} · ${TF[pane.cfg.tf].short}`, message: msg,
       lastPrice: last ? last.c : null, lastPriceLive: ser.liveTick,
-      compare: pane.compare && pane.compare.closes.length ? { label: pane.compare.label, closes: pane.compare.closes as (number | null)[] } : null
+      compare: pane.compare && pane.compare.closes.length ? { label: pane.compare.label, closes: pane.compare.closes as (number | null)[] } : null,
+      levels
     };
     let vp = getVp();
     if (!vp || store.viewportKey(i) !== vpKey) {

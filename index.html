@@ -1277,7 +1277,9 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
         <div class="view-head">
           <div><h1>Manual Trading Centre</h1><p class="sub">Switch between the interactive TradingView chart and a Shelricktech M5 chart using the signal’s own verified candle source. TradingView times follow your device clock; market &amp; pending limit/stop orders validate live direction, spread, margin and minimum lot rules before execution.</p></div>
         </div>
-        <div id="manualCentreRoot" class="mtc-root" aria-label="Manual Trading Centre workstation"></div>
+        <div id="paperCentreRoot" class="mp-root" aria-label="Manual Trading Centre — paper trading workstation (simulation only)"></div>
+        <div class="mp-legacy-bar"><button type="button" class="btn ghost sm" id="mt5WorkstationToggle" aria-expanded="false" aria-controls="manualCentreRoot">Show the MT5 bridge workstation (existing screen, local app)</button></div>
+        <div id="manualCentreRoot" class="mtc-root" aria-label="MT5 bridge workstation (existing)" hidden></div>
         <div id="tradeLegacy">
         <div class="split">
           <div class="chart-shell">
@@ -2302,8 +2304,9 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           <div><h1>Settings</h1><p class="sub">Connections, risk defaults, Sniper rules, notifications, appearance &amp; security — responsive with zero horizontal scrolling.</p></div>
         </div>
         <nav class="settings-subnav" id="settingsSubnav" aria-label="Settings categories">
+          <button type="button" class="chip active" data-set-jump="settingsAutomationCentre">Paper Automation Centre</button>
           <button type="button" class="chip" data-set-jump="settingsConnectionsTools">Connections &amp; tools</button>
-          <button type="button" class="chip active" data-set-jump="settingsConnections">Broker Connections</button>
+          <button type="button" class="chip" data-set-jump="settingsConnections">Broker Connections</button>
           <button type="button" class="chip" data-set-jump="settingsBrandCard">Appearance &amp; Brand</button>
           <button type="button" class="chip" data-set-jump="settingsTradingCard">Risk &amp; Order Defaults</button>
           <button type="button" class="chip" data-set-jump="autoTradeCard">Sniper &amp; Profit Target</button>
@@ -2312,6 +2315,10 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
         </nav>
         <div class="split rev">
           <div class="grid" style="gap:16px">
+            <section class="card sc-card" id="settingsAutomationCentre" aria-labelledby="settingsAutomationCentreTitle">
+              <h3 id="settingsAutomationCentreTitle" class="sc-sr">Settings &amp; Automation Centre</h3>
+              <div id="settingsCentreRoot" class="sc-root" aria-label="Settings &amp; Automation Centre — paper simulation only"></div>
+            </section>
             <section class="card" id="settingsConnectionsTools" aria-labelledby="settingsConnectionsToolsTitle">
               <div class="card-head"><div><h3 id="settingsConnectionsToolsTitle">Connections &amp; tools</h3><div class="sub">Broker sign-in, bridge diagnostics, XML bot library and simulation panels — moved here unchanged from the former Sniper Entry page.</div></div></div>
               <div class="notice warn" style="margin-bottom:16px">

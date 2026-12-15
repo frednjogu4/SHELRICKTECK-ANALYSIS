@@ -44,7 +44,10 @@ export interface Scene {
   readonly lastPriceLive: boolean;
   /** Compare overlay: closes of another instrument aligned to this chart's candle index (null where it has no same-time candle). */
   readonly compare: { readonly label: string; readonly closes: Line } | null;
+  /** Labelled horizontal price levels supplied by the host screen (e.g. paper scenario entry / stop / target). Display only. */
+  readonly levels?: readonly PriceLevel[] | undefined;
 }
+export interface PriceLevel { readonly price: number; readonly label: string; readonly color: string; readonly dash?: boolean | undefined }
 
 export const AXIS_W = 66;
 export const AXIS_H = 22;
@@ -242,6 +245,7 @@ export function drawBase(ctx: CanvasRenderingContext2D, s: Scene, vp: Viewport):
     drawOverlays(ctx, s, M, vp, i0, i1);
     drawSmcFront(ctx, s, M, i0, i1);
     drawDrawings(ctx, s, M, plot);
+    if (s.levels && s.levels.length) drawLevels(ctx, s.levels, M, plot, s.digits);
     drawMarkers(ctx, s, M);
     /* last price line */
     if (fin(s.lastPrice)) {
@@ -531,6 +535,25 @@ function drawSmcFront(ctx: CanvasRenderingContext2D, s: Scene, M: Mapper, _i0: n
       ctx.fillText('sweep', x, w.side === 'BUY_SIDE' ? y - 12 : y + 12);
     }
   }
+}
+
+/* ---------------- host levels ---------------- */
+function drawLevels(ctx: CanvasRenderingContext2D, levels: readonly PriceLevel[], M: Mapper, plot: Rect, digits: number): void {
+  ctx.save();
+  ctx.font = FONT_SANS; ctx.textBaseline = 'middle';
+  for (const lv of levels.slice(0, 12)) {
+    if (!fin(lv.price)) continue;
+    const y = Math.round(M.Y(lv.price)) + 0.5;
+    if (y < plot.y || y > plot.y + plot.h) continue;
+    ctx.strokeStyle = lv.color; ctx.lineWidth = 1.2; ctx.setLineDash(lv.dash ? [6, 4] : []);
+    line(ctx, plot.x, y, plot.x + plot.w, y); ctx.setLineDash([]);
+    const text = `${lv.label} ${fmtPrice(lv.price, digits)}`.slice(0, 48);
+    const w = ctx.measureText(text).width + 10;
+    ctx.fillStyle = 'rgba(10,14,22,0.88)'; ctx.fillRect(plot.x + plot.w - w - 4, y - 8, w, 16);
+    ctx.strokeStyle = lv.color; ctx.strokeRect(plot.x + plot.w - w - 4 + 0.5, y - 7.5, w - 1, 15);
+    ctx.fillStyle = lv.color; ctx.textAlign = 'left'; ctx.fillText(text, plot.x + plot.w - w + 1, y);
+  }
+  ctx.restore();
 }
 
 /* ---------------- drawings ---------------- */

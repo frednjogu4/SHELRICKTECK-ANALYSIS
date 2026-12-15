@@ -50,6 +50,8 @@ export interface DeskDeps {
   setTimeout(fn: () => void, ms: number): unknown;
   clearTimeout(id: unknown): void;
   nav(target: 'sniper' | 'news' | 'signals' | 'trade' | 'watch', symbol: string | null): void;
+  /** One candle data layer shared with other screens (one request budget for the page). Not disposed by this store. */
+  readonly sharedData?: DeskData | undefined;
 }
 
 export interface QuoteInfo {
@@ -159,8 +161,10 @@ export class DeskStore {
     const loaded = W.loadDoc(deps.storage, now, known);
     this.doc = loaded.doc; this.note = loaded.note;
     this.drawings = D.loadDrawings(deps.storage, now);
-    this.data = new DeskData({ app: deps.app, mt5: deps.mt5, mt5Ready: deps.mt5Ready, now: deps.now, setTimeout: deps.setTimeout }, () => this.emit());
+    if (deps.sharedData) { this.data = deps.sharedData; this.offData = deps.sharedData.subscribe(() => this.emit()); }
+    else this.data = new DeskData({ app: deps.app, mt5: deps.mt5, mt5Ready: deps.mt5Ready, now: deps.now, setTimeout: deps.setTimeout }, () => this.emit());
   }
+  private offData: (() => void) | null = null;
 
   /* ---------------- subscription ---------------- */
   readonly subscribe = (fn: () => void): (() => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
@@ -191,7 +195,7 @@ export class DeskStore {
     this.stop();
     if (this.saveTimer !== null) { this.deps.clearTimeout(this.saveTimer); this.flushSave(); }
     if (this.tickTimer !== null) this.deps.clearTimeout(this.tickTimer);
-    this.disposed = true; this.data.dispose(); this.listeners.clear(); this.crossFns.clear(); this.timeFns.clear(); this.viewFns.clear();
+    this.disposed = true; if (this.offData) { this.offData(); this.offData = null; } else this.data.dispose(); this.listeners.clear(); this.crossFns.clear(); this.timeFns.clear(); this.viewFns.clear();
   }
   /** A new price tick on the page (throttled). */
   onTick(): void {
