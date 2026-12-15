@@ -407,11 +407,12 @@
     },
     {
       "path": "bridge/mt5_bridge.py",
-      "sha256": "635b53ff98f20e9179b1d48de04bac1f820d25559fe5ea9e068a052332af1ab2",
+      "sha256": "99f0d8bdf6df115888206d2b10f5ab91657e8fe075074bedff316178892ed27e",
       "previousSha256s": [
         "24491038f57be442890c5cebbd60effa1c07dcd78b579be2967111e1edf6f03f",
         "f7029ef33ba6cd7367636aa2be55f3e974955ff0ba31eb2a8a7f505127a2da45",
-        "9bdd691ea7ad151fd627013725c23ba27ec0dfc09c04fb289c9c1fd81e3b0778"
+        "9bdd691ea7ad151fd627013725c23ba27ec0dfc09c04fb289c9c1fd81e3b0778",
+        "635b53ff98f20e9179b1d48de04bac1f820d25559fe5ea9e068a052332af1ab2"
       ]
     },
     {
@@ -839,7 +840,10 @@
     },
     {
       "path": "src/buildinfo.js",
-      "sha256": "ff23249716371c580925de10a5aeb4943887b663a895d483646daf2d2b60c30c"
+      "sha256": "196c0beb7e53def9fb8dec37a58eb305639aaf2dd91c3f0057ed178b9b94b6f8",
+      "previousSha256s": [
+        "ff23249716371c580925de10a5aeb4943887b663a895d483646daf2d2b60c30c"
+      ]
     },
     {
       "path": "src/derivproxy.js",
@@ -885,8 +889,8 @@
   "safetyAmendments": [
     {
       "path": "bridge/mt5_bridge.py",
-      "baselineSha256": "635b53ff98f20e9179b1d48de04bac1f820d25559fe5ea9e068a052332af1ab2",
-      "afterSha256": "872105e5b06a3fd05860805fa11a4ab7c9fad883e0730e031944224e2f9ed88c",
+      "baselineSha256": "99f0d8bdf6df115888206d2b10f5ab91657e8fe075074bedff316178892ed27e",
+      "afterSha256": "a0110ddef8c1a1d59ab9c1c8d757c390188f31fce13e970f5041ac1529d650e1",
       "reason": "Owner subsequently requested confirmed Exness MT5 DEMO/REAL trading. This amendment hardens preview account/STOP binding and rejects one-click/override at external dispatch; it does NOT enable execution. Durable journal and owner-PC acceptance remain blockers.",
       "evidence": "docs/verification/mt5-manual-preparation/after.txt",
       "changes": [
@@ -915,6 +919,10 @@
         {
           "baselineSha256": "9bdd691ea7ad151fd627013725c23ba27ec0dfc09c04fb289c9c1fd81e3b0778",
           "afterSha256": "88f7643239b3393e4ba4406dd03b96709fe0dc09262f0b7da7bcaa89e7ff889f"
+        },
+        {
+          "baselineSha256": "635b53ff98f20e9179b1d48de04bac1f820d25559fe5ea9e068a052332af1ab2",
+          "afterSha256": "872105e5b06a3fd05860805fa11a4ab7c9fad883e0730e031944224e2f9ed88c"
         }
       ],
       "retiredChanges": [
@@ -1264,6 +1272,18 @@
         "index.html"
       ],
       "retainedSafety": [],
+      "retiredPatches": 0
+    },
+    {
+      "repinnedAt": "2026-12-16",
+      "mainCommit": "48ed44f30c37ee4148024e9d5968875826698ed9",
+      "approvedBy": "Owner request: resolve the local update notice ('A different build is published on GitHub main; this is not proof it is newer ...')",
+      "reason": "Local update notice: /update-check (bridge/mt5_bridge.py) additionally reports the installed build time and remoteNewer (true/false only when both build manifests carry a readable build time, otherwise null); src/buildinfo.js shows the installed and GitHub main ids with build times and commit, says 'newer' only when the times prove it, gives the manual steps (close the app, run UPDATE_LOCAL_APP.bat, backup and rollback, never automatic), hides when the installed build is newer, waits while the sign-in screen is open, and remembers 'Dismiss for this build' per published id. Read-only check; nothing is downloaded or installed by the app. No order or execution path changed; release policy unchanged. Hashes re-pinned so any further unreviewed change fails again; earlier pins kept on each entry.",
+      "restored": [],
+      "retainedSafety": [
+        "bridge/mt5_bridge.py",
+        "src/buildinfo.js"
+      ],
       "retiredPatches": 0
     }
   ]

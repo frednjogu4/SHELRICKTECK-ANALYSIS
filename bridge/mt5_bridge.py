@@ -3359,6 +3359,23 @@ def _fetch_upstream_manifest_default(url=_UPSTREAM_BUILD_URL, timeout=3):
     with _opener().open(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
+def _built_at_newer(remote_built_at, local_built_at):
+    """True / False when both build manifests carry a readable build time, else None.
+    The build time is a recency hint only; the content id decides whether they differ."""
+    from datetime import datetime
+    def parse(v):
+        if not isinstance(v, str) or not v.strip():
+            return None
+        try:
+            d = datetime.fromisoformat(v.strip().replace("Z", "+00:00"))
+            return d if d.tzinfo else None
+        except ValueError:
+            return None
+    r, l = parse(remote_built_at), parse(local_built_at)
+    if r is None or l is None:
+        return None
+    return r > l
+
 def _update_check(force=False):
     """Read-only check whether GitHub main carries a newer approved release than
     this local package folder. Never downloads or executes anything."""
@@ -3398,6 +3415,8 @@ def _update_check(force=False):
     remote_id = str(remote.get("id") or "") or None
     remote_git = remote.get("git")
     remote_built_at = remote.get("builtAt")
+    local_built_at = base.get("builtAt")
+    remote_newer = _built_at_newer(remote_built_at, local_built_at)
     return json.dumps({
         "ok": True,
         "localId": local_id,
@@ -3410,6 +3429,9 @@ def _update_check(force=False):
         "remoteBuiltAt": remote_built_at,
         "upstreamBuiltAt": remote_built_at,
         "remoteVersion": remote.get("version"),
+        "localBuiltAt": local_built_at,
+        "installedBuiltAt": local_built_at,
+        "remoteNewer": remote_newer,
         "updateAvailable": bool(local_id and remote_id and local_id != remote_id),
     }).encode("utf-8"), 200
 
