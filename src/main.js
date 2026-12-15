@@ -12,6 +12,7 @@ import {systemStatus,paintSystemStatus} from './systemstatus.js';
 import {mountSniperDashboard} from './sniperdashboard.js';
 import {mountSignalAnalyzer} from './signalanalyzer.js';
 import {mountMarketScanner} from './scanner/mount.tsx';
+import {mountCommandCentre} from './command/mount.tsx';
 import {buildAnalysis,SA_TIMEFRAMES,SA_CANDLE_COUNT} from './signalanalyzermodel.js';
 import {buildPreNewsAdvisories,selectPreNewsUpdates,preNewsText} from './prenews.js';
 import {captureViewLease} from './viewlease.js';
@@ -516,6 +517,7 @@ function goto(view){
   if(sniperDashboardController){ if(view==='automation')void sniperDashboardController.start(); else sniperDashboardController.stop(); }
   if(signalAnalyzerController){ if(view==='signals')void signalAnalyzerController.start(); else signalAnalyzerController.stop(); }
   if(marketScanner&&view!=='markets')marketScanner.stop();
+  if(commandCentre&&view!=='overview')commandCentre.stop();
   if(view==='markets'){ mktScanRefresh(); }
   if(view==='tv'){ if(typeof mountCommandTvWorkspace==='function')setTimeout(()=>mountCommandTvWorkspace(),30); }
   if(view==='trade'){ if(chartDisplayMode==='tv')setTimeout(()=>tv.mountChart($('#tvChart'),state.chart.sym),40);else refreshChartSignalPlot(true); refreshChartOutlook(true); if(typeof refreshTicketSupervisorBanner==='function')refreshTicketSupervisorBanner(); }
@@ -721,6 +723,9 @@ async function pumpIndexQuotes(){
         const newTick=tickMs>0&&tickMs!==target.t;
         target.p=px;
         target.t=tickMs;
+        /* The broker quote's own bid / ask (kept with the same tick time; shown as Bid / Ask and spread in the Command Centre). */
+        target.bid=Number(q.bid)>0?Number(q.bid):null;
+        target.ask=Number(q.ask)>0?Number(q.ask):null;
         target.mt5TradeMode=q.trade_mode==null?null:Number(q.trade_mode);
         target.mt5QuoteSymbol=String(q.symbol||'');
         if(newTick){target.hist.push(px); if(target.hist.length>120)target.hist.shift();}
@@ -1939,7 +1944,7 @@ function ensureMarketScanner(){
       scanState:()=>({busy:mktScanBusy,lastAt:mktScanAt,failed:!!state.mktScanFailed}),
       scanNow:force=>{ if(force&&hostedScannerInstance)hostedScannerInstance.retryBrowser(); return mktScanRefresh(force); },
       canAnalyze:sym=>{const I=bySym[sym];return !!I&&(!!I.deriv||state.broker?.type==='mt5');},
-      analyze:scannerAnalysis,
+      analyze:sharedAnalysis,
       connection:scannerConnection,
       calendar:scannerCalendar,
       lease:raw=>{try{const l=createSignalLease(raw);return {expiresAt:l.expiresAtMs||null};}catch(_e){return {expiresAt:null};}},
@@ -1957,6 +1962,132 @@ function ensureMarketScanner(){
     marketScanner=null;
   }
   return marketScanner;
+}
+/* One timeframe analysis per market and timeframe for the whole page: the Market Scanner and the Command
+   Centre both read through sharedAnalysis, so a series is requested once and kept until its next candle closes. */
+const sharedAnalyses=new Map();
+function sharedAnalysisExpiry(tf,nowMs,ok){
+  if(!ok)return nowMs+60000;
+  const g=(Number(SA_TIMEFRAMES[tf])||3600)*1000;
+  return Math.min(nowMs+15*60000,Math.max(nowMs+30000,Math.floor(nowMs/g)*g+g+20000));
+}
+function sharedAnalysis(sym,tf){
+  const key=sym+'|'+tf,now=Date.now(),hit=sharedAnalyses.get(key);
+  if(hit&&(hit.pending||now<hit.expires))return hit.promise;
+  const entry={pending:true,expires:0,promise:null};
+  entry.promise=scannerAnalysis(sym,tf).then(
+    v=>{entry.pending=false;entry.expires=sharedAnalysisExpiry(tf,Date.now(),!!v&&v.status!=='UNAVAILABLE');return v;},
+    e=>{entry.pending=false;entry.expires=Date.now()+60000;throw e;});
+  sharedAnalyses.set(key,entry);
+  return entry.promise;
+}
+/* ================================================================
+   MARKET COMMAND CENTRE (React + TypeScript, src/command)
+   Presentation and monitoring only. It reads the same price stream, engine
+   scan (state.mktScan), timeframe analyses (sharedAnalysis), calendar and
+   headlines as the rest of the page; it opens no feed of its own, computes
+   no signal and has no order path.
+   ================================================================ */
+let commandCentre=null;
+let commandNews={items:null,error:'',at:0,pending:null};
+function commandLoadNews(){
+  if(commandNews.pending)return commandNews.pending;
+  if(commandNews.at&&Date.now()-commandNews.at<(commandNews.error?60000:10*60000))return Promise.resolve();
+  commandNews.pending=(async()=>{
+    try{
+      const r=await api('/api/news/feed');
+      const j=await r.json().catch(()=>({}));
+      if(!r.ok)throw new Error(j.detail||j.error||('HTTP '+r.status));
+      const items=Array.isArray(j.items)?j.items:[];
+      state.newsItems=items;
+      commandNews.items=items.filter(it=>it&&typeof it.title==='string').slice(0,20).map(it=>({title:String(it.title).slice(0,200),link:safeHref(it.link),source:String(it.source||'').slice(0,60),t:Number(it.t)>0?(Number(it.t)<1e11?Number(it.t)*1000:Number(it.t)):null}));
+      commandNews.error='';
+    }catch(e){ commandNews.error=String((e&&e.message)||e).slice(0,160)||'Headlines unavailable'; }
+    finally{ commandNews.at=Date.now(); commandNews.pending=null; }
+  })();
+  return commandNews.pending;
+}
+function commandQuote(sym){
+  const I=bySym[sym];
+  if(!I)return {price:null,bid:null,ask:null,at:0};
+  const p=Number(I.p),t=Number(I.t);
+  const at=Number.isFinite(t)&&t>0?(t<1e11?t*1000:t):0;
+  const bid=Number(I.bid),ask=Number(I.ask);
+  const twoSided=bid>0&&ask>0&&ask>=bid;
+  return {price:Number.isFinite(p)&&p>0?p:null,bid:twoSided?bid:null,ask:twoSided?ask:null,at};
+}
+function commandBroker(){
+  const hosted=isCloudflareReadonlyMode();
+  let st=null;
+  try{ st=systemStatus({hosted,transport:bridge.bridgeStatus().status,account:state.readOnlyIdentityPending?null:state.broker?.type==='mt5'?state.broker.account:null,snapshotFailed:state.mt5SnapshotFailed,market:feed.feedStatus(),lastTickAt:feed.lastTickAt()}); }catch(_e){ st=null; }
+  return {hosted,transport:st?st.transport:'UNKNOWN',broker:st?st.broker:'UNKNOWN',mode:st?st.mode:null,snapshotAt:st?st.snapshotAt:null,execution:st?st.execution:'UNAVAILABLE',releaseCode:st?st.releaseCode:''};
+}
+async function commandProbe(path){
+  const t0=(typeof performance!=='undefined'&&performance.now)?performance.now():Date.now();
+  const ms=()=>((typeof performance!=='undefined'&&performance.now)?performance.now():Date.now())-t0;
+  try{
+    const r=await api(path,{timeoutMs:8000});
+    const body=await r.json().catch(()=>null);
+    return {ok:!!r.ok,status:r.status,body,ms:ms(),error:r.ok?'':(body&&(body.detail||body.error))?String(body.detail||body.error).slice(0,120):'HTTP '+r.status};
+  }catch(e){ return {ok:false,status:0,body:null,ms:ms(),error:String((e&&e.message)||e).slice(0,120)}; }
+}
+function ensureCommandCentre(){
+  if(commandCentre)return commandCentre;
+  const root=document.getElementById('commandCentreRoot');
+  if(!root)return null;
+  try{
+    commandCentre=mountCommandCentre(root,{
+      instruments:INSTR,
+      quote:commandQuote,
+      reading:sym=>{const r=state.mktScan[sym];return r?currentFallbackReading(r,Date.now()):null;},
+      signalCell:sym=>{const I=bySym[sym];return I?signalCellFor(I):null;},
+      scanState:()=>({busy:mktScanBusy,lastAt:mktScanAt,failed:!!state.mktScanFailed}),
+      scanNow:force=>{ if(force&&hostedScannerInstance)hostedScannerInstance.retryBrowser(); return mktScanRefresh(force); },
+      canAnalyze:sym=>{const I=bySym[sym];return !!I&&(!!I.deriv||state.broker?.type==='mt5');},
+      analyze:sharedAnalysis,
+      dailyCandles:sym=>{
+        const browser=!(hostedScannerInstance&&hostedScannerInstance.browserPaused&&hostedScannerInstance.browserPaused());
+        return historyCandles(sym,SA_TIMEFRAMES.D1,SA_CANDLE_COUNT,{acrossClosures:true,browser}).then(h=>({candles:Array.isArray(h&&h.candles)?h.candles:[],source:typeof h?.source==='string'&&h.source.trim()?h.source.trim().slice(0,80):'Provider candle history'}));
+      },
+      lease:raw=>{try{const l=createSignalLease(raw);return {expiresAt:l.expiresAtMs||null};}catch(_e){return {expiresAt:null};}},
+      setupScore:sym=>{const s=marketScanner?marketScanner.scoreFor(sym):(state.scannerScores||{})[sym];return s&&Number.isFinite(Number(s.score))?Number(s.score):null;},
+      calendar:()=>({entries:calendarEntries(),source:state.calSource||'',fetchedAt:Number(state.calFetched)>0?(Number(state.calFetched)<1e11?Number(state.calFetched)*1000:Number(state.calFetched)):null,error:state.calError||''}),
+      loadCalendar:()=>loadCalendar(),
+      news:()=>({items:commandNews.items,error:commandNews.error}),
+      loadNews:commandLoadNews,
+      headlineMarkets:title=>{try{return (headlineConcerns(title).markets||[]).map(s=>s==='SPX500'?'US500':String(s).replace('/',''));}catch(_e){return [];}},
+      feed:()=>({status:feed.feedStatus(),detail:feedStatusDetail||'',lastTickAt:feed.lastTickAt()||0}),
+      broker:commandBroker,
+      probe:commandProbe,
+      hosted:()=>isCloudflareReadonlyMode(),
+      buildId:()=>null,
+      pinned:sym=>state.watchlist.some(w=>w.id===sym),
+      togglePin:sym=>{
+        const I=INSTRUMENT_MAP[sym]; if(!I)return;
+        if(state.watchlist.some(w=>w.id===sym))state.watchlist=state.watchlist.filter(w=>w.id!==sym);
+        else { state.watchlist.push({id:I.s,n:I.n,tv:I.tv,live:true}); toast('Pinned','Added to your Watchlist page — find it in the sidebar.','ok'); }
+        saveWatchlist();
+      },
+      openSignalAnalyzer:sym=>{goto('signals');initSignalAnalyzer()?.select(sym);},
+      storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})(),
+      now:()=>Date.now(),
+      setTimeout:(fn,ms)=>setTimeout(fn,ms),
+      clearTimeout:id=>clearTimeout(id)
+    });
+    window.addEventListener('pagehide',()=>{commandCentre?.dispose();commandCentre=null;},{once:true});
+  }catch(e){
+    const legacy=document.getElementById('commandLegacy'); if(legacy)legacy.hidden=false;
+    const note=document.createElement('div'); note.className='empty'; note.setAttribute('role','alert');
+    note.innerHTML='<b>Market Command Centre failed to start</b>'+escHtml(String(e&&e.message||e).slice(0,160));
+    root.appendChild(note);
+    commandCentre=null;
+  }
+  return commandCentre;
+}
+function refreshCommandCentre(){
+  const cc=ensureCommandCentre(); if(!cc)return;
+  if(state.view==='overview'&&enteredWorkspace)cc.start(); else cc.stop();
+  cc.refresh();
 }
 function renderMarkets(_soft){
   const sc=ensureMarketScanner();
@@ -3570,32 +3701,6 @@ function updateKpis(){
 /* ================================================================
    READ-ONLY COMMAND CENTRE
    ================================================================ */
-function renderCommandMarkets(){
-  const host=$('#commandMarkets'); if(!host)return;
-  host.replaceChildren();
-  INSTR.slice(0,6).forEach(I=>{
-    const hasPrice=I.p!=null&&Number.isFinite(Number(I.p));
-    const tick=Number(I.t)||0, tickMs=tick>1e12?tick:(tick>1e9?tick*1000:0);
-    const age=tickMs?Math.max(0,Date.now()-tickMs):Infinity;
-    const freshness=!hasPrice?'unavailable':age<=30000?'live':'stale';
-    const card=document.createElement('button'); card.type='button'; card.className='command-market';
-    const head=document.createElement('div'); head.className='command-market-head';
-    const symbol=document.createElement('span'); symbol.className='command-market-symbol'; symbol.textContent=I.s;
-    const badge=document.createElement('span'); badge.className='fresh-badge '+freshness; badge.textContent=freshness;
-    head.append(symbol,badge);
-    const name=document.createElement('span'); name.className='command-market-name'; name.textContent=I.n;
-    const price=document.createElement('span'); price.className='command-market-price'; price.textContent=hasPrice?fmtPx(Number(I.p),I.d):'Unavailable';
-    const foot=document.createElement('div'); foot.className='command-market-foot';
-    const change=document.createElement('span'); const ch=chgOf(I); change.className='command-market-change '+(ch==null?'':ch>=0?'up':'down');
-    change.textContent=ch==null?'Change unavailable':fmtPct(ch,true);
-    const info=document.createElement('span'); info.className='command-market-meta';
-    const source=document.createElement('span'); source.textContent='Source: Deriv public feed';
-    const stamp=document.createElement('span'); stamp.textContent=tickMs?'Updated '+timeStr(tickMs):'Timestamp unavailable';
-    info.append(source,stamp); foot.append(change,info); card.append(head,name,price,foot);
-    card.title='Open specialist market view'; card.addEventListener('click',()=>goto('markets')); host.appendChild(card);
-  });
-  if(!INSTR.length){const msg=document.createElement('p');msg.className='hint';msg.textContent='No market instruments are configured.';host.appendChild(msg);}
-}
 function renderConnectionSummary(){
   const feedState=feed.feedStatus();
   const feedLabel=$('#feedText')?.textContent||('Deriv feed · '+feedState);
@@ -3606,9 +3711,9 @@ function renderConnectionSummary(){
 function renderOverview(){
   const pv=$('#ovProvenance');if(pv)pv.textContent=mccProvenance();
   updatePortfolioLive();
-  renderCommandMarkets();
   renderBestPick();
   renderConnectionSummary();
+  refreshCommandCentre();
 }
 
 /* ================================================================

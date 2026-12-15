@@ -65,7 +65,7 @@
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "854628108a9a259478381881aadd942fa663b2251310bdeeee7437d8dcbc84d1",
+      "sourceSha256": "34c3b2c48031f56741ea49c20d15d7e893f024a86c2187f322eb606032db9430",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -307,7 +307,7 @@
     },
     {
       "path": "index.html",
-      "sourceSha256": "f007ed3438513b1c49171bdc560c7ed08f6d844d545861b502acf5bdf0494914",
+      "sourceSha256": "547422597c28e6427598dd31552078fa9a51f31d2b19a17c766a88cd6dde8a43",
       "adaptations": [
         {
           "before": "    <main class=\"content\" id=\"content\">",

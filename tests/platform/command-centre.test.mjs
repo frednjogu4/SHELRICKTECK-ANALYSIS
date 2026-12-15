@@ -11,10 +11,15 @@ test('Command Centre has one authoritative, read-only overview structure', () =>
   const doc = new JSDOM(html).window.document;
   const overview = doc.getElementById('view-overview');
   assert.ok(overview);
-  for (const id of ['marketStatusTitle', 'marketOverviewTitle', 'analysisSummaryTitle', 'portfolioOverviewTitle', 'workspaceNavTitle']) {
+  /* The React Market Command Centre mounts into one root; the static header is its no-script fallback. */
+  assert.equal(overview.querySelectorAll('#commandCentreRoot').length, 1);
+  assert.equal(doc.querySelectorAll('#commandTitle').length, 1);
+  assert.match(doc.getElementById('commandTitle').textContent, /MARKET COMMAND CENTRE/);
+  /* Blocks the rest of the app writes to by id stay once each; the React panels adopt them. */
+  for (const id of ['marketStatusTitle', 'analysisSummaryTitle', 'portfolioOverviewTitle', 'ccBestBlock', 'ccProviderBlock', 'ccPortfolioBlock', 'ovBest', 'analysisSummaryMeta', 'ovProvenance', 'feedText', 'derivPill']) {
     assert.equal(overview.querySelectorAll('#' + id).length, 1, id + ' appears once');
   }
-  for (const id of ['ovMovers', 'ovPositions', 'ovSignals', 'ovNews', 'ovKpis', 'tickerTrack']) {
+  for (const id of ['ovMovers', 'ovPositions', 'ovSignals', 'ovNews', 'ovKpis', 'tickerTrack', 'commandMarkets']) {
     assert.equal(doc.getElementById(id), null, id + ' legacy duplicate removed');
   }
   for (const id of ['pfBalance', 'pfEquity', 'pfPl', 'pfClosed']) {
@@ -25,14 +30,12 @@ test('Command Centre has one authoritative, read-only overview structure', () =>
   for (const view of ['markets', 'watch', 'trade', 'news', 'signals', 'portfolio', 'settings', 'automation']) {
     assert.ok(doc.querySelector('.nav-item[data-view="' + view + '"]'), view + ' specialist navigation preserved');
   }
-  assert.match(main, /function renderCommandMarkets\(\)/);
-  assert.match(main, /const freshness=!hasPrice\?'unavailable':age<=30000\?'live':'stale'/);
-  assert.match(main, /Timestamp unavailable/);
+  assert.match(main, /import \{mountCommandCentre\} from '\.\/command\/mount\.tsx'/);
+  assert.match(main, /function ensureCommandCentre\(\)/);
+  assert.equal(main.includes('function renderCommandMarkets()'), false, 'the six-card market grid was replaced by the Command Centre watchlist');
   /* The scanner card grid (and its "use in ticket" buttons) was removed with the Signal Analyzer redesign. */
   assert.equal(main.includes('function renderSignals()'), false);
   assert.equal(doc.getElementById('sigGrid'), null);
-  assert.match(html, /@media\(max-width:960px\)\{\.command-market-grid\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/);
-  assert.match(html, /@media\(max-width:640px\)\{\.command-market-grid,\.command-nav-grid\{grid-template-columns:1fr\}/);
 });
 
 test('missing or invalid trade levels are explicitly incomplete and never win complete-analysis ranking', () => {
