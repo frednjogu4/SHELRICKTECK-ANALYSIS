@@ -80,11 +80,16 @@ class LocalManualMarketOrderTests(unittest.TestCase):
         policy = self.b.LOCAL_MANUAL_POLICY
         self.assertTrue(policy['enabled'])
         self.assertEqual(policy['environments'], ('demo', 'real'))
-        self.assertEqual(policy['actions'], ('order', 'close'))
+        # local-manual-v2 (owner extension, 15 Dec 2026): pending, modify, partial close, cancel pending.
+        self.assertEqual(policy['version'], 'local-manual-v2')
+        self.assertEqual(policy['actions'], ('order', 'close', 'pending', 'modify', 'partial_close', 'cancel_pending'))
+        self.assertEqual(policy['orderTypes'], ('MARKET', 'BUY_LIMIT', 'SELL_LIMIT', 'BUY_STOP', 'SELL_STOP'))
         self.assertEqual((policy['maxLotsPerOrder'], policy['maxRiskPct'], policy['maxDailyLossPct']), (0.10, 1.0, 3.0))
         raw = json.loads((ROOT / 'bridge/manual_execution_policy.json').read_text())
-        for flag in ('pendingOrders', 'modifications', 'automaticEntries', 'automaticClosures', 'oneClick'):
+        for flag in ('automaticEntries', 'automaticClosures', 'oneClick'):
             self.assertIs(raw[flag], False, flag)
+        for flag in ('pendingOrders', 'modifications', 'partialClose', 'cancelPending'):
+            self.assertIs(raw[flag], True, flag)
         # Hosted/server release and the bridge release stay ANALYSIS_ONLY.
         for path in ('server/lib/release_policy.json', 'bridge/release_policy.json'):
             release = json.loads((ROOT / path).read_text())
@@ -99,9 +104,13 @@ class LocalManualMarketOrderTests(unittest.TestCase):
         raw = json.loads((ROOT / 'bridge/manual_execution_policy.json').read_text())
         variants = [
             {**raw, 'maxLotsPerOrder': 0.5}, {**raw, 'maxRiskPct': 2}, {**raw, 'maxDailyLossPct': 10},
-            {**raw, 'automaticEntries': True}, {**raw, 'pendingOrders': True}, {**raw, 'oneClick': True},
-            {**raw, 'actions': ['order', 'close', 'place_pending']}, {**raw, 'localAppOrigins': ['https://evil.example']},
-            {**raw, 'enabled': 'yes'}, {**raw, 'orderTypes': ['MARKET', 'LIMIT']}, {**raw, 'maxRiskPct': True},
+            {**raw, 'automaticEntries': True}, {**raw, 'automaticClosures': True}, {**raw, 'oneClick': True},
+            {**raw, 'actions': ['order', 'close', 'place_pending']}, {**raw, 'actions': ['order', 'close', 'sniper_execute']},
+            {**raw, 'actions': ['order', 'order']}, {**raw, 'actions': []}, {**raw, 'localAppOrigins': ['https://evil.example']},
+            {**raw, 'enabled': 'yes'}, {**raw, 'orderTypes': ['MARKET', 'LIMIT']}, {**raw, 'orderTypes': ['MARKET']},
+            {**raw, 'maxRiskPct': True}, {**raw, 'pendingOrders': False}, {**raw, 'modifications': 'yes'},
+            {**raw, 'partialClose': None}, {**raw, 'version': 'local-manual-v3'}, {**raw, 'schema': 'aurum-local-manual-execution-v1'},
+            {**raw, 'environments': ['demo', 'live']}, {**raw, 'automaticEntries': None},
         ]
         with tempfile.TemporaryDirectory() as tmp:
             for index, variant in enumerate(variants):
@@ -132,7 +141,11 @@ class LocalManualMarketOrderTests(unittest.TestCase):
         self.assertTrue(local['enabled'])
         self.assertEqual(local['max_lots_per_order'], 0.10)
         self.assertFalse(local['automatic_entries'])
-        self.assertFalse(local['pending_orders'])
+        self.assertFalse(local['automatic_closures'])
+        self.assertFalse(local['one_click'])
+        self.assertTrue(local['pending_orders'])
+        self.assertTrue(local['modifications'])
+        self.assertEqual(local['version'], 'local-manual-v2')
         for msg in [{}, {'_local_app': True}, {'_local_app': 'local'}, None]:
             self.assertFalse(self.b._transport_manual_capability(msg)['enabled'])
 
@@ -250,9 +263,15 @@ class LocalManualMarketOrderTests(unittest.TestCase):
             self.assertEqual(send(peer, origin, **fields).get('code'), 'LOCAL_APP_REQUIRED', (peer, origin))
         self.m.order_send.assert_not_called()
 
-    def test_pending_cancel_management_sniper_and_coordinator_stay_disabled_locally(self):
+    def test_direct_cancel_sniper_and_coordinator_stay_disabled_locally(self):
         self.use_mode('demo')
-        for command in ['place_pending', 'cancel_pending', 'management_preview', 'management_submit',
+        # v2 pending/management commands are covered in test_local_manual_v2.py; without a
+        # preview they are refused before any broker call.
+        for command in ['place_pending', 'management_submit']:
+            reply = self.b.HANDLERS[command](self.local(type=command, environment='demo', confirmed=True,
+                                                        order_type='BUY_LIMIT', entry_price=99.0, ticket=1, action='modify_position'))
+            self.assertIn(reply.get('code'), {'MANUAL_PREVIEW_REQUIRED', 'MANUAL_CONFIRMATION_REQUIRED'}, command)
+        for command in ['cancel_pending',
                         'sniper_arm', 'sniper_execute', 'sniper_preview', 'sniper_target', 'sniper_monitor',
                         'manual_grant', 'manual_preview', 'manual_submit']:
             reply = self.b.HANDLERS[command](self.local(type=command, environment='demo', confirmed=True,

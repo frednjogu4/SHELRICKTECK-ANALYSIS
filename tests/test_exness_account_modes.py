@@ -140,8 +140,9 @@ class ExnessAccountModeTests(unittest.TestCase):
         for command in self.b._FINANCIAL_COMMANDS:
             with self.subTest(command=command):
                 result=self.b.HANDLERS[command]({'type':command,'_session':self.request['_session'],'environment':'demo','confirmed':True,'session_consent':self.consent,'executionAvailable':True})
-                # Local manual order/close need the PC-local app transport; everything else stays disabled.
-                self.assertEqual(result['code'],'LOCAL_APP_REQUIRED' if command in self.b._LOCAL_MANUAL_COMMANDS else 'FINANCIAL_TRANSACTIONS_DISABLED')
+                # Local manual order/close need the PC-local app transport; v2-only commands from a
+                # non-local caller fall through to the closed path; everything else stays disabled.
+                self.assertEqual(result['code'],'LOCAL_APP_REQUIRED' if command in set(self.b._LOCAL_MANUAL_COMMANDS)-self.b._LOCAL_MANUAL_V2_COMMANDS else 'FINANCIAL_TRANSACTIONS_DISABLED')
         # The previous DEMO auto-entry protocol is not shipped at all: no handler, no
         # financial registry entry, and the DEMO sniper cannot arm it via a raw stage.
         for stage in ['auto_arm','auto_cycle','auto_disarm']:

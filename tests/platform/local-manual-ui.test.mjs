@@ -118,13 +118,15 @@ test('hosted release, broker scope and automation locks are unchanged', async ()
   assert.match(read('bridge/accountsession.py'), /^ACCOUNT_MODE_ONLY = True/m);
 });
 
-test('client keeps pending, one-click and net-target closes outside the local scope', () => {
+test('client keeps one-click and net-target closes outside the local scope; pending needs the v2 pending capability', () => {
   const bridge = read('src/bridge.js');
-  assert.match(bridge, /msg\.net_target_usd == null && msg\.direct !== true && msg\.demo_daily_loss_override !== true/);
+  assert.match(bridge, /if \(msg\.net_target_usd != null \|\| msg\.direct === true \|\| msg\.demo_daily_loss_override === true\) return false;/);
   const lm = read('src/localmanual.js');
-  assert.match(lm, /LOCAL_MANUAL_BRIDGE_COMMANDS = Object\.freeze\(\{ preview_order: 'order', order: 'order', close: 'close' \}\)/);
+  assert.match(lm, /LOCAL_MANUAL_BRIDGE_COMMANDS = Object\.freeze\(\{\n  preview_order: 'order', order: 'order', close: 'close', preview_pending: 'pending', place_pending: 'pending'\n\}\)/);
+  assert.doesNotMatch(lm, /cancel_pending: 'pending'|sniper_|net_target/);
   const main = read('src/main.js');
-  assert.match(main, /if\(orderKind!=='MARKET'&&RELEASE_POLICY\.executionAvailable!==true\)\{/);
+  assert.match(main, /if\(orderKind!=='MARKET'&&RELEASE_POLICY\.executionAvailable!==true&&!localManualAvailable\('pending',environment\)\)\{/);
+  assert.match(main, /const pendPreview=await bridge\.previewBridgePendingOrder\(pendingOrder\);/);
   assert.match(main, /const directOneClick=RELEASE_POLICY\.executionAvailable===true&&!!state\.settings\.oneClick/);
   assert.match(main, /if\(localManualClose\)skipConfirm=false;/);
   // closeAll and every automated path keep the generic READ-ONLY boundary.
