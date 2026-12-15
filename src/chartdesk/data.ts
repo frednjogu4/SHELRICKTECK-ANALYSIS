@@ -146,7 +146,11 @@ export class DeskData {
   private disposed = false;
   private readonly deps: DataDeps;
   private readonly onChange: () => void;
-  constructor(deps: DataDeps, onChange: () => void) { this.deps = deps; this.onChange = onChange; }
+  private readonly subs = new Set<() => void>();
+  constructor(deps: DataDeps, onChange: () => void = () => {}) { this.deps = deps; this.onChange = onChange; }
+  /** Further listeners: one DeskData can serve several screens (Chart Desk, Manual Trading Centre, paper automation) under one request budget. */
+  subscribe(fn: () => void): () => void { this.subs.add(fn); return () => { this.subs.delete(fn); }; }
+  private changed(): void { if (this.disposed) return; this.onChange(); for (const fn of this.subs) fn(); }
 
   dispose(): void { this.disposed = true; this.cache.clear(); this.waiters.splice(0).forEach(w => w.resolve()); }
 
@@ -177,7 +181,7 @@ export class DeskData {
       }
       this.stats.queuedNow = this.waiters.length;
       if (this.waiters.length) this.schedulePump();
-      this.onChange();
+      this.changed();
     }, wait);
   }
   /** Seconds until the next app request slot (0 = free now). */
@@ -212,7 +216,7 @@ export class DeskData {
       await this.slot(source);
       entry.queued = false;
       if (this.disposed) return;
-      this.onChange();
+      this.changed();
       const t0 = this.deps.now();
       this.stats.requests++;
       if (source === 'mt5') this.stats.mt5Requests++;
@@ -238,7 +242,7 @@ export class DeskData {
         this.latencies = [...this.latencies.slice(-29), ms];
         this.stats.avgLatencyMs = Math.round(this.latencies.reduce((a, x) => a + x, 0) / this.latencies.length);
         entry.inflight = null;
-        if (!this.disposed) this.onChange();
+        if (!this.disposed) this.changed();
       }
     };
     entry.inflight = run();
@@ -261,7 +265,7 @@ export class DeskData {
     const t0 = this.deps.now();
     try { return await this.deps.app(appSymbol, granularity, Math.min(APP_CAP, count)); }
     catch (e) { this.stats.failures++; throw e; }
-    finally { const ms = this.deps.now() - t0; this.stats.lastLatencyMs = ms; this.onChange(); }
+    finally { const ms = this.deps.now() - t0; this.stats.lastLatencyMs = ms; this.changed(); }
   }
 
   /** Whether a pane's data should be reloaded now (cache expired, not failing, not in flight). */

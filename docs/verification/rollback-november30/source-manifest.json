@@ -66,7 +66,7 @@
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "aef3e634807c781c00a3136981df3ff8bccf538bf1fabad1cfd6f34f5d09cf75",
+      "sourceSha256": "3a873b19717cc39221ef0b0242c2a0fba38786283c1676474cfa75c470e943eb",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -163,7 +163,8 @@
         "e5752a413de649e7a8cf0259466386b57f06a502a5bed593f418c42894383ada",
         "1f90e16dcde22e720d3811a0163c430b67b2489716e360965b1e145d06063bdb",
         "b34a8c5b71b4acbaf7353a6f29adf670df0c1dece442f130ed8da7877883bbcf",
-        "f624bde8ce9c2270e635bd3f417493d3ee18723c3c50f39db4ffb20365d7b0f9"
+        "f624bde8ce9c2270e635bd3f417493d3ee18723c3c50f39db4ffb20365d7b0f9",
+        "aef3e634807c781c00a3136981df3ff8bccf538bf1fabad1cfd6f34f5d09cf75"
       ],
       "retiredAdaptations": [
         {
@@ -316,7 +317,7 @@
     },
     {
       "path": "index.html",
-      "sourceSha256": "75125a71ef93234facbf11fbbb338c1bb3821963cacc5328740ff6632d3c0e53",
+      "sourceSha256": "2601a479c9c59d2b8f3b5cdd5c988796e0672d855cc4da62ce89dd866c0d4d86",
       "adaptations": [
         {
           "before": "    <main class=\"content\" id=\"content\">",
@@ -339,7 +340,8 @@
         "6b15cf81ed9b49ab0fef739f18c76b191cb03344c1ca3b44488d9a8be921b0e8",
         "0ff79ad97f98012b41a246eff8a64087a658738b6e66070c04ca1317f12b8dd1",
         "8a4cd67ae71a5143ef6c783e1f52bb1728f6cd65e52eb833ec7348d2d8fd6a43",
-        "0e66e27931aad2a673ffde1338f3f0ad5bb3106c16b042747423e2cf16fdb2ad"
+        "0e66e27931aad2a673ffde1338f3f0ad5bb3106c16b042747423e2cf16fdb2ad",
+        "75125a71ef93234facbf11fbbb338c1bb3821963cacc5328740ff6632d3c0e53"
       ]
     }
   ],
@@ -1284,6 +1286,18 @@
         "bridge/mt5_bridge.py",
         "src/buildinfo.js"
       ],
+      "retiredPatches": 0
+    },
+    {
+      "repinnedAt": "2026-12-15",
+      "mainCommit": "209342b3fff0b058ee9e8fd9a452584022ee0460",
+      "approvedBy": "Owner request (MASTER REDESIGN — MANUAL TRADING CENTRE; MASTER — SETTINGS & AUTOMATION CENTRE): rebuild the Manual Trading Centre as a paper-trading workstation and Settings as the central paper automation configuration",
+      "reason": "Paper simulation layer (src/paper: hash-chained localStorage ledger, central settings service with audit, per-timeframe signal engine, paper automation with idempotent entries and emergency stop) with two views: the paper Manual Trading Centre (src/manualcentre, #paperCentreRoot, reusing Chart Desk charts and its candle data layer) and the Settings & Automation Centre (src/settingscentre, #settingsCentreRoot, first Settings category). The existing MT5 bridge workstation (src/manual) is kept unchanged behind an explicit button. No order, bridge-trade or broker path in the new modules; release policy unchanged. Hashes re-pinned so any further unreviewed change fails again; earlier pins kept on each entry.",
+      "restored": [
+        "src/main.js",
+        "index.html"
+      ],
+      "retainedSafety": [],
       "retiredPatches": 0
     }
   ]
