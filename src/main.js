@@ -15,6 +15,7 @@ import {mountMarketScanner} from './scanner/mount.tsx';
 import {mountCommandCentre} from './command/mount.tsx';
 import {mountManualCentre} from './manual/mount.tsx';
 import {mountWatchlist} from './watch/mount.tsx';
+import {mountNewsIntel} from './news/mount.tsx';
 import {buildAnalysis,SA_TIMEFRAMES,SA_CANDLE_COUNT} from './signalanalyzermodel.js';
 import {buildPreNewsAdvisories,selectPreNewsUpdates,preNewsText} from './prenews.js';
 import {captureViewLease} from './viewlease.js';
@@ -403,7 +404,7 @@ async function hydrateLoopbackBridgeToken(){
 }
 const localBridgeHydration=hydrateLoopbackBridgeToken();
 if(location.port==='8788' && ['127.0.0.1','localhost','[::1]'].includes(location.hostname))setLocalSessionReady(localBridgeHydration);
-function api(path,{method='GET',body,headers={},timeoutMs=0}={}){
+function api(path,{method='GET',body,headers={},timeoutMs=0,signal}={}){
   if(typeof fetch!=='function')return Promise.reject(new Error('fetch unavailable'));
   const request=()=>{
     const sig=(timeoutMs&&typeof AbortSignal!=='undefined'&&AbortSignal.timeout)?AbortSignal.timeout(timeoutMs):undefined;
@@ -414,7 +415,7 @@ function api(path,{method='GET',body,headers={},timeoutMs=0}={}){
       const proxyToken=localApiProxyToken();
       if(proxyToken)reqHeaders['x-aurum-local-api-token']=proxyToken;
     }
-    return localFetch(path,{method,headers:reqHeaders,body:body?JSON.stringify(body):undefined,signal:sig});
+    return localFetch(path,{method,headers:reqHeaders,body:body?JSON.stringify(body):undefined,signal:sig||signal});
   };
   if(/^\/api\/deriv(?:\/|$)/.test(String(path||''))){
     return isCloudflareHostedApp().then((hosted)=>{
@@ -522,6 +523,8 @@ function goto(view){
   if(commandCentre&&view!=='overview')commandCentre.stop();
   if(manualCentre&&view!=='trade')manualCentre.stop();
   if(watchCentre&&view!=='watch')watchCentre.stop();
+  if(newsIntel&&view!=='news')newsIntel.stop();
+  if(view==='news')refreshNewsIntel();
   if(view==='markets'){ mktScanRefresh(); }
   if(view==='tv'){ if(typeof mountCommandTvWorkspace==='function')setTimeout(()=>mountCommandTvWorkspace(),30); }
   if(view==='trade'){ refreshManualCentre(); if(!manualCentre){ if(chartDisplayMode==='tv')setTimeout(()=>tv.mountChart($('#tvChart'),state.chart.sym),40);else refreshChartSignalPlot(true); refreshChartOutlook(true); if(typeof refreshTicketSupervisorBanner==='function')refreshTicketSupervisorBanner(); } }
@@ -2267,6 +2270,63 @@ function watchTick(){
   if(watchCentre){ watchCentre.onTick(); return; }
   if(watchAlertsStored){ const wc=ensureWatchlistCentre(); if(wc){ wc.stop(); wc.onTick(); } }
 }
+/* ================================================================
+   News & Economic Intelligence (src/news, React). Reads the central
+   server service (/api/news/intel/*: provider adapters, cache, retry,
+   health). Informational only: it has no order path. The shared calendar
+   (calendarEntries) that the Command Centre, Scanner, Signal Analyzer and
+   Sniper read is unchanged; this module links to them and shows their
+   stand-aside warnings.
+   ================================================================ */
+let newsIntel=null;
+function ensureNewsIntel(){
+  if(newsIntel)return newsIntel;
+  const root=document.getElementById('newsIntelRoot');
+  if(!root)return null;
+  try{
+    newsIntel=mountNewsIntel(root,{
+      request:(path,signal)=>api(path,{signal}),
+      notify:(title,body,o)=>notify(title,body,{tag:'news-intel-'+o.dedupeKey,kind:o.kind,dedupeKey:o.dedupeKey,dedupeMs:24*3600000,source:'News',browser:o.browser}),
+      browserPermission:()=>notifState(),
+      requestBrowserPermission:()=>enableNotifications(),
+      nav:(target,sym)=>{
+        if(target==='command'){ goto('overview'); return true; }
+        if(!sym||!bySym[sym])return false;
+        if(target==='chart'){ if(tv.tvSymbol(sym)){ tvCmdState.symbol=sym; const sel=$('#tvCmdSymbol'); if(sel)sel.value=sym; goto('tv'); } else { setChartSymbol(sym); goto('trade'); } return true; }
+        if(target==='scanner'){ goto('markets'); const sc=ensureMarketScanner(); if(sc)sc.select(sym); return true; }
+        if(target==='signals'){ goto('signals'); initSignalAnalyzer()?.select(sym); return true; }
+        if(target==='sniper'){ goto('sniper'); sniperSelectedSymbol=sym; try{ renderSniperSelectedDetail(); }catch(_e){} return true; }
+        return false;
+      },
+      standAside:sym=>{ const c=scannerCalendar(sym,Date.now()); return c&&(c.phase==='aside'||c.phase==='ahead')?c.detail:null; },
+      refreshShared:()=>{ loadCalendar(true).catch(()=>{}); renderNewsFeed(); },
+      measured:()=>releaseMeasuredText(),
+      hosted:()=>isCloudflareReadonlyMode(),
+      storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})(),
+      now:()=>Date.now(),
+      setInterval:(fn,ms)=>setInterval(fn,ms),
+      clearInterval:id=>clearInterval(id),
+      setTimeout:(fn,ms)=>setTimeout(fn,ms)
+    });
+    window.addEventListener('pagehide',()=>{newsIntel?.dispose();newsIntel=null;},{once:true});
+  }catch(e){
+    console.error('News module failed to start',e);
+    const legacy=document.getElementById('newsLegacy'); if(legacy)legacy.hidden=false;
+    const note=document.createElement('div'); note.className='empty'; note.setAttribute('role','alert');
+    note.innerHTML='<b>News module failed to start</b>'+escHtml(String(e&&e.message||e).slice(0,160))+' The previous News view below is still available.';
+    root.appendChild(note);
+    newsIntel=null;
+  }
+  return newsIntel;
+}
+function refreshNewsIntel(){
+  const ni=ensureNewsIntel(); if(!ni)return null;
+  if(state.view==='news')ni.start(); else ni.stop();
+  return ni;
+}
+/* News alerts keep checking from other views: the module is mounted (hidden, slower refresh) when its alerts are on. */
+const newsIntelAlertsStored=(()=>{try{const d=JSON.parse(window.localStorage.getItem('shelricktech-news-v1')||'null');return !!(d&&d.alerts&&d.alerts.enabled&&!d.demo);}catch(_e){return false;}})();
+if(newsIntelAlertsStored)setTimeout(()=>{ if(!newsIntel){ const ni=ensureNewsIntel(); if(ni&&state.view!=='news')ni.stop(); } },8000);
 function renderMarkets(_soft){
   const sc=ensureMarketScanner();
   if(sc){ if(state.view==='markets')sc.start(); else sc.refresh(); }

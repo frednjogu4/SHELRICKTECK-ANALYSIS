@@ -66,7 +66,7 @@
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "37b29c83f8fbc5cc04236000ac169e0eda7e4f3d8b9bb6465b45dd43955a7df0",
+      "sourceSha256": "e5752a413de649e7a8cf0259466386b57f06a502a5bed593f418c42894383ada",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -158,7 +158,8 @@
         "1fa66dbafb07dc11c7797875ab04ad88f982a72502ad1089d60adcbd6c79e354",
         "8055ed855513f21d70ba7225539a84cf4698c0780dfaa7e96b0dfe655313de71",
         "34c3b2c48031f56741ea49c20d15d7e893f024a86c2187f322eb606032db9430",
-        "ab2cb0e959501659f57332f49227f4b4d630bdd9b53efe660b5ae32f619c2eca"
+        "ab2cb0e959501659f57332f49227f4b4d630bdd9b53efe660b5ae32f619c2eca",
+        "37b29c83f8fbc5cc04236000ac169e0eda7e4f3d8b9bb6465b45dd43955a7df0"
       ],
       "retiredAdaptations": [
         {
@@ -311,7 +312,7 @@
     },
     {
       "path": "index.html",
-      "sourceSha256": "e544a09572427cda46211a363b7d6cc2bd273bfdcd366ca0858adcce1fe5fcb6",
+      "sourceSha256": "6b15cf81ed9b49ab0fef739f18c76b191cb03344c1ca3b44488d9a8be921b0e8",
       "adaptations": [
         {
           "before": "    <main class=\"content\" id=\"content\">",
@@ -329,7 +330,8 @@
         "3b000159d66e0b294a07190da38e644930946613193065b496d6cfbc4ba4c19d",
         "05e921cb53587372a652ce75aaeae025dc562bf92796d26a087f8a8802794708",
         "547422597c28e6427598dd31552078fa9a51f31d2b19a17c766a88cd6dde8a43",
-        "5a868f39f71733206e3f76b044dda6a1b0ebbd53c4ac11df9f5643db8171998f"
+        "5a868f39f71733206e3f76b044dda6a1b0ebbd53c4ac11df9f5643db8171998f",
+        "e544a09572427cda46211a363b7d6cc2bd273bfdcd366ca0858adcce1fe5fcb6"
       ]
     }
   ],
@@ -468,17 +470,19 @@
     },
     {
       "path": "cloudflare/worker.js",
-      "sha256": "4d543fbc96e4cda10d4a7fc5f96c373e45db67572748ccd18258b77ac0fc1891",
+      "sha256": "b0ead9b25fba9fa016c7033e6b2388b4239fc06db419a207c3b21f46b627279b",
       "previousSha256s": [
-        "fbeacd1a1dfa45525e89109c78313ebe8bf21a2c9e1f02a53970b2fae481386b"
+        "fbeacd1a1dfa45525e89109c78313ebe8bf21a2c9e1f02a53970b2fae481386b",
+        "4d543fbc96e4cda10d4a7fc5f96c373e45db67572748ccd18258b77ac0fc1891"
       ]
     },
     {
       "path": "server/app.js",
-      "sha256": "eed55599fb4d9876c17261298a0f99a3af600eeeddb194b0a4ece07cb428fd93",
+      "sha256": "8d1fb928f0b2d51b38819a1f87f31ce77da5bdcbaefec05c170a2d4d6496d402",
       "previousSha256s": [
         "0322dee54b1a457cdd0799a41a36fcdb6e5152cdb3dcad48c42b07afb5b40245",
-        "d47622e0321cf91475e11cff88b1b05e2899790215dfa9a44ca8897c1ee7fbf2"
+        "d47622e0321cf91475e11cff88b1b05e2899790215dfa9a44ca8897c1ee7fbf2",
+        "eed55599fb4d9876c17261298a0f99a3af600eeeddb194b0a4ece07cb428fd93"
       ]
     },
     {
@@ -997,8 +1001,8 @@
     },
     {
       "path": "server/app.js",
-      "baselineSha256": "eed55599fb4d9876c17261298a0f99a3af600eeeddb194b0a4ece07cb428fd93",
-      "afterSha256": "7b64cf5f88621d5059198e72981eb0198df21abfe1b30c1c75c3a267a2670543",
+      "baselineSha256": "8d1fb928f0b2d51b38819a1f87f31ce77da5bdcbaefec05c170a2d4d6496d402",
+      "afterSha256": "a8013b876ab515f064029e0067d5cada2a5b8b5ab77ff997edd0562564000f3a",
       "reason": "Minimal Render HTTP binding, readiness and fatal-startup repair; original historical baseline preserved.",
       "evidence": "docs/RENDER_PORT_TIMEOUT_REPORT.md",
       "changes": [
@@ -1015,6 +1019,10 @@
         {
           "baselineSha256": "d47622e0321cf91475e11cff88b1b05e2899790215dfa9a44ca8897c1ee7fbf2",
           "afterSha256": "f9c22406d016252f0185294eb44c7e6cc242fc6ee2ec5a75e3cbe4bbeb5d2b22"
+        },
+        {
+          "baselineSha256": "eed55599fb4d9876c17261298a0f99a3af600eeeddb194b0a4ece07cb428fd93",
+          "afterSha256": "7b64cf5f88621d5059198e72981eb0198df21abfe1b30c1c75c3a267a2670543"
         }
       ]
     }
@@ -1170,6 +1178,21 @@
         "index.html"
       ],
       "retainedSafety": [],
+      "retiredPatches": 0
+    },
+    {
+      "repinnedAt": "2026-12-15",
+      "mainCommit": "de8bade5c8ee0bed8eee22d23da14a93638f099f",
+      "approvedBy": "Owner request (MASTER REDESIGN PROMPT): rebuild the News & Economic Calendar into an institutional news-intelligence dashboard",
+      "reason": "News & Economic Calendar (src/news) mounted on #view-news: informational only, no order path. Server provider layer server/lib/newsintel.js + /api/news/intel/* (Node and Worker) with timeouts, backoff, cache, dedupe, health and last-good copies; demo data visibly labelled and never mixed with live. Legacy feed/calendar endpoints and TradingView widgets kept; other modules keep the shared calendar. Release policy unchanged: hosted stays ANALYSIS_ONLY. Hashes re-pinned so any further unreviewed change fails again; earlier pins kept on each entry.",
+      "restored": [
+        "src/main.js",
+        "index.html"
+      ],
+      "retainedSafety": [
+        "cloudflare/worker.js",
+        "server/app.js"
+      ],
       "retiredPatches": 0
     }
   ]

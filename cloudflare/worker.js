@@ -24,6 +24,7 @@ import { marketStrength } from '../server/lib/strength.js';
 import { indexDailySignal, parseYahooChart } from '../server/lib/indices.js';
 import { rsi, sma } from '../server/lib/indicators.js';
 import { parseFfCalendar } from '../server/lib/news.js';
+import { createNewsIntelService } from '../server/lib/newsintel.js';
 import {
   CALENDAR_KEEP_MS, CALENDAR_LAST_GOOD_MS, CALENDAR_RETRY_MS, CALENDAR_SOURCE, CALENDAR_URL, HEADLINE_SOURCES, HEADLINES_KEEP_MS,
   HEADLINES_RETRY_MS, MAX_FEED_BYTES, NEWS_NOTE, calendarWeek, headlinesFrom, mergeHeadlines, readProviderText, sourceFailure
@@ -53,6 +54,10 @@ const API_ROUTES = new Map([
   ['/api/markets/deriv', ['GET']],
   ['/api/news/feed', ['GET']],
   ['/api/news/calendar', ['GET']],
+  ['/api/news/intel/calendar', ['GET']],
+  ['/api/news/intel/feed', ['GET']],
+  ['/api/news/intel/central-banks', ['GET']],
+  ['/api/news/intel/health', ['GET']],
   ['/api/signals/scan', ['POST']],
   ['/api/signals/analyze', ['POST']],
   ['/api/markets/deriv/candles', ['POST']],
@@ -273,6 +278,12 @@ function createReadOnlyWorker({
      a failure for a shorter time, so that a source is not asked again for every
      request. (Requests that arrive while the first one is still waiting each
      ask once: a pending answer is not shared between requests in a Worker.) ---- */
+  /* The central News & Economic Intelligence service, created at the first request with this deployment's
+     bindings (the keyed calendar provider is used only when its secret is bound). */
+  let newsIntel = null;
+  /* The hosted Worker reads no secret bindings (release policy): it serves the free
+     calendar and RSS sources only. The optional keyed provider runs on the Node server. */
+  const newsIntelFor = (_env) => newsIntel || (newsIntel = createNewsIntelService({ fetchImpl, now, env: {}, log: (level, event, fields) => log(level, event, fields) }));
   let headlinesKept = null;
   let calendarKept = null;
   let calendarRead = null;
@@ -627,6 +638,17 @@ function createReadOnlyWorker({
       if (limited) return limited;
       const kept = await loadHeadlines(url.pathname);
       return kept.ok ? responseJson(kept.payload) : responseJson({ error: 'news_unavailable', detail: kept.detail, sources: kept.sources }, 502);
+    }
+
+    if (url.pathname.startsWith('/api/news/intel/') && method === 'GET') {
+      const limited = await enforceRateLimit(env, request, 'AURUM_MARKET_LIMITER', 'news-intel');
+      if (limited) return limited;
+      const svc = newsIntelFor(env);
+      const out = url.pathname === '/api/news/intel/calendar' ? await svc.calendar({ from: url.searchParams.get('from') || '', to: url.searchParams.get('to') || '' })
+        : url.pathname === '/api/news/intel/feed' ? await svc.feed()
+        : url.pathname === '/api/news/intel/central-banks' ? await svc.centralBanks()
+        : svc.health();
+      return responseJson(out.body, out.status);
     }
 
     if (url.pathname === '/api/news/calendar' && method === 'GET') {

@@ -18,4 +18,8 @@ services:
       # - key: DERIV_APP_ID
       # - key: DERIV_API_TOKEN
       #   sync: false
+      # Optional News & Economic Calendar provider (adds Actual/Revision and central-bank decisions).
+      # Set it in the Render dashboard only (the Cloudflare Worker never reads it); without it the free weekly calendar is used:
+      # - key: TRADING_ECONOMICS_API_KEY
+      #   sync: false
     autoDeploy: false # Deploy reviewed CI-approved code explicitly; free disk is ephemeral.
