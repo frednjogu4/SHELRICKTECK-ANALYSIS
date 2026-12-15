@@ -471,55 +471,6 @@ test('the reported fault — the Shelricktech cloud cannot reach Deriv, the brow
   } finally { await app.close(); }
 });
 
-test('entering the workspace: its first scan is already read in this browser — the signal cards need no Refresh', async () => {
-  const app = await bootApp({ world: { cloudDeriv: 'down' } });
-  try {
-    await app.enter();
-    /* Nobody presses Refresh. The cards are those of the scan the workspace starts on entering;
-       opening the Signals view shows that scan's results and does not scan again. If that scan
-       were left to the cloud, which cannot reach Deriv here, these six markets would have no
-       card until someone pressed Refresh. */
-    await app.open('signals');
-    const grid = app.doc.getElementById('sigGrid');
-    await app.waitFor(() => grid.querySelectorAll('.sig-card').length > 0, 'signal cards from the scan started on entering');
-    const cards = [...grid.querySelectorAll('.sig-card')].map((card) => ({ symbol: card.querySelector('.sym-name').textContent, why: card.querySelector('.sig-why').textContent }));
-    const fromDeriv = cards.filter((card) => DERIV_SYMBOLS.includes(card.symbol));
-    assert.equal(fromDeriv.length, 6, 'each of the six Deriv markets of that scan has a card');
-    /* ...and says which 5-minute close the reading was made at. */
-    for (const card of fromDeriv) assert.match(card.why, / · source: Deriv public candles · analysed in this browser · read at the \d\d:\d\d candle close$/, card.symbol);
-    assert.equal(cards.length - fromDeriv.length, 3, 'plus the three daily index readings');
-    assert.match(app.doc.getElementById('sigStamp').textContent, /^Updated \d\d:\d\d:\d\d · technical · live candles$/, 'nothing is reported as stale, missing or unavailable');
-    for (const symbol of app.scannedByApiAfterEntering()) assert.ok(INDEX_SYMBOLS.includes(symbol), `${symbol} was sent to the Shelricktech cloud although this browser can read it`);
-    assert.deepEqual(app.problems, []);
-  } finally { await app.close(); }
-});
-
-test('daily index card: legacy BUY 74 with zero levels is context-only and cannot load an order', async () => {
-  const rewriteScan = (results) => results.map((reading) => reading.symbol === 'US30'
-    ? { ...reading, signal: 'BUY', bias: 'bullish', confidence: 74, entry: 0, stop_loss: 0, tp1: 0, tp2: 0 }
-    : reading);
-  const app = await bootApp({ world: { rewriteScan } });
-  try {
-    await app.enter();
-    await app.open('signals');
-    const findCard = () => [...app.doc.querySelectorAll('#sigGrid .sig-card')]
-      .find((el) => el.querySelector('.sym-name')?.textContent === 'US30');
-    await app.waitFor(findCard, 'the US30 daily context card');
-    const card = findCard();
-    assert.equal(card.querySelector('.badge').textContent, 'WAIT');
-    assert.equal(card.querySelector('.row.between span').textContent, 'Trade confidence');
-    assert.equal(card.querySelector('.row.between b').textContent, 'Unavailable');
-    assert.equal(card.querySelector('.conf-bar').hidden, true);
-    for (const key of ['e', 's', 't']) assert.equal(card.querySelector(`[data-l="${key}"]`).textContent, 'Unavailable');
-    assert.match(card.querySelector('.sig-live').textContent, /not a validated setup/);
-    assert.match(card.querySelector('.sig-why').textContent, /Daily trend context: bullish/);
-    const use = card.querySelector('.sig-use');
-    assert.equal(use.disabled, true);
-    assert.equal(use.textContent, 'No trade plan');
-    assert.deepEqual(app.problems, []);
-  } finally { await app.close(); }
-});
-
 test('one candle connection serves the whole table: the browser opens two sockets in all, not one per market', async () => {
   const app = await bootApp({ world: { cloudDeriv: 'down' } });
   try {
@@ -600,46 +551,6 @@ test('old candles (market closed or feed paused): all 20 instruments say "Stale 
     for (const symbol of DERIV_SYMBOLS) assert.ok(!toasts.some((title) => title.includes(symbol)), `no signal notice for ${symbol} from old candles`);
     assert.deepEqual(app.warnings.filter((line) => line.startsWith('[aurum]')), [], 'a closed market is a normal state, not a fault to log');
 
-    await app.open('signals');
-    await app.waitFor(() => /Updated/.test(app.doc.getElementById('sigStamp').textContent), 'the signal scan');
-    assert.match(app.doc.getElementById('sigStamp').textContent, / · 6 stale \(market closed or feed paused\)$/);
-    const cards = [...app.doc.querySelectorAll('#sigGrid .sig-card .sym-name')].map((el) => el.textContent);
-    for (const symbol of DERIV_SYMBOLS) assert.ok(!cards.includes(symbol), `no signal card for ${symbol}`);
-    assert.deepEqual(app.problems, []);
-  } finally { await app.close(); }
-});
-
-test('nothing live anywhere: the Signals view says so and why, instead of "no setups"', async () => {
-  const app = await bootApp({ world: { candleAgeSec: 3 * 86400, yahoo: 'down' } });
-  try {
-    await app.enter();
-    await app.open('signals');
-    await app.waitFor(() => /No live readings right now/.test(app.doc.getElementById('sigGrid').textContent), 'the explanation');
-    const text = app.doc.getElementById('sigGrid').textContent;
-    assert.match(text, /No live readings right now6 stale \(market closed or feed paused\) · 3 unavailable\. Nothing is estimated — press refresh to check again\./);
-    assert.ok(!text.includes('No signals right now'));
-    assert.deepEqual(app.problems, []);
-  } finally { await app.close(); }
-});
-
-test('Signals view: once the feed is back, Refresh reads the markets in this browser at once instead of waiting out the pause', async () => {
-  const app = await bootApp({ world: { browserDeriv: 'down', cloudDeriv: 'down', yahoo: 'down' } });
-  try {
-    await app.enter();
-    await app.open('signals');
-    const grid = app.doc.getElementById('sigGrid');
-    await app.waitFor(() => /No live readings right now/.test(grid.textContent), 'the explanation');
-    assert.match(grid.textContent, /No live readings right now9 unavailable\. Nothing is estimated — press refresh to check again\./);
-
-    /* After a scan in which this browser reached nothing, the next scans ask the cloud alone for a
-       minute. A refresh asked for by a person does not wait for that. */
-    app.state.browserDeriv = 'ok';
-    app.click(app.doc.getElementById('refreshSigs'));
-    await app.waitFor(() => grid.querySelectorAll('.sig-card').length === 6, 'six signal cards after Refresh');
-    for (const card of grid.querySelectorAll('.sig-card')) {
-      assert.match(card.querySelector('.sig-why').textContent, / · source: Deriv public candles · analysed in this browser · read at the \d\d:\d\d candle close$/);
-    }
-    assert.match(app.doc.getElementById('sigStamp').textContent, /^Updated \d\d:\d\d:\d\d · technical · live candles · 3 unavailable$/);
     assert.deepEqual(app.problems, []);
   } finally { await app.close(); }
 });
@@ -993,7 +904,7 @@ test('best-market panel: before the very first result it says that it is reading
 
 /* ---------------------------------------------------------------- other consumers of the same reading */
 
-test('order ticket and analyzer use the browser reading: no "levels unavailable", and the cloud is not asked to analyse', async () => {
+test('order ticket and Signal Analyzer use the browser reading: no "levels unavailable", and the cloud is not asked to analyse', async () => {
   const app = await bootApp({ world: { cloudDeriv: 'down' } });
   try {
     await app.enter();
@@ -1006,13 +917,14 @@ test('order ticket and analyzer use the browser reading: no "levels unavailable"
     assert.ok(!/unavailable/i.test(note.textContent), 'levels are available');
 
     await app.open('signals');
-    const symbol = app.doc.getElementById('azSymbol');
+    const sa = (key) => app.doc.querySelector(`[data-sa="${key}"]`);
+    const symbol = sa('symbol');
     symbol.value = 'USD/JPY';
-    app.click(app.doc.getElementById('azRun'));
-    await app.waitFor(() => !app.doc.getElementById('azResult').classList.contains('hidden'), 'the analysis result');
-    assert.match(app.doc.getElementById('azMtf').textContent, / · source: Deriv public candles · analysed in this browser$/);
-    assert.ok(app.doc.getElementById('azRationale').textContent.length > 20, 'the full technical write-up is shown');
-    assert.equal(app.doc.getElementById('azMode').textContent, 'TECHNICAL');
+    symbol.dispatchEvent(new app.window.Event('change', { bubbles: true }));
+    await app.waitFor(() => sa('chartSymbol').textContent === 'USD/JPY' && /^Data source: Deriv public feed, read by this browser · \d+ validated closed H1 candles/.test(sa('chartSource').textContent), 'the USD/JPY analysis');
+    assert.ok(sa('chart').querySelectorAll('[data-candle]').length > 0, 'candles drawn from the browser feed');
+    assert.ok(['WAIT', 'WATCH', 'ANALYSIS COMPLETE'].includes(sa('cardStatus').textContent), sa('cardStatus').textContent);
+    assert.equal(sa('indRows').querySelectorAll('tr').length, 7);
 
     assert.deepEqual(app.requests.filter((r) => r.path === '/api/signals/analyze'), [], 'no analysis request to the cloud');
     for (const sent of app.scannedByApiAfterEntering()) assert.ok(INDEX_SYMBOLS.includes(sent), `${sent} was not sent to the cloud`);
@@ -1020,33 +932,39 @@ test('order ticket and analyzer use the browser reading: no "levels unavailable"
   } finally { await app.close(); }
 });
 
-test('analyzer on a closed market: says the candles are old, does not blame the cloud, estimates nothing', async () => {
+test('Signal Analyzer on a closed market: says the candles are stale, claims no freshness or confidence, estimates nothing', async () => {
   const app = await bootApp({ world: { candleAgeSec: 4 * 3600 } });
   try {
     await app.enter();
     await app.open('signals');
-    app.doc.getElementById('azSymbol').value = 'EUR/USD';
-    app.click(app.doc.getElementById('azRun'));
-    const empty = app.doc.getElementById('azEmpty');
-    await app.waitFor(() => /Analysis unavailable/.test(empty.textContent), 'the analyzer message');
-    assert.match(empty.textContent, /Analysis unavailableThe newest 1-minute candle for EUR\/USD is 4 h old, so the market is closed or the feed is paused\. No current reading is shown\. Nothing is estimated\.$/);
-    assert.ok(!/cloud analysis service/.test(empty.textContent));
-    assert.ok(app.doc.getElementById('azResult').classList.contains('hidden'), 'no result panel');
+    const sa = (key) => app.doc.querySelector(`[data-sa="${key}"]`);
+    const symbol = sa('symbol');
+    symbol.value = 'EUR/USD';
+    symbol.dispatchEvent(new app.window.Event('change', { bubbles: true }));
+    app.click(app.doc.querySelector('[data-sa="timeframes"] [data-tf="M5"]'));
+    await app.waitFor(() => ['STALE', 'UNKNOWN'].includes(sa('cardFreshness').textContent) && sa('cardStatus').textContent === 'DATA UNAVAILABLE', 'the stale analysis');
+    assert.notEqual(sa('cardFreshness').textContent, 'FRESH');
+    assert.equal(sa('cardConfidence').textContent, 'Unavailable');
+    assert.ok(!/cloud analysis service/.test(sa('sigRationale').textContent));
+    assert.ok(['Warning', 'Unavailable'].includes(sa('hMarket').textContent), sa('hMarket').textContent);
     assert.deepEqual(app.problems, []);
   } finally { await app.close(); }
 });
 
-test('analyzer when neither side reaches Deriv: both reasons, in sentences, and nothing estimated', async () => {
+test('Signal Analyzer when neither side reaches Deriv: no chart, no candles, the reason in words, nothing estimated', async () => {
   const app = await bootApp({ world: { browserDeriv: 'down', cloudDeriv: 'down' } });
   try {
     await app.enter();
     await app.open('signals');
-    app.doc.getElementById('azSymbol').value = 'EUR/USD';
-    app.click(app.doc.getElementById('azRun'));
-    const empty = app.doc.getElementById('azEmpty');
-    await app.waitFor(() => /Analysis unavailable/.test(empty.textContent), 'the analyzer message');
-    assert.match(empty.textContent, /Analysis unavailableThis browser: [^.]*Deriv public feed[^.]*\. Shelricktech cloud: Deriv public WebSocket connection failed\. Nothing is estimated\. Try again in a minute\.$/);
-    assert.ok(app.doc.getElementById('azResult').classList.contains('hidden'), 'no result panel');
+    const sa = (key) => app.doc.querySelector(`[data-sa="${key}"]`);
+    await app.waitFor(() => /^Chart unavailable — /.test(sa('chartMsg').textContent), 'the chart message');
+    assert.equal(sa('chart').childNodes.length, 0, 'no fabricated candles');
+    assert.equal(sa('cardStatus').textContent, 'DATA UNAVAILABLE');
+    assert.equal(sa('cardConfidence').textContent, 'Unavailable');
+    assert.equal(sa('cardFreshness').textContent, 'UNKNOWN');
+    assert.equal(sa('hMarket').textContent, 'Unavailable');
+    assert.notEqual(sa('hOverall').textContent, 'All systems operational');
+    assert.equal(sa('indRows').querySelectorAll('tr').length, 0);
     assert.deepEqual(app.problems, []);
   } finally { await app.close(); }
 });
@@ -1334,72 +1252,12 @@ const NO_LEVELS = 'Daily index reading from daily closing prices: it has no entr
 /* What the replay measured (src/measured.js). A reading written by these tests names no 5-minute close, the way a PC server
    from before 13 Nov 2026 answers, which looked every minute: "minute". A reading that names its close, made in the page or
    by the PC's server as it is now, has the figure of the 5-minute rule: "close". */
-const EUR_MEASURED_CLOSE = 'Measured in a replay on EUR/USD (Mar \u2013 Sep 2026): 39.9% of 6,114 signals of this rule reached target 1 before the stop; 40% is needed to break even, before the spread. Not a forecast.';
 const GOLD_MEASURED_MINUTE = 'Measured in a replay on gold (Jan 2020 \u2013 Nov 2026): 39.8% of 177,715 signals of this rule reached target 1 before the stop; 40% is needed to break even, before the spread. Not a forecast.';
 const GOLD_MEASURED_CLOSE = 'Measured in a replay on gold (Jan 2020 \u2013 Nov 2026): 39.6% of 76,694 signals of this rule reached target 1 before the stop; 40% is needed to break even, before the spread. Not a forecast.';
 const EUR_MEASURED_MINUTE = 'Measured in a replay on EUR/USD (Mar \u2013 Sep 2026): 39.9% of 13,990 signals of this rule reached target 1 before the stop; 40% is needed to break even, before the spread. Not a forecast.';
 const CLOCK = '\\d\\d:\\d\\d:\\d\\d';
 
-test('live confidence, scanner cards: the score moves with the price since the reading, and the card says by how much', async () => {
-  const app = await bootApp({ origin: PC_ORIGIN, pcApi: liveScanApi, world: { ticks: true } });
-  try {
-    await app.enter();
-    await app.open('signals');
-    const card = (symbol) => [...app.doc.querySelectorAll('#sigGrid .sig-card')].find((el) => el.querySelector('.sym-name').textContent === symbol);
-    const shown = (symbol) => {
-      const el = card(symbol);
-      if (!el) return null;
-      const bar = el.querySelector('.conf-bar');
-      return { score: el.querySelector('.row.between b').textContent, bar: bar.hidden ? 'hidden' : el.querySelector('.conf-bar i').style.width, note: el.querySelector('.sig-live').textContent };
-    };
-    /* The reading says 70. The feed ticks 6 pips above its entry, a third of the way to the target: 70 + 5. */
-    await app.waitFor(() => shown('EUR/USD') && shown('EUR/USD').score === '75%', 'the card to show the score at the live price');
-    /* Under it: what a replay of the rule measured on this market. A WAIT has no such line; a daily reading says why in its own sentence. */
-    const measured = (symbol) => card(symbol).querySelector('.sig-measured').textContent;
-    assert.equal(measured('EUR/USD'), EUR_MEASURED_MINUTE);
-    assert.equal(measured('GBP/USD'), '');
-    assert.equal(measured('US30'), 'No validated trade plan; outcomes are not measured.');
-    /* The alert of the same reading ends with that figure; the alert of a daily reading says that it has none. */
-    const alertBody = (title) => { const el = [...app.doc.querySelectorAll('#toasts .toast')].find((toast) => toast.querySelector('b').textContent === title); return el ? el.querySelector('span').textContent : null; };
-    assert.match(alertBody('Signal update \u00b7 EUR/USD'), /\nMeasured in a replay on EUR\/USD: 39\.9% of such signals reached TP1 before the SL \(break-even 40% before the spread\)\. Not a forecast\.$/);
-    assert.equal(alertBody('Signal update \u00b7 US30'), null, 'context-only daily data does not announce a BUY/SELL signal');
-    assert.equal(shown('EUR/USD').bar, '75%');
-    assert.match(shown('EUR/USD').note, new RegExp('^6\\.0 pips with this BUY \u00b7 33% of the way to target 1 \u00b7 first read at 49\\.99940, ' + CLOCK + ' \u00b7 score as read 70%$'));
-
-    /* The price falls to 6 pips below the entry, half-way to the stop: 70 - 15. No new scan is needed. */
-    const scans = app.requests.filter((r) => r.path === '/api/signals/scan').length;
-    pushTick(app, 'frxEURUSD', EUR_TICK - 12 * PIP);
-    assert.equal(shown('EUR/USD').score, '55%');
-    assert.equal(shown('EUR/USD').bar, '55%');
-    assert.match(shown('EUR/USD').note, /^6\.0 pips against this BUY \u00b7 50% of the way to the stop \u00b7 first read at 49\.99940, /);
-    assert.equal(app.requests.filter((r) => r.path === '/api/signals/scan').length, scans, 'the tick alone moved the score');
-
-    /* Through the stop: the reading is over, and a price that comes back does not revive it. */
-    pushTick(app, 'frxEURUSD', EUR_TICK - 19 * PIP);
-    assert.equal(shown('EUR/USD').score, '40%');
-    assert.match(shown('EUR/USD').note, new RegExp('^Stop level reached at ' + CLOCK + ' \u00b7 this BUY reading \\(first read at 49\\.99940, ' + CLOCK + '\\) is over \u00b7 score as read 70%$'));
-    pushTick(app, 'frxEURUSD', EUR_TICK);
-    assert.equal(shown('EUR/USD').score, '40%');
-    assert.match(shown('EUR/USD').note, /^Stop level reached at /);
-
-    /* The next analysis says BUY again: a new reading, followed from its own entry. */
-    app.click(app.doc.getElementById('refreshSigs'));
-    await app.waitFor(() => shown('EUR/USD') && shown('EUR/USD').score === '75%', 'a new reading after the refresh');
-    assert.match(shown('EUR/USD').note, /^6\.0 pips with this BUY /);
-
-    /* A daily index reading has no levels: its score is the reading's own, and the card says why it stands still. */
-    assert.deepEqual(shown('US30'), { score: 'Unavailable', bar: 'hidden', note: 'Daily index trend is context only. Entry, stop, target, and trade-confidence values are unavailable; this is not a validated setup.' });
-    /* WAIT has nothing to follow. */
-    assert.deepEqual(shown('GBP/USD'), { score: '20%', bar: '20%', note: '' });
-    /* Both are left as they are when the next tick repaints the page. */
-    pushTick(app, 'frxEURUSD', EUR_TICK);
-    assert.deepEqual(shown('US30'), { score: 'Unavailable', bar: 'hidden', note: 'Daily index trend is context only. Entry, stop, target, and trade-confidence values are unavailable; this is not a validated setup.' });
-    assert.deepEqual(shown('GBP/USD'), { score: '20%', bar: '20%', note: '' });
-    assert.deepEqual(app.problems, []);
-  } finally { await app.close(); }
-});
-
-test('live confidence, Markets and Signal Analyzer: the specialist views remain authoritative', async () => {
+test('live confidence, Markets: the specialist view remains authoritative', async () => {
   const app = await bootApp({ origin: PC_ORIGIN, pcApi: liveScanApi, world: { ticks: true } });
   try {
     await app.openMarkets();
@@ -1408,9 +1266,6 @@ test('live confidence, Markets and Signal Analyzer: the specialist views remain 
     assert.equal(app.row('EUR/USD').badge, 'Buy 55%', 'the badge follows the tick');
     assert.match(app.row('GBP/USD').badge, /^Wait/);
 
-    await app.open('signals');
-    await app.waitFor(() => app.doc.querySelector('#sigGrid .sig-card [data-live-conf="EUR/USD"]'), 'the scanner card');
-    assert.equal(app.doc.querySelector('#sigGrid .sig-card [data-live-conf="EUR/USD"]').textContent, '55%');
     await app.open('overview');
     assert.equal(app.doc.querySelector('#ovSignals'), null, 'the overview does not repeat the specialist signal list');
     assert.ok(app.doc.getElementById('analysisSummaryTitle'), 'the unified overview keeps its Analysis Summary heading');
@@ -1421,7 +1276,7 @@ test('live confidence, Markets and Signal Analyzer: the specialist views remain 
 test('live confidence, Sniper alerts: both tables carry a Confidence column, and the detail line gives the full sentence', async () => {
   /* One more reading: a SELL that arrives without a score. */
   const noScore = { latest_candle_time: nowSec(), symbol: 'AUD/USD', signal: 'SELL', bias: 'bearish', mtf_signal: 'SELL_CONFIRMED', votes: 'written by the test', data_ok: true, entry: 60, price: 60, stop_loss: 60.0012, tp1: 59.9982, tp2: 59.9968, tf: 'MTF 1m/5m/1h', model: 'technical', source: 'Deriv public candles' };
-  let eur = LIVE_BUY;
+  const eur = LIVE_BUY;
   const pcApi = (path, body) => {
     const answer = liveScanApi(path, body);
     return path === '/api/signals/scan' ? { ...answer, body: { results: answer.body.results.map((r) => (r.symbol === 'AUD/USD' ? noScore : r.symbol === 'EUR/USD' ? eur : r)) } } : answer;
@@ -1490,16 +1345,6 @@ test('live confidence, Sniper alerts: both tables carry a Confidence column, and
     assert.equal(setupCells('US30'), null, 'daily context is excluded from trade setups');
     assert.equal(cells('GBP/USD')[3], '20%');
 
-    /* The scanner reads EUR/USD again, as WAIT. These tables still hold the BUY of the last market scan:
-       its row shows the score as read and says that it is not the newest reading. */
-    eur = liveWait('EUR/USD');
-    await app.open('signals');
-    app.click(doc.getElementById('refreshSigs'));
-    await app.waitFor(() => liveCard(app, 'EUR/USD') && liveCard(app, 'EUR/USD').direction === 'WAIT', 'the newer reading on the scanner card');
-    pushTick(app, 'frxEURUSD', EUR_TICK);
-    assert.equal(cells('EUR/USD')[2], 'BUY', 'the row is still the BUY');
-    assert.equal(cells('EUR/USD')[3], '70%not the newest readingmeasured 39.9%');
-    assert.equal(setupCells('EUR/USD')[2], '70%not the newest readingmeasured 39.9%');
     assert.deepEqual(app.problems, []);
   } finally { await app.close(); }
 });
@@ -1612,90 +1457,6 @@ test('live confidence, Gold monitor: a gold price that has gone stale no longer 
   } finally { await app.close(); }
 });
 
-/* The scanner cards are a snapshot until Refresh; other views analyse the same markets again in the meantime. */
-const liveCard = (app, symbol) => {
-  const el = [...app.doc.querySelectorAll('#sigGrid .sig-card')].find((card) => card.querySelector('.sym-name').textContent === symbol);
-  if (!el) return null;
-  const confidenceBar = el.querySelector('.conf-bar');
-  return {
-    direction: el.querySelector('.badge').textContent,
-    score: el.querySelector('.row.between b').textContent,
-    bar: confidenceBar.hidden ? 'hidden' : el.querySelector('.conf-bar i').style.width,
-    note: el.querySelector('.sig-live').textContent
-  };
-};
-/* The local API stand-in, with the EUR/USD reading chosen by the test at each moment. */
-const liveApiWith = (eurusd) => (path, body) => {
-  const answer = liveScanApi(path, body);
-  return path === '/api/signals/scan' ? { ...answer, body: { results: answer.body.results.map((r) => (r.symbol === 'EUR/USD' ? eurusd() : r)) } } : answer;
-};
-
-test('live confidence: a card older than the newest analysis of its market keeps its own score and says so', async () => {
-  let eur = LIVE_BUY;
-  const app = await bootApp({ origin: PC_ORIGIN, pcApi: liveApiWith(() => eur), world: { ticks: true } });
-  try {
-    await app.enter();
-    await app.open('signals');
-    await app.waitFor(() => liveCard(app, 'EUR/USD') && liveCard(app, 'EUR/USD').score === '75%', 'the BUY card at the live price');
-
-    /* The Markets table analyses every market again, and now reads EUR/USD as WAIT. The card still says BUY. */
-    const superseded = { direction: 'BUY', score: '70%', bar: '70%', note: 'This BUY reading is no longer the newest for this market: refresh to see the latest.' };
-    eur = liveWait('EUR/USD');
-    await app.open('markets');
-    await app.waitFor(() => /^Wait/.test(app.row('EUR/USD').badge), 'the newer reading in the Markets table');
-    pushTick(app, 'frxEURUSD', EUR_TICK + 3 * PIP);
-    assert.deepEqual(liveCard(app, 'EUR/USD'), superseded, 'the next tick does not leave the old sentence standing');
-    await app.open('signals');
-    assert.deepEqual(liveCard(app, 'EUR/USD'), superseded, 'nor does drawing the card again');
-
-    /* Later the market is read as SELL: the BUY card does not borrow the SELL reading's numbers. */
-    eur = { ...LIVE_BUY, signal: 'SELL', bias: 'bearish', mtf_signal: 'SELL_CONFIRMED', confidence: 64, entry: EUR_TICK + 6 * PIP, price: EUR_TICK + 6 * PIP, stop_loss: EUR_TICK + 18 * PIP, tp1: EUR_TICK - 12 * PIP, tp2: EUR_TICK - 26 * PIP };
-    app.advanceClock(91000);
-    await app.open('markets');
-    await app.waitFor(() => /^Sell/.test(app.row('EUR/USD').badge), 'the SELL reading in the Markets table');
-    pushTick(app, 'frxEURUSD', EUR_TICK);
-    assert.equal(app.row('EUR/USD').badge, 'Sell 69%', 'the Markets row shows the SELL at the live price: 64 + 5');
-    assert.deepEqual(liveCard(app, 'EUR/USD'), superseded);
-
-    /* Refresh: the card is the SELL now, with its own numbers. */
-    await app.open('signals');
-    app.click(app.doc.getElementById('refreshSigs'));
-    await app.waitFor(() => liveCard(app, 'EUR/USD') && liveCard(app, 'EUR/USD').direction === 'SELL', 'the refreshed card');
-    assert.equal(liveCard(app, 'EUR/USD').score, '69%');
-    assert.match(liveCard(app, 'EUR/USD').note, /^6\.0 pips with this SELL \u00b7 33% of the way to target 1 /);
-    assert.deepEqual(app.problems, []);
-  } finally { await app.close(); }
-});
-
-test('live confidence: a stop crossed while the market is nowhere on screen still ends the reading', async () => {
-  const app = await bootApp({ origin: PC_ORIGIN, pcApi: liveScanApi, world: { ticks: true } });
-  try {
-    await app.enter();
-    await app.waitFor(() => app.sockets.some((entry) => entry.sent.some((message) => message.ticks_history === 'frxEURUSD')), 'the price stream');
-    await app.waitFor(() => app.doc.querySelector('[data-live-conf="EUR/USD"]'), 'the first scan of the workspace');
-    /* Whether a reading has ended must not depend on a card or a row happening to be in the
-       document when the price crosses its stop. The Overview lists only three readings and the
-       other views draw a market once they are opened: stand on a view that draws none, and take
-       every element of this market away. */
-    await app.open('learn');
-    const onPage = () => app.doc.querySelectorAll('[data-live-conf="EUR/USD"], [data-live-bar="EUR/USD"], [data-live-note="EUR/USD"]');
-    onPage().forEach((el) => el.remove());
-    assert.equal(onPage().length, 0);
-
-    /* The price goes through the stop, and comes back to where it was. */
-    pushTick(app, 'frxEURUSD', EUR_TICK - 19 * PIP);
-    pushTick(app, 'frxEURUSD', EUR_TICK);
-    assert.equal(onPage().length, 0, 'nothing was drawn in between');
-
-    /* The card is drawn again from the same reading: it is over, not "6 pips with". */
-    await app.open('signals');
-    await app.waitFor(() => liveCard(app, 'EUR/USD'), 'the card');
-    assert.equal(liveCard(app, 'EUR/USD').score, '40%');
-    assert.match(liveCard(app, 'EUR/USD').note, /^Stop level reached at /);
-    assert.deepEqual(app.problems, []);
-  } finally { await app.close(); }
-});
-
 test('live confidence, Gold monitor: a stop crossed while another view is open still ends the reading', async () => {
   const sell = {
     symbol: 'XAU/USD', signal: 'SELL', bias: 'bearish', confidence: 71, mtf_signal: 'SELL_CONFIRMED', votes: 'written by the test', data_ok: true,
@@ -1798,95 +1559,6 @@ async function connectExness(app) {
   app.click(app.doc.querySelector('.conn-btn[data-conn="mt5"]'));
   await app.waitFor(() => /^\s*Connected/.test(app.doc.getElementById('mt5Status').textContent), 'the Exness connection');
 }
-const EXNESS_SAMPLED = ' \u00b7 measured at the Exness price of ' + CLOCK + ', updated at each analysis$';
-
-test('live confidence, Exness connected: a reading made from Exness candles is measured at the Exness price of its analysis, never at a Deriv tick', async () => {
-  const eur = bridgeMarket('EUR/USD', { name: 'EURUSDm', level: 1.08, digits: 5 });
-  const { signal: direction, confidence: base } = eur.decision;
-  const app = await bootApp({ origin: PC_ORIGIN, pcApi: liveScanApi, bridgeApi: exnessBridge({ 'EUR/USD': eur }), world: { ticks: true } });
-  try {
-    await app.enter();
-    await connectExness(app);
-    const source = () => { const el = [...app.doc.querySelectorAll('#sigGrid .sig-card')].find((card) => card.querySelector('.sym-name').textContent === 'EUR/USD'); return el ? el.querySelector('.sig-why').textContent : ''; };
-    const rescan = async (wanted, label) => {
-      app.click(app.doc.getElementById('refreshSigs'));
-      await app.waitFor(() => wanted(liveCard(app, 'EUR/USD') || {}), label);
-    };
-    await app.open('signals');
-    await rescan(() => /source: Exness MT5 local candles/.test(source()), 'the EUR/USD card read from Exness candles');
-
-    /* The terminal quotes the entry itself: no move yet, and the card says which price it was measured at. */
-    const first = liveCard(app, 'EUR/USD');
-    assert.equal(first.direction, direction);
-    assert.equal(first.score, base + '%');
-    /* A reading made in the page from finished candles: it says which close it belongs to, and the replay figure is the one of that timing. */
-    assert.match(source(), / \u00b7 read at the \d\d:\d\d candle close$/);
-    const measuredOnCard = () => [...app.doc.querySelectorAll('#sigGrid .sig-card')].find((card) => card.querySelector('.sym-name').textContent === 'EUR/USD').querySelector('.sig-measured').textContent;
-    assert.equal(measuredOnCard(), EUR_MEASURED_CLOSE);
-    assert.match(first.note, new RegExp('^No move yet \u00b7 first read at ' + eur.decision.entry.toFixed(5).replace('.', '\\.') + ', ' + CLOCK + EXNESS_SAMPLED));
-
-    /* The Deriv stream quotes this market at 50: far beyond any level of the Exness reading. Nothing moves. */
-    pushTick(app, 'frxEURUSD', EUR_TICK + 3 * PIP);
-    pushTick(app, 'frxEURUSD', EUR_TICK);
-    assert.deepEqual(liveCard(app, 'EUR/USD'), first);
-
-    /* The next analysis comes with an Exness price a third of the way to target 1: 15 x 1/3 = 5 points on. */
-    eur.price = eur.third;
-    await rescan((card) => / 33% of the way to target 1 /.test(card.note || ''), 'the score moved by the Exness price of the second analysis');
-    const second = liveCard(app, 'EUR/USD');
-    assert.equal(second.direction, direction);
-    assert.equal(second.score, (base + 5) + '%');
-    assert.equal(second.bar, (base + 5) + '%');
-    assert.match(second.note, new RegExp('^\\d+\\.\\d pips with this ' + direction + ' \u00b7 33% of the way to target 1 \u00b7 first read at .* \u00b7 score as read ' + base + '%' + EXNESS_SAMPLED));
-
-    /* The terminal loses the market: the next reading comes from the fallback, on the stream's venue.
-       It is a new reading with its own levels, and from here on it moves with the stream. */
-    eur.known = false;
-    await rescan(() => /fallback \(Exness unavailable/.test(source()), 'the fallback reading');
-    const third = liveCard(app, 'EUR/USD');
-    assert.equal(third.direction, 'BUY');
-    assert.equal(third.score, '75%', '70 as read, 6 of 18 pips toward its own target');
-    /* The fallback reading comes from the PC's server, which looks every minute and names no close. */
-    assert.doesNotMatch(source(), /candle close/);
-    assert.equal(measuredOnCard(), EUR_MEASURED_MINUTE);
-    assert.match(third.note, new RegExp('^6\\.0 pips with this BUY \u00b7 33% of the way to target 1 \u00b7 first read at 49\\.99940, ' + CLOCK + ' \u00b7 score as read 70%$'));
-    pushTick(app, 'frxEURUSD', EUR_TICK - 12 * PIP);
-    assert.equal(liveCard(app, 'EUR/USD').score, '55%', '6 of 12 pips toward its stop: 70 - 15');
-    assert.deepEqual(app.problems, []);
-  } finally { await app.close(); }
-});
-
-test('live confidence, Exness connected: a card read on the stream\'s venue does not take over the numbers of a newer Exness reading', async () => {
-  const eur = bridgeMarket('EUR/USD', { name: 'EURUSDm', level: 1.08, digits: 5 });
-  /* Same direction on both venues, so that only the venue tells the two readings apart. */
-  const direction = eur.decision.signal, side = direction === 'BUY' ? 1 : -1;
-  /* The stream-venue reading, written by the test: scored 70, read 6 pips before the price the feed ticks at. */
-  const streamReading = {
-    ...LIVE_BUY, signal: direction, bias: side > 0 ? 'bullish' : 'bearish', mtf_signal: direction + '_CONFIRMED',
-    entry: EUR_TICK - side * 6 * PIP, price: EUR_TICK - side * 6 * PIP, stop_loss: EUR_TICK - side * 18 * PIP, tp1: EUR_TICK + side * 12 * PIP, tp2: EUR_TICK + side * 26 * PIP
-  };
-  const app = await bootApp({ origin: PC_ORIGIN, pcApi: liveApiWith(() => streamReading), bridgeApi: exnessBridge({ 'EUR/USD': eur }), world: { ticks: true } });
-  try {
-    await app.enter();
-    await app.open('signals');
-    await app.waitFor(() => liveCard(app, 'EUR/USD') && liveCard(app, 'EUR/USD').score === '75%', 'the stream-venue card at the live price');
-    assert.equal(liveCard(app, 'EUR/USD').direction, direction);
-
-    /* Exness is connected, and the Markets table reads the market again: from Exness candles this time. */
-    await connectExness(app);
-    await app.open('markets');
-    await app.waitFor(() => /Exness MT5 local candles/.test(app.row('EUR/USD').source), 'the Exness reading in the Markets table');
-    assert.equal(app.row('EUR/USD').badge, (direction === 'BUY' ? 'Buy ' : 'Sell ') + eur.decision.confidence + '%', 'the same direction, read on the other venue');
-
-    /* The card is still the stream-venue reading. It shows its own score as read, and says it is not the newest. */
-    pushTick(app, 'frxEURUSD', EUR_TICK);
-    assert.deepEqual(liveCard(app, 'EUR/USD'), {
-      direction, score: '70%', bar: '70%',
-      note: 'This ' + direction + ' reading is no longer the newest for this market: refresh to see the latest.'
-    });
-    assert.deepEqual(app.problems, []);
-  } finally { await app.close(); }
-});
 
 test('live confidence, Gold monitor on Exness: the score follows the Exness gold price, not the Deriv tick', async () => {
   const gold = bridgeMarket('XAU/USD', { name: 'XAUUSDm', level: 4000, digits: 2 });
@@ -1943,35 +1615,6 @@ test('live confidence, Gold monitor on Exness: the score follows the Exness gold
 
 /* ---------------------------------------------------------------- the questions of 13 November 2026 */
 
-test('index cards on the cloud: daily directional context has no trade confidence or usable levels', async () => {
-  /* Legacy-shaped responses: all index trade fields must be removed from the rendered card. */
-  const as = { NAS100: { signal: 'WAIT', bias: 'bearish', confidence: 66 }, US30: { signal: 'BUY', bias: 'bullish', confidence: 82 }, SPX500: { signal: 'WAIT', bias: 'bearish', confidence: 66 } };
-  const app = await bootApp({ world: { ticks: true, rewriteScan: (results) => results.map((reading) => (as[reading.symbol] ? { ...reading, ...as[reading.symbol] } : reading)) } });
-  try {
-    await app.enter();
-    await app.open('signals');
-    await app.waitFor(() => Object.keys(as).every((symbol) => liveCard(app, symbol)), 'the three index cards');
-    const cardEl = (symbol) => [...app.doc.querySelectorAll('#sigGrid .sig-card')].find((card) => card.querySelector('.sym-name').textContent === symbol);
-    const check = () => {
-      for (const [symbol, reading] of Object.entries(as)) {
-        assert.equal(liveCard(app, symbol).direction, 'WAIT', symbol + ': trend is not a trade direction');
-        assert.equal(liveCard(app, symbol).score, 'Unavailable', symbol + ': confidence is not supplied');
-        assert.equal(liveCard(app, symbol).bar, 'hidden', symbol + ': no confidence bar is drawn');
-        assert.match(liveCard(app, symbol).note, /not a validated setup/);
-        assert.deepEqual(['e', 's', 't'].map((key) => cardEl(symbol).querySelector('[data-l="' + key + '"]').textContent), ['Unavailable', 'Unavailable', 'Unavailable'], symbol + ': absent levels stay unavailable');
-        assert.match(cardEl(symbol).querySelector('.sig-measured').textContent, /No validated trade plan/);
-        assert.match(cardEl(symbol).querySelector('.sig-why').textContent, /Daily trend context:/);
-        assert.equal(cardEl(symbol).querySelector('.sig-use').disabled, true, symbol + ': no order ticket action');
-      }
-    };
-    check();
-    /* A price tick repaints every score and sentence on the page: the explanation stays. */
-    pushTick(app, 'frxEURUSD', EUR_TICK);
-    check();
-    assert.deepEqual(app.problems, []);
-  } finally { await app.close(); }
-});
-
 /* A market whose price is a function of time, so that a candle keeps its content whenever it is asked for, as
    a real one does. `drift` is the relative move per minute. The built-in series of this file cannot do this. */
 function steadyMarket(drift) {
@@ -2009,64 +1652,6 @@ function pageClock(app) {
   return { now, advance, settle };
 }
 const hhmm = (seconds) => new Date(seconds * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-
-test('one reading per finished 5-minute candle: looking again before the next close changes nothing, and the next close brings the next reading', async () => {
-  const app = await bootApp({ world: { candleRows: directionalMarket() } });
-  try {
-    const clock = pageClock(app), pageNow = clock.now, advance = clock.advance;
-    const doc = app.doc;
-    const cardEl = () => [...doc.querySelectorAll('#sigGrid .sig-card')].find((card) => card.querySelector('.sym-name').textContent === 'EUR/USD');
-    const snapshot = () => {
-      const el = cardEl();
-      return {
-        direction: el.querySelector('.badge').textContent, scoreAsRead: el.querySelector('[data-live-conf]').dataset.liveBase,
-        entry: el.querySelector('[data-l="e"]').textContent, stop: el.querySelector('[data-l="s"]').textContent, target: el.querySelector('[data-l="t"]').textContent,
-        why: el.querySelector('.sig-why').textContent, measured: el.querySelector('.sig-measured').textContent
-      };
-    };
-    const candleRequests = () => app.sockets.reduce((total, entry) => total + entry.sent.filter((message) => message.style === 'candles' && message.ticks_history === 'frxEURUSD').length, 0);
-    const look = async () => {
-      app.click(doc.getElementById('refreshSigs'));
-      assert.equal(doc.getElementById('sigStamp').textContent, 'Scanning\u2026');
-      await app.waitFor(() => /^Updated /.test(doc.getElementById('sigStamp').textContent) && cardEl(), 'the scan to finish');
-      return snapshot();
-    };
-
-    await app.enter();
-    await app.open('signals');
-    const close = clock.settle();
-
-    const first = await look();
-    assert.ok(first.direction === 'BUY' || first.direction === 'SELL', 'the page reads the chosen market as a direction, as the rule did when asked');
-    assert.match(first.why, new RegExp(' \u00b7 source: Deriv public candles \u00b7 analysed in this browser \u00b7 read at the ' + hhmm(close) + ' candle close$'));
-    assert.equal(first.measured, EUR_MEASURED_CLOSE);
-
-    /* A minute later, in the same 5-minute candle: the feed is asked again, one more 1-minute candle has finished,
-       the forming candles have moved on, and the reading is the same in every figure. */
-    const asked = candleRequests();
-    advance(61);
-    const second = await look();
-    assert.ok(candleRequests() > asked, 'the candles were fetched again, not reused');
-    assert.deepEqual(second, first);
-
-    /* Twenty seconds after the next 5-minute close: the next reading, made at that close, at another price. */
-    advance(close + 320 - pageNow());
-    const third = await look();
-    assert.match(third.why, new RegExp(' \u00b7 read at the ' + hhmm(close + 300) + ' candle close$'));
-    assert.equal(third.direction, first.direction);
-    assert.notEqual(third.entry, first.entry);
-
-    /* The Sniper detail of the same market names the close too, and gives the same replay figure. */
-    await app.open('sniper');
-    app.click(doc.getElementById('sniperPickerToggle'));
-    await app.waitFor(() => doc.querySelector('[data-sniper-view="EUR/USD"]') && doc.querySelector('[data-sniper-watch="EUR/USD"]').closest('tr').querySelector('[data-live-conf]'), 'the scanned EUR/USD row');
-    app.click(doc.querySelector('[data-sniper-view="EUR/USD"]'));
-    const detail = doc.getElementById('sniperSelectedDetail');
-    assert.match(detail.textContent, / \u00b7 MTF 1m\/5m\/1h \u00b7 read at the \d\d:\d\d candle close\. Analysis only \u2014 no order sent\./);
-    assert.equal(detail.querySelector('[data-measured]').textContent, EUR_MEASURED_CLOSE);
-    assert.deepEqual(app.problems, []);
-  } finally { await app.close(); }
-});
 
 test('Gold monitor on the cloud: one reading per finished 5-minute candle, and a new look seconds after each close', async () => {
   /* As on the live site: the Shelricktech cloud cannot reach Deriv, so the monitor reads Deriv's gold candles in this browser. */
@@ -2237,14 +1822,6 @@ test('Exness connected: a terminal whose market has just resumed gives no Exness
     await app.waitFor(() => app.sockets.some((entry) => entry.sent.some((message) => message.ticks_history === 'frxXAUUSD')), 'the Deriv gold price subscription');
     await new Promise((r) => setTimeout(r, 60));
     await connectExness(app);
-
-    /* The scanner: the terminal's newest candle and quote are current, but its finished candles are 40 minutes old. */
-    await app.open('signals');
-    app.click(doc.getElementById('refreshSigs'));
-    const why = () => { const el = [...doc.querySelectorAll('#sigGrid .sig-card')].find((card) => card.querySelector('.sym-name').textContent === 'EUR/USD'); return el ? el.querySelector('.sig-why').textContent : ''; };
-    await app.waitFor(() => /fallback \(Exness unavailable/.test(why()), 'the fallback reading');
-    assert.match(why(), /source: Deriv public candles \u00b7 fallback \(Exness unavailable: Exness EUR\/USD has just resumed after a pause: no 5-minute candle has closed since\./);
-    assert.doesNotMatch(why(), /Exness MT5 local candles/);
 
     /* The Gold monitor: the same refusal, and the Deriv fallback carries the reason. */
     await app.open('gold');
@@ -2745,7 +2322,7 @@ test('PC app, its own server: the Gold monitor shows one reading per finished 5-
   } finally { await app.close(); }
 });
 
-test('PC app, its own server: every signal card and every row of the Markets table says which 5-minute close it was read at', async () => {
+test('PC app, its own server: every row of the Markets table says which 5-minute close it was read at', async () => {
   const app = await bootApp({ origin: PC_ORIGIN, pcServer: true, world: { ticks: true, candleRows: directionalMarket() } });
   try {
     await app.openMarkets();
@@ -2755,18 +2332,6 @@ test('PC app, its own server: every signal card and every row of the Markets tab
       assert.match(row.badge, /^(Buy|Sell)/, `${symbol}: the chosen market reads as a direction`);
       assert.equal(row.source, 'source: ' + PC_SOURCE, symbol);
     }
-    await app.open('signals');
-    const grid = app.doc.getElementById('sigGrid');
-    await app.waitFor(() => grid.querySelectorAll('.sig-card').length > 0, 'signal cards');
-    const cards = [...grid.querySelectorAll('.sig-card')].map((card) => ({ symbol: card.querySelector('.sym-name').textContent, why: card.querySelector('.sig-why').textContent, measured: (card.querySelector('.sig-measured') || {}).textContent || '' }));
-    const fromDeriv = cards.filter((card) => DERIV_SYMBOLS.includes(card.symbol));
-    assert.ok(fromDeriv.length >= 3, 'cards of Deriv markets');
-    for (const card of fromDeriv) {
-      assert.ok(card.why.endsWith(' \u00b7 source: ' + PC_SOURCE + ' \u00b7 read at the ' + (/(\d\d:\d\d) candle close$/.exec(card.why) || [])[1] + ' candle close'), card.symbol + ': ' + card.why);
-    }
-    /* The replay figure under a card is the one of the 5-minute rule, as on the website. */
-    const eur = fromDeriv.find((card) => card.symbol === 'EUR/USD');
-    if (eur) assert.equal(eur.measured, EUR_MEASURED_CLOSE);
     assert.deepEqual(app.problems, []);
   } finally { await app.close(); }
 });
@@ -2925,17 +2490,15 @@ test('PC app, its own server: a history without a finished 5-minute candle is no
     assert.deepEqual(ticket.levels(), ['', '', '']);
     assert.doesNotMatch(app.doc.getElementById('chartLevels').textContent, /resumed/);
 
-    /* The analysis panel and the six roles under it: the server's WAIT with its reason, and the roles' report of it. Neither speaks of a pause. */
+    /* The read-only Signal Analyzer: no fabricated USD/JPY candles, and it never speaks of a pause. */
     await app.open('signals');
-    app.doc.getElementById('azSymbol').value = 'USD/JPY';
-    app.click(app.doc.getElementById('azRun'));
-    await app.waitFor(() => !app.doc.getElementById('azResult').classList.contains('hidden'), 'the analysis result');
-    assert.match(app.doc.getElementById('azWhy').textContent, /^Why WAIT: No timeframe returned usable candles just now\.reason: FEED_ERROR /);
-    assert.ok(app.doc.getElementById('azRationale').textContent.length > 20, 'the server\'s own analysis is shown, with its write-up');
-    await app.waitFor(() => { const flow = app.doc.getElementById('pipelineFlow'); return flow && !/running/.test(flow.textContent); }, 'the six-role panel');
-    const flow = app.doc.getElementById('pipelineFlow').textContent;
-    assert.match(flow, /^Six-role pipeline \u2014 Boss verdict: /);
-    assert.doesNotMatch(flow, /resumed|Pipeline unavailable/);
+    const sa = (key) => app.doc.querySelector(`[data-sa="${key}"]`);
+    sa('symbol').value = 'USD/JPY';
+    sa('symbol').dispatchEvent(new app.window.Event('change', { bubbles: true }));
+    await app.waitFor(() => sa('chartSymbol').textContent === 'USD/JPY' && sa('cardStatus').textContent === 'DATA UNAVAILABLE', 'the Signal Analyzer for a market without candles');
+    assert.equal(sa('chart').querySelectorAll('[data-candle]').length, 0, 'no candles are invented');
+    assert.equal(sa('cardConfidence').textContent, 'Unavailable');
+    assert.doesNotMatch(sa('chartMsg').textContent, /resumed/);
     assert.deepEqual(app.problems, []);
   } finally { await app.close(); }
 });
@@ -3061,43 +2624,12 @@ test('the same candles at the same moment: the PC app (Exness not connected) and
         rule: (/\(([^()]*)\)\.$/.exec(text('goldAnalysisNoticeText')) || [])[1]
       };
     };
-    const cardsOf = async (app) => {
-      await app.open('signals');
-      const grid = app.doc.getElementById('sigGrid');
-      await app.waitFor(() => grid.querySelectorAll('.sig-card').length > 0, 'signal cards');
-      const cards = {};
-      for (const card of grid.querySelectorAll('.sig-card')) {
-        const symbol = card.querySelector('.sym-name').textContent;
-        const why = card.querySelector('.sig-why').textContent;
-        const asRead = /score as read (\d+)%/.exec(card.querySelector('.sig-live').textContent);
-        cards[symbol] = {
-          signal: card.querySelector('.badge').textContent,
-          score: asRead ? asRead[1] + '%' : card.querySelector('.row.between b').textContent,
-          entry: card.querySelector('[data-l="e"]').textContent, stop: card.querySelector('[data-l="s"]').textContent, target: card.querySelector('[data-l="t"]').textContent,
-          measured: card.querySelector('.sig-measured').textContent,
-          /* "buy confirmed · MTF 1m/5m/1h" and "read at the 14:35 candle close": the source label between them differs on purpose. */
-          reading: why.split(' \u00b7 source: ')[0], close: (/ \u00b7 read at the (\d\d:\d\d) candle close$/.exec(why) || [])[1]
-        };
-      }
-      return cards;
-    };
-
     const goldOnWebsite = await goldOf(website), goldOnPc = await goldOf(pc);
     assert.ok(goldOnWebsite.signal === 'BUY' || goldOnWebsite.signal === 'SELL', 'the chosen market reads as a direction');
     assert.equal(goldOnWebsite.close, hhmm(close));
     assert.equal(goldOnWebsite.rule, 'a reading changes only when a 5-minute candle closes');
     assert.deepEqual(goldOnPc, goldOnWebsite);
 
-    const cardsOnWebsite = await cardsOf(website), cardsOnPc = await cardsOf(pc);
-    const shown = Object.keys(cardsOnWebsite);
-    assert.equal(shown.filter((symbol) => DERIV_SYMBOLS.includes(symbol)).length, 6, 'six Deriv markets on the website');
-    assert.deepEqual(shown.filter((symbol) => !DERIV_SYMBOLS.includes(symbol)).sort(), ['NAS100', 'SPX500', 'US30'], 'and the three daily index readings');
-    assert.deepEqual(Object.keys(cardsOnPc).sort(), shown.sort(), 'the same markets on the PC');
-    for (const symbol of shown) {
-      /* A Deriv market names its 5-minute close; a daily index reading has none. */
-      assert.equal(cardsOnWebsite[symbol].close, DERIV_SYMBOLS.includes(symbol) ? hhmm(close) : undefined, symbol);
-      assert.deepEqual(cardsOnPc[symbol], cardsOnWebsite[symbol], symbol);
-    }
     assert.deepEqual(website.problems, []);
     assert.deepEqual(pc.problems, []);
   } finally { await website.close(); await pc.close(); }

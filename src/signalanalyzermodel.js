@@ -1,0 +1,367 @@
+/**
+ * Signal Analyzer — pure model (no DOM, no network).
+ *
+ * Everything here is derived from verified closed candles, the app's existing
+ * analyzer (server/lib/analyzer.js) and the existing validated multi-timeframe
+ * scan reading. Nothing is estimated: a value that cannot be computed from real
+ * data is returned as null and shown as "Unavailable".
+ *
+ * READ-ONLY: this module describes analyses. It has no order, broker or
+ * transaction concept; reference levels are informational only.
+ */
+import { emaSeries, atr as atrValue } from '../server/lib/indicators.js';
+import { closedCandles, signalAnalysis, outcomeLabel, volatilityState, validSymbol, priceDigits } from './sniperdashboardmodel.js';
+
+export const SA_TIMEFRAMES = Object.freeze({ M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 });
+export const SA_DEFAULT_TIMEFRAME = 'H1';
+export const SA_CANDLE_COUNT = 400;          // EMA 200 needs 200 closes; the rest is chart + warm-up
+export const SA_CHART_POINTS = 120;
+export const SA_REFRESH_MS = 60000;
+export const SA_HISTORY_REFRESH_MS = 120000;
+export const SA_HISTORY_PAGE = 8;
+export const SA_DEVICE_HISTORY_MAX = 100;
+export const SA_STATUSES = Object.freeze(['WAIT', 'WATCH', 'ANALYSIS COMPLETE', 'DATA UNAVAILABLE']);
+export const SA_LEVEL_NOTICE = 'Informational reference levels only — not an order and not an instruction to trade. This page cannot place, modify or close orders.';
+export const SA_TIMEZONE = 'Africa/Nairobi';
+export const SA_TIMEZONE_LABEL = 'EAT';
+
+const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const positive = v => { const n = num(v); return n !== null && n > 0 ? n : null; };
+
+/* ---------- time ---------- */
+let eatFormatter = null;
+function eatParts(ms) {
+  try {
+    eatFormatter ||= new Intl.DateTimeFormat('en-CA', { timeZone: SA_TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+    const parts = Object.fromEntries(eatFormatter.formatToParts(new Date(ms)).map(p => [p.type, p.value]));
+    return parts;
+  } catch {
+    const d = new Date(ms + 3 * 3600000); // EAT is UTC+3 all year (no daylight saving)
+    const p = n => String(n).padStart(2, '0');
+    return { year: d.getUTCFullYear(), month: p(d.getUTCMonth() + 1), day: p(d.getUTCDate()), hour: p(d.getUTCHours()), minute: p(d.getUTCMinutes()), second: p(d.getUTCSeconds()) };
+  }
+}
+/** "2026-11-23 14:45:32 EAT" — or "Unknown" for a missing/invalid time. */
+export function formatEat(ms, { seconds = true, date = true } = {}) {
+  const n = num(ms);
+  if (n === null || n <= 0) return 'Unknown';
+  const p = eatParts(n);
+  const time = `${p.hour}:${p.minute}${seconds ? ':' + p.second : ''}`;
+  return (date ? `${p.year}-${p.month}-${p.day} ` : '') + time + ' ' + SA_TIMEZONE_LABEL;
+}
+export function formatAgeShort(ms) {
+  const n = num(ms);
+  if (n === null || n < 0) return 'Unknown';
+  const s = Math.floor(n / 1000);
+  if (s < 60) return s + 's ago';
+  const m = Math.floor(s / 60);
+  if (m < 60) return m + ' min ago';
+  const h = Math.floor(m / 60);
+  if (h < 48) return h + ' h ' + (m % 60) + ' min ago';
+  return Math.floor(h / 24) + ' days ago';
+}
+
+/* ---------- indicator series (same formulas as server/lib/indicators.js) ---------- */
+const align = (series, length) => {
+  const out = new Array(length).fill(null);
+  if (!series) return out;
+  const offset = length - series.length;
+  series.forEach((v, i) => { out[offset + i] = Number.isFinite(v) ? v : null; });
+  return out;
+};
+
+/** Wilder RSI value at every index (null until `period` changes exist) — matches indicators.rsi(). */
+export function rsiSeries(closes, period = 14) {
+  const out = new Array(closes.length).fill(null);
+  if (!Array.isArray(closes) || closes.length < period + 1 || !closes.every(Number.isFinite)) return out;
+  let gain = 0, loss = 0;
+  for (let i = 1; i <= period; i++) { const ch = closes[i] - closes[i - 1]; if (ch > 0) gain += ch; else loss -= ch; }
+  gain /= period; loss /= period;
+  const value = () => (gain === 0 && loss === 0 ? 50 : loss === 0 ? 100 : gain === 0 ? 0 : 100 - 100 / (1 + gain / loss));
+  out[period] = value();
+  for (let i = period + 1; i < closes.length; i++) {
+    const ch = closes[i] - closes[i - 1];
+    gain = (gain * (period - 1) + Math.max(ch, 0)) / period;
+    loss = (loss * (period - 1) + Math.max(-ch, 0)) / period;
+    out[i] = value();
+  }
+  return out;
+}
+
+/** MACD line / signal / histogram aligned to candles — matches indicators.macd(). */
+export function macdSeries(closes, fast = 12, slow = 26, signal = 9) {
+  const n = closes.length;
+  const empty = { line: new Array(n).fill(null), signal: new Array(n).fill(null), histogram: new Array(n).fill(null) };
+  const f = emaSeries(closes, fast), s = emaSeries(closes, slow);
+  if (!f || !s) return empty;
+  const offset = slow - fast;
+  const line = s.map((sv, i) => f[i + offset] - sv);
+  const sig = emaSeries(line, signal);
+  const lineA = align(line, n);
+  const sigA = align(sig, n);
+  return { line: lineA, signal: sigA, histogram: lineA.map((v, i) => (v !== null && sigA[i] !== null ? v - sigA[i] : null)) };
+}
+
+/** Bollinger Bands (SMA 20 ± 2 population standard deviations) at every index — matches indicators.bollingerBands(). */
+export function bollingerSeries(closes, period = 20, mult = 2) {
+  const n = closes.length;
+  const upper = new Array(n).fill(null), mid = new Array(n).fill(null), lower = new Array(n).fill(null);
+  for (let i = period - 1; i < n; i++) {
+    const slice = closes.slice(i - period + 1, i + 1);
+    const m = slice.reduce((a, b) => a + b, 0) / period;
+    const sd = Math.sqrt(slice.reduce((a, v) => a + (v - m) * (v - m), 0) / period);
+    mid[i] = m; upper[i] = m + sd * mult; lower[i] = m - sd * mult;
+  }
+  return { upper, mid, lower };
+}
+
+export function indicatorSeries(candles) {
+  const closes = candles.map(c => c.close);
+  return {
+    ema20: align(emaSeries(closes, 20), closes.length),
+    ema50: align(emaSeries(closes, 50), closes.length),
+    ema200: align(emaSeries(closes, 200), closes.length),
+    bb: bollingerSeries(closes),
+    rsi: rsiSeries(closes),
+    macd: macdSeries(closes)
+  };
+}
+
+/** Last `points` candles with every indicator value aligned to the same index. */
+export function chartData(candles, points = SA_CHART_POINTS) {
+  if (!Array.isArray(candles) || candles.length < 2) return [];
+  const ind = indicatorSeries(candles);
+  const start = Math.max(0, candles.length - points);
+  const out = [];
+  for (let i = start; i < candles.length; i++) {
+    const c = candles[i];
+    out.push({
+      t: c.time * 1000, o: c.open, h: c.high, l: c.low, c: c.close,
+      ema20: ind.ema20[i], ema50: ind.ema50[i], ema200: ind.ema200[i],
+      bbUpper: ind.bb.upper[i], bbMid: ind.bb.mid[i], bbLower: ind.bb.lower[i],
+      rsi: ind.rsi[i], macd: ind.macd.line[i], macdSignal: ind.macd.signal[i], macdHist: ind.macd.histogram[i]
+    });
+  }
+  return out;
+}
+
+/* ---------- analysis of one instrument / timeframe ---------- */
+/**
+ * Build the timeframe analysis from one candle-history response.
+ * `analyze` is server/lib/analyzer.js analyzeTimeframe (the app's existing engine).
+ */
+export function buildAnalysis({ symbol, timeframe, history, analyze, nowMs }) {
+  const unavailable = (reason, detail, engine = 'NOT_RUN') => ({ status: 'UNAVAILABLE', reason, detail, symbol, timeframe, engine });
+  if (!validSymbol(symbol)) return unavailable('BAD_SYMBOL', 'Select a supported instrument.');
+  const gran = SA_TIMEFRAMES[timeframe];
+  if (!gran) return unavailable('BAD_TIMEFRAME', 'Select a supported timeframe.');
+  if (!history || typeof history !== 'object') return unavailable('NO_DATA', 'No candle history was returned.');
+  const closed = closedCandles(history.candles, gran, Number(nowMs) / 1000);
+  if (closed.error) return unavailable(closed.error, closed.detail);
+  const candles = closed.candles;
+  let result;
+  try { result = analyze(symbol, candles, timeframe); } catch { result = { error: 'The analysis engine failed on this data.' }; }
+  if (!result || result.error) return unavailable('INSUFFICIENT_HISTORY', result?.error ? String(result.error).slice(0, 200) + ` (${candles.length} closed candles)` : 'Not enough closed candles for the indicators.', 'ERROR');
+  const ind = result.indicators || {};
+  const last = candles[candles.length - 1];
+  const closesAtMs = (last.time + gran) * 1000;
+  const ageMs = Math.max(0, nowMs - closesAtMs);
+  const stale = ageMs > gran * 2000 + 60000;
+  const digits = priceDigits(last.close);
+  const distinct = list => [...new Map((list || []).map(num).filter(v => v !== null && v > 0).map(v => [v.toFixed(digits), v])).values()].slice(0, 3);
+  const support = distinct(result.levels?.support).filter(v => v <= last.close).sort((a, b) => b - a);
+  const resistance = distinct(result.levels?.resistance).filter(v => v >= last.close).sort((a, b) => a - b);
+  const atr = positive(ind.atr) ?? positive(atrValue(candles));
+  const bb = ind.bollinger || ind.bb || null;
+  const ser = indicatorSeries(candles);
+  const lastIdx = candles.length - 1;
+  const bbUpper = positive(bb?.upper) ?? positive(ser.bb.upper[lastIdx]);
+  const bbLower = positive(bb?.lower) ?? positive(ser.bb.lower[lastIdx]);
+  const bbMid = positive(bb?.mid) ?? positive(ser.bb.mid[lastIdx]);
+  const bias = ['BUY', 'SELL'].includes(result.signal) ? result.signal : 'WAIT';
+  return {
+    status: stale ? 'STALE' : 'AVAILABLE',
+    engine: 'OK',
+    symbol, timeframe, granularity: gran,
+    source: typeof history.source === 'string' && history.source.trim() ? history.source.trim().slice(0, 80) : 'Provider candle history',
+    price: positive(last.close), digits,
+    lastCandleOpen: last.time * 1000, analysedAt: closesAtMs, ageMs, stale,
+    candleCount: candles.length,
+    trend: ['UPTREND', 'DOWNTREND', 'CONSOLIDATION'].includes(result.trend) ? result.trend : 'UNAVAILABLE',
+    direction: bias === 'BUY' ? 'BULLISH' : bias === 'SELL' ? 'BEARISH' : 'NEUTRAL',
+    biasScore: num(result.biasScore),
+    ema20: positive(ind.ema20), ema50: positive(ind.ema50), ema200: positive(ind.ema200),
+    rsi: num(ind.rsi) !== null && ind.rsi >= 0 && ind.rsi <= 100 ? ind.rsi : null,
+    macd: { line: num(ind.macd?.line), signal: num(ind.macd?.signal), histogram: num(ind.macd?.histogram) },
+    atr, bb: { upper: bbUpper, mid: bbMid, lower: bbLower },
+    volatility: volatilityState(candles, atr),
+    structure: structureOf(candles),
+    support, resistance,
+    chart: chartData(candles)
+  };
+}
+
+/** Swing structure of the last 40 closed candles: higher highs / lower lows from two halves. */
+export function structureOf(candles) {
+  if (!Array.isArray(candles) || candles.length < 20) return 'Not enough closed candles to read structure';
+  const w = candles.slice(-40), half = Math.floor(w.length / 2);
+  const a = w.slice(0, half), b = w.slice(half);
+  const hi = s => Math.max(...s.map(c => c.high)), lo = s => Math.min(...s.map(c => c.low));
+  const hh = hi(b) > hi(a), hl = lo(b) > lo(a), lh = hi(b) < hi(a), ll = lo(b) < lo(a);
+  if (hh && hl) return 'Higher highs and higher lows';
+  if (lh && ll) return 'Lower highs and lower lows';
+  if (hh && ll) return 'Expanding range (higher high, lower low)';
+  return 'Inside range (no new swing high or low)';
+}
+
+/* ---------- indicator table ---------- */
+const badge = (label, tone) => ({ label, tone });
+export function indicatorRows(a) {
+  if (!a || a.status === 'UNAVAILABLE') return [];
+  const d = a.digits, p = a.price;
+  const fmt = (v, digits = d) => (num(v) === null ? 'Unavailable' : v.toFixed(digits));
+  const vsPrice = v => (positive(v) === null || !p ? badge('Unavailable', 'muted') : p > v ? badge('Bullish', 'good') : p < v ? badge('Bearish', 'bad') : badge('Neutral', 'muted'));
+  const rows = [];
+  rows.push({ key: 'rsi', name: 'RSI (14)', value: fmt(a.rsi, 1),
+    badge: a.rsi === null ? badge('Unavailable', 'muted') : a.rsi >= 70 ? badge('Overbought', 'warn') : a.rsi <= 30 ? badge('Oversold', 'warn') : a.rsi >= 55 ? badge('Bullish', 'good') : a.rsi <= 45 ? badge('Bearish', 'bad') : badge('Neutral', 'muted') });
+  const h = a.macd.histogram;
+  rows.push({ key: 'macd', name: 'MACD (12, 26, 9)', value: num(a.macd.line) === null ? 'Unavailable' : a.macd.line.toFixed(Math.min(d + 1, 6)),
+    detail: num(a.macd.signal) === null ? '' : `Signal ${a.macd.signal.toFixed(Math.min(d + 1, 6))} · Hist ${h.toFixed(Math.min(d + 1, 6))}`,
+    badge: num(h) === null ? badge('Unavailable', 'muted') : h > 0 ? badge('Bullish', 'good') : h < 0 ? badge('Bearish', 'bad') : badge('Neutral', 'muted') });
+  const vol = a.volatility?.label;
+  rows.push({ key: 'atr', name: 'ATR (14)', value: fmt(a.atr),
+    badge: vol === 'ELEVATED' ? badge('High', 'warn') : vol === 'SUBDUED' ? badge('Low', 'muted') : vol === 'NORMAL' ? badge('Moderate', 'gold') : badge('Unavailable', 'muted') });
+  rows.push({ key: 'ema20', name: 'EMA 20', value: fmt(a.ema20), badge: vsPrice(a.ema20) });
+  rows.push({ key: 'ema50', name: 'EMA 50', value: fmt(a.ema50), badge: vsPrice(a.ema50) });
+  rows.push({ key: 'ema200', name: 'EMA 200', value: a.ema200 === null ? `Unavailable (needs 200 closed candles, have ${a.candleCount})` : fmt(a.ema200), badge: vsPrice(a.ema200) });
+  const { upper, lower } = a.bb;
+  rows.push({ key: 'bb', name: 'Bollinger (20, 2)', value: positive(upper) && positive(lower) ? `Upper ${fmt(upper)} · Lower ${fmt(lower)}` : 'Unavailable',
+    badge: !positive(upper) || !p ? badge('Unavailable', 'muted') : p > upper ? badge('Above upper', 'warn') : p < lower ? badge('Below lower', 'warn') : badge('Inside bands', 'muted') });
+  return rows;
+}
+
+/** Counts of directional indicator confirmations (RSI, MACD, EMA 20/50/200). */
+export function confirmationCount(rows) {
+  const directional = (Array.isArray(rows) ? rows : []).filter(r => ['rsi', 'macd', 'ema20', 'ema50', 'ema200'].includes(r.key));
+  return {
+    bull: directional.filter(r => r.badge.label === 'Bullish').length,
+    bear: directional.filter(r => r.badge.label === 'Bearish').length,
+    available: directional.filter(r => r.badge.label !== 'Unavailable').length
+  };
+}
+
+/* ---------- validated signal + summary ---------- */
+export function confidenceClass(c) {
+  const n = num(c);
+  if (n === null) return 'Unavailable';
+  return n >= 75 ? 'High' : n >= 60 ? 'Moderate' : 'Low';
+}
+
+/**
+ * Combine the timeframe analysis with the validated scan reading.
+ * Status is ANALYSIS COMPLETE only when the scan has a complete, consistent
+ * setup AND the selected timeframe does not contradict it.
+ */
+export function buildSignal(analysis, reading, nowMs) {
+  const s = signalAnalysis(reading, nowMs);
+  const out = { ...s, confirmation: 'Unavailable', confirmed: false };
+  if (!analysis || analysis.status === 'UNAVAILABLE') {
+    return { ...out, status: 'DATA UNAVAILABLE', confidence: null, statusDetail: analysis?.detail || 'No verified market data for this instrument and timeframe.', confirmation: 'No verified candles — nothing confirmed' };
+  }
+  if (analysis.stale) {
+    return { ...out, status: 'DATA UNAVAILABLE', confidence: null, statusDetail: 'The newest closed candle is stale (market closed or feed paused). No current signal is shown.', confirmation: 'Stale data — not confirmed' };
+  }
+  if (s.status === 'DATA UNAVAILABLE') return { ...out, confidence: null, confirmation: 'Validated scan unavailable — not confirmed' };
+  const tfDir = analysis.direction;
+  if (s.side === 'WAIT') return { ...out, confirmation: `${analysis.timeframe} reads ${tfDir.toLowerCase()}; the validated scan has no setup` };
+  const agrees = (s.side === 'BUY' && tfDir === 'BULLISH') || (s.side === 'SELL' && tfDir === 'BEARISH');
+  const contradicts = (s.side === 'BUY' && tfDir === 'BEARISH') || (s.side === 'SELL' && tfDir === 'BULLISH');
+  if (contradicts) {
+    return { ...out, status: 'WATCH', confirmed: false, confirmation: `${analysis.timeframe} reads ${tfDir.toLowerCase()} — contradicts the ${s.side} scan`,
+      statusDetail: `The validated scan leans ${s.side}, but the ${analysis.timeframe} timeframe reads ${tfDir.toLowerCase()}. Keep watching.` };
+  }
+  if (!agrees) {
+    return { ...out, status: 'WATCH', confirmed: false, confirmation: `${analysis.timeframe} is neutral — partial confirmation only`,
+      statusDetail: `The validated scan leans ${s.side}, but the ${analysis.timeframe} timeframe is neutral. Keep watching.` };
+  }
+  return { ...out, confirmed: s.status === 'ANALYSIS COMPLETE', confirmation: `Confirmed by the ${analysis.timeframe} timeframe` };
+}
+
+export function summaryCards(analysis, signal, nowMs) {
+  const a = analysis && analysis.status !== 'UNAVAILABLE' ? analysis : null;
+  const status = signal?.status || 'DATA UNAVAILABLE';
+  const conf = status === 'DATA UNAVAILABLE' ? null : num(signal?.confidence);
+  return {
+    status: { value: status, tone: status === 'ANALYSIS COMPLETE' ? 'good' : status === 'WATCH' ? 'warn' : status === 'WAIT' ? 'muted' : 'bad', detail: signal?.confirmation || 'Not confirmed' },
+    direction: a ? { value: a.direction === 'BULLISH' ? 'Bullish' : a.direction === 'BEARISH' ? 'Bearish' : 'Neutral', tone: a.direction === 'BULLISH' ? 'good' : a.direction === 'BEARISH' ? 'bad' : 'muted',
+      trend: { UPTREND: 'Uptrend', DOWNTREND: 'Downtrend', CONSOLIDATION: 'Consolidation', UNAVAILABLE: 'Trend unavailable' }[a.trend], structure: a.structure }
+      : { value: 'Unavailable', tone: 'muted', trend: 'No verified candles', structure: '—' },
+    confidence: conf === null ? { value: 'Unavailable', pct: 0, cls: 'Unavailable', detail: status === 'DATA UNAVAILABLE' ? 'Shown only for a current, validated analysis' : 'The validated scan supplied no score' }
+      : { value: Math.round(conf) + '%', pct: Math.max(0, Math.min(100, Math.round(conf))), cls: confidenceClass(conf), detail: 'Validated quality score — not a probability' },
+    time: a ? { value: formatEat(a.analysedAt, { seconds: false }), detail: `Closed ${a.timeframe} candle · ${formatAgeShort(Math.max(0, nowMs - a.analysedAt))}`, fresh: !a.stale, freshness: a.stale ? 'STALE' : 'FRESH' }
+      : { value: 'Unknown', detail: 'No verified candle close', fresh: false, freshness: 'UNKNOWN' }
+  };
+}
+
+/** Overall assessment sentence — descriptive only, never an instruction. */
+export function assessment(analysis, signal, rows) {
+  if (!analysis || analysis.status === 'UNAVAILABLE') return 'No assessment: verified market data is unavailable for this selection.';
+  if (analysis.stale) return 'No current assessment: the last closed candle is stale. Values describe that candle only.';
+  const c = confirmationCount(rows);
+  const tf = analysis.timeframe;
+  const lean = c.bull > c.bear ? 'bullish' : c.bear > c.bull ? 'bearish' : 'mixed';
+  const base = `${c.bull} of ${c.available} directional indicators read bullish and ${c.bear} bearish on ${tf} (${lean}).`;
+  if (signal?.status === 'ANALYSIS COMPLETE') return base + ` The validated scan and ${tf} agree on ${signal.side}. Informational only.`;
+  if (signal?.status === 'WATCH') return base + ' Direction detected without full confirmation — watch, do not treat as a setup.';
+  if (signal?.status === 'WAIT') return base + ' The validated scan finds no aligned setup — wait.';
+  return base + ' The validated scan is unavailable, so no signal status is claimed.';
+}
+
+/* ---------- analysis history ---------- */
+const TF_ALIASES = { '1m': 'M1', '5m': 'M5', '15m': 'M15', '30m': 'M30', '1h': 'H1', '4h': 'H4', '1d': 'D1' };
+const normTf = tf => (typeof tf === 'string' ? (TF_ALIASES[tf.toLowerCase()] || tf.toUpperCase()).slice(0, 8) : '');
+
+/** A device record of one completed analysis (stored locally, never sent anywhere). */
+export function deviceRecord(analysis, signal) {
+  if (!analysis || analysis.status === 'UNAVAILABLE' || !validSymbol(analysis.symbol) || !SA_TIMEFRAMES[analysis.timeframe]) return null;
+  return {
+    id: `device:${analysis.symbol}:${analysis.timeframe}:${analysis.analysedAt}`,
+    at: analysis.analysedAt, symbol: analysis.symbol, timeframe: analysis.timeframe,
+    direction: analysis.direction, status: SA_STATUSES.includes(signal?.status) ? signal.status : 'DATA UNAVAILABLE',
+    stale: Boolean(analysis.stale)
+  };
+}
+
+/** Merge durable service rows and device records, validate, filter and sort (newest first). */
+export function historyRows({ serviceRows = [], deviceRows = [] } = {}, { symbol = '', timeframe = '', direction = '' } = {}) {
+  const out = []; let rejected = 0;
+  for (const row of Array.isArray(serviceRows) ? serviceRows : []) {
+    const atRaw = num(row?.candleCloseAt); const at = atRaw === null ? null : atRaw > 1e12 ? atRaw : atRaw * 1000;
+    if (!row || typeof row.id !== 'string' || !validSymbol(row.symbol) || !['BUY', 'SELL'].includes(row.side) || !at || typeof row.timeframe !== 'string') { rejected++; continue; }
+    out.push({ id: 'service:' + row.id, at, symbol: row.symbol, timeframe: normTf(row.timeframe), direction: row.side === 'BUY' ? 'BULLISH' : 'BEARISH',
+      status: 'ANALYSIS COMPLETE', validation: outcomeLabel(row.status), origin: 'Signal service' });
+  }
+  for (const row of Array.isArray(deviceRows) ? deviceRows : []) {
+    const at = num(row?.at);
+    if (!row || typeof row.id !== 'string' || !validSymbol(row.symbol) || !SA_TIMEFRAMES[row.timeframe] || !at || !['BULLISH', 'BEARISH', 'NEUTRAL'].includes(row.direction) || !SA_STATUSES.includes(row.status)) { rejected++; continue; }
+    out.push({ id: row.id, at, symbol: row.symbol, timeframe: row.timeframe, direction: row.direction, status: row.status,
+      validation: [row.stale ? 'Not validated — stale data at analysis time' : 'Not validated (analysis record)', 'muted'], origin: 'This device' });
+  }
+  const unique = [...new Map(out.map(r => [r.id, r])).values()].sort((a, b) => b.at - a.at || a.id.localeCompare(b.id));
+  const rows = unique.filter(r => (!symbol || r.symbol === symbol) && (!timeframe || r.timeframe === timeframe) && (!direction || r.direction === direction));
+  return { rows, total: unique.length, rejected, symbols: [...new Set(unique.map(r => r.symbol))].sort(), timeframes: [...new Set(unique.map(r => r.timeframe))].sort() };
+}
+
+/* ---------- system health ---------- */
+/** Each part: {state: 'OPERATIONAL'|'CONNECTED'|'UNAVAILABLE'|'WARNING'|'ERROR'|'CHECKING', detail}. */
+export function healthSummary(parts) {
+  const states = Object.values(parts).map(p => p?.state || 'CHECKING');
+  if (states.includes('CHECKING')) return { overall: 'CHECKING', label: 'Checking systems…', tone: 'muted' };
+  if (states.includes('ERROR')) return { overall: 'ERROR', label: 'System error detected', tone: 'bad' };
+  if (states.includes('WARNING') || states.includes('UNAVAILABLE')) return { overall: 'WARNING', label: 'Some systems unavailable', tone: 'warn' };
+  return { overall: 'OPERATIONAL', label: 'All systems operational', tone: 'good' };
+}
+export const healthTone = s => (s === 'OPERATIONAL' || s === 'CONNECTED' ? 'good' : s === 'ERROR' ? 'bad' : s === 'CHECKING' ? 'muted' : 'warn');
+export const healthLabel = s => ({ OPERATIONAL: 'Operational', CONNECTED: 'Connected', UNAVAILABLE: 'Unavailable', WARNING: 'Warning', ERROR: 'Error', CHECKING: 'Checking…' })[s] || 'Checking…';
+
+export { formatPrice, priceDigits, validSymbol } from './sniperdashboardmodel.js';

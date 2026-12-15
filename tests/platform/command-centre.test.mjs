@@ -28,8 +28,9 @@ test('Command Centre has one authoritative, read-only overview structure', () =>
   assert.match(main, /function renderCommandMarkets\(\)/);
   assert.match(main, /const freshness=!hasPrice\?'unavailable':age<=30000\?'live':'stale'/);
   assert.match(main, /Timestamp unavailable/);
-  assert.match(main, /card\.querySelector\('\.badge'\)\.textContent=incomplete\?'INCOMPLETE'/);
-  assert.match(main, /useButton\.disabled=true;useButton\.textContent=contextOnly\?'No trade plan':'INCOMPLETE'/);
+  /* The scanner card grid (and its "use in ticket" buttons) was removed with the Signal Analyzer redesign. */
+  assert.equal(main.includes('function renderSignals()'), false);
+  assert.equal(doc.getElementById('sigGrid'), null);
   assert.match(html, /@media\(max-width:960px\)\{\.command-market-grid\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/);
   assert.match(html, /@media\(max-width:640px\)\{\.command-market-grid,\.command-nav-grid\{grid-template-columns:1fr\}/);
 });

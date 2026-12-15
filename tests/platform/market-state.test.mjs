@@ -605,7 +605,7 @@ test('nothing that makes a signal, an alert or an order reads the market state',
   assert.deepEqual(usedOutside.sort(), ['msInit', 'msTick']);
 
   /* The block itself places no order, raises no alert and starts no scan: none of the script's functions for those is called in it. */
-  const acting = ['placeOrder', 'notify', 'saveAlert', 'saveSignal', 'scanSignals', 'scanSignalsPreferred', 'apiSignalScan', 'emitSignalAlerts', 'emitSniperSignalAlerts', 'mktScanRefresh', 'derivWsBuy', 'derivConfirm'];
+  const acting = ['placeOrder', 'notify', 'scanSignals', 'scanSignalsPreferred', 'apiSignalScan', 'emitSignalAlerts', 'emitSniperSignalAlerts', 'mktScanRefresh', 'derivWsBuy', 'derivConfirm'];
   for (const name of acting) {
     assert.ok(new RegExp('\\b' + name + '\\(').test(outside), name + '() exists in the script (this list is current)');
     assert.ok(!new RegExp('\\b' + name + '\\b').test(block), name + ' is used in the Market state block');

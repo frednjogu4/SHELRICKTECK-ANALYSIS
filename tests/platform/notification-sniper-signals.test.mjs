@@ -89,7 +89,7 @@ test('scan cycle includes notification-only symbol, reanalyses it, and dispatche
 
 test('all directional alert producers include typed metadata instead of requiring title/body parsing', () => {
   const main=readFileSync(new URL('../../src/main.js',import.meta.url),'utf8');
-  for (const tag of ["tag:'signal-'+symbol+'-'+signal", "tag:'az'", "tag:'gold-signal-'+key", "tag:'sniper-'+r.symbol+'-entry'"]) {
+  for (const tag of ["tag:'signal-'+symbol+'-'+signal", "tag:'gold-signal-'+key", "tag:'sniper-'+r.symbol+'-entry'"]) {
     const line=main.split('\n').find(line=>line.includes(tag));
     assert.ok(line?.includes('signalNotificationFields('),tag);
   }
