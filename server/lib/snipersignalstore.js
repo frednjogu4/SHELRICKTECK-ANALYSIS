@@ -28,6 +28,7 @@ export function createSniperSignalStore(path,{defaults,now=Date.now}={}) {
  CREATE INDEX IF NOT EXISTS signals_open ON signals(open,symbol,timeframe);
  CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, payload TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS jobs (key TEXT PRIMARY KEY, payload TEXT NOT NULL);
+ CREATE INDEX IF NOT EXISTS events_signal_id ON events(json_extract(payload,'$.id')) WHERE type IN ('signal.created','signal.updated');
  PRAGMA user_version=1; COMMIT;`);
  if(!db.prepare('SELECT 1 FROM settings WHERE id=1').get())db.prepare('INSERT OR IGNORE INTO settings VALUES(1,1,?)').run(JSON.stringify(defaults));
  const transaction=fn=>{db.exec('BEGIN IMMEDIATE');try{const v=fn();db.exec('COMMIT');return v;}catch(e){db.exec('ROLLBACK');throw e;}};
@@ -76,6 +77,18 @@ export function createSniperSignalStore(path,{defaults,now=Date.now}={}) {
   history({before=Number.MAX_SAFE_INTEGER,limit=100}={}){return db.prepare('SELECT created_seq,payload FROM signals WHERE created_seq<? ORDER BY created_seq DESC LIMIT ?').all(before,limit).map(r=>({...parse(r),historyCursor:r.created_seq}));},
   events(after,limit=100){return db.prepare('SELECT * FROM events WHERE seq>? ORDER BY seq LIMIT ?').all(after,limit).map(r=>({seq:r.seq,type:r.type,data:parse(r)}));},
   snapshot(){return transaction(()=>({mode:'SIGNALS_ONLY',executionEnabled:false,cursor:watermark(),config:settings(),signals:this.history(),active:this.open()}));},
+  /** Every stored revision of one signal, oldest first: its immutable lifecycle as written. */
+  revisions(id,limit=200){return db.prepare("SELECT seq,type,payload FROM events WHERE type IN ('signal.created','signal.updated') AND json_extract(payload,'$.id')=? ORDER BY seq LIMIT ?").all(id,limit).map(r=>({seq:r.seq,type:r.type,data:parse(r)}));},
+  /** Counts over the whole durable history (not one page), grouped by status, side, timeframe, symbol and UTC day. */
+  stats(){
+   const group=expr=>Object.fromEntries(db.prepare(`SELECT ${expr} AS k,COUNT(*) AS n FROM signals GROUP BY k`).all().map(r=>[String(r.k),Number(r.n)]));
+   const range=db.prepare("SELECT COUNT(*) AS n,MIN(json_extract(payload,'$.createdAt')) AS first,MAX(json_extract(payload,'$.createdAt')) AS last FROM signals").get();
+   return {total:Number(range.n),first:range.first??null,last:range.last??null,
+    byStatus:group("json_extract(payload,'$.status')"),bySide:group("json_extract(payload,'$.side')"),byTimeframe:group('timeframe'),bySymbol:group('symbol'),
+    byStrategy:group("json_extract(payload,'$.strategy')"),
+    byDay:group("strftime('%Y-%m-%d',json_extract(payload,'$.createdAt')/1000,'unixepoch')"),
+    revisions:Number(db.prepare("SELECT COUNT(*) AS n FROM events WHERE type IN ('signal.created','signal.updated')").get().n)};
+  },
   diagnostics(){return db.prepare('SELECT payload FROM jobs ORDER BY key').all().map(parse);},
   watermark,close(){db.close();}
  };

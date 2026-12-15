@@ -66,7 +66,7 @@
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "e5752a413de649e7a8cf0259466386b57f06a502a5bed593f418c42894383ada",
+      "sourceSha256": "1f90e16dcde22e720d3811a0163c430b67b2489716e360965b1e145d06063bdb",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -159,7 +159,8 @@
         "8055ed855513f21d70ba7225539a84cf4698c0780dfaa7e96b0dfe655313de71",
         "34c3b2c48031f56741ea49c20d15d7e893f024a86c2187f322eb606032db9430",
         "ab2cb0e959501659f57332f49227f4b4d630bdd9b53efe660b5ae32f619c2eca",
-        "37b29c83f8fbc5cc04236000ac169e0eda7e4f3d8b9bb6465b45dd43955a7df0"
+        "37b29c83f8fbc5cc04236000ac169e0eda7e4f3d8b9bb6465b45dd43955a7df0",
+        "e5752a413de649e7a8cf0259466386b57f06a502a5bed593f418c42894383ada"
       ],
       "retiredAdaptations": [
         {
@@ -312,7 +313,7 @@
     },
     {
       "path": "index.html",
-      "sourceSha256": "6b15cf81ed9b49ab0fef739f18c76b191cb03344c1ca3b44488d9a8be921b0e8",
+      "sourceSha256": "0ff79ad97f98012b41a246eff8a64087a658738b6e66070c04ca1317f12b8dd1",
       "adaptations": [
         {
           "before": "    <main class=\"content\" id=\"content\">",
@@ -331,7 +332,8 @@
         "05e921cb53587372a652ce75aaeae025dc562bf92796d26a087f8a8802794708",
         "547422597c28e6427598dd31552078fa9a51f31d2b19a17c766a88cd6dde8a43",
         "5a868f39f71733206e3f76b044dda6a1b0ebbd53c4ac11df9f5643db8171998f",
-        "e544a09572427cda46211a363b7d6cc2bd273bfdcd366ca0858adcce1fe5fcb6"
+        "e544a09572427cda46211a363b7d6cc2bd273bfdcd366ca0858adcce1fe5fcb6",
+        "6b15cf81ed9b49ab0fef739f18c76b191cb03344c1ca3b44488d9a8be921b0e8"
       ]
     }
   ],
@@ -685,18 +687,25 @@
     },
     {
       "path": "server/lib/snipersignalstore.js",
-      "sha256": "5dffc1130849ed1df684473c8455a8486e819b1b428edbde1656132fe9c2b7cc"
+      "sha256": "6bc90db1833635f5be0f0d5003027bfa13b50326f7f89e6bc3549c5f07c2dfbd",
+      "previousSha256s": [
+        "5dffc1130849ed1df684473c8455a8486e819b1b428edbde1656132fe9c2b7cc"
+      ]
     },
     {
       "path": "server/lib/snipersignalstrategy.js",
-      "sha256": "f484e4bff6b59476514c643267540b11f2f3725c4a456a8a0dea8c525b95b331",
+      "sha256": "80f4bd4dae68a0de450340f2c94736dadc8c294a44a33138ce2157ce7197ba92",
       "previousSha256s": [
-        "0c271219b81943278db251d106333820fc0705fefcee84671d343a044ebe57f3"
+        "0c271219b81943278db251d106333820fc0705fefcee84671d343a044ebe57f3",
+        "f484e4bff6b59476514c643267540b11f2f3725c4a456a8a0dea8c525b95b331"
       ]
     },
     {
       "path": "server/lib/snipersignalworker.js",
-      "sha256": "9f12302e3223a611fc9ac085f2f09ef3547298059d15acb56fcdde5933275ed6"
+      "sha256": "2943a3b7c7bcab40c5beeb4b8be47dcc4ac8294497e56705711e840c92786e05",
+      "previousSha256s": [
+        "9f12302e3223a611fc9ac085f2f09ef3547298059d15acb56fcdde5933275ed6"
+      ]
     },
     {
       "path": "server/lib/store.js",
@@ -739,7 +748,10 @@
     },
     {
       "path": "server/snipersignalapi.js",
-      "sha256": "c62083e2fa810d41b0566e46c767d898f595e3e36d76263d2170e77be04dbf22"
+      "sha256": "89e2dce7c699124832294779a9f452cdfb527bc577c2a6572a407481263d9aff",
+      "previousSha256s": [
+        "c62083e2fa810d41b0566e46c767d898f595e3e36d76263d2170e77be04dbf22"
+      ]
     },
     {
       "path": "server/snipersignalruntime.js",
@@ -1192,6 +1204,23 @@
       "retainedSafety": [
         "cloudflare/worker.js",
         "server/app.js"
+      ],
+      "retiredPatches": 0
+    },
+    {
+      "repinnedAt": "2026-12-15",
+      "mainCommit": "886956c5ee9318005d118ec02b65d536efbaeb90",
+      "approvedBy": "Owner request (MASTER REDESIGN PROMPT — SNIPER ALERTS): rebuild Sniper Alerts into an institutional alert-management centre",
+      "reason": "Sniper Alert Centre (src/alerts) mounted on #view-sniper above the kept monitored-markets controls: alert delivery only, no order/bridge-trade path; lifecycle NEW/DEVELOPING/CONFIRMED/WAITING/INVALIDATED/EXPIRED/ARCHIVED with recorded transitions, dedupe, rate limit, per-category notifications on configured channels; demo alerts labelled SAMPLE and never stored with live alerts. Durable engine (server/lib/snipersignal*) additively records indicator readings, revision history (/revisions/:id), /stats and duplicate counters; no destructive migration. The Sniper monitor notifier asks the centre for channel decisions; legacy alerts/ids kept. Release policy unchanged: hosted stays ANALYSIS_ONLY. Hashes re-pinned so any further unreviewed change fails again; earlier pins kept on each entry.",
+      "restored": [
+        "src/main.js",
+        "index.html"
+      ],
+      "retainedSafety": [
+        "server/lib/snipersignalstore.js",
+        "server/lib/snipersignalstrategy.js",
+        "server/lib/snipersignalworker.js",
+        "server/snipersignalapi.js"
       ],
       "retiredPatches": 0
     }

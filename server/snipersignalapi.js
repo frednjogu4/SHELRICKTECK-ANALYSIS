@@ -23,6 +23,11 @@ export function mountSniperSignalApi(app,service,security){
   const signals=service.store.history({before:integer(req.query.before,Number.MAX_SAFE_INTEGER),limit});
   res.json({mode:'SIGNALS_ONLY',signals,nextBefore:signals.length===limit?signals.at(-1).historyCursor:null});
  }));
+ app.get(base+'/stats',safe((_req,res)=>res.json({mode:'SIGNALS_ONLY',...service.store.stats()})));
+ app.get(base+'/revisions/:id',safe((req,res)=>{
+  if(!/^[a-f0-9]{64}$/.test(String(req.params.id||'')))throw Error('INVALID_CURSOR');
+  res.json({mode:'SIGNALS_ONLY',id:req.params.id,revisions:service.store.revisions(req.params.id)});
+ }));
  app.post(base+'/config',safe((req,res)=>{
   if(req.headers['if-match']===undefined)return res.status(428).json({error:'SIGNAL_CONFIGURATION_REVISION_REQUIRED'});
   const revision=integer(req.headers['if-match'],0);

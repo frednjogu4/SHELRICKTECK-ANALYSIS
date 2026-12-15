@@ -1658,6 +1658,13 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
       <section class="view" id="view-sniper">
         <div class="view-head">
           <div><h1>Sniper alerts</h1><p class="sub">Choose markets to monitor. Selected markets can alert on a qualifying entry setup and on TP1, TP2/exit, or SL price touches. Analysis only — no orders are placed.</p></div>
+        </div>
+        <!-- Sniper Alert Centre (src/alerts/**, React + TypeScript). The monitored-markets
+             controls below configure the browser Sniper monitor, one of its alert sources;
+             other modules and checks read them by id. -->
+        <div id="sniperAlertsRoot"></div>
+        <div class="row between wrap" id="sniperMonitorHead" style="margin:4px 0 10px;gap:10px">
+          <div><h2 style="font-size:15px;margin:0">Monitored markets · Sniper monitor</h2><p class="sub" style="margin:2px 0 0">The browser Sniper monitor scans the markets you select here every 30 seconds while monitoring is on. Its readings feed the alert centre above. Read-only — no orders are placed.</p></div>
           <span class="badge gray" id="sniperMonitorState">Monitoring off</span>
         </div>
         <div class="card" style="margin-bottom:14px">
@@ -1680,7 +1687,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           <div id="sniperSelectedDetail" class="empty"><b>No market selected</b>Choose the eye icon beside a market to view its current signal details.</div>
         </div>
         <div class="card">
-          <div class="card-head"><div><h3>Live Sniper setups</h3><div class="sub">The same source-labelled setups shown in alerts and the Automation panel. Confidence moves with the price since each setup was first read; it is a score, not a chance of profit. The line under it is what a replay of the rule measured on that market.</div></div></div>
+          <div class="card-head"><div><h3>Latest monitor scan · setups</h3><div class="sub">The directional setups of the most recent monitor scan, as shown in the Automation panel; the alert centre above tracks their lifecycle. Confidence moves with the price since each setup was first read; it is a score, not a chance of profit. The line under it is what a replay of the rule measured on that market.</div></div></div>
           <div id="sniperSignalList"><div class="tiny faint">Start monitoring to populate Sniper setups.</div></div>
         </div>
       </section>
