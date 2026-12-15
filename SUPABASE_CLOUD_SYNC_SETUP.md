@@ -10,6 +10,7 @@ Cloud Sync stores **analysis history, pattern scans, signals, and alerts** in yo
    - `supabase/migrations/0001_init.sql`
    - `supabase/migrations/0002_signals.sql`
    - `supabase/migrations/0003_cloud_sync.sql`
+   - `supabase/migrations/0004_watchlists.sql` (optional — Watchlist lists, alerts and settings on your account; one owner-only row per user, additive and safe to re-run)
 4. Do not add public/anonymous read or write policies. The migration grants history access only to authenticated users and applies owner-only RLS.
 
 ## 2. Copy the browser-safe project settings
@@ -36,7 +37,8 @@ On the phone/tablet, open the PC-hosted AURUM page over the same private Wi-Fi/L
 
 ## If the test fails
 
-- **Missing tables:** confirm the three migrations ran in order; run `0003_cloud_sync.sql` if the history tables were not present, then test again.
+- **Missing tables:** confirm the migrations ran in order; run `0003_cloud_sync.sql` if the history tables were not present, then test again.
+- **Watchlist says "Account table missing":** run `0004_watchlists.sql`. Until then the Watchlist keeps its lists and alerts in this browser only; nothing is lost, and the next save after the migration copies them to the account.
 - **401/403 or access denied:** verify the Project URL/key pair, confirm the email if required, sign into the same project, and ensure the migrations created the owner-only policies.
 - **Connected but empty history:** new records sync after sign-in; old device-local history is not automatically copied. Run a new analysis and use **Load history**.
 

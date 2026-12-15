@@ -1237,6 +1237,10 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
 
       <!-- ======= CHART & TRADE ======= -->
       <section class="view" id="view-watch">
+        <!-- Watchlist terminal (React + TypeScript, src/watch). Monitoring only: no order path. -->
+        <div id="watchlistRoot"></div>
+        <!-- Previous Watchlist blocks: kept for the modules that write to them by id; hidden once the terminal mounts. -->
+        <div id="watchLegacy" class="wlx-legacy">
         <div class="view-head">
           <div><h1>Watchlist</h1><p class="sub">Your pinned markets — live-streaming charts for Deriv instruments, TradingView tiles for indices.</p></div>
         </div>
@@ -1249,8 +1253,9 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           <h4 style="margin:0 0 8px">● Live — streaming from Deriv <span class="hint">(session chart · builds from streamed ticks · Trade jumps straight to the ticket)</span></h4>
           <div id="watchLiveGrid" class="watch-grid"></div>
         </div>
-        <div id="watchTvWrap">
-          <h4 style="margin:0 0 8px">Indices — TradingView <span class="hint">(may be delayed · click a tile header for the full chart)</span></h4>
+        </div>
+        <div id="watchTvWrap" style="margin-top:12px">
+          <h4 style="margin:0 0 8px">TradingView-only pins <span class="hint">(no live provider in this app · may be delayed · click a tile header for the full chart)</span></h4>
           <div id="watchWidget" style="min-height:160px"></div>
           <div id="watchTvOutlooks" class="grid c2" style="gap:8px;margin-top:8px"></div>
         </div>

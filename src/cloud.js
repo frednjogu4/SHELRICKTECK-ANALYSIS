@@ -225,6 +225,48 @@ export async function cloudList(table, limit = 20, filters = '') {
   } catch { return null; }
 }
 
+/**
+ * Per-user document tables (one row per user, primary key user_id — e.g.
+ * watchlist_state, supabase/migrations/0004_watchlists.sql). The user id is
+ * always the signed-in session's; RLS and the table's CHECK constraints /
+ * trigger are the security boundary and validate the document server-side.
+ */
+const DOC_TABLES = new Set(['watchlist_state']);
+export async function cloudGetDoc(table) {
+  if (!DOC_TABLES.has(table)) return { ok: false, error: 'bad_table' };
+  const auth = await authenticatedHeaders();
+  if (!auth.ok) return { ok: false, error: auth.error };
+  try {
+    const r = await fetch(auth.cfg.url + '/rest/v1/' + table + '?select=doc,updated_at&user_id=eq.' + encodeURIComponent(auth.session.user.id) + '&limit=1', { headers: auth.headers });
+    if (!r.ok) {
+      let msg = 'http ' + r.status;
+      try { const j = await r.json(); msg = j.code === 'PGRST205' ? 'missing_table' : (j.message || j.code || msg); } catch {}
+      return { ok: false, error: String(msg).slice(0, 200) };
+    }
+    const rows = await r.json();
+    const row = Array.isArray(rows) && rows[0] ? rows[0] : null;
+    return { ok: true, doc: row ? row.doc : null, updatedAt: row ? row.updated_at : null };
+  } catch (e) { return { ok: false, error: String(e.message || e).slice(0, 200) }; }
+}
+export async function cloudPutDoc(table, doc) {
+  if (!DOC_TABLES.has(table)) return { ok: false, error: 'bad_table' };
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return { ok: false, error: 'bad_doc' };
+  const body = JSON.stringify(doc);
+  if (body.length > 250000) return { ok: false, error: 'doc_too_large' };
+  const auth = await authenticatedHeaders({ Prefer: 'resolution=merge-duplicates,return=minimal' });
+  if (!auth.ok) return { ok: false, error: auth.error };
+  try {
+    const row = { user_id: auth.session.user.id, doc, doc_version: Number(doc.v) || 2, client_updated_at: new Date(Number(doc.updatedAt) || Date.now()).toISOString() };
+    const r = await fetch(auth.cfg.url + '/rest/v1/' + table + '?on_conflict=user_id', { method: 'POST', headers: auth.headers, body: JSON.stringify(row) });
+    if (!r.ok) {
+      let msg = 'http ' + r.status;
+      try { const j = await r.json(); msg = j.code === 'PGRST205' ? 'missing_table' : (j.message || j.code || msg); } catch {}
+      return { ok: false, error: String(msg).slice(0, 200) };
+    }
+    return { ok: true };
+  } catch (e) { return { ok: false, error: String(e.message || e).slice(0, 200) }; }
+}
+
 /** Convenience writers used by the app (all non-blocking to the UI). */
 export const saveAnalysis = (kind, symbol, timeframe, payload) =>
   cloudInsert('analysis_history', { kind, symbol, timeframe, payload });

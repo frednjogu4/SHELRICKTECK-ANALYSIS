@@ -104,7 +104,8 @@ export function notify(title, body, opts = {}) {
     status: opts.status || 'ACTIVE',
   }, { dedupeMs: opts.dedupeMs ?? 25_000, sound: opts.sound });
 
-  if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+  /* opts.browser === false: in-app only (callers with their own browser-notification setting). */
+  if (opts.browser !== false && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
     try {
       const n = new Notification('SHELRICKTECH · ' + title, { body: body || '', tag });
       n.onclick = () => { try { window.focus(); } catch {} n.close(); };

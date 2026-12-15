@@ -20,10 +20,11 @@
     },
     {
       "path": "src/cloud.js",
-      "sourceSha256": "98abf9ad5b46b6a48447f4f0e367469bc9e3e3fc2b14ba85be39011f0360674c",
+      "sourceSha256": "389211d1622711db356be1aae4317c11a4db71af6f8c14c23aea71bd8f0cb801",
       "adaptations": [],
       "previousSourceSha256s": [
-        "1889093e2a105927a83657dabb7a3c0b0411f4f3f0bfde61bcbd0c5a48770310"
+        "1889093e2a105927a83657dabb7a3c0b0411f4f3f0bfde61bcbd0c5a48770310",
+        "98abf9ad5b46b6a48447f4f0e367469bc9e3e3fc2b14ba85be39011f0360674c"
       ]
     },
     {
@@ -65,7 +66,7 @@
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "ab2cb0e959501659f57332f49227f4b4d630bdd9b53efe660b5ae32f619c2eca",
+      "sourceSha256": "37b29c83f8fbc5cc04236000ac169e0eda7e4f3d8b9bb6465b45dd43955a7df0",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -156,7 +157,8 @@
         "d80807bce2d8b7d656d443681806ec6046c8782be48ebc11ed5487dafb861124",
         "1fa66dbafb07dc11c7797875ab04ad88f982a72502ad1089d60adcbd6c79e354",
         "8055ed855513f21d70ba7225539a84cf4698c0780dfaa7e96b0dfe655313de71",
-        "34c3b2c48031f56741ea49c20d15d7e893f024a86c2187f322eb606032db9430"
+        "34c3b2c48031f56741ea49c20d15d7e893f024a86c2187f322eb606032db9430",
+        "ab2cb0e959501659f57332f49227f4b4d630bdd9b53efe660b5ae32f619c2eca"
       ],
       "retiredAdaptations": [
         {
@@ -239,10 +241,11 @@
     },
     {
       "path": "src/notify.js",
-      "sourceSha256": "1c94b1e75e0f2a63093f98709b40d1a4f39381667b0f01669ba62ece6b34fb06",
+      "sourceSha256": "d57020a50253b70eea26a9688ca5f2acff33d1a16772e28f38866fd8ae18ba59",
       "adaptations": [],
       "previousSourceSha256s": [
-        "03d9fc4fdbab381e8606a448d80fe9109cf30690932191f722bdf7ea21cf5501"
+        "03d9fc4fdbab381e8606a448d80fe9109cf30690932191f722bdf7ea21cf5501",
+        "1c94b1e75e0f2a63093f98709b40d1a4f39381667b0f01669ba62ece6b34fb06"
       ]
     },
     {
@@ -308,7 +311,7 @@
     },
     {
       "path": "index.html",
-      "sourceSha256": "5a868f39f71733206e3f76b044dda6a1b0ebbd53c4ac11df9f5643db8171998f",
+      "sourceSha256": "e544a09572427cda46211a363b7d6cc2bd273bfdcd366ca0858adcce1fe5fcb6",
       "adaptations": [
         {
           "before": "    <main class=\"content\" id=\"content\">",
@@ -325,7 +328,8 @@
         "9435b8327d7d7bcc57482a494fc7626d628d6a9a4bb6911775d2cc2c0e159cb8",
         "3b000159d66e0b294a07190da38e644930946613193065b496d6cfbc4ba4c19d",
         "05e921cb53587372a652ce75aaeae025dc562bf92796d26a087f8a8802794708",
-        "547422597c28e6427598dd31552078fa9a51f31d2b19a17c766a88cd6dde8a43"
+        "547422597c28e6427598dd31552078fa9a51f31d2b19a17c766a88cd6dde8a43",
+        "5a868f39f71733206e3f76b044dda6a1b0ebbd53c4ac11df9f5643db8171998f"
       ]
     }
   ],
@@ -1152,6 +1156,20 @@
         "src/bridge.js",
         "src/releasepolicy.js"
       ],
+      "retiredPatches": 0
+    },
+    {
+      "repinnedAt": "2026-12-15",
+      "mainCommit": "99a8f130dd33daa60559c6aaf94c18c64b7bf036",
+      "approvedBy": "Owner request (15 Dec 2026): complete redesign of the Watchlist into a real-time monitoring terminal (lists, alerts, movers, MTF matrix, instrument detail)",
+      "reason": "Watchlist terminal (src/watch) mounted on #view-watch: monitoring and discovery only, no order path; reads the shared engine scan, shared timeframe analyses and, on the PC, MT5 bridge quotes. Legacy Watchlist DOM and TradingView-only pins kept. Optional additive migration 0004_watchlists.sql (owner-only RLS). Release policy unchanged: hosted stays ANALYSIS_ONLY. Hashes re-pinned so any further unreviewed change fails again; earlier pins kept on each entry.",
+      "restored": [
+        "src/cloud.js",
+        "src/main.js",
+        "src/notify.js",
+        "index.html"
+      ],
+      "retainedSafety": [],
       "retiredPatches": 0
     }
   ]

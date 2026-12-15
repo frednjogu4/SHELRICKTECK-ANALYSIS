@@ -14,6 +14,7 @@ import {mountSignalAnalyzer} from './signalanalyzer.js';
 import {mountMarketScanner} from './scanner/mount.tsx';
 import {mountCommandCentre} from './command/mount.tsx';
 import {mountManualCentre} from './manual/mount.tsx';
+import {mountWatchlist} from './watch/mount.tsx';
 import {buildAnalysis,SA_TIMEFRAMES,SA_CANDLE_COUNT} from './signalanalyzermodel.js';
 import {buildPreNewsAdvisories,selectPreNewsUpdates,preNewsText} from './prenews.js';
 import {captureViewLease} from './viewlease.js';
@@ -79,7 +80,7 @@ import { getKeys, setKeys, clearKeys, hasAnyKey, keyHeaders } from './vault.js';
 import { derivHealth, derivProposal, derivConfirm, tickFeed } from './derivproxy.js';
 import { derivWsAuthorize, derivWsProposal, derivWsBuy, derivWsSell } from './derivws.js';
 import * as bridge from './bridge.js';
-import { cloudConfig, cloudSaveConfig, cloudClearConfig, cloudAuthStatus, cloudSignIn, cloudSignUp, cloudSignOut, cloudVerifyTables } from './cloud.js';
+import { cloudConfig, cloudSaveConfig, cloudClearConfig, cloudAuthStatus, cloudSignIn, cloudSignUp, cloudSignOut, cloudVerifyTables, cloudGetDoc, cloudPutDoc, saveAlert } from './cloud.js';
 import { initConnectivityNotices, registerServiceWorker, removeAiKeyHeaders } from './resilience.js';
 import { candleHistory } from './derivhistory.js';
 import { createHostedScanner, signalState, summarizeReadings, withheldReading, feedTimeMs, ageText, currentFallbackReading } from './hostedscan.js';
@@ -482,7 +483,7 @@ const VIEW_META={
   overview:['Market Command Centre','Workspace · unified market and portfolio overview'],
   markets:['Market Scanner','All instruments · live multi-asset quotes & signals'],
   tv:['TradingView Command Centre','Interactive multi-pane charts · drawing tools · display-only vs broker execution'],
-  watch:['Watchlist','Your pinned markets · live charts & quick trade'],
+  watch:['Watchlist','Real-time market monitoring · lists, alerts & instrument detail'],
   trade:['Manual Trading Centre','Market & pending limit/stop ticket · live pre-order AI Supervisor'],
   positions:['Open Positions','Live broker positions · net P&L after fees · dynamic monetary target close'],
   pending:['Pending Orders','Active Exness MT5 limit & stop orders · verified broker management'],
@@ -520,6 +521,7 @@ function goto(view){
   if(marketScanner&&view!=='markets')marketScanner.stop();
   if(commandCentre&&view!=='overview')commandCentre.stop();
   if(manualCentre&&view!=='trade')manualCentre.stop();
+  if(watchCentre&&view!=='watch')watchCentre.stop();
   if(view==='markets'){ mktScanRefresh(); }
   if(view==='tv'){ if(typeof mountCommandTvWorkspace==='function')setTimeout(()=>mountCommandTvWorkspace(),30); }
   if(view==='trade'){ refreshManualCentre(); if(!manualCentre){ if(chartDisplayMode==='tv')setTimeout(()=>tv.mountChart($('#tvChart'),state.chart.sym),40);else refreshChartSignalPlot(true); refreshChartOutlook(true); if(typeof refreshTicketSupervisorBanner==='function')refreshTicketSupervisorBanner(); } }
@@ -1272,7 +1274,7 @@ function wireFeed(){
     signalRuns.read(sym,q.px,STREAM_FEED);
     if(sym===GOLD_SYMBOL)goldRuns.read(GOLD_SYMBOL,goldLivePrice());
     tickN++;
-    tickUI(); checkStops();
+    tickUI(); checkStops(); watchTick();
     /* first ~24 ticks: keep re-rendering so movers/signals settle as
        quotes and session changes come in; afterwards throttle */
     if(state.view==='overview'&&(tickN%10===0||tickN<=24)) renderOverview();
@@ -2149,6 +2151,121 @@ function refreshCommandCentre(){
   const cc=ensureCommandCentre(); if(!cc)return;
   if(state.view==='overview'&&enteredWorkspace)cc.start(); else cc.stop();
   cc.refresh();
+}
+/* ================================================================
+   WATCHLIST TERMINAL (React + TypeScript, src/watch)
+   Monitoring and discovery only. It reads the same price stream (bySym),
+   engine scan (state.mktScan), shared timeframe analyses (sharedAnalysis)
+   and, on the PC, the MT5 bridge's own quotes; it has no order path.
+   Favourites is the same list as the old pins (state.watchlist), which the
+   Command Centre star and the Scanner pin keep writing.
+   ================================================================ */
+let watchCentre=null;
+let watchWa={configured:false,hint:'Checking the local server…',at:0,pending:false};
+function watchWaRefresh(){
+  if(watchWa.pending||isCloudflareReadonlyMode())return;
+  if(watchWa.at&&Date.now()-watchWa.at<10*60000)return;
+  watchWa.pending=true;
+  waServerStatus().then(s=>{watchWa={configured:!!(s&&s.configured),hint:String((s&&s.hint)||'').slice(0,160),at:Date.now(),pending:false};}).catch(()=>{watchWa={configured:false,hint:'Local server not reachable.',at:Date.now(),pending:false};});
+}
+function watchTarget(t){ return t&&t.symbol&&bySym[t.symbol]?t.symbol:null; }
+function ensureWatchlistCentre(){
+  if(watchCentre)return watchCentre;
+  const root=document.getElementById('watchlistRoot');
+  if(!root)return null;
+  try{
+    watchWaRefresh();
+    watchCentre=mountWatchlist(root,{
+      instruments:INSTR,
+      quote:commandQuote,
+      reading:sym=>{const r=state.mktScan[sym];return r?currentFallbackReading(r,Date.now()):null;},
+      signalCell:sym=>{const I=bySym[sym];return I?signalCellFor(I):null;},
+      scanState:()=>({busy:mktScanBusy,lastAt:mktScanAt,failed:!!state.mktScanFailed}),
+      canAnalyze:sym=>{const I=bySym[sym];return !!I&&(!!I.deriv||state.broker?.type==='mt5');},
+      analyze:sharedAnalysis,
+      dailyCandles:sym=>historyCandles(sym,SA_TIMEFRAMES.D1,SA_CANDLE_COUNT,{acrossClosures:true}).then(h=>({candles:Array.isArray(h&&h.candles)?h.candles:[],source:typeof h?.source==='string'&&h.source.trim()?h.source.trim().slice(0,80):'Provider candle history'})),
+      feed:()=>({status:feed.feedStatus(),detail:feedStatusDetail||'',lastTickAt:feed.lastTickAt()||0}),
+      brokerConnected:()=>!isCloudflareReadonlyMode()&&bridge.bridgeStatus().status==='CONNECTED'&&state.broker?.type==='mt5'&&!state.readOnlyIdentityPending,
+      brokerLabel:()=>{const a=state.broker?.type==='mt5'?state.broker.account:null;return a?('MT5 '+(a.server||'')+(a.login?' · '+String(a.login).slice(-4).padStart(String(a.login).length,'•'):'')).trim():'MT5 bridge';},
+      brokerQuotes:names=>bridge.quoteBridge(names),
+      brokerSearch:q=>bridge.searchBridge(q),
+      hosted:()=>isCloudflareReadonlyMode(),
+      legacyPins:()=>state.watchlist.map(w=>String(w.id)),
+      legacyRaw:()=>state.watchlist,
+      legacyTvOnly:()=>state.watchlist.filter(w=>!INSTRUMENT_MAP[w.id]).map(w=>String(w.id)),
+      setLegacyPins:ids=>{
+        const byId=new Map(state.watchlist.map(w=>[w.id,w]));
+        state.watchlist=ids.map(id=>byId.get(id)||(INSTRUMENT_MAP[id]?{id:INSTRUMENT_MAP[id].s,n:INSTRUMENT_MAP[id].n,tv:INSTRUMENT_MAP[id].tv,live:true}:null)).filter(Boolean);
+        saveWatchlist();
+      },
+      notify:(title,body,o)=>{
+        notify(title,body,{tag:'watch-alert-'+o.symbol,kind:o.kind,dedupeKey:o.dedupeKey,dedupeMs:24*3600000,symbol:o.symbol,source:'Watchlist',sound:o.sound,browser:o.browser});
+      },
+      notifyExternal:async(title,body)=>{
+        if(isCloudflareReadonlyMode())return {ok:false,detail:'WhatsApp is sent by the local server only.'};
+        try{ const r=await api('/api/wa/push',{method:'POST',body:{text:title+'\n'+body}}); const j=await r.json().catch(()=>({})); return r.ok?{ok:true,detail:'WhatsApp message sent.'}:{ok:false,detail:'WhatsApp not sent: '+String(j.detail||j.hint||j.error||('HTTP '+r.status)).slice(0,140)}; }
+        catch(e){ return {ok:false,detail:'WhatsApp not sent: local server not reachable.'}; }
+      },
+      externalStatus:()=>{ watchWaRefresh(); return isCloudflareReadonlyMode()?{available:false,detail:'local server only (not on the hosted site)'}:watchWa.configured?{available:true,detail:'configured on the local server'}:{available:false,detail:watchWa.hint||'not configured on the local server'}; },
+      logAlert:(title,body)=>{ try{ if(cloudAuthStatus().signedIn)void saveAlert('watchlist',title,body); }catch(_e){} },
+      browserPermission:()=>notifState(),
+      requestBrowserPermission:()=>enableNotifications(),
+      cloud:{
+        status:()=>{const c=cloudConfig();const a=cloudAuthStatus();return {configured:!!c,signedIn:!!(c&&a.signedIn),email:a.email||''};},
+        get:()=>cloudGetDoc('watchlist_state'),
+        put:doc=>cloudPutDoc('watchlist_state',doc)
+      },
+      nav:{
+        chart:t=>{
+          const sym=watchTarget(t);
+          if(sym&&tv.tvSymbol(sym)){ tvCmdState.symbol=sym; const sel=$('#tvCmdSymbol'); if(sel)sel.value=sym; goto('tv'); return; }
+          if(sym){ setChartSymbol(sym); goto('trade'); return; }
+          toast('No chart','No chart source is mapped for '+t.display+'.','warn');
+        },
+        scanner:t=>{ const sym=watchTarget(t); goto('markets'); const sc=ensureMarketScanner(); if(sc&&sym)sc.select(sym); },
+        signals:t=>{ const sym=watchTarget(t); goto('signals'); if(sym)initSignalAnalyzer()?.select(sym); },
+        analysis:t=>{
+          const sym=watchTarget(t);
+          if(sym&&DERIV_CODE_MAP[sym]){ goto('state'); const sel=$('#msSym'); if(sel&&sel.value!==sym&&[...sel.options].some(o=>o.value===sym)){ sel.value=sym; sel.dispatchEvent(new Event('change')); } return; } /* through the view's own selector: the Market State block stays self-contained */
+          goto('signals'); if(sym)initSignalAnalyzer()?.select(sym);
+          toast('Signal Analyzer','The Market State view reads Deriv candles only; '+t.display+' opens in the Signal Analyzer.','info');
+        },
+        /* Prepare only: the Manual Trading Centre opens with the instrument selected. Nothing is sent. */
+        manual:t=>{ const sym=watchTarget(t); if(!sym)return; const mc=ensureManualCentre(); if(mc)mc.select(sym); else setChartSymbol(sym); goto('trade'); },
+        sniper:t=>{ const sym=watchTarget(t); goto('sniper'); if(sym){ sniperSelectedSymbol=sym; try{ renderSniperSelectedDetail(); }catch(_e){} } },
+        gold:()=>goto('gold'),
+        command:()=>goto('overview'),
+        portfolio:()=>goto('portfolio')
+      },
+      isSniperWatched:sym=>sniperWatchSymbols.has(sym),
+      storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})(),
+      subscribeStorage:fn=>{const h=e=>fn(e.key);window.addEventListener('storage',h);return ()=>window.removeEventListener('storage',h);},
+      now:()=>Date.now(),
+      setTimeout:(fn,ms)=>setTimeout(fn,ms),
+      clearTimeout:id=>clearTimeout(id),
+      random:()=>Math.random()
+    });
+    window.addEventListener('pagehide',()=>{watchCentre?.dispose();watchCentre=null;},{once:true});
+  }catch(e){
+    console.error('Watchlist failed to start',e);
+    const legacy=document.getElementById('watchLegacy'); if(legacy)legacy.hidden=false;
+    const note=document.createElement('div'); note.className='empty'; note.setAttribute('role','alert');
+    note.innerHTML='<b>Watchlist terminal failed to start</b>'+escHtml(String(e&&e.message||e).slice(0,160))+' The previous Watchlist below is still available.';
+    root.appendChild(note);
+    watchCentre=null;
+  }
+  return watchCentre;
+}
+function refreshWatchCentre(){
+  const wc=ensureWatchlistCentre(); if(!wc)return null;
+  if(state.view==='watch')wc.start(); else wc.stop();
+  return wc;
+}
+/* Alerts keep running on the page's tick when the Watchlist is not on screen: the terminal is mounted at the first tick when active alerts exist. */
+const watchAlertsStored=(()=>{try{const d=JSON.parse(window.localStorage.getItem('shelricktech-watchlist-v2')||'null');return !!(d&&Array.isArray(d.alerts)&&d.alerts.some(a=>a&&a.active!==false));}catch(_e){return false;}})();
+function watchTick(){
+  if(watchCentre){ watchCentre.onTick(); return; }
+  if(watchAlertsStored){ const wc=ensureWatchlistCentre(); if(wc){ wc.stop(); wc.onTick(); } }
 }
 function renderMarkets(_soft){
   const sc=ensureMarketScanner();
@@ -5799,7 +5916,7 @@ function render(view){
     case 'proscalper': renderProScalper(); break;
     case 'portfolio': renderPortfolio(); scheduleMt5SnapshotRefresh(); break;
     case 'learn': learnInit(); break;
-    case 'watch': renderWatch(); break;
+    case 'watch': renderWatch(); refreshWatchCentre(); break;
     case 'settings': loadKeysUI(); refreshNotifBtn(); fetchAiBudget(); bindBrand(); applyBrand(); connUI(); renderBots(); break;
   }
 }
