@@ -1799,6 +1799,10 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
 
       <!-- ======= NEWS ======= -->
       <section class="view" id="view-news">
+        <!-- News & Economic Intelligence (src/news, React). The previous blocks below stay in the page
+             (other modules and checks read them by id); the new module hides #newsLegacy once mounted. -->
+        <div id="newsIntelRoot"></div>
+        <div id="newsLegacy" class="nix-legacy">
         <div class="view-head">
           <div><h1>News</h1><p class="sub">Live headlines and economic calendar (TradingView) &middot; AI expectations brief via Perplexity.</p></div>
         </div>
@@ -1817,6 +1821,8 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           </div>
           <div id="newsCal"><p class="hint">Loading today's events…</p></div>
         </div>
+        </div>
+        <h3 class="nix-more-head" style="margin:16px 0 8px">More sources <span class="sub" style="font-weight:400">TradingView widgets (third-party, times in this device's zone) &middot; AI brief (needs a key in Settings)</span></h3>
         <div class="split">
           <div class="card">
             <div class="card-head">

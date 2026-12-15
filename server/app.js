@@ -10,6 +10,7 @@ import { RELEASE_POLICY } from './lib/releasepolicy.js';
 import { SNIPER_AUTOMATION_DRAFT } from './lib/sniperautomationplan.js';
 import { createSniperLoop } from './lib/sniperloop.js';
 import {createTrustedNews} from './lib/trustednews.js';
+import {mountNewsIntelApi} from './newsintelapi.js';
 import { budgetedAiCall } from './lib/aibudget.js';
 import { localSecurity, localSecurityConfig } from './lib/localsecurity.js';
 /* ================================================================
@@ -142,7 +143,7 @@ function reusablePublicAnalysis(payload, now = Date.now()) {
   return Number.isFinite(Number(payload.latest_candle_time)) && Number(payload.latest_candle_time) > 0;
 }
 
-export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, paperService = null }) {
+export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, paperService = null, newsIntelService = null }) {
   const app = express();
   const analysisCache = new Map();
   app.set('trust proxy', false); /* behind the Railway LB: req.ip = real client so per-IP rate limits key correctly */
@@ -1284,6 +1285,10 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       res.status(502).json({ error: 'calendar_unavailable', detail: 'Calendar feed unreachable. The TradingView calendar below is independent and may still work.' });
     }
   });
+
+  /* ---- News & Economic Intelligence: the central calendar / news service (provider adapters, cache,
+         retry with backoff, health). Read-only; the keyed provider's key never leaves the server. ---- */
+  mountNewsIntelApi(app, { service: newsIntelService, env: process.env, log, rateLimit });
 
   /* ---- WhatsApp Cloud API: status + push (env: WA_PHONE_NUMBER_ID, WA_TOKEN, WA_TO,
           WA_AUTO_SHARE=true for the server-side auto feed; token NEVER logged) ---- */
