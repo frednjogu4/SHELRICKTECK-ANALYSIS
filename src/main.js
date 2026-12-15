@@ -18,6 +18,7 @@ import {mountWatchlist} from './watch/mount.tsx';
 import {mountNewsIntel} from './news/mount.tsx';
 import {mountSniperAlerts} from './alerts/mount.tsx';
 import {mountStrategyBuilder} from './strategy/mount.tsx';
+import {mountStrengthMatrix} from './strategy/matrixmount.tsx';
 import {currentSession as sniperAlertSession} from './news/time.ts';
 import {createSignalSubscription} from './snipersignalstream.js';
 import {playSignalChime} from './notify.js';
@@ -484,6 +485,8 @@ $('#themeBtn').onclick=()=>{
 /* ---------- navigation ---------- */
 /* Canonical read-only Sniper Entry dashboard controller (src/sniperdashboard.js); set at startup. */
 let sniperDashboardController=null;
+/* Timeframe Strength Matrix on Sniper Entry (src/strategy/matrixmount.tsx), mounted with the dashboard. */
+let strengthMatrixController=null;
 let signalAnalyzerController=null;
 const VIEW_META={
   overview:['Market Command Centre','Workspace · unified market and portfolio overview'],
@@ -523,6 +526,7 @@ function goto(view){
   closeSidebar();
   render(view);
   if(sniperDashboardController){ if(view==='automation')void sniperDashboardController.start(); else sniperDashboardController.stop(); }
+  if(strengthMatrixController){ if(view==='automation')strengthMatrixController.start(); else strengthMatrixController.stop(); }
   if(signalAnalyzerController){ if(view==='signals')void signalAnalyzerController.start(); else signalAnalyzerController.stop(); }
   if(marketScanner&&view!=='markets')marketScanner.stop();
   if(commandCentre&&view!=='overview')commandCentre.stop();
@@ -4504,6 +4508,26 @@ async function historyCandles(sym,granularity,count,{acrossClosures=false,browse
   return j;
 }
 
+/* Timeframe Strength Matrix: the Strategy Builder engine on all seven timeframes (D1–M1, H3 from
+   closed H1) of the instrument selected on Sniper Entry. Read-only; candles come through the app's
+   history path (this browser reads Deriv on the hosted site, the app server answers in the PC app). */
+function mountSniperStrengthMatrix(dashboardRoot) {
+  const matrixRoot = document.getElementById('sniperStrengthMatrixRoot');
+  if (!matrixRoot || strengthMatrixController) return;
+  const symbolSelect = dashboardRoot.querySelector('[data-sd="symbol"]');
+  let storage = null; try { storage = window.localStorage; } catch (_e) { storage = null; }
+  try {
+    strengthMatrixController = mountStrengthMatrix(matrixRoot, {
+      candles: (symbol, granularity, count) => historyCandles(symbol, granularity, count, {acrossClosures:true}),
+      symbol: () => (symbolSelect && symbolSelect.value) || '',
+      storage, now: () => Date.now(), hidden: () => document.hidden,
+      setInterval: (fn, ms) => setInterval(fn, ms), clearInterval: id => clearInterval(id)
+    });
+  } catch (_e) { strengthMatrixController = null; return; } /* the rest of Sniper Entry keeps working */
+  if (symbolSelect) symbolSelect.addEventListener('change', () => { if (strengthMatrixController) strengthMatrixController.setSymbol(symbolSelect.value); });
+  if (state.view === 'automation') strengthMatrixController.start();
+}
+
 const SHORT_OUTLOOK_REFRESH_MS=60000;
 const shortOutlookCache=new Map(),shortOutlookPending=new Map(),shortOutlookQueue=[];
 let shortOutlookActive=0,shortOutlookViewCheck={trade:0,gold:0,watch:0};
@@ -8022,7 +8046,8 @@ function initializeRestoredDemoSniper() {
     initializeRestoredDemoSniper.controller = controller;
     sniperDashboardController = controller;
     if (state.view === 'automation') void controller.start();
-    window.addEventListener('pagehide', () => {controller.dispose();initializeRestoredDemoSniper.controller=null;sniperDashboardController=null;}, {once:true});
+    mountSniperStrengthMatrix(dashboardRoot);
+    window.addEventListener('pagehide', () => {controller.dispose();initializeRestoredDemoSniper.controller=null;sniperDashboardController=null;strengthMatrixController?.dispose();strengthMatrixController=null;}, {once:true});
   }
   return initializeRestoredDemoSniper.controller || null;
 }

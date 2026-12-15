@@ -241,6 +241,8 @@ export interface AnalyzeInput {
   readonly nowSec: number;
   readonly price: Analysis['price'];
   readonly sample: boolean;
+  /** The analysed instrument (default XAU/USD, the Strategy Builder's). */
+  readonly symbol?: string | undefined;
 }
 
 export function analyze(input: AnalyzeInput): Analysis {
@@ -254,5 +256,5 @@ export function analyze(input: AnalyzeInput): Analysis {
   const liquidity = [...ctx, ...(['D1', 'H4', 'H1', 'M15'] as const).flatMap(tf => tfs[tf].liquidity)];
   const output = outputOf(tfs, overall, config, liquidity, refPrice);
   const hash = fnv(canonical({ v: ENGINE_VERSION, cfg: configVersion(config), at: nowSec, tfs: TFS.map(tf => tfs[tf].hash), overall: [overall.bull, overall.bear, overall.classification], output: output.classification }));
-  return { id: 'an-' + nowSec.toString(36) + '-' + hash.slice(0, 6), at: nowSec * 1000, symbol: SYMBOL, configVersion: configVersion(config), engineVersion: ENGINE_VERSION, sample: input.sample, price: input.price, tfs, overall, output, liquidity, hash };
+  return { id: 'an-' + nowSec.toString(36) + '-' + hash.slice(0, 6), at: nowSec * 1000, symbol: input.symbol ?? SYMBOL, configVersion: configVersion(config), engineVersion: ENGINE_VERSION, sample: input.sample, price: input.price, tfs, overall, output, liquidity, hash };
 }
