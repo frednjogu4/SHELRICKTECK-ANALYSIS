@@ -1,0 +1,496 @@
+/**
+ * Signal Analyzer (canonical Signal Analyzer screen) — READ-ONLY.
+ *
+ * Reads verified closed candles, runs the app's existing analyzer, reads the
+ * existing validated multi-timeframe scan, the durable signal history and the
+ * health endpoints. It has no broker command, order, close, modify, TP/SL or
+ * automation path and no link to the order ticket. Every request it makes is a
+ * GET (plus the existing candle-history read). All dynamic text is written with
+ * textContent; the chart is built with SVG DOM calls only.
+ */
+import {
+  SA_TIMEFRAMES, SA_DEFAULT_TIMEFRAME, SA_CANDLE_COUNT, SA_REFRESH_MS, SA_HISTORY_REFRESH_MS, SA_HISTORY_PAGE, SA_DEVICE_HISTORY_MAX, SA_LEVEL_NOTICE,
+  buildAnalysis, buildSignal, summaryCards, indicatorRows, confirmationCount, assessment, deviceRecord, historyRows,
+  healthSummary, healthTone, healthLabel, formatEat, formatAgeShort, formatPrice, validSymbol
+} from './signalanalyzermodel.js';
+
+const STORE_KEY = 'shelricktech-signal-analyzer-v1';
+const HISTORY_KEY = 'shelricktech-signal-analyzer-history-v1';
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const COLORS = { up: '#2ECC8F', down: '#F0616D', ema20: '#4F8FF7', ema50: '#F39A3D', ema200: '#A06BF2', bb: '#8AA0B8', gold: '#E0B45C', grid: 'rgba(255,255,255,.06)', text: '#7A8496' };
+
+export function mountSignalAnalyzer({
+  root, instruments = [], scan, candles, analyze, request, isHosted = async () => false, user = () => '',
+  defaultSymbol = 'EUR/USD', now = Date.now, storage = globalThis.localStorage,
+  timers = { setInterval: globalThis.setInterval.bind(globalThis), clearInterval: globalThis.clearInterval.bind(globalThis) }
+} = {}) {
+  const inert = { start() {}, stop() {}, refresh: async () => {}, dispose() {}, select() { return false; }, snapshot: () => null };
+  if (!root) return inert;
+  const doc = root.ownerDocument;
+  const win = doc.defaultView;
+  const q = key => root.querySelector(`[data-sa="${key}"]`);
+  const text = (key, value) => { const n = q(key); if (n) n.textContent = String(value); };
+  const tone = (key, value) => { const n = q(key); if (n) n.dataset.tone = value; };
+  const el = (tag, cls, content) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (content !== undefined) n.textContent = String(content); return n; };
+
+  const markets = instruments.filter(i => validSymbol(i?.s));
+  const st = {
+    symbol: markets.some(i => i.s === defaultSymbol) ? defaultSymbol : markets[0]?.s || '',
+    timeframe: SA_DEFAULT_TIMEFRAME, running: false, disposed: false, busy: false, generation: 0,
+    hosted: false, lastRefresh: null, nextRefreshAt: 0, nextHistoryAt: 0, refreshError: '',
+    analysis: null, signal: null, rows: [],
+    serviceRows: [], deviceRows: [], historyState: 'IDLE', historyDetail: '', showAll: false,
+    health: { engine: { state: 'CHECKING', detail: 'Not run yet' }, market: { state: 'CHECKING', detail: 'Not checked yet' }, database: { state: 'CHECKING', detail: 'Not checked yet' }, app: { state: 'CHECKING', detail: 'Not checked yet' } }
+  };
+  try {
+    const saved = JSON.parse(storage?.getItem(STORE_KEY) || 'null');
+    if (saved && markets.some(i => i.s === saved.symbol)) st.symbol = saved.symbol;
+    if (saved && SA_TIMEFRAMES[saved.timeframe]) st.timeframe = saved.timeframe;
+  } catch { /* unreadable preference */ }
+  try {
+    const rows = JSON.parse(storage?.getItem(HISTORY_KEY) || '[]');
+    if (Array.isArray(rows)) st.deviceRows = rows.slice(0, SA_DEVICE_HISTORY_MAX);
+  } catch { /* unreadable history */ }
+  const persist = () => { try { storage?.setItem(STORE_KEY, JSON.stringify({ symbol: st.symbol, timeframe: st.timeframe })); } catch { /* private mode */ } };
+  const persistHistory = () => { try { storage?.setItem(HISTORY_KEY, JSON.stringify(st.deviceRows.slice(0, SA_DEVICE_HISTORY_MAX))); } catch { /* private mode */ } };
+
+  /* ---------- controls ---------- */
+  const symbolSelect = q('symbol'), tfGroup = q('timeframes');
+  if (symbolSelect) {
+    symbolSelect.replaceChildren(...markets.map(i => { const o = doc.createElement('option'); o.value = i.s; o.textContent = i.s + (i.n ? ' · ' + i.n : ''); return o; }));
+    symbolSelect.value = st.symbol;
+  }
+  if (tfGroup) {
+    tfGroup.replaceChildren(...Object.keys(SA_TIMEFRAMES).map(tf => {
+      const b = el('button', '', tf); b.type = 'button'; b.dataset.tf = tf; b.setAttribute('aria-pressed', String(tf === st.timeframe)); return b;
+    }));
+  }
+  const changed = () => { persist(); st.generation++; st.busy = false; st.analysis = null; st.signal = null; st.rows = []; st.refreshError = ''; paint(); if (st.running) void refreshAnalysis(); };
+  const onSymbol = () => { if (!markets.some(i => i.s === symbolSelect.value) || symbolSelect.value === st.symbol) return; st.symbol = symbolSelect.value; changed(); };
+  const onTimeframe = event => {
+    const b = event.target.closest('button[data-tf]'); if (!b || !SA_TIMEFRAMES[b.dataset.tf] || b.dataset.tf === st.timeframe) return;
+    st.timeframe = b.dataset.tf;
+    for (const x of tfGroup.querySelectorAll('button[data-tf]')) x.setAttribute('aria-pressed', String(x.dataset.tf === st.timeframe));
+    changed();
+  };
+  const onAnalyze = () => { void refreshAnalysis(); void refreshHealth(); void refreshHistory(); };
+  const onFilter = () => paintHistory();
+  const onAll = () => { st.showAll = !st.showAll; paintHistory(); };
+  const profileBtn = q('profileBtn'), profileMenu = q('profileMenu');
+  const closeMenu = () => { if (profileMenu && !profileMenu.hidden) { profileMenu.hidden = true; profileBtn?.setAttribute('aria-expanded', 'false'); } };
+  const onProfile = event => { event.stopPropagation(); if (!profileMenu) return; profileMenu.hidden = !profileMenu.hidden; profileBtn.setAttribute('aria-expanded', String(!profileMenu.hidden)); if (!profileMenu.hidden) profileMenu.querySelector('button')?.focus(); };
+  const onDocClick = event => { if (!profileMenu?.contains(event.target)) closeMenu(); };
+  const onKey = event => { if (event.key === 'Escape' && profileMenu && !profileMenu.hidden) { closeMenu(); profileBtn?.focus(); } };
+  let resizeTimer = null;
+  const onResize = () => { if (resizeTimer) win?.clearTimeout(resizeTimer); resizeTimer = win?.setTimeout(() => { resizeTimer = null; if (st.running) paintChart(); }, 120); };
+  symbolSelect?.addEventListener('change', onSymbol);
+  tfGroup?.addEventListener('click', onTimeframe);
+  q('analyze')?.addEventListener('click', onAnalyze);
+  for (const key of ['filterSymbol', 'filterTimeframe', 'filterDirection']) q(key)?.addEventListener('change', onFilter);
+  q('historyAll')?.addEventListener('click', onAll);
+  profileBtn?.addEventListener('click', onProfile);
+  profileMenu?.addEventListener('click', closeMenu);
+  doc.addEventListener('click', onDocClick);
+  doc.addEventListener('keydown', onKey);
+  win?.addEventListener('resize', onResize);
+
+  /* ---------- data ---------- */
+  async function refreshAnalysis() {
+    if (st.disposed || st.busy || !st.symbol) return;
+    st.busy = true; const generation = ++st.generation;
+    const symbol = st.symbol, timeframe = st.timeframe;
+    st.nextRefreshAt = now() + SA_REFRESH_MS;
+    paintBusy();
+    const [history, readings] = await Promise.allSettled([
+      Promise.resolve().then(() => candles(symbol, SA_TIMEFRAMES[timeframe], SA_CANDLE_COUNT)),
+      Promise.resolve().then(() => scan([symbol]))
+    ]);
+    if (st.disposed || generation !== st.generation) return;
+    st.busy = false;
+    const at = now();
+    const analysis = history.status === 'fulfilled'
+      ? buildAnalysis({ symbol, timeframe, history: history.value, analyze, nowMs: at })
+      : { status: 'UNAVAILABLE', reason: 'FEED_ERROR', engine: 'NOT_RUN', symbol, timeframe, detail: 'Candle history could not be read' + (history.reason?.message ? ' (' + String(history.reason.message).slice(0, 120) + ')' : '') + '. No values inferred.' };
+    const reading = readings.status === 'fulfilled' && Array.isArray(readings.value) ? readings.value.find(r => r?.symbol === symbol) : null;
+    const signal = buildSignal(analysis, reading || { symbol, error: 'FEED_ERROR', detail: readings.status === 'rejected' ? 'The validated scan did not respond.' : 'The validated scan returned nothing for this instrument.' }, at);
+    st.health.engine = analysis.engine === 'OK' ? { state: 'OPERATIONAL', detail: `Analyzed ${analysis.candleCount} closed ${timeframe} candles` }
+      : analysis.engine === 'ERROR' ? { state: 'ERROR', detail: analysis.detail }
+      : { state: 'WARNING', detail: 'Not run: no valid candles to analyze' };
+    st.health.market = analysis.status === 'UNAVAILABLE' ? { state: 'UNAVAILABLE', detail: analysis.detail }
+      : analysis.stale ? { state: 'WARNING', detail: 'Connected, but the last closed candle is stale (market closed or feed paused) · ' + analysis.source }
+      : { state: 'CONNECTED', detail: 'Fresh closed candles · ' + analysis.source };
+    const sameKey = st.analysis && st.analysis.symbol === symbol && st.analysis.timeframe === timeframe && st.analysis.status !== 'UNAVAILABLE';
+    if (analysis.status === 'UNAVAILABLE' && sameKey) {
+      /* Only valid data replaces what is shown; the previous analysis stays, its age keeps counting. */
+      st.refreshError = 'Latest refresh failed: ' + analysis.detail + ' Showing the previous analysis.';
+    } else {
+      st.analysis = analysis; st.signal = signal; st.rows = indicatorRows(analysis); st.refreshError = analysis.status === 'UNAVAILABLE' ? analysis.detail : '';
+      if (analysis.status !== 'UNAVAILABLE') {
+        st.lastRefresh = at;
+        const rec = deviceRecord(analysis, signal);
+        if (rec) { st.deviceRows = [rec, ...st.deviceRows.filter(r => r?.id !== rec.id)].slice(0, SA_DEVICE_HISTORY_MAX); persistHistory(); }
+      }
+    }
+    paint();
+  }
+
+  async function readJson(path) {
+    const response = await request(path, { timeoutMs: 12000 });
+    let body = null; try { body = await response.json(); } catch { body = null; }
+    return { ok: response.ok, status: response.status, body };
+  }
+
+  async function refreshHealth() {
+    if (st.disposed) return;
+    try {
+      const r = await readJson('/api/health');
+      st.health.app = r.ok && r.body?.ok !== false ? { state: 'OPERATIONAL', detail: 'API reachable' + (r.body?.runtime ? ' · ' + String(r.body.runtime).slice(0, 24) : '') }
+        : { state: 'ERROR', detail: 'API answered HTTP ' + r.status };
+    } catch { st.health.app = { state: 'ERROR', detail: 'API did not respond' }; }
+    try {
+      const r = await readJson('/api/sniper/signals/status');
+      st.health.database = r.ok ? { state: 'CONNECTED', detail: 'Durable signal store reachable' }
+        : st.hosted || r.status === 404 || r.status === 405 ? { state: 'UNAVAILABLE', detail: 'The signal database runs only in the PC app (127.0.0.1:8788)' }
+        : { state: 'ERROR', detail: 'Signal store answered HTTP ' + r.status };
+    } catch { st.health.database = st.hosted ? { state: 'UNAVAILABLE', detail: 'The signal database runs only in the PC app (127.0.0.1:8788)' } : { state: 'ERROR', detail: 'Signal store did not respond' }; }
+    paintHealth();
+  }
+
+  async function refreshHistory() {
+    if (st.disposed || st.historyState === 'LOADING') return;
+    st.historyState = 'LOADING'; st.nextHistoryAt = now() + SA_HISTORY_REFRESH_MS; paintHistory();
+    try {
+      const r = await readJson('/api/sniper/signals/history?limit=100');
+      if (r.ok && Array.isArray(r.body?.signals)) { st.serviceRows = r.body.signals; st.historyState = 'READY'; st.historyDetail = ''; }
+      else {
+        st.historyState = 'PARTIAL';
+        st.historyDetail = st.hosted || r.status === 404 ? 'Signal-service history is recorded in the PC app only; this list shows analyses run on this device.'
+          : 'Signal-service history is unavailable right now (HTTP ' + r.status + '); this list shows analyses run on this device.';
+      }
+    } catch { st.historyState = 'PARTIAL'; st.historyDetail = 'Signal-service history did not respond; this list shows analyses run on this device.'; }
+    paintHistory();
+  }
+
+  /* ---------- painting ---------- */
+  function refreshLine() {
+    if (!st.running) return 'Paused — open the Signal Analyzer to resume.';
+    if (doc.hidden) return 'Paused while this tab is hidden.';
+    const left = Math.max(0, Math.ceil((st.nextRefreshAt - now()) / 1000));
+    return (st.refreshError ? st.refreshError + ' · ' : '') + (st.lastRefresh ? 'Last successful refresh ' + formatEat(st.lastRefresh) + ' · ' : '') + 'next refresh in ' + left + 's';
+  }
+  function paintBusy() {
+    root.setAttribute('aria-busy', String(st.busy));
+    const b = q('analyze'); if (b) { b.disabled = st.busy; b.setAttribute('aria-busy', String(st.busy)); }
+    text('analyzeLabel', st.busy ? 'Analyzing…' : 'Analyze Market');
+    text('refreshState', st.busy ? `Reading verified ${st.timeframe} candles for ${st.symbol} and the validated scan…` : refreshLine());
+  }
+
+  function paintCards() {
+    const c = summaryCards(st.analysis, st.signal, now());
+    const loading = !st.analysis;
+    text('cardStatus', loading ? (st.busy || st.running ? 'LOADING' : '—') : c.status.value); tone('cardStatus', loading ? 'muted' : c.status.tone);
+    text('cardStatusDetail', loading ? 'Waiting for analysis…' : c.status.detail);
+    text('cardDirection', loading ? '—' : c.direction.value); tone('cardDirection', loading ? 'muted' : c.direction.tone);
+    text('cardTrend', loading ? '—' : c.direction.trend); text('cardStructure', loading ? '—' : c.direction.structure);
+    text('cardConfidence', loading ? '—' : c.confidence.value); text('cardConfidenceClass', loading ? '—' : c.confidence.cls);
+    tone('cardConfidenceClass', c.confidence.cls === 'High' ? 'good' : c.confidence.cls === 'Moderate' ? 'gold' : c.confidence.cls === 'Low' ? 'warn' : 'muted');
+    text('cardConfidenceDetail', loading ? 'Shown only for a current, validated analysis' : c.confidence.detail);
+    const bar = q('cardConfidenceBar'); if (bar) { bar.setAttribute('aria-valuenow', String(c.confidence.pct)); const s = bar.querySelector('span'); if (s) s.style.width = c.confidence.pct + '%'; }
+    text('cardTime', loading ? '—' : c.time.value); text('cardTimeDetail', loading ? 'No verified candle close' : c.time.detail);
+    text('cardFreshness', c.time.freshness); tone('cardFreshness', c.time.freshness === 'FRESH' ? 'good' : c.time.freshness === 'STALE' ? 'warn' : 'muted');
+  }
+
+  function paintIndicators() {
+    text('indTf', st.analysis && st.analysis.status !== 'UNAVAILABLE' ? `${st.analysis.symbol} · ${st.analysis.timeframe} · closed candles` : '—');
+    const body = q('indRows');
+    if (body) body.replaceChildren(...st.rows.map(r => {
+      const tr = doc.createElement('tr'); tr.dataset.ind = r.key;
+      const name = el('td', '', r.name);
+      const value = el('td', 'v', r.value); if (r.detail) value.append(el('small', '', r.detail));
+      const b = el('td', 'r'); const chip = el('span', 'sa-chip', r.badge.label); chip.dataset.tone = r.badge.tone; b.append(chip);
+      tr.append(name, value, b); return tr;
+    }));
+    const empty = q('indEmpty');
+    if (empty) { empty.hidden = st.rows.length > 0; empty.textContent = st.analysis?.status === 'UNAVAILABLE' ? 'Indicators unavailable: ' + st.analysis.detail : st.busy ? 'Calculating indicators…' : 'Indicators appear after a successful analysis.'; }
+  }
+
+  function paintSignal() {
+    const s = st.signal, a = st.analysis && st.analysis.status !== 'UNAVAILABLE' ? st.analysis : null;
+    const banner = q('sigBanner');
+    if (!s) {
+      text('sigBanner', st.busy ? 'Analyzing…' : 'Waiting for analysis…'); tone('sigBanner', 'muted');
+      for (const k of ['sigSymbol', 'sigStatus', 'sigRef', 'sigSupport', 'sigResistance', 'sigStructure', 'sigConfirm', 'sigAssessment']) text(k, '—');
+      q('sigRationale')?.replaceChildren(); text('sigNotice', SA_LEVEL_NOTICE); return;
+    }
+    const toneOf = { 'ANALYSIS COMPLETE': 'good', WATCH: 'warn', WAIT: 'muted', 'DATA UNAVAILABLE': 'bad' }[s.status] || 'muted';
+    const dirWord = a ? (a.direction === 'BULLISH' ? 'Bullish' : a.direction === 'BEARISH' ? 'Bearish' : 'Neutral') : '';
+    if (banner) { banner.textContent = s.status === 'ANALYSIS COMPLETE' ? `Analysis complete — ${s.side === 'BUY' ? 'bullish' : 'bearish'} signal` : s.status === 'WATCH' ? 'Watch — direction without full confirmation' : s.status === 'WAIT' ? 'Wait — no aligned setup' : 'Data unavailable — no signal claimed'; banner.dataset.tone = toneOf; }
+    text('sigSymbol', `${st.analysis?.symbol || st.symbol} · ${st.analysis?.timeframe || st.timeframe}` + (dirWord ? ' · ' + dirWord : ''));
+    text('sigStatus', s.status); tone('sigStatus', toneOf);
+    const d = a?.digits;
+    text('sigRef', s.status !== 'DATA UNAVAILABLE' && s.levels?.ok ? `${s.side} reference ${formatPrice(s.levels.entry, d)} · stop ref ${formatPrice(s.levels.sl, d)} · target ref ${formatPrice(s.levels.tp1, d)}` : (s.levels?.detail && s.status !== 'DATA UNAVAILABLE' ? s.levels.detail : 'None'));
+    text('sigSupport', a?.support.length ? a.support.map(v => formatPrice(v, d)).join(' · ') : 'None found below price');
+    text('sigResistance', a?.resistance.length ? a.resistance.map(v => formatPrice(v, d)).join(' · ') : 'None found above price');
+    text('sigStructure', a ? `${{ UPTREND: 'Uptrend', DOWNTREND: 'Downtrend', CONSOLIDATION: 'Consolidation' }[a.trend] || 'Trend unavailable'} · ${a.structure}` : '—');
+    const cc = confirmationCount(st.rows);
+    text('sigConfirm', a ? `${cc.bull} bullish · ${cc.bear} bearish of ${cc.available} (RSI, MACD, EMA 20/50/200) · ${s.confirmation}` : s.confirmation);
+    text('sigAssessment', assessment(st.analysis, s, st.rows));
+    const lines = s.status === 'DATA UNAVAILABLE' ? [s.statusDetail || s.detail || 'No verified analysis.'] : [s.statusDetail, ...(s.rationale || [])].filter(Boolean);
+    q('sigRationale')?.replaceChildren(...lines.slice(0, 6).map(line => el('li', '', line)));
+    text('sigNotice', SA_LEVEL_NOTICE + (s.source && s.source !== 'Unavailable' ? ' Validated scan source: ' + s.source + ' (' + (s.timeframe || 'MTF') + ').' : ''));
+  }
+
+  function paintHealth() {
+    const h = healthSummary(st.health);
+    for (const [key, part] of [['hEngine', st.health.engine], ['hMarket', st.health.market], ['hDb', st.health.database], ['hApp', st.health.app]]) {
+      text(key, healthLabel(part.state)); tone(key, healthTone(part.state)); text(key + 'Detail', part.detail || '');
+    }
+    text('hRefresh', st.lastRefresh ? formatEat(st.lastRefresh) : 'None yet'); tone('hRefresh', st.lastRefresh ? 'muted' : 'warn');
+    text('hOverall', h.label); tone('hOverall', h.tone);
+    text('systemStatusText', h.overall === 'OPERATIONAL' ? 'System Online' : h.overall === 'CHECKING' ? 'Checking systems…' : h.overall === 'ERROR' ? 'System Error' : 'Degraded'); tone('systemStatus', h.tone);
+  }
+
+  function paintHistory() {
+    const fs = q('filterSymbol'), ft = q('filterTimeframe'), fd = q('filterDirection');
+    const filters = { symbol: fs?.value || '', timeframe: ft?.value || '', direction: fd?.value || '' };
+    const view = historyRows({ serviceRows: st.serviceRows, deviceRows: st.deviceRows }, filters);
+    const fill = (select, values, label) => {
+      if (!select) return; const current = select.value;
+      const all = doc.createElement('option'); all.value = ''; all.textContent = label;
+      select.replaceChildren(all, ...values.map(v => { const o = doc.createElement('option'); o.value = v; o.textContent = v; return o; }));
+      select.value = values.includes(current) ? current : '';
+    };
+    fill(fs, view.symbols, 'All instruments'); fill(ft, view.timeframes, 'All timeframes');
+    const shown = st.showAll ? view.rows.slice(0, 300) : view.rows.slice(0, SA_HISTORY_PAGE);
+    const body = q('historyRows');
+    if (body) body.replaceChildren(...shown.map(r => {
+      const tr = doc.createElement('tr'); tr.dataset.origin = r.origin;
+      const dir = r.direction === 'BULLISH' ? ['▲ Bullish', 'sa-good'] : r.direction === 'BEARISH' ? ['▼ Bearish', 'sa-bad'] : ['● Neutral', 'sa-muted'];
+      const statusTd = el('td'); const chip = el('span', 'sa-chip', r.status); chip.dataset.tone = { 'ANALYSIS COMPLETE': 'good', WATCH: 'warn', WAIT: 'muted', 'DATA UNAVAILABLE': 'bad' }[r.status] || 'muted'; statusTd.append(chip);
+      const valTd = el('td', 'sa-val', r.validation[0]); valTd.dataset.tone = { good: 'good', bad: 'bad', active: 'gold' }[r.validation[1]] || 'muted';
+      const when = el('td', 'sa-when', formatEat(r.at, { seconds: false }).replace(' EAT', '').slice(5)); when.title = r.origin;
+      tr.append(when, el('td', '', r.symbol), el('td', dir[1], dir[0]), el('td', '', r.timeframe), statusTd, valTd);
+      return tr;
+    }));
+    const all = q('historyAll'); if (all) { all.setAttribute('aria-pressed', String(st.showAll)); all.textContent = st.showAll ? 'Show recent' : 'View All'; all.disabled = view.rows.length <= SA_HISTORY_PAGE && !st.showAll; }
+    let message = '';
+    if (st.historyState === 'LOADING' && !view.total) message = 'Loading analysis history…';
+    else if (!view.total) message = (st.historyDetail ? st.historyDetail + ' ' : '') + 'No analyses recorded yet. Run Analyze Market to add one.';
+    else if (!view.rows.length) message = 'No analyses match these filters.';
+    else if (st.historyDetail) message = st.historyDetail;
+    const empty = q('historyEmpty'); if (empty) { empty.textContent = message; empty.hidden = !message; }
+    text('historyCount', view.total ? `Showing ${shown.length} of ${view.rows.length} matching · assessments only, not transactions` + (view.rejected ? ` · ${view.rejected} invalid record(s) hidden` : '') : '');
+  }
+
+  function paintClock() {
+    const t = now();
+    const c = q('clock'); if (c) { c.textContent = formatEat(t); c.setAttribute('datetime', new Date(t).toISOString()); }
+    const a = st.analysis;
+    if (a && a.status !== 'UNAVAILABLE' && !a.stale && t - a.analysedAt > a.granularity * 2000 + 60000) {
+      /* Freshness is never claimed past two candle periods: the shown analysis becomes stale. */
+      a.stale = true; a.status = 'STALE'; st.signal = buildSignal(a, null, t); st.health.market = { state: 'WARNING', detail: 'Last closed candle is now stale · ' + a.source };
+      paintSignal(); paintHealth();
+    }
+    if (a && a.status !== 'UNAVAILABLE') paintCards();
+    if (!st.busy) text('refreshState', refreshLine());
+  }
+
+  function paintUser() {
+    let name = ''; try { name = String(user() || '').trim(); } catch { name = ''; }
+    const shown = name ? name.slice(0, 40) : 'Guest';
+    text('user', shown);
+    const initials = shown.replace(/@.*/, '').split(/[\s._-]+/).filter(Boolean).map(w => w[0]).join('').slice(0, 2).toUpperCase() || 'G';
+    text('avatar', initials);
+    const btn = q('profileBtn'); if (btn) btn.setAttribute('aria-label', 'Profile menu for ' + shown);
+  }
+
+  /* ---------- chart ---------- */
+  const svgEl = (tag, attrs = {}) => { const n = doc.createElementNS(SVG_NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v)); return n; };
+  function pathFor(points, x, y, key) {
+    let d = '', open = false;
+    points.forEach((p, i) => { const v = p[key]; if (v === null || v === undefined || !Number.isFinite(v)) { open = false; return; } d += (open ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1); open = true; });
+    return d;
+  }
+  function timeLabel(ms, tf, prevMs) {
+    const full = formatEat(ms, { seconds: false });
+    const [date, time] = full.split(' ');
+    if (tf === 'D1') return date.slice(5);
+    const dayChanged = prevMs === null || formatEat(prevMs, { seconds: false }).split(' ')[0] !== date;
+    return tf === 'H4' || dayChanged ? `${date.slice(5)} ${time}` : time;
+  }
+  function chartMessage(message) {
+    const m = q('chartMsg'); if (m) { m.textContent = message; m.hidden = !message; }
+  }
+  function clearChart() { q('chart')?.replaceChildren(); }
+
+  function paintChart() {
+    const a = st.analysis, svg = q('chart'), card = q('chartCard');
+    text('chartSymbol', st.symbol || '—'); text('chartTimeframe', st.timeframe);
+    if (!svg) return;
+    if (!a) { if (card) card.dataset.state = 'LOADING'; clearChart(); chartMessage(st.running || st.busy ? 'Loading verified closed candles…' : 'Open the Signal Analyzer to load the chart.'); text('chartSource', 'Data source: —'); text('readout', ''); return; }
+    if (a.status === 'UNAVAILABLE') { if (card) card.dataset.state = 'UNAVAILABLE'; clearChart(); chartMessage('Chart unavailable — ' + a.detail); text('chartSource', 'Data source: unavailable · no candles are drawn without verified data'); text('readout', ''); return; }
+    const wrap = q('chartWrap');
+    const W = Math.max(320, Math.round(wrap?.clientWidth || 900));
+    const pts = W < 600 ? a.chart.slice(-60) : a.chart; // narrow screens: fewer, readable candles
+    if (!pts.length) { clearChart(); chartMessage('No closed candles to draw.'); return; }
+    if (card) card.dataset.state = a.stale ? 'STALE' : 'READY';
+    chartMessage('');
+    const axisW = 70, padL = 6, plotW = W - axisW - padL;
+    const priceTop = 8, priceH = W < 600 ? 220 : 300, gap = 22, rsiH = 64, macdH = 74, timeH = 20;
+    const rsiTop = priceTop + priceH + gap, macdTop = rsiTop + rsiH + gap, H = macdTop + macdH + timeH;
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('width', String(W)); svg.setAttribute('height', String(H));
+    const n = pts.length, step = plotW / n, x = i => padL + step * (i + 0.5);
+    const vals = [];
+    for (const p of pts) vals.push(p.h, p.l, ...[p.bbUpper, p.bbLower, p.ema20, p.ema50, p.ema200].filter(v => v !== null && Number.isFinite(v)));
+    let lo = Math.min(...vals), hi = Math.max(...vals); if (!(hi > lo)) { hi = lo + Math.abs(lo) * 0.001 + 1e-6; }
+    const pad = (hi - lo) * 0.06; lo -= pad; hi += pad;
+    const y = v => priceTop + (hi - v) / (hi - lo) * priceH;
+    const nodes = [];
+    nodes.push(svgEl('rect', { x: 0, y: 0, width: W, height: H, fill: 'transparent' }));
+    for (let i = 0; i <= 4; i++) {
+      const v = lo + (hi - lo) * (i / 4), yy = y(v);
+      nodes.push(svgEl('line', { x1: padL, x2: padL + plotW, y1: yy, y2: yy, class: 'sa-gridline' }));
+      const t = svgEl('text', { x: W - axisW + 8, y: yy + 4, class: 'sa-axis' }); t.textContent = v.toFixed(a.digits); nodes.push(t);
+    }
+    /* Bollinger band fill (contiguous segments only) */
+    let seg = [];
+    const flush = () => {
+      if (seg.length > 1) {
+        const up = seg.map(i => `${x(i).toFixed(1)},${y(pts[i].bbUpper).toFixed(1)}`), dn = seg.slice().reverse().map(i => `${x(i).toFixed(1)},${y(pts[i].bbLower).toFixed(1)}`);
+        nodes.push(svgEl('polygon', { points: up.concat(dn).join(' '), fill: 'rgba(138,160,184,.10)', stroke: 'none', 'data-series': 'bb-fill' }));
+      }
+      seg = [];
+    };
+    pts.forEach((p, i) => { if (p.bbUpper !== null && p.bbLower !== null) seg.push(i); else flush(); }); flush();
+    for (const [key, color, dash] of [['bbUpper', COLORS.bb, '4 3'], ['bbLower', COLORS.bb, '4 3'], ['bbMid', COLORS.bb, '1 3']]) {
+      const d = pathFor(pts, x, y, key); if (d) nodes.push(svgEl('path', { d, fill: 'none', stroke: color, 'stroke-width': 1, 'stroke-dasharray': dash, opacity: 0.8, 'data-series': key }));
+    }
+    /* candles */
+    const bodyW = Math.max(1, Math.min(10, step * 0.62));
+    pts.forEach((p, i) => {
+      const color = p.c >= p.o ? COLORS.up : COLORS.down, cx = x(i);
+      nodes.push(svgEl('line', { x1: cx, x2: cx, y1: y(p.h), y2: y(p.l), stroke: color, 'stroke-width': 1 }));
+      const top = y(Math.max(p.o, p.c)), h = Math.max(1, Math.abs(y(p.o) - y(p.c)));
+      nodes.push(svgEl('rect', { x: cx - bodyW / 2, y: top, width: bodyW, height: h, fill: color, 'data-candle': i }));
+    });
+    for (const [key, color] of [['ema200', COLORS.ema200], ['ema50', COLORS.ema50], ['ema20', COLORS.ema20]]) {
+      const d = pathFor(pts, x, y, key); if (d) nodes.push(svgEl('path', { d, fill: 'none', stroke: color, 'stroke-width': 1.6, 'data-series': key }));
+    }
+    /* verified reference price: last closed candle */
+    const last = pts[n - 1], ly = y(last.c);
+    nodes.push(svgEl('line', { x1: padL, x2: padL + plotW, y1: ly, y2: ly, stroke: COLORS.gold, 'stroke-width': 1, 'stroke-dasharray': '5 4', 'data-series': 'reference' }));
+    nodes.push(svgEl('rect', { x: W - axisW + 2, y: ly - 10, width: axisW - 4, height: 20, rx: 4, fill: COLORS.gold }));
+    const tag = svgEl('text', { x: W - axisW + 7, y: ly + 4, fill: '#14110a', 'font-size': 11.5, 'font-weight': 700, 'data-series': 'reference-label' }); tag.textContent = last.c.toFixed(a.digits); nodes.push(tag);
+    const ptitle = svgEl('text', { x: padL + 6, y: priceTop + 14, class: 'sa-pane-label' }); ptitle.textContent = `${a.symbol} · ${a.timeframe} · last close ${last.c.toFixed(a.digits)}${a.stale ? ' (stale)' : ''}`; nodes.push(ptitle);
+    /* RSI pane */
+    const ry = v => rsiTop + (100 - v) / 100 * rsiH;
+    nodes.push(svgEl('rect', { x: padL, y: rsiTop, width: plotW, height: rsiH, fill: 'rgba(255,255,255,.015)' }));
+    for (const lvl of [70, 30]) {
+      nodes.push(svgEl('line', { x1: padL, x2: padL + plotW, y1: ry(lvl), y2: ry(lvl), stroke: 'rgba(255,255,255,.18)', 'stroke-dasharray': '3 3' }));
+      const t = svgEl('text', { x: W - axisW + 8, y: ry(lvl) + 4, class: 'sa-axis' }); t.textContent = String(lvl); nodes.push(t);
+    }
+    const rd = pathFor(pts, x, ry, 'rsi'); if (rd) nodes.push(svgEl('path', { d: rd, fill: 'none', stroke: COLORS.ema200, 'stroke-width': 1.4, 'data-series': 'rsi' }));
+    const rl = svgEl('text', { x: padL + 6, y: rsiTop + 13, class: 'sa-pane-label' }); rl.textContent = 'RSI (14) ' + (last.rsi === null ? 'unavailable' : last.rsi.toFixed(1)); nodes.push(rl);
+    /* MACD pane */
+    const mv = pts.flatMap(p => [p.macd, p.macdSignal, p.macdHist]).filter(v => v !== null && Number.isFinite(v));
+    const mAbs = mv.length ? Math.max(...mv.map(Math.abs)) || 1 : 1;
+    const my = v => macdTop + macdH / 2 - (v / mAbs) * (macdH / 2 - 4);
+    nodes.push(svgEl('rect', { x: padL, y: macdTop, width: plotW, height: macdH, fill: 'rgba(255,255,255,.015)' }));
+    nodes.push(svgEl('line', { x1: padL, x2: padL + plotW, y1: my(0), y2: my(0), stroke: 'rgba(255,255,255,.18)', 'stroke-dasharray': '3 3' }));
+    const z = svgEl('text', { x: W - axisW + 8, y: my(0) + 4, class: 'sa-axis' }); z.textContent = '0'; nodes.push(z);
+    pts.forEach((p, i) => {
+      if (p.macdHist === null || !Number.isFinite(p.macdHist)) return;
+      const y0 = my(0), y1 = my(p.macdHist);
+      nodes.push(svgEl('rect', { x: x(i) - bodyW / 2, y: Math.min(y0, y1), width: bodyW, height: Math.max(0.5, Math.abs(y1 - y0)), fill: p.macdHist >= 0 ? 'rgba(46,204,143,.7)' : 'rgba(240,97,109,.7)', 'data-series': 'macd-hist' }));
+    });
+    for (const [key, color] of [['macd', COLORS.ema20], ['macdSignal', COLORS.ema50]]) {
+      const d = pathFor(pts, x, my, key); if (d) nodes.push(svgEl('path', { d, fill: 'none', stroke: color, 'stroke-width': 1.3, 'data-series': key }));
+    }
+    const ml = svgEl('text', { x: padL + 6, y: macdTop + 13, class: 'sa-pane-label' });
+    ml.textContent = 'MACD (12, 26, 9) ' + (last.macd === null ? 'unavailable' : `${last.macd.toFixed(Math.min(a.digits + 1, 6))} · signal ${last.macdSignal === null ? '—' : last.macdSignal.toFixed(Math.min(a.digits + 1, 6))}`); nodes.push(ml);
+    /* time axis */
+    const ticks = Math.max(2, Math.min(6, Math.floor(plotW / 130)));
+    let prev = null;
+    for (let k = 0; k < ticks; k++) {
+      const i = Math.round((n - 1) * (k / (ticks - 1)));
+      const t = svgEl('text', { x: Math.min(Math.max(x(i), padL + 40), padL + plotW - 40), y: H - 5, class: 'sa-axis', 'text-anchor': 'middle' });
+      t.textContent = timeLabel(pts[i].t, a.timeframe, prev); prev = pts[i].t; nodes.push(t);
+      nodes.push(svgEl('line', { x1: x(i), x2: x(i), y1: priceTop, y2: macdTop + macdH, class: 'sa-gridline' }));
+    }
+    /* crosshair */
+    const cross = svgEl('line', { x1: 0, x2: 0, y1: priceTop, y2: macdTop + macdH, stroke: 'rgba(224,180,92,.5)', 'stroke-width': 1, visibility: 'hidden' });
+    nodes.push(cross);
+    svg.replaceChildren(...nodes);
+    svg.setAttribute('aria-label', `${a.symbol} ${a.timeframe} chart of the last ${n} closed candles with EMA 20, 50, 200, Bollinger Bands (20, 2), RSI (14) and MACD (12, 26, 9). Last close ${last.c.toFixed(a.digits)} at ${formatEat(last.t + a.granularity * 1000, { seconds: false })}.`);
+    svg.onpointermove = event => {
+      const r = svg.getBoundingClientRect(); if (!r.width) return;
+      const px = (event.clientX - r.left) * (W / r.width);
+      const i = Math.max(0, Math.min(n - 1, Math.floor((px - padL) / step)));
+      const p = pts[i]; cross.setAttribute('x1', x(i)); cross.setAttribute('x2', x(i)); cross.setAttribute('visibility', 'visible');
+      const f = v => (v === null || !Number.isFinite(v) ? '—' : v.toFixed(a.digits));
+      text('readout', `${formatEat(p.t, { seconds: false })} open · O ${f(p.o)} H ${f(p.h)} L ${f(p.l)} C ${f(p.c)} · EMA20 ${f(p.ema20)} · EMA50 ${f(p.ema50)} · EMA200 ${f(p.ema200)} · RSI ${p.rsi === null ? '—' : p.rsi.toFixed(1)}`);
+    };
+    svg.onpointerleave = () => { cross.setAttribute('visibility', 'hidden'); text('readout', 'Hover or tap the chart to read a candle.'); };
+    text('readout', 'Hover or tap the chart to read a candle.');
+    text('chartSource', `Data source: ${a.source} · ${a.candleCount} validated closed ${a.timeframe} candles (last ${n} drawn) · last close ${formatEat(last.t + a.granularity * 1000)}${a.stale ? ' · STALE' : ''} · indicators calculated from these candles only`);
+  }
+
+  function paint() { paintBusy(); paintCards(); paintChart(); paintIndicators(); paintSignal(); paintHealth(); paintHistory(); paintUser(); paintClock(); }
+
+  /* ---------- lifecycle ---------- */
+  let timer = null;
+  function tick() {
+    if (st.disposed || !st.running) return;
+    paintClock();
+    if (doc.hidden) return; // no polling while the tab is hidden
+    const t = now();
+    if (!st.busy && t >= st.nextRefreshAt) { void refreshAnalysis(); void refreshHealth(); }
+    if (st.historyState !== 'LOADING' && t >= st.nextHistoryAt) void refreshHistory();
+  }
+  const onVisibility = () => { if (!doc.hidden && st.running) tick(); else paintClock(); };
+  async function start() {
+    if (st.disposed || st.running) return;
+    st.running = true;
+    try { st.hosted = Boolean(await isHosted()); } catch { st.hosted = false; }
+    if (!st.running || st.disposed) return;
+    st.nextRefreshAt = 0; st.nextHistoryAt = 0;
+    paint();
+    timer = timers.setInterval(tick, 1000);
+    doc.addEventListener('visibilitychange', onVisibility);
+    tick();
+  }
+  function stop() {
+    if (!st.running) return;
+    st.running = false; st.generation++; st.busy = false;
+    if (timer !== null) { timers.clearInterval(timer); timer = null; }
+    doc.removeEventListener('visibilitychange', onVisibility);
+    closeMenu(); paintBusy();
+  }
+  function select(symbol) {
+    if (!markets.some(i => i.s === symbol)) return false;
+    if (symbolSelect) symbolSelect.value = symbol;
+    if (symbol !== st.symbol) { st.symbol = symbol; changed(); }
+    return true;
+  }
+  function dispose() {
+    stop(); st.disposed = true;
+    symbolSelect?.removeEventListener('change', onSymbol);
+    tfGroup?.removeEventListener('click', onTimeframe);
+    q('analyze')?.removeEventListener('click', onAnalyze);
+    for (const key of ['filterSymbol', 'filterTimeframe', 'filterDirection']) q(key)?.removeEventListener('change', onFilter);
+    q('historyAll')?.removeEventListener('click', onAll);
+    profileBtn?.removeEventListener('click', onProfile);
+    profileMenu?.removeEventListener('click', closeMenu);
+    doc.removeEventListener('click', onDocClick);
+    doc.removeEventListener('keydown', onKey);
+    win?.removeEventListener('resize', onResize);
+  }
+  paint();
+  return {
+    start, stop, dispose, select,
+    refresh: async () => { await Promise.all([refreshAnalysis(), refreshHealth(), refreshHistory()]); },
+    snapshot: () => ({ running: st.running, symbol: st.symbol, timeframe: st.timeframe, analysis: st.analysis, signal: st.signal, rows: st.rows, health: { ...st.health }, historyState: st.historyState, lastRefresh: st.lastRefresh })
+  };
+}
+
+export { formatAgeShort };

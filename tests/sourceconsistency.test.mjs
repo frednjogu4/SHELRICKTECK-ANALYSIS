@@ -81,12 +81,11 @@ test('no silent provider switch: labelled fallback text retained', () => {
   assert.match(mainJs, /No old signal is shown as current/);
 });
 
-test('MARKET STRENGTH is offered on every analysis surface, not just Gold', () => {
-  /* Signal Analyzer (any instrument) + Market Explorer catalogue analysis */
-  assert.match(html, /id="azStrength"/);
+test('MARKET STRENGTH is offered on Gold and the Market Explorer, not just Gold', () => {
+  /* Market Explorer catalogue analysis (the old Signal Analyzer strength block was removed with its redesign) */
+  assert.doesNotMatch(html, /id="azStrength"/);
   assert.match(html, /id="brokerStrength"/);
-  assert.equal((html.match(/data-s="buyPct"/g) || []).length >= 3, true, 'gold + az + broker buying bars');
-  assert.match(mainJs, /paintStrengthBox\(\$\('#azStrength'\)/);
+  assert.equal((html.match(/data-s="buyPct"/g) || []).length >= 2, true, 'gold + broker buying bars');
   assert.match(mainJs, /paintStrengthBox\(\$\('#brokerStrength'\)/);
   assert.match(mainJs, /marketStrength\(bsets/);
   assert.match(mainJs, /function paintStrengthBox/);

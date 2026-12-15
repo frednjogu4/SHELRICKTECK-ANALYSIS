@@ -323,24 +323,15 @@ async function run() {
   click(doc.querySelector('.nav-item[data-view="signals"]'));
   check('no position without broker', (store.k('positions') || []).length === 0, JSON.stringify(store.k('positions')));
 
-  /* 6 — signal analyzer (real API contract via mock) */
+  /* 6 — Signal Analyzer: one canonical read-only page; the old scanner grid / AI analyzer / ticket buttons are gone */
   click(doc.querySelector('.nav-item[data-view="signals"]'));
-  check('signal cards from scan (6 Deriv + 3 indices)', $('#sigGrid').children.length === 9, $('#sigGrid').children.length);
-  check('sig stamp', /Updated/.test($('#sigStamp').textContent), $('#sigStamp').textContent);
-  click($('#refreshSigs'));
-  await sleep(80);
-  check('signals refresh', $('#sigGrid').children.length === 9);
-  click($('#azRun'));
-  await sleep(120);
-  check('az result shown', !$('#azResult').classList.contains('hidden'));
-  check('az mode honest', $('#azMode').textContent.includes('TECHNICAL'), $('#azMode').textContent);
-  check('az entry rendered', $('#azEntry').textContent !== '—', $('#azEntry').textContent);
-  check('az history row', $('#azHistBody').children.length === 1, $('#azHistBody').children.length);
-  click($('#azUse'));
-  await sleep(60);
-  check('az use -> trade view', $('#view-trade').classList.contains('active'));
-  check('az levels applied', parseFloat($('#orderSL').value) === 1.1035 && parseFloat($('#orderTP').value) === 1.107, $('#orderSL').value + '/' + $('#orderTP').value);
-  check('az tp2 applied', parseFloat($('#orderTP2').value) === 1.1095, $('#orderTP2').value);
+  await sleep(200);
+  check('one Signal Analyzer page; legacy tools and ticket buttons removed', doc.querySelectorAll('#view-signals').length === 1 && !!$('#signalAnalyzer') && !$('#sigGrid') && !$('#refreshSigs') && !$('#azRun') && !$('#azUse') && !$('#fxaAnalyze') && !$('#mtfMatrixGrid') && !$('#patRun') && !$('#suRun') && !$('#cldLoad'));
+  check('analyzer controls: instrument, seven timeframes, Analyze Market', $('[data-sa=symbol]').options.length > 0 && doc.querySelectorAll('[data-sa=timeframes] button').length === 7 && /Analyze/.test($('[data-sa=analyze]').textContent));
+  check('analyzer status is one of the allowed states', ['LOADING', 'WAIT', 'WATCH', 'ANALYSIS COMPLETE', 'DATA UNAVAILABLE'].includes($('[data-sa=cardStatus]').textContent), $('[data-sa=cardStatus]').textContent);
+  check('background scan still feeds the nav badge (6 Deriv + 3 indices)', $('#navSigCount').textContent === '9', $('#navSigCount').textContent);
+  click(doc.querySelector('.nav-item[data-view="trade"]'));
+  await sleep(40);
 
   /* 6a — changing instruments must clear stale levels; late scans cannot overwrite the new ticket */
   const chartSel = $('#chartSymbol');
@@ -527,34 +518,6 @@ async function run() {
     $('#ticketOneClickChk').checked = false;
     $('#ticketOneClickChk').dispatchEvent(new window.Event('change', { bubbles: true }));
   }
-  click(doc.querySelector('.nav-item[data-view="signals"]'));
-  await sleep(60);
-  check('backtest card present', !!$('#backtestCard') && !!$('#btRun'));
-  click($('#btRun'));
-  await sleep(140);
-  check('backtest stats rendered', $('#btStats').children.length === 6, $('#btStats').children.length);
-  check('backtest trades rendered', $('#btTrades').children.length >= 1, $('#btTrades').children.length);
-  check('backtest result visible', !$('#btResult').classList.contains('hidden'));
-
-  /* 15c — chart patterns: card, detection, svg chart, study bars, playbook */
-  check('patterns card present', !!$('#patternsCard') && !!$('#patRun') && !!$('#patStudy') && !!$('#patGran'));
-  check('playbook rendered (12 items)', doc.querySelectorAll('#playbook .pb-item').length === 12, doc.querySelectorAll('#playbook .pb-item').length);
-  $('#azSymbol').value = 'EUR/USD';
-  $('#patGran').value = '3600';
-  click($('#patRun'));
-  await sleep(160);
-  check('pattern detections rendered', doc.querySelectorAll('#patDetections .pat-card').length === 2, doc.querySelectorAll('#patDetections .pat-card').length);
-  check('pattern results visible', !$('#patResults').hidden && $('#patEmpty').hidden);
-  check('pattern svg chart drawn', !!doc.querySelector('#patChart svg'));
-  check('pattern chart has overlay lines', doc.querySelectorAll('#patChart svg line').length >= 4, doc.querySelectorAll('#patChart svg line').length);
-  check('pattern meta shows suggestion', $('#patMeta').textContent.includes('BUY'), $('#patMeta').textContent);
-  check('pattern levels shown', $('#patLevels').textContent.includes('entry'), $('#patLevels').textContent);
-  check('pattern alert fired', toasts().includes('Pattern alert'), toasts().slice(-220));
-  click($('#patStudy'));
-  await sleep(160);
-  check('study perf bars rendered', doc.querySelectorAll('#patPerf .perf-row').length === 3, doc.querySelectorAll('#patPerf .perf-row').length);
-  check('study note honest', $('#patPerf').textContent.includes('Walk-forward'), $('#patPerf').textContent.slice(0, 80));
-
   /* 15d — PWA package (mobile + desktop install) */
   const mf = doc.querySelector('link[rel="manifest"]');
   check('manifest linked', !!mf && String(mf.getAttribute('href')).includes('manifest.webmanifest'));
@@ -619,7 +582,7 @@ async function run() {
   check('Close always attempts the real sell + explains locks', srcMain2.includes('closing automatically (resale allowed)') || srcMain2.includes('Deriv locks this contract to expiry'));
   check('binary stops: never fake-close; sell early only if resale unlocked, else one alert', srcMain2.includes('binaries never follow the CFD stop path') && srcMain2.includes('binAlerted'));
   check('resale-unlock notification + pre-buy lock disclosure', srcMain2.includes('Early exit unlocked') && doc.body.innerHTML.includes('Deriv early exit is <b>UNVERIFIED / BLOCKED</b>'));
-  check('XSS: Deriv error text and AI risk text escaped before innerHTML', srcMain2.includes("escHtml(String(e.message||e))") && srcMain2.includes("map(r => '<li>' + escHtml(r) + '</li>')"));
+  check('XSS: Deriv error text escaped before innerHTML', srcMain2.includes("escHtml(String(e.message||e))"));
   check('Calculator Lab view wired into navigation', doc.querySelector('.nav-item[data-view="learn"]') && srcMain2.includes("learn:['Calculator Lab'"));
   check('hypothetical P&L math: fees+slippage both sides, break-even shown', srcMain2.includes('Break-even exit') && srcMain2.includes('slip*2*units'));
   {
@@ -728,7 +691,6 @@ async function run() {
 
   /* 15e — Supabase cloud sync card + online history */
   check('cloud card has per-user sign-in controls', !!$('#cloudCard') && !!$('#cloudUrl') && !!$('#cloudKey') && !!$('#cloudSave') && !!$('#cloudEmail') && !!$('#cloudPassword') && !!$('#cloudSignIn') && !!$('#cloudSignUp') && !!$('#cloudSignOut'));
-  check('analysis history section present', !!$('#analysisHistorySection') && !!$('#cldLoad'));
   click(doc.querySelector('.nav-item[data-view="settings"]'));
   await sleep(60);
   $('#cloudUrl').value = 'https://x.supabase.co';
@@ -745,21 +707,6 @@ async function run() {
   click($('#cloudSave'));
   await sleep(220);
   check('cloud connect verified after authenticated RLS test', $('#cloudStatus').textContent.includes('connected'), $('#cloudStatus').textContent + ' | ' + $('#cloudMsg').textContent);
-  click(doc.querySelector('.nav-item[data-view="signals"]'));
-  await sleep(60);
-  click($('#patRun'));
-  await sleep(200);
-  check('scan saved to cloud', (window.__apiCalls || []).some((c) => c.startsWith('POST') && c.includes('supabase.co/rest/v1/analysis_history')), 'calls=' + (window.__apiCalls || []).filter((c) => c.includes('supabase')).slice(0, 3).join(' ; '));
-  click($('#azRun'));
-  await sleep(500);
-  check('signal why-panel rendered', !!$('#azWhy') && ($('#azWhy').textContent.includes('votes') || $('#azWhy').textContent.includes('Why WAIT')), ($('#azWhy')||{}).textContent?.slice(0, 90));
-
-  check('signal saved to cloud', (window.__apiCalls || []).some((c) => c.startsWith('POST') && c.includes('supabase.co/rest/v1/signals')), 'calls=' + (window.__apiCalls || []).filter((c) => c.includes('signals')).slice(0, 3).join(' ; '));
-  click($('#cldLoad'));
-  await sleep(240);
-  
-  check('history panels rendered', !$('#cldBody').hidden && $('#cldAnalyses').children.length >= 1 && $('#cldPatterns').children.length >= 1 && $('#cldAlerts').children.length >= 1 && $('#cldSignals').children.length >= 1, 'a=' + $('#cldAnalyses').children.length + ' p=' + $('#cldPatterns').children.length + ' s=' + $('#cldSignals').children.length);
-
   /* 16 — reset + sign out */
   click(doc.querySelector('.nav-item[data-view="settings"]'));
   click($('#aiKeysClear'));
@@ -776,11 +723,9 @@ async function run() {
 
   /* ---------- rule-based setups (ANALYSIS-ONLY module) ---------- */
   {
-    const suIdx = readFileSync(join(root, 'index.html'), 'utf8');
     const suSetups = readFileSync(join(root, 'server', 'lib', 'setups.js'), 'utf8');
     const suBt = readFileSync(join(root, 'server', 'lib', 'setupsBacktest.js'), 'utf8');
     const suExt = readFileSync(join(root, 'server', 'lib', 'indicators.ext.js'), 'utf8');
-    check('setups card: one labelled symbol input + two run buttons, placed after backtest', suIdx.includes('id="setupsCard"') && suIdx.includes('id="suSymbol"') && suIdx.includes('id="suRun"') && suIdx.includes('id="suBacktest"') && suIdx.indexOf('setupsCard') > suIdx.indexOf('backtestCard'));
     check('setups flag: default OFF + honest 503 hint', srcApp.includes("String(env.AURUM_SETUPS_ENABLED || '').trim().toLowerCase() === 'true'") && srcApp.includes('setups_disabled') && srcApp.includes('AURUM_SETUPS_ENABLED=true'));
     check('four rule setups implemented with documented gates', ['EMA_TREND_PULLBACK', 'VWAP_MEAN_REVERSION', 'OPENING_RANGE_BREAKOUT', 'RSI_MEAN_REVERSION'].every((n) => suSetups.includes(n)) && suSetups.includes('volume_not_traded_volume') && suSetups.includes('no_defined_session') && suSetups.includes('insufficient_clean_candles'));
     check('new indicators only in indicators.ext.js; indicators.js untouched by setups', suExt.includes('export function adx') && suExt.includes('export function sessionVwap') && suExt.includes('export function swingLevels') && suExt.includes('export function pivotLevels') && !suExt.includes('await') && !suExt.includes("from './derivfeed"));
@@ -790,12 +735,6 @@ async function run() {
       const i1 = srcApp.indexOf('const BOOT_ID', i0);
       const region = srcApp.slice(i0, i1);
       return !region.includes('derivBuy') && !region.includes('derivSell') && !region.includes('openTradeModal') && region.includes('analysis_only');
-    })());
-    check('main.js setups block: display + journaling only, no order/sniper calls', (() => {
-      const i0 = srcMain2.indexOf('Rule-based setups (ANALYSIS-ONLY');
-      const i1 = srcMain2.indexOf("$('#placeOrderBtn').onclick", i0);
-      const region = srcMain2.slice(i0, i1);
-      return i0 > -1 && i1 > i0 && !region.includes('placeOrder(') && !region.includes('openTradeModal') && !region.includes('autoTrade') && region.includes("saveAnalysis('setups") && region.includes('/api/setups/analyze');
     })());
     {
       const symJs = readFileSync(join(root, 'server', 'lib', 'symbols.js'), 'utf8');
@@ -843,7 +782,7 @@ async function run() {
     check('audit C2: bridge needs per-connection login before order/close/positions + rejects cross-origin ws on both ports + optional AURUM_BRIDGE_TOKEN', audBrg.includes('auth_required') && (audBrg.match(/_origin_allowed/g) || []).length >= 4 && audBrg.includes('login required on this connection first') && audBrg.includes('AURUM_BRIDGE_TOKEN') && (audBrg.match(/_NEED_AUTH/g) || []).length >= 3);
     check('audit C3: demo preview and fills expose broker-calculated lots, notional, buffered risk and margin', audBrg.includes('"effective_notional"') && audBrg.includes('"risk_amount"') && audBrg.includes('"margin"') && audBrg.includes('"exposure"'));
     check('audit C3 client: Exness REAL/DEMO orders require a mode-matched preview and explicit per-order confirmation', am('previewBridgeOrder') && am('manualConfirmed:true') && am("Confirm Exness '+environmentLabel+' order") && am('REAL MONEY — this sends a market order') && am('REAL remains read-only. DEMO entries require a fresh preview'));
-    check('audit M2: client fetch timeout on scan calls (AbortSignal.timeout, 30s)', am('timeoutMs=0') && (srcMain2.match(/timeoutMs:30000/g) || []).length >= 2 && am("api('/api/signals/scan',{method:'POST',body:{symbols:chunk},timeoutMs:30000})") && !/api\('\/api\/signals\/scan'(?![^)]*timeoutMs:30000)/.test(srcMain2) && am('fallbackSignalBatch') && am('AbortSignal.timeout'));
+    check('audit M2: client fetch timeout on scan calls (AbortSignal.timeout, 30s)', am('timeoutMs=0') && (srcMain2.match(/timeoutMs:30000/g) || []).length >= 1 && am("api('/api/signals/scan',{method:'POST',body:{symbols:chunk},timeoutMs:30000})") && !/api\('\/api\/signals\/scan'(?![^)]*timeoutMs:30000)/.test(srcMain2) && am('fallbackSignalBatch') && am('AbortSignal.timeout'));
     check('audit H1: MT5 passwords are not persisted; Deriv remains tab-only', audIdx.includes('MT5 passwords are not saved in browser storage') && audIdx.includes('Deriv credentials are kept in this browser tab') && !audIdx.includes('plain-text backup'));
     check('audit C2 client: Bridge token field actually wired into the login frame', am('mt5Token') && audBjs.includes("token:creds.token || ''"));
   }
@@ -914,7 +853,6 @@ async function run() {
     check('20f: orchestrator wires SCOUT→NEWS→CHARTS→STRATEGY→RISK→BOSS and never executes', pf('index.js').includes("WORKFLOW_ORDER = ['SCOUT', 'NEWS', 'CHARTS', 'STRATEGY', 'RISK', 'BOSS']") && pf('index.js').includes('executes: false'));
     check('20f: BOSS defaults WAIT on absent/stale/incomplete setups; REJECTED only for real setups failing Risk', pf('index.js').includes('bossVerdict') && readFileSync(join(root, 'server', 'lib', 'riskgate.js'), 'utf8').includes('that is a \'nothing to do now\', not a rejection'));
     check('20f: pipeline endpoint exists and injects the REAL kill-switch state', apf.includes("app.post('/api/pipeline/analyze'") && apf.includes('killSwitch: isTradingKilled()'));
-    check('20f: analyzer shows the six-role workflow panel with the Boss verdict', srcMain2.includes('loadPipelineFlow') && srcMain2.includes('Boss verdict:') && srcMain2.includes('this panel never executes'));
   }
 
   /* ---------- round 20g: token pre-auth contract + https-first guidance + local-app shortcut ---------- */
@@ -1103,7 +1041,7 @@ async function run() {
     const main = readFileSync(join(root, 'src', 'main.js'), 'utf8');
     const html = readFileSync(join(root, 'index.html'), 'utf8');
     const recon = readFileSync(join(root, 'src', 'exposurereconcile.js'), 'utf8');
-    check('20x: Gold view and Signal Analyzer both carry the reconciliation container', html.includes('id="goldExposure"') && html.includes('id="azExposure"'));
+    check('20x: Gold view carries the reconciliation container (the read-only Signal Analyzer has no position reconciliation)', html.includes('id="goldExposure"') && !html.includes('id="azExposure"'));
     check('20x: reconciliation is wired into portfolio, gold and analyzer render paths', main.includes('paintExposureReconcile();') && main.includes('buildExposureReconcile') && main.includes('renderExposureReconcile'));
     check('20x: reconciliation is read-only — it renders the bridge snapshot and never sends orders', recon.includes('never places or') && recon.includes('read-only') && !recon.includes('/api/deriv/order') && !recon.includes('preview_order'));
     check('20x: a disconnected bridge states UNAVAILABLE explicitly instead of showing nothing', recon.includes("reason: 'no_mt5_bridge'") && recon.includes('cannot be compared with this reading'));

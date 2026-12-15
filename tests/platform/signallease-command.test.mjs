@@ -79,23 +79,3 @@ test('actual manual re-check rejects WAIT, reversal, offline, empty and expired 
   assert.equal((await ctx.check('EUR/USD','SELL')).ok,false);
  }
 });
-
-test('real signal-card handler locks SELL and blocks expired/reversed setups even if clicked programmatically',()=>{
- const dom=new JSDOM('<div id="sigGrid"></div><input id="orderSL"><input id="orderTP"><input id="orderTP2">');
- const doc=dom.window.document,source=readFileSync(new URL('../../src/main.js',import.meta.url),'utf8');
- const fn=source.slice(source.indexOf('function renderSignals(){'),source.indexOf("\n$('#refreshSigs').onclick"));
- const ts=Date.now(),sig={...reading,ts};let opened=0;
- const ctx={document:doc,$:q=>doc.querySelector(q),state:{signals:[sig],mktScan:{},scanStatus:'ready'},bySym:{},
-  isDailyReading:()=>false,hasLevels:()=>true,hasCompleteTradePlan:()=>true,liveScore:()=>87,
-  setLiveData:()=>{},liveNoteFor:()=>'',measuredText:()=>'',fmtPx:String,closeText:()=>'',
-  openSignalSymbol:()=>opened++,INSTRUMENT_MAP:{},syncSide:()=>{},toast:()=>{},
-  createSignalLease,signalLeaseState,entryTimeText,signalCardRefreshers:new WeakMap(),revokedSignalLeases:new Set(),selectedSignalLease:null};
- vm.createContext(ctx);vm.runInContext(fn+'\nthis.renderCards=renderSignals;',ctx);ctx.renderCards();
- const button=doc.querySelector('.sig-use');assert.equal(button.disabled,false);button.onclick();
- assert.equal(opened,1);assert.equal(ctx.state.side,'SELL');assert.equal(ctx.selectedSignalLease.direction,'SELL');
- ctx.state.mktScan['EUR/USD']={...sig,ts:ts+1,signal:'BUY'};button.onclick();assert.equal(opened,1);
- ctx.state.mktScan['EUR/USD']={...sig,ts:ts+2};button.onclick();assert.equal(opened,1,'reversed original never reactivates');
- ctx.state.signals=[{...sig,ts:ts-300001}];ctx.renderCards();
- const expired=doc.querySelector('.sig-use');assert.equal(expired.disabled,true);expired.onclick();assert.equal(opened,1);
- assert.match(doc.querySelector('.signal-window').textContent,/EXPIRED/);dom.window.close();
-});

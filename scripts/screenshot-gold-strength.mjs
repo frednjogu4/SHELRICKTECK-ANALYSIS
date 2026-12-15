@@ -184,24 +184,7 @@ async function run() {
   if (TAG === 'after') await desk.waitForFunction(() => { const e = document.querySelector('#ovProvenance'); return e && e.textContent.length > 40; }, { timeout: 8000 }).catch(() => {});
   await shot(desk, 'command-centre-desktop', pages[0].errors);
 
-  if (TAG === 'after') {
-    /* Signal Analyzer: any instrument → MARKET STRENGTH block */
-    await desk.evaluate(() => { const b = document.querySelector('[data-view="signals"]'); if (b) b.click(); });
-    await new Promise((r) => setTimeout(r, 600));
-    await desk.evaluate(() => { const r = document.querySelector('#azRun'); if (r) r.click(); });
-    await desk.waitForFunction(() => /%$/.test((document.querySelector('#azStrength [data-s="buyPct"]') || {}).textContent || ''), { timeout: 15000 }).catch(() => {});
-    await desk.evaluate(() => { document.querySelectorAll('.toast').forEach((t) => t.remove()); const s = document.querySelector('#azStrength'); if (s) s.scrollIntoView({ block: 'center' }); });
-    await shot(desk, 'signals-desktop', pages[0].errors);
-    const azEvidence = await desk.evaluate(() => ({
-      symbol: (document.querySelector('#azSymbol') || {}).value,
-      signal: (document.querySelector('#azSignal') || {}).textContent,
-      buy: (document.querySelector('#azStrength [data-s="buyPct"]') || {}).textContent,
-      sell: (document.querySelector('#azStrength [data-s="sellPct"]') || {}).textContent,
-      neutral: (document.querySelector('#azStrength [data-s="neutralPct"]') || {}).textContent,
-      cls: (document.querySelector('#azStrength [data-s="cls"]') || {}).textContent
-    }));
-    console.log('AZ-EVIDENCE ' + JSON.stringify(azEvidence));
-  }
+  /* The old Signal Analyzer MARKET STRENGTH block was removed with the read-only Signal Analyzer redesign. */
 
   await desk.evaluate(() => { const b = document.querySelector('[data-view="gold"]'); if (b) b.click(); });
   if (TAG === 'after') {

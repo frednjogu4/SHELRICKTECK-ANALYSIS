@@ -1261,7 +1261,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
             <button class="command-nav-link" data-goto="tv">TradingView Charts <span>Single, dual &amp; quad interactive charts</span></button>
             <button class="command-nav-link" data-goto="watch">Watchlist <span>Pinned markets and mini-charts</span></button>
             <button class="command-nav-link" data-goto="trade">Manual Trading <span>Market &amp; pending ticket workspace</span></button>
-            <button class="command-nav-link" data-goto="signals">Signal Analyzer <span>7-timeframe technical confluence</span></button>
+            <button class="command-nav-link" data-goto="signals">Signal Analyzer <span>Chart, indicators and validated signal status</span></button>
             <button class="command-nav-link" data-goto="automation">Sniper Entry <span>Read-only market &amp; signal analysis dashboard</span></button>
             <button class="command-nav-link" data-goto="positions">Open Positions <span>Live broker P&amp;L &amp; dynamic target close</span></button>
             <button class="command-nav-link" data-goto="intelligence">AI Intelligence <span>Facts vs AI scenario synthesis</span></button>
@@ -1382,7 +1382,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           </div>
           <div class="row wrap" style="gap:8px">
             <button class="btn ghost sm" type="button" id="tvSendToTicketBtn">Open in Manual Trading ↗</button>
-            <button class="btn primary sm" type="button" id="tvAnalyzeMtfBtn">7-TF Confluence ↗</button>
+            <button class="btn primary sm" type="button" id="tvAnalyzeMtfBtn" title="Open the read-only Signal Analyzer on this market">Signal Analyzer ↗</button>
           </div>
         </div>
         <div class="card" style="margin-bottom:14px">
@@ -1613,294 +1613,152 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
         </div>
       </section>
 
-      <!-- ======= SIGNAL ANALYZER ======= -->
-      <section class="view" id="view-signals">
-        <div class="view-head">
-          <div><h1>Signal Analyzer</h1><p class="sub">Multi-timeframe confluence (1m / 5m / 1h) into one validated decision with risk levels.</p>
-            <details class="tiny faint" style="margin-top:6px"><summary style="cursor:pointer">How the confidence score is computed (quality score — NOT a probability of profit)</summary>
-            <div style="margin-top:6px;max-width:640px">Technical confluence score, 0–100: <b>15</b> base + <b>7</b> per confirming timeframe (up to 5) + up to <b>25</b> for bias strength (5×|avg bias|, capped) + <b>20</b> when the multi-timeframe signal is confirmed; overall cap 93 (WAIT signals capped at 45). Index CFD reads use <b>50 + 8×|signal score|</b>, capped 90. Formula is fixed and shown here so the number is explainable and stable — it is a setup-quality/confluence score, not a calibrated chance of profit.
-            <div style="margin-top:6px"><b>It then moves with the market.</b> A BUY or SELL is followed from the price it was first read at: up to <b>30</b> points come off as the live price moves from that entry toward the stop, and up to <b>15</b> are added as it moves toward target 1 (a move in the signal's direction uses up part of the target distance, so the score rises half as fast as it falls). The sentence under the score gives the distance in pips (dollars for gold) and when the signal was first read. At the stop or at target 1 that reading is over and the next analysis starts a new one. Daily index readings have no entry, stop or target, so their score moves only when a daily vote changes. Alerts and Sniper filters use the score as read. In the PC app with Exness connected, a reading made from Exness candles is measured at the Exness price of its latest analysis, never at a Deriv price, so it moves at each analysis instead of at each tick.</div>
-            <div style="margin-top:6px"><b>One reading per finished 5-minute candle.</b> A reading is made from finished candles only, as they stood at the last 5-minute close. A market can therefore change its reading at most once per 5-minute candle, and looking again in between changes nothing. Each card says which close it was read at.</div>
-            <div style="margin-top:6px"><b>What the score has been worth, measured.</b> In replays of this rule on historical 1-minute prices, a new BUY or SELL reached target 1 before its stop <span data-measured-range>37–41%</span> of the time, depending on the market (gold, January 2020 to November 2026: <span data-measured-gold>39.6% of 76,694</span>). 40% is needed to break even before the spread, and signals with a higher score did no better. The line under each score gives the figure for that market. It is a measurement of the past, not a forecast.</div></div>
-            </details>
-          </div>
-          <span class="pill hidden" id="azBudget">AI today —</span>
-        </div>
-
-        <!-- 7-Timeframe Confluence & Signal Validity Matrix (Sections 7 & 8) -->
-        <div class="card" style="margin-bottom:14px" id="mtfConfluenceCard">
-          <div class="card-head wrap">
-            <div>
-              <h3>Multi-Timeframe Signal Strength &amp; Validity Engine (1m · 5m · 15m · 30m · 1h · 4h · 1D)</h3>
-              <div class="sub">EMA 9/20/50/200 · SMA 50/200 · RSI(14) · MACD · Bollinger · ATR · Fibonacci &amp; HH/HL structure · Quality score 0–100 (NOT profit probability).</div>
+      <!-- ======= SIGNAL ANALYZER (canonical, READ-ONLY) ======= -->
+      <section class="view" id="view-signals" aria-labelledby="saTitle">
+        <div class="sa" id="signalAnalyzer" data-sa-root aria-busy="false">
+          <header class="sa-topbar">
+            <div class="sa-brand">
+              <svg class="sa-logo" viewBox="0 0 40 32" aria-hidden="true"><rect x="4" y="20" width="6" height="10" rx="1"/><rect x="13" y="15" width="6" height="15" rx="1"/><rect x="22" y="10" width="6" height="20" rx="1"/><rect x="31" y="5" width="6" height="25" rx="1"/><path d="M3 16 14 8l7 4 15-10" fill="none" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <div><div class="sa-brandname">SHELRICKTECK ANALYSIS</div><div class="sa-brandsub">Professional Market Intelligence</div></div>
             </div>
-            <div class="row wrap" style="gap:8px">
-              <select class="input sm mono" id="mtfSymSelect" style="width:auto;min-width:155px"></select>
-              <button class="btn primary sm" type="button" id="mtfRefreshBtn">Evaluate 7-TF Confluence</button>
-              <button class="btn ghost sm" type="button" id="mtfTradeBtn">Load into Ticket ↗</button>
-            </div>
-          </div>
-          <div class="grid c3" style="gap:10px;margin-top:8px">
-            <div class="card" style="background:var(--surface-2);padding:12px">
-              <div class="row between"><span class="tiny faint">BUY CONFLUENCE</span><b class="mono up" id="mtfBuyScore">0 / 100</b></div>
-              <div class="strength-track" style="margin-top:6px"><i id="mtfBuyBar" style="width:0%;background:var(--green)"></i></div>
-            </div>
-            <div class="card" style="background:var(--surface-2);padding:12px">
-              <div class="row between"><span class="tiny faint">SELL CONFLUENCE</span><b class="mono down" id="mtfSellScore">0 / 100</b></div>
-              <div class="strength-track" style="margin-top:6px"><i id="mtfSellBar" style="width:0%;background:var(--red)"></i></div>
-            </div>
-            <div class="card" style="background:var(--surface-2);padding:12px">
-              <div class="row between"><span class="tiny faint">VERDICT &amp; VALIDITY</span><span class="badge gray" id="mtfVerdictBadge">WAIT</span></div>
-              <div class="mono small" id="mtfValidityClock" style="margin-top:6px">Validity window: —</div>
-            </div>
-          </div>
-          <div class="mtf-matrix" id="mtfMatrixGrid" aria-live="polite"></div>
-          <div class="tiny faint" id="mtfConflictNote" style="margin-top:10px;line-height:1.5">Select an instrument and click Evaluate 7-TF Confluence to compute completed-candle alignment across 1m, 5m, 15m, 30m, 1h, 4h and 1D.</div>
-        </div>
-
-        <div class="card" style="margin-bottom:14px" id="fxAnalystPanel">
-          <div class="card-head wrap">
-            <div><h3>Structured Forex Analyst</h3><div class="sub">Real provider candles only · deterministic 1m / 5m / 10m confluence · JSON includes chart candles and overlays · no orders.</div></div>
-            <div class="row wrap">
-              <label class="tiny">Forex pair<select class="input sm" id="fxaPair" style="display:block;margin-top:5px;min-width:145px"></select></label>
-              <label class="tiny">Requested timeframe<select class="input sm" id="fxaTimeframe" style="display:block;margin-top:5px"><option value="1m">1 minute</option><option value="5m" selected>5 minutes</option><option value="10m">10 minutes</option><option value="15m">15 minutes</option></select></label>
-              <button class="btn primary sm" id="fxaAnalyze">ANALYZE</button>
-              <button class="btn sm" id="fxaUpdate" disabled>UPDATE</button>
-            </div>
-          </div>
-          <div class="tiny faint" style="margin:8px 0 12px">Requires 50 completed candles per frame and a fresh live quote. BUY/SELL needs at least 2 of 3 MTF votes, quality score ≥70, a swing-based stop no wider than 15 pips and a verified S/R target ≥1.5:1. Otherwise it returns WAIT with action NONE (no order or open-position assumption). Confidence is a confluence score, not probability. UPDATE compares this browser’s saved prior reading and reports HOLD/EXIT/REVERSE as analysis only. The JSON field <code>chart_data</code> contains the three candle series, EMA(9/21), swing trendlines, S/R zones and validated trade overlays.</div>
-          <div id="fxaStatus" class="hint" role="status" aria-live="polite">Choose a forex pair and analyze verified live candles.</div>
-          <div id="fxaSummary" class="hidden" aria-live="polite"></div>
-          <details id="fxaRawDetails" class="hidden" style="margin-top:12px">
-            <summary class="tiny faint" style="cursor:pointer">Technical details (raw JSON)</summary>
-            <pre id="fxaOutput" style="max-height:360px;overflow:auto;white-space:pre-wrap;word-break:break-word;background:var(--surface-2);padding:12px;border-radius:8px;font-size:11px;line-height:1.5" aria-label="Optional raw Structured Forex Analyst JSON"></pre>
-          </details>
-        </div>
-        <div class="card">
-          <div class="card-head">
-            <div><h3>Analyze a symbol</h3><div class="sub">Indicators + MTF votes are computed locally; Opus adds judgement only when a key and budget allow.</div></div>
-            <div class="row">
-              <select class="input" id="azSymbol" style="width:auto" aria-label="Symbol to analyze"></select>
-              <button class="btn primary" id="azRun">Analyze</button>
-            </div>
-          </div>
-          <div id="azLoading" class="hidden center" style="padding:26px 12px"><span class="muted" id="azLoadingTxt">Analyzing…</span></div>
-          <div id="azEmpty" class="empty"><b>Ready when you are</b>Pick a symbol and press Analyze — you get entry, stop, two targets, confidence, key levels and risks.</div>
-          <div id="azResult" class="hidden">
-            <div class="grid c2" style="margin-bottom:14px">
-              <div class="card" style="background:var(--surface-2)">
-                <div class="row between"><span class="faint tiny">SIGNAL</span><span id="azMode" class="badge gray">—</span></div>
-                <div class="row" style="margin-top:10px; gap:12px"><span id="azBadge" class="badge gray">—</span><h2 id="azSignal" style="font-size:30px">--</h2></div>
-                <div class="tiny faint" style="margin-top:6px" id="azMtf">—</div>
-                <div class="tiny faint" style="margin-top:5px" id="azSignalTiming">Analysis timeframe and review guidance appear here.</div>
-              </div>
-              <div class="card" style="background:var(--surface-2)">
-                <div class="row between"><span class="faint tiny">CONFIDENCE</span><span class="muted tiny" id="azConfTxt">--</span></div>
-                <div class="conf-bar" style="margin-top:14px"><i id="azConfBar" style="width:0%"></i></div>
-                <h2 id="azConf" style="font-size:30px; margin-top:8px">--</h2>
+            <div class="sa-topmeta">
+              <span class="sa-status" data-sa="systemStatus" data-tone="muted" role="status" aria-live="polite"><i aria-hidden="true"></i><span data-sa="systemStatusText">Checking systems…</span></span>
+              <time class="sa-clock" data-sa="clock">—</time>
+              <span class="sa-readonly" title="This page cannot place, modify or close orders">READ-ONLY</span>
+              <div class="sa-profile">
+                <button type="button" class="sa-profile-btn" data-sa="profileBtn" aria-haspopup="true" aria-expanded="false" aria-controls="saProfileMenu">
+                  <span class="sa-avatar" data-sa="avatar" aria-hidden="true">—</span><span class="sa-user" data-sa="user">Guest</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+                </button>
+                <div class="sa-menu" id="saProfileMenu" data-sa="profileMenu" hidden>
+                  <button type="button" data-goto="settings">Settings</button>
+                  <button type="button" data-goto="security">Security &amp; system logs</button>
+                  <button type="button" data-goto="automation">Sniper Entry</button>
+                </div>
               </div>
             </div>
-            <div class="az-tiles">
-              <div class="az-tile"><div class="k">ENTRY</div><div class="v" id="azEntry">--</div></div>
-              <div class="az-tile"><div class="k">STOP LOSS</div><div class="v down" id="azSl">--</div></div>
-              <div class="az-tile"><div class="k">TP 1</div><div class="v up" id="azTp1">--</div></div>
-              <div class="az-tile"><div class="k">TP 2</div><div class="v up" id="azTp2">--</div></div>
+          </header>
+
+          <div class="sa-pagehead">
+            <div class="sa-title">
+              <svg class="sa-target" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="15"/><circle cx="24" cy="24" r="8"/><circle cx="24" cy="24" r="2.2" class="sa-dot"/><path d="M24 3v9M24 36v9M3 24h9M36 24h9"/></svg>
+              <div><h1 id="saTitle">Signal Analyzer</h1><p class="sa-sub">Advanced market analysis and signal detection</p></div>
             </div>
-            <div class="card" id="azStrength" style="margin:14px 0;background:var(--surface-2)" aria-live="polite">
-              <div class="row between wrap"><div><h4 class="az-h" style="margin:0">MARKET STRENGTH</h4><div class="tiny faint">Technical evidence from completed M1 / M5 / H1 candles for this instrument — not a probability of profit, forecast or trade instruction.</div></div><span id="azStrengthClass" data-s="cls" class="badge gray">AWAITING READING</span></div>
-              <div style="margin-top:12px;display:grid;gap:12px">
-                <div class="strength-row"><div class="row between"><span class="strength-label">BUYING STRENGTH</span><b class="mono strength-pct" data-s="buyPct">—</b></div><div class="strength-track"><i data-s="buyBar" style="width:0%"></i></div><div class="tiny faint" data-s="buyEv">Waiting for completed M1 / M5 / H1 candles.</div></div>
-                <div class="strength-row"><div class="row between"><span class="strength-label">SELLING STRENGTH</span><b class="mono strength-pct" data-s="sellPct">—</b></div><div class="strength-track"><i data-s="sellBar" style="width:0%"></i></div><div class="tiny faint" data-s="sellEv">Waiting for completed M1 / M5 / H1 candles.</div></div>
-                <div class="strength-row"><div class="row between"><span class="strength-label">NEUTRAL STRENGTH</span><b class="mono strength-pct" data-s="neutralPct">—</b></div><div class="strength-track"><i data-s="neutralBar" style="width:0%"></i></div><div class="tiny faint" data-s="neutralEv">Waiting for completed M1 / M5 / H1 candles.</div></div>
+            <div class="sa-controls" role="group" aria-label="Analysis controls">
+              <label class="sa-select"><span class="sa-vh">Instrument</span><select data-sa="symbol" aria-label="Instrument"></select></label>
+              <div class="sa-tfs" data-sa="timeframes" role="group" aria-label="Timeframe"></div>
+              <button type="button" class="sa-analyze" data-sa="analyze"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg><span data-sa="analyzeLabel">Analyze Market</span></button>
+            </div>
+          </div>
+          <p class="sa-refresh" data-sa="refreshState" role="status" aria-live="polite">Open the Signal Analyzer to start.</p>
+
+          <div class="sa-cards">
+            <article class="sa-card sa-kpi" aria-labelledby="saK1">
+              <h2 id="saK1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Signal Status</h2>
+              <div class="sa-kpi-value" data-sa="cardStatus" data-tone="muted">—</div>
+              <p class="sa-kpi-sub" data-sa="cardStatusDetail">Waiting for analysis…</p>
+            </article>
+            <article class="sa-card sa-kpi" aria-labelledby="saK2">
+              <h2 id="saK2"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 17 6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>Market Direction</h2>
+              <div class="sa-kpi-value" data-sa="cardDirection" data-tone="muted">—</div>
+              <p class="sa-kpi-sub"><span data-sa="cardTrend">—</span> · <span data-sa="cardStructure">—</span></p>
+            </article>
+            <article class="sa-card sa-kpi" aria-labelledby="saK3">
+              <h2 id="saK3"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>Confidence</h2>
+              <div class="sa-kpi-value"><span data-sa="cardConfidence">—</span> <small class="sa-chip" data-sa="cardConfidenceClass" data-tone="muted">—</small></div>
+              <div class="sa-bar" role="progressbar" aria-label="Validated confidence" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-sa="cardConfidenceBar"><span></span></div>
+              <p class="sa-kpi-sub" data-sa="cardConfidenceDetail">Shown only for a current, validated analysis</p>
+            </article>
+            <article class="sa-card sa-kpi" aria-labelledby="saK4">
+              <h2 id="saK4"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Analysis Time</h2>
+              <div class="sa-kpi-value sa-kpi-time" data-sa="cardTime">—</div>
+              <p class="sa-kpi-sub"><span class="sa-chip" data-sa="cardFreshness" data-tone="muted">UNKNOWN</span> <span data-sa="cardTimeDetail">No verified candle close</span></p>
+            </article>
+          </div>
+
+          <div class="sa-main">
+            <section class="sa-card sa-chartcard" aria-labelledby="saChartTitle" data-sa="chartCard" data-state="LOADING">
+              <div class="sa-cardhead">
+                <h2 id="saChartTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V12M9 20V6M14 20v-9M19 20V4"/></svg>Price Chart &amp; Indicators</h2>
+                <span class="sa-chart-id"><b data-sa="chartSymbol">—</b> · <span data-sa="chartTimeframe">—</span></span>
+                <ul class="sa-legend" aria-label="Chart legend">
+                  <li><i class="l-e20"></i>EMA 20</li><li><i class="l-e50"></i>EMA 50</li><li><i class="l-e200"></i>EMA 200</li><li><i class="l-bb"></i>Bollinger (20, 2)</li>
+                </ul>
               </div>
-              <div class="tiny" data-s="mtf" style="margin-top:10px"></div>
-              <div class="tiny faint" data-s="stamp" style="margin-top:6px"></div>
-              <details style="margin-top:8px"><summary class="tiny" style="cursor:pointer">Calculation methodology</summary><div class="tiny faint" data-s="methodBody" style="margin-top:6px;line-height:1.5"></div></details>
-              <div class="tiny faint" data-s="prov" style="margin-top:8px;line-height:1.5"></div>
-            </div>
-            <div class="card" id="azExposure" style="margin:14px 0" aria-live="polite"></div>
-            <div class="grid c2" style="margin-bottom:14px">
-              <div class="card"><span class="faint tiny">RISK : REWARD (TP1)</span><h3 class="mono" style="margin-top:8px" id="azRrr">--</h3></div>
-              <div class="card"><span class="faint tiny">SENTIMENT</span><div style="margin-top:8px"><span class="badge neutral" id="azSentiment">50 / 100</span> <span class="tiny faint">no news feed configured</span></div></div>
-            </div>
-            <div class="card" style="margin-bottom:14px">
-              <h4 class="az-h">RATIONALE</h4>
-              <p class="muted" style="line-height:1.65" id="azRationale">—</p>
-            </div>
-            <div class="card" style="margin-bottom:14px">
-              <h4 class="az-h">TECHNICAL SUMMARY</h4>
-              <p class="muted small mono" style="line-height:1.7" id="azTech">—</p>
-            </div>
-            <div class="grid c2" style="margin-bottom:14px">
-              <div class="card"><h4 class="az-h">SUPPORT</h4><div id="azSupport"></div></div>
-              <div class="card"><h4 class="az-h">RESISTANCE</h4><div id="azResistance"></div></div>
-            </div>
-            <div class="card risk-card" style="margin-bottom:14px">
-              <h4 class="az-h" style="color:var(--red)">RISKS</h4>
-              <ul class="az-risks" id="azRisks"></ul>
-            </div>
-            <div class="card">
-              <div class="row between wrap" style="gap:12px">
-                <div class="grow"><h4 class="az-h">NEXT WATCH</h4><p class="muted small" id="azWatch">—</p></div>
-                <button class="btn primary" id="azUse">Use setup in ticket</button>
+              <div class="sa-chartwrap" data-sa="chartWrap">
+                <svg class="sa-chart" data-sa="chart" role="img" aria-label="Price chart"></svg>
+                <div class="sa-chart-msg" data-sa="chartMsg">Loading verified closed candles…</div>
               </div>
-            </div>
-            <div id="azWhy" class="card" style="margin-top:12px; border-left:3px solid var(--amber); padding:10px 12px"></div>
-          </div>
-        </div>
+              <p class="sa-readout" data-sa="readout" aria-live="off">Hover or tap the chart to read a candle.</p>
+              <p class="sa-source" data-sa="chartSource">Data source: —</p>
+            </section>
 
-        <div class="card section-gap">
-          <div class="card-head"><div><h3>This session</h3><div class="sub">Every analysis you run, newest first</div></div></div>
-          <div class="tbl-wrap">
-            <table class="tbl">
-              <thead><tr><th>Time</th><th>Symbol</th><th>Signal</th><th class="right">Confidence</th><th class="right">Entry</th><th>Engine</th></tr></thead>
-              <tbody id="azHistBody"></tbody>
-            </table>
-          </div>
-          <div class="empty" id="azHistEmpty"><b>No analyses yet</b>Results are kept for this session.</div>
-        </div>
-
-        <div class="card section-gap">
-          <div class="card-head">
-            <div><h3>Market scanner</h3><div class="sub">Quick top-6 confluence scan across all watched instruments</div></div>
-            <div class="row"><span class="pill" id="sigStamp">Updated —</span><button class="btn" id="refreshSigs">Refresh</button></div>
-          </div>
-          <div class="grid c3" id="sigGrid"></div>
-        </div>
-
-        <div class="card section-gap" id="backtestCard">
-          <div class="card-head">
-            <div><h3>Backtest — walk-forward on real Deriv candles</h3>
-              <div class="sub">Runs the same indicator engine bar-by-bar over historical candles (EMA/SMA/RSI/MACD/BB/ATR/Fib · risk 1.5×ATR · TP1/TP2). No simulated prices — only real history.</div></div>
-            <div class="row wrap" style="gap:8px">
-              <select class="input" id="btGran" style="width:auto" aria-label="Backtest timeframe">
-                <option value="300" selected>5m candles</option>
-                <option value="900">15m candles</option>
-                <option value="3600">1h candles</option>
-                <option value="14400">4h candles</option>
-                <option value="86400">1d candles</option>
-              </select>
-              <select class="input" id="btBars" style="width:auto" aria-label="History length">
-                <option value="300">300 bars</option>
-                <option value="500" selected>500 bars</option>
-                <option value="800">800 bars</option>
-                <option value="1200">1200 bars</option>
-              </select>
-              <button class="btn primary" id="btRun">Run backtest</button>
-            </div>
-          </div>
-          <div id="btEmpty" class="empty"><b>Same symbol as the analyzer above</b>Press Run backtest — results use the symbol selected in “Analyze a symbol”.</div>
-          <div id="btResult" class="hidden">
-            <div class="az-tiles" id="btStats"></div>
-            <div class="tbl-wrap" style="margin-top:12px">
-              <table class="tbl">
-                <thead><tr><th>#</th><th>Side</th><th class="right">Entry</th><th class="right">Exit</th><th class="right">Bars</th><th>Result</th><th class="right">R</th></tr></thead>
-                <tbody id="btTrades"></tbody>
+            <section class="sa-card sa-indcard" aria-labelledby="saIndTitle">
+              <div class="sa-cardhead"><h2 id="saIndTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-6M12 20V8M19 20V4"/></svg>Technical Indicators</h2><span class="sa-muted" data-sa="indTf">—</span></div>
+              <table class="sa-table sa-indtable"><caption class="sa-vh">Indicator values on the selected timeframe</caption>
+                <thead><tr><th scope="col">Indicator</th><th scope="col" class="r">Value</th><th scope="col" class="r">Reading</th></tr></thead>
+                <tbody data-sa="indRows"></tbody>
               </table>
-            </div>
-            <p class="hint" id="btNote" style="margin-top:10px"></p>
+              <p class="sa-empty" data-sa="indEmpty">Indicators appear after a successful analysis.</p>
+            </section>
           </div>
-        </div>
 
-        <!-- ========================= RULE-BASED SETUPS (ANALYSIS-ONLY) ========================= -->
-        <div class="card section-gap" id="setupsCard">
-          <div class="card-head">
-            <div>
-              <h3>Rule-based setups — analysis only</h3>
-              <div class="sub">Four transparent rules (EMA trend-pullback · VWAP mean-reversion · Opening-range breakout · RSI mean-reversion) evaluated on real candles. Every condition is shown pass or fail — nothing hidden, no auto-trading. Server flag: <span class="mono">AURUM_SETUPS_ENABLED</span>.</div>
-            </div>
-            <div class="row wrap" style="gap:8px">
-              <label class="faint tiny" for="suSymbol" style="display:block">SYMBOL</label>
-              <input class="input" id="suSymbol" style="width:130px" placeholder="e.g. EURUSD" aria-label="Setups symbol" autocomplete="off">
-              <select class="input" id="suGran" style="width:auto" aria-label="Setups timeframe">
-                <option value="300" selected>5m</option>
-                <option value="900">15m</option>
-                <option value="3600">1h</option>
-              </select>
-              <button class="btn primary" id="suRun">Check setups</button>
-              <button class="btn" id="suBacktest">Backtest setups</button>
-            </div>
-          </div>
-          <div id="suEmpty" class="empty"><b>Rule engine, not a black box</b>Type a symbol (defaults to the analyzer symbol) and press <b>Check setups</b> — each setup lists its conditions with pass/fail and values. Or run the walk-forward <b>Backtest</b> for out-of-sample stats with honest small-sample warnings.</div>
-          <div id="suResult" class="hidden"></div>
-        </div>
+          <div class="sa-bottom">
+            <section class="sa-card sa-signalcard" aria-labelledby="saSigTitle" data-sa="signalCard">
+              <div class="sa-cardhead"><h2 id="saSigTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/></svg>Signal Analysis</h2></div>
+              <div class="sa-banner" data-sa="sigBanner" data-tone="muted">Waiting for analysis…</div>
+              <dl class="sa-dl">
+                <dt>Instrument</dt><dd data-sa="sigSymbol">—</dd>
+                <dt>Signal status</dt><dd><span class="sa-chip" data-sa="sigStatus" data-tone="muted">—</span></dd>
+                <dt>Reference level</dt><dd><span data-sa="sigRef">—</span> <small class="sa-muted">informational, not an order</small></dd>
+                <dt>Support</dt><dd class="sa-good" data-sa="sigSupport">—</dd>
+                <dt>Resistance</dt><dd class="sa-bad" data-sa="sigResistance">—</dd>
+                <dt>Trend structure</dt><dd data-sa="sigStructure">—</dd>
+                <dt>Indicator confirmation</dt><dd data-sa="sigConfirm">—</dd>
+                <dt>Overall assessment</dt><dd data-sa="sigAssessment">—</dd>
+              </dl>
+              <h3 class="sa-h3">Rationale</h3>
+              <ul class="sa-rationale" data-sa="sigRationale"></ul>
+              <p class="sa-notice" data-sa="sigNotice"></p>
+              <details class="sa-explain">
+                <summary>How confidence is computed (quality score — NOT a probability of profit)</summary>
+                <p>Technical confluence score, 0–100: <b>15</b> base + <b>7</b> per confirming timeframe (up to 5) + up to <b>25</b> for bias strength (5×|avg bias|, capped) + <b>20</b> when the multi-timeframe signal is confirmed; overall cap 93 (WAIT capped at 45). Index CFD reads use <b>50 + 8×|signal score|</b>, capped 90. This page shows the score only while the underlying reading is current; it never derives one itself.</p>
+                <p><b>What the score has been worth, measured.</b> In replays of this rule on historical 1-minute prices, a new BUY or SELL reached target 1 before its stop <span data-measured-range>37–41%</span> of the time, depending on the market (gold, January 2020 to November 2026: <span data-measured-gold>39.6% of 76,694</span>). 40% is needed to break even before the spread, and signals with a higher score did no better. It is a measurement of the past, not a forecast.</p>
+              </details>
+            </section>
 
-        <!-- ========================= CHART PATTERNS ========================= -->
-        <div class="card section-gap" id="patternsCard">
-          <div class="card-head">
-            <div>
-              <span class="title">Chart pattern recognition</span>
-              <span class="tag">12 classic patterns · real Deriv candles</span>
-            </div>
-            <div class="row" style="gap:8px">
-              <select id="patGran" class="input" aria-label="Pattern timeframe">
-                <option value="60">1m</option>
-                <option value="300" selected>5m</option>
-                <option value="900">15m</option>
-                <option value="3600">1h</option>
-                <option value="14400">4h</option>
-                <option value="86400">1D</option>
-              </select>
-              <button class="btn" id="patRun" type="button">Detect patterns</button>
-              <button class="btn" id="patStudy" type="button">Success rates</button>
-            </div>
-          </div>
-          <div id="patEmpty" class="empty">
-            <b>Classic technical analysis, automated</b>
-            Picks a timeframe (1m → 1D), scans the last 120 candles for head &amp; shoulders, double tops/bottoms,
-            flags, triangles, wedges &amp; more — then draws the geometry on the chart with entry / stop / target
-            and a suggested action. Uses the pair selected in the Analyzer above. “Success rates” replays every
-            historical signal bar-by-bar (walk-forward, stop first) so the numbers stay honest.
-          </div>
-          <div id="patResults" hidden>
-            <div id="patDetections" class="sig-grid"></div>
-            <div id="patChartWrap" style="margin-top:12px">
-              <div id="patMeta" class="hint"></div>
-              <div id="patChart" style="margin-top:6px"></div>
-              <div id="patLevels" class="hint" style="margin-top:6px"></div>
-            </div>
-          </div>
-          <div id="patPerfWrap" hidden style="margin-top:14px">
-            <div class="sub" style="margin-bottom:8px">Historical success rates per pattern — walk-forward on real candles</div>
-            <div id="patPerf"></div>
-          </div>
-        </div>
+            <section class="sa-card sa-histcard" aria-labelledby="saHistTitle">
+              <div class="sa-cardhead">
+                <h2 id="saHistTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>Recent Analyses</h2>
+                <button type="button" class="sa-link" data-sa="historyAll" aria-pressed="false">View All</button>
+              </div>
+              <div class="sa-filters" role="group" aria-label="History filters">
+                <select data-sa="filterSymbol" aria-label="Filter by instrument"></select>
+                <select data-sa="filterTimeframe" aria-label="Filter by timeframe"></select>
+                <select data-sa="filterDirection" aria-label="Filter by direction">
+                  <option value="">All directions</option><option value="BULLISH">Bullish</option><option value="BEARISH">Bearish</option><option value="NEUTRAL">Neutral</option>
+                </select>
+              </div>
+              <div class="sa-tablewrap">
+                <table class="sa-table sa-histtable"><caption class="sa-vh">Recent analyses — assessments, not transactions</caption>
+                  <thead><tr><th scope="col">Time (EAT)</th><th scope="col">Instrument</th><th scope="col">Direction</th><th scope="col">TF</th><th scope="col">Status</th><th scope="col">Validation</th></tr></thead>
+                  <tbody data-sa="historyRows"></tbody>
+                </table>
+              </div>
+              <p class="sa-empty" data-sa="historyEmpty">Loading analysis history…</p>
+              <p class="sa-muted sa-small" data-sa="historyCount"></p>
+            </section>
 
-        <!-- ========================= PATTERN PLAYBOOK ========================= -->
-        <div class="card section-gap" id="playbookCard">
-          <div class="card-head">
-            <div>
-              <span class="title">Pattern playbook</span>
-              <span class="tag">learn what the scanner is looking for</span>
-            </div>
-          </div>
-          <div id="playbook"></div>
-        </div>
-
-        <!-- ========================= ONLINE HISTORY (Supabase) ========================= -->
-        <div class="card section-gap" id="analysisHistorySection">
-          <div class="card-head">
-            <div>
-              <span class="title">Online history</span>
-              <span class="tag">Supabase cloud · same rows on phone &amp; desktop</span>
-            </div>
-            <button class="btn" id="cldLoad" type="button">Load history</button>
-          </div>
-          <div id="cldEmpty" class="empty">
-            <b>Connect Supabase in Settings to go online</b>
-            Pattern scans, success-rate studies and pattern alerts can be stored in your own
-            Supabase project — then this panel shows the same history on every device you open
-            Shelricktech from. Nothing is sent anywhere else.
-          </div>
-            <div id="cldBody" hidden>
-            <div class="sub" style="margin:6px 0">Signals</div>
-            <div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>Signal</th><th>Symbol</th><th class="right">Conf</th><th class="right">Entry</th><th class="right">SL</th><th class="right">TP1</th><th>Engine</th><th class="right">When (UTC)</th></tr></thead><tbody id="cldSignals"></tbody></table></div>
-            <div class="sub" style="margin:12px 0 6px">Analyses</div>
-            <div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>Kind</th><th>Symbol</th><th>TF</th><th class="right">When (UTC)</th></tr></thead><tbody id="cldAnalyses"></tbody></table></div>
-            <div class="sub" style="margin:12px 0 6px">Pattern events</div>
-            <div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>Pattern</th><th>Dir</th><th>Suggest</th><th class="right">Conf</th><th>Status</th><th class="right">When (UTC)</th></tr></thead><tbody id="cldPatterns"></tbody></table></div>
-            <div class="sub" style="margin:12px 0 6px">Alerts</div>
-            <div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>Title</th><th>Body</th><th class="right">When (UTC)</th></tr></thead><tbody id="cldAlerts"></tbody></table></div>
+            <section class="sa-card sa-healthcard" aria-labelledby="saHealthTitle">
+              <div class="sa-cardhead"><h2 id="saHealthTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 5.6a5 5 0 0 0-7.1 0L12 7.3l-1.7-1.7a5 5 0 0 0-7.1 7.1L12 21.5l8.8-8.8a5 5 0 0 0 0-7.1z"/><path d="M3 12h4l2-3 3 6 2-3h7"/></svg>System Health</h2></div>
+              <ul class="sa-health">
+                <li><span>Analysis engine</span><b data-sa="hEngine" data-tone="muted">Checking…</b><small data-sa="hEngineDetail">Not run yet</small></li>
+                <li><span>Market data</span><b data-sa="hMarket" data-tone="muted">Checking…</b><small data-sa="hMarketDetail">Not checked yet</small></li>
+                <li><span>Database</span><b data-sa="hDb" data-tone="muted">Checking…</b><small data-sa="hDbDetail">Not checked yet</small></li>
+                <li><span>App connection</span><b data-sa="hApp" data-tone="muted">Checking…</b><small data-sa="hAppDetail">Not checked yet</small></li>
+                <li><span>Last successful refresh</span><b data-sa="hRefresh" data-tone="muted">None yet</b></li>
+              </ul>
+              <div class="sa-overall" data-sa="hOverall" data-tone="muted">Checking systems…</div>
+            </section>
           </div>
         </div>
       </section>
@@ -3069,6 +2927,120 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
 @media (max-width:860px){.sd-account,.sd-health{grid-column:span 12}.sd-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.sd-refresh{margin-left:0;width:100%}}
 @media (max-width:560px){.sd{padding:10px;border-radius:0}.sd-header{padding:12px}.sd-header h1{font-size:19px}.sd-kv{grid-template-columns:1fr}.sd-levels{grid-template-columns:1fr}.sd-price{font-size:25px}.sd-field select,.sd-field input{min-width:0;width:100%}.sd-field{flex:1 1 140px}.sd-health-list li{grid-template-columns:1fr auto}.sd-health-list small{grid-column:1/-1}.sd-sections{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.sd-sections button{flex:none}}
 @media (prefers-reduced-motion:reduce){.sd-bar span{transition:none}}
+</style>
+<style>
+/* ===== Signal Analyzer (read-only) — scoped to .sa ===== */
+#view-signals{padding:0}
+.sa{--sa-bg:#0A0E16;--sa-bg2:#10151F;--sa-panel:#141A26;--sa-elev:#1A2130;--sa-gold:#E0B45C;--sa-green:#2ECC8F;--sa-red:#F0616D;--sa-amber:#E8A13A;--sa-blue:#4F8FF7;--sa-orange:#F39A3D;--sa-violet:#A06BF2;--sa-text:#E7EAF0;--sa-text2:#A9B1C1;--sa-text3:#7A8496;--sa-line:rgba(255,255,255,.07);--sa-line2:rgba(255,255,255,.12);
+  background:var(--sa-bg);color:var(--sa-text);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:14px;min-width:0;font-variant-numeric:tabular-nums}
+.sa *{box-sizing:border-box}
+.sa h1,.sa h2,.sa h3{margin:0;color:var(--sa-text);letter-spacing:-.01em}
+.sa-vh{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.sa [data-tone="good"]{color:var(--sa-green)}.sa [data-tone="bad"]{color:var(--sa-red)}.sa [data-tone="warn"]{color:var(--sa-amber)}.sa [data-tone="gold"]{color:var(--sa-gold)}.sa [data-tone="muted"]{color:var(--sa-text2)}
+.sa-good{color:var(--sa-green)}.sa-bad{color:var(--sa-red)}.sa-muted{color:var(--sa-text3)}.sa-small{font-size:11.5px;margin:6px 0 0}
+.sa-topbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;background:var(--sa-bg2);border:1px solid var(--sa-line);border-radius:12px;padding:12px 16px}
+.sa-brand{display:flex;align-items:center;gap:12px;min-width:0}
+.sa-logo{width:44px;height:36px;flex:none;fill:var(--sa-gold);stroke:var(--sa-gold)}
+.sa-brandname{font-size:19px;font-weight:800;letter-spacing:.02em;color:var(--sa-gold);line-height:1.1}
+.sa-brandsub{font-size:12.5px;color:var(--sa-text);letter-spacing:.03em;margin-top:2px}
+.sa-topmeta{display:flex;flex-wrap:wrap;align-items:center;gap:14px}
+.sa-status{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:600}
+.sa-status i{width:9px;height:9px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor}
+.sa-clock{font-size:13px;color:var(--sa-text2);font-family:var(--mono,ui-monospace,monospace)}
+.sa-readonly{font-size:10.5px;font-weight:800;letter-spacing:.1em;color:var(--sa-green);border:1px solid rgba(46,204,143,.4);border-radius:6px;padding:3px 7px}
+.sa-profile{position:relative}
+.sa-profile-btn{display:flex;align-items:center;gap:8px;background:transparent;border:0;color:var(--sa-text);cursor:pointer;padding:4px 6px;border-radius:8px;font:inherit}
+.sa-profile-btn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2}
+.sa-avatar{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:#1d3557;border:1px solid var(--sa-line2);font-size:12.5px;font-weight:700}
+.sa-user{font-size:13px;font-weight:600;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sa-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:30;min-width:200px;background:var(--sa-elev);border:1px solid var(--sa-line2);border-radius:10px;padding:6px;display:flex;flex-direction:column;box-shadow:0 12px 30px rgba(0,0,0,.45)}
+.sa-menu[hidden]{display:none}
+.sa-menu button{background:transparent;border:0;color:var(--sa-text);text-align:left;padding:8px 10px;border-radius:7px;font:inherit;font-size:13px;cursor:pointer}
+.sa-menu button:hover{background:rgba(255,255,255,.06)}
+.sa button:focus-visible,.sa select:focus-visible{outline:2px solid var(--sa-gold);outline-offset:2px}
+.sa-pagehead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px}
+.sa-title{display:flex;align-items:center;gap:12px}
+.sa-target{width:46px;height:46px;fill:none;stroke:var(--sa-gold);stroke-width:2.4}.sa-target .sa-dot{fill:var(--sa-gold)}
+.sa-title h1{font-size:26px;font-weight:750}
+.sa-sub{margin:3px 0 0;font-size:13px;color:var(--sa-text2)}
+.sa-controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.sa-select select{background:var(--sa-bg2);color:var(--sa-text);border:1px solid var(--sa-gold);border-radius:9px;padding:9px 12px;font:inherit;font-size:14px;font-weight:600;min-width:190px;cursor:pointer}
+.sa-tfs{display:flex;gap:2px;background:var(--sa-bg2);border:1px solid var(--sa-line2);border-radius:9px;padding:3px}
+.sa-tfs button{background:transparent;border:0;color:var(--sa-text);font:inherit;font-size:13px;font-weight:600;padding:7px 11px;border-radius:7px;cursor:pointer}
+.sa-tfs button:hover{background:rgba(255,255,255,.06)}
+.sa-tfs button[aria-pressed="true"]{background:var(--sa-gold);color:#14110a}
+.sa-analyze{display:inline-flex;align-items:center;gap:8px;background:var(--sa-gold);color:#17130a;border:0;border-radius:9px;padding:10px 16px;font:inherit;font-size:14px;font-weight:750;cursor:pointer;box-shadow:0 4px 16px rgba(224,180,92,.25)}
+.sa-analyze svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
+.sa-analyze:disabled{opacity:.6;cursor:progress}
+.sa-analyze[aria-busy="true"] svg{animation:sa-spin 1s linear infinite}
+@keyframes sa-spin{to{transform:rotate(360deg)}}
+.sa-refresh{margin:-6px 0 0;font-size:12px;color:var(--sa-text3)}
+.sa-card{background:var(--sa-panel);border:1px solid var(--sa-line);border-radius:12px;padding:14px 16px;min-width:0}
+.sa-card h2{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700}
+.sa-card h2 svg{width:20px;height:20px;fill:none;stroke:var(--sa-gold);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sa-cardhead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.sa-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.sa-kpi-value{font-size:22px;font-weight:800;margin-top:10px;letter-spacing:-.01em}
+.sa-kpi-time{font-size:18px}
+.sa-kpi-sub{margin:6px 0 0;font-size:12.5px;color:var(--sa-text2)}
+.sa-chip{display:inline-block;font-size:11px;font-weight:750;letter-spacing:.04em;padding:2px 8px;border-radius:6px;background:rgba(255,255,255,.07);vertical-align:middle}
+.sa-chip[data-tone="good"]{background:rgba(46,204,143,.16)}.sa-chip[data-tone="bad"]{background:rgba(240,97,109,.16)}.sa-chip[data-tone="warn"]{background:rgba(232,161,58,.16)}.sa-chip[data-tone="gold"]{background:rgba(224,180,92,.18)}
+.sa-bar{height:7px;border-radius:5px;background:var(--sa-elev);margin-top:10px;overflow:hidden}
+.sa-bar span{display:block;height:100%;width:0;background:var(--sa-green);border-radius:5px;transition:width .4s}
+.sa-main{display:grid;grid-template-columns:minmax(0,2.15fr) minmax(280px,1fr);gap:14px}
+.sa-chart-id{font-size:13px;color:var(--sa-text2)}
+.sa-legend{display:flex;flex-wrap:wrap;gap:12px;list-style:none;margin:0;padding:0;font-size:12px;color:var(--sa-text2)}
+.sa-legend i{display:inline-block;width:16px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.l-e20{background:var(--sa-blue)}.l-e50{background:var(--sa-orange)}.l-e200{background:var(--sa-violet)}.l-bb{background:#8aa0b8}
+.sa-chartwrap{position:relative;min-height:300px}
+.sa-chart{display:block;width:100%;height:auto;font-family:inherit}
+.sa-chart-msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;color:var(--sa-text2);font-size:13.5px;background:rgba(10,14,22,.55);border-radius:8px}
+.sa-chart-msg[hidden]{display:none}
+.sa-readout{margin:6px 0 0;font-size:12px;color:var(--sa-text2);font-family:var(--mono,ui-monospace,monospace);min-height:16px}
+.sa-source{margin:4px 0 0;font-size:11.5px;color:var(--sa-text3)}
+.sa-table{width:100%;border-collapse:collapse;font-size:13px}
+.sa-table th{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--sa-text3);text-align:left;padding:7px 8px;border-bottom:1px solid var(--sa-line2)}
+.sa-table td{padding:8px;border-bottom:1px solid var(--sa-line);vertical-align:middle}
+.sa-table .r{text-align:right}
+.sa-indtable td:first-child{color:var(--sa-text2)}
+.sa-indtable td.v{font-family:var(--mono,ui-monospace,monospace);text-align:right}
+.sa-indtable td small{display:block;color:var(--sa-text3);font-size:11px}
+.sa-empty{margin:10px 0 0;font-size:12.5px;color:var(--sa-text2)}
+.sa-empty[hidden]{display:none}
+.sa-bottom{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.45fr) minmax(240px,.8fr);gap:14px}
+.sa-banner{border-radius:9px;padding:9px 12px;font-size:13.5px;font-weight:650;background:var(--sa-elev);border:1px solid var(--sa-line2)}
+.sa-banner[data-tone="good"]{background:rgba(46,204,143,.12);border-color:rgba(46,204,143,.35)}
+.sa-banner[data-tone="warn"]{background:rgba(232,161,58,.10);border-color:rgba(232,161,58,.35)}
+.sa-banner[data-tone="bad"]{background:rgba(240,97,109,.10);border-color:rgba(240,97,109,.35)}
+.sa-dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;margin:12px 0 0;font-size:13px}
+.sa-dl dt{color:var(--sa-text3)}.sa-dl dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.sa-h3{font-size:12px!important;text-transform:uppercase;letter-spacing:.08em;color:var(--sa-text3)!important;margin-top:12px!important}
+.sa-rationale{margin:6px 0 0;padding-left:18px;font-size:12.5px;color:var(--sa-text2);display:flex;flex-direction:column;gap:3px}
+.sa-explain{margin-top:10px;font-size:11.5px;color:var(--sa-text3)}.sa-explain summary{cursor:pointer;color:var(--sa-text2)}.sa-explain p{margin:6px 0 0;line-height:1.5}
+.sa-notice{margin:10px 0 0;font-size:11.5px;color:var(--sa-text3);border-top:1px solid var(--sa-line);padding-top:8px}
+.sa-link{background:transparent;border:0;color:var(--sa-blue);font:inherit;font-size:13px;font-weight:600;cursor:pointer;padding:2px 4px}
+.sa-link[aria-pressed="true"]{color:var(--sa-gold)}
+.sa-filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.sa-filters select{background:var(--sa-bg2);color:var(--sa-text);border:1px solid var(--sa-line2);border-radius:7px;padding:6px 8px;font:inherit;font-size:12.5px;flex:1 1 110px;min-width:0}
+.sa-tablewrap{overflow-x:auto}
+.sa-histtable{font-size:12px}.sa-histtable th,.sa-histtable td{padding:7px 5px}.sa-histtable td{white-space:nowrap}.sa-histtable td.sa-val{white-space:normal;min-width:120px;font-size:11.5px}.sa-histtable .sa-chip{font-size:10px;padding:2px 5px}
+.sa-health{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:9px;font-size:13px}
+.sa-health li{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center}
+.sa-health b{font-weight:650;display:inline-flex;align-items:center;gap:6px}
+.sa-health b::before{content:"";width:9px;height:9px;border-radius:50%;background:currentColor}
+.sa-health small{grid-column:1/-1;color:var(--sa-text3);font-size:11px}
+.sa-overall{margin-top:12px;text-align:center;border-radius:9px;padding:9px;font-weight:700;font-size:13px;background:var(--sa-elev);border:1px solid var(--sa-line2)}
+.sa-overall[data-tone="good"]{background:rgba(46,204,143,.12);border-color:rgba(46,204,143,.35)}
+.sa-overall[data-tone="warn"]{background:rgba(232,161,58,.10);border-color:rgba(232,161,58,.35)}
+.sa-overall[data-tone="bad"]{background:rgba(240,97,109,.10);border-color:rgba(240,97,109,.35)}
+.sa-gridline{stroke:rgba(255,255,255,.06);stroke-width:1}
+.sa-axis{fill:var(--sa-text3);font-size:11px}
+.sa-pane-label{fill:var(--sa-text2);font-size:11.5px}
+@media (max-width:1600px){.sa-bottom{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.sa-histcard{grid-column:1/-1;order:3}.sa-healthcard{order:2}}
+@media (max-width:1100px){.sa-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.sa-main{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:720px){.sa-bottom{grid-template-columns:minmax(0,1fr)}.sa-pagehead{align-items:stretch}.sa-controls{width:100%}.sa-select{flex:1 1 100%}.sa-select select{width:100%}.sa-tfs{flex:1 1 auto;overflow-x:auto}.sa-analyze{flex:1 1 auto;justify-content:center}}
+@media (max-width:560px){.sa{padding:10px;border-radius:0}.sa-cards{grid-template-columns:minmax(0,1fr)}.sa-brandname{font-size:16px}.sa-title h1{font-size:21px}.sa-user{display:none}.sa-dl{grid-template-columns:1fr}.sa-dl dt{margin-top:4px}}
+@media (prefers-reduced-motion:reduce){.sa-bar span{transition:none}.sa-analyze[aria-busy="true"] svg{animation:none}}
 </style>
 <!-- ============ TOASTS ============ -->
 <div class="toasts" id="toasts" aria-live="polite"></div>

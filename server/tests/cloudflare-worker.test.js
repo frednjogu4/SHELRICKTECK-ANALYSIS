@@ -148,19 +148,21 @@ test('Cloudflare market catalogue and candle endpoints preserve provider labels'
   assert.ok(candlesData.candles.length >= 50);
 });
 
-test('Cloudflare-hosted Exness analysis is computed in-browser without posting the local candle bundle', () => {
+test('Cloudflare-hosted Signal Analyzer reads candles in-browser and never posts a local candle bundle', () => {
   const source = readFileSync(new URL('../../src/main.js', import.meta.url), 'utf8');
-  const analyzeStart = source.indexOf('async function azAnalyze()');
-  const analyzeEnd = source.indexOf('\nasync function ', analyzeStart + 1);
-  const analyzeSource = source.slice(analyzeStart, analyzeEnd > analyzeStart ? analyzeEnd : undefined);
-  const match = analyzeSource.match(/if\(await isCloudflareHostedApp\(\)\)\{([\s\S]*?)\}else\{/);
-  assert.ok(match, 'Cloudflare-hosted branch should exist in Exness analysis');
-  assert.match(match[1], /analyzed in this browser/);
-  assert.doesNotMatch(match[1], /api\(/, 'the Cloudflare branch must not send local candles to an API');
-
-  const start = source.indexOf('async function loadPipelineFlow()');
-  const next = source.indexOf('\nasync function ', start + 1);
-  const pipeline = source.slice(start, next > start ? next : undefined);
-  assert.ok(pipeline.indexOf('if(await isCloudflareHostedApp())') >= 0);
-  assert.ok(pipeline.indexOf('if(await isCloudflareHostedApp())') < pipeline.indexOf('body.candleSets'), 'pipeline must exit before attaching Exness candles');
+  const controller = readFileSync(new URL('../../src/signalanalyzer.js', import.meta.url), 'utf8');
+  /* The old analyze-a-symbol panel and six-role pipeline were removed with the Signal Analyzer redesign. */
+  assert.equal(source.includes('async function azAnalyze()'), false);
+  assert.equal(source.includes('async function loadPipelineFlow()'), false);
+  assert.equal(source.includes('/api/pipeline/analyze'), false, 'the browser no longer posts candle sets to the pipeline');
+  /* The new page gets candles only through the shared history reader … */
+  const init = source.slice(source.indexOf('function initSignalAnalyzer()'), source.indexOf('function initializeRestoredDemoSniper()'));
+  assert.match(init, /candles: \(symbol, granularity, count\) => historyCandles\(symbol, granularity, count, \{acrossClosures:true\}\)/);
+  /* … which, on the Cloudflare-hosted site, reads the Deriv public feed in this browser before asking any API. */
+  const reader = source.slice(source.indexOf('async function historyCandles('), source.indexOf('async function historyCandles(') + 1600);
+  const hosted = reader.indexOf('isCloudflareHostedApp()');
+  assert.ok(hosted > 0 && hosted < reader.indexOf("api('/api/history/candles'"), 'hosted browser read comes first');
+  assert.match(reader, /read by this browser/);
+  /* The controller itself sends no request bodies, methods or candle bundles. */
+  assert.doesNotMatch(controller, /method\s*:|candleSets|body\s*:/);
 });

@@ -8,9 +8,9 @@ import {verifiedMt5Account,derivSnapshotIdentity} from './readonlydiagnostics.js
 import {createSignalLease,signalLeaseState,entryTimeText} from './signallease.js';
 const revokedSignalLeases = new Set();
 let selectedSignalLease = null;
-const signalCardRefreshers = new WeakMap();
 import {systemStatus,paintSystemStatus} from './systemstatus.js';
 import {mountSniperDashboard} from './sniperdashboard.js';
+import {mountSignalAnalyzer} from './signalanalyzer.js';
 import {buildPreNewsAdvisories,selectPreNewsUpdates,preNewsText} from './prenews.js';
 import {captureViewLease} from './viewlease.js';
 import {initPlatformWorkspace} from './platformworkspace.js';
@@ -75,8 +75,7 @@ import { getKeys, setKeys, clearKeys, hasAnyKey, keyHeaders } from './vault.js';
 import { derivHealth, derivProposal, derivConfirm, tickFeed } from './derivproxy.js';
 import { derivWsAuthorize, derivWsProposal, derivWsBuy, derivWsSell } from './derivws.js';
 import * as bridge from './bridge.js';
-import { patternAnalyze, patternStudy, renderPatternChart, playbookHTML, performanceHTML } from './patterns.js';
-import { cloudConfig, cloudSaveConfig, cloudClearConfig, cloudAuthStatus, cloudSignIn, cloudSignUp, cloudSignOut, cloudVerifyTables, cloudList, saveAnalysis, savePatternEvent, saveAlert, saveSignal } from './cloud.js';
+import { cloudConfig, cloudSaveConfig, cloudClearConfig, cloudAuthStatus, cloudSignIn, cloudSignUp, cloudSignOut, cloudVerifyTables } from './cloud.js';
 import { initConnectivityNotices, registerServiceWorker, removeAiKeyHeaders } from './resilience.js';
 import { candleHistory } from './derivhistory.js';
 import { createHostedScanner, signalState, summarizeReadings, withheldReading, feedTimeMs, ageText, currentFallbackReading } from './hostedscan.js';
@@ -87,7 +86,6 @@ import { measuredText, measuredLine, isDailyReading } from './measured.js';
 import { renderGoldCandlestickChart } from './goldchart.js';
 import { analyzeShortOutlook, renderShortOutlook } from './shortoutlook.js';
 import { renderAnnotatedCandlestickChart } from './annotatedchart.js';
-import { analyzeForex, FX_ANALYST_TIMEFRAMES } from '../server/lib/forexanalyst.js';
 import { emaSeries, findLevels } from '../server/lib/indicators.js';
 import { splitBestPick, dailyBarText, sharedDailyBarText, contextOnlyDailyReading } from './bestpick.js';
 import { headlineConcerns, eventConcerns, eventTime, currenciesOf, marketsForCurrency, eatClock, eatDay, eatDayBounds, eatStamp, standAside, exposureFor, exposureForCurrency, releaseMeasuredText, trendWords, STAND_ASIDE } from './newsimpact.js';
@@ -473,6 +471,7 @@ $('#themeBtn').onclick=()=>{
 /* ---------- navigation ---------- */
 /* Canonical read-only Sniper Entry dashboard controller (src/sniperdashboard.js); set at startup. */
 let sniperDashboardController=null;
+let signalAnalyzerController=null;
 const VIEW_META={
   overview:['Market Command Centre','Workspace · unified market and portfolio overview'],
   markets:['Market Scanner','All instruments · live multi-asset quotes & signals'],
@@ -485,7 +484,7 @@ const VIEW_META={
   history:['Trade History','Broker-confirmed deals, win rate, profit factor & CSV export'],
   intelligence:['AI Market Intelligence','Observed market facts vs AI technical & macro scenarios'],
   state:['Market state','Four timeframes · live directional bias'],
-  signals:['Signal Analyzer','7-timeframe confluence (1m–1D) · synchronized validity countdown'],
+  signals:['Signal Analyzer','Advanced market analysis and signal detection · read-only · no order execution'],
   sniper:['Sniper Alerts','Monitored market setups · entry/exit notifications'],
   gold:['Strategy Builder · Gold / USD','Transparent multi-rule setup evaluation & XAU/USD lab'],
   proscalper:['Pro Scalper','Deterministic technical analysis · execution disabled'],
@@ -511,6 +510,7 @@ function goto(view){
   closeSidebar();
   render(view);
   if(sniperDashboardController){ if(view==='automation')void sniperDashboardController.start(); else sniperDashboardController.stop(); }
+  if(signalAnalyzerController){ if(view==='signals')void signalAnalyzerController.start(); else signalAnalyzerController.stop(); }
   if(view==='markets'){ mktScanRefresh(); }
   if(view==='tv'){ if(typeof mountCommandTvWorkspace==='function')setTimeout(()=>mountCommandTvWorkspace(),30); }
   if(view==='trade'){ if(chartDisplayMode==='tv')setTimeout(()=>tv.mountChart($('#tvChart'),state.chart.sym),40);else refreshChartSignalPlot(true); refreshChartOutlook(true); if(typeof refreshTicketSupervisorBanner==='function')refreshTicketSupervisorBanner(); }
@@ -539,7 +539,7 @@ setInterval(()=>{ try{
   /* Keep the shared calendar current while the app is open so scheduled alerts do not depend on which view is selected. */
   if(calendarDue())loadCalendar().then(()=>{ if(state.view==='news')paintNewsCal(); }).catch(()=>{});
   checkScheduledNewsAlerts();
-  if(state.view==='news')updateNewsTimeline(); else if(state.view==='trade'){ updateChartLevels();msTick();if(chartDisplayMode==='signal'&&Date.now()-chartSignalPlotAt>45000)refreshChartSignalPlot();if(Date.now()-shortOutlookViewCheck.trade>10000){shortOutlookViewCheck.trade=Date.now();refreshChartOutlook();} } else if(state.view==='gold'){if(Date.now()-shortOutlookViewCheck.gold>10000){shortOutlookViewCheck.gold=Date.now();refreshGoldOutlook();}} else if(state.view==='watch'){if(Date.now()-shortOutlookViewCheck.watch>15000){shortOutlookViewCheck.watch=Date.now();refreshWatchOutlooks();}} else if(state.view==='signals')tickForexAnalystAutomation(); else if(state.view==='state')msTick();
+  if(state.view==='news')updateNewsTimeline(); else if(state.view==='trade'){ updateChartLevels();msTick();if(chartDisplayMode==='signal'&&Date.now()-chartSignalPlotAt>45000)refreshChartSignalPlot();if(Date.now()-shortOutlookViewCheck.trade>10000){shortOutlookViewCheck.trade=Date.now();refreshChartOutlook();} } else if(state.view==='gold'){if(Date.now()-shortOutlookViewCheck.gold>10000){shortOutlookViewCheck.gold=Date.now();refreshGoldOutlook();}} else if(state.view==='watch'){if(Date.now()-shortOutlookViewCheck.watch>15000){shortOutlookViewCheck.watch=Date.now();refreshWatchOutlooks();}} else if(state.view==='state')msTick();
 }catch(e){} },1000);
 /* News view: a market named beside a headline or a release opens its chart. */
 document.addEventListener('click',e=>{
@@ -1532,133 +1532,27 @@ function scanIssuesText(c){
   if(c&&c.unavailable)parts.push(c.unavailable+' unavailable');
   return parts.join(' \u00b7 ');
 }
+/* Background market scan. Its results (state.signals) feed the Command Centre, alerts and the
+   Signal Analyzer nav badge. The old scanner card grid was removed with the Signal Analyzer redesign;
+   the scan itself is unchanged and draws nothing. */
 async function scanSignals(){
-  const grid=$('#sigGrid');
-  if(!grid)return;
   state.scanStatus='loading';
-  grid.innerHTML='<div class="empty"><b>Scanning live candles…</b>1m / 5m / 1h across the active universe.</div>';
-  $('#sigStamp').textContent='Scanning…';
   try{
     const syms=INSTR.filter(I=>I.p!=null).slice(0,6).map(I=>I.s);
     const useSyms=(syms.length?syms:INSTR.slice(0,6).map(I=>I.s)).slice();
     ['NAS100','US30','SPX500'].forEach(ix=>{ if(!useSyms.includes(ix))useSyms.push(ix); }); /* daily index reads */
     const results=await scanSignalsPreferred(useSyms);
-    const data={results};
     emitSignalAlerts(results);
-    state.signals=(data.results||[]).filter(r=>!r.error).map(validateTradePlan);
+    state.signals=(results||[]).filter(r=>!r.error).map(validateTradePlan);
     state.scanStatus=state.signals.length?'ready':'empty';
     state.scanIssues=scanIssuesText(summarizeReadings(results.filter(r=>r&&r.error&&signalState(r))));
-    $('#sigStamp').textContent='Updated '+timeStr(Date.now())+' · technical · live candles'+(state.scanIssues?' · '+state.scanIssues:'');
     const c=$('#navSigCount'); if(c)c.textContent=state.signals.length;
-    renderSignals();
     if(state.view==='overview') renderOverview();
   }catch(e){
     state.scanStatus='error';
-    grid.innerHTML='<div class="empty"><b>Live scan unavailable</b>'+(isCloudflareReadonlyMode()?cloudAnalysisDownHtml(e):(String(e.message||e)==='fetch unavailable'?'The API server is not running.':'Could not reach the local API. Start it with <code>npm run api</code>.'))+'</div>';
-    $('#sigStamp').textContent='Scan failed '+timeStr(Date.now());
     const c=$('#navSigCount'); if(c)c.textContent='0';
   }
 }
-function renderSignals(){
-  const g=$('#sigGrid'); if(!g)return;
-  if(state.scanStatus==='loading')return;
-  if(state.scanStatus==='error'){ return; }
-  if(!state.signals.length){
-    g.innerHTML=state.scanIssues
-      ?'<div class="empty"><b>No live readings right now</b>'+escHtml(state.scanIssues)+'. Nothing is estimated — press refresh to check again.</div>'
-      :'<div class="empty"><b>No signals right now</b>Live scan returned no setups — press refresh.</div>';
-    return;
-  }
-  g.innerHTML='';
-  state.signals.forEach(sig=>{
-    const I=bySym[sig.symbol]||{n:sig.symbol,d:4};
-    const contextOnly=sig.analysis_status==='CONTEXT_ONLY'||(isDailyReading(sig)&&!hasLevels(sig));
-    const incomplete=sig.analysis_status==='INCOMPLETE'||(['BUY','SELL'].includes(sig.signal)&&!hasCompleteTradePlan(sig));
-    const cls=incomplete?'gray':sig.signal==='BUY'?'buy':sig.signal==='SELL'?'sell':'neutral';
-    const card=document.createElement('div');
-    card.className='sig-card';
-    card.innerHTML=
-      '<div class="sig-top">'+
-        '<div class="row"><div class="sym-avatar"></div>'+
-        '<div><div class="sym-name"></div><div class="sym-full"></div></div></div>'+
-        '<span class="badge '+cls+'"></span>'+
-      '</div>'+
-      '<div class="row between"><span class="tiny muted">Confidence</span><b class="mono"></b></div>'+
-      '<div class="conf-bar"><i></i></div>'+
-      '<div class="tiny faint sig-live" style="margin-top:6px;line-height:1.45"></div>'+
-      '<div class="tiny faint sig-measured" style="margin-top:4px;line-height:1.45"></div>'+
-      '<div class="sig-levels">'+
-        '<div><div class="k">Entry</div><div class="v" data-l="e"></div></div>'+
-        '<div><div class="k">Stop</div><div class="v down" data-l="s"></div></div>'+
-        '<div><div class="k">Target</div><div class="v up" data-l="t"></div></div>'+
-      '</div>'+
-      '<p class="sig-why"></p>'+
-      '<div class="row"><button class="btn sm grow sig-chart">Open chart</button><button class="btn primary sm grow sig-use">Use setup</button></div>';
-    card.querySelector('.sym-avatar').textContent=sig.symbol.replace(/[^A-Z0-9]/g,'').slice(0,3);
-    card.querySelector('.sym-name').textContent=sig.symbol;
-    card.querySelector('.sym-full').textContent=I.n;
-    card.querySelector('.badge').textContent=incomplete?'INCOMPLETE':sig.signal;
-    const score=liveScore(sig);
-    const confidenceLabel=card.querySelector('.row.between span');
-    const confidenceValue=card.querySelector('.row.between b');
-    const confidenceBar=card.querySelector('.conf-bar');
-    const cn=card.querySelector('.sig-live');
-    if(contextOnly||incomplete){
-      confidenceLabel.textContent='Trade confidence'; confidenceValue.textContent='Unavailable';
-      confidenceBar.hidden=true;
-      cn.textContent=contextOnly?(sig.wait_detail||DAILY_NOTE):'INCOMPLETE · '+(sig.incomplete_reasons||[]).join(', ')+'. Excluded from complete-analysis ranking.';
-      card.querySelector('.sig-measured').textContent='No validated trade plan; outcomes are not measured.'+(incomplete?' Incomplete readings are excluded from complete-analysis ranking.':'');
-      const showLevel=value=>Number.isFinite(Number(value))&&Number(value)>0?fmtPx(Number(value),I.d):'Unavailable';
-      card.querySelector('[data-l="e"]').textContent=showLevel(sig.entry);
-      card.querySelector('[data-l="s"]').textContent=showLevel(sig.stop_loss);
-      card.querySelector('[data-l="t"]').textContent=showLevel(sig.tp1??sig.take_profit);
-    }else{
-      const cb=card.querySelector('.conf-bar i'); cb.style.width=(score??0)+'%'; setLiveData(cb,sig,'Bar');
-      confidenceValue.textContent=score==null?'—':score+'%';
-      if(score!=null)setLiveData(confidenceValue,sig,'Conf');
-      cn.textContent=liveNoteFor(sig); if(sig.confidence!=null)setLiveData(cn,sig,'Note');
-      card.querySelector('.sig-measured').textContent=measuredText(sig);
-      card.querySelector('[data-l="e"]').textContent=fmtPx(sig.entry,I.d);
-      card.querySelector('[data-l="s"]').textContent=fmtPx(sig.stop_loss,I.d);
-      card.querySelector('[data-l="t"]').textContent=fmtPx(sig.tp1,I.d);
-    }
-    card.querySelector('.sig-why').textContent=(contextOnly?(sig.bias?('Daily trend context: '+sig.bias+'. '):'Daily trend context only. '):String(sig.mtf_signal||'').replace(/_/g,' ').toLowerCase()+' · ')+sig.tf+' · source: '+String(sig.data_source||sig.source||'unavailable')+(closeText(sig)?' · read at the '+closeText(sig)+' candle close':'');
-    card.querySelector('.sig-chart').onclick=()=>openSignalSymbol(sig.symbol);
-    const useButton=card.querySelector('.sig-use');
-    const lease=createSignalLease(sig);
-    const windowNode=document.createElement('p');windowNode.className='signal-window tiny muted';
-    card.appendChild(windowNode);
-    const refreshLease=()=>{
-      const latest=state.mktScan?.[sig.symbol];
-      const revision=latest?createSignalLease(latest):null;
-      if(revision && (revision.generatedAtMs>lease.generatedAtMs || (latest.revision!=null && latest.revision!==sig.revision)))revokedSignalLeases.add(lease.id);
-      const check=signalLeaseState(lease,{latestDirection:latest ? (latest.error ? null : latest.signal) : lease.direction});
-      if(check.status==='INVALIDATED'||check.status==='EXPIRED')revokedSignalLeases.add(lease.id);
-      const revoked=revokedSignalLeases.has(lease.id);
-      const valid=check.valid&&!revoked&&!contextOnly&&!incomplete;
-      useButton.disabled=!valid;
-      useButton.textContent=valid?'Use setup':check.status==='ACTIVE'?'INVALIDATED':check.status;
-      if(contextOnly||incomplete){useButton.disabled=true;useButton.textContent=contextOnly?'No trade plan':'INCOMPLETE';}
-      useButton.title=valid?'Load analytical references only; broker execution remains unavailable.':check.reason;
-      windowNode.textContent='Entry Time: '+entryTimeText(lease.generatedAtMs)+' · '+(revoked&&check.valid?'INVALIDATED':check.countdown);
-      return valid;
-    };
-    signalCardRefreshers.set(card,refreshLease);refreshLease();
-    useButton.onclick=()=>{
-      if(!refreshLease())return;
-      selectedSignalLease=lease;
-      state.side=lease.direction;
-      $('#orderSL').value=String(lease.stop.toFixed(I.d));
-      $('#orderTP').value=String(lease.target.toFixed(I.d));
-      $('#orderTP2').value=typeof sig.tp2==='number'&&Number.isFinite(sig.tp2)&&sig.tp2>0?sig.tp2.toFixed(I.d):'';
-      openSignalSymbol(sig.symbol);if(INSTRUMENT_MAP[sig.symbol])syncSide();
-      toast('Analysis references loaded','Original '+lease.direction+' reference retained; no order authorized.','ok');
-    };
-    g.appendChild(card);
-  });
-}
-$('#refreshSigs').onclick=()=>{ if(hostedScannerInstance)hostedScannerInstance.retryBrowser(); scanSignals(); }; /* cloud viewer: a refresh asked for by a person tries this browser's Deriv connection again */
-setInterval(()=>document.querySelectorAll('#sigGrid .sig-card').forEach(card=>signalCardRefreshers.get(card)?.()),1000);
 
 /* ================================================================
    NEWS (TradingView widgets + Perplexity brief)
@@ -3226,243 +3120,20 @@ async function refreshDerivPill(){
 refreshDerivPill();
 setInterval(refreshDerivPill,30000);
 
-/* ---------- Backtest (walk-forward on real Deriv candles) ---------- */
-$('#btRun').onclick=async ()=>{
-  const sym=$('#azSymbol').value;
-  if(!sym){ toast('No symbol','Pick a symbol in “Analyze a symbol” first.','err'); return; }
-  const gran=Number($('#btGran').value), bars=Number($('#btBars').value);
-  const btn=$('#btRun'); btn.disabled=true; btn.textContent='Running…';
-  try{
-    const res=await api('/api/backtest',{method:'POST',body:{symbol:sym,granularity:gran,bars}});
-    const d=await res.json().catch(()=>({}));
-    if(!res.ok)throw new Error(d.detail||d.error||('backtest failed ('+res.status+')'));
-    const st=d.stats||{};
-    $('#btStats').innerHTML=[
-      ['TRADES',st.trades??0],['WIN RATE',(st.winRate??0)+'%'],['NET R',(st.netR>0?'+':'')+(st.netR??0)],
-      ['PROFIT FACTOR',st.profitFactor==null?'∞':st.profitFactor],['MAX DD (R)',st.maxDrawdownR??0],
-      ['WINS / LOSSES',(st.wins??0)+' / '+(st.losses??0)]
-    ].map(([k,v])=>'<div class="az-tile"><div class="k">'+k+'</div><div class="v">'+v+'</div></div>').join('');
-    const rows=(d.trades||[]).slice(-30);
-    $('#btTrades').innerHTML=rows.map((t,i)=>{
-      const cls=t.result==='sl'?'down':(t.result==='tp1'||t.result==='tp2'?'up':'');
-      const r=(t.r>0?'+':'')+t.r;
-      return '<tr><td class="muted">'+(i+1)+'</td><td>'+t.side+'</td><td class="right mono">'+t.entry+'</td><td class="right mono">'+t.exit+'</td><td class="right">'+t.bars+'</td><td><span class="badge '+(cls==='up'?'green':cls==='down'?'red':'gray')+'">'+t.result+'</span></td><td class="right '+cls+'"><b>'+r+'</b></td></tr>';
-    }).join('');
-    $('#btNote').textContent=(d.note||'')+' · '+(d.bars||bars)+' bars · '+(d.source||'deriv-candles')+' · '+(d.trades&&d.trades.length>30?'last 30 trades shown':'')+'. Past performance on history is not a guarantee — always risk-test forward.';
-    $('#btEmpty').classList.add('hidden'); $('#btResult').classList.remove('hidden');
-    toast('Backtest done',sym+' · '+st.trades+' trades · '+(st.winRate??0)+'% win · net '+(st.netR>0?'+':'')+(st.netR??0)+'R','ok');
-  }catch(e){
-    toast('Backtest failed',String(e.message||e),'err');
-  }finally{ btn.disabled=false; btn.textContent='Run backtest'; }
-};
-/* ---------- Rule-based setups (ANALYSIS-ONLY: display + journaling, never orders) ---------- */
-{
-  const suEsc=(x)=>String(x==null?'':x).replace(/[<>&"]/g,(c)=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));
-  const suParams=()=>{
-    const sym=($('#suSymbol').value||'').trim()||($('#azSymbol').value||'').trim();
-    return { symbol:sym, granularity:Number($('#suGran').value) };
-  };
-  const suCondChip=(cd)=>{
-    const ok=cd.passed, val=cd.value==null?'':(' = '+(typeof cd.value==='number'? (Math.abs(cd.value)>=100?cd.value.toFixed(0):cd.value.toFixed(4).replace(/0+$/,'').replace(/\.$/,'')) : cd.value));
-    return '<span class="badge '+(ok?'green':'gray')+'" style="font-weight:400" title="'+suEsc(cd.value==null?'':String(cd.value))+'">'+(ok?'\u2713':'\u2717')+' '+suEsc(cd.name)+suEsc(val)+'</span>';
-  };
-  const suRow=(r)=>{
-    const fired=!!r.direction, dirCls=r.direction==='BUY'?'green':(r.direction==='SELL'?'red':'gray');
-    const conf=r.confidence==null?'—':r.confidence+'%';
-    const lv=fired
-      ? '<div class="row wrap mono" style="gap:14px;margin-top:8px">'
-        +'<span class="tiny faint">ENTRY <b class="mono">'+suEsc(r.entry)+'</b></span>'
-        +'<span class="tiny faint">STOP <b class="mono" style="color:var(--red)">'+suEsc(r.stop)+'</b></span>'
-        +'<span class="tiny faint">TP1 <b class="mono" style="color:var(--green,#2e9e5b)">'+suEsc(r.tp1)+'</b></span>'
-        +'<span class="tiny faint">R:R <b class="mono">'+suEsc(r.rr)+'</b></span></div>'
-      : '';
-    const reason=fired?'':'<div class="tiny faint" style="margin-top:6px">Skipped: <span class="mono">'+suEsc(r.reasonIfSkipped)+'</span>'+(r.validData?'':' · data not valid for this setup (never fabricated)')+'</div>';
-    return '<div class="card" style="margin-bottom:10px;'+(fired?'':'opacity:.62')+'">'
-      +'<div class="row between wrap" style="gap:8px">'
-      +'<div><b>'+suEsc(r.setup.replaceAll('_',' '))+'</b> <span class="badge '+dirCls+'">'+(r.direction||'NO SIGNAL')+'</span>'
-      +(fired?' <span class="tiny faint">confidence '+conf+'</span>':'')+'</div>'
-      +(fired?'<button class="btn tiny" data-su-journal="'+suEsc(r.setup)+'">Journal</button>':'')
-      +'</div>'
-      +(r.conditions.length?'<div class="row wrap" style="gap:6px;margin-top:8px">'+r.conditions.map(suCondChip).join('')+'</div>':'')
-      +lv+reason+'</div>';
-  };
-  const suJournal=async(r,sym,gran)=>{
-    try{ if(!cloudConfig())return; await saveAnalysis('setups',sym,String(gran),{setup:r.setup,direction:r.direction,entry:r.entry,stop:r.stop,tp1:r.tp1,rr:r.rr,confidence:r.confidence,conditions:r.conditions,reasonIfSkipped:r.reasonIfSkipped}); toast('Journaled',r.setup+' saved to analysis history','ok'); }
-    catch(e){ toast('Journal failed',String(e.message||e),'err'); }
-  };
-  let suLast=null;
-  $('#suRun').onclick=async()=>{
-    const p=suParams();
-    if(!p.symbol){ toast('No symbol','Type a symbol (e.g. EURUSD) or pick one in “Analyze a symbol”.','err'); return; }
-    const btn=$('#suRun'); btn.disabled=true; btn.textContent='Checking…';
-    try{
-      const res=await api('/api/setups/analyze',{method:'POST',body:p});
-      const d=await res.json().catch(()=>({}));
-      if(res.status===503&&d.error==='setups_disabled'){ $('#suEmpty').classList.remove('hidden'); $('#suResult').classList.add('hidden'); $('#suEmpty').innerHTML='<b>Setups module is OFF</b>'+suEsc(d.hint||'')+' This module is analysis-only and opt-in.'; return; }
-      if(!res.ok)throw new Error(d.detail||d.error||('setups failed ('+res.status+')'));
-      suLast={results:d.results,symbol:d.symbol,gran:p.granularity};
-      $('#suResult').innerHTML='<div class="row between wrap" style="margin-bottom:10px;gap:8px"><span class="tiny faint">'+suEsc(d.symbol)+' · '+suEsc(String(p.granularity/60))+'m · category '+suEsc(d.category)+' · data '+(d.dataQuality&&d.dataQuality.accepted)+' bars'+(d.dataQuality&&(d.dataQuality.gaps||d.dataQuality.duplicates)?' <span style="color:var(--amber)">(quality issues logged)</span>':'')+' · analysis only, no orders</span></div>'
-        +d.results.map(suRow).join('')
-        +'<p class="hint">Rule evaluation on real candles. A listed signal is NOT a trade — nothing here places orders. Validity checks: '+(d.results.filter(r=>!r.validData).map(r=>suEsc(r.setup)).join(', ')||'all setups valid')+'</p>';
-      $('#suEmpty').classList.add('hidden'); $('#suResult').classList.remove('hidden');
-      $('#suResult').querySelectorAll('[data-su-journal]').forEach((b)=>{ b.onclick=()=>{ const r=suLast.results.find((x)=>x.setup===b.getAttribute('data-su-journal')); if(r)suJournal(r,suLast.symbol,suLast.gran); }; });
-      if(cloudConfig())saveAnalysis('setups_scan',d.symbol,String(p.granularity),{results:d.results}).catch(()=>{});
-      toast('Setups checked',d.results.filter((r)=>r.direction).length+' of 4 fired for '+d.symbol,'ok');
-    }catch(e){ toast('Setups failed',String(e.message||e),'err'); }
-    finally{ btn.disabled=false; btn.textContent='Check setups'; }
-  };
-  $('#suBacktest').onclick=async()=>{
-    const p=suParams();
-    if(!p.symbol){ toast('No symbol','Type a symbol (e.g. EURUSD) or pick one in “Analyze a symbol”.','err'); return; }
-    const btn=$('#suBacktest'); btn.disabled=true; btn.textContent='Backtesting…';
-    try{
-      const res=await api('/api/setups/backtest',{method:'POST',body:p});
-      const d=await res.json().catch(()=>({}));
-      if(res.status===503&&d.error==='setups_disabled'){ $('#suEmpty').classList.remove('hidden'); $('#suResult').classList.add('hidden'); $('#suEmpty').innerHTML='<b>Setups module is OFF</b>'+suEsc(d.hint||''); return; }
-      if(!res.ok)throw new Error(d.detail||d.error||('setups backtest failed ('+res.status+')'));
-      const rows=Object.entries(d.perSetup).map(([name,m])=>{
-        const o=m.oos||{};
-        return '<tr><td><b>'+suEsc(name.replaceAll('_',' '))+'</b>'+(m.warning?'<div class="tiny" style="color:var(--amber)">'+suEsc(m.warning)+'</div>':'')+'</td>'
-          +'<td class="right">'+(o.trades??0)+'</td><td class="right">'+(o.winRate??0)+'%</td><td class="right '+(o.expectancyR>0?'up':(o.expectancyR<0?'down':''))+'">'+(o.expectancyR>0?'+':'')+(o.expectancyR??0)+'R</td>'
-          +'<td class="right">'+(o.profitFactor==null?'—':o.profitFactor)+'</td><td class="right">'+(o.maxDrawdownR??0)+'R</td><td class="right">'+(o.longestLossStreak??0)+'</td></tr>';
-      }).join('');
-      $('#suResult').innerHTML='<div class="tiny faint" style="margin-bottom:10px">'+suEsc(d.symbol)+' · out-of-sample = last '+Math.round((d.outOfSampleShare||0.3)*100)+'% of '+suEsc(String(d.barsEvaluated))+' evaluated bars · '+suEsc(d.scoring==='r'?'R-multiples (pessimistic spread + slippage, SL-first)':'binary outcome at fixed horizon')+' · analysis only</div>'
-        +'<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Setup</th><th class="right">OOS trades</th><th class="right">Win rate</th><th class="right">Expectancy</th><th class="right">Profit factor</th><th class="right">Max DD</th><th class="right">Losing streak</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
-        +'<p class="hint" style="margin-top:10px">'+suEsc(d.note||'')+' Fewer than 30 out-of-sample trades is flagged — those numbers are NOT conclusive.</p>';
-      $('#suEmpty').classList.add('hidden'); $('#suResult').classList.remove('hidden');
-      if(cloudConfig())saveAnalysis('setups_backtest',d.symbol,String(p.granularity),{perSetup:d.perSetup,scoring:d.scoring}).catch(()=>{});
-      toast('Setups backtest done','Out-of-sample stats computed — see warnings per setup','ok');
-    }catch(e){ toast('Setups backtest failed',String(e.message||e),'err'); }
-    finally{ btn.disabled=false; btn.textContent='Backtest setups'; }
-  };
-}
 $('#placeOrderBtn').onclick=placeOrder;
-/* ---------- Chart pattern recognition (server-side detection) ---------- */
-{
-  const esc = (x) => String(x == null ? '' : x).replace(/[<>&"]/g, (c) => ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));
-  const patGranEl = $('#patGran');
-  try { const g = localStorage.getItem('aurum.patGran'); if (g && patGranEl) patGranEl.value = g; } catch {}
-  patGranEl && patGranEl.addEventListener('change', () => { try { localStorage.setItem('aurum.patGran', patGranEl.value); } catch {} });
-  const pb = $('#playbook');
-  if (pb) pb.innerHTML = playbookHTML();
-
-  let patData = null;
-  let patSel = 0;
-  const patIcon = { bullish: '▲', bearish: '▼', neutral: '◆' };
-
-  function renderPatDetections() {
-    const grid = $('#patDetections');
-    if (!grid || !patData) return;
-    const list = patData.patterns || [];
-    if (!list.length) {
-      grid.innerHTML = '<div class="empty"><b>No textbook patterns in the last ' + patData.bars + ' bars</b>Markets trend or chop without forming a classic geometry — try another timeframe (1h / 4h / 1D), or run “Success rates” to see which patterns historically work on this pair.</div>';
-      return;
-    }
-    grid.innerHTML = list.map((d, i) =>
-      '<div class="pat-card' + (i === patSel ? ' sel' : '') + '" data-pat-i="' + i + '">' +
-        '<div class="hd"><b>' + esc(patIcon[d.direction] || '◆') + ' ' + esc(d.pattern) + '</b>' +
-        '<span class="badge ' + (d.action === 'BUY' ? 'buy' : d.action === 'SELL' ? 'sell' : 'gray') + '">suggest: ' + esc(d.action) + '</span>' +
-        '<span class="tiny faint">' + esc(d.status) + '</span></div>' +
-        '<div class="cs">' + esc(d.detail || '') + '</div>' +
-        '<div class="lb"><span>confidence ' + d.confidence + '%</span><span>' + patData.granularity + 's · ' + patData.bars + ' bars</span></div>' +
-      '</div>').join('');
-    grid.querySelectorAll('[data-pat-i]').forEach((el) => el.addEventListener('click', () => {
-      patSel = parseInt(el.getAttribute('data-pat-i'), 10) || 0;
-      showPatSelection();
-    }));
-  }
-
-  function showPatSelection() {
-    if (!patData) return;
-    const list = patData.patterns || [];
-    if (patSel >= list.length) patSel = 0;
-    const d = list[patSel];
-    renderPatDetections();
-    const meta = $('#patMeta'), levels = $('#patLevels');
-    if (!d) {
-      if (meta) meta.textContent = '—';
-      if (levels) levels.textContent = '';
-      renderPatternChart($('#patChart'), patData.candles, null);
-      return;
-    }
-    if (meta) meta.innerHTML = '<b>' + esc(d.pattern) + '</b> · ' + esc(d.direction) + ' · ' + esc(d.status) +
-      ' · age ' + d.ageBars + ' bar' + (d.ageBars === 1 ? '' : 's') + ' · suggested <b>' + esc(d.action) + '</b>';
-    if (levels) levels.textContent = ['entry ' + (d.entry ?? '—'), 'stop ' + (d.stop ?? '—'), 'target ' + (d.target ?? '—')].join(' · ') +
-      (d.status === 'forming' ? ' · forming: wait for the break — action stays HOLD' : '');
-    renderPatternChart($('#patChart'), patData.candles, d);
-  }
-
-  async function runPatternScan() {
-    const symbol = ($('#azSymbol')?.value || '').trim();
-    if (!symbol) { toast('No symbol', 'Pick a pair in “Analyze a symbol” first (e.g. EURUSD).', 'err'); return; }
-    const btn = $('#patRun');
-    const gran = parseInt(patGranEl?.value || '300', 10);
-    if (btn) { btn.disabled = true; btn.textContent = 'scanning…'; }
-    try {
-      patData = await patternAnalyze(symbol, gran, 120);
-      const emptyEl = $('#patEmpty'), resEl = $('#patResults');
-      if (emptyEl) emptyEl.hidden = true;
-      if (resEl) resEl.hidden = false;
-      const list = patData.patterns || [];
-      const fi = list.findIndex((x) => x.status === 'formed' && x.confidence >= 60);
-      patSel = fi >= 0 ? fi : 0;
-      showPatSelection();
-      const hot = list.filter((x) => x.status === 'formed' && x.confidence >= 60 && x.action !== 'HOLD').slice(0, 3);
-      if (hot.length) {
-        notify('Pattern alert · ' + symbol.toUpperCase(),
-          hot.map((x) => x.pattern + ' ' + x.direction + ' ' + x.confidence + '% → ' + x.action).join(' · '),
-          { tag: 'patterns', kind: hot[0].action === 'BUY' ? 'ok' : 'err',
-            ...signalNotificationFields({signal:hot[0].action,confidence:hot[0].confidence,source:'Pattern scan'},
-              {symbol:INSTR.find(i=>i.s.replace(/[^A-Z0-9]/g,'')===symbol.toUpperCase().replace(/[^A-Z0-9]/g,''))?.s || '',timeframe:String(gran/60)+'m'}) });
-      }
-      if (!list.length) toast('No patterns', symbol.toUpperCase() + ' ' + gran + 's has no textbook geometry right now.', 'ok');
-      if (cloudConfig()) {
-        saveAnalysis('pattern_scan', symbol, String(gran), {
-          bars: patData.bars,
-          patterns: list.map((x) => ({ key: x.key, status: x.status, confidence: x.confidence, action: x.action }))
-        });
-        const lastClose = (patData.candles && patData.candles.length) ? patData.candles[patData.candles.length - 1].close : null;
-        list.filter((x) => x.status === 'formed').slice(0, 6).forEach((x) => savePatternEvent(x, symbol, String(gran), lastClose));
-        if (hot.length) saveAlert('patterns', 'Pattern alert · ' + symbol, hot.map((x) => x.pattern + ' ' + x.direction + ' ' + x.confidence + '% → ' + x.action).join(' · '));
-      }
-    } catch (e) {
-      toast('Pattern scan failed', e.code === 'insufficient_history'
-        ? 'Not enough candles on this pair yet — try a longer timeframe.'
-        : String(e.message || e), 'err');
-    } finally {
-      if (btn) { btn.disabled = false; btn.textContent = 'Detect patterns'; }
-    }
-  }
-
-  async function runPatternStudy() {
-    const symbol = ($('#azSymbol')?.value || '').trim();
-    if (!symbol) { toast('No symbol', 'Pick a pair in “Analyze a symbol” first.', 'err'); return; }
-    const btn = $('#patStudy');
-    if (btn) { btn.disabled = true; btn.textContent = 'replaying history…'; }
-    try {
-      const granSt = parseInt(patGranEl?.value || '300', 10);
-      const st = await patternStudy(symbol, granSt, 600);
-      const wrap = $('#patPerfWrap');
-      if (wrap) wrap.hidden = false;
-      const w = $('#patPerf');
-      if (w) w.innerHTML = performanceHTML(st);
-      toast('Success rates', st.signals + ' signals in ' + st.window + ' bars · walk-forward on real candles.', 'ok');
-      if (cloudConfig()) saveAnalysis('pattern_study', symbol, String(granSt), { window: st.window, signals: st.signals, patterns: (st.patterns || []).slice(0, 8) });
-    } catch (e) {
-      toast('Study failed', String(e.message || e), 'err');
-    } finally {
-      if (btn) { btn.disabled = false; btn.textContent = 'Success rates'; }
-    }
-  }
-
-  $('#patRun').onclick = runPatternScan;
-  $('#patStudy').onclick = runPatternStudy;
-}
 
 
 /* ================================================================
    PORTFOLIO
    ================================================================ */
+/* Settings → AI keys: today's server-side AI spend against the cap (read-only GET). */
+function fetchAiBudget(){
+  if(typeof fetch!=='function')return; // jsdom / very old browsers
+  api('/api/signals/usage',{headers:{'x-aurum-user':state.user||'local'}})
+    .then(r=>r.ok?r.json():Promise.reject())
+    .then(u=>{ const t=$('#aiBudgetTxt'); if(t)t.textContent='Spent today: $'+Number(u.cost||0).toFixed(2)+' / $'+Number(u.cap||0).toFixed(2); })
+    .catch(()=>{});
+}
 function renderNavCounts(){
   const n=state.positions.length;
   const el=$('#navPosCount');
@@ -4220,7 +3891,7 @@ function loadKeysUI(){
 }
 $('#aiKeysSave').onclick=()=>{
   setKeys({claude:$('#aiClaudeKey').value,openai:$('#aiOpenaiKey').value,perplexity:$('#aiPerpKey').value});
-  loadKeysUI(); azFetchBudget();
+  loadKeysUI(); fetchAiBudget();
   toast('Tab-only keys',hasAnyKey()?'AI keys stay in memory until this page closes. Prefer server environment secrets.':'No tab keys — server environment keys or technical mode.','ok');
 };
 $('#aiKeysClear').onclick=()=>{ clearKeys(); loadKeysUI(); toast('Keys cleared','All AI keys removed from this browser.'); };
@@ -4257,439 +3928,6 @@ $('#resetBtn').onclick=async()=>{
   toast('Workspace data cleared','Local journal reset.');
 };
 
-/* ================================================================
-   SIGNAL ANALYZER UI (Express API; real candles; honest fallbacks)
-   ================================================================ */
-let lastAz = null;
-const FX_ANALYST_STORAGE_KEY='aurum_forex_analyst_v1';
-let fxAnalystBusy=false;
-let fxAnalystPrevious=(()=>{try{const v=JSON.parse(localStorage.getItem(FX_ANALYST_STORAGE_KEY)||'{}');return v&&typeof v==='object'&&!Array.isArray(v)?v:{};}catch(_e){return {};}})();
-
-function fxAnalystPopulate(){
-  const pair=$('#fxaPair');if(!pair)return;
-  pair.innerHTML=INSTR.filter(I=>I.c==='forex').map(I=>'<option value="'+escHtml(I.s)+'">'+escHtml(I.s)+' — '+escHtml(I.n)+'</option>').join('');
-  pair.value=pair.value||'EUR/USD';
-  const update=$('#fxaUpdate');if(update)update.disabled=!fxAnalystPrevious[pair.value];
-}
-function fxAnalystSave(pair,result){
-  fxAnalystPrevious[pair]={
-    signal:result.signal,action:result.action,entry:result.entry,sl:result.sl,tp:result.tp,
-    confidence:result.confidence,risk_reward:result.risk_reward,timeframe:result.timeframe,
-    latest_closed_candle:result.latest_closed_candle
-  };
-  try{localStorage.setItem(FX_ANALYST_STORAGE_KEY,JSON.stringify(fxAnalystPrevious));}catch(_e){}
-  const update=$('#fxaUpdate');if(update)update.disabled=false;
-}
-const FXA_CHART_TIMEFRAMES=['4h','3h','2h','1h','30m','5m','1m'];
-function fxChartRows(candles,seconds,now=Date.now()){
-  if(!Array.isArray(candles))return[];
-  return candles.map(c=>{
-    let time=Number(c&& (c.time??c.epoch));if(time>1e12)time/=1000;
-    return{time,open:Number(c&&c.open),high:Number(c&&c.high),low:Number(c&&c.low),close:Number(c&&c.close)};
-  }).filter(c=>Number.isFinite(c.time)&&c.time>0&&[c.open,c.high,c.low,c.close].every(Number.isFinite)&&c.low>0&&c.high>=Math.max(c.open,c.close)&&c.low<=Math.min(c.open,c.close)&&c.time+seconds<=now/1000);
-}
-function aggregateFxCandles(hourly,hours){
-  const width=hours*3600,groups=new Map();
-  for(const c of hourly){const start=Math.floor(c.time/width)*width;const list=groups.get(start)||[];list.push(c);groups.set(start,list);}
-  return [...groups.entries()].sort((a,b)=>a[0]-b[0]).flatMap(([time,items])=>{
-    items.sort((a,b)=>a.time-b.time);
-    if(items.length!==hours||items.some((c,i)=>c.time!==time+i*3600))return[];
-    return[{time,open:items[0].open,high:Math.max(...items.map(c=>c.high)),low:Math.min(...items.map(c=>c.low)),close:items.at(-1).close}];
-  });
-}
-function buildFxChartFrame(candles,timeframe,seconds,overlays,now=Date.now()){
-  const rows=fxChartRows(candles,seconds,now);if(rows.length<3)return{timeframe,candles:[],ema9:[],ema21:[],support_resistance:{support:[],resistance:[]},support_resistance_zones:{support:[],resistance:[]},trendlines:{highs:[],lows:[]},overlays};
-  const closes=rows.map(c=>c.close),emaPoints=(period)=>{
-    const values=emaSeries(closes,period)||[];
-    return Array(period-1).fill(null).concat(values).map((value,i)=>value==null?null:{time:rows[i].time,value}).filter(Boolean);
-  };
-  const levels=findLevels(rows,Math.min(50,rows.length),5),pivots=side=>{
-    const out=[];
-    for(let i=Math.max(2,rows.length-40);i<rows.length-2;i++){
-      const c=rows[i],slice=rows.slice(i-2,i+3),key=side==='high'?'high':'low';
-      if(side==='high'?c.high>=Math.max(...slice.map(x=>x.high)):c.low<=Math.min(...slice.map(x=>x.low)))out.push({time:c.time,value:c[key]});
-    }
-    return out.slice(-2);
-  };
-  const zone=(level,side)=>{
-    const bar=rows.reduce((best,c)=>Math.abs((side==='support'?c.low:c.high)-level)<Math.abs((side==='support'?best.low:best.high)-level)?c:best,rows[0]);
-    return side==='support'?{price:level,low:bar.low,high:Math.max(bar.open,bar.close)}:{price:level,low:Math.min(bar.open,bar.close),high:bar.high};
-  };
-  const highs=pivots('high'),lows=pivots('low'),segment=points=>points.length===2?[{from:points[0],to:points[1]}]:[];
-  return{timeframe,candles:rows,ema9:emaPoints(9),ema21:emaPoints(21),support_resistance:levels,
-    support_resistance_zones:{support:levels.support.slice(0,3).map(v=>zone(v,'support')),resistance:levels.resistance.slice(0,3).map(v=>zone(v,'resistance'))},
-    trendlines:{highs:segment(highs),lows:segment(lows)},overlays};
-}
-let fxAnalystRenderedResult=null,fxaChartResizeBound=false,fxaAutoCloseSeen=0;
-function updateForexAnalystLiveConfidence(){
-  const result=fxAnalystRenderedResult,scoreEl=$('#fxaLiveConfidence'),noteEl=$('#fxaLiveConfidenceNote');if(!result||!scoreEl||!noteEl)return;
-  const base=Number.isFinite(Number(result.confidence_as_read))?Number(result.confidence_as_read):Number(result.confidence)||0;
-  if(result.signal!=='BUY'&&result.signal!=='SELL'){
-    scoreEl.textContent=String(base)+'/100';noteEl.textContent='No validated directional levels · score as read, not probability';return;
-  }
-  const instrument=bySym[result.pair],source=String(result.data_source||'');
-  if(!/Deriv/i.test(source)){
-    scoreEl.textContent=String(base)+'/100';noteEl.textContent='No matching live-price source · showing score as read';return;
-  }
-  if(!instrument||!(Number(instrument.p)>0)||!goldFreshTimestamp(instrument.t,120000)){
-    scoreEl.textContent=String(base)+'/100';noteEl.textContent='Waiting for a fresh Deriv quote · showing score as read';return;
-  }
-  const live=liveConfidence({symbol:result.pair,signal:result.signal,entry:result.entry,stop_loss:result.sl,tp1:result.tp,base},instrument.p);
-  scoreEl.textContent=live.confidence+'/100';
-  const details=describeLive({...live,symbol:result.pair,signal:result.signal,entry:result.entry,startedAt:Date.parse(result.analyzed_at)||Date.now(),endedAt:Date.now()},
-    {time:ms=>new Date(ms).toLocaleTimeString(),price:value=>Number(value).toLocaleString('en-US',{minimumFractionDigits:bySym[result.pair]?.d||5,maximumFractionDigits:bySym[result.pair]?.d||5})});
-  noteEl.textContent=(details||'Live score follows the same-source quote')+' · quality score, not probability';
-}
-function tickForexAnalystAutomation(){
-  updateForexAnalystLiveConfidence();
-  const result=fxAnalystRenderedResult;if(state.view!=='signals'||!result||fxAnalystBusy)return;
-  const pair=$('#fxaPair');if(pair&&pair.value!==result.pair)return;
-  const seconds=FX_ANALYST_TIMEFRAMES[result.timeframe],last=Number(result.latest_closed_candle&&result.latest_closed_candle.time);
-  if(!seconds||!Number.isFinite(last)||last<=0)return;
-  const nextCloseMs=(last+2*seconds)*1000;
-  if(Date.now()>=nextCloseMs+5000&&nextCloseMs>fxaAutoCloseSeen){
-    fxaAutoCloseSeen=nextCloseMs;
-    runForexAnalyst('UPDATE');
-  }
-}
-function drawForexAnalystCharts(){
-
-  const summary=$('#fxaSummary');if(!summary||!fxAnalystRenderedResult)return;
-  $$('.fxaChart',summary).forEach(canvas=>{
-    const timeframe=canvas.dataset.timeframe,chartData=fxAnalystRenderedResult.chart_data||{},frame=timeframe==='15m'?chartData.requested_context:chartData[timeframe];
-    const drawn=renderAnnotatedCandlestickChart(canvas,frame,{symbol:fxAnalystRenderedResult.pair,timeframe});
-    const note=$('[data-markers="'+timeframe+'"]',summary);
-    if(note){
-      const markers=(drawn.patterns||[]).length?'Candle markers: '+drawn.patterns.join(', '):'No pin-bar / engulfing markers identified in recent candles.';
-      const source=fxAnalystRenderedResult.chart_data_sources&&fxAnalystRenderedResult.chart_data_sources[timeframe];
-      note.textContent=[source?'Source: '+source:'Verified provider candles',markers,...(drawn.notes||[])].join(' · ');
-    }
-  });
-}
-function renderForexAnalystResult(result){
-  const summary=$('#fxaSummary'),details=$('#fxaRawDetails');if(!summary||!result)return;
-  const prior=fxAnalystRenderedResult,tfSeconds=FX_ANALYST_TIMEFRAMES[result.timeframe],latestTime=Number(result.latest_closed_candle&&result.latest_closed_candle.time),priorTime=Number(prior&&prior.latest_closed_candle&&prior.latest_closed_candle.time);
-  if(tfSeconds&&Number.isFinite(latestTime)&&latestTime>0&&(!prior||prior.pair!==result.pair||prior.timeframe!==result.timeframe||latestTime>priorTime))fxaAutoCloseSeen=(latestTime+tfSeconds)*1000;
-  fxAnalystRenderedResult=result;
-  const signal=String(result.signal||'WAIT'),signalClass=signal==='BUY'?'buy':signal==='SELL'?'sell':'wait';
-  const timeframe=String(result.timeframe||''),pair=String(result.pair||''),instrument=bySym[pair],digits=instrument&&Number.isInteger(instrument.d)?instrument.d:5;
-  const price=value=>value==null||!Number.isFinite(Number(value))?'—':Number(value).toLocaleString('en-US',{minimumFractionDigits:digits,maximumFractionDigits:digits});
-  const e=value=>escHtml(value==null?'—':String(value));
-  const alignment=result.mtf_alignment&&typeof result.mtf_alignment==='object'?result.mtf_alignment:{};
-  const frames=['1m','5m','10m'].map(tf=>'<div class="fxa-frame"><b>'+e(tf.toUpperCase())+'</b><span class="badge '+(alignment[tf]==='BUY'?'buy':alignment[tf]==='SELL'?'sell':'gray')+'">'+e(alignment[tf]||'UNAVAILABLE')+'</span></div>').join('');
-  const levels=result.indicators&&result.indicators[timeframe]&&result.indicators[timeframe].support_resistance||{};
-  const support=Array.isArray(levels.support)?levels.support.filter(Number.isFinite):[],resistance=Array.isArray(levels.resistance)?levels.resistance.filter(Number.isFinite):[];
-  const current=result.current_quote&&Number(result.current_quote.price);
-  const nearestSupport=current>0?support.filter(value=>value<current).sort((a,b)=>b-a)[0]:null;
-  const nearestResistance=current>0?resistance.filter(value=>value>current).sort((a,b)=>a-b)[0]:null;
-  const chart=result.chart_data&&(result.chart_data[timeframe]||result.chart_data.requested_context);
-  const candleCount=chart&&Array.isArray(chart.candles)?chart.candles.length:0;
-  const sevenOutlook=renderShortOutlook(result.seven_timeframe_outlook||null,{symbol:pair,source:result.seven_timeframe_source||''});
-  const action=result.action&&result.action!=='NONE'? '<span class="badge neutral">'+e(result.action)+' · '+e(result.previous_signal_check||'analysis')+'</span>':'';
-  summary.innerHTML='<div class="fxa-result-card"><div class="row between wrap"><div><div class="tiny faint">'+e(pair)+' · '+e(timeframe)+' analysis</div><div class="row" style="margin-top:5px"><span class="badge '+signalClass+'">'+e(signal)+'</span>'+action+'</div></div><div class="right"><span class="tiny faint">LIVE CONFLUENCE SCORE</span><br><b id="fxaLiveConfidence" class="mono">'+(Number.isFinite(Number(result.confidence))?e(Number(result.confidence)):'0')+'/100</b><div id="fxaLiveConfidenceNote" class="tiny faint">Updating from the latest same-source quote · not probability</div><div class="tiny faint">As-read base: '+(Number.isFinite(Number(result.confidence_as_read))?e(Number(result.confidence_as_read)):'0')+'/100</div></div></div>'+
-    '<div class="fxa-frames">'+frames+'</div>'+
-    '<div class="fxa-levels"><div><span class="tiny faint">LIVE PRICE</span><b class="mono">'+price(result.current_quote&&result.current_quote.price)+'</b></div><div><span class="tiny faint">ENTRY</span><b class="mono">'+price(result.entry)+'</b></div><div><span class="tiny faint">STOP / INVALIDATION</span><b class="mono">'+price(result.sl)+'</b></div><div><span class="tiny faint">TARGET</span><b class="mono">'+price(result.tp)+'</b></div><div><span class="tiny faint">NEAREST SUPPORT</span><b class="mono">'+price(nearestSupport)+'</b></div><div><span class="tiny faint">NEAREST RESISTANCE</span><b class="mono">'+price(nearestResistance)+'</b></div></div>'+
-    '<div style="margin-top:14px">'+sevenOutlook+'</div>'+
-    '<div class="fxa-chart-section"><b>Annotated provider charts · 4H to 1M</b><div class="tiny faint">Verified candles are shown for each timeframe. BUY/SELL and Entry markers are not drawn on the chart; validated SL/TP levels may be shown separately. Supply/demand candidates are candle-pattern heuristics, not proof of institutional orders; no priced 5m/10m path is invented.</div><div class="fxa-chart-grid">'+[...FXA_CHART_TIMEFRAMES,...(timeframe==='10m'?['10m']:[]),...(timeframe==='15m'?['15m']:[])].map(tf=>'<div class="fxa-chart-card"><div class="tiny faint">'+e(tf.toUpperCase())+' candles · EMA / swings / levels</div><canvas class="fxaChart" data-timeframe="'+e(tf)+'" data-height="250" aria-label="Annotated '+e(tf)+' candlestick chart for '+e(pair)+'"></canvas><div class="tiny faint fxa-chart-markers" data-markers="'+e(tf)+'">Verified provider prices only; missing levels are not plotted.</div></div>').join('')+'</div></div>'+
-    '<div class="fxa-reason"><b>Analysis</b><div>'+e(result.reason||'No additional explanation was returned.')+'</div><div class="tiny faint" style="margin-top:6px">'+e(result.data_source||'Source unavailable')+' · '+(result.latest_closed_candle?('last closed '+e(new Date(Number(result.latest_closed_candle.time)*1000).toLocaleString())):'no verified closed candle')+' · '+candleCount+' chart candles · analysis only, no order sent.</div></div></div>';
-  summary.classList.remove('hidden');if(details)details.classList.remove('hidden');
-  updateForexAnalystLiveConfidence();
-  if(typeof requestAnimationFrame==='function')requestAnimationFrame(drawForexAnalystCharts);else setTimeout(drawForexAnalystCharts,0);
-}
-async function runForexAnalyst(mode='ANALYZE'){
-  if(fxAnalystBusy)return;
-  const pairEl=$('#fxaPair'),tfEl=$('#fxaTimeframe'),output=$('#fxaOutput'),status=$('#fxaStatus'),summary=$('#fxaSummary'),details=$('#fxaRawDetails');
-  if(!pairEl||!tfEl||!output||!status)return;
-  const pair=pairEl.value,previous=fxAnalystPrevious[pair]||null;
-  const timeframe=mode==='UPDATE'&&previous?.timeframe?previous.timeframe:tfEl.value;
-  if(!INSTR.some(I=>I.s===pair&&I.c==='forex')){
-    status.textContent='Choose one of the supported forex pairs.';return;
-  }
-  fxAnalystBusy=true;
-  const analyze=$('#fxaAnalyze'),update=$('#fxaUpdate');if(analyze)analyze.disabled=true;if(update)update.disabled=true;
-  status.textContent='Fetching verified candles for 1m / 5m / 30m / 1h / 4h, building complete 2h / 3h bars'+(timeframe==='10m'||timeframe==='15m'?' and requested '+timeframe+' context':'')+'; validating live quote…';
-  if(summary)summary.classList.add('hidden');if(details)details.classList.add('hidden');output.textContent='';
-  try{
-    const timeframes=[...new Set(['1m','5m','10m',timeframe])],candlesByTimeframe={},errorsByTimeframe={},dataSources={},visualCandles={},visualSources={};
-    const visualRequests=[['m1Long',60,300],['30m',1800,100],['1h',3600,300],['4h',14400,100]];
-    await Promise.all([
-      ...timeframes.map(async tf=>{
-        try{
-          const history=await historyCandles(pair,FX_ANALYST_TIMEFRAMES[tf],100,{acrossClosures:true});
-          candlesByTimeframe[tf]=history&&history.candles;
-          dataSources[tf]=history&&history.source||'Deriv public candle history';
-        }catch(error){errorsByTimeframe[tf]=String(error&&error.message||'Candle history unavailable');}
-      }),
-      ...visualRequests.map(async([key,granularity,count])=>{
-        try{const history=await historyCandles(pair,granularity,count,{acrossClosures:true});visualCandles[key]=history&&history.candles;visualSources[key]=history&&history.source||'Deriv public candle history';}
-        catch(error){visualCandles[key]=null;visualSources[key]=String(error&&error.message||'Verified candle history unavailable');}
-      })
-    ]);
-    const instrument=bySym[pair],quoteFresh=instrument&&instrument.p>0&&goldFreshTimestamp(instrument.t,120000);
-    const result=analyzeForex({
-      pair,timeframe,candlesByTimeframe,errorsByTimeframe,
-      currentPrice:quoteFresh?instrument.p:null,currentTime:quoteFresh?instrument.t:null,
-      dataSources,mode,previous:mode==='UPDATE'?previous:null,now:Date.now()
-    });
-    const analysisTime=Date.now(),tradeOverlays=result.chart_data&&result.chart_data['1m']&&result.chart_data['1m'].overlays||{signal:'WAIT'};
-    if(result.chart_data){
-      const hourly=fxChartRows(visualCandles['1h'],3600,analysisTime);
-      result.chart_data['1m']=buildFxChartFrame(visualCandles.m1Long,'1m',60,tradeOverlays,analysisTime);
-      result.chart_data['30m']=buildFxChartFrame(visualCandles['30m'],'30m',1800,tradeOverlays,analysisTime);
-      result.chart_data['1h']=buildFxChartFrame(visualCandles['1h'],'1h',3600,tradeOverlays,analysisTime);
-      result.chart_data['2h']=buildFxChartFrame(aggregateFxCandles(hourly,2),'2h',7200,tradeOverlays,analysisTime);
-      result.chart_data['3h']=buildFxChartFrame(aggregateFxCandles(hourly,3),'3h',10800,tradeOverlays,analysisTime);
-      result.chart_data['4h']=buildFxChartFrame(visualCandles['4h'],'4h',14400,tradeOverlays,analysisTime);
-      result.chart_data_sources={'1m':visualSources.m1Long||'unavailable','30m':visualSources['30m']||'unavailable','1h':visualSources['1h']||'unavailable','2h':'Aggregated only from complete closed 1h candles','3h':'Aggregated only from complete closed 1h candles','4h':visualSources['4h']||'unavailable'};
-    }
-    result.seven_timeframe_outlook=analyzeShortOutlook(visualCandles.m1Long,{granularity:60,now:analysisTime,maxAgeSeconds:180});
-    result.seven_timeframe_source=visualSources.m1Long||'unavailable';
-    result.confidence_as_read=Number(result.confidence)||0;
-    output.textContent=JSON.stringify(result,null,2);
-    renderForexAnalystResult(result);
-    fxAnalystSave(pair,result);
-    status.textContent=(result.signal==='WAIT'?'WAIT · ':'')+result.data_source+' · '+(result.latest_closed_candle?'latest closed candle '+new Date(result.latest_closed_candle.time*1000).toLocaleString():'no valid closed candle')+' · analysis only; no order sent.';
-  }catch(error){
-    const failure={mode,pair,timeframe,mtf_alignment:{'1m':'NEUTRAL','5m':'NEUTRAL','10m':'NEUTRAL'},signal:'WAIT',action:'NONE',entry:null,sl:null,tp:null,risk_reward:null,confidence:0,confidence_as_read:0,reason:String(error&&error.message||'Analysis unavailable'),previous_signal_check:'none',data_source:'unavailable',chart_data:null};
-    output.textContent=JSON.stringify(failure,null,2);
-    renderForexAnalystResult(failure);
-    status.textContent='Analysis unavailable; no signal or chart data was fabricated.';
-  }finally{
-    fxAnalystBusy=false;if(analyze)analyze.disabled=false;
-    if(update)update.disabled=!fxAnalystPrevious[pair];
-  }
-}
-function wireForexAnalyst(){
-  fxAnalystPopulate();
-  if(!fxaChartResizeBound&&typeof window!=='undefined'){window.addEventListener('resize',drawForexAnalystCharts);fxaChartResizeBound=true;}
-  const pair=$('#fxaPair'),analyze=$('#fxaAnalyze'),update=$('#fxaUpdate');
-  if(pair)pair.onchange=()=>{if(update)update.disabled=!fxAnalystPrevious[pair.value];};
-  if(analyze)analyze.onclick=()=>runForexAnalyst('ANALYZE');
-  if(update)update.onclick=()=>runForexAnalyst('UPDATE');
-}
-
-function azPopulateSymbols() {
-  const sel = $('#azSymbol');
-  if (!sel) return;
-  sel.innerHTML = INSTR.map(I => '<option value="' + I.s + '">' + I.s + ' — ' + I.n + '</option>').join('');
-  sel.value = state.chart.sym in bySym ? state.chart.sym : 'EUR/USD';
-}
-
-function azFetchBudget() {
-  const pill = $('#azBudget');
-  if (typeof fetch !== 'function') return; // jsdom / very old browsers
-  api('/api/signals/usage', { headers: { 'x-aurum-user': state.user || 'local' } })
-    .then(r => r.ok ? r.json() : Promise.reject())
-    .then(u => {
-      if(pill){ pill.classList.remove('hidden'); pill.textContent = 'AI today $' + Number(u.cost||0).toFixed(2) + ' / $' + Number(u.cap||0).toFixed(2); }
-      const t=$('#aiBudgetTxt');
-      if(t)t.textContent='Spent today: $'+Number(u.cost||0).toFixed(2)+' / $'+Number(u.cap||0).toFixed(2);
-    })
-    .catch(() => { if(pill)pill.classList.add('hidden'); });
-}
-
-async function azAnalyze() {
-  const sym = $('#azSymbol').value;
-  const btn = $('#azRun');
-  btn.disabled = true;
-  $('#azEmpty').classList.add('hidden');
-  $('#azResult').classList.add('hidden');
-  $('#azLoading').classList.remove('hidden');
-  $('#azLoadingTxt').textContent = 'Fetching live 1m / 5m / 1h candles for ' + sym + '…';
-
-  try {
-    let data,meta;
-    try{
-      const bundle=await exnessSignalFor(bySym[sym],true);
-      if(await isCloudflareHostedApp()){
-        /* Cloudflare staging is public-facing. Keep Exness candles entirely in
-           this browser: never POST local MT5 history to the hosted Worker. */
-        /* The same finished candles the scanner reading was made from, so the same reading results. (bundle.candle_sets
-           are the candles as MT5 returned them: the PC's server, which is sent them in the other branch, refuses a
-           1-minute series whose newest candle is more than three minutes old.) */
-        const closedAll=closedCandleSets(bundle.candle_sets),closedSets=closedAll.sets,det=runDeterministicAnalysis(sym,closedSets),decision=localDecision(det);
-        const wr=decision.signal==='WAIT'?waitReason(det,{maxAgeSec:3*3600+300}):null;
-        data=Object.assign({},decision,{
-          symbol:sym,price:det.analyses.m1&&det.analyses.m1.currentPrice,
-          mtf_signal:det.mtfSignal,votes:votesSummary(det.analyses),
-          data_ok:det.ok,data_source:'Exness MT5 local candles · analyzed in this browser',
-          strength:marketStrength(closedSets,{currentPresent:closedAll.current}),
-          latest_candle_time:bundle.latest_candle_time,candle_close:bundle.candle_close,
-          sentiment_score:50,sentiment_source:'derived',news:{available:false,reason:'exness_local_only'},
-          wait_reason:wr&&wr.code||null,wait_detail:wr&&wr.detail||null
-        });
-        meta={mode:'technical',reason:'exness_local_only_cloudflare',engines:[],spent:0,cap:0};
-      }else{
-        try{
-          const res=await api('/api/signals/analyze',{
-            method:'POST',headers:Object.assign({'x-aurum-user':state.user||'local'},keyHeaders()),
-            body:{symbol:sym,force:true,withNews:hasAnyKey(),candleSets:bundle.candle_sets,dataSource:'Exness MT5 local candles'}
-          });
-          if(!res.ok){const e=await res.json().catch(()=>({}));throw new Error(e.detail||e.error||('API '+res.status));}
-          data=await res.json();
-          {const held=withheldReading(data);if(held)throw new Error(held.detail);} /* never shown: the Exness reading above is the current one */
-        }catch(apiError){data=Object.assign({},bundle,{candle_sets:undefined,ai_note:'AI service unavailable; displaying Exness technical analysis.'});meta={mode:'technical',reason:'exness_local_fallback',engines:[]};}
-      }
-    }catch(exnessError){
-      const fallback=(await scanSignalsPreferred([sym]))[0];
-      if(!fallback||fallback.error){const failure=new Error((fallback&&fallback.detail)||String(exnessError&&exnessError.message||exnessError));failure.signalState=signalState(fallback);throw failure;}
-      /* A reading analysed in this browser already is the full technical decision; only a server or cloud reading is completed by the API. */
-      if(String(fallback.data_source||'').startsWith('Deriv public candles')&&fallback.computed!=='browser'){
-        try{
-          const res=await api('/api/signals/analyze',{method:'POST',headers:Object.assign({'x-aurum-user':state.user||'local'},keyHeaders()),body:{symbol:sym,force:true,withNews:hasAnyKey()}});
-          const j=await res.json();if(!res.ok)throw new Error(j.detail||j.error||'analysis fallback unavailable');
-          {const held=withheldReading(j);if(held)throw new Error(held.detail);} /* never shown: the scan reading above is the current one */
-          data=Object.assign({},j,{data_source:fallback.data_source,fallback:true,fallback_reason:fallback.fallback_reason});
-        }catch(_fallbackAnalysisError){data=fallback;meta={mode:'technical',reason:'labelled_source_fallback',engines:[]};}
-      }else{data=fallback;meta={mode:'technical',reason:'labelled_source_fallback',engines:[]};}
-    }
-    if(data.candle_sets)delete data.candle_sets;
-    meta=meta||data.meta||{mode:data.model==='technical-exness'?'technical':'technical',reason:'unknown',engines:[]};
-    if(!data.data_source)data.data_source=data.source||'source unavailable';
-    $('#azLoading').classList.add('hidden');
-    renderAz(data,meta);
-    emitSignalAlerts([data]);
-    notify('Analysis ready',sym+' — '+data.signal+' '+data.confidence+'% · source: '+data.data_source,{tag:'az',kind:'ok',...signalNotificationFields(data,{symbol:sym})});
-    if(cloudConfig()){
-      saveAnalysis('mtf_scan',sym,'MTF',{signal:data.signal,confidence:data.confidence,mtf_signal:data.mtf_signal,data_ok:data.data_ok,data_source:data.data_source});
-      saveSignal(Object.assign({},data,{engine:(data.meta&&(data.meta.engines||[])[0])||data.model||(data.meta&&data.meta.mode)||'technical'}));
-    }
-  } catch (e) {
-    /* honest failure: no local simulated fallback */
-    $('#azLoading').classList.add('hidden');
-    $('#azEmpty').classList.remove('hidden');
-    const msg=String(e.message||e);
-    $('#azEmpty').innerHTML='<b>Analysis unavailable</b>'+(isCloudflareReadonlyMode()?cloudAnalysisDownHtml(e):(msg==='fetch unavailable'?'The API server is not running (<code>npm run api</code>). Live-candle analysis needs the local server.':escHtml(msg)));
-    toast('Analysis failed',msg,'err');
-  } finally {
-    btn.disabled = false;
-  }
-}
-
-function azModeLabel(meta) {
-  if (meta.mode === 'ai') return meta.engines && meta.engines.length ? 'AI · ' + meta.engines.join('+').toUpperCase() : 'AI';
-  const reasons = {
-    no_keys: 'TECHNICAL · NO KEYS',
-    no_key: 'TECHNICAL · NO KEYS',
-    budget_exceeded: 'TECHNICAL · BUDGET CAP',
-    engine_error: 'TECHNICAL · AI ERROR',
-    server_unreachable: 'API OFFLINE',
-    cached: 'CACHED'
-  };
-  return reasons[meta.reason] || 'TECHNICAL';
-}
-
-function renderAz(p, meta) {
-  lastAz = p;
-  const cls = { BUY: 'buy', SELL: 'sell', WAIT: 'neutral' };
-  const dec = (bySym[p.symbol] && bySym[p.symbol].d) || 4;
-
-  const badge = $('#azBadge');
-  badge.className = 'badge ' + (cls[p.signal] || 'neutral');
-  badge.textContent = p.signal;
-  const sig = $('#azSignal');
-  sig.textContent = p.signal;
-  sig.className = p.signal === 'BUY' ? 'up' : p.signal === 'SELL' ? 'down' : 'faint';
-
-  const mode = $('#azMode');
-  mode.className = 'badge ' + (meta.mode === 'ai' ? 'gold' : 'gray');
-  mode.textContent = azModeLabel(meta);
-  $('#azMtf').textContent = 'Analysis timeframe: M1 / M5 / H1 confluence · MTF: ' + String(p.mtf_signal || '—').replace(/_/g, ' ').toLowerCase() + ' · source: ' + String(p.data_source||p.source||'unavailable');
-  $('#azSignalTiming').textContent = 'Suggested review: after the next 5-minute candle closes (about 5 min); re-check sooner if price, spread or market status changes. Guidance only — no fixed signal expiry or holding-time guarantee.';
-
-  $('#azConf').textContent = p.confidence;
-  $('#azConfTxt').textContent = p.confidence + '%';
-  $('#azConfBar').style.width = p.confidence + '%';
-
-  $('#azEntry').textContent = fmtPx(p.entry, dec);
-  $('#azSl').textContent = fmtPx(p.stop_loss, dec);
-  $('#azTp1').textContent = fmtPx(p.tp1, dec);
-  $('#azTp2').textContent = fmtPx(p.tp2, dec);
-  $('#azRrr').textContent = (p.rrr != null ? Number(p.rrr).toFixed(2) : '—') + ' : 1';
-
-  const sent = $('#azSentiment');
-  sent.className = 'badge neutral';
-  sent.textContent = (p.sentiment_score != null ? p.sentiment_score : 50) + ' / 100';
-  const sentHint=sent.nextElementSibling;
-  if(sentHint&&sentHint.classList.contains('tiny'))sentHint.textContent=p.sentiment_source?('source: '+p.sentiment_source):'derived from live candles';
-
-  $('#azRationale').textContent = p.rationale || '—';
-  $('#azTech').textContent = p.technical_summary || '—';
-  $('#azWatch').textContent = p.next_watch || '—';
-
-  /* WAIT transparency: reason code + human reason + per-timeframe votes + auto-trade gate */
-  const azWhy = $('#azWhy');
-  if (azWhy) {
-    if (p.signal === 'WAIT') {
-      const atConf = ((typeof atCfg === 'function' && atCfg()) ? (atCfg().conf ?? 70) : 70);
-      azWhy.innerHTML = '<div class="az-why"><b>Why WAIT:</b> ' + escHtml(p.wait_detail || 'Timeframes did not confirm 2-of-3.') +
-        '</div><div class="az-why tiny faint">reason: ' + escHtml(p.wait_reason || 'MTF_NO_ALIGNMENT') +
-        ' · votes: ' + escHtml(p.votes || 'n/a') +
-        ' · auto-trade only enters on confirmed signals with confidence ≥ ' + atConf + '% (this one: ' + p.confidence + '%)</div>';
-      azWhy.classList.remove('hidden');
-    } else {
-      azWhy.classList.add('hidden');
-      const atConf = ((typeof atCfg === 'function' && atCfg()) ? (atCfg().conf ?? 70) : 70);
-      azWhy.innerHTML = '<div class="az-why tiny faint">votes: ' + escHtml(p.votes || 'n/a') +
-        ' · auto-trade enters when confidence ≥ ' + atConf + '% (this one: ' + p.confidence + '%)</div>';
-    }
-  }
-
-  const lvlRow = (v, side) =>
-    '<div class="az-level-row"><span class="mono">' + fmtPx(v, dec) + '</span><span class="tiny faint">' + side + '</span></div>';
-  const levels = p.key_levels || { support: [], resistance: [] };
-  $('#azSupport').innerHTML = (levels.support || []).map(v => lvlRow(v, 'support')).join('') || '<div class="tiny faint">—</div>';
-  $('#azResistance').innerHTML = (levels.resistance || []).map(v => lvlRow(v, 'resistance')).join('') || '<div class="tiny faint">—</div>';
-
-  $('#azRisks').innerHTML = (p.risks || []).map(r => '<li>' + escHtml(r) + '</li>').join('') || '<li>No major risks identified</li>';
-  $('#azUse').disabled = false;
-
-  /* MARKET STRENGTH for this instrument — same shared engine as the Gold monitor. */
-  paintStrengthBox($('#azStrength'), p.strength || null, {
-    msg: p.strength && p.strength.detail ? p.strength.detail : 'This reading carries no strength calculation (older analysis server).',
-    provRows: goldProvenanceRows({source:p.data_source||p.source||null,lastUpdateMs:p.updatedAt||Date.now(),chartSource:null,analysisSource:'shared analyzer pipeline (completed M1/M5/H1 candles)'})
-  });
-  $('#azResult').classList.remove('hidden');
-  paintExposureReconcile();
-  azAddHistory(p, meta);
-  loadPipelineFlow(); /* six-role workflow presentation (spec §5 BOSS) */
-  if (meta.spent != null && meta.cap != null) {
-    const pill = $('#azBudget');
-    if(pill){ pill.classList.remove('hidden'); pill.textContent = 'AI today $' + Number(meta.spent).toFixed(2) + ' / $' + Number(meta.cap).toFixed(2); }
-  }
-}
-
-function azAddHistory(p, meta) {
-  const body = $('#azHistBody');
-  const cls = { BUY: 'buy', SELL: 'sell', WAIT: 'neutral' };
-  const dec = (bySym[p.symbol] && bySym[p.symbol].d) || 4;
-  const modelTag = meta.mode === 'ai' ? (meta.engines||['ai']).join('+') : 'technical';
-  const tr = document.createElement('tr');
-  tr.innerHTML =
-    '<td class="tiny faint mono">' + timeStr(Date.now()) + '</td>' +
-    '<td><b>' + p.symbol + '</b></td>' +
-    '<td><span class="badge ' + (cls[p.signal] || 'neutral') + '">' + p.signal + '</span></td>' +
-    '<td class="num mono">' + p.confidence + '%</td>' +
-    '<td class="num mono">' + fmtPx(p.entry, dec) + '</td>' +
-    '<td><span class="badge ' + (meta.mode === 'ai' ? 'gold' : 'gray') + '">' + modelTag + '</span></td>';
-  body.insertBefore(tr, body.firstChild);
-  while (body.children.length > 10) body.removeChild(body.lastChild);
-  $('#azHistEmpty').classList.add('hidden');
-}
-
-function azUseSetup() {
-  if (!lastAz) return;
-  const p = lastAz;
-  const dec = (bySym[p.symbol] && bySym[p.symbol].d) || 4;
-  $('#orderSL').value = Number(p.stop_loss).toFixed(dec);
-  $('#orderTP').value = Number(p.tp1).toFixed(dec);
-  const tp2=$('#orderTP2'); if(tp2)tp2.value = p.tp2!=null?Number(p.tp2).toFixed(dec):'';
-  levelsForSym='__manual__'; /* AI-signal levels win — don't let the ticket autofill race stomp them */
-  if (p.signal === 'BUY' || p.signal === 'SELL') { state.side = p.signal; syncSide(); }
-  setChartSymbol(bySym[p.symbol] ? p.symbol : state.chart.sym, true);
-  goto('trade');
-  toast('Setup loaded', p.symbol + ' ' + p.signal + ' — SL / TP1 / TP2 applied to the ticket. Informational signal only; review broker, account, volume and risk, then confirm before any order.', 'ok');
-}
 
 /* ================================================================
    RENDER DISPATCH + BOOT
@@ -5488,13 +4726,6 @@ function paintExposureReconcile(){
       reading:{symbol:'XAU/USD',signal:dirOf('#goldSignal')}, /* literal: GOLD_SYMBOL is declared later in this module */
       broker:state.broker,positions:state.mt5LivePositions,snapshotAt:state.mt5LastSnapshotAt,snapshotFailed:state.mt5SnapshotFailed
     }));
-    try{
-      const az=$('#azExposure');
-      if(az)renderExposureReconcile(az,buildExposureReconcile({
-        reading:{symbol:(lastAz&&lastAz.symbol)||($('#azSymbol')&&$('#azSymbol').value)||null,signal:dirOf('#azSignal')},
-        broker:state.broker,positions:state.mt5LivePositions,snapshotAt:state.mt5LastSnapshotAt,snapshotFailed:state.mt5SnapshotFailed
-      }));
-    }catch(_az){/* lastAz is in its temporal dead zone during very early boot */}
   }catch(_e){}
 }
 function renderGold(){
@@ -6389,14 +5620,14 @@ function render(view){
     case 'markets': renderMarkets(); break;
     case 'trade': updateTradeHeader(); syncSide(); msInit({followChart:true}); break;
     case 'state': msInit(); break;
-    case 'signals': if(state.scanStatus==='idle')scanSignals(); else renderSignals(); break;
+    case 'signals': initSignalAnalyzer(); break;
     case 'sniper': renderSniperView(); break;
     case 'gold': renderGold(); break;
     case 'proscalper': renderProScalper(); break;
     case 'portfolio': renderPortfolio(); scheduleMt5SnapshotRefresh(); break;
     case 'learn': learnInit(); break;
     case 'watch': renderWatch(); break;
-    case 'settings': loadKeysUI(); refreshNotifBtn(); azFetchBudget(); bindBrand(); applyBrand(); connUI(); renderBots(); break;
+    case 'settings': loadKeysUI(); refreshNotifBtn(); fetchAiBudget(); bindBrand(); applyBrand(); connUI(); renderBots(); break;
   }
 }
 function psFrames(tf){ return tf==='1m'?['5m','1h']:['15m','1h']; }
@@ -6553,11 +5784,7 @@ function boot(){
   setChartDisplayMode(chartDisplayMode,false);
   syncSide(); updateTradeHeader();
   scanSignals();
-  azPopulateSymbols();
-  wireForexAnalyst();
-  azFetchBudget();
-  $('#azRun').onclick = azAnalyze;
-  $('#azUse').onclick = azUseSetup;
+  fetchAiBudget();
   loadKeysUI(); refreshNotifBtn();
   renderNavCounts(); renderPortfolio(); renderBots(); connUI();
   render('overview');
@@ -7022,48 +6249,6 @@ async function autoEntry(sig,_allResults){
     toast('Cloud sync', 'Disconnected on this device. Cloud rows remain in Supabase.');
   };
 
-  const histLoadBtn = document.getElementById('cldLoad');
-  if (histLoadBtn) histLoadBtn.onclick = async () => {
-    if (!cloudConfig() || !cloudAuthStatus().signedIn) {
-      setPill(cloudConfig() ? 'sign in' : 'off');
-      toast('Cloud not connected', 'Add the project URL/key and sign in under Settings → Cloud sync.', 'err');
-      return;
-    }
-    histLoadBtn.disabled = true; histLoadBtn.textContent = 'loading…';
-    const [a, p, al, sg] = await Promise.all([
-      cloudList('analysis_history', 15), cloudList('pattern_events', 15),
-      cloudList('alerts', 15), cloudList('signals', 15)
-    ]);
-    histLoadBtn.disabled = false; histLoadBtn.textContent = 'Load history';
-    if (a == null && p == null && al == null && sg == null) {
-      setPill('error'); toast('History', 'Could not read this account’s cloud history. Check login and migrations.', 'err'); return;
-    }
-    const body = document.getElementById('cldBody'), empty = document.getElementById('cldEmpty');
-    if (empty) empty.hidden = true;
-    if (body) body.hidden = false;
-    const ta = document.getElementById('cldAnalyses');
-    if (ta) ta.innerHTML = (a || []).length ? a.map((r, i) =>
-      '<tr><td class="muted">' + (i + 1) + '</td><td>' + esc(r.kind) + '</td><td>' + esc(r.symbol) + '</td><td>' + esc(r.timeframe) + '</td><td class="right mono">' + when(r.created_at) + '</td></tr>').join('')
-      : '<tr><td colspan="5" class="muted">No analyses saved yet — run a pattern scan.</td></tr>';
-    const tp = document.getElementById('cldPatterns');
-    if (tp) tp.innerHTML = (p || []).length ? p.map((r, i) =>
-      '<tr><td class="muted">' + (i + 1) + '</td><td>' + esc(r.pattern_key) + '</td><td>' + esc(r.direction) + '</td><td>' + esc(r.action) + '</td><td class="right mono">' + esc(r.confidence) + '%</td><td>' + esc(r.status) + '</td><td class="right mono">' + when(r.created_at) + '</td></tr>').join('')
-      : '<tr><td colspan="7" class="muted">No pattern events yet.</td></tr>';
-    const tl = document.getElementById('cldAlerts');
-    if (tl) tl.innerHTML = (al || []).length ? al.map((r, i) =>
-      '<tr><td class="muted">' + (i + 1) + '</td><td>' + esc(r.title) + '</td><td>' + esc(r.body) + '</td><td class="right mono">' + when(r.created_at) + '</td></tr>').join('')
-      : '<tr><td colspan="4" class="muted">No alerts yet.</td></tr>';
-    const ts = document.getElementById('cldSignals');
-    if (ts) ts.innerHTML = (sg || []).length ? sg.map((r, i) => {
-      const cls = { BUY: 'up', SELL: 'down', WAIT: 'faint' }[r.signal] || 'faint';
-      const d = (bySym[r.symbol] && bySym[r.symbol].d) != null ? bySym[r.symbol].d : 4;
-      const fx = (v) => (v != null ? Number(v).toFixed(d) : '—');
-      return '<tr><td class="muted">' + (i + 1) + '</td><td><span class="' + cls + '">' + esc(r.signal) + '</span></td><td>' + esc(r.symbol) + '</td><td class="right mono">' + esc(r.confidence) + '%</td><td class="right mono">' + fx(r.entry_price) + '</td><td class="right mono">' + fx(r.stop_loss) + '</td><td class="right mono">' + fx(r.take_profit_1) + '</td><td class="tiny">' + esc(r.engine || 'technical') + '</td><td class="right mono">' + when(r.created_at) + '</td></tr>';
-    }).join('')
-      : '<tr><td colspan="9" class="muted">No signals yet — run an MTF analysis.</td></tr>';
-    updateCloudState();
-    setPill('connected');
-  };
 }
 
 /* ---------- PWA: service worker + install button ---------- */
@@ -7583,55 +6768,6 @@ function renderSizePlan(){
   sizePlanSpecs().then(()=>renderSizePlan()).catch(()=>{});
 }
 
-/* ---------- six-role pipeline workflow presentation (spec §5) ---------- */
-async function loadPipelineFlow(){
-  const box=$('#azResult'); const sym=($('#azSymbol')||{}).value; if(!box||!sym)return;
-  const old=document.getElementById('pipelineFlow'); if(old)old.remove();
-  const div=document.createElement('div'); div.id='pipelineFlow'; div.style.marginTop='12px';
-  div.innerHTML='<div class="tiny faint">Six-role pipeline (SCOUT \u2192 NEWS \u2192 CHARTS \u2192 STRATEGY \u2192 RISK \u2192 BOSS) running\u2026</div>';
-  box.appendChild(div);
-  if(await isCloudflareHostedApp()){
-    div.innerHTML='<div class="tiny faint">Cloudflare staging is technical-only. The AI / six-role pipeline is not migrated; Exness candles remain in this browser and are not sent to Cloudflare.</div>';
-    return;
-  }
-  try{
-    let body={symbol:sym,newsItems:Array.isArray(state.newsItems)?state.newsItems.slice(0,20):null},sourceLabel='';
-    try{
-      const bundle=await exnessSignalFor(bySym[sym],true);
-      body.candleSets=bundle.candle_sets;body.dataSource='Exness MT5 local candles';sourceLabel='Exness MT5 local candles';
-    }catch(exnessError){
-      const fallback=(await scanSignalsPreferred([sym]))[0];
-      if(!fallback||fallback.error)throw new Error((fallback&&fallback.detail)||String(exnessError&&exnessError.message||exnessError));
-      sourceLabel=String(fallback.data_source||fallback.source||'source unavailable');
-      if(sourceLabel.startsWith('Yahoo Finance'))throw new Error(sourceLabel+' is a daily index fallback; the M1/M5/H1 pipeline cannot represent it.');
-    }
-    const response=await api('/api/pipeline/analyze',{method:'POST',body,timeoutMs:30000});
-    const r=await response.json();
-    if(!response.ok)throw new Error(r&&r.detail||r&&r.error||'pipeline request failed');
-    /* Six roles that judged the market as it was before a pause are not shown (a server that only marks its answer; the current one refuses above). */
-    const held=r&&withheldReading({symbol:sym,candle_current:r.candle_current,candle_close:r.candle_close});
-    if(held)throw new Error(held.detail);
-    const p=r&&r.pipeline; if(!p)throw new Error(r&&r.detail||'no pipeline result');
-    sourceLabel=sourceLabel||String(r.data_source||'source unavailable');
-    const chip=(w)=>{
-      const ok=w.state==='DONE', bad=w.state==='UNAVAILABLE';
-      const cls=w.role==='BOSS'?(p.boss.verdict==='READY FOR MANUAL REVIEW'?'buy':(p.boss.verdict==='REJECTED'?'sell':'neutral')):(ok?'buy':(bad?'sell':'neutral'));
-      return '<div style="flex:1;min-width:118px"><div class="badge tiny '+cls+'">'+w.role+' \u00b7 '+escHtml(String(w.state||''))+'</div><div class="tiny faint" style="margin-top:4px">'+escHtml(String(w.summary||'').slice(0,110))+'</div></div>';
-    };
-    div.innerHTML='<div class="tiny" style="font-weight:600;margin-bottom:6px">Six-role pipeline \u2014 Boss verdict: <b>'+escHtml(p.boss.verdict)+'</b> <span class="faint">\u00b7 source: '+escHtml(sourceLabel)+' \u00b7 '+(p.executes?'':'analysis only \u2014 this panel never executes')+'</span></div>'
-      +'<div class="row" style="gap:6px;flex-wrap:wrap">'+p.workflow.map(chip).join('')+'</div>'
-      +'<details class="tiny faint" style="margin-top:8px"><summary style="cursor:pointer">Role reports (timestamped, with evidence)</summary><pre style="white-space:pre-wrap;max-height:240px;overflow:auto">'+escHtml(JSON.stringify({
-        scout:{score:p.scout.score,scoreLabel:p.scout.scoreLabel,direction:p.scout.direction,factors:p.scout.factors},
-        news:{state:p.news.state,fresh:p.news.fresh.length,stale:p.news.stale.length,unknown:p.news.unknown.length,restriction:p.news.restriction,authorizes:p.news.authorizes},
-        charts:{state:p.charts.state,mtfSignal:p.charts.mtfSignal,dataAgeSec:p.charts.dataAgeSec,votes:p.charts.votes},
-        strategy:{setup:p.strategy.setup,conditions:p.strategy.conditions,version:p.strategy.version,expiry:p.strategy.expiry},
-        risk:{verdict:p.risk.verdict,checks:p.risk.checks},
-        boss:p.boss
-      },null,1))+'</pre></details>';
-  }catch(e){
-    div.innerHTML='<div class="tiny" style="color:var(--amber)">Pipeline unavailable: '+escHtml(String(e.message||e))+'</div>';
-  }
-}
 
 /* ============================================================================
  * SHELRICKTECH INSTITUTIONAL TERMINAL CONTROLLER (Sections 3–20)
@@ -8045,9 +7181,9 @@ function initTradingViewCommandCentreUi() {
     goto('trade');
   });
   $('#tvAnalyzeMtfBtn')?.addEventListener('click', () => {
-    if ($('#mtfSymSelect') && bySym[tvCmdState.symbol]) $('#mtfSymSelect').value = tvCmdState.symbol;
+    /* Opens the read-only Signal Analyzer on the chart's market. */
     goto('signals');
-    evaluateAndRenderMtfMatrix(tvCmdState.symbol);
+    initSignalAnalyzer()?.select(tvCmdState.symbol);
   });
 }
 
@@ -8317,60 +7453,11 @@ async function fetchMultiTimeframeCandles(sym) {
   return { source: 'Deriv verified candle feed', series: { '1m': m1, '5m': m5, '15m': m15, '30m': m30, '1h': h1, '4h': h4, '1d': d1 } };
 }
 
-async function evaluateAndRenderMtfMatrix(symOverride) {
-  const sel = $('#mtfSymSelect');
-  const sym = symOverride || sel?.value || 'XAU/USD';
-  const grid = $('#mtfMatrixGrid');
-  const note = $('#mtfConflictNote');
-  if (note) note.textContent = `Loading completed 1m, 5m, 15m, 30m, 1h, 4h & 1D candles for ${sym}…`;
-  try {
-    const { source, series } = await fetchMultiTimeframeCandles(sym);
-    const mtf = computeMultiTimeframeConfluence(series);
-    lastMtfConfluenceBySym[sym] = { mtf, source, atMs: Date.now() };
-
-    if ($('#mtfBuyScore')) $('#mtfBuyScore').textContent = `${mtf.buyConfluence} / 100`;
-    if ($('#mtfSellScore')) $('#mtfSellScore').textContent = `${mtf.sellConfluence} / 100`;
-    if ($('#mtfBuyBar')) $('#mtfBuyBar').style.width = `${mtf.buyConfluence}%`;
-    if ($('#mtfSellBar')) $('#mtfSellBar').style.width = `${mtf.sellConfluence}%`;
-    const vBadge = $('#mtfVerdictBadge');
-    if (vBadge) {
-      vBadge.textContent = `${mtf.verdict} (${mtf.qualityScore}/100)`;
-      vBadge.className = 'badge ' + (mtf.verdict === 'BUY' ? 'buy' : mtf.verdict === 'SELL' ? 'sell' : 'wait');
-    }
-    if ($('#mtfValidityClock')) {
-      const env = getOrStampEnvelopeForSymbol(sym);
-      const val = env ? getSignalValidityState(env) : null;
-      $('#mtfValidityClock').textContent = val ? `Validity: ${val.countdownText}` : `Source: ${source}`;
-    }
-    if (grid) {
-      grid.innerHTML = mtf.frames.map((f) => {
-        if (!f.available) {
-          return `<div class="mtf-cell"><div class="tf">${escHtml(f.timeframe)}</div><div class="sc faint">—</div><span class="badge gray">NO DATA</span></div>`;
-        }
-        const cls = f.direction === 'BUY' ? 'buy' : f.direction === 'SELL' ? 'sell' : 'wait';
-        const rsiTxt = f.indicators?.rsi != null ? `RSI ${f.indicators.rsi.toFixed(0)}` : '';
-        return `<div class="mtf-cell">
-          <div class="tf">${escHtml(f.timeframe)}</div>
-          <div class="sc ${f.direction === 'BUY' ? 'up' : f.direction === 'SELL' ? 'down' : ''}">${f.direction === 'SELL' ? f.sellStrength : f.buyStrength}/100</div>
-          <span class="badge ${cls}">${f.direction}</span>
-          <div class="tiny faint mono" style="margin-top:4px">${escHtml(rsiTxt)} · ${escHtml(f.volatilityRegime || '')}</div>
-        </div>`;
-      }).join('');
-    }
-    if (note) {
-      const conflictTxt = mtf.conflicts.length ? ` · Warnings: ${mtf.conflicts.join(' ')}` : ' · All evaluated timeframes aligned cleanly.';
-      note.textContent = `Source: ${source} · ${mtf.formulaNote}${conflictTxt}`;
-    }
-  } catch (e) {
-    if (note) note.textContent = `7-TF evaluation unavailable: ${e.message || e}`;
-  }
-}
-
 function initMtfConfluenceUi() {
-  const sel = $('#mtfSymSelect');
+  /* Instrument pickers of the Intelligence and Backtest views (the old 7-TF matrix was removed). */
   const intelSel = $('#intelSymSelect');
   const btSel = $('#btSymSelect');
-  [sel, intelSel, btSel].forEach((el) => {
+  [intelSel, btSel].forEach((el) => {
     if (!el || el.options.length) return;
     INSTR.filter((i) => i.c !== 'indices' || state.broker?.type === 'mt5').forEach((i) => {
       const o = document.createElement('option');
@@ -8379,12 +7466,6 @@ function initMtfConfluenceUi() {
       el.appendChild(o);
     });
     if (bySym['XAU/USD']) el.value = 'XAU/USD';
-  });
-  $('#mtfRefreshBtn')?.addEventListener('click', () => evaluateAndRenderMtfMatrix());
-  $('#mtfTradeBtn')?.addEventListener('click', () => {
-    const s = $('#mtfSymSelect')?.value;
-    if (s && bySym[s]) setChartSymbol(s);
-    goto('trade');
   });
 }
 
@@ -8411,6 +7492,25 @@ function renderSniperSelectedMarketPicker() {
   updateSniperSelectedMarketPicker();
 }
 
+function initSignalAnalyzer() {
+  if (signalAnalyzerController) { if (state.view === 'signals') void signalAnalyzerController.start(); return signalAnalyzerController; }
+  const root = $('#signalAnalyzer');
+  if (!root) return null;
+  signalAnalyzerController = mountSignalAnalyzer({
+    root, instruments: INSTR,
+    defaultSymbol: bySym[state.chart?.sym] ? state.chart.sym : 'EUR/USD',
+    scan: symbols => Promise.resolve(scanSignalsPreferred(symbols)).then(rows => (Array.isArray(rows) ? rows : []).map(row => currentFallbackReading(row, Date.now()))),
+    candles: (symbol, granularity, count) => historyCandles(symbol, granularity, count, {acrossClosures:true}),
+    analyze: analyzeTimeframe,
+    request: (path, options = {}) => api(path, options),
+    user: () => state.user || '',
+    isHosted: () => isCloudflareHostedApp()
+  });
+  if (state.view === 'signals') void signalAnalyzerController.start();
+  window.addEventListener('pagehide', () => { signalAnalyzerController?.dispose(); signalAnalyzerController = null; }, {once:true});
+  return signalAnalyzerController;
+}
+
 function paintSniperSizingHelp() {
   const mode = $('#sniperSizingMode')?.value || sniperExecConfig.sizingMode;
   const usd = $('#sniperFixedUsd'), lots = $('#sniperFixedLots');
@@ -8422,6 +7522,7 @@ function paintSniperSizingHelp() {
 
 
 
+/* Canonical read-only Signal Analyzer: mounted once on first open; idempotent. */
 function initializeRestoredDemoSniper() {
   // Compatibility lifecycle entry point, NOT the old DEMO execution adapter.
   // Mount the canonical read-only Sniper Entry dashboard; idempotent. It reads candles, the
