@@ -300,6 +300,8 @@ table.tbl{width:100%; border-collapse:collapse; font-size:13.5px}
 .content{padding:24px 26px 70px; max-width:1440px; width:100%; margin:0 auto}
 .view{display:none}
 .view.active{display:block; animation:viewin .22s ease}
+#view-state.ms-off{display:none}
+.ms-centre-host[hidden],#msCentreRoot[hidden]{display:none}
 @keyframes viewin{from{opacity:0; transform:translateY(5px)} to{opacity:1; transform:none}}
 .view-head{display:flex; align-items:flex-end; justify-content:space-between; gap:16px; margin-bottom:20px; flex-wrap:wrap}
 .view-head h1{font-size:21px; letter-spacing:-.02em}
@@ -1432,6 +1434,17 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
         </div>
         </div>
       </section>
+
+      <!-- ======= MARKET STATE INTELLIGENCE CENTRE (seven timeframes from closed candles; src/marketstate/) =======
+           Shown with the Market state page; the classic four-timeframe view (#view-state) stays one switch away. -->
+      <div class="ms-centre-host" id="msCentreHost" hidden>
+        <div class="ms-mode" role="group" aria-label="Market state view">
+          <span class="ms-mode-label">View</span>
+          <button type="button" data-ms-mode="centre" aria-pressed="true">Intelligence Centre · 7 timeframes</button>
+          <button type="button" data-ms-mode="classic" aria-pressed="false">Classic · 4 timeframes, live ticks</button>
+        </div>
+        <div id="msCentreRoot" aria-label="Market State Intelligence Centre"></div>
+      </div>
 
       <!-- ======= MARKET STATE (a description per timeframe; src/marketstate.js) ======= -->
       <section class="view" id="view-state">

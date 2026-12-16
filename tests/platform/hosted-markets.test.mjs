@@ -110,7 +110,7 @@ before(async () => {
  * (the news sources) as offline. That server answers any number of requests a
  * minute here; `pcConfig` sets its configuration back for a test about its limits.
  */
-async function bootApp({ origin = HOSTED_ORIGIN, world = {}, pcApi = null, pcServer = false, pcConfig = null, bridgeApi = null } = {}) {
+async function bootApp({ origin = HOSTED_ORIGIN, world = {}, pcApi = null, pcServer = false, pcConfig = null, bridgeApi = null, marketStateMode = 'classic' } = {}) {
   const state = { browserDeriv: 'ok', cloudDeriv: 'ok', yahoo: 'ok', candleAgeSec: 0, ticks: false, yahooBars: {}, rewriteScan: null, scanTakesMs: 0, scanGate: null, candleRows: null, ...world };
   const problems = [];
   const warnings = [];
@@ -234,6 +234,9 @@ async function bootApp({ origin = HOSTED_ORIGIN, world = {}, pcApi = null, pcSer
       /* This suite tests browser state, not canvas rendering; preserve the app's no-canvas fallback in jsdom. */
       window.HTMLCanvasElement.prototype.getContext = function () { return null; };
       window.localStorage.setItem('aurum_aikeys', JSON.stringify(TEST_KEYS));
+      /* The classic four-timeframe Market state view is what these tests measure; the
+         Intelligence Centre (the default) has its own test below and in market-state-centre.test.mjs. */
+      if (marketStateMode) window.localStorage.setItem('shelricktech-market-state-v1', JSON.stringify({ mode: marketStateMode }));
       /* The page's clock can be moved forward by the test, and its repeating timers are
          recorded so a test can run one now instead of waiting for it. */
       const realNow = window.Date.now.bind(window.Date);
@@ -3215,6 +3218,61 @@ test('Market state in the PC app: a fourth full look within one minute is refuse
     assert.equal(refused.summary, others[2] + ' \u00b7 No summary: H4, H1, M15 and M5 have no state.');
     assert.equal(refused.feed, 'No candles');
     assert.deepEqual(app.problems.filter((line) => !/Failed to load resource|429/.test(line)), []);
+  } finally { await app.close(); }
+});
+
+/* The Market State Intelligence Centre is the default Market state view (src/marketstate); the classic view is one switch away. */
+const centreRows = (app) => [...app.doc.querySelectorAll('#msCentreRoot .ms2-matrix tbody tr')];
+const centreSettled = (app) => { const rows = centreRows(app); return rows.length === 7 && rows.every((row) => !/LOADING/.test(row.textContent)) && !/Requesting candles/.test(app.doc.getElementById('msCentreRoot').textContent); };
+const centreCandleRequests = (app, code) => app.sockets.flatMap((socket) => socket.sent).filter((message) => message.style === 'candles' && message.ticks_history === code).map((message) => [message.granularity, message.count]);
+test('Market State Intelligence Centre on the website: seven timeframes from six browser candle series, 2H built from 1H, classic view one switch away', async () => {
+  const app = await bootApp({ world: { candleRows: swingingMarket() }, marketStateMode: null });
+  try {
+    const clock = pageClock(app);
+    clock.settle();
+    await app.enter();
+    await app.open('state');
+    await app.waitFor(() => centreSettled(app), 'seven timeframes analysed');
+    const host = app.doc.getElementById('msCentreHost'), section = app.doc.getElementById('view-state');
+    assert.equal(host.hidden, false);
+    assert.ok(section.classList.contains('ms-off'), 'the classic view is not shown at the same time');
+    assert.equal(app.doc.getElementById('topTitle').textContent, 'Market state');
+    assert.deepEqual(centreRows(app).map((row) => row.querySelector('.ms2-tfbtn').textContent), ['1D', '4H', '2H', '1H', '15M', '5M', '1M']);
+    const market = app.doc.querySelector('#msCentreRoot select').value;
+    const sent = centreCandleRequests(app, codeOf(market));
+    assert.deepEqual([...new Set(sent.map((r) => r[0]))].sort((a, b) => a - b), [60, 300, 900, 3600, 14400, 86400], 'six native series; no 2H request');
+    assert.equal(sent.length, 6, 'one request per series');
+    assert.equal(historyCalls(app).length, 0, 'read by this browser; the cloud is not asked');
+    assert.deepEqual(stateRequests(app).filter((r) => r[1] !== 3600), [], 'the classic view reads nothing while the centre is shown');
+    for (const row of centreRows(app)) assert.doesNotMatch(row.textContent, /UNAVAILABLE —/, row.dataset.msTf);
+    assert.match(app.doc.querySelector('#msCentreRoot [data-ms-state]').dataset.msState, /^(BULLISH|BEARISH|RANGING|VOLATILE|TRANSITIONAL)$/);
+    for (const b of app.doc.querySelectorAll('#msCentreHost button')) assert.doesNotMatch(b.textContent, /\b(buy|sell|place|execute|submit|order)\b/i);
+
+    /* the classic four-timeframe view, unchanged */
+    app.click(app.doc.querySelector('#msCentreHost [data-ms-mode="classic"]'));
+    await app.waitFor(() => stateSettled(app), 'classic view read');
+    assert.equal(section.classList.contains('ms-off'), false);
+    assert.equal(app.doc.getElementById('msCentreRoot').hidden, true);
+    assert.deepEqual([...section.querySelectorAll('button')].map((button) => button.textContent), ['Read again']);
+    assert.equal(JSON.parse(app.window.localStorage.getItem('shelricktech-market-state-v1')).mode, 'classic', 'the choice is remembered');
+    assert.deepEqual(app.problems, []);
+  } finally { await app.close(); }
+});
+
+test('Market State Intelligence Centre in the PC app: the six series come through the PC\'s own server, no browser candle connection', async () => {
+  const app = await bootApp({ origin: PC_ORIGIN, pcServer: true, world: { candleRows: swingingMarket() }, marketStateMode: null });
+  try {
+    const clock = pageClock(app);
+    clock.settle();
+    await app.enter();
+    await app.open('state');
+    await app.waitFor(() => centreSettled(app), 'seven timeframes analysed');
+    const market = app.doc.querySelector('#msCentreRoot select').value;
+    assert.deepEqual(historyCalls(app).map((request) => [request.body.sym, request.body.granularity, request.body.across_closures, request.status]).sort((a, b) => a[1] - b[1]),
+      [60, 300, 900, 3600, 14400, 86400].map((g) => [market, g, true, 200]));
+    assert.deepEqual(app.sockets.flatMap((socket) => socket.sent).filter((message) => message.style === 'candles'), [], 'the PC app opens no candle connection of its own');
+    assert.ok(app.doc.getElementById('msCentreRoot').textContent.includes('read through the Shelricktech API') || app.doc.getElementById('msCentreRoot').textContent.includes('Deriv'), 'the source is named');
+    assert.deepEqual(app.problems, []);
   } finally { await app.close(); }
 });
 
