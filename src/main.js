@@ -14,6 +14,7 @@ import {mountSignalAnalyzer} from './signalanalyzer.js';
 import {mountMarketScanner} from './scanner/mount.tsx';
 import {mountCommandCentre} from './command/mount.tsx';
 import {mountManualCentre} from './manual/mount.tsx';
+import {mountAutoTradePanel} from './autotradepanel.js';
 import {mountWatchlist} from './watch/mount.tsx';
 import {mountNewsIntel} from './news/mount.tsx';
 import {mountSniperAlerts} from './alerts/mount.tsx';
@@ -2540,6 +2541,31 @@ function refreshManualCentre(){
   mc.refresh();
   return mc;
 }
+/* Exness MT5 automatic trading (owner-authorised; runs in the local bridge, bridge/autotrader.py).
+   The panel shows the bridge-reported state and journal and sends ON / OFF / STOP only. */
+let autoTradePanel=null,autoTradeOpen=false;
+function toggleAutoTrade(){
+  autoTradeOpen=!autoTradeOpen;
+  const root=document.getElementById('autoTradeRoot'),btn=document.getElementById('autoTradeToggle');
+  if(!root)return;
+  root.hidden=!autoTradeOpen;
+  if(btn){btn.setAttribute('aria-expanded',String(autoTradeOpen));btn.textContent=autoTradeOpen?'Hide Exness MT5 automatic trading':'Show Exness MT5 automatic trading (local app, live broker)';}
+  if(autoTradeOpen){
+    if(!autoTradePanel){
+      try{
+        autoTradePanel=mountAutoTradePanel(root,{
+          command:(stage,payload)=>bridge.autotradeCommand(stage,payload),
+          stop:()=>bridge.emergencyStopBridge(),
+          isLocalApp:()=>isLocalAppOrigin()&&!isCloudflareReadonlyMode(),
+          connected:()=>bridge.bridgeStatus().account||null,
+          confirm:text=>window.confirm(text)
+        });
+      }catch(e){console.error('Automation panel failed to start',e);root.textContent='The automation panel could not start; automation state is UNVERIFIED here. Use MT5 directly.';return;}
+    }
+    autoTradePanel.start();
+  }else if(autoTradePanel){autoTradePanel.stop();}
+}
+document.getElementById('autoTradeToggle')?.addEventListener('click',toggleAutoTrade);
 function refreshCommandCentre(){
   const cc=ensureCommandCentre(); if(!cc)return;
   if(state.view==='overview'&&enteredWorkspace)cc.start(); else cc.stop();

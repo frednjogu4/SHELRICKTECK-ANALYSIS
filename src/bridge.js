@@ -250,7 +250,7 @@ function frame(msg) {
     // Release gate first: mutating commands are refused by policy before any session or transport check.
     if (MUTATING_BRIDGE_COMMANDS.has(msg.type) && !localManualFrameAllowed(msg)) assertExecutionAvailable();
     if (msg.type==='sniper_auto_arm'||msg.type==='sniper_auto_cycle') {reject(Object.assign(new Error('Financial transactions are DISABLED.'),{code:'FINANCIAL_TRANSACTIONS_DISABLED'}));return;}
-    if(!['login','auth','ping','diagnostics','emergency_stop','sniper_auto_disarm','sniper_disarm','sniper_target_clear','manual_revoke'].includes(msg.type)&&!bridgeStatus().account){reject(Object.assign(new Error('Fresh Exness authentication and consent required.'),{code:'SESSION_AUTHENTICATION_REQUIRED'}));return;}
+    if(!['login','auth','ping','diagnostics','emergency_stop','autotrade_disable','sniper_auto_disarm','sniper_disarm','sniper_target_clear','manual_revoke'].includes(msg.type)&&!bridgeStatus().account){reject(Object.assign(new Error('Fresh Exness authentication and consent required.'),{code:'SESSION_AUTHENTICATION_REQUIRED'}));return;}
     if (!sock || sock.readyState !== 1) { if (httpBase) { httpFrame(msg).then(resolve, reject); return; } reject(Object.assign(new Error('bridge not connected'),{code:'BRIDGE_TRANSPORT_UNAVAILABLE'})); return; }
     const id = 'r' + reqSeq++;
     pending.set(id, { resolve, reject, timer: setTimeout(() => { pending.delete(id); reject(Object.assign(new Error(msg.type==='login'?'MT5 authentication time-out; outcome unverified. Check the terminal before retrying.':'Bridge response timed out; outcome unverified.'),{code:msg.type==='login'?'AUTH_TIMEOUT':'BRIDGE_RESPONSE_TIMEOUT',step:msg.type==='login'?'login':'response'})); }, msg.type === 'login' ? MT5_AUTH_RESPONSE_MS : msg.type?.startsWith('sniper_') ? 30000 : 8000) });
@@ -563,6 +563,18 @@ export async function supervisorCommand(stage, payload = {}) {
   return reply.data;
 }
 export function emergencyStopBridge(){return frame({type:'emergency_stop'});}
+
+/** Exness MT5 automatic trading (bridge/autotrader.py, owner-authorised): status, journal,
+ * switch ON (PC-local app only, typed confirmation; the bridge re-checks everything) and OFF.
+ * Never retried: an unanswered request is reported as unverified. */
+export async function autotradeCommand(stage, payload = {}) {
+  if (!['status', 'log', 'enable', 'disable'].includes(stage)) throw new Error('Unsupported automation stage.');
+  const reply = await frame({ ...payload, type: 'autotrade_' + stage });
+  if (!reply || !['autotrade', 'autotrade_log', 'error'].includes(reply.type)) {
+    throw Object.assign(new Error('Uncorrelated automation reply; state unverified. Refresh the status.'), { code: 'AUTOTRADE_REPLY_UNVERIFIED' });
+  }
+  return reply;
+}
 
 /** Local manual (v2) SL/TP changes, partial closes and pending cancellations via the guarded
  * management preview/submit. The account must be verified in the explicitly selected mode. */
