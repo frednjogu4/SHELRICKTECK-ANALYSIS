@@ -557,6 +557,22 @@ body:not([data-view="overview"]) #exnessAccountStatus{display:none}
 .sig-card .sig-top{display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:10px}
 .conf-bar{height:5px; border-radius:99px; background:var(--surface-3); overflow:hidden; margin-top:7px}
 .conf-bar i{display:block; height:100%; border-radius:99px; background:var(--brand)}
+#view-gold.gold-other > :not(.view-head):not(#anyMarketPick):not(#anyMarketPanel){display:none!important}
+.tech-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:12px}
+.tech-card{background:var(--surface-2); margin:0; min-width:0}
+.tech-card[data-tech-open]{cursor:pointer}
+.tech-card[data-tech-open]:hover,.tech-card[data-tech-open]:focus-visible{border-color:var(--brand); outline:none}
+.tech-card.tone-buy{border-left:3px solid var(--green)} .tech-card.tone-sell{border-left:3px solid var(--red)} .tech-card.tone-wait{border-left:3px solid var(--border)}
+.tech-card .badge{white-space:nowrap; flex:none}
+.tech-card .tech-sym{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.tech-card .tech-signal{font-size:26px; margin:4px 0 0; display:flex; align-items:baseline; gap:10px}
+.tech-card.big .tech-signal{font-size:32px}
+.tech-card .tech-lean{font-weight:600; letter-spacing:.02em}
+.tech-card.tone-buy .conf-bar i{background:var(--green)} .tech-card.tone-sell .conf-bar i{background:var(--red)}
+.tech-card .tech-reason{margin-top:8px; line-height:1.45; color:var(--text-2)}
+.tech-card .tech-note{margin-top:6px; line-height:1.45}
+.tech-card .tech-votes{margin-top:6px; overflow-wrap:anywhere}
+#techGridFilters button[aria-pressed="true"]{background:var(--surface); color:var(--text); box-shadow:0 1px 3px rgba(0,0,0,.25)}
 /* GOLD MARKET STRENGTH — three technical-evidence bars (buying/selling/neutral) */
 .strength-row{display:grid; gap:5px}
 .strength-label{font-size:11px; letter-spacing:.08em; font-weight:600; color:var(--text-2)}
@@ -1199,6 +1215,24 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
         <div id="marketScannerRoot" class="market-scanner-root" aria-label="Market Scanner"><div class="empty"><b>Loading the Market Scanner…</b>Live readings appear here once the first scan has run.</div></div>
         <p class="hint" id="mktHoursNote" style="margin:10px 0 0"></p>
         <p class="hint hidden" id="mktScanStatus" style="margin:4px 0 0"></p>
+        <!-- Technical signal · all markets: the Gold card for every market (src/proscalper/technical.ts). Analysis only. -->
+        <div class="card" id="techGridCard" style="margin-top:14px">
+          <div class="card-head wrap">
+            <div><h3>Technical signal · all markets</h3><div class="sub">The Gold monitor's TECHNICAL SIGNAL and CONFIDENCE for every market, from the same M1 / M5 / H1 scan. Confidence measures agreement of the evidence; it is not a probability of profit. Click a market for its price, levels and chart.</div></div>
+          </div>
+          <div class="toolbar" style="margin-bottom:8px;flex-wrap:wrap;gap:8px">
+            <div class="seg" id="techGridFilters" role="group" aria-label="Show markets">
+              <button type="button" data-tech-filter="all" aria-pressed="true">All</button>
+              <button type="button" data-tech-filter="bull" aria-pressed="false">Bullish</button>
+              <button type="button" data-tech-filter="bear" aria-pressed="false">Bearish</button>
+              <button type="button" data-tech-filter="wait" aria-pressed="false">Wait</button>
+              <button type="button" data-tech-filter="nodata" aria-pressed="false">No reading</button>
+            </div>
+            <input class="input" id="techGridSearch" type="search" placeholder="Search market…" aria-label="Search markets" style="max-width:240px">
+          </div>
+          <p class="hint" id="techGridSummary" aria-live="polite" style="margin:0 0 10px">Waiting for the first scan.</p>
+          <div class="tech-grid" id="techGrid"><div class="empty"><b>Scanning markets…</b>Cards appear as each market is read.</div></div>
+        </div>
         <div class="card" id="brokerMarketsCard" style="margin-top:14px">
           <div class="row between wrap" style="gap:10px;margin-bottom:8px">
             <div><h3 style="margin:0">Broker-discovered markets</h3><div class="sub">Full Deriv active-market catalogue. Live quotes stream only for markets you explicitly follow (maximum 20 at once); the public feed connects directly from this browser. Exness symbols and history stay PC-local.</div></div>
@@ -1705,6 +1739,13 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           <div><h1>Gold / US Dollar</h1><p class="sub">Dedicated XAU/USD monitor · live source shown on each update · analysis-only, no orders.</p></div>
           <span class="pill" id="goldFeedStatus">Waiting for data</span>
         </div>
+        <div class="card" id="anyMarketPick" style="margin-bottom:14px;padding:10px 14px">
+          <div class="row wrap" style="gap:10px;align-items:center">
+            <label class="row tiny" style="gap:8px"><b>Market</b> <select class="input sm" id="goldMarketPick" aria-label="Market shown on this page" style="width:auto;min-width:220px"></select></label>
+            <span class="tiny faint">XAU/USD shows the full Gold monitor below. Any other market shows its TECHNICAL SIGNAL and CONFIDENCE card from the same M1 / M5 / H1 scan, with price, levels and chart.</span>
+          </div>
+        </div>
+        <div id="anyMarketPanel" class="hidden" aria-live="polite"></div>
         <div id="strategyBuilderRoot" aria-label="Strategy Builder | Gold / USD — multi-timeframe analysis"></div>
         <h2 class="gold-legacy-head" style="font-size:14px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#8B95A7);margin:4px 0 10px">Gold monitor · live M1 / M5 / H1 reading</h2>
         <div class="card" style="margin-bottom:14px">

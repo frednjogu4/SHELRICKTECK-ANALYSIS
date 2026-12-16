@@ -20,6 +20,7 @@ import {mountSniperAlerts} from './alerts/mount.tsx';
 import {mountStrategyBuilder} from './strategy/mount.tsx';
 import {mountStrengthMatrix} from './strategy/matrixmount.tsx';
 import {mountChartDesk} from './chartdesk/mount.tsx';
+import {techCardOf, techRank, techMatches, techSummary} from './proscalper/technical.ts';
 import {createPaperHub} from './paper/hub.ts';
 import {mountPaperCentre} from './manualcentre/mount.tsx';
 import {mountSettingsCentre} from './settingscentre/mount.tsx';
@@ -568,7 +569,8 @@ function goto(view){
   if(view==='history'){ if(typeof renderUnifiedTradeHistory==='function')renderUnifiedTradeHistory(); }
   if(view==='intelligence'){ const ic=ensureIntelCentre(); if(ic)ic.start(); else if(typeof refreshMarketIntelligenceView==='function')refreshMarketIntelligenceView(); }
   if(view==='security'){ if(typeof renderSecurityAuditView==='function')renderSecurityAuditView(); }
-  if(view==='gold')refreshGoldOutlook(true);
+  if(view==='gold'){refreshGoldOutlook(true);syncGoldPick();}
+  if(view==='proscalper')mktScanRefresh(); /* TECHNICAL SIGNAL cards of the Market direction tab (one scan per 90 s at most) */
   if(view==='watch')refreshWatchOutlooks();
   if(view==='learn'&&calcLabMode()==='classic')refreshDrawdownOutlook();
   if(view==='news'){ setTimeout(()=>{ tv.mountNews($('#tvNews')); tv.mountCalendar($('#tvCalendar')); },40); renderNewsFeed(); renderNewsCal(); mktScanRefresh(); }
@@ -1860,6 +1862,7 @@ async function mktScanRefresh(force){
     state.mktScanFailed=!results.some(r=>!r.error);
     if(results.length){mktScanAt=Date.now();if(state.view!=='sniper')emitSignalAlerts(results);}
     if(state.view==='markets') renderMarkets(true);
+    paintTechSurfaces();
     if(state.view==='news') paintNewsReadings();
     if(state.view==='sniper'){renderSniperMarketList();renderSniperSelectedDetail();renderSniperSignalAlerts(results,new Set());}
   }catch(e){state.mktScanFailed=true;if(state.view==='markets')renderMarkets(true);}
@@ -1923,6 +1926,133 @@ function renderMarketScanStatus(){
   if(el.textContent!==text)el.textContent=text;
   el.classList.remove('hidden');
 }
+/* ================================================================
+   TECHNICAL SIGNAL · ALL MARKETS (src/proscalper/technical.ts)
+   The Gold monitor's TECHNICAL SIGNAL / CONFIDENCE card for every market, on the
+   Markets page (a grid), the Gold page (pick any market) and Pro Scalper's Market
+   direction tab. The reading is the existing M1 / M5 / H1 scan (state.mktScan,
+   scanSignalsPreferred): no second engine, no estimate in a gap. Analysis only.
+   ================================================================ */
+function techCardFor(sym){
+  const I=bySym[sym]; if(!I)return null;
+  const raw=state.mktScan[sym];
+  const r=raw?currentFallbackReading(raw,Date.now()):null;
+  const ok=!!r&&!r.error;
+  const directional=ok&&(r.signal==='BUY'||r.signal==='SELL');
+  let live=null,note='';
+  try{ if(directional){live=liveScore(r);note=liveNoteFor(r,true);} }catch(_e){live=null;note='';}
+  return {card:techCardOf({symbol:I.s,name:I.n,category:String(I.c||''),digits:Number.isInteger(I.d)?I.d:2,reading:r,scanFailed:!!state.mktScanFailed,liveScore:live,note}),reading:directional?r:null};
+}
+const TECH_BADGE={buy:'buy',sell:'sell',wait:'gray',muted:'gray'};
+function techWhen(ms){return ms?new Date(ms).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}):'—';}
+/* One card, in the Gold card's layout. A BUY / SELL score carries the live-score attributes, so paintLiveConfidence() keeps it current on every tick. */
+function techCardHtml(t,{big=false,click=true}={}){
+  const c=t.card,r=t.reading,conf=c.confidence;
+  const confHtml=conf==null?'<b class="mono score-unavailable" title="This reading carries no score">—</b>':'<b class="mono"'+(r?liveData(r,'conf'):'')+'>'+conf+'%</b>';
+  const bar='<div class="conf-bar"><i'+(r?liveData(r,'bar'):'')+' style="width:'+(conf==null?0:conf)+'%"></i></div>';
+  const closeAt=c.candleClose?timeHM(c.candleClose*1000):'';
+  return '<div class="card tech-card tone-'+c.tone+(big?' big':'')+'"'+(click?' data-tech-open="'+escHtml(c.symbol)+'" role="button" tabindex="0" aria-label="'+escHtml(c.symbol+' technical signal '+c.signal+(conf==null?'':', confidence '+conf+'%')+'. Open')+'"':'')+'>'
+    +'<div class="row between"><span class="tech-sym"><b>'+escHtml(c.symbol)+'</b> <span class="faint tiny">'+escHtml(c.name)+'</span></span><span class="badge '+TECH_BADGE[c.tone]+'">'+escHtml(c.badge)+'</span></div>'
+    +'<div class="faint tiny" style="margin-top:8px">TECHNICAL SIGNAL</div>'
+    +'<h2 class="tech-signal '+(c.signal==='BUY'?'up':c.signal==='SELL'?'down':'faint')+'">'+escHtml(c.signal)+(c.lean?'<span class="tiny tech-lean '+(c.lean==='up'?'up':'down')+'">'+(c.lean==='up'?'▲ lean up':'▼ lean down')+'</span>':'')+'</h2>'
+    +'<div class="row between" style="margin-top:6px"><span class="faint tiny">CONFIDENCE</span>'+confHtml+'</div>'+bar
+    +(c.note?'<div class="tiny faint tech-note"'+(r?liveData(r,'note',true):'')+'>'+escHtml(c.note)+'</div>':'')
+    +'<div class="tiny tech-reason">'+escHtml(c.reason)+'</div>'
+    +'<div class="tiny faint tech-votes">'+escHtml(c.votes)+'</div>'
+    +'<div class="tiny faint">'+(closeAt?'Reading of the '+closeAt+' candle close · ':'')+'checked '+techWhen(c.updatedAt)+'</div>'
+    +'</div>';
+}
+let techGridFilter='all',techGridQuery='',techGridHtml='';
+function renderTechGrid(){
+  const grid=document.getElementById('techGrid'); if(!grid)return;
+  const all=INSTR.map(I=>techCardFor(I.s)).filter(Boolean);
+  const sum=techSummary(all.map(t=>t.card));
+  const sumEl=document.getElementById('techGridSummary');
+  if(sumEl)sumEl.textContent=sum.buy+' BUY · '+sum.sell+' SELL · '+sum.wait+' WAIT · '+sum.daily+' daily context · '+sum.none+' without a current reading'+(sum.scanning?' · '+sum.scanning+' scanning':'')+(mktScanAt?' · scanned '+timeStr(mktScanAt):'');
+  const shown=all.filter(t=>techMatches(t.card,techGridFilter,techGridQuery)).sort((a,b)=>techRank(a.card)-techRank(b.card)||a.card.symbol.localeCompare(b.card.symbol));
+  const html=shown.length?shown.map(t=>techCardHtml(t)).join(''):'<div class="empty"><b>No market matches</b>Change the filter or the search.</div>';
+  if(html!==techGridHtml){techGridHtml=html;grid.innerHTML=html;}
+}
+function wireTechGrid(){
+  const bar=document.getElementById('techGridFilters');
+  if(bar&&!bar.dataset.wired){
+    bar.dataset.wired='1';
+    bar.addEventListener('click',e=>{const b=e.target.closest('[data-tech-filter]');if(!b)return;techGridFilter=b.dataset.techFilter;bar.querySelectorAll('[data-tech-filter]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));renderTechGrid();});
+  }
+  const q=document.getElementById('techGridSearch');
+  if(q&&!q.dataset.wired){q.dataset.wired='1';q.addEventListener('input',()=>{techGridQuery=q.value;renderTechGrid();});}
+}
+/* A card opens the market on the Gold page's market picker: the same card with its price, levels and links. */
+document.addEventListener('click',e=>{const c=e.target.closest('[data-tech-open]');if(!c)return;if(e.target.closest('a,button,input,select'))return;openTechMarket(c.dataset.techOpen);});
+document.addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;const c=e.target&&e.target.closest&&e.target.closest('[data-tech-open]');if(!c)return;e.preventDefault();openTechMarket(c.dataset.techOpen);});
+let goldPick=(()=>{const v=store.get('goldMarketPick','XAU/USD');return typeof v==='string'&&bySym[v]?v:'XAU/USD';})();
+function openTechMarket(sym){
+  if(!bySym[sym])return;
+  setGoldPick(sym);
+  if(state.view!=='gold')goto('gold'); else syncGoldPick();
+}
+function setGoldPick(sym){
+  if(!bySym[sym])return;
+  goldPick=sym; store.set('goldMarketPick',sym);
+  const sel=document.getElementById('goldMarketPick'); if(sel&&sel.value!==sym)sel.value=sym;
+  syncGoldPick();
+}
+function syncGoldPick(){
+  const view=document.getElementById('view-gold'),sel=document.getElementById('goldMarketPick'),panel=document.getElementById('anyMarketPanel');
+  if(!view||!sel||!panel)return;
+  if(!sel.options.length){
+    sel.innerHTML=INSTR.map(I=>'<option value="'+escHtml(I.s)+'">'+escHtml(I.s+' · '+I.n)+(I.s===GOLD_SYMBOL?' (full Gold monitor)':'')+'</option>').join('');
+    sel.addEventListener('change',()=>setGoldPick(sel.value));
+  }
+  if(sel.value!==goldPick)sel.value=goldPick;
+  const other=goldPick!==GOLD_SYMBOL;
+  view.classList.toggle('gold-other',other);
+  panel.classList.toggle('hidden',!other);
+  if(!other){panel.innerHTML='';return;}
+  renderAnyMarketPanel();
+  if(state.view==='gold'){const r=state.mktScan[goldPick];if(!r||!mktScanAt||Date.now()-mktScanAt>90*1000)mktScanRefresh();}
+}
+let anyMarketBusy=false;
+function renderAnyMarketPanel(){
+  const panel=document.getElementById('anyMarketPanel'); if(!panel||goldPick===GOLD_SYMBOL)return;
+  const I=bySym[goldPick],t=techCardFor(goldPick); if(!I||!t)return;
+  const c=t.card,dig=c.digits,lv=c.levels;
+  const age=I.t?Date.now()-I.t:null;
+  const qState=I.p==null?'UNAVAILABLE':age!=null&&age<15000?'LIVE':age!=null&&age<300000?'DELAYED':'STALE';
+  const tile=(k,v,cls)=>'<div class="az-tile"><div class="k">'+k+'</div><div class="v'+(cls?' '+cls:'')+'">'+v+'</div></div>';
+  const f=v=>v==null?'—':escHtml(fmtPx(v,dig));
+  panel.innerHTML='<div class="card" style="margin-bottom:14px">'
+    +'<div class="card-head wrap"><div><h3>'+escHtml(c.symbol)+' · technical signal</h3><div class="sub">M1 / M5 / H1 confirmation from the app\'s market scan — the same reading as the Gold monitor\'s rule, for this market. Analysis only, no orders.</div></div>'
+    +'<div class="row wrap" style="gap:8px">'
+    +'<button class="btn primary sm" type="button" id="anyMarketRefresh"'+(anyMarketBusy?' disabled':'')+'>'+(anyMarketBusy?'Reading…':'Refresh reading')+'</button>'
+    +'<button class="btn ghost sm" type="button" id="anyMarketChart">Open chart</button>'
+    +(DERIV_CODE_MAP[c.symbol]?'<button class="btn ghost sm" type="button" id="anyMarketPs">Open in Pro Scalper</button>':'')
+    +'<button class="btn ghost sm" type="button" id="anyMarketBack">Back to the Gold monitor</button>'
+    +'</div></div>'
+    +'<div class="grid c2" style="margin-bottom:14px">'+techCardHtml(t,{big:true,click:false})
+    +'<div class="card" style="background:var(--surface-2)"><div class="row between"><span class="faint tiny">LATEST MARKET PRICE</span><span class="badge '+(qState==='LIVE'?'buy':'gray')+'">'+qState+'</span></div>'
+    +'<h2 class="mono" style="font-size:28px;margin-top:10px">'+(I.p==null?'—':escHtml(fmtPx(I.p,dig)))+'</h2>'
+    +'<div class="tiny faint">Source: '+escHtml(c.source||'price stream')+'</div>'
+    +'<div class="tiny faint" style="margin-top:4px">Quote time: '+(I.t?escHtml(new Date(I.t).toLocaleTimeString())+' ('+escHtml(ageText(Math.round((age||0)/1000)))+' ago)':'—')+'</div></div></div>'
+    +'<div class="az-tiles">'+tile('ENTRY GUIDE',lv?f(lv.entry):'—')+tile('STOP LOSS',lv?f(lv.stop):'—','down')+tile('TP 1',lv?f(lv.tp1):'—','up')+tile('TP 2',lv?f(lv.tp2):'—','up')+'</div>'
+    +'<p class="hint">'+(lv?'Entry, stop and targets are the scan\'s reference levels for this '+escHtml(c.signal)+' reading — not an order and not placed anywhere.':c.state==='BUY'||c.state==='SELL'?'This reading carries no complete set of levels, so none are shown.':'No confirmed direction, so there is no entry, stop or target.')+' Confidence measures agreement of the evidence; it is not a probability of profit.</p>'
+    +'</div>';
+  const on=(id,fn)=>{const b=document.getElementById(id);if(b)b.onclick=fn;};
+  on('anyMarketRefresh',async()=>{if(anyMarketBusy)return;anyMarketBusy=true;renderAnyMarketPanel();const sym=goldPick;try{const r=await localMarketScan(bySym[sym]);if(r&&(!r.error||signalState(r)))state.mktScan[sym]=r;}finally{anyMarketBusy=false;if(state.view==='gold')renderAnyMarketPanel();}});
+  on('anyMarketChart',()=>{const sym=goldPick;if(!openChartDesk(sym)){setChartSymbol(sym);goto('trade');}});
+  on('anyMarketPs',()=>openInProScalper(goldPick));
+  on('anyMarketBack',()=>setGoldPick(GOLD_SYMBOL));
+}
+/* Repaint the technical cards after a scan; keep the scan current while a page shows them (one scan per 90 s at most, as before). */
+function paintTechSurfaces(){
+  if(state.view==='markets')renderTechGrid();
+  if(state.view==='gold'&&goldPick!==GOLD_SYMBOL&&!anyMarketBusy)renderAnyMarketPanel();
+}
+setInterval(()=>{ try{
+  if(document.hidden||!enteredWorkspace&&isCloudflareReadonlyMode())return;
+  if((state.view==='gold'&&goldPick!==GOLD_SYMBOL)||state.view==='proscalper')mktScanRefresh();
+  paintTechSurfaces();
+}catch(_e){} },30000);
 /* ================================================================
    MARKET SCANNER (React + TypeScript, src/scanner)
    The scanner shows the 12 agreed markets. It reads the existing scan
@@ -2676,6 +2806,7 @@ function ensureProScalper(){
   try{
     proScalper=mountProScalper(root,{
       instruments:()=>INSTR.filter(I=>DERIV_CODE_MAP[I.s]).map(I=>({symbol:I.s,name:I.n,digits:Number.isInteger(I.d)?I.d:2,category:String(I.c||'')})),
+      technical:sym=>{const t=techCardFor(sym);return t?t.card:null;},
       candles:(symbol,granularity,count)=>historyCandles(symbol,granularity,count,{acrossClosures:true}),
       /* the newer of the app's price stream and this view's own tick subscription; bid / ask only from the stream */
       quote:symbol=>{ const q=commandQuote(symbol), t=proScalperLiveQuotes.get(symbol); return t&&t.at>(q.at||0)?{price:t.price,at:t.at,bid:null,ask:null}:{price:q.price,at:q.at,bid:q.bid??null,ask:q.ask??null}; },
@@ -2905,6 +3036,7 @@ function renderMarkets(_soft){
   const sc=ensureMarketScanner();
   if(sc){ if(state.view==='markets')sc.start(); else sc.refresh(); }
   renderMarketScanStatus();
+  wireTechGrid(); renderTechGrid();
 }
 /* Cloud viewer: the Markets scan also repeats on a clock, and when the tab is
    looked at again. The scan above is started by incoming ticks only, so with a

@@ -106,6 +106,27 @@ How it loads:
 - **Moves.** The 1h and 4h moves are computed from closed 15M candles only. They show N/A when there are too few candles.
 - **Price.** Comes from the app's price stream, labelled LIVE / DELAYED / STALE / UNAVAILABLE with its age.
 
+## TECHNICAL SIGNAL cards (all markets)
+
+The Gold monitor's **TECHNICAL SIGNAL / CONFIDENCE** card is now shown for every market, in three places:
+
+| Where | What |
+|---|---|
+| **Markets page** | *Technical signal · all markets*: one card per market (all 26). It has filters (All / Bullish / Bearish / Wait / No reading), search, and counts. Click a card to open that market on the Gold page. |
+| **Gold page** | A **Market** picker at the top. XAU/USD shows the full Gold monitor as before. Any other market shows its card with the latest price, the entry guide / stop / TP1 / TP2 reference levels (BUY / SELL only), and three actions: Refresh reading, Open chart (Chart Desk) and Open in Pro Scalper. The XAU monitor is hidden, not removed, while another market is shown. The choice is remembered. |
+| **Pro Scalper → Market direction** | **Signal cards** layout (the default when the app provides the scan; the table is one click away). Under each card is Pro Scalper's own reading for the same market, kept separate. |
+
+**One reading.** Every card reads the app's existing M1 / M5 / H1 technical scan (`state.mktScan` from `scanSignalsPreferred`). This is the same deterministic analysis and 2-of-3 rule as the Gold monitor and the Market Scanner. No new engine is involved. `src/proscalper/technical.ts` only turns a reading into a card:
+
+- **BUY / SELL:** confidence is the live score of that reading (moved by the price since it was read, exactly as elsewhere in the app). Entry / stop / targets are shown only when the reading has a complete set.
+- **WAIT:** shows the scan's own score and a lean up / down when the scan reports one. It never borrows a live score, and placeholder levels are never shown.
+- **DAILY** (index markets, daily context only): no score and no levels.
+- **STALE / NO DATA / UNAVAILABLE / SCANNING:** no signal (—) and no score, with the reason.
+
+**Refresh.** The scan runs at most once every 90 s, as before. It runs while the Markets page, the Gold page with another market, or Pro Scalper is shown. On the PC app it goes through the local server, and no browser candle connection is opened.
+
+Confidence measures agreement of the evidence. It is not a probability of profit. Analysis only: no card can place an order.
+
 ## Storage
 
 - Settings and history: `localStorage` `shelricktech-proscalper-v1` (schema `proscalper-v1`).
@@ -114,6 +135,7 @@ How it loads:
 
 ## Tests
 
+- `tests/platform/technical-cards.test.mjs`: the card model (confirmed SELL with live score and levels, WAIT with its own score and lean and no levels, daily / stale / missing readings without a signal or score), the grid order / filters / counts, the Pro Scalper Signal cards (one per market, a card opens the analysis, table one click away, nothing invented without the scan), the wiring in main.js / index.html, and no order path or transaction wording.
 - `tests/platform/proscalper-board.test.mjs`: the board's reading rules (confirmed vs leaning, WAIT only without a clear direction, INSUFFICIENT DATA / STALE without a side), the moves from closed candles, the needed timeframes and the board settings, every market read by the same engine within the request budget with the Dashboard market first, cached candles reused, no requests while hidden, row click → Dashboard, and no transaction wording or order path.
 - `tests/platform/proscalper-engine.test.mjs`:
   - indicators against independent reference implementations and hand-computed values;

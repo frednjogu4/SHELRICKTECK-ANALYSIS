@@ -26,6 +26,7 @@ import { evaluate, targetsOf, tfRowOf, type Direction, type EngineInput, type Si
 import { packOf, type Pack } from './indicators.ts';
 import { momVolOf, structureOf, type MomVolPanel, type StructurePanel } from './panels.ts';
 import { boardRank, boardReadingOf, movementOf, neededTfs, type BoardReading } from './board.ts';
+import type { TechCard } from './technical.ts';
 
 export type PsInstrument = MsInstrument & { readonly category?: string | undefined };
 
@@ -80,6 +81,8 @@ export interface PsDeps {
   clearInterval(id: unknown): void;
   /** Optional navigation to the Market State page for the same instrument. */
   openMarketState?(symbol: string): void;
+  /** The app's TECHNICAL SIGNAL card of a market (M1 / M5 / H1 scan, as on the Gold page), or null. */
+  technical?(symbol: string): TechCard | null;
 }
 
 export interface HistEntry {
@@ -529,5 +532,8 @@ export class PsStore {
     this.save(); this.emit();
     return before - this.doc.history.length;
   }
+  /** The technical-signal card of a market from the app's scan; null when the app provides none. */
+  technical(symbol: string): TechCard | null { try { return this.deps.technical?.(symbol) ?? null; } catch { return null; } }
+  get hasTechnical(): boolean { return typeof this.deps.technical === 'function'; }
   openMarketState(): void { try { this.deps.openMarketState?.(this.doc.settings.symbol); } catch { /* navigation unavailable */ } }
 }

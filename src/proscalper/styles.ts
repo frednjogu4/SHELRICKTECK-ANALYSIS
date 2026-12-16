@@ -113,6 +113,19 @@ details summary{cursor:pointer;color:var(--dim);font-size:12px;margin:6px 0}
 .ps2-dirpill{display:inline-block;font-weight:750;letter-spacing:.4px;font-size:12px;padding:3px 9px;border-radius:7px;border:1px solid var(--line2);white-space:nowrap}
 .ps2-dirpill.conf.t-bull{background:var(--bull);color:#06140d;border-color:var(--bull)}.ps2-dirpill.conf.t-bear{background:var(--bear);color:#1a0508;border-color:var(--bear)}
 .ps2-dirpill.lean.t-bull{background:rgba(46,204,143,.1);border:1px dashed var(--bull)}.ps2-dirpill.lean.t-bear{background:rgba(240,97,109,.1);border:1px dashed var(--bear)}
+.ps2-tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;margin:0 0 10px}
+.ps2-tcard{background:var(--raised);border:1px solid var(--line2);border-left:3px solid var(--line2);border-radius:10px;padding:10px 12px;cursor:pointer;display:flex;flex-direction:column;gap:4px;min-width:0}
+.ps2-tcard:hover{border-color:var(--gold)}.ps2-tcard.sel{box-shadow:0 0 0 1px var(--gold) inset}
+.ps2-tcard.t-bull{border-left-color:var(--bull)}.ps2-tcard.t-bear{border-left-color:var(--bear)}
+.ps2-tcard header{display:flex;align-items:baseline;gap:6px;min-width:0}.ps2-tcard header .ps2-link{white-space:nowrap;flex:none}.ps2-tcard header .ps2-tbadge{flex:none}.ps2-tcard header small{color:var(--dim);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ps2-tbadge{font-size:10.5px;font-weight:700;letter-spacing:.4px;padding:2px 7px;border-radius:6px;border:1px solid currentColor;white-space:nowrap}
+.ps2-tlabel{font-size:10.5px;letter-spacing:.6px;color:var(--dim);margin-top:4px}
+.ps2-tsig{font-size:26px;font-weight:800;letter-spacing:.5px;display:flex;align-items:baseline;gap:8px}.ps2-tsig small{font-size:11.5px;font-weight:600}
+.ps2-tconf{display:flex;justify-content:space-between;align-items:baseline;font-size:10.5px;letter-spacing:.6px;color:var(--dim)}.ps2-tconf b{font-size:17px;color:var(--text);letter-spacing:0}
+.ps2-tbar{height:5px;border-radius:99px;background:rgba(255,255,255,.07);overflow:hidden}.ps2-tbar i{display:block;height:100%;border-radius:99px;background:var(--dim)}
+.ps2-tbar i.t-bull{background:var(--bull)}.ps2-tbar i.t-bear{background:var(--bear)}.ps2-tbar i.t-neutral{background:var(--gold)}
+.ps2-treason{font-size:11.5px;color:var(--dim);margin:4px 0 0;line-height:1.4;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.ps2-tcard footer{display:flex;flex-direction:column;gap:2px;font-size:11px;color:var(--dim);border-top:1px solid var(--line2);padding-top:6px;margin-top:auto}
 .ps2-why-cell{font-size:11.5px;color:var(--dim);max-width:340px}
 @media (max-width:1100px){.ps2-grid.three{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:820px){.ps2-grid,.ps2-grid.three{grid-template-columns:minmax(0,1fr)}.ps2-kvs.two,.ps2-gates,.ps2-form{grid-template-columns:minmax(0,1fr)}.ps2-chart-wrap{height:340px}.ps2-dir{font-size:30px}.ps2-sig-conf span{font-size:32px}}

@@ -17,6 +17,7 @@ import { ema200Of, macdOf, momVolOf, psarOf, structureOf } from './panels.ts';
 import { PsChart } from './Chart.tsx';
 import type { BoardEntry, HistEntry, PsCore, PsSnapshot, PsStore } from './store.ts';
 import { boardReadingOf, type BoardKind } from './board.ts';
+import { techRank, type TechCard } from './technical.ts';
 import { Badge, Card, KV, StatusChip, ago, candleTime, dirTone, num, px, signed, when } from './ui.tsx';
 
 type Tab = 'markets' | 'dashboard' | 'indicators' | 'structure' | 'history' | 'settings' | 'method';
@@ -38,7 +39,7 @@ export function ProScalper({ store }: { store: PsStore }) {
         {TABS.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}{id === 'history' ? <span className="n">{snap.history.length}</span> : id === 'markets' ? <span className="n">{snap.board.total}</span> : null}</button>)}
       </nav>
       <div className="ps2-body">
-        {tab === 'markets' ? <MarketsTab snap={snap} onOpen={sym => { store.setSymbol(sym); setTab('dashboard'); }} />
+        {tab === 'markets' ? <MarketsTab snap={snap} store={store} onOpen={sym => { store.setSymbol(sym); setTab('dashboard'); }} />
           : !core || !r || !live ? <div className="ps2-empty">{snap.instruments.length ? 'Choose an instrument.' : 'No instrument with intraday candle history is available in this app.'}</div>
           : tab === 'dashboard' ? <Dashboard core={core} r={r} snap={snap} store={store} digits={digits} />
             : tab === 'indicators' ? <IndicatorsTab core={core} st={st} digits={digits} now={live.now} />
@@ -57,13 +58,22 @@ type BoardFilter = 'all' | 'buy' | 'sell' | 'confirmed';
 const KIND_LABEL: Readonly<Record<BoardKind, string>> = {
   'BUY': 'BUY', 'SELL': 'SELL', 'LEANING BUY': 'LEANING BUY', 'LEANING SELL': 'LEANING SELL', 'WAIT': 'WAIT', 'INSUFFICIENT DATA': 'INSUFFICIENT DATA', 'STALE': 'STALE', 'QUEUED': 'QUEUED'
 };
-function MarketsTab({ snap, onOpen }: { snap: PsSnapshot; onOpen: (symbol: string) => void }) {
+function MarketsTab({ snap, store, onOpen }: { snap: PsSnapshot; store: PsStore; onOpen: (symbol: string) => void }) {
   const b = snap.board, now = snap.live?.now ?? Date.now();
   const [f, setF] = useState<BoardFilter>('all');
   const [q, setQ] = useState('');
+  const [view, setView] = useState<'cards' | 'table'>(store.hasTechnical ? 'cards' : 'table');
   const count = (k: BoardKind) => b.entries.filter(e => e.reading.kind === k).length;
-  const rows = b.entries.filter(e => (f === 'all' || (f === 'buy' && e.reading.side === 'BUY') || (f === 'sell' && e.reading.side === 'SELL') || (f === 'confirmed' && e.reading.confirmed))
-    && (!q.trim() || `${e.symbol} ${e.name} ${e.category} ${e.reading.kind}`.toLowerCase().includes(q.trim().toLowerCase())));
+  const tech = new Map(b.entries.map(e => [e.symbol, store.technical(e.symbol)] as const));
+  const sideOf = (e: BoardEntry): 'BUY' | 'SELL' | null => {
+    if (view === 'table') return e.reading.side;
+    const t = tech.get(e.symbol);
+    return t?.state === 'BUY' || t?.lean === 'up' ? 'BUY' : t?.state === 'SELL' || t?.lean === 'down' ? 'SELL' : null;
+  };
+  const confirmedOf = (e: BoardEntry) => (view === 'table' ? e.reading.confirmed : tech.get(e.symbol)?.state === 'BUY' || tech.get(e.symbol)?.state === 'SELL');
+  const rows = b.entries.filter(e => (f === 'all' || (f === 'buy' && sideOf(e) === 'BUY') || (f === 'sell' && sideOf(e) === 'SELL') || (f === 'confirmed' && confirmedOf(e)))
+    && (!q.trim() || `${e.symbol} ${e.name} ${e.category} ${e.reading.kind} ${tech.get(e.symbol)?.state ?? ''}`.toLowerCase().includes(q.trim().toLowerCase())));
+  const cards = view === 'cards' ? [...rows].sort((x, y) => { const a = tech.get(x.symbol), c = tech.get(y.symbol); return (a ? techRank(a) : 9999) - (c ? techRank(c) : 9999) || x.symbol.localeCompare(y.symbol); }) : rows;
   return (
     <div className="ps2-grid">
       <Card id="board" cls="ps2-wide" title={`Market direction · ${b.total} markets · ${TF_LABEL[snap.settings.signalTf]} signal`} right={<Badge tone="gold">Analysis only</Badge>}>
@@ -77,13 +87,18 @@ function MarketsTab({ snap, onOpen }: { snap: PsSnapshot; onOpen: (symbol: strin
           <span className="ps2-chip t-muted"><b>{count('QUEUED')}</b> queued</span>
         </div>
         <div className="ps2-row ps2-board-tools">
+          {store.hasTechnical && <div className="ps2-seg" role="group" aria-label="Layout">
+            {([['cards', 'Signal cards'], ['table', 'Table']] as ['cards' | 'table', string][]).map(([id, l]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)}>{l}</button>)}
+          </div>}
           <div className="ps2-seg" role="group" aria-label="Show">
             {([['all', 'All'], ['buy', 'Bullish'], ['sell', 'Bearish'], ['confirmed', 'Confirmed only']] as [BoardFilter, string][]).map(([id, l]) => <button key={id} type="button" aria-pressed={f === id} onClick={() => setF(id)}>{l}</button>)}
           </div>
           <input className="ps2-input ps2-grow" type="search" placeholder="Search market…" value={q} onChange={e => setQ(e.target.value)} aria-label="Search markets" />
           <span className="ps2-small">{b.evaluated} of {b.total} read · {b.scanning.length ? `loading ${b.scanning.join(', ')}` : 'up to date'} · {b.used}/{b.budget} candle requests this minute</span>
         </div>
-        <div className="ps2-scroll">
+        {view === 'cards' ? <div className="ps2-tgrid">
+          {cards.length ? cards.map(e => <TechCardView key={e.symbol} e={e} t={tech.get(e.symbol) ?? null} now={now} onOpen={onOpen} />) : <div className="ps2-empty">{b.entries.length ? 'No market matches this filter.' : 'No instrument with intraday candle history is available in this app.'}</div>}
+        </div> : <div className="ps2-scroll">
           <table className="ps2-table ps2-board">
             <thead><tr><th>Market</th><th>Direction</th><th>Confidence</th><th>Price</th><th>Move 1h</th><th>Move 4h</th><th>Trend</th><th>Higher timeframes</th><th>Why</th><th>Updated</th></tr></thead>
             <tbody>
@@ -91,8 +106,9 @@ function MarketsTab({ snap, onOpen }: { snap: PsSnapshot; onOpen: (symbol: strin
                 : <tr><td colSpan={10} className="ps2-empty">{b.entries.length ? 'No market matches this filter.' : 'No instrument with intraday candle history is available in this app.'}</td></tr>}
             </tbody>
           </table>
-        </div>
+        </div>}
         <p className="ps2-small">
+          {view === 'cards' && <><b>Signal cards:</b> TECHNICAL SIGNAL and CONFIDENCE are the app's M1 / M5 / H1 scan reading, exactly as on the Gold page (confidence of a BUY / SELL follows the price since it was read). The line under each card is this page's own {TF_LABEL[snap.settings.signalTf]} reading. </>}
           <b className="t-bull">BUY</b> / <b className="t-bear">SELL</b> = every filter passed (as on the Dashboard). <b>LEANING BUY / LEANING SELL</b> = the price movement and indicators favour that side with confidence ≥ {b.leanMin}, but not every filter passed — <b>not confirmed</b>. WAIT = no clear direction. INSUFFICIENT DATA / STALE = no current candles, so no direction is shown.
           Every reading comes from the same engine, settings and closed candles as the Dashboard; markets are read in turn within the request budget (Settings). Moves use closed 15M candles. Click a market to open its full analysis.
         </p>
@@ -115,6 +131,24 @@ function BoardRow({ e, now, onOpen }: { e: BoardEntry; now: number; onOpen: (sym
       <td className="ps2-why-cell">{r.why}</td>
       <td className="ps2-small">{e.evaluatedAt ? ago(e.evaluatedAt, now) : '—'}{e.candleT ? <small>candle {candleTime(e.candleT, now)}</small> : null}</td>
     </tr>
+  );
+}
+function TechCardView({ e, t, now, onOpen }: { e: BoardEntry; t: TechCard | null; now: number; onOpen: (symbol: string) => void }) {
+  const tone = !t ? 'muted' : t.tone === 'buy' ? 'bull' : t.tone === 'sell' ? 'bear' : t.tone === 'wait' ? 'neutral' : 'muted';
+  const sig = t?.signal ?? '—', conf = t?.confidence ?? null, r = e.reading;
+  return (
+    <article className={'ps2-tcard t-' + tone + (e.selected ? ' sel' : '')} onClick={() => onOpen(e.symbol)}>
+      <header><button type="button" className="ps2-link" onClick={ev => { ev.stopPropagation(); onOpen(e.symbol); }} aria-label={`Open ${e.symbol} analysis`}>{e.symbol}</button><small>{e.name}</small><span className="ps2-grow" /><span className={'ps2-tbadge t-' + tone}>{t?.badge ?? 'N/A'}</span></header>
+      <div className="ps2-tlabel">TECHNICAL SIGNAL</div>
+      <div className={'ps2-tsig t-' + tone}>{sig}{t?.lean ? <small className={t.lean === 'up' ? 't-bull' : 't-bear'}>{t.lean === 'up' ? '▲ lean up' : '▼ lean down'}</small> : null}</div>
+      <div className="ps2-tconf"><span>CONFIDENCE</span><b className="mono">{conf === null ? '—' : conf + '%'}</b></div>
+      <div className="ps2-tbar"><i className={'t-' + tone} style={{ width: (conf ?? 0) + '%' }} /></div>
+      <p className="ps2-treason">{t ? (t.note || t.reason) : 'The app provides no technical scan here.'}</p>
+      <footer>
+        <span>Pro Scalper {TF_LABEL[e.tf]}: <b className={'t-' + r.tone}>{r.kind}</b>{e.confidence !== null ? ` · ${e.confidence}` : ''}{r.side && !r.confirmed ? ' (not confirmed)' : ''}</span>
+        <span>{px(e.price, e.digits)} · {t?.updatedAt ? 'checked ' + ago(t.updatedAt, now) : 'not read yet'}</span>
+      </footer>
+    </article>
   );
 }
 const moveTone = (v: number | null) => (v === null ? 't-muted' : v > 0 ? 't-bull' : v < 0 ? 't-bear' : '');
