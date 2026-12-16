@@ -66,7 +66,7 @@
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "8ab2875c0e133d59dcc3520c4644fb201002bb553952fade1f36c6216cba90ea",
+      "sourceSha256": "7f41beacdced55b35c71fbfe148d5573a679de509a958b67940b740f6ec22d8d",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -165,7 +165,8 @@
         "b34a8c5b71b4acbaf7353a6f29adf670df0c1dece442f130ed8da7877883bbcf",
         "f624bde8ce9c2270e635bd3f417493d3ee18723c3c50f39db4ffb20365d7b0f9",
         "aef3e634807c781c00a3136981df3ff8bccf538bf1fabad1cfd6f34f5d09cf75",
-        "3a873b19717cc39221ef0b0242c2a0fba38786283c1676474cfa75c470e943eb"
+        "3a873b19717cc39221ef0b0242c2a0fba38786283c1676474cfa75c470e943eb",
+        "8ab2875c0e133d59dcc3520c4644fb201002bb553952fade1f36c6216cba90ea"
       ],
       "retiredAdaptations": [
         {
@@ -318,7 +319,7 @@
     },
     {
       "path": "index.html",
-      "sourceSha256": "cec0a6804c5e90de4e401cbdcab95120993d31885a444a4de42c486db66f3d7b",
+      "sourceSha256": "3a596fd2d25bda557caea938822eda3cc43603622c7b985d0bafb85bd58c7fb7",
       "adaptations": [
         {
           "before": "    <main class=\"content\" id=\"content\">",
@@ -343,7 +344,8 @@
         "8a4cd67ae71a5143ef6c783e1f52bb1728f6cd65e52eb833ec7348d2d8fd6a43",
         "0e66e27931aad2a673ffde1338f3f0ad5bb3106c16b042747423e2cf16fdb2ad",
         "75125a71ef93234facbf11fbbb338c1bb3821963cacc5328740ff6632d3c0e53",
-        "2601a479c9c59d2b8f3b5cdd5c988796e0672d855cc4da62ce89dd866c0d4d86"
+        "2601a479c9c59d2b8f3b5cdd5c988796e0672d855cc4da62ce89dd866c0d4d86",
+        "cec0a6804c5e90de4e401cbdcab95120993d31885a444a4de42c486db66f3d7b"
       ]
     }
   ],
@@ -491,11 +493,12 @@
     },
     {
       "path": "server/app.js",
-      "sha256": "8d1fb928f0b2d51b38819a1f87f31ce77da5bdcbaefec05c170a2d4d6496d402",
+      "sha256": "53a4f4fe6b03ff104a9684fc24b3f7750eb56cea5657f57fe3f10cf36f1e13cf",
       "previousSha256s": [
         "0322dee54b1a457cdd0799a41a36fcdb6e5152cdb3dcad48c42b07afb5b40245",
         "d47622e0321cf91475e11cff88b1b05e2899790215dfa9a44ca8897c1ee7fbf2",
-        "eed55599fb4d9876c17261298a0f99a3af600eeeddb194b0a4ece07cb428fd93"
+        "eed55599fb4d9876c17261298a0f99a3af600eeeddb194b0a4ece07cb428fd93",
+        "8d1fb928f0b2d51b38819a1f87f31ce77da5bdcbaefec05c170a2d4d6496d402"
       ]
     },
     {
@@ -1031,8 +1034,8 @@
     },
     {
       "path": "server/app.js",
-      "baselineSha256": "8d1fb928f0b2d51b38819a1f87f31ce77da5bdcbaefec05c170a2d4d6496d402",
-      "afterSha256": "a8013b876ab515f064029e0067d5cada2a5b8b5ab77ff997edd0562564000f3a",
+      "baselineSha256": "53a4f4fe6b03ff104a9684fc24b3f7750eb56cea5657f57fe3f10cf36f1e13cf",
+      "afterSha256": "014afc4f5b230a3c24d5d750b4f5cf3f59468dc7a08f39de11f8641cd8f424d6",
       "reason": "Minimal Render HTTP binding, readiness and fatal-startup repair; original historical baseline preserved.",
       "evidence": "docs/RENDER_PORT_TIMEOUT_REPORT.md",
       "changes": [
@@ -1053,6 +1056,10 @@
         {
           "baselineSha256": "eed55599fb4d9876c17261298a0f99a3af600eeeddb194b0a4ece07cb428fd93",
           "afterSha256": "7b64cf5f88621d5059198e72981eb0198df21abfe1b30c1c75c3a267a2670543"
+        },
+        {
+          "baselineSha256": "8d1fb928f0b2d51b38819a1f87f31ce77da5bdcbaefec05c170a2d4d6496d402",
+          "afterSha256": "a8013b876ab515f064029e0067d5cada2a5b8b5ab77ff997edd0562564000f3a"
         }
       ]
     }
@@ -1312,6 +1319,20 @@
         "index.html"
       ],
       "retainedSafety": [],
+      "retiredPatches": 0
+    },
+    {
+      "repinnedAt": "2026-12-16",
+      "mainCommit": "e33a67ada340862ab99709656159cfbc84f0bfbb",
+      "approvedBy": "Owner request (IMPLEMENT AUTOMATIC LOCAL APPLICATION UPDATES): automatically install verified newer releases with backup, health checks and rollback",
+      "reason": "Verified automatic local updates: scripts/auto-local-update.mjs now stages (GitHub tree blob-id verification, SHA-256, policy scan, compatibility), backs up code and data with verified_backup.py, health-checks the package and the installation in a sandbox API, installs only when idle, rolls back with a verified restore, and records a hash-chained history; Settings - System Updates (src/updates) and /api/system/updates behind local auth; START_ALL_LOCAL.bat runs the update before services. Release policy, auth and execution restrictions unchanged. Hashes re-pinned so any further unreviewed change fails again; earlier pins kept on each entry.",
+      "restored": [
+        "src/main.js",
+        "index.html"
+      ],
+      "retainedSafety": [
+        "server/app.js"
+      ],
       "retiredPatches": 0
     }
   ]

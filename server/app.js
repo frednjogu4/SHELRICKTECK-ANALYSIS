@@ -58,6 +58,7 @@ import { resolveSymbolInput, INSTRUMENT_MAP } from './lib/symbols.js';
 import { derivAuthorize, derivBuy, derivSell, derivContractStatus } from './lib/tradederiv.js';
 import { createPatModule } from './lib/derivpat.js';
 import { todayKey } from './lib/store.js';
+import { mountUpdatesApi } from './lib/updatesapi.js';
 
 export function configFromEnv(env = process.env) {
   return {
@@ -177,6 +178,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   });
   mountSniperSignalApi(app,signalService,config);
   mountPaperReplayApi(app,paperService);
+  mountUpdatesApi(app);
   mountSniperSimulationApi(app,simulationService);
   app.get('/api/platform/status', (_req,res)=>res.set('Cache-Control','no-store').json(platformStatus({runtime:'local',release:readBuildIdentity(),entryPolicy:ENTRY_POLICY})));
   app.get('/api/release-policy', (_req, res) => res.set('Cache-Control','no-store').json(RELEASE_POLICY));

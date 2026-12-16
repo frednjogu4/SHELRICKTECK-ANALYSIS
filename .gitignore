@@ -61,3 +61,8 @@ bridge/order_management_journal.jsonl*
 bridge/manual_execution.sqlite3*
 *.sqlite-journal
 *.sqlite3-journal
+
+# Automatic local updates: settings, history, staged packages, health-check sandboxes.
+/updates/
+# Pre-update code and data backups made on the PC.
+/backups/

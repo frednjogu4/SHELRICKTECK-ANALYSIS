@@ -2314,6 +2314,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           <button type="button" class="chip" data-set-jump="settingsTradingCard">Risk &amp; Order Defaults</button>
           <button type="button" class="chip" data-set-jump="autoTradeCard">Sniper &amp; Profit Target</button>
           <button type="button" class="chip" data-set-jump="settingsNotifCard">Notifications</button>
+          <button type="button" class="chip" data-set-jump="settingsSystemUpdates">System Updates</button>
           <button type="button" class="chip" data-set-jump="buildDiagnostics">Build &amp; Diagnostics</button>
         </nav>
         <div class="split rev">
@@ -2670,6 +2671,9 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
                 <li><span class="k">Storage</span><span class="v">Preferences/history: localStorage; AI secrets: tab memory</span></li>
               </ul>
             </div>
+            <section class="card" id="settingsSystemUpdates" data-settings-panel="settingsSystemUpdates" aria-label="System updates">
+              <div id="systemUpdatesRoot" aria-live="polite"></div>
+            </section>
             <div class="card" id="buildDiagnostics" aria-label="Build and delivery diagnostics">
               <div class="card-head wrap"><div><h3>Build &amp; delivery</h3><div class="sub">Which release this screen is running — no secrets are shown here.</div></div><button class="btn ghost sm" type="button" id="diagCheckUpdateBtn">Check for update</button></div>
               <ul class="info-list">
