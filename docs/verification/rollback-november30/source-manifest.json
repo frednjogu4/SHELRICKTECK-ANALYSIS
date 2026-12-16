@@ -66,7 +66,7 @@
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "fdb6fca0095ed04715f6878f21ec29fdfd0e093c7722011c23fa3043677dab03",
+      "sourceSha256": "95c265de1b80bae152056b7f132ad906b36aa5ef7660d47cbeaaf62b548b1ba0",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -171,7 +171,8 @@
         "02b21eccea96c787a9abb491be1a03028a08e1835537ebfb058fc7c6c0470600",
         "2dcf0fe31bdb83676b6424b22e2f532386412972ee4cd42ef7ad67d3e82e1457",
         "aa10aa6209bbdcd6fb905e2b10ca80810c7b88d06a1a9d468ae26d1810c46cd1",
-        "4e9be1b79f9890c2a85072431308ac16f840f6428cceea675908143050d4ba75"
+        "4e9be1b79f9890c2a85072431308ac16f840f6428cceea675908143050d4ba75",
+        "fdb6fca0095ed04715f6878f21ec29fdfd0e093c7722011c23fa3043677dab03"
       ],
       "retiredAdaptations": [
         {
@@ -325,7 +326,7 @@
     },
     {
       "path": "index.html",
-      "sourceSha256": "59c2b6a4b91615e33189cc36b618a1c60cb8541942af50d7326377ac990846c3",
+      "sourceSha256": "f721dd407f1a7bd5028e6c2275287c8ce3629c1c5ef9c4af98934bef248ac6af",
       "adaptations": [
         {
           "before": "    <main class=\"content\" id=\"content\">",
@@ -355,7 +356,8 @@
         "3a596fd2d25bda557caea938822eda3cc43603622c7b985d0bafb85bd58c7fb7",
         "df3469566a7e2901bf6ff632df17a6438a56862e76bfc21a0afbe8a5d6c121ea",
         "273fcd7b5f265dd790d4d2e41c20e9be13c9e153e30d64369c89ada89549bab1",
-        "9f0b73b35a2adf4959cbf597c2f66558154001d1d818cbaa80063cfd0dc5b4b3"
+        "9f0b73b35a2adf4959cbf597c2f66558154001d1d818cbaa80063cfd0dc5b4b3",
+        "59c2b6a4b91615e33189cc36b618a1c60cb8541942af50d7326377ac990846c3"
       ]
     }
   ],
@@ -1401,6 +1403,18 @@
       "reason": "Market Direction board in Pro Scalper (src/proscalper/board.ts, store, page): every market with intraday candles read by the same engine and settings as the Dashboard; confirmed BUY/SELL kept distinct from LEANING BUY/SELL (not confirmed, configurable clear-direction level), WAIT only without a clear direction, INSUFFICIENT DATA / STALE without a side; candles via the shared MsLoader cache with a per-minute request budget, the Dashboard market first, nothing while hidden; 1h/4h moves from closed 15M candles; main.js passes the instrument category. No order path; release policy, auth and execution restrictions unchanged. Hashes re-pinned so any further unreviewed change fails again; earlier pins kept on each entry.",
       "restored": [
         "src/main.js"
+      ],
+      "retainedSafety": [],
+      "retiredPatches": 0
+    },
+    {
+      "repinnedAt": "2026-12-16",
+      "mainCommit": "b95481affc1c6ba9be583589cd1c672831c3d849",
+      "approvedBy": "Owner request (put the TECHNICAL SIGNAL / SELL / CONFIDENCE card to all markets): Markets page grid, Gold page market picker and Pro Scalper signal cards, same reading as the Gold card",
+      "reason": "TECHNICAL SIGNAL cards for every market: src/proscalper/technical.ts turns the existing M1/M5/H1 scan reading (state.mktScan, scanSignalsPreferred, currentFallbackReading, live score) into the Gold monitor card - BUY/SELL with live confidence and reference levels, WAIT with its own score and lean, no signal or score for daily/stale/missing readings; index.html adds the Markets grid (#techGridCard) and the Gold page picker (#goldMarketPick, #anyMarketPanel; the XAU monitor is hidden, not removed, for another market); main.js adds techCardFor/renderTechGrid/syncGoldPick/renderAnyMarketPanel and passes the card to Pro Scalper, whose Market direction tab gains a Signal cards layout. Scan cadence unchanged (90 s). No order path; release policy, auth and execution restrictions unchanged. Hashes re-pinned so any further unreviewed change fails again; earlier pins kept on each entry.",
+      "restored": [
+        "src/main.js",
+        "index.html"
       ],
       "retainedSafety": [],
       "retiredPatches": 0
