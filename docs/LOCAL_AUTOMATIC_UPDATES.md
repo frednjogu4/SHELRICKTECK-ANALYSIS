@@ -39,34 +39,101 @@ node scripts/local-updater.mjs --target "C:\YOUR\EXISTING_INSTALL" --source . --
 
 Do **not** delete/rename `sniper-signals.sqlite`, WAL/SHM, journals, credentials or STOP to work around the lock. No password, token or administrator-account credential is needed in chat.
 
-## Automatic local updates: one-time Windows setup
+## Automatic local updates (verified install, backup, health checks, rollback)
 
-After installing the corrected package, run this from the **existing installation's top folder**:
+Automatic updates now **install** a verified newer release by themselves. They also back up first, health-check the result and roll back on any failure. Everything runs on the Windows PC; nothing is hot-swapped under running services.
 
-```bat
-powershell.exe -NoProfile -File .\scripts\INSTALL_AUTO_UPDATES.ps1
-```
+### When an update installs
 
-This registers a named current-user, limited-privilege Windows Scheduled Task scoped to that folder. It checks every five minutes while the user is signed in; no password or elevation is requested. It is not a sandbox-to-Windows remote installation. Re-running setup for the same folder replaces that folder's task; moving folders requires removing the old task and installing the new one.
+| Trigger | What happens |
+|---|---|
+| `START_ALL_LOCAL.bat` (every app start) | Runs `scripts/auto-local-update.mjs --mode launch` **before any service starts**. If a verified update installs (or files change on a rollback), the launcher restarts itself in a new window, because cmd.exe must not keep reading a batch file that was replaced. If GitHub is unreachable or anything fails, the current version starts normally (exit code 0). |
+| Scheduled Task (optional, `scripts\INSTALL_AUTO_UPDATES.ps1`) | Fires every 5 minutes. The schedule chosen in Settings (15 min / 1 h / 6 h / daily / only at app start) is enforced inside the script, so runs that are not due return `NOT_DUE` without contacting GitHub. While the app runs, it only **downloads and verifies** (stages). While the app is closed, it installs. |
+| Settings → System updates → **Check now** | Starts one check. While the app is running, the most it does is download and verify; installation happens at the next app start. |
 
-The task calls `scripts/auto-local-update.mjs`:
+### Pipeline (every installation, none of these steps can be switched off)
 
-1. Identify installed Git SHA from the prior automatic-update receipt, otherwise the packaged build manifest. Unknown/malformed identity fails closed.
-2. Read GitHub main's exact commit and verify that it is **ahead** of the installed SHA, not behind/diverged/unknown. An unmerged/newer local package is not silently downgraded to main.
-3. Require successful push CI on that exact main SHA. Network/API/CI failure leaves the installation alone.
-4. Inspect local ports and known service processes. Running or unknown local services **defer installation**. No local service or MT5 is stopped/restarted by this task.
-5. Download the SHA-pinned archive, recheck idle immediately before backup/copy using the existing updater, preserve runtime, apply/verify on disk, and record the SHA only after success. A backend-only change with the same UI ID is still detected by SHA.
-6. Concurrent automatic invocations are excluded by a private log-directory lock. After a killed process, a stale lock deliberately blocks future attempts; investigate that the updater is no longer running before removing only that lock. Never remove a database/financial lock as update recovery.
+1. **Detect.** The installed identity is the receipt SHA, otherwise `bridge/pwa/build.json` (`git`, `id`, `version`, `builtAt`). The candidate is GitHub `main`'s exact commit, accepted only when:
+   - GitHub's compare endpoint says it is **ahead** (so a behind, diverged or identical commit is never installed);
+   - push CI on **that exact SHA** succeeded;
+   - its version is not lower, and its `builtAt` is not older, than the installed one.
 
-The idle checks reduce interference, but are not a distributed maintenance lock shared with every manual launcher. Do not manually start services or another updater during the short automatic-application window. A maintenance/launcher handshake for that race remains an outstanding hardening item.
+   A different hash alone never counts as newer. There are no downgrades.
+2. **Download and verify** into `updates/staged/<sha>/` (results cached in `verification.json`).
+   - **Archive checks:** the SHA-pinned codeload archive is SHA-256 hashed. Then `verifyReleaseTree` confirms the build ids match across `app.html`, `build.json` and `sw.js`.
+   - **Per-file check against GitHub:** every packaged file's **git blob id** is compared with GitHub's `git/trees/<sha>?recursive=1` listing. Any extra, missing, altered or symlinked file, or a truncated listing, rejects the package. GitHub publishes no checksum file for codeload archives, so the per-file blob-id check is what ties the bytes to the published commit.
+   - **Policy scan of changed files:** rejects new credential-file access (`bridge_token.txt`, `.env`, `.git-credentials`, …), secret environment reads, remote code execution, `DROP`/`TRUNCATE`/`DELETE FROM x` without a filter, deletion of databases/journals/`server/data`, removed security controls (local auth, origin checks, timing-safe compare, session minting guard, release policy, kill switch, updater safeguards), any `release_policy.json` execution flag turning non-false, and new npm install hooks.
+   - **Compatibility:** dependencies must already be in `node_modules` (otherwise `DEPENDENCY_INSTALL_REQUIRED`), and the Node engine requirement must be met.
+   - A SHA-256 manifest of the staged files is re-checked immediately before installation.
+3. **Back up** into `backups/backup-<UTC stamp>/`. Backups are never deleted automatically.
+   - **Code:** `files/` holds every file the update replaces, and each copy's SHA-256 is compared with the original.
+   - **Data:** `data/server-data/` (all of `server/data`: SQLite databases, `store.json`, settings and history) and `data/bridge-records/` (journals, STOP latch) are snapshotted with `scripts/verified_backup.py`. That means pre/post hashes, fsync, SQLite `integrity_check`, JSON parse and a manifest SHA, followed by an independent `verify`.
+   - **Leftover WAL files:** these are first folded with SQLite's own `wal_checkpoint(TRUNCATE)`, which only happens while every service is stopped. If a sidecar remains, the backup refuses.
+   - **Credentials** (`bridge_token.txt`, `.env`) are **not copied**. They are never written by the updater and are hash-compared before and after.
+   - **Record:** `update-record.json` stores the location, timestamp, previous build id/SHA and data manifest hashes.
+   - **Any backup problem stops the update before a single installed file changes** (`BACKUP_FAILED`).
+4. **Pre-install health check of the package in a sandbox.** The staged code and a restore of the data backup are copied to `updates/sandbox-*`, and the API is booted on a random 127.0.0.1 port. The sandbox uses its own random token, the scanner is disabled, broker/AI keys are stripped from the environment, and it is removed afterwards. Checks:
+   - startup;
+   - frontend files and served page carry the expected build;
+   - Chart Desk / scanner / Settings / Intelligence / Command mounts are present;
+   - `/build.json`, `/api/health` and release identity;
+   - market-data catalogue;
+   - auth: no credential → 401, token → 200, foreign origin → 403, cross-context session mint → 403;
+   - signal and paper-replay databases;
+   - scanner service;
+   - analysis-only policy (`executionAvailable`/`realExecution`/`automaticEntries` false);
+   - settings persistence: save the scanner config with `If-Match`, restart, read back the same revision.
 
-**Important:** automatic does not mean forcibly hot-swapping a continuously running trading runtime. If the scanner/services run continuously, installation remains pending until a maintenance stop. This preserves the prior prohibition on unapproved service/financial-state changes. No silently restored REAL mode, terminal login, AutoTrading change, STOP reset or broker call is part of updating.
+   Live-provider reachability is **advisory** and is reported as "not tested in the sandbox", never as connected.
+5. **Install** with the existing `runLocalUpdate`. It rechecks that the PC is idle, copies files, verifies the preserved files are byte-identical and verifies the build id on disk.
+6. **Post-install verification:**
+   - the installed files must match the verified SHA-256 manifest;
+   - the same sandbox health check must pass again against the installed tree.
+7. **Roll back on any failure after copying.** `restoreFromBackup` runs, then a separate check confirms every backed-up file is byte-identical, added files are gone and the previous build id is back. The restored build is health-checked again. The result is `ROLLED_BACK` or `ROLLBACK_NEEDS_ATTENTION`. A failed release is **not retried automatically**; a newer release, or Check now, retries.
+8. **Record** every step in `updates/history.jsonl` (append-only, SHA-256 hash-chained, so edits and deletions are detected) and `updates/state.json`. Free text is redacted (tokens, keys, passwords, long secrets, user profile paths). The receipt advances only after every critical check passed.
 
-Remove the task without changing application/data files:
+Never touched: `server/data/`, SQLite files and sidecars anywhere, journals, STOP latch, `bridge_token.txt`, `.env*`, `logs/`, `node_modules/`, `backups/`, `updates/`. No service, MT5 terminal, broker account, execution permission or STOP state is changed by updating.
 
-```bat
-powershell.exe -NoProfile -File .\scripts\INSTALL_AUTO_UPDATES.ps1 -Uninstall
-```
+### Settings → System updates
+
+The dashboard shows:
+- installed version, build and commit;
+- the latest verified release and update availability;
+- last check and last successful update;
+- backup status (location tail, previous build, data groups);
+- package verification, installation status with every health check, and rollback availability;
+- the update history with its integrity state.
+
+Controls:
+- **Automatic update detection**, **automatic download & verification** and **automatic installation** (all on by default; each requires the previous one).
+- The **schedule**, and **Check now**.
+
+Verification, backup, health checks, rollback and audit logging are always on and are shown as such. A notification appears once when an update was installed, rolled back or rejected. The API (`GET /api/system/updates`, `POST /api/system/updates/settings`, `POST /api/system/updates/check`) sits behind the existing local authentication (token or same-origin local session). On the hosted server it reports *not available*.
+
+### Enable
+
+1. Install this release once (normal update or package).
+2. Start the app with `START_ALL_LOCAL.bat` as usual. Every start now checks for, verifies and installs updates automatically (settings default to all on).
+3. Optional, for updates while the app is closed: from the installation's top folder run
+
+   ```bat
+   powershell.exe -NoProfile -File .\scripts\INSTALL_AUTO_UPDATES.ps1
+   ```
+
+   Remove it with `-Uninstall`.
+4. Settings → **System Updates** shows the status and lets you change or switch off automatic installation and the schedule.
+
+Python 3 (already required by the bridge) is needed for the verified data backup; without it the update stops at `BACKUP_FAILED` and nothing changes. A new npm dependency is never installed automatically: the release is held as `DEPENDENCY_INSTALL_REQUIRED` until `npm ci` is run with the app closed.
+
+### Limits
+
+- **Not yet tested on Windows:** no real Windows PC acceptance run has been done. The tests run on Linux:
+  - a full rehearsal on an extracted previous release (real verification, verified backup, two real sandbox boots, install, injected rollback, tampered package);
+  - unit and integration tests;
+  - static checks of the `.bat`/`.ps1` files.
+- **Idle detection:** Windows idle detection uses ports 8788/8787/4100 and process command lines. A service started by hand during the short install window is caught by the recheck immediately before copying, not by a shared lock.
+- **Stale locks:** a lock left by a killed run is replaced after 3 hours, and this is recorded in the history.
+- **Health-check coverage:** the health checks prove the API, auth, databases, scanner service, policy and settings in a sandbox. They do not prove a live market-data connection, which the app re-checks at startup.
 
 ## Automatic website publication
 
@@ -83,7 +150,7 @@ The browser already polls `/build.json` and offers safe refresh; no new page-rel
 - The Windows task has not been installed/executed on the owner's PC. Linux synthetic tests and static PowerShell/BAT checks are not Windows acceptance.
 - User requested automatic updates; that authorizes this update configuration, not broker orders, account rebind, STOP reset or REAL/DEMO activation.
 
-## Verification results and delivery
+## Verification results and delivery (previous increment: locked-database repair)
 
 - Focused updater tests: **23 passed** (existing updater suite unchanged).
 - Full Node regression: **1,455 tests; 1,454 passed, 1 skipped, 0 failed**.

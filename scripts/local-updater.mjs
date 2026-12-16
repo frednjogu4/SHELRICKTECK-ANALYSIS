@@ -94,7 +94,9 @@ export const PRESERVED_DIR_PREFIXES = Object.freeze([
   'server/data/',
   'logs/',
   'node_modules/',
-  'backups/'
+  'backups/',
+  // Automatic-update records, staged packages and health-check sandboxes.
+  'updates/'
 ]);
 
 export function sha256File(filePath) {
@@ -152,7 +154,7 @@ export function classifyPortListener({ port, name = '', commandLine = '', window
   return { action: 'ignore', reason: 'unrelated port' };
 }
 
-function isPreservedRel(relPosix) {
+export function isPreservedRel(relPosix) {
   if (/\.(?:sqlite3?|db)(?:-(?:wal|shm|journal))?$/i.test(relPosix)) return true;
   if (PRESERVED_REL_FILES.includes(relPosix)) return true;
   return PRESERVED_DIR_PREFIXES.some((pref) => relPosix.toLowerCase().startsWith(pref.toLowerCase()));
@@ -296,8 +298,12 @@ export function createTimestampedBackup(targetRoot, candidateEntries, stamp = fo
     if (existsSync(existing) && statSync(existing).isFile()) {
       const dst = join(filesDir, ...rel.split('/'));
       mkdirSync(dirname(dst), { recursive: true });
+      const original = sha256File(existing);
       copyFileSync(existing, dst);
-      sha256ByRelPath[rel] = sha256File(dst);
+      const copied = sha256File(dst);
+      // A backup that does not match the original stops the update before any file is replaced.
+      if (copied !== original) throw new Error(`BACKUP_FAILED: backup copy of ${rel} does not match the original`);
+      sha256ByRelPath[rel] = copied;
     } else {
       addedIfApplied.push(rel);
     }
@@ -346,7 +352,7 @@ export function restoreFromBackup(targetRoot, backupDir) {
   return manifest.previousBuildId;
 }
 
-function downloadFile(url, destFile) {
+export function downloadFile(url, destFile) {
   return new Promise((resolvePromise, rejectPromise) => {
     const mod = url.startsWith('https:') ? https : http;
     const req = mod.get(url, { timeout: 60000 }, (res) => {
@@ -372,7 +378,7 @@ function downloadFile(url, destFile) {
   });
 }
 
-function extractZipCrossPlatform(zipPath, extractDir) {
+export function extractZipCrossPlatform(zipPath, extractDir) {
   mkdirSync(extractDir, { recursive: true });
   for (const py of ['python3', 'python']) {
     const r = spawnSync(py, ['-m', 'zipfile', '-e', zipPath, extractDir], { encoding: 'utf8' });
@@ -422,7 +428,9 @@ export async function runLocalUpdate({
   stopProcesses = async () => {},
   restartServices = async () => {},
   fetchBuildJson = fetchJsonNoCache,
-  injectFaultAfterCopy = null
+  injectFaultAfterCopy = null,
+  afterBackup = null,
+  postInstallVerify = null
 } = {}) {
   const resolvedTarget = resolve(targetRoot || process.cwd());
   if (!validateAurumRoot(resolvedTarget)) {
@@ -529,7 +537,13 @@ export async function runLocalUpdate({
     }
 
     const { backupDir } = createTimestampedBackup(resolvedTarget, entries, stamp);
-    writeLog(`Created pre-update backup: ${backupDir}`);
+    writeLog(`Created pre-update backup: ${backupDir} (every copy verified by SHA-256)`);
+    // Extra pre-install steps (verified data snapshot, sandbox health). A failure here
+    // stops the update before any installed file is replaced.
+    if (typeof afterBackup === 'function') {
+      await afterBackup({ targetRoot: resolvedTarget, backupDir, srcRoot, entries });
+      writeLog('Pre-installation checks passed.');
+    }
 
     try {
       if (!skipRestart && toStop.length > 0) {
@@ -579,6 +593,10 @@ export async function runLocalUpdate({
         }
         writeLog(`[SUCCESS] Verified on-disk Build ID ${targetBuildId} (--no-restart).`);
       }
+      if (typeof postInstallVerify === 'function') {
+        await postInstallVerify({ targetRoot: resolvedTarget, backupDir, srcRoot, entries });
+        writeLog('[SUCCESS] Post-installation verification passed.');
+      }
 
       return {
         ok: true,
@@ -587,6 +605,7 @@ export async function runLocalUpdate({
         previousBuildId,
         activeBuildId: targetBuildId,
         backupDir,
+        changedCount: changed.length,
         logPath
       };
     } catch (updateErr) {

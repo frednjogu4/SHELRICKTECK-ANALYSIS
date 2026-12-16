@@ -23,6 +23,7 @@ import {mountChartDesk} from './chartdesk/mount.tsx';
 import {createPaperHub} from './paper/hub.ts';
 import {mountPaperCentre} from './manualcentre/mount.tsx';
 import {mountSettingsCentre} from './settingscentre/mount.tsx';
+import {mountSystemUpdates} from './updates/mount.tsx';
 import {mountIntelCentre} from './intel/mount.tsx';
 import {currentSession as sniperAlertSession} from './news/time.ts';
 import {createSignalSubscription} from './snipersignalstream.js';
@@ -2215,6 +2216,29 @@ function refreshSettingsCentre(){
   const sc=ensureSettingsCentre(); if(!sc)return;
   ensurePaperHub()?.start(); sc.start();
 }
+/* Settings → System updates (local Windows installation; reads the automatic updater records). */
+let systemUpdates=null;
+function isLoopbackPage(){ return ['127.0.0.1','localhost','[::1]'].includes(location.hostname); }
+function ensureSystemUpdates(){
+  if(systemUpdates)return systemUpdates;
+  const root=document.getElementById('systemUpdatesRoot'); if(!root)return null;
+  try{
+    systemUpdates=mountSystemUpdates(root,{
+      request:(path,init={})=>api(path,{method:init.method||'GET',body:init.body,timeoutMs:15000}),
+      hosted:()=>!isLoopbackPage(), now:()=>Date.now(), setTimeout:(fn,ms)=>setTimeout(fn,ms),
+      storage:(()=>{try{return localStorage;}catch(_e){return null;}})(),
+      notify:(title,body,kind)=>toast(title,body,kind)
+    });
+    window.addEventListener('pagehide',()=>{ systemUpdates?.dispose(); systemUpdates=null; },{once:true});
+  }catch(e){
+    console.error('System updates panel failed to start',e);
+    const note=document.createElement('div'); note.className='empty'; note.setAttribute('role','alert');
+    note.textContent='System updates panel failed to start: '+String(e&&e.message||e).slice(0,160);
+    root.appendChild(note); systemUpdates=null;
+  }
+  return systemUpdates;
+}
+if(typeof window!=='undefined'&&isLoopbackPage())setTimeout(()=>{ ensureSystemUpdates()?.checkNews().catch(()=>{}); },15000);
 /* The existing MT5 bridge workstation (src/manual) is kept unchanged behind an explicit button. */
 function toggleMt5Workstation(){
   mt5WorkstationOpen=!mt5WorkstationOpen;
@@ -9166,6 +9190,7 @@ function initSpecialistViewsAndSettingsNav() {
     const btn = e.target.closest('[data-set-jump]');
     if (!btn) return;
     settingsPanels?.select(btn.dataset.setJump);
+    if(btn.dataset.setJump==='settingsSystemUpdates')ensureSystemUpdates()?.open();
     $$('#settingsSubnav .chip').forEach((c) => c.classList.toggle('active', c === btn));
     const el = document.getElementById(btn.dataset.setJump);
     if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });

@@ -29,6 +29,23 @@ echo  Nothing is exposed publicly; keep this window open.
 echo ============================================================
 echo.
 
+rem Verified automatic update before any service starts (Settings - System updates).
+rem Installs only a CI-passed newer release that passed package verification, a verified backup
+rem and sandbox health checks; rolls back on failure. Databases, journals and credentials are never replaced.
+where node >nul 2>&1
+if errorlevel 1 if exist "%ProgramFiles%\nodejs\node.exe" set "PATH=%ProgramFiles%\nodejs;%PATH%"
+rem Exit code 10 = launcher files changed: cmd.exe must not keep reading this file, so the
+rem new launcher is started in a fresh window and this one ends (the block runs from memory).
+if exist "%~dp0scripts\auto-local-update.mjs" (
+  where node >nul 2>&1 && node "%~dp0scripts\auto-local-update.mjs" --target "%~dp0." --mode launch
+  if errorlevel 10 (
+    echo [updates] Restarting the launcher so the updated version starts...
+    start "Fredrick TRADING - Start all local services" cmd /c ""%~f0""
+    exit /b 0
+  )
+  echo.
+)
+
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command ^
   "$ErrorActionPreference='Continue'; $root=$env:AURUM_ROOT.TrimEnd('\'); Set-Location -LiteralPath $root; $logDir=Join-Path $root 'logs'; New-Item -ItemType Directory -Force -Path $logDir | Out-Null; $log=Join-Path $logDir ('local-startup-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log'); Start-Transcript -Path $log -Force | Out-Null; Write-Host ('Startup log: ' + $log); Write-Host 'Running the complete setup and launch sequence...'; & cmd.exe /c 'call bridge\SETUP_AND_RUN.bat'; $rc=$LASTEXITCODE; Stop-Transcript | Out-Null; if ($null -eq $rc) { $rc=0 }; exit $rc"
 set "RC=%ERRORLEVEL%"

@@ -46,7 +46,7 @@ test('automatic apply pins verified SHA, rechecks idle and records success only 
  assert.equal(JSON.parse(fs.readFileSync(join(root,'logs/auto-update-receipt.json'))).sha,b);
 });
 for(const [name,args,status] of [['running',{busy:()=>true},'DEFERRED_SERVICES_RUNNING_OR_UNKNOWN'],['behind',{get:getter({comparison:'behind'})},'NO_VERIFIED_FORWARD_UPDATE'],['CI pending',{get:getter({ci:false})},'WAITING_FOR_CI']])test(`automatic install makes zero apply calls when ${name}`,async t=>{
- const root=fixture(t);let sends=0;const result=await automaticUpdate({targetRoot:root,get:getter(),busy:()=>false,update:async()=>{sends++;},...args});assert.equal(result.status,status);assert.equal(sends,0);
+ const root=fixture(t);let sends=0;const result=await automaticUpdate({targetRoot:root,get:getter(),busy:()=>false,update:async()=>{sends++;},stage:null,...args});assert.equal(result.status,status);assert.equal(sends,0);
 });
 test('failed or rolled-back update never advances receipt and releases lock',async t=>{
  const root=fixture(t);await assert.rejects(automaticUpdate({targetRoot:root,get:getter(),busy:()=>false,update:async()=>({ok:false})}));
