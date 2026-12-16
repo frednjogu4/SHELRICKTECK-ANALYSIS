@@ -302,6 +302,8 @@ table.tbl{width:100%; border-collapse:collapse; font-size:13.5px}
 .view.active{display:block; animation:viewin .22s ease}
 #view-state.ms-off{display:none}
 #view-learn.cl-off{display:none}
+#view-proscalper.ps-off{display:none}
+.ps-centre-host[hidden],#psCentreRoot[hidden]{display:none}
 .cl-centre-host[hidden],#clCentreRoot[hidden]{display:none}
 .ms-centre-host[hidden],#msCentreRoot[hidden]{display:none}
 @keyframes viewin{from{opacity:0; transform:translateY(5px)} to{opacity:1; transform:none}}
@@ -1665,6 +1667,17 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           <div id="sniperSignalList"><div class="tiny faint">Start monitoring to populate Sniper setups.</div></div>
         </div>
       </section>
+
+      <!-- ======= PRO SCALPER CENTRE (AI Scalping Intelligence Centre; src/proscalper/) =======
+           Shown with the Pro Scalper page; the classic Pro Scalper (#view-proscalper) stays one switch away. -->
+      <div class="ps-centre-host" id="psCentreHost" hidden>
+        <div class="ps-mode" role="group" aria-label="Pro Scalper view">
+          <span class="ps-mode-label">View</span>
+          <button type="button" data-ps-mode="centre" aria-pressed="true">Scalping Intelligence Centre · 7 timeframes</button>
+          <button type="button" data-ps-mode="classic" aria-pressed="false">Classic Pro Scalper</button>
+        </div>
+        <div id="psCentreRoot" aria-label="Pro Scalper"></div>
+      </div>
 
       <!-- ======= PRO SCALPER (analysis only) ======= -->
       <section class="view" id="view-proscalper">

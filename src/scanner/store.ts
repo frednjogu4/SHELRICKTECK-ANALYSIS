@@ -59,6 +59,10 @@ export interface ScannerDeps {
   readonly lease: (raw: EngineReading) => { readonly expiresAt: number | null };
   readonly notify: (title: string, body: string, kind: 'ok' | 'warn' | 'info') => void;
   readonly openSignalAnalyzer: (symbol: string) => void;
+  /** Optional: open the instrument in Pro Scalper (false when it has no intraday candles there). Analysis only. */
+  readonly openProScalper?: (symbol: string) => boolean;
+  /** Optional: whether Pro Scalper can read this instrument. */
+  readonly proScalperSupports?: (symbol: string) => boolean;
   readonly publishScores?: (scores: Readonly<Record<string, PublishedScore>>) => void;
   readonly storage: Storage | null;
   readonly now: () => number;
@@ -202,6 +206,8 @@ export class ScannerStore {
     this.refresh();
   }
   openSignalAnalyzer(symbol: string): void { this.deps.openSignalAnalyzer(symbol); }
+  canOpenProScalper(symbol: string): boolean { return !!this.deps.openProScalper && (this.deps.proScalperSupports ? this.deps.proScalperSupports(symbol) : true); }
+  openProScalper(symbol: string): boolean { return this.deps.openProScalper ? this.deps.openProScalper(symbol) : false; }
   /** Pin / unpin on the app's Watchlist page (unchanged feature of the old Markets table). */
   togglePin(symbol: string): void { if (this.deps.togglePin) { this.deps.togglePin(symbol); this.refresh(); } }
   canPin(): boolean { return !!this.deps.togglePin; }
