@@ -13,6 +13,16 @@ const _listeners = new Set();
 
 export function initNotifications(toastImpl) { toastFn = toastImpl; }
 
+/* Settings & Control Centre notification policy (categories, frequency, quiet hours).
+   It may hold back the pop-up, browser notification and sound; the event is always
+   recorded in the notification centre history. A failing policy never blocks delivery. */
+let policyFn = null;
+export function setNotificationPolicy(fn) { policyFn = typeof fn === 'function' ? fn : null; }
+function policyFor(meta) {
+  if (!policyFn) return null;
+  try { const p = policyFn(meta); return p && typeof p === 'object' ? p : null; } catch { return null; }
+}
+
 export function notifState() {
   if (typeof Notification === 'undefined') return 'unsupported';
   return Notification.permission;
@@ -84,7 +94,8 @@ export function playSignalChime(kind = 'buy') {
 export function notify(title, body, opts = {}) {
   opts = typeof opts === 'string' ? {kind:opts} : opts && typeof opts === 'object' ? opts : {};
   const { tag = 'shelricktech', kind = '' } = opts;
-  if (toastFn) toastFn(title, body, kind);
+  const pol = policyFor({ kind, tag, source: opts.source || '', title: String(title || '') });
+  if (toastFn && (!pol || pol.popup !== false)) toastFn(title, body, kind);
   pushNotificationItem({
     dedupeKey: (opts.dedupeKey || `${tag}:${title}:${body || ''}`) + (opts.generatedAtMs ? `:${opts.generatedAtMs}:${opts.signalId ?? ''}:${opts.revision ?? ''}` : ''),
     title,
@@ -102,10 +113,10 @@ export function notify(title, body, opts = {}) {
     broker: opts.broker || 'ALL',
     accountMode: opts.accountMode || '',
     status: opts.status || 'ACTIVE',
-  }, { dedupeMs: opts.dedupeMs ?? 25_000, sound: opts.sound });
+  }, { dedupeMs: opts.dedupeMs ?? 25_000, sound: pol && pol.sound === false ? false : opts.sound });
 
   /* opts.browser === false: in-app only (callers with their own browser-notification setting). */
-  if (opts.browser !== false && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+  if (opts.browser !== false && (!pol || pol.browser !== false) && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
     try {
       const n = new Notification('SHELRICKTECH · ' + title, { body: body || '', tag });
       n.onclick = () => { try { window.focus(); } catch {} n.close(); };

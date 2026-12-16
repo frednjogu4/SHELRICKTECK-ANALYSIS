@@ -2317,6 +2317,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           <button type="button" class="chip" data-set-jump="settingsSystemUpdates">System Updates</button>
           <button type="button" class="chip" data-set-jump="buildDiagnostics">Build &amp; Diagnostics</button>
         </nav>
+        <div id="controlCentreRoot" class="cc-host" aria-label="Settings &amp; Control Centre"></div>
         <div class="split rev">
           <div class="grid" style="gap:16px">
             <section class="card sc-card" id="settingsAutomationCentre" aria-labelledby="settingsAutomationCentreTitle">
@@ -2414,7 +2415,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
                 </div>
               </div>
             </div>
-            <div class="card">
+            <div class="card" data-cc-host="appearance">
               <div class="card-head"><h3>Appearance</h3></div>
               <div class="set-row">
                 <div><div class="t">Theme</div><div class="d">Choose how the workspace looks. System follows your OS setting.</div></div>
@@ -2589,7 +2590,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
             </div>
           </div>
           <div class="grid" style="gap:16px">
-            <div class="card">
+            <div class="card" data-cc-host="ai">
               <div class="card-head">
                 <div><h3>AI engines</h3><div class="sub">Keys stay in this browser</div></div>
                 <span class="badge gray" id="aiKeyStatus">no keys</span>
@@ -2649,7 +2650,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
                 <button class="btn danger sm" id="signOutBtn">Sign out</button>
               </div>
             </div>
-            <div class="card">
+            <div class="card" data-cc-host="data">
               <div class="card-head"><h3>Data</h3></div>
               <div class="set-row">
                 <div><div class="t">Export trade journal</div><div class="d">Download positions and history as JSON.</div></div>
@@ -2660,7 +2661,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
                 <button class="btn danger sm" id="resetBtn">Reset</button>
               </div>
             </div>
-            <div class="card">
+            <div class="card" data-cc-host="about">
               <div class="card-head"><h3>About</h3></div>
               <ul class="info-list">
                 <li><span class="k">Workspace</span><span class="v">SHELRICKTECH · Institutional Edition</span></li>

@@ -47,7 +47,7 @@ export function SettingsCentre({ store, nav }: { store: ScStore; nav: ScNav }) {
           {SC_SECTIONS.map(([id, label]) => <button key={id} type="button" className={`sc-navbtn${snap.section === id ? ' on' : ''}`} aria-current={snap.section === id ? 'page' : undefined} onClick={() => store.setSection(id)}>{label}</button>)}
         </nav>
         <div className="sc-content">
-          <Section snap={snap} store={store} nav={nav} />
+          <PaperSection snap={snap} store={store} nav={nav} />
         </div>
       </div>
       {snap.flash && <div className={`pp-flash ${snap.flash.tone}`} role="status" aria-live="polite">{snap.flash.text}</div>}
@@ -55,7 +55,7 @@ export function SettingsCentre({ store, nav }: { store: ScStore; nav: ScNav }) {
   );
 }
 
-function Section({ snap, store, nav }: { snap: ScSnap; store: ScStore; nav: ScNav }) {
+export function PaperSection({ snap, store, nav }: { snap: ScSnap; store: ScStore; nav: ScNav }) {
   const s: ScSection = snap.section;
   switch (s) {
     case 'general': return <General snap={snap} store={store} />;
@@ -113,7 +113,7 @@ function Card({ title, children, right }: { title: string; children: React.React
 }
 
 /* ---------- emergency stop & status ---------- */
-function Emergency({ snap, store }: { snap: ScSnap; store: ScStore }) {
+export function Emergency({ snap, store }: { snap: ScSnap; store: ScStore }) {
   const em = snap.cfg.automation.emergency;
   const [confirm, setConfirm] = useState(false);
   if (em.active) return (
@@ -133,7 +133,7 @@ function Emergency({ snap, store }: { snap: ScSnap; store: ScStore }) {
     </div>
   );
 }
-function StatusStrip({ snap }: { snap: ScSnap }) {
+export function StatusStrip({ snap }: { snap: ScSnap }) {
   const s = snap.status;
   const items: [string, string][] = [
     ['Scanner', s.scanner], ['Signal engine', s.signalEngine], ['Technical analysis', s.technical], ['MTF signals', s.mtf], ['Paper automation', s.paper],

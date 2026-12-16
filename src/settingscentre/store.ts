@@ -3,7 +3,7 @@
  * scanner / paper automation, paper ledger). Simulation only.
  */
 import type { PaperHub } from '../paper/hub.ts';
-import type { CentreConfig } from '../paper/config.ts';
+import { configErrors, defaultConfig, diffConfig, type CentreConfig } from '../paper/config.ts';
 import type { AutomationStatus, ScanRow } from '../paper/automation.ts';
 import type { Snapshot } from '../paper/ledger.ts';
 
@@ -36,8 +36,23 @@ export interface ScDeps {
   clearInterval(id: unknown): void;
 }
 
+/** One staged (not yet saved) change, as shown in the preview before Save. */
+export interface ScPending { readonly path: string; readonly before: string; readonly after: string }
+
+type Path = readonly string[];
+function setPath(o: unknown, p: Path, val: unknown): unknown {
+  if (!p.length) return val;
+  const [k, ...rest] = p as [string, ...string[]];
+  const cur = o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined;
+  return { ...(o as object), [k]: setPath(cur, rest, val) };
+}
+
 export class ScStore {
   readonly hub: PaperHub;
+  /** Draft mode (Settings & Control Centre): edits are validated and staged; nothing is saved until commitDraft(). */
+  readonly draftMode: boolean;
+  private draft: CentreConfig | null = null;
+  private draftBase: CentreConfig | null = null;
   private section: ScSection = 'monitoring';
   private focus: string | null = null;
   private version = 0;
@@ -48,8 +63,8 @@ export class ScStore {
   private readonly listeners = new Set<() => void>();
   private readonly offs: (() => void)[] = [];
   private readonly deps: ScDeps;
-  constructor(deps: ScDeps) {
-    this.deps = deps; this.hub = deps.hub;
+  constructor(deps: ScDeps, opts: { readonly draft?: boolean } = {}) {
+    this.deps = deps; this.hub = deps.hub; this.draftMode = opts.draft === true;
     this.offs.push(this.hub.settings.subscribe(() => this.emit()));
     this.offs.push(this.hub.automation.subscribe(() => this.emit()));
     this.offs.push(this.hub.ledger.subscribe(() => this.emit()));
@@ -72,10 +87,56 @@ export class ScStore {
   }
   /** Validated save; plain-sentence errors on refusal. */
   save(mutate: (c: CentreConfig) => CentreConfig, what = 'Setting'): boolean {
+    if (this.draftMode) return this.stage(mutate, what);
     const r = this.hub.settings.update(mutate, 'user');
     if (!r.ok) { this.flash(r.errors.join(' '), 'bad'); return false; }
     if (r.changes.length) this.flash(`${what} saved · recorded in the audit trail.`);
     return true;
+  }
+  private known = (s: string): boolean => this.hub.inst(s) !== null;
+  /** Draft mode: validate the proposed configuration; invalid values are refused, valid ones are staged. */
+  private stage(mutate: (c: CentreConfig) => CentreConfig, what: string): boolean {
+    const base = this.draft ?? this.hub.config();
+    const next = mutate(base);
+    const errors = configErrors(next, this.known);
+    if (errors.length) { this.flash(`${what} not accepted: ${errors.join(' ')}`, 'bad'); return false; }
+    if (!this.draft) this.draftBase = this.hub.config();
+    this.draft = next;
+    if (!this.pending().length) { this.draft = null; this.draftBase = null; }
+    this.emit();
+    return true;
+  }
+  /** Staged changes (empty when nothing is pending). */
+  pending(): ScPending[] { return this.draft && this.draftBase ? diffConfig(this.draftBase, this.draft) : []; }
+  dirty(): boolean { return this.pending().length > 0; }
+  /** Stage the factory defaults of some top-level sections (validated like any edit). */
+  resetSections(sections: readonly (keyof CentreConfig)[], what = 'Section reset'): boolean {
+    const d = defaultConfig(this.deps.now());
+    return this.stage(c => {
+      let n = c as unknown;
+      for (const k of sections) if (k !== 'schema' && k !== 'updatedAt') n = setPath(n, [k], d[k]);
+      /* a reset never switches automation on and never clears an active emergency stop */
+      const out = n as CentreConfig;
+      return { ...out, automation: { ...out.automation, enabled: sections.includes('automation') ? false : out.automation.enabled, emergency: c.automation.emergency } };
+    }, what);
+  }
+  discardDraft(): number { const n = this.pending().length; this.draft = null; this.draftBase = null; this.emit(); return n; }
+  /**
+   * Save the staged changes. Only the paths the user changed are applied on top of the
+   * CURRENT configuration (so a concurrent automation change is not reverted), then the
+   * result goes through the normal validated, audited SettingsService.update().
+   */
+  commitDraft(): { ok: boolean; errors: string[]; changed: number } {
+    const changes = this.pending();
+    if (!changes.length) { this.draft = null; this.draftBase = null; return { ok: true, errors: [], changed: 0 }; }
+    const r = this.hub.settings.update(cur => {
+      let n: unknown = cur;
+      for (const ch of changes) n = setPath(n, ch.path.split('.'), JSON.parse(ch.after) as unknown);
+      return n as CentreConfig;
+    }, 'user');
+    if (!r.ok) { this.emit(); return { ok: false, errors: r.errors, changed: 0 }; }
+    this.draft = null; this.draftBase = null; this.emit();
+    return { ok: true, errors: [], changed: r.changes.length };
   }
   scanNow(): void {
     const c = this.hub.config();
@@ -93,7 +154,7 @@ export class ScStore {
   }
   private build(): ScSnap {
     return {
-      version: this.version, cfg: this.hub.config(), status: this.hub.automation.status(), rows: this.hub.automation.rowsList(), ledger: this.hub.ledger.getSnapshot(),
+      version: this.version, cfg: this.draft ?? this.hub.config(), status: this.hub.automation.status(), rows: this.hub.automation.rowsList(), ledger: this.hub.ledger.getSnapshot(),
       section: this.section, focus: this.focus, now: this.deps.now(), loadNote: this.hub.settings.loadNote, auditVerified: this.hub.settings.auditVerified(), flash: this.flashMsg
     };
   }
