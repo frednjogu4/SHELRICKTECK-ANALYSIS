@@ -23,6 +23,7 @@ import {mountChartDesk} from './chartdesk/mount.tsx';
 import {createPaperHub} from './paper/hub.ts';
 import {mountPaperCentre} from './manualcentre/mount.tsx';
 import {mountSettingsCentre} from './settingscentre/mount.tsx';
+import {mountIntelCentre} from './intel/mount.tsx';
 import {currentSession as sniperAlertSession} from './news/time.ts';
 import {createSignalSubscription} from './snipersignalstream.js';
 import {playSignalChime} from './notify.js';
@@ -539,6 +540,7 @@ function goto(view){
   refreshSettingsCentre();
   if(watchCentre&&view!=='watch')watchCentre.stop();
   if(newsIntel&&view!=='news')newsIntel.stop();
+  if(intelCentre&&view!=='intelligence')intelCentre.stop();
   if(sniperAlerts&&view!=='sniper')sniperAlerts.stop();
   if(strategyBuilder&&view!=='gold')strategyBuilder.stop();
   if(chartDesk&&view!=='tv')chartDesk.stop();
@@ -549,7 +551,7 @@ function goto(view){
   if(view==='positions'){ if(typeof renderUnifiedOpenPositions==='function')renderUnifiedOpenPositions(); }
   if(view==='pending'){ if(typeof refreshAndRenderPendingOrders==='function')refreshAndRenderPendingOrders(); }
   if(view==='history'){ if(typeof renderUnifiedTradeHistory==='function')renderUnifiedTradeHistory(); }
-  if(view==='intelligence'){ if(typeof refreshMarketIntelligenceView==='function')refreshMarketIntelligenceView(); }
+  if(view==='intelligence'){ const ic=ensureIntelCentre(); if(ic)ic.start(); else if(typeof refreshMarketIntelligenceView==='function')refreshMarketIntelligenceView(); }
   if(view==='security'){ if(typeof renderSecurityAuditView==='function')renderSecurityAuditView(); }
   if(view==='gold')refreshGoldOutlook(true);
   if(view==='watch')refreshWatchOutlooks();
@@ -2461,6 +2463,56 @@ function refreshNewsIntel(){
   const ni=ensureNewsIntel(); if(!ni)return null;
   if(state.view==='news')ni.start(); else ni.stop();
   return ni;
+}
+
+/* ================================================================
+   AI MARKET INTELLIGENCE (React + TypeScript, src/intel)
+   Analysis and presentation only. It reuses the app's history path, the
+   Strategy Builder engine, the shared timeframe analyses (sharedAnalysis),
+   the News & Economic Intelligence service, the price stream and the
+   Watchlist. It has no order, bridge-trade or broker function.
+   ================================================================ */
+let intelCentre=null;
+function ensureIntelCentre(){
+  if(intelCentre)return intelCentre;
+  const root=document.getElementById('intelCentreRoot');
+  if(!root)return null;
+  let storage=null; try{ storage=window.localStorage; }catch(_e){ storage=null; }
+  try{
+    intelCentre=mountIntelCentre(root,{
+      catalogue:INSTR,
+      candles:(sym,granularity,count)=>historyCandles(sym,granularity,count,{acrossClosures:true}),
+      coreReading:(sym,tf)=>sharedAnalysis(sym,tf),
+      canAnalyze:sym=>{const I=bySym[sym];return !!I&&(!!I.deriv||state.broker?.type==='mt5');},
+      quote:sym=>{const q=commandQuote(sym);return {price:q.price,at:q.at};},
+      feed:()=>({status:String(feed.feedStatus()||'idle'),lastTickAt:Number(feed.lastTickAt())||0}),
+      request:(path,signal)=>api(path,signal?{signal}:{}),
+      pinned:()=>state.watchlist.map(w=>w.id),
+      togglePin:sym=>{
+        const I=INSTRUMENT_MAP[sym]; if(!I)return;
+        if(state.watchlist.some(w=>w.id===sym))state.watchlist=state.watchlist.filter(w=>w.id!==sym);
+        else { state.watchlist.push({id:I.s,n:I.n,tv:I.tv,live:true}); toast('Pinned','Added to your Watchlist.','ok'); }
+        saveWatchlist();
+      },
+      storage,
+      hosted:()=>isCloudflareReadonlyMode(),
+      now:()=>Date.now(),
+      hidden:()=>document.hidden,
+      setTimeout:(fn,ms)=>setTimeout(fn,ms),
+      clearTimeout:id=>clearTimeout(id),
+      download:(name,mime,text)=>{ const url=URL.createObjectURL(new Blob([text],{type:mime})); const a=document.createElement('a'); a.href=url; a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000); },
+      notify:(title,body)=>notify(title,body,{tag:'intel-class',kind:'info',source:'AI Market Intelligence'}),
+      nav:(target,sym)=>{ if(target==='news')goto('news'); else if(target==='gold')goto('gold'); else if(target==='watch')goto('watch'); else if(target==='signals'){ goto('signals'); if(sym)initSignalAnalyzer()?.select(sym); } else if(target==='tv')goto('tv'); }
+    });
+    window.addEventListener('pagehide',()=>{intelCentre?.dispose();intelCentre=null;},{once:true});
+  }catch(e){
+    const legacy=document.getElementById('intelLegacy'); if(legacy)legacy.hidden=false;
+    const note=document.createElement('div'); note.className='empty'; note.setAttribute('role','alert');
+    note.textContent='AI Market Intelligence failed to start: '+String(e&&e.message||e).slice(0,160);
+    root.appendChild(note);
+    intelCentre=null;
+  }
+  return intelCentre;
 }
 
 /* ================================================================
