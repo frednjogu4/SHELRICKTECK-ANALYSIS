@@ -2675,7 +2675,7 @@ function ensureProScalper(){
   let storage=null; try{ storage=window.localStorage; }catch(_e){ storage=null; }
   try{
     proScalper=mountProScalper(root,{
-      instruments:()=>INSTR.filter(I=>DERIV_CODE_MAP[I.s]).map(I=>({symbol:I.s,name:I.n,digits:Number.isInteger(I.d)?I.d:2})),
+      instruments:()=>INSTR.filter(I=>DERIV_CODE_MAP[I.s]).map(I=>({symbol:I.s,name:I.n,digits:Number.isInteger(I.d)?I.d:2,category:String(I.c||'')})),
       candles:(symbol,granularity,count)=>historyCandles(symbol,granularity,count,{acrossClosures:true}),
       /* the newer of the app's price stream and this view's own tick subscription; bid / ask only from the stream */
       quote:symbol=>{ const q=commandQuote(symbol), t=proScalperLiveQuotes.get(symbol); return t&&t.at>(q.at||0)?{price:t.price,at:t.at,bid:null,ask:null}:{price:q.price,at:q.at,bid:q.bid??null,ask:q.ask??null}; },
