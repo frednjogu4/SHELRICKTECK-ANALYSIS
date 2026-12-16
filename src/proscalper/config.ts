@@ -80,6 +80,8 @@ export interface PsSettings {
   /** Hypothetical target panel. */
   readonly targets: { readonly lots: number; readonly custom: number; readonly atrStop: number; readonly maxStopAtr: number };
   readonly layers: Readonly<Record<PsLayer, boolean>>;
+  /** Market Direction board: confidence from which a lean counts as a clear direction, and its candle-request budget. */
+  readonly board: { readonly leanMin: number; readonly budgetPerMin: number };
 }
 
 export const DEFAULT_PERIODS: Periods = Object.freeze({ rsi: 14, macdFast: 12, macdSlow: 26, macdSignal: 9, stochK: 14, stochSmooth: 3, stochD: 3, momentum: 10, roc: 12, atr: 14, bb: 20, bbMult: 2, stdev: 20, adx: 14, range: 14 });
@@ -102,7 +104,8 @@ export const DEFAULT_SETTINGS: PsSettings = Object.freeze({
   refreshSec: 2,
   history: Object.freeze({ recordWait: false, max: 500 }),
   targets: Object.freeze({ lots: 0.01, custom: 7, atrStop: 1.5, maxStopAtr: 3 }),
-  layers: Object.freeze({ ema: true, psar: true, sr: true, swings: true, bos: true, liquidity: true, levels: true, macd: true, rsi: true, atr: false, volume: false })
+  layers: Object.freeze({ ema: true, psar: true, sr: true, swings: true, bos: true, liquidity: true, levels: true, macd: true, rsi: true, atr: false, volume: false }),
+  board: Object.freeze({ leanMin: 40, budgetPerMin: 8 })
 });
 
 interface Rule { readonly min: number; readonly max: number; readonly int?: boolean; readonly label: string }
@@ -155,6 +158,8 @@ export function settingsErrors(s: PsSettings): string[] {
   check(e, s.targets?.custom, R(0.01, 100000, 'Custom target (USD)'));
   check(e, s.targets?.atrStop, R(0.5, 5, 'ATR invalidation multiple'));
   check(e, s.targets?.maxStopAtr, R(1, 10, 'Largest structural invalidation (ATR)'));
+  check(e, s.board?.leanMin, R(10, 90, 'Clear-direction confidence (board)', true));
+  check(e, s.board?.budgetPerMin, R(2, 60, 'Board candle requests per minute', true));
   if (!SIGNAL_TFS.includes(s.signalTf)) e.push('Signal timeframe must be 1M, 5M or 15M.');
   if (!CHART_TFS.includes(s.chartTf)) e.push('Chart timeframe is not recognised.');
   return e;
@@ -193,12 +198,13 @@ export function sanitizeSettings(raw: unknown): { settings: PsSettings; reset: s
     refreshSec: fin(o.refreshSec) ? o.refreshSec : D.refreshSec,
     history: { recordWait: bool(hi.recordWait, false), max: fin(hi.max) ? hi.max : D.history.max },
     targets: nums(o.targets, D.targets),
-    layers: Object.fromEntries(PS_LAYERS.map(k => [k, bool(lay[k], D.layers[k])])) as Record<PsLayer, boolean>
+    layers: Object.fromEntries(PS_LAYERS.map(k => [k, bool(lay[k], D.layers[k])])) as Record<PsLayer, boolean>,
+    board: nums(o.board, D.board)
   };
   if (!settingsErrors(cand).length) return { settings: cand, reset };
   /* group-wise fallback: keep every group that is valid on its own */
   let s = cand;
-  const groups: [keyof PsSettings, string][] = [['periods', 'indicator periods'], ['ema200', 'EMA 200 filter'], ['rsi', 'RSI levels'], ['psar', 'PSAR'], ['confidence', 'confidence scoring'], ['tfRules', 'timeframe rules'], ['spread', 'spread filter'], ['alerts', 'alerts'], ['refreshSec', 'refresh interval'], ['history', 'history'], ['targets', 'hypothetical targets']];
+  const groups: [keyof PsSettings, string][] = [['periods', 'indicator periods'], ['ema200', 'EMA 200 filter'], ['rsi', 'RSI levels'], ['psar', 'PSAR'], ['confidence', 'confidence scoring'], ['tfRules', 'timeframe rules'], ['spread', 'spread filter'], ['alerts', 'alerts'], ['refreshSec', 'refresh interval'], ['history', 'history'], ['targets', 'hypothetical targets'], ['board', 'market direction board']];
   for (const [g, label] of groups) {
     const trial = { ...D, [g]: s[g] } as PsSettings;
     if (settingsErrors(trial).length) { s = { ...s, [g]: D[g] } as PsSettings; reset.push(label); }

@@ -103,6 +103,17 @@ export const PROSCALPER_CSS = `
 .ps2-method{margin:0}.ps2-method div{padding:7px 0;border-bottom:1px solid var(--line)}.ps2-method dt{color:var(--gold);font-weight:650;font-size:12.5px}.ps2-method dd{margin:2px 0 0;color:var(--dim);font-size:12.5px}
 .ps2-foot{padding:10px 16px 14px;color:var(--faint);font-size:11px;border-top:1px solid var(--line)}
 details summary{cursor:pointer;color:var(--dim);font-size:12px;margin:6px 0}
+.ps2-board-sum{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.ps2-chip{display:inline-flex;gap:5px;align-items:baseline;border:1px solid currentColor;border-radius:999px;padding:3px 10px;font-size:12px}
+.ps2-chip b{font-size:15px}.ps2-chip.lean{border-style:dashed}
+.ps2-board-tools{margin:0 0 8px}
+.ps2-board th[scope=row]{white-space:nowrap}.ps2-board th[scope=row] small{white-space:normal}
+.ps2-board tbody tr.ps2-click{cursor:pointer}.ps2-board tbody tr.ps2-click:hover{background:rgba(255,255,255,.03)}
+.ps2-link{appearance:none;border:0;background:none;color:var(--text);font-weight:650;font-size:13px;padding:0;cursor:pointer;text-decoration:underline;text-decoration-color:rgba(255,255,255,.25)}
+.ps2-dirpill{display:inline-block;font-weight:750;letter-spacing:.4px;font-size:12px;padding:3px 9px;border-radius:7px;border:1px solid var(--line2);white-space:nowrap}
+.ps2-dirpill.conf.t-bull{background:var(--bull);color:#06140d;border-color:var(--bull)}.ps2-dirpill.conf.t-bear{background:var(--bear);color:#1a0508;border-color:var(--bear)}
+.ps2-dirpill.lean.t-bull{background:rgba(46,204,143,.1);border:1px dashed var(--bull)}.ps2-dirpill.lean.t-bear{background:rgba(240,97,109,.1);border:1px dashed var(--bear)}
+.ps2-why-cell{font-size:11.5px;color:var(--dim);max-width:340px}
 @media (max-width:1100px){.ps2-grid.three{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:820px){.ps2-grid,.ps2-grid.three{grid-template-columns:minmax(0,1fr)}.ps2-kvs.two,.ps2-gates,.ps2-form{grid-template-columns:minmax(0,1fr)}.ps2-chart-wrap{height:340px}.ps2-dir{font-size:30px}.ps2-sig-conf span{font-size:32px}}
 `;

@@ -15,11 +15,12 @@ import { DOLLAR_TARGETS, METHOD, bandOf, type Direction, type SignalRead, type T
 import { readingsOf, type IndReading } from './indicators.ts';
 import { ema200Of, macdOf, momVolOf, psarOf, structureOf } from './panels.ts';
 import { PsChart } from './Chart.tsx';
-import type { HistEntry, PsCore, PsSnapshot, PsStore } from './store.ts';
+import type { BoardEntry, HistEntry, PsCore, PsSnapshot, PsStore } from './store.ts';
+import { boardReadingOf, type BoardKind } from './board.ts';
 import { Badge, Card, KV, StatusChip, ago, candleTime, dirTone, num, px, signed, when } from './ui.tsx';
 
-type Tab = 'dashboard' | 'indicators' | 'structure' | 'history' | 'settings' | 'method';
-const TABS: readonly [Tab, string][] = [['dashboard', 'Dashboard'], ['indicators', 'Indicators'], ['structure', 'Structure & momentum'], ['history', 'Signal history'], ['settings', 'Settings'], ['method', 'Method']];
+type Tab = 'markets' | 'dashboard' | 'indicators' | 'structure' | 'history' | 'settings' | 'method';
+const TABS: readonly [Tab, string][] = [['markets', 'Market direction'], ['dashboard', 'Dashboard'], ['indicators', 'Indicators'], ['structure', 'Structure & momentum'], ['history', 'Signal history'], ['settings', 'Settings'], ['method', 'Method']];
 const DISCLAIMER = 'Analysis and simulation only — not a trading instruction. Confidence measures evidence agreement; it is not a probability of profit. No order can be placed from this page.';
 
 const dirClass = (d: Direction) => (d === 'BUY' ? 'bull' : d === 'SELL' ? 'bear' : d === 'WAIT' ? 'neutral' : 'muted');
@@ -34,10 +35,11 @@ export function ProScalper({ store }: { store: PsStore }) {
       <TopBar snap={snap} store={store} digits={digits} />
       {snap.note && <div className="ps2-note" role="status">{snap.note}</div>}
       <nav className="ps2-tabs" role="tablist" aria-label="Pro Scalper sections">
-        {TABS.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}{id === 'history' ? <span className="n">{snap.history.length}</span> : null}</button>)}
+        {TABS.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}{id === 'history' ? <span className="n">{snap.history.length}</span> : id === 'markets' ? <span className="n">{snap.board.total}</span> : null}</button>)}
       </nav>
       <div className="ps2-body">
-        {!core || !r || !live ? <div className="ps2-empty">{snap.instruments.length ? 'Choose an instrument.' : 'No instrument with intraday candle history is available in this app.'}</div>
+        {tab === 'markets' ? <MarketsTab snap={snap} onOpen={sym => { store.setSymbol(sym); setTab('dashboard'); }} />
+          : !core || !r || !live ? <div className="ps2-empty">{snap.instruments.length ? 'Choose an instrument.' : 'No instrument with intraday candle history is available in this app.'}</div>
           : tab === 'dashboard' ? <Dashboard core={core} r={r} snap={snap} store={store} digits={digits} />
             : tab === 'indicators' ? <IndicatorsTab core={core} st={st} digits={digits} now={live.now} />
               : tab === 'structure' ? <StructureTab core={core} st={st} digits={digits} now={live.now} />
@@ -49,6 +51,73 @@ export function ProScalper({ store }: { store: PsStore }) {
     </div>
   );
 }
+
+/* ---------------- Market Direction board ---------------- */
+type BoardFilter = 'all' | 'buy' | 'sell' | 'confirmed';
+const KIND_LABEL: Readonly<Record<BoardKind, string>> = {
+  'BUY': 'BUY', 'SELL': 'SELL', 'LEANING BUY': 'LEANING BUY', 'LEANING SELL': 'LEANING SELL', 'WAIT': 'WAIT', 'INSUFFICIENT DATA': 'INSUFFICIENT DATA', 'STALE': 'STALE', 'QUEUED': 'QUEUED'
+};
+function MarketsTab({ snap, onOpen }: { snap: PsSnapshot; onOpen: (symbol: string) => void }) {
+  const b = snap.board, now = snap.live?.now ?? Date.now();
+  const [f, setF] = useState<BoardFilter>('all');
+  const [q, setQ] = useState('');
+  const count = (k: BoardKind) => b.entries.filter(e => e.reading.kind === k).length;
+  const rows = b.entries.filter(e => (f === 'all' || (f === 'buy' && e.reading.side === 'BUY') || (f === 'sell' && e.reading.side === 'SELL') || (f === 'confirmed' && e.reading.confirmed))
+    && (!q.trim() || `${e.symbol} ${e.name} ${e.category} ${e.reading.kind}`.toLowerCase().includes(q.trim().toLowerCase())));
+  return (
+    <div className="ps2-grid">
+      <Card id="board" cls="ps2-wide" title={`Market direction · ${b.total} markets · ${TF_LABEL[snap.settings.signalTf]} signal`} right={<Badge tone="gold">Analysis only</Badge>}>
+        <div className="ps2-board-sum" aria-label="Summary">
+          <span className="ps2-chip t-bull"><b>{count('BUY')}</b> BUY</span>
+          <span className="ps2-chip t-bull lean"><b>{count('LEANING BUY')}</b> leaning BUY</span>
+          <span className="ps2-chip t-bear"><b>{count('SELL')}</b> SELL</span>
+          <span className="ps2-chip t-bear lean"><b>{count('LEANING SELL')}</b> leaning SELL</span>
+          <span className="ps2-chip t-neutral"><b>{count('WAIT')}</b> WAIT</span>
+          <span className="ps2-chip t-muted"><b>{count('INSUFFICIENT DATA') + count('STALE')}</b> no current data</span>
+          <span className="ps2-chip t-muted"><b>{count('QUEUED')}</b> queued</span>
+        </div>
+        <div className="ps2-row ps2-board-tools">
+          <div className="ps2-seg" role="group" aria-label="Show">
+            {([['all', 'All'], ['buy', 'Bullish'], ['sell', 'Bearish'], ['confirmed', 'Confirmed only']] as [BoardFilter, string][]).map(([id, l]) => <button key={id} type="button" aria-pressed={f === id} onClick={() => setF(id)}>{l}</button>)}
+          </div>
+          <input className="ps2-input ps2-grow" type="search" placeholder="Search market…" value={q} onChange={e => setQ(e.target.value)} aria-label="Search markets" />
+          <span className="ps2-small">{b.evaluated} of {b.total} read · {b.scanning.length ? `loading ${b.scanning.join(', ')}` : 'up to date'} · {b.used}/{b.budget} candle requests this minute</span>
+        </div>
+        <div className="ps2-scroll">
+          <table className="ps2-table ps2-board">
+            <thead><tr><th>Market</th><th>Direction</th><th>Confidence</th><th>Price</th><th>Move 1h</th><th>Move 4h</th><th>Trend</th><th>Higher timeframes</th><th>Why</th><th>Updated</th></tr></thead>
+            <tbody>
+              {rows.length ? rows.map(e => <BoardRow key={e.symbol} e={e} now={now} onOpen={onOpen} />)
+                : <tr><td colSpan={10} className="ps2-empty">{b.entries.length ? 'No market matches this filter.' : 'No instrument with intraday candle history is available in this app.'}</td></tr>}
+            </tbody>
+          </table>
+        </div>
+        <p className="ps2-small">
+          <b className="t-bull">BUY</b> / <b className="t-bear">SELL</b> = every filter passed (as on the Dashboard). <b>LEANING BUY / LEANING SELL</b> = the price movement and indicators favour that side with confidence ≥ {b.leanMin}, but not every filter passed — <b>not confirmed</b>. WAIT = no clear direction. INSUFFICIENT DATA / STALE = no current candles, so no direction is shown.
+          Every reading comes from the same engine, settings and closed candles as the Dashboard; markets are read in turn within the request budget (Settings). Moves use closed 15M candles. Click a market to open its full analysis.
+        </p>
+      </Card>
+    </div>
+  );
+}
+function BoardRow({ e, now, onOpen }: { e: BoardEntry; now: number; onOpen: (symbol: string) => void }) {
+  const r = e.reading;
+  return (
+    <tr className={(e.selected ? 'sel ' : '') + 'ps2-click'} onClick={() => onOpen(e.symbol)}>
+      <th scope="row"><button type="button" className="ps2-link" onClick={ev => { ev.stopPropagation(); onOpen(e.symbol); }} aria-label={`Open ${e.symbol} analysis`}>{e.symbol}</button><small>{e.name}{e.category ? ` · ${e.category}` : ''}{e.selected ? ' · on Dashboard' : ''}</small></th>
+      <td><span className={'ps2-dirpill t-' + r.tone + (r.confirmed ? ' conf' : r.side ? ' lean' : '')}>{KIND_LABEL[r.kind]}</span>{r.side && !r.confirmed ? <small>not confirmed</small> : r.confirmed ? <small>confirmed</small> : null}{e.loading ? <small className="t-gold">loading…</small> : null}</td>
+      <td className="mono">{e.confidence ?? 'N/A'}<small>{e.band ?? ''}</small></td>
+      <td className="mono">{px(e.price, e.digits)}<small className={e.quoteState === 'LIVE' ? 't-bull' : e.quoteState === 'DELAYED' ? 't-warn' : 't-muted'}>{e.quoteState}{e.quoteAt ? ` · ${ago(e.quoteAt, now)}` : ''}</small></td>
+      <td className={'mono ' + moveTone(e.move.h1)}>{e.move.h1 === null ? 'N/A' : signed(e.move.h1, 2) + '%'}</td>
+      <td className={'mono ' + moveTone(e.move.h4)}>{e.move.h4 === null ? 'N/A' : signed(e.move.h4, 2) + '%'}</td>
+      <td className={'t-' + dirTone(e.trend.split(' ')[0])}>{e.trend}<small>{TF_LABEL[e.tf]}</small></td>
+      <td className="ps2-small">{e.htf}</td>
+      <td className="ps2-why-cell">{r.why}</td>
+      <td className="ps2-small">{e.evaluatedAt ? ago(e.evaluatedAt, now) : '—'}{e.candleT ? <small>candle {candleTime(e.candleT, now)}</small> : null}</td>
+    </tr>
+  );
+}
+const moveTone = (v: number | null) => (v === null ? 't-muted' : v > 0 ? 't-bull' : v < 0 ? 't-bear' : '');
 
 /* ---------------- top bar ---------------- */
 function TopBar({ snap, store, digits }: { snap: PsSnapshot; store: PsStore; digits: number }) {
@@ -89,7 +158,7 @@ function Dashboard({ core, r, snap, store, digits }: { core: PsCore; r: NonNulla
   const cTf = st.chartTf as MsTf;
   return (
     <div className="ps2-grid">
-      <SignalPanel s={s} t={r.targets} digits={digits} now={live.now} />
+      <SignalPanel s={s} t={r.targets} digits={digits} now={live.now} leanMin={st.board.leanMin} />
       <ConfidencePanel s={s} />
       <div className="ps2-wide">
         <PsChart symbol={core.symbol} series={core.series[cTf]} analysis={core.analyses[cTf]} context={core.context} settings={st} digits={digits}
@@ -104,8 +173,9 @@ function Dashboard({ core, r, snap, store, digits }: { core: PsCore; r: NonNulla
   );
 }
 
-function SignalPanel({ s, t, digits, now }: { s: SignalRead; t: TargetsRead; digits: number; now: number }) {
+function SignalPanel({ s, t, digits, now, leanMin }: { s: SignalRead; t: TargetsRead; digits: number; now: number; leanMin: number }) {
   const expired = s.validUntil !== null && now / 1000 > s.validUntil;
+  const md = boardReadingOf(s, leanMin, Math.floor(now / 1000));
   return (
     <Card id="signal" title={`Signal · ${TF_LABEL[s.tf]}`} cls="ps2-signal" right={<Badge tone="muted">Analysis only</Badge>}>
       <div className="ps2-sig-top">
@@ -117,6 +187,7 @@ function SignalPanel({ s, t, digits, now }: { s: SignalRead; t: TargetsRead; dig
       </div>
       <p className="ps2-headline">{s.headline}</p>
       <dl className="ps2-kvs two">
+        <KV k="Market direction" v={`${md.kind}${md.confirmed ? ' · confirmed' : md.side ? ' · not confirmed' : ''}`} tone={md.tone} note={md.why} />
         <KV k="Quality" v={s.quality} tone={s.quality === 'GOOD' ? 'bull' : s.quality === 'DEGRADED' ? 'warn' : 'bear'} note={`Coverage ${Math.round(s.coverage * 100)}% of the configured weight`} />
         <KV k="Trend" v={s.trend} tone={dirTone(s.trend.split(' ')[0])} />
         <KV k="Momentum" v={s.momentum} />
@@ -490,6 +561,10 @@ function SettingsTab({ snap, store }: { snap: PsSnapshot; store: PsStore }) {
         <NumIn label="Refresh interval (s)" value={d.refreshSec} min={1} max={60} onChange={v => set({ refreshSec: v })} hint="How often live fields refresh. Candles are re-requested only when a newer candle can have closed." />
         <NumIn label="History entries kept" value={d.history.max} min={50} max={1000} onChange={v => set({ history: { ...d.history, max: v } })} />
         <Check label="Also record WAIT / INSUFFICIENT DATA changes" checked={d.history.recordWait} onChange={v => set({ history: { ...d.history, recordWait: v } })} />
+      </Card>
+      <Card id="set-board" title="Market direction board">
+        <NumIn label="Clear-direction confidence" value={d.board.leanMin} min={10} max={90} onChange={v => set({ board: { ...d.board, leanMin: v } })} hint="When not every filter passes, a market shows LEANING BUY / SELL from this confidence; below it, WAIT. Confirmed BUY / SELL are unaffected." />
+        <NumIn label="Candle requests per minute" value={d.board.budgetPerMin} min={2} max={60} onChange={v => set({ board: { ...d.board, budgetPerMin: v } })} hint="How fast the board reads other markets. Each market needs its signal, 15M and enabled higher-timeframe candles; cached candles are reused until a newer candle can have closed." />
       </Card>
       <Card id="set-periods" title="Indicator periods">
         <div className="ps2-form">{(Object.keys(PERIOD_RULES) as (keyof Periods)[]).map(k => <NumIn key={k} label={PERIOD_RULES[k].label} value={d.periods[k]} step={PERIOD_RULES[k].int ? 1 : 0.1} min={PERIOD_RULES[k].min} max={PERIOD_RULES[k].max} onChange={v => per(k, v)} />)}</div>

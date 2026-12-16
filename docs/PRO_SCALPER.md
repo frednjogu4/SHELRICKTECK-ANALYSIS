@@ -14,6 +14,7 @@ The classic Pro Scalper (`#view-proscalper`, with `server/lib/proscalper.js` beh
 
 | Tab | Contents |
 |---|---|
+| Market direction | Every market with intraday candle history in one table: **BUY / SELL** (confirmed), **LEANING BUY / LEANING SELL** (not confirmed), **WAIT**, **INSUFFICIENT DATA**, **STALE** or **QUEUED**, plus confidence and band, price and its age, 1h / 4h move, trend, higher-timeframe alignment, the reason and the time of the reading. It has filters (All / Bullish / Bearish / Confirmed only) and search. Click a market to open its full analysis on the Dashboard. See [Market direction board](#market-direction-board). |
 | Dashboard | **Top bar:** instrument, price, change, spread (only when a fresh two-sided quote verifies it), signal timeframe, session, provider, candle age, price age, and a status of LIVE / DELAYED / CACHED / STALE / UNAVAILABLE.<br>**Signal panel:** BUY / SELL / WAIT / INSUFFICIENT DATA, confidence and band, quality, trend, momentum, volatility, HTF alignment, hypothetical entry zone / invalidation / targets, candle time, computed time and valid-until time.<br>**Also on this tab:** the confidence contributors, the chart, the 7-timeframe matrix, WHY BUY / SELL / WAIT (with conflicts, warnings and every filter) and the hypothetical entry & targets panel with $2 / $3 / $4 / $5 / $10 / custom scenarios. |
 | Indicators | Per timeframe: the EMA 200 filter, MACD and Parabolic SAR panels, plus the full indicator table. The table covers EMA 9/20/50/100/200, SMA 50/200, PSAR, RSI, MACD, Stochastic, Momentum, ROC, ATR, Bollinger width, StdDev, candle range and ADX / ±DI. Each row shows current, previous, direction, interpretation, timeframe and calculation candle. |
 | Structure & momentum | Confirmed swings, BOS / CHOCH, EQH / EQL, sweeps, the previous session and day highs / lows, and range breakouts, with developing items kept separate.<br>Momentum and volatility: candle-based buying / selling pressure (labelled as an estimate, not order flow), RSI / MACD momentum, ATR, expansion / contraction, candle strength, acceleration and noise. |
@@ -83,6 +84,28 @@ The engine evaluates one signal timeframe (5M by default; 1M and 15M are also av
 
 **History** gets one entry per change of direction. With the *Also record WAIT* setting on, WAIT / INSUFFICIENT DATA changes are recorded too. Each entry stores the instrument, timeframe, direction, lean, confidence and band, candle time, condition, agreement, HTF alignment, quality, explanation, factors, hypothetical levels, engine and a settings hash. Optional browser notifications fire for BUY / SELL at or above a minimum confidence.
 
+## Market direction board
+
+The board answers one question for every market: which way is it moving, and is that direction confirmed?
+
+| Reading | When |
+|---|---|
+| **BUY / SELL** | Every filter passed. This is exactly the Dashboard's BUY / SELL. |
+| **LEANING BUY / LEANING SELL** | Not every filter passed, but the weighted evidence (the same eight factors) favours one side with confidence at or above the **clear-direction level** (Settings, default 40). Shown with a dashed outline and "not confirmed", plus the first conflict or failed filter as the reason. It is never counted as a signal and is never recorded in history. |
+| **WAIT** | No clear direction: the evidence is balanced, or the lean is below the clear-direction level. |
+| **INSUFFICIENT DATA** | A required timeframe is missing. No side and no confidence are shown. |
+| **STALE** | The reading's validity (one signal candle + 30 s) has passed without a newer candle. The old direction is not shown as current. |
+| **QUEUED** | The market has not been read yet. |
+
+How it loads:
+
+- **Same engine.** Every market is read by the same engine (`evaluate`) and with the same settings as the Dashboard. The Dashboard market's row is the Dashboard reading itself. There is no second scoring.
+- **Candles.** Each market needs its signal timeframe, 15M and the enabled higher timeframes (by default 5M, 15M, 4H and 1H). They come through the same `MsLoader` cache, so candles are reused until a newer candle can have closed.
+- **Load order and limits.** The Dashboard market always loads first. Other markets are read in turn, oldest reading first, at most two at a time. A per-minute request budget applies (Settings, default 8), which keeps the hosted 12-requests-per-minute limit for the Dashboard's own refreshes.
+- **Only while shown.** Nothing is requested while Pro Scalper is hidden.
+- **Moves.** The 1h and 4h moves are computed from closed 15M candles only. They show N/A when there are too few candles.
+- **Price.** Comes from the app's price stream, labelled LIVE / DELAYED / STALE / UNAVAILABLE with its age.
+
 ## Storage
 
 - Settings and history: `localStorage` `shelricktech-proscalper-v1` (schema `proscalper-v1`).
@@ -91,6 +114,7 @@ The engine evaluates one signal timeframe (5M by default; 1M and 15M are also av
 
 ## Tests
 
+- `tests/platform/proscalper-board.test.mjs`: the board's reading rules (confirmed vs leaning, WAIT only without a clear direction, INSUFFICIENT DATA / STALE without a side), the moves from closed candles, the needed timeframes and the board settings, every market read by the same engine within the request budget with the Dashboard market first, cached candles reused, no requests while hidden, row click → Dashboard, and no transaction wording or order path.
 - `tests/platform/proscalper-engine.test.mjs`:
   - indicators against independent reference implementations and hand-computed values;
   - chart = engine values;

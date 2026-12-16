@@ -25,12 +25,48 @@ import { DEFAULT_SETTINGS, LEGACY_AUDIT_KEY, LEGACY_PAPER_KEY, PS_ENGINE, PS_SCH
 import { evaluate, targetsOf, tfRowOf, type Direction, type EngineInput, type SignalRead, type TargetsRead, type TfRow } from './engine.ts';
 import { packOf, type Pack } from './indicators.ts';
 import { momVolOf, structureOf, type MomVolPanel, type StructurePanel } from './panels.ts';
+import { boardRank, boardReadingOf, movementOf, neededTfs, type BoardReading } from './board.ts';
+
+export type PsInstrument = MsInstrument & { readonly category?: string | undefined };
+
+/** One market on the Market Direction board (computed by the same engine as the dashboard). */
+export interface BoardEntry {
+  readonly symbol: string;
+  readonly name: string;
+  readonly category: string;
+  readonly digits: number;
+  readonly reading: BoardReading;
+  readonly confidence: number | null;
+  readonly band: string | null;
+  readonly tf: SignalTf;
+  readonly price: number | null;
+  readonly quoteState: QuoteRead['state'];
+  readonly quoteAt: number;
+  readonly move: { readonly h1: number | null; readonly h4: number | null };
+  readonly trend: string;
+  readonly htf: string;
+  readonly candleT: number | null;
+  readonly evaluatedAt: number | null;
+  readonly selected: boolean;
+  readonly loading: boolean;
+}
+export interface BoardState {
+  readonly entries: readonly BoardEntry[];
+  readonly evaluated: number;
+  readonly total: number;
+  /** Candle requests the board made in the last minute and its budget. */
+  readonly used: number;
+  readonly budget: number;
+  readonly scanning: readonly string[];
+  readonly leanMin: number;
+}
+interface BoardRow { readonly signal: SignalRead; readonly m15: MsSeries; readonly evaluatedAt: number; readonly key: string; readonly dataVersion: string }
 
 export interface PsQuote { readonly price: number | null; readonly at: number; readonly bid?: number | null | undefined; readonly ask?: number | null | undefined }
 
 /** Read-only page inputs. There is no order, bridge or broker function here. */
 export interface PsDeps {
-  instruments(): readonly MsInstrument[];
+  instruments(): readonly PsInstrument[];
   /** The app's candle history path ({ source, candles } or rows); rejects when unavailable. */
   candles(symbol: string, granularity: number, count: number): Promise<unknown>;
   /** Latest price of the app's price stream (epoch ms; 0 = none) with the broker's own bid / ask when two-sided. */
@@ -125,6 +161,7 @@ export interface PsSnapshot {
   readonly stats: MsLoader['stats'];
   readonly lastAlert: string | null;
   readonly canOpenMarketState: boolean;
+  readonly board: BoardState;
 }
 
 const cleanText = (v: unknown, n: number) => String(v ?? '').replace(/[\u0000-\u001f\u007f<>]/g, ' ').slice(0, n);
@@ -246,6 +283,7 @@ export class PsStore {
     let hidden = false;
     try { hidden = this.deps.hidden(); } catch { hidden = false; }
     const now = this.deps.now();
+    if (!hidden && !force) this.boardStep();
     const due = !hidden && MS_TFS.some(tf => this.loader.due(sym, tf, false));
     if (force || due) {
       const p = this.loader.loadAll(sym, force);
@@ -270,6 +308,13 @@ export class PsStore {
     const nowMs = this.deps.now();
     const minute = Math.floor(nowMs / 60000);
     if (this.core && this.core.symbol === sym && this.core.dataVersion === dataVersion && Math.floor(this.core.computedAt / 60000) === minute && this.coreKey === pk + JSON.stringify(this.th) && this.core.cfg === this.cfg) return this.core;
+    this.coreKey = pk + JSON.stringify(this.th);
+    this.core = this.buildCore(sym);
+    return this.core;
+  }
+  /** Series, shared analyses, indicator packs and context levels of one market (memoised underneath). */
+  private buildCore(sym: string): PsCore {
+    const st = this.doc.settings, nowMs = this.deps.now(), dataVersion = this.loader.version(sym);
     const series = Object.fromEntries(MS_TFS.map(tf => [tf, this.loader.series(sym, tf)])) as Record<MsTf, MsSeries>;
     const analyses = Object.fromEntries(MS_TFS.map(tf => [tf, analyzeTf(series[tf], this.cfg, this.th)])) as Record<MsTf, TfAnalysis>;
     const packs = Object.fromEntries(MS_TFS.map(tf => [tf, packOf(tf, series[tf].closed, st.periods, st.ema200.period, st.psar)])) as Record<MsTf, Pack>;
@@ -277,9 +322,7 @@ export class PsStore {
     const sessions = sessionsRead(series.M15.closed, nowMs);
     const context = [...contextLevels(series.D1.closed, fine, Math.floor(nowMs / 1000)), ...sessionLevels(sessions.sessions)];
     const inst = this.deps.instruments().find(i => i.symbol === sym) ?? null;
-    this.coreKey = pk + JSON.stringify(this.th);
-    this.core = { symbol: sym, inst, cfg: this.cfg, th: this.th, series, analyses, packs, context, computedAt: nowMs, dataVersion };
-    return this.core;
+    return { symbol: sym, inst, cfg: this.cfg, th: this.th, series, analyses, packs, context, computedAt: nowMs, dataVersion };
   }
   private coreKey = '';
 
@@ -300,12 +343,90 @@ export class PsStore {
     const expired = core.series[S].lastCloseEnd !== null && nowSec > (core.series[S].lastCloseEnd as number) + MS_TF[S].sec + 30;
     const key = `${core.symbol}|${core.dataVersion}|${core.computedAt}|${settingsHash(st)}|${st.targets.lots}|${st.targets.custom}|${q.state}|${spread === null ? '-' : spread.toPrecision(3)}|${expired}|${q.price}`;
     if (this.reading && this.reading.key === key) return this.reading;
-    const inp: EngineInput = { symbol: core.symbol, digits: core.inst?.digits ?? 2, settings: st, th: core.th, series: core.series, analyses: core.analyses, packs: core.packs, status, quote: q, spread, context: core.context, nowMs: now };
+    const inp = this.inputOf(core, q, spread, status);
     const signal = evaluate(inp);
     const rows = MS_TFS.map(tf => tfRowOf(tf, inp));
     const r: PsReading = { key, rows, signal, targets: targetsOf(signal, inp), structure: structureOf(core.analyses[S], core.series[S], core.context), momvol: momVolOf(core.analyses[S], core.packs[S], core.series[S].closed) };
     this.reading = r;
     return r;
+  }
+
+  private inputOf(core: PsCore, q: QuoteRead, spread: number | null, status: Record<MsTf, { status: DataStatus; why: string }>): EngineInput {
+    return { symbol: core.symbol, digits: core.inst?.digits ?? 2, settings: this.doc.settings, th: core.th, series: core.series, analyses: core.analyses, packs: core.packs, status, quote: q, spread, context: core.context, nowMs: this.deps.now() };
+  }
+
+  /* ---------------- Market Direction board ---------------- */
+  private board = new Map<string, BoardRow>();
+  private boardReq: number[] = [];
+  private boardBusy = new Set<string>();
+  private boardKey(): string { return settingsHash(this.doc.settings) + JSON.stringify(this.th); }
+
+  /** Evaluate one market from the loader's cache with the same engine and settings as the dashboard. */
+  private evaluateBoard(sym: string): void {
+    if (this.disposed) return;
+    const core = this.buildCore(sym), nowSec = Math.floor(this.deps.now() / 1000);
+    const { q, spread } = this.quoteNow(sym);
+    const status = Object.fromEntries(MS_TFS.map(tf => [tf, dataStatus(core.series[tf], q, nowSec)])) as Record<MsTf, { status: DataStatus; why: string }>;
+    const signal = evaluate(this.inputOf(core, q, spread, status));
+    this.board.set(sym, { signal, m15: core.series.M15, evaluatedAt: this.deps.now(), key: this.boardKey(), dataVersion: core.dataVersion });
+  }
+
+  /** Load the next market whose candles are due, within the per-minute request budget. */
+  private boardStep(): void {
+    if (this.disposed || this.timer === null) return;
+    const now = this.deps.now(), st = this.doc.settings, budget = st.board.budgetPerMin;
+    this.boardReq = this.boardReq.filter(t => now - t < 60_000);
+    if (this.boardBusy.size >= 2) return;
+    /* the Dashboard market loads first and keeps its share of the request limit */
+    if (this.loader.inflight(st.symbol) || MS_TFS.some(tf => this.loader.due(st.symbol, tf, false))) return;
+    const need = neededTfs(st), key = this.boardKey();
+    /* settings changed: re-evaluate from cached candles (no request) */
+    for (const [sym, row] of this.board) if (row.key !== key && !this.boardBusy.has(sym)) this.evaluateBoard(sym);
+    const list = this.deps.instruments().filter(i => i.symbol !== st.symbol && !this.boardBusy.has(i.symbol));
+    const order = list.map((i, idx) => ({ i, idx, at: this.board.get(i.symbol)?.evaluatedAt ?? 0 })).sort((a, b) => a.at - b.at || a.idx - b.idx);
+    for (const { i } of order) {
+      const due = need.filter(tf => this.loader.due(i.symbol, tf, false));
+      if (!due.length) {
+        /* candles are current; re-evaluate when new data arrived elsewhere or the price stream moved on */
+        const row = this.board.get(i.symbol);
+        if (!row || row.dataVersion !== this.loader.version(i.symbol) || now - row.evaluatedAt >= 30_000) { this.evaluateBoard(i.symbol); this.emit(); }
+        continue;
+      }
+      if (this.boardReq.length + due.length > budget) return; /* wait for budget: the oldest-read market keeps its turn */
+      for (let k = 0; k < due.length; k++) this.boardReq.push(now);
+      const sym = i.symbol;
+      this.boardBusy.add(sym);
+      this.emit();
+      void Promise.all(due.map(tf => this.loader.load(sym, tf))).then(() => {
+        this.boardBusy.delete(sym);
+        if (this.disposed) return;
+        this.evaluateBoard(sym); this.emit();
+      });
+      return;
+    }
+  }
+
+  private boardState(): BoardState {
+    const st = this.doc.settings, now = this.deps.now(), nowSec = Math.floor(now / 1000), leanMin = st.board.leanMin;
+    const entries: BoardEntry[] = this.deps.instruments().map(inst => {
+      const selected = inst.symbol === st.symbol;
+      const sig = selected ? this.reading?.signal ?? null : this.board.get(inst.symbol)?.signal ?? null;
+      const m15 = selected ? this.core?.series.M15 ?? null : this.board.get(inst.symbol)?.m15 ?? null;
+      const evaluatedAt = selected ? (this.reading ? this.core?.computedAt ?? null : null) : this.board.get(inst.symbol)?.evaluatedAt ?? null;
+      let qr: QuoteRead = { price: null, at: 0, state: 'UNAVAILABLE' };
+      try { qr = quoteRead(this.deps.quote(inst.symbol), now); } catch { /* no price */ }
+      const reading = boardReadingOf(sig, leanMin, nowSec);
+      return {
+        symbol: inst.symbol, name: inst.name, category: inst.category ?? '', digits: inst.digits, reading,
+        confidence: reading.kind === 'INSUFFICIENT DATA' || reading.kind === 'STALE' || reading.kind === 'QUEUED' ? null : sig?.confidence ?? null,
+        band: reading.kind === 'INSUFFICIENT DATA' || reading.kind === 'STALE' || reading.kind === 'QUEUED' ? null : sig?.band ?? null,
+        tf: sig?.tf ?? st.signalTf, price: qr.price, quoteState: qr.state, quoteAt: qr.at, move: movementOf(m15),
+        trend: sig?.trend ?? 'UNKNOWN', htf: sig?.htfAlignment ?? 'N/A', candleT: sig?.candleT ?? null, evaluatedAt, selected,
+        loading: selected ? this.loader.inflight(inst.symbol) : this.boardBusy.has(inst.symbol)
+      };
+    });
+    entries.sort((a, b) => boardRank(a.reading, a.confidence) - boardRank(b.reading, b.confidence) || a.symbol.localeCompare(b.symbol));
+    return { entries, evaluated: entries.filter(e => e.reading.kind !== 'QUEUED').length, total: entries.length, used: this.boardReq.filter(t => now - t < 60_000).length, budget: st.board.budgetPerMin, scanning: [...this.boardBusy], leanMin };
   }
 
   /** Recompute after new candles / quote changes; record history and alerts. */
@@ -368,7 +489,7 @@ export class PsStore {
     }
     return {
       v: this.version, settings: this.doc.settings, instruments: this.deps.instruments(), core, reading, live, history: this.doc.history, legacy: this.legacy,
-      note: this.note, running: this.timer !== null, stats: { ...this.loader.stats }, lastAlert: this.lastAlert, canOpenMarketState: typeof this.deps.openMarketState === 'function'
+      note: this.note, running: this.timer !== null, stats: { ...this.loader.stats }, lastAlert: this.lastAlert, canOpenMarketState: typeof this.deps.openMarketState === 'function', board: this.boardState()
     };
   }
 
