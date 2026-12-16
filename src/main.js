@@ -25,6 +25,11 @@ import {mountPaperCentre} from './manualcentre/mount.tsx';
 import {mountSettingsCentre} from './settingscentre/mount.tsx';
 import {mountSystemUpdates} from './updates/mount.tsx';
 import {mountIntelCentre} from './intel/mount.tsx';
+import {ControlRuntime} from './controlcentre/runtime.ts';
+import {mountControlCentre} from './controlcentre/mount.tsx';
+import {createIntelPort,createChartPort} from './controlcentre/adapters.ts';
+import {ScStore} from './settingscentre/store.ts';
+import {setNotificationPolicy} from './notify.js';
 import {currentSession as sniperAlertSession} from './news/time.ts';
 import {createSignalSubscription} from './snipersignalstream.js';
 import {playSignalChime} from './notify.js';
@@ -494,6 +499,7 @@ let sniperDashboardController=null;
 /* Timeframe Strength Matrix on Sniper Entry (src/strategy/matrixmount.tsx), mounted with the dashboard. */
 let strengthMatrixController=null;
 let signalAnalyzerController=null;
+let controlRuntime=null, controlCentre=null; /* Settings & Control Centre runtime and view (see ensureControlCentre) */
 const VIEW_META={
   overview:['Market Command Centre','Workspace · unified market and portfolio overview'],
   markets:['Market Scanner','All instruments · live multi-asset quotes & signals'],
@@ -519,6 +525,7 @@ const VIEW_META={
 };
 function goto(view){
   if(!VIEW_META[view])view='overview';
+  if(state.view==='settings'&&view!=='settings'&&controlCentre&&controlCentre.dirty()&&!window.confirm('You have unsaved settings changes. They stay pending until you come back and Save or Cancel. Leave Settings now?'))return;
   state.view=view;
   try{ document.body.setAttribute('data-view',view); }catch(e){}
   $$('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+view));
@@ -2212,7 +2219,9 @@ function ensureSettingsCentre(){
   return settingsCentre;
 }
 function refreshSettingsCentre(){
-  if(state.view!=='settings'){ settingsCentre?.stop(); return; }
+  if(state.view!=='settings'){ settingsCentre?.stop(); controlCentre?.stop(); return; }
+  const cc=ensureControlCentre();
+  if(cc){ ensurePaperHub()?.start(); cc.start(); return; }
   const sc=ensureSettingsCentre(); if(!sc)return;
   ensurePaperHub()?.start(); sc.start();
 }
@@ -2239,6 +2248,86 @@ function ensureSystemUpdates(){
   return systemUpdates;
 }
 if(typeof window!=='undefined'&&isLoopbackPage())setTimeout(()=>{ ensureSystemUpdates()?.checkNews().catch(()=>{}); },15000);
+/* Settings & Control Centre (src/controlcentre). The runtime starts with the page: it applies the
+   appearance options, the notification policy (categories, frequency, quiet hours), the optional idle
+   sign-out and the scheduled read-only health checks / settings restore points. The centre itself is
+   mounted on the first visit to Settings and edits the settings in the modules that own them
+   (paper scanner & strategy, AI Market Intelligence, Chart Desk). No order, broker or trade path. */
+const ccStorage=(()=>{ try{ return window.localStorage; }catch(_e){ return null; } })();
+const ccIntelPort=createIntelPort(ccStorage,()=>intelCentre?intelCentre.store:null,()=>Date.now());
+function ccRequest(path){
+  return api(path,{timeoutMs:12000}).then(async r=>{ let data=null; try{ data=await r.json(); }catch(_e){ data=null; } return {ok:!!r.ok,status:Number(r.status)||0,data}; });
+}
+try{
+  controlRuntime=new ControlRuntime({
+    storage:ccStorage, now:()=>Date.now(),
+    setInterval:(fn,ms)=>setInterval(fn,ms), clearInterval:id=>clearInterval(id),
+    request:ccRequest, hosted:()=>!isLoopbackPage(), doc:document,
+    paperExport:()=>{ const h=ensurePaperHub(); return h?h.settings.exportJson():null; },
+    paperRestore:text=>{ const h=ensurePaperHub(); return h?h.settings.restore(text):{ok:false,errors:['The paper engine is not available.']}; },
+    intelRead:()=>ccIntelPort.read(), intelWrite:v=>ccIntelPort.replace(v),
+    signedIn:()=>!!state.user, signOut:()=>signOut()
+  });
+  controlRuntime.apply();
+  setNotificationPolicy(meta=>controlRuntime.policy(meta));
+  window.addEventListener('error',e=>{ try{ controlRuntime.noteError(String(e&&e.message||'Script error')); }catch(_e){} });
+  window.addEventListener('unhandledrejection',e=>{ try{ const r=e&&e.reason; controlRuntime.noteError('Unhandled promise rejection: '+String(r&&r.message||r||'unknown')); }catch(_e){} });
+  window.addEventListener('beforeunload',e=>{ if(controlCentre&&controlCentre.dirty()){ e.preventDefault(); e.returnValue=''; } });
+}catch(e){ console.error('Control runtime failed to start',e); controlRuntime=null; }
+function ccCredentials(){
+  const k=getKeys(), cloud=cloudConfig();
+  return [
+    {name:'Claude API key (this tab)',present:!!k.claude,where:'Tab memory only — cleared when the page closes'},
+    {name:'OpenAI API key (this tab)',present:!!k.openai,where:'Tab memory only — cleared when the page closes'},
+    {name:'Perplexity API key (this tab)',present:!!k.perplexity,where:'Tab memory only — cleared when the page closes'},
+    {name:'Cloud sync publishable key',present:!!cloud,where:'This browser (publishable key; not a secret key)'},
+    {name:'MT5 account password',present:false,where:'Never stored — typed for each verification session'},
+    {name:'Server AI keys',present:!!(controlRuntime&&controlRuntime.state().facts.engines&&Object.values(controlRuntime.state().facts.engines).some(Boolean)),where:'Server environment (never sent to this page)'}
+  ];
+}
+function ccDownload(name,text,type){
+  try{ const url=URL.createObjectURL(new Blob([text],{type})); const a=document.createElement('a'); a.href=url; a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),2000); }catch(e){ toast('Download failed',String(e&&e.message||e).slice(0,120),'err'); }
+}
+function ensureControlCentre(){
+  if(controlCentre)return controlCentre;
+  const root=document.getElementById('controlCentreRoot'); const view=document.getElementById('view-settings');
+  if(!root||!view||!controlRuntime)return null;
+  const hub=ensurePaperHub();
+  try{
+    const paper=hub?new ScStore({hub,now:()=>Date.now(),setTimeout:(fn,ms)=>setTimeout(fn,ms),setInterval:(fn,ms)=>setInterval(fn,ms),clearInterval:id=>clearInterval(id)},{draft:true}):null;
+    const chart=hub?createChartPort(ccStorage,()=>chartDesk?chartDesk.store:null,()=>Date.now(),s=>!!hub.inst(s)):null;
+    controlCentre=mountControlCentre(root,{
+      runtime:controlRuntime, paper, intel:ccIntelPort, chart,
+      now:()=>Date.now(), setInterval:(fn,ms)=>setInterval(fn,ms), clearInterval:id=>clearInterval(id), setTimeout:(fn,ms)=>setTimeout(fn,ms),
+      hosted:()=>!isLoopbackPage(),
+      session:()=>({signedIn:!!state.user,name:state.user||null,mode:state.mode==='live'?'Live markets · no trading':String(state.mode||'—'),broker:state.broker?.type==='mt5'?'Exness MT5 bridge (read-only verification)':state.broker?.type==='deriv'?'Deriv (read-only)':'None'}),
+      sessionLog:()=>sessLog.entries(), signOut:()=>signOut(), go:v=>goto(v),
+      openUpdates:()=>{ ensureSystemUpdates()?.open(); },
+      browserPermission:()=>notifState(), requestPermission:()=>enableNotifications(),
+      testNotify:(t,b)=>notify(t,b,{tag:'system-test',source:'SETTINGS & CONTROL CENTRE',dedupeMs:0}),
+      credentials:ccCredentials, cloudStatus:()=>String(document.getElementById('cloudStatus')?.textContent||'').trim(),
+      mt5Ready:chartDeskMt5Ready,
+      feed:()=>({status:String(feed.feedStatus()||'idle'),lastTickAt:Number(feed.lastTickAt())||0}),
+      quote:sym=>hub?hub.quote(sym):null,
+      download:ccDownload,
+      host:id=>/^cc:[a-z]+$/.test(id)?view.querySelector('[data-cc-host="'+id.slice(3)+'"]'):document.getElementById(id),
+      park:()=>view.querySelector('.split > .grid'),
+      confirm:t=>window.confirm(t),
+      nav:{
+        manual:sym=>{ goto('trade'); const pc=ensurePaperCentre(); if(pc&&sym)pc.select(sym); },
+        security:()=>goto('security'),
+        connections:()=>controlCentre?.open('marketData')
+      }
+    });
+    view.classList.add('cc-mode');
+    document.getElementById('settingsSubnav')?.addEventListener('click',e=>{ const b=e.target.closest('[data-set-jump]'); if(b&&controlCentre)controlCentre.openLegacy(b.dataset.setJump); });
+    window.addEventListener('pagehide',()=>{ controlCentre?.dispose(); controlCentre=null; },{once:true});
+  }catch(e){
+    console.error('Settings & Control Centre failed to start; the previous settings layout is shown',e);
+    view.classList.remove('cc-mode'); controlCentre=null;
+  }
+  return controlCentre;
+}
 /* The existing MT5 bridge workstation (src/manual) is kept unchanged behind an explicit button. */
 function toggleMt5Workstation(){
   mt5WorkstationOpen=!mt5WorkstationOpen;
@@ -6455,6 +6544,7 @@ function renderProScalper(){
 
 let booted=false;
 function boot(){
+  try{ controlRuntime?.start(); }catch(_e){}
   enteredWorkspace=true; /* cloud viewer: from here on this browser may read Deriv candles (see hostedSignalBatch) */
   applyBrand();
   setTimeout(()=>{ if(atCfg().on)resumeAutoTrade(); },6000); /* armed survives reloads/deploys */
@@ -6469,6 +6559,8 @@ function boot(){
     return;
   }
   booted=true;
+  /* Settings › General › Landing page (first sign-in of this page) */
+  setTimeout(()=>{ try{ const lp=controlRuntime&&controlRuntime.get().general.landingPage; if(lp&&lp!=='overview'&&VIEW_META[lp]&&state.view==='overview')goto(lp); }catch(_e){} },0);
   applyTheme();
   document.body.classList.toggle('compact',!!state.settings.compact);
   $('#compactChk').checked=!!state.settings.compact;
