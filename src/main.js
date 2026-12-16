@@ -27,6 +27,8 @@ import {mountSystemUpdates} from './updates/mount.tsx';
 import {mountIntelCentre} from './intel/mount.tsx';
 import {ControlRuntime} from './controlcentre/runtime.ts';
 import {mountControlCentre} from './controlcentre/mount.tsx';
+import {mountMarketStateCentre} from './marketstate/mount.tsx';
+import {loadPrefs as loadMarketStatePrefs} from './marketstate/config.ts';
 import {createIntelPort,createChartPort} from './controlcentre/adapters.ts';
 import {ScStore} from './settingscentre/store.ts';
 import {setNotificationPolicy} from './notify.js';
@@ -552,6 +554,7 @@ function goto(view){
   if(sniperAlerts&&view!=='sniper')sniperAlerts.stop();
   if(strategyBuilder&&view!=='gold')strategyBuilder.stop();
   if(chartDesk&&view!=='tv')chartDesk.stop();
+  syncMarketStateCentre(view);
   if(view==='news')refreshNewsIntel();
   if(view==='markets'){ mktScanRefresh(); }
   if(view==='tv')setTimeout(()=>{ const d=ensureChartDesk(); if(d&&state.view==='tv'){ ensureWatchlistCentre(); if(sniperAlertsUsed)ensureSniperAlerts(); d.start(); } },30);
@@ -581,7 +584,7 @@ setInterval(()=>{ try{
   /* Keep the shared calendar current while the app is open so scheduled alerts do not depend on which view is selected. */
   if(calendarDue())loadCalendar().then(()=>{ if(state.view==='news')paintNewsCal(); }).catch(()=>{});
   checkScheduledNewsAlerts();
-  if(state.view==='news')updateNewsTimeline(); else if(state.view==='trade'){ updateChartLevels();msTick();if(chartDisplayMode==='signal'&&Date.now()-chartSignalPlotAt>45000)refreshChartSignalPlot();if(Date.now()-shortOutlookViewCheck.trade>10000){shortOutlookViewCheck.trade=Date.now();refreshChartOutlook();} } else if(state.view==='gold'){if(Date.now()-shortOutlookViewCheck.gold>10000){shortOutlookViewCheck.gold=Date.now();refreshGoldOutlook();}} else if(state.view==='watch'){if(Date.now()-shortOutlookViewCheck.watch>15000){shortOutlookViewCheck.watch=Date.now();refreshWatchOutlooks();}} else if(state.view==='state')msTick();
+  if(state.view==='news')updateNewsTimeline(); else if(state.view==='trade'){ updateChartLevels();msTick();if(chartDisplayMode==='signal'&&Date.now()-chartSignalPlotAt>45000)refreshChartSignalPlot();if(Date.now()-shortOutlookViewCheck.trade>10000){shortOutlookViewCheck.trade=Date.now();refreshChartOutlook();} } else if(state.view==='gold'){if(Date.now()-shortOutlookViewCheck.gold>10000){shortOutlookViewCheck.gold=Date.now();refreshGoldOutlook();}} else if(state.view==='watch'){if(Date.now()-shortOutlookViewCheck.watch>15000){shortOutlookViewCheck.watch=Date.now();refreshWatchOutlooks();}} else if(state.view==='state'&&marketStateCentreMode()==='classic')msTick();
 }catch(e){} },1000);
 /* News view: a market named beside a headline or a release opens its chart. */
 document.addEventListener('click',e=>{
@@ -2480,7 +2483,7 @@ function ensureWatchlistCentre(){
         signals:t=>{ const sym=watchTarget(t); goto('signals'); if(sym)initSignalAnalyzer()?.select(sym); },
         analysis:t=>{
           const sym=watchTarget(t);
-          if(sym&&DERIV_CODE_MAP[sym]){ goto('state'); const sel=$('#msSym'); if(sel&&sel.value!==sym&&[...sel.options].some(o=>o.value===sym)){ sel.value=sym; sel.dispatchEvent(new Event('change')); } return; } /* through the view's own selector: the Market State block stays self-contained */
+          if(sym&&DERIV_CODE_MAP[sym]){ goto('state'); if(marketStateCentreMode()==='centre'){ const mc=ensureMarketStateCentre(); if(mc&&mc.setSymbol(sym))return; } const sel=$('#msSym'); if(sel&&sel.value!==sym&&[...sel.options].some(o=>o.value===sym)){ sel.value=sym; sel.dispatchEvent(new Event('change')); } return; } /* through the view's own selector: the Market State block stays self-contained */
           goto('signals'); if(sym)initSignalAnalyzer()?.select(sym);
           toast('Signal Analyzer','The Market State view reads Deriv candles only; '+t.display+' opens in the Signal Analyzer.','info');
         },
@@ -2586,6 +2589,67 @@ function refreshNewsIntel(){
    Watchlist. It has no order, bridge-trade or broker function.
    ================================================================ */
 let intelCentre=null;
+/* Market State Intelligence Centre (src/marketstate): seven timeframes (1D–1M, 2H built from closed 1H)
+   from closed candles of the app's own history path — the path the Timeframe Strength Matrix uses.
+   Read-only analysis: no order, bridge or broker path. The classic four-timeframe live-tick view
+   (#view-state, src/marketstate.js) stays available through the view switch above it. */
+let marketStateCentre=null, marketStateCentreFailed=false;
+const marketStateLiveQuotes=new Map();
+function marketStateCentreMode(){
+  if(marketStateCentre)return marketStateCentre.mode();
+  if(marketStateCentreFailed)return 'classic';
+  let storage=null; try{ storage=window.localStorage; }catch(_e){ storage=null; }
+  return loadMarketStatePrefs(storage).mode;
+}
+function ensureMarketStateCentre(){
+  if(marketStateCentre||marketStateCentreFailed)return marketStateCentre;
+  const root=document.getElementById('msCentreRoot');
+  if(!root)return null;
+  let storage=null; try{ storage=window.localStorage; }catch(_e){ storage=null; }
+  try{
+    marketStateCentre=mountMarketStateCentre(root,{
+      instruments:()=>INSTR.filter(I=>DERIV_CODE_MAP[I.s]).map(I=>({symbol:I.s,name:I.n,digits:Number.isInteger(I.d)?I.d:2})),
+      candles:(symbol,granularity,count)=>historyCandles(symbol,granularity,count,{acrossClosures:true}),
+      /* the newer of the app's price stream and this view's own tick subscription; never estimated */
+      quote:symbol=>{ const q=commandQuote(symbol), t=marketStateLiveQuotes.get(symbol); return t&&t.at>(q.at||0)?{price:t.price,at:t.at}:{price:q.price,at:q.at}; },
+      subscribe:(symbol,onTick)=>{
+        const code=DERIV_CODE_MAP[symbol]; if(!code)return null;
+        const off=feed.subscribeDerivCode(code,q=>{ const px=Number(q&&q.quote), at=Number(q&&q.time); if(q&&q.status==='live'&&px>0&&at>0){ marketStateLiveQuotes.set(symbol,{price:px,at}); onTick(); } });
+        return ()=>{ try{ if(typeof off==='function')off(); }catch(_e){} marketStateLiveQuotes.delete(symbol); };
+      },
+      storage,
+      notify:(title,body)=>notify(title,body,{tag:'market-state-'+title,kind:'info',source:'Market State'}),
+      now:()=>Date.now(),
+      hidden:()=>document.hidden,
+      setInterval:(fn,ms)=>setInterval(fn,ms),
+      clearInterval:id=>clearInterval(id)
+    });
+  }catch(_e){ marketStateCentre=null; marketStateCentreFailed=true; return null; } /* the classic view keeps working */
+  const host=document.getElementById('msCentreHost');
+  if(host)host.addEventListener('click',e=>{
+    const b=e.target.closest('[data-ms-mode]'); if(!b||!marketStateCentre)return;
+    const mode=b.dataset.msMode==='classic'?'classic':'centre';
+    if(mode===marketStateCentre.mode())return;
+    marketStateCentre.setMode(mode);
+    syncMarketStateCentre(state.view);
+    if(state.view==='state'&&mode==='classic')msInit();
+  });
+  window.addEventListener('pagehide',()=>{marketStateCentre?.dispose();marketStateCentre=null;},{once:true});
+  return marketStateCentre;
+}
+/* Shows the centre or the classic view for the Market state page; the centre reads only while it is shown. */
+function syncMarketStateCentre(view){
+  const shown=view==='state';
+  const centre=shown?ensureMarketStateCentre():marketStateCentre;
+  const mode=centre?centre.mode():'classic';
+  const host=document.getElementById('msCentreHost'), section=document.getElementById('view-state'), rootEl=document.getElementById('msCentreRoot');
+  if(host)host.hidden=!shown||!centre;
+  if(rootEl)rootEl.hidden=mode!=='centre';
+  if(section)section.classList.toggle('ms-off',shown&&mode==='centre');
+  if(host)host.querySelectorAll('[data-ms-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.msMode===mode)));
+  try{ const crumb=document.getElementById('topCrumb'); if(shown&&crumb)crumb.textContent=mode==='centre'?'Seven timeframes · closed-candle intelligence · analysis only':VIEW_META.state[1]; }catch(_e){}
+  if(centre){ if(shown&&mode==='centre')centre.start(); else centre.stop(); }
+}
 function ensureIntelCentre(){
   if(intelCentre)return intelCentre;
   const root=document.getElementById('intelCentreRoot');
@@ -6412,7 +6476,7 @@ function render(view){
     case 'overview': renderOverview(); break;
     case 'markets': renderMarkets(); break;
     case 'trade': updateTradeHeader(); syncSide(); msInit({followChart:true}); refreshManualCentre(); break;
-    case 'state': msInit(); break;
+    case 'state': if(marketStateCentreMode()==='classic')msInit(); break;
     case 'signals': initSignalAnalyzer(); break;
     case 'sniper': renderSniperView(); break;
     case 'gold': renderGold(); break;
