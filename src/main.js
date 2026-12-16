@@ -28,6 +28,7 @@ import {mountIntelCentre} from './intel/mount.tsx';
 import {ControlRuntime} from './controlcentre/runtime.ts';
 import {mountControlCentre} from './controlcentre/mount.tsx';
 import {mountMarketStateCentre} from './marketstate/mount.tsx';
+import {mountCalcLab, storedCalcLabMode} from './calclab/mount.tsx';
 import {loadPrefs as loadMarketStatePrefs} from './marketstate/config.ts';
 import {createIntelPort,createChartPort} from './controlcentre/adapters.ts';
 import {ScStore} from './settingscentre/store.ts';
@@ -555,6 +556,7 @@ function goto(view){
   if(strategyBuilder&&view!=='gold')strategyBuilder.stop();
   if(chartDesk&&view!=='tv')chartDesk.stop();
   syncMarketStateCentre(view);
+  syncCalcLab(view);
   if(view==='news')refreshNewsIntel();
   if(view==='markets'){ mktScanRefresh(); }
   if(view==='tv')setTimeout(()=>{ const d=ensureChartDesk(); if(d&&state.view==='tv'){ ensureWatchlistCentre(); if(sniperAlertsUsed)ensureSniperAlerts(); d.start(); } },30);
@@ -566,7 +568,7 @@ function goto(view){
   if(view==='security'){ if(typeof renderSecurityAuditView==='function')renderSecurityAuditView(); }
   if(view==='gold')refreshGoldOutlook(true);
   if(view==='watch')refreshWatchOutlooks();
-  if(view==='learn')refreshDrawdownOutlook();
+  if(view==='learn'&&calcLabMode()==='classic')refreshDrawdownOutlook();
   if(view==='news'){ setTimeout(()=>{ tv.mountNews($('#tvNews')); tv.mountCalendar($('#tvCalendar')); },40); renderNewsFeed(); renderNewsCal(); mktScanRefresh(); }
   window.scrollTo({top:0,behavior:'instant'in window?'instant':'auto'});
 }
@@ -2649,6 +2651,59 @@ function syncMarketStateCentre(view){
   if(host)host.querySelectorAll('[data-ms-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.msMode===mode)));
   try{ const crumb=document.getElementById('topCrumb'); if(shown&&crumb)crumb.textContent=mode==='centre'?'Seven timeframes · closed-candle intelligence · analysis only':VIEW_META.state[1]; }catch(_e){}
   if(centre){ if(shown&&mode==='centre')centre.start(); else centre.stop(); }
+}
+/* Calculator Lab (src/calclab): the Quantitative Calculator Centre — 45 calculators in 12 categories,
+   Decimal arithmetic, formulas and steps on every result, closed candles from the app's own history path
+   (the Market State loader), quotes from the app's price stream, contract specs from the Paper Trading table.
+   Education and simulation only: no order, bridge or broker path. The classic lab (#view-learn) stays one
+   switch away and keeps working. */
+let calcLab=null, calcLabFailed=false;
+function calcLabMode(){
+  if(calcLab)return calcLab.mode();
+  if(calcLabFailed)return 'classic';
+  let storage=null; try{ storage=window.localStorage; }catch(_e){ storage=null; }
+  return storedCalcLabMode(storage);
+}
+function ensureCalcLab(){
+  if(calcLab||calcLabFailed)return calcLab;
+  const root=document.getElementById('clCentreRoot');
+  if(!root)return null;
+  let storage=null; try{ storage=window.localStorage; }catch(_e){ storage=null; }
+  try{
+    calcLab=mountCalcLab(root,{
+      instruments:()=>INSTR.map(I=>({symbol:I.s,name:I.n,digits:Number.isInteger(I.d)?I.d:2,category:String(I.c||''),candles:!!DERIV_CODE_MAP[I.s]})),
+      candles:(symbol,granularity,count)=>historyCandles(symbol,granularity,count,{acrossClosures:true}),
+      quote:symbol=>{ const q=commandQuote(symbol); return {price:q.price,at:q.at}; },
+      storage,
+      now:()=>Date.now(),
+      download:(name,mime,text)=>{ const url=URL.createObjectURL(new Blob([text],{type:mime})); const a=document.createElement('a'); a.href=url; a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000); },
+      copy:async text=>{ try{ await navigator.clipboard.writeText(text); return true; }catch(_e){ return false; } }
+    });
+  }catch(_e){ calcLab=null; calcLabFailed=true; return null; } /* the classic lab keeps working */
+  const host=document.getElementById('clCentreHost');
+  if(host)host.addEventListener('click',e=>{
+    const b=e.target.closest('[data-cl-mode]'); if(!b||!calcLab)return;
+    const mode=b.dataset.clMode==='classic'?'classic':'lab';
+    if(mode===calcLab.mode())return;
+    calcLab.setMode(mode);
+    syncCalcLab(state.view);
+    if(state.view==='learn'&&mode==='classic'){ learnInit(); refreshDrawdownOutlook(); }
+  });
+  window.addEventListener('pagehide',()=>{calcLab?.dispose();calcLab=null;},{once:true});
+  return calcLab;
+}
+/* Shows the Calculator Lab or the classic lab for the Calculator Lab page; the lab loads data only while shown. */
+function syncCalcLab(view){
+  const shown=view==='learn';
+  const lab=shown?ensureCalcLab():calcLab;
+  const mode=lab?lab.mode():'classic';
+  const host=document.getElementById('clCentreHost'), section=document.getElementById('view-learn'), rootEl=document.getElementById('clCentreRoot');
+  if(host)host.hidden=!shown||!lab;
+  if(rootEl)rootEl.hidden=mode!=='lab';
+  if(section)section.classList.toggle('cl-off',shown&&mode==='lab');
+  if(host)host.querySelectorAll('[data-cl-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.clMode===mode)));
+  try{ const crumb=document.getElementById('topCrumb'); if(shown&&crumb)crumb.textContent=mode==='lab'?'Quantitative Calculator Centre · education & simulation only':VIEW_META.learn[1]; }catch(_e){}
+  if(lab){ if(shown&&mode==='lab')lab.start(); else lab.stop(); }
 }
 function ensureIntelCentre(){
   if(intelCentre)return intelCentre;
@@ -4739,7 +4794,7 @@ function learnInit(){
   const sel=$('#ddSym');
   if(sel&&!sel.options.length) INSTR.forEach(I=>sel.insertAdjacentHTML('beforeend','<option value="'+I.s+'">'+I.s+'</option>'));
   if(sel&&!sel.dataset.outlookBound){sel.dataset.outlookBound='1';sel.addEventListener('change',()=>refreshDrawdownOutlook(true));}
-  if(sel&&sel.value)refreshDrawdownOutlook();
+  if(sel&&sel.value&&calcLabMode()==='classic')refreshDrawdownOutlook();
   const pick=$('#volPick');
   if(pick&&!pick.dataset.built){
     pick.dataset.built='1';
