@@ -45,7 +45,8 @@ export function ScannerApp({ store, now, leaseFor }: { store: ScannerStore; now:
           analysis={(tf: Timeframe) => store.analysis(selectedRow.inst.symbol, tf)}
           analysisState={(tf: Timeframe) => store.analysisState(selectedRow.inst.symbol, tf)}
           expiresAt={leaseFor(selectedRow.inst.symbol)} onClose={close}
-          onOpenAnalyzer={() => store.openSignalAnalyzer(selectedRow.inst.symbol)} />
+          onOpenAnalyzer={() => store.openSignalAnalyzer(selectedRow.inst.symbol)}
+          onOpenProScalper={store.canOpenProScalper(selectedRow.inst.symbol) ? () => { store.openProScalper(selectedRow.inst.symbol); } : null} />
       )}
       <SettingsDrawer open={settingsOpen} intervalSec={snap.intervalSec} a={snap.automation} historyCount={snap.history.length}
         onInterval={(s) => store.setIntervalSec(s)} onAutomation={(p) => store.setAutomation(p)} onClearHistory={() => store.clearHistory()} onClose={() => setSettingsOpen(false)} />

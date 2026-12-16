@@ -15,10 +15,12 @@ function Unavailable({ state, what }: { state: AState; what: string }) {
   return <p className="msx-note">No verified {what}. Nothing is estimated.</p>;
 }
 
-export function IntelligencePanel({ row, tf, analysis, analysisState, expiresAt, now, onClose, onOpenAnalyzer }: {
+export function IntelligencePanel({ row, tf, analysis, analysisState, expiresAt, now, onClose, onOpenAnalyzer, onOpenProScalper = null }: {
   row: ScannerRow; tf: Timeframe;
   analysis: (tf: Timeframe) => TfAnalysis | null; analysisState: (tf: Timeframe) => AState;
   expiresAt: number | null; now: number; onClose: () => void; onOpenAnalyzer: () => void;
+  /** Opens the same instrument in Pro Scalper (shared candles and indicator library); null when unsupported. */
+  onOpenProScalper?: (() => void) | null;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -189,6 +191,7 @@ export function IntelligencePanel({ row, tf, analysis, analysisState, expiresAt,
 
           <div className="msx-panel-actions">
             <button type="button" className="msx-btn msx-btn-gold" onClick={onOpenAnalyzer} id="msxOpenAnalyzer">Open in Signal Analyzer</button>
+            {onOpenProScalper && <button type="button" className="msx-btn" onClick={onOpenProScalper} id="msxOpenProScalper">Open in Pro Scalper</button>}
             {inst.tv && <a className="msx-btn" href={`https://www.tradingview.com/chart/?symbol=${encodeURIComponent(inst.tv)}`} target="_blank" rel="noopener noreferrer">TradingView chart ↗</a>}
           </div>
           <p className="msx-note">Source: {row.cell.source || 'unavailable'}. Analysis only — the scanner never places, modifies or closes orders.</p>

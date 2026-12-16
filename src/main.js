@@ -29,6 +29,7 @@ import {ControlRuntime} from './controlcentre/runtime.ts';
 import {mountControlCentre} from './controlcentre/mount.tsx';
 import {mountMarketStateCentre} from './marketstate/mount.tsx';
 import {mountCalcLab, storedCalcLabMode} from './calclab/mount.tsx';
+import {mountProScalper, storedProScalperMode} from './proscalper/mount.tsx';
 import {loadPrefs as loadMarketStatePrefs} from './marketstate/config.ts';
 import {createIntelPort,createChartPort} from './controlcentre/adapters.ts';
 import {ScStore} from './settingscentre/store.ts';
@@ -557,6 +558,7 @@ function goto(view){
   if(chartDesk&&view!=='tv')chartDesk.stop();
   syncMarketStateCentre(view);
   syncCalcLab(view);
+  syncProScalper(view);
   if(view==='news')refreshNewsIntel();
   if(view==='markets'){ mktScanRefresh(); }
   if(view==='tv')setTimeout(()=>{ const d=ensureChartDesk(); if(d&&state.view==='tv'){ ensureWatchlistCentre(); if(sniperAlertsUsed)ensureSniperAlerts(); d.start(); } },30);
@@ -1990,6 +1992,8 @@ function ensureMarketScanner(){
       lease:raw=>{try{const l=createSignalLease(raw);return {expiresAt:l.expiresAtMs||null};}catch(_e){return {expiresAt:null};}},
       notify:(title,body,kind)=>notify(title,body,{tag:'scanner-'+title,kind}),
       openSignalAnalyzer:sym=>{goto('signals');initSignalAnalyzer()?.select(sym);},
+      openProScalper:sym=>openInProScalper(sym),
+      proScalperSupports:sym=>!!DERIV_CODE_MAP[sym],
       publishScores:scores=>{state.scannerScores=scores;},
       storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})(),
       now:()=>Date.now(),
@@ -2651,6 +2655,74 @@ function syncMarketStateCentre(view){
   if(host)host.querySelectorAll('[data-ms-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.msMode===mode)));
   try{ const crumb=document.getElementById('topCrumb'); if(shown&&crumb)crumb.textContent=mode==='centre'?'Seven timeframes · closed-candle intelligence · analysis only':VIEW_META.state[1]; }catch(_e){}
   if(centre){ if(shown&&mode==='centre')centre.start(); else centre.stop(); }
+}
+/* Pro Scalper (src/proscalper): the AI Scalping Intelligence Centre — seven timeframes from their own closed
+   candles (the Market State loader on the app's history path), the shared Chart Desk indicator library and the
+   shared Market State analysis, a documented weighted confidence score and hypothetical levels only. Analysis
+   and simulation only: no transaction path. The classic Pro Scalper (#view-proscalper) stays one switch away. */
+let proScalper=null, proScalperFailed=false;
+const proScalperLiveQuotes=new Map();
+function proScalperMode(){
+  if(proScalper)return proScalper.mode();
+  if(proScalperFailed)return 'classic';
+  let storage=null; try{ storage=window.localStorage; }catch(_e){ storage=null; }
+  return storedProScalperMode(storage);
+}
+function ensureProScalper(){
+  if(proScalper||proScalperFailed)return proScalper;
+  const root=document.getElementById('psCentreRoot');
+  if(!root)return null;
+  let storage=null; try{ storage=window.localStorage; }catch(_e){ storage=null; }
+  try{
+    proScalper=mountProScalper(root,{
+      instruments:()=>INSTR.filter(I=>DERIV_CODE_MAP[I.s]).map(I=>({symbol:I.s,name:I.n,digits:Number.isInteger(I.d)?I.d:2})),
+      candles:(symbol,granularity,count)=>historyCandles(symbol,granularity,count,{acrossClosures:true}),
+      /* the newer of the app's price stream and this view's own tick subscription; bid / ask only from the stream */
+      quote:symbol=>{ const q=commandQuote(symbol), t=proScalperLiveQuotes.get(symbol); return t&&t.at>(q.at||0)?{price:t.price,at:t.at,bid:null,ask:null}:{price:q.price,at:q.at,bid:q.bid??null,ask:q.ask??null}; },
+      subscribe:(symbol,onTick)=>{
+        const code=DERIV_CODE_MAP[symbol]; if(!code)return null;
+        const off=feed.subscribeDerivCode(code,q=>{ const px=Number(q&&q.quote), at=Number(q&&q.time); if(q&&q.status==='live'&&px>0&&at>0){ proScalperLiveQuotes.set(symbol,{price:px,at}); onTick(); } });
+        return ()=>{ try{ if(typeof off==='function')off(); }catch(_e){} proScalperLiveQuotes.delete(symbol); };
+      },
+      storage,
+      notify:(title,body)=>notify(title,body,{tag:'pro-scalper-'+title,kind:'info',source:'Pro Scalper'}),
+      now:()=>Date.now(),
+      hidden:()=>document.hidden,
+      setInterval:(fn,ms)=>setInterval(fn,ms),
+      clearInterval:id=>clearInterval(id),
+      openMarketState:symbol=>{ goto('state'); if(marketStateCentreMode()==='centre'){ const mc=ensureMarketStateCentre(); if(mc)mc.setSymbol(symbol); } }
+    });
+  }catch(_e){ proScalper=null; proScalperFailed=true; return null; } /* the classic Pro Scalper keeps working */
+  const host=document.getElementById('psCentreHost');
+  if(host)host.addEventListener('click',e=>{
+    const b=e.target.closest('[data-ps-mode]'); if(!b||!proScalper)return;
+    const mode=b.dataset.psMode==='classic'?'classic':'centre';
+    if(mode===proScalper.mode())return;
+    proScalper.setMode(mode);
+    syncProScalper(state.view);
+    if(state.view==='proscalper'&&mode==='classic')renderProScalper();
+  });
+  window.addEventListener('pagehide',()=>{proScalper?.dispose();proScalper=null;},{once:true});
+  return proScalper;
+}
+/* Shows the centre or the classic Pro Scalper; the centre loads candles only while it is shown. */
+function syncProScalper(view){
+  const shown=view==='proscalper';
+  const centre=shown?ensureProScalper():proScalper;
+  const mode=centre?centre.mode():'classic';
+  const host=document.getElementById('psCentreHost'), section=document.getElementById('view-proscalper'), rootEl=document.getElementById('psCentreRoot');
+  if(host)host.hidden=!shown||!centre;
+  if(rootEl)rootEl.hidden=mode!=='centre';
+  if(section)section.classList.toggle('ps-off',shown&&mode==='centre');
+  if(host)host.querySelectorAll('[data-ps-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.psMode===mode)));
+  try{ const crumb=document.getElementById('topCrumb'); if(shown&&crumb)crumb.textContent=mode==='centre'?'AI Scalping Intelligence Centre · seven timeframes · analysis & simulation only':VIEW_META.proscalper[1]; }catch(_e){}
+  if(centre){ if(shown&&mode==='centre')centre.start(); else centre.stop(); }
+}
+/* Opens an instrument in Pro Scalper (used by the Market Scanner); false when it has no candles here. */
+function openInProScalper(symbol){
+  goto('proscalper');
+  if(proScalperMode()!=='centre')return false;
+  const c=ensureProScalper(); return !!(c&&c.setSymbol(symbol));
 }
 /* Calculator Lab (src/calclab): the Quantitative Calculator Centre — 45 calculators in 12 categories,
    Decimal arithmetic, formulas and steps on every result, closed candles from the app's own history path
@@ -6535,7 +6607,7 @@ function render(view){
     case 'signals': initSignalAnalyzer(); break;
     case 'sniper': renderSniperView(); break;
     case 'gold': renderGold(); break;
-    case 'proscalper': renderProScalper(); break;
+    case 'proscalper': if(proScalperMode()==='classic')renderProScalper(); break;
     case 'portfolio': renderPortfolio(); scheduleMt5SnapshotRefresh(); break;
     case 'learn': learnInit(); break;
     case 'watch': renderWatch(); refreshWatchCentre(); break;
