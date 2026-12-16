@@ -301,6 +301,8 @@ table.tbl{width:100%; border-collapse:collapse; font-size:13.5px}
 .view{display:none}
 .view.active{display:block; animation:viewin .22s ease}
 #view-state.ms-off{display:none}
+#view-learn.cl-off{display:none}
+.cl-centre-host[hidden],#clCentreRoot[hidden]{display:none}
 .ms-centre-host[hidden],#msCentreRoot[hidden]{display:none}
 @keyframes viewin{from{opacity:0; transform:translateY(5px)} to{opacity:1; transform:none}}
 .view-head{display:flex; align-items:flex-end; justify-content:space-between; gap:16px; margin-bottom:20px; flex-wrap:wrap}
@@ -2063,6 +2065,17 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
       </section>
 
       <!-- ======= SETTINGS ======= -->
+      <!-- ======= CALCULATOR LAB (Quantitative Calculator Centre; src/calclab/) =======
+           Shown with the Calculator Lab page; the classic calculators (#view-learn) stay one switch away. -->
+      <div class="cl-centre-host" id="clCentreHost" hidden>
+        <div class="cl-mode" role="group" aria-label="Calculator Lab view">
+          <span class="cl-mode-label">View</span>
+          <button type="button" data-cl-mode="lab" aria-pressed="true">Calculator Centre · 45 calculators</button>
+          <button type="button" data-cl-mode="classic" aria-pressed="false">Classic · 4 calculators</button>
+        </div>
+        <div id="clCentreRoot" aria-label="Calculator Lab"></div>
+      </div>
+
       <section class="view" id="view-learn">
         <div class="card" style="border-left:3px solid var(--brand);margin-bottom:14px">
           <b>Calculator Lab — risk education</b>
