@@ -1,0 +1,270 @@
+"""Sniper Entry DEMO automation (owner request 17 Dec 2026): the automatic DEMO path is the
+validated Exness automation pipeline (bridge/autotrader.py) started with origin 'sniper' and
+tightened by the Sniper DEMO controls. Fake MT5 only; never contacts a terminal or broker.
+
+Each test prints the actual fake-broker reply it exercised (retcodes / journal codes) so the
+technical report can quote them. Live Exness DEMO verification is a separate, manual step.
+"""
+import json
+import types
+import unittest
+
+import test_autotrader as base
+
+
+class SniperDemoTests(unittest.TestCase):
+    setUpClass = classmethod(lambda cls: base.AutoTraderTests.setUpClass.__func__(cls))
+    tearDownClass = classmethod(lambda cls: base.AutoTraderTests.tearDownClass.__func__(cls))
+    setUp = base.AutoTraderTests.setUp
+    signal = base.AutoTraderTests.signal
+    make = base.AutoTraderTests.make
+    next_close = base.AutoTraderTests.next_close
+    events = base.AutoTraderTests.events
+    open_position = base.AutoTraderTests.open_position
+
+    def enable(self, env='demo', at=None, **extra):
+        return base.AutoTraderTests.enable(self, env=env, at=at, **{'origin': 'sniper', **extra})
+
+    def fresh_close(self, side='BUY'):
+        """Advance one 5-minute close with a reading made on that close."""
+        self.T += 300
+        self.reading = self.signal(side, candle_close=(self.T // 300) * 300)
+        self.at.tick()
+
+    def settings(self, patch, env='demo', local=True, at=None):
+        msg = {'type': 'autotrade_settings', 'environment': env, 'settings': patch}
+        if local:
+            msg['_local_app'] = self.b._LOCAL_APP_PEER
+        return (at or self.at).run(msg)
+
+    def rows(self, event=None):
+        out = [json.loads(line) for line in self.journal.read_text().splitlines()]
+        return [r for r in out if event is None or r['event'] == event]
+
+    def skipped_codes(self):
+        return [r['code'] for r in self.rows('SKIPPED')]
+
+    # ------------------------------------------------------------- 1 / 15  connectivity + DEMO/REAL isolation
+    def test_01_demo_connectivity_and_origin(self):
+        r = self.enable()
+        self.assertTrue(r['ok'], r)
+        a = r['automation']
+        self.assertEqual((a['environment'], a['origin'], a['state']), ('demo', 'sniper', 'ON'))
+        self.assertEqual(a['sniper']['applies_to'], 'demo')
+        self.assertEqual(a['sniper']['ceilings']['risk_pct'], 0.25)
+        self.assertEqual(self.rows('ENABLED')[0]['origin'], 'sniper')
+        print('\n[01] enable origin=sniper ->', a['state'], a['environment'], 'effective', a['sniper']['effective'])
+
+    def test_15_real_is_read_only_for_sniper(self):
+        self.m.account_info.return_value.trade_mode = self.m.ACCOUNT_TRADE_MODE_REAL
+        r = self.enable(env='real')
+        self.assertEqual(r['code'], 'SNIPER_DEMO_ONLY')
+        self.assertIsNone(self.at.on)
+        # A DEMO request against a REAL login is refused by the account gate (no silent switch).
+        r2 = self.enable(env='demo')
+        self.assertFalse(r2['ok'])
+        self.assertEqual(r2['code'], 'ACCOUNT_REJECTED')
+        self.assertEqual(self.settings({'risk_pct': 0.1}, env='real')['code'], 'SNIPER_DEMO_ONLY')
+        self.m.order_send.assert_not_called()
+        print('\n[15] REAL enable ->', r['code'], '| DEMO-on-REAL ->', r2['code'])
+
+    # ------------------------------------------------------------- 5 / 6 / 7  BUY, SELL, WAIT
+    def test_05_buy_sends_one_protected_demo_order_and_verifies_the_position(self):
+        self.assertTrue(self.enable()['ok'])
+        self.next_close()
+        self.assertEqual(self.m.order_send.call_count, 1)
+        req = self.m.order_send.call_args.args[0]
+        self.assertEqual((req['type'], req['sl'], req['tp'], req['volume']), (self.m.ORDER_TYPE_BUY, 98.5, 104.0, 1.66))
+        self.assertTrue(req['comment'].startswith('AURUM-AT-DEMO-'))
+        filled = self.rows('ORDER_FILLED')[0]
+        self.assertEqual(filled['retcode'], 10009)
+        print('\n[05] BUY -> retcode', filled['retcode'], 'evidence', filled['evidence'], 'lots', req['volume'])
+
+    def test_06_sell(self):
+        self.reading = self.signal('SELL')
+        self.assertTrue(self.enable()['ok'])
+        self.next_close()
+        req = self.m.order_send.call_args.args[0]
+        self.assertEqual((req['type'], req['sl'], req['tp']), (self.m.ORDER_TYPE_SELL, 101.5, 96.0))
+        print('\n[06] SELL -> retcode', self.rows('ORDER_FILLED')[0]['retcode'], 'lots', req['volume'])
+
+    def test_07_wait_never_executes(self):
+        self.reading = self.signal('WAIT')
+        self.assertTrue(self.enable()['ok'])
+        self.next_close()
+        self.next_close()
+        self.m.order_send.assert_not_called()
+        print('\n[07] WAIT -> no order; journal', self.events()[-1])
+
+    # ------------------------------------------------------------- 8 / 9 / 10 / 11 / 12  pre-order checks
+    def test_08_insufficient_free_margin_is_refused(self):
+        self.m.order_calc_margin.return_value = 99999.0
+        self.assertTrue(self.enable()['ok'])
+        self.next_close()
+        self.m.order_send.assert_not_called()
+        self.assertIn('MARGIN', self.skipped_codes())
+        print('\n[08] margin 99999 vs free margin -> SKIPPED', self.skipped_codes()[-1])
+
+    def test_09_invalid_lot_is_never_rounded_up(self):
+        self.m.symbol_info.return_value.volume_min = 50.0
+        self.m.symbol_info.return_value.volume_step = 1.0
+        self.assertTrue(self.enable()['ok'])
+        self.next_close()
+        self.m.order_send.assert_not_called()
+        self.assertIn('RISK_BELOW_BROKER_MIN_VOLUME', self.skipped_codes())
+        print('\n[09] min volume 50 -> SKIPPED', self.skipped_codes()[-1])
+
+    def test_10_excessive_spread_against_the_desk_limit(self):
+        self.assertTrue(self.settings({'max_spread_points': 5})['ok'])
+        self.m.symbol_info_tick.side_effect = lambda _s: types.SimpleNamespace(bid=100.0, ask=100.1, time=self.T)
+        self.assertTrue(self.enable()['ok'])
+        self.next_close()
+        self.m.order_send.assert_not_called()
+        row = self.rows('SKIPPED')[-1]
+        self.assertEqual((row['code'], row['spread_points'], row['max_spread_points']), ('SPREAD_ABOVE_LIMIT', 10.0, 5))
+        print('\n[10] spread 10 pts, limit 5 -> SKIPPED', row['code'])
+
+    def test_11_closed_market_or_close_only_symbol(self):
+        self.m.symbol_info.return_value.trade_mode = 3  # CLOSE ONLY
+        self.assertTrue(self.enable()['ok'])
+        self.next_close()
+        self.m.order_send.assert_not_called()
+        scan = self.rows('SCAN')[-1]
+        self.assertEqual(scan['skipped_markets'], {'US30': 'NOT_FULLY_TRADABLE'})
+        print('\n[11] trade_mode 3 -> SCAN skipped_markets', scan['skipped_markets'])
+
+    def test_12_stale_quote(self):
+        self.assertTrue(self.enable()['ok'])
+        self.T += 300
+        stale = self.T - 3600
+        self.m.symbol_info_tick.side_effect = lambda _s: types.SimpleNamespace(bid=100.0, ask=100.0, time=stale)
+        self.at.tick()
+        self.m.order_send.assert_not_called()
+        self.assertIn('STALE_QUOTE', self.skipped_codes())
+        print('\n[12] tick 1 h old -> SKIPPED', self.skipped_codes()[-1])
+
+    # ------------------------------------------------------------- 13 / 14  rejection + duplicates
+    def test_13_broker_rejection_is_recorded_and_never_retried(self):
+        self.m.order_send.return_value = types.SimpleNamespace(retcode=10019, order=0, price=0.0, comment='No money')
+        self.assertTrue(self.enable()['ok'])
+        self.next_close()
+        rej = self.rows('ORDER_REJECTED')[0]
+        self.assertEqual((rej['retcode'], rej['broker_comment']), (10019, 'No money'))
+        self.next_close()  # same reading again: never resent
+        self.assertEqual(self.m.order_send.call_count, 1)
+        self.assertIsNone(self.at.trade)
+        print('\n[13] broker retcode', rej['retcode'], rej['broker_comment'], '-> ORDER_REJECTED, sends', self.m.order_send.call_count)
+
+    def test_14_duplicate_signal_and_order_prevention(self):
+        self.assertTrue(self.enable()['ok'])
+        self.next_close()
+        self.assertEqual(self.m.order_send.call_count, 1)
+        self.m.positions_get.return_value = [self.open_position()]
+        self.next_close()
+        self.next_close()
+        self.assertEqual(self.m.order_send.call_count, 1)
+        cids = [r['candidate_id'] for r in self.rows('ORDER_SENDING')]
+        self.assertEqual(len(cids), len(set(cids)))
+        print('\n[14] duplicate reading/open position -> sends', self.m.order_send.call_count)
+
+    # ------------------------------------------------------------- 16 / 17  sync + restart recovery
+    def test_16_position_sync_after_unknown_outcome(self):
+        self.assertTrue(self.enable()['ok'])
+        self.m.order_send.return_value = None
+        self.next_close()
+        self.assertTrue(self.b._MT5_ORDER_UNCERTAIN)
+        comment = self.at.pending['comment']
+        self.at.disable()
+        self.b._MT5_ORDER_UNCERTAIN = False
+        self.at = self.make()
+        self.assertTrue(self.enable()['ok'])
+        self.m.positions_get.return_value = [types.SimpleNamespace(ticket=88, magic=self.b.MAGIC, comment=comment, type=0, price_open=100.0,
+                                                                   volume=1.66, sl=98.5, tp=104.0, profit=0.0, swap=0.0)]
+        self.at.tick()
+        self.assertEqual(self.at.trade['position'], 88)
+        self.assertEqual(self.m.order_send.call_count, 1)
+        print('\n[16] unknown outcome -> reconciled position', self.at.trade['position'])
+
+    def test_17_restart_recovery_keeps_controls_and_starts_off(self):
+        self.assertTrue(self.settings({'risk_pct': 0.1, 'max_trades_per_day': 2, 'sessions': ['london', 'newyork']})['ok'])
+        again = self.make()
+        self.assertIsNone(again.on)
+        st = again.snapshot()['automation']['sniper']['settings']
+        self.assertEqual((st['risk_pct'], st['max_trades_per_day'], st['sessions']), (0.1, 2, ['london', 'newyork']))
+        print('\n[17] after restart: OFF, controls', st)
+
+    # ------------------------------------------------------------- controls
+    def test_controls_only_tighten_and_need_the_local_app(self):
+        for patch, code in (({'risk_pct': 0.3}, 'SETTINGS_RISK_ABOVE_POLICY'), ({'daily_loss_pct': 1.5}, 'SETTINGS_DAILY_LOSS_ABOVE_POLICY'),
+                            ({'risk_pct': 0.25, 'daily_loss_pct': 0.1}, 'SETTINGS_DAILY_BELOW_RISK'), ({'max_positions': 3}, 'SETTINGS_UNKNOWN_FIELD'),
+                            ({'sessions': ['mars']}, 'SETTINGS_INVALID_SESSIONS'), ({'symbols': ['bad sym!']}, 'SETTINGS_INVALID_SYMBOLS'),
+                            ({'paused': 'yes'}, 'SETTINGS_INVALID_PAUSED'), ({'max_spread_points': 0}, 'SETTINGS_INVALID_MAX_SPREAD')):
+            r = self.settings(patch)
+            self.assertFalse(r['ok'], patch)
+            self.assertEqual(r['code'], code, patch)
+        self.assertEqual(self.settings({'risk_pct': 0.1}, local=False)['code'], 'LOCAL_APP_REQUIRED')
+        self.assertEqual(self.at.sniper['risk_pct'], 0.25)
+
+    def test_tighter_risk_gives_smaller_volume(self):
+        self.assertTrue(self.settings({'risk_pct': 0.1})['ok'])
+        self.assertTrue(self.enable()['ok'])
+        self.next_close()
+        req = self.m.order_send.call_args.args[0]
+        self.assertEqual(req['volume'], 0.66)  # 0.10% of 1000 = 1.00 at a 1.5 stop, rounded down
+        self.assertLessEqual(self.rows('ORDER_SENDING')[0]['risk_pct'], 0.1)
+
+    def test_pause_stop_new_entries_and_trade_cap(self):
+        self.assertTrue(self.enable()['ok'])
+        self.assertTrue(self.settings({'paused': True})['ok'])
+        self.fresh_close()
+        self.assertEqual(self.at.snapshot()['automation']['state'], 'PAUSED')
+        self.m.order_send.assert_not_called()
+        self.assertTrue(self.settings({'paused': False, 'no_new_entries': True})['ok'])
+        self.fresh_close()
+        self.assertIn('NO_NEW_ENTRIES', self.skipped_codes())
+        self.m.order_send.assert_not_called()
+        self.assertTrue(self.settings({'no_new_entries': False, 'max_trades_per_day': 1})['ok'])
+        self.fresh_close()
+        self.assertEqual(self.m.order_send.call_count, 1)
+        self.m.positions_get.return_value = []
+        self.at.trade = None
+        self.fresh_close()
+        self.assertEqual(self.m.order_send.call_count, 1)
+        self.assertIn('MAX_TRADES_PER_DAY', self.skipped_codes())
+
+    def test_symbol_filter_and_sessions(self):
+        from autotrader import SNIPER_SESSIONS
+        self.assertTrue(self.settings({'symbols': ['EURUSD']})['ok'])
+        self.assertTrue(self.enable()['ok'])
+        self.fresh_close()
+        self.m.order_send.assert_not_called()  # US30 is outside the selected instruments
+        hour = __import__('time').gmtime(self.T + 300).tm_hour
+        outside = [k for k, (a, b) in SNIPER_SESSIONS.items() if not a <= hour < b]
+        inside = [k for k, (a, b) in SNIPER_SESSIONS.items() if a <= hour < b]
+        self.assertTrue(self.settings({'symbols': None, 'sessions': outside[:1]})['ok'])
+        self.fresh_close()
+        self.m.order_send.assert_not_called()
+        self.assertIn('Outside the allowed Sniper sessions', self.at.snapshot()['automation']['reason'])
+        self.assertTrue(self.settings({'sessions': inside or None})['ok'])
+        self.fresh_close()
+        self.assertEqual(self.m.order_send.call_count, 1)
+
+    def test_controls_do_not_change_real_automation(self):
+        self.assertTrue(self.settings({'risk_pct': 0.1, 'paused': True})['ok'])
+        self.m.account_info.return_value.trade_mode = self.m.ACCOUNT_TRADE_MODE_REAL
+        r = base.AutoTraderTests.enable(self, env='real')  # the separate owner-enabled automation module
+        self.assertTrue(r['ok'], r)
+        self.assertEqual(r['automation']['sniper']['effective']['risk_pct'], 0.25)
+        self.next_close()
+        self.assertEqual(self.m.order_send.call_count, 1)
+
+    def test_registry(self):
+        self.assertIn('autotrade_settings', self.b.HANDLERS)
+        self.assertIn('autotrade_settings', self.b._NEED_AUTH)
+        self.assertNotIn('autotrade_settings', self.b._MUTATING_COMMANDS)
+        r = self.b.HANDLERS['autotrade_settings']({'type': 'autotrade_settings', '_session': 'none'})
+        self.assertEqual(r['type'], 'error')
+
+
+if __name__ == '__main__':
+    unittest.main()

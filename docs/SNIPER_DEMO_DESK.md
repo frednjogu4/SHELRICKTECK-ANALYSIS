@@ -1,0 +1,221 @@
+# Sniper Entry — DEMO desk (technical report)
+
+Owner request: 17 Dec 2026 (MASTER PROMPT, Sniper Entry rebuild). This file covers what was built,
+how it is wired, what was tested and what still needs a live Exness DEMO run.
+
+## 1. Summary
+
+The Sniper Entry page (`#view-automation`) now opens with the **Sniper DEMO desk**
+(`src/sniperdesk/`). It is a universal, multi-market screen for:
+
+- broker discovery,
+- the house BUY/SELL/WAIT decision,
+- DEMO execution, either AUTO or MANUAL.
+
+It adds **no new signal engine and no new order path**. Every part reuses a service that
+already exists and is already tested:
+
+| Need | Existing service reused |
+|---|---|
+| Account, balance, equity, free margin, server, DEMO/REAL | the verified MT5 account snapshot (`refreshMt5Snapshot`, `accountFrom`) |
+| Instrument specs, permissions, quotes, spread | bridge `quotes` (`handle_quote`). It returns volume min/max/step, contract size, tick size/value, stop and freeze levels, trade mode, filling mode, digits and point |
+| Broker symbol list and search | bridge `symbols` / `search`. Symbols resolve through `resolve_symbol`: exact names first, then a unique decorated match; ambiguous names fail closed |
+| Signal | **house decision S1**, `gold-card-technical-mtf-v1`: `runDeterministicAnalysis` + `localDecision` on closed Exness M1/M5/H1 candles. This is the reading the Exness automation trades |
+| Evidence (D1/H4/H1/M15/M5/M1) | the shared timeframe analysis (`sharedAnalysis`, `buildAnalysis` + `analyzeTimeframe`), or the broker's own candles for symbols outside the catalogue |
+| AUTO DEMO execution | `bridge/autotrader.py`, the validated automation pipeline (#120), started with `origin: 'sniper'`. DEMO only |
+| MANUAL DEMO execution | the app's single execution store (`src/manual/store.ts`): bridge preview, then explicit confirm, then book verification |
+
+The old analysis dashboard stays below the desk, unchanged. It was not removed before the
+replacement was verified on a live broker.
+
+## 2. Safety model
+
+- **REAL is read-only on this desk.**
+  - The account mode is shown in the top bar (`DEMO` / `REAL · READ-ONLY` / `UNVERIFIED`).
+  - With a REAL account, the review and auto-enable controls are disabled and a warning is shown.
+  - The bridge refuses `autotrade_enable` with `origin: 'sniper'` on REAL (`SNIPER_DEMO_ONLY`).
+  - `stageDemoSignal` refuses any account that is not DEMO (`REAL_ACCOUNT_READ_ONLY`).
+  - Nothing switches DEMO to REAL. A DEMO request on a REAL login is refused by the account gate (`ACCOUNT_REJECTED`).
+- **Never from WAIT or incomplete analysis.** `buildSignal` returns WAIT in each of these cases:
+  - the house engine says WAIT or reports an error;
+  - the reading comes from another engine;
+  - entry, stop or target is missing, or a level is on the wrong side;
+  - the reading is older than 6 min;
+  - D1 and H4 trends both oppose the direction (M1 never overrides the higher timeframes);
+  - no D1/H4 analysis is available.
+- **H3** is shown as *NOT SERVED*. The feeds serve no real 3-hour candles, and H3 is never synthesised.
+- **Opening the screen sends nothing.** Manual orders need **Review** (a bridge no-send preview), then **Confirm**.
+- **Revalidation:**
+  - **Review** refreshes the account, re-runs the house engine and re-reads the broker quote.
+  - **Confirm** re-runs the house engine again. If the direction changed, the preview is closed and nothing is sent.
+- **Free margin, not balance.** The broker preview's `order_calc_margin` must fit inside `margin_free`, or the preview is closed.
+- **No upsizing.**
+  - Volume = risk ÷ loss per lot, floored to the broker step and capped at the broker maximum.
+  - A volume below the broker minimum is refused, never rounded up.
+  - Spare free margin never changes the size.
+- **No simulated confirmations.** The status vocabulary follows broker evidence:
+  - `ORDER ACCEPTED` means MT5 returned retcode 10009.
+  - `POSITION OPENED` is shown only after the position is found in the MT5 book. That is `POSITION_VERIFIED` in the automation journal, or the execution store's book check.
+  - An unknown outcome is `EXECUTION FAILED`. It is never retried, and the bridge blocks new orders until it is reconciled.
+- **Risk:**
+  - Sniper DEMO uses the canonical 0.25% per trade and 1% daily loss.
+  - The DEMO controls can only **tighten** those limits. The bridge rejects anything looser: `SETTINGS_RISK_ABOVE_POLICY`, `SETTINGS_DAILY_LOSS_ABOVE_POLICY`.
+  - One position account-wide.
+
+### Status vocabulary
+
+`SCANNING`, `ANALYZING`, `SIGNAL DETECTED`, `WAITING FOR CONFIRMATION`, `VALIDATING ACCOUNT`,
+`VALIDATING MARGIN`, `READY FOR DEMO EXECUTION`, `ORDER SUBMITTED`, `ORDER ACCEPTED`,
+`ORDER REJECTED`, `POSITION OPENED`, `EXECUTION FAILED`.
+
+The desk adds three states: `BLOCKED` (a pre-order check failed, with the exact code), `NO SIGNAL` and `IDLE`.
+
+## 3. Discovery
+
+**AUTO:**
+1. Read the broker symbol list (count shown).
+2. Resolve every app market on this account, with permissions (`trade_mode`), quote freshness and spread.
+3. Run the house engine and D1/H4 evidence on each tradable, ticking market (two at a time).
+4. Rank by tradable → live quote → directional fresh signal by confidence → spread/stop ratio.
+5. Select the top signal.
+
+Markets the account does not offer are listed as such. They are never assumed.
+
+- *Enable auto discovery* repeats the scan every 5 min while the page is open.
+- Auto DEMO execution scans in the bridge on every closed 5-minute candle.
+
+**SPECIFIC:**
+1. Search the broker's own symbol list. Prefixes and suffixes are supported: `XAUUSDm`, `XAUUSD.r`, `#US30`, `US30Cash`, `mEURUSD`.
+2. Pick a symbol.
+3. The desk shows the broker symbol, availability, bid/ask, spread, quote state, analysis status, signal status, the timeframe focus and the full broker specification.
+
+Symbols outside the app catalogue are analysed from the broker's own candles. The order ticket covers the catalogue markets only, and the desk says so.
+
+MT5 does not expose session hours through the Python API. Open/closed is inferred from tick age: no tick for 5 min means the market is treated as closed. The desk states this.
+
+## 4. Execution
+
+**MANUAL DEMO:**
+1. Select a market.
+2. Analyse it.
+3. Run the local pre-order checks. Each one is listed with its exact reason:
+   - local app;
+   - account and DEMO;
+   - emergency stop;
+   - signal and freshness;
+   - complete analysis;
+   - instrument permission;
+   - quote and market open;
+   - spread;
+   - SL/TP against the broker stop distance;
+   - volume;
+   - free margin;
+   - position limit.
+4. **Review DEMO order**:
+   - the desk calls `stageDemoSignal` on the shared execution store, which puts the signal on the ticket at 0.25% risk;
+   - the bridge returns a `order_preview` with the broker margin;
+   - the desk checks that margin against free margin.
+5. **Confirm DEMO order**: the desk revalidates, then the same `confirm()` path as every manual order sends it.
+6. The actual broker response is shown. Executed and rejected orders appear in the execution log.
+
+**AUTO DEMO:**
+- *Enable automatic DEMO execution* requires the PC-local app, a verified DEMO account and the typed phrase the bridge reports. It sends `autotrade_enable` with `origin: 'sniper'`.
+- Controls go through the new bridge command `autotrade_settings`. It needs the local app, applies to DEMO only, is stored as a hash-chained `SETTINGS` journal event and survives a restart:
+  - pause / resume scanning;
+  - stop new entries;
+  - max risk per position (≤ 0.25%);
+  - max daily DEMO loss (≤ 1%);
+  - max spread (points);
+  - max trades per UTC day;
+  - sessions (asia 00–08, london 07–16, newyork 12–21 UTC);
+  - instruments.
+- Fixed by policy: one position account-wide; MARKET orders with broker SL/TP.
+- The pipeline (unchanged from #120):
+  1. Fresh S1 reading on the closed candle.
+  2. Candidate id = sha256(account binding, symbol, signal, candle), used once only.
+  3. `trade_mode` FULL.
+  4. Tick age.
+  5. Late-entry drift.
+  6. Stop distance.
+  7. `order_calc_profit` sizing.
+  8. Cost-aware plan.
+  9. `order_calc_margin` ≤ free margin × fraction.
+  10. `request_problem`.
+  11. Exposure re-check under `_ORDER_LOCK`.
+  12. Journal `ORDER_SENDING`.
+  13. `order_send`.
+  14. retcode → `ORDER_FILLED` (position verified in the book), `ORDER_REJECTED`, or `ORDER_UNKNOWN` (never retried; reconciled from MT5 after a restart).
+
+**Existing REAL automation (#120).** It stays as the owner authorised it on 16 Dec. The Sniper
+desk does not control it and says so when it is ON. Whether to disable REAL automation entirely is
+an open owner decision (see §8).
+
+## 5. Phase 3D — one labelled house decision
+
+- `src/command/engines.ts` is the engine registry.
+  - Exactly one engine has `role: 'house'`: S1, `gold-card-technical-mtf-v1`.
+  - Every other engine has `role: 'method'`: Strategy Builder / Strength Matrix, Market State, Pro Scalper, Paper, Intel, Sniper Alerts runtime, Chart Desk SMC, Supervisor.
+- **Overview → Top Opportunities** carries the house label. Each opportunity card is tagged
+  `House decision · S1`, and an *Engines* note lists the house decision and the method-specific views.
+- The Sniper desk labels every signal with the engine id. Only S1 can lead to an order.
+- Remaining for 3D: method-specific labels on each S2 page (Pro Scalper, Market State, Strategy Builder, Intel, Chart Desk).
+
+## 6. Tests
+
+All tests run against fake MT5 / fake bridge replies. No broker is contacted.
+
+- **Python, `tests/test_sniper_demo.py` (20 tests):** the 17 requested cases plus control validation, tighter-risk sizing and REAL isolation of the controls.
+- **Node, `tests/platform/sniper-desk.test.mjs` (19 tests):** engine (E1–E8), desk UI (D1–D8, D3b cancel) and the execution store hand-off (M1–M2).
+
+Fake-broker replies observed in `tests/test_sniper_demo.py` (as printed by the test run):
+
+| # | Case | Fake broker reply → result |
+|---|---|---|
+| 1 | DEMO connectivity | enable `origin=sniper` → `ON demo`, effective risk 0.25% / daily 1.0% |
+| 2 | Multiple instruments | auto discovery over the catalogue (Node D2); the bridge universe comes from the app instruments |
+| 3 | Specific scan | broker search `XAU` → `XAUEUR`, `XAUUSDm`; analysis of `XAUUSDm` (Node D7) |
+| 4 | Auto discovery | ranked rows; unavailable markets listed (Node D2) |
+| 5 | BUY | `order_send` BUY 1.66 lots SL 98.5 TP 104 → retcode **10009** |
+| 6 | SELL | `order_send` SELL 1.66 lots SL 101.5 TP 96 → retcode **10009** |
+| 7 | WAIT | no `order_send`; journal `SCAN` only |
+| 8 | Insufficient margin | `order_calc_margin` 99999 vs free margin → `SKIPPED MARGIN`; desk: `MARGIN_INSUFFICIENT — 9500.00 required · 9000.00 free` |
+| 9 | Invalid lot | `volume_min` 50 → `SKIPPED RISK_BELOW_BROKER_MIN_VOLUME` (never rounded up) |
+| 10 | Excessive spread | 10 points vs limit 5 → `SKIPPED SPREAD_ABOVE_LIMIT` |
+| 11 | Closed market | `trade_mode` 3 (close only) → scan `skipped_markets {US30: NOT_FULLY_TRADABLE}`; desk: no tick for 1 h → market treated as closed |
+| 12 | Stale quote | tick 1 h old → `SKIPPED STALE_QUOTE` |
+| 13 | Broker rejection | retcode **10019** "No money" → `ORDER_REJECTED`, sent once, never retried |
+| 14 | Duplicate prevention | same reading / open position → 1 send; unique candidate ids |
+| 15 | DEMO/REAL isolation | REAL + `origin=sniper` → `SNIPER_DEMO_ONLY`; DEMO request on REAL login → `ACCOUNT_REJECTED` |
+| 16 | Position sync | unknown outcome → after restart, reconciled to position #88 from the MT5 book |
+| 17 | Restart recovery | after restart: automation OFF, Sniper controls restored from the journal |
+
+## 7. Live DEMO verification (pending — owner action)
+
+There is no MT5 terminal in the build sandbox. The workflow is **not** declared complete until it
+has been run on the connected Exness DEMO account. Steps:
+
+1. Update the PC app and bridge from this release. Open `http://127.0.0.1:8788/app`.
+2. Connect the Exness **DEMO** account (Settings → Connections). Confirm the desk top bar shows `DEMO`, the server, balance, equity and free margin.
+3. **Auto discovery:**
+   1. Run the discovery scan.
+   2. Check the broker symbol count and the per-market trade mode / quote / spread.
+   3. Check that unavailable markets are listed as unavailable.
+4. **Specific market:** search `XAUUSD`, `NAS100` and `GER40`. Check the suffixed broker names and the broker specification table.
+5. **Manual DEMO:**
+   1. Wait for a house BUY/SELL.
+   2. Press **Review DEMO order** and check the preview: lots, SL/TP, broker margin vs free margin.
+   3. Press **Confirm DEMO order**.
+   4. Check the status goes `ORDER SUBMITTED` → `ORDER ACCEPTED` → `POSITION OPENED`, and that the position appears in MT5 with the same SL/TP.
+6. **Auto DEMO:**
+   1. Switch to *Auto DEMO* and enable it (typed phrase).
+   2. Optionally set a tighter risk, sessions or a max spread.
+   3. Watch the bridge journal rows: `SCAN`, `SKIPPED` reasons, `ORDER SENDING`, and `ORDER ACCEPTED` / `POSITION OPENED` with the broker retcode.
+7. **Rejections:** set *Max spread* to 1 point and check `SPREAD_ABOVE_LIMIT`. Try a symbol outside the session or close-only, and check the reason.
+8. Switch to a REAL login and check that the desk shows `REAL · READ-ONLY` and that every execution control is disabled.
+
+## 8. Open owner decisions
+
+- **REAL automation (#120).** The 17 Dec prompt says REAL is read-only in this implementation,
+  but the separate automation module still allows REAL (authorised 16 Dec). It was left unchanged
+  pending an explicit owner decision. The Sniper desk itself never sends REAL orders.
+- **Phase 3B.** The Chart Desk ATR seed choice is still pending.

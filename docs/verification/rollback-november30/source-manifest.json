@@ -66,7 +66,7 @@
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "1308d770209a8b2b39b55329018d4ac605bc50f3fd0bafef7c884987d22ab926",
+      "sourceSha256": "a33a93ec1ed88f17cc2d23f04532136d33979ca322b8fb5cbff41ae5c9dd26b7",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -176,7 +176,8 @@
         "95c265de1b80bae152056b7f132ad906b36aa5ef7660d47cbeaaf62b548b1ba0",
         "bc21e580e050af1cf12147118e63a5f14995b2f844f94947c698681a3a35b058",
         "e047afb152a8e66dee1512f5e9ed1a52e22d353539d3ea64de76535ca9e9540f",
-        "95c5bf80ac75ee8832005fb1618842713e70da1809fe49bf45556e29fd02bc31"
+        "95c5bf80ac75ee8832005fb1618842713e70da1809fe49bf45556e29fd02bc31",
+        "1308d770209a8b2b39b55329018d4ac605bc50f3fd0bafef7c884987d22ab926"
       ],
       "retiredAdaptations": [
         {
@@ -330,7 +331,7 @@
     },
     {
       "path": "index.html",
-      "sourceSha256": "a4eda3f1c2efe682bcbf978c30570b76b10ae1d3e985962d403a22ac2645c219",
+      "sourceSha256": "955dabaf852ea5e9d85da16a4ee3de8af42106222b7282a42b85942e3f2a3122",
       "adaptations": [
         {
           "before": "    <main class=\"content\" id=\"content\">",
@@ -365,7 +366,8 @@
         "f721dd407f1a7bd5028e6c2275287c8ce3629c1c5ef9c4af98934bef248ac6af",
         "cf863f4697f152f548a3dfb5d68732b591ef95fccf3bb7754d8dff194837dba8",
         "6b307c68e6604521b24f1d16f7f001933115851a0f2a4ad5911d6b68bdca6c84",
-        "51c2dafbda5726a34ce659f9a6a08ecd139250db42e573859b2b87f52de81d88"
+        "51c2dafbda5726a34ce659f9a6a08ecd139250db42e573859b2b87f52de81d88",
+        "a4eda3f1c2efe682bcbf978c30570b76b10ae1d3e985962d403a22ac2645c219"
       ]
     }
   ],
@@ -433,14 +435,15 @@
     },
     {
       "path": "bridge/mt5_bridge.py",
-      "sha256": "93149d1a97ce640d5adcd6d90aee21082e505bbd6f958ac4f265d383c48fbcb5",
+      "sha256": "e380bbea43d8820dde86aa5a9162c2f31c6dfff47eaa0e0c83aecc5639954b56",
       "previousSha256s": [
         "24491038f57be442890c5cebbd60effa1c07dcd78b579be2967111e1edf6f03f",
         "f7029ef33ba6cd7367636aa2be55f3e974955ff0ba31eb2a8a7f505127a2da45",
         "9bdd691ea7ad151fd627013725c23ba27ec0dfc09c04fb289c9c1fd81e3b0778",
         "635b53ff98f20e9179b1d48de04bac1f820d25559fe5ea9e068a052332af1ab2",
         "99f0d8bdf6df115888206d2b10f5ab91657e8fe075074bedff316178892ed27e",
-        "a95caff29c33eb42eeb484166e1e398567b588c24bfc50c65651af693548f08c"
+        "a95caff29c33eb42eeb484166e1e398567b588c24bfc50c65651af693548f08c",
+        "93149d1a97ce640d5adcd6d90aee21082e505bbd6f958ac4f265d383c48fbcb5"
       ]
     },
     {
@@ -861,13 +864,14 @@
     },
     {
       "path": "src/bridge.js",
-      "sha256": "39b03b80e501c4b345b5732a4fd9b0a20d6418bd99d64d63c14d251d92984146",
+      "sha256": "0def31338a8a1728870de2893be5862a672fc7cf9e8f0e57d1bee20969920f1f",
       "previousSha256s": [
         "905afd6159d65cba7648e7a07b7eea44defd4a73cf088f07f03c406f3436485a",
         "aefdeff072b940ff3093c3b15eeb7db3a19961cfe849331c706377406c06f84e",
         "30ed452ab936c96a8cfc70b7fef8a67b852b3df4ca7852617bfb96933d9c9b6f",
         "90984699d1188b048209c5c0864a1d4da44138342ebb67b11aa93212e3c1aa3b",
-        "434dc2fa5f808655cdb8638cb7de276357459fc44c51a5ce1865ab99916552c4"
+        "434dc2fa5f808655cdb8638cb7de276357459fc44c51a5ce1865ab99916552c4",
+        "39b03b80e501c4b345b5732a4fd9b0a20d6418bd99d64d63c14d251d92984146"
       ]
     },
     {
@@ -921,8 +925,8 @@
   "safetyAmendments": [
     {
       "path": "bridge/mt5_bridge.py",
-      "baselineSha256": "93149d1a97ce640d5adcd6d90aee21082e505bbd6f958ac4f265d383c48fbcb5",
-      "afterSha256": "96eeaddf332e71c018ff94c2cdee8aadaf35f84d60c7ef1d131e6b33f3503ee9",
+      "baselineSha256": "e380bbea43d8820dde86aa5a9162c2f31c6dfff47eaa0e0c83aecc5639954b56",
+      "afterSha256": "ad237773e54c8eb25466b4a43149d28f2cc5d79c1f8b7d2b436062c890491813",
       "reason": "Owner subsequently requested confirmed Exness MT5 DEMO/REAL trading. This amendment hardens preview account/STOP binding and rejects one-click/override at external dispatch; it does NOT enable execution. Durable journal and owner-PC acceptance remain blockers.",
       "evidence": "docs/verification/mt5-manual-preparation/after.txt",
       "changes": [
@@ -963,6 +967,10 @@
         {
           "baselineSha256": "a95caff29c33eb42eeb484166e1e398567b588c24bfc50c65651af693548f08c",
           "afterSha256": "2908ae50e840983153e74c20721af1d49e5ccfd6d3aa8c7c340414736b7b3890"
+        },
+        {
+          "baselineSha256": "93149d1a97ce640d5adcd6d90aee21082e505bbd6f958ac4f265d383c48fbcb5",
+          "afterSha256": "96eeaddf332e71c018ff94c2cdee8aadaf35f84d60c7ef1d131e6b33f3503ee9"
         }
       ],
       "retiredChanges": [
@@ -1497,6 +1505,21 @@
         "index.html"
       ],
       "retainedSafety": [],
+      "retiredPatches": 0
+    },
+    {
+      "repinnedAt": "2026-12-17",
+      "mainCommit": "861a6d0fa850b96481198c03f6af95b3bdc09151",
+      "approvedBy": "Owner request (17 Dec 2026): MASTER PROMPT — rebuild Sniper Entry into a universal multi-market DEMO automatic + manual engine; start phase 3D (one labelled house decision)",
+      "reason": "Sniper DEMO desk (src/sniperdesk) on the existing services only: broker facts from the MT5 bridge, house decision S1 (gold-card-technical-mtf-v1) with D1/H4 gating, AUTO DEMO through bridge/autotrader.py with origin sniper (refused on REAL: SNIPER_DEMO_ONLY) and the new autotrade_settings controls (local app, DEMO only, can only tighten 0.25% / 1%, hash-chained SETTINGS journal), MANUAL DEMO through the single execution store (stageDemoSignal: preview only, DEMO only, explicit confirm, revalidation before submit, broker margin vs free margin). Phase 3D: src/command/engines.ts engine registry, Overview opportunities labelled House decision S1. REAL execution boundaries, release policy, auth and the legacy sniper raw stages unchanged. Hashes re-pinned so any further unreviewed change fails again; earlier pins kept on each entry.",
+      "restored": [
+        "src/main.js",
+        "index.html"
+      ],
+      "retainedSafety": [
+        "bridge/mt5_bridge.py",
+        "src/bridge.js"
+      ],
       "retiredPatches": 0
     }
   ]

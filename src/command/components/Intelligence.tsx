@@ -1,3 +1,4 @@
+import { ENGINES, HOUSE_ENGINE_ID, houseLabel } from '../engines.ts';
 import type { Briefing, BriefLine, Opportunity, OpportunityResult, Sentiment, WatchRow } from '../model.ts';
 import { ageText, alignment, fmtPrice, matrixCell } from '../model.ts';
 import type { EngineTf, MatrixCell, TfAnalysis } from '../types.ts';
@@ -103,10 +104,20 @@ function OppCard({ o, now, onView, onChart }: { o: Opportunity; now: number; onV
       </dl>
       <p className="mcc-opp-why">{o.justification}</p>
       <footer>
-        <span className="mcc-mute">{o.source}</span>
+        <span className="mcc-mute">{o.source} · <span data-engine={HOUSE_ENGINE_ID} title={houseLabel()}>House decision · S1</span></span>
         <button type="button" className="mcc-btn primary sm" onClick={() => onView(o.symbol)}>VIEW ANALYSIS</button>
       </footer>
     </article>
+  );
+}
+
+/** Phase 3D: which engine decides, and which views are method-specific. */
+function EngineNote() {
+  return (
+    <details className="mcc-note wide" data-engine-note>
+      <summary>Engines: one house decision, other views are method-specific</summary>
+      <ul>{ENGINES.map(e => <li key={e.id} data-engine-role={e.role}><b>{e.short}</b> {e.name} — {e.role === 'house' ? 'HOUSE DECISION (the only engine that can lead to an order)' : 'method-specific view, may disagree, never triggers orders'} · {e.where}</li>)}</ul>
+    </details>
   );
 }
 
@@ -118,12 +129,14 @@ export function Opportunities({ res, now, ready, onView, onChart }: { res: Oppor
         <b>NO QUALIFIED OPPORTUNITIES</b>
         <span>{res.directional ? res.directional + ' directional reading' + (res.directional === 1 ? '' : 's') + ' did not pass validation.' : 'The engine has no BUY / SELL reading on the watchlist right now.'}</span>
         {res.excluded.length ? <details><summary>Why readings were not listed</summary><ul>{res.excluded.slice(0, 8).map(e => <li key={e.symbol}><b>{e.symbol}</b> — {e.reason}</li>)}</ul></details> : null}
+        <EngineNote />
       </div>
     );
   }
   return (
     <div className="mcc-opps">
       {res.list.map(o => <OppCard key={o.symbol} o={o} now={now} onView={onView} onChart={onChart} />)}
+      <EngineNote />
       {res.excluded.length ? <details className="mcc-note wide"><summary>{res.excluded.length} reading{res.excluded.length === 1 ? '' : 's'} excluded</summary><ul>{res.excluded.slice(0, 8).map(e => <li key={e.symbol}><b>{e.symbol}</b> — {e.reason}</li>)}</ul></details> : null}
     </div>
   );

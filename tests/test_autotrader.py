@@ -346,7 +346,7 @@ class AutoTraderTests(unittest.TestCase):
         self.assertEqual(self.enable(at=broken)['code'], 'JOURNAL_UNVERIFIABLE')
 
     def test_registry_and_transport_guards(self):
-        for stage in ('status', 'log', 'enable', 'disable'):
+        for stage in ('status', 'log', 'enable', 'disable', 'settings'):
             self.assertIn('autotrade_' + stage, self.b.HANDLERS)
             self.assertIn('autotrade_' + stage, self.b._NEED_AUTH)
         # Without a verified account session only OFF is reachable.

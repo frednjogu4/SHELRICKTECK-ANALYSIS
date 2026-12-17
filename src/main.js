@@ -17,6 +17,7 @@ import {mountManualCentre} from './manual/mount.tsx';
 import {createManualStore} from './manual/mount.tsx';
 import {createPortfolioStore,mountPortfolio} from './portfolio/mount.tsx';
 import {mountAutoTradePanel} from './autotradepanel.js';
+import {mountSniperDesk} from './sniperdesk/desk.ts';
 import {mountWatchlist} from './watch/mount.tsx';
 import {mountNewsIntel} from './news/mount.tsx';
 import {mountSniperAlerts} from './alerts/mount.tsx';
@@ -556,6 +557,7 @@ function goto(view,opts){
   closeSidebar();
   render(view);
   if(sniperDashboardController){ if(view==='automation')void sniperDashboardController.start(); else sniperDashboardController.stop(); }
+  syncSniperDesk(view);
   if(strengthMatrixController){ if(view==='automation')strengthMatrixController.start(); else strengthMatrixController.stop(); }
   if(signalAnalyzerController){ if(view==='signals')void signalAnalyzerController.start(); else signalAnalyzerController.stop(); }
   if(marketScanner&&view!=='markets')marketScanner.stop();
@@ -2641,6 +2643,58 @@ function manualDeps(){
       setTimeout:(fn,ms)=>setTimeout(fn,ms),
       book:ensurePortfolioBook()||undefined
   };
+}
+/* Sniper Entry DEMO desk (src/sniperdesk): discovery, house decision S1 and DEMO execution on the
+   existing services — the Exness automation (origin 'sniper', DEMO only) and the single execution
+   store (preview → explicit confirm). REAL accounts are read-only there. */
+let sniperDesk=null;
+function brokerAnalysis(name,tf){
+  return bridge.bridgeHistory(name,tf,300).then(h=>{
+    if(!h||h.type==='error'||!Array.isArray(h.candles))return {status:'UNAVAILABLE',detail:String((h&&h.message)||'No broker candles.').slice(0,160)};
+    return buildAnalysis({symbol:name,timeframe:tf,history:{candles:h.candles,source:'Exness MT5 local candles'},analyze:analyzeTimeframe,nowMs:Date.now()});
+  });
+}
+function ensureSniperDesk(){
+  if(sniperDesk)return sniperDesk;
+  const root=document.getElementById('sniperDeskRoot');
+  if(!root)return null;
+  try{
+    sniperDesk=mountSniperDesk(root,{
+      instruments:INSTR,
+      localApp:()=>isLocalAppOrigin()&&!isCloudflareReadonlyMode(),
+      hosted:()=>isCloudflareReadonlyMode(),
+      bridgeStatus:()=>bridge.bridgeStatus().status,
+      brokerType:()=>state.broker?.type||null,
+      account:()=>state.readOnlyIdentityPending?null:(state.broker?.type==='mt5'?state.broker.account:null),
+      refreshAccount:()=>refreshMt5Snapshot(false),
+      quotes:syms=>bridge.quoteBridge(syms),
+      search:q=>bridge.searchBridge(q),
+      symbols:()=>bridge.bridgeSymbols(),
+      houseReading:sym=>exnessSignalFor(bySym[sym]||{s:sym}),
+      analyze:(sym,tf)=>sharedAnalysis(sym,tf),
+      analyzeBroker:brokerAnalysis,
+      autotrade:(stage,payload)=>bridge.autotradeCommand(stage,payload),
+      manual:ensureSharedManualStore(),
+      openTicket:()=>goto('trade'),
+      prompt:text=>window.prompt(text),
+      confirm:text=>window.confirm(text),
+      audit:(action,detail)=>{ if(typeof recordPlatformAudit==='function')recordPlatformAudit('SNIPER_DEMO',action,detail); },
+      storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})(),
+      now:()=>Date.now(),
+      setInterval:(fn,ms)=>setInterval(fn,ms),
+      clearInterval:id=>clearInterval(id)
+    });
+    window.addEventListener('pagehide',()=>{sniperDesk?.dispose();sniperDesk=null;},{once:true});
+  }catch(e){
+    console.error('Sniper DEMO desk failed to start',e);
+    root.textContent='The Sniper DEMO desk could not start. No order can be sent from it; the analysis dashboard below is unaffected.';
+    sniperDesk=null;
+  }
+  return sniperDesk;
+}
+function syncSniperDesk(view){
+  if(view==='automation'){ ensureSniperDesk()?.show(); }
+  else if(sniperDesk){ sniperDesk.hide(); }
 }
 function ensureSharedManualStore(){
   if(sharedManualStore)return sharedManualStore;
