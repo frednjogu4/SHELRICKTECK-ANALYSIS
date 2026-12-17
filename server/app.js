@@ -54,7 +54,7 @@ import { evaluateSetups, DEFAULT_SETUP_CONFIG } from './lib/setups.js';
 import { runSetupsBacktest } from './lib/setupsBacktest.js';
 import { detectPatterns, studyPatterns, PATTERN_KEYS, PATTERN_META, confirmedClosedCandles } from './lib/patterns.js';
 import { rateLimit, dedupeBody, parseGranularity, parseIntInRange, GRANULARITIES } from './lib/limits.js';
-import { resolveSymbolInput, INSTRUMENT_MAP } from './lib/symbols.js';
+import { resolveSymbolInput, INSTRUMENT_MAP, INSTRUMENTS } from './lib/symbols.js';
 import { derivAuthorize, derivBuy, derivSell, derivContractStatus } from './lib/tradederiv.js';
 import { createPatModule } from './lib/derivpat.js';
 import { todayKey } from './lib/store.js';
@@ -722,6 +722,44 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       }
     }));
     res.json({ results: out.filter(Boolean), feed: 'deriv-public', ts: Date.now() });
+  });
+
+  /* ---- Exness MT5 automation: the gold-card TECHNICAL SIGNAL on MT5 closed candles ----
+     Called only by the PC bridge (bridge/autotrader.py) through its loopback proxy, which
+     sends the local API token. The reading is the SAME engine as the TECHNICAL SIGNAL card
+     (closedCandleSets -> runDeterministicAnalysis -> localDecision, as /api/signals/scan),
+     computed on the candles the connected MT5 terminal itself returned. This route computes
+     a reading only: it never sends, sizes or authorises an order. */
+  const AUTOTRADE_ENGINE = 'gold-card-technical-mtf-v1';
+  const autotradeCaller = (req) => loopbackPeer(req)
+    && String(req.get('x-aurum-local-api-token') || '') !== '' && req.get('x-aurum-local-api-token') === config.localApiToken;
+  app.get('/api/autotrade/universe', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!autotradeCaller(req)) return res.status(403).json({ error: 'autotrade_local_bridge_only' });
+    res.json({ engine: AUTOTRADE_ENGINE, markets: INSTRUMENTS.map((i) => ({ symbol: i.s, category: i.c })) });
+  });
+  app.post('/api/autotrade/signal', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!autotradeCaller(req)) return res.status(403).json({ error: 'autotrade_local_bridge_only' });
+    if (isTradingKilled()) return res.status(503).json({ error: 'EMERGENCY_STOP' });
+    const symbol = resolveSymbolInput(req.body?.symbol);
+    if (!symbol) return res.status(400).json({ error: 'invalid_symbol' });
+    let sets;
+    try { sets = cleanSuppliedCandleSets(req.body?.candleSets); }
+    catch { return res.status(422).json({ error: 'invalid_exness_candles', symbol }); }
+    const closed = closedCandleSets(sets);
+    if (!(closed.close > 0) || closed.current !== true)
+      return res.status(409).json({ error: 'no_current_closed_candle', symbol, candle_close: closed.close || null });
+    const det = runDeterministicAnalysis(symbol, closed.sets);
+    const dec = localDecision(det);
+    const pos = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null);
+    res.json({
+      engine: AUTOTRADE_ENGINE, symbol, signal: String(dec.signal || 'WAIT').toUpperCase(),
+      confidence: Number.isFinite(Number(dec.confidence)) ? Number(dec.confidence) : null,
+      entry: pos(dec.entry), stop_loss: pos(dec.stop_loss), tp1: pos(dec.tp1), tp2: pos(dec.tp2), rrr: dec.rrr ?? null,
+      mtf_signal: det.mtfSignal, votes: votesSummary(det.analyses), data_ok: det.ok === true,
+      data_source: 'Exness MT5 local candles', candle_close: closed.close, candle_current: true, ts: Date.now()
+    });
   });
 
 

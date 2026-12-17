@@ -1318,6 +1318,8 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           <div><h1>Manual Trading Centre</h1><p class="sub">Switch between the interactive TradingView chart and a Shelricktech M5 chart using the signal’s own verified candle source. TradingView times follow your device clock; market &amp; pending limit/stop orders validate live direction, spread, margin and minimum lot rules before execution.</p></div>
         </div>
         <div id="paperCentreRoot" class="mp-root" aria-label="Manual Trading Centre — paper trading workstation (simulation only)"></div>
+        <div class="mp-legacy-bar"><button type="button" class="btn ghost sm" id="autoTradeToggle" aria-expanded="false" aria-controls="autoTradeRoot">Show Exness MT5 automatic trading (local app, live broker)</button></div>
+        <section id="autoTradeRoot" aria-label="Exness MT5 automatic trading (live broker, DEMO or REAL)" hidden></section>
         <div class="mp-legacy-bar"><button type="button" class="btn ghost sm" id="mt5WorkstationToggle" aria-expanded="false" aria-controls="manualCentreRoot">Show the MT5 bridge workstation (existing screen, local app)</button></div>
         <div id="manualCentreRoot" class="mtc-root" aria-label="MT5 bridge workstation (existing)" hidden></div>
         <div id="tradeLegacy">

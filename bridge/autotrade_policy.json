@@ -1,0 +1,23 @@
+{
+  "version": "exness-autotrade-v1",
+  "enabled": true,
+  "environments": ["demo", "real"],
+  "signalEngine": "gold-card-technical-mtf-v1",
+  "signalTimeframes": ["M1", "M5", "H1"],
+  "candleCount": 120,
+  "maxRiskPct": 2.0,
+  "maxDailyLossPct": 5.0,
+  "maxAccountExposure": 1,
+  "exits": ["broker_sl_tp", "opposite_signal_close", "break_even_at_tp1"],
+  "maxFreeMarginFraction": 0.8,
+  "maxSlippagePoints": 20,
+  "tickSeconds": 5,
+  "scanGraceSeconds": 4,
+  "maxBreakEvenAttempts": 3,
+  "unknownOutcomeReconcileSeconds": 120,
+  "journalMaxBytes": 50000000,
+  "confirmPhrases": {
+    "demo": "ENABLE DEMO AUTO TRADING",
+    "real": "ENABLE REAL AUTO TRADING"
+  }
+}

@@ -1,0 +1,942 @@
+"""Exness MT5 automatic trading (DEMO and REAL), owner-authorised 16 Dec 2026.
+
+The ONLY automated order path in the app. Everything else (Pro Scalper, Calculator
+Lab, paper automation, AI, charts, the legacy Sniper) stays analysis-only.
+
+What it does, while switched ON for the account mode MT5 itself reports:
+
+* Signal: the gold-card TECHNICAL SIGNAL (M1 / M5 / H1, 2-of-3 confirmation). The
+  bridge reads the connected terminal's own candles and the local AURUM server runs
+  the same engine as the card (POST /api/autotrade/signal). Only finished candles
+  count; a reading belongs to one 5-minute close and is used at most once.
+* Markets: every app market that the connected Exness account resolves to exactly
+  one visible, fully tradable MT5 symbol with a fresh quote.
+* Risk: planned loss at the signal's stop, plus spread, slippage reserve and the
+  configured round-trip fee, is at most 2% of verified equity and never more than
+  the room left under the 5% daily loss limit. Lots are rounded DOWN to the broker
+  step; below the broker minimum the signal is skipped (never rounded up).
+* Exposure: one position or pending order account-wide. A manual position or
+  pending order blocks new automatic entries.
+* Exits: broker-side SL and TP (TP2, or TP1 when the reading has no TP2); the
+  position is closed when a later reading turns to the opposite direction; the stop
+  moves to the fill price once TP1 is reached.
+* Controls: ON / OFF per account mode (REAL needs its own typed confirmation), the
+  bridge emergency STOP latch switches it OFF and keeps it OFF, a bridge restart
+  leaves it OFF. Every decision is written to an append-only, fsync'd JSONL journal.
+
+Fail closed: any unverifiable account, quote, cost, candle, signal or broker reply
+means no order. Unknown order outcomes are never retried; automation stays blocked
+until MT5 positions/deals prove what happened.
+"""
+import collections
+import copy
+import datetime
+import hashlib
+import json
+import math
+import os
+import secrets
+import threading
+import time
+from decimal import Decimal, ROUND_FLOOR
+from pathlib import Path
+
+POLICY_PATH = Path(__file__).with_name('autotrade_policy.json')
+JOURNAL_SCHEMA = 'aurum-autotrade-journal-v1'
+EVENTS = frozenset((
+    'ENABLED', 'DISABLED', 'AUTO_DISABLED', 'STOPPED', 'BLOCKED', 'RESUMED', 'SCAN',
+    'DAILY_LIMIT_HALT', 'ORDER_SENDING', 'ORDER_FILLED', 'ORDER_REJECTED', 'ORDER_UNKNOWN',
+    'RECONCILED', 'BREAK_EVEN_MOVED', 'BREAK_EVEN_FAILED', 'FLIP_CLOSE_SENDING', 'FLIP_CLOSED',
+    'FLIP_CLOSE_REJECTED', 'FLIP_CLOSE_UNKNOWN', 'CLOSED', 'SKIPPED'))
+COMMENT_PREFIX = 'AURUM-AT-'
+
+
+def load_policy(path=POLICY_PATH):
+    raw = json.loads(Path(path).read_text(encoding='utf-8'))
+    ok = (isinstance(raw, dict) and raw.get('version') == 'exness-autotrade-v1'
+          and isinstance(raw.get('enabled'), bool)
+          and isinstance(raw.get('environments'), list) and set(raw['environments']) <= {'demo', 'real'}
+          and all(isinstance(raw.get(k), (int, float)) and not isinstance(raw.get(k), bool) and raw[k] > 0
+                  for k in ('maxRiskPct', 'maxDailyLossPct', 'maxFreeMarginFraction', 'tickSeconds',
+                            'maxSlippagePoints', 'candleCount', 'journalMaxBytes'))
+          and raw['maxRiskPct'] <= 2.0 and raw['maxDailyLossPct'] <= 5.0
+          and raw.get('maxAccountExposure') == 1 and raw['maxFreeMarginFraction'] <= 0.8
+          and 50 <= raw['candleCount'] <= 200
+          and isinstance(raw.get('confirmPhrases'), dict)
+          and all(isinstance(raw['confirmPhrases'].get(e), str) and len(raw['confirmPhrases'][e]) >= 12
+                  for e in raw['environments']))
+    if not ok:
+        raise ValueError('AUTOTRADE_POLICY_INVALID')
+    return raw
+
+
+def _finite(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def floor_to_step(value, step):
+    """Round a volume DOWN onto the broker grid (exact decimal arithmetic)."""
+    if not (_finite(value) and _finite(step)) or value <= 0 or step <= 0:
+        return 0.0
+    v, s = Decimal(str(value)), Decimal(str(step))
+    return float((v / s).to_integral_value(rounding=ROUND_FLOOR) * s)
+
+
+def round_to_tick(price, info):
+    size = float(getattr(info, 'trade_tick_size', 0) or 0) or float(info.point)
+    digits = int(info.digits)
+    p, s = Decimal(str(price)), Decimal(str(size))
+    return round(float((p / s).to_integral_value() * s), digits)
+
+
+def utc_day(ts):
+    return datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).strftime('%Y-%m-%d')
+
+
+def size_position(*, equity, risk_cap_usd, loss_per_lot, cost_per_lot, vmin, vmax, step):
+    """Largest broker-valid volume whose planned loss (stop + costs) fits the cap.
+
+    Returns (lots, None) or (None, code). Never rounds up to the broker minimum."""
+    if not all(_finite(x) for x in (equity, risk_cap_usd, loss_per_lot, cost_per_lot, vmin, vmax, step)):
+        return None, 'SIZING_INPUTS_UNVERIFIED'
+    if equity <= 0 or risk_cap_usd <= 0 or loss_per_lot <= 0 or cost_per_lot < 0 or vmin <= 0 or vmax < vmin or step <= 0:
+        return None, 'SIZING_INPUTS_UNVERIFIED'
+    raw = risk_cap_usd / (loss_per_lot + cost_per_lot)
+    lots = min(floor_to_step(raw, step), floor_to_step(vmax, step))
+    if lots + 1e-12 < vmin:
+        return None, 'RISK_BELOW_BROKER_MIN_VOLUME'
+    return lots, None
+
+
+def evaluate_plan(*, side, bid, ask, entry, sl, tp, equity, loss, reward, spread_cost, slippage_cost,
+                  fees, risk_cap_usd, min_net_rr, max_spread_stop_ratio):
+    """Pure cost-aware check of one sized plan. Planned loss = stop loss + all cost reserves."""
+    values = [bid, ask, entry, sl, tp, equity, loss, reward, spread_cost, slippage_cost, fees, risk_cap_usd]
+    if not all(_finite(v) for v in values):
+        return {'ok': False, 'code': 'UNKNOWN_COSTS'}
+    direction = 1 if side == 'BUY' else -1 if side == 'SELL' else 0
+    if not direction or min(bid, ask, entry, sl, tp, equity) <= 0 or ask < bid:
+        return {'ok': False, 'code': 'INVALID_PROTECTION'}
+    stop_dist, target_dist = (entry - sl) * direction, (tp - entry) * direction
+    if stop_dist <= 0 or target_dist <= 0 or loss >= 0 or reward <= 0 or min(spread_cost, slippage_cost, fees) < 0:
+        return {'ok': False, 'code': 'INVALID_PROTECTION'}
+    if (ask - bid) / stop_dist > max_spread_stop_ratio:
+        return {'ok': False, 'code': 'WIDE_SPREAD'}
+    costs = spread_cost + slippage_cost + fees
+    planned = abs(loss) + costs
+    net_reward = reward - costs
+    if planned > risk_cap_usd + 1e-9:
+        return {'ok': False, 'code': 'RISK_CAP'}
+    if net_reward <= 0 or net_reward / planned < min_net_rr:
+        return {'ok': False, 'code': 'NET_RR'}
+    return {'ok': True, 'planned_loss': planned, 'risk_pct': planned / equity * 100, 'costs': costs,
+            'net_reward': net_reward, 'net_rr': net_reward / planned}
+
+
+class AutoTrader:
+    def __init__(self, bridge, journal=None, policy=None, clock=time.time, signal_source=None,
+                 universe_source=None, start_thread=True):
+        self.b = bridge
+        self.now = clock
+        self.policy = policy or load_policy()
+        self.lock = threading.RLock()
+        self.journal = Path(journal or os.environ.get('AURUM_AUTOTRADE_JOURNAL', Path(__file__).with_name('autotrade_journal.jsonl')))
+        self.signal_source = signal_source or self._server_signal
+        self.universe_source = universe_source or self._server_universe
+        self.start_thread = start_thread
+        self.thread = None
+        self.on = None
+        self.state, self.reason = 'OFF', 'Automation is switched OFF.'
+        self.trade = None
+        self.pending = None
+        self.used = set()
+        self.seq = 0
+        self.prev = ''
+        self.events = collections.deque(maxlen=300)
+        self.journal_error = None
+        self._journal_bytes = b''
+        self.lock_stream = None
+        self.last_close = 0
+        self.halt_day = None
+        self.markets = None
+        self.markets_at = 0
+        self.last_scan = None
+        self.last_tick = None
+        self._last_block = None
+        try:
+            self.load()
+        except Exception:
+            self.journal_error = 'JOURNAL_UNVERIFIABLE'
+
+    # ------------------------------------------------------------ journal
+    def load(self):
+        data = b''
+        if self.journal.exists():
+            with self.journal.open('rb') as stream:
+                data = stream.read(int(self.policy['journalMaxBytes']) + 1)
+        if len(data) > self.policy['journalMaxBytes'] or (data and not data.endswith(b'\n')):
+            raise ValueError('JOURNAL_TORN_OR_FULL')
+        seq, prev, trade, pending, used, events = 0, '', None, None, set(), collections.deque(maxlen=300)
+        for line in data.decode('utf-8').splitlines():
+            row = json.loads(line, parse_constant=lambda _: (_ for _ in ()).throw(ValueError('nonfinite')))
+            if (not isinstance(row, dict) or row.get('schema') != JOURNAL_SCHEMA or row.get('seq') != seq + 1
+                    or row.get('prev') != prev or row.get('event') not in EVENTS or not _finite(row.get('at'))):
+                raise ValueError('JOURNAL_INVALID')
+            body = {k: v for k, v in row.items() if k != 'hash'}
+            if row.get('hash') != hashlib.sha256(json.dumps(body, sort_keys=True, allow_nan=False).encode()).hexdigest():
+                raise ValueError('JOURNAL_HASH_MISMATCH')
+            seq, prev = row['seq'], row['hash']
+            trade, pending = self._apply(row, trade, pending, used)
+            events.append(row)
+        self.seq, self.prev, self.trade, self.pending, self.used = seq, prev, trade, pending, used
+        self.events, self._journal_bytes = events, data
+
+    @staticmethod
+    def _apply(row, trade, pending, used):
+        event = row['event']
+        if event == 'ORDER_SENDING':
+            used.add(row['candidate_id'])
+            pending = {k: row[k] for k in ('trade_id', 'candidate_id', 'symbol', 'mt5_symbol', 'side', 'lots', 'sl', 'tp',
+                                           'tp1', 'comment', 'environment', 'binding') if k in row}
+            pending['sent_at'] = row['at']
+        elif event in ('ORDER_FILLED', 'RECONCILED') and row.get('outcome', 'OPEN') == 'OPEN':
+            tid = row.get('trade_id')
+            prior = pending if pending and pending.get('trade_id') == tid else trade if trade and trade.get('trade_id') == tid else {}
+            base = dict(prior)
+            base.update({k: row[k] for k in row if k in ('trade_id', 'position', 'fill_price', 'lots', 'symbol', 'mt5_symbol',
+                                                        'side', 'sl', 'tp', 'tp1', 'comment', 'environment', 'binding', 'candidate_id')})
+            base.setdefault('be_done', False)
+            base.setdefault('be_attempts', 0)
+            base.pop('sent_at', None)
+            trade = base
+            if pending and pending.get('trade_id') == tid:
+                pending = None
+        elif event in ('ORDER_REJECTED',) or (event == 'RECONCILED' and row.get('outcome') in ('NOT_FILLED', 'FILLED_AND_CLOSED')):
+            pending = None
+        elif event == 'BREAK_EVEN_MOVED' and trade:
+            trade = {**trade, 'be_done': True, 'sl': row.get('sl', trade.get('sl'))}
+        elif event == 'BREAK_EVEN_FAILED' and trade:
+            trade = {**trade, 'be_attempts': int(trade.get('be_attempts', 0)) + 1}
+        elif event in ('CLOSED', 'FLIP_CLOSED') and trade and row.get('trade_id') == trade.get('trade_id'):
+            trade = None
+        return trade, pending
+
+    def log(self, event, **fields):
+        """Append one hash-chained, fsync'd event. A failed write switches automation OFF."""
+        with self.lock:
+            if self.journal_error:
+                raise RuntimeError(self.journal_error)
+            row = {'schema': JOURNAL_SCHEMA, 'seq': self.seq + 1, 'prev': self.prev, 'at': round(float(self.now()), 3),
+                   'event': event, **fields}
+            try:
+                row['hash'] = hashlib.sha256(json.dumps(row, sort_keys=True, allow_nan=False).encode()).hexdigest()
+                payload = (json.dumps(row, allow_nan=False) + '\n').encode('utf-8')
+                if len(self._journal_bytes) + len(payload) > self.policy['journalMaxBytes']:
+                    raise OSError('JOURNAL_FULL')
+                self.journal.parent.mkdir(parents=True, exist_ok=True)
+                if self.journal.exists() and self.journal.stat().st_size != len(self._journal_bytes):
+                    raise OSError('JOURNAL_CHANGED_ON_DISK')
+                fd = os.open(self.journal, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+                with os.fdopen(fd, 'ab') as stream:
+                    stream.write(payload)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+            except Exception:
+                self.journal_error = 'JOURNAL_WRITE_FAILED'
+                self.on = None
+                self.state, self.reason = 'BLOCKED', 'The automation journal could not be written; automation is OFF.'
+                raise RuntimeError(self.journal_error)
+            self._journal_bytes += payload
+            self.seq, self.prev = row['seq'], row['hash']
+            self.trade, self.pending = self._apply(row, self.trade, self.pending, self.used)
+            self.events.append(row)
+            return row
+
+    def _acquire_lock(self):
+        stream = open(str(self.journal) + '.lock', 'a+b')
+        try:
+            if os.name == 'nt':
+                import msvcrt
+                if stream.seek(0, os.SEEK_END) == 0:
+                    stream.write(b'0'); stream.flush()
+                stream.seek(0)
+                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except Exception:
+            stream.close()
+            raise
+        self.lock_stream = stream
+
+    def _release_lock(self):
+        stream, self.lock_stream = self.lock_stream, None
+        if stream is None:
+            return
+        try:
+            if os.name == 'nt':
+                import msvcrt
+                stream.seek(0)
+                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+        except Exception:
+            pass
+        stream.close()
+
+    # ------------------------------------------------------------ controls
+    def enable(self, msg, local_app):
+        b = self.b
+        env = str(msg.get('environment') or '').strip().lower()
+        def refuse(code, message):
+            return {'type': 'autotrade', 'ok': False, 'code': code, 'message': message + ' Automation stays OFF.', **self.snapshot()}
+        with self.lock:
+            if self.policy.get('enabled') is not True or env not in self.policy['environments']:
+                return refuse('AUTOTRADE_MODE_NOT_ENABLED', 'This account mode is not enabled in bridge/autotrade_policy.json.')
+            if local_app is not True:
+                return refuse('LOCAL_APP_REQUIRED', 'Automation can be switched ON only from the PC-local app at http://127.0.0.1:8788/app.')
+            if msg.get('confirmed') is not True or msg.get('acknowledge_risk') is not True:
+                return refuse('CONFIRMATION_REQUIRED', 'Explicit confirmation and risk acknowledgement are required.')
+            if msg.get('confirm_phrase') != self.policy['confirmPhrases'][env]:
+                return refuse('CONFIRM_PHRASE_REQUIRED', 'Type the exact confirmation phrase for the ' + env.upper() + ' account.')
+            if b['_EMERGENCY_STOP']:
+                return refuse('EMERGENCY_STOP', 'The bridge emergency STOP is latched; it needs the independent owner recovery first.')
+            if b.get('MT5_AUTH_TEST_MODE'):
+                return refuse('AUTH_TEST_EXECUTION_DISABLED', 'The bridge runs in authentication-test mode.')
+            if b['_MT5_ORDER_UNCERTAIN']:
+                return refuse('PREVIOUS_OUTCOME_UNKNOWN', 'A previous MT5 order outcome is uncertain; inspect MT5 and restart the bridge once it is understood.')
+            if self.journal_error:
+                return refuse(self.journal_error, 'The automation journal is unverifiable; archive bridge/autotrade_journal.jsonl after review.')
+            if self.on:
+                return {'type': 'autotrade', 'ok': True, 'code': 'ALREADY_ON', **self.snapshot()}
+            fee = b.get('QUALITY_FEE_PER_LOT')
+            if not _finite(fee) or fee < 0:
+                return refuse('FEE_UNCONFIGURED', 'Set AURUM_MT5_ROUND_TRIP_FEE_PER_LOT for this account (0 only if verified commission-free).')
+            if not _finite(b.get('QUALITY_SLIPPAGE_POINTS')) or b['QUALITY_SLIPPAGE_POINTS'] < 0:
+                return refuse('SLIPPAGE_RESERVE_INVALID', 'The slippage reserve setting is invalid.')
+            account, problem = b['_mt5_manual_account_gate'](env, automation=True)
+            if problem or account is None:
+                return refuse('ACCOUNT_REJECTED', problem or 'The MT5 account could not be verified.')
+            problem = self._api_permission_problem(account)
+            if problem:
+                return refuse('MT5_API_PERMISSION_UNVERIFIED', problem)
+            try:
+                self._acquire_lock()
+            except Exception:
+                return refuse('JOURNAL_BUSY', 'Another bridge process holds the automation journal.')
+            binding = b['_journal_account_key']()
+            self.on = {'environment': env, 'binding': binding, 'enabled_at': self.now(), 'by': 'owner-local-app'}
+            self.state, self.reason, self._last_block = 'ON', 'Automation is ON; waiting for the next finished 5-minute candle.', None
+            self.halt_day, self.markets = None, None
+            self.last_close = int(self.now() // 300) * 300  # never act on a reading made before switch-on
+            try:
+                self.log('ENABLED', environment=env, binding=binding, account=b['_mask_account'](account.login),
+                         policy=self.policy['version'], max_risk_pct=self.policy['maxRiskPct'],
+                         max_daily_loss_pct=self.policy['maxDailyLossPct'], fee_per_lot=fee,
+                         slippage_points=b['QUALITY_SLIPPAGE_POINTS'])
+            except RuntimeError:
+                self._release_lock()
+                return refuse('JOURNAL_WRITE_FAILED', 'The automation journal could not be written.')
+            self._ensure_thread()
+            return {'type': 'autotrade', 'ok': True, 'code': 'ENABLED', **self.snapshot()}
+
+    def disable(self, reason='OWNER_SWITCHED_OFF', event='DISABLED'):
+        # OFF takes effect before waiting for the lock: an in-flight scan re-checks
+        # `self.on` immediately before its single send and stops.
+        was = self.on
+        self.on = None
+        with self.lock:
+            if event == 'STOPPED':
+                self.state, self.reason = 'STOPPED', 'Emergency STOP latched; automation is OFF. Open positions keep their broker SL/TP.'
+            else:
+                self.state, self.reason = 'OFF', 'Automation is switched OFF. Open positions keep their broker SL/TP.'
+            if was:
+                try:
+                    self.log(event, reason=reason, environment=(was or {}).get('environment'))
+                except RuntimeError:
+                    pass
+            self._release_lock()
+            return {'type': 'autotrade', 'ok': True, 'code': event, **self.snapshot()}
+
+    def halt(self, reason='EMERGENCY_STOP'):
+        """Called by the bridge STOP handler: OFF at once, never raises, never waits on a scan."""
+        was = self.on
+        self.on = None
+        self.state, self.reason = 'STOPPED', 'Emergency STOP latched; automation is OFF. Open positions keep their broker SL/TP.'
+        def record():
+            with self.lock:
+                if was:
+                    try:
+                        self.log('STOPPED', reason=reason, environment=was.get('environment'))
+                    except Exception:
+                        pass
+                self._release_lock()
+        try:
+            if self.lock.acquire(timeout=0.5):
+                try:
+                    record()
+                finally:
+                    self.lock.release()
+            else:  # a scan holds the lock; it re-checks `on` before any send
+                threading.Thread(target=record, name='aurum-autotrader-stop', daemon=True).start()
+        except Exception:
+            pass
+        return None
+
+    def _api_permission_problem(self, account):
+        terminal = self.b['mt5'].terminal_info()
+        if getattr(terminal, 'tradeapi_disabled', None) is not False:
+            return 'MT5 reports the trading API as disabled or does not report it; enable Algo Trading in MT5.'
+        if getattr(account, 'trade_expert', None) is not True:
+            return 'The broker does not report automated (expert) trading as allowed on this account.'
+        return None
+
+    def _ensure_thread(self):
+        if not self.start_thread or (self.thread and self.thread.is_alive()):
+            return
+        self.thread = threading.Thread(target=self._loop, name='aurum-autotrader', daemon=True)
+        self.thread.start()
+
+    def _loop(self):
+        while True:
+            time.sleep(float(self.policy['tickSeconds']))
+            if self.on:
+                try:
+                    self.tick()
+                except Exception:
+                    self.b['log'].error('autotrader tick failed; details suppressed')
+
+    # ------------------------------------------------------------ status
+    def snapshot(self):
+        # Lock-free read (records are replaced, never mutated) so status never waits for a scan.
+        if True:
+            trade = copy.deepcopy(self.trade)
+            return {
+                'automation': {
+                    'policy': self.policy['version'], 'engine': self.policy['signalEngine'],
+                    'state': self.state, 'reason': self.reason, 'on': bool(self.on),
+                    'environment': (self.on or {}).get('environment'),
+                    'enabled_at': (self.on or {}).get('enabled_at'),
+                    'environments_allowed': list(self.policy['environments']),
+                    'confirm_phrases': dict(self.policy['confirmPhrases']),
+                    'limits': {'max_risk_pct': self.policy['maxRiskPct'], 'max_daily_loss_pct': self.policy['maxDailyLossPct'],
+                               'max_positions_account_wide': 1, 'exits': list(self.policy['exits'])},
+                    'halted_day': self.halt_day, 'open_trade': trade,
+                    'unresolved_order': copy.deepcopy(self.pending),
+                    'journal': {'ok': self.journal_error is None, 'error': self.journal_error, 'events': self.seq,
+                                'path': self.journal.name},
+                    'last_scan': copy.deepcopy(self.last_scan), 'last_tick': self.last_tick,
+                    'emergency_stop': bool(self.b['_EMERGENCY_STOP']),
+                }
+            }
+
+    def recent(self, limit=100):
+        if True:
+            rows = list(self.events)[-max(1, min(300, int(limit or 100))):]
+            return [dict(r) for r in rows]
+
+    def run(self, msg):
+        kind = str(msg.get('type') or '')
+        local_app = msg.get('_local_app') is self.b['_LOCAL_APP_PEER']
+        if kind == 'autotrade_disable':
+            return self.disable()
+        if kind == 'autotrade_enable':
+            return self.enable(msg, local_app)
+        if kind == 'autotrade_log':
+            try:
+                limit = int(msg.get('limit') or 100)
+            except (TypeError, ValueError):
+                limit = 100
+            return {'type': 'autotrade_log', 'ok': True, 'events': self.recent(limit), **self.snapshot()}
+        return {'type': 'autotrade', 'ok': True, **self.snapshot()}
+
+    # ------------------------------------------------------------ signal service
+    def _server_universe(self):
+        status, _ct, data = self.b['_proxy_api']('GET', '/api/autotrade/universe', None, 'application/json')
+        reply = json.loads(data) if status == 200 else None
+        if not isinstance(reply, dict) or reply.get('engine') != self.policy['signalEngine'] or not isinstance(reply.get('markets'), list):
+            raise RuntimeError('SIGNAL_UNIVERSE_UNAVAILABLE')
+        return [str(m['symbol']) for m in reply['markets'] if isinstance(m, dict) and isinstance(m.get('symbol'), str)][:64]
+
+    def _server_signal(self, symbol, candle_sets):
+        body = json.dumps({'symbol': symbol, 'candleSets': candle_sets}).encode()
+        status, _ct, data = self.b['_proxy_api']('POST', '/api/autotrade/signal', body, 'application/json')
+        try:
+            reply = json.loads(data)
+        except (TypeError, ValueError):
+            reply = {}
+        if status != 200:
+            return {'symbol': symbol, 'signal': None, 'error': str(reply.get('error') or ('HTTP_' + str(status)))[:60]}
+        return reply
+
+    # ------------------------------------------------------------ evidence helpers
+    def _candles(self, mt5_symbol):
+        sets = {}
+        for frame, key in (('M1', 'm1'), ('M5', 'm5'), ('H1', 'h1')):
+            reply = self.b['handle_history']({'symbol': mt5_symbol, 'timeframe': frame, 'count': int(self.policy['candleCount'])})
+            if reply.get('type') != 'history' or not isinstance(reply.get('candles'), list):
+                raise RuntimeError('MT5_CANDLES_UNAVAILABLE')
+            rows = []
+            for c in reply['candles'][-200:]:
+                row = {k: c[k] for k in ('time', 'open', 'high', 'low', 'close') if k in c}
+                if 'volume' in c:
+                    row['volume'] = c['volume']
+                rows.append(row)
+            sets[key] = rows
+        return sets
+
+    def reading(self, symbol, mt5_symbol):
+        """The gold-card reading for one market from this terminal's candles; never raises."""
+        try:
+            sets = self._candles(mt5_symbol)
+        except Exception:
+            return {'symbol': symbol, 'signal': None, 'error': 'MT5_CANDLES_UNAVAILABLE'}
+        try:
+            reply = self.signal_source(symbol, sets)
+        except Exception:
+            return {'symbol': symbol, 'signal': None, 'error': 'SIGNAL_SERVICE_UNAVAILABLE'}
+        if not isinstance(reply, dict):
+            return {'symbol': symbol, 'signal': None, 'error': 'SIGNAL_INVALID'}
+        if reply.get('error'):
+            return {'symbol': symbol, 'signal': None, 'error': str(reply['error'])[:60]}
+        if reply.get('engine') != self.policy['signalEngine'] or reply.get('candle_current') is not True or not _finite(reply.get('candle_close')):
+            return {'symbol': symbol, 'signal': None, 'error': 'SIGNAL_INVALID'}
+        return reply
+
+    def _resolve_markets(self):
+        """App markets that resolve to exactly one visible, fully tradable MT5 symbol."""
+        if self.markets is not None and self.now() - self.markets_at < 3600:
+            return self.markets
+        b, mt5 = self.b, self.b['mt5']
+        full = getattr(mt5, 'SYMBOL_TRADE_MODE_FULL', 4)
+        out, skipped = [], {}
+        for symbol in self.universe_source():
+            try:
+                name = b['resolve_symbol'](symbol)
+                info = mt5.symbol_info(name) if name else None
+            except Exception:
+                name, info = None, None
+            if not name or info is None:
+                skipped[symbol] = 'NOT_ON_ACCOUNT'
+            elif getattr(info, 'trade_mode', None) != full:
+                skipped[symbol] = 'NOT_FULLY_TRADABLE'
+            else:
+                out.append((symbol, name))
+        self.markets, self.markets_at, self.market_skips = out, self.now(), skipped
+        return out
+
+    def _block(self, code, message):
+        self.state, self.reason = 'BLOCKED', message
+        if self._last_block != code:
+            self._last_block = code
+            try:
+                self.log('BLOCKED', code=code, reason=message)
+            except RuntimeError:
+                pass
+
+    def _unblock(self):
+        if self._last_block is not None:
+            self._last_block = None
+            try:
+                self.log('RESUMED')
+            except RuntimeError:
+                pass
+
+    def _daily(self, account, positions):
+        realized = self.b['_mt5_daily_net']()
+        if realized is None or not _finite(realized):
+            return None
+        floating = 0.0
+        for p in positions:
+            values = [getattr(p, 'profit', None), getattr(p, 'swap', 0.0)]
+            if not all(_finite(v) for v in values):
+                return None
+            floating += sum(values)
+        start = float(account.balance) - realized
+        if not _finite(start) or start <= 0:
+            return None
+        limit = start * self.policy['maxDailyLossPct'] / 100
+        loss = max(0.0, -(realized + floating))
+        return {'realized': round(realized, 2), 'floating': round(floating, 2), 'start_balance': round(start, 2),
+                'limit_usd': round(limit, 2), 'loss_usd': round(loss, 2), 'room_usd': max(0.0, limit - loss),
+                'hit': loss >= limit - 1e-9}
+
+    # ------------------------------------------------------------ one cycle
+    def tick(self):
+        with self.lock:
+            if not self.on:
+                return
+            b, mt5 = self.b, self.b['mt5']
+            now = self.now()
+            self.last_tick = now
+            if b['_EMERGENCY_STOP']:
+                self.halt('EMERGENCY_STOP')
+                return
+            env, binding = self.on['environment'], self.on['binding']
+            if b['_journal_account_key']() != binding:
+                self.disable('ACCOUNT_IDENTITY_CHANGED', 'AUTO_DISABLED')
+                return
+            account, problem = b['_mt5_manual_account_gate'](env, automation=True)
+            if problem or account is None:
+                if 'does not match' in str(problem or '') or 'identity' in str(problem or '').lower():
+                    self.disable('ACCOUNT_MODE_OR_IDENTITY_CHANGED', 'AUTO_DISABLED')
+                else:
+                    self._block('ACCOUNT_UNVERIFIED', 'Paused: ' + str(problem or 'account unverifiable'))
+                return
+            if b['_MT5_ORDER_UNCERTAIN']:
+                self._block('PREVIOUS_OUTCOME_UNKNOWN', 'Paused: an MT5 order outcome is uncertain. Inspect MT5; restart the bridge once it is understood.')
+                return
+            try:
+                positions = mt5.positions_get()
+                orders = mt5.orders_get()
+            except Exception:
+                positions = orders = None
+            if positions is None or orders is None:
+                self._block('EXPOSURE_UNVERIFIED', 'Paused: open positions / pending orders are unverifiable.')
+                return
+            positions, orders = list(positions), list(orders)
+            if self.pending:
+                if not self._reconcile_pending(positions, now):
+                    return
+                positions = list(mt5.positions_get() or [])
+            if self.trade:
+                self._reconcile_trade(positions)
+            daily = self._daily(account, positions)
+            if daily is None:
+                self._block('DAILY_PNL_UNVERIFIED', "Paused: today's broker P/L is unverifiable.")
+                return
+            self._unblock()
+            today = utc_day(now)
+            if self.halt_day and self.halt_day != today:
+                self.halt_day = None
+            if daily['hit'] and self.halt_day != today:
+                self.halt_day = today
+                self.log('DAILY_LIMIT_HALT', day=today, **daily)
+            close = int(now // 300) * 300
+            new_close = close > self.last_close and now - close >= self.policy['scanGraceSeconds']
+            if self.trade:
+                self._manage(account, positions, new_close, close)
+            if self.halt_day == today:
+                self.state, self.reason = 'HALTED_DAILY', 'Daily loss limit (%g%%) reached; no new entries until 00:00 UTC.' % self.policy['maxDailyLossPct']
+                if new_close:
+                    self.last_close = close
+                return
+            if not new_close:
+                if self.state != 'ON':
+                    self.state, self.reason = 'ON', 'Automation is ON; waiting for the next finished 5-minute candle.'
+                return
+            self.last_close = close
+            if self.trade or positions or orders:
+                self.state, self.reason = 'ON', 'Automation is ON; one position or pending order is open account-wide, so no new entry.'
+                return
+            self._scan_and_enter(account, daily, close)
+
+    # ------------------------------------------------------------ reconciliation
+    def _reconcile_pending(self, positions, now):
+        p, mt5 = self.pending, self.b['mt5']
+        magic = self.b['MAGIC']
+        mine = [x for x in positions if getattr(x, 'magic', None) == magic and getattr(x, 'comment', None) == p.get('comment')]
+        if len(mine) == 1:
+            pos = mine[0]
+            self.log('RECONCILED', outcome='OPEN', trade_id=p['trade_id'], position=int(pos.ticket),
+                     fill_price=float(pos.price_open), lots=float(pos.volume), sl=float(pos.sl), tp=float(pos.tp))
+            return True
+        try:
+            start = datetime.datetime.fromtimestamp(p['sent_at'] - 60, datetime.timezone.utc)
+            deals = mt5.history_deals_get(start, datetime.datetime.fromtimestamp(now + 60, datetime.timezone.utc))
+        except Exception:
+            deals = None
+        if deals is None or len(mine) > 1:
+            self._block('UNRESOLVED_ORDER', 'Paused: the outcome of automatic order ' + p['trade_id'] + ' is not yet proven by MT5 positions/deals.')
+            return False
+        filled = [d for d in deals if getattr(d, 'magic', None) == magic and getattr(d, 'comment', None) == p.get('comment')]
+        if filled:
+            self.log('RECONCILED', outcome='FILLED_AND_CLOSED', trade_id=p['trade_id'], deals=len(filled))
+            return True
+        if now - p['sent_at'] >= self.policy['unknownOutcomeReconcileSeconds']:
+            self.log('RECONCILED', outcome='NOT_FILLED', trade_id=p['trade_id'])
+            return True
+        self._block('UNRESOLVED_ORDER', 'Paused: waiting for MT5 evidence of automatic order ' + p['trade_id'] + '.')
+        return False
+
+    def _reconcile_trade(self, positions):
+        t = self.trade
+        live = [x for x in positions if int(getattr(x, 'ticket', 0) or 0) == int(t.get('position') or -1)]
+        if live:
+            return
+        same = [x for x in positions if getattr(x, 'magic', None) == self.b['MAGIC'] and t.get('comment') and getattr(x, 'comment', None) == t.get('comment')]
+        if len(same) == 1:
+            pos = same[0]
+            self.log('RECONCILED', outcome='OPEN', trade_id=t['trade_id'], position=int(pos.ticket),
+                     fill_price=float(pos.price_open), lots=float(pos.volume), sl=float(pos.sl), tp=float(pos.tp))
+            return
+        net = None
+        try:
+            deals = self.b['mt5'].history_deals_get(position=int(t['position']))
+            if deals:
+                values = [float(getattr(d, k, 0) or 0) for d in deals for k in ('profit', 'commission', 'swap', 'fee')]
+                if all(math.isfinite(v) for v in values) and any(getattr(d, 'entry', None) in (1, 3) for d in deals):
+                    net = round(sum(values), 2)
+        except Exception:
+            net = None
+        self.log('CLOSED', trade_id=t['trade_id'], symbol=t.get('symbol'), position=t.get('position'),
+                 net_usd=net, net_status='BROKER_DEALS' if net is not None else 'UNVERIFIED',
+                 how='broker SL/TP or outside the app')
+
+    # ------------------------------------------------------------ management
+    def _manage(self, account, positions, new_close, close):
+        t, mt5, b = self.trade, self.b['mt5'], self.b
+        pos = next((x for x in positions if int(getattr(x, 'ticket', 0) or 0) == int(t['position'])), None)
+        if pos is None:
+            return
+        try:
+            info, tick = mt5.symbol_info(t['mt5_symbol']), mt5.symbol_info_tick(t['mt5_symbol'])
+        except Exception:
+            info = tick = None
+        if info is None or tick is None or not -5 <= self.now() - float(tick.time) <= b['MT5_MAX_TICK_AGE_SECONDS']:
+            return
+        is_buy = getattr(pos, 'type', None) == mt5.POSITION_TYPE_BUY
+        if new_close:
+            reading = self.reading(t['symbol'], t['mt5_symbol'])
+            opposite = 'SELL' if is_buy else 'BUY'
+            if reading.get('signal') == opposite:
+                self._flip_close(t, pos, info, tick, reading)
+                return
+        tp1 = t.get('tp1')
+        if not t.get('be_done') and _finite(tp1) and int(t.get('be_attempts', 0)) < self.policy['maxBreakEvenAttempts']:
+            price = float(tick.bid if is_buy else tick.ask)
+            if (is_buy and price >= tp1) or (not is_buy and price <= tp1):
+                self._break_even(t, pos, info, tick, is_buy)
+
+    def _break_even(self, t, pos, info, tick, is_buy):
+        mt5, b = self.b['mt5'], self.b
+        be = round_to_tick(float(pos.price_open), info)
+        current_sl = float(getattr(pos, 'sl', 0) or 0)
+        if current_sl and ((is_buy and current_sl >= be) or (not is_buy and current_sl <= be)):
+            self.log('BREAK_EVEN_MOVED', trade_id=t['trade_id'], sl=current_sl, note='stop already at or beyond entry')
+            return
+        point = float(info.point)
+        min_gap = max(point, int(getattr(info, 'trade_stops_level', 0) or 0) * point)
+        price = float(tick.bid if is_buy else tick.ask)
+        if (price - be if is_buy else be - price) < min_gap:
+            return  # too close to the broker stop level this tick; try again next tick
+        request = {'action': mt5.TRADE_ACTION_SLTP, 'position': int(pos.ticket), 'symbol': info.name,
+                   'sl': be, 'tp': float(pos.tp), 'magic': b['MAGIC']}
+        if b['_EMERGENCY_STOP']:
+            return
+        try:
+            with b['_ORDER_LOCK']:
+                result = mt5.order_send(request)
+        except Exception:
+            result = None
+        if result is not None and getattr(result, 'retcode', None) == getattr(mt5, 'TRADE_RETCODE_DONE', 10009):
+            self.log('BREAK_EVEN_MOVED', trade_id=t['trade_id'], position=int(pos.ticket), sl=be, retcode=result.retcode)
+        else:
+            self.log('BREAK_EVEN_FAILED', trade_id=t['trade_id'], position=int(pos.ticket), sl=be,
+                     retcode=getattr(result, 'retcode', None))
+
+    def _flip_close(self, t, pos, info, tick, reading):
+        mt5, b = self.b['mt5'], self.b
+        is_buy = getattr(pos, 'type', None) == mt5.POSITION_TYPE_BUY
+        order_type = mt5.ORDER_TYPE_SELL if is_buy else mt5.ORDER_TYPE_BUY
+        try:
+            filling = b['fillings_for'](info)[0]
+        except Exception:
+            self.log('FLIP_CLOSE_REJECTED', trade_id=t['trade_id'], code='FILLING_UNVERIFIED')
+            return
+        request = {'action': mt5.TRADE_ACTION_DEAL, 'position': int(pos.ticket), 'symbol': info.name,
+                   'volume': float(pos.volume), 'type': order_type, 'price': float(tick.bid if is_buy else tick.ask),
+                   'deviation': int(self.policy['maxSlippagePoints']), 'magic': b['MAGIC'],
+                   'comment': (COMMENT_PREFIX + 'FLIP-' + t['trade_id'])[:31],
+                   'type_time': mt5.ORDER_TIME_GTC, 'type_filling': filling}
+        issue = b['request_problem'](request, info, tick, now=self.now(), max_quote_age=b['MT5_MAX_TICK_AGE_SECONDS'])
+        if issue:
+            self.log('FLIP_CLOSE_REJECTED', trade_id=t['trade_id'], code=issue)
+            return
+        self.log('FLIP_CLOSE_SENDING', trade_id=t['trade_id'], position=int(pos.ticket), signal=reading.get('signal'),
+                 candle_close=reading.get('candle_close'), confidence=reading.get('confidence'))
+        if b['_EMERGENCY_STOP']:
+            self.log('FLIP_CLOSE_REJECTED', trade_id=t['trade_id'], code='EMERGENCY_STOP')
+            return
+        try:
+            with b['_ORDER_LOCK']:
+                result = mt5.order_send(request)
+        except Exception:
+            result = None
+        outcome = b['retcode_outcome'](result) if result is not None else 'OUTCOME_UNKNOWN'
+        if outcome == 'ACKNOWLEDGED':
+            net = None
+            try:
+                deals = mt5.history_deals_get(position=int(pos.ticket))
+                if deals:
+                    net = round(sum(float(getattr(d, k, 0) or 0) for d in deals for k in ('profit', 'commission', 'swap', 'fee')), 2)
+            except Exception:
+                net = None
+            self.log('FLIP_CLOSED', trade_id=t['trade_id'], position=int(pos.ticket), price=float(getattr(result, 'price', 0) or 0),
+                     retcode=result.retcode, net_usd=net, net_status='BROKER_DEALS' if net is not None else 'UNVERIFIED')
+        elif outcome == 'REJECTED':
+            self.log('FLIP_CLOSE_REJECTED', trade_id=t['trade_id'], retcode=result.retcode)
+        else:
+            # The position is directly observable: the next tick sees whether it is still open.
+            self.log('FLIP_CLOSE_UNKNOWN', trade_id=t['trade_id'], retcode=getattr(result, 'retcode', None))
+
+    # ------------------------------------------------------------ entries
+    def _scan_and_enter(self, account, daily, close):
+        results, candidates = {}, []
+        try:
+            markets = self._resolve_markets()
+        except Exception:
+            self.state, self.reason = 'ON', 'Automation is ON; the signal service (local AURUM server) is unavailable, so no entry.'
+            self.last_scan = {'close': close, 'at': self.now(), 'error': 'SIGNAL_UNIVERSE_UNAVAILABLE'}
+            self.log('SCAN', close=close, error='SIGNAL_UNIVERSE_UNAVAILABLE')
+            return
+        for symbol, name in markets:
+            r = self.reading(symbol, name)
+            sig = r.get('signal')
+            if r.get('error'):
+                results[symbol] = r['error']
+                continue
+            levels = all(_finite(r.get(k)) and r[k] > 0 for k in ('entry', 'stop_loss', 'tp1'))
+            results[symbol] = (sig or 'WAIT') + ('' if r.get('confidence') is None else ' ' + str(r['confidence']))
+            if sig in ('BUY', 'SELL') and levels and int(r['candle_close']) >= close - 300:
+                candidates.append((r, symbol, name))
+        candidates.sort(key=lambda c: -(c[0].get('confidence') or 0))
+        chosen, outcome = None, 'NO_SIGNAL'
+        for r, symbol, name in candidates:
+            cid = hashlib.sha256(json.dumps([self.on['binding'], symbol, r['signal'], int(r['candle_close'])]).encode()).hexdigest()[:32]
+            if cid in self.used:
+                results[symbol] += ' (used)'
+                continue
+            chosen = symbol
+            outcome = self._enter(account, daily, r, symbol, name, cid)
+            break
+        self.last_scan = {'close': close, 'at': self.now(), 'markets': len(markets), 'results': results,
+                          'chosen': chosen, 'outcome': outcome}
+        self.log('SCAN', close=close, markets=len(markets), results=results, chosen=chosen, outcome=outcome,
+                 skipped_markets=getattr(self, 'market_skips', {}))
+        self.state, self.reason = 'ON', 'Automation is ON. Last scan: ' + outcome + '.'
+
+    def _enter(self, account, daily, r, symbol, name, cid):
+        b, mt5 = self.b, self.b['mt5']
+        side = r['signal']
+        def skip(code, **extra):
+            self.log('SKIPPED', symbol=symbol, side=side, candidate_id=cid, code=code, **extra)
+            return 'SKIPPED_' + code
+        try:
+            info, tick = mt5.symbol_info(name), mt5.symbol_info_tick(name)
+        except Exception:
+            info = tick = None
+        if info is None or tick is None:
+            return skip('BROKER_STATE_UNAVAILABLE')
+        if getattr(info, 'trade_mode', None) != getattr(mt5, 'SYMBOL_TRADE_MODE_FULL', 4):
+            return skip('NOT_FULLY_TRADABLE')
+        now = self.now()
+        if not -5 <= now - float(tick.time) <= b['MT5_MAX_TICK_AGE_SECONDS']:
+            return skip('STALE_QUOTE')
+        bid, ask, point = float(tick.bid), float(tick.ask), float(info.point)
+        if not (0 < bid <= ask) or not point > 0:
+            return skip('QUOTE_INVALID')
+        entry = ask if side == 'BUY' else bid
+        direction = 1 if side == 'BUY' else -1
+        sl = round_to_tick(r['stop_loss'], info)
+        tp1 = round_to_tick(r['tp1'], info)
+        tp = round_to_tick(r['tp2'], info) if _finite(r.get('tp2')) and r['tp2'] > 0 else tp1
+        policy = b['POLICY']
+        if abs(entry - float(r['entry'])) > abs(float(r['entry']) - float(r['stop_loss'])) * policy['maxEntryDriftR']:
+            return skip('LATE_ENTRY', entry=entry, signal_entry=r['entry'])
+        if (entry - sl) * direction <= 0 or (tp - entry) * direction <= 0:
+            return skip('PROTECTION_INVALID_AT_MARKET')
+        min_distance = max(point, int(getattr(info, 'trade_stops_level', 0) or 0) * point) + (ask - bid)
+        if min(abs(entry - sl), abs(tp - entry)) < min_distance:
+            return skip('STOPS_TOO_CLOSE')
+        order_type = mt5.ORDER_TYPE_BUY if side == 'BUY' else mt5.ORDER_TYPE_SELL
+        fee_lot, slip_pts = float(b['QUALITY_FEE_PER_LOT']), float(b['QUALITY_SLIPPAGE_POINTS'])
+        equity = float(account.equity)
+        risk_cap = min(equity * self.policy['maxRiskPct'] / 100, daily['room_usd'])
+        try:
+            loss1 = mt5.order_calc_profit(order_type, name, 1.0, entry, sl)
+            spread1 = mt5.order_calc_profit(order_type, name, 1.0, entry, entry - direction * (ask - bid))
+            slip1 = mt5.order_calc_profit(order_type, name, 1.0, entry, entry - direction * point * slip_pts)
+            if None in (loss1, spread1, slip1):
+                raise ValueError
+            lots, code = size_position(equity=equity, risk_cap_usd=risk_cap, loss_per_lot=abs(float(loss1)),
+                                       cost_per_lot=abs(float(spread1)) + abs(float(slip1)) + fee_lot,
+                                       vmin=float(info.volume_min), vmax=float(info.volume_max), step=float(info.volume_step))
+            if code:
+                return skip(code, risk_cap_usd=round(risk_cap, 2))
+            loss = mt5.order_calc_profit(order_type, name, lots, entry, sl)
+            reward = mt5.order_calc_profit(order_type, name, lots, entry, tp)
+            spread = mt5.order_calc_profit(order_type, name, lots, entry, entry - direction * (ask - bid))
+            slip = mt5.order_calc_profit(order_type, name, lots, entry, entry - direction * point * slip_pts)
+            margin = mt5.order_calc_margin(order_type, name, lots, entry)
+            if None in (loss, reward, spread, slip, margin):
+                raise ValueError
+            plan = evaluate_plan(side=side, bid=bid, ask=ask, entry=entry, sl=sl, tp=tp, equity=equity,
+                                 loss=float(loss), reward=float(reward), spread_cost=abs(float(spread)),
+                                 slippage_cost=abs(float(slip)), fees=fee_lot * lots, risk_cap_usd=risk_cap,
+                                 min_net_rr=float(policy['minNetRR']), max_spread_stop_ratio=float(policy['maxSpreadStopRatio']))
+        except (TypeError, ValueError, AttributeError, OverflowError, ZeroDivisionError):
+            return skip('RISK_CALCULATION_UNAVAILABLE')
+        if not plan['ok']:
+            return skip(plan['code'], lots=lots)
+        if not _finite(float(margin)) or float(margin) < 0 or float(margin) > float(account.margin_free) * self.policy['maxFreeMarginFraction']:
+            return skip('MARGIN', margin=float(margin) if _finite(float(margin)) else None)
+        try:
+            filling = b['fillings_for'](info)[0]
+        except Exception:
+            return skip('FILLING_UNVERIFIED')
+        trade_id = secrets.token_hex(6)
+        env = self.on['environment']
+        comment = (COMMENT_PREFIX + env.upper() + '-' + trade_id)[:31]
+        request = {'action': mt5.TRADE_ACTION_DEAL, 'symbol': name, 'volume': lots, 'type': order_type, 'price': entry,
+                   'sl': sl, 'tp': tp, 'deviation': int(self.policy['maxSlippagePoints']), 'magic': b['MAGIC'],
+                   'comment': comment, 'type_time': mt5.ORDER_TIME_GTC, 'type_filling': filling}
+        issue = b['request_problem'](request, info, tick, now=now, max_quote_age=b['MT5_MAX_TICK_AGE_SECONDS'])
+        if issue:
+            return skip(issue)
+        with b['_ORDER_LOCK']:
+            # Final account-wide checks immediately before the single send.
+            if b['_EMERGENCY_STOP'] or not self.on:
+                return skip('EMERGENCY_STOP_OR_OFF')
+            if b['_MT5_ORDER_UNCERTAIN']:
+                return skip('PREVIOUS_OUTCOME_UNKNOWN')
+            try:
+                fresh_positions, fresh_orders = mt5.positions_get(), mt5.orders_get()
+            except Exception:
+                fresh_positions = fresh_orders = None
+            if fresh_positions is None or fresh_orders is None:
+                return skip('EXPOSURE_UNVERIFIED')
+            if len(fresh_positions) or len(fresh_orders):
+                return skip('EXPOSURE_LIMIT')
+            self.log('ORDER_SENDING', trade_id=trade_id, candidate_id=cid, symbol=symbol, mt5_symbol=name, side=side,
+                     lots=lots, entry=entry, sl=sl, tp=tp, tp1=tp1 if tp != tp1 else None, comment=comment,
+                     environment=env, binding=self.on['binding'], signal_entry=r['entry'],
+                     confidence=r.get('confidence'), candle_close=int(r['candle_close']), votes=r.get('votes'),
+                     planned_loss_usd=round(plan['planned_loss'], 2), risk_pct=round(plan['risk_pct'], 4),
+                     net_rr=round(plan['net_rr'], 3), costs_usd=round(plan['costs'], 2), margin=round(float(margin), 2),
+                     daily_room_usd=round(daily['room_usd'], 2))
+            try:
+                result = mt5.order_send(request)
+            except Exception:
+                result = None
+        outcome = b['retcode_outcome'](result) if result is not None else 'OUTCOME_UNKNOWN'
+        if outcome == 'ACKNOWLEDGED':
+            position = int(getattr(result, 'order', 0) or 0)
+            try:
+                live = [x for x in (mt5.positions_get() or []) if getattr(x, 'magic', None) == b['MAGIC'] and getattr(x, 'comment', None) == comment]
+            except Exception:
+                live = []
+            if len(live) == 1:
+                position = int(live[0].ticket)
+            self.log('ORDER_FILLED', trade_id=trade_id, position=position, fill_price=float(getattr(result, 'price', entry) or entry),
+                     lots=lots, retcode=result.retcode, deal=getattr(result, 'deal', None),
+                     evidence='POSITION_VERIFIED' if len(live) == 1 else 'ACKNOWLEDGED_NOT_POSITION_VERIFIED')
+            return 'ORDER_FILLED'
+        if outcome == 'REJECTED':
+            self.log('ORDER_REJECTED', trade_id=trade_id, retcode=result.retcode, broker_comment=str(getattr(result, 'comment', ''))[:80])
+            return 'ORDER_REJECTED'
+        b['_MT5_ORDER_UNCERTAIN'] = True
+        self.log('ORDER_UNKNOWN', trade_id=trade_id, retcode=getattr(result, 'retcode', None))
+        self.state, self.reason = 'BLOCKED', 'Order outcome unknown; never retried. Inspect MT5 positions/history.'
+        return 'ORDER_OUTCOME_UNKNOWN'

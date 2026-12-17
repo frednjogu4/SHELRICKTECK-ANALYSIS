@@ -47,6 +47,7 @@ from accountsession import (AccountSessions, SessionRejected, identity as sessio
                             CONSENT as SESSION_CONSENT, ACCOUNT_MODE_ONLY)
 from mt5support import filling_modes, request_problem, retcode_outcome
 from demosniper import DemoSniper
+from autotrader import AutoTrader, load_policy as load_autotrade_policy
 from trusted_news import verify_attestation, NewsBlocked
 
 from permissionstatus import permission_snapshot, permission_report
@@ -291,7 +292,7 @@ def _account_environment(trade_mode):
     return None
 
 
-_NEED_AUTH = ("manual_status", "manual_grant", "manual_preview", "manual_submit", "manual_revoke", "management_preview", "management_submit", "management_history", "supervisor_status", "supervisor_review", "supervisor_signoff", "supervisor_stop_review", "supervisor_stop_release", "sniper_analysis", "sniper_arm", "sniper_disarm", "sniper_scan", "sniper_preview", "sniper_execute", "sniper_monitor", "sniper_target", "sniper_history", "sniper_target_clear", "emergency_stop", "order", "preview_order", "close", "positions", "pending_orders", "preview_pending", "place_pending", "cancel_pending", "deals_history", "account", "quote", "search", "symbols", "history")
+_NEED_AUTH = ("manual_status", "manual_grant", "manual_preview", "manual_submit", "manual_revoke", "management_preview", "management_submit", "management_history", "supervisor_status", "supervisor_review", "supervisor_signoff", "supervisor_stop_review", "supervisor_stop_release", "sniper_analysis", "sniper_arm", "sniper_disarm", "sniper_scan", "sniper_preview", "sniper_execute", "sniper_monitor", "sniper_target", "sniper_history", "sniper_target_clear", "emergency_stop", "autotrade_status", "autotrade_log", "autotrade_enable", "autotrade_disable", "order", "preview_order", "close", "positions", "pending_orders", "preview_pending", "place_pending", "cancel_pending", "deals_history", "account", "quote", "search", "symbols", "history")
 _BRIDGE_TOKEN = os.environ.get("AURUM_BRIDGE_TOKEN", "").strip()
 _LOCAL_API_AUTH = os.environ.get("AURUM_LOCAL_API_AUTH", "").strip() == "1"
 _LOCAL_API_TOKEN = (os.environ.get("AURUM_LOCAL_API_TOKEN", "") or _BRIDGE_TOKEN).strip()
@@ -1016,6 +1017,9 @@ def handle_account(_msg):
 
 
 REAL_EXECUTION_DISABLED = True  # Code policy: read-only REAL accounts during investigation.
+# Owner-authorised Exness automation (16 Dec 2026): its own code-owned policy. The ON/OFF
+# switch lives in bridge/autotrader.py; this file only states which modes may ever be enabled.
+AUTOTRADE_POLICY = load_autotrade_policy()
 
 
 _STOP_FILE = os.path.join(os.path.dirname(__file__), "emergency_stop.json")
@@ -1038,24 +1042,30 @@ def handle_emergency_stop(_msg):
     _DEMO_SNIPER.revoke()
     _SUPERVISOR.revoke()
     _revoke_manual()
+    _AUTOTRADER.halt("EMERGENCY_STOP")
     return {"type": "emergency_stopped", "execution_enabled": False, "persisted": persisted,
             "reset": "independent_owner_recovery_required", "code": "EMERGENCY_STOP" if persisted else "STOP_PERSISTENCE_FAILED"}
 
 
 def _demo_auto_scope(msg=None):
-    # Exness DEMO auto-entry is not shipped in this release: no DEMO bypass of the manual-order lock.
+    # The legacy Sniper DEMO auto-entry stays closed. Automatic trading lives only in
+    # bridge/autotrader.py (its own policy, ON/OFF switch and journal), never through this lock.
     return False
 
 
-def _mt5_manual_account_gate(expected_environment=None, local_manual=False):
+def _mt5_manual_account_gate(expected_environment=None, local_manual=False, automation=False):
     """Verify account mode, exact identity, currency, terminal and permissions.
 
     ``local_manual`` is True only for requests the release guard admitted on the
-    owner-authorized, PC-local, per-order-confirmed path (never automation)."""
+    owner-authorized, PC-local, per-order-confirmed path. ``automation`` is True only
+    for the owner-enabled Exness automation (bridge/autotrader.py), and only for the
+    account modes bridge/autotrade_policy.json enables."""
     local_manual = local_manual is True and LOCAL_MANUAL_POLICY["enabled"] is True
+    automation = (automation is True and AUTOTRADE_POLICY.get("enabled") is True
+                  and expected_environment in AUTOTRADE_POLICY["environments"])
     if _EMERGENCY_STOP:
         return None, "EMERGENCY_STOP: bridge execution is latched OFF; no frontend request can clear it."
-    if not MT5_MANUAL_ORDER_EXECUTION_ENABLED and not local_manual and not (expected_environment == "demo" and _demo_auto_scope()):
+    if not MT5_MANUAL_ORDER_EXECUTION_ENABLED and not local_manual and not automation and not (expected_environment == "demo" and _demo_auto_scope()):
         return None, "Exness manual order execution is turned off in this bridge."
     if local_manual and expected_environment not in LOCAL_MANUAL_POLICY["environments"]:
         return None, "This account mode is not enabled for local manual execution; no order was sent."
@@ -1079,7 +1089,7 @@ def _mt5_manual_account_gate(expected_environment=None, local_manual=False):
     actual_environment = "demo" if mode == demo_mode else "real" if mode == real_mode else None
     if actual_environment is None or actual_environment != expected_environment:
         return None, "Selected account mode does not match the currently verified MT5 account; no order was sent. Reconnect and review the account label."
-    if actual_environment == "real" and REAL_EXECUTION_DISABLED and not (local_manual and "real" in LOCAL_MANUAL_POLICY["environments"]):
+    if actual_environment == "real" and REAL_EXECUTION_DISABLED and not (local_manual and "real" in LOCAL_MANUAL_POLICY["environments"]) and not automation:
         return None, "REAL_EXECUTION_DISABLED: real-account execution is disabled during investigation; read-only verification remains available."
     if str(getattr(account, "currency", "")).upper() != "USD":
         return None, "Manual MT5 order sizing currently requires a USD-denominated account; no order was sent."
@@ -1088,7 +1098,7 @@ def _mt5_manual_account_gate(expected_environment=None, local_manual=False):
     if not bool(getattr(terminal, "connected", False)):
         return None, "MT5 is not connected to Exness; no order was sent."
     if not bool(getattr(terminal, "trade_allowed", False)):
-        return None, "MT5 terminal trading permission is off or unavailable. This terminal Algo Trading/programmatic flag is separate from application automation; app automation remains disabled. Refresh permission diagnostics and review MT5 locally; no setting was changed and no manually confirmed order was sent."
+        return None, "MT5 terminal trading permission is off or unavailable. This terminal Algo Trading/programmatic flag is separate from the app's own automation switch; app automation remains disabled unless the owner switches it ON in the PC-local app, and it also needs this flag. Refresh permission diagnostics and review MT5 locally; no setting was changed and no manually confirmed order was sent."
     try:
         equity = float(account.equity)
         free_margin = float(account.margin_free)
@@ -1169,12 +1179,6 @@ def _protected_entry(msg, account, info, tick, side, lots, entry, sl, tp):
         daily_cap = LOCAL_MANUAL_POLICY["maxDailyLossPct"] if _local_manual(msg) else MAX_DAILY_LOSS_PCT
         if daily <= -float(account.equity)*daily_cap/100:
             return None, f"Protected daily-loss limit reached ({daily_cap:.1f}% of current equity); DEMO bypass cannot override this policy. No order sent."
-        if _demo_auto_scope(msg):
-            if abs(lots - 0.01) > 1e-9:
-                return None, "Exness DEMO auto entry requires exactly 0.01 broker-valid lots; no rounding or inflation."
-            problem = _DEMO_SNIPER.auto_risk_problem(msg, account, quality, daily)
-            if problem:
-                return None, problem
         return quality, None
     except (ValueError, TypeError, AttributeError, OverflowError, ZeroDivisionError):
         return None, "Protected entry quote, cost or risk calculation unavailable. No order sent."
@@ -2699,10 +2703,13 @@ def handle_manual(msg):
 
 
 _DEMO_SNIPER = DemoSniper(globals(), _sniper_news, watcher=True)
+# Starts OFF on every bridge start; switched ON only from the PC-local app.
+_AUTOTRADER = AutoTrader(globals(), policy=AUTOTRADE_POLICY)
 _ORDER_MANAGEMENT = DemoOrderManagement(globals(), os.path.join(os.path.dirname(__file__), 'order_management_journal.jsonl'))
 
 HANDLERS = {**{("manual_"+stage): handle_manual for stage in ("status", "grant", "preview", "submit", "revoke")}, **{("management_"+stage): _ORDER_MANAGEMENT.run for stage in ("preview", "submit", "history")}, **{("supervisor_"+stage): handle_supervisor for stage in ("status", "review", "signoff", "stop_review", "stop_release")}, **{("sniper_"+stage): _DEMO_SNIPER.run for stage in ("arm", "disarm", "scan", "preview", "execute", "monitor", "target", "target_clear", "history", "analysis")},
     "emergency_stop": handle_emergency_stop,
+    **{("autotrade_"+stage): _AUTOTRADER.run for stage in ("status", "log", "enable", "disable")},
     "login": handle_login,
     "diagnostics": handle_diagnostics,
     "preview_order": handle_order_preview,
@@ -2847,8 +2854,11 @@ def _account_session_guard(command, fn):
                     return reply
                 if command == 'account' and (reply.get('environment') != fingerprint[4] or reply.get('currency') != fingerprint[3]):
                     raise SessionRejected('SESSION_IDENTITY_CHANGED')
+            automation = command.startswith('autotrade_')
             return {**reply, 'session': state, 'broker': 'EXNESS', 'deriv_status':'DISABLED',
-                    'financial_transactions':'DISABLED', 'read_only':True,
+                    # Automation replies describe the separate owner-enabled automation module.
+                    'financial_transactions': ('AUTOMATION_' + str((reply.get('automation') or {}).get('state') or 'UNKNOWN')) if automation else 'DISABLED',
+                    'read_only': not automation,
                     'authentication':'verified', 'identity_verified':True, 'terminal_connected':True,
                     'account':_mask_account(account.login), 'bridge_bundle':BRIDGE_BUNDLE}
         except SessionRejected as error:
@@ -2864,7 +2874,7 @@ def _account_session_guard(command, fn):
     return guarded
 
 for _command in set(_NEED_AUTH) | {'login'}:
-    if _command not in ('emergency_stop', 'sniper_disarm', 'sniper_target_clear', 'manual_revoke'):
+    if _command not in ('emergency_stop', 'autotrade_disable', 'sniper_disarm', 'sniper_target_clear', 'manual_revoke'):
         HANDLERS[_command] = _account_session_guard(_command, HANDLERS[_command])
 
 
@@ -2923,7 +2933,7 @@ async def handler(ws, path=None):
                 if fn is None:
                     reply = {**err(f"unknown request type: {kind!r}")}
                 else:
-                    if kind.startswith(("sniper_", "management_")):
+                    if kind.startswith(("sniper_", "management_", "autotrade_")):
                         async def run_sniper_async(command=dict(msg), handler_fn=fn, command_id=mid):
                             answer=await asyncio.to_thread(handler_fn, command)
                             await ws.send(json.dumps({**answer,"id":command_id}))

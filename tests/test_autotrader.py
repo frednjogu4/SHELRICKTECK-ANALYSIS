@@ -1,0 +1,360 @@
+"""Exness MT5 automation (bridge/autotrader.py). Fake MT5 only; never contacts a terminal or broker."""
+import json
+import tempfile
+import types
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+import test_mt5_bridge_readonly as fixtures
+
+
+class AutoTraderTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        fixtures.ExnessBridgeDemoSafetyTests.setUpClass()
+
+    @classmethod
+    def tearDownClass(cls):
+        fixtures.ExnessBridgeDemoSafetyTests.tearDownClass()
+
+    def setUp(self):
+        self.fixture = fixtures.ExnessBridgeDemoSafetyTests()
+        self.fixture.setUp()
+        self.b, self.m = self.fixture.bridge, self.fixture.fake_mt5
+        from autotrader import AutoTrader
+        self.AutoTrader = AutoTrader
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.journal = Path(self.tmp.name) / 'autotrade_journal.jsonl'
+        # The production module must never be the one under test with a real journal.
+        self.b.MT5_MANUAL_ORDER_EXECUTION_ENABLED = False
+        self.T = (1_800_000_000 // 300) * 300 + 30
+        m = self.m
+        m.SYMBOL_TRADE_MODE_FULL = 4
+        m.TRADE_ACTION_SLTP = 6
+        m.account_info.return_value.trade_expert = True
+        m.terminal_info.return_value = types.SimpleNamespace(connected=True, trade_allowed=True, tradeapi_disabled=False)
+        m.symbol_info_tick = Mock(side_effect=lambda _s: types.SimpleNamespace(bid=100.0, ask=100.0, time=self.T))
+        self.b.resolve_symbol = Mock(return_value='US30Cash')
+        self.daily = patch.object(self.b, '_mt5_daily_net', Mock(return_value=0.0))
+        self.daily.start()
+        self.addCleanup(self.daily.stop)
+        self.history = patch.object(self.b, 'handle_history', Mock(return_value={'type': 'history', 'candles': [
+            {'time': self.T - 600 + i, 'open': 100.0, 'high': 101.0, 'low': 99.0, 'close': 100.0, 'volume': 5} for i in range(120)]}))
+        self.history.start()
+        self.addCleanup(self.history.stop)
+        self.reading = self.signal('BUY')
+        self.at = self.make()
+        self.addCleanup(lambda: self.at.disable())
+
+    def signal(self, side, **extra):
+        base = {'engine': 'gold-card-technical-mtf-v1', 'symbol': 'US30', 'signal': side, 'confidence': 72,
+                'entry': 100.0, 'stop_loss': 98.5 if side == 'BUY' else 101.5, 'tp1': 103.38 if side == 'BUY' else 96.62,
+                'tp2': 104.0 if side == 'BUY' else 96.0, 'candle_close': (self.T // 300) * 300, 'candle_current': True,
+                'votes': 'M5 +3 BUY, H1 +2 BUY'}
+        base.update(extra)
+        return base
+
+    def make(self):
+        return self.AutoTrader(self.b.__dict__, journal=self.journal, clock=lambda: self.T,
+                               signal_source=lambda symbol, sets: dict(self.reading),
+                               universe_source=lambda: ['US30'], start_thread=False)
+
+    def enable(self, env='demo', at=None, **extra):
+        at = at or self.at
+        msg = {'type': 'autotrade_enable', 'environment': env, 'confirmed': True, 'acknowledge_risk': True,
+               'confirm_phrase': at.policy['confirmPhrases'][env], '_local_app': self.b._LOCAL_APP_PEER}
+        msg.update(extra)
+        return at.run(msg)
+
+    def next_close(self, at=None):
+        self.T += 300
+        (at or self.at).tick()
+
+    def events(self):
+        return [json.loads(line)['event'] for line in self.journal.read_text().splitlines()]
+
+    def open_position(self, side='BUY', ticket=9001, comment=None, **extra):
+        return types.SimpleNamespace(ticket=ticket, magic=self.b.MAGIC, comment=comment or self.at.trade['comment'],
+                                     type=0 if side == 'BUY' else 1, price_open=100.0, volume=self.at.trade['lots'],
+                                     sl=98.5, tp=104.0, profit=0.0, swap=0.0, symbol='US30Cash', **extra)
+
+    # ---------------------------------------------------------------- policy and maths
+    def test_policy_is_capped_at_the_owner_limits(self):
+        from autotrader import load_policy
+        policy = load_policy()
+        self.assertEqual((policy['maxRiskPct'], policy['maxDailyLossPct'], policy['maxAccountExposure']), (2.0, 5.0, 1))
+        self.assertEqual(sorted(policy['environments']), ['demo', 'real'])
+        raw = json.loads(Path(self.b.__file__).with_name('autotrade_policy.json').read_text())
+        for bad in ({**raw, 'maxRiskPct': 2.5}, {**raw, 'maxDailyLossPct': 6}, {**raw, 'maxAccountExposure': 2},
+                    {**raw, 'environments': ['demo', 'live']}, {**raw, 'enabled': 'yes'}):
+            path = Path(self.tmp.name) / 'policy.json'
+            path.write_text(json.dumps(bad))
+            with self.assertRaises(ValueError):
+                load_policy(path)
+
+    def test_sizing_rounds_down_and_never_up_to_the_broker_minimum(self):
+        from autotrader import size_position
+        lots, code = size_position(equity=1000, risk_cap_usd=20, loss_per_lot=1.5, cost_per_lot=0.0, vmin=0.01, vmax=100, step=0.01)
+        self.assertEqual((lots, code), (13.33, None))
+        self.assertEqual(size_position(equity=1000, risk_cap_usd=20, loss_per_lot=3000, cost_per_lot=0, vmin=0.01, vmax=100, step=0.01),
+                         (None, 'RISK_BELOW_BROKER_MIN_VOLUME'))
+        self.assertEqual(size_position(equity=1000, risk_cap_usd=20, loss_per_lot=0.001, cost_per_lot=0, vmin=0.01, vmax=5, step=0.01)[0], 5.0)
+        self.assertEqual(size_position(equity=1000, risk_cap_usd=float('nan'), loss_per_lot=1, cost_per_lot=0, vmin=0.01, vmax=5, step=0.01)[1],
+                         'SIZING_INPUTS_UNVERIFIED')
+
+    def test_plan_counts_costs_inside_the_two_percent_cap(self):
+        from autotrader import evaluate_plan
+        base = dict(side='BUY', bid=100, ask=100, entry=100, sl=98.5, tp=104, equity=1000, loss=-19, reward=50,
+                    spread_cost=0, slippage_cost=0, fees=0, risk_cap_usd=20, min_net_rr=2.0, max_spread_stop_ratio=0.2)
+        self.assertTrue(evaluate_plan(**base)['ok'])
+        self.assertEqual(evaluate_plan(**{**base, 'fees': 1.5})['code'], 'RISK_CAP')
+        self.assertEqual(evaluate_plan(**{**base, 'reward': 30})['code'], 'NET_RR')
+        self.assertEqual(evaluate_plan(**{**base, 'ask': 100.5})['code'], 'WIDE_SPREAD')
+        self.assertEqual(evaluate_plan(**{**base, 'sl': 101})['code'], 'INVALID_PROTECTION')
+        self.assertEqual(evaluate_plan(**{**base, 'fees': None})['code'], 'UNKNOWN_COSTS')
+
+    # ---------------------------------------------------------------- switch ON / OFF
+    def test_enable_refuses_without_every_owner_check(self):
+        cases = [
+            ({'_local_app': None}, 'LOCAL_APP_REQUIRED'),
+            ({'confirm_phrase': 'yes'}, 'CONFIRM_PHRASE_REQUIRED'),
+            ({'confirmed': False}, 'CONFIRMATION_REQUIRED'),
+            ({'acknowledge_risk': False}, 'CONFIRMATION_REQUIRED'),
+            ({'environment': 'live'}, 'AUTOTRADE_MODE_NOT_ENABLED'),
+        ]
+        for extra, code in cases:
+            r = self.enable(**extra)
+            self.assertFalse(r['ok'], extra)
+            self.assertEqual(r['code'], code, extra)
+        self.assertEqual(self.enable(env='real')['code'], 'ACCOUNT_REJECTED')  # MT5 reports DEMO
+        self.b._EMERGENCY_STOP = True
+        self.assertEqual(self.enable()['code'], 'EMERGENCY_STOP')
+        self.b._EMERGENCY_STOP = False
+        self.b._MT5_ORDER_UNCERTAIN = True
+        self.assertEqual(self.enable()['code'], 'PREVIOUS_OUTCOME_UNKNOWN')
+        self.b._MT5_ORDER_UNCERTAIN = False
+        self.b.QUALITY_FEE_PER_LOT = None
+        self.assertEqual(self.enable()['code'], 'FEE_UNCONFIGURED')
+        self.b.QUALITY_FEE_PER_LOT = 0.0
+        self.m.terminal_info.return_value.tradeapi_disabled = True
+        self.assertEqual(self.enable()['code'], 'MT5_API_PERMISSION_UNVERIFIED')
+        self.assertFalse(self.at.on)
+        self.assertFalse(self.journal.exists())
+        self.m.order_send.assert_not_called()
+
+    def test_demo_and_real_switch_on_and_off_with_their_own_phrases(self):
+        r = self.enable()
+        self.assertTrue(r['ok'], r)
+        self.assertEqual(r['automation']['environment'], 'demo')
+        self.assertEqual(self.at.disable()['automation']['state'], 'OFF')
+        self.m.account_info.return_value.trade_mode = self.m.ACCOUNT_TRADE_MODE_REAL
+        self.assertEqual(self.enable(env='real', confirm_phrase='ENABLE DEMO AUTO TRADING')['code'], 'CONFIRM_PHRASE_REQUIRED')
+        r = self.enable(env='real')
+        self.assertTrue(r['ok'], r)
+        self.assertTrue(self.b.REAL_EXECUTION_DISABLED)  # the manual / legacy gate is unchanged
+        self.assertEqual(self.events(), ['ENABLED', 'DISABLED', 'ENABLED'])
+
+    def test_bridge_restart_starts_off(self):
+        self.assertTrue(self.enable()['ok'])
+        self.at.disable()
+        again = self.make()
+        self.assertIsNone(again.on)
+        self.assertEqual(again.snapshot()['automation']['state'], 'OFF')
+
+    # ---------------------------------------------------------------- entries
+    def test_entry_uses_the_signal_levels_and_two_percent_sizing_once(self):
+        self.assertTrue(self.enable()['ok'])
+        self.at.tick()
+        self.m.order_send.assert_not_called()  # the reading made before switch-on is never used
+        self.next_close()
+        self.assertEqual(self.m.order_send.call_count, 1)
+        request = self.m.order_send.call_args.args[0]
+        self.assertEqual((request['symbol'], request['type'], request['sl'], request['tp'], request['magic']),
+                         ('US30Cash', self.m.ORDER_TYPE_BUY, 98.5, 104.0, self.b.MAGIC))
+        self.assertEqual(request['volume'], 13.33)  # 2% of 1000 at a 1.5-point stop, rounded down
+        self.assertTrue(request['comment'].startswith('AURUM-AT-DEMO-'))
+        self.assertIn('ORDER_SENDING', self.events())
+        self.assertIn('ORDER_FILLED', self.events())
+        trade = self.at.trade
+        self.assertEqual((trade['tp1'], trade['side']), (103.38, 'BUY'))
+        sending = [json.loads(l) for l in self.journal.read_text().splitlines() if '"ORDER_SENDING"' in l][0]
+        self.assertLessEqual(sending['risk_pct'], 2.0)
+        # The same reading is never traded twice, and the open position blocks any new entry.
+        self.m.positions_get.return_value = [self.open_position()]
+        self.next_close()
+        self.assertEqual(self.m.order_send.call_count, 1)
+
+    def test_any_manual_position_or_pending_order_blocks_new_entries(self):
+        self.assertTrue(self.enable()['ok'])
+        self.m.positions_get.return_value = [types.SimpleNamespace(ticket=5, magic=0, comment='', profit=-1.0, swap=0.0)]
+        self.next_close()
+        self.m.positions_get.return_value = []
+        self.m.orders_get.return_value = [types.SimpleNamespace(ticket=6)]
+        self.next_close()
+        self.m.order_send.assert_not_called()
+
+    def test_daily_loss_limit_halts_entries_for_the_utc_day(self):
+        self.assertTrue(self.enable()['ok'])
+        self.b._mt5_daily_net.return_value = -60.0  # start balance 1060, 5% = 53
+        self.next_close()
+        self.m.order_send.assert_not_called()
+        self.assertEqual(self.at.snapshot()['automation']['state'], 'HALTED_DAILY')
+        self.assertIn('DAILY_LIMIT_HALT', self.events())
+        self.b._mt5_daily_net.return_value = 0.0
+        self.next_close()  # still the same UTC day
+        self.m.order_send.assert_not_called()
+
+    def test_trade_risk_never_exceeds_the_room_left_under_the_daily_limit(self):
+        self.assertTrue(self.enable()['ok'])
+        self.b._mt5_daily_net.return_value = -40.0  # limit 52, room 12 (< 2% of equity)
+        self.next_close()
+        request = self.m.order_send.call_args.args[0]
+        self.assertLessEqual(request['volume'] * 1.5, 12.0 + 1e-9)
+
+    def test_unverifiable_evidence_never_sends(self):
+        self.assertTrue(self.enable()['ok'])
+        for setup in (lambda: setattr(self, 'reading', self.signal('BUY', candle_current=False)),
+                      lambda: setattr(self, 'reading', self.signal('BUY', engine='other')),
+                      lambda: setattr(self, 'reading', self.signal('WAIT')),
+                      lambda: setattr(self, 'reading', self.signal('BUY', entry=100.6))):  # > 0.25R late
+            setup()
+            self.next_close()
+        self.reading = self.signal('BUY')
+        self.b._mt5_daily_net.return_value = None
+        self.next_close()
+        self.b._mt5_daily_net.return_value = 0.0
+        self.m.positions_get.return_value = None
+        self.next_close()
+        self.m.order_send.assert_not_called()
+
+    def test_unknown_outcome_is_never_retried_and_reconciles_from_mt5_after_restart(self):
+        self.assertTrue(self.enable()['ok'])
+        self.m.order_send.return_value = None
+        self.next_close()
+        self.assertTrue(self.b._MT5_ORDER_UNCERTAIN)
+        self.assertIn('ORDER_UNKNOWN', self.events())
+        self.next_close()
+        self.assertEqual(self.m.order_send.call_count, 1)
+        comment = self.at.pending['comment']
+        self.at.disable()
+        # Bridge restart: the global flag resets, the journal still holds the unresolved order.
+        self.b._MT5_ORDER_UNCERTAIN = False
+        self.at = self.make()
+        self.assertIsNotNone(self.at.pending)
+        self.assertTrue(self.enable()['ok'])
+        self.m.positions_get.return_value = [types.SimpleNamespace(ticket=77, magic=self.b.MAGIC, comment=comment, type=0,
+                                                                   price_open=100.0, volume=13.33, sl=98.5, tp=104.0, profit=0.0, swap=0.0)]
+        self.at.tick()
+        self.assertIsNone(self.at.pending)
+        self.assertEqual(self.at.trade['position'], 77)
+        self.assertEqual(self.m.order_send.call_count, 1)
+
+    # ---------------------------------------------------------------- exits
+    def test_break_even_at_tp1_and_close_on_the_opposite_signal(self):
+        self.assertTrue(self.enable()['ok'])
+        self.next_close()
+        pos = self.open_position()
+        self.m.positions_get.return_value = [pos]
+        self.m.symbol_info_tick = Mock(side_effect=lambda _s: types.SimpleNamespace(bid=103.5, ask=103.5, time=self.T))
+        self.T += 10
+        self.at.tick()
+        request = self.m.order_send.call_args.args[0]
+        self.assertEqual((request['action'], request['position'], request['sl'], request['tp']), (6, 9001, 100.0, 104.0))
+        self.assertTrue(self.at.trade['be_done'])
+        self.reading = self.signal('SELL')
+        self.next_close()
+        close = self.m.order_send.call_args.args[0]
+        self.assertEqual((close['action'], close['position'], close['type'], close['volume']),
+                         (self.m.TRADE_ACTION_DEAL, 9001, self.m.ORDER_TYPE_SELL, pos.volume))
+        self.assertIn('FLIP_CLOSED', self.events())
+        self.assertIsNone(self.at.trade)
+
+    def test_broker_side_exit_is_logged_with_broker_deals(self):
+        self.assertTrue(self.enable()['ok'])
+        self.next_close()
+        self.m.positions_get.return_value = []
+        self.m.history_deals_get = Mock(return_value=[
+            types.SimpleNamespace(entry=0, profit=0.0, commission=-0.5, swap=0.0, fee=0.0),
+            types.SimpleNamespace(entry=1, profit=-19.99, commission=-0.5, swap=0.0, fee=0.0)])
+        self.T += 10
+        self.at.tick()
+        closed = [json.loads(l) for l in self.journal.read_text().splitlines() if '"CLOSED"' in l][-1]
+        self.assertEqual((closed['net_usd'], closed['net_status']), (-20.99, 'BROKER_DEALS'))
+        self.assertIsNone(self.at.trade)
+
+    # ---------------------------------------------------------------- STOP, identity, journal
+    def test_emergency_stop_switches_automation_off_and_keeps_it_off(self):
+        original = self.b._AUTOTRADER
+        self.b._AUTOTRADER = self.at
+        self.addCleanup(setattr, self.b, '_AUTOTRADER', original)
+        self.assertTrue(self.enable()['ok'])
+        self.b.handle_emergency_stop({})
+        self.assertIsNone(self.at.on)
+        self.assertEqual(self.at.snapshot()['automation']['state'], 'STOPPED')
+        self.assertIn('STOPPED', self.events())
+        self.assertEqual(self.enable()['code'], 'EMERGENCY_STOP')
+        self.next_close()
+        self.m.order_send.assert_not_called()
+
+    def test_stop_never_waits_for_a_running_scan(self):
+        import threading, time as _time
+        self.assertTrue(self.enable()['ok'])
+        held, release = threading.Event(), threading.Event()
+        def scan():
+            with self.at.lock:
+                held.set()
+                release.wait(5)
+        worker = threading.Thread(target=scan)
+        worker.start()
+        held.wait(5)
+        started = _time.monotonic()
+        self.at.halt('EMERGENCY_STOP')
+        self.assertLess(_time.monotonic() - started, 2.0)
+        self.assertIsNone(self.at.on)
+        release.set()
+        worker.join(5)
+        for _ in range(50):
+            if 'STOPPED' in self.events():
+                break
+            _time.sleep(0.05)
+        self.assertIn('STOPPED', self.events())
+
+    def test_account_identity_change_switches_off(self):
+        self.assertTrue(self.enable()['ok'])
+        self.at.on['binding'] = 'another-account'
+        self.at.tick()
+        self.assertIsNone(self.at.on)
+        self.assertIn('AUTO_DISABLED', self.events())
+
+    def test_journal_is_hash_chained_and_tampering_fails_closed(self):
+        self.assertTrue(self.enable()['ok'])
+        self.next_close()
+        self.at.disable()
+        rows = [json.loads(l) for l in self.journal.read_text().splitlines()]
+        self.assertEqual([r['seq'] for r in rows], list(range(1, len(rows) + 1)))
+        self.assertTrue(all(rows[i]['prev'] == rows[i - 1]['hash'] for i in range(1, len(rows))))
+        rows[1]['lots'] = 99
+        self.journal.write_text(''.join(json.dumps(r) + '\n' for r in rows))
+        broken = self.make()
+        self.assertEqual(broken.journal_error, 'JOURNAL_UNVERIFIABLE')
+        self.assertEqual(self.enable(at=broken)['code'], 'JOURNAL_UNVERIFIABLE')
+
+    def test_registry_and_transport_guards(self):
+        for stage in ('status', 'log', 'enable', 'disable'):
+            self.assertIn('autotrade_' + stage, self.b.HANDLERS)
+            self.assertIn('autotrade_' + stage, self.b._NEED_AUTH)
+        # Without a verified account session only OFF is reachable.
+        r = self.b.HANDLERS['autotrade_enable']({'type': 'autotrade_enable', '_session': 'none'})
+        self.assertEqual(r['type'], 'error')
+        self.assertEqual(self.b.HANDLERS['autotrade_disable']({'type': 'autotrade_disable'})['code'], 'DISABLED')
+        # Legacy execution boundaries are unchanged.
+        self.assertFalse(self.b._demo_auto_scope())
+        self.assertFalse(self.b.RELEASE_POLICY['executionAvailable'])
+        self.assertNotIn('autotrade_enable', self.b._MUTATING_COMMANDS)
+        self.m.order_send.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()
