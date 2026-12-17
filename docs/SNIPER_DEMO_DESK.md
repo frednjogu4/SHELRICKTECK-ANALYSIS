@@ -146,9 +146,13 @@ MT5 does not expose session hours through the Python API. Open/closed is inferre
   13. `order_send`.
   14. retcode → `ORDER_FILLED` (position verified in the book), `ORDER_REJECTED`, or `ORDER_UNKNOWN` (never retried; reconciled from MT5 after a restart).
 
-**Existing REAL automation (#120).** It stays as the owner authorised it on 16 Dec. The Sniper
-desk does not control it and says so when it is ON. Whether to disable REAL automation entirely is
-an open owner decision (see §8).
+**Existing REAL automation (#120): kept (owner decision, 17 Dec 2026).** REAL automation stays
+available exactly as authorised on 16 Dec. It is never on by default; it starts only when the owner
+switches it ON from the PC-local app with the typed phrase `ENABLE REAL AUTO TRADING`, on a REAL
+login. It uses the same policy limits (0.25% per trade, 1% daily loss, one position, broker SL/TP),
+the STOP latch, and it is always OFF after a restart. The Sniper desk does not control it, cannot
+start it (`origin: 'sniper'` is refused on REAL) and says so when it is ON. "REAL is read-only"
+applies to the Sniper desk only.
 
 ## 5. Phase 3D — one labelled house decision
 
@@ -213,9 +217,9 @@ has been run on the connected Exness DEMO account. Steps:
 7. **Rejections:** set *Max spread* to 1 point and check `SPREAD_ABOVE_LIMIT`. Try a symbol outside the session or close-only, and check the reason.
 8. Switch to a REAL login and check that the desk shows `REAL · READ-ONLY` and that every execution control is disabled.
 
-## 8. Open owner decisions
+## 8. Owner decisions
 
-- **REAL automation (#120).** The 17 Dec prompt says REAL is read-only in this implementation,
-  but the separate automation module still allows REAL (authorised 16 Dec). It was left unchanged
-  pending an explicit owner decision. The Sniper desk itself never sends REAL orders.
+- **REAL automation (#120): DECIDED 17 Dec 2026 — keep as is.** The owner chose to keep the
+  existing REAL automation (manual ON with the typed phrase, 0.25% / 1%, one position, STOP,
+  OFF after restart). The Sniper desk stays DEMO-only and REAL-read-only.
 - **Phase 3B.** The Chart Desk ATR seed choice is still pending.
