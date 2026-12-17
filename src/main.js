@@ -129,6 +129,7 @@ import { JOURNAL_KEY, confirmedEntry, appendEntry, reconcileEntries, journalStat
 import { checkMt5OrderSize, inspectMt5Quote } from './mt5sizing.js';
 import { signalNotificationFields, notificationSignalCandidates } from './notificationsignals.js';
 import { checkSniperMt5Size, sniperSizingGuidance, sniperMarketAllowed, trySniperCandidates, sniperScanBatch, checkAutomationSnapshot, DEFAULT_SNIPER_CONFIG, normalizeSniperConfig, buildAccountAuthKey, isTradingSessionAllowed, checkHighImpactNewsWindow, evaluatePositionProfitTarget, createSniperRuntime, PROFIT_TARGET_PRESETS } from './sniperengine.js';
+import { createQuoteStore, quoteFreshness, quoteTitle } from './quotes.js';
 import { pushNotificationItem, listNotifications, unreadNotificationCount, markNotificationRead, markAllNotificationsRead, updateNotificationStatusBySignal, clearResolvedNotifications, subscribeNotifications } from './notify.js';
 
 /* The new unified Overview has its own structure; the legacy initializer safely no-ops without its old KPI anchor. */
@@ -161,6 +162,8 @@ const dateStr=t=>new Date(t).toLocaleString('en-GB',{day:'2-digit',month:'short'
 /* ---------- instrument universe (live prices only, from Deriv) ---------- */
 const INSTR=INSTRUMENTS.map(I=>Object.assign({},I,{p:null,open:null,hist:[],t:0}));
 const bySym=Object.fromEntries(INSTR.map(i=>[i.s,i]));
+/* Phase 3 A: the ONE quote store (src/quotes.js). Every price writer puts here; commandQuote reads here. */
+const quotes=createQuoteStore();
 const chgOf=I=>{ if(I.p==null||I.open==null)return null; return ((I.p-I.open)/I.open)*100; };
 /* ---------- live confidence (src/signalrun.js) ----------
    A reading's score is fixed when the analysis runs. These follow each BUY/SELL
@@ -846,6 +849,7 @@ async function pumpIndexQuotes(){
         target.bid=Number(q.bid)>0?Number(q.bid):null;
         target.ask=Number(q.ask)>0?Number(q.ask):null;
         target.mt5TradeMode=q.trade_mode==null?null:Number(q.trade_mode);
+        quotes.put(base,{price:px,bid:q.bid,ask:q.ask,at:tickMs,source:'mt5'});
         target.mt5QuoteSymbol=String(q.symbol||'');
         if(newTick){target.hist.push(px); if(target.hist.length>120)target.hist.shift();}
       }
@@ -1400,6 +1404,7 @@ function wireFeed(){
     if(isCloudflareReadonlyMode())updateFeedPill(feed.feedStatus());
     const I=bySym[sym]; if(!I)return;
     I.p=q.px; I.open=q.open; I.hist=q.hist||I.hist; I.t=q.time;
+    quotes.put(sym,{price:q.px,at:q.time,source:'deriv'});
     /* live confidence: a stop or target crossed while the market is not on screen still ends its reading */
     signalRuns.read(sym,q.px,STREAM_FEED);
     if(sym===GOLD_SYMBOL)goldRuns.read(GOLD_SYMBOL,goldLivePrice());
@@ -1413,6 +1418,19 @@ function wireFeed(){
   });
   feed.startFeed();
 }
+/* Shared quote store: every live price cell ([data-px]) carries its quote's freshness and source.
+   A price that is not LIVE is dimmed and labelled DELAYED / STALE in its tooltip, also when the feed
+   stops ticking (a timer repaints it) — never shown as live. */
+function paintQuoteFreshness(){
+  $$('[data-px]').forEach(el=>{
+    const sym=el.dataset.px; if(!bySym[sym])return;
+    const q=quotes.get(sym);
+    if(el.dataset.quote!==q.freshness)el.dataset.quote=q.freshness;
+    const title=sym+' · '+quoteTitle(q);
+    if(el.title!==title)el.title=title;
+  });
+}
+setInterval(paintQuoteFreshness,5000);
 function tickUI(){
   tickerRefs.forEach(r=>{
     const I=r.I, ch=chgOf(I);
@@ -1422,6 +1440,7 @@ function tickUI(){
     if(ch==null)r.c.className='c';
   });
   $$('[data-px]').forEach(el=>{ const I=bySym[el.dataset.px]; if(I) el.textContent=fmtPx(I.p,I.d); });
+  paintQuoteFreshness();
   $$('[data-chg]').forEach(el=>{
     const I=bySym[el.dataset.chg]; if(!I)return;
     const ch=chgOf(I);
@@ -2107,8 +2126,7 @@ function renderAnyMarketPanel(){
   const panel=document.getElementById('anyMarketPanel'); if(!panel||goldPick===GOLD_SYMBOL)return;
   const I=bySym[goldPick],t=techCardFor(goldPick); if(!I||!t)return;
   const c=t.card,dig=c.digits,lv=c.levels;
-  const age=I.t?Date.now()-I.t:null;
-  const qState=I.p==null?'UNAVAILABLE':age!=null&&age<15000?'LIVE':age!=null&&age<300000?'DELAYED':'STALE';
+  const q0=commandQuote(goldPick),qState=q0.freshness,age=q0.at?Date.now()-q0.at:null;
   const tile=(k,v,cls)=>'<div class="az-tile"><div class="k">'+k+'</div><div class="v'+(cls?' '+cls:'')+'">'+v+'</div></div>';
   const f=v=>v==null?'—':escHtml(fmtPx(v,dig));
   panel.innerHTML='<div class="card" style="margin-bottom:14px">'
@@ -2121,9 +2139,9 @@ function renderAnyMarketPanel(){
     +'</div></div>'
     +'<div class="grid c2" style="margin-bottom:14px">'+techCardHtml(t,{big:true,click:false})
     +'<div class="card" style="background:var(--surface-2)"><div class="row between"><span class="faint tiny">LATEST MARKET PRICE</span><span class="badge '+(qState==='LIVE'?'buy':'gray')+'">'+qState+'</span></div>'
-    +'<h2 class="mono" style="font-size:28px;margin-top:10px">'+(I.p==null?'—':escHtml(fmtPx(I.p,dig)))+'</h2>'
-    +'<div class="tiny faint">Source: '+escHtml(c.source||'price stream')+'</div>'
-    +'<div class="tiny faint" style="margin-top:4px">Quote time: '+(I.t?escHtml(new Date(I.t).toLocaleTimeString())+' ('+escHtml(ageText(Math.round((age||0)/1000)))+' ago)':'—')+'</div></div></div>'
+    +'<h2 class="mono" style="font-size:28px;margin-top:10px">'+(q0.price==null?'—':escHtml(fmtPx(q0.price,dig)))+'</h2>'
+    +'<div class="tiny faint">Source: '+escHtml(q0.sourceLabel||c.source||'price stream')+'</div>'
+    +'<div class="tiny faint" style="margin-top:4px">Quote time: '+(q0.at?escHtml(new Date(q0.at).toLocaleTimeString())+' ('+escHtml(ageText(Math.round((age||0)/1000)))+' ago)':'—')+'</div></div></div>'
     +'<div class="az-tiles">'+tile('ENTRY GUIDE',lv?f(lv.entry):'—')+tile('STOP LOSS',lv?f(lv.stop):'—','down')+tile('TP 1',lv?f(lv.tp1):'—','up')+tile('TP 2',lv?f(lv.tp2):'—','up')+'</div>'
     +'<p class="hint">'+(lv?'Entry, stop and targets are the scan\'s reference levels for this '+escHtml(c.signal)+' reading — not an order and not placed anywhere.':c.state==='BUY'||c.state==='SELL'?'This reading carries no complete set of levels, so none are shown.':'No confirmed direction, so there is no entry, stop or target.')+' Confidence measures agreement of the evidence; it is not a probability of profit.</p>'
     +'</div>';
@@ -2272,13 +2290,10 @@ function commandLoadNews(){
   return commandNews.pending;
 }
 function commandQuote(sym){
-  const I=bySym[sym];
-  if(!I)return {price:null,bid:null,ask:null,at:0};
-  const p=Number(I.p),t=Number(I.t);
-  const at=Number.isFinite(t)&&t>0?(t<1e11?t*1000:t):0;
-  const bid=Number(I.bid),ask=Number(I.ask);
-  const twoSided=bid>0&&ask>0&&ask>=bid;
-  return {price:Number.isFinite(p)&&p>0?p:null,bid:twoSided?bid:null,ask:twoSided?ask:null,at};
+  /* The shared quote store: newest quote of any source, its own time, source and freshness. */
+  if(!bySym[sym])return {price:null,bid:null,ask:null,at:0,source:null,sourceLabel:null,freshness:'UNAVAILABLE'};
+  const q=quotes.get(sym);
+  return {price:q.price,bid:q.bid,ask:q.ask,at:q.at||0,source:q.source,sourceLabel:q.sourceLabel,freshness:q.freshness};
 }
 function commandBroker(){
   const hosted=isCloudflareReadonlyMode();
@@ -2933,7 +2948,6 @@ let intelCentre=null;
    Read-only analysis: no order, bridge or broker path. The classic four-timeframe live-tick view
    (#view-state, src/marketstate.js) stays available through the view switch above it. */
 let marketStateCentre=null, marketStateCentreFailed=false;
-const marketStateLiveQuotes=new Map();
 function marketStateCentreMode(){
   if(marketStateCentre)return marketStateCentre.mode();
   if(marketStateCentreFailed)return 'classic';
@@ -2949,12 +2963,12 @@ function ensureMarketStateCentre(){
     marketStateCentre=mountMarketStateCentre(root,{
       instruments:()=>INSTR.filter(I=>DERIV_CODE_MAP[I.s]).map(I=>({symbol:I.s,name:I.n,digits:Number.isInteger(I.d)?I.d:2})),
       candles:(symbol,granularity,count)=>historyCandles(symbol,granularity,count,{acrossClosures:true}),
-      /* the newer of the app's price stream and this view's own tick subscription; never estimated */
-      quote:symbol=>{ const q=commandQuote(symbol), t=marketStateLiveQuotes.get(symbol); return t&&t.at>(q.at||0)?{price:t.price,at:t.at}:{price:q.price,at:q.at}; },
+      /* the shared quote store: the newest of the app's price stream and this view's own tick subscription; never estimated */
+      quote:symbol=>{ const q=commandQuote(symbol); return {price:q.price,at:q.at}; },
       subscribe:(symbol,onTick)=>{
         const code=DERIV_CODE_MAP[symbol]; if(!code)return null;
-        const off=feed.subscribeDerivCode(code,q=>{ const px=Number(q&&q.quote), at=Number(q&&q.time); if(q&&q.status==='live'&&px>0&&at>0){ marketStateLiveQuotes.set(symbol,{price:px,at}); onTick(); } });
-        return ()=>{ try{ if(typeof off==='function')off(); }catch(_e){} marketStateLiveQuotes.delete(symbol); };
+        const off=feed.subscribeDerivCode(code,q=>{ const px=Number(q&&q.quote), at=Number(q&&q.time); if(q&&q.status==='live'&&px>0&&at>0){ quotes.put(symbol,{price:px,at,source:'deriv'}); onTick(); } });
+        return ()=>{ try{ if(typeof off==='function')off(); }catch(_e){} };
       },
       storage,
       notify:(title,body)=>notify(title,body,{tag:'market-state-'+title,kind:'info',source:'Market State'}),
@@ -2994,7 +3008,6 @@ function syncMarketStateCentre(view){
    shared Market State analysis, a documented weighted confidence score and hypothetical levels only. Analysis
    and simulation only: no transaction path. The classic Pro Scalper (#view-proscalper) stays one switch away. */
 let proScalper=null, proScalperFailed=false;
-const proScalperLiveQuotes=new Map();
 function proScalperMode(){
   if(proScalper)return proScalper.mode();
   if(proScalperFailed)return 'classic';
@@ -3011,12 +3024,12 @@ function ensureProScalper(){
       instruments:()=>INSTR.filter(I=>DERIV_CODE_MAP[I.s]).map(I=>({symbol:I.s,name:I.n,digits:Number.isInteger(I.d)?I.d:2,category:String(I.c||'')})),
       technical:sym=>{const t=techCardFor(sym);return t?t.card:null;},
       candles:(symbol,granularity,count)=>historyCandles(symbol,granularity,count,{acrossClosures:true}),
-      /* the newer of the app's price stream and this view's own tick subscription; bid / ask only from the stream */
-      quote:symbol=>{ const q=commandQuote(symbol), t=proScalperLiveQuotes.get(symbol); return t&&t.at>(q.at||0)?{price:t.price,at:t.at,bid:null,ask:null}:{price:q.price,at:q.at,bid:q.bid??null,ask:q.ask??null}; },
+      /* the shared quote store: newest quote of any source; bid / ask only when that same quote carried them */
+      quote:symbol=>{ const q=commandQuote(symbol); return {price:q.price,at:q.at,bid:q.bid??null,ask:q.ask??null}; },
       subscribe:(symbol,onTick)=>{
         const code=DERIV_CODE_MAP[symbol]; if(!code)return null;
-        const off=feed.subscribeDerivCode(code,q=>{ const px=Number(q&&q.quote), at=Number(q&&q.time); if(q&&q.status==='live'&&px>0&&at>0){ proScalperLiveQuotes.set(symbol,{price:px,at}); onTick(); } });
-        return ()=>{ try{ if(typeof off==='function')off(); }catch(_e){} proScalperLiveQuotes.delete(symbol); };
+        const off=feed.subscribeDerivCode(code,q=>{ const px=Number(q&&q.quote), at=Number(q&&q.time); if(q&&q.status==='live'&&px>0&&at>0){ quotes.put(symbol,{price:px,at,source:'deriv'}); onTick(); } });
+        return ()=>{ try{ if(typeof off==='function')off(); }catch(_e){} };
       },
       storage,
       notify:(title,body)=>notify(title,body,{tag:'pro-scalper-'+title,kind:'info',source:'Pro Scalper'}),
@@ -3284,7 +3297,7 @@ function liveDerivQuoteText(code){
   if(!q)return 'CONNECTING · waiting for first tick';
   if(q.status==='error')return 'UNAVAILABLE · '+q.error;
   if(!Number.isFinite(Number(q.quote)))return 'CONNECTING · waiting for first tick';
-  const age=Date.now()-Number(q.time||0), freshness=age>=0&&age<30000?'LIVE':age<120000?'STALE':'STALE';
+  const freshness=quoteFreshness(Number(q.time||0));
   return freshness+' · '+Number(q.quote).toLocaleString(undefined,{maximumFractionDigits:8})+(q.time?' · '+new Date(q.time).toLocaleTimeString():'');
 }
 function refreshLiveMarketCells(code){

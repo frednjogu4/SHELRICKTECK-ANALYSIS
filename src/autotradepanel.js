@@ -74,8 +74,8 @@ export function mountAutoTradePanel(root, deps) {
     el('h2', {}, 'Exness MT5 automatic trading', el('span', { class: 'at-live', text: 'LIVE BROKER ORDERS' })),
     el('div', { class: 'at-warn', text:
       'When switched ON, the local bridge opens and manages Exness MT5 positions by itself on the account mode MT5 reports (DEMO or REAL), '
-      + 'using the TECHNICAL SIGNAL (M1 / M5 / H1, finished candles of this terminal). Limits enforced by the bridge: planned loss at most 2% of equity per trade '
-      + '(stop + spread + slippage reserve + fee), one position or pending order account-wide, no new entries for the rest of the UTC day after a 5% daily loss. '
+      + 'using the TECHNICAL SIGNAL (M1 / M5 / H1, finished candles of this terminal). Limits enforced by the bridge: planned loss at most 0.25% of equity per trade '
+      + '(stop + spread + slippage reserve + fee), one position or pending order account-wide, no new entries for the rest of the UTC day after a 1% daily loss (the canonical protected-entry limits). '
       + 'Exits: broker SL / TP, close when the signal turns to the opposite direction, stop moved to entry once TP1 is reached. '
       + 'A REAL account risks real money and losses can exceed the plan (gaps, slippage). Confidence is an evidence measure, not a probability of profit. '
       + 'Automation keeps running while this page is closed; OFF, STOP or a bridge restart switches it off. Open positions keep their broker SL / TP.' })
@@ -185,7 +185,9 @@ export function mountAutoTradePanel(root, deps) {
     const want = last?.automation?.confirm_phrases?.[env];
     if (!want || phrase.value !== want) { say('Type the exact confirmation phrase shown below the controls.', 'err'); return; }
     if (!ack.checked) { say('Tick the acknowledgement first.', 'err'); return; }
-    if (!deps.confirm('Switch ON automatic trading on the ' + env.toUpperCase() + ' Exness account?\n\nThe bridge will open and manage positions by itself (max 2% planned loss per trade, one position, 5% daily loss limit) until you switch it OFF or press STOP.')) return;
+    const lim = last?.automation?.limits;
+    if (!lim || !Number.isFinite(lim.max_risk_pct) || !Number.isFinite(lim.max_daily_loss_pct)) { say('The bridge has not reported its risk limits yet; refresh and try again.', 'err'); return; }
+    if (!deps.confirm('Switch ON automatic trading on the ' + env.toUpperCase() + ' Exness account?\n\nThe bridge will open and manage positions by itself (max ' + lim.max_risk_pct + '% planned loss per trade, one position, ' + lim.max_daily_loss_pct + '% daily loss limit) until you switch it OFF or press STOP.')) return;
     onBtn.disabled = true;
     try {
       const reply = await deps.command('enable', { environment: env, confirmed: true, acknowledge_risk: true, confirm_phrase: phrase.value });

@@ -22,19 +22,20 @@ const { mountAutoTradePanel, describeEvent } = await import('../../src/autotrade
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 const POLICY = { confirm_phrases: { demo: 'ENABLE DEMO AUTO TRADING', real: 'ENABLE REAL AUTO TRADING' },
-  limits: { max_risk_pct: 2, max_daily_loss_pct: 5, max_positions_account_wide: 1, exits: [] } };
+  limits: { max_risk_pct: 0.25, max_daily_loss_pct: 1, max_positions_account_wide: 1, exits: [] } };
 function snapshot(over = {}) {
   return { automation: { ...POLICY, state: 'OFF', reason: 'Automation is switched OFF.', on: false, environment: null, enabled_at: null,
     halted_day: null, open_trade: null, unresolved_order: null, journal: { ok: true, error: null, events: 2 }, last_scan: null,
     emergency_stop: false, ...over } };
 }
+const dialogs = [];
 function mount({ local = true, session = { environment: 'demo' }, replies = {}, confirm = true } = {}) {
   const host = document.getElementById('autoTradeRoot');
   const calls = [];
   const deps = {
     command: async (stage, payload) => { calls.push([stage, payload]); const r = replies[stage]; return typeof r === 'function' ? r(payload) : r || { type: 'autotrade', ok: true, events: [], ...snapshot() }; },
     stop: async () => { calls.push(['stop']); return { type: 'emergency_stopped', persisted: true }; },
-    isLocalApp: () => local, connected: () => session, confirm: () => confirm
+    isLocalApp: () => local, connected: () => session, confirm: (text) => { dialogs.push(text); return confirm; }
   };
   return { panel: mountAutoTradePanel(host, deps), host, calls };
 }
@@ -51,7 +52,10 @@ test('status shows only bridge-reported values; failures read UNVERIFIED', async
   await panel.refresh();
   assert.match(host.textContent, /LIVE BROKER ORDERS/);
   assert.match(host.textContent, /State\s*ON/);
-  assert.match(host.textContent, /2% \/ trade · 5% \/ day · 1 position/);
+  assert.match(host.textContent, /0\.25% \/ trade · 1% \/ day · 1 position/);
+  assert.match(host.textContent, /at most 0\.25% of equity per trade/);
+  assert.match(host.textContent, /after a 1% daily loss/);
+  assert.doesNotMatch(host.textContent, /\b2% of equity|5% daily/);
   assert.match(host.textContent, /Type exactly: ENABLE DEMO AUTO TRADING/);
   const rows = host.querySelectorAll('tbody tr');
   assert.equal(rows.length, 2);
@@ -76,6 +80,7 @@ test('ON needs the exact phrase, the acknowledgement and the confirm dialog', as
   on.click(); await tick(); await tick();
   const enable = calls.find(([s]) => s === 'enable');
   assert.deepEqual(enable[1], { environment: 'demo', confirmed: true, acknowledge_risk: true, confirm_phrase: 'ENABLE DEMO AUTO TRADING' });
+  assert.match(dialogs.at(-1), /max 0\.25% planned loss per trade, one position, 1% daily loss limit/, 'the dialog quotes the bridge-reported limits');
   const cancelled = mount({ confirm: false });
   await cancelled.panel.refresh();
   cancelled.host.querySelector('input[type=text]').value = 'ENABLE DEMO AUTO TRADING';
