@@ -28,13 +28,21 @@ function inject(id: string, css: string): void {
   document.head.appendChild(style);
 }
 
-export function mountManualCentre(root: HTMLElement, deps: ManualDeps): ManualController {
+/** The app's single execution store, created without mounting the workstation (shared with Trading & Portfolio). */
+export function createManualStore(deps: ManualDeps): ManualStore { return new ManualStore(deps); }
+
+/**
+ * `shared` reuses the app's single execution store (the same preview → confirm flows, execution
+ * log and audit trail the Trading & Portfolio pages use). A shared store is stopped, never disposed,
+ * when this screen is hidden.
+ */
+export function mountManualCentre(root: HTMLElement, deps: ManualDeps, shared: ManualStore | null = null): ManualController {
   inject('mcc-style', COMMAND_CSS); // the shared chart uses the Command Centre classes
   inject('mtc-style', MANUAL_CSS);
   const host = root.closest('#view-trade');
   if (host) host.classList.add('mtc-host');
   document.body.classList.add('mtc-mounted');
-  const store = new ManualStore(deps);
+  const store = shared ?? new ManualStore(deps);
   let reactRoot: Root | null = createRoot(root);
   const r = reactRoot;
   flushSync(() => { r.render(<ManualApp store={store} />); });
@@ -48,7 +56,7 @@ export function mountManualCentre(root: HTMLElement, deps: ManualDeps): ManualCo
     select: (display) => sync(() => store.select(display)),
     store: () => store,
     dispose: () => {
-      store.dispose();
+      if (shared) store.stop(); else store.dispose();
       const current = reactRoot; reactRoot = null;
       if (current) current.unmount();
       if (legacy) legacy.hidden = false;

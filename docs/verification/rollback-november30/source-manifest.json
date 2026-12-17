@@ -66,7 +66,7 @@
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "e047afb152a8e66dee1512f5e9ed1a52e22d353539d3ea64de76535ca9e9540f",
+      "sourceSha256": "95c5bf80ac75ee8832005fb1618842713e70da1809fe49bf45556e29fd02bc31",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -174,7 +174,8 @@
         "4e9be1b79f9890c2a85072431308ac16f840f6428cceea675908143050d4ba75",
         "fdb6fca0095ed04715f6878f21ec29fdfd0e093c7722011c23fa3043677dab03",
         "95c265de1b80bae152056b7f132ad906b36aa5ef7660d47cbeaaf62b548b1ba0",
-        "bc21e580e050af1cf12147118e63a5f14995b2f844f94947c698681a3a35b058"
+        "bc21e580e050af1cf12147118e63a5f14995b2f844f94947c698681a3a35b058",
+        "e047afb152a8e66dee1512f5e9ed1a52e22d353539d3ea64de76535ca9e9540f"
       ],
       "retiredAdaptations": [
         {
@@ -328,7 +329,7 @@
     },
     {
       "path": "index.html",
-      "sourceSha256": "6b307c68e6604521b24f1d16f7f001933115851a0f2a4ad5911d6b68bdca6c84",
+      "sourceSha256": "51c2dafbda5726a34ce659f9a6a08ecd139250db42e573859b2b87f52de81d88",
       "adaptations": [
         {
           "before": "    <main class=\"content\" id=\"content\">",
@@ -361,7 +362,8 @@
         "9f0b73b35a2adf4959cbf597c2f66558154001d1d818cbaa80063cfd0dc5b4b3",
         "59c2b6a4b91615e33189cc36b618a1c60cb8541942af50d7326377ac990846c3",
         "f721dd407f1a7bd5028e6c2275287c8ce3629c1c5ef9c4af98934bef248ac6af",
-        "cf863f4697f152f548a3dfb5d68732b591ef95fccf3bb7754d8dff194837dba8"
+        "cf863f4697f152f548a3dfb5d68732b591ef95fccf3bb7754d8dff194837dba8",
+        "6b307c68e6604521b24f1d16f7f001933115851a0f2a4ad5911d6b68bdca6c84"
       ]
     }
   ],
@@ -429,13 +431,14 @@
     },
     {
       "path": "bridge/mt5_bridge.py",
-      "sha256": "a95caff29c33eb42eeb484166e1e398567b588c24bfc50c65651af693548f08c",
+      "sha256": "93149d1a97ce640d5adcd6d90aee21082e505bbd6f958ac4f265d383c48fbcb5",
       "previousSha256s": [
         "24491038f57be442890c5cebbd60effa1c07dcd78b579be2967111e1edf6f03f",
         "f7029ef33ba6cd7367636aa2be55f3e974955ff0ba31eb2a8a7f505127a2da45",
         "9bdd691ea7ad151fd627013725c23ba27ec0dfc09c04fb289c9c1fd81e3b0778",
         "635b53ff98f20e9179b1d48de04bac1f820d25559fe5ea9e068a052332af1ab2",
-        "99f0d8bdf6df115888206d2b10f5ab91657e8fe075074bedff316178892ed27e"
+        "99f0d8bdf6df115888206d2b10f5ab91657e8fe075074bedff316178892ed27e",
+        "a95caff29c33eb42eeb484166e1e398567b588c24bfc50c65651af693548f08c"
       ]
     },
     {
@@ -856,12 +859,13 @@
     },
     {
       "path": "src/bridge.js",
-      "sha256": "434dc2fa5f808655cdb8638cb7de276357459fc44c51a5ce1865ab99916552c4",
+      "sha256": "39b03b80e501c4b345b5732a4fd9b0a20d6418bd99d64d63c14d251d92984146",
       "previousSha256s": [
         "905afd6159d65cba7648e7a07b7eea44defd4a73cf088f07f03c406f3436485a",
         "aefdeff072b940ff3093c3b15eeb7db3a19961cfe849331c706377406c06f84e",
         "30ed452ab936c96a8cfc70b7fef8a67b852b3df4ca7852617bfb96933d9c9b6f",
-        "90984699d1188b048209c5c0864a1d4da44138342ebb67b11aa93212e3c1aa3b"
+        "90984699d1188b048209c5c0864a1d4da44138342ebb67b11aa93212e3c1aa3b",
+        "434dc2fa5f808655cdb8638cb7de276357459fc44c51a5ce1865ab99916552c4"
       ]
     },
     {
@@ -915,8 +919,8 @@
   "safetyAmendments": [
     {
       "path": "bridge/mt5_bridge.py",
-      "baselineSha256": "a95caff29c33eb42eeb484166e1e398567b588c24bfc50c65651af693548f08c",
-      "afterSha256": "2908ae50e840983153e74c20721af1d49e5ccfd6d3aa8c7c340414736b7b3890",
+      "baselineSha256": "93149d1a97ce640d5adcd6d90aee21082e505bbd6f958ac4f265d383c48fbcb5",
+      "afterSha256": "96eeaddf332e71c018ff94c2cdee8aadaf35f84d60c7ef1d131e6b33f3503ee9",
       "reason": "Owner subsequently requested confirmed Exness MT5 DEMO/REAL trading. This amendment hardens preview account/STOP binding and rejects one-click/override at external dispatch; it does NOT enable execution. Durable journal and owner-PC acceptance remain blockers.",
       "evidence": "docs/verification/mt5-manual-preparation/after.txt",
       "changes": [
@@ -953,6 +957,10 @@
         {
           "baselineSha256": "99f0d8bdf6df115888206d2b10f5ab91657e8fe075074bedff316178892ed27e",
           "afterSha256": "a0110ddef8c1a1d59ab9c1c8d757c390188f31fce13e970f5041ac1529d650e1"
+        },
+        {
+          "baselineSha256": "a95caff29c33eb42eeb484166e1e398567b588c24bfc50c65651af693548f08c",
+          "afterSha256": "2908ae50e840983153e74c20721af1d49e5ccfd6d3aa8c7c340414736b7b3890"
         }
       ],
       "retiredChanges": [
@@ -1460,6 +1468,21 @@
         "index.html"
       ],
       "retainedSafety": [],
+      "retiredPatches": 0
+    },
+    {
+      "repinnedAt": "2026-12-17",
+      "mainCommit": "4c1742e227b8b95567e35d7167f8d4fa1dc71251",
+      "approvedBy": "Owner request (17 Dec 2026): complete redesign of Trading & Portfolio as one centralized portfolio management centre",
+      "reason": "Trading & Portfolio centre: src/portfolio (one engine, one shared broker book PortfolioStore, seven pages) mounted into the existing Portfolio / Open Positions / Pending / Trade History views and new Risk & Exposure, Performance Analytics and Account Management views; the Manual Trading Centre store reads the same book (deps.book) and is shared for management actions (same preview -> confirm -> verify path). Bridge: read-only orders_history, pending state/volume_initial, margin_so_* and deal reason 0. refreshMt5Snapshot feeds the book (positions, then pending orders). Classic panels kept in collapsed sections. No new order path; release policy, auth, caps and execution restrictions unchanged. Hashes re-pinned so any further unreviewed change fails again; earlier pins kept on each entry.",
+      "restored": [
+        "src/main.js",
+        "index.html"
+      ],
+      "retainedSafety": [
+        "bridge/mt5_bridge.py",
+        "src/bridge.js"
+      ],
       "retiredPatches": 0
     }
   ]

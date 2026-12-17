@@ -447,6 +447,8 @@ export function cancelBridgePendingOrder(o) {
   return frame({ type: 'cancel_pending', ticket, environment: o.environment, confirmed: true });
 }
 export function bridgeDealsHistory(days = 30) { return frame({ type: 'deals_history', days }); }
+/** Read-only: ended MT5 pending (limit/stop) orders with their broker state (cancelled / expired / rejected / filled / partial). */
+export function bridgeOrdersHistory(days = 30) { return frame({ type: 'orders_history', days }); }
 export async function bridgeAccount() {
   const previous=bridgeStatus().account;
   if(!previous)throw Object.assign(new Error('Fresh Exness authentication required.'),{code:'SESSION_AUTHENTICATION_REQUIRED'});

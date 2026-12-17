@@ -292,7 +292,7 @@ def _account_environment(trade_mode):
     return None
 
 
-_NEED_AUTH = ("manual_status", "manual_grant", "manual_preview", "manual_submit", "manual_revoke", "management_preview", "management_submit", "management_history", "supervisor_status", "supervisor_review", "supervisor_signoff", "supervisor_stop_review", "supervisor_stop_release", "sniper_analysis", "sniper_arm", "sniper_disarm", "sniper_scan", "sniper_preview", "sniper_execute", "sniper_monitor", "sniper_target", "sniper_history", "sniper_target_clear", "emergency_stop", "autotrade_status", "autotrade_log", "autotrade_enable", "autotrade_disable", "order", "preview_order", "close", "positions", "pending_orders", "preview_pending", "place_pending", "cancel_pending", "deals_history", "account", "quote", "search", "symbols", "history")
+_NEED_AUTH = ("manual_status", "manual_grant", "manual_preview", "manual_submit", "manual_revoke", "management_preview", "management_submit", "management_history", "supervisor_status", "supervisor_review", "supervisor_signoff", "supervisor_stop_review", "supervisor_stop_release", "sniper_analysis", "sniper_arm", "sniper_disarm", "sniper_scan", "sniper_preview", "sniper_execute", "sniper_monitor", "sniper_target", "sniper_history", "sniper_target_clear", "emergency_stop", "autotrade_status", "autotrade_log", "autotrade_enable", "autotrade_disable", "order", "preview_order", "close", "positions", "pending_orders", "preview_pending", "place_pending", "cancel_pending", "deals_history", "orders_history", "account", "quote", "search", "symbols", "history")
 _BRIDGE_TOKEN = os.environ.get("AURUM_BRIDGE_TOKEN", "").strip()
 _LOCAL_API_AUTH = os.environ.get("AURUM_LOCAL_API_AUTH", "").strip() == "1"
 _LOCAL_API_TOKEN = (os.environ.get("AURUM_LOCAL_API_TOKEN", "") or _BRIDGE_TOKEN).strip()
@@ -1004,6 +1004,10 @@ def handle_account(_msg):
         "margin_free": ai.margin_free,
         "margin_level": getattr(ai, "margin_level", 0.0),
         "profit": getattr(ai, "profit", 0.0),
+        # Broker margin-call / stop-out levels (read-only facts for the risk view; None when not reported).
+        "margin_so_call": _finite_or_none(getattr(ai, "margin_so_call", None)),
+        "margin_so_so": _finite_or_none(getattr(ai, "margin_so_so", None)),
+        "margin_so_mode": _int_or_none_safe(getattr(ai, "margin_so_mode", None)),
         "daily_realized_pl": round(daily_pl, 2) if daily_pl is not None else None,
         "open_positions_count": open_count,
         "pending_orders_count": pending_count,
@@ -1950,8 +1954,104 @@ def handle_pending_orders(_msg):
             "time_expiration": int(getattr(o, "time_expiration", 0) or 0),
             "magic": getattr(o, "magic", None),
             "comment": str(getattr(o, "comment", "") or ""),
+            # Broker lifecycle facts (read-only): MT5 ORDER_STATE_* name and the originally requested volume.
+            "state": _order_state_name(getattr(o, "state", None)),
+            "volume_initial": _finite_or_none(getattr(o, "volume_initial", None)),
         })
-    return {"type": "pending_orders", "list": out, "ts": int(time.time())}
+    return {"type": "pending_orders", "list": out, "journal_account_key": _journal_account_key(), "ts": int(time.time())}
+
+
+# MT5 ORDER_STATE_* codes (MetaTrader 5 documentation). Unknown codes are reported as None, never guessed.
+_ORDER_STATE_NAMES = {0: "STARTED", 1: "PLACED", 2: "CANCELED", 3: "PARTIAL", 4: "FILLED", 5: "REJECTED", 6: "EXPIRED",
+                      7: "REQUEST_ADD", 8: "REQUEST_MODIFY", 9: "REQUEST_CANCEL"}
+_PENDING_TYPE_NAMES = {2: "BUY_LIMIT", 3: "SELL_LIMIT", 4: "BUY_STOP", 5: "SELL_STOP"}
+
+
+def _int_or_none_safe(value):
+    if isinstance(value, bool):
+        return None
+    try:
+        num = int(value)
+    except (TypeError, ValueError):
+        return None
+    return num
+
+
+def _order_state_name(value):
+    if isinstance(value, bool):
+        return None
+    try:
+        code = int(value)
+    except (TypeError, ValueError):
+        return None
+    return _ORDER_STATE_NAMES.get(code)
+
+
+def _finite_or_none(value):
+    if isinstance(value, bool):
+        return None
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return None
+    return num if math.isfinite(num) else None
+
+
+def handle_orders_history(msg):
+    """Read-only: ended MT5 pending (limit/stop) orders with their broker state (cancelled, expired, rejected,
+    filled, partially filled). Market orders are excluded: an order that became a position is listed only with
+    the position id it created, never as an open order."""
+    identity_error = _locked_identity_error()
+    if identity_error:
+        return {**err(identity_error)}
+    if not hasattr(mt5, "history_orders_get"):
+        return {**err("MT5 order history is unavailable.")}
+    try:
+        days = max(1, min(90, int((msg or {}).get("days") or 30)))
+    except (TypeError, ValueError):
+        days = 30
+    now = datetime.datetime.now(datetime.timezone.utc)
+    start = now - datetime.timedelta(days=days)
+    try:
+        rows = mt5.history_orders_get(start, now)
+    except Exception:
+        rows = None
+    if rows is None:
+        return {**err("MT5 order history could not be verified.")}
+    try:
+        all_rows = list(rows)
+    except TypeError:
+        return {**err("MT5 order history could not be verified.")}
+    out = []
+    for o in all_rows[-300:]:
+        try:
+            otype = int(getattr(o, "type", -1))
+        except (TypeError, ValueError):
+            continue
+        label = _PENDING_TYPE_NAMES.get(otype)
+        if not label:
+            continue  # market / close-by / stop-limit orders are not pending limit/stop orders
+        out.append({
+            "ticket": int(getattr(o, "ticket", 0) or 0),
+            "symbol": str(getattr(o, "symbol", "") or ""),
+            "order_type": label,
+            "side": "BUY" if "BUY" in label else "SELL",
+            "state": _order_state_name(getattr(o, "state", None)),
+            "volume_initial": _finite_or_none(getattr(o, "volume_initial", None)),
+            "volume_current": _finite_or_none(getattr(o, "volume_current", None)),
+            "price_open": _finite_or_none(getattr(o, "price_open", None)),
+            "sl": _finite_or_none(getattr(o, "sl", None)),
+            "tp": _finite_or_none(getattr(o, "tp", None)),
+            "time_setup": int(getattr(o, "time_setup", 0) or 0),
+            "time_done": int(getattr(o, "time_done", 0) or 0),
+            "time_expiration": int(getattr(o, "time_expiration", 0) or 0),
+            "position_id": int(getattr(o, "position_id", 0) or 0),
+            "magic": getattr(o, "magic", None),
+            "comment": str(getattr(o, "comment", "") or ""),
+        })
+    out.reverse()
+    return {"type": "orders_history", "list": out, "journal_account_key": _journal_account_key(), "truncated": len(all_rows) > 300,
+            "days": days, "ts": int(time.time())}
 
 
 _PENDING_KINDS = ("BUY_LIMIT", "SELL_LIMIT", "BUY_STOP", "SELL_STOP")
@@ -2325,7 +2425,8 @@ def handle_deals_history(msg):
             "entry_costs_included": bool(entry_acc),
             "time": int(getattr(d, "time", 0) or 0),
             "comment": str(getattr(d, "comment", "") or ""),
-            "reason": str(getattr(d, "reason", "") or ""),
+            # MT5 DEAL_REASON_* code; 0 (client/desktop) is a real value, so only a missing attribute is "".
+            "reason": "" if getattr(d, "reason", None) is None else str(getattr(d, "reason")),
         })
     out.reverse()
     return {"type": "deals_history", "deals": out, "journal_account_key": _journal_account_key(), "truncated": len(all_deals) > 300, "days": days, "ts": int(time.time())}
@@ -2721,6 +2822,7 @@ HANDLERS = {**{("manual_"+stage): handle_manual for stage in ("status", "grant",
     "place_pending": handle_place_pending,
     "cancel_pending": handle_cancel_pending,
     "deals_history": handle_deals_history,
+    "orders_history": handle_orders_history,
     "account": handle_account,
     "quote": handle_quote,
     "search": handle_search,

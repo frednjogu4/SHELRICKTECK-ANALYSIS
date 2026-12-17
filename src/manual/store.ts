@@ -17,8 +17,7 @@ import type { ChartBar, RawCandle } from '../command/types.ts';
 import { CHART_TIMEFRAMES, TF_SEC } from '../command/types.ts';
 import type {
   AccountFacts, AuditEntry, BottomTab, CatalogueEntry, Category, ChartTf, ConnectionFacts, Deal, EngineTf, Environment, ExecRecord, ExecStatus,
-  Flow, FlowKind, Listed, LocalCapability, MarketQuote, MobileTab, PendingOrder, Position, RiskSettings, SymbolSpec, TfAnalysis, Ticket, WatchRow
-} from './types.ts';
+  Flow, FlowKind, Listed, LocalCapability, MarketQuote, MobileTab, PendingOrder, Position, RiskSettings, SymbolSpec, TfAnalysis, Ticket, WatchRow, SharedBook } from './types.ts';
 import { accountFrom, errorText, parseDeals, parsePending, parsePositions, parseQuotes, quoteFromBridge, replyError, specFromQuote } from './adapters.ts';
 import { MAX_QUOTE_AGE_MS, RISK_PRESETS, calcRisk, effectiveRiskPct, floorToStep, num, orderTypeOf, referencePrice, roundPrice, selectedTp, tpLadder, validateTicket } from './risk.ts';
 import type { RiskResult, Validation } from './risk.ts';
@@ -91,6 +90,8 @@ export interface ManualDeps {
   readonly setInterval: (fn: () => void, ms: number) => unknown;
   readonly clearInterval: (id: unknown) => void;
   readonly setTimeout: (fn: () => void, ms: number) => unknown;
+  /** The shared broker book (src/portfolio). When present, positions / pending / deals come from it: one broker sync for the app. */
+  readonly book?: SharedBook;
 }
 
 export interface Filters { readonly category: Category | 'All' | 'Favourites'; readonly search: string }
@@ -185,10 +186,25 @@ export class ManualStore {
   /** Acknowledged actions awaiting evidence in the refreshed MT5 book (record id → expectation). */
   private verify = new Map<string, { flowId: string; ticket: number; expect: 'position' | 'pending' | 'no_position' | 'no_pending' | 'sltp' | 'volume'; sl?: number; tp?: number; volume?: number; until: number }>();
 
+  private bookOff: (() => void) | null = null;
+
   constructor(deps: ManualDeps) {
     this.deps = deps;
     this.catalogue = new Map(deps.instruments.map(i => [i.s, i]));
     this.load();
+    if (deps.book) this.bookOff = deps.book.subscribe(() => { if (!this.disposed) this.onBook(); });
+  }
+
+  /** Copy the shared book (src/portfolio) and verify acknowledged actions against it. */
+  private onBook(): void {
+    const book = this.deps.book;
+    if (!book) return;
+    const L = book.lists();
+    this.positions = L.positions; this.pending = L.pending;
+    const since = this.deps.now() - this.historyDays * 86_400_000;
+    this.deals = { ...L.deals, items: L.deals.items.filter(d => d.at >= since) };
+    if (this.verify.size && L.positions.state === 'ready' && L.pending.state === 'ready') this.reconcile(L.positions.items, L.pending.items);
+    this.emit();
   }
 
   /* ------------------------------------------------------------ store plumbing */
@@ -253,7 +269,7 @@ export class ManualStore {
     this.timers = [];
     this.emit();
   }
-  dispose(): void { this.stop(); this.disposed = true; this.listeners.clear(); }
+  dispose(): void { this.stop(); this.disposed = true; this.listeners.clear(); if (this.bookOff) { this.bookOff(); this.bookOff = null; } }
 
   private tick(): void {
     const st = this.connectedStatus();
@@ -336,6 +352,12 @@ export class ManualStore {
       this.positions = { ...this.positions, state, items: [] }; this.pending = { ...this.pending, state, items: [] };
       return;
     }
+    if (this.deps.book) {
+      // One broker sync for the whole app: the shared book reads MT5 and notifies every view.
+      this.bookInFlight = true;
+      try { await this.deps.book.sync(force); } catch { /* the book records its own failure state */ } finally { this.bookInFlight = false; this.onBook(); }
+      return;
+    }
     this.bookInFlight = true;
     if (this.positions.state === 'idle') this.positions = { ...this.positions, state: 'loading' };
     if (this.pending.state === 'idle') this.pending = { ...this.pending, state: 'loading' };
@@ -373,6 +395,11 @@ export class ManualStore {
   async loadDeals(days = this.historyDays): Promise<void> {
     if (!this.bridgeReady()) { this.deals = { ...this.deals, state: this.deps.hosted() ? 'unavailable' : 'idle' }; this.emit(); return; }
     this.historyDays = days; this.lastDeals = this.deps.now();
+    if (this.deps.book) {
+      try { await this.deps.book.loadDeals(days); } catch { /* recorded by the book */ }
+      this.onBook();
+      return;
+    }
     this.deals = { ...this.deals, state: 'loading' }; this.emit();
     try {
       const r = await this.deps.bridge.deals(days);

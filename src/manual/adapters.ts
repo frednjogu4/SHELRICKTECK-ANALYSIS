@@ -51,7 +51,8 @@ export function parsePositions(reply: unknown): Position[] | null {
     out.push({
       ticket, symbol: str(p.symbol), side, volume, entry, current: pos(p.current_price), sl: pos(p.sl), tp: pos(p.tp),
       profit: fin(p.profit), swap: fin(p.swap), commission: fin(p.commission), netProfit: fin(p.net_profit),
-      openedAt: ms(p.time ?? p.time_open ?? p.opened_at), magic: int(p.magic), comment: str(p.comment)
+      openedAt: ms(p.time ?? p.time_open ?? p.opened_at), magic: int(p.magic), comment: str(p.comment),
+      fee: fin(p.fee), costsVerified: p.costs_verified === true, accountKey: typeof p.journal_account_key === 'string' ? p.journal_account_key.slice(0, 80) : null
     });
   }
   return out;
@@ -65,7 +66,8 @@ export function parsePending(reply: unknown): PendingOrder[] | null {
     const ticket = int(o.ticket), side = sideOf(o.side), price = pos(o.price_open);
     if (ticket === null || !side || price === null) continue;
     out.push({ ticket, symbol: str(o.symbol), type: str(o.order_type, 16), side, volume: fin(o.volume) ?? 0, price, sl: pos(o.sl), tp: pos(o.tp),
-      setupAt: ms(o.time_setup), expiresAt: ms(o.time_expiration), comment: str(o.comment) });
+      setupAt: ms(o.time_setup), expiresAt: ms(o.time_expiration), comment: str(o.comment),
+      state: typeof o.state === 'string' ? o.state.slice(0, 20) : null, volumeInitial: fin(o.volume_initial) });
   }
   return out;
 }
@@ -80,7 +82,8 @@ export function parseDeals(reply: unknown): Deal[] | null {
     out.push({
       deal, order: int(d.order) ?? 0, positionId: int(d.position_id) ?? 0, symbol: str(d.symbol), side: str(d.side, 8), entry: str(d.entry_kind, 8),
       volume: fin(d.volume) ?? 0, price: fin(d.price) ?? 0, profit: fin(d.profit) ?? 0, commission: fin(d.commission) ?? 0, swap: fin(d.swap) ?? 0,
-      fee: fin(d.fee) ?? 0, net: fin(d.net_profit) ?? 0, at: ms(d.time) ?? 0, comment: str(d.comment)
+      fee: fin(d.fee) ?? 0, net: fin(d.net_profit) ?? 0, at: ms(d.time) ?? 0, comment: str(d.comment),
+      reason: str(d.reason, 12), entryCostsIncluded: d.entry_costs_included === true
     });
   }
   return out.sort((a, b) => a.at - b.at);

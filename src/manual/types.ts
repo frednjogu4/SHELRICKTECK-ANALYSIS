@@ -128,6 +128,12 @@ export interface Position {
   readonly openedAt: number | null;
   readonly magic: number | null;
   readonly comment: string;
+  /** Broker fee (MT5 deal fees); null when the bridge could not verify the costs. */
+  readonly fee?: number | null;
+  /** True when the bridge verified commission/fee from the entry deals (net P/L is exact). */
+  readonly costsVerified?: boolean;
+  /** Bridge account key the row was read for (account isolation check). */
+  readonly accountKey?: string | null;
 }
 
 export interface PendingOrder {
@@ -142,6 +148,10 @@ export interface PendingOrder {
   readonly setupAt: number | null;
   readonly expiresAt: number | null;
   readonly comment: string;
+  /** MT5 ORDER_STATE_* name (PLACED, PARTIAL, STARTED, REQUEST_*); null when the bridge did not report it. */
+  readonly state?: string | null;
+  /** Originally requested volume (a partial fill leaves volume < volumeInitial). */
+  readonly volumeInitial?: number | null;
 }
 
 export interface Deal {
@@ -160,6 +170,21 @@ export interface Deal {
   readonly net: number;
   readonly at: number;
   readonly comment: string;
+  /** MT5 DEAL_REASON_* code as reported (string form); '' when absent. */
+  readonly reason?: string;
+  /** True when the bridge folded this position's entry-deal costs into this exit deal. */
+  readonly entryCostsIncluded?: boolean;
+}
+
+/**
+ * The shared broker book (src/portfolio): ONE broker sync for positions, pending orders and deals.
+ * When provided, the Manual Trading Centre reads its book from here instead of polling on its own.
+ */
+export interface SharedBook {
+  readonly lists: () => { readonly positions: Listed<Position>; readonly pending: Listed<PendingOrder>; readonly deals: Listed<Deal> };
+  readonly sync: (force: boolean) => Promise<void>;
+  readonly loadDeals: (days: number) => Promise<void>;
+  readonly subscribe: (fn: () => void) => () => void;
 }
 
 export interface Listed<T> {

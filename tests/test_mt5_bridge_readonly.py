@@ -801,6 +801,75 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         self.assertAlmostEqual(out_deal["commission"], -0.30)
         self.assertEqual(out_deal["net_profit"], 3.60)
 
+    def test_orders_history_pending_lifecycle_and_margin_levels_are_read_only_facts(self):
+        b, m = self.bridge, self.fake_mt5
+        m.ORDER_TYPE_BUY = 0
+        # Ended orders: market orders (0/1) are excluded, pending types keep their broker state.
+        rows = [
+            types.SimpleNamespace(ticket=1, symbol="XAUUSDm", type=0, state=4, volume_initial=0.01, volume_current=0.0,
+                                  price_open=2600.0, sl=0.0, tp=0.0, time_setup=100, time_done=101, time_expiration=0,
+                                  position_id=1, magic=0, comment=""),
+            types.SimpleNamespace(ticket=2, symbol="XAUUSDm", type=2, state=2, volume_initial=0.02, volume_current=0.02,
+                                  price_open=2590.0, sl=2580.0, tp=2620.0, time_setup=200, time_done=260, time_expiration=0,
+                                  position_id=0, magic=0, comment="cancel"),
+            types.SimpleNamespace(ticket=3, symbol="EURUSDm", type=5, state=6, volume_initial=0.1, volume_current=0.1,
+                                  price_open=1.05, sl=1.06, tp=1.03, time_setup=300, time_done=400, time_expiration=400,
+                                  position_id=0, magic=0, comment=""),
+            types.SimpleNamespace(ticket=4, symbol="EURUSDm", type=4, state=4, volume_initial=0.1, volume_current=0.0,
+                                  price_open=1.1, sl=1.09, tp=1.13, time_setup=500, time_done=600, time_expiration=0,
+                                  position_id=77, magic=0, comment=""),
+            types.SimpleNamespace(ticket=5, symbol="EURUSDm", type=3, state=99, volume_initial=float("nan"), volume_current=None,
+                                  price_open=1.2, sl=0, tp=0, time_setup=700, time_done=800, time_expiration=0,
+                                  position_id=0, magic=0, comment=""),
+        ]
+        m.history_orders_get = Mock(return_value=rows)
+        res = b.handle_orders_history({"days": 500})
+        self.assertEqual(res["type"], "orders_history", msg=res)
+        self.assertEqual(res["days"], 90)  # clamped
+        self.assertFalse(res["truncated"])
+        self.assertIn("journal_account_key", res)
+        self.assertEqual([o["ticket"] for o in res["list"]], [5, 4, 3, 2])  # newest first, market order 1 excluded
+        by = {o["ticket"]: o for o in res["list"]}
+        self.assertEqual((by[2]["order_type"], by[2]["side"], by[2]["state"]), ("BUY_LIMIT", "BUY", "CANCELED"))
+        self.assertEqual((by[3]["order_type"], by[3]["side"], by[3]["state"]), ("SELL_STOP", "SELL", "EXPIRED"))
+        self.assertEqual((by[4]["state"], by[4]["position_id"]), ("FILLED", 77))
+        self.assertIsNone(by[5]["state"])  # unknown code is never guessed
+        self.assertIsNone(by[5]["volume_initial"])
+        self.assertIsNone(by[5]["volume_current"])
+
+        # Broker failure is an error, never an empty "verified" history.
+        m.history_orders_get = Mock(return_value=None)
+        self.assertEqual(b.handle_orders_history({})["type"], "error")
+        # Identity mismatch refuses before reading.
+        m.history_orders_get = Mock(return_value=rows)
+        b._LOCKED_LOGIN = 99999
+        self.assertEqual(b.handle_orders_history({})["type"], "error")
+        m.history_orders_get.assert_not_called()
+        b._LOCKED_LOGIN = 43210
+        self.assertIn("orders_history", b._NEED_AUTH)
+        self.assertIn("orders_history", b.HANDLERS)  # wrapped by the account-session guard like every other command
+
+        # Live pending orders carry the broker state and initial volume.
+        m.orders_get = Mock(return_value=[types.SimpleNamespace(
+            ticket=8802, symbol="XAUUSDm", type=2, volume_current=0.01, volume_initial=0.02, state=3,
+            price_open=2630.0, sl=2620.0, tp=2660.0, time_setup=1760000100, comment="")])
+        pend = b.handle_pending_orders({})
+        self.assertEqual(pend["type"], "pending_orders", msg=pend)
+        self.assertEqual(pend["list"][0]["state"], "PARTIAL")
+        self.assertEqual(pend["list"][0]["volume_initial"], 0.02)
+        self.assertIn("journal_account_key", pend)
+
+        # Margin-call / stop-out levels are reported when MT5 reports them, else None.
+        acct = b.handle_account({})
+        self.assertIsNone(acct.get("margin_so_so"))
+        m.account_info.return_value = types.SimpleNamespace(
+            login=43210, server="ExnessDemoServer", company="Exness", currency="USD", trade_mode=0,
+            equity=1000.0, balance=1000.0, margin=10.0, margin_free=990.0, margin_level=10000.0, leverage=100,
+            trade_allowed=True, margin_so_call=60.0, margin_so_so=0.0, margin_so_mode=0)
+        acct = b.handle_account({})
+        self.assertEqual(acct.get("type"), "account", msg=acct)
+        self.assertEqual((acct["margin_so_call"], acct["margin_so_so"], acct["margin_so_mode"]), (60.0, 0.0, 0))
+
 
 if __name__ == "__main__":
     unittest.main()
