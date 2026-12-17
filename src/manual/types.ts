@@ -241,6 +241,8 @@ export interface Flow {
   readonly message: string;
   readonly liveAck: boolean;
   readonly request: Readonly<Record<string, unknown>>;
+  /** Required margin the broker computed for the previewed order (order_calc_margin), when known. */
+  readonly brokerMargin?: number | null;
 }
 
 export type ExecStatus = 'PREVIEWED' | 'SENT' | 'ACKNOWLEDGED' | 'BROKER_CONFIRMED' | 'REJECTED' | 'UNKNOWN' | 'CANCELLED' | 'UNVERIFIED';

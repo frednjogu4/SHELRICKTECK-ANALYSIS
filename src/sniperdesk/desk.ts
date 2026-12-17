@@ -1,0 +1,644 @@
+/*
+ * Sniper Entry DEMO desk (owner request 17 Dec 2026).
+ *
+ * One screen for broker discovery, house-engine signals and DEMO execution, built entirely on
+ * services that already exist — it opens no feed and adds no engine or order path of its own:
+ *   - broker facts   : the local MT5 bridge (account snapshot, `quotes` specs, `symbols`, `search`)
+ *   - signal         : house decision S1 (gold-card-technical-mtf-v1) + shared timeframe analyses
+ *   - AUTO DEMO      : bridge/autotrader.py (the validated automation pipeline) started with
+ *                      origin 'sniper', DEMO only, tightened by the Sniper controls
+ *   - MANUAL DEMO    : the app's single execution store (src/manual) preview → explicit confirm
+ * REAL accounts are read-only here: no control on this screen can send a REAL order.
+ */
+import { accountFrom } from '../manual/adapters.ts';
+import type { Flow, ExecRecord, Position } from '../manual/types.ts';
+import {
+  EVIDENCE_TFS, HOUSE_ENGINE, STATUSES, TRADE_MODE_TEXT, autoStatus, buildSignal, evidenceFrom, houseReadingFrom, manualStatus, marginCheck,
+  matchBrokerSymbols, preOrderChecks, quoteState, rankRows, specFrom, spreadPoints, timelineFromEvents
+} from './engine.ts';
+import type { BrokerSpec, DeskAccount, DeskSignal, DeskStatus, EvidenceTf, PreOrder, ScanRow, TfEvidence } from './engine.ts';
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
+
+export interface ManualLike {
+  getSnapshot(): { readonly visible?: boolean; readonly flow: Flow | null; readonly execLog: readonly ExecRecord[]; readonly positions: { readonly items: readonly Position[]; readonly state: string } };
+  subscribe(fn: () => void): () => void;
+  start(): void;
+  stop(): void;
+  stageDemoSignal(plan: { symbol: string; side: 'BUY' | 'SELL'; sl: number; tp: number; riskPct: number }): Promise<string | null>;
+  confirm(): Promise<void>;
+  closeFlow(): void;
+  setLiveAck(v: boolean): void;
+}
+
+export interface DeskDeps {
+  readonly instruments: readonly { readonly s: string; readonly n?: string; readonly d?: number }[];
+  readonly localApp: () => boolean;
+  readonly hosted: () => boolean;
+  readonly bridgeStatus: () => string;
+  readonly brokerType: () => string | null;
+  readonly account: () => unknown;
+  readonly refreshAccount: () => Promise<unknown>;
+  readonly quotes: (symbols: string[]) => Promise<unknown>;
+  readonly search: (query: string) => Promise<unknown>;
+  readonly symbols: () => Promise<unknown>;
+  /** House decision S1 for a catalogue symbol or an exact broker name (fresh run). */
+  readonly houseReading: (symbol: string) => Promise<unknown>;
+  /** Timeframe analysis from the shared analysis service (catalogue symbols). */
+  readonly analyze: (symbol: string, tf: string) => Promise<unknown>;
+  /** Timeframe analysis from the broker's own candles (any broker name). */
+  readonly analyzeBroker: (brokerSymbol: string, tf: string) => Promise<unknown>;
+  readonly autotrade: (stage: string, payload?: Obj) => Promise<unknown>;
+  readonly manual: ManualLike | null;
+  readonly openTicket: () => void;
+  readonly prompt: (text: string) => string | null;
+  readonly confirm: (text: string) => boolean;
+  readonly audit: (action: string, detail: Obj) => void;
+  readonly storage: Storage | null;
+  readonly now: () => number;
+  readonly setInterval: (fn: () => void, ms: number) => unknown;
+  readonly clearInterval: (id: unknown) => void;
+}
+
+interface LogRow { readonly at: number; readonly status: DeskStatus; readonly symbol: string; readonly detail: string; readonly source: 'AUTO' | 'MANUAL' | 'DESK' }
+
+const esc = (v: unknown): string => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
+const canon = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+const TIMEOUT_MS = 15_000;
+function withTimeout<T>(p: Promise<T>, ms = TIMEOUT_MS): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(Object.assign(new Error('Timed out after ' + Math.round(ms / 1000) + ' s'), { code: 'TIMEOUT' })), ms);
+    p.then(v => { clearTimeout(t); resolve(v); }, e => { clearTimeout(t); reject(e); });
+  });
+}
+const errText = (e: unknown): string => (e instanceof Error ? e.message : isObj(e) && typeof e.message === 'string' ? e.message : String(e)).slice(0, 200);
+const replyError = (r: unknown): string | null => (isObj(r) && (r.type === 'error' || r.ok === false) ? String(r.message || r.code || 'Refused').slice(0, 200) + (r.code ? ' (' + String(r.code) + ')' : '') : null);
+
+const STYLE_ID = 'sniperDeskStyles';
+const CSS = `
+.sdk{--bg:#0a0e16;--p1:#10151f;--p2:#141a26;--p3:#1a2130;--gold:#e0b45c;--pos:#2ecc8f;--neg:#f0616d;--mut:#8b95a7;--line:#232b3b;
+ background:var(--bg);color:#d8dee9;border:1px solid var(--line);border-radius:12px;padding:12px;margin:0 0 16px;font-size:13px}
+.sdk h2{font-size:15px;margin:0;color:#fff}.sdk h3{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin:0 0 8px}
+.sdk-top{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px;margin:10px 0}
+.sdk-kv{background:var(--p1);border:1px solid var(--line);border-radius:8px;padding:6px 8px;min-width:0}
+.sdk-kv b{display:block;font-size:10px;color:var(--mut);font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+.sdk-kv span{font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.sdk-mode{font-weight:800;padding:2px 8px;border-radius:6px;display:inline-block}
+.sdk-mode[data-env=demo]{background:rgba(46,204,143,.15);color:var(--pos)}.sdk-mode[data-env=real]{background:rgba(240,97,109,.18);color:var(--neg)}
+.sdk-mode[data-env=none]{background:var(--p3);color:var(--mut)}
+.sdk-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:10px}@media(max-width:980px){.sdk-grid{grid-template-columns:1fr}}
+.sdk-card{background:var(--p1);border:1px solid var(--line);border-radius:10px;padding:10px;min-width:0}
+.sdk-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.sdk-seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.sdk-seg button{background:var(--p2);color:#cfd6e2;border:0;padding:6px 12px;cursor:pointer;font-weight:700}
+.sdk-seg button[aria-pressed=true]{background:var(--gold);color:#141a26}
+.sdk button.sdk-btn{background:var(--p3);border:1px solid var(--line);color:#e6ebf3;border-radius:7px;padding:6px 10px;cursor:pointer;font-weight:600}
+.sdk button.sdk-btn:disabled{opacity:.45;cursor:not-allowed}
+.sdk button.sdk-go{background:var(--gold);color:#141a26;border-color:var(--gold)}
+.sdk button.sdk-stop{background:rgba(240,97,109,.15);color:var(--neg);border-color:rgba(240,97,109,.5)}
+.sdk input,.sdk select{background:var(--p2);border:1px solid var(--line);color:#e6ebf3;border-radius:6px;padding:5px 7px}
+.sdk-status{font-weight:800;letter-spacing:.04em;padding:3px 9px;border-radius:6px;background:var(--p3);display:inline-block}
+.sdk-status[data-tone=good]{color:var(--pos)}.sdk-status[data-tone=bad]{color:var(--neg)}.sdk-status[data-tone=warn]{color:var(--gold)}
+.sdk table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.sdk th{font-size:10px;color:var(--mut);text-align:left;font-weight:600;padding:4px;border-bottom:1px solid var(--line);text-transform:uppercase}
+.sdk td{padding:4px;border-bottom:1px solid rgba(35,43,59,.6);vertical-align:top}
+.sdk tr[data-sel=true] td{background:rgba(224,180,92,.08)}
+.sdk .buy{color:var(--pos);font-weight:800}.sdk .sell{color:var(--neg);font-weight:800}.sdk .wait{color:var(--mut);font-weight:700}
+.sdk .ok{color:var(--pos)}.sdk .no{color:var(--neg)}.sdk .na{color:var(--mut)}
+.sdk-sig{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:6px;margin:8px 0}
+.sdk-note{color:var(--mut);font-size:12px;margin:6px 0 0}
+.sdk-warn{border:1px solid rgba(240,97,109,.5);background:rgba(240,97,109,.08);color:#ffd4d8;border-radius:8px;padding:8px;margin:8px 0}
+.sdk-list{max-height:240px;overflow:auto}
+.sdk details summary{cursor:pointer;color:var(--gold);font-weight:700}
+`;
+
+export interface DeskHandle { show(): void; hide(): void; dispose(): void; refresh(): void }
+
+export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
+  const doc = root.ownerDocument;
+  if (!doc.getElementById(STYLE_ID)) { const st = doc.createElement('style'); st.id = STYLE_ID; st.textContent = CSS; doc.head.appendChild(st); }
+  const saved = (k: string, d: string) => { try { return deps.storage?.getItem('sniperDesk.' + k) ?? d; } catch { return d; } };
+  const save = (k: string, v: string) => { try { deps.storage?.setItem('sniperDesk.' + k, v); } catch { /* storage is optional */ } };
+
+  const st = {
+    mode: (saved('mode', 'MANUAL') === 'AUTO' ? 'AUTO' : 'MANUAL') as 'AUTO' | 'MANUAL',
+    discovery: (saved('discovery', 'AUTO') === 'SPECIFIC' ? 'SPECIFIC' : 'AUTO') as 'AUTO' | 'SPECIFIC',
+    tf: (EVIDENCE_TFS.includes(saved('tf', 'M15') as EvidenceTf) ? saved('tf', 'M15') : 'M15') as EvidenceTf,
+    autoDiscovery: saved('autoDiscovery', '0') === '1',
+    busy: '' as string,
+    status: 'IDLE' as DeskStatus, statusDetail: 'Choose a discovery mode.',
+    brokerCount: null as number | null, brokerError: '',
+    rows: [] as ScanRow[], scanAt: null as number | null,
+    query: '', results: [] as string[], searchError: '',
+    sel: null as { symbol: string | null; broker: string } | null,
+    spec: null as BrokerSpec | null,
+    signal: null as DeskSignal | null,
+    pre: null as PreOrder | null,
+    marginLine: null as { ok: boolean | null; detail: string } | null,
+    auto: null as Obj | null, autoEvents: [] as unknown[], autoError: '',
+    recent: [] as DeskSignal[],
+    log: [] as LogRow[],
+    visible: false
+  };
+  const timers: unknown[] = [];
+  let manualOff: (() => void) | null = null;
+  let lastFlowStage: string | null = null;
+  let startedStore = false;
+  let disposed = false;
+
+  const account = (): DeskAccount | null => {
+    const a = accountFrom(deps.account(), null);
+    if (!a || deps.brokerType() !== 'mt5') return null;
+    return { environment: a.environment, currency: a.currency, server: a.server, accountMasked: a.accountMasked, balance: a.balance, equity: a.equity, freeMargin: a.freeMargin,
+      margin: a.margin, openPositions: a.openPositions, emergencyStopped: a.emergencyStopped, at: a.at };
+  };
+  const connected = () => { try { return deps.bridgeStatus() === 'connected' && deps.brokerType() === 'mt5' && !deps.hosted(); } catch { return false; } };
+  const canExecute = () => deps.localApp() && !deps.hosted() && connected() && account()?.environment === 'demo';
+  const catalogueFor = (broker: string): string | null => {
+    const c = canon(broker);
+    const hit = deps.instruments.find(I => canon(I.s) === c) ?? deps.instruments.find(I => c.startsWith(canon(I.s)) || c.endsWith(canon(I.s)));
+    return hit ? hit.s : null;
+  };
+  const digitsOf = (sym: string | null, spec: BrokerSpec | null) => spec?.digits ?? (sym ? deps.instruments.find(I => I.s === sym)?.d ?? null : null);
+  const fmt = (v: number | null | undefined, d: number | null = null) => (v === null || v === undefined || !Number.isFinite(v) ? 'N/A' : d !== null ? v.toFixed(Math.max(0, Math.min(8, d))) : String(Math.round(v * 1e6) / 1e6));
+  const money = (v: number | null | undefined, cur: string | null) => (v === null || v === undefined ? 'N/A' : v.toFixed(2) + (cur ? ' ' + cur : ''));
+
+  function setStatus(status: DeskStatus, detail: string, symbol = st.sel?.broker ?? '', source: LogRow['source'] = 'DESK') {
+    st.status = status; st.statusDetail = detail;
+    const prev = st.log[0];
+    if (!prev || prev.status !== status || prev.detail !== detail) st.log = [{ at: deps.now(), status, symbol, detail: detail.slice(0, 240), source }, ...st.log].slice(0, 120);
+    render();
+  }
+
+  /* -------------------------------------------------------------- broker facts */
+  async function loadSpecs(requested: string[]): Promise<Map<string, BrokerSpec>> {
+    const out = new Map<string, BrokerSpec>();
+    for (let i = 0; i < requested.length; i += 20) {
+      const r = await withTimeout(deps.quotes(requested.slice(i, i + 20)));
+      const bad = replyError(r);
+      if (bad) throw new Error(bad);
+      const list = isObj(r) && Array.isArray(r.quotes) ? r.quotes : [];
+      for (const q of list) { const s = specFrom(q); if (s) out.set(s.requested, s); }
+    }
+    return out;
+  }
+
+  async function evidenceFor(symbol: string | null, broker: string, tfs: readonly EvidenceTf[]): Promise<TfEvidence[]> {
+    return Promise.all(EVIDENCE_TFS.filter(tf => tfs.includes(tf)).map(async tf => {
+      if (tf === 'H3') return evidenceFrom(tf, null);
+      try { return evidenceFrom(tf, await withTimeout(symbol ? deps.analyze(symbol, tf) : deps.analyzeBroker(broker, tf), 25_000)); }
+      catch (e) { return evidenceFrom(tf, { status: 'UNAVAILABLE', detail: errText(e) }); }
+    }));
+  }
+
+  async function readingFor(symbol: string | null, broker: string): Promise<ReturnType<typeof houseReadingFrom>> {
+    try { return houseReadingFrom(await withTimeout(deps.houseReading(symbol ?? broker), 25_000), deps.now()); }
+    catch (e) { return houseReadingFrom({ error: 'FEED_ERROR', detail: errText(e) }, deps.now()); }
+  }
+
+  /* -------------------------------------------------------------- discovery: AUTO */
+  async function runDiscovery(): Promise<void> {
+    if (st.busy) return;
+    if (!connected()) { setStatus('BLOCKED', 'Exness MT5 is not connected in this tab; discovery needs the broker.'); return; }
+    st.busy = 'discovery';
+    try {
+      setStatus('SCANNING', 'Reading the broker symbol list…', '');
+      try {
+        const r = await withTimeout(deps.symbols(), 30_000);
+        const bad = replyError(r);
+        if (bad) throw new Error(bad);
+        st.brokerCount = isObj(r) && Array.isArray(r.symbols) ? r.symbols.length : isObj(r) && Array.isArray(r.list) ? r.list.length : null;
+        st.brokerError = '';
+      } catch (e) { st.brokerCount = null; st.brokerError = errText(e); }
+      setStatus('SCANNING', 'Checking permissions, quotes and spreads for ' + deps.instruments.length + ' app markets on this account…', '');
+      const specs = await loadSpecs(deps.instruments.map(I => I.s));
+      const rows: ScanRow[] = [];
+      const now = deps.now();
+      const live = deps.instruments.filter(I => { const s = specs.get(I.s); return s && s.tradeMode === 4 && quoteState(s, now) === 'LIVE'; });
+      for (const I of deps.instruments) {
+        const s = specs.get(I.s) ?? null;
+        if (!s) rows.push({ symbol: I.s, brokerSymbol: '—', signal: null, spec: null, note: 'Not offered on this account (no unique broker symbol).' });
+        else if (s.tradeMode !== 4) rows.push({ symbol: I.s, brokerSymbol: s.symbol, signal: null, spec: s, note: 'Trade mode ' + (TRADE_MODE_TEXT[s.tradeMode ?? -1] ?? 'unknown') });
+        else if (quoteState(s, now) !== 'LIVE') rows.push({ symbol: I.s, brokerSymbol: s.symbol, signal: null, spec: s, note: 'Quote ' + quoteState(s, now) + ' — market likely closed' });
+      }
+      setStatus('ANALYZING', 'Running the house engine on ' + live.length + ' tradable, ticking markets…', '');
+      for (let i = 0; i < live.length; i += 2) {
+        if (disposed) return;
+        await Promise.all(live.slice(i, i + 2).map(async I => {
+          const s = specs.get(I.s) as BrokerSpec;
+          const [reading, ev] = await Promise.all([readingFor(I.s, s.symbol), evidenceFor(I.s, s.symbol, ['D1', 'H4'])]);
+          const sig = buildSignal({ symbol: I.s, brokerSymbol: s.symbol, reading, evidence: ev, now: deps.now(), digits: digitsOf(I.s, s) });
+          rows.push({ symbol: I.s, brokerSymbol: s.symbol, signal: sig, spec: s, note: sig.direction === 'WAIT' ? (sig.reasons[0] ?? 'WAIT') : 'Signal' });
+        }));
+      }
+      st.rows = rankRows(rows, deps.now());
+      st.scanAt = deps.now();
+      const top = st.rows.find(r => r.signal && r.signal.direction !== 'WAIT');
+      if (top) { await select(top.symbol, top.brokerSymbol); }
+      else setStatus('NO SIGNAL', 'Scan complete: ' + live.length + ' markets analysed, no house BUY/SELL right now. WAIT is a valid result.', '');
+    } catch (e) { setStatus('EXECUTION FAILED', 'Discovery failed: ' + errText(e), ''); }
+    finally { st.busy = ''; render(); }
+  }
+
+  /* -------------------------------------------------------------- discovery: SPECIFIC */
+  async function runSearch(q: string): Promise<void> {
+    st.query = q.trim().slice(0, 24);
+    if (!st.query) { st.results = []; render(); return; }
+    if (!connected()) { st.searchError = 'Exness MT5 is not connected.'; render(); return; }
+    try {
+      const r = await withTimeout(deps.search(st.query));
+      const bad = replyError(r);
+      if (bad) throw new Error(bad);
+      const names = isObj(r) && Array.isArray(r.names) ? r.names.filter((n): n is string => typeof n === 'string') : [];
+      st.results = matchBrokerSymbols(st.query, names);
+      st.searchError = st.results.length ? '' : 'The broker has no symbol matching "' + st.query + '".';
+    } catch (e) { st.results = []; st.searchError = errText(e); }
+    render();
+  }
+
+  async function select(symbol: string | null, broker: string): Promise<void> {
+    st.sel = { symbol: symbol ?? catalogueFor(broker), broker };
+    st.signal = null; st.pre = null; st.marginLine = null;
+    setStatus('ANALYZING', 'Analysing ' + broker + ' on D1/H4/H1/M15/M5/M1 with the house engine…', broker);
+    try {
+      const specs = await loadSpecs([st.sel.symbol ?? broker]);
+      st.spec = specs.get(st.sel.symbol ?? broker) ?? null;
+      const brokerName = st.spec?.symbol ?? broker;
+      st.sel = { symbol: st.sel.symbol, broker: brokerName };
+      const [reading, ev] = await Promise.all([readingFor(st.sel.symbol, brokerName), evidenceFor(st.sel.symbol, brokerName, EVIDENCE_TFS)]);
+      const sig = buildSignal({ symbol: st.sel.symbol ?? brokerName, brokerSymbol: brokerName, reading, evidence: ev, now: deps.now(), digits: digitsOf(st.sel.symbol, st.spec) });
+      st.signal = sig;
+      st.recent = [sig, ...st.recent.filter(x => !(x.brokerSymbol === sig.brokerSymbol && x.at === sig.at))].slice(0, 30);
+      st.pre = preOrderChecks({ signal: sig, account: account(), spec: st.spec, limits: limits(), now: deps.now(), localApp: deps.localApp(), hosted: deps.hosted() });
+      if (sig.direction === 'WAIT') setStatus('NO SIGNAL', 'WAIT — ' + (sig.reasons[0] ?? 'no directional signal.'), brokerName);
+      else setStatus('SIGNAL DETECTED', sig.direction + ' ' + brokerName + ' · ' + HOUSE_ENGINE + (st.pre.ok ? ' · local checks passed' : ' · ' + st.pre.code), brokerName);
+    } catch (e) { st.spec = null; setStatus('EXECUTION FAILED', 'Analysis failed: ' + errText(e), broker); }
+  }
+
+  const limits = () => {
+    const s = isObj(st.auto) && isObj(st.auto.automation) && isObj(st.auto.automation.sniper) && isObj(st.auto.automation.sniper.settings) ? st.auto.automation.sniper.settings : {};
+    return { riskPct: typeof s.risk_pct === 'number' ? Math.min(0.25, s.risk_pct) : 0.25, maxSpreadPoints: typeof s.max_spread_points === 'number' ? s.max_spread_points : null, maxPositions: 1 };
+  };
+
+  /* -------------------------------------------------------------- MANUAL DEMO */
+  async function reviewManual(): Promise<void> {
+    const m = deps.manual;
+    if (!m || !st.sel || !st.signal) return;
+    if (!canExecute()) { setStatus('BLOCKED', account()?.environment === 'real' ? 'REAL account: read-only. Sniper never sends REAL orders.' : 'DEMO execution needs the PC-local app with a verified Exness DEMO account.'); return; }
+    if (!st.sel.symbol) { setStatus('BLOCKED', st.sel.broker + ' is analysed from broker data, but the order ticket covers the app markets only. Add it to the app catalogue to trade it.'); return; }
+    st.busy = 'manual';
+    try {
+      setStatus('VALIDATING ACCOUNT', 'Refreshing the broker account snapshot…');
+      await withTimeout(deps.refreshAccount()).catch(() => undefined);
+      // Revalidate: a fresh house reading and fresh broker quote immediately before the preview.
+      await select(st.sel.symbol, st.sel.broker);
+      const sig = st.signal as DeskSignal | null, pre = st.pre as PreOrder | null;
+      if (!sig || !pre) return;
+      if (!pre.ok) { setStatus('BLOCKED', pre.code + ' — ' + pre.message); return; }
+      setStatus('VALIDATING MARGIN', 'Asking the bridge for a no-send preview (broker margin, protection, risk)…');
+      const code = await m.stageDemoSignal({ symbol: st.sel.symbol, side: sig.direction as 'BUY' | 'SELL', sl: sig.sl as number, tp: sig.tp as number, riskPct: limits().riskPct });
+      if (code) { setStatus('BLOCKED', code); return; }
+      const f = m.getSnapshot().flow;
+      if (!f || f.stage !== 'review') { setStatus('ORDER REJECTED', 'Preview refused: ' + (f?.message || 'no preview'), st.sel.broker, 'MANUAL'); return; }
+      const mc = marginCheck(f.brokerMargin, account()?.freeMargin ?? null);
+      st.marginLine = { ok: mc.ok, detail: mc.detail };
+      if (mc.ok !== true) { m.closeFlow(); setStatus('BLOCKED', 'MARGIN_INSUFFICIENT — ' + mc.detail); return; }
+      setStatus('READY FOR DEMO EXECUTION', 'Broker preview passed. Review the exact order below; nothing is sent until you confirm.', st.sel.broker, 'MANUAL');
+      setStatus('WAITING FOR CONFIRMATION', 'Confirm within 30 seconds or the preview expires.', st.sel.broker, 'MANUAL');
+    } catch (e) { setStatus('EXECUTION FAILED', errText(e)); }
+    finally { st.busy = ''; render(); }
+  }
+
+  async function confirmManual(): Promise<void> {
+    const m = deps.manual;
+    if (!m || !st.sel || !st.signal) return;
+    const f = m.getSnapshot().flow;
+    if (!f || f.stage !== 'review' || f.environment !== 'demo') { setStatus('BLOCKED', 'No DEMO order is under review.'); return; }
+    // Final revalidation: the house signal must still stand, on the same side, fresh.
+    const before = st.signal;
+    const reading = await readingFor(st.sel.symbol, st.sel.broker);
+    const again = buildSignal({ symbol: before.symbol, brokerSymbol: before.brokerSymbol, reading, evidence: before.evidence, now: deps.now(), digits: digitsOf(st.sel.symbol, st.spec) });
+    if (again.direction !== before.direction) { m.closeFlow(); setStatus('BLOCKED', 'The house signal changed to ' + again.direction + ' just before submit; the order was not sent.'); return; }
+    if (account()?.environment !== 'demo') { m.closeFlow(); setStatus('BLOCKED', 'The account is no longer a verified DEMO account; nothing was sent.'); return; }
+    try { deps.audit('SNIPER_MANUAL_DEMO_CONFIRM', { symbol: st.sel.broker, side: before.direction, engine: HOUSE_ENGINE }); } catch { /* best effort */ }
+    await m.confirm();
+  }
+
+  /* -------------------------------------------------------------- AUTO DEMO */
+  async function loadAuto(): Promise<void> {
+    if (!connected()) { st.auto = null; st.autoError = 'Not connected.'; return; }
+    try {
+      const r = await withTimeout(deps.autotrade('log', { limit: 80 }));
+      const bad = replyError(r);
+      if (bad) throw new Error(bad);
+      st.auto = r as Obj; st.autoEvents = isObj(r) && Array.isArray(r.events) ? r.events : []; st.autoError = '';
+    } catch (e) { st.autoError = errText(e); }
+  }
+  async function autoCmd(stage: string, payload: Obj, label: string): Promise<void> {
+    if (st.busy) return;
+    st.busy = 'auto';
+    try {
+      const r = await withTimeout(deps.autotrade(stage, payload));
+      const bad = replyError(r);
+      if (bad) setStatus('BLOCKED', label + ' refused: ' + bad, '', 'AUTO');
+      else { st.auto = r as Obj; setStatus('IDLE', label + ': done.', '', 'AUTO'); }
+      try { deps.audit('SNIPER_AUTO_' + stage.toUpperCase(), { ok: !bad, label }); } catch { /* best effort */ }
+    } catch (e) { setStatus('EXECUTION FAILED', label + ': ' + errText(e) + ' — state unverified; refresh.', '', 'AUTO'); }
+    finally { st.busy = ''; await loadAuto(); render(); }
+  }
+  async function enableAuto(): Promise<void> {
+    const a = account();
+    if (!canExecute() || a?.environment !== 'demo') { setStatus('BLOCKED', a?.environment === 'real' ? 'REAL account: read-only. Automatic Sniper execution is DEMO only.' : 'Needs the PC-local app with a verified DEMO account.'); return; }
+    const phrases = isObj(st.auto) && isObj(st.auto.automation) && isObj(st.auto.automation.confirm_phrases) ? st.auto.automation.confirm_phrases : {};
+    const phrase = typeof phrases.demo === 'string' ? phrases.demo : '';
+    if (!phrase) { setStatus('BLOCKED', 'The bridge did not report the DEMO confirmation phrase; refresh the automation status.'); return; }
+    const typed = deps.prompt('Automatic DEMO execution on ' + (a.accountMasked ?? 'this DEMO account') + '. The bridge sends market orders with broker SL/TP, at most ' + limits().riskPct + '% risk each, one position at a time.\n\nType exactly: ' + phrase);
+    if (typed === null) return;
+    await autoCmd('enable', { environment: 'demo', confirmed: true, acknowledge_risk: true, confirm_phrase: typed, origin: 'sniper' }, 'Enable automatic DEMO execution');
+  }
+  function saveControls(form: HTMLElement): void {
+    const val = (n: string) => (form.querySelector('[name="' + n + '"]') as HTMLInputElement | null)?.value.trim() ?? '';
+    const intOrNull = (v: string) => (v === '' ? null : Number.isInteger(Number(v)) ? Number(v) : NaN);
+    const sessions = [...form.querySelectorAll<HTMLInputElement>('input[name="session"]:checked')].map(x => x.value);
+    const syms = val('symbols') ? val('symbols').split(/[\s,]+/).filter(Boolean) : null;
+    const patch: Obj = {
+      risk_pct: Number(val('risk_pct')), daily_loss_pct: Number(val('daily_loss_pct')),
+      max_spread_points: intOrNull(val('max_spread_points')), max_trades_per_day: intOrNull(val('max_trades_per_day')),
+      sessions: sessions.length ? sessions : null, symbols: syms
+    };
+    autoCmd('settings', { environment: 'demo', settings: patch }, 'Save Sniper DEMO controls');
+  }
+
+  /* -------------------------------------------------------------- rendering */
+  function tone(s: DeskStatus): string {
+    return ['ORDER ACCEPTED', 'POSITION OPENED', 'READY FOR DEMO EXECUTION', 'SIGNAL DETECTED'].includes(s) ? 'good'
+      : ['ORDER REJECTED', 'EXECUTION FAILED', 'BLOCKED'].includes(s) ? 'bad' : ['IDLE', 'NO SIGNAL'].includes(s) ? '' : 'warn';
+  }
+  const dirCls = (d: string) => (d === 'BUY' ? 'buy' : d === 'SELL' ? 'sell' : 'wait');
+  const kv = (k: string, v: string, attr = '') => '<div class="sdk-kv"' + attr + '><b>' + esc(k) + '</b><span>' + v + '</span></div>';
+
+  function topBar(): string {
+    const a = account(), now = deps.now();
+    const env = a?.environment ?? null;
+    const qs = st.spec ? quoteState(st.spec, now) : null;
+    return '<div class="sdk-top">'
+      + kv('Broker', connected() ? 'Exness MT5' + (a?.server ? ' · ' + esc(a.server) : '') : '<span class="na">NOT CONNECTED</span>')
+      + kv('Account mode', '<span class="sdk-mode" data-sdk="mode" data-env="' + (env ?? 'none') + '">' + (env === 'real' ? 'REAL · READ-ONLY' : env === 'demo' ? 'DEMO' : 'UNVERIFIED') + '</span>')
+      + kv('Connection', esc(deps.hosted() ? 'Hosted (no broker)' : (deps.bridgeStatus() || 'unknown').toUpperCase()) + (a?.accountMasked ? ' · ' + esc(a.accountMasked) : ''))
+      + kv('Balance', esc(money(a?.balance, a?.currency ?? null)))
+      + kv('Equity', esc(money(a?.equity, a?.currency ?? null)))
+      + kv('Free margin', esc(money(a?.freeMargin, a?.currency ?? null)))
+      + kv('Data', qs ? '<span class="' + (qs === 'LIVE' ? 'ok' : qs === 'UNAVAILABLE' ? 'na' : 'no') + '">' + qs + '</span>' + (a?.at ? ' · acct ' + Math.max(0, Math.round((now - a.at) / 1000)) + ' s' : '') : (a?.at ? 'Account ' + Math.max(0, Math.round((now - a.at) / 1000)) + ' s old' : '<span class="na">N/A</span>'))
+      + '</div>';
+  }
+
+  function mainCard(): string {
+    const s = st.signal, sp = st.spec, d = digitsOf(st.sel?.symbol ?? null, sp);
+    const age = s?.ageMs !== null && s?.ageMs !== undefined ? Math.round(s.ageMs / 1000) + ' s' : 'N/A';
+    return '<div class="sdk-card" data-sdk="main"><div class="sdk-row" style="justify-content:space-between"><h3>Signal</h3><span class="sdk-status" data-sdk="status" data-tone="' + tone(st.status) + '" role="status" aria-live="polite">' + esc(st.status) + '</span></div>'
+      + '<div class="sdk-note" data-sdk="statusDetail">' + esc(st.statusDetail) + '</div>'
+      + '<div class="sdk-sig">'
+      + kv('Execution mode', st.mode) + kv('Discovery', st.discovery + (st.busy === 'discovery' ? ' · running' : ''))
+      + kv('Instrument', s ? esc(s.brokerSymbol) + (st.sel?.symbol && st.sel.symbol !== s.brokerSymbol ? ' <span class="na">(' + esc(st.sel.symbol) + ')</span>' : '') : st.sel ? esc(st.sel.broker) : 'N/A')
+      + kv('Signal', s ? '<span class="' + dirCls(s.direction) + '" data-sdk="signal">' + s.direction + '</span>' : '<span class="na" data-sdk="signal">N/A</span>')
+      + kv('Entry', s?.entryLow !== null && s?.entryLow !== undefined ? esc(fmt(s.entryLow, d) + ' – ' + fmt(s.entryHigh, d)) : esc(fmt(s?.entry, d)))
+      + kv('Stop loss', esc(fmt(s?.sl, d))) + kv('Take profit', esc(fmt(s?.tp, d))) + kv('R:R', s?.rr ? '1 : ' + esc(s.rr) : 'N/A')
+      + kv('Confidence', s?.confidence !== null && s?.confidence !== undefined ? esc(s.confidence) + ' <span class="na">(not a win probability)</span>' : 'N/A') + kv('Age', esc(age) + (s ? (s.fresh ? ' <span class="ok">fresh</span>' : ' <span class="no">stale</span>') : ''))
+      + '</div>'
+      + (s ? '<div class="sdk-note"><b>' + esc(s.engineLabel) + '</b> — the only engine that can trigger an order here. House reading: ' + esc(s.houseSignal) + '. ' + esc(s.invalidation) + '</div>'
+        + (s.reasons.length ? '<div class="sdk-note">Why: ' + s.reasons.map(esc).join(' · ') + '</div>' : '') : '')
+      + evidenceTable() + '</div>';
+  }
+
+  function evidenceTable(): string {
+    const s = st.signal;
+    if (!s) return '';
+    const d = digitsOf(st.sel?.symbol ?? null, st.spec);
+    const rows = s.evidence.map(e => '<tr data-sel="' + (e.tf === st.tf) + '"><td>' + e.tf + '</td><td>' + (e.status === 'AVAILABLE' ? '<span class="ok">OK</span>' : '<span class="na">' + esc(e.status) + '</span>') + '</td>'
+      + '<td>' + esc(e.trend || '—') + '</td><td class="' + (e.direction === 'BULLISH' ? 'buy' : e.direction === 'BEARISH' ? 'sell' : 'wait') + '">' + esc(e.direction ?? '—') + '</td>'
+      + '<td>' + esc(e.structure || '—') + '</td><td>' + esc(fmt(e.rsi, 1)) + '</td><td>' + esc(fmt(e.macdHist, d)) + '</td><td>' + esc(fmt(e.atr, d)) + '</td>'
+      + '<td>' + esc(fmt(e.ema20, d)) + ' / ' + esc(fmt(e.ema50, d)) + '</td><td>' + esc(fmt(e.bbLower, d)) + ' – ' + esc(fmt(e.bbUpper, d)) + '</td><td>' + esc(e.volatility || '—') + '</td>'
+      + '<td>' + esc(fmt(e.support, d)) + ' / ' + esc(fmt(e.resistance, d)) + '</td></tr>').join('');
+    return '<details open style="margin-top:8px"><summary>Evidence by timeframe (focus ' + st.tf + ')</summary><div style="overflow:auto"><table><thead><tr><th>TF</th><th>Data</th><th>Trend</th><th>Bias</th><th>Structure</th><th>RSI</th><th>MACD h</th><th>ATR</th><th>EMA20/50</th><th>Bollinger</th><th>Vol</th><th>S / R</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+      + '<div class="sdk-note">BOS/CHoCH and liquidity are read in Chart Desk; news risk in News Intelligence. They inform, they never trigger orders.</div></details>';
+  }
+
+  function scannerCard(): string {
+    const now = deps.now();
+    const search = '<div class="sdk-row" style="margin:6px 0"><input data-sdk="search" type="search" placeholder="Search broker symbols: XAUUSD, NAS100, GER40…" value="' + esc(st.query) + '" aria-label="Search broker symbols" style="flex:1;min-width:180px"><button type="button" class="sdk-btn" data-sdk-act="search">Search</button></div>'
+      + (st.searchError ? '<div class="sdk-note no">' + esc(st.searchError) + '</div>' : '')
+      + (st.results.length ? '<div class="sdk-row">' + st.results.map(n => '<button type="button" class="sdk-btn" data-sdk-pick="' + esc(n) + '">' + esc(n) + (catalogueFor(n) ? '' : ' <span class="na">broker only</span>') + '</button>').join('') + '</div>' : '');
+    const head = '<div class="sdk-row" style="justify-content:space-between"><h3>Scanner</h3><div class="sdk-seg" role="group" aria-label="Discovery mode"><button type="button" data-sdk-disc="AUTO" aria-pressed="' + (st.discovery === 'AUTO') + '">Auto discovery</button><button type="button" data-sdk-disc="SPECIFIC" aria-pressed="' + (st.discovery === 'SPECIFIC') + '">Specific market</button></div></div>';
+    const tfSel = '<label class="sdk-note">Timeframe focus <select data-sdk="tf">' + EVIDENCE_TFS.map(t => '<option' + (t === st.tf ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></label>';
+    if (st.discovery === 'SPECIFIC') {
+      const sp = st.spec;
+      return '<div class="sdk-card" data-sdk="scanner">' + head + search + '<div class="sdk-sig">'
+        + kv('Broker symbol', st.sel ? esc(st.sel.broker) : 'N/A') + kv('Availability', sp ? (sp.tradeMode === 4 ? '<span class="ok">FULL</span>' : '<span class="no">' + esc(TRADE_MODE_TEXT[sp.tradeMode ?? -1] ?? 'UNKNOWN') + '</span>') : 'N/A')
+        + kv('Bid / Ask', sp ? esc(fmt(sp.bid, sp.digits) + ' / ' + fmt(sp.ask, sp.digits)) : 'N/A') + kv('Spread', sp ? esc(fmt(spreadPoints(sp))) + ' pts' : 'N/A')
+        + kv('Quote', sp ? quoteState(sp, now) : 'N/A') + kv('Analysis', st.busy ? 'RUNNING' : st.signal ? 'COMPLETE' + (st.signal.complete ? '' : ' (partial)') : 'N/A')
+        + kv('Signal status', esc(st.status)) + '</div>' + tfSel + specTable() + '</div>';
+    }
+    const rows = st.rows.slice(0, 30).map(r => {
+      const s = r.signal, sp = r.spec;
+      return '<tr data-sel="' + (st.sel?.broker === r.brokerSymbol) + '"><td>' + (sp ? '<button type="button" class="sdk-btn" data-sdk-pick="' + esc(r.brokerSymbol) + '" data-sdk-cat="' + esc(r.symbol) + '">' + esc(r.brokerSymbol) + '</button>' : esc(r.symbol)) + '</td>'
+        + '<td>' + (sp ? esc(TRADE_MODE_TEXT[sp.tradeMode ?? -1] ?? '?') : '<span class="na">N/A</span>') + '</td><td>' + (sp ? quoteState(sp, now) : 'N/A') + '</td><td>' + esc(fmt(spreadPoints(sp))) + '</td>'
+        + '<td class="' + dirCls(s?.direction ?? 'WAIT') + '">' + esc(s?.direction ?? '—') + '</td><td>' + esc(s?.confidence ?? '—') + '</td><td class="na">' + esc(r.note) + '</td></tr>';
+    }).join('');
+    return '<div class="sdk-card" data-sdk="scanner">' + head
+      + '<div class="sdk-row"><button type="button" class="sdk-btn sdk-go" data-sdk-act="discover"' + (st.busy || !connected() ? ' disabled' : '') + '>Run discovery scan</button>'
+      + '<label class="sdk-note"><input type="checkbox" data-sdk="autoDiscovery"' + (st.autoDiscovery ? ' checked' : '') + '> Enable auto discovery (every 5 min while open)</label>' + tfSel + '</div>'
+      + '<div class="sdk-note">Broker symbols on this account: ' + (st.brokerCount === null ? (st.brokerError ? 'unavailable (' + esc(st.brokerError) + ')' : 'N/A') : esc(st.brokerCount)) + (st.scanAt ? ' · last scan ' + Math.round((now - st.scanAt) / 1000) + ' s ago' : '') + '. Auto discovery ranks the app markets this account can trade; any other broker symbol can be analysed through Specific market.</div>'
+      + (rows ? '<div class="sdk-list"><table><thead><tr><th>Symbol</th><th>Trade</th><th>Quote</th><th>Spread</th><th>Signal</th><th>Conf</th><th>Note</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div class="sdk-note">No scan yet.</div>')
+      + specTable() + '</div>';
+  }
+
+  function specTable(): string {
+    const sp = st.spec;
+    if (!sp) return '';
+    const fm = (k: string, v: string) => '<tr><td class="na">' + esc(k) + '</td><td>' + esc(v) + '</td></tr>';
+    return '<details style="margin-top:8px"><summary>Broker specification · ' + esc(sp.symbol) + '</summary><table><tbody>'
+      + fm('Description', sp.description || 'N/A') + fm('Category', sp.category || 'N/A') + fm('Trade permission', TRADE_MODE_TEXT[sp.tradeMode ?? -1] ?? 'N/A')
+      + fm('Volume min / max / step', fmt(sp.volumeMin) + ' / ' + fmt(sp.volumeMax) + ' / ' + fmt(sp.volumeStep)) + fm('Contract size', fmt(sp.contractSize))
+      + fm('Tick size / value', fmt(sp.tickSize) + ' / ' + fmt(sp.tickValue) + (sp.currencyProfit ? ' (profit ccy ' + sp.currencyProfit + ')' : '')) + fm('Digits / point', fmt(sp.digits) + ' / ' + fmt(sp.point))
+      + fm('Min stop distance', sp.stopsLevel === null ? 'N/A' : sp.stopsLevel + ' points') + fm('Freeze level', sp.freezeLevel === null ? 'N/A' : sp.freezeLevel + ' points')
+      + fm('Filling modes (bitmask)', fmt(sp.fillingMode)) + fm('Order types used', 'MARKET with broker SL/TP') + fm('Sessions', 'Not exposed by the MT5 Python API; open/closed is inferred from tick age')
+      + fm('Source', sp.source) + '</tbody></table></details>';
+  }
+
+  function executionCard(): string {
+    const a = account();
+    const seg = '<div class="sdk-row" style="justify-content:space-between"><h3>Execution</h3><div class="sdk-seg" role="group" aria-label="Execution mode"><button type="button" data-sdk-mode="MANUAL" aria-pressed="' + (st.mode === 'MANUAL') + '">Manual DEMO</button><button type="button" data-sdk-mode="AUTO" aria-pressed="' + (st.mode === 'AUTO') + '">Auto DEMO</button></div></div>';
+    const realWarn = a?.environment === 'real' ? '<div class="sdk-warn" data-sdk="realWarn"><b>REAL account connected — read-only.</b> The Sniper desk identifies and monitors REAL accounts only. It has no REAL order path and never switches DEMO to REAL.</div>' : '';
+    const local = deps.localApp() && !deps.hosted();
+    if (!local) return '<div class="sdk-card" data-sdk="execution">' + seg + '<div class="sdk-note">DEMO execution is available only in the PC-local app with Exness MT5 connected. This page analyses only.</div></div>';
+    return '<div class="sdk-card" data-sdk="execution">' + seg + realWarn + (st.mode === 'MANUAL' ? manualPane() : autoPane()) + '</div>';
+  }
+
+  function checksHtml(pre: PreOrder | null): string {
+    if (!pre) return '<div class="sdk-note">Select or discover a market to run the pre-order checks.</div>';
+    const icon = (ok: boolean | null) => (ok === true ? '<span class="ok">✔</span>' : ok === false ? '<span class="no">✖</span>' : '<span class="na">?</span>');
+    return '<table data-sdk="checks"><tbody>' + pre.checks.map(c => '<tr><td>' + icon(c.ok) + '</td><td>' + esc(c.label) + '</td><td class="na">' + esc(c.detail) + '</td></tr>').join('')
+      + (st.marginLine ? '<tr><td>' + icon(st.marginLine.ok) + '</td><td>Required margin (broker)</td><td class="na">' + esc(st.marginLine.detail) + '</td></tr>' : '') + '</tbody></table>'
+      + '<div class="sdk-note">' + (pre.ok ? '<span class="ok">READY</span> ' : '<span class="no">' + esc(pre.code) + '</span> ') + esc(pre.message) + '</div>';
+  }
+
+  function manualPane(): string {
+    const m = deps.manual, a = account(), pre = st.pre, s = st.signal;
+    const f = m?.getSnapshot().flow ?? null;
+    const volume = pre?.lots !== null && pre?.lots !== undefined ? pre.lots + ' lots' : 'N/A';
+    const can = !!m && canExecute() && !!pre?.ok && !st.busy && !!st.sel?.symbol && (!f || !['previewing', 'review', 'submitting'].includes(f.stage));
+    let flow = '';
+    if (f) {
+      flow = '<div class="sdk-card" style="margin-top:8px;background:#141a26" data-sdk="flow"><div class="sdk-row" style="justify-content:space-between"><b>' + esc(f.title) + '</b><span class="sdk-status" data-tone="' + tone(manualStatus(f.stage, f.message)) + '">' + esc(manualStatus(f.stage, f.message)) + '</span></div>'
+        + '<table><tbody>' + f.lines.map(l => '<tr><td class="na">' + esc(l.label) + '</td><td class="' + (l.tone === 'bad' ? 'no' : l.tone === 'good' ? 'ok' : '') + '">' + esc(l.value) + '</td></tr>').join('') + '</tbody></table>'
+        + '<div class="sdk-note" data-sdk="brokerResponse">Actual response: ' + esc(f.message || '—') + '</div>'
+        + (f.stage === 'review' ? '<div class="sdk-row" style="margin-top:6px">' + (f.liveAck ? '' : '<label><input type="checkbox" data-sdk="ack"> I confirm this DEMO order</label>')
+          + '<button type="button" class="sdk-btn sdk-go" data-sdk-act="confirm"' + (f.liveAck && f.environment === 'demo' ? '' : ' disabled') + '>Confirm DEMO order</button><button type="button" class="sdk-btn" data-sdk-act="cancel">Cancel</button></div>' : '')
+        + (['failed', 'confirmed', 'acknowledged'].includes(f.stage) ? '<div class="sdk-row" style="margin-top:6px"><button type="button" class="sdk-btn" data-sdk-act="cancel">Dismiss</button></div>' : '') + '</div>';
+    }
+    return '<div class="sdk-sig">' + kv('Direction', s ? '<span class="' + dirCls(s.direction) + '">' + s.direction + '</span>' : 'N/A') + kv('Volume (risk-sized)', esc(volume))
+      + kv('Risk at stop', pre?.riskAmount !== null && pre?.riskAmount !== undefined ? esc(money(pre.riskAmount, a?.currency ?? null)) + ' (' + limits().riskPct + '%)' : 'N/A')
+      + kv('Required margin', st.marginLine ? esc(st.marginLine.detail.split(' · ')[0] ?? '') : 'Broker preview') + kv('Available margin', esc(money(a?.freeMargin, a?.currency ?? null))) + '</div>'
+      + checksHtml(pre)
+      + '<div class="sdk-row" style="margin-top:8px"><button type="button" class="sdk-btn sdk-go" data-sdk-act="review"' + (can ? '' : ' disabled') + '>Review DEMO order</button>'
+      + '<button type="button" class="sdk-btn" data-sdk-act="openTicket">Open full order ticket</button></div>'
+      + '<div class="sdk-note">Review asks the bridge for a no-send preview with the broker margin and risk. Nothing is sent until you press Confirm. Opening this screen never sends an order. Volume comes from risk only; spare free margin never increases it.</div>'
+      + flow;
+  }
+
+  function autoPane(): string {
+    const snap = st.auto, a = isObj(snap) && isObj(snap.automation) ? snap.automation : null;
+    const sn = a && isObj(a.sniper) ? a.sniper : null, set = sn && isObj(sn.settings) ? sn.settings : null, ceil = sn && isObj(sn.ceilings) ? sn.ceilings : null;
+    const as = autoStatus(snap);
+    const on = !!a?.on, env = String(a?.environment ?? ''), origin = String(a?.origin ?? '');
+    const realOn = on && env === 'real';
+    const sessCat = sn && isObj(sn.sessions_catalog) ? Object.keys(sn.sessions_catalog) : ['asia', 'london', 'newyork'];
+    const sessions = Array.isArray(set?.sessions) ? set.sessions as string[] : [];
+    const num = (v: unknown) => (typeof v === 'number' ? String(v) : '');
+    if (!a) return '<div class="sdk-note">Automation status: ' + esc(st.autoError || 'loading…') + '</div><button type="button" class="sdk-btn" data-sdk-act="autoRefresh">Refresh</button>';
+    return '<div class="sdk-sig">' + kv('Auto state', '<span class="sdk-status" data-tone="' + tone(as.status) + '">' + esc(String(a.state ?? '?')) + '</span>') + kv('Account', esc(env ? env.toUpperCase() : '—') + (origin ? ' · ' + esc(origin) : ''))
+      + kv('Status', esc(as.status)) + kv('Trades today (DEMO)', esc(num(sn?.trades_today) || '0') + (set?.max_trades_per_day ? ' / ' + esc(set.max_trades_per_day) : '')) + kv('Positions', '1 max (account-wide)') + kv('Orders', 'MARKET · broker SL/TP') + '</div>'
+      + '<div class="sdk-note">' + esc(as.detail) + '</div>'
+      + (realOn ? '<div class="sdk-warn"><b>The separate Exness automation module is ON for a REAL account.</b> It was enabled outside the Sniper desk (owner authorisation of 16 Dec). The Sniper desk does not control REAL automation; use the automation panel or EMERGENCY STOP.</div>' : '')
+      + '<div class="sdk-row" style="margin:8px 0">'
+      + (on ? '<button type="button" class="sdk-btn sdk-stop" data-sdk-act="autoOff">Switch automation OFF</button>' : '<button type="button" class="sdk-btn sdk-go" data-sdk-act="autoOn"' + (canExecute() && !st.busy ? '' : ' disabled') + '>Enable automatic DEMO execution</button>')
+      + '<button type="button" class="sdk-btn" data-sdk-act="pause"' + (set ? '' : ' disabled') + '>' + (set?.paused ? 'Resume scanning' : 'Pause scanning') + '</button>'
+      + '<button type="button" class="sdk-btn" data-sdk-act="noNew"' + (set ? '' : ' disabled') + '>' + (set?.no_new_entries ? 'Allow new entries' : 'Stop new entries') + '</button>'
+      + '<button type="button" class="sdk-btn" data-sdk-act="autoRefresh">Refresh</button></div>'
+      + '<form data-sdk="controls" onsubmit="return false"><h3>DEMO controls (can only tighten the policy)</h3><div class="sdk-sig">'
+      + '<label class="sdk-kv"><b>Max risk / position %</b><input name="risk_pct" type="number" step="0.01" min="0.01" max="' + esc(num(ceil?.risk_pct) || '0.25') + '" value="' + esc(num(set?.risk_pct)) + '"></label>'
+      + '<label class="sdk-kv"><b>Max daily DEMO loss %</b><input name="daily_loss_pct" type="number" step="0.05" min="0.05" max="' + esc(num(ceil?.daily_loss_pct) || '1') + '" value="' + esc(num(set?.daily_loss_pct)) + '"></label>'
+      + '<label class="sdk-kv"><b>Max spread (points)</b><input name="max_spread_points" type="number" step="1" min="1" placeholder="bridge default" value="' + esc(num(set?.max_spread_points)) + '"></label>'
+      + '<label class="sdk-kv"><b>Max trades / session day</b><input name="max_trades_per_day" type="number" step="1" min="1" max="50" placeholder="no cap" value="' + esc(num(set?.max_trades_per_day)) + '"></label>'
+      + '<div class="sdk-kv"><b>Max concurrent positions</b><span>1 (policy ceiling)</span></div></div>'
+      + '<div class="sdk-row"><span class="sdk-note">Sessions (UTC):</span>' + sessCat.map(k => '<label class="sdk-note"><input type="checkbox" name="session" value="' + esc(k) + '"' + (sessions.includes(k) ? ' checked' : '') + '> ' + esc(k) + '</label>').join('') + '<span class="sdk-note">(none = all)</span></div>'
+      + '<label class="sdk-note" style="display:block;margin-top:6px">Instruments (app symbols, comma-separated; empty = all) <input name="symbols" style="width:100%" value="' + esc(Array.isArray(set?.symbols) ? (set.symbols as string[]).join(', ') : '') + '"></label>'
+      + '<div class="sdk-row" style="margin-top:6px"><button type="button" class="sdk-btn" data-sdk-act="saveControls"' + (connected() && !st.busy ? '' : ' disabled') + '>Save DEMO controls</button></div></form>'
+      + '<div class="sdk-note">Auto DEMO runs inside the bridge: on every closed 5-minute candle it scans, takes only a fresh house BUY/SELL, re-checks quote age, spread, stop distance, broker margin against free margin and exposure under the order lock, sends one market order with broker SL/TP, and records the broker retcode. An unknown outcome is never retried.</div>';
+  }
+
+  function monitoringCard(): string {
+    const m = deps.manual?.getSnapshot() ?? null;
+    const pos = m?.positions.items ?? [];
+    const execs = (m?.execLog ?? []).filter(r => r.environment === 'demo').slice(0, 12);
+    const timeline = timelineFromEvents(st.autoEvents).reverse().slice(0, 20);
+    const t = (ms: number) => { try { return new Date(ms).toISOString().slice(11, 19) + 'Z'; } catch { return '—'; } };
+    const posRows = pos.map(p => '<tr><td>#' + esc(p.ticket) + '</td><td>' + esc(p.symbol) + '</td><td class="' + dirCls(p.side) + '">' + esc(p.side) + '</td><td>' + esc(p.volume) + '</td><td>' + esc(p.entry) + '</td><td>' + esc(p.sl ?? '—') + ' / ' + esc(p.tp ?? '—') + '</td><td class="' + ((p.netProfit ?? p.profit ?? 0) < 0 ? 'no' : 'ok') + '">' + esc(p.netProfit ?? p.profit ?? '—') + '</td></tr>').join('');
+    const execRows = execs.map(r => '<tr><td>' + t(r.at) + '</td><td>' + esc(r.symbol) + '</td><td>' + esc(r.kind) + '</td><td class="' + (r.status === 'REJECTED' || r.status === 'UNKNOWN' ? 'no' : r.status === 'BROKER_CONFIRMED' || r.status === 'ACKNOWLEDGED' ? 'ok' : 'na') + '">' + esc(r.status) + '</td><td class="na">' + esc(r.message) + '</td></tr>').join('');
+    const autoRows = timeline.map(r => '<tr><td>' + t(r.at) + '</td><td>' + esc(r.environment.toUpperCase() || '—') + '</td><td>' + esc(r.symbol || '—') + '</td><td>' + esc(r.status) + '</td><td class="na">' + esc(r.detail) + '</td></tr>').join('');
+    const sigRows = st.recent.slice(0, 10).map(s => '<tr><td>' + (s.at ? t(s.at) : '—') + '</td><td>' + esc(s.brokerSymbol) + '</td><td class="' + dirCls(s.direction) + '">' + s.direction + '</td><td>' + esc(s.confidence ?? '—') + '</td><td class="na">' + esc(s.engine) + '</td></tr>').join('');
+    const logRows = st.log.slice(0, 25).map(r => '<tr><td>' + t(r.at) + '</td><td>' + r.source + '</td><td>' + esc(r.symbol || '—') + '</td><td>' + esc(r.status) + '</td><td class="na">' + esc(r.detail) + '</td></tr>').join('');
+    const tbl = (title: string, head: string[], body: string, empty: string) => '<div class="sdk-card"><h3>' + esc(title) + '</h3>' + (body ? '<div class="sdk-list"><table><thead><tr>' + head.map(h => '<th>' + esc(h) + '</th>').join('') + '</tr></thead><tbody>' + body + '</tbody></table></div>' : '<div class="sdk-note">' + esc(empty) + '</div>') + '</div>';
+    return '<div class="sdk-grid" style="margin-top:10px" data-sdk="monitoring">'
+      + tbl('Active positions (broker book)', ['Ticket', 'Symbol', 'Side', 'Lots', 'Entry', 'SL / TP', 'P/L'], posRows, m ? (m.positions.state === 'ready' ? 'No open positions.' : 'Broker book: ' + m.positions.state) : 'Unavailable.')
+      + tbl('Manual DEMO orders (executed / rejected)', ['Time', 'Symbol', 'Kind', 'Status', 'Broker response'], execRows, 'No manual DEMO orders yet.')
+      + tbl('Auto DEMO journal (bridge)', ['Time', 'Mode', 'Symbol', 'Status', 'Detail'], autoRows, st.autoError ? 'Unavailable: ' + st.autoError : 'No automation events.')
+      + tbl('Recent signals', ['Time', 'Symbol', 'Signal', 'Conf', 'Engine'], sigRows, 'No signals analysed yet.')
+      + '<div style="grid-column:1/-1">' + tbl('Desk log', ['Time', 'Source', 'Symbol', 'Status', 'Detail'], logRows, 'Nothing yet.') + '</div></div>';
+  }
+
+  function render(): void {
+    if (disposed) return;
+    const focus = doc.activeElement as HTMLInputElement | null;
+    const keep = focus && root.contains(focus) && focus.matches('input[type=search],form[data-sdk=controls] input') ? { sel: focus.getAttribute('data-sdk') ? '[data-sdk="' + focus.getAttribute('data-sdk') + '"]' : '[name="' + focus.name + '"]', v: focus.value, pos: focus.selectionStart } : null;
+    if (keep && keep.sel.startsWith('[name=')) return; // never wipe a controls form the user is editing
+    root.innerHTML = '<div class="sdk" data-sdk-root><div class="sdk-row" style="justify-content:space-between"><div><h2>Sniper DEMO desk</h2><div class="sdk-note">Universal multi-market discovery · house decision ' + esc(HOUSE_ENGINE) + ' · DEMO execution only (REAL is read-only)</div></div>'
+      + '<span class="sdk-note">Statuses: ' + STATUSES.length + ' broker-verified stages</span></div>'
+      + topBar() + '<div class="sdk-grid">' + mainCard() + '<div style="display:grid;gap:10px;align-content:start">' + scannerCard() + executionCard() + '</div></div>' + monitoringCard() + '</div>';
+    if (keep) { const el = root.querySelector(keep.sel) as HTMLInputElement | null; if (el) { el.focus(); el.value = keep.v; try { el.setSelectionRange(keep.pos, keep.pos); } catch { /* not a text field */ } } }
+  }
+
+  /* -------------------------------------------------------------- events */
+  root.addEventListener('click', e => {
+    const t = e.target as HTMLElement;
+    const btn = t.closest('button') as HTMLButtonElement | null;
+    if (!btn || !root.contains(btn) || btn.disabled) return;
+    const act = btn.getAttribute('data-sdk-act');
+    if (btn.hasAttribute('data-sdk-mode')) { st.mode = btn.getAttribute('data-sdk-mode') === 'AUTO' ? 'AUTO' : 'MANUAL'; save('mode', st.mode); if (st.mode === 'AUTO') loadAuto().then(render); render(); return; }
+    if (btn.hasAttribute('data-sdk-disc')) { st.discovery = btn.getAttribute('data-sdk-disc') === 'SPECIFIC' ? 'SPECIFIC' : 'AUTO'; save('discovery', st.discovery); render(); return; }
+    if (btn.hasAttribute('data-sdk-pick')) { select(btn.getAttribute('data-sdk-cat') || null, btn.getAttribute('data-sdk-pick') as string); return; }
+    switch (act) {
+      case 'discover': runDiscovery(); break;
+      case 'search': runSearch((root.querySelector('[data-sdk="search"]') as HTMLInputElement | null)?.value ?? ''); break;
+      case 'review': reviewManual(); break;
+      case 'confirm': confirmManual(); break;
+      case 'cancel': {
+        deps.manual?.closeFlow(); st.marginLine = null;
+        const sig = st.signal as DeskSignal | null;
+        setStatus(sig && sig.direction !== 'WAIT' ? 'SIGNAL DETECTED' : 'IDLE', 'Preview closed; nothing was sent.', st.sel?.broker ?? '', 'MANUAL');
+        render(); break;
+      }
+      case 'openTicket': deps.openTicket(); break;
+      case 'autoOn': enableAuto(); break;
+      case 'autoOff': if (deps.confirm('Switch the Exness automation OFF? Open positions keep their broker SL/TP.')) autoCmd('disable', {}, 'Switch automation OFF'); break;
+      case 'pause': { const s = currentSettings(); if (s) autoCmd('settings', { environment: 'demo', settings: { paused: !s.paused } }, s.paused ? 'Resume scanning' : 'Pause scanning'); break; }
+      case 'noNew': { const s = currentSettings(); if (s) autoCmd('settings', { environment: 'demo', settings: { no_new_entries: !s.no_new_entries } }, s.no_new_entries ? 'Allow new entries' : 'Stop new entries'); break; }
+      case 'saveControls': { const f = root.querySelector('[data-sdk="controls"]') as HTMLElement | null; if (f) saveControls(f); break; }
+      case 'autoRefresh': loadAuto().then(render); break;
+      default: break;
+    }
+  });
+  root.addEventListener('change', e => {
+    const t = e.target as HTMLInputElement;
+    const k = t.getAttribute('data-sdk');
+    if (k === 'tf') { st.tf = t.value as EvidenceTf; save('tf', st.tf); render(); }
+    else if (k === 'autoDiscovery') { st.autoDiscovery = t.checked; save('autoDiscovery', t.checked ? '1' : '0'); render(); }
+    else if (k === 'ack') deps.manual?.setLiveAck(t.checked);
+  });
+  root.addEventListener('keydown', e => { const t = e.target as HTMLElement; if (e.key === 'Enter' && t.getAttribute('data-sdk') === 'search') { e.preventDefault(); runSearch((t as HTMLInputElement).value); } });
+  const currentSettings = (): Obj | null => (isObj(st.auto) && isObj(st.auto.automation) && isObj(st.auto.automation.sniper) && isObj(st.auto.automation.sniper.settings) ? st.auto.automation.sniper.settings : null);
+
+  function onManual(): void {
+    const f = deps.manual?.getSnapshot().flow ?? null;
+    const stage = f?.stage ?? null;
+    if (stage !== lastFlowStage) {
+      lastFlowStage = stage;
+      if (f && ['submitting', 'acknowledged', 'confirmed', 'failed'].includes(f.stage) && st.sel) setStatus(manualStatus(f.stage, f.message), f.message || f.stage, st.sel.broker, 'MANUAL');
+    }
+    if (st.visible) render();
+  }
+
+  render();
+  return {
+    show(): void {
+      if (disposed || st.visible) return;
+      st.visible = true;
+      if (deps.manual) { manualOff = deps.manual.subscribe(onManual); startedStore = deps.manual.getSnapshot().visible !== true; if (startedStore) deps.manual.start(); }
+      loadAuto().then(render);
+      timers.push(deps.setInterval(() => { if (st.visible && st.mode === 'AUTO') loadAuto().then(render); }, 10_000));
+      timers.push(deps.setInterval(() => { if (st.visible && st.autoDiscovery && st.discovery === 'AUTO' && !st.busy) runDiscovery(); }, 5 * 60_000));
+      timers.push(deps.setInterval(() => { if (st.visible && !st.busy) render(); }, 5_000));
+      render();
+    },
+    hide(): void {
+      st.visible = false;
+      for (const t of timers.splice(0)) deps.clearInterval(t);
+      if (manualOff) { manualOff(); manualOff = null; }
+      if (startedStore) deps.manual?.stop();
+      startedStore = false;
+    },
+    dispose(): void { this.hide(); disposed = true; root.innerHTML = ''; },
+    refresh(): void { render(); }
+  };
+}

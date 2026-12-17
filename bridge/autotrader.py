@@ -52,8 +52,62 @@ EVENTS = frozenset((
     'ENABLED', 'DISABLED', 'AUTO_DISABLED', 'STOPPED', 'BLOCKED', 'RESUMED', 'SCAN',
     'DAILY_LIMIT_HALT', 'ORDER_SENDING', 'ORDER_FILLED', 'ORDER_REJECTED', 'ORDER_UNKNOWN',
     'RECONCILED', 'BREAK_EVEN_MOVED', 'BREAK_EVEN_FAILED', 'FLIP_CLOSE_SENDING', 'FLIP_CLOSED',
-    'FLIP_CLOSE_REJECTED', 'FLIP_CLOSE_UNKNOWN', 'CLOSED', 'SKIPPED'))
+    'FLIP_CLOSE_REJECTED', 'FLIP_CLOSE_UNKNOWN', 'CLOSED', 'SKIPPED', 'SETTINGS'))
 COMMENT_PREFIX = 'AURUM-AT-'
+
+# Sniper Entry DEMO controls (owner request 17 Dec 2026). They apply ONLY while automation runs on a
+# DEMO account and can only TIGHTEN the policy: risk and daily loss at most the policy ceilings
+# (themselves capped by entry_policy.json), one position account-wide, market orders with broker SL/TP.
+# Defaults change nothing. Stored as hash-chained SETTINGS journal events, so they survive a restart.
+SNIPER_SESSIONS = {'asia': (0, 8), 'london': (7, 16), 'newyork': (12, 21)}  # UTC hours [start, end)
+_SYMBOL_RE = __import__('re').compile(r'^[A-Za-z0-9/._-]{2,24}$')
+
+
+def default_sniper_settings(policy):
+    return {'paused': False, 'no_new_entries': False, 'symbols': None,
+            'risk_pct': float(policy['maxRiskPct']), 'daily_loss_pct': float(policy['maxDailyLossPct']),
+            'max_spread_points': None, 'max_trades_per_day': None, 'sessions': None}
+
+
+def validate_sniper_settings(raw, policy, base=None):
+    """Merge `raw` over `base` (or the defaults) and validate strictly; raises ValueError(code)."""
+    if not isinstance(raw, dict):
+        raise ValueError('SETTINGS_INVALID')
+    allowed = set(default_sniper_settings(policy))
+    if set(raw) - allowed:
+        raise ValueError('SETTINGS_UNKNOWN_FIELD')
+    out = dict(base or default_sniper_settings(policy))
+    out.update(raw)
+    for k in ('paused', 'no_new_entries'):
+        if not isinstance(out[k], bool):
+            raise ValueError('SETTINGS_INVALID_' + k.upper())
+    def num(v):
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    if not num(out['risk_pct']) or not 0.01 <= out['risk_pct'] <= float(policy['maxRiskPct']) + 1e-12:
+        raise ValueError('SETTINGS_RISK_ABOVE_POLICY')
+    if not num(out['daily_loss_pct']) or not 0.05 <= out['daily_loss_pct'] <= float(policy['maxDailyLossPct']) + 1e-12:
+        raise ValueError('SETTINGS_DAILY_LOSS_ABOVE_POLICY')
+    if out['daily_loss_pct'] < out['risk_pct']:
+        raise ValueError('SETTINGS_DAILY_BELOW_RISK')
+    if out['max_spread_points'] is not None and not (isinstance(out['max_spread_points'], int) and not isinstance(out['max_spread_points'], bool) and 1 <= out['max_spread_points'] <= 100000):
+        raise ValueError('SETTINGS_INVALID_MAX_SPREAD')
+    if out['max_trades_per_day'] is not None and not (isinstance(out['max_trades_per_day'], int) and not isinstance(out['max_trades_per_day'], bool) and 1 <= out['max_trades_per_day'] <= 50):
+        raise ValueError('SETTINGS_INVALID_MAX_TRADES')
+    if out['sessions'] is not None:
+        if not isinstance(out['sessions'], list) or not out['sessions'] or len(set(out['sessions'])) != len(out['sessions']) or any(x not in SNIPER_SESSIONS for x in out['sessions']):
+            raise ValueError('SETTINGS_INVALID_SESSIONS')
+    if out['symbols'] is not None:
+        if not isinstance(out['symbols'], list) or not 1 <= len(out['symbols']) <= 64 or any(not isinstance(x, str) or not _SYMBOL_RE.match(x) for x in out['symbols']) or len(set(out['symbols'])) != len(out['symbols']):
+            raise ValueError('SETTINGS_INVALID_SYMBOLS')
+    out['risk_pct'], out['daily_loss_pct'] = float(out['risk_pct']), float(out['daily_loss_pct'])
+    return out
+
+
+def in_sessions(sessions, ts):
+    if sessions is None:
+        return True
+    hour = time.gmtime(ts).tm_hour
+    return any(SNIPER_SESSIONS[name][0] <= hour < SNIPER_SESSIONS[name][1] for name in sessions)
 
 
 def load_policy(path=POLICY_PATH):
@@ -168,6 +222,8 @@ class AutoTrader:
         self.last_scan = None
         self.last_tick = None
         self._last_block = None
+        self.sniper = default_sniper_settings(self.policy)
+        self.day_sends = {}
         try:
             self.load()
         except Exception:
@@ -182,6 +238,7 @@ class AutoTrader:
         if len(data) > self.policy['journalMaxBytes'] or (data and not data.endswith(b'\n')):
             raise ValueError('JOURNAL_TORN_OR_FULL')
         seq, prev, trade, pending, used, events = 0, '', None, None, set(), collections.deque(maxlen=300)
+        sniper, day_sends = default_sniper_settings(self.policy), {}
         for line in data.decode('utf-8').splitlines():
             row = json.loads(line, parse_constant=lambda _: (_ for _ in ()).throw(ValueError('nonfinite')))
             if (not isinstance(row, dict) or row.get('schema') != JOURNAL_SCHEMA or row.get('seq') != seq + 1
@@ -192,9 +249,55 @@ class AutoTrader:
                 raise ValueError('JOURNAL_HASH_MISMATCH')
             seq, prev = row['seq'], row['hash']
             trade, pending = self._apply(row, trade, pending, used)
+            sniper = self._apply_sniper(row, sniper, day_sends)
             events.append(row)
         self.seq, self.prev, self.trade, self.pending, self.used = seq, prev, trade, pending, used
+        self.sniper, self.day_sends = sniper, day_sends
         self.events, self._journal_bytes = events, data
+
+    def _apply_sniper(self, row, sniper, day_sends):
+        if row['event'] == 'SETTINGS' and row.get('environment') == 'demo':
+            try:
+                return validate_sniper_settings(row.get('settings'), self.policy)
+            except ValueError:
+                return default_sniper_settings(self.policy)  # a journalled value above today's policy never loosens it
+        if row['event'] == 'ORDER_SENDING' and row.get('environment') == 'demo':
+            day = utc_day(row['at'])
+            day_sends[day] = day_sends.get(day, 0) + 1
+        return sniper
+
+    def _demo(self):
+        return bool(self.on) and self.on.get('environment') == 'demo'
+
+    def risk_pct(self):
+        return self.sniper['risk_pct'] if self._demo() else float(self.policy['maxRiskPct'])
+
+    def daily_loss_pct(self):
+        return self.sniper['daily_loss_pct'] if self._demo() else float(self.policy['maxDailyLossPct'])
+
+    def settings(self, msg, local_app):
+        """Read or change the Sniper DEMO controls. Writes need the PC-local app and apply to DEMO only."""
+        def reply(ok=True, code='SETTINGS', message=''):
+            return {'type': 'autotrade_settings', 'ok': ok, 'code': code, 'message': message, **self.snapshot()}
+        patch = msg.get('settings')
+        if patch is None:
+            return reply()
+        if local_app is not True:
+            return reply(False, 'LOCAL_APP_REQUIRED', 'Sniper controls can be changed only from the PC-local app.')
+        if str(msg.get('environment') or '') != 'demo':
+            return reply(False, 'SNIPER_DEMO_ONLY', 'Sniper controls apply to DEMO automation only.')
+        with self.lock:
+            if self.journal_error:
+                return reply(False, self.journal_error, 'The automation journal is unverifiable.')
+            try:
+                cleaned = validate_sniper_settings(patch, self.policy, self.sniper)
+            except ValueError as e:
+                return reply(False, str(e), 'Rejected; nothing changed.')
+            try:
+                self.log('SETTINGS', environment='demo', settings=cleaned)
+            except RuntimeError:
+                return reply(False, 'JOURNAL_WRITE_FAILED', 'The automation journal could not be written.')
+            return reply()
 
     @staticmethod
     def _apply(row, trade, pending, used):
@@ -254,6 +357,7 @@ class AutoTrader:
             self._journal_bytes += payload
             self.seq, self.prev = row['seq'], row['hash']
             self.trade, self.pending = self._apply(row, self.trade, self.pending, self.used)
+            self.sniper = self._apply_sniper(row, self.sniper, self.day_sends)
             self.events.append(row)
             return row
 
@@ -297,6 +401,8 @@ class AutoTrader:
         def refuse(code, message):
             return {'type': 'autotrade', 'ok': False, 'code': code, 'message': message + ' Automation stays OFF.', **self.snapshot()}
         with self.lock:
+            if msg.get('origin') == 'sniper' and env != 'demo':
+                return refuse('SNIPER_DEMO_ONLY', 'Sniper Entry executes on DEMO accounts only; REAL stays read-only here.')
             if self.policy.get('enabled') is not True or env not in self.policy['environments']:
                 return refuse('AUTOTRADE_MODE_NOT_ENABLED', 'This account mode is not enabled in bridge/autotrade_policy.json.')
             if local_app is not True:
@@ -331,7 +437,8 @@ class AutoTrader:
             except Exception:
                 return refuse('JOURNAL_BUSY', 'Another bridge process holds the automation journal.')
             binding = b['_journal_account_key']()
-            self.on = {'environment': env, 'binding': binding, 'enabled_at': self.now(), 'by': 'owner-local-app'}
+            origin = 'sniper' if msg.get('origin') == 'sniper' else 'automation'
+            self.on = {'environment': env, 'binding': binding, 'enabled_at': self.now(), 'by': 'owner-local-app', 'origin': origin}
             self.state, self.reason, self._last_block = 'ON', 'Automation is ON; waiting for the next finished 5-minute candle.', None
             self.halt_day, self.markets = None, None
             self.last_close = int(self.now() // 300) * 300  # never act on a reading made before switch-on
@@ -339,7 +446,8 @@ class AutoTrader:
                 self.log('ENABLED', environment=env, binding=binding, account=b['_mask_account'](account.login),
                          policy=self.policy['version'], max_risk_pct=self.policy['maxRiskPct'],
                          max_daily_loss_pct=self.policy['maxDailyLossPct'], fee_per_lot=fee,
-                         slippage_points=b['QUALITY_SLIPPAGE_POINTS'])
+                         slippage_points=b['QUALITY_SLIPPAGE_POINTS'], origin=origin,
+                         effective_risk_pct=self.risk_pct(), effective_daily_loss_pct=self.daily_loss_pct())
             except RuntimeError:
                 self._release_lock()
                 return refuse('JOURNAL_WRITE_FAILED', 'The automation journal could not be written.')
@@ -423,6 +531,7 @@ class AutoTrader:
                     'state': self.state, 'reason': self.reason, 'on': bool(self.on),
                     'environment': (self.on or {}).get('environment'),
                     'enabled_at': (self.on or {}).get('enabled_at'),
+                    'origin': (self.on or {}).get('origin'),
                     'environments_allowed': list(self.policy['environments']),
                     'confirm_phrases': dict(self.policy['confirmPhrases']),
                     'limits': {'max_risk_pct': self.policy['maxRiskPct'], 'max_daily_loss_pct': self.policy['maxDailyLossPct'],
@@ -433,6 +542,12 @@ class AutoTrader:
                                 'path': self.journal.name},
                     'last_scan': copy.deepcopy(self.last_scan), 'last_tick': self.last_tick,
                     'emergency_stop': bool(self.b['_EMERGENCY_STOP']),
+                    'sniper': {'settings': copy.deepcopy(self.sniper), 'applies_to': 'demo',
+                               'trades_today': self.day_sends.get(utc_day(self.now()), 0),
+                               'sessions_catalog': {k: list(v) for k, v in SNIPER_SESSIONS.items()},
+                               'ceilings': {'risk_pct': float(self.policy['maxRiskPct']), 'daily_loss_pct': float(self.policy['maxDailyLossPct']),
+                                            'max_positions_account_wide': 1, 'order_types': ['MARKET'], 'exits': list(self.policy['exits'])},
+                               'effective': {'risk_pct': self.risk_pct(), 'daily_loss_pct': self.daily_loss_pct()}},
                 }
             }
 
@@ -448,6 +563,8 @@ class AutoTrader:
             return self.disable()
         if kind == 'autotrade_enable':
             return self.enable(msg, local_app)
+        if kind == 'autotrade_settings':
+            return self.settings(msg, local_app)
         if kind == 'autotrade_log':
             try:
                 limit = int(msg.get('limit') or 100)
@@ -561,7 +678,7 @@ class AutoTrader:
         start = float(account.balance) - realized
         if not _finite(start) or start <= 0:
             return None
-        limit = start * self.policy['maxDailyLossPct'] / 100
+        limit = start * self.daily_loss_pct() / 100
         loss = max(0.0, -(realized + floating))
         return {'realized': round(realized, 2), 'floating': round(floating, 2), 'start_balance': round(start, 2),
                 'limit_usd': round(limit, 2), 'loss_usd': round(loss, 2), 'room_usd': max(0.0, limit - loss),
@@ -623,7 +740,7 @@ class AutoTrader:
             if self.trade:
                 self._manage(account, positions, new_close, close)
             if self.halt_day == today:
-                self.state, self.reason = 'HALTED_DAILY', 'Daily loss limit (%g%%) reached; no new entries until 00:00 UTC.' % self.policy['maxDailyLossPct']
+                self.state, self.reason = 'HALTED_DAILY', 'Daily loss limit (%g%%) reached; no new entries until 00:00 UTC.' % self.daily_loss_pct()
                 if new_close:
                     self.last_close = close
                 return
@@ -632,6 +749,14 @@ class AutoTrader:
                     self.state, self.reason = 'ON', 'Automation is ON; waiting for the next finished 5-minute candle.'
                 return
             self.last_close = close
+            if self._demo():
+                st = self.sniper
+                if st['paused']:
+                    self.state, self.reason = 'PAUSED', 'Sniper scanning is paused (DEMO). Open positions keep their broker SL/TP and are still managed.'
+                    return
+                if not in_sessions(st['sessions'], now):
+                    self.state, self.reason = 'ON', 'Outside the allowed Sniper sessions (' + ', '.join(st['sessions']) + ', UTC); no scan.'
+                    return
             if self.trade or positions or orders:
                 self.state, self.reason = 'ON', 'Automation is ON; one position or pending order is open account-wide, so no new entry.'
                 return
@@ -796,6 +921,9 @@ class AutoTrader:
             self.last_scan = {'close': close, 'at': self.now(), 'error': 'SIGNAL_UNIVERSE_UNAVAILABLE'}
             self.log('SCAN', close=close, error='SIGNAL_UNIVERSE_UNAVAILABLE')
             return
+        if self._demo() and self.sniper['symbols'] is not None:
+            allowed = set(self.sniper['symbols'])
+            markets = [(s, n) for s, n in markets if s in allowed]
         for symbol, name in markets:
             r = self.reading(symbol, name)
             sig = r.get('signal')
@@ -814,7 +942,14 @@ class AutoTrader:
                 results[symbol] += ' (used)'
                 continue
             chosen = symbol
-            outcome = self._enter(account, daily, r, symbol, name, cid)
+            if self._demo() and self.sniper['no_new_entries']:
+                self.log('SKIPPED', symbol=symbol, side=r['signal'], candidate_id=cid, code='NO_NEW_ENTRIES')
+                outcome = 'SKIPPED_NO_NEW_ENTRIES'
+            elif self._demo() and self.sniper['max_trades_per_day'] is not None and self.day_sends.get(utc_day(self.now()), 0) >= self.sniper['max_trades_per_day']:
+                self.log('SKIPPED', symbol=symbol, side=r['signal'], candidate_id=cid, code='MAX_TRADES_PER_DAY')
+                outcome = 'SKIPPED_MAX_TRADES_PER_DAY'
+            else:
+                outcome = self._enter(account, daily, r, symbol, name, cid)
             break
         self.last_scan = {'close': close, 'at': self.now(), 'markets': len(markets), 'results': results,
                           'chosen': chosen, 'outcome': outcome}
@@ -842,6 +977,8 @@ class AutoTrader:
         bid, ask, point = float(tick.bid), float(tick.ask), float(info.point)
         if not (0 < bid <= ask) or not point > 0:
             return skip('QUOTE_INVALID')
+        if self._demo() and self.sniper['max_spread_points'] is not None and (ask - bid) / point > self.sniper['max_spread_points'] + 1e-9:
+            return skip('SPREAD_ABOVE_LIMIT', spread_points=round((ask - bid) / point, 1), max_spread_points=self.sniper['max_spread_points'])
         entry = ask if side == 'BUY' else bid
         direction = 1 if side == 'BUY' else -1
         sl = round_to_tick(r['stop_loss'], info)
@@ -858,7 +995,7 @@ class AutoTrader:
         order_type = mt5.ORDER_TYPE_BUY if side == 'BUY' else mt5.ORDER_TYPE_SELL
         fee_lot, slip_pts = float(b['QUALITY_FEE_PER_LOT']), float(b['QUALITY_SLIPPAGE_POINTS'])
         equity = float(account.equity)
-        risk_cap = min(equity * self.policy['maxRiskPct'] / 100, daily['room_usd'])
+        risk_cap = min(equity * self.risk_pct() / 100, daily['room_usd'])
         try:
             loss1 = mt5.order_calc_profit(order_type, name, 1.0, entry, sl)
             spread1 = mt5.order_calc_profit(order_type, name, 1.0, entry, entry - direction * (ask - bid))

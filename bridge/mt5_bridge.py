@@ -292,7 +292,7 @@ def _account_environment(trade_mode):
     return None
 
 
-_NEED_AUTH = ("manual_status", "manual_grant", "manual_preview", "manual_submit", "manual_revoke", "management_preview", "management_submit", "management_history", "supervisor_status", "supervisor_review", "supervisor_signoff", "supervisor_stop_review", "supervisor_stop_release", "sniper_analysis", "sniper_arm", "sniper_disarm", "sniper_scan", "sniper_preview", "sniper_execute", "sniper_monitor", "sniper_target", "sniper_history", "sniper_target_clear", "emergency_stop", "autotrade_status", "autotrade_log", "autotrade_enable", "autotrade_disable", "order", "preview_order", "close", "positions", "pending_orders", "preview_pending", "place_pending", "cancel_pending", "deals_history", "orders_history", "account", "quote", "search", "symbols", "history")
+_NEED_AUTH = ("manual_status", "manual_grant", "manual_preview", "manual_submit", "manual_revoke", "management_preview", "management_submit", "management_history", "supervisor_status", "supervisor_review", "supervisor_signoff", "supervisor_stop_review", "supervisor_stop_release", "sniper_analysis", "sniper_arm", "sniper_disarm", "sniper_scan", "sniper_preview", "sniper_execute", "sniper_monitor", "sniper_target", "sniper_history", "sniper_target_clear", "emergency_stop", "autotrade_status", "autotrade_log", "autotrade_enable", "autotrade_disable", "autotrade_settings", "order", "preview_order", "close", "positions", "pending_orders", "preview_pending", "place_pending", "cancel_pending", "deals_history", "orders_history", "account", "quote", "search", "symbols", "history")
 _BRIDGE_TOKEN = os.environ.get("AURUM_BRIDGE_TOKEN", "").strip()
 _LOCAL_API_AUTH = os.environ.get("AURUM_LOCAL_API_AUTH", "").strip() == "1"
 _LOCAL_API_TOKEN = (os.environ.get("AURUM_LOCAL_API_TOKEN", "") or _BRIDGE_TOKEN).strip()
@@ -2810,7 +2810,7 @@ _ORDER_MANAGEMENT = DemoOrderManagement(globals(), os.path.join(os.path.dirname(
 
 HANDLERS = {**{("manual_"+stage): handle_manual for stage in ("status", "grant", "preview", "submit", "revoke")}, **{("management_"+stage): _ORDER_MANAGEMENT.run for stage in ("preview", "submit", "history")}, **{("supervisor_"+stage): handle_supervisor for stage in ("status", "review", "signoff", "stop_review", "stop_release")}, **{("sniper_"+stage): _DEMO_SNIPER.run for stage in ("arm", "disarm", "scan", "preview", "execute", "monitor", "target", "target_clear", "history", "analysis")},
     "emergency_stop": handle_emergency_stop,
-    **{("autotrade_"+stage): _AUTOTRADER.run for stage in ("status", "log", "enable", "disable")},
+    **{("autotrade_"+stage): _AUTOTRADER.run for stage in ("status", "log", "enable", "disable", "settings")},
     "login": handle_login,
     "diagnostics": handle_diagnostics,
     "preview_order": handle_order_preview,

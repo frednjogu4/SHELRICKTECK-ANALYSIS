@@ -6,6 +6,7 @@ import { Header } from './components/Header.tsx';
 import { Kpis } from './components/Kpis.tsx';
 import { Watchlist } from './components/Watchlist.tsx';
 import { Chart, levelsFrom } from './components/Chart.tsx';
+import { HOUSE_ENGINE_ID } from './engines.ts';
 import { BriefingPanel, Matrix, Opportunities, SentimentPanels } from './components/Intelligence.tsx';
 import { CalendarNews, Health, QuickNav, Risk, Sessions } from './components/Monitors.tsx';
 import { Panel, Stamp } from './components/ui.tsx';
@@ -140,7 +141,7 @@ export function CommandApp({ store, now, headlineMarkets }: { store: CommandStor
         <Panel id="mccBrief" title="AI Market Intelligence" sub={<Stamp at={scanned && anyAnalysis ? snap.brief.at : null} prefix="Generated" />} className="area-brief">
           <PanelBoundary name="Briefing" onError={onError}><BriefingPanel b={snap.brief} ready={anyAnalysis} onOpen={toChart} /></PanelBoundary>
         </Panel>
-        <Panel id="mccOpps" title="Top Opportunities" sub="Validated engine setups only" className="area-opps">
+        <Panel id="mccOpps" title="Top Opportunities" sub={<span data-house-engine={HOUSE_ENGINE_ID}>House decision (S1 · {HOUSE_ENGINE_ID}) · validated setups only</span>} className="area-opps">
           <PanelBoundary name="Opportunities" onError={onError}><Opportunities res={snap.opps} now={snap.now} ready={scanned} onView={open} onChart={toChart} /></PanelBoundary>
           <details className="mcc-legacy-block">
             <summary>Engine best-pick summary</summary>

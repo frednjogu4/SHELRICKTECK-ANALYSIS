@@ -570,9 +570,9 @@ export function emergencyStopBridge(){return frame({type:'emergency_stop'});}
  * switch ON (PC-local app only, typed confirmation; the bridge re-checks everything) and OFF.
  * Never retried: an unanswered request is reported as unverified. */
 export async function autotradeCommand(stage, payload = {}) {
-  if (!['status', 'log', 'enable', 'disable'].includes(stage)) throw new Error('Unsupported automation stage.');
+  if (!['status', 'log', 'enable', 'disable', 'settings'].includes(stage)) throw new Error('Unsupported automation stage.');
   const reply = await frame({ ...payload, type: 'autotrade_' + stage });
-  if (!reply || !['autotrade', 'autotrade_log', 'error'].includes(reply.type)) {
+  if (!reply || !['autotrade', 'autotrade_log', 'autotrade_settings', 'error'].includes(reply.type)) {
     throw Object.assign(new Error('Uncorrelated automation reply; state unverified. Refresh the status.'), { code: 'AUTOTRADE_REPLY_UNVERIFIED' });
   }
   return reply;

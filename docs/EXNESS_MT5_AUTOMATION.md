@@ -81,6 +81,24 @@ analysis-only, and `bridge/release_policy.json` (ANALYSIS_ONLY) still governs th
 
 Automation keeps running while the browser page is closed. Use OFF or STOP to end it.
 
+### Sniper Entry DEMO controls (17 Dec 2026)
+
+* The Sniper DEMO desk starts this same pipeline with `origin: 'sniper'`. The bridge refuses that
+  origin on a REAL account (`SNIPER_DEMO_ONLY`).
+* `autotrade_settings` (PC-local app only, DEMO only) can only **tighten** DEMO automation:
+  * pause / resume scanning;
+  * stop new entries;
+  * risk per position ≤ policy (0.25%);
+  * daily loss ≤ policy (1%);
+  * max spread in points;
+  * max trades per UTC day;
+  * sessions (asia / london / newyork, UTC);
+  * an instrument allow-list.
+* Settings are hash-chained `SETTINGS` journal events, restored after a restart. A journalled
+  value above today's policy falls back to the defaults.
+* They never apply to REAL automation.
+* See `docs/SNIPER_DEMO_DESK.md`.
+
 ## Fail closed
 
 * No order when a candle, reading, quote, cost, margin, exposure, daily P/L or account fact

@@ -565,6 +565,31 @@ export class ManualStore {
     this.setTicket({ sl: String(roundPrice(entry + dir * last.atr * 1.5, s.selected.spec, s.selected.digits)) });
   }
 
+  /**
+   * Sniper Entry MANUAL DEMO hand-off: put a house-engine (S1) signal on the ticket and ask the
+   * bridge for its no-send preview. Nothing is sent here — the user still reviews and confirms
+   * through the same review → confirm step as every manual order. DEMO accounts only; a REAL
+   * account stays read-only for the Sniper desk. Returns a refusal code or null.
+   */
+  async stageDemoSignal(plan: { readonly symbol: string; readonly side: 'BUY' | 'SELL'; readonly sl: number; readonly tp: number; readonly riskPct: number }): Promise<string | null> {
+    const s0 = this.getSnapshot();
+    if (s0.account?.environment !== 'demo') return 'REAL_ACCOUNT_READ_ONLY';
+    if (this.flow && this.flow.stage === 'submitting') return 'ORDER_IN_FLIGHT';
+    const spec = MARKETS.find(m => m.symbol === plan.symbol || m.display === plan.symbol);
+    if (!spec) return 'INSTRUMENT_NOT_IN_TICKET_CATALOGUE';
+    if (!(Number.isFinite(plan.sl) && plan.sl > 0 && Number.isFinite(plan.tp) && plan.tp > 0)) return 'SLTP_INVALID';
+    const risk = Math.min(0.25, Math.max(0.01, Number.isFinite(plan.riskPct) ? plan.riskPct : 0.25));
+    this.select(spec.display);
+    this.setTicket({ side: plan.side, type: 'MARKET', entry: '', sl: String(plan.sl), tp1: String(plan.tp), tp2: '', tp3: '', tpChoice: 'TP1', riskPreset: 'custom', customRisk: String(risk), comment: 'SNIPER-DEMO' });
+    const s1 = this.getSnapshot();
+    if (s1.risk.recommendedLots === null) { this.flow = { ...blankFlow('order', s1), stage: 'failed', message: 'Risk sizing is unavailable for this ticket (needs equity, quote and broker tick value); nothing was sent.' }; this.emit(); return 'SIZING_UNAVAILABLE'; }
+    this.applyRecommendedLots();
+    await this.reviewOrder();
+    const f = this.flow as Flow | null;
+    if (f && f.stage === 'review' && f.environment !== 'demo') { this.flow = null; this.emit(); return 'REAL_ACCOUNT_READ_ONLY'; }
+    return null;
+  }
+
   /* ------------------------------------------------------------ audit + log */
   private record(kind: FlowKind, env: Environment, symbol: string, requestId: string, status: ExecStatus, message: string, extra: Partial<ExecRecord> = {}): string {
     const rec: ExecRecord = { id: rid(), at: this.deps.now(), kind, environment: env, symbol, requestId, status, latencyMs: null, slippage: null, ticket: null, message: message.slice(0, 240), ...extra };
@@ -633,7 +658,7 @@ export class ManualStore {
       ];
       if (pendingKind) lines.push({ label: 'Expiry', value: Number(p.expiration) > 0 ? new Date(Number(p.expiration) * 1000).toLocaleString() : 'Good till cancelled' });
       if (p.spread_points !== undefined) lines.push({ label: 'Spread', value: String(p.spread_points) + ' points' });
-      this.flow = { ...(this.flow as Flow), stage: 'review', previewId: p.preview_id, intentId: rid(), expiresAt: t0 + PREVIEW_MS, lines, message: 'Broker checks passed at this preview only. The bridge re-checks everything when you confirm.',
+      this.flow = { ...(this.flow as Flow), stage: 'review', previewId: p.preview_id, intentId: rid(), expiresAt: t0 + PREVIEW_MS, lines, brokerMargin: Number.isFinite(Number(p.margin)) && p.margin !== null && p.margin !== '' ? Number(p.margin) : null, message: 'Broker checks passed at this preview only. The bridge re-checks everything when you confirm.',
         request: { ...request, previewLots: p.lots, previewPrice: p.price } };
       this.record(kind, env, symbol, p.preview_id, 'PREVIEWED', 'Preview ' + String(p.lots) + ' lots, risk ' + money(p.risk_amount));
       this.emit();
