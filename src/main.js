@@ -43,6 +43,7 @@ import {buildAnalysis,SA_TIMEFRAMES,SA_CANDLE_COUNT} from './signalanalyzermodel
 import {buildPreNewsAdvisories,selectPreNewsUpdates,preNewsText} from './prenews.js';
 import {captureViewLease} from './viewlease.js';
 import {initPlatformWorkspace} from './platformworkspace.js';
+import {groupOf,crumbOf,subnavOf,hashOf,viewFromHash,parseCollapsed} from './navmodel.js';
 import {initHybridMonitor} from './hybridmonitor.js';
 import { formatMt5ConnectionError } from './mt5connectionerror.js';
 import { RELEASE_POLICY, installReadOnlyControls, assertExecutionAvailable } from './releasepolicy.js';
@@ -529,7 +530,7 @@ const VIEW_META={
   settings:['Settings','Connections, risk defaults, Sniper rules, notifications & appearance'],
   security:['Security & Audit Logs','Credential isolation · DEMO/REAL locks · immutable execution audit log']
 };
-function goto(view){
+function goto(view,opts){
   if(!VIEW_META[view])view='overview';
   if(state.view==='settings'&&view!=='settings'&&controlCentre&&controlCentre.dirty()&&!window.confirm('You have unsaved settings changes. They stay pending until you come back and Save or Cancel. Leave Settings now?'))return;
   state.view=view;
@@ -542,6 +543,8 @@ function goto(view){
   });
   $('#topTitle').textContent=VIEW_META[view][0];
   $('#topCrumb').textContent=VIEW_META[view][1];
+  syncNavSections(view);
+  if(!(opts&&opts.fromHistory))navRoute(view,!!(opts&&opts.replace));
   closeSidebar();
   render(view);
   if(sniperDashboardController){ if(view==='automation')void sniperDashboardController.start(); else sniperDashboardController.stop(); }
@@ -578,6 +581,71 @@ function goto(view){
   window.scrollTo({top:0,behavior:'instant'in window?'instant':'auto'});
 }
 $$('.nav-item').forEach(b=>b.onclick=()=>goto(b.dataset.view));
+/* ---------- sections: sidebar groups, breadcrumb, sub-navigation, #/view deep links ----------
+   The section table is src/navmodel.js. Collapsing a sidebar section only hides its links; the
+   section holding the open page is always expanded. A deep link (#/positions) opens that page,
+   and the browser Back/Forward buttons move between pages. */
+let navCollapsed=new Set(parseCollapsed(JSON.stringify(store.get('nav_collapsed',[]))));
+function paintNavGroups(view){
+  const current=groupOf(view);
+  $$('#mainNav .nav-group').forEach(el=>{
+    const id=el.dataset.navGroup, here=!!current&&current.id===id;
+    const collapsed=navCollapsed.has(id)&&!here;
+    el.classList.toggle('collapsed',collapsed);
+    el.classList.toggle('has-current',here);
+    const head=el.querySelector('[data-nav-group-toggle]');
+    if(head)head.setAttribute('aria-expanded',collapsed?'false':'true');
+  });
+}
+function syncNavSections(view){
+  paintNavGroups(view);
+  const sec=$('#topSection');
+  if(sec){ const c=crumbOf(view); sec.textContent=c; sec.hidden=!c; }
+  const bar=$('#viewSubnav'); if(!bar)return;
+  const items=subnavOf(view);
+  bar.replaceChildren();
+  for(const it of items){
+    const a=document.createElement('a');
+    a.href=hashOf(it.view); a.dataset.subnavView=it.view; a.textContent=it.related?it.label+' \u2197':it.label;
+    if(it.current)a.setAttribute('aria-current','page');
+    if(it.related){ a.className='related'; a.title='Opens a page in '+it.group; }
+    bar.appendChild(a);
+  }
+  bar.hidden=!items.length;
+  /* narrow screens scroll the strip sideways: bring the open page's link into view */
+  const cur=bar.querySelector('a[aria-current="page"]');
+  if(cur&&bar.scrollWidth>bar.clientWidth)bar.scrollLeft=Math.max(0,cur.offsetLeft-bar.offsetLeft-(bar.clientWidth-cur.offsetWidth)/2);
+}
+function navRoute(view,replace){
+  try{
+    const h=hashOf(view); if(!h)return;
+    const url=location.pathname+location.search+h;
+    if(location.hash===h){ if(!(history.state&&history.state.view===view))history.replaceState({view},'',url); return; }
+    if(replace)history.replaceState({view},'',url); else history.pushState({view},'',url);
+  }catch(_e){}
+}
+$('#mainNav').addEventListener('click',e=>{
+  const head=e.target.closest('[data-nav-group-toggle]'); if(!head)return;
+  const id=head.dataset.navGroupToggle, g=groupOf(state.view);
+  if(g&&g.id===id)return; /* the open page's section always stays visible */
+  if(navCollapsed.has(id))navCollapsed.delete(id); else navCollapsed.add(id);
+  store.set('nav_collapsed',[...navCollapsed]);
+  paintNavGroups(state.view);
+});
+$('#viewSubnav')?.addEventListener('click',e=>{
+  const a=e.target.closest('a[data-subnav-view]'); if(!a)return;
+  e.preventDefault();
+  if(a.dataset.subnavView!==state.view)goto(a.dataset.subnavView);
+});
+window.addEventListener('popstate',e=>{
+  /* Only our own page entries and #/view links are routes; a plain in-page "#" link is not. */
+  const v=viewFromHash(location.hash)||(e.state&&typeof e.state.view==='string'&&VIEW_META[e.state.view]?e.state.view:null);
+  if(!v||v===state.view)return;
+  goto(v,{fromHistory:true});
+  if(state.view!==v)navRoute(state.view,true); /* navigation refused (unsaved Settings): keep the address on the open page */
+});
+try{ if(!(history.state&&history.state.view))history.replaceState(Object.assign({},history.state||{},{view:viewFromHash(location.hash)||'overview'}),''); }catch(_e){}
+syncNavSections(state.view||'overview');
 document.addEventListener('click',e=>{
   const g=e.target.closest('[data-goto]'); if(g){
     goto(g.dataset.goto);
@@ -6909,7 +6977,8 @@ function boot(){
   }
   booted=true;
   /* Settings › General › Landing page (first sign-in of this page) */
-  setTimeout(()=>{ try{ const lp=controlRuntime&&controlRuntime.get().general.landingPage; if(lp&&lp!=='overview'&&VIEW_META[lp]&&state.view==='overview')goto(lp); }catch(_e){} },0);
+  /* A #/view deep link wins over Settings › General › Landing page (first sign-in of this page). */
+  setTimeout(()=>{ try{ const hv=viewFromHash(location.hash); if(hv&&hv!=='overview'&&state.view==='overview'){ goto(hv,{replace:true}); return; } const lp=controlRuntime&&controlRuntime.get().general.landingPage; if(lp&&lp!=='overview'&&VIEW_META[lp]&&state.view==='overview')goto(lp,{replace:true}); }catch(_e){} },0);
   applyTheme();
   document.body.classList.toggle('compact',!!state.settings.compact);
   $('#compactChk').checked=!!state.settings.compact;
@@ -8591,9 +8660,10 @@ async function fetchMultiTimeframeCandles(sym) {
         if (Array.isArray(res?.candles) && res.candles.length) return res.candles;
       }
     } catch {}
+    /* Fallback: the server-validated history endpoint every other view uses (the former market-candles URL had no server route). */
     try {
-      const r = await api(`/api/market/candles?symbol=${encodeURIComponent(sym)}&granularity=${gran}&count=220`);
-      if (Array.isArray(r?.candles) && r.candles.length) return r.candles;
+      const j = await historyCandles(sym, gran, 220, { acrossClosures: true, browser: false });
+      if (Array.isArray(j?.candles) && j.candles.length) return j.candles;
     } catch {}
     return [];
   };
@@ -9455,8 +9525,9 @@ async function runHistoricalStrategyBacktest() {
         candles = Array.isArray(res) ? res : (res?.candles || []);
       }
       if (candles.length < 80) {
-        const r = await api(`/api/market/candles?symbol=${encodeURIComponent(sym)}&granularity=${gran}&count=300`).catch(() => null);
-        if (Array.isArray(r?.candles)) candles = r.candles;
+        /* Fallback: the server-validated history endpoint (the former market-candles URL had no server route). */
+        const j = await historyCandles(sym, gran, 300, { acrossClosures: true, browser: false }).catch(() => null);
+        if (Array.isArray(j?.candles)) candles = j.candles;
       }
     }
     if (candles.length < 80) throw new Error(`Fewer than 80 historical candles returned for ${sym}.`);

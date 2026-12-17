@@ -1,0 +1,108 @@
+/*
+ * One answer per indicator. EMA, RSI and ATR are implemented in several modules
+ * (server/lib/indicators.js is the reference; the Command Centre / Strategy
+ * Builder, Chart Desk, Supervisor, Signal Analyzer and Market State copies
+ * exist for bundle and typing reasons). This test feeds them the same candles
+ * and requires the same numbers along the whole series, so the copies can
+ * never drift into conflicting readings of the same market.
+ *
+ * Measured, documented exception: the Chart Desk ATR uses the common charting
+ * seed (the first bar's high-low counts as a true range, so it starts one bar
+ * earlier). It converges on the reference: ~1% apart after 30 bars, ~0.1%
+ * after 60, < 0.01% after 120, < 1e-7 after 220 and identical (1e-9) from
+ * ~255 bars. The test
+ * pins that bound so the warm-up difference can never grow unnoticed.
+ *
+ * The candles are a deterministic synthetic fixture used only for this
+ * comparison; nothing here is market data.
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve, dirname } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { build } from 'esbuild';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+async function loadAll() {
+  const dir = mkdtempSync(join(tmpdir(), 'ind-parity-'));
+  const entry = join(dir, 'entry.mjs');
+  writeFileSync(entry, [
+    `export * as S from ${JSON.stringify(join(root, 'server/lib/indicators.js'))};`,
+    `export * as C from ${JSON.stringify(join(root, 'src/command/indicators.ts'))};`,
+    `export * as D from ${JSON.stringify(join(root, 'src/chartdesk/indicators.ts'))};`,
+    `export { calcEMA, calcRSI, calcATR } from ${JSON.stringify(join(root, 'src/supervisor.js'))};`,
+    `export { rsiSeries as saRsiSeries } from ${JSON.stringify(join(root, 'src/signalanalyzermodel.js'))};`,
+    `export { atrSeries as msAtrSeries } from ${JSON.stringify(join(root, 'src/marketstate.js'))};`
+  ].join('\n'));
+  const out = join(dir, 'bundle.mjs');
+  await build({ entryPoints: [entry], bundle: true, format: 'esm', platform: 'browser', outfile: out, logLevel: 'silent', nodePaths: [join(root, 'node_modules')] });
+  const mod = await import(pathToFileURL(out).href);
+  rmSync(dir, { recursive: true, force: true });
+  return mod;
+}
+
+function fixture(n = 400, seed = 7) {
+  let s = seed, x = 2000;
+  const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+  const bars = [];
+  for (let i = 0; i < n; i++) {
+    const o = x; x += (rnd() - 0.5) * 6;
+    const h = Math.max(o, x) + rnd() * 2, l = Math.min(o, x) - rnd() * 2;
+    bars.push({ epoch: 1700000000 + i * 60, time: 1700000000 + i * 60, open: o, high: h, low: l, close: x, o, h, l, c: x });
+  }
+  return bars;
+}
+
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const last = (a) => { for (let i = a.length - 1; i >= 0; i--) if (num(a[i]) != null) return a[i]; return null; };
+function sameSeries(name, a, b, tol = 1e-9) {
+  assert.equal(a.length, b.length, name + ': length');
+  let compared = 0;
+  for (let i = 0; i < a.length; i++) {
+    const x = num(a[i]), y = num(b[i]);
+    if (x == null || y == null) continue;
+    assert.ok(Math.abs(x - y) <= tol * Math.max(1, Math.abs(x)), `${name}[${i}]: ${x} vs ${y}`);
+    compared++;
+  }
+  assert.ok(compared > a.length * 0.8, name + ': most of the series is compared (' + compared + ')');
+}
+
+let M;
+test('load every implementation', async () => { M = await loadAll(); assert.ok(M.S && M.C && M.D); });
+
+for (const [label, bars] of [['seed 7', fixture(400, 7)], ['seed 99', fixture(260, 99)], ['seed 12345', fixture(500, 12345)]]) {
+  const closes = bars.map((b) => b.close);
+  test(`EMA 20/50 agree across implementations (${label})`, () => {
+    for (const p of [20, 50]) {
+      /* server/lib emaSeries is compact: out[i] belongs to closes[i + p - 1] */
+      const ref = [...new Array(p - 1).fill(null), ...M.S.emaSeries(closes, p)];
+      sameSeries('command ema' + p, ref, M.C.emaSeries(closes, p));
+      sameSeries('chartdesk ema' + p, ref, M.D.ema(closes, p));
+      assert.ok(Math.abs(M.S.ema(closes, p) - last(ref)) < 1e-9);
+      assert.ok(Math.abs(M.calcEMA(closes, p) - last(ref)) < 1e-9, 'supervisor ema' + p);
+    }
+  });
+  test(`RSI 14 agrees across implementations (${label})`, () => {
+    const ref = M.C.rsiSeries(closes, 14);
+    sameSeries('chartdesk rsi', ref, M.D.rsi(closes, 14));
+    sameSeries('signal analyzer rsi', ref, M.saRsiSeries(closes, 14));
+    assert.ok(Math.abs(M.S.rsi(closes, 14) - last(ref)) < 1e-9, 'server rsi');
+    assert.ok(Math.abs(M.calcRSI(closes, 14) - last(ref)) < 1e-9, 'supervisor rsi');
+  });
+  test(`ATR 14 agrees across implementations (${label})`, () => {
+    const ref = M.C.atrSeries(bars, 14);
+    sameSeries('market state atr', ref, M.msAtrSeries(bars, 14));
+    /* Chart Desk: charting seed, bounded warm-up difference (see header) */
+    const desk = M.D.atr(bars, 14);
+    const rel = (i) => Math.abs(desk[i] - ref[i]) / ref[i];
+    assert.ok(rel(59) < 0.005, 'chartdesk atr within 0.5% after 60 bars: ' + rel(59));
+    assert.ok(rel(119) < 0.0001, 'chartdesk atr within 0.01% after 120 bars: ' + rel(119));
+    for (let i = 220; i < bars.length; i++) assert.ok(rel(i) < 1e-7, 'chartdesk atr within 1e-7 from 220 bars, bar ' + i);
+    for (let i = 255; i < bars.length; i++) assert.ok(rel(i) < 1e-9, 'chartdesk atr identical (1e-9) from ~255 bars, bar ' + i);
+    assert.ok(Math.abs(M.S.atr(bars, 14) - last(ref)) < 1e-9, 'server atr');
+    assert.ok(Math.abs(M.calcATR(bars, 14) - last(ref)) < 1e-9, 'supervisor atr');
+  });
+}

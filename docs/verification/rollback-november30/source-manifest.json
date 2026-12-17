@@ -66,7 +66,7 @@
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "bc21e580e050af1cf12147118e63a5f14995b2f844f94947c698681a3a35b058",
+      "sourceSha256": "e047afb152a8e66dee1512f5e9ed1a52e22d353539d3ea64de76535ca9e9540f",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -173,7 +173,8 @@
         "aa10aa6209bbdcd6fb905e2b10ca80810c7b88d06a1a9d468ae26d1810c46cd1",
         "4e9be1b79f9890c2a85072431308ac16f840f6428cceea675908143050d4ba75",
         "fdb6fca0095ed04715f6878f21ec29fdfd0e093c7722011c23fa3043677dab03",
-        "95c265de1b80bae152056b7f132ad906b36aa5ef7660d47cbeaaf62b548b1ba0"
+        "95c265de1b80bae152056b7f132ad906b36aa5ef7660d47cbeaaf62b548b1ba0",
+        "bc21e580e050af1cf12147118e63a5f14995b2f844f94947c698681a3a35b058"
       ],
       "retiredAdaptations": [
         {
@@ -327,7 +328,7 @@
     },
     {
       "path": "index.html",
-      "sourceSha256": "cf863f4697f152f548a3dfb5d68732b591ef95fccf3bb7754d8dff194837dba8",
+      "sourceSha256": "6b307c68e6604521b24f1d16f7f001933115851a0f2a4ad5911d6b68bdca6c84",
       "adaptations": [
         {
           "before": "    <main class=\"content\" id=\"content\">",
@@ -359,7 +360,8 @@
         "273fcd7b5f265dd790d4d2e41c20e9be13c9e153e30d64369c89ada89549bab1",
         "9f0b73b35a2adf4959cbf597c2f66558154001d1d818cbaa80063cfd0dc5b4b3",
         "59c2b6a4b91615e33189cc36b618a1c60cb8541942af50d7326377ac990846c3",
-        "f721dd407f1a7bd5028e6c2275287c8ce3629c1c5ef9c4af98934bef248ac6af"
+        "f721dd407f1a7bd5028e6c2275287c8ce3629c1c5ef9c4af98934bef248ac6af",
+        "cf863f4697f152f548a3dfb5d68732b591ef95fccf3bb7754d8dff194837dba8"
       ]
     }
   ],
@@ -1446,6 +1448,18 @@
         "server/app.js",
         "src/bridge.js"
       ],
+      "retiredPatches": 0
+    },
+    {
+      "repinnedAt": "2026-12-17",
+      "mainCommit": "c15668820d831c186266baf7226292e5ad0a5201",
+      "approvedBy": "Owner request 17 Dec 2026 (MASTER PROMPT: complete dashboard restructuring) — increment 1: Phase 1 audit + Phase 2 eight-section navigation",
+      "reason": "Eight-section navigation (src/navmodel.js): grouped collapsible sidebar, section breadcrumb, sub-navigation links and #/view deep links with Back/Forward; dead /api/market/candles fallbacks routed through the validated /api/history/candles endpoint. Every page, title and safeguard kept.",
+      "restored": [
+        "src/main.js",
+        "index.html"
+      ],
+      "retainedSafety": [],
       "retiredPatches": 0
     }
   ]

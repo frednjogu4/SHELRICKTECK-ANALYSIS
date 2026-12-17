@@ -233,7 +233,7 @@ before(async () => {
    origin with { status, body }: an object is sent as JSON, a string as plain
    text. It stands in for the PC bridge's app server, which is not the API, so
    it answers even when `offlineApi` is set. */
-async function bootHostedApp({ origin = HOSTED_ORIGIN, offlineApi = false, localConfig = null, savedSession = null, historyReply = null, newsReply = null } = {}) {
+async function bootHostedApp({ origin = HOSTED_ORIGIN, hash = '', canvasStub = false, offlineApi = false, localConfig = null, savedSession = null, historyReply = null, newsReply = null } = {}) {
   const worker = createReadOnlyWorker({
     requestImpl: async () => { throw new Error('stub provider is offline'); },
     fetchImpl: async () => { throw new Error('stub provider is offline'); },
@@ -256,11 +256,17 @@ async function bootHostedApp({ origin = HOSTED_ORIGIN, offlineApi = false, local
   assert.ok(!html.includes(MODULE_TAG), 'module tag replaced by the bundle');
 
   const dom = new JSDOM(html, {
-    runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: consoleLines, url: origin + '/',
+    runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: consoleLines, url: origin + '/' + hash,
     beforeParse(window) {
       window.matchMedia = (query) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
       window.Element.prototype.scrollIntoView = function () {};
       window.scrollTo = function () {};
+      /* jsdom has no canvas. Pages that draw charts get an inert 2D context (draws nothing, measures 0). */
+      if (canvasStub) {
+        const inert = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => 0 : k === 'then' ? undefined : inert), apply: () => inert, set: () => true });
+        window.HTMLCanvasElement.prototype.getContext = function () { return inert; };
+        window.HTMLCanvasElement.prototype.toDataURL = function () { return 'data:,'; };
+      }
       window.localStorage.setItem('aurum_aikeys', JSON.stringify(TEST_KEYS));
       if(savedSession)window.localStorage.setItem('aurum_session',JSON.stringify(savedSession));
       /* A socket that never connects by itself: no feed, no ticks, no
@@ -757,3 +763,110 @@ for(const outcome of ['success','error','replaced']){
   }finally{if(!closed)await app.close();}
  });
 }
+
+/* ---------------------------------------------------------------- eight sections (src/navmodel.js) */
+
+test('hosted mode: every page sits in its section, with breadcrumb, sub-navigation and a #/view address', async () => {
+  const { NAV_GROUPS, NAV_LABELS } = await import('../../src/navmodel.js');
+  const app = await bootHostedApp({ canvasStub: true });
+  try {
+    await app.waitFor(() => app.window.__aurumAppStarted === true, 'application start marker');
+    app.click(app.doc.querySelector('#guestBtn'));
+    await app.waitFor(() => app.doc.querySelector('#appShell').classList.contains('ready'), 'app shell');
+    const doc = app.doc;
+    assert.ok(doc.getElementById('viewSubnav').hidden, 'the single-page overview has no sub-navigation');
+    assert.ok(doc.getElementById('topSection').hidden);
+    for (const group of NAV_GROUPS) {
+      for (const view of group.views) {
+        app.click(doc.querySelector(`.nav-item[data-view="${view}"]`));
+        assert.ok(doc.getElementById('view-' + view).classList.contains('active'), view + ' opens');
+        assert.equal(app.window.location.hash, '#/' + view, view + ' address');
+        const groupEl = doc.querySelector(`#mainNav [data-nav-group="${group.id}"]`);
+        assert.ok(groupEl.classList.contains('has-current'), view + ' marks its section');
+        assert.equal(doc.querySelectorAll('#mainNav .nav-group.has-current').length, 1);
+        if (group.views.length > 1) {
+          assert.equal(doc.getElementById('topSection').textContent, group.label.replace('&amp;', '&'));
+          assert.equal(doc.getElementById('topSection').hidden, false);
+          const bar = doc.getElementById('viewSubnav');
+          assert.equal(bar.hidden, false);
+          const own = [...bar.querySelectorAll('a:not(.related)')].map((a) => a.dataset.subnavView);
+          assert.deepEqual(own, [...group.views], view + ' sub-navigation lists its section');
+          const current = bar.querySelectorAll('a[aria-current="page"]');
+          assert.equal(current.length, 1);
+          assert.equal(current[0].dataset.subnavView, view);
+          assert.equal(current[0].textContent, NAV_LABELS[view]);
+          assert.equal(bar.querySelectorAll('button').length, 0, 'sub-navigation is links, not action buttons');
+        }
+      }
+    }
+    /* a sub-navigation link opens the page; a cross-link is labelled and opens the other section */
+    app.click(doc.querySelector('.nav-item[data-view="positions"]'));
+    app.click(doc.querySelector('#viewSubnav a[data-subnav-view="pending"]'));
+    assert.ok(doc.getElementById('view-pending').classList.contains('active'));
+    const rel = doc.querySelector('#viewSubnav a.related[data-subnav-view="learn"]');
+    assert.ok(rel && /Trading Tools/.test(rel.title));
+    app.click(rel);
+    assert.ok(doc.getElementById('view-learn').classList.contains('active'));
+    assert.ok(doc.querySelector('#mainNav [data-nav-group="tools"]').classList.contains('has-current'));
+    assert.deepEqual(app.problems, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test('hosted mode: sections collapse and stay collapsed, but the open page\'s section never hides', async () => {
+  const app = await bootHostedApp();
+  try {
+    await app.waitFor(() => app.window.__aurumAppStarted === true, 'application start marker');
+    app.click(app.doc.querySelector('#guestBtn'));
+    await app.waitFor(() => app.doc.querySelector('#appShell').classList.contains('ready'), 'app shell');
+    const doc = app.doc;
+    const head = doc.querySelector('[data-nav-group-toggle="tools"]');
+    assert.equal(head.getAttribute('aria-expanded'), 'true');
+    app.click(head);
+    assert.equal(head.getAttribute('aria-expanded'), 'false');
+    assert.ok(doc.querySelector('[data-nav-group="tools"]').classList.contains('collapsed'));
+    assert.deepEqual(JSON.parse(app.window.localStorage.getItem('aurum_nav_collapsed')), ['tools']);
+    /* opening a page of a collapsed section shows it while that page is open */
+    app.click(doc.querySelector('.nav-item[data-view="backtest"]'));
+    assert.equal(head.getAttribute('aria-expanded'), 'true');
+    app.click(head); /* the open page's section does not collapse */
+    assert.equal(head.getAttribute('aria-expanded'), 'true');
+    app.click(doc.querySelector('.nav-item[data-view="settings"]'));
+    assert.equal(head.getAttribute('aria-expanded'), 'false', 'remembered collapse returns when another page is open');
+    app.click(head);
+    assert.equal(head.getAttribute('aria-expanded'), 'true');
+    assert.deepEqual(JSON.parse(app.window.localStorage.getItem('aurum_nav_collapsed')), []);
+    assert.deepEqual(app.problems, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test('hosted mode: a #/view deep link opens that page and Back returns to the previous page', async () => {
+  const app = await bootHostedApp({ hash: '#/history' });
+  try {
+    await app.waitFor(() => app.window.__aurumAppStarted === true, 'application start marker');
+    app.click(app.doc.querySelector('#guestBtn'));
+    await app.waitFor(() => app.doc.getElementById('view-history').classList.contains('active'), 'deep-linked page');
+    const doc = app.doc, win = app.window;
+    assert.equal(doc.getElementById('topSection').textContent, 'Trading & Portfolio');
+    app.click(doc.querySelector('.nav-item[data-view="news"]'));
+    assert.equal(win.location.hash, '#/news');
+    win.history.back();
+    await app.waitFor(() => doc.getElementById('view-history').classList.contains('active'), 'Back to Trade History');
+    assert.equal(doc.querySelector('.nav-item[aria-current="page"]').dataset.view, 'history');
+    win.history.forward();
+    await app.waitFor(() => doc.getElementById('view-news').classList.contains('active'), 'Forward to News');
+    /* an unknown or malformed address is not a route */
+    win.location.hash = '#/nothing';
+    await new Promise((r) => setTimeout(r, 60));
+    assert.ok(doc.getElementById('view-news').classList.contains('active'));
+    win.location.hash = '#settingsGeneral';
+    await new Promise((r) => setTimeout(r, 60));
+    assert.ok(doc.getElementById('view-news').classList.contains('active'), 'an in-page anchor is not a page change');
+    assert.deepEqual(app.problems, []);
+  } finally {
+    await app.close();
+  }
+});
