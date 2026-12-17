@@ -25,7 +25,7 @@ test('the eight sections, in order', () => {
 });
 
 test('every page of the app is in exactly one section and nothing else is', () => {
-  assert.equal(META_VIEWS.length, 21);
+  assert.equal(META_VIEWS.length, 24); // 21 + Risk & Exposure, Performance Analytics, Account Management
   const views = allViews();
   assert.equal(new Set(views).size, views.length, 'no page listed twice');
   assert.deepEqual([...views].sort(), [...META_VIEWS].sort(), 'navigation and VIEW_META list the same pages');
@@ -38,7 +38,7 @@ test('section responsibilities follow the specification', () => {
   for (const v of ['markets', 'state', 'tv', 'watch']) assert.equal(at(v), 'market');
   for (const v of ['signals', 'proscalper']) assert.equal(at(v), 'signals');
   for (const v of ['automation', 'sniper']) assert.equal(at(v), 'sniper');
-  for (const v of ['trade', 'pending', 'positions', 'history', 'portfolio']) assert.equal(at(v), 'trading');
+  for (const v of ['portfolio', 'positions', 'pending', 'history', 'risk', 'analytics', 'accounts', 'trade']) assert.equal(at(v), 'trading');
   for (const v of ['learn', 'gold', 'backtest']) assert.equal(at(v), 'tools');
   for (const v of ['intelligence', 'news']) assert.equal(at(v), 'reports');
   for (const v of ['settings', 'security']) assert.equal(at(v), 'admin');
@@ -50,7 +50,7 @@ test('breadcrumb and sub-navigation', () => {
   assert.equal(crumbOf('positions'), 'Trading & Portfolio');
   assert.deepEqual(subnavOf('overview'), []);
   const items = subnavOf('positions');
-  assert.deepEqual(items.filter((i) => !i.related).map((i) => i.view), ['trade', 'pending', 'positions', 'history', 'portfolio']);
+  assert.deepEqual(items.filter((i) => !i.related).map((i) => i.view), ['portfolio', 'positions', 'pending', 'history', 'risk', 'analytics', 'accounts', 'trade']);
   assert.deepEqual(items.filter((i) => i.current).map((i) => i.view), ['positions']);
   const rel = items.filter((i) => i.related);
   assert.deepEqual(rel.map((i) => [i.view, i.group]), [['learn', 'Trading Tools']]);

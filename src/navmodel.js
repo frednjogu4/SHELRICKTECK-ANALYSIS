@@ -18,9 +18,9 @@ export const NAV_GROUPS = Object.freeze([
   Object.freeze({ id: 'market', label: 'Market Intelligence', views: Object.freeze(['markets', 'state', 'tv', 'watch']), related: Object.freeze([]) }),
   Object.freeze({ id: 'signals', label: 'AI Analysis & Signals', views: Object.freeze(['signals', 'proscalper']), related: Object.freeze(['intelligence']) }),
   Object.freeze({ id: 'sniper', label: 'Sniper Trading', views: Object.freeze(['automation', 'sniper']), related: Object.freeze(['signals']) }),
-  Object.freeze({ id: 'trading', label: 'Trading & Portfolio', views: Object.freeze(['trade', 'pending', 'positions', 'history', 'portfolio']), related: Object.freeze(['learn']) }),
+  Object.freeze({ id: 'trading', label: 'Trading & Portfolio', views: Object.freeze(['portfolio', 'positions', 'pending', 'history', 'risk', 'analytics', 'accounts', 'trade']), related: Object.freeze(['learn']) }),
   Object.freeze({ id: 'tools', label: 'Trading Tools', views: Object.freeze(['learn', 'gold', 'backtest']), related: Object.freeze([]) }),
-  Object.freeze({ id: 'reports', label: 'Intelligence & Reports', views: Object.freeze(['intelligence', 'news']), related: Object.freeze(['history']) }),
+  Object.freeze({ id: 'reports', label: 'Intelligence & Reports', views: Object.freeze(['intelligence', 'news']), related: Object.freeze(['analytics']) }),
   Object.freeze({ id: 'admin', label: 'System Administration', views: Object.freeze(['settings', 'security']), related: Object.freeze([]) })
 ]);
 
@@ -35,11 +35,14 @@ export const NAV_LABELS = Object.freeze({
   proscalper: 'Pro Scalper',
   automation: 'Sniper Entry',
   sniper: 'Sniper Alerts',
-  trade: 'Manual Trading',
-  pending: 'Pending Orders',
+  portfolio: 'Portfolio Overview',
   positions: 'Open Positions',
+  pending: 'Orders',
   history: 'Trade History',
-  portfolio: 'Portfolio',
+  risk: 'Risk & Exposure',
+  analytics: 'Performance Analytics',
+  accounts: 'Account Management',
+  trade: 'Manual Trading',
   learn: 'Calculator Lab',
   gold: 'Strategy Builder',
   backtest: 'Backtesting',
@@ -54,7 +57,7 @@ const RELATED_LABELS = Object.freeze({
   intelligence: 'AI reports',
   signals: 'Signal Analyzer',
   learn: 'Position sizing',
-  history: 'Performance (Trade History)'
+  analytics: 'Performance reports'
 });
 
 const VIEW_RE = /^[a-z][a-z0-9]{1,23}$/;

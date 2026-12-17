@@ -14,6 +14,8 @@ import {mountSignalAnalyzer} from './signalanalyzer.js';
 import {mountMarketScanner} from './scanner/mount.tsx';
 import {mountCommandCentre} from './command/mount.tsx';
 import {mountManualCentre} from './manual/mount.tsx';
+import {createManualStore} from './manual/mount.tsx';
+import {createPortfolioStore,mountPortfolio} from './portfolio/mount.tsx';
 import {mountAutoTradePanel} from './autotradepanel.js';
 import {mountWatchlist} from './watch/mount.tsx';
 import {mountNewsIntel} from './news/mount.tsx';
@@ -517,6 +519,9 @@ const VIEW_META={
   pending:['Pending Orders','Active Exness MT5 limit & stop orders · verified broker management'],
   portfolio:['Portfolio','Account balance, exposure & risk summary'],
   history:['Trade History','Broker-confirmed deals, win rate, profit factor & CSV export'],
+  risk:['Risk & Exposure','Open risk, margin, exposure by symbol, missing stops & alerts · one risk engine'],
+  analytics:['Performance Analytics','Realized results from MT5 deals · floating P/L excluded'],
+  accounts:['Account Management','Authoritative account · DEMO/REAL isolation · integrations'],
   intelligence:['AI Market Intelligence','Observed market facts vs AI technical & macro scenarios'],
   state:['Market state','Four timeframes · live directional bias'],
   signals:['Signal Analyzer','Advanced market analysis and signal detection · read-only · no order execution'],
@@ -564,6 +569,7 @@ function goto(view,opts){
   syncMarketStateCentre(view);
   syncCalcLab(view);
   syncProScalper(view);
+  syncPortfolio(view);
   if(view==='news')refreshNewsIntel();
   if(view==='markets'){ mktScanRefresh(); }
   if(view==='tv')setTimeout(()=>{ const d=ensureChartDesk(); if(d&&state.view==='tv'){ ensureWatchlistCentre(); if(sniperAlertsUsed)ensureSniperAlerts(); d.start(); } },30);
@@ -1061,6 +1067,8 @@ async function connectMt5(url,login,password,server,token,sessionOptions={}){
 }
 
 let mt5SyncBusy=false, mt5SnapshotEpoch=0;
+/* Trading & Portfolio (src/portfolio): the ONE shared broker book, its pages, and the app's single execution store. */
+let portfolioBook=null, portfolioCentre=null, sharedManualStore=null;
 let mt5PermissionReport=null, mt5PermissionRefreshFailed=false, mt5PermissionBusy=false;
 function paintMt5Permissions(){
   const node=$('#mt5PermissionStatus');
@@ -1114,16 +1122,29 @@ async function refreshMt5Snapshot(showToast=false){
     void refreshMt5Permissions();
     if(state.view==='overview')renderOverview();
     if(state.view==='positions' && typeof renderUnifiedOpenPositions==='function')renderUnifiedOpenPositions();
+    ingestPortfolioBook(epoch,positions);
     if(showToast)toast('MT5 refreshed',(state.mt5LivePositions||[]).length+' live position(s) · balance/equity from the connected terminal.','ok');
     return true;
   }catch(_e){
     bridge.disconnectBridge('Account verification failed; fresh authentication required.');
     state.mt5SnapshotFailed=true;
+    if(portfolioBook)portfolioBook.ingestFailure('The broker sync failed; the last confirmed values are shown.');
     if(typeof updateAccountTopBar==='function')updateAccountTopBar();
     updateSessionInfo(); updateKpis(); renderMt5BrokerPositions(); paintExposureReconcile();
     if(showToast)toast('MT5 refresh failed','Could not refresh from the local bridge. Last confirmed values remain shown.','err');
     return false;
   }finally{ mt5SyncBusy=false; }
+}
+/* The one broker sync feeds the shared book: positions now, pending orders as soon as they are read. */
+function ingestPortfolioBook(epoch,positions){
+  if(!portfolioBook)return;
+  portfolioBook.ingest({positions});
+  const fresh=()=>portfolioBook&&epoch===mt5SnapshotEpoch&&state.broker?.type==='mt5';
+  bridge.bridgePendingOrders().then(reply=>{
+    if(!fresh())return;
+    if(reply&&reply.type==='pending_orders'&&Array.isArray(reply.list))mt5PendingOrdersCache=reply.list;
+    portfolioBook.ingestPending(reply);
+  },e=>{ if(fresh())portfolioBook.ingestPending({type:'error',message:String(e&&e.message||e).slice(0,160)}); });
 }
 const MT5_SNAPSHOT_REFRESH_MS=15000;
 function scheduleMt5SnapshotRefresh(){
@@ -2554,7 +2575,21 @@ function ensureManualCentre(){
   const root=document.getElementById('manualCentreRoot');
   if(!root)return null;
   try{
-    manualCentre=mountManualCentre(root,{
+    manualCentre=mountManualCentre(root,manualDeps(),ensureSharedManualStore());
+  }catch(e){
+    console.error('Manual Trading Centre failed to start',e);
+    const note=document.createElement('div'); note.className='empty'; note.setAttribute('role','alert');
+    note.innerHTML='<b>Manual Trading Centre failed to start</b>'+escHtml(String(e&&e.message||e).slice(0,160))+' The classic ticket below is still available.';
+    root.appendChild(note);
+    manualCentre=null;
+  }
+  return manualCentre;
+}
+/* Dependencies of the app's single execution store (src/manual): the workstation and the
+   Trading & Portfolio pages use the SAME store, so there is one preview → confirm path, one
+   execution log and one audit trail. Its broker book is the shared Trading & Portfolio book. */
+function manualDeps(){
+  return {
       instruments:INSTR,
       feedQuote:commandQuote,
       canAnalyze:sym=>{const I=bySym[sym];return !!I&&(!!I.deriv||state.broker?.type==='mt5');},
@@ -2588,16 +2623,90 @@ function ensureManualCentre(){
       now:()=>Date.now(),
       setInterval:(fn,ms)=>setInterval(fn,ms),
       clearInterval:id=>clearInterval(id),
-      setTimeout:(fn,ms)=>setTimeout(fn,ms)
+      setTimeout:(fn,ms)=>setTimeout(fn,ms),
+      book:ensurePortfolioBook()||undefined
+  };
+}
+function ensureSharedManualStore(){
+  if(sharedManualStore)return sharedManualStore;
+  try{ sharedManualStore=createManualStore(manualDeps()); }
+  catch(e){ console.error('Execution store failed to start; management actions stay unavailable',e); sharedManualStore=null; }
+  return sharedManualStore;
+}
+/* The shared broker book: one account service, one broker sync (refreshMt5Snapshot), one set of
+   repositories, one risk and one analytics engine, keyed by the verified account identity. */
+function ensurePortfolioBook(){
+  if(portfolioBook)return portfolioBook;
+  try{
+    portfolioBook=createPortfolioStore({
+      identity:()=>getActiveBrokerIdentity(),
+      account:()=>state.readOnlyIdentityPending?null:(state.broker?.type==='mt5'?state.broker.account:null),
+      bridgeStatus:()=>bridge.bridgeStatus().status,
+      hosted:()=>isCloudflareReadonlyMode(),
+      localApp:()=>isLocalAppOrigin(),
+      capability:()=>localManualCapability(),
+      snapshotFailed:()=>!!state.mt5SnapshotFailed,
+      syncBroker:()=>refreshMt5Snapshot(false),
+      deals:days=>bridge.bridgeDealsHistory(days),
+      ordersHistory:days=>bridge.bridgeOrdersHistory(days),
+      quotes:syms=>bridge.quoteBridge(syms),
+      integrations:()=>portfolioIntegrations(),
+      now:()=>Date.now(),
+      setInterval:(fn,ms)=>setInterval(fn,ms),
+      clearInterval:id=>clearInterval(id)
     });
+  }catch(e){ console.error('Trading & Portfolio book failed to start',e); portfolioBook=null; }
+  return portfolioBook;
+}
+/* Every broker integration with its real state (Account Management). Nothing is combined. */
+function portfolioIntegrations(){
+  const id=getActiveBrokerIdentity(), bs=bridge.bridgeStatus().status, hosted=isCloudflareReadonlyMode();
+  const env=id&&id.environment?String(id.environment).toUpperCase():'';
+  const mt5=id&&id.connected&&id.broker==='mt5', deriv=id&&id.connected&&id.broker==='deriv';
+  return [
+    {id:'mt5',label:'Exness MT5 (PC-local bridge)',
+      status:hosted?'PC-LOCAL ONLY':mt5?'VERIFIED · '+env:bs==='connected'?'BRIDGE CONNECTED · ACCOUNT NOT VERIFIED':'NOT CONNECTED',
+      tone:hosted?'mute':mt5?'good':bs==='connected'?'warn':'mute',
+      detail:hosted?'Positions, orders and deals are read only by the PC-local app next to MetaTrader 5.':mt5?'Account '+id.accountId+' · positions, orders and deals in this centre come from this account only.':'Connect in Settings → Connections (PC-local app).'},
+    {id:'deriv',label:'Deriv',status:deriv?'READ-ONLY · '+env:'NOT CONNECTED',tone:deriv?'warn':'mute',
+      detail:'Account facts only; all Deriv financial transactions are disabled. Deriv figures are never added to MT5 figures.'},
+    {id:'paper',label:'Paper trading (simulation)',status:'SEPARATE',tone:'mute',
+      detail:'Simulated (PAPER) records stay in the paper module and never enter these figures or real balances.'}
+  ];
+}
+const PORTFOLIO_VIEWS=new Set(['portfolio','positions','pending','history','risk','analytics','accounts']);
+function ensurePortfolioCentre(){
+  if(portfolioCentre)return portfolioCentre;
+  const book=ensurePortfolioBook(); if(!book)return null;
+  try{
+    portfolioCentre=mountPortfolio(document,book,ensureSharedManualStore(),{
+      goto:v=>goto(v),
+      openConnections:()=>goto('settings'),
+      netTarget:{
+        enabled:()=>{ try{ return !!sniperExecConfig; }catch(_e){ return false; } },
+        get:key=>{ if(!sniperExecConfig)return null; const v=sniperExecConfig.perPositionTargets?.[key]??sniperExecConfig.netProfitTargetUsd; return Number.isFinite(Number(v))?Number(v):null; },
+        set:(key,value)=>{
+          const val=Math.max(0.25,Number(value)||sniperExecConfig.netProfitTargetUsd);
+          sniperExecConfig.perPositionTargets=sniperExecConfig.perPositionTargets||{};
+          sniperExecConfig.perPositionTargets[key]=val;
+          saveSniperExecConfig();
+          recordPlatformAudit('POSITION_PROFIT_TARGET','OVERRIDE_NET_TARGET',{position:key,targetUsd:val});
+          void runDynamicProfitTargetWatcher().catch(()=>{});
+          toast('Position net target updated',key+' will auto-close at +$'+val.toFixed(2)+' net profit when Auto-Close is enabled.','ok');
+        }
+      }
+    });
+    window.addEventListener('pagehide',()=>{ portfolioCentre?.dispose(); portfolioCentre=null; },{once:true});
   }catch(e){
-    console.error('Manual Trading Centre failed to start',e);
-    const note=document.createElement('div'); note.className='empty'; note.setAttribute('role','alert');
-    note.innerHTML='<b>Manual Trading Centre failed to start</b>'+escHtml(String(e&&e.message||e).slice(0,160))+' The classic ticket below is still available.';
-    root.appendChild(note);
-    manualCentre=null;
+    console.error('Trading & Portfolio failed to start; the classic panels stay available',e);
+    portfolioCentre=null;
+    document.querySelectorAll('details[data-pf-legacy]').forEach(d=>{ d.open=true; });
   }
-  return manualCentre;
+  return portfolioCentre;
+}
+function syncPortfolio(view){
+  if(PORTFOLIO_VIEWS.has(view)){ const pc=ensurePortfolioCentre(); if(pc)pc.start(); }
+  else if(portfolioCentre)portfolioCentre.stop();
 }
 function refreshManualCentre(){
   const pc=ensurePaperCentre();
@@ -9413,8 +9522,9 @@ async function renderUnifiedTradeHistory(syncBroker = false) {
   }
   for (const h of state.history || []) {
     const gross = Number(h.grossPl ?? h.pl ?? 0);
-    const costs = Number(h.costs || 0);
-    const net = Number(h.pl ?? (gross + costs));
+    /* App / Deriv rows without recorded costs show N/A, never an invented $0.00 commission. */
+    const costs = h.costs == null || !Number.isFinite(Number(h.costs)) ? null : Number(h.costs);
+    const net = Number(h.pl ?? (gross + (costs || 0)));
     combined.push({
       tsMs: h.closedAt || h.t || Date.now(),
       source: h.reason || 'Workspace',
@@ -9459,7 +9569,7 @@ async function renderUnifiedTradeHistory(syncBroker = false) {
       <td class="num mono">${escHtml(r.size)}</td>
       <td class="num mono">${escHtml(String(r.price))}</td>
       <td class="num mono ${r.gross >= 0 ? 'up' : 'down'}">${fmtMoney(r.gross, true)}</td>
-      <td class="num mono">${fmtMoney(r.costs, true)}</td>
+      <td class="num mono">${r.costs == null ? 'N/A' : fmtMoney(r.costs, true)}</td>
       <td class="num mono ${r.net >= 0 ? 'up' : 'down'}"><b>${fmtMoney(r.net, true)}</b></td>
     </tr>`;
   }).join('');

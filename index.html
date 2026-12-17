@@ -1034,28 +1034,40 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
       <div class="nav-group" data-nav-group="trading">
         <button class="nav-group-head" type="button" data-nav-group-toggle="trading" aria-expanded="true" aria-controls="navGroup-trading"><span>Trading &amp; Portfolio</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
         <div class="nav-group-items" id="navGroup-trading" role="group" aria-label="Trading &amp; Portfolio">
-        <button class="nav-item" data-view="trade">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5"/><path d="M4 19h16"/><rect x="7" y="11" width="3" height="5" rx=".6"/><rect x="12" y="8" width="3" height="8" rx=".6"/><rect x="17" y="5" width="3" height="11" rx=".6"/></svg>
-          Manual Trading
-        </button>
-        <button class="nav-item" data-view="pending">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
-          Pending Orders
-          <span class="nav-count" id="navPendingBadge" style="display:none">0</span>
+        <button class="nav-item" data-view="portfolio">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M3 10h18"/><path d="M16 15h2.5"/></svg>
+          Portfolio Overview
+          <span class="nav-count" id="navPosCount" style="display:none">0</span>
         </button>
         <button class="nav-item" data-view="positions">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16M12 4v16"/><rect x="3" y="3" width="18" height="18" rx="3"/></svg>
           Open Positions
           <span class="nav-count" id="navOpenPosBadge" style="display:none">0</span>
         </button>
+        <button class="nav-item" data-view="pending">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+          Orders
+          <span class="nav-count" id="navPendingBadge" style="display:none">0</span>
+        </button>
         <button class="nav-item" data-view="history">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
           Trade History
         </button>
-        <button class="nav-item" data-view="portfolio">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M3 10h18"/><path d="M16 15h2.5"/></svg>
-          Portfolio
-          <span class="nav-count" id="navPosCount" style="display:none">0</span>
+        <button class="nav-item" data-view="risk">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M12 8v5"/><path d="M12 16h.01"/></svg>
+          Risk &amp; Exposure
+        </button>
+        <button class="nav-item" data-view="analytics">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h16"/><path d="M5 15l4-5 4 3 6-7"/></svg>
+          Performance Analytics
+        </button>
+        <button class="nav-item" data-view="accounts">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg>
+          Account Management
+        </button>
+        <button class="nav-item" data-view="trade">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5"/><path d="M4 19h16"/><rect x="7" y="11" width="3" height="5" rx=".6"/><rect x="12" y="8" width="3" height="8" rx=".6"/><rect x="17" y="5" width="3" height="11" rx=".6"/></svg>
+          Manual Trading
         </button>
         </div>
       </div>
@@ -1943,9 +1955,12 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
       <!-- ======= PORTFOLIO ======= -->
       <section class="view" id="view-portfolio">
         <div class="view-head">
-          <div><h1>Portfolio</h1><p class="sub">Balance, open risk and trade history — all in one place.</p></div>
+          <div><h1>Portfolio Overview</h1><p class="sub">Balance, equity, P/L, margin and activity of the connected account — from the broker records only.</p></div>
           <button class="btn primary" data-goto="trade">New order</button>
         </div>
+        <div class="pf-host" data-portfolio-page="overview"></div>
+        <details class="pf-legacy" data-pf-legacy="overview">
+          <summary>Classic portfolio panels (app-recorded positions, Deriv accounts, MT5 snapshot)</summary>
         <div id="pfAccounts" data-pat-accounts style="margin-bottom:14px"></div>
         <div class="hint section-gap">Portfolio totals are summarized on the Market Command Centre so account metrics have one authoritative location. This page is for detailed positions, broker snapshots and closed-trade history.</div>
 
@@ -1994,6 +2009,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           </div>
           <div class="empty" id="histEmpty"><b>No history yet</b>Closed trades will appear here.</div>
         </div>
+        </details>
       </section>
 
       <!-- ======= SNIPER ENTRY & BROKER AUTOMATION (Sections 5 & 6) ======= -->
@@ -2262,13 +2278,18 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
       <section class="view" id="view-positions">
         <div class="view-head">
           <div>
-            <h1>Open Positions &amp; Live Net-Profit Targets</h1>
-            <p class="sub">Real-time broker positions across Exness MT5 &amp; Deriv with gross P&amp;L, commissions/swaps/fees, net P&amp;L, and editable per-position monetary auto-close targets.</p>
+            <h1>Open Positions</h1>
+            <p class="sub">Only positions that are open at the broker, with floating, swap, commission and net P/L. Every change is previewed and confirmed.</p>
           </div>
           <div class="row wrap" style="gap:8px">
-            <button class="btn ghost sm" type="button" id="openPosRefreshBtn">Refresh Broker Snapshot</button>
             <button class="btn primary sm" type="button" data-goto="trade">New Manual Order</button>
           </div>
+        </div>
+        <div class="pf-host" data-portfolio-page="positions"></div>
+        <details class="pf-legacy" data-pf-legacy="positions">
+          <summary>Classic multi-broker table (Deriv contracts and per-position net-profit targets)</summary>
+        <div class="row wrap" style="gap:8px;margin:8px 0">
+          <button class="btn ghost sm" type="button" id="openPosRefreshBtn">Refresh Broker Snapshot</button>
         </div>
         <div class="card flush">
           <div class="tbl-wrap">
@@ -2282,19 +2303,25 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
             </table>
           </div>
         </div>
+        </details>
       </section>
 
       <!-- ======= PENDING ORDERS (Section 3 & 4) ======= -->
       <section class="view" id="view-pending">
         <div class="view-head">
           <div>
-            <h1>Pending Limit &amp; Stop Orders</h1>
-            <p class="sub">Active Exness MT5 BUY_LIMIT, SELL_LIMIT, BUY_STOP &amp; SELL_STOP orders with verified broker cancellation.</p>
+            <h1>Orders</h1>
+            <p class="sub">Pending Buy/Sell Limit and Stop orders only, with their broker lifecycle. A position is never listed as an order.</p>
           </div>
           <div class="row wrap" style="gap:8px">
-            <button class="btn ghost sm" type="button" id="pendingRefreshBtn">Refresh Pending</button>
             <button class="btn primary sm" type="button" data-goto="trade">Place Pending Order</button>
           </div>
+        </div>
+        <div class="pf-host" data-portfolio-page="orders"></div>
+        <details class="pf-legacy" data-pf-legacy="orders">
+          <summary>Classic pending-order table</summary>
+        <div class="row wrap" style="gap:8px;margin:8px 0">
+          <button class="btn ghost sm" type="button" id="pendingRefreshBtn">Refresh Pending</button>
         </div>
         <div class="card flush">
           <div class="tbl-wrap">
@@ -2307,19 +2334,23 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
             </table>
           </div>
         </div>
+        </details>
       </section>
 
       <!-- ======= TRADE HISTORY & PERFORMANCE ANALYTICS (Section 16) ======= -->
       <section class="view" id="view-history">
         <div class="view-head">
           <div>
-            <h1>Trade History &amp; Performance Analytics</h1>
-            <p class="sub">Execution rows can include partial exits and mixed sources. Use the separate complete-position journal below to assess strategy evidence, not these row-level totals.</p>
+            <h1>Trade History</h1>
+            <p class="sub">Closed trades rebuilt from MT5 deals: realized P/L after commission and swap, closing reason, filters and CSV export.</p>
           </div>
-          <div class="row wrap" style="gap:8px">
-            <button class="btn ghost sm" type="button" id="histSyncBrokerBtn">Sync Broker History</button>
-            <button class="btn sm" type="button" id="histExportCsvBtn">Export CSV</button>
-          </div>
+        </div>
+        <div class="pf-host" data-portfolio-page="history"></div>
+        <details class="pf-legacy" data-pf-legacy="history">
+          <summary>Classic execution rows and execution-quality journal (all sources)</summary>
+        <div class="row wrap" style="gap:8px;margin:8px 0">
+          <button class="btn ghost sm" type="button" id="histSyncBrokerBtn">Sync Broker History</button>
+          <button class="btn sm" type="button" id="histExportCsvBtn">Export classic CSV (all sources)</button>
         </div>
         <div class="grid c4" style="margin-bottom:14px">
           <div class="kpi"><div class="label">Closed execution rows</div><div class="value" id="thCount">0</div><div class="delta">Verified executions</div></div>
@@ -2342,6 +2373,41 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
             </table>
           </div>
         </div>
+        </details>
+      </section>
+
+      <!-- ======= TRADING & PORTFOLIO: RISK, ANALYTICS, ACCOUNTS (src/portfolio) ======= -->
+      <section class="view" id="view-risk">
+        <div class="view-head">
+          <div>
+            <h1>Risk &amp; Exposure</h1>
+            <p class="sub">One risk engine over the open broker positions: money at the stop, margin, exposure by symbol, direction, missing stops, drawdown and alerts.</p>
+          </div>
+        </div>
+        <div class="pf-host" data-portfolio-page="risk"></div>
+      </section>
+
+      <section class="view" id="view-analytics">
+        <div class="view-head">
+          <div>
+            <h1>Performance Analytics</h1>
+            <p class="sub">Realized results only, rebuilt from MT5 deals: net P/L, win rate, profit factor, drawdown, periods, equity curve and instruments. Floating P/L is never included.</p>
+          </div>
+        </div>
+        <div class="pf-host" data-portfolio-page="analytics"></div>
+      </section>
+
+      <section class="view" id="view-accounts">
+        <div class="view-head">
+          <div>
+            <h1>Account Management</h1>
+            <p class="sub">The authoritative account, its DEMO/REAL mode, broker integrations and account isolation. Identifiers are masked.</p>
+          </div>
+          <div class="row wrap" style="gap:8px">
+            <button class="btn ghost sm" type="button" data-goto="settings">Connections</button>
+          </div>
+        </div>
+        <div class="pf-host" data-portfolio-page="accounts"></div>
       </section>
 
       <!-- ======= AI MARKET INTELLIGENCE (Section 12) ======= -->
