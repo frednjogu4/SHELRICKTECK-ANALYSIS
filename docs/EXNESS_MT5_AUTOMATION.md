@@ -99,6 +99,15 @@ Automation keeps running while the browser page is closed. Use OFF or STOP to en
 * They never apply to REAL automation.
 * See `docs/SNIPER_DEMO_DESK.md`.
 
+### REAL automation — owner decision (17 Dec 2026)
+
+* The owner chose to **keep** REAL automation as built in #120.
+* It is never on by default. It is switched ON manually from the PC-local app with
+  `ENABLE REAL AUTO TRADING`, on a REAL login.
+* Same limits: 0.25% per trade, 1% daily loss, one position, broker SL/TP.
+* STOP latch; always OFF after a restart.
+* The Sniper desk cannot start it and remains REAL-read-only.
+
 ## Fail closed
 
 * No order when a candle, reading, quote, cost, margin, exposure, daily P/L or account fact
