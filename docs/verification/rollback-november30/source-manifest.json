@@ -66,7 +66,7 @@
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "95c5bf80ac75ee8832005fb1618842713e70da1809fe49bf45556e29fd02bc31",
+      "sourceSha256": "1308d770209a8b2b39b55329018d4ac605bc50f3fd0bafef7c884987d22ab926",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -175,7 +175,8 @@
         "fdb6fca0095ed04715f6878f21ec29fdfd0e093c7722011c23fa3043677dab03",
         "95c265de1b80bae152056b7f132ad906b36aa5ef7660d47cbeaaf62b548b1ba0",
         "bc21e580e050af1cf12147118e63a5f14995b2f844f94947c698681a3a35b058",
-        "e047afb152a8e66dee1512f5e9ed1a52e22d353539d3ea64de76535ca9e9540f"
+        "e047afb152a8e66dee1512f5e9ed1a52e22d353539d3ea64de76535ca9e9540f",
+        "95c5bf80ac75ee8832005fb1618842713e70da1809fe49bf45556e29fd02bc31"
       ],
       "retiredAdaptations": [
         {
@@ -329,7 +330,7 @@
     },
     {
       "path": "index.html",
-      "sourceSha256": "51c2dafbda5726a34ce659f9a6a08ecd139250db42e573859b2b87f52de81d88",
+      "sourceSha256": "a4eda3f1c2efe682bcbf978c30570b76b10ae1d3e985962d403a22ac2645c219",
       "adaptations": [
         {
           "before": "    <main class=\"content\" id=\"content\">",
@@ -363,7 +364,8 @@
         "59c2b6a4b91615e33189cc36b618a1c60cb8541942af50d7326377ac990846c3",
         "f721dd407f1a7bd5028e6c2275287c8ce3629c1c5ef9c4af98934bef248ac6af",
         "cf863f4697f152f548a3dfb5d68732b591ef95fccf3bb7754d8dff194837dba8",
-        "6b307c68e6604521b24f1d16f7f001933115851a0f2a4ad5911d6b68bdca6c84"
+        "6b307c68e6604521b24f1d16f7f001933115851a0f2a4ad5911d6b68bdca6c84",
+        "51c2dafbda5726a34ce659f9a6a08ecd139250db42e573859b2b87f52de81d88"
       ]
     }
   ],
@@ -1483,6 +1485,18 @@
         "bridge/mt5_bridge.py",
         "src/bridge.js"
       ],
+      "retiredPatches": 0
+    },
+    {
+      "repinnedAt": "2026-12-17",
+      "mainCommit": "126181e0ed76a2e333acba7b56d419abfc4c9117",
+      "approvedBy": "Owner decisions (17 Dec 2026): risk wording A1 = 0.25% per trade / 1% daily (the safer setup); proceed with MASTER PROMPT phase 3 (shared services)",
+      "reason": "A1: the Exness automation policy (bridge/autotrade_policy.json) now uses the canonical protected-entry limits 0.25% / 1%, and autotrader.load_policy refuses any value looser than bridge/entry_policy.json; the panel text and confirm dialog quote the bridge-reported limits. Phase 3 A: src/quotes.js is the one quote store (price, two-sided bid/ask, own timestamp, source, one freshness rule); the Deriv feed, MT5 index poll and Market State / Pro Scalper subscriptions write it, commandQuote reads it; per-view quote maps and copied freshness thresholds removed; the ticker marks DELAYED / STALE. No order path added; release policy, auth and execution restrictions unchanged (limits only tightened). Hashes re-pinned so any further unreviewed change fails again; earlier pins kept on each entry.",
+      "restored": [
+        "src/main.js",
+        "index.html"
+      ],
+      "retainedSafety": [],
       "retiredPatches": 0
     }
   ]

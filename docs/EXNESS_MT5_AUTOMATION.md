@@ -32,8 +32,13 @@ analysis-only, and `bridge/release_policy.json` (ANALYSIS_ONLY) still governs th
     plus spread, or net reward/risk after costs below 2.0 (`entry_policy.json`).
 * **Size**: planned loss = loss at the stop + spread + slippage reserve
   (`AURUM_MT5_QUALITY_SLIPPAGE_POINTS`) + round-trip fee (`AURUM_MT5_ROUND_TRIP_FEE_PER_LOT`).
-  * The planned loss is capped at **2% of verified equity**. It is also capped at the room left
+  * The planned loss is capped at **0.25% of verified equity**. It is also capped at the room left
     under the daily limit.
+  * Owner decision, 17 Dec 2026: the automation uses the canonical protected-entry limits
+    (`entry_policy.json`: 0.25% per trade, 1% daily loss) instead of the earlier 2% / 5%.
+    `load_policy` refuses any `autotrade_policy.json` looser than `entry_policy.json`.
+  * With 0.25%, small accounts skip more readings: if the broker's minimum lot already risks
+    more than 0.25% of equity at the reading's stop, the reading is skipped (never rounded up).
   * Lots are rounded **down** to the broker step. Below the broker minimum the reading is
     skipped; size is never rounded up.
   * Margin is capped at 80% of free margin.
@@ -42,7 +47,7 @@ analysis-only, and `bridge/release_policy.json` (ANALYSIS_ONLY) still governs th
 * **Daily limit**: the day starts at 00:00 UTC.
   * Day loss = realised broker P/L today (profit + commission + swap + fee) + floating P/L of
     open positions.
-  * Limit = 5% of the day's starting balance.
+  * Limit = 1% of the day's starting balance.
   * Once the limit is reached, there are no new entries for the rest of the UTC day
     (`HALTED_DAILY`). An open position keeps its broker SL/TP and is still managed.
 * **Exits**:

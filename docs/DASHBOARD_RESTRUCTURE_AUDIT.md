@@ -106,7 +106,7 @@ per-button click audit of all 21 pages is OPEN (§4 J).
 
 | # | Finding | Sev | Status |
 |---|---|---|---|
-| A1 | The Platform operations panel shows "Canonical risk requirements: ≤0.25% per trade · ≤1% daily loss" (the analysis-release factory policy from `/api/platform/status`). The owner-authorised Exness automation (PR #120) uses 2% per trade / 5% daily. Both are correct for their own scope, but side by side they read as a contradiction. | M | OPEN (needs owner wording decision) |
+| A1 | The Platform operations panel shows "Canonical risk requirements: ≤0.25% per trade · ≤1% daily loss" (the analysis-release factory policy from `/api/platform/status`). The owner-authorised Exness automation (PR #120) uses 2% per trade / 5% daily. Both are correct for their own scope, but side by side they read as a contradiction. | M | RESOLVED 17 Dec 2026: owner chose 0.25% / 1%. The automation now uses the canonical `entry_policy.json` limits and cannot be configured looser. |
 | A2 | DEMO/REAL isolation: positions are labelled with the active environment; the bridge refuses a mode mismatch. No mixing found. | — | MEASURED |
 
 ### 2.8 Orders vs positions vs history (Phase 5 baseline)
@@ -182,10 +182,10 @@ the rule "audit before replacing, keep what works" applies.
 
 | Phase | Item | What it would take |
 |---|---|---|
-| 3 A | Market Data Engine | Already centralised for candles (R1). Remaining: one quote store with per-symbol source + timestamp + stale flag shared by the ticker, Watchlist and Command Centre (today `bySym` + `feed`). |
+| 3 A | Market Data Engine | **DONE (phase 3 increment 1).** Candles were already centralised (R1). `src/quotes.js` is now the one quote store: price, two-sided bid/ask, its own timestamp, source and freshness for each symbol, with one freshness rule (LIVE < 15 s, DELAYED < 5 min, STALE). The Deriv feed, the MT5 index poll and the Market State / Pro Scalper subscriptions write it. `commandQuote` reads it, so the Command Centre, Watchlist, Market State, Pro Scalper, Calculator Lab and Chart Desk do too. Live price cells (`[data-px]`) carry the quote's freshness and source, and are dimmed when DELAYED/STALE, including after the feed stops (5 s repaint). The two per-view quote maps and two copied freshness rules in main.js are removed. Remaining: `bySym[...].p` is still written for the legacy renderers (84 reads), and several modules keep their own deliberately reviewed tick thresholds (Chart Desk 15 s/60 s, Market State and Control Centre 15 s/120 s, Alerts 30 s, Paper 15 s). Aligning those to `quoteFreshness` needs a per-module review. |
 | 3 B | Indicator engine | Fold the six copies into `server/lib/indicators.js` + a typed wrapper; parity test already in place to prove no output change (Chart Desk ATR seed decision needed). |
 | 3 D | One "house" decision | Label every BUY/SELL/WAIT with its engine id and context; make the shared scan engine (S1) the single *AI decision* on the Overview, with other engines presented as method-specific views (S2). |
-| 3 F–I | Account / order / position / history services | Wrap the existing MT5 snapshot, `bridgePendingOrders`, positions and `deals_history` in one store with timestamps; remove the remaining duplicate renders (D2). |
+| 3 F–I | Account / order / position / history services | **Mostly DONE in PR #122.** `src/portfolio/store.ts` (`PortfolioStore`) is the one account / order / position / history book, keyed by account and timestamped, and fed by `refreshMt5Snapshot`. Remaining: the classic `#mt5PositionsBody` / `#unifiedOpenPosBody` tables (kept inside the collapsed classic sections) and the header strip still render from `state.broker` directly (D2). |
 | 5 | Order lifecycle detail | Expiry/state columns, split commission/swap/fee, margin per position, partial fill/close events with signal → order → deal → position ids. |
 | 6 | Unified Overview | Collapse D1 into one status strip + summary cards linking to the sections; resolve the risk wording (A1). |
 | 7 | Universal instrument + timeframe selector | Shared context store (symbol + D1/H4/H3/H1/M15/M5/M1) persisted, with engines allowed to read extra TFs without changing it. H3 must stay real 3-hour candles. |

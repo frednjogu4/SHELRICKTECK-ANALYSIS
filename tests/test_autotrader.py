@@ -82,12 +82,15 @@ class AutoTraderTests(unittest.TestCase):
 
     # ---------------------------------------------------------------- policy and maths
     def test_policy_is_capped_at_the_owner_limits(self):
-        from autotrader import load_policy
+        from autotrader import load_policy, CANONICAL_MAX_RISK_PCT, CANONICAL_MAX_DAILY_LOSS_PCT
         policy = load_policy()
-        self.assertEqual((policy['maxRiskPct'], policy['maxDailyLossPct'], policy['maxAccountExposure']), (2.0, 5.0, 1))
+        # Owner decision 17 Dec 2026: automation uses the canonical protected-entry limits.
+        self.assertEqual((policy['maxRiskPct'], policy['maxDailyLossPct'], policy['maxAccountExposure']), (0.25, 1.0, 1))
+        entry = json.loads(Path(self.b.__file__).with_name('entry_policy.json').read_text())
+        self.assertEqual((CANONICAL_MAX_RISK_PCT, CANONICAL_MAX_DAILY_LOSS_PCT), (entry['maxRiskPct'], entry['maxDailyLossPct']))
         self.assertEqual(sorted(policy['environments']), ['demo', 'real'])
         raw = json.loads(Path(self.b.__file__).with_name('autotrade_policy.json').read_text())
-        for bad in ({**raw, 'maxRiskPct': 2.5}, {**raw, 'maxDailyLossPct': 6}, {**raw, 'maxAccountExposure': 2},
+        for bad in ({**raw, 'maxRiskPct': 0.3}, {**raw, 'maxRiskPct': 2.0}, {**raw, 'maxDailyLossPct': 1.5}, {**raw, 'maxDailyLossPct': 5.0}, {**raw, 'maxAccountExposure': 2},
                     {**raw, 'environments': ['demo', 'live']}, {**raw, 'enabled': 'yes'}):
             path = Path(self.tmp.name) / 'policy.json'
             path.write_text(json.dumps(bad))
@@ -164,7 +167,7 @@ class AutoTraderTests(unittest.TestCase):
         self.assertEqual(again.snapshot()['automation']['state'], 'OFF')
 
     # ---------------------------------------------------------------- entries
-    def test_entry_uses_the_signal_levels_and_two_percent_sizing_once(self):
+    def test_entry_uses_the_signal_levels_and_quarter_percent_sizing_once(self):
         self.assertTrue(self.enable()['ok'])
         self.at.tick()
         self.m.order_send.assert_not_called()  # the reading made before switch-on is never used
@@ -173,14 +176,14 @@ class AutoTraderTests(unittest.TestCase):
         request = self.m.order_send.call_args.args[0]
         self.assertEqual((request['symbol'], request['type'], request['sl'], request['tp'], request['magic']),
                          ('US30Cash', self.m.ORDER_TYPE_BUY, 98.5, 104.0, self.b.MAGIC))
-        self.assertEqual(request['volume'], 13.33)  # 2% of 1000 at a 1.5-point stop, rounded down
+        self.assertEqual(request['volume'], 1.66)  # 0.25% of 1000 = 2.50 at a 1.5-point stop, rounded down
         self.assertTrue(request['comment'].startswith('AURUM-AT-DEMO-'))
         self.assertIn('ORDER_SENDING', self.events())
         self.assertIn('ORDER_FILLED', self.events())
         trade = self.at.trade
         self.assertEqual((trade['tp1'], trade['side']), (103.38, 'BUY'))
         sending = [json.loads(l) for l in self.journal.read_text().splitlines() if '"ORDER_SENDING"' in l][0]
-        self.assertLessEqual(sending['risk_pct'], 2.0)
+        self.assertLessEqual(sending['risk_pct'], 0.25)
         # The same reading is never traded twice, and the open position blocks any new entry.
         self.m.positions_get.return_value = [self.open_position()]
         self.next_close()
@@ -197,7 +200,7 @@ class AutoTraderTests(unittest.TestCase):
 
     def test_daily_loss_limit_halts_entries_for_the_utc_day(self):
         self.assertTrue(self.enable()['ok'])
-        self.b._mt5_daily_net.return_value = -60.0  # start balance 1060, 5% = 53
+        self.b._mt5_daily_net.return_value = -12.0  # start balance 1012, 1% = 10.12
         self.next_close()
         self.m.order_send.assert_not_called()
         self.assertEqual(self.at.snapshot()['automation']['state'], 'HALTED_DAILY')
@@ -208,10 +211,11 @@ class AutoTraderTests(unittest.TestCase):
 
     def test_trade_risk_never_exceeds_the_room_left_under_the_daily_limit(self):
         self.assertTrue(self.enable()['ok'])
-        self.b._mt5_daily_net.return_value = -40.0  # limit 52, room 12 (< 2% of equity)
+        self.b._mt5_daily_net.return_value = -8.0  # start 1008, limit 10.08, room 2.08 (< 0.25% of equity = 2.50)
         self.next_close()
         request = self.m.order_send.call_args.args[0]
-        self.assertLessEqual(request['volume'] * 1.5, 12.0 + 1e-9)
+        self.assertLessEqual(request['volume'] * 1.5, 2.08 + 1e-9)
+        self.assertEqual(request['volume'], 1.38)
 
     def test_unverifiable_evidence_never_sends(self):
         self.assertTrue(self.enable()['ok'])

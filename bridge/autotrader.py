@@ -12,8 +12,9 @@ What it does, while switched ON for the account mode MT5 itself reports:
 * Markets: every app market that the connected Exness account resolves to exactly
   one visible, fully tradable MT5 symbol with a fresh quote.
 * Risk: planned loss at the signal's stop, plus spread, slippage reserve and the
-  configured round-trip fee, is at most 2% of verified equity and never more than
-  the room left under the 5% daily loss limit. Lots are rounded DOWN to the broker
+  configured round-trip fee, is at most 0.25% of verified equity and never more than
+  the room left under the 1% daily loss limit (owner decision 17 Dec 2026: the
+  canonical protected-entry limits in entry_policy.json are the ceiling). Lots are rounded DOWN to the broker
   step; below the broker minimum the signal is skipped (never rounded up).
 * Exposure: one position or pending order account-wide. A manual position or
   pending order blocks new automatic entries.
@@ -42,6 +43,10 @@ from decimal import Decimal, ROUND_FLOOR
 from pathlib import Path
 
 POLICY_PATH = Path(__file__).with_name('autotrade_policy.json')
+# One risk policy: automation can never be configured looser than the canonical
+# protected-entry limits (bridge/entry_policy.json: 0.25% per trade, 1% daily loss).
+CANONICAL_MAX_RISK_PCT = float(json.loads(Path(__file__).with_name('entry_policy.json').read_text(encoding='utf-8'))['maxRiskPct'])
+CANONICAL_MAX_DAILY_LOSS_PCT = float(json.loads(Path(__file__).with_name('entry_policy.json').read_text(encoding='utf-8'))['maxDailyLossPct'])
 JOURNAL_SCHEMA = 'aurum-autotrade-journal-v1'
 EVENTS = frozenset((
     'ENABLED', 'DISABLED', 'AUTO_DISABLED', 'STOPPED', 'BLOCKED', 'RESUMED', 'SCAN',
@@ -59,7 +64,7 @@ def load_policy(path=POLICY_PATH):
           and all(isinstance(raw.get(k), (int, float)) and not isinstance(raw.get(k), bool) and raw[k] > 0
                   for k in ('maxRiskPct', 'maxDailyLossPct', 'maxFreeMarginFraction', 'tickSeconds',
                             'maxSlippagePoints', 'candleCount', 'journalMaxBytes'))
-          and raw['maxRiskPct'] <= 2.0 and raw['maxDailyLossPct'] <= 5.0
+          and raw['maxRiskPct'] <= CANONICAL_MAX_RISK_PCT and raw['maxDailyLossPct'] <= CANONICAL_MAX_DAILY_LOSS_PCT
           and raw.get('maxAccountExposure') == 1 and raw['maxFreeMarginFraction'] <= 0.8
           and 50 <= raw['candleCount'] <= 200
           and isinstance(raw.get('confirmPhrases'), dict)
