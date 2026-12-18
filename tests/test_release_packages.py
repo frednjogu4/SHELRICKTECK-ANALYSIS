@@ -23,6 +23,17 @@ class LocalUpdatePackageParityTests(unittest.TestCase):
                 self.assertEqual(archive.read(prefix + "bridge/release_policy.json"), (ROOT/"bridge/release_policy.json").read_bytes())
                 self.assertIn(digest, archive.read(prefix + "PACKAGE_MANIFEST.txt"))
 
+    def test_manifest_risk_limits_match_the_current_policies(self):
+        for package in PACKAGES:
+            prefix = Path(package).stem + "/"
+            with self.subTest(package=package), zipfile.ZipFile(ROOT / package) as archive:
+                manifest = archive.read(prefix + "PACKAGE_MANIFEST.txt")
+                self.assertIn(b"at most 0.25% planned loss per trade including costs", manifest)
+                self.assertIn(b"no new entries after a 1% daily loss (UTC day)", manifest)
+                self.assertIn(b"new entries stop after a 3% daily loss", manifest)
+                self.assertNotIn(b"at most 2% planned loss per trade", manifest)
+                self.assertNotIn(b"no new entries after a 5% daily loss", manifest)
+
     def test_every_overlapping_release_file_is_in_sync_with_the_workspace(self):
         result = __import__("subprocess").run(
             [sys.executable, str(ROOT / "scripts" / "refresh_local_update_packages.py"), "--check"],
