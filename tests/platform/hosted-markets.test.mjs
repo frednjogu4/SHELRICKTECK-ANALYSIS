@@ -71,7 +71,7 @@ const TEN_MINUTES = 10 * 60 * 1000;
 const NOT_ESTIMATED = ' Nothing is estimated \u2014 the pick appears when the scan finds one.';
 const READ_INSIDE = ' Inside the workspace this browser reads the live markets itself.';
 /* What a row with a reading starts with. Which of these it is depends on the fixture and is not asserted. */
-const READING = /^(Buy \d+%|Sell \d+%|▲ Lean up|▼ Lean down|Wait)/;
+const READING = /^(Buy \d+%|Sell \d+%|Wait)/; // owner, 18 Dec: every market reads BUY, SELL or WAIT
 
 let bundleCode = '';
 before(async () => {
@@ -2059,7 +2059,7 @@ test('the line above the chart: direction with its score, what each timeframe sh
     /* In the Market Scanner no levels are shown either: the euro reading is a Wait, and by now (82 min later) its candles are old,
        so the row says STALE and the setup preview says why there is none. */
     await app.open('markets');
-    await app.waitFor(() => /Lean down/.test(flat(app.doc.querySelector('#mktBody td[data-msig="EUR/USD"] .badge') || { textContent: '' })), 'the euro Wait (leaning down) in the scanner');
+    await app.waitFor(() => /Wait · ▼ leans down/.test(flat(app.doc.querySelector('#mktBody td[data-msig="EUR/USD"] .badge') || { textContent: '' })), 'the euro Wait (leaning down) in the scanner');
     app.doc.querySelector('#mktBody [data-view-analysis="EUR/USD"]').click();
     await app.waitFor(() => app.doc.querySelector('#msxPanel[data-symbol="EUR/USD"] #msxPreview'), 'the euro intelligence panel');
     const preview = app.doc.querySelector('#msxPreview');

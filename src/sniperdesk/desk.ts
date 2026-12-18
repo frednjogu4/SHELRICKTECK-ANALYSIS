@@ -1,15 +1,17 @@
 /*
- * Sniper Entry DEMO desk (owner request 17 Dec 2026).
+ * Sniper Entry desk (owner request 17 Dec 2026; REAL manual 18 Dec; REAL auto 18 Dec).
  *
- * One screen for broker discovery, house-engine signals and DEMO execution, built entirely on
+ * One screen for broker discovery, house-engine signals and DEMO / REAL execution, built entirely on
  * services that already exist — it opens no feed and adds no engine or order path of its own:
  *   - broker facts   : the local MT5 bridge (account snapshot, `quotes` specs, `symbols`, `search`)
  *   - signal         : house decision S1 (gold-card-technical-mtf-v1) + shared timeframe analyses
- *   - AUTO DEMO      : bridge/autotrader.py (the validated automation pipeline) started with
- *                      origin 'sniper', DEMO only, tightened by the Sniper controls
- *   - MANUAL DEMO    : the app's single execution store (src/manual) preview → explicit confirm
- * REAL accounts: manual orders only (owner decision, 18 Dec), each with its own explicit confirmation and
- * the mode shown prominently. Automatic Sniper execution remains DEMO only; DEMO never switches to REAL.
+ *   - AUTO           : bridge/autotrader.py (the validated automation pipeline) started with
+ *                      origin 'sniper' on the verified account mode, tightened by the Sniper controls
+ *   - MANUAL         : the app's single execution store (src/manual) preview → explicit confirm
+ * REAL accounts (owner decisions, 18 Dec): manual orders each with their own explicit confirmation, and
+ * AUTO only after the typed phrase "ENABLE SNIPER REAL AUTO" in the PC-local app, with the REAL automation
+ * safeguards (0.25% risk per trade, 1% daily loss stop, one position, broker SL/TP, STOP latch, OFF after a
+ * restart). The mode is shown prominently; DEMO never switches to REAL.
  */
 import { accountFrom } from '../manual/adapters.ts';
 import type { Flow, ExecRecord, Position } from '../manual/types.ts';
@@ -156,9 +158,9 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
   };
   const connected = () => { try { return deps.bridgeStatus() === 'connected' && deps.brokerType() === 'mt5' && !deps.hosted(); } catch { return false; } };
   const envOf = (): 'demo' | 'real' | null => { const e = account()?.environment; return e === 'demo' || e === 'real' ? e : null; };
-  /* Manual execution: verified DEMO or REAL. Automatic execution checks for DEMO separately. */
+  /* Manual and automatic execution: verified DEMO or REAL, PC-local app only. REAL AUTO needs its own phrase. */
   const canExecute = () => deps.localApp() && !deps.hosted() && connected() && envOf() !== null;
-  const canAuto = () => canExecute() && envOf() === 'demo';
+  const canAuto = () => canExecute();
   const catalogueFor = (broker: string): string | null => {
     const c = canon(broker);
     const hit = deps.instruments.find(I => canon(I.s) === c) ?? deps.instruments.find(I => c.startsWith(canon(I.s)) || c.endsWith(canon(I.s)));
@@ -282,10 +284,11 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
 
   const limits = () => {
     const s = isObj(st.auto) && isObj(st.auto.automation) && isObj(st.auto.automation.sniper) && isObj(st.auto.automation.sniper.settings) ? st.auto.automation.sniper.settings : {};
-    return { riskPct: typeof s.risk_pct === 'number' ? Math.min(0.25, s.risk_pct) : 0.25, maxSpreadPoints: typeof s.max_spread_points === 'number' ? s.max_spread_points : null, maxPositions: 1 };
+    return { riskPct: typeof s.risk_pct === 'number' ? Math.min(0.25, s.risk_pct) : 0.25, dailyLossPct: typeof s.daily_loss_pct === 'number' ? Math.min(1, s.daily_loss_pct) : 1,
+      maxSpreadPoints: typeof s.max_spread_points === 'number' ? s.max_spread_points : null, maxPositions: 1 };
   };
 
-  /* -------------------------------------------------------------- MANUAL DEMO */
+  /* -------------------------------------------------------------- MANUAL (DEMO / REAL) */
   async function reviewManual(): Promise<void> {
     const m = deps.manual;
     if (!m || !st.sel || !st.signal) return;
@@ -331,7 +334,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     await m.confirm();
   }
 
-  /* -------------------------------------------------------------- AUTO DEMO */
+  /* -------------------------------------------------------------- AUTO (DEMO / REAL) */
   async function loadAuto(): Promise<void> {
     if (!connected()) { st.auto = null; st.autoError = 'Not connected.'; return; }
     try {
@@ -355,25 +358,32 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
   }
   async function enableAuto(): Promise<void> {
     const a = account();
-    if (!canAuto() || a?.environment !== 'demo') { setStatus('BLOCKED', a?.environment === 'real' ? 'REAL account: automatic Sniper execution is DEMO only; use manual orders with their own confirmation.' : 'Needs the PC-local app with a verified DEMO account.'); return; }
+    const env = envOf();
+    if (!canAuto() || !a || !env) { setStatus('BLOCKED', 'Needs the PC-local app with a verified Exness DEMO or REAL account.'); return; }
     const phrases = isObj(st.auto) && isObj(st.auto.automation) && isObj(st.auto.automation.confirm_phrases) ? st.auto.automation.confirm_phrases : {};
-    const phrase = typeof phrases.demo === 'string' ? phrases.demo : '';
-    if (!phrase) { setStatus('BLOCKED', 'The bridge did not report the DEMO confirmation phrase; refresh the automation status.'); return; }
-    const typed = deps.prompt('Automatic DEMO execution on ' + (a.accountMasked ?? 'this DEMO account') + '. The bridge sends market orders with broker SL/TP, at most ' + limits().riskPct + '% risk each, one position at a time.\n\nType exactly: ' + phrase);
+    const key = env === 'real' ? 'sniper_real' : 'demo';
+    const phrase = typeof phrases[key] === 'string' ? phrases[key] as string : '';
+    if (!phrase) { setStatus('BLOCKED', 'The bridge did not report the ' + (env === 'real' ? 'Sniper REAL' : 'DEMO') + ' confirmation phrase; update the local bridge or refresh the automation status.'); return; }
+    const lim = limits();
+    if (env === 'real' && !deps.confirm('REAL MONEY. Switch ON automatic Sniper execution on the REAL account ' + (a.accountMasked ?? '') + '?\n\nThe bridge will open market orders by itself, with broker SL/TP, at most ' + lim.riskPct + '% risk each, a ' + lim.dailyLossPct + '% daily loss stop and one position at a time. It stays ON until you switch it OFF, press STOP, or the bridge restarts. Losses are real.')) return;
+    const typed = deps.prompt('Automatic ' + env.toUpperCase() + ' execution on ' + (a.accountMasked ?? 'this ' + env.toUpperCase() + ' account') + '. The bridge sends market orders with broker SL/TP, at most ' + lim.riskPct + '% risk each, one position at a time.' + (env === 'real' ? ' REAL MONEY.' : '') + '\n\nType exactly: ' + phrase);
     if (typed === null) return;
-    await autoCmd('enable', { environment: 'demo', confirmed: true, acknowledge_risk: true, confirm_phrase: typed, origin: 'sniper' }, 'Enable automatic DEMO execution');
+    await autoCmd('enable', { environment: env, confirmed: true, acknowledge_risk: true, confirm_phrase: typed, origin: 'sniper' }, 'Enable automatic ' + env.toUpperCase() + ' execution');
   }
   function saveControls(form: HTMLElement): void {
     const val = (n: string) => (form.querySelector('[name="' + n + '"]') as HTMLInputElement | null)?.value.trim() ?? '';
     const intOrNull = (v: string) => (v === '' ? null : Number.isInteger(Number(v)) ? Number(v) : NaN);
     const sessions = [...form.querySelectorAll<HTMLInputElement>('input[name="session"]:checked')].map(x => x.value);
     const syms = val('symbols') ? val('symbols').split(/[\s,]+/).filter(Boolean) : null;
+    const pick = (n: string, allowed: readonly string[], d: string) => { const v = (form.querySelector('[name="' + n + '"]') as HTMLSelectElement | null)?.value ?? d; return allowed.includes(v) ? v : d; };
     const patch: Obj = {
       risk_pct: Number(val('risk_pct')), daily_loss_pct: Number(val('daily_loss_pct')),
       max_spread_points: intOrNull(val('max_spread_points')), max_trades_per_day: intOrNull(val('max_trades_per_day')),
-      sessions: sessions.length ? sessions : null, symbols: syms
+      sessions: sessions.length ? sessions : null, symbols: syms,
+      take_profit: pick('take_profit', ['TP1', 'TP2'], 'TP2'), next_market: pick('next_market', ['any', 'same', 'other'], 'any')
     };
-    autoCmd('settings', { environment: 'demo', settings: patch }, 'Save Sniper DEMO controls');
+    const env = envOf() ?? 'demo';
+    autoCmd('settings', { environment: env, settings: patch }, 'Save Sniper ' + env.toUpperCase() + ' controls');
   }
 
   /* -------------------------------------------------------------- rendering */
@@ -390,7 +400,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     const qs = st.spec ? quoteState(st.spec, now) : null;
     return '<div class="sdk-top">'
       + kv('Broker', connected() ? 'Exness MT5' + (a?.server ? ' · ' + esc(a.server) : '') : '<span class="na">NOT CONNECTED</span>')
-      + kv('Account mode', '<span class="sdk-mode" data-sdk="mode" data-env="' + (env ?? 'none') + '">' + (env === 'real' ? 'REAL · MANUAL ONLY' : env === 'demo' ? 'DEMO' : 'UNVERIFIED') + '</span>')
+      + kv('Account mode', '<span class="sdk-mode" data-sdk="mode" data-env="' + (env ?? 'none') + '">' + (env === 'real' ? 'REAL · REAL MONEY' : env === 'demo' ? 'DEMO' : 'UNVERIFIED') + '</span>')
       + kv('Connection', esc(deps.hosted() ? 'Hosted (no broker)' : (deps.bridgeStatus() || 'unknown').toUpperCase()) + (a?.accountMasked ? ' · ' + esc(a.accountMasked) : ''))
       + kv('Balance', esc(money(a?.balance, a?.currency ?? null)))
       + kv('Equity', esc(money(a?.equity, a?.currency ?? null)))
@@ -474,8 +484,8 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
 
   function executionCard(): string {
     const a = account();
-    const seg = '<div class="sdk-row" style="justify-content:space-between"><h3>Execution</h3><div class="sdk-seg" role="group" aria-label="Execution mode"><button type="button" data-sdk-mode="MANUAL" aria-pressed="' + (st.mode === 'MANUAL') + '">Manual ' + (a?.environment === 'real' ? 'REAL' : 'DEMO') + '</button><button type="button" data-sdk-mode="AUTO" aria-pressed="' + (st.mode === 'AUTO') + '">Auto DEMO</button></div></div>';
-    const realWarn = a?.environment === 'real' ? '<div class="sdk-warn" data-sdk="realWarn"><b>REAL account connected — real money.</b> Manual orders only: each REAL order needs its own confirmation after a fresh broker preview. Automatic Sniper execution is DEMO only, and the desk never switches DEMO to REAL.</div>' : '';
+    const seg = '<div class="sdk-row" style="justify-content:space-between"><h3>Execution</h3><div class="sdk-seg" role="group" aria-label="Execution mode"><button type="button" data-sdk-mode="MANUAL" aria-pressed="' + (st.mode === 'MANUAL') + '">Manual ' + (a?.environment === 'real' ? 'REAL' : 'DEMO') + '</button><button type="button" data-sdk-mode="AUTO" aria-pressed="' + (st.mode === 'AUTO') + '">Auto ' + (a?.environment === 'real' ? 'REAL' : 'DEMO') + '</button></div></div>';
+    const realWarn = a?.environment === 'real' ? '<div class="sdk-warn" data-sdk="realWarn"><b>REAL account connected — real money.</b> Each manual REAL order needs its own confirmation after a fresh broker preview. Automatic REAL execution stays OFF until you switch it on with its own typed confirmation; it then trades by itself (0.25% risk per trade, 1% daily loss stop, one position, broker SL/TP). The desk never switches DEMO to REAL.</div>' : '';
     const local = deps.localApp() && !deps.hosted();
     if (!local) return '<div class="sdk-card" data-sdk="execution">' + seg + '<div class="sdk-note">Execution is available only in the PC-local app with Exness MT5 connected. This page analyses only.</div></div>';
     return '<div class="sdk-card" data-sdk="execution">' + seg + realWarn + (st.mode === 'MANUAL' ? manualPane() : autoPane()) + '</div>';
@@ -507,7 +517,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
       + kv('Risk at stop', pre?.riskAmount !== null && pre?.riskAmount !== undefined ? esc(money(pre.riskAmount, a?.currency ?? null)) + ' (' + limits().riskPct + '%)' : 'N/A')
       + kv('Required margin', st.marginLine ? esc(st.marginLine.detail.split(' · ')[0] ?? '') : 'Broker preview') + kv('Available margin', esc(money(a?.freeMargin, a?.currency ?? null))) + '</div>'
       + checksHtml(pre)
-      + '<div class="sdk-row" style="margin-top:8px"><button type="button" class="sdk-btn sdk-go" data-sdk-act="review"' + (can ? '' : ' disabled') + '>Review DEMO order</button>'
+      + '<div class="sdk-row" style="margin-top:8px"><button type="button" class="sdk-btn sdk-go" data-sdk-act="review"' + (can ? '' : ' disabled') + '>Review ' + (a?.environment === 'real' ? 'REAL' : 'DEMO') + ' order</button>'
       + '<button type="button" class="sdk-btn" data-sdk-act="openTicket">Open full order ticket</button></div>'
       + '<div class="sdk-note">Review asks the bridge for a no-send preview with the broker margin and risk. Nothing is sent until you press Confirm. Opening this screen never sends an order. Volume comes from risk only; spare free margin never increases it.</div>'
       + flow;
@@ -519,29 +529,37 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     const as = autoStatus(snap);
     const on = !!a?.on, env = String(a?.environment ?? ''), origin = String(a?.origin ?? '');
     const realOn = on && env === 'real';
+    const sniperRealOn = realOn && origin === 'sniper';
+    const acct = envOf();
+    const E = acct === 'real' ? 'REAL' : 'DEMO';
+    const opt = (name: string, value: unknown, options: readonly (readonly [string, string])[]) => '<select name="' + name + '">' + options.map(([v, l]) => '<option value="' + v + '"' + (value === v ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select>';
     const sessCat = sn && isObj(sn.sessions_catalog) ? Object.keys(sn.sessions_catalog) : ['asia', 'london', 'newyork'];
     const sessions = Array.isArray(set?.sessions) ? set.sessions as string[] : [];
     const num = (v: unknown) => (typeof v === 'number' ? String(v) : '');
     if (!a) return '<div class="sdk-note">Automation status: ' + esc(st.autoError || 'loading…') + '</div><button type="button" class="sdk-btn" data-sdk-act="autoRefresh">Refresh</button>';
     return '<div class="sdk-sig">' + kv('Auto state', '<span class="sdk-status" data-tone="' + tone(as.status) + '">' + esc(String(a.state ?? '?')) + '</span>') + kv('Account', esc(env ? env.toUpperCase() : '—') + (origin ? ' · ' + esc(origin) : ''))
-      + kv('Status', esc(as.status)) + kv('Trades today (DEMO)', esc(num(sn?.trades_today) || '0') + (set?.max_trades_per_day ? ' / ' + esc(set.max_trades_per_day) : '')) + kv('Positions', '1 max (account-wide)') + kv('Orders', 'MARKET · broker SL/TP') + '</div>'
+      + kv('Status', esc(as.status)) + kv('Trades today (' + E + ')', esc(num(sn?.trades_today) || '0') + (set?.max_trades_per_day ? ' / ' + esc(set.max_trades_per_day) : '')) + kv('Positions', '1 max (account-wide)') + kv('Orders', 'MARKET · broker SL/TP') + '</div>'
       + '<div class="sdk-note">' + esc(as.detail) + '</div>'
-      + (realOn ? '<div class="sdk-warn"><b>The separate Exness automation module is ON for a REAL account.</b> It was enabled outside the Sniper desk (owner authorisation of 16 Dec). The Sniper desk does not control REAL automation; use the automation panel or EMERGENCY STOP.</div>' : '')
+      + (sniperRealOn ? '<div class="sdk-warn" data-sdk="sniperRealOn"><b>Sniper AUTO is ON for the REAL account — real money.</b> The bridge opens orders by itself: at most ' + esc(num(set?.risk_pct) || '0.25') + '% risk each, ' + esc(num(set?.daily_loss_pct) || '1') + '% daily loss stop, one position, broker SL/TP. Switch it OFF here or press EMERGENCY STOP; a bridge restart leaves it OFF.</div>'
+        : realOn ? '<div class="sdk-warn"><b>The separate Exness automation module is ON for a REAL account.</b> It was enabled outside the Sniper desk (owner authorisation of 16 Dec). Switch it OFF here, in the automation panel, or with EMERGENCY STOP.</div>' : '')
       + '<div class="sdk-row" style="margin:8px 0">'
-      + (on ? '<button type="button" class="sdk-btn sdk-stop" data-sdk-act="autoOff">Switch automation OFF</button>' : '<button type="button" class="sdk-btn sdk-go" data-sdk-act="autoOn"' + (canAuto() && !st.busy ? '' : ' disabled') + '>Enable automatic DEMO execution</button>')
+      + (on ? '<button type="button" class="sdk-btn sdk-stop" data-sdk-act="autoOff">Switch automation OFF</button>' : '<button type="button" class="sdk-btn sdk-go" data-sdk-act="autoOn"' + (canAuto() && !st.busy ? '' : ' disabled') + '>Enable automatic ' + E + ' execution</button>')
       + '<button type="button" class="sdk-btn" data-sdk-act="pause"' + (set ? '' : ' disabled') + '>' + (set?.paused ? 'Resume scanning' : 'Pause scanning') + '</button>'
       + '<button type="button" class="sdk-btn" data-sdk-act="noNew"' + (set ? '' : ' disabled') + '>' + (set?.no_new_entries ? 'Allow new entries' : 'Stop new entries') + '</button>'
       + '<button type="button" class="sdk-btn" data-sdk-act="autoRefresh">Refresh</button></div>'
-      + '<form data-sdk="controls" onsubmit="return false"><h3>DEMO controls (can only tighten the policy)</h3><div class="sdk-sig">'
+      + '<form data-sdk="controls" onsubmit="return false"><h3>' + E + ' controls (can only tighten the policy)</h3><div class="sdk-sig">'
       + '<label class="sdk-kv"><b>Max risk / position %</b><input name="risk_pct" type="number" step="0.01" min="0.01" max="' + esc(num(ceil?.risk_pct) || '0.25') + '" value="' + esc(num(set?.risk_pct)) + '"></label>'
-      + '<label class="sdk-kv"><b>Max daily DEMO loss %</b><input name="daily_loss_pct" type="number" step="0.05" min="0.05" max="' + esc(num(ceil?.daily_loss_pct) || '1') + '" value="' + esc(num(set?.daily_loss_pct)) + '"></label>'
+      + '<label class="sdk-kv"><b>Max daily ' + E + ' loss %</b><input name="daily_loss_pct" type="number" step="0.05" min="0.05" max="' + esc(num(ceil?.daily_loss_pct) || '1') + '" value="' + esc(num(set?.daily_loss_pct)) + '"></label>'
       + '<label class="sdk-kv"><b>Max spread (points)</b><input name="max_spread_points" type="number" step="1" min="1" placeholder="bridge default" value="' + esc(num(set?.max_spread_points)) + '"></label>'
       + '<label class="sdk-kv"><b>Max trades / session day</b><input name="max_trades_per_day" type="number" step="1" min="1" max="50" placeholder="no cap" value="' + esc(num(set?.max_trades_per_day)) + '"></label>'
-      + '<div class="sdk-kv"><b>Max concurrent positions</b><span>1 (policy ceiling)</span></div></div>'
+      + '<div class="sdk-kv"><b>Max concurrent positions</b><span>1 (policy ceiling)</span></div>'
+      + '<label class="sdk-kv"><b>Target profit (per trade)</b>' + opt('take_profit', set?.take_profit ?? 'TP2', [['TP2', 'TP2 (TP1 if none)'], ['TP1', 'TP1 (nearer)']]) + '</label>'
+      + '<label class="sdk-kv"><b>After the target is hit</b>' + opt('next_market', set?.next_market ?? 'any', [['any', 'Next entry: any market'], ['same', 'Same market only'], ['other', 'A different market']]) + '</label></div>'
+      + '<div class="sdk-note" data-sdk="targetNote">Each trade closes at its broker take-profit (or its stop-loss). The desk then rescans on the next closed 5-minute candle and enters again ' + (set?.next_market === 'same' ? 'on the same market' : set?.next_market === 'other' ? 'on a different market' : 'on whichever market has the best fresh house signal') + (typeof sn?.last_symbol === 'string' ? ' (last: ' + esc(sn.last_symbol) + ')' : '') + '. The daily loss stop and the trade cap still apply.</div>'
       + '<div class="sdk-row"><span class="sdk-note">Sessions (UTC):</span>' + sessCat.map(k => '<label class="sdk-note"><input type="checkbox" name="session" value="' + esc(k) + '"' + (sessions.includes(k) ? ' checked' : '') + '> ' + esc(k) + '</label>').join('') + '<span class="sdk-note">(none = all)</span></div>'
       + '<label class="sdk-note" style="display:block;margin-top:6px">Instruments (app symbols, comma-separated; empty = all) <input name="symbols" style="width:100%" value="' + esc(Array.isArray(set?.symbols) ? (set.symbols as string[]).join(', ') : '') + '"></label>'
-      + '<div class="sdk-row" style="margin-top:6px"><button type="button" class="sdk-btn" data-sdk-act="saveControls"' + (connected() && !st.busy ? '' : ' disabled') + '>Save DEMO controls</button></div></form>'
-      + '<div class="sdk-note">Auto DEMO runs inside the bridge: on every closed 5-minute candle it scans, takes only a fresh house BUY/SELL, re-checks quote age, spread, stop distance, broker margin against free margin and exposure under the order lock, sends one market order with broker SL/TP, and records the broker retcode. An unknown outcome is never retried.</div>';
+      + '<div class="sdk-row" style="margin-top:6px"><button type="button" class="sdk-btn" data-sdk-act="saveControls"' + (connected() && !st.busy ? '' : ' disabled') + '>Save ' + E + ' controls</button></div></form>'
+      + '<div class="sdk-note">Auto ' + E + ' runs inside the bridge: on every closed 5-minute candle it scans, takes only a fresh house BUY/SELL, re-checks quote age, spread, stop distance, broker margin against free margin and exposure under the order lock, sends one market order with broker SL/TP, and records the broker retcode. An unknown outcome is never retried.</div>';
   }
 
   function monitoringCard(): string {
@@ -559,7 +577,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     return '<div class="sdk-grid" style="margin-top:10px" data-sdk="monitoring">'
       + tbl('Active positions (broker book)', ['Ticket', 'Symbol', 'Side', 'Lots', 'Entry', 'SL / TP', 'P/L'], posRows, m ? (m.positions.state === 'ready' ? 'No open positions.' : 'Broker book: ' + m.positions.state) : 'Unavailable.')
       + tbl('Manual orders (executed / rejected)', ['Time', 'Mode', 'Symbol', 'Kind', 'Status', 'Broker response'], execRows, 'No manual orders yet.')
-      + tbl('Auto DEMO journal (bridge)', ['Time', 'Mode', 'Symbol', 'Status', 'Detail'], autoRows, st.autoError ? 'Unavailable: ' + st.autoError : 'No automation events.')
+      + tbl('Auto journal (bridge)', ['Time', 'Mode', 'Symbol', 'Status', 'Detail'], autoRows, st.autoError ? 'Unavailable: ' + st.autoError : 'No automation events.')
       + tbl('Recent signals', ['Time', 'Symbol', 'Signal', 'Conf', 'Engine'], sigRows, 'No signals analysed yet.')
       + '<div style="grid-column:1/-1">' + tbl('Desk log', ['Time', 'Source', 'Symbol', 'Status', 'Detail'], logRows, 'Nothing yet.') + '</div></div>';
   }
@@ -569,7 +587,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     const focus = doc.activeElement as HTMLInputElement | null;
     const keep = focus && root.contains(focus) && focus.matches('input[type=search],form[data-sdk=controls] input') ? { sel: focus.getAttribute('data-sdk') ? '[data-sdk="' + focus.getAttribute('data-sdk') + '"]' : '[name="' + focus.name + '"]', v: focus.value, pos: focus.selectionStart } : null;
     if (keep && keep.sel.startsWith('[name=')) return; // never wipe a controls form the user is editing
-    root.innerHTML = '<div class="sdk" data-sdk-root><div class="sdk-row" style="justify-content:space-between"><div><h2>Sniper DEMO desk</h2><div class="sdk-note">Universal multi-market discovery · house decision ' + esc(HOUSE_ENGINE) + ' · automatic execution DEMO only · manual REAL orders need their own confirmation</div></div>'
+    root.innerHTML = '<div class="sdk" data-sdk-root><div class="sdk-row" style="justify-content:space-between"><div><h2>Sniper desk</h2><div class="sdk-note">Universal multi-market discovery · house decision ' + esc(HOUSE_ENGINE) + ' · DEMO and REAL · every manual order needs its own confirmation · REAL auto needs its own typed phrase</div></div>'
       + '<span class="sdk-note">Statuses: ' + STATUSES.length + ' broker-verified stages</span></div>'
       + topBar() + '<div class="sdk-grid">' + mainCard() + '<div style="display:grid;gap:10px;align-content:start">' + scannerCard() + executionCard() + '</div></div>' + monitoringCard() + '</div>';
     if (keep) { const el = root.querySelector(keep.sel) as HTMLInputElement | null; if (el) { el.focus(); el.value = keep.v; try { el.setSelectionRange(keep.pos, keep.pos); } catch { /* not a text field */ } } }
@@ -598,8 +616,8 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
       case 'openTicket': deps.openTicket(); break;
       case 'autoOn': enableAuto(); break;
       case 'autoOff': if (deps.confirm('Switch the Exness automation OFF? Open positions keep their broker SL/TP.')) autoCmd('disable', {}, 'Switch automation OFF'); break;
-      case 'pause': { const s = currentSettings(); if (s) autoCmd('settings', { environment: 'demo', settings: { paused: !s.paused } }, s.paused ? 'Resume scanning' : 'Pause scanning'); break; }
-      case 'noNew': { const s = currentSettings(); if (s) autoCmd('settings', { environment: 'demo', settings: { no_new_entries: !s.no_new_entries } }, s.no_new_entries ? 'Allow new entries' : 'Stop new entries'); break; }
+      case 'pause': { const s = currentSettings(); if (s) autoCmd('settings', { environment: envOf() ?? 'demo', settings: { paused: !s.paused } }, s.paused ? 'Resume scanning' : 'Pause scanning'); break; }
+      case 'noNew': { const s = currentSettings(); if (s) autoCmd('settings', { environment: envOf() ?? 'demo', settings: { no_new_entries: !s.no_new_entries } }, s.no_new_entries ? 'Allow new entries' : 'Stop new entries'); break; }
       case 'saveControls': { const f = root.querySelector('[data-sdk="controls"]') as HTMLElement | null; if (f) saveControls(f); break; }
       case 'autoRefresh': loadAuto().then(render); break;
       default: break;

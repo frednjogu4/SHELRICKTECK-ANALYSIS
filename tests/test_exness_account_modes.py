@@ -151,6 +151,33 @@ class ExnessAccountModeTests(unittest.TestCase):
             self.assertFalse(reply.get('ok'));self.assertEqual(reply.get('status'),'REJECTED')
         self.assertFalse(self.b._demo_auto_scope())
 
+    def test_pc_local_session_stays_connected_until_logout_or_disconnect(self):
+        # Owner decision 18 Dec 2026: on the PC-local app there is no fixed 15-minute end.
+        local=self.b._LOCAL_APP_PEER
+        first=self.login(_local_app=local)
+        self.assertEqual(first['type'],'logged',first)
+        self.assertTrue(first['session']['persistent']);self.assertEqual(first['session']['ends_on'],'LOGOUT_DISCONNECT_OR_SHUTDOWN')
+        for _ in range(8):  # two hours of normal use, a read every 15 minutes or less
+            self.clock[0]+=899
+            snap=self.account(_local_app=local)
+            self.assertEqual(snap['type'],'account',snap)
+            self.assertGreater(snap['session']['expires_at'],self.clock[0]+800)
+            self.assertEqual(snap['session']['ref'],first['session']['ref'])
+        # Disconnect / logout revokes at once.
+        self.b._ACCOUNT_SESSIONS.revoke(self.request['_session'])
+        self.assertEqual(self.account(_local_app=local)['code'],'SESSION_AUTHENTICATION_REQUIRED')
+        # Identity change revokes too.
+        self.assertEqual(self.login(_local_app=local)['type'],'logged')
+        self.fixture.account.login+=1
+        self.assertIn(self.account(_local_app=local)['code'],('SESSION_IDENTITY_CHANGED','SESSION_IDENTITY_OR_CONNECTION_CHANGED'))
+        self.fixture.account.login-=1
+        # The app gone silent for longer than the idle window (tab/PC closed) also ends it.
+        self.assertEqual(self.login(_local_app=local)['type'],'logged')
+        self.clock[0]+=901
+        self.assertEqual(self.account(_local_app=local)['code'],'SESSION_EXPIRED')
+        # A non-local transport keeps the fixed window.
+        self.assertFalse(self.login()['session']['persistent'])
+
     def test_http_session_consent_auth_mode_drift_and_expiry_are_backend_enforced(self):
         self.b._BRIDGE_TOKEN='FAKE_INSTALLATION_TOKEN'
         def request(command,**fields):

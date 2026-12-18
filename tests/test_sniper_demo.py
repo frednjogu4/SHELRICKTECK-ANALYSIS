@@ -50,23 +50,86 @@ class SniperDemoTests(unittest.TestCase):
         self.assertTrue(r['ok'], r)
         a = r['automation']
         self.assertEqual((a['environment'], a['origin'], a['state']), ('demo', 'sniper', 'ON'))
-        self.assertEqual(a['sniper']['applies_to'], 'demo')
+        self.assertEqual(a['sniper']['applies_to'], ['demo', 'sniper_real'])
         self.assertEqual(a['sniper']['ceilings']['risk_pct'], 0.25)
         self.assertEqual(self.rows('ENABLED')[0]['origin'], 'sniper')
         print('\n[01] enable origin=sniper ->', a['state'], a['environment'], 'effective', a['sniper']['effective'])
 
-    def test_15_real_is_read_only_for_sniper(self):
+    def test_15_sniper_real_needs_its_own_phrase_and_keeps_the_real_safeguards(self):
+        # Owner authorisation 18 Dec 2026: Sniper AUTO on REAL with the REAL automation safeguards.
         self.m.account_info.return_value.trade_mode = self.m.ACCOUNT_TRADE_MODE_REAL
-        r = self.enable(env='real')
-        self.assertEqual(r['code'], 'SNIPER_DEMO_ONLY')
+        self.assertEqual(self.at.policy['confirmPhrases']['sniper_real'], 'ENABLE SNIPER REAL AUTO')
+        # The generic REAL automation phrase does not switch Sniper REAL on, nor does a typo.
+        for phrase in ('ENABLE REAL AUTO TRADING', 'ENABLE DEMO AUTO TRADING', 'enable sniper real auto'):
+            r = self.enable(env='real', confirm_phrase=phrase)
+            self.assertEqual(r['code'], 'CONFIRM_PHRASE_REQUIRED', phrase)
+        self.assertEqual(self.enable(env='real', confirm_phrase='ENABLE SNIPER REAL AUTO', _local_app=None)['code'], 'LOCAL_APP_REQUIRED')
+        self.assertEqual(self.enable(env='real', confirm_phrase='ENABLE SNIPER REAL AUTO', acknowledge_risk=False)['code'], 'CONFIRMATION_REQUIRED')
         self.assertIsNone(self.at.on)
         # A DEMO request against a REAL login is refused by the account gate (no silent switch).
         r2 = self.enable(env='demo')
-        self.assertFalse(r2['ok'])
         self.assertEqual(r2['code'], 'ACCOUNT_REJECTED')
-        self.assertEqual(self.settings({'risk_pct': 0.1}, env='real')['code'], 'SNIPER_DEMO_ONLY')
         self.m.order_send.assert_not_called()
-        print('\n[15] REAL enable ->', r['code'], '| DEMO-on-REAL ->', r2['code'])
+        r = self.enable(env='real', confirm_phrase='ENABLE SNIPER REAL AUTO')
+        self.assertTrue(r['ok'], r)
+        a = r['automation']
+        self.assertEqual((a['environment'], a['origin'], a['limits']['max_risk_pct'], a['limits']['max_daily_loss_pct'], a['limits']['max_positions_account_wide']),
+                         ('real', 'sniper', 0.25, 1.0, 1))
+        self.assertEqual(a['sniper']['effective'], {'risk_pct': 0.25, 'daily_loss_pct': 1.0})
+        self.next_close()
+        self.assertEqual(self.m.order_send.call_count, 1)
+        req = self.m.order_send.call_args.args[0]
+        self.assertTrue(req['comment'].startswith('AURUM-AT-REAL-'))
+        self.assertGreater(req['sl'], 0); self.assertGreater(req['tp'], 0)  # broker SL/TP on every order
+        self.assertLessEqual(self.rows('ORDER_SENDING')[0]['risk_pct'], 0.25)
+        # One position at a time: no second order while it is open.
+        self.m.positions_get.return_value = [self.open_position()]
+        self.fresh_close()
+        self.assertEqual(self.m.order_send.call_count, 1)
+        # Emergency STOP latches it OFF; a restart starts OFF.
+        self.at.halt('EMERGENCY_STOP')
+        self.assertIsNone(self.at.on)
+        self.assertIsNone(self.make().on)
+        print('\n[15] Sniper REAL ->', a['state'], '| DEMO-on-REAL ->', r2['code'], '| comment', req['comment'][:15])
+
+    def test_15b_controls_apply_to_sniper_real_and_only_tighten(self):
+        self.m.account_info.return_value.trade_mode = self.m.ACCOUNT_TRADE_MODE_REAL
+        self.assertEqual(self.settings({'risk_pct': 0.3}, env='real')['code'], 'SETTINGS_RISK_ABOVE_POLICY')
+        self.assertEqual(self.settings({'daily_loss_pct': 2.0}, env='real')['code'], 'SETTINGS_DAILY_LOSS_ABOVE_POLICY')
+        self.assertTrue(self.settings({'risk_pct': 0.1}, env='real')['ok'])
+        self.assertTrue(self.enable(env='real', confirm_phrase='ENABLE SNIPER REAL AUTO')['ok'])
+        self.next_close()
+        self.assertEqual(self.m.order_send.call_args.args[0]['volume'], 0.66)
+        self.assertEqual(self.settings({'risk_pct': 0.1}, env='live')['code'], 'SNIPER_MODE_NOT_ENABLED')
+
+    def test_15c_per_trade_target_and_next_market(self):
+        from autotrader import validate_sniper_settings
+        self.assertEqual(self.settings({'take_profit': 'TP3'})['code'], 'SETTINGS_INVALID_TAKE_PROFIT')
+        self.assertEqual(self.settings({'next_market': 'random'})['code'], 'SETTINGS_INVALID_NEXT_MARKET')
+        self.assertEqual(validate_sniper_settings({}, self.at.policy)['take_profit'], 'TP2')
+        # TP1 target: the broker TP of the order is the reading's TP1.
+        self.assertTrue(self.settings({'take_profit': 'TP1'})['ok'])
+        self.assertTrue(self.enable()['ok'])
+        self.next_close()
+        self.assertEqual(self.m.order_send.call_args.args[0]['tp'], 103.38)
+        # Trade closed at its TP: the desk scans again on the next close and re-enters.
+        self.m.positions_get.return_value = []
+        self.at.trade = None
+        self.fresh_close()
+        self.assertEqual(self.m.order_send.call_count, 2)
+        self.assertEqual(self.at.snapshot()['automation']['sniper']['last_symbol'], 'US30')
+        # next_market 'other': the market just traded is excluded, so no entry on the only market.
+        self.assertTrue(self.settings({'next_market': 'other'})['ok'])
+        self.at.trade = None
+        self.fresh_close()
+        self.assertEqual(self.m.order_send.call_count, 2)
+        self.assertEqual(self.rows('SCAN')[-1]['markets'], 0)
+        # next_market 'same': only the market just traded.
+        self.assertTrue(self.settings({'next_market': 'same'})['ok'])
+        self.fresh_close()
+        self.assertEqual(self.m.order_send.call_count, 3)
+        # Restart: the last market is recovered from the journal.
+        self.assertEqual(self.make().last_symbol, 'US30')
 
     # ------------------------------------------------------------- 5 / 6 / 7  BUY, SELL, WAIT
     def test_05_buy_sends_one_protected_demo_order_and_verifies_the_position(self):

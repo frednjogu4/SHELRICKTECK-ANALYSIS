@@ -6,7 +6,8 @@
  *       never upsizes, journal → status vocabulary (never "executed" before the broker confirms)
  *   D*  desk (JSDOM, fake broker-shaped services): opening sends nothing; manual review → explicit
  *       confirm with revalidation; REAL manual orders need their own confirmation (owner decision
- *       18 Dec) while auto stays DEMO only; auto DEMO enable uses origin 'sniper' + typed phrase
+ *       18 Dec); auto enable uses origin 'sniper' + typed phrase (REAL: real-money confirm + its own
+ *       phrase "ENABLE SNIPER REAL AUTO", owner authorisation 18 Dec)
  *   M*  the shared execution store's hand-off: preview only, in the verified mode only
  * The sources are bundled with esbuild (as Vite does) so the shipped code is what is tested.
  */
@@ -195,7 +196,7 @@ function fakeManual(world) {
 }
 function deskWorld(over = {}) {
   const world = { calls: [], flow: null, execLog: [], previewMargin: 52.8, reading: READING('BUY'), account: { environment: 'demo', currency: 'USD', server: 'Exness-MT5Trial7', account_masked: '••••3456', balance: 10000, equity: 10000, margin: 0, margin_free: 9000, open_positions_count: 0, ts: sec(NOW) },
-    auto: { type: 'autotrade_log', ok: true, events: [], automation: { state: 'OFF', on: false, environment: null, origin: null, reason: 'Automation is OFF.', confirm_phrases: { demo: 'ENABLE DEMO AUTO TRADING', real: 'ENABLE REAL AUTO TRADING' },
+    auto: { type: 'autotrade_log', ok: true, events: [], automation: { state: 'OFF', on: false, environment: null, origin: null, reason: 'Automation is OFF.', confirm_phrases: { demo: 'ENABLE DEMO AUTO TRADING', real: 'ENABLE REAL AUTO TRADING', sniper_real: 'ENABLE SNIPER REAL AUTO' },
       sniper: { settings: { paused: false, no_new_entries: false, symbols: null, risk_pct: 0.25, daily_loss_pct: 1, max_spread_points: null, max_trades_per_day: null, sessions: null }, trades_today: 0, sessions_catalog: { asia: [0, 8], london: [7, 16], newyork: [12, 21] }, ceilings: { risk_pct: 0.25, daily_loss_pct: 1 } } } },
     autoCalls: [], prompts: [], local: true, hosted: false, ...over };
   world.manual = fakeManual(world);
@@ -209,9 +210,9 @@ function deskWorld(over = {}) {
     houseReading: async () => world.reading,
     analyze: async (_s, tf) => (tf === 'D1' || tf === 'H4' ? AVAIL(tf, 'UPTREND') : AVAIL(tf, 'UPTREND', 'BULLISH')),
     analyzeBroker: async (_s, tf) => AVAIL(tf, 'UPTREND'),
-    autotrade: async (stage, payload) => { world.autoCalls.push([stage, payload]); if (stage === 'enable') world.auto = { ...world.auto, automation: { ...world.auto.automation, on: true, state: 'ON', environment: 'demo', origin: 'sniper' } }; return world.auto; },
+    autotrade: async (stage, payload) => { world.autoCalls.push([stage, payload]); if (stage === 'enable') world.auto = { ...world.auto, automation: { ...world.auto.automation, on: true, state: 'ON', environment: payload.environment, origin: 'sniper' } }; return world.auto; },
     manual: world.manual, openTicket: () => world.calls.push(['openTicket']),
-    prompt: text => { world.prompts.push(text); return 'ENABLE DEMO AUTO TRADING'; }, confirm: () => true, audit: () => {},
+    prompt: text => { world.prompts.push(text); return world.typed ?? 'ENABLE DEMO AUTO TRADING'; }, confirm: text => { world.confirms = [...(world.confirms ?? []), text]; return world.confirmAnswer ?? true; }, audit: () => {},
     storage: null, now: () => NOW, setInterval: () => 0, clearInterval: () => {}
   };
   const el = document.getElementById('desk');
@@ -297,13 +298,14 @@ test('D4 insufficient broker margin closes the preview; nothing is sent', async 
   } finally { desk.dispose(); }
 });
 
-test('D5 a REAL account: manual order only with its own confirmation; auto stays DEMO only; mode shown prominently', async () => {
+test('D5 a REAL account: manual order with its own confirmation; auto needs its own REAL phrase; mode shown prominently', async () => {
   const { world, desk, el, q, act } = deskWorld();
   world.account = { ...world.account, environment: 'real' };
   try {
     desk.show(); await settle();
-    assert.equal(q('[data-sdk="mode"]').textContent, 'REAL · MANUAL ONLY');
-    assert.match(q('[data-sdk="realWarn"]').textContent, /real money.*own confirmation.*DEMO only/s);
+    assert.equal(q('[data-sdk="mode"]').textContent, 'REAL · REAL MONEY');
+    assert.match(q('[data-sdk="realWarn"]').textContent, /real money.*own confirmation.*Automatic REAL execution stays OFF until you switch it on with its own typed confirmation/s);
+    assert.equal(act('review').textContent, 'Review REAL order', 'the review label follows the verified mode');
     click(act('discover')); await settle(30);
     assert.equal(act('review').disabled, false);
     click(act('review')); await settle(30);
@@ -322,8 +324,55 @@ test('D5 a REAL account: manual order only with its own confirmation; auto stays
     click(act('confirm')); await settle(30);
     assert.equal(world.calls.filter(c => c[0] === 'confirm').length, 1, 'exactly one REAL order, after its own confirmation');
     click(el.querySelector('[data-sdk-mode="AUTO"]')); await settle(10);
-    assert.equal(act('autoOn').disabled, true, 'automatic Sniper execution is DEMO only');
+    assert.equal(el.querySelector('[data-sdk-mode="AUTO"]').textContent, 'Auto REAL');
+    assert.equal(act('autoOn').textContent, 'Enable automatic REAL execution');
+    assert.equal(world.autoCalls.filter(c => c[0] === 'enable').length, 0, 'opening AUTO never enables anything');
+  } finally { desk.dispose(); }
+});
+
+test('D5c Sniper AUTO on REAL: real-money confirm, then the separate typed phrase, origin sniper, REAL controls', async () => {
+  const { world, desk, el, q, act } = deskWorld({ typed: 'ENABLE SNIPER REAL AUTO' });
+  world.account = { ...world.account, environment: 'real' };
+  try {
+    desk.show(); await settle();
+    click(el.querySelector('[data-sdk-mode="AUTO"]')); await settle(10);
+    // Declining the real-money dialog sends nothing and asks for no phrase.
+    world.confirmAnswer = false;
+    click(act('autoOn')); await settle(10);
     assert.equal(world.autoCalls.filter(c => c[0] === 'enable').length, 0);
+    assert.equal(world.prompts.length, 0);
+    assert.match(world.confirms[0], /REAL MONEY.*0\.25% risk each, a 1% daily loss stop and one position at a time/s);
+    world.confirmAnswer = true;
+    click(act('autoOn')); await settle(10);
+    assert.match(world.prompts[0], /Type exactly: ENABLE SNIPER REAL AUTO/);
+    const en = world.autoCalls.find(c => c[0] === 'enable');
+    assert.deepEqual(en[1], { environment: 'real', confirmed: true, acknowledge_risk: true, confirm_phrase: 'ENABLE SNIPER REAL AUTO', origin: 'sniper' });
+    assert.match(q('[data-sdk="sniperRealOn"]').textContent, /Sniper AUTO is ON for the REAL account — real money/);
+    assert.ok(act('autoOff'), 'the OFF switch is shown while it runs');
+    click(act('pause')); await settle(10);
+    assert.deepEqual(world.autoCalls.filter(c => c[0] === 'settings').at(-1)[1], { environment: 'real', settings: { paused: true } });
+    const form = el.querySelector('[data-sdk="controls"]');
+    assert.match(form.textContent, /REAL controls \(can only tighten the policy\)/);
+    form.querySelector('[name="take_profit"]').value = 'TP1';
+    form.querySelector('[name="next_market"]').value = 'other';
+    click(act('saveControls')); await settle(10);
+    const saved = world.autoCalls.filter(c => c[0] === 'settings').at(-1)[1];
+    assert.equal(saved.environment, 'real');
+    assert.equal(saved.settings.take_profit, 'TP1');
+    assert.equal(saved.settings.next_market, 'other');
+  } finally { desk.dispose(); }
+});
+
+test('D5d without the bridge-reported Sniper REAL phrase nothing is enabled', async () => {
+  const { world, desk, el, q, act } = deskWorld();
+  world.account = { ...world.account, environment: 'real' };
+  world.auto = { ...world.auto, automation: { ...world.auto.automation, confirm_phrases: { demo: 'ENABLE DEMO AUTO TRADING', real: 'ENABLE REAL AUTO TRADING' } } };
+  try {
+    desk.show(); await settle();
+    click(el.querySelector('[data-sdk-mode="AUTO"]')); await settle(10);
+    click(act('autoOn')); await settle(10);
+    assert.equal(world.autoCalls.filter(c => c[0] === 'enable').length, 0);
+    assert.match(q('[data-sdk="statusDetail"]').textContent, /did not report the Sniper REAL confirmation phrase/);
   } finally { desk.dispose(); }
 });
 
@@ -360,7 +409,7 @@ test('D6 auto DEMO: typed phrase, origin sniper, controls only through the bridg
     form.querySelector('[name="max_trades_per_day"]').value = '3';
     form.querySelector('input[name="session"][value="london"]').checked = true;
     click(act('saveControls')); await settle(10);
-    assert.deepEqual(world.autoCalls.filter(c => c[0] === 'settings').at(-1)[1].settings, { risk_pct: 0.1, daily_loss_pct: 1, max_spread_points: null, max_trades_per_day: 3, sessions: ['london'], symbols: null });
+    assert.deepEqual(world.autoCalls.filter(c => c[0] === 'settings').at(-1)[1].settings, { risk_pct: 0.1, daily_loss_pct: 1, max_spread_points: null, max_trades_per_day: 3, sessions: ['london'], symbols: null, take_profit: 'TP2', next_market: 'any' });
   } finally { desk.dispose(); }
 });
 

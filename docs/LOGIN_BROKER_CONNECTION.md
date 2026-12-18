@@ -37,7 +37,7 @@ Removed from the sign-in screen: the forecast card (`#authBestBody`), the motiva
 6. Verify. The bridge runs the existing checks: terminal, exact server, Exness company identity, mode equal to the selection, and session grant.
 7. Read the result and the permissions, then press **Continue to workspace**.
 
-When the window is used, the consent state becomes `USED`. From then on the normal bridge session applies (`bridge/accountsession.py`, 15 minutes). Disconnecting or revoking ends it.
+When the window is used, the consent state becomes `USED`. From then on the bridge session applies (`bridge/accountsession.py`). **PC-local app (owner decision, 18 Dec):** it stays connected until you log out, disconnect, the account/identity changes, or the PC/bridge stops — there is no fixed 15-minute end; the window slides forward on every verified read and lapses only if the app stops talking to the bridge for 15 minutes. **Hosted / remote pages:** fixed 15 minutes. Disconnecting or revoking always ends it at once.
 
 ## 3. Rules kept
 

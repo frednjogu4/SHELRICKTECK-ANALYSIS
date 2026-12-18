@@ -8,7 +8,8 @@
  *
  *   - Consent window: the owner's EXNESS ACCOUNT VERIFICATION AUTHORIZATION lasts 4 minutes.
  *     It covers the verification step only. After a successful verification the normal
- *     bridge session applies (bridge/accountsession.py, 15 minutes). Ticking the box again
+ *     bridge session applies (bridge/accountsession.py): on the PC-local app it lasts until logout,
+ *     disconnect or PC shutdown (owner, 18 Dec); elsewhere 15 minutes. Ticking the box again
  *     starts a fresh window; it expires on its own, on revoke, and on disconnect.
  *   - Audit log: session-only, in memory, no credentials. Values that look like account
  *     numbers are masked before they are stored.

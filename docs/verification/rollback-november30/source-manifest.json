@@ -66,7 +66,7 @@
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "259fc1d3c31e7ebf6620b4117e3dcba68cf1f4c196f075cd39bd91cd7cd7d891",
+      "sourceSha256": "20b03f3c50210f6b7135bb3db337396feb8220073fa19a591ac0de1af210af27",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -166,7 +166,8 @@
         "e047afb152a8e66dee1512f5e9ed1a52e22d353539d3ea64de76535ca9e9540f",
         "95c5bf80ac75ee8832005fb1618842713e70da1809fe49bf45556e29fd02bc31",
         "1308d770209a8b2b39b55329018d4ac605bc50f3fd0bafef7c884987d22ab926",
-        "a33a93ec1ed88f17cc2d23f04532136d33979ca322b8fb5cbff41ae5c9dd26b7"
+        "a33a93ec1ed88f17cc2d23f04532136d33979ca322b8fb5cbff41ae5c9dd26b7",
+        "259fc1d3c31e7ebf6620b4117e3dcba68cf1f4c196f075cd39bd91cd7cd7d891"
       ],
       "retiredAdaptations": [
         {
@@ -338,7 +339,7 @@
     },
     {
       "path": "index.html",
-      "sourceSha256": "7fb33365b21df11c4dea9d0dbb2950cc056619e5f1933565f55396171e930107",
+      "sourceSha256": "b972fc8414c197db079cf3ce3131706558a543f0b0329357fd7bdadd04be0e31",
       "adaptations": [
         {
           "before": "    <main class=\"content\" id=\"content\">",
@@ -375,7 +376,8 @@
         "6b307c68e6604521b24f1d16f7f001933115851a0f2a4ad5911d6b68bdca6c84",
         "51c2dafbda5726a34ce659f9a6a08ecd139250db42e573859b2b87f52de81d88",
         "a4eda3f1c2efe682bcbf978c30570b76b10ae1d3e985962d403a22ac2645c219",
-        "955dabaf852ea5e9d85da16a4ee3de8af42106222b7282a42b85942e3f2a3122"
+        "955dabaf852ea5e9d85da16a4ee3de8af42106222b7282a42b85942e3f2a3122",
+        "7fb33365b21df11c4dea9d0dbb2950cc056619e5f1933565f55396171e930107"
       ]
     }
   ],
@@ -443,7 +445,7 @@
     },
     {
       "path": "bridge/mt5_bridge.py",
-      "sha256": "e380bbea43d8820dde86aa5a9162c2f31c6dfff47eaa0e0c83aecc5639954b56",
+      "sha256": "d0d89d868b9152b08e2fc62fcb57692865c1f5eb4ea971573e6c662767e50b07",
       "previousSha256s": [
         "24491038f57be442890c5cebbd60effa1c07dcd78b579be2967111e1edf6f03f",
         "f7029ef33ba6cd7367636aa2be55f3e974955ff0ba31eb2a8a7f505127a2da45",
@@ -451,7 +453,8 @@
         "635b53ff98f20e9179b1d48de04bac1f820d25559fe5ea9e068a052332af1ab2",
         "99f0d8bdf6df115888206d2b10f5ab91657e8fe075074bedff316178892ed27e",
         "a95caff29c33eb42eeb484166e1e398567b588c24bfc50c65651af693548f08c",
-        "93149d1a97ce640d5adcd6d90aee21082e505bbd6f958ac4f265d383c48fbcb5"
+        "93149d1a97ce640d5adcd6d90aee21082e505bbd6f958ac4f265d383c48fbcb5",
+        "e380bbea43d8820dde86aa5a9162c2f31c6dfff47eaa0e0c83aecc5639954b56"
       ]
     },
     {
@@ -936,8 +939,8 @@
   "safetyAmendments": [
     {
       "path": "bridge/mt5_bridge.py",
-      "baselineSha256": "e380bbea43d8820dde86aa5a9162c2f31c6dfff47eaa0e0c83aecc5639954b56",
-      "afterSha256": "ad237773e54c8eb25466b4a43149d28f2cc5d79c1f8b7d2b436062c890491813",
+      "baselineSha256": "d0d89d868b9152b08e2fc62fcb57692865c1f5eb4ea971573e6c662767e50b07",
+      "afterSha256": "88403c855160075d738155e6f2a584f020384e393843434a994db479579dbf62",
       "reason": "Owner subsequently requested confirmed Exness MT5 DEMO/REAL trading. This amendment hardens preview account/STOP binding and rejects one-click/override at external dispatch; it does NOT enable execution. Durable journal and owner-PC acceptance remain blockers.",
       "evidence": "docs/verification/mt5-manual-preparation/after.txt",
       "changes": [
@@ -982,6 +985,10 @@
         {
           "baselineSha256": "93149d1a97ce640d5adcd6d90aee21082e505bbd6f958ac4f265d383c48fbcb5",
           "afterSha256": "96eeaddf332e71c018ff94c2cdee8aadaf35f84d60c7ef1d131e6b33f3503ee9"
+        },
+        {
+          "baselineSha256": "e380bbea43d8820dde86aa5a9162c2f31c6dfff47eaa0e0c83aecc5639954b56",
+          "afterSha256": "ad237773e54c8eb25466b4a43149d28f2cc5d79c1f8b7d2b436062c890491813"
         }
       ],
       "retiredChanges": [
@@ -1546,6 +1553,20 @@
         "src/mt5connectionerror.js"
       ],
       "retiredPatches": 3
+    },
+    {
+      "repinnedAt": "2026-12-18",
+      "mainCommit": "24f04c35359390ef4e20ce3aaf3a0d8910f0d11f",
+      "approvedBy": "Owner request (18 Dec 2026): stay connected on the local PC until logout / disconnect / shutdown; Sniper entry on REAL with a per-trade target profit and next-market setting; BUY / SELL / WAIT on every market; a market execution button in every analysis view with lot size confirmation and auto-filled SL / TP. Owner decisions via ask_user: same safeguards as REAL automation, per-trade target, lots free within caps, Buy and Sell with a warning, SL / TP editable",
+      "reason": "PC-local Exness session slides with use (bridge accountsession persistent grant, local app peer only; hosted stays 15 minutes). Sniper AUTO on REAL behind its own typed phrase ENABLE SNIPER REAL AUTO with 0.25% / 1% / one position / broker SL/TP / STOP / OFF after restart; take_profit TP1|TP2 and next_market any|same|other settings journalled. New src/execpanel market execution modal routed through the single manual execution store (risk-sized lots, caps 0.10 lots and 1% risk, per-order confirmation, REAL ack). Lean readings worded as Wait. Global blockers unchanged. Hashes re-pinned so any further unreviewed change fails again; earlier pins kept on each entry.",
+      "restored": [
+        "src/main.js",
+        "index.html"
+      ],
+      "retainedSafety": [
+        "bridge/mt5_bridge.py"
+      ],
+      "retiredPatches": 0
     }
   ]
 }
