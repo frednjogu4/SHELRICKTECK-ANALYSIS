@@ -59,7 +59,7 @@ import { atrUnitFromReading, riskTemplateLevels, templateEntry, TEMPLATE_STOP_AT
 {
   const consent=document.getElementById('mt5SessionConsent');
   if(consent&&isLocalAppOrigin()&&consent.parentElement?.lastChild?.nodeType===3){
-    consent.parentElement.lastChild.textContent=' I consent to this Exness verification session (15 minutes). Connecting authorizes no trade: in this PC-local app every manual order and close needs its own explicit confirmation, and nothing trades automatically.';
+    consent.parentElement.lastChild.textContent=' I consent to this Exness verification session (on this PC it stays connected until you log out, disconnect or switch the PC off). Connecting authorizes no trade: in this PC-local app every manual order and close needs its own explicit confirmation, and automatic trading stays OFF until you switch it on with its typed phrase.';
   }
   const notice=document.getElementById('rollbackNotice');
   const baseline=notice?.textContent||'';
@@ -132,6 +132,7 @@ import { checkMt5OrderSize, inspectMt5Quote } from './mt5sizing.js';
 import { signalNotificationFields, notificationSignalCandidates } from './notificationsignals.js';
 import { checkSniperMt5Size, sniperSizingGuidance, sniperMarketAllowed, trySniperCandidates, sniperScanBatch, checkAutomationSnapshot, DEFAULT_SNIPER_CONFIG, normalizeSniperConfig, buildAccountAuthKey, isTradingSessionAllowed, checkHighImpactNewsWindow, evaluatePositionProfitTarget, createSniperRuntime, PROFIT_TARGET_PRESETS } from './sniperengine.js';
 import { createQuoteStore, quoteFreshness, quoteTitle } from './quotes.js';
+import { mountExecPanel } from './execpanel/panel.ts';
 import { pushNotificationItem, listNotifications, unreadNotificationCount, markNotificationRead, markAllNotificationsRead, updateNotificationStatusBySignal, clearResolvedNotifications, subscribeNotifications } from './notify.js';
 
 /* The new unified Overview has its own structure; the legacy initializer safely no-ops without its old KPI anchor. */
@@ -534,12 +535,15 @@ const VIEW_META={
   gold:['Strategy Builder · Gold / USD','Transparent multi-rule setup evaluation & XAU/USD lab'],
   proscalper:['Pro Scalper','Deterministic technical analysis · execution disabled'],
   news:['News & Economic Calendar','EAT + UTC macro releases · high-impact Sniper risk windows'],
-  automation:['Sniper Entry','Read-only market & signal analysis · informational levels · no order execution'],
+  automation:['Sniper Entry','Market & signal analysis · Sniper desk: confirmed manual orders and opt-in AUTO (DEMO / REAL, PC app only)'],
   learn:['Calculator Lab','Risk Management · sizing, drawdown & leverage calculators'],
   backtest:['Backtesting Lab','Historical candle replay with spread, slippage & commission modelling'],
   settings:['Settings','Connections, risk defaults, Sniper rules, notifications & appearance'],
   security:['Security & Audit Logs','Credential isolation · DEMO/REAL locks · immutable execution audit log']
 };
+/* Analysis views that show the Market execution button (see ensureExecPanel). */
+const EXEC_PANEL_VIEWS=new Set(['overview','markets','tv','watch','intelligence','state','signals','sniper','gold','news','automation']);
+let execPanel=null;
 function goto(view,opts){
   if(!VIEW_META[view])view='overview';
   if(state.view==='settings'&&view!=='settings'&&controlCentre&&controlCentre.dirty()&&!window.confirm('You have unsaved settings changes. They stay pending until you come back and Save or Cancel. Leave Settings now?'))return;
@@ -554,6 +558,7 @@ function goto(view,opts){
   $('#topTitle').textContent=VIEW_META[view][0];
   $('#topCrumb').textContent=VIEW_META[view][1];
   syncNavSections(view);
+  syncExecButton(view);
   if(!(opts&&opts.fromHistory))navRoute(view,!!(opts&&opts.replace));
   closeSidebar();
   render(view);
@@ -1215,7 +1220,8 @@ $('#derivKindClassic').onclick=()=>{derivKind='classic';syncDerivKind();};
    broker → mode → credentials → 4-minute verification authorization → verify → real status →
    permissions → Continue. Each broker keeps its own state; nothing reads CONNECTED unless the
    broker/bridge verified it in this page session. The consent window covers the verification
-   step only; after a successful verification the normal bridge session applies (15 minutes). */
+   step only; after a successful verification the bridge session applies: on the PC-local app it stays
+   connected until logout, disconnect or PC shutdown (owner, 18 Dec); hosted pages keep 15 minutes. */
 const authAudit=createAuditLog();
 const authConsent=createConsentWindow({audit:authAudit});
 const authUi={broker:'exness',mode:'',hosted:false,bridge:null,exnessErr:'',derivErr:'',exnessBusy:false,derivBusy:false,instruments:null,exnessAccount:null,lastSyncAt:null};
@@ -2171,8 +2177,8 @@ function signalCellFor(I){
       const score=liveScore(r);
       return cell(r.signal==='BUY'?'buy':'sell',r.signal==='BUY'?'Buy ':'Sell ','MTF confirmed — '+v,{live:score==null?null:liveDataAttrs(r,'conf'),liveText:score==null?'—':score+'%'});
     }
-    if(r.bias==='bullish')return cell('lean-up','▲ Lean up','Direction leans up but timeframes are not fully confirmed'+partial+' — '+v);
-    if(r.bias==='bearish')return cell('lean-down','▼ Lean down','Direction leans down but timeframes are not fully confirmed'+partial+' — '+v);
+    if(r.bias==='bullish')return cell('lean-up','Wait · ▲ leans up','WAIT — direction leans up but timeframes are not fully confirmed'+partial+' — '+v);
+    if(r.bias==='bearish')return cell('lean-down','Wait · ▼ leans down','WAIT — direction leans down but timeframes are not fully confirmed'+partial+' — '+v);
     const wr=r.wait_reason?(' ['+r.wait_reason+']'):'';
     const short={MTF_CONFLICT:'TFs disagree',MTF_NO_ALIGNMENT:'no alignment',MTF_LEAN_NOT_CONFIRMED:'lean unconfirmed',INSUFFICIENT_CANDLES:'data short',STALE_DATA:'stale feed',FEED_ERROR:'feed error'}[r.wait_reason]||'';
     return cell('wait','Wait'+(short?' · '+short:''),'Wait'+wr+partial+' — '+(r.wait_detail||('no alignment — '+v)));
@@ -2802,9 +2808,9 @@ function manualDeps(){
       book:ensurePortfolioBook()||undefined
   };
 }
-/* Sniper Entry DEMO desk (src/sniperdesk): discovery, house decision S1 and DEMO execution on the
-   existing services — the Exness automation (origin 'sniper', DEMO only) and the single execution
-   store (preview → explicit confirm). REAL accounts are read-only there. */
+/* Sniper Entry desk (src/sniperdesk): discovery, house decision S1 and execution on the existing
+   services — the Exness automation (origin 'sniper'; DEMO, and REAL after its own typed phrase
+   "ENABLE SNIPER REAL AUTO", owner 18 Dec) and the single execution store (preview → explicit confirm). */
 let sniperDesk=null;
 function brokerAnalysis(name,tf){
   return bridge.bridgeHistory(name,tf,300).then(h=>{
@@ -2836,7 +2842,7 @@ function ensureSniperDesk(){
       openTicket:()=>goto('trade'),
       prompt:text=>window.prompt(text),
       confirm:text=>window.confirm(text),
-      audit:(action,detail)=>{ if(typeof recordPlatformAudit==='function')recordPlatformAudit('SNIPER_DEMO',action,detail); },
+      audit:(action,detail)=>{ if(typeof recordPlatformAudit==='function')recordPlatformAudit('SNIPER_DESK',action,detail); },
       storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})(),
       now:()=>Date.now(),
       setInterval:(fn,ms)=>setInterval(fn,ms),
@@ -2844,12 +2850,44 @@ function ensureSniperDesk(){
     });
     window.addEventListener('pagehide',()=>{sniperDesk?.dispose();sniperDesk=null;},{once:true});
   }catch(e){
-    console.error('Sniper DEMO desk failed to start',e);
-    root.textContent='The Sniper DEMO desk could not start. No order can be sent from it; the analysis dashboard below is unaffected.';
+    console.error('Sniper desk failed to start',e);
+    root.textContent='The Sniper desk could not start. No order can be sent from it; the analysis dashboard below is unaffected.';
     sniperDesk=null;
   }
   return sniperDesk;
 }
+/* Market-execution panel (owner request 18 Dec 2026): one "Market execution" button in the header of
+   every analysis view. It opens src/execpanel — direction BUY / SELL / WAIT from the house engine, SL/TP
+   filled from the analysis, risk-sized editable lots — and executes only through the shared execution
+   store (fresh preview → explicit per-order confirmation, PC-local app only). Pro Scalper, Calculator
+   Lab and Backtesting stay simulation-only and get no button. */
+function ensureExecPanel(){
+  if(execPanel)return execPanel;
+  try{
+    execPanel=mountExecPanel(document,{
+      manual:ensureSharedManualStore(),
+      houseReading:sym=>exnessSignalFor(bySym[sym]||{s:sym}),
+      analyze:(sym,tf)=>sharedAnalysis(sym,tf),
+      localApp:()=>isLocalAppOrigin()&&!isCloudflareReadonlyMode(),
+      hosted:()=>isCloudflareReadonlyMode(),
+      audit:(action,detail)=>{ if(typeof recordPlatformAudit==='function')recordPlatformAudit('EXEC_PANEL',action,detail); },
+      now:()=>Date.now()
+    });
+    window.addEventListener('pagehide',()=>{execPanel?.dispose();execPanel=null;},{once:true});
+  }catch(e){ console.error('Market execution panel failed to start; no order can be sent from it',e); execPanel=null; }
+  return execPanel;
+}
+function execContextSymbol(view){ return view==='gold'?'XAU/USD':(state.chart&&state.chart.sym)||null; }
+function syncExecButton(view){
+  const b=document.getElementById('topExecBtn');
+  if(b)b.hidden=!EXEC_PANEL_VIEWS.has(view);
+  if(!EXEC_PANEL_VIEWS.has(view)&&execPanel&&execPanel.isOpen())execPanel.close();
+}
+document.getElementById('topExecBtn')?.addEventListener('click',()=>{
+  const view=state.view;
+  if(!EXEC_PANEL_VIEWS.has(view))return;
+  ensureExecPanel()?.open(execContextSymbol(view),(VIEW_META[view]||[view])[0]);
+});
 function syncSniperDesk(view){
   if(view==='automation'){ ensureSniperDesk()?.show(); }
   else if(sniperDesk){ sniperDesk.hide(); }

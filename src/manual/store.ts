@@ -599,6 +599,48 @@ export class ManualStore {
     return null;
   }
 
+  /**
+   * Market-execution panel (owner request 18 Dec 2026, every analysis view): put an analysis plan on the
+   * ticket and report the risk-sized lot size. Sends nothing and asks the bridge for nothing.
+   */
+  prefillMarket(plan: { readonly symbol: string; readonly side: 'BUY' | 'SELL'; readonly sl: number; readonly tp: number; readonly riskPct: number }): { code: string | null; lots: number | null; maxLots: number | null } {
+    if (this.flow && (this.flow.stage === 'submitting' || this.flow.stage === 'previewing')) return { code: 'ORDER_IN_FLIGHT', lots: null, maxLots: null };
+    const spec = MARKETS.find(m => m.symbol === plan.symbol || m.display === plan.symbol);
+    if (!spec) return { code: 'INSTRUMENT_NOT_IN_TICKET_CATALOGUE', lots: null, maxLots: null };
+    const risk = Math.min(0.25, Math.max(0.01, Number.isFinite(plan.riskPct) ? plan.riskPct : 0.25));
+    this.select(spec.display);
+    if (this.flow && this.flow.stage === 'review') this.flow = null;
+    this.setTicket({ side: plan.side, type: 'MARKET', entry: '', sl: Number.isFinite(plan.sl) && plan.sl > 0 ? String(plan.sl) : '', tp1: Number.isFinite(plan.tp) && plan.tp > 0 ? String(plan.tp) : '',
+      tp2: '', tp3: '', tpChoice: 'TP1', riskPreset: 'custom', customRisk: String(risk), lots: '' });
+    const s = this.getSnapshot();
+    if (s.risk.recommendedLots !== null) this.setTicket({ lots: String(s.risk.recommendedLots) });
+    return { code: s.risk.recommendedLots === null ? 'SIZING_UNAVAILABLE' : null, lots: s.risk.recommendedLots, maxLots: s.risk.maxLots };
+  }
+  /** Update the panel's editable fields on the ticket (lots / side / SL / TP). Sends nothing. */
+  editMarket(patch: { readonly side?: 'BUY' | 'SELL'; readonly lots?: string; readonly sl?: string; readonly tp?: string }): void {
+    if (this.flow && (this.flow.stage === 'submitting' || this.flow.stage === 'previewing')) return;
+    if (this.flow && this.flow.stage === 'review') this.flow = null;  // any change needs a fresh preview
+    const t: Partial<Ticket> = { type: 'MARKET', tpChoice: 'TP1' };
+    this.setTicket({ ...t, ...(patch.side ? { side: patch.side } : {}), ...(patch.lots !== undefined ? { lots: patch.lots } : {}),
+      ...(patch.sl !== undefined ? { sl: patch.sl } : {}), ...(patch.tp !== undefined ? { tp1: patch.tp } : {}) });
+  }
+  /**
+   * Ask the bridge for the no-send preview of the market order on the ticket. `environment` is the
+   * mode the operator sees; it must equal the verified account mode (no silent DEMO→REAL).
+   */
+  async reviewMarket(symbol: string, environment: Environment): Promise<string | null> {
+    const s0 = this.getSnapshot();
+    if (s0.account?.environment !== environment) return 'ACCOUNT_MODE_MISMATCH';
+    if (this.flow && (this.flow.stage === 'submitting' || this.flow.stage === 'previewing')) return 'ORDER_IN_FLIGHT';
+    const spec = MARKETS.find(m => m.symbol === symbol || m.display === symbol);
+    if (!spec || spec.display !== s0.selected.display) return 'INSTRUMENT_CHANGED';
+    if (this.ticket.type !== 'MARKET') return 'NOT_A_MARKET_TICKET';
+    await this.reviewOrder();
+    const f = this.flow as Flow | null;
+    if (f && f.stage === 'review' && f.environment !== environment) { this.flow = null; this.emit(); return 'ACCOUNT_MODE_MISMATCH'; }
+    return null;
+  }
+
   /* ------------------------------------------------------------ audit + log */
   private record(kind: FlowKind, env: Environment, symbol: string, requestId: string, status: ExecStatus, message: string, extra: Partial<ExecRecord> = {}): string {
     const rec: ExecRecord = { id: rid(), at: this.deps.now(), kind, environment: env, symbol, requestId, status, latencyMs: null, slippage: null, ticket: null, message: message.slice(0, 240), ...extra };

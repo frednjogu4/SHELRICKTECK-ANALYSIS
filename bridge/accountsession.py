@@ -8,6 +8,12 @@ CONTRACT = 'exness-readonly-session-v1'
 CONSENT = 'EXNESS_READ_ONLY_SESSION'
 ACCOUNT_MODE_ONLY = True  # Code-owned; no environment, browser or query override.
 SESSION_SECONDS = 900
+# PC-local app sessions (owner decision 18 Dec 2026): stay connected until logout, disconnect,
+# account/identity change or the bridge/PC stops. No fixed 15-minute expiry: the window slides
+# forward on every verified read, so it lapses only if the PC-local app stops talking to the bridge
+# for SESSION_SECONDS (e.g. the tab or PC is gone). Every socket close, login, logout and identity
+# change still revokes it at once. Hosted / remote sessions keep the fixed 15-minute window.
+LOCAL_SESSION_IDLE_SECONDS = SESSION_SECONDS
 
 
 class SessionRejected(Exception):
@@ -48,7 +54,7 @@ class AccountSessions:
         with self.lock:
             self.rows.pop(session, None)
 
-    def grant(self, session, fingerprint, consent):
+    def grant(self, session, fingerprint, consent, persistent=False):
         with self.lock:
             if not isinstance(session, str) or not session or consent != CONSENT:
                 raise SessionRejected('SESSION_CONSENT_REQUIRED')
@@ -59,7 +65,8 @@ class AccountSessions:
             if session not in self.rows and len(self.rows) >= 512:
                 raise SessionRejected('SESSION_CAPACITY_REACHED')
             self.rows[session] = {'identity': fingerprint, 'started_at': now,
-                                  'expires_at': now + SESSION_SECONDS, 'ref': secrets.token_hex(12)}
+                                  'expires_at': now + (LOCAL_SESSION_IDLE_SECONDS if persistent else SESSION_SECONDS),
+                                  'persistent': persistent is True, 'ref': secrets.token_hex(12)}
             return self.check(session, fingerprint)
 
     def check(self, session, fingerprint):
@@ -76,6 +83,10 @@ class AccountSessions:
             if row['identity'] != fingerprint:
                 self.rows.pop(session, None)
                 raise SessionRejected('SESSION_IDENTITY_CHANGED')
+            if row.get('persistent'):
+                row['expires_at'] = now + LOCAL_SESSION_IDLE_SECONDS  # slides while the PC-local app is in use
             return {'contract': CONTRACT, 'consent': 'CONSENTED_READ_ONLY', 'ref': row['ref'],
                     'started_at': row['started_at'], 'expires_at': row['expires_at'],
-                    'verified_at': now, 'environment': fingerprint[4], 'currency': fingerprint[3]}
+                    'verified_at': now, 'environment': fingerprint[4], 'currency': fingerprint[3],
+                    'persistent': bool(row.get('persistent')),
+                    'ends_on': 'LOGOUT_DISCONNECT_OR_SHUTDOWN' if row.get('persistent') else 'FIXED_15_MINUTES'}

@@ -1,4 +1,4 @@
-# Sniper Entry — DEMO desk (technical report)
+# Sniper Entry — desk (DEMO + REAL) and market execution (technical report)
 
 Owner request: 17 Dec 2026 (MASTER PROMPT, Sniper Entry rebuild). This file covers what was built,
 how it is wired, what was tested and what still needs a live Exness DEMO run.
@@ -22,7 +22,7 @@ already exists and is already tested:
 | Broker symbol list and search | bridge `symbols` / `search`. Symbols resolve through `resolve_symbol`: exact names first, then a unique decorated match; ambiguous names fail closed |
 | Signal | **house decision S1**, `gold-card-technical-mtf-v1`: `runDeterministicAnalysis` + `localDecision` on closed Exness M1/M5/H1 candles. This is the reading the Exness automation trades |
 | Evidence (D1/H4/H1/M15/M5/M1) | the shared timeframe analysis (`sharedAnalysis`, `buildAnalysis` + `analyzeTimeframe`), or the broker's own candles for symbols outside the catalogue |
-| AUTO DEMO execution | `bridge/autotrader.py`, the validated automation pipeline (#120), started with `origin: 'sniper'`. DEMO only |
+| AUTO execution | `bridge/autotrader.py`, the validated automation pipeline (#120), started with `origin: 'sniper'`. DEMO, and REAL after its own typed phrase (18 Dec) |
 | MANUAL DEMO execution | the app's single execution store (`src/manual/store.ts`): bridge preview, then explicit confirm, then book verification |
 
 The old analysis dashboard stays below the desk, unchanged. It was not removed before the
@@ -31,10 +31,14 @@ replacement was verified on a live broker.
 ## 2. Safety model
 
 - **REAL on this desk: manual orders only, each with its own confirmation** (owner decision, 18 Dec 2026; this replaces the 17 Dec "REAL read-only" rule).
-  - The account mode is shown in the top bar (`DEMO` / `REAL · MANUAL ONLY` / `UNVERIFIED`) and in the *Manual DEMO / Manual REAL* button.
+  - The account mode is shown in the top bar (`DEMO` / `REAL · REAL MONEY` / `UNVERIFIED`), in the *Manual DEMO / Manual REAL* and *Auto DEMO / Auto REAL* buttons, and in the *Review DEMO / REAL order* label.
   - With a REAL account, *Review* runs the same local checks and the same no-send broker preview as DEMO. The order is sent only after the operator ticks **"I confirm this REAL order with real money"** and presses **Confirm REAL order**. The signal and the account mode are re-checked immediately before submit; if the account is no longer the REAL account the order was reviewed on, nothing is sent.
   - The REAL order goes through the single execution store (`stageSignal(plan, 'real')`) and the bridge's local manual policy (`bridge/manual_execution_policy.json`: per-order confirmation, PC-local app only, caps unchanged). No global blocker was opened.
-  - **Automatic Sniper execution stays DEMO only.** The auto-enable control is disabled on REAL, and the bridge still refuses `autotrade_enable` with `origin: 'sniper'` on REAL (`SNIPER_DEMO_ONLY`).
+  - **Automatic Sniper execution on REAL (owner authorisation, 18 Dec 2026, later the same day)** — same safeguards as REAL automation:
+    - switched ON only in the PC-local app, after a real-money dialog and the typed phrase **`ENABLE SNIPER REAL AUTO`** (policy `confirmPhrases.sniper_real`; the generic `ENABLE REAL AUTO TRADING` phrase does not start Sniper REAL);
+    - 0.25% risk per trade, 1% daily loss stop (the Sniper controls can only tighten them), one position account-wide, broker SL/TP on every order;
+    - the STOP button / bridge emergency STOP latches it OFF; a bridge restart always leaves it OFF;
+    - the desk shows a red *Sniper AUTO is ON for the REAL account — real money* banner while it runs, with the OFF switch.
   - Nothing switches DEMO to REAL. `stageSignal` refuses a mode that differs from the verified account (`ACCOUNT_MODE_MISMATCH`; `stageDemoSignal` still answers `REAL_ACCOUNT_READ_ONLY` on a REAL login). A DEMO request on a REAL login is refused by the account gate (`ACCOUNT_REJECTED`).
 - **Never from WAIT or incomplete analysis.** `buildSignal` returns WAIT in each of these cases:
   - the house engine says WAIT or reports an error;
@@ -118,9 +122,10 @@ MT5 does not expose session hours through the Python API. Open/closed is inferre
 5. **Confirm DEMO order**: the desk revalidates, then the same `confirm()` path as every manual order sends it.
 6. The actual broker response is shown. Executed and rejected orders appear in the execution log.
 
-**AUTO DEMO:**
+**AUTO (DEMO / REAL):**
 - *Enable automatic DEMO execution* requires the PC-local app, a verified DEMO account and the typed phrase the bridge reports. It sends `autotrade_enable` with `origin: 'sniper'`.
-- Controls go through the new bridge command `autotrade_settings`. It needs the local app, applies to DEMO only, is stored as a hash-chained `SETTINGS` journal event and survives a restart:
+- *Enable automatic REAL execution* requires the PC-local app, a verified REAL account, the real-money dialog and the typed phrase `ENABLE SNIPER REAL AUTO`. It sends `autotrade_enable` with `environment: 'real', origin: 'sniper'`.
+- Controls go through the bridge command `autotrade_settings`. It needs the local app, applies to DEMO automation and to Sniper automation on REAL, is stored as a hash-chained `SETTINGS` journal event and survives a restart:
   - pause / resume scanning;
   - stop new entries;
   - max risk per position (≤ 0.25%);
@@ -128,7 +133,9 @@ MT5 does not expose session hours through the Python API. Open/closed is inferre
   - max spread (points);
   - max trades per UTC day;
   - sessions (asia 00–08, london 07–16, newyork 12–21 UTC);
-  - instruments.
+  - instruments;
+  - **target profit per trade** (`take_profit`: `TP2` — the reading's TP2, or TP1 when it has none — or `TP1`): the broker take-profit placed on each order;
+  - **after the target is hit** (`next_market`: `any` / `same` / `other`): once a trade has closed at its TP (or SL), the desk rescans on the next closed 5-minute candle and enters again on any market, only the same market, or only a different market. The last traded market is recovered from the journal after a restart.
 - Fixed by policy: one position account-wide; MARKET orders with broker SL/TP.
 - The pipeline (unchanged from #120):
   1. Fresh S1 reading on the closed candle.
@@ -151,8 +158,9 @@ available exactly as authorised on 16 Dec. It is never on by default; it starts 
 switches it ON from the PC-local app with the typed phrase `ENABLE REAL AUTO TRADING`, on a REAL
 login. It uses the same policy limits (0.25% per trade, 1% daily loss, one position, broker SL/TP),
 the STOP latch, and it is always OFF after a restart. The Sniper desk does not control it, cannot
-start it (`origin: 'sniper'` is refused on REAL) and says so when it is ON. Since 18 Dec the desk
-may send manual REAL orders, each with its own confirmation (section 2).
+start it with the generic phrase, and says so when it is ON. Since 18 Dec the desk may send manual
+REAL orders, each with its own confirmation, and run its own Sniper REAL automation with its own
+phrase (section 2).
 
 ## 5. Phase 3D — one labelled house decision
 
@@ -189,7 +197,7 @@ Fake-broker replies observed in `tests/test_sniper_demo.py` (as printed by the t
 | 12 | Stale quote | tick 1 h old → `SKIPPED STALE_QUOTE` |
 | 13 | Broker rejection | retcode **10019** "No money" → `ORDER_REJECTED`, sent once, never retried |
 | 14 | Duplicate prevention | same reading / open position → 1 send; unique candidate ids |
-| 15 | DEMO/REAL isolation | REAL + `origin=sniper` → `SNIPER_DEMO_ONLY`; DEMO request on REAL login → `ACCOUNT_REJECTED` |
+| 15 | DEMO/REAL isolation + Sniper REAL | REAL + `origin=sniper` with the generic REAL phrase or a typo → `CONFIRM_PHRASE_REQUIRED`; non-local → `LOCAL_APP_REQUIRED`; DEMO request on REAL login → `ACCOUNT_REJECTED`; `ENABLE SNIPER REAL AUTO` → ON, 0.25% / 1%, `AURUM-AT-REAL-` order with SL/TP, one position, STOP and restart leave it OFF |
 | 16 | Position sync | unknown outcome → after restart, reconciled to position #88 from the MT5 book |
 | 17 | Restart recovery | after restart: automation OFF, Sniper controls restored from the journal |
 
@@ -215,7 +223,9 @@ has been run on the connected Exness DEMO account. Steps:
    2. Optionally set a tighter risk, sessions or a max spread.
    3. Watch the bridge journal rows: `SCAN`, `SKIPPED` reasons, `ORDER SENDING`, and `ORDER ACCEPTED` / `POSITION OPENED` with the broker retcode.
 7. **Rejections:** set *Max spread* to 1 point and check `SPREAD_ABOVE_LIMIT`. Try a symbol outside the session or close-only, and check the reason.
-8. Switch to a REAL login and check that the desk shows `REAL · MANUAL ONLY`, that *Auto* cannot be enabled, and that *Review* leads to a REAL preview whose *Confirm REAL order* stays disabled until the REAL confirmation box is ticked. Cancel instead of confirming unless you intend to place a real-money order.
+8. Switch to a REAL login and check that the desk shows `REAL · REAL MONEY`, that *Review REAL order* leads to a REAL preview whose *Confirm REAL order* stays disabled until the REAL confirmation box is ticked, and that *Auto REAL* asks for the real-money dialog and `ENABLE SNIPER REAL AUTO`. Cancel instead of confirming unless you intend to trade real money.
+9. **Market execution button:** open it from Chart / Signals / Market Scanner. Check BUY / SELL / WAIT, the auto-filled SL / TP for each side, the risk-sized lots, the warning when you pick the side against the signal, and that lots above 0.10 or above 1% risk are refused. Cancel instead of confirming on REAL unless you intend to trade.
+10. **Session:** stay signed in for more than 15 minutes in the PC app and check the account stays VERIFIED; then log out / disconnect and check it is revoked.
 
 ## 8. Owner decisions
 
@@ -223,6 +233,17 @@ has been run on the connected Exness DEMO account. Steps:
   existing REAL automation (manual ON with the typed phrase, 0.25% / 1%, one position, STOP,
   OFF after restart). The Sniper desk does not control REAL automation.
 - **Sniper desk REAL: DECIDED 18 Dec 2026 — manual REAL orders allowed**, each with its own explicit
-  confirmation, exactly like the manual DEMO flow. Starting REAL automation from the desk was not
-  authorised and stays refused.
+  confirmation, exactly like the manual DEMO flow.
+- **Sniper AUTO on REAL: DECIDED 18 Dec 2026 (later) — allowed with the REAL automation safeguards**:
+  manual ON in the PC-local app with `ENABLE SNIPER REAL AUTO`, 0.25% risk, 1% daily stop, one
+  position, broker SL/TP, STOP latch, OFF after restart.
+- **Target profit: DECIDED 18 Dec 2026 — per trade.** Each trade closes at its TP; the desk then
+  rescans and enters again on the same or a different market per the `next_market` setting. No daily
+  profit target.
+- **Market execution button in every analysis view: DECIDED 18 Dec 2026.** Lots prefilled from risk
+  sizing (0.25%), editable up to 0.10 lots and 1% risk at the stop; Buy and Sell both allowed with a
+  warning against the signal or on WAIT; SL / TP always auto-filled from the analysis and editable.
+  Pro Scalper, Calculator Lab and Backtesting stay simulation-only (no button).
+- **PC-local session: DECIDED 18 Dec 2026** — connected until logout, disconnect or PC shutdown (no
+  fixed 15-minute end).
 - **Phase 3B.** The Chart Desk ATR seed choice is still pending.

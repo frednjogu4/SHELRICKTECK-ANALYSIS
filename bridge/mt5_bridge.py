@@ -2941,7 +2941,9 @@ def _account_session_guard(command, fn):
                 if (mode != msg['environment'] or not _account_matches_binding(account)
                         or reply.get('environment') != mode or reply.get('currency') != fingerprint[3]):
                     raise SessionRejected('SESSION_IDENTITY_CHANGED')
-                state = _ACCOUNT_SESSIONS.grant(session, fingerprint, msg['session_consent'])
+                # PC-local app: connected until logout / disconnect / identity change (owner, 18 Dec).
+                state = _ACCOUNT_SESSIONS.grant(session, fingerprint, msg['session_consent'],
+                                                persistent=msg.get('_local_app') is _LOCAL_APP_PEER)
             else:
                 if _locked_identity_error():
                     raise SessionRejected('SESSION_IDENTITY_OR_CONNECTION_CHANGED')

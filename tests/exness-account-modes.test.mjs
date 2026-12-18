@@ -22,6 +22,17 @@ test('identity, server, currency, mode and session drift require new consent',()
  const previous=snapshot();for(const mutate of [s=>s.journal_account_key='different',s=>s.server='Exness-Other',s=>{s.currency='EUR';s.session.currency='EUR';},s=>s.session.ref='new-ref']){const s=snapshot();mutate(s);assert.throws(()=>verifyExnessSnapshot(s,{expectedMode:'real',previous,now}),{code:'SESSION_IDENTITY_CHANGED'});}
  assert.throws(()=>verifyExnessSnapshot(snapshot('demo'),{expectedMode:'demo',previous,now}),{code:'SESSION_IDENTITY_CHANGED'});
 });
+test('PC-local session (owner, 18 Dec): no fixed 15-minute end, the bridge slides it; hosted keeps 15 minutes',()=>{
+ const long=snapshot();long.session={...long.session,started_at:now-4*3600,verified_at:now-2,expires_at:now+898,persistent:true,ends_on:'LOGOUT_DISCONNECT_OR_SHUTDOWN'};
+ assert.equal(verifyExnessSnapshot(long,{expectedMode:'real',now}).session.persistent,true,'four hours in, still connected');
+ assert.match(accountPresentation({status:'connected',account:long},now).consent,/CONNECTED UNTIL LOGOUT, DISCONNECT OR PC SHUTDOWN/);
+ const fixed=snapshot();fixed.session={...fixed.session,started_at:now-4*3600,verified_at:now-2,expires_at:now+898};
+ assert.throws(()=>verifyExnessSnapshot(fixed,{expectedMode:'real',now}),{code:'SESSION_EXPIRED'},'a non-persistent session can never span more than 15 minutes');
+ const stretched=snapshot();stretched.session={...stretched.session,verified_at:now-2,expires_at:now+3600,persistent:true};
+ assert.throws(()=>verifyExnessSnapshot(stretched,{expectedMode:'real',now}),{code:'SESSION_EXPIRED'},'even a local window is at most 15 minutes past the last verified read');
+ const stale=snapshot();stale.session={...stale.session,started_at:now-3600,verified_at:now-60,expires_at:now+840,persistent:true};
+ assert.throws(()=>verifyExnessSnapshot(stale,{expectedMode:'real',now}),{code:'SESSION_EXPIRED'},'a stale read still withdraws authority');
+});
 test('disconnection and stale snapshots withdraw display authority; startup is restricted',()=>{
  assert.equal(accountPresentation({status:'connected',account:snapshot()},now+46).mode,'UNVERIFIED');
  assert.equal(accountPresentation({status:'error',account:snapshot()},now).mode,'UNVERIFIED');
