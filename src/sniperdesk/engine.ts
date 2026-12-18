@@ -20,7 +20,8 @@ export const STATUSES = [
   'SCANNING', 'ANALYZING', 'SIGNAL DETECTED', 'WAITING FOR CONFIRMATION', 'VALIDATING ACCOUNT', 'VALIDATING MARGIN',
   'READY FOR DEMO EXECUTION', 'ORDER SUBMITTED', 'ORDER ACCEPTED', 'ORDER REJECTED', 'POSITION OPENED', 'EXECUTION FAILED'
 ] as const;
-export type DeskStatus = (typeof STATUSES)[number] | 'IDLE' | 'NO SIGNAL' | 'BLOCKED';
+/* REAL manual orders (owner decision, 18 Dec) reuse the same stages; only the ready label names the mode. */
+export type DeskStatus = (typeof STATUSES)[number] | 'READY FOR REAL EXECUTION' | 'IDLE' | 'NO SIGNAL' | 'BLOCKED';
 
 /** Timeframes shown in the evidence grid. H3 is listed honestly: no real 3-hour series is served here. */
 export const EVIDENCE_TFS = ['D1', 'H4', 'H3', 'H1', 'M15', 'M5', 'M1'] as const;
@@ -305,9 +306,10 @@ export function preOrderChecks(input: { signal: DeskSignal; account: DeskAccount
   const { signal: s, account: a, spec: sp, limits, now } = input;
   const checks: Check[] = [];
   const add = (id: string, label: string, ok: boolean | null, detail: string) => { checks.push({ id, label, ok, detail }); };
-  add('local', 'PC-local app', input.localApp && !input.hosted, input.localApp && !input.hosted ? 'Local bridge session' : 'DEMO execution is available only in the PC-local app.');
+  add('local', 'PC-local app', input.localApp && !input.hosted, input.localApp && !input.hosted ? 'Local bridge session' : 'Execution is available only in the PC-local app.');
   add('account', 'Broker account verified', a !== null && a.environment !== null, a ? (a.environment ?? 'UNKNOWN').toUpperCase() + ' · ' + (a.accountMasked ?? '—') + ' · ' + (a.server ?? '—') : 'No verified MT5 account.');
-  add('demo', 'DEMO account', a?.environment === 'demo', a?.environment === 'real' ? 'REAL account: read-only here. Sniper never sends REAL orders.' : a?.environment === 'demo' ? 'DEMO' : 'Mode unverified.');
+  // Owner decision 18 Dec: manual REAL orders are allowed from the desk, each with its own confirmation. Automatic execution stays DEMO only.
+  add('mode', 'Account mode verified', a?.environment === 'demo' || a?.environment === 'real', a?.environment === 'real' ? 'REAL — real money; manual orders only, each needs its own confirmation' : a?.environment === 'demo' ? 'DEMO' : 'Mode unverified.');
   add('estop', 'Emergency stop clear', a ? !a.emergencyStopped : null, a?.emergencyStopped ? 'Emergency stop is latched.' : 'Clear');
   add('signal', 'Directional signal', s.direction !== 'WAIT', s.direction !== 'WAIT' ? s.direction + ' from ' + s.engine : (s.reasons[0] ?? 'WAIT'));
   add('fresh', 'Signal fresh', s.fresh, s.ageMs === null ? 'Unknown age' : Math.round(s.ageMs / 1000) + ' s old (limit ' + SIGNAL_FRESH_MS / 60000 + ' min)');
@@ -344,7 +346,7 @@ export function preOrderChecks(input: { signal: DeskSignal; account: DeskAccount
   add('volume', 'Volume valid', volOk, volDetail);
   add('margin', 'Free margin', a?.freeMargin === null || a?.freeMargin === undefined ? null : a.freeMargin > 0, a?.freeMargin === null || a?.freeMargin === undefined ? 'Unknown' : a.freeMargin.toFixed(2) + ' ' + (a.currency ?? '') + ' free · required margin is computed by the broker preview (order_calc_margin)');
   add('positions', 'Position limit', a?.openPositions === null || a?.openPositions === undefined ? null : a.openPositions < limits.maxPositions, a?.openPositions === null || a?.openPositions === undefined ? 'Unknown' : a.openPositions + ' open · limit ' + limits.maxPositions);
-  const CODES: Readonly<Record<string, string>> = { local: 'LOCAL_APP_REQUIRED', account: 'ACCOUNT_UNVERIFIED', demo: 'REAL_ACCOUNT_READ_ONLY', estop: 'EMERGENCY_STOP', signal: 'SIGNAL_WAIT', fresh: 'SIGNAL_STALE',
+  const CODES: Readonly<Record<string, string>> = { local: 'LOCAL_APP_REQUIRED', account: 'ACCOUNT_UNVERIFIED', mode: 'ACCOUNT_MODE_UNVERIFIED', estop: 'EMERGENCY_STOP', signal: 'SIGNAL_WAIT', fresh: 'SIGNAL_STALE',
     complete: 'ANALYSIS_INCOMPLETE', instrument: 'INSTRUMENT_NOT_TRADABLE', quote: 'QUOTE_STALE', market: 'MARKET_CLOSED', spread: 'SPREAD_ABOVE_LIMIT', protection: 'SLTP_INVALID', volume: 'VOLUME_INVALID',
     margin: 'MARGIN_INSUFFICIENT', positions: 'POSITION_LIMIT' };
   const bad = checks.find(c => c.ok !== true);

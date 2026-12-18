@@ -550,8 +550,10 @@ test('PC-local mode: same watchlist subscriptions as the cloud viewer, the proxy
     assert.equal(app.doc.querySelector('#aboutTrading').textContent, 'Through the broker you connect in this app');
 
     app.click(app.doc.querySelector('#guestBtn'));
-    await app.waitFor(() => app.socketLog.length === 1, 'the public price socket');
-    const feed = app.socketLog[0];
+    /* Deriv sockets only: the sign-in screen's credential-free bridge health ping goes to the PC app's own host. */
+    const derivLog = () => app.socketLog.filter((entry) => !/^ws:\/\/(127\.0\.0\.1|localhost|\[::1\]):878[78]\b/.test(String(entry.url)));
+    await app.waitFor(() => derivLog().length === 1, 'the public price socket');
+    const feed = derivLog()[0];
     assert.equal(feed.url, PUBLIC_FEED);
     feed.socket.readyState = 1;
     feed.socket.onopen();

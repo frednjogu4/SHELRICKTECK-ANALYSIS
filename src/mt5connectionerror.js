@@ -9,7 +9,7 @@ export function formatMt5ConnectionError(error, {hostname='', protocol=''}={}) {
   let category='unverified',title='MT5 connection was not verified',help;
   if(code==='MODE_MISMATCH') {
     category='mode';title='Selected account mode does not match MT5';
-    help='Select the mode of the account actually logged into MT5. For protected Sniper use DEMO. REAL accounts remain read-only; a mode selection cannot convert an account.';
+    help='Select the mode of the account actually logged into MT5. A mode selection cannot convert an account: choose DEMO for a DEMO login and REAL for a REAL login.';
   } else if(code==='IDENTITY_BOUND'||code==='SERVER_MISMATCH'||code==='BROKER_MISMATCH') {
     category='identity';title='MT5 identity verification rejected';
     help='Use Inspect bound identity (no MT5 login) on this sign-in page. Compare the masked account and exact server locally with Exness Personal Area and the selected MT5 installation. If they match, select REAL or DEMO explicitly and Connect yourself. A different binding is not cleared by browser disconnect: inspect existing positions and account state before any owner-managed bridge restart. No automatic rebind or login retry is performed.';
@@ -39,5 +39,5 @@ export function formatMt5ConnectionError(error, {hostname='', protocol=''}={}) {
       ? 'The bridge returned this rejection. Follow its specific MT5 diagnostic; do not treat it as proof the bridge is down.'
       : 'Check the terminal and local bridge diagnostics before explicitly reconnecting. This error alone does not establish whether the bridge or MT5 failed.';
   }
-  return {category,code,step,text:[title+(code?' ['+code+']':''),message,help,'REAL execution remains disabled. Authentication is not Sniper authorization.'].join('\n\n')};
+  return {category,code,step,text:[title+(code?' ['+code+']':''),message,help,'Authentication alone never sends or authorizes an order; every order needs its own explicit confirmation.'].join('\n\n')};
 }

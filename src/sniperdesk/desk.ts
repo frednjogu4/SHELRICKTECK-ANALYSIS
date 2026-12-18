@@ -8,7 +8,8 @@
  *   - AUTO DEMO      : bridge/autotrader.py (the validated automation pipeline) started with
  *                      origin 'sniper', DEMO only, tightened by the Sniper controls
  *   - MANUAL DEMO    : the app's single execution store (src/manual) preview → explicit confirm
- * REAL accounts are read-only here: no control on this screen can send a REAL order.
+ * REAL accounts: manual orders only (owner decision, 18 Dec), each with its own explicit confirmation and
+ * the mode shown prominently. Automatic Sniper execution remains DEMO only; DEMO never switches to REAL.
  */
 import { accountFrom } from '../manual/adapters.ts';
 import type { Flow, ExecRecord, Position } from '../manual/types.ts';
@@ -26,7 +27,7 @@ export interface ManualLike {
   subscribe(fn: () => void): () => void;
   start(): void;
   stop(): void;
-  stageDemoSignal(plan: { symbol: string; side: 'BUY' | 'SELL'; sl: number; tp: number; riskPct: number }): Promise<string | null>;
+  stageSignal(plan: { symbol: string; side: 'BUY' | 'SELL'; sl: number; tp: number; riskPct: number }, environment: 'demo' | 'real'): Promise<string | null>;
   confirm(): Promise<void>;
   closeFlow(): void;
   setLiveAck(v: boolean): void;
@@ -154,7 +155,10 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
       margin: a.margin, openPositions: a.openPositions, emergencyStopped: a.emergencyStopped, at: a.at };
   };
   const connected = () => { try { return deps.bridgeStatus() === 'connected' && deps.brokerType() === 'mt5' && !deps.hosted(); } catch { return false; } };
-  const canExecute = () => deps.localApp() && !deps.hosted() && connected() && account()?.environment === 'demo';
+  const envOf = (): 'demo' | 'real' | null => { const e = account()?.environment; return e === 'demo' || e === 'real' ? e : null; };
+  /* Manual execution: verified DEMO or REAL. Automatic execution checks for DEMO separately. */
+  const canExecute = () => deps.localApp() && !deps.hosted() && connected() && envOf() !== null;
+  const canAuto = () => canExecute() && envOf() === 'demo';
   const catalogueFor = (broker: string): string | null => {
     const c = canon(broker);
     const hit = deps.instruments.find(I => canon(I.s) === c) ?? deps.instruments.find(I => c.startsWith(canon(I.s)) || c.endsWith(canon(I.s)));
@@ -285,7 +289,8 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
   async function reviewManual(): Promise<void> {
     const m = deps.manual;
     if (!m || !st.sel || !st.signal) return;
-    if (!canExecute()) { setStatus('BLOCKED', account()?.environment === 'real' ? 'REAL account: read-only. Sniper never sends REAL orders.' : 'DEMO execution needs the PC-local app with a verified Exness DEMO account.'); return; }
+    if (!canExecute()) { setStatus('BLOCKED', 'Execution needs the PC-local app with a verified Exness DEMO or REAL account.'); return; }
+    const env = envOf() as 'demo' | 'real';
     if (!st.sel.symbol) { setStatus('BLOCKED', st.sel.broker + ' is analysed from broker data, but the order ticket covers the app markets only. Add it to the app catalogue to trade it.'); return; }
     st.busy = 'manual';
     try {
@@ -297,14 +302,14 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
       if (!sig || !pre) return;
       if (!pre.ok) { setStatus('BLOCKED', pre.code + ' — ' + pre.message); return; }
       setStatus('VALIDATING MARGIN', 'Asking the bridge for a no-send preview (broker margin, protection, risk)…');
-      const code = await m.stageDemoSignal({ symbol: st.sel.symbol, side: sig.direction as 'BUY' | 'SELL', sl: sig.sl as number, tp: sig.tp as number, riskPct: limits().riskPct });
+      const code = await m.stageSignal({ symbol: st.sel.symbol, side: sig.direction as 'BUY' | 'SELL', sl: sig.sl as number, tp: sig.tp as number, riskPct: limits().riskPct }, env);
       if (code) { setStatus('BLOCKED', code); return; }
       const f = m.getSnapshot().flow;
       if (!f || f.stage !== 'review') { setStatus('ORDER REJECTED', 'Preview refused: ' + (f?.message || 'no preview'), st.sel.broker, 'MANUAL'); return; }
       const mc = marginCheck(f.brokerMargin, account()?.freeMargin ?? null);
       st.marginLine = { ok: mc.ok, detail: mc.detail };
       if (mc.ok !== true) { m.closeFlow(); setStatus('BLOCKED', 'MARGIN_INSUFFICIENT — ' + mc.detail); return; }
-      setStatus('READY FOR DEMO EXECUTION', 'Broker preview passed. Review the exact order below; nothing is sent until you confirm.', st.sel.broker, 'MANUAL');
+      setStatus(env === 'real' ? 'READY FOR REAL EXECUTION' : 'READY FOR DEMO EXECUTION', 'Broker preview passed. Review the exact ' + env.toUpperCase() + ' order below; nothing is sent until you confirm.', st.sel.broker, 'MANUAL');
       setStatus('WAITING FOR CONFIRMATION', 'Confirm within 30 seconds or the preview expires.', st.sel.broker, 'MANUAL');
     } catch (e) { setStatus('EXECUTION FAILED', errText(e)); }
     finally { st.busy = ''; render(); }
@@ -314,14 +319,15 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     const m = deps.manual;
     if (!m || !st.sel || !st.signal) return;
     const f = m.getSnapshot().flow;
-    if (!f || f.stage !== 'review' || f.environment !== 'demo') { setStatus('BLOCKED', 'No DEMO order is under review.'); return; }
+    if (!f || f.stage !== 'review' || (f.environment !== 'demo' && f.environment !== 'real')) { setStatus('BLOCKED', 'No order is under review.'); return; }
     // Final revalidation: the house signal must still stand, on the same side, fresh.
     const before = st.signal;
     const reading = await readingFor(st.sel.symbol, st.sel.broker);
     const again = buildSignal({ symbol: before.symbol, brokerSymbol: before.brokerSymbol, reading, evidence: before.evidence, now: deps.now(), digits: digitsOf(st.sel.symbol, st.spec) });
     if (again.direction !== before.direction) { m.closeFlow(); setStatus('BLOCKED', 'The house signal changed to ' + again.direction + ' just before submit; the order was not sent.'); return; }
-    if (account()?.environment !== 'demo') { m.closeFlow(); setStatus('BLOCKED', 'The account is no longer a verified DEMO account; nothing was sent.'); return; }
-    try { deps.audit('SNIPER_MANUAL_DEMO_CONFIRM', { symbol: st.sel.broker, side: before.direction, engine: HOUSE_ENGINE }); } catch { /* best effort */ }
+    if (envOf() !== f.environment) { m.closeFlow(); setStatus('BLOCKED', 'The account is no longer the verified ' + f.environment.toUpperCase() + ' account this order was reviewed on; nothing was sent.'); return; }
+    if (!f.liveAck) { setStatus('BLOCKED', 'Tick the ' + f.environment.toUpperCase() + ' confirmation box first.'); return; }
+    try { deps.audit(f.environment === 'real' ? 'SNIPER_MANUAL_REAL_CONFIRM' : 'SNIPER_MANUAL_DEMO_CONFIRM', { symbol: st.sel.broker, side: before.direction, engine: HOUSE_ENGINE }); } catch { /* best effort */ }
     await m.confirm();
   }
 
@@ -349,7 +355,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
   }
   async function enableAuto(): Promise<void> {
     const a = account();
-    if (!canExecute() || a?.environment !== 'demo') { setStatus('BLOCKED', a?.environment === 'real' ? 'REAL account: read-only. Automatic Sniper execution is DEMO only.' : 'Needs the PC-local app with a verified DEMO account.'); return; }
+    if (!canAuto() || a?.environment !== 'demo') { setStatus('BLOCKED', a?.environment === 'real' ? 'REAL account: automatic Sniper execution is DEMO only; use manual orders with their own confirmation.' : 'Needs the PC-local app with a verified DEMO account.'); return; }
     const phrases = isObj(st.auto) && isObj(st.auto.automation) && isObj(st.auto.automation.confirm_phrases) ? st.auto.automation.confirm_phrases : {};
     const phrase = typeof phrases.demo === 'string' ? phrases.demo : '';
     if (!phrase) { setStatus('BLOCKED', 'The bridge did not report the DEMO confirmation phrase; refresh the automation status.'); return; }
@@ -372,7 +378,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
 
   /* -------------------------------------------------------------- rendering */
   function tone(s: DeskStatus): string {
-    return ['ORDER ACCEPTED', 'POSITION OPENED', 'READY FOR DEMO EXECUTION', 'SIGNAL DETECTED'].includes(s) ? 'good'
+    return ['ORDER ACCEPTED', 'POSITION OPENED', 'READY FOR DEMO EXECUTION', 'READY FOR REAL EXECUTION', 'SIGNAL DETECTED'].includes(s) ? 'good'
       : ['ORDER REJECTED', 'EXECUTION FAILED', 'BLOCKED'].includes(s) ? 'bad' : ['IDLE', 'NO SIGNAL'].includes(s) ? '' : 'warn';
   }
   const dirCls = (d: string) => (d === 'BUY' ? 'buy' : d === 'SELL' ? 'sell' : 'wait');
@@ -384,7 +390,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     const qs = st.spec ? quoteState(st.spec, now) : null;
     return '<div class="sdk-top">'
       + kv('Broker', connected() ? 'Exness MT5' + (a?.server ? ' · ' + esc(a.server) : '') : '<span class="na">NOT CONNECTED</span>')
-      + kv('Account mode', '<span class="sdk-mode" data-sdk="mode" data-env="' + (env ?? 'none') + '">' + (env === 'real' ? 'REAL · READ-ONLY' : env === 'demo' ? 'DEMO' : 'UNVERIFIED') + '</span>')
+      + kv('Account mode', '<span class="sdk-mode" data-sdk="mode" data-env="' + (env ?? 'none') + '">' + (env === 'real' ? 'REAL · MANUAL ONLY' : env === 'demo' ? 'DEMO' : 'UNVERIFIED') + '</span>')
       + kv('Connection', esc(deps.hosted() ? 'Hosted (no broker)' : (deps.bridgeStatus() || 'unknown').toUpperCase()) + (a?.accountMasked ? ' · ' + esc(a.accountMasked) : ''))
       + kv('Balance', esc(money(a?.balance, a?.currency ?? null)))
       + kv('Equity', esc(money(a?.equity, a?.currency ?? null)))
@@ -468,10 +474,10 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
 
   function executionCard(): string {
     const a = account();
-    const seg = '<div class="sdk-row" style="justify-content:space-between"><h3>Execution</h3><div class="sdk-seg" role="group" aria-label="Execution mode"><button type="button" data-sdk-mode="MANUAL" aria-pressed="' + (st.mode === 'MANUAL') + '">Manual DEMO</button><button type="button" data-sdk-mode="AUTO" aria-pressed="' + (st.mode === 'AUTO') + '">Auto DEMO</button></div></div>';
-    const realWarn = a?.environment === 'real' ? '<div class="sdk-warn" data-sdk="realWarn"><b>REAL account connected — read-only.</b> The Sniper desk identifies and monitors REAL accounts only. It has no REAL order path and never switches DEMO to REAL.</div>' : '';
+    const seg = '<div class="sdk-row" style="justify-content:space-between"><h3>Execution</h3><div class="sdk-seg" role="group" aria-label="Execution mode"><button type="button" data-sdk-mode="MANUAL" aria-pressed="' + (st.mode === 'MANUAL') + '">Manual ' + (a?.environment === 'real' ? 'REAL' : 'DEMO') + '</button><button type="button" data-sdk-mode="AUTO" aria-pressed="' + (st.mode === 'AUTO') + '">Auto DEMO</button></div></div>';
+    const realWarn = a?.environment === 'real' ? '<div class="sdk-warn" data-sdk="realWarn"><b>REAL account connected — real money.</b> Manual orders only: each REAL order needs its own confirmation after a fresh broker preview. Automatic Sniper execution is DEMO only, and the desk never switches DEMO to REAL.</div>' : '';
     const local = deps.localApp() && !deps.hosted();
-    if (!local) return '<div class="sdk-card" data-sdk="execution">' + seg + '<div class="sdk-note">DEMO execution is available only in the PC-local app with Exness MT5 connected. This page analyses only.</div></div>';
+    if (!local) return '<div class="sdk-card" data-sdk="execution">' + seg + '<div class="sdk-note">Execution is available only in the PC-local app with Exness MT5 connected. This page analyses only.</div></div>';
     return '<div class="sdk-card" data-sdk="execution">' + seg + realWarn + (st.mode === 'MANUAL' ? manualPane() : autoPane()) + '</div>';
   }
 
@@ -493,8 +499,8 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
       flow = '<div class="sdk-card" style="margin-top:8px;background:#141a26" data-sdk="flow"><div class="sdk-row" style="justify-content:space-between"><b>' + esc(f.title) + '</b><span class="sdk-status" data-tone="' + tone(manualStatus(f.stage, f.message)) + '">' + esc(manualStatus(f.stage, f.message)) + '</span></div>'
         + '<table><tbody>' + f.lines.map(l => '<tr><td class="na">' + esc(l.label) + '</td><td class="' + (l.tone === 'bad' ? 'no' : l.tone === 'good' ? 'ok' : '') + '">' + esc(l.value) + '</td></tr>').join('') + '</tbody></table>'
         + '<div class="sdk-note" data-sdk="brokerResponse">Actual response: ' + esc(f.message || '—') + '</div>'
-        + (f.stage === 'review' ? '<div class="sdk-row" style="margin-top:6px">' + (f.liveAck ? '' : '<label><input type="checkbox" data-sdk="ack"> I confirm this DEMO order</label>')
-          + '<button type="button" class="sdk-btn sdk-go" data-sdk-act="confirm"' + (f.liveAck && f.environment === 'demo' ? '' : ' disabled') + '>Confirm DEMO order</button><button type="button" class="sdk-btn" data-sdk-act="cancel">Cancel</button></div>' : '')
+        + (f.stage === 'review' ? '<div class="sdk-row" style="margin-top:6px">' + (f.liveAck && f.environment !== 'real' ? '' : '<label><input type="checkbox" data-sdk="ack"' + (f.liveAck ? ' checked' : '') + '> I confirm this ' + f.environment.toUpperCase() + ' order' + (f.environment === 'real' ? ' with real money' : '') + '</label>')
+          + '<button type="button" class="sdk-btn sdk-go" data-sdk-act="confirm" data-env="' + f.environment + '"' + (f.liveAck && f.environment === envOf() ? '' : ' disabled') + '>Confirm ' + f.environment.toUpperCase() + ' order</button><button type="button" class="sdk-btn" data-sdk-act="cancel">Cancel</button></div>' : '')
         + (['failed', 'confirmed', 'acknowledged'].includes(f.stage) ? '<div class="sdk-row" style="margin-top:6px"><button type="button" class="sdk-btn" data-sdk-act="cancel">Dismiss</button></div>' : '') + '</div>';
     }
     return '<div class="sdk-sig">' + kv('Direction', s ? '<span class="' + dirCls(s.direction) + '">' + s.direction + '</span>' : 'N/A') + kv('Volume (risk-sized)', esc(volume))
@@ -522,7 +528,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
       + '<div class="sdk-note">' + esc(as.detail) + '</div>'
       + (realOn ? '<div class="sdk-warn"><b>The separate Exness automation module is ON for a REAL account.</b> It was enabled outside the Sniper desk (owner authorisation of 16 Dec). The Sniper desk does not control REAL automation; use the automation panel or EMERGENCY STOP.</div>' : '')
       + '<div class="sdk-row" style="margin:8px 0">'
-      + (on ? '<button type="button" class="sdk-btn sdk-stop" data-sdk-act="autoOff">Switch automation OFF</button>' : '<button type="button" class="sdk-btn sdk-go" data-sdk-act="autoOn"' + (canExecute() && !st.busy ? '' : ' disabled') + '>Enable automatic DEMO execution</button>')
+      + (on ? '<button type="button" class="sdk-btn sdk-stop" data-sdk-act="autoOff">Switch automation OFF</button>' : '<button type="button" class="sdk-btn sdk-go" data-sdk-act="autoOn"' + (canAuto() && !st.busy ? '' : ' disabled') + '>Enable automatic DEMO execution</button>')
       + '<button type="button" class="sdk-btn" data-sdk-act="pause"' + (set ? '' : ' disabled') + '>' + (set?.paused ? 'Resume scanning' : 'Pause scanning') + '</button>'
       + '<button type="button" class="sdk-btn" data-sdk-act="noNew"' + (set ? '' : ' disabled') + '>' + (set?.no_new_entries ? 'Allow new entries' : 'Stop new entries') + '</button>'
       + '<button type="button" class="sdk-btn" data-sdk-act="autoRefresh">Refresh</button></div>'
@@ -541,18 +547,18 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
   function monitoringCard(): string {
     const m = deps.manual?.getSnapshot() ?? null;
     const pos = m?.positions.items ?? [];
-    const execs = (m?.execLog ?? []).filter(r => r.environment === 'demo').slice(0, 12);
+    const execs = (m?.execLog ?? []).filter(r => r.environment === 'demo' || r.environment === 'real').slice(0, 12);
     const timeline = timelineFromEvents(st.autoEvents).reverse().slice(0, 20);
     const t = (ms: number) => { try { return new Date(ms).toISOString().slice(11, 19) + 'Z'; } catch { return '—'; } };
     const posRows = pos.map(p => '<tr><td>#' + esc(p.ticket) + '</td><td>' + esc(p.symbol) + '</td><td class="' + dirCls(p.side) + '">' + esc(p.side) + '</td><td>' + esc(p.volume) + '</td><td>' + esc(p.entry) + '</td><td>' + esc(p.sl ?? '—') + ' / ' + esc(p.tp ?? '—') + '</td><td class="' + ((p.netProfit ?? p.profit ?? 0) < 0 ? 'no' : 'ok') + '">' + esc(p.netProfit ?? p.profit ?? '—') + '</td></tr>').join('');
-    const execRows = execs.map(r => '<tr><td>' + t(r.at) + '</td><td>' + esc(r.symbol) + '</td><td>' + esc(r.kind) + '</td><td class="' + (r.status === 'REJECTED' || r.status === 'UNKNOWN' ? 'no' : r.status === 'BROKER_CONFIRMED' || r.status === 'ACKNOWLEDGED' ? 'ok' : 'na') + '">' + esc(r.status) + '</td><td class="na">' + esc(r.message) + '</td></tr>').join('');
+    const execRows = execs.map(r => '<tr><td>' + t(r.at) + '</td><td>' + esc(r.environment.toUpperCase()) + '</td><td>' + esc(r.symbol) + '</td><td>' + esc(r.kind) + '</td><td class="' + (r.status === 'REJECTED' || r.status === 'UNKNOWN' ? 'no' : r.status === 'BROKER_CONFIRMED' || r.status === 'ACKNOWLEDGED' ? 'ok' : 'na') + '">' + esc(r.status) + '</td><td class="na">' + esc(r.message) + '</td></tr>').join('');
     const autoRows = timeline.map(r => '<tr><td>' + t(r.at) + '</td><td>' + esc(r.environment.toUpperCase() || '—') + '</td><td>' + esc(r.symbol || '—') + '</td><td>' + esc(r.status) + '</td><td class="na">' + esc(r.detail) + '</td></tr>').join('');
     const sigRows = st.recent.slice(0, 10).map(s => '<tr><td>' + (s.at ? t(s.at) : '—') + '</td><td>' + esc(s.brokerSymbol) + '</td><td class="' + dirCls(s.direction) + '">' + s.direction + '</td><td>' + esc(s.confidence ?? '—') + '</td><td class="na">' + esc(s.engine) + '</td></tr>').join('');
     const logRows = st.log.slice(0, 25).map(r => '<tr><td>' + t(r.at) + '</td><td>' + r.source + '</td><td>' + esc(r.symbol || '—') + '</td><td>' + esc(r.status) + '</td><td class="na">' + esc(r.detail) + '</td></tr>').join('');
     const tbl = (title: string, head: string[], body: string, empty: string) => '<div class="sdk-card"><h3>' + esc(title) + '</h3>' + (body ? '<div class="sdk-list"><table><thead><tr>' + head.map(h => '<th>' + esc(h) + '</th>').join('') + '</tr></thead><tbody>' + body + '</tbody></table></div>' : '<div class="sdk-note">' + esc(empty) + '</div>') + '</div>';
     return '<div class="sdk-grid" style="margin-top:10px" data-sdk="monitoring">'
       + tbl('Active positions (broker book)', ['Ticket', 'Symbol', 'Side', 'Lots', 'Entry', 'SL / TP', 'P/L'], posRows, m ? (m.positions.state === 'ready' ? 'No open positions.' : 'Broker book: ' + m.positions.state) : 'Unavailable.')
-      + tbl('Manual DEMO orders (executed / rejected)', ['Time', 'Symbol', 'Kind', 'Status', 'Broker response'], execRows, 'No manual DEMO orders yet.')
+      + tbl('Manual orders (executed / rejected)', ['Time', 'Mode', 'Symbol', 'Kind', 'Status', 'Broker response'], execRows, 'No manual orders yet.')
       + tbl('Auto DEMO journal (bridge)', ['Time', 'Mode', 'Symbol', 'Status', 'Detail'], autoRows, st.autoError ? 'Unavailable: ' + st.autoError : 'No automation events.')
       + tbl('Recent signals', ['Time', 'Symbol', 'Signal', 'Conf', 'Engine'], sigRows, 'No signals analysed yet.')
       + '<div style="grid-column:1/-1">' + tbl('Desk log', ['Time', 'Source', 'Symbol', 'Status', 'Detail'], logRows, 'Nothing yet.') + '</div></div>';
@@ -563,7 +569,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     const focus = doc.activeElement as HTMLInputElement | null;
     const keep = focus && root.contains(focus) && focus.matches('input[type=search],form[data-sdk=controls] input') ? { sel: focus.getAttribute('data-sdk') ? '[data-sdk="' + focus.getAttribute('data-sdk') + '"]' : '[name="' + focus.name + '"]', v: focus.value, pos: focus.selectionStart } : null;
     if (keep && keep.sel.startsWith('[name=')) return; // never wipe a controls form the user is editing
-    root.innerHTML = '<div class="sdk" data-sdk-root><div class="sdk-row" style="justify-content:space-between"><div><h2>Sniper DEMO desk</h2><div class="sdk-note">Universal multi-market discovery · house decision ' + esc(HOUSE_ENGINE) + ' · DEMO execution only (REAL is read-only)</div></div>'
+    root.innerHTML = '<div class="sdk" data-sdk-root><div class="sdk-row" style="justify-content:space-between"><div><h2>Sniper DEMO desk</h2><div class="sdk-note">Universal multi-market discovery · house decision ' + esc(HOUSE_ENGINE) + ' · automatic execution DEMO only · manual REAL orders need their own confirmation</div></div>'
       + '<span class="sdk-note">Statuses: ' + STATUSES.length + ' broker-verified stages</span></div>'
       + topBar() + '<div class="sdk-grid">' + mainCard() + '<div style="display:grid;gap:10px;align-content:start">' + scannerCard() + executionCard() + '</div></div>' + monitoringCard() + '</div>';
     if (keep) { const el = root.querySelector(keep.sel) as HTMLInputElement | null; if (el) { el.focus(); el.value = keep.v; try { el.setSelectionRange(keep.pos, keep.pos); } catch { /* not a text field */ } } }

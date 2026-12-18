@@ -30,12 +30,12 @@ replacement was verified on a live broker.
 
 ## 2. Safety model
 
-- **REAL is read-only on this desk.**
-  - The account mode is shown in the top bar (`DEMO` / `REAL · READ-ONLY` / `UNVERIFIED`).
-  - With a REAL account, the review and auto-enable controls are disabled and a warning is shown.
-  - The bridge refuses `autotrade_enable` with `origin: 'sniper'` on REAL (`SNIPER_DEMO_ONLY`).
-  - `stageDemoSignal` refuses any account that is not DEMO (`REAL_ACCOUNT_READ_ONLY`).
-  - Nothing switches DEMO to REAL. A DEMO request on a REAL login is refused by the account gate (`ACCOUNT_REJECTED`).
+- **REAL on this desk: manual orders only, each with its own confirmation** (owner decision, 18 Dec 2026; this replaces the 17 Dec "REAL read-only" rule).
+  - The account mode is shown in the top bar (`DEMO` / `REAL · MANUAL ONLY` / `UNVERIFIED`) and in the *Manual DEMO / Manual REAL* button.
+  - With a REAL account, *Review* runs the same local checks and the same no-send broker preview as DEMO. The order is sent only after the operator ticks **"I confirm this REAL order with real money"** and presses **Confirm REAL order**. The signal and the account mode are re-checked immediately before submit; if the account is no longer the REAL account the order was reviewed on, nothing is sent.
+  - The REAL order goes through the single execution store (`stageSignal(plan, 'real')`) and the bridge's local manual policy (`bridge/manual_execution_policy.json`: per-order confirmation, PC-local app only, caps unchanged). No global blocker was opened.
+  - **Automatic Sniper execution stays DEMO only.** The auto-enable control is disabled on REAL, and the bridge still refuses `autotrade_enable` with `origin: 'sniper'` on REAL (`SNIPER_DEMO_ONLY`).
+  - Nothing switches DEMO to REAL. `stageSignal` refuses a mode that differs from the verified account (`ACCOUNT_MODE_MISMATCH`; `stageDemoSignal` still answers `REAL_ACCOUNT_READ_ONLY` on a REAL login). A DEMO request on a REAL login is refused by the account gate (`ACCOUNT_REJECTED`).
 - **Never from WAIT or incomplete analysis.** `buildSignal` returns WAIT in each of these cases:
   - the house engine says WAIT or reports an error;
   - the reading comes from another engine;
@@ -151,8 +151,8 @@ available exactly as authorised on 16 Dec. It is never on by default; it starts 
 switches it ON from the PC-local app with the typed phrase `ENABLE REAL AUTO TRADING`, on a REAL
 login. It uses the same policy limits (0.25% per trade, 1% daily loss, one position, broker SL/TP),
 the STOP latch, and it is always OFF after a restart. The Sniper desk does not control it, cannot
-start it (`origin: 'sniper'` is refused on REAL) and says so when it is ON. "REAL is read-only"
-applies to the Sniper desk only.
+start it (`origin: 'sniper'` is refused on REAL) and says so when it is ON. Since 18 Dec the desk
+may send manual REAL orders, each with its own confirmation (section 2).
 
 ## 5. Phase 3D — one labelled house decision
 
@@ -215,11 +215,14 @@ has been run on the connected Exness DEMO account. Steps:
    2. Optionally set a tighter risk, sessions or a max spread.
    3. Watch the bridge journal rows: `SCAN`, `SKIPPED` reasons, `ORDER SENDING`, and `ORDER ACCEPTED` / `POSITION OPENED` with the broker retcode.
 7. **Rejections:** set *Max spread* to 1 point and check `SPREAD_ABOVE_LIMIT`. Try a symbol outside the session or close-only, and check the reason.
-8. Switch to a REAL login and check that the desk shows `REAL · READ-ONLY` and that every execution control is disabled.
+8. Switch to a REAL login and check that the desk shows `REAL · MANUAL ONLY`, that *Auto* cannot be enabled, and that *Review* leads to a REAL preview whose *Confirm REAL order* stays disabled until the REAL confirmation box is ticked. Cancel instead of confirming unless you intend to place a real-money order.
 
 ## 8. Owner decisions
 
 - **REAL automation (#120): DECIDED 17 Dec 2026 — keep as is.** The owner chose to keep the
   existing REAL automation (manual ON with the typed phrase, 0.25% / 1%, one position, STOP,
-  OFF after restart). The Sniper desk stays DEMO-only and REAL-read-only.
+  OFF after restart). The Sniper desk does not control REAL automation.
+- **Sniper desk REAL: DECIDED 18 Dec 2026 — manual REAL orders allowed**, each with its own explicit
+  confirmation, exactly like the manual DEMO flow. Starting REAL automation from the desk was not
+  authorised and stays refused.
 - **Phase 3B.** The Chart Desk ATR seed choice is still pending.
