@@ -25,7 +25,7 @@ test('typed transport failure recognizes the page is already local, without attr
 test('mode, identity, authentication, busy, token, protocol and uncertain-login errors have distinct guidance',()=>{
  for(const [code,category] of [['MODE_MISMATCH','mode'],['IDENTITY_BOUND','identity'],['SERVER_MISMATCH','identity'],['AUTHORIZATION_FAILED','authentication'],['AUTH_BUSY','busy'],['BRIDGE_TOKEN_REJECTED','token'],['BRIDGE_PROTOCOL_ERROR','protocol'],['AUTH_TIMEOUT','uncertain'],['LOGIN_OUTCOME_UNVERIFIED','uncertain']]){
   const result=formatMt5ConnectionError({message:'Exact backend diagnostic',code,step:'login',bridgeResponse:true},pc);
-  assert.equal(result.category,category);assert.equal(result.step,'login');assert.match(result.text,/Exact backend diagnostic/);assert.match(result.text,/REAL execution remains disabled/);
+  assert.equal(result.category,category);assert.equal(result.step,'login');assert.match(result.text,/Exact backend diagnostic/);assert.match(result.text,/Authentication alone never sends or authorizes an order/);assert.doesNotMatch(result.text,/REAL execution remains disabled/);
  }
  assert.match(formatMt5ConnectionError({code:'AUTH_TIMEOUT'},pc).text,/No automatic login replay/);
  assert.match(formatMt5ConnectionError({code:'MODE_MISMATCH'},pc).text,/cannot convert an account/);

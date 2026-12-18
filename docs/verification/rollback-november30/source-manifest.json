@@ -66,7 +66,7 @@
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "a33a93ec1ed88f17cc2d23f04532136d33979ca322b8fb5cbff41ae5c9dd26b7",
+      "sourceSha256": "259fc1d3c31e7ebf6620b4117e3dcba68cf1f4c196f075cd39bd91cd7cd7d891",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -117,20 +117,8 @@
           "after": "  showApp(restoredName,'live');\n});"
         },
         {
-          "before": "else notify('Deriv connected','Live account linked — trading enabled.','ok');",
-          "after": "else notify('Deriv connected','Account authenticated for read-only information — execution unavailable in this release.','ok');"
-        },
-        {
           "before": "",
           "after": "import { formatMt5ConnectionError } from './mt5connectionerror.js';\n"
-        },
-        {
-          "before": "$('#exnessForm').onsubmit",
-          "after": "function paintMt5ConnectionFailure(error){\n  const display=formatMt5ConnectionError(error,{hostname:location.hostname,protocol:location.protocol});\n  const err=$('#authErr');if(err){err.textContent=display.text;err.style.whiteSpace='pre-line';err.style.display='block';}\n  const result=$('#mt5AuthResult');if(result)result.textContent=display.text;\n  const local=['localhost','127.0.0.1','[::1]'].includes(location.hostname);\n  document.getElementById('openLocalMode')?.classList.toggle('hidden',local);\n  return display;\n}\nconst mt5AuthBuild=$('#mt5AuthBuild');\nif(mt5AuthBuild)mt5AuthBuild.textContent=document.querySelector('meta[name=\"aurum-build\"]')?.content||'development / unstamped page';\n$('#mt5AuthHealth')?.addEventListener('click',async()=>{\n  const button=$('#mt5AuthHealth'),result=$('#mt5AuthHealthResult');\n  if(await isCloudflareHostedApp()){result.textContent='MT5 is local only. Open the installed PC app; no local probe sent from this hosted page.';return;}\n  button.disabled=true;result.textContent='Checking local trading transport only. No credentials or login sent…';\n  try{\n    const health=await bridge.healthBridge(bridge.localBridgeWs());\n    result.textContent=(health.ok?health.transport==='http'?'HTTP bridge responds; WebSocket is unverified. Protected DEMO Sniper needs WebSocket.':'Trading socket health pong received. This is NOT MT5 account authentication or execution authorization.':formatMt5ConnectionError({message:health.message,code:health.state==='protocol'?'BRIDGE_PROTOCOL_ERROR':'BRIDGE_UNREACHABLE'},{hostname:location.hostname,protocol:location.protocol}).text);\n  }catch(error){result.textContent=formatMt5ConnectionError(error,{hostname:location.hostname,protocol:location.protocol}).text;}\n  finally{button.disabled=false;}\n});\n$('#exnessForm').onsubmit"
-        },
-        {
-          "before": "    const onPc=/localhost|127\\.0\\.0\\.1/.test(location.hostname);\n    { const ol=document.getElementById('openLocalMode'); if(ol)ol.classList.toggle('hidden',onPc); } /* already local -> the link is pointless */\n    const httpsLead=(location.protocol==='https:'&&!onPc)?'<b>This HTTPS app is blocked by the browser from opening the PC\\'s local bridge socket — the bridge itself is fine.</b> Guaranteed path: on the PC open <span class=\\'mono\\'>http://127.0.0.1:8788/app</span> — or double-click the <b>“Fredrick TRADING (local app)”</b> desktop icon that SETUP_AND_RUN.bat creates — and connect there. ':'';\n    err.innerHTML=httpsLead+(/unreachable|timeout|refused|closed|blocked/i.test(m)\n      ? '<b>Bridge not reachable.</b> 1) On the trading PC run <b>SETUP_AND_RUN.bat</b> and keep Exness MT5 open — the bridge window prints its address; the local token is in bridge_token.txt. 2) '+(onPc?'Open this app on the PC (<span class=\\'mono\\'>http://127.0.0.1:8788/app</span>).':'You are on another device (phone/tablet): set <b>Bridge URL</b> to the address the bridge window prints (e.g. <span class=\\'mono\\'>ws://192.168.1.10:8787</span>) and copy the <b>bridge token</b> locally from <span class=\\'mono\\'>bridge_token.txt</span> — <span class=\\'mono\\'>127.0.0.1</span> from a phone is the phone itself, not your PC. Easiest: open <span class=\\'mono\\'>http://PC-IP:8788/app</span> exactly as printed by the bridge window (same wifi).')+' 3) If a padlock warning appears on the https app: padlock → Site settings → Insecure content → Allow, reload (the http://PC-IP:8788/app route has no such warning).'\n      : '<b>'+escHtml(m)+'</b>')+' <div class=\"tiny faint\" style=\"margin-top:6px\">The account number and MT5 server must MATCH: use the exact Exness server shown in the Exness Personal Area. A trading password is required for manual orders on either account mode; an investor/read-only password can connect for viewing only. Keep passwords local.</div>';\n",
-          "after": "    paintMt5ConnectionFailure(ex);\n"
         },
         {
           "before": "pushWA('🟡 Gold/USD scheduled-news alert\\n'+message+'\\nAURUM analysis only — no order sent.');",
@@ -177,7 +165,8 @@
         "bc21e580e050af1cf12147118e63a5f14995b2f844f94947c698681a3a35b058",
         "e047afb152a8e66dee1512f5e9ed1a52e22d353539d3ea64de76535ca9e9540f",
         "95c5bf80ac75ee8832005fb1618842713e70da1809fe49bf45556e29fd02bc31",
-        "1308d770209a8b2b39b55329018d4ac605bc50f3fd0bafef7c884987d22ab926"
+        "1308d770209a8b2b39b55329018d4ac605bc50f3fd0bafef7c884987d22ab926",
+        "a33a93ec1ed88f17cc2d23f04532136d33979ca322b8fb5cbff41ae5c9dd26b7"
       ],
       "retiredAdaptations": [
         {
@@ -208,6 +197,24 @@
           "before": "function connUI(){",
           "after": "function mt5ConnectionScopeNotice(environment){\n  const mode=environment==='demo'?'DEMO':environment==='real'?'REAL':'UNVERIFIED';\n  return 'MT5 account mode: '+mode+'. '+RELEASE_POLICY.reason+' REAL remains read-only. DEMO entries require a fresh preview, independent release authorization and strict broker risk checks. This release has no such authorization; both DEMO and REAL execution remain disabled. Connection and permission flags do not authorize trading.';\n}\nfunction connUI(){",
           "retiredAt": "2026-12-14",
+          "why": "patched text no longer present in the reviewed file"
+        },
+        {
+          "before": "else notify('Deriv connected','Live account linked — trading enabled.','ok');",
+          "after": "else notify('Deriv connected','Account authenticated for read-only information — execution unavailable in this release.','ok');",
+          "retiredAt": "2026-12-18",
+          "why": "patched text no longer present in the reviewed file"
+        },
+        {
+          "before": "$('#exnessForm').onsubmit",
+          "after": "function paintMt5ConnectionFailure(error){\n  const display=formatMt5ConnectionError(error,{hostname:location.hostname,protocol:location.protocol});\n  const err=$('#authErr');if(err){err.textContent=display.text;err.style.whiteSpace='pre-line';err.style.display='block';}\n  const result=$('#mt5AuthResult');if(result)result.textContent=display.text;\n  const local=['localhost','127.0.0.1','[::1]'].includes(location.hostname);\n  document.getElementById('openLocalMode')?.classList.toggle('hidden',local);\n  return display;\n}\nconst mt5AuthBuild=$('#mt5AuthBuild');\nif(mt5AuthBuild)mt5AuthBuild.textContent=document.querySelector('meta[name=\"aurum-build\"]')?.content||'development / unstamped page';\n$('#mt5AuthHealth')?.addEventListener('click',async()=>{\n  const button=$('#mt5AuthHealth'),result=$('#mt5AuthHealthResult');\n  if(await isCloudflareHostedApp()){result.textContent='MT5 is local only. Open the installed PC app; no local probe sent from this hosted page.';return;}\n  button.disabled=true;result.textContent='Checking local trading transport only. No credentials or login sent…';\n  try{\n    const health=await bridge.healthBridge(bridge.localBridgeWs());\n    result.textContent=(health.ok?health.transport==='http'?'HTTP bridge responds; WebSocket is unverified. Protected DEMO Sniper needs WebSocket.':'Trading socket health pong received. This is NOT MT5 account authentication or execution authorization.':formatMt5ConnectionError({message:health.message,code:health.state==='protocol'?'BRIDGE_PROTOCOL_ERROR':'BRIDGE_UNREACHABLE'},{hostname:location.hostname,protocol:location.protocol}).text);\n  }catch(error){result.textContent=formatMt5ConnectionError(error,{hostname:location.hostname,protocol:location.protocol}).text;}\n  finally{button.disabled=false;}\n});\n$('#exnessForm').onsubmit",
+          "retiredAt": "2026-12-18",
+          "why": "patched text no longer present in the reviewed file"
+        },
+        {
+          "before": "    const onPc=/localhost|127\\.0\\.0\\.1/.test(location.hostname);\n    { const ol=document.getElementById('openLocalMode'); if(ol)ol.classList.toggle('hidden',onPc); } /* already local -> the link is pointless */\n    const httpsLead=(location.protocol==='https:'&&!onPc)?'<b>This HTTPS app is blocked by the browser from opening the PC\\'s local bridge socket — the bridge itself is fine.</b> Guaranteed path: on the PC open <span class=\\'mono\\'>http://127.0.0.1:8788/app</span> — or double-click the <b>“Fredrick TRADING (local app)”</b> desktop icon that SETUP_AND_RUN.bat creates — and connect there. ':'';\n    err.innerHTML=httpsLead+(/unreachable|timeout|refused|closed|blocked/i.test(m)\n      ? '<b>Bridge not reachable.</b> 1) On the trading PC run <b>SETUP_AND_RUN.bat</b> and keep Exness MT5 open — the bridge window prints its address; the local token is in bridge_token.txt. 2) '+(onPc?'Open this app on the PC (<span class=\\'mono\\'>http://127.0.0.1:8788/app</span>).':'You are on another device (phone/tablet): set <b>Bridge URL</b> to the address the bridge window prints (e.g. <span class=\\'mono\\'>ws://192.168.1.10:8787</span>) and copy the <b>bridge token</b> locally from <span class=\\'mono\\'>bridge_token.txt</span> — <span class=\\'mono\\'>127.0.0.1</span> from a phone is the phone itself, not your PC. Easiest: open <span class=\\'mono\\'>http://PC-IP:8788/app</span> exactly as printed by the bridge window (same wifi).')+' 3) If a padlock warning appears on the https app: padlock → Site settings → Insecure content → Allow, reload (the http://PC-IP:8788/app route has no such warning).'\n      : '<b>'+escHtml(m)+'</b>')+' <div class=\"tiny faint\" style=\"margin-top:6px\">The account number and MT5 server must MATCH: use the exact Exness server shown in the Exness Personal Area. A trading password is required for manual orders on either account mode; an investor/read-only password can connect for viewing only. Keep passwords local.</div>';\n",
+          "after": "    paintMt5ConnectionFailure(ex);\n",
+          "retiredAt": "2026-12-18",
           "why": "patched text no longer present in the reviewed file"
         }
       ]
@@ -331,7 +338,7 @@
     },
     {
       "path": "index.html",
-      "sourceSha256": "955dabaf852ea5e9d85da16a4ee3de8af42106222b7282a42b85942e3f2a3122",
+      "sourceSha256": "7fb33365b21df11c4dea9d0dbb2950cc056619e5f1933565f55396171e930107",
       "adaptations": [
         {
           "before": "    <main class=\"content\" id=\"content\">",
@@ -367,7 +374,8 @@
         "cf863f4697f152f548a3dfb5d68732b591ef95fccf3bb7754d8dff194837dba8",
         "6b307c68e6604521b24f1d16f7f001933115851a0f2a4ad5911d6b68bdca6c84",
         "51c2dafbda5726a34ce659f9a6a08ecd139250db42e573859b2b87f52de81d88",
-        "a4eda3f1c2efe682bcbf978c30570b76b10ae1d3e985962d403a22ac2645c219"
+        "a4eda3f1c2efe682bcbf978c30570b76b10ae1d3e985962d403a22ac2645c219",
+        "955dabaf852ea5e9d85da16a4ee3de8af42106222b7282a42b85942e3f2a3122"
       ]
     }
   ],
@@ -901,7 +909,10 @@
     },
     {
       "path": "src/mt5connectionerror.js",
-      "sha256": "8db9069354e1b6b7f4f3c057b256fb2d45cbd7188597858116c171f2edad6d7e"
+      "sha256": "3e69be5915e62b24fb0258b29db3095bd148817cec52d16071c2981610196fda",
+      "previousSha256s": [
+        "8db9069354e1b6b7f4f3c057b256fb2d45cbd7188597858116c171f2edad6d7e"
+      ]
     },
     {
       "path": "src/mt5permissions.js",
@@ -1521,6 +1532,20 @@
         "src/bridge.js"
       ],
       "retiredPatches": 0
+    },
+    {
+      "repinnedAt": "2026-12-18",
+      "mainCommit": "294b9cde310fd1f1ec0c950efec536d4958d5f41",
+      "approvedBy": "Owner request (18 Dec 2026): MASTER PROMPT — redesign the login / Exness and Deriv broker connection dashboard; owner decisions via ask_user: 4-minute verification window, stay connected after verification, Cloudflare honest status, Deriv real-money submission disabled, Sniper desk may send manual REAL orders with per-order confirmation",
+      "reason": "Sign-in redesign (index.html #authScreen, src/authconnect.js, main.js controller): two panels, EXNESS / DERIV broker cards with independent verified states, explicit DEMO/REAL selector (a change disconnects, never switches), owner consent text verbatim with a 4-minute window (countdown, auto-expiry, revoke, session audit log), compact status panel (local bridge / cloud / terminal / authentication / last sync), Continue only after verification. Deriv account read enabled; Deriv order submission still disabled. Sniper desk: manual REAL orders through the single execution store with an explicit per-order REAL confirmation; automatic Sniper execution stays DEMO only (SNIPER_DEMO_ONLY unchanged). Bridge, release policy and REAL automation unchanged. Hashes re-pinned so any further unreviewed change fails again; earlier pins kept on each entry.",
+      "restored": [
+        "src/main.js",
+        "index.html"
+      ],
+      "retainedSafety": [
+        "src/mt5connectionerror.js"
+      ],
+      "retiredPatches": 3
     }
   ]
 }

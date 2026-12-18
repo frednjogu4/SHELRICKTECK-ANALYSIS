@@ -571,22 +571,31 @@ export class ManualStore {
    * through the same review → confirm step as every manual order. DEMO accounts only; a REAL
    * account stays read-only for the Sniper desk. Returns a refusal code or null.
    */
-  async stageDemoSignal(plan: { readonly symbol: string; readonly side: 'BUY' | 'SELL'; readonly sl: number; readonly tp: number; readonly riskPct: number }): Promise<string | null> {
+  /** Sniper DEMO hand-off (kept for callers that must stay DEMO only). */
+  stageDemoSignal(plan: { readonly symbol: string; readonly side: 'BUY' | 'SELL'; readonly sl: number; readonly tp: number; readonly riskPct: number }): Promise<string | null> {
+    return this.stageSignal(plan, 'demo');
+  }
+  /**
+   * Sniper hand-off to the normal review flow. `environment` is the mode the operator sees; it must
+   * equal the verified account mode, so DEMO never becomes REAL silently. REAL reviews always need
+   * the explicit confirmation box (needsAck), exactly like a REAL order from the ticket.
+   */
+  async stageSignal(plan: { readonly symbol: string; readonly side: 'BUY' | 'SELL'; readonly sl: number; readonly tp: number; readonly riskPct: number }, environment: Environment): Promise<string | null> {
     const s0 = this.getSnapshot();
-    if (s0.account?.environment !== 'demo') return 'REAL_ACCOUNT_READ_ONLY';
+    if (s0.account?.environment !== environment) return environment === 'demo' && s0.account?.environment === 'real' ? 'REAL_ACCOUNT_READ_ONLY' : 'ACCOUNT_MODE_MISMATCH';
     if (this.flow && this.flow.stage === 'submitting') return 'ORDER_IN_FLIGHT';
     const spec = MARKETS.find(m => m.symbol === plan.symbol || m.display === plan.symbol);
     if (!spec) return 'INSTRUMENT_NOT_IN_TICKET_CATALOGUE';
     if (!(Number.isFinite(plan.sl) && plan.sl > 0 && Number.isFinite(plan.tp) && plan.tp > 0)) return 'SLTP_INVALID';
     const risk = Math.min(0.25, Math.max(0.01, Number.isFinite(plan.riskPct) ? plan.riskPct : 0.25));
     this.select(spec.display);
-    this.setTicket({ side: plan.side, type: 'MARKET', entry: '', sl: String(plan.sl), tp1: String(plan.tp), tp2: '', tp3: '', tpChoice: 'TP1', riskPreset: 'custom', customRisk: String(risk), comment: 'SNIPER-DEMO' });
+    this.setTicket({ side: plan.side, type: 'MARKET', entry: '', sl: String(plan.sl), tp1: String(plan.tp), tp2: '', tp3: '', tpChoice: 'TP1', riskPreset: 'custom', customRisk: String(risk), comment: 'SNIPER-' + environment.toUpperCase() });
     const s1 = this.getSnapshot();
     if (s1.risk.recommendedLots === null) { this.flow = { ...blankFlow('order', s1), stage: 'failed', message: 'Risk sizing is unavailable for this ticket (needs equity, quote and broker tick value); nothing was sent.' }; this.emit(); return 'SIZING_UNAVAILABLE'; }
     this.applyRecommendedLots();
     await this.reviewOrder();
     const f = this.flow as Flow | null;
-    if (f && f.stage === 'review' && f.environment !== 'demo') { this.flow = null; this.emit(); return 'REAL_ACCOUNT_READ_ONLY'; }
+    if (f && f.stage === 'review' && f.environment !== environment) { this.flow = null; this.emit(); return 'ACCOUNT_MODE_MISMATCH'; }
     return null;
   }
 

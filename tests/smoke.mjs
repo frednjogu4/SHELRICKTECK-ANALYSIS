@@ -80,6 +80,7 @@ window.__pushTick = function(code, quote){
       if(m.buy!==undefined||m.sell!==undefined)window.__brokerMutations.push(m);
       const sock=this;
       const reply=(o)=>{ if(sock.onmessage) sock.onmessage({ data: JSON.stringify(o) }); };
+      if(m.authorize==='bad_token_smoke'){ reply({ msg_type:'authorize', echo_req:m, error:{ code:'InvalidToken', message:'The token is invalid.' } }); return; }
       if(m.authorize!==undefined){ reply({ msg_type:'authorize', authorize:{ loginid:'12345678', fullname:'Test Trader', currency:'USD', balance:1000.5, is_virtual:true } }); return; }
       if(m.proposal!==undefined&&m.proposal===1){ reply({ msg_type:'proposal', proposal:{ id:'P'+(++window.__contract), ask_price:100, payout:190, currency:'USD' } }); return; }
       if(m.buy!==undefined&&m.buy){ window.__contract=(window.__contract||700)+1; reply({ msg_type:'buy', buy:{ contract_id:window.__contract, buy_price:100, payout:190, currency:'USD' } }); return; }
@@ -401,10 +402,20 @@ async function run() {
   /* 10 — sign out + real Deriv connect */
   click($('#signOutBtn'));
   check('signed out', !$('#appShell').classList.contains('ready') && !$('#authScreen').classList.contains('hidden'));
+  click($('#authTabDeriv')); click($('#authModeDemo'));
+  $('#derivAppId').value = '999'; $('#derivPat').value = 'bad_token_smoke';
+  submit($('#derivForm'));
+  await sleep(400);
+  check('Deriv authorization failure: NOT CONNECTED, safe error, Continue disabled', $('#authDerivState').textContent === 'NOT CONNECTED' && $('#authErr').style.display === 'block' && $('#authContinueBtn').disabled && !$('#appShell').classList.contains('ready'), 'state=[' + $('#authDerivState').textContent + '] err=[' + $('#authErr').textContent + ']');
   $('#derivAppId').value = '999'; $('#derivPat').value = 'pat_smoke_test';
   submit($('#derivForm'));
   await sleep(120);
   await sleep(300);
+  check('Deriv verified before entering: DEMO card + Continue', /CONNECTED · VERIFIED/.test($('#authDerivState').textContent) && !$('#authContinueBtn').disabled && !$('#appShell').classList.contains('ready'), 'state=[' + $('#authDerivState').textContent + '] err=[' + $('#authErr').textContent + ']');
+  { const rows = Object.fromEntries([...doc.querySelectorAll('#authVerifyRows dt')].map(d => [d.textContent, d.nextElementSibling.textContent]));
+    check('Deriv permissions: mode from the broker, financial transactions never shown as enabled', /^DEMO \(broker-reported\)/.test(rows['Account mode'] || '') && rows['Financial transactions'] === 'DISABLED IN THIS RELEASE' && rows['Account read'] === 'NOT REPORTED' && !/TRANSACTIONS ENABLED/.test(doc.getElementById('authScreen').textContent), JSON.stringify(rows)); }
+  click($('#authContinueBtn'));
+  await sleep(60);
   check('deriv login works', $('#appShell').classList.contains('ready'), 'err=[' + (($('#authErr')||{}).textContent||'') + '] socks=' + (window.__socks||[]).length);
   check('session mode deriv', (store.k('session') || {}).mode === 'deriv');
   check('side sub deriv', $('#sideSub').textContent.includes('Deriv'), $('#sideSub').textContent);
@@ -504,11 +515,20 @@ async function run() {
   /* 14c — NEW-API PAT read-only connection cannot authorize a trade */
   click($('#signOutBtn'));
   await sleep(60);
+  click($('#authTabDeriv'));
   click($('#derivKindPat'));
   $('#derivAppId').value = '999';
   $('#derivPat').value = 'pat_GOOD_PAT_smoke';
   submit($('#derivForm'));
+  await sleep(60);
+  check('Deriv verification needs an explicit DEMO/REAL choice first', /Select DEMO or REAL/.test($('#authErr').textContent) && !$('#appShell').classList.contains('ready'));
+  click($('#authModeDemo'));
+  submit($('#derivForm'));
   await sleep(200);
+  check('Deriv verified: card says so, Continue enabled only after verification', /VERIFIED|MISMATCH/.test($('#authDerivState').textContent), 'state=[' + $('#authDerivState').textContent + '] err=[' + $('#authErr').textContent + ']');
+  check('Continue enabled for the broker-reported mode', !$('#authContinueBtn').disabled, 'why=[' + $('#authContinueWhy').textContent + ']');
+  click($('#authContinueBtn'));
+  await sleep(60);
   check('PAT login works', $('#appShell').classList.contains('ready'), 'authErr=[' + (($('#authErr')||{}).textContent||'') + ']');
   check('PAT broker mode server-side', (store.k('session') || {}).mode === 'deriv' && !!$('#appShell').classList.contains('ready'));
   click(doc.querySelector('.nav-item[data-view="trade"]'));
@@ -670,9 +690,9 @@ async function run() {
   check('break-even win rate shown in the confirm sheet (payout asymmetry visible BEFORE buying)', doc.getElementById('tmBE') && (srcMain2.match(/beWinRateText\(/g)||[]).length >= 4 && srcMain2.includes('of these trades must WIN just to break even') && srcMain2.includes('size accordingly'));
   check('rebrand: Shelricktech default + Settings name/tagline/logo controls', doc.getElementById('brandName').textContent==='Shelricktech' && doc.getElementById('brandNameInput') && doc.getElementById('brandLogo') && doc.getElementById('brandReset') && srcMain2.includes('BRAND_DEFAULT'));
   check('Shelricktech identity: welcome message replaces the wordmark; headline + trademark intact', (() => { const rawAuth = readFileSync(join(root, 'index.html'), 'utf8'); return rawAuth.includes('Shelricktech Investment <em>Trading Analysis</em> Tool') && rawAuth.includes('&#8482; Designed by Fredrick K under Shelricktech Investment.') && rawAuth.includes('id="authLogo"') && rawAuth.includes('id="authWelcome"') && !rawAuth.includes('SHELricktech INVESTMENT') && srcMain2.includes("+', trader'") && srcMain2.includes("const al=document.getElementById('authLogo');") && srcMain2.includes("logo:'data:image/jpeg;base64,"); })());
-  check('daily motivation is auth-only and not duplicated in the Command Centre', srcMain2.includes('const DESK_QUOTES=') && srcMain2.includes('function dailyQuote(') && (srcMain2.split("a:'").length - 1) >= 10 && srcMain2.includes('Motivation of the day:') && srcMain2.includes("getElementById('authMotivation')") && !srcMain2.includes("getElementById('ovMotivation')"));
-  check('login screen: one viewport — big logo, no brand repetition, tabbed connect, walls of text hidden', (() => { const rawAuth = readFileSync(join(root, 'index.html'), 'utf8'); return rawAuth.includes('width:76px;height:76px') && rawAuth.includes('id="authTabDeriv"') && rawAuth.includes('id="authPaneDeriv"') && rawAuth.includes('id="authPaneMt5"') && !rawAuth.includes('auth-feats') && !rawAuth.includes('Live Deriv feed — real ticks') && rawAuth.includes('<details class="auth-details" id="dmt5Card">') && srcMain2.includes("$('#authTabDeriv')") && srcMain2.includes("function welcomeText()"); })());
-  check("today's best market: Exness-first scan with provider label on dashboard + Overview", srcMain2.includes('async function refreshBestPick') && srcMain2.includes('scanSignalsPreferred(syms)') && srcMain2.includes('authBestBody') && srcMain2.includes('source:') && srcMain2.includes('the pick appears the moment the live scan finds one') && readFileSync(join(root, 'index.html'), 'utf8').includes("TODAY'S BEST MARKET TO FORECAST ON"));
+  check('18 Dec redesign: no motivation quote on the sign-in screen or in the Command Centre', !srcMain2.includes('const DESK_QUOTES=') && !srcMain2.includes("getElementById('authMotivation')") && !srcMain2.includes("getElementById('ovMotivation')"));
+  check('login screen: one viewport — big logo, no brand repetition, tabbed connect, walls of text hidden', (() => { const rawAuth = readFileSync(join(root, 'index.html'), 'utf8'); return rawAuth.includes('width:76px;height:76px') && rawAuth.includes('id="authTabDeriv"') && !rawAuth.includes('id="authTabDeriv" disabled') && rawAuth.includes('id="authStatusPanel"') && rawAuth.includes('id="authContinueBtn"') && rawAuth.includes('id="authPaneDeriv"') && rawAuth.includes('id="authPaneMt5"') && !rawAuth.includes('auth-feats') && !rawAuth.includes('Live Deriv feed — real ticks') && rawAuth.includes('<details class="auth-details" id="dmt5Card">') && srcMain2.includes("$('#authTabDeriv')") && srcMain2.includes("function welcomeText()"); })());
+  check("today's best market: Exness-first scan with provider label on dashboard + Overview", srcMain2.includes('async function refreshBestPick') && srcMain2.includes('scanSignalsPreferred(syms)') && !srcMain2.includes("'authBestBody'") && srcMain2.includes('source:') && srcMain2.includes('the pick appears the moment the live scan finds one') && !readFileSync(join(root, 'index.html'), 'utf8').includes("TODAY'S BEST MARKET TO FORECAST ON"));
   check('Shelricktech icons: PWA + favicon generated from the user logo (no SVG-A favicon left)', (() => { const rawHtml = readFileSync(join(root, 'index.html'), 'utf8'); return rawHtml.includes('<link rel="icon" type="image/png" href="/icons/favicon-32.png">') && !rawHtml.includes("rel=\"icon\" href=\"data:image/svg+xml") && readFileSync(join(root, 'public', 'manifest.webmanifest'), 'utf8').includes('/icons/icon-512.png'); })());
     check('news: market-moving feed + today-UTC calendar cards with refresh', doc.getElementById('newsFeed') && doc.getElementById('newsCal') && srcMain2.includes('renderNewsFeed') && srcMain2.includes('renderNewsCal'));
     check('news honesty: heuristic labelled, not AI; empty-safe failure states', srcMain2.includes('not AI, not advice') && srcApp.includes("engine: 'heuristic'") && srcApp.includes('news_unavailable') && srcApp.includes('calendar_unavailable'));

@@ -45,6 +45,11 @@ const indexHtml = readFileSync(join(root, 'index.html'), 'utf8');
 const MODULE_TAG = '<script type="module" src="/src/main.js"></script>';
 const HOSTED_ORIGIN = 'https://aurum-test.workers.dev';
 const PC_ORIGIN = 'http://127.0.0.1:8788';
+/* Deriv sockets only. Since the 18 Dec sign-in redesign the PC app also sends one credential-free
+   health ping to the local MT5 bridge (its own host) for the LOCAL MT5 BRIDGE status row; that is
+   neither a price stream nor a candle connection. */
+const isLocalBridgeSocket = (url) => { const u = new URL(url); return ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname) && ['8787', '8788'].includes(u.port); };
+const derivSockets = (app) => app.sockets.filter((entry) => !isLocalBridgeSocket(entry.url));
 const PUBLIC_FEED = 'wss://api.derivws.com/trading/v1/options/ws/public';
 const DERIV_SYMBOLS = DERIV_INSTRUMENTS.map((instrument) => instrument.s);
 const INDEX_SYMBOLS = INDEX_INSTRUMENTS.map((instrument) => instrument.s);
@@ -371,7 +376,7 @@ async function bootApp({ origin = HOSTED_ORIGIN, world = {}, pcApi = null, pcSer
       levels: !!(td && td.querySelector('.market-levels'))
     };
   };
-  /* The best-market panel ('authBestBody' on the sign-in screen, 'ovBest' in the workspace), line by line. */
+  /* The best-market panel ('ovBest'; the sign-in screen no longer carries one since the 18 Dec redesign), line by line. */
   const panel = (id) => {
     const el = doc.getElementById(id);
     const liveLine = el && el.querySelector('.bp-live');
@@ -671,8 +676,8 @@ test('best-market panel: the daily index reading has a line of its own, dated by
       assert.match(panel.daily.title, /^A once-a-day reading from daily closing prices\./, `${where}: the line explains itself on hover`);
     };
 
-    await app.waitFor(() => app.panel('authBestBody').ready, 'the sign-in screen panel');
-    check('authBestBody', 'sign-in screen');
+    await app.waitFor(() => app.panel('ovBest').ready, 'the sign-in screen panel');
+    check('ovBest', 'before entering');
     assert.deepEqual(app.sockets, [], 'still no connection to Deriv from the sign-in screen');
 
     /* Inside the workspace the pick is read again, in this browser. The index line is the same. */
@@ -680,7 +685,6 @@ test('best-market panel: the daily index reading has a line of its own, dated by
     await app.waitFor(() => app.window.__aurumDiagnostics().scans >= 3, 'the pick repeated after entering');
     await new Promise((r) => setTimeout(r, 40));
     check('ovBest', 'workspace');
-    assert.equal(app.doc.getElementById('authBestBody').textContent, app.doc.getElementById('ovBest').textContent, 'both panels show the same lines');
     assert.deepEqual(app.problems, []);
   } finally { await app.close(); }
 });
@@ -697,8 +701,8 @@ test('best-market panel, the reported case: an index that scores higher than eve
   });
   const app = await bootApp({ world: { rewriteScan } });
   try {
-    await app.waitFor(() => app.panel('authBestBody').ready, 'the sign-in screen panel');
-    const panel = app.panel('authBestBody');
+    await app.waitFor(() => app.panel('ovBest').ready, 'the sign-in screen panel');
+    const panel = app.panel('ovBest');
     assert.equal(panel.live.symbol, 'GBP/USD');
     assert.equal(panel.live.direction, 'SELL');
     assert.match(panel.live.text, /^GBP\/USD SELL 61% votes written by the test · source: Deriv public candles · Shelricktech cloud analysis · \d\d:\d\d:\d\d$/);
@@ -727,8 +731,8 @@ test('best-market panel: while the index session is open the line says the bar i
   for (const [yahooBars, day] of cases) {
     const app = await bootApp({ world: { yahooBars } });
     try {
-      await app.waitFor(() => app.panel('authBestBody').ready, 'the sign-in screen panel');
-      const { daily } = app.panel('authBestBody');
+      await app.waitFor(() => app.panel('ovBest').ready, 'the sign-in screen panel');
+      const { daily } = app.panel('ovBest');
       assert.ok(daily.text.startsWith('Daily index trend · ' + day + ' · daily context only ' + daily.symbol + ' '), `"${day}" in: ${daily.text}`);
       assert.match(daily.text, /No validated trade signal or trade-confidence score; entry, stop and targets are unavailable\./);
       assert.doesNotMatch(daily.text, /\b(?:BUY|SELL) \d+%/);
@@ -742,8 +746,8 @@ test('best-market panel: markets that could not be read are reported as such on 
   const app = await bootApp({ world: { cloudDeriv: 'down', yahoo: 'down' } });
   try {
     /* Sign-in screen: the cloud is the only source here and reaches neither Deriv nor Yahoo. */
-    await app.waitFor(() => app.panel('authBestBody').ready, 'the sign-in screen panel');
-    const onSignIn = app.panel('authBestBody');
+    await app.waitFor(() => app.panel('ovBest').ready, 'the sign-in screen panel');
+    const onSignIn = app.panel('ovBest');
     /* The cloud could not reach the feed: the line also says who reads these markets next. */
     assert.equal(onSignIn.live.text, 'No live market could be read right now: 6 unavailable.' + NOT_ESTIMATED + READ_INSIDE);
     assert.equal(onSignIn.daily.text, 'Daily index trend: not read right now (3 unavailable). Nothing is estimated.');
@@ -758,7 +762,6 @@ test('best-market panel: markets that could not be read are reported as such on 
     if (!inside.live.direction) assert.equal(inside.live.text, NO_SETUP);
     assert.ok(!/Not read|could be read/.test(inside.live.text));
     assert.equal(inside.daily.text, 'Daily index trend: not read right now (3 unavailable). Nothing is estimated.');
-    assert.equal(app.doc.getElementById('authBestBody').textContent, app.doc.getElementById('ovBest').textContent, 'both panels show the same lines');
     assert.deepEqual(app.problems, []);
   } finally { await app.close(); }
 });
@@ -767,9 +770,9 @@ test('best-market panel: "this browser reads them inside" is said only where ent
   /* Markets that are closed (old candles) on the sign-in screen: entering does not open them, so nothing is promised. */
   const closed = await bootApp({ world: { candleAgeSec: 2 * 86400 } });
   try {
-    await closed.waitFor(() => closed.panel('authBestBody').ready, 'the sign-in screen panel');
-    assert.equal(closed.panel('authBestBody').live.text, 'No live market could be read right now: 6 stale (market closed or feed paused).' + NOT_ESTIMATED);
-    assert.match(closed.panel('authBestBody').daily.text, /^Daily index trend /, 'the daily line does not depend on the live feed');
+    await closed.waitFor(() => closed.panel('ovBest').ready, 'the sign-in screen panel');
+    assert.equal(closed.panel('ovBest').live.text, 'No live market could be read right now: 6 stale (market closed or feed paused).' + NOT_ESTIMATED);
+    assert.match(closed.panel('ovBest').daily.text, /^Daily index trend /, 'the daily line does not depend on the live feed');
     assert.deepEqual(closed.problems, []);
   } finally { await closed.close(); }
 
@@ -777,8 +780,8 @@ test('best-market panel: "this browser reads them inside" is said only where ent
      is there; inside, where the browser has tried and failed as well, it is gone. */
   const app = await bootApp({ world: { cloudDeriv: 'down', browserDeriv: 'down' } });
   try {
-    await app.waitFor(() => app.panel('authBestBody').ready, 'the sign-in screen panel');
-    assert.equal(app.panel('authBestBody').live.text, 'No live market could be read right now: 6 unavailable.' + NOT_ESTIMATED + READ_INSIDE);
+    await app.waitFor(() => app.panel('ovBest').ready, 'the sign-in screen panel');
+    assert.equal(app.panel('ovBest').live.text, 'No live market could be read right now: 6 unavailable.' + NOT_ESTIMATED + READ_INSIDE);
     await app.enter();
     await app.waitFor(() => app.window.__aurumDiagnostics().scans >= 3, 'the pick repeated after entering');
     await app.waitFor(() => !app.panel('ovBest').live.text.includes(READ_INSIDE), 'the sentence is withdrawn inside');
@@ -800,8 +803,8 @@ test('best-market panel: nothing to name on either line — each says what was r
   });
   const app = await bootApp({ world: { rewriteScan, yahooBars: { newestBarAt: barAt, session: { start: barAt, end: barAt + 6.5 * 3600 } } } });
   try {
-    await app.waitFor(() => app.panel('authBestBody').ready, 'the sign-in screen panel');
-    const panel = app.panel('authBestBody');
+    await app.waitFor(() => app.panel('ovBest').ready, 'the sign-in screen panel');
+    const panel = app.panel('ovBest');
     assert.equal(panel.live.text, 'No directional setup in the live markets that could be read. Not read: 2 unavailable.' + NOT_ESTIMATED + READ_INSIDE);
     assert.match(panel.daily.text, new RegExp('^Daily index trend \u00b7 daily close of ' + tradingDayText(barAt) + ' \u00b7 daily context only NAS100 .*No validated trade signal or trade-confidence score; entry, stop and targets are unavailable\\. Not read: 1 unavailable\\.$'));
     assert.equal(panel.live.direction + panel.daily.direction, '', 'no BUY or SELL badge anywhere');
@@ -821,8 +824,8 @@ test('best-market panel: indices read from different days — the "no direction"
   });
   const app = await bootApp({ world: { rewriteScan, yahooBars: { newestBarAt: barAt, session: { start: barAt, end: barAt + 6.5 * 3600 } } } });
   try {
-    await app.waitFor(() => app.panel('authBestBody').ready, 'the sign-in screen panel');
-    assert.match(app.panel('authBestBody').daily.text, /^Daily index trend · daily context only NAS100 .*No validated trade signal or trade-confidence score; entry, stop and targets are unavailable\.$/);
+    await app.waitFor(() => app.panel('ovBest').ready, 'the sign-in screen panel');
+    assert.match(app.panel('ovBest').daily.text, /^Daily index trend · daily context only NAS100 .*No validated trade signal or trade-confidence score; entry, stop and targets are unavailable\.$/);
     assert.deepEqual(app.problems, []);
   } finally { await app.close(); }
 });
@@ -837,7 +840,7 @@ test('best-market panel: read again at every tick of its 10-minute timer — not
     const asked = () => app.requests.filter((r) => r.path === '/api/signals/scan').length;
     const finished = () => app.window.__aurumDiagnostics().scans;
     const settle = () => new Promise((r) => setTimeout(r, 60));
-    await app.waitFor(() => app.panel('authBestBody').ready, 'the first read');
+    await app.waitFor(() => app.panel('ovBest').ready, 'the first read');
     assert.equal(asked(), 1, 'no read besides the first before the timer ticks');
     await settle();
     assert.equal(asked(), 1);
@@ -850,7 +853,7 @@ test('best-market panel: read again at every tick of its 10-minute timer — not
       await settle();
       assert.equal(asked(), reads, 'one read per tick');
       /* Each read brought current readings: the first line reports nothing as stale or unread. */
-      const panel = app.panel('authBestBody');
+      const panel = app.panel('ovBest');
       if (!panel.live.direction) assert.equal(panel.live.text, NO_SETUP, `read ${reads}`);
       assert.match(panel.daily.text, /^Daily index trend /, `read ${reads}`);
       assert.equal(app.window.__aurumDiagnostics().lastScan.live, 6, `read ${reads}: six live readings`);
@@ -872,8 +875,8 @@ test('best-market panel: a repeated read keeps the previous lines, with their ti
     const asked = () => app.requests.filter((r) => r.path === '/api/signals/scan').length;
     const settle = () => new Promise((r) => setTimeout(r, 60));
     const timeOf = (text) => /(\d\d:\d\d:\d\d)$/.exec(text)[1];
-    await app.waitFor(() => app.panel('authBestBody').ready, 'the first read');
-    const before = app.panel('authBestBody');
+    await app.waitFor(() => app.panel('ovBest').ready, 'the first read');
+    const before = app.panel('ovBest');
     assert.equal(before.live.symbol, 'GBP/USD');
     assert.ok(before.hasDaily);
 
@@ -885,18 +888,18 @@ test('best-market panel: a repeated read keeps the previous lines, with their ti
     app.runIntervals(TEN_MINUTES);
     await app.waitFor(() => asked() === 2, 'the repeated read is under way');
     await settle();
-    assert.equal(app.panel('authBestBody').text, before.text, 'the lines of the previous read are still shown, with the time of that read');
+    assert.equal(app.panel('ovBest').text, before.text, 'the lines of the previous read are still shown, with the time of that read');
 
     /* Another tick while that read is still running: no second request, nothing redrawn differently. */
     app.runIntervals(TEN_MINUTES);
     await settle();
     assert.equal(asked(), 2);
-    assert.equal(app.panel('authBestBody').text, before.text);
+    assert.equal(app.panel('ovBest').text, before.text);
 
     app.state.scanGate = null;
     release();
-    await app.waitFor(() => app.panel('authBestBody').live.symbol === 'AUD/USD', 'the new result replaces the lines');
-    const after = app.panel('authBestBody');
+    await app.waitFor(() => app.panel('ovBest').live.symbol === 'AUD/USD', 'the new result replaces the lines');
+    const after = app.panel('ovBest');
     assert.equal(after.live.direction, 'BUY');
     assert.match(after.live.text, /^AUD\/USD BUY 66% /);
     assert.notEqual(timeOf(after.live.text), timeOf(before.live.text), 'and carries the time of the new read');
@@ -910,7 +913,7 @@ test('best-market panel: before the very first result it says that it is reading
   const app = await bootApp({ world: { scanGate: () => new Promise(() => {}) } });
   try {
     await app.waitFor(() => app.requests.some((r) => r.path === '/api/signals/scan'), 'the first read is under way');
-    const panel = app.panel('authBestBody');
+    const panel = app.panel('ovBest');
     assert.equal(panel.text, 'Scanning verified market readings…');
     assert.equal(panel.ready, false);
     assert.equal(panel.hasDaily, false);
@@ -1100,15 +1103,15 @@ test('PC app: scans go to the local API as before — no candle connection from 
     await new Promise((r) => setTimeout(r, 80));
     assert.equal(scanned.length, scansByApi, 'no extra scan on the PC app');
 
-    assert.equal(app.sockets.length, 1, 'the price stream only: the PC app opens no candle connection');
-    assert.ok(app.sockets[0].sent.every((message) => message.style === 'ticks'));
+    assert.equal(derivSockets(app).length, 1, 'the price stream only: the PC app opens no candle connection');
+    assert.ok(derivSockets(app)[0].sent.every((message) => message.style === 'ticks'));
     assert.ok(app.doc.getElementById('mktScanStatus').classList.contains('hidden'), 'the cloud viewer status line stays hidden');
     assert.equal(app.doc.getElementById('aboutAnalysis').textContent, 'Exness MT5 first · labelled Deriv / Yahoo fallback');
     /* The best-market panel keeps the PC wording on its first line, although one of its markets
        failed: the local API said WAIT for the others. The three indices are labelled as the
        daily fallback they are in the PC app, and stand on the second line. */
-    assert.equal(app.panel('authBestBody').live.text, NO_SETUP);
-    assert.match(app.panel('authBestBody').daily.text, /^Daily index trend · daily context only NAS100 .*No validated trade signal or trade-confidence score; entry, stop and targets are unavailable\.$/);
+    assert.equal(app.panel('ovBest').live.text, NO_SETUP);
+    assert.match(app.panel('ovBest').daily.text, /^Daily index trend · daily context only NAS100 .*No validated trade signal or trade-confidence score; entry, stop and targets are unavailable\.$/);
     assert.deepEqual(app.warnings.filter((line) => line.startsWith('[aurum]')), []);
     assert.deepEqual(app.problems, []);
   } finally { await app.close(); }
@@ -1139,8 +1142,8 @@ test('PC app, best-market panel: the pick is a live market; a daily index readin
   };
   const app = await bootApp({ origin: PC_ORIGIN, pcApi });
   try {
-    await app.waitFor(() => app.panel('authBestBody').ready, 'the sign-in screen panel');
-    const panel = app.panel('authBestBody');
+    await app.waitFor(() => app.panel('ovBest').ready, 'the sign-in screen panel');
+    const panel = app.panel('ovBest');
     const fallback = ' · fallback (Exness unavailable: Exness bridge is not connected in this tab.)';
 
     assert.equal(panel.live.symbol, 'GBP/USD', 'the strongest live market, not the index that scores 90');
@@ -1153,7 +1156,8 @@ test('PC app, best-market panel: the pick is a live market; a daily index readin
     assert.equal(panel.daily.symbol, 'US30');
     assert.equal(panel.daily.direction, '');
 
-    assert.equal(app.sockets.length, 0, 'the sign-in screen opens no socket in the PC app either');
+    assert.equal(derivSockets(app).length, 0, 'the sign-in screen opens no Deriv socket in the PC app either');
+    assert.ok(app.sockets.every((entry) => entry.sent.every((message) => message.type === 'ping')), 'the only other socket is the credential-free bridge health ping');
     assert.deepEqual(app.warnings.filter((line) => line.startsWith('[aurum]')), []);
     assert.deepEqual(app.problems, []);
   } finally { await app.close(); }
@@ -1177,14 +1181,14 @@ test('best-market panel: text from a reading is shown as text — markup in it i
   };
   const app = await bootApp({ origin: PC_ORIGIN, pcApi });
   try {
-    await app.waitFor(() => app.panel('authBestBody').ready, 'the sign-in screen panel');
-    const panel = app.panel('authBestBody');
+    await app.waitFor(() => app.panel('ovBest').ready, 'the sign-in screen panel');
+    const panel = app.panel('ovBest');
     assert.ok(panel.live.direction, 'the live line retains its directional reading');
     assert.equal(panel.daily.direction, '', 'daily context has no trade direction badge');
     for (const id of ['injected-by-votes', 'injected-by-score', 'injected-by-score-2', 'injected-by-source', 'injected-by-source-2']) {
       assert.equal(app.doc.getElementById(id), null, `${id}: no element was created from a reading`);
     }
-    for (const el of [app.doc.getElementById('authBestBody'), app.doc.getElementById('ovBest')]) {
+    for (const el of [app.doc.getElementById('ovBest')]) {
       assert.equal(el.querySelectorAll('img, i, u, script').length, 0);
     }
     assert.equal(app.window.__injected, undefined, 'no handler from a reading ran');
@@ -1217,8 +1221,8 @@ test('PC app, best-market panel: an index the local API could not read is said s
     };
     const app = await bootApp({ origin: PC_ORIGIN, pcApi });
     try {
-      await app.waitFor(() => app.panel('authBestBody').ready, 'the sign-in screen panel');
-      const panel = app.panel('authBestBody');
+      await app.waitFor(() => app.panel('ovBest').ready, 'the sign-in screen panel');
+      const panel = app.panel('ovBest');
       /* USD/JPY failed as well: the PC app's first line does not count unread markets, as before. */
       assert.equal(panel.live.text, NO_SETUP);
       if (dailyLine instanceof RegExp) assert.match(panel.daily.text, dailyLine);
@@ -2313,7 +2317,7 @@ test('PC app, its own server: the Gold monitor shows one reading per finished 5-
     /* The PC's own wording for where the reading comes from; the reading itself is made by the PC's server. */
     assert.equal(text('goldFeedStatus'), 'LIVE ANALYSIS \u00b7 Deriv public candles \u00b7 labelled fallback (reason: Exness MT5 bridge is not connected)');
     assert.ok(app.requests.some((r) => r.path === '/api/signals/analyze' && r.status === 200), 'answered by the PC server');
-    assert.ok(app.sockets.every((entry) => entry.sent.every((message) => message.style === 'ticks')), 'the browser opened no candle connection of its own');
+    assert.ok(derivSockets(app).every((entry) => entry.sent.every((message) => message.style === 'ticks')), 'the browser opened no candle connection of its own');
 
     const first = levelsShown();
     assert.ok(first.signal === 'BUY' || first.signal === 'SELL', 'the page reads the chosen market as a direction, as the rule did when asked');
@@ -3312,4 +3316,190 @@ test('Sniper Entry dashboard: unavailable providers show DATA UNAVAILABLE and a 
     assert.equal(sd(app,'marketState').textContent,'DATA UNAVAILABLE');
     assert.deepEqual(app.problems.filter(line=>!/Failed to load resource|404|429|503/.test(line)),[]);
   } finally {await app.close();}
+});
+
+/* ------------------------------------------------------------------ sign-in broker connection (18 Dec redesign)
+   The real page, PC-local origin, a broker-shaped stand-in for the local MT5 bridge. Every status on the
+   sign-in screen must come from the bridge's replies; nothing is CONNECTED before it verifies. */
+const signInBridge = ({ mode = 'demo', login = null } = {}) => { const base = exnessBridge({}); const frames = []; return Object.assign((frame, page) => {
+  frames.push(frame);
+  if (frame.type === 'login' && login) return login(frame);
+  const reply = base(frame, page);
+  if (reply && (reply.type === 'logged' || reply.type === 'account') && mode === 'real') {
+    return { ...reply, environment: 'real', trade_mode: 2, demo: false, session: { ...reply.session, environment: 'real' } };
+  }
+  if (reply && reply.type === 'symbols') return { type: 'symbols', symbols: [{ symbol: 'XAUUSDm' }, { symbol: 'EURUSDm' }, { symbol: 'US30m' }], count: 3 };
+  return reply;
+}, { frames }); };
+async function signInExness(app, { mode = 'demo', consent = true, password = 'typed-by-the-test' } = {}) {
+  const doc = app.doc;
+  app.click(doc.getElementById('authTabMt5'));
+  app.click(doc.getElementById(mode === 'real' ? 'authModeReal' : 'authModeDemo'));
+  doc.getElementById('exnessLogin').value = '10000001';
+  doc.getElementById('exnessServer').value = mode === 'real' ? 'Exness-MT5Real8' : 'Exness-MT5Trial8';
+  doc.getElementById('exnessPass').value = password;
+  if (consent) { const box = doc.getElementById('exnessSessionConsent'); box.checked = true; box.dispatchEvent(new app.window.Event('change', { bubbles: true })); }
+  doc.getElementById('exnessForm').dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
+}
+const statusOf = (app, key) => app.doc.querySelector('#authStatusPanel [data-status="' + key + '"]')?.textContent || '';
+const verifyRow = (app, label) => { const dts = [...app.doc.querySelectorAll('#authVerifyRows dt')]; const dt = dts.find(d => d.textContent === label); return dt ? dt.nextElementSibling.textContent : null; };
+
+test('sign-in: Exness DEMO verification shows broker facts, then Continue enters the workspace', async () => {
+  const bridgeApi = signInBridge();
+  const app = await bootApp({ origin: PC_ORIGIN, pcApi: liveScanApi, bridgeApi });
+  try {
+    const doc = app.doc;
+    assert.equal(doc.getElementById('authExnessState').textContent, 'CONNECT BROKER');
+    assert.equal(doc.getElementById('authDerivState').textContent, 'CONNECT BROKER', 'each broker has its own state');
+    assert.equal(doc.getElementById('authContinueBtn').disabled, true);
+    await app.waitFor(() => /^ONLINE/.test(statusOf(app, 'bridge')), 'the bridge health probe (no credentials)');
+    assert.ok(bridgeApi.frames.every(f => f.type === 'ping'), 'opening the screen sends only a health ping');
+    await signInExness(app);
+    await app.waitFor(() => doc.getElementById('authExnessState').textContent === 'CONNECTED · VERIFIED', 'the verified Exness card');
+    const login = bridgeApi.frames.find(f => f.type === 'login');
+    assert.equal(login.environment, 'demo'); assert.equal(login.server, 'Exness-MT5Trial8');
+    assert.equal(doc.getElementById('exnessPass').value, '', 'the password is cleared at once');
+    assert.match(verifyRow(app, 'Account mode'), /^DEMO \(broker-reported\)/);
+    assert.equal(verifyRow(app, 'MT5 account'), '••••0001');
+    assert.equal(verifyRow(app, 'Server'), 'Exness-MT5Trial8');
+    assert.equal(verifyRow(app, 'Free margin'), '1,000.00 USD');
+    await app.waitFor(() => verifyRow(app, 'Instruments') === '3 visible in MT5', 'the instrument catalogue from the terminal');
+    assert.equal(statusOf(app, 'terminal'), 'CONNECTED to Exness-MT5Trial8');
+    assert.equal(statusOf(app, 'auth'), 'EXNESS DEMO · VERIFIED');
+    assert.match(statusOf(app, 'sync'), /ago\)$/);
+    assert.equal(statusOf(app, 'cloud'), 'NOT USED — this is the PC-local app');
+    assert.equal(doc.getElementById('authConsent').dataset.state, 'USED');
+    assert.equal(doc.getElementById('authContinueBtn').disabled, false);
+    assert.ok(!doc.getElementById('appShell').classList.contains('ready'), 'verification does not enter by itself');
+    const audit = doc.getElementById('authAuditLog').textContent;
+    assert.match(audit, /CONSENT_GIVEN/); assert.match(audit, /EXNESS_VERIFIED/);
+    assert.doesNotMatch(audit, /typed-by-the-test|10000001/, 'no password or full account number in the audit log');
+    app.click(doc.getElementById('authContinueBtn'));
+    await app.waitFor(() => doc.getElementById('appShell').classList.contains('ready'), 'the workspace');
+  } finally { await app.close(); }
+});
+
+test('sign-in: a REAL account is identified as REAL; DEMO selected against a REAL account is refused, never switched', async () => {
+  const real = await bootApp({ origin: PC_ORIGIN, pcApi: liveScanApi, bridgeApi: signInBridge({ mode: 'real' }) });
+  try {
+    await signInExness(real, { mode: 'real' });
+    await real.waitFor(() => real.doc.getElementById('authExnessState').textContent === 'CONNECTED · VERIFIED', 'the REAL card');
+    assert.match(verifyRow(real, 'Account mode'), /^REAL/);
+    assert.equal(statusOf(real, 'auth'), 'EXNESS REAL · VERIFIED');
+    assert.equal(real.doc.getElementById('authModeReal').getAttribute('aria-checked'), 'true');
+  } finally { await real.close(); }
+  const mixed = await bootApp({ origin: PC_ORIGIN, pcApi: liveScanApi, bridgeApi: signInBridge({ mode: 'real' }) });
+  try {
+    await signInExness(mixed, { mode: 'demo' });
+    await mixed.waitFor(() => mixed.doc.getElementById('authErr').style.display === 'block', 'the refusal');
+    assert.notEqual(mixed.doc.getElementById('authExnessState').textContent, 'CONNECTED · VERIFIED');
+    assert.equal(mixed.doc.getElementById('authContinueBtn').disabled, true);
+    assert.equal(mixed.doc.getElementById('authModeDemo').getAttribute('aria-checked'), 'true', 'the selection is not switched to REAL');
+  } finally { await mixed.close(); }
+});
+
+for (const [name, code, message, recovery] of [
+  ['bad credentials', 'AUTHORIZATION_FAILED', 'MT5 rejected the account or password.', /investor password is view-only/],
+  ['bad server', 'SERVER_MISMATCH', 'The terminal reports a different server.', /exact server name/],
+  ['terminal disconnected', 'TERMINAL_UNAVAILABLE', 'MetaTrader 5 terminal is not running.', /Open MetaTrader 5/],
+]) {
+  test('sign-in: ' + name + ' is reported with a recovery step and no CONNECTED state', async () => {
+    const app = await bootApp({ origin: PC_ORIGIN, pcApi: liveScanApi, bridgeApi: signInBridge({ login: () => ({ type: 'error', code, message, step: 'login' }) }) });
+    try {
+      await signInExness(app);
+      await app.waitFor(() => app.doc.getElementById('authErr').style.display === 'block', 'the failure');
+      assert.equal(app.doc.getElementById('authExnessState').textContent, 'NOT CONNECTED');
+      assert.match(app.doc.getElementById('authRecovery').textContent, recovery);
+      assert.equal(app.doc.getElementById('authContinueBtn').disabled, true);
+      assert.equal(app.doc.getElementById('exnessPass').value, '');
+      assert.notEqual(statusOf(app, 'auth').includes('VERIFIED'), true);
+    } finally { await app.close(); }
+  });
+}
+
+test('sign-in: bridge not running → LOCAL MT5 BRIDGE OFFLINE and the start instructions', async () => {
+  /* Nothing listens on the bridge port: every WebSocket fails to open (the Deriv feed is down too in this page). */
+  const app = await bootApp({ origin: PC_ORIGIN, pcApi: liveScanApi, world: { browserDeriv: 'down' } });
+  try {
+    await signInExness(app);
+    await app.waitFor(() => app.doc.getElementById('authErr').style.display === 'block', 'the failure', 20000);
+    assert.equal(statusOf(app, 'bridge'), 'OFFLINE');
+    assert.equal(statusOf(app, 'terminal'), 'UNKNOWN — bridge offline');
+    assert.match(app.doc.getElementById('authRecovery').textContent, /START_ALL_LOCAL/);
+    assert.equal(app.doc.getElementById('authContinueBtn').disabled, true);
+    assert.notEqual(app.doc.getElementById('authExnessState').textContent, 'CONNECTED · VERIFIED');
+  } finally { await app.close(); }
+});
+
+test('sign-in: no login is sent without consent, after the 4-minute window, or after revoke', async () => {
+  const bridgeApi = signInBridge();
+  const app = await bootApp({ origin: PC_ORIGIN, pcApi: liveScanApi, bridgeApi });
+  try {
+    const doc = app.doc, logins = () => bridgeApi.frames.filter(f => f.type === 'login').length;
+    await signInExness(app, { consent: false });
+    await app.waitFor(() => doc.getElementById('authErr').style.display === 'block', 'the consent refusal');
+    assert.match(doc.getElementById('authErr').textContent, /authorization first/);
+    assert.equal(logins(), 0);
+    /* Tick: 4:00 countdown starts; after four minutes it expires on its own. */
+    const box = doc.getElementById('exnessSessionConsent');
+    box.checked = true; box.dispatchEvent(new app.window.Event('change', { bubbles: true }));
+    assert.equal(doc.getElementById('authConsent').dataset.state, 'ACTIVE');
+    assert.equal(doc.getElementById('authConsentTimer').textContent, '4:00');
+    app.advanceClock(90_000); app.runIntervals(1000);
+    assert.equal(doc.getElementById('authConsentTimer').textContent, '2:30');
+    app.advanceClock(150_001); app.runIntervals(1000);
+    assert.equal(doc.getElementById('authConsent').dataset.state, 'EXPIRED');
+    assert.equal(box.checked, false, 'the box is cleared when the window ends');
+    doc.getElementById('exnessPass').value = 'again';
+    doc.getElementById('exnessForm').dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise(r => setTimeout(r, 30));
+    assert.match(doc.getElementById('authErr').textContent, /expired/);
+    assert.equal(logins(), 0);
+    /* Revoke ends a fresh window immediately. */
+    box.checked = true; box.dispatchEvent(new app.window.Event('change', { bubbles: true }));
+    app.click(doc.getElementById('authConsentRevoke'));
+    assert.equal(doc.getElementById('authConsent').dataset.state, 'REVOKED');
+    doc.getElementById('exnessForm').dispatchEvent(new app.window.Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise(r => setTimeout(r, 30));
+    assert.equal(logins(), 0);
+    assert.match(doc.getElementById('authAuditLog').textContent, /CONSENT_REVOKED[\s\S]*CONSENT_EXPIRED/);
+  } finally { await app.close(); }
+});
+
+test('sign-in: revoking after verification disconnects; changing DEMO/REAL disconnects; a new page starts unverified', async () => {
+  const app = await bootApp({ origin: PC_ORIGIN, pcApi: liveScanApi, bridgeApi: signInBridge() });
+  try {
+    const doc = app.doc;
+    await signInExness(app);
+    await app.waitFor(() => doc.getElementById('authExnessState').textContent === 'CONNECTED · VERIFIED', 'the verified card');
+    app.click(doc.getElementById('authConsentRevoke'));
+    await app.waitFor(() => doc.getElementById('authExnessState').textContent === 'CONNECT BROKER', 'disconnected by revoke');
+    assert.equal(doc.getElementById('authContinueBtn').disabled, true);
+    await signInExness(app);
+    await app.waitFor(() => doc.getElementById('authExnessState').textContent === 'CONNECTED · VERIFIED', 'verified again').catch(e => { throw new Error(e.message + ' err=' + doc.getElementById('authErr').textContent + ' consent=' + doc.getElementById('authConsent').dataset.state + ' state=' + doc.getElementById('authExnessState').textContent); });
+    app.click(doc.getElementById('authModeReal'));
+    await app.waitFor(() => doc.getElementById('authExnessState').textContent === 'CONNECT BROKER', 'a mode change is a disconnect, not a switch');
+    assert.equal(doc.getElementById('authContinueBtn').disabled, true);
+  } finally { await app.close(); }
+  const fresh = await bootApp({ origin: PC_ORIGIN, pcApi: liveScanApi, bridgeApi: signInBridge() });
+  try {
+    assert.equal(fresh.doc.getElementById('authExnessState').textContent, 'CONNECT BROKER', 'a refresh never restores a CONNECTED state without the bridge');
+    assert.equal(fresh.doc.getElementById('authConsent').dataset.state, 'NONE');
+  } finally { await fresh.close(); }
+});
+
+test('sign-in on Cloudflare: honest PC-only Exness status, Deriv selected, no bridge contact', async () => {
+  const app = await bootApp({ origin: HOSTED_ORIGIN });
+  try {
+    const doc = app.doc;
+    await app.waitFor(() => doc.getElementById('authExnessState').textContent === 'PC-LOCAL ONLY', 'the hosted status');
+    assert.match(statusOf(app, 'bridge'), /^NOT REACHABLE FROM CLOUD — open 127\.0\.0\.1:8788\/app/);
+    assert.equal(statusOf(app, 'terminal'), 'NOT VISIBLE FROM CLOUD');
+    assert.match(statusOf(app, 'cloud'), /^ONLINE/);
+    assert.equal(doc.getElementById('authTabDeriv').getAttribute('aria-selected'), 'true');
+    assert.equal(doc.getElementById('authDerivState').textContent, 'CONNECT BROKER');
+    assert.equal(doc.getElementById('exnessLogin').disabled, true);
+    assert.match(doc.getElementById('authEnvLine').textContent, /Cloudflare page/);
+    assert.ok(!app.sockets.some(s => /:878[78]/.test(s.url)), 'no socket to a PC bridge');
+  } finally { await app.close(); }
 });

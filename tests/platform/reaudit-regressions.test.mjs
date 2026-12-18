@@ -36,7 +36,7 @@ test('credential forms distinguish password-manager fields from bridge token and
  try{
   const doc=dom.window.document;
   for(const prefix of ['exness','mt5']){
-   const input=doc.getElementById(prefix+'Pass');assert.equal(input.value,'');assert.match(input.placeholder,/DEMO and REAL remain read-only/);
+   const input=doc.getElementById(prefix+'Pass');assert.equal(input.value,'');assert.match(input.placeholder,prefix==='exness'?/investor is view-only/:/DEMO and REAL remain read-only/); /* sign-in form: 18 Dec redesign wording */
    assert.match(input.autocomplete,/ current-password$/);assert.equal(input.type,'password');
   }
   assert.equal(doc.getElementById('mt5Token').autocomplete,'off');assert.match(doc.getElementById('derivLoginBtn').textContent,/read-only/);

@@ -53,6 +53,7 @@ import { RELEASE_POLICY, installReadOnlyControls, assertExecutionAvailable } fro
 installReadOnlyControls(document);
 import { localFetch, setLocalSessionReady } from './localfetch.js';
 import { localManualAvailable, localManualCapability, localManualLimitsText, isLocalAppOrigin } from './localmanual.js';
+import { createAuditLog, createConsentWindow, exnessCard, derivCard, statusRows, continueGate, exnessRecovery, maskIdentifier } from './authconnect.js';
 import { atrUnitFromReading, riskTemplateLevels, templateEntry, TEMPLATE_STOP_ATR } from './levelstemplate.js';
 // Owner-authorized local manual scope: describe it truthfully on the PC-local app only.
 {
@@ -727,6 +728,7 @@ function signOut(){
   try{ bridge.disconnectBridge('signed out'); }catch(e){}
   $('#appShell').classList.remove('ready');
   $('#authScreen').classList.remove('hidden');
+  authResetAfterSignOut();
   closeSidebar();
 }
 
@@ -782,8 +784,8 @@ async function patAfterConnect(sess,appId,pat){
   store.set('session',{name:'Deriv',mode:'deriv',brokerMode:'pat_server'});
   renderPatAccounts();
   sessLog.add('connected','Deriv connected ('+(sess.environment||'')+')');
-  showApp('Deriv','deriv');
-  notify('Deriv connected (PAT)','Secure server session · '+sess.environment.toUpperCase()+' · account '+sess.primary.account_id+'.','ok');
+  notify('Deriv verified (PAT)','Secure server session · '+String(sess.environment||'').toUpperCase()+' · account '+maskIdentifier(sess.primary.account_id)+'. Deriv order submission stays disabled.','ok');
+  authAfterDerivVerified();
 }
 async function patProposal(sess,{symbol,side,amount,duration,duration_unit}){
   const res=await api('/api/deriv/pat/proposal',{method:'POST',body:{sid:sess.sid,accountId:sess.accountId,symbol,side,amount,duration,duration_unit},headers:{'x-aurum-user':state.user||'local'}});
@@ -1039,14 +1041,16 @@ async function connectMt5(url,login,password,server,token,sessionOptions={}){
   if(typeof disableAutoTrade==='function')disableAutoTrade('off','MT5 authentication requires fresh execution authorization');
   if(!(await httpsLocalGuard(url))) throw new Error('Stopped on purpose: press Connect in the LOCAL trading app (the tab that just opened — http://127.0.0.1:8788/app). That path always works.');
   const health=await bridge.healthBridge(url,token);
-  if(!health.ok){ toast('Bridge not available',health.message,'err'); throw new Error(health.message); }
+  authUi.bridge=health;
+  if(!health.ok){ toast('Bridge not available',health.message,'err'); throw Object.assign(new Error(health.message),{code:health.state==='protocol'?'BRIDGE_PROTOCOL_ERROR':'BRIDGE_UNREACHABLE'}); }
   let account;
   try {account=await bridge.connectBridge(health.url||url,{login,password,server:server||'',token,environment:selectedMode,sessionConsent:BROKER_SCOPE.sessionConsent,transport:health.transport||''});}
   finally {document.querySelectorAll('[data-mt5-session-consent]').forEach(node=>node.checked=false);['exnessPass','mt5Pass'].forEach(id=>{const node=document.getElementById(id);if(node)node.value='';});}
   ['exnessPass','mt5Pass'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
   const result=$('#mt5AuthResult');
+  if(result)result.hidden=false;
   if(result)result.textContent=account.diagnostics?.auth_test_mode?'MT5 account authenticated successfully. AUTH TEST MODE: all bridge execution disabled.':account.readOnly
-    ?'Exness '+String(account.environment).toUpperCase()+' authenticated for a consented READ-ONLY session. Financial transactions and Deriv are DISABLED.'
+    ?'Exness '+String(account.environment).toUpperCase()+' account verified for this session. Sign-in never sends orders; each order needs its own confirmation. Deriv order submission stays disabled in this release.'
     :'MT5 account authenticated successfully. '+String(account.environment||'').toUpperCase();
   const last=$('#mt5LastSuccess');if(last)last.textContent='Last successful connection: '+new Date().toLocaleString();
   const diagnostics=$('#mt5AuthDiagnostics');if(diagnostics)diagnostics.textContent=JSON.stringify(account.diagnostics||{},null,2);
@@ -1168,7 +1172,7 @@ if(mt5RefreshBtn)mt5RefreshBtn.onclick=()=>void refreshMt5Snapshot(true);
 
 /* token kind toggle: classic (browser WS) vs new-API PAT (server session) */
 let derivKind='classic';
-function connectDerivButtonLabel(){return 'Deriv DISABLED';}
+function connectDerivButtonLabel(){return 'Verify Deriv account (read-only)';}
 function syncDerivKind(){
   const cl=$('#derivKindClassic'), pt=$('#derivKindPat');
   if(!cl||!pt)return;
@@ -1189,34 +1193,190 @@ async function configureCloudflareReadonlyUi(){
   if(!BROKER_SCOPE.derivConnectivity){
     cloudflareReadonlyUi=true;
     $('#exnessForm')?.querySelectorAll('input,button,select').forEach(n=>n.disabled=true);
-    const foot=$('#authFoot');if(foot)foot.textContent='Exness account verification is PC-local only. Deriv and all financial transactions are DISABLED.';
+    authUi.hosted=true; authPaint();
     return;
   }
   cloudflareReadonlyUi=true; derivKind='classic'; syncDerivKind();
   feed.setDefaultSubscriptionsEnabled(true); /* keep the dashboard's verified Deriv instruments streaming; catalogue follows add only selected extra markets */
   const patTab=$('#derivKindPat'); if(patTab)patTab.hidden=true;
-  const mt5Tab=$('#authTabMt5'); if(mt5Tab){mt5Tab.hidden=true;mt5Tab.disabled=true;mt5Tab.title='Exness is available only in the PC-local app; Cloudflare cannot connect to its bridge.';}
-  $('#exnessForm')?.querySelectorAll('input,button').forEach((el)=>{el.disabled=true;});
+  const mt5Tab=$('#authTabMt5'); if(mt5Tab){mt5Tab.title='Exness is available only in the PC-local app; Cloudflare cannot connect to its bridge.';}
+  $('#exnessForm')?.querySelectorAll('input,button,select').forEach((el)=>{el.disabled=true;});
   const btn=$('#derivLoginBtn'); if(btn){btn.dataset.cloudflareReadonly='1';btn.textContent=connectDerivButtonLabel();}
   const remember=$('#rememberNote'); if(remember)remember.textContent='Read-only token is kept in this browser tab session only and sent directly to Deriv for authorization. It is never sent to or stored by Cloudflare. Disconnect/sign out to clear it.';
-  const foot=$('#authFoot');if(foot)foot.textContent='Cloudflare staging is analysis-only: Deriv read-only account connection, no trade execution. Exness remains available only from the PC-local app.';
   const note=document.createElement('p'); note.className='hint'; note.id='cloudflareLocalOnlyNotice';
   note.textContent='Exness credentials, quotes, and candles remain PC-local. Connect Exness only from the local app at http://127.0.0.1:8788/app; this Cloudflare page cannot reach your PC bridge.';
-  const tabs=$('#authTabDeriv')?.parentElement; if(tabs&&!$('#cloudflareLocalOnlyNotice'))tabs.insertAdjacentElement('afterend',note);
+  const pane=$('#authPaneMt5'); if(pane&&!$('#cloudflareLocalOnlyNotice'))pane.insertAdjacentElement('afterbegin',note);
+  authUi.hosted=true; authSetBroker('deriv');
   const ocRow=$('#ticketOneClickRow'); if(ocRow)ocRow.classList.add('hidden');
   ['oneClickChk','ticketOneClickChk'].forEach(id=>{const el=document.getElementById(id);if(el){el.checked=false;el.disabled=true;}});
 }
 $('#derivKindClassic').onclick=()=>{derivKind='classic';syncDerivKind();};
-/* auth connect tabs: Deriv <-> MT5/Exness (keeps the login screen to one viewport) */
+/* ---- 18 Dec redesign: sign-in broker connection controller (model in src/authconnect.js) ----
+   broker → mode → credentials → 4-minute verification authorization → verify → real status →
+   permissions → Continue. Each broker keeps its own state; nothing reads CONNECTED unless the
+   broker/bridge verified it in this page session. The consent window covers the verification
+   step only; after a successful verification the normal bridge session applies (15 minutes). */
+const authAudit=createAuditLog();
+const authConsent=createConsentWindow({audit:authAudit});
+const authUi={broker:'exness',mode:'',hosted:false,bridge:null,exnessErr:'',derivErr:'',exnessBusy:false,derivBusy:false,instruments:null,exnessAccount:null,lastSyncAt:null};
+function authEsc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);}
+function authCards(){
+  const cap=typeof localManualCapability==='function'?localManualCapability():null;
+  const exness=exnessCard({account:authUi.exnessAccount,verifying:authUi.exnessBusy,error:authUi.exnessErr,hosted:authUi.hosted,selectedMode:authUi.mode,instruments:authUi.instruments,manualEnvironments:cap?.environments||[]});
+  const deriv=derivCard({broker:state.broker?.type==='deriv'?state.broker:null,verifying:authUi.derivBusy,error:authUi.derivErr,selectedMode:authUi.mode});
+  return {exness,deriv};
+}
+function authSetState(id,card){const el=document.getElementById(id);if(el){el.textContent=card.status;el.dataset.tone=card.tone;}}
+function authRows(list){return list.map(([k,v])=>'<dt>'+authEsc(k)+'</dt><dd>'+authEsc(v)+'</dd>').join('');}
+function authPaintConsent(){
+  const snap=authConsent.tick();
+  const box=document.getElementById('authConsent');if(box)box.dataset.state=snap.state;
+  const timer=document.getElementById('authConsentTimer');if(timer)timer.textContent=snap.state==='USED'?'USED':snap.state==='REVOKED'?'REVOKED':snap.countdown;
+  const label={NONE:'Not given. Tick the box to open a 4-minute verification window.',ACTIVE:'Active — verify within '+snap.countdown+'.',USED:'Used — account verified. The bridge session now applies; disconnecting ends it.',EXPIRED:'Expired — the 4-minute window ended. Tick the box again to verify.',REVOKED:'Revoked — '+(snap.reason||'tick the box again to verify.')}[snap.state];
+  const st=document.getElementById('authConsentState');if(st)st.textContent=label;
+  const chk=document.getElementById('exnessSessionConsent');
+  if(chk&&snap.state!=='ACTIVE'&&!authUi.exnessBusy)chk.checked=false;
+  const revoke=document.getElementById('authConsentRevoke');if(revoke)revoke.disabled=!(snap.state==='ACTIVE'||snap.state==='USED');
+}
+function authPaintAudit(){
+  const list=document.getElementById('authAuditLog');if(!list)return;
+  const rows=authAudit.rows();
+  list.innerHTML=rows.length?rows.map(r=>{const {at,event,...rest}=r;const extra=Object.entries(rest).map(([k,v])=>k+'='+v).join(' · ');return '<li>'+authEsc(new Date(at).toLocaleTimeString())+' '+authEsc(event)+(extra?' — '+authEsc(extra):'')+'</li>';}).join(''):'<li class="faint">No events yet.</li>';
+}
+function authPaint(){
+  const {exness,deriv}=authCards();
+  authSetState('authExnessState',exness);authSetState('authDerivState',deriv);
+  const net=document.getElementById('authNetPill');
+  if(net){const on=navigator.onLine!==false;net.textContent=on?'Network online':'Offline';net.dataset.tone=on?'ok':'err';}
+  const env=document.getElementById('authEnvLine');
+  if(env)env.innerHTML=authUi.hosted?'<b>Cloudflare page.</b> Analysis and Deriv read-only only. It cannot reach your PC, so Exness is not connected here — open <b>http://127.0.0.1:8788/app</b> on your Windows PC.':'<b>PC-local app.</b> Exness connects through the MT5 bridge running on this computer.';
+  const line=document.getElementById('authModeLine');
+  if(line){line.dataset.env=authUi.mode||'none';line.innerHTML=authUi.mode?'Selected: <b>'+authUi.mode.toUpperCase()+'</b> — '+(authUi.mode==='demo'?'authorised simulated testing.':'real-money account; every order needs its own confirmation.')+' Changing mode disconnects and asks you to verify again.':'No account mode selected. Nothing switches between DEMO and REAL on its own.';}
+  document.querySelectorAll('[data-auth-mode]').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.authMode===authUi.mode)));
+  const card=authUi.broker==='exness'?exness:deriv;
+  const verifyBox=document.getElementById('authVerify');
+  const show=card.verified||card.status==='MODE MISMATCH'||card.status==='MODE UNVERIFIED';
+  if(verifyBox){verifyBox.classList.toggle('hidden',!show);
+    if(show){authSetState('authVerifyState',card);const rows=document.getElementById('authVerifyRows');if(rows)rows.innerHTML=authRows(card.rows);}}
+  const panel=document.getElementById('authStatusPanel');
+  if(panel){
+    const acct=state.broker?.type==='mt5'?state.broker.account:authUi.exnessAccount;
+    const sync=Math.max(authUi.lastSyncAt||0,Number(state.mt5LastSnapshotAt)||0,state.broker?.type==='deriv'?Number(state.broker.observedAt)||0:0)||null;
+    panel.innerHTML=statusRows({hosted:authUi.hosted,bridge:authUi.bridge,account:acct,deriv,lastSyncAt:sync,online:navigator.onLine!==false}).map(r=>'<dt>'+authEsc(r.label)+'</dt><dd data-tone="'+r.tone+'" data-status="'+r.key+'">'+authEsc(r.value)+'</dd>').join('');
+  }
+  const gate=continueGate({broker:authUi.broker,mode:authUi.mode,exness,deriv});
+  const cont=document.getElementById('authContinueBtn');if(cont)cont.disabled=!gate.ok;
+  const why=document.getElementById('authContinueWhy');if(why)why.textContent=gate.ok?'Checks passed — '+card.broker+' '+String(card.environment).toUpperCase()+' verified.':gate.reason;
+  authPaintConsent();authPaintAudit();
+}
+function authSetBroker(which){
+  if(!['exness','deriv'].includes(which))return;
+  authUi.broker=which;
+  const tabs={exness:$('#authTabMt5'),deriv:$('#authTabDeriv')};
+  for(const [k,el] of Object.entries(tabs)){if(!el)continue;el.classList.toggle('sel',k===which);el.setAttribute('aria-selected',String(k===which));}
+  $('#authPaneMt5')?.classList.toggle('hidden',which!=='exness');
+  $('#authPaneDeriv')?.classList.toggle('hidden',which!=='deriv');
+  const err=$('#authErr');if(err)err.style.display='none';$('#authRecovery')?.classList.add('hidden');
+  authPaint();
+}
+function authSetMode(mode){
+  if(!['demo','real'].includes(mode)||mode===authUi.mode)return;
+  const previous=authUi.mode;authUi.mode=mode;
+  authAudit.add('MODE_SELECTED',{mode:mode.toUpperCase(),previous:previous?previous.toUpperCase():'none'});
+  if(authConsent.snapshot().state==='ACTIVE')authConsent.revoke('Account mode changed; authorize again for '+mode.toUpperCase()+'.');
+  const sel=document.getElementById('exnessAccountMode');
+  /* The existing change handler disconnects MT5 and clears the fields: no silent DEMO/REAL switch. */
+  if(sel&&sel.value!==mode){sel.value=mode;sel.dispatchEvent(new Event('change'));}
+  authPaint();
+}
+function authShowError(message,recovery){
+  const err=$('#authErr');if(err){err.textContent=message;err.style.whiteSpace='pre-line';err.style.display='block';}
+  const rec=$('#authRecovery');if(rec){rec.textContent=recovery||'';rec.classList.toggle('hidden',!recovery);}
+}
+function authClearError(){const err=$('#authErr');if(err)err.style.display='none';$('#authRecovery')?.classList.add('hidden');}
+let authProbeInFlight=null;
+async function authProbeBridge(opts={}){
+  if(authUi.hosted){authPaint();return;}
+  if(authProbeInFlight)return authProbeInFlight;
+  authProbeInFlight=(async()=>{
+    try{authUi.bridge=await bridge.healthBridge(bridge.localBridgeWs());}catch(e){authUi.bridge={ok:false,state:'unreachable'};}
+    if(!opts.quiet)authAudit.add('BRIDGE_CHECK',{result:authUi.bridge.ok?'online':'offline'});
+  })();
+  try{await authProbeInFlight;}finally{authProbeInFlight=null;}
+  authPaint();
+}
+/* Sign-out returns to a clean screen: no mode preselected, no verified card, consent ended. */
+function authResetAfterSignOut(){
+  const cs=authConsent.snapshot().state;
+  if(cs==='ACTIVE'||cs==='USED')authConsent.revoke('Signed out.');
+  authUi.mode='';authUi.exnessAccount=null;authUi.instruments=null;authUi.exnessErr='';authUi.derivErr='';authUi.exnessBusy=authUi.derivBusy=false;
+  document.querySelectorAll('[data-mt5-account-mode]').forEach(sel=>{sel.value='';});
+  authAudit.add('SIGNED_OUT',{});
+  authClearError();authPaint();
+}
+function authAfterExnessVerified(account){
+  authUi.exnessAccount=account;authUi.exnessErr='';authUi.lastSyncAt=Date.now();authUi.bridge={ok:true,transport:account?.transport||authUi.bridge?.transport||'ws'};
+  authConsent.markUsed();authClearError();
+  authAudit.add('EXNESS_VERIFIED',{mode:String(account?.environment||'').toUpperCase(),account:account?.account||'',server:account?.server||''});
+  authUi.instruments=null;
+  bridge.bridgeSymbols().then(r=>{if(r&&Number.isFinite(r.count)){authUi.instruments=r.count;authUi.lastSyncAt=Date.now();authPaint();}}).catch(()=>{});
+  authPaint();
+}
+function authAfterDerivVerified(){
+  authUi.derivErr='';authUi.lastSyncAt=Date.now();
+  const card=derivCard({broker:state.broker,selectedMode:authUi.mode});
+  authAudit.add('DERIV_VERIFIED',{mode:String(card.environment||'unknown').toUpperCase(),status:card.status});
+  authPaint();
+}
 { const td=$('#authTabDeriv'), tm=$('#authTabMt5');
   if(td&&!td.__wired){ td.__wired=1;
-    const setTab=(which)=>{ const der=which==='deriv';
-      td.classList.toggle('sel-buy',der); tm.classList.toggle('sel-buy',!der);
-      const pd=$('#authPaneDeriv'), pm=$('#authPaneMt5');
-      if(pd)pd.classList.toggle('hidden',!der);
-      if(pm)pm.classList.toggle('hidden',der);
+    td.onclick=()=>authSetBroker('deriv'); tm.onclick=()=>authSetBroker('exness');
+    document.querySelectorAll('[data-auth-mode]').forEach(b=>{b.onclick=()=>authSetMode(b.dataset.authMode);});
+    const sel=document.getElementById('exnessAccountMode');
+    if(sel)sel.addEventListener('change',()=>{if(['demo','real'].includes(sel.value)&&sel.value!==authUi.mode){authUi.mode=sel.value;}authUi.exnessAccount=null;authUi.instruments=null;authPaint();});
+    const chk=document.getElementById('exnessSessionConsent');
+    if(chk)chk.addEventListener('change',()=>{
+      if(chk.checked){
+        if(!authUi.mode){chk.checked=false;authShowError('Select DEMO or REAL before giving the verification authorization.','');authPaint();return;}
+        authClearError();authConsent.give({mode:authUi.mode});
+      }else if(authConsent.snapshot().state==='ACTIVE')authConsent.revoke('Authorization box unticked.');
+      authPaint();
+    });
+    const revoke=document.getElementById('authConsentRevoke');
+    if(revoke)revoke.onclick=()=>{
+      const was=authConsent.snapshot().state;
+      authConsent.revoke('Revoked by the user.');
+      if(was==='USED'){document.getElementById('mt5AuthDisconnect')?.click();}
+      authPaint();
     };
-    td.onclick=()=>setTab('deriv'); tm.onclick=()=>setTab('mt5'); } }
+    const refresh=document.getElementById('authStatusRefresh');if(refresh)refresh.onclick=()=>{refresh.disabled=true;authProbeBridge().finally(()=>{refresh.disabled=false;});};
+    const cont=document.getElementById('authContinueBtn');
+    if(cont)cont.onclick=()=>{
+      const {exness,deriv}=authCards();
+      const gate=continueGate({broker:authUi.broker,mode:authUi.mode,exness,deriv});
+      if(!gate.ok){authPaint();return;}
+      authAudit.add('CONTINUE',{broker:authUi.broker.toUpperCase(),mode:authUi.mode.toUpperCase()});
+      if(authUi.broker==='exness'){showApp('Exness','mt5');}
+      else{showApp('Deriv','deriv');if(state.broker?.mode==='cloud_readonly')notify('Deriv connected · read-only','This tab is authorized directly with Deriv. Token/account data were not sent to Cloudflare; Deriv order submission stays disabled.','ok');}
+    };
+    bridge.onBridgeStatus(st=>{
+      if(st==='not_running'||st==='error'){
+        if(authUi.exnessAccount)authAudit.add('EXNESS_DISCONNECTED',{status:st});
+        authUi.exnessAccount=null;authUi.instruments=null;
+        /* A verified session ends with the connection. A fresh, not-yet-used window is unaffected by
+           the late status of an earlier connection. */
+        if(authConsent.snapshot().state==='USED')authConsent.revoke('Bridge disconnected ('+st+').');
+        /* 'not_running' means "no bridge session" (it is also emitted when a new attempt replaces the
+           previous one), not proof that the bridge process is down: re-check with a credential-free ping. */
+        if(st==='not_running'&&isLocalAppOrigin())void authProbeBridge({quiet:true});
+      }
+      if(!$('#authScreen')?.classList.contains('hidden'))authPaint();
+    });
+    window.addEventListener('online',authPaint);window.addEventListener('offline',authPaint);
+    setInterval(()=>{if(!$('#authScreen')?.classList.contains('hidden'))authPaintConsent();},1000);
+    authPaint();
+    if(isLocalAppOrigin())void authProbeBridge();
+  } }
 $('#derivKindPat').onclick=()=>{derivKind='pat';syncDerivKind();};
 syncDerivKind();
 void configureCloudflareReadonlyUi();
@@ -1225,13 +1385,15 @@ $('#derivForm').onsubmit=async e=>{
   e.preventDefault();
   let appId=$('#derivAppId').value.trim(), pat=$('#derivPat').value.trim();
   const err=$('#authErr');
+  if(!authUi.mode){ authShowError('Select DEMO or REAL first. The Deriv account must match the mode you choose; nothing switches silently.',''); return; }
   /* NOTE: Deriv App IDs are copied EXACTLY and may contain letters — no
      shape-based swapping. Labels below explain which value goes where. */
   if(!pat){ err.textContent='Paste your PAT in the token field. The App ID goes in its own box, copied exactly from your Deriv application.'; err.style.display='block'; return; }
   if(await isCloudflareHostedApp()&&derivKind==='pat'){
     err.textContent='New-API PAT sessions are server-side and are not enabled on Cloudflare. Use a Classic Deriv API token with Read-only scope.';err.style.display='block';return;
   }
-  const btn=$('#derivLoginBtn'); btn.disabled=true; btn.textContent='Connecting…';
+  const btn=$('#derivLoginBtn'); btn.disabled=true; btn.textContent='Verifying…'; btn.setAttribute('aria-busy','true');
+  authUi.derivBusy=true; authUi.derivErr=''; authClearError(); authAudit.add('DERIV_VERIFY_START',{mode:authUi.mode.toUpperCase(),kind:derivKind}); authPaint();
   try{
     if(derivKind==='pat'){
       /* pre-flight SHAPE diagnosis (booleans only — the values are never
@@ -1265,7 +1427,7 @@ $('#derivForm').onsubmit=async e=>{
           }catch(ex2){ err.textContent=String(ex2.message||ex2); err.style.display='block'; }
 finally{ btn.disabled=false; btn.textContent=connectDerivButtonLabel(); }
         };
-btn.disabled=false; btn.textContent=connectDerivButtonLabel();
+authUi.derivBusy=false; btn.disabled=false; btn.removeAttribute('aria-busy'); btn.textContent=connectDerivButtonLabel(); authPaint();
         return;
       }
       const sess=await patConnect(appId,pat);
@@ -1275,17 +1437,20 @@ btn.disabled=false; btn.textContent=connectDerivButtonLabel();
     }
     await connectDeriv(appId,pat);
     err.style.display='none';
-    showApp('Deriv','deriv');
-    if(state.broker?.mode==='cloud_readonly')notify('Deriv connected · read-only','This tab is authorized directly with Deriv. Token/account data were not sent to Cloudflare; trading stays disabled.','ok');
-    else notify('Deriv connected','Account authenticated for read-only information — execution unavailable in this release.','ok');
+    authUi.derivBusy=false;
+    authAfterDerivVerified();
+    notify('Deriv account verified','Read-only account information. Deriv order submission is disabled in this release.','ok');
   }catch(ex){
-    err.textContent=String(ex.message||ex); err.style.display='block';
-  }finally{ btn.disabled=false; btn.textContent=connectDerivButtonLabel(); }
+    authUi.derivErr=String(ex.message||ex);
+    authAudit.add('DERIV_VERIFY_FAILED',{detail:authUi.derivErr});
+    authShowError(authUi.derivErr,'Check the App ID and the token (Classic token with Read scope), and that this computer is online. Nothing was stored.');
+  }finally{ authUi.derivBusy=false; btn.disabled=false; btn.removeAttribute('aria-busy'); btn.textContent=connectDerivButtonLabel(); authPaint(); }
 };
 function paintMt5ConnectionFailure(error){
   const display=formatMt5ConnectionError(error,{hostname:location.hostname,protocol:location.protocol});
   const err=$('#authErr');if(err){err.textContent=display.text;err.style.whiteSpace='pre-line';err.style.display='block';}
-  const result=$('#mt5AuthResult');if(result)result.textContent=display.text;
+  /* Same text as #authErr (kept for the Settings diagnostics); hidden on the sign-in card so it is not shown twice. */
+  const result=$('#mt5AuthResult');if(result){result.textContent=display.text;result.hidden=!!result.closest('#authScreen');}
   const local=['localhost','127.0.0.1','[::1]'].includes(location.hostname);
   document.getElementById('openLocalMode')?.classList.toggle('hidden',local);
   return display;
@@ -1304,24 +1469,40 @@ $('#mt5AuthHealth')?.addEventListener('click',async()=>{
 });
 $('#exnessForm').onsubmit=async e=>{
   e.preventDefault();
-  if(await isCloudflareHostedApp()){const err=$('#authErr');err.textContent='Exness is PC-local only. No Exness credential or bridge request is permitted from Cloudflare; open the local app at http://127.0.0.1:8788/app.';err.style.display='block';return;}
+  if(await isCloudflareHostedApp()){authShowError('Exness is PC-local only. No Exness credential or bridge request is permitted from Cloudflare.','Open the local app at http://127.0.0.1:8788/app on your Windows PC.');return;}
   const login=$('#exnessLogin').value.trim(), password=$('#exnessPass').value, server=$('#exnessServer').value.trim();
+  if(!authUi.mode){authShowError('Select DEMO or REAL first.','');return;}
+  if(!login||!password||!server){ authShowError('Enter your Exness account number, MT5 password, and exact Exness MT5 server.',''); return; }
+  if(!/^[0-9]{1,20}$/.test(login)){ authShowError('The MT5 account number contains digits only.',''); return; }
+  if(!authConsent.valid()){ authShowError(authConsent.snapshot().state==='EXPIRED'?'The 4-minute verification authorization expired.':'Give the Exness account verification authorization first.','Tick the authorization box; you then have 4:00 to verify.'); authPaint(); return; }
   saveMt5Identity(login,server);
-  const err=$('#authErr');
-  if(!login||!password||!server){ err.textContent='Enter your Exness account number, MT5 password, and exact Exness MT5 server.'; err.style.display='block'; return; }
-  const btn=$('#exnessLoginBtn'); btn.disabled=true; btn.textContent='Connecting…';
+  const btn=$('#exnessLoginBtn'); btn.disabled=true; btn.textContent='Verifying…'; btn.setAttribute('aria-busy','true');
+  authUi.exnessBusy=true; authUi.exnessErr=''; authClearError();
+  authAudit.add('EXNESS_VERIFY_START',{mode:authUi.mode.toUpperCase(),account:maskIdentifier(login),server});
+  authPaint();
   try{
-    const connectedAccount=await connectMt5(($('#mt5Url')||{}).value||bridge.localBridgeWs(),login,password,server,($('#mt5Token')||{}).value||'',{consent:$('#exnessSessionConsent')?.checked===true,environment:$('#exnessAccountMode')?.value});
-    err.style.display='none';
-    showApp('Exness','mt5');
-    if(!connectedAccount.readOnly&&!connectedAccount.diagnostics?.auth_test_mode)notify(connectedAccount?.environment==='demo'?'Exness DEMO account verified':connectedAccount?.environment==='real'?'Exness REAL account verified':'Exness account mode unverified','Account authenticated for read-only diagnostics. Broker permission flags do not authorize this application to place, modify or close orders; DEMO and REAL remain read-only.','ok');
+    const connectedAccount=await connectMt5(($('#mt5Url')||{}).value||bridge.localBridgeWs(),login,password,server,($('#mt5Token')||{}).value||'',{consent:authConsent.valid(),environment:$('#exnessAccountMode')?.value});
+    authUi.exnessBusy=false;
+    authAfterExnessVerified(connectedAccount);
+    if(!connectedAccount.diagnostics?.auth_test_mode)notify(connectedAccount?.environment==='demo'?'Exness DEMO account verified':connectedAccount?.environment==='real'?'Exness REAL account verified':'Exness account mode unverified','Account, mode and permissions verified. Connecting authorizes no trade: every order needs its own confirmation.','ok');
   }catch(ex){
     const m=String(ex.message||ex);
+    authUi.exnessErr=m;
     const result=$('#mt5AuthResult');if(result)result.textContent=m;
     const diagnostics=$('#mt5AuthDiagnostics');if(diagnostics)diagnostics.textContent=JSON.stringify(ex.diagnostics||{},null,2);
-    paintMt5ConnectionFailure(ex);
-    err.style.display='block';
-  }finally{ $('#exnessPass').value='';document.querySelectorAll('[data-mt5-session-consent]').forEach(n=>n.checked=false);btn.disabled=false; btn.textContent='Connect Exness locally'; }
+    if(/BRIDGE_UNREACHABLE|BRIDGE_TRANSPORT_UNAVAILABLE/.test(String(ex.code||''))||/unreachable|not reachable|Bridge not/i.test(m))authUi.bridge={ok:false,state:'unreachable'};
+    const display=paintMt5ConnectionFailure(ex);
+    authShowError(display.text,exnessRecovery(ex));
+    authAudit.add('EXNESS_VERIFY_FAILED',{code:ex.code||'',mode:authUi.mode.toUpperCase()});
+  }finally{
+    $('#exnessPass').value='';
+    authUi.exnessBusy=false;
+    const keep=authConsent.valid();
+    document.querySelectorAll('[data-mt5-session-consent]').forEach(n=>{n.checked=false;});
+    const chk=document.getElementById('exnessSessionConsent');if(chk)chk.checked=keep;
+    btn.disabled=false; btn.removeAttribute('aria-busy'); btn.textContent='Verify Exness account';
+    authPaint();
+  }
 };
 /* ---- 20h: connection doctor (step-by-step) ---- */
 { const bb=document.getElementById('bridgeTestBtn'); if(bb) bb.addEventListener('click', async ()=>{
@@ -1545,27 +1726,7 @@ function buildTicker(){
 }
 
 /* ---------- daily motivation + today's best market to forecast ---------- */
-const DESK_QUOTES=[
-  {q:'The goal of a successful trader is to make the best trades. Money is secondary.',a:'Alexander Elder'},
-  {q:'It is not whether you are right or wrong that matters \u2014 it is how much you make when you are right and how much you lose when you are wrong.',a:'George Soros'},
-  {q:'Markets are never wrong \u2014 opinions often are.',a:'Jesse Livermore'},
-  {q:'The trend is your friend.',a:'trading proverb'},
-  {q:'Risk comes from not knowing what you are doing.',a:'Warren Buffett'},
-  {q:'Cut your losses quickly and let your winners run.',a:'trading proverb'},
-  {q:'Amateurs think about how much they can make. Professionals think about how much they can lose.',a:'trading proverb'},
-  {q:'Trade what you see, not what you feel.',a:'trading proverb'},
-  {q:'The market rewards patience and punishes haste.',a:'trading proverb'},
-  {q:'Consistency compounds: one good day proves nothing, one good process proves everything.',a:'Shelricktech desk'}
-];
-function dailyQuote(){
-  const n=new Date();
-  const doy=Math.floor((n-new Date(n.getFullYear(),0,0))/86400000);
-  return DESK_QUOTES[doy%DESK_QUOTES.length];
-}
-function quoteHtml(){
-  const q=dailyQuote();
-  return '\uD83D\uDCA1 <b>Motivation of the day:</b> \u201C'+escHtml(q.q)+'\u201D <span class="faint">\u2014 '+escHtml(q.a)+'</span>';
-}
+/* The daily motivation quote was removed from the sign-in screen in the 18 Dec redesign (owner: no excess quotes). */
 function welcomeText(){
   const h=new Date().getHours();
   return (h<12?'Good morning':h<18?'Good afternoon':'Good evening')+', trader';
@@ -1573,8 +1734,6 @@ function welcomeText(){
 function renderAuthDaily(){
   const w=document.getElementById('authWelcome');
   if(w)w.textContent=welcomeText();
-  const m=document.getElementById('authMotivation');
-  if(m)m.innerHTML=quoteHtml();
 }
 /* Today's best market. Two lines, because two kinds of reading reach this panel and
    their scores are not on one scale (src/bestpick.js):
@@ -1663,7 +1822,7 @@ function bestPickDailyHtml(){
   return '';
 }
 function renderBestPick(){
-  for(const id of ['authBestBody','ovBest']){
+  for(const id of ['ovBest']){ /* the sign-in screen no longer carries a forecast card (18 Dec redesign) */
     const el=document.getElementById(id); if(!el)continue;
     if(bestPick.busy&&!bestPick.at){ el.innerHTML='<span class="tiny faint">Scanning verified market readings…</span>'; continue; }
     el.innerHTML='<div class="bp-live">'+bestPickLiveHtml()+'</div>'+bestPickDailyHtml();
@@ -1677,7 +1836,6 @@ function renderBestPick(){
 }
 function renderOvDaily(){
   const w=document.getElementById('authWelcome'); if(w)w.textContent=welcomeText();
-  const m=document.getElementById('authMotivation'); if(m)m.innerHTML=quoteHtml();
 }
 /* ================================================================
    SIGNAL SCANNER (real technical scan on live candles, $0 AI)
@@ -7905,7 +8063,7 @@ queueMicrotask(()=>{
       }
       store.del('session');clearMt5Session();
       const tab=$('#authTabMt5');if(tab)tab.click();
-      const err=$('#authErr');if(err){err.textContent='Reconnect Exness explicitly. MT5 passwords are not saved across refresh.';err.style.display='block';}
+      authShowError('Reconnect Exness explicitly. MT5 passwords are not saved across refresh.','Choose DEMO or REAL, enter the password and give the 4-minute authorization again.');
     };
     void restoreMt5();
     return;

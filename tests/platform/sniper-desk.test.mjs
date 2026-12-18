@@ -5,8 +5,9 @@
  *       pre-order checks (margin, lot, spread, closed market, stale quote, DEMO/REAL), sizing that
  *       never upsizes, journal → status vocabulary (never "executed" before the broker confirms)
  *   D*  desk (JSDOM, fake broker-shaped services): opening sends nothing; manual review → explicit
- *       confirm with revalidation; REAL read-only; auto DEMO enable uses origin 'sniper' + typed phrase
- *   M*  the shared execution store's DEMO hand-off: preview only, DEMO only
+ *       confirm with revalidation; REAL manual orders need their own confirmation (owner decision
+ *       18 Dec) while auto stays DEMO only; auto DEMO enable uses origin 'sniper' + typed phrase
+ *   M*  the shared execution store's hand-off: preview only, in the verified mode only
  * The sources are bundled with esbuild (as Vite does) so the shipped code is what is tested.
  */
 import test from 'node:test';
@@ -114,7 +115,8 @@ test('E5 pre-order checks pass for a fresh DEMO BUY and size from risk only', ()
 
 test('E6 every rejection names its exact reason', () => {
   const s = sig('BUY');
-  assert.equal(checks(s, ACCOUNT({ environment: 'real' })).code, 'REAL_ACCOUNT_READ_ONLY');
+  assert.equal(checks(s, ACCOUNT({ environment: 'contest' })).code, 'ACCOUNT_MODE_UNVERIFIED');
+  assert.equal(checks(s, ACCOUNT({ environment: 'real' })).ok, true, 'a verified REAL account passes the local checks (manual, confirmed per order)');
   assert.equal(checks(s, null).code, 'ACCOUNT_UNVERIFIED');
   assert.equal(checks(s, ACCOUNT(), M.specFrom(QUOTE()), LIMITS, { hosted: true }).code, 'LOCAL_APP_REQUIRED');
   assert.equal(checks(sig('WAIT')).code, 'SIGNAL_WAIT');
@@ -179,16 +181,16 @@ function fakeManual(world) {
   return {
     calls: world.calls,
     getSnapshot: snap, subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn); }, start: () => world.calls.push(['start']), stop: () => world.calls.push(['stop']),
-    async stageDemoSignal(plan) {
-      world.calls.push(['stage', plan]);
-      if (world.account.environment !== 'demo') return 'REAL_ACCOUNT_READ_ONLY';
-      world.flow = { id: 'f1', kind: 'order', stage: 'review', environment: 'demo', symbol: 'XAUUSDm', title: 'MARKET BUY XAUUSD', lines: [{ label: 'Lots', value: '0.02' }], previewId: 'p1', intentId: 'i1', expiresAt: NOW + 30_000,
-        message: 'Broker checks passed at this preview only.', liveAck: true, request: {}, brokerMargin: world.previewMargin };
+    async stageSignal(plan, env) {
+      world.calls.push(['stage', plan, env]);
+      if (world.account.environment !== env) return 'ACCOUNT_MODE_MISMATCH';
+      world.flow = { id: 'f1', kind: 'order', stage: 'review', environment: env, symbol: 'XAUUSDm', title: 'MARKET BUY XAUUSD', lines: [{ label: 'Lots', value: '0.02' }], previewId: 'p1', intentId: 'i1', expiresAt: NOW + 30_000,
+        message: 'Broker checks passed at this preview only.', liveAck: env !== 'real', request: {}, brokerMargin: world.previewMargin };
       listeners.forEach(f => f()); return null;
     },
     async confirm() { world.calls.push(['confirm']); world.flow = { ...world.flow, stage: 'acknowledged', message: 'MT5 reported a fill: 0.02 lots @ 2640.2 · ticket #9001' }; listeners.forEach(f => f()); },
     closeFlow() { world.calls.push(['closeFlow']); world.flow = null; listeners.forEach(f => f()); },
-    setLiveAck() {}
+    setLiveAck(v) { world.calls.push(['ack', v]); if (world.flow) world.flow = { ...world.flow, liveAck: v }; listeners.forEach(f => f()); }
   };
 }
 function deskWorld(over = {}) {
@@ -295,20 +297,50 @@ test('D4 insufficient broker margin closes the preview; nothing is sent', async 
   } finally { desk.dispose(); }
 });
 
-test('D5 a REAL account is read-only: no review, no auto enable, mode shown prominently', async () => {
+test('D5 a REAL account: manual order only with its own confirmation; auto stays DEMO only; mode shown prominently', async () => {
   const { world, desk, el, q, act } = deskWorld();
   world.account = { ...world.account, environment: 'real' };
   try {
     desk.show(); await settle();
-    assert.equal(q('[data-sdk="mode"]').textContent, 'REAL · READ-ONLY');
-    assert.ok(q('[data-sdk="realWarn"]'));
+    assert.equal(q('[data-sdk="mode"]').textContent, 'REAL · MANUAL ONLY');
+    assert.match(q('[data-sdk="realWarn"]').textContent, /real money.*own confirmation.*DEMO only/s);
     click(act('discover')); await settle(30);
-    assert.equal(act('review').disabled, true);
-    assert.match(el.textContent, /REAL_ACCOUNT_READ_ONLY/);
+    assert.equal(act('review').disabled, false);
+    click(act('review')); await settle(30);
+    const stage = world.calls.find(c => c[0] === 'stage');
+    assert.equal(stage[2], 'real', 'the hand-off names the verified mode explicitly');
+    assert.equal(q('[data-sdk="status"]').textContent, 'WAITING FOR CONFIRMATION');
+    const confirm = act('confirm');
+    assert.equal(confirm.textContent, 'Confirm REAL order');
+    assert.equal(confirm.disabled, true, 'REAL needs the explicit box first');
+    const ack = q('[data-sdk="ack"]');
+    assert.match(ack.parentElement.textContent, /I confirm this REAL order with real money/);
+    click(confirm); await settle(10);
+    assert.equal(world.calls.filter(c => c[0] === 'confirm').length, 0, 'nothing sent without the REAL confirmation');
+    ack.checked = true; ack.dispatchEvent(new el.ownerDocument.defaultView.Event('change', { bubbles: true })); await settle(10);
+    assert.equal(act('confirm').disabled, false);
+    click(act('confirm')); await settle(30);
+    assert.equal(world.calls.filter(c => c[0] === 'confirm').length, 1, 'exactly one REAL order, after its own confirmation');
     click(el.querySelector('[data-sdk-mode="AUTO"]')); await settle(10);
-    assert.equal(act('autoOn').disabled, true);
-    assert.equal(world.calls.filter(c => c[0] === 'stage').length, 0);
+    assert.equal(act('autoOn').disabled, true, 'automatic Sniper execution is DEMO only');
     assert.equal(world.autoCalls.filter(c => c[0] === 'enable').length, 0);
+  } finally { desk.dispose(); }
+});
+
+test('D5b a REAL review is refused if the account changes mode before confirm', async () => {
+  const { world, desk, q, act, el } = deskWorld();
+  world.account = { ...world.account, environment: 'real' };
+  try {
+    desk.show(); await settle();
+    click(act('discover')); await settle(30);
+    click(act('review')); await settle(30);
+    const ack = q('[data-sdk="ack"]');
+    ack.checked = true; ack.dispatchEvent(new el.ownerDocument.defaultView.Event('change', { bubbles: true })); await settle(10);
+    world.account = { ...world.account, environment: 'demo' };
+    click(act('confirm')); await settle(30);
+    assert.equal(world.calls.filter(c => c[0] === 'confirm').length, 0);
+    assert.equal(q('[data-sdk="status"]').textContent, 'BLOCKED');
+    assert.match(q('[data-sdk="statusDetail"]').textContent, /no longer the verified REAL account/);
   } finally { desk.dispose(); }
 });
 
@@ -412,12 +444,36 @@ test('M2 the DEMO hand-off refuses a REAL account and catalogue misses', async (
     real.store.start(); await settle(10);
     assert.equal(await real.store.stageDemoSignal({ symbol: 'XAU/USD', side: 'BUY', sl: 2628, tp: 2670, riskPct: 0.25 }), 'REAL_ACCOUNT_READ_ONLY');
     assert.equal(real.calls.preview.length, 0);
+    assert.equal(await real.store.stageSignal({ symbol: 'XAU/USD', side: 'BUY', sl: 2628, tp: 2670, riskPct: 0.25 }, 'demo'), 'REAL_ACCOUNT_READ_ONLY', 'DEMO never becomes REAL silently');
   } finally { real.store.dispose(); }
   const demo = storeWorld('demo');
   try {
     demo.store.start(); await settle(10);
     assert.equal(await demo.store.stageDemoSignal({ symbol: 'XAUEUR', side: 'BUY', sl: 1, tp: 2, riskPct: 0.25 }), 'INSTRUMENT_NOT_IN_TICKET_CATALOGUE');
     assert.equal(await demo.store.stageDemoSignal({ symbol: 'XAU/USD', side: 'BUY', sl: Number.NaN, tp: 2670, riskPct: 0.25 }), 'SLTP_INVALID');
+    assert.equal(demo.calls.preview.length, 0);
+  } finally { demo.store.dispose(); }
+});
+
+test('M3 the REAL hand-off previews in REAL only and always needs the explicit confirmation box', async () => {
+  const real = storeWorld('real');
+  try {
+    real.store.start(); await settle(10);
+    const code = await real.store.stageSignal({ symbol: 'XAU/USD', side: 'BUY', sl: 2628, tp: 2670, riskPct: 0.25 }, 'real');
+    assert.equal(code, null, real.store.getSnapshot().flow?.message);
+    assert.equal(real.calls.preview.length, 1);
+    assert.equal(real.calls.preview[0].environment, 'real');
+    assert.equal(real.calls.place.length, 0, 'preview only');
+    const f = real.store.getSnapshot().flow;
+    assert.equal(f.stage, 'review');
+    assert.equal(f.liveAck, false, 'REAL always needs the confirmation box');
+    await real.store.confirm();
+    assert.equal(real.calls.place.length, 0, 'confirm without the box sends nothing');
+  } finally { real.store.dispose(); }
+  const demo = storeWorld('demo');
+  try {
+    demo.store.start(); await settle(10);
+    assert.equal(await demo.store.stageSignal({ symbol: 'XAU/USD', side: 'BUY', sl: 2628, tp: 2670, riskPct: 0.25 }, 'real'), 'ACCOUNT_MODE_MISMATCH');
     assert.equal(demo.calls.preview.length, 0);
   } finally { demo.store.dispose(); }
 });
