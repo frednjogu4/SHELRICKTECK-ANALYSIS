@@ -79,7 +79,7 @@ test('real settings markup uses existing panel selector without losing cards',()
  try{const doc=dom.window.document,original=doc.querySelectorAll('#view-settings .card').length;const panels=initSettingsPanels(doc);
  assert.ok(panels);assert.equal(panels.select('settingsBrandCard'),true);assert.equal(doc.querySelector('#settingsBrandCard').hidden,false);
  assert.equal(doc.querySelector('#settingsConnections').hidden,true);assert.equal(panels.select('settingsConnections'),true);
- assert.equal(doc.querySelectorAll('#view-settings .card').length,original);assert.equal(panels.select('nonexistent'),false);
+ assert.equal(doc.querySelectorAll('#view-settings .card').length,original+1);assert.ok(doc.querySelector('#settingsAutomationCard'));assert.equal(panels.select('nonexistent'),false);
  }finally{dom.window.close();}
 });
 
