@@ -542,7 +542,7 @@ const VIEW_META={
   security:['Security & Audit Logs','Credential isolation · DEMO/REAL locks · immutable execution audit log']
 };
 /* Analysis views that show the Market execution button (see ensureExecPanel). */
-const EXEC_PANEL_VIEWS=new Set(['overview','markets','tv','watch','intelligence','state','signals','sniper','gold','news','automation']);
+const EXEC_PANEL_VIEWS=new Set(['overview','markets','tv','watch','intelligence','state','sniper','gold','news','automation']);
 let execPanel=null;
 function goto(view,opts){
   if(!VIEW_META[view])view='overview';
@@ -2857,10 +2857,10 @@ function ensureSniperDesk(){
   return sniperDesk;
 }
 /* Market-execution panel (owner request 18 Dec 2026): one "Market execution" button in the header of
-   every analysis view. It opens src/execpanel — direction BUY / SELL / WAIT from the house engine, SL/TP
+   approved analysis views. It opens src/execpanel — direction BUY / SELL / WAIT from the house engine, SL/TP
    filled from the analysis, risk-sized editable lots — and executes only through the shared execution
-   store (fresh preview → explicit per-order confirmation, PC-local app only). Pro Scalper, Calculator
-   Lab and Backtesting stay simulation-only and get no button. */
+   store (fresh preview → explicit per-order confirmation, PC-local app only). Signal Analyzer is explicitly
+   read-only and never opens this panel. Pro Scalper, Calculator Lab and Backtesting stay simulation-only. */
 function ensureExecPanel(){
   if(execPanel)return execPanel;
   try{
@@ -9096,6 +9096,10 @@ function initSignalAnalyzer() {
     defaultSymbol: bySym[state.chart?.sym] ? state.chart.sym : 'EUR/USD',
     scan: symbols => Promise.resolve(scanSignalsPreferred(symbols)).then(rows => (Array.isArray(rows) ? rows : []).map(row => currentFallbackReading(row, Date.now()))),
     candles: (symbol, granularity, count) => historyCandles(symbol, granularity, count, {acrossClosures:true}),
+    mtfCandles: (symbol, timeframe, granularity, count) => {
+      if (!isCloudflareReadonlyMode() && state.broker?.type === 'mt5') return bridge.bridgeHistory(symbol.replace('/', ''), timeframe, count);
+      return historyCandles(symbol, granularity, count, {acrossClosures:true});
+    },
     analyze: analyzeTimeframe,
     request: (path, options = {}) => api(path, options),
     user: () => state.user || '',

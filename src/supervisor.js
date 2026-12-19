@@ -1,4 +1,13 @@
 import ENTRY_POLICY from '../bridge/entry_policy.json' with { type: 'json' };
+import {
+  sma as referenceSMA,
+  ema as referenceEMA,
+  rsi as referenceRSI,
+  macd as referenceMACD,
+  bollingerBands as referenceBollinger,
+  atr as referenceATR,
+  fibonacciAndLevels as referenceFibAndLevels,
+} from '../server/lib/indicators.js';
 /* ================================================================
  * SHELRICKTECH — Signal Freshness, 7-Timeframe Confluence,
  * AI Market Intelligence & Independent AI Trade Supervisor.
@@ -23,140 +32,41 @@ export const SUPPORTED_TIMEFRAMES = [
 
 /* ---------------- Core indicator math (completed candles only) ---------------- */
 
+/* Keep one indicator implementation across the Supervisor and Signal Analyzer.
+ * These wrappers preserve the Supervisor's established result shapes. */
 export function calcSMA(values, period) {
-  if (!Array.isArray(values) || values.length < period || period <= 0) return null;
-  let sum = 0;
-  for (let i = values.length - period; i < values.length; i++) sum += values[i];
-  return sum / period;
+  return referenceSMA(values, period);
 }
 
 export function calcEMA(values, period) {
-  if (!Array.isArray(values) || values.length < period || period <= 0) return null;
-  const k = 2 / (period + 1);
-  let ema = 0;
-  for (let i = 0; i < period; i++) ema += values[i];
-  ema /= period;
-  for (let i = period; i < values.length; i++) {
-    ema = values[i] * k + ema * (1 - k);
-  }
-  return ema;
+  return referenceEMA(values, period);
 }
 
 export function calcRSI(closes, period = 14) {
-  if (!Array.isArray(closes) || closes.length < period + 1) return null;
-  let gains = 0, losses = 0;
-  for (let i = 1; i <= period; i++) {
-    const d = closes[i] - closes[i - 1];
-    if (d >= 0) gains += d; else losses -= d;
-  }
-  let avgGain = gains / period;
-  let avgLoss = losses / period;
-  for (let i = period + 1; i < closes.length; i++) {
-    const d = closes[i] - closes[i - 1];
-    avgGain = (avgGain * (period - 1) + (d > 0 ? d : 0)) / period;
-    avgLoss = (avgLoss * (period - 1) + (d < 0 ? -d : 0)) / period;
-  }
-  if (avgLoss === 0) return 100;
-  const rs = avgGain / avgLoss;
-  return 100 - 100 / (1 + rs);
+  return referenceRSI(closes, period);
 }
 
 export function calcMACD(closes, fast = 12, slow = 26, sigPeriod = 9) {
-  if (!Array.isArray(closes) || closes.length < slow + sigPeriod) return null;
-  const kFast = 2 / (fast + 1), kSlow = 2 / (slow + 1);
-  let emaFast = 0, emaSlow = 0;
-  for (let i = 0; i < slow; i++) emaSlow += closes[i];
-  emaSlow /= slow;
-  for (let i = slow - fast; i < slow; i++) emaFast += closes[i];
-  emaFast /= fast;
-  const macdSeries = [emaFast - emaSlow];
-  for (let i = slow; i < closes.length; i++) {
-    emaFast = closes[i] * kFast + emaFast * (1 - kFast);
-    emaSlow = closes[i] * kSlow + emaSlow * (1 - kSlow);
-    macdSeries.push(emaFast - emaSlow);
-  }
-  const signal = calcEMA(macdSeries, sigPeriod);
-  const macd = macdSeries[macdSeries.length - 1];
-  if (signal == null) return null;
-  return { macd, signal, histogram: macd - signal };
+  const result = referenceMACD(closes, fast, slow, sigPeriod);
+  return result ? { macd: result.line, signal: result.signal, histogram: result.histogram } : null;
 }
 
 export function calcBollinger(closes, period = 20, mult = 2) {
-  if (!Array.isArray(closes) || closes.length < period) return null;
-  const slice = closes.slice(-period);
-  const mid = slice.reduce((a, b) => a + b, 0) / period;
-  const variance = slice.reduce((a, b) => a + (b - mid) ** 2, 0) / period;
-  const std = Math.sqrt(variance);
-  return {
-    upper: mid + mult * std,
-    middle: mid,
-    lower: mid - mult * std,
-    bandwidthPct: mid > 0 ? ((2 * mult * std) / mid) * 100 : 0,
-  };
+  const result = referenceBollinger(closes, period, mult);
+  return result ? {
+    upper: result.upper,
+    middle: result.mid,
+    lower: result.lower,
+    bandwidthPct: result.bandwidth === null ? null : result.bandwidth * 100,
+  } : null;
 }
 
 export function calcATR(candles, period = 14) {
-  if (!Array.isArray(candles) || candles.length < period + 1) return null;
-  const trs = [];
-  for (let i = 1; i < candles.length; i++) {
-    const c = candles[i], prev = candles[i - 1];
-    const tr = Math.max(
-      c.high - c.low,
-      Math.abs(c.high - prev.close),
-      Math.abs(c.low - prev.close)
-    );
-    trs.push(tr);
-  }
-  let atr = trs.slice(0, period).reduce((a, b) => a + b, 0) / period;
-  for (let i = period; i < trs.length; i++) {
-    atr = (atr * (period - 1) + trs[i]) / period;
-  }
-  return atr;
+  return referenceATR(candles, period);
 }
 
 export function calcFibAndLevels(candles, lookback = 60) {
-  if (!Array.isArray(candles) || candles.length < 10) return null;
-  const slice = candles.slice(-lookback);
-  let swingHigh = -Infinity, swingLow = Infinity;
-  for (const c of slice) {
-    if (c.high > swingHigh) swingHigh = c.high;
-    if (c.low < swingLow) swingLow = c.low;
-  }
-  if (!Number.isFinite(swingHigh) || !Number.isFinite(swingLow) || swingHigh <= swingLow) return null;
-  const range = swingHigh - swingLow;
-  const pivotsHigh = [], pivotsLow = [];
-  for (let i = 2; i < slice.length - 2; i++) {
-    const c = slice[i];
-    if (c.high > slice[i - 1].high && c.high > slice[i - 2].high && c.high >= slice[i + 1].high && c.high >= slice[i + 2].high) {
-      pivotsHigh.push(c.high);
-    }
-    if (c.low < slice[i - 1].low && c.low < slice[i - 2].low && c.low <= slice[i + 1].low && c.low <= slice[i + 2].low) {
-      pivotsLow.push(c.low);
-    }
-  }
-  const structure = (() => {
-    if (pivotsHigh.length >= 2 && pivotsLow.length >= 2) {
-      const hh = pivotsHigh[pivotsHigh.length - 1] > pivotsHigh[pivotsHigh.length - 2];
-      const hl = pivotsLow[pivotsLow.length - 1] > pivotsLow[pivotsLow.length - 2];
-      const lh = pivotsHigh[pivotsHigh.length - 1] < pivotsHigh[pivotsHigh.length - 2];
-      const ll = pivotsLow[pivotsLow.length - 1] < pivotsLow[pivotsLow.length - 2];
-      if (hh && hl) return 'BULLISH_HH_HL';
-      if (lh && ll) return 'BEARISH_LH_LL';
-    }
-    return 'RANGING';
-  })();
-  return {
-    swingHigh,
-    swingLow,
-    fib236: swingHigh - range * 0.236,
-    fib382: swingHigh - range * 0.382,
-    fib500: swingHigh - range * 0.5,
-    fib618: swingHigh - range * 0.618,
-    fib786: swingHigh - range * 0.786,
-    resistances: pivotsHigh.slice(-3).sort((a, b) => a - b),
-    supports: pivotsLow.slice(-3).sort((a, b) => b - a),
-    structure,
-  };
+  return referenceFibAndLevels(candles, lookback);
 }
 
 /** Resample 1m or 5m candles into a coarser timeframe (e.g. 15m, 30m, 4h) when direct series is absent. */
@@ -220,7 +130,7 @@ export function evaluateSingleTimeframe(rawCandles, tfLabel = '5m') {
   const prev = valid[valid.length - 2];
   const ema9 = calcEMA(closes, 9);
   const ema20 = calcEMA(closes, 20);
-  const ema50 = calcEMA(closes, Math.min(50, closes.length));
+  const ema50 = calcEMA(closes, 50);
   const ema200 = closes.length >= 200 ? calcEMA(closes, 200) : null;
   const sma50 = closes.length >= 50 ? calcSMA(closes, 50) : null;
   const sma200 = closes.length >= 200 ? calcSMA(closes, 200) : null;
@@ -283,18 +193,20 @@ export function evaluateSingleTimeframe(rawCandles, tfLabel = '5m') {
   };
 }
 
-/** Evaluate all supported timeframes (`1m, 5m, 15m, 30m, 1h, 4h, 1D`) and aggregate confluence. */
-export function computeMultiTimeframeConfluence(seriesMap = {}) {
+/** Evaluate all supported timeframes (`1m, 5m, 15m, 30m, 1h, 4h, 1D`) and aggregate confluence.
+ * `resample: false` is for validated direct-series panels: a missing timeframe stays
+ * unavailable instead of being silently reconstructed from a different provider series. */
+export function computeMultiTimeframeConfluence(seriesMap = {}, { resample = true } = {}) {
   const m1 = seriesMap['1m'] || seriesMap.m1 || [];
   const m5 = seriesMap['5m'] || seriesMap.m5 || [];
   const h1 = seriesMap['1h'] || seriesMap.h1 || [];
   const resolved = {
     '1m': m1,
-    '5m': m5.length >= 30 ? m5 : resampleCandles(m1, 300),
-    '15m': (seriesMap['15m'] || seriesMap.m15 || []).length >= 30 ? (seriesMap['15m'] || seriesMap.m15) : resampleCandles(m5.length >= 90 ? m5 : m1, 900),
-    '30m': (seriesMap['30m'] || seriesMap.m30 || []).length >= 30 ? (seriesMap['30m'] || seriesMap.m30) : resampleCandles(m5.length >= 180 ? m5 : h1, 1800),
+    '5m': m5.length >= 30 ? m5 : resample ? resampleCandles(m1, 300) : [],
+    '15m': (seriesMap['15m'] || seriesMap.m15 || []).length >= 30 ? (seriesMap['15m'] || seriesMap.m15) : resample ? resampleCandles(m5.length >= 90 ? m5 : m1, 900) : [],
+    '30m': (seriesMap['30m'] || seriesMap.m30 || []).length >= 30 ? (seriesMap['30m'] || seriesMap.m30) : resample ? resampleCandles(m5.length >= 180 ? m5 : h1, 1800) : [],
     '1h': h1,
-    '4h': (seriesMap['4h'] || seriesMap.h4 || []).length >= 30 ? (seriesMap['4h'] || seriesMap.h4) : resampleCandles(h1, 14400),
+    '4h': (seriesMap['4h'] || seriesMap.h4 || []).length >= 30 ? (seriesMap['4h'] || seriesMap.h4) : resample ? resampleCandles(h1, 14400) : [],
     '1d': seriesMap['1d'] || seriesMap.d1 || [],
   };
 

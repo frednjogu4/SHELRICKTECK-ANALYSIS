@@ -33,7 +33,7 @@ async function loadAll() {
     `export * as S from ${JSON.stringify(join(root, 'server/lib/indicators.js'))};`,
     `export * as C from ${JSON.stringify(join(root, 'src/command/indicators.ts'))};`,
     `export * as D from ${JSON.stringify(join(root, 'src/chartdesk/indicators.ts'))};`,
-    `export { calcEMA, calcRSI, calcATR } from ${JSON.stringify(join(root, 'src/supervisor.js'))};`,
+    `export { calcSMA, calcEMA, calcRSI, calcMACD, calcBollinger, calcATR, calcFibAndLevels, evaluateSingleTimeframe } from ${JSON.stringify(join(root, 'src/supervisor.js'))};`,
     `export { rsiSeries as saRsiSeries } from ${JSON.stringify(join(root, 'src/signalanalyzermodel.js'))};`,
     `export { atrSeries as msAtrSeries } from ${JSON.stringify(join(root, 'src/marketstate.js'))};`
   ].join('\n'));
@@ -85,6 +85,19 @@ for (const [label, bars] of [['seed 7', fixture(400, 7)], ['seed 99', fixture(26
       assert.ok(Math.abs(M.calcEMA(closes, p) - last(ref)) < 1e-9, 'supervisor ema' + p);
     }
   });
+  test(`SMA 50/200, MACD and Bollinger agree with the reference (${label})`, () => {
+    for (const period of [50, 200]) assert.ok(Math.abs(M.calcSMA(closes, period) - M.S.sma(closes, period)) < 1e-9, 'supervisor sma' + period);
+    const expectedMacd = M.S.macd(closes), actualMacd = M.calcMACD(closes);
+    assert.ok(Math.abs(expectedMacd.line - actualMacd.macd) < 1e-9, 'supervisor MACD line');
+    assert.ok(Math.abs(expectedMacd.signal - actualMacd.signal) < 1e-9, 'supervisor MACD signal');
+    assert.ok(Math.abs(expectedMacd.histogram - actualMacd.histogram) < 1e-9, 'supervisor MACD histogram');
+    const expectedBb = M.S.bollingerBands(closes), actualBb = M.calcBollinger(closes);
+    assert.ok(Math.abs(expectedBb.upper - actualBb.upper) < 1e-9);
+    assert.ok(Math.abs(expectedBb.mid - actualBb.middle) < 1e-9);
+    assert.ok(Math.abs(expectedBb.lower - actualBb.lower) < 1e-9);
+    assert.ok(Math.abs(expectedBb.bandwidth * 100 - actualBb.bandwidthPct) < 1e-9);
+    assert.deepEqual(M.calcFibAndLevels(bars), M.S.fibonacciAndLevels(bars), 'supervisor Fibonacci and HH/HL structure');
+  });
   test(`RSI 14 agrees across implementations (${label})`, () => {
     const ref = M.C.rsiSeries(closes, 14);
     sameSeries('chartdesk rsi', ref, M.D.rsi(closes, 14));
@@ -106,3 +119,17 @@ for (const [label, bars] of [['seed 7', fixture(400, 7)], ['seed 99', fixture(26
     assert.ok(Math.abs(M.calcATR(bars, 14) - last(ref)) < 1e-9, 'supervisor atr');
   });
 }
+
+test('Supervisor warm-up and flat-market edge cases stay truthful', () => {
+  assert.equal(M.calcRSI(new Array(100).fill(1.1), 14), 50, 'flat RSI is neutral, not 100');
+  const bars = fixture(40, 7);
+  const frame = M.evaluateSingleTimeframe(bars, '5m');
+  assert.equal(frame.available, true);
+  assert.equal(frame.indicators.ema50, null, 'a shorter EMA is never mislabeled as EMA 50');
+  assert.equal(frame.indicators.sma50, null);
+  assert.equal(frame.indicators.ema200, null);
+  assert.equal(frame.indicators.sma200, null);
+  const closes = bars.map(bar => bar.close);
+  assert.equal(M.calcMACD(closes.slice(0, 33)), null);
+  assert.ok(M.calcMACD(closes.slice(0, 34)), 'MACD starts at the reference library warm-up of 34 closes');
+});

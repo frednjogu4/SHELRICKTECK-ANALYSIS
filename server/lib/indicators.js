@@ -128,6 +128,52 @@ export function atr(candles, period = 14) {
   return value;
 }
 
+/** Fibonacci retracements and swing structure from one validated closed-candle series. */
+export function fibonacciAndLevels(candles, lookback = 60) {
+  if (!Array.isArray(candles) || candles.length < 10) return null;
+  const slice = candles.slice(-lookback);
+  let swingHigh = -Infinity, swingLow = Infinity;
+  for (const c of slice) {
+    if (c.high > swingHigh) swingHigh = c.high;
+    if (c.low < swingLow) swingLow = c.low;
+  }
+  if (!Number.isFinite(swingHigh) || !Number.isFinite(swingLow) || swingHigh <= swingLow) return null;
+  const range = swingHigh - swingLow;
+  const pivotsHigh = [], pivotsLow = [];
+  for (let i = 2; i < slice.length - 2; i++) {
+    const c = slice[i];
+    if (c.high > slice[i - 1].high && c.high > slice[i - 2].high && c.high >= slice[i + 1].high && c.high >= slice[i + 2].high) {
+      pivotsHigh.push(c.high);
+    }
+    if (c.low < slice[i - 1].low && c.low < slice[i - 2].low && c.low <= slice[i + 1].low && c.low <= slice[i + 2].low) {
+      pivotsLow.push(c.low);
+    }
+  }
+  const structure = (() => {
+    if (pivotsHigh.length >= 2 && pivotsLow.length >= 2) {
+      const hh = pivotsHigh[pivotsHigh.length - 1] > pivotsHigh[pivotsHigh.length - 2];
+      const hl = pivotsLow[pivotsLow.length - 1] > pivotsLow[pivotsLow.length - 2];
+      const lh = pivotsHigh[pivotsHigh.length - 1] < pivotsHigh[pivotsHigh.length - 2];
+      const ll = pivotsLow[pivotsLow.length - 1] < pivotsLow[pivotsLow.length - 2];
+      if (hh && hl) return 'BULLISH_HH_HL';
+      if (lh && ll) return 'BEARISH_LH_LL';
+    }
+    return 'RANGING';
+  })();
+  return {
+    swingHigh,
+    swingLow,
+    fib236: swingHigh - range * 0.236,
+    fib382: swingHigh - range * 0.382,
+    fib500: swingHigh - range * 0.5,
+    fib618: swingHigh - range * 0.618,
+    fib786: swingHigh - range * 0.786,
+    resistances: pivotsHigh.slice(-3).sort((a, b) => a - b),
+    supports: pivotsLow.slice(-3).sort((a, b) => b - a),
+    structure,
+  };
+}
+
 /**
  * Support / resistance from swing points inside `lookback` candles.
  * support  = swing lows below current price (nearest first)

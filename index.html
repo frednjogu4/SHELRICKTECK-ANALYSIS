@@ -1757,6 +1757,44 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           </div>
           <p class="sa-refresh" data-sa="refreshState" role="status" aria-live="polite">Open the Signal Analyzer to start.</p>
 
+          <section class="sa-card sa-mtf" aria-labelledby="saMtfTitle" data-sa="mtfPanel">
+            <div class="sa-cardhead">
+              <div class="sa-mtf-heading">
+                <h2 id="saMtfTitle">Multi-Timeframe Signal Strength &amp; Validity Engine</h2>
+                <p class="sa-mtf-sub">1m · 5m · 15m · 30m · 1h · 4h · 1D · verified closed candles</p>
+                <p class="sa-mtf-formula">EMA 9/20/50/200 · SMA 50/200 · RSI(14) · MACD · Bollinger · ATR · Fibonacci &amp; HH/HL structure · quality score 0–100 (NOT profit probability).</p>
+              </div>
+              <button type="button" class="sa-analyze" data-sa="mtfEvaluate"><span data-sa="mtfEvaluateLabel">Evaluate 7-TF Confluence</span></button>
+            </div>
+            <div class="sa-mtf-summary">
+              <article class="sa-mtf-kpi">
+                <div class="sa-mtf-kpi-label">BUY CONFLUENCE</div>
+                <div class="sa-mtf-number" data-sa="mtfBuy" data-tone="good">—</div>
+                <div class="sa-bar" role="progressbar" aria-label="Seven-timeframe BUY confluence" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-sa="mtfBuyBar"><span></span></div>
+              </article>
+              <article class="sa-mtf-kpi">
+                <div class="sa-mtf-kpi-label">SELL CONFLUENCE</div>
+                <div class="sa-mtf-number" data-sa="mtfSell" data-tone="bad">—</div>
+                <div class="sa-bar" role="progressbar" aria-label="Seven-timeframe SELL confluence" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-sa="mtfSellBar"><span></span></div>
+              </article>
+              <article class="sa-mtf-kpi">
+                <div class="sa-mtf-kpi-label">VERDICT &amp; VALIDITY</div>
+                <div class="sa-mtf-number" data-sa="mtfVerdict" data-tone="muted">—</div>
+                <p class="sa-mtf-quality" data-sa="mtfQuality">Quality score —</p>
+                <p class="sa-mtf-validity" data-sa="mtfValidity">0/7 feeds valid</p>
+              </article>
+            </div>
+            <div class="sa-mtf-grid" data-sa="mtfGrid" role="group" aria-label="Seven timeframe analyses"></div>
+            <section class="sa-mtf-detail" aria-labelledby="saMtfDetailTitle">
+              <h3 id="saMtfDetailTitle" data-sa="mtfDetailTitle">Timeframe indicator detail</h3>
+              <dl class="sa-mtf-detail-list" data-sa="mtfDetails"></dl>
+            </section>
+            <p class="sa-mtf-status" data-sa="mtfStatus" role="status" aria-live="polite">Open the Signal Analyzer to evaluate all seven timeframes.</p>
+            <p class="sa-source" data-sa="mtfSource">Source: —</p>
+            <p class="sa-mtf-note" data-sa="mtfNote">Weighted technical confluence, normalized 0–100. Quality score — NOT a probability of profit or win-rate guarantee.</p>
+            <p class="sa-mtf-conflicts" data-sa="mtfConflicts" hidden></p>
+          </section>
+
           <div class="sa-cards">
             <article class="sa-card sa-kpi" aria-labelledby="saK1">
               <h2 id="saK1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Signal Status</h2>
@@ -1787,7 +1825,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
                 <h2 id="saChartTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V12M9 20V6M14 20v-9M19 20V4"/></svg>Price Chart &amp; Indicators</h2>
                 <span class="sa-chart-id"><b data-sa="chartSymbol">—</b> · <span data-sa="chartTimeframe">—</span></span>
                 <ul class="sa-legend" aria-label="Chart legend">
-                  <li><i class="l-e20"></i>EMA 20</li><li><i class="l-e50"></i>EMA 50</li><li><i class="l-e200"></i>EMA 200</li><li><i class="l-bb"></i>Bollinger (20, 2)</li>
+                  <li><i class="l-e9"></i>EMA 9</li><li><i class="l-e20"></i>EMA 20</li><li><i class="l-e50"></i>EMA 50</li><li><i class="l-e200"></i>EMA 200</li><li><i class="l-s50"></i>SMA 50</li><li><i class="l-s200"></i>SMA 200</li><li><i class="l-bb"></i>Bollinger (20, 2)</li>
                 </ul>
               </div>
               <div class="sa-chartwrap" data-sa="chartWrap">
@@ -3200,6 +3238,35 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
 .sa-analyze[aria-busy="true"] svg{animation:sa-spin 1s linear infinite}
 @keyframes sa-spin{to{transform:rotate(360deg)}}
 .sa-refresh{margin:-6px 0 0;font-size:12px;color:var(--sa-text3)}
+.sa-mtf{display:flex;flex-direction:column;gap:12px;border-color:rgba(224,180,92,.28)}
+.sa-mtf .sa-cardhead{align-items:flex-start;margin-bottom:0}
+.sa-mtf-heading{min-width:0;flex:1 1 560px}
+.sa-mtf-sub{margin:5px 0 0;color:var(--sa-gold);font-size:12.5px;font-weight:650}
+.sa-mtf-formula{margin:5px 0 0;color:var(--sa-text3);font-size:11.5px;line-height:1.5}
+.sa-mtf-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.sa-mtf-kpi{background:var(--sa-bg2);border:1px solid var(--sa-line);border-radius:9px;padding:10px 12px;min-width:0}
+.sa-mtf-kpi-label{font-size:10.5px;font-weight:750;letter-spacing:.07em;color:var(--sa-text3)}
+.sa-mtf-number{font-size:20px;font-weight:800;margin-top:5px;overflow-wrap:anywhere}
+.sa-mtf-quality,.sa-mtf-validity{margin:5px 0 0;font-size:11.5px;color:var(--sa-text2)}
+.sa-mtf-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
+.sa-mtf-frame{appearance:none;background:var(--sa-bg2);border:1px solid var(--sa-line2);border-radius:9px;color:var(--sa-text);font:inherit;padding:10px 8px;text-align:left;cursor:pointer;min-width:0}
+.sa-mtf-frame:hover{background:var(--sa-elev)}
+.sa-mtf-frame[aria-pressed="true"]{border-color:var(--sa-gold);box-shadow:inset 0 0 0 1px rgba(224,180,92,.25)}
+.sa-mtf-frame[data-tone="good"]{border-top-color:var(--sa-green)}.sa-mtf-frame[data-tone="bad"]{border-top-color:var(--sa-red)}.sa-mtf-frame[data-tone="warn"]{border-top-color:var(--sa-amber)}
+.sa-mtf-frame-top{display:flex;align-items:center;justify-content:space-between;gap:5px;font-size:12px;font-weight:750}
+.sa-mtf-frame-validity{font-size:9px;letter-spacing:.04em;color:var(--sa-text3)}
+.sa-mtf-frame-score{font-size:17px;font-weight:800;margin-top:7px}
+.sa-mtf-frame-direction{display:inline-block;margin-top:5px;font-size:10px;font-weight:800}
+.sa-mtf-frame-meta{display:block;margin-top:7px;color:var(--sa-text3);font-size:10px;line-height:1.45;overflow-wrap:anywhere}
+.sa-mtf-detail{background:var(--sa-bg2);border:1px solid var(--sa-line);border-radius:9px;padding:10px 12px}
+.sa-mtf-detail h3{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--sa-text2);margin-bottom:8px}
+.sa-mtf-detail-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 18px;margin:0}
+.sa-mtf-detail-list div{display:grid;grid-template-columns:minmax(130px,.65fr) minmax(0,1.35fr);gap:10px;border-bottom:1px solid var(--sa-line);padding:5px 0;font-size:11.5px;min-width:0}
+.sa-mtf-detail-list dt{color:var(--sa-text3)}.sa-mtf-detail-list dd{margin:0;min-width:0;overflow-wrap:anywhere;font-family:var(--mono,ui-monospace,monospace)}
+.sa-mtf-status{margin:0;font-size:12px;color:var(--sa-text2);line-height:1.5}
+.sa-mtf-note{margin:0;font-size:11px;color:var(--sa-text3);line-height:1.5}
+.sa-mtf-conflicts{margin:0;font-size:11.5px;color:var(--sa-amber);line-height:1.5}
+.sa-mtf-conflicts[hidden]{display:none}
 .sa-card{background:var(--sa-panel);border:1px solid var(--sa-line);border-radius:12px;padding:14px 16px;min-width:0}
 .sa-card h2{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700}
 .sa-card h2 svg{width:20px;height:20px;fill:none;stroke:var(--sa-gold);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
@@ -3216,7 +3283,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
 .sa-chart-id{font-size:13px;color:var(--sa-text2)}
 .sa-legend{display:flex;flex-wrap:wrap;gap:12px;list-style:none;margin:0;padding:0;font-size:12px;color:var(--sa-text2)}
 .sa-legend i{display:inline-block;width:16px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
-.l-e20{background:var(--sa-blue)}.l-e50{background:var(--sa-orange)}.l-e200{background:var(--sa-violet)}.l-bb{background:#8aa0b8}
+.l-e9{background:#F6C85F}.l-e20{background:var(--sa-blue)}.l-e50{background:var(--sa-orange)}.l-e200{background:var(--sa-violet)}.l-s50{background:#5EEAD4}.l-s200{background:#F472B6}.l-bb{background:#8aa0b8}
 .sa-chartwrap{position:relative;min-height:300px}
 .sa-chart{display:block;width:100%;height:auto;font-family:inherit}
 .sa-chart-msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;color:var(--sa-text2);font-size:13.5px;background:rgba(10,14,22,.55);border-radius:8px}
@@ -3265,6 +3332,9 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
 @media (max-width:1100px){.sa-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.sa-main{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:720px){.sa-bottom{grid-template-columns:minmax(0,1fr)}.sa-pagehead{align-items:stretch}.sa-controls{width:100%}.sa-select{flex:1 1 100%}.sa-select select{width:100%}.sa-tfs{flex:1 1 auto;overflow-x:auto}.sa-analyze{flex:1 1 auto;justify-content:center}}
 @media (max-width:560px){.sa{padding:10px;border-radius:0}.sa-cards{grid-template-columns:minmax(0,1fr)}.sa-brandname{font-size:16px}.sa-title h1{font-size:21px}.sa-user{display:none}.sa-dl{grid-template-columns:1fr}.sa-dl dt{margin-top:4px}}
+@media (max-width:1200px){.sa-mtf-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.sa-mtf-detail-list{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:720px){.sa-mtf-summary{grid-template-columns:minmax(0,1fr)}.sa-mtf-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.sa-mtf .sa-cardhead{flex-direction:column}.sa-mtf .sa-analyze{width:100%;justify-content:center}}
+@media (max-width:420px){.sa-mtf-grid{grid-template-columns:minmax(0,1fr)}.sa-mtf-detail-list div{grid-template-columns:minmax(0,1fr);gap:3px}}
 @media (prefers-reduced-motion:reduce){.sa-bar span{transition:none}.sa-analyze[aria-busy="true"] svg{animation:none}}
 </style>
 <!-- ============ TOASTS ============ -->
