@@ -65,8 +65,14 @@ COMMENT_PREFIX = 'AURUM-AT-'
 #
 # Sniper AUTO on REAL (owner authorisation 18 Dec 2026): switched ON only from the PC-local app with its
 # own typed phrase (policy confirmPhrases.sniper_real, "ENABLE SNIPER REAL AUTO"), with exactly the REAL
-# automation safeguards: 0.25% risk per trade, 1% daily loss stop, one position, broker SL/TP on every
+# automation safeguards: risk per trade and daily loss stop, one position, broker SL/TP on every
 # order, emergency STOP latch, OFF after a bridge restart.
+#
+# Owner-set limits (owner decision 18 Dec 2026, bridge/ownerlimits.py): the risk per trade (0.1-5%) and the
+# daily loss stop (1-80%) are set by the owner in the PC-local app (raising needs a typed phrase) and apply to
+# REAL automation and to Sniper AUTO (DEMO and REAL). The policy values (0.25% / 1%) are the defaults and the
+# fallback whenever the owner limits are unavailable. The Sniper risk / daily controls are optional extra
+# tightening (None = use the owner limit); the effective value is always the smaller of the two.
 SNIPER_SESSIONS = {'asia': (0, 8), 'london': (7, 16), 'newyork': (12, 21)}  # UTC hours [start, end)
 SNIPER_TAKE_PROFIT = ('TP1', 'TP2')        # TP2 = the reading's TP2 when it has one, else TP1 (original behaviour)
 SNIPER_NEXT_MARKET = ('any', 'same', 'other')  # where the next entry may be taken after a trade
@@ -75,13 +81,20 @@ _SYMBOL_RE = __import__('re').compile(r'^[A-Za-z0-9/._-]{2,24}$')
 
 def default_sniper_settings(policy):
     return {'paused': False, 'no_new_entries': False, 'symbols': None,
-            'risk_pct': float(policy['maxRiskPct']), 'daily_loss_pct': float(policy['maxDailyLossPct']),
+            'risk_pct': None, 'daily_loss_pct': None,
             'max_spread_points': None, 'max_trades_per_day': None, 'sessions': None,
             'take_profit': 'TP2', 'next_market': 'any'}
 
 
-def validate_sniper_settings(raw, policy, base=None):
-    """Merge `raw` over `base` (or the defaults) and validate strictly; raises ValueError(code)."""
+OWNER_RANGE_RISK = (0.1, 5.0)     # same ranges as bridge/ownerlimits.py
+OWNER_RANGE_DAILY = (1.0, 80.0)
+
+
+def validate_sniper_settings(raw, policy, base=None, ceilings=None):
+    """Merge `raw` over `base` (or the defaults) and validate strictly; raises ValueError(code).
+
+    `ceilings` = the owner limits in force when the owner changes a control. Journal replay passes none
+    (only the structural range is checked); the effective value is min(control, owner limit) at use."""
     if not isinstance(raw, dict):
         raise ValueError('SETTINGS_INVALID')
     allowed = set(default_sniper_settings(policy))
@@ -94,11 +107,12 @@ def validate_sniper_settings(raw, policy, base=None):
             raise ValueError('SETTINGS_INVALID_' + k.upper())
     def num(v):
         return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-    if not num(out['risk_pct']) or not 0.01 <= out['risk_pct'] <= float(policy['maxRiskPct']) + 1e-12:
+    cap = ceilings or {'risk_pct': OWNER_RANGE_RISK[1], 'daily_loss_pct': OWNER_RANGE_DAILY[1]}
+    if out['risk_pct'] is not None and (not num(out['risk_pct']) or not 0.01 <= out['risk_pct'] <= float(cap['risk_pct']) + 1e-12):
         raise ValueError('SETTINGS_RISK_ABOVE_POLICY')
-    if not num(out['daily_loss_pct']) or not 0.05 <= out['daily_loss_pct'] <= float(policy['maxDailyLossPct']) + 1e-12:
+    if out['daily_loss_pct'] is not None and (not num(out['daily_loss_pct']) or not 0.05 <= out['daily_loss_pct'] <= float(cap['daily_loss_pct']) + 1e-12):
         raise ValueError('SETTINGS_DAILY_LOSS_ABOVE_POLICY')
-    if out['daily_loss_pct'] < out['risk_pct']:
+    if out['risk_pct'] is not None and out['daily_loss_pct'] is not None and out['daily_loss_pct'] < out['risk_pct']:
         raise ValueError('SETTINGS_DAILY_BELOW_RISK')
     if out['max_spread_points'] is not None and not (isinstance(out['max_spread_points'], int) and not isinstance(out['max_spread_points'], bool) and 1 <= out['max_spread_points'] <= 100000):
         raise ValueError('SETTINGS_INVALID_MAX_SPREAD')
@@ -114,7 +128,8 @@ def validate_sniper_settings(raw, policy, base=None):
     if out['symbols'] is not None:
         if not isinstance(out['symbols'], list) or not 1 <= len(out['symbols']) <= 64 or any(not isinstance(x, str) or not _SYMBOL_RE.match(x) for x in out['symbols']) or len(set(out['symbols'])) != len(out['symbols']):
             raise ValueError('SETTINGS_INVALID_SYMBOLS')
-    out['risk_pct'], out['daily_loss_pct'] = float(out['risk_pct']), float(out['daily_loss_pct'])
+    out['risk_pct'] = None if out['risk_pct'] is None else float(out['risk_pct'])
+    out['daily_loss_pct'] = None if out['daily_loss_pct'] is None else float(out['daily_loss_pct'])
     return out
 
 
@@ -296,11 +311,37 @@ class AutoTrader:
         env = (self.on or {}).get('environment') or 'demo'
         return self.day_sends.get((env, utc_day(self.now())), 0)
 
+    def owner_limits(self):
+        """The owner-set limits (bridge/ownerlimits.py) or, if they are unavailable or out of range, the policy
+        defaults. Read at every use, so a change applies to the next entry."""
+        getter = getattr(self.b, 'get', None)
+        fn = getter('_owner_limits') if callable(getter) else None
+        try:
+            v = fn() if callable(fn) else None
+        except Exception:
+            v = None
+        v = v if isinstance(v, dict) else {}
+        def pick(key, lo, hi, default):
+            x = v.get(key)
+            if x is None or not _finite(x) or not lo - 1e-9 <= x <= hi + 1e-9:
+                return float(default), False   # not set / unavailable: the reviewed policy default
+            return float(x), True
+        risk, r_set = pick('risk_pct', *OWNER_RANGE_RISK, self.policy['maxRiskPct'])
+        daily, d_set = pick('daily_loss_pct', *OWNER_RANGE_DAILY, self.policy['maxDailyLossPct'])
+        if daily < risk:   # never let a half-set pair loosen the daily stop below one trade's risk
+            risk = daily
+        return {'risk_pct': risk, 'daily_loss_pct': daily,
+                'source': 'OWNER' if r_set and d_set else 'OWNER_PARTIAL' if r_set or d_set else 'POLICY_DEFAULT'}
+
     def risk_pct(self):
-        return self.sniper['risk_pct'] if self._demo() else float(self.policy['maxRiskPct'])
+        owner = self.owner_limits()['risk_pct']
+        extra = self.sniper.get('risk_pct') if self._demo() else None
+        return min(owner, float(extra)) if extra is not None else owner
 
     def daily_loss_pct(self):
-        return self.sniper['daily_loss_pct'] if self._demo() else float(self.policy['maxDailyLossPct'])
+        owner = self.owner_limits()['daily_loss_pct']
+        extra = self.sniper.get('daily_loss_pct') if self._demo() else None
+        return min(owner, float(extra)) if extra is not None else owner
 
     def settings(self, msg, local_app):
         """Read or change the Sniper controls. Writes need the PC-local app; they apply to DEMO automation
@@ -319,7 +360,9 @@ class AutoTrader:
             if self.journal_error:
                 return reply(False, self.journal_error, 'The automation journal is unverifiable.')
             try:
-                cleaned = validate_sniper_settings(patch, self.policy, self.sniper)
+                owner = self.owner_limits()
+                cleaned = validate_sniper_settings(patch, self.policy, self.sniper,
+                                                   ceilings={'risk_pct': owner['risk_pct'], 'daily_loss_pct': owner['daily_loss_pct']})
             except ValueError as e:
                 return reply(False, str(e), 'Rejected; nothing changed.')
             try:
@@ -480,8 +523,8 @@ class AutoTrader:
             self.last_close = int(self.now() // 300) * 300  # never act on a reading made before switch-on
             try:
                 self.log('ENABLED', environment=env, binding=binding, account=b['_mask_account'](account.login),
-                         policy=self.policy['version'], max_risk_pct=self.policy['maxRiskPct'],
-                         max_daily_loss_pct=self.policy['maxDailyLossPct'], fee_per_lot=fee,
+                         policy=self.policy['version'], max_risk_pct=self.owner_limits()['risk_pct'],
+                         max_daily_loss_pct=self.owner_limits()['daily_loss_pct'], limits_source=self.owner_limits()['source'], fee_per_lot=fee,
                          slippage_points=b['QUALITY_SLIPPAGE_POINTS'], origin=origin,
                          effective_risk_pct=self.risk_pct(), effective_daily_loss_pct=self.daily_loss_pct())
             except RuntimeError:
@@ -561,6 +604,7 @@ class AutoTrader:
         # Lock-free read (records are replaced, never mutated) so status never waits for a scan.
         if True:
             trade = copy.deepcopy(self.trade)
+            owner = self.owner_limits()
             return {
                 'automation': {
                     'policy': self.policy['version'], 'engine': self.policy['signalEngine'],
@@ -570,7 +614,7 @@ class AutoTrader:
                     'origin': (self.on or {}).get('origin'),
                     'environments_allowed': list(self.policy['environments']),
                     'confirm_phrases': dict(self.policy['confirmPhrases']),
-                    'limits': {'max_risk_pct': self.policy['maxRiskPct'], 'max_daily_loss_pct': self.policy['maxDailyLossPct'],
+                    'limits': {'max_risk_pct': owner['risk_pct'], 'max_daily_loss_pct': owner['daily_loss_pct'], 'source': owner['source'],
                                'max_positions_account_wide': 1, 'exits': list(self.policy['exits'])},
                     'halted_day': self.halt_day, 'open_trade': trade,
                     'unresolved_order': copy.deepcopy(self.pending),
@@ -582,7 +626,7 @@ class AutoTrader:
                                'trades_today': self.trades_today(), 'last_symbol': self.last_symbol,
                                'take_profit_options': list(SNIPER_TAKE_PROFIT), 'next_market_options': list(SNIPER_NEXT_MARKET),
                                'sessions_catalog': {k: list(v) for k, v in SNIPER_SESSIONS.items()},
-                               'ceilings': {'risk_pct': float(self.policy['maxRiskPct']), 'daily_loss_pct': float(self.policy['maxDailyLossPct']),
+                               'ceilings': {'risk_pct': owner['risk_pct'], 'daily_loss_pct': owner['daily_loss_pct'],
                                             'max_positions_account_wide': 1, 'order_types': ['MARKET'], 'exits': list(self.policy['exits'])},
                                'effective': {'risk_pct': self.risk_pct(), 'daily_loss_pct': self.daily_loss_pct()}},
                 }

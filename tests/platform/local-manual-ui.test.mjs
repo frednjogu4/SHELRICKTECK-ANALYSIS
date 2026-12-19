@@ -53,12 +53,24 @@ test('malformed or widened capabilities fail closed', async () => {
     for (const bad of [
       { ...CAPABILITY, automatic_entries: true }, { ...CAPABILITY, automatic_closures: true }, { ...CAPABILITY, pending_orders: true },
       { ...CAPABILITY, one_click: true }, { ...CAPABILITY, modifications: true }, { ...CAPABILITY, max_lots_per_order: 0.5 },
-      { ...CAPABILITY, max_risk_pct: 2 }, { ...CAPABILITY, max_daily_loss_pct: 5 }, { ...CAPABILITY, version: 'x' },
+      { ...CAPABILITY, max_risk_pct: 5.5 }, { ...CAPABILITY, max_daily_loss_pct: 81 }, { ...CAPABILITY, max_risk_pct: 0 }, { ...CAPABILITY, version: 'x' },
       { ...CAPABILITY, enabled: 'true' }, { ...CAPABILITY, environments: [] }, { ...CAPABILITY, local_app_only: false },
       { ...CAPABILITY, per_order_confirmation: false }, { version: null, enabled: false }, null, 'local-manual-v1'
     ]) {
       assert.equal(lm.setLocalManualCapability(bad), null, JSON.stringify(bad));
     }
+  });
+});
+
+test('owner-set risk limits (18 Dec 2026): risk up to 5 % and daily loss up to 80 % are accepted; the 0.10-lot cap is not', async () => {
+  const lm = await import('../../src/localmanual.js');
+  await withOrigin('http://localhost:8788', () => {
+    const cap = lm.setLocalManualCapability({ ...CAPABILITY, max_risk_pct: 2, max_daily_loss_pct: 40 });
+    assert.equal(cap.maxRiskPct, 2);
+    assert.equal(cap.maxDailyLossPct, 40);
+    assert.equal(cap.maxLotsPerOrder, 0.1);
+    assert.equal(lm.setLocalManualCapability({ ...CAPABILITY, max_risk_pct: 5, max_daily_loss_pct: 80 }).maxDailyLossPct, 80);
+    assert.equal(lm.setLocalManualCapability({ ...CAPABILITY, max_lots_per_order: 0.2 }), null);
   });
 });
 

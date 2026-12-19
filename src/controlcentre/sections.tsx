@@ -225,6 +225,9 @@ export function RiskSection({ snap, store, nav }: NavProps) {
           <PaperSection snap={{ ...p, section: 'targets' }} store={store.deps.paper} nav={nav} />
         </div>
       )}
+      <Card title="Broker risk limits (you set them)" icon="shield-half" sub="Risk per trade and daily loss limit for manual orders, REAL automation and Sniper AUTO. Enforced by the PC bridge.">
+        <LegacySlot ids={['ownerRiskLimitsCard']} host={store.deps.host} park={store.deps.park} title="Risk limits" />
+      </Card>
       <Card title="Legacy ticket defaults & safeguards" icon="shield-half" collapsible defaultOpen={false} sub="Kept unchanged. Live execution is disabled by the release policy.">
         <LegacySlot ids={['settingsTradingCard']} host={store.deps.host} park={store.deps.park} title="Order defaults and safeguards" />
       </Card>

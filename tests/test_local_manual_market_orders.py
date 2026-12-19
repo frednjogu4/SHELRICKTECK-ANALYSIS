@@ -202,6 +202,61 @@ class LocalManualMarketOrderTests(unittest.TestCase):
         self.assertIn('1.00%', over['message'])
         self.m.order_send.assert_not_called()
 
+    def owner_limits(self):
+        """A temporary owner-limit journal (never the owner's bridge/owner_risk_limits.jsonl)."""
+        import tempfile
+        from pathlib import Path
+        from ownerlimits import OwnerRiskLimits
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        old = self.b._OWNER_LIMITS
+        self.b._OWNER_LIMITS = OwnerRiskLimits(Path(tmp.name) / 'owner_risk_limits.jsonl')
+        self.addCleanup(setattr, self.b, '_OWNER_LIMITS', old)
+        return self.b._OWNER_LIMITS
+
+    def test_owner_set_risk_and_daily_loss_replace_the_manual_defaults(self):
+        # Owner decision 18 Dec 2026: one owner-set risk per trade (0.1-5%) and daily loss stop (1-80%).
+        lim = self.owner_limits()
+        self.use_mode('real')
+        self.assertEqual(self.b.local_manual_capability()['max_risk_pct'], 1.0, 'not set: the reviewed manual default')
+        # 0.5 % is tighter than the manual 1 % but above automation's 0.25 %, so it counts as a raise.
+        self.assertEqual(lim.set('risk_pct', 0.5, None, local_app=True)[1], 'CONFIRM_PHRASE_REQUIRED')
+        self.assertTrue(lim.set('risk_pct', 0.5, 'SET RISK 0.5%', local_app=True)[0])
+        tight = self.preview('real', sl=50.0, tp=250.0)  # 0.625 % buffered
+        self.assertEqual(tight['type'], 'error')
+        self.assertIn('0.50%', tight['message'])
+        self.assertTrue(lim.set('daily_loss_pct', 5, 'SET DAILY LOSS 5%', local_app=True)[0])
+        self.assertTrue(lim.set('risk_pct', 2, 'SET RISK 2%', local_app=True)[0])
+        self.assertEqual((self.b.local_manual_capability()['max_risk_pct'], self.b.local_manual_capability()['max_daily_loss_pct']), (2.0, 5.0))
+        wide = self.preview('real', sl=10.0, tp=400.0)  # 1.125 % buffered: refused at 1 %, allowed at 2 %
+        self.assertEqual(wide['type'], 'order_preview', wide)
+        self.assertEqual(wide['max_lots_per_order'] if 'max_lots_per_order' in wide else 0.10, 0.10)
+        self.assertEqual(self.preview('real', lots=0.2)['type'], 'error', 'the 0.10-lot cap is not owner-set')
+        self.m.history_deals_get.return_value = [types.SimpleNamespace(profit=-30.0, commission=0.0, swap=0.0, fee=0.0)]
+        self.assertEqual(self.preview('real')['type'], 'order_preview')  # 3 % < 5 %
+        self.m.history_deals_get.return_value = [types.SimpleNamespace(profit=-50.0, commission=0.0, swap=0.0, fee=0.0)]
+        blocked = self.preview('real')
+        self.assertIn('daily-loss limit reached (5.0%', blocked['message'])
+        self.m.order_send.assert_not_called()
+
+    def test_risk_limits_command_reads_freely_but_changes_only_locally_with_the_phrase(self):
+        lim = self.owner_limits()
+        h = self.b.HANDLERS['risk_limits']
+        r = h({'type': 'risk_limits'})
+        self.assertEqual((r['type'], r['ok'], r['risk_pct'], r['daily_loss_pct']), ('risk_limits', True, None, None))
+        self.assertEqual(r['not_set_means']['manual'], {'risk_pct': 1.0, 'daily_loss_pct': 3.0})
+        self.assertEqual(r['effective']['automation'], {'risk_pct': 0.25, 'daily_loss_pct': 1.0})
+        self.assertEqual(r['max_lots_per_order'], 0.10)
+        change = {'field': 'daily_loss_pct', 'value': 20, 'confirm_phrase': 'SET DAILY LOSS 20%'}
+        self.assertEqual(h({'type': 'risk_limits', 'set': change})['code'], 'LOCAL_APP_REQUIRED')
+        self.assertEqual(h(self.local(type='risk_limits', set={**change, 'confirm_phrase': None}))['code'], 'CONFIRM_PHRASE_REQUIRED')
+        done = h(self.local(type='risk_limits', set=change))
+        self.assertEqual((done['ok'], done['code'], done['daily_loss_pct']), (True, 'RAISE', 20.0))
+        self.assertEqual(done['effective']['automation']['daily_loss_pct'], 20.0)
+        self.assertEqual(done['effective']['manual'], {'risk_pct': 1.0, 'daily_loss_pct': 20.0})
+        self.assertEqual(lim.current()['daily_loss_pct'], 20.0)
+        self.assertIn('risk_limits', self.b._NEED_AUTH, 'reading still needs the bridge token')
+
     def test_new_orders_stop_after_three_percent_daily_loss_but_closes_still_work(self):
         self.use_mode('demo')
         self.m.history_deals_get.return_value = [types.SimpleNamespace(profit=-20.0, commission=0.0, swap=0.0, fee=0.0)]

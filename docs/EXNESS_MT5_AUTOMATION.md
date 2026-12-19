@@ -13,6 +13,8 @@ analysis-only, and `bridge/release_policy.json` (ANALYSIS_ONLY) still governs th
 | Panel (PC-local app, Manual Trading Centre view) | `src/autotradepanel.js`, `src/bridge.js` `autotradeCommand` |
 | Journal (never committed or bundled) | `bridge/autotrade_journal.jsonl` |
 
+> **Risk limits are owner-set since 18 Dec 2026** (risk per trade 0.1–5%, daily loss 1–80%, 0.10-lot cap fixed): see [OWNER_RISK_LIMITS.md](OWNER_RISK_LIMITS.md). Figures of 0.25% / 1% (automation) and 1% / 3% (manual) below are the defaults while not set.
+
 ## What it does
 
 * **Signal**: the gold-card TECHNICAL SIGNAL: M1 / M5 / H1 with a 2-of-3 confirmation. The

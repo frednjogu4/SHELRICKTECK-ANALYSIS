@@ -1015,7 +1015,7 @@ async function run() {
       py.includes('"tick_value"') && py.includes('"tick_size"') && py.includes('"trade_stops_level"')
       && py.includes('"spec_source": "local MT5 terminal"') && py.includes('market_category(_path, _desc, sym)'));
     check('20v: broker minimum lot stays exempt from the notional cap while the risk guard still binds',
-      py.includes('floor_exposure') && py.includes('risk_pct > max_risk_pct + 1e-9') && py.includes('max_risk_pct = LOCAL_MANUAL_POLICY["maxRiskPct"] if local_manual else MT5_MAX_RISK_PCT') && sizer.includes('Below the broker minimum'));
+      py.includes('floor_exposure') && py.includes('risk_pct > max_risk_pct + 1e-9') && py.includes('max_risk_pct = _manual_risk_pct() if local_manual else MT5_MAX_RISK_PCT') && py.includes('return LOCAL_MANUAL_POLICY["maxRiskPct"] if value is None else value') && sizer.includes('Below the broker minimum'));
   }
 
   /* ---------- round 20t: live read-only MT5 account + positions refresh ---------- */

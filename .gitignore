@@ -41,6 +41,7 @@ bridge/supervisor_audit.jsonl*
 # Durable broker amendment/exit intents; private per installation.
 bridge/order_management_journal.jsonl*
 bridge/autotrade_journal.jsonl*
+bridge/owner_risk_limits.jsonl*
 
 # Private durable signal databases and SQLite sidecars (including custom local paths).
 *.sqlite

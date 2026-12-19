@@ -272,7 +272,7 @@ export interface DeskAccount {
 }
 
 export interface DeskLimits {
-  /** % of equity at the stop (canonical ceiling 0.25). */
+  /** % of equity at the stop (owner-set risk per trade, bridge/ownerlimits.py; ≤ 5). */
   readonly riskPct: number;
   readonly maxSpreadPoints: number | null;
   readonly maxPositions: number;
@@ -337,7 +337,7 @@ export function preOrderChecks(input: { signal: DeskSignal; account: DeskAccount
   if (s.direction !== 'WAIT' && s.sl !== null && a?.equity && sp && tv && sp.tickSize && sp.volumeMin && sp.volumeMax && sp.volumeStep && sp.bid !== null && sp.ask !== null) {
     const px = s.direction === 'BUY' ? sp.ask : sp.bid;
     lossPerLot = (Math.abs(px - s.sl) / sp.tickSize) * tv;
-    risk = (a.equity * Math.min(limits.riskPct, 0.25)) / 100;
+    risk = (a.equity * Math.min(limits.riskPct, 5)) / 100; // owner-set limit (≤ 5 %), already resolved by the desk
     const raw = lossPerLot > 0 ? Math.min(risk / lossPerLot, sp.volumeMax) : 0;
     const v = floorToStep(raw, sp.volumeStep);
     if (v < sp.volumeMin - 1e-12) { volOk = false; volDetail = 'Risk ' + risk.toFixed(2) + ' allows ' + raw.toFixed(4) + ' lots, below the broker minimum ' + sp.volumeMin + '. Not rounded up.'; }

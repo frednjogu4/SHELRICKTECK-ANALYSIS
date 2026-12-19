@@ -578,6 +578,19 @@ export async function autotradeCommand(stage, payload = {}) {
   return reply;
 }
 
+/** Owner-set risk per trade (0.1-5%) and daily loss stop (1-80%), bridge/ownerlimits.py (owner decision
+ * 18 Dec 2026). Read with no payload; change with {set:{field,value,confirm_phrase}}. Changes are accepted
+ * only from the PC-local app; raising needs the exact typed phrase. Never retried. */
+export async function riskLimitsCommand(payload = {}) {
+  const reply = await frame({ ...payload, type: 'risk_limits' });
+  if (!reply || !['risk_limits', 'error'].includes(reply.type)) {
+    throw Object.assign(new Error('Uncorrelated risk-limit reply; state unverified. Refresh.'), { code: 'RISK_LIMITS_REPLY_UNVERIFIED' });
+  }
+  // The manual ticket's caps follow the limits now in force (the bridge re-checks every order anyway).
+  if (reply.type === 'risk_limits' && reply.local_manual_execution) setLocalManualCapability(reply.local_manual_execution);
+  return reply;
+}
+
 /** Local manual (v2) SL/TP changes, partial closes and pending cancellations via the guarded
  * management preview/submit. The account must be verified in the explicitly selected mode. */
 export async function localManagementCommand(stage, payload = {}) {

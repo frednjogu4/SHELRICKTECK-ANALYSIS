@@ -57,6 +57,7 @@ from supervisorgate import SupervisorGate, ReviewRejected, append_audit, number
 from ordermanagement import DemoOrderManagement
 from manualexecution import CONTRACT as MANUAL_CONTRACT, ManualRejected
 from risklimits import validate_open_positions
+from ownerlimits import OwnerRiskLimits, confirm_phrase as owner_limit_phrase
 from marketmeta import market_category
 from localapiauth import api_proxy_authorized, local_request_allowed
 from signalstream import relay_signal_events
@@ -143,6 +144,25 @@ def _load_local_manual_policy(path=None):
 
 
 LOCAL_MANUAL_POLICY = _load_local_manual_policy()
+# Owner-set risk per trade (0.1-5%) and daily loss stop (1-80%), owner decision 18 Dec 2026. One setting for
+# manual / Market-execution orders, REAL automation and Sniper AUTO. Raising needs a typed phrase in the
+# PC-local app; a damaged journal gives the safe defaults (0.25% / 1%). The 0.10-lot cap stays fixed.
+_OWNER_LIMITS = OwnerRiskLimits()
+
+
+def _owner_limits():
+    return _OWNER_LIMITS.current()
+
+
+def _manual_risk_pct():
+    """Owner-set risk per trade, or the reviewed manual default (manual_execution_policy.json) while not set."""
+    value = _owner_limits()["risk_pct"]
+    return LOCAL_MANUAL_POLICY["maxRiskPct"] if value is None else value
+
+
+def _manual_daily_loss_pct():
+    value = _owner_limits()["daily_loss_pct"]
+    return LOCAL_MANUAL_POLICY["maxDailyLossPct"] if value is None else value
 # Unforgeable markers: JSON from any client can never produce these objects.
 _LOCAL_APP_PEER = object()   # set only by the three local transports after peer/origin checks
 _LOCAL_MANUAL_GRANT = object()  # set only by the release guard after every local-manual check
@@ -213,8 +233,8 @@ def local_manual_capability():
             "partial_close": "partial_close" in actions, "cancel_pending": "cancel_pending" in actions,
             "automatic_entries": False, "automatic_closures": False, "one_click": False,
             "per_order_confirmation": True,
-            "max_lots_per_order": policy["maxLotsPerOrder"], "max_risk_pct": policy["maxRiskPct"],
-            "max_daily_loss_pct": policy["maxDailyLossPct"],
+            "max_lots_per_order": policy["maxLotsPerOrder"], "max_risk_pct": _manual_risk_pct(),
+            "max_daily_loss_pct": _manual_daily_loss_pct(), "risk_limits_owner_set": _owner_limits()["risk_pct"] is not None,
             "max_open_positions": POLICY["maxAccountExposure"]}
 
 HOST = os.environ.get("AURUM_BRIDGE_HOST", "127.0.0.1")
@@ -292,7 +312,7 @@ def _account_environment(trade_mode):
     return None
 
 
-_NEED_AUTH = ("manual_status", "manual_grant", "manual_preview", "manual_submit", "manual_revoke", "management_preview", "management_submit", "management_history", "supervisor_status", "supervisor_review", "supervisor_signoff", "supervisor_stop_review", "supervisor_stop_release", "sniper_analysis", "sniper_arm", "sniper_disarm", "sniper_scan", "sniper_preview", "sniper_execute", "sniper_monitor", "sniper_target", "sniper_history", "sniper_target_clear", "emergency_stop", "autotrade_status", "autotrade_log", "autotrade_enable", "autotrade_disable", "autotrade_settings", "order", "preview_order", "close", "positions", "pending_orders", "preview_pending", "place_pending", "cancel_pending", "deals_history", "orders_history", "account", "quote", "search", "symbols", "history")
+_NEED_AUTH = ("manual_status", "manual_grant", "manual_preview", "manual_submit", "manual_revoke", "management_preview", "management_submit", "management_history", "supervisor_status", "supervisor_review", "supervisor_signoff", "supervisor_stop_review", "supervisor_stop_release", "sniper_analysis", "sniper_arm", "sniper_disarm", "sniper_scan", "sniper_preview", "sniper_execute", "sniper_monitor", "sniper_target", "sniper_history", "sniper_target_clear", "emergency_stop", "autotrade_status", "autotrade_log", "autotrade_enable", "autotrade_disable", "autotrade_settings", "risk_limits", "order", "preview_order", "close", "positions", "pending_orders", "preview_pending", "place_pending", "cancel_pending", "deals_history", "orders_history", "account", "quote", "search", "symbols", "history")
 _BRIDGE_TOKEN = os.environ.get("AURUM_BRIDGE_TOKEN", "").strip()
 _LOCAL_API_AUTH = os.environ.get("AURUM_LOCAL_API_AUTH", "").strip() == "1"
 _LOCAL_API_TOKEN = (os.environ.get("AURUM_LOCAL_API_TOKEN", "") or _BRIDGE_TOKEN).strip()
@@ -1168,7 +1188,7 @@ def _protected_entry(msg, account, info, tick, side, lots, entry, sl, tp):
             spread_cost=abs(spread) if spread is not None else None,
             slippage_cost=abs(slip) if slip is not None else None,
             fees=QUALITY_FEE_PER_LOT*lots, signal=msg.get("signal_context"), now=now,
-            max_risk_pct=LOCAL_MANUAL_POLICY["maxRiskPct"] if _local_manual(msg) else None)
+            max_risk_pct=_manual_risk_pct() if _local_manual(msg) else None)
         if not quality['ok']:
             return None, quality['reason']
         pending = mt5.orders_get() if hasattr(mt5, "orders_get") else None
@@ -1180,7 +1200,7 @@ def _protected_entry(msg, account, info, tick, side, lots, entry, sl, tp):
         daily = _mt5_daily_net()
         if daily is None or not math.isfinite(daily):
             return None, "Today's net broker P/L is unverifiable. No order sent."
-        daily_cap = LOCAL_MANUAL_POLICY["maxDailyLossPct"] if _local_manual(msg) else MAX_DAILY_LOSS_PCT
+        daily_cap = _manual_daily_loss_pct() if _local_manual(msg) else MAX_DAILY_LOSS_PCT
         if daily <= -float(account.equity)*daily_cap/100:
             return None, f"Protected daily-loss limit reached ({daily_cap:.1f}% of current equity); DEMO bypass cannot override this policy. No order sent."
         return quality, None
@@ -1203,8 +1223,8 @@ def _mt5_order_plan(msg):
         return None, "Daily-loss override is DEMO-only; REAL account loss protection remains enforced. No order was sent."
     if demo_daily_loss_override and local_manual:
         return None, "Daily-loss overrides are not available for local manual execution. No order was sent."
-    max_risk_pct = LOCAL_MANUAL_POLICY["maxRiskPct"] if local_manual else MT5_MAX_RISK_PCT
-    max_daily_loss_pct = LOCAL_MANUAL_POLICY["maxDailyLossPct"] if local_manual else MT5_MAX_DAILY_LOSS_PCT
+    max_risk_pct = _manual_risk_pct() if local_manual else MT5_MAX_RISK_PCT
+    max_daily_loss_pct = _manual_daily_loss_pct() if local_manual else MT5_MAX_DAILY_LOSS_PCT
     requested_symbol = str(msg.get("symbol") or "").strip()
     symbol = resolve_symbol(requested_symbol)
     if not symbol:
@@ -1618,7 +1638,7 @@ def handle_order(msg):
                     raise RuntimeError("fresh MT5 risk calculation unavailable")
                 actual_risk = abs(float(actual_loss)) * 1.25
                 if (not math.isfinite(actual_risk) or actual_loss >= 0
-                        or actual_risk > float(account.equity) * (LOCAL_MANUAL_POLICY["maxRiskPct"] if local_manual else MT5_MAX_RISK_PCT) / 100
+                        or actual_risk > float(account.equity) * (_manual_risk_pct() if local_manual else MT5_MAX_RISK_PCT) / 100
                         or float(actual_margin) > float(account.margin_free) * 0.8):
                     return {**err(f"Fresh {env_label} stop risk or margin exceeds the confirmed limit; no order was sent.")}
             try:
@@ -2206,8 +2226,8 @@ def handle_pending_preview(msg):
     return {"type": "pending_preview", "preview_id": preview_id, "expires_in": 30,
             **{key: plan[key] for key in ("environment", "demo", "symbol", "order_type", "side", "lots", "entry_price", "sl", "tp",
                                           "expiration", "currency", "equity", "margin", "risk_amount", "risk_pct", "reward_amount", "rr", "bid", "ask")},
-            "max_lots_per_order": MT5_MAX_LOTS_PER_ORDER, "max_risk_pct": LOCAL_MANUAL_POLICY["maxRiskPct"],
-            "max_daily_loss_pct": LOCAL_MANUAL_POLICY["maxDailyLossPct"], "local_manual": True, "manual_only": True}
+            "max_lots_per_order": MT5_MAX_LOTS_PER_ORDER, "max_risk_pct": _manual_risk_pct(),
+            "max_daily_loss_pct": _manual_daily_loss_pct(), "local_manual": True, "manual_only": True}
 
 
 def handle_place_pending(msg):
@@ -2803,6 +2823,32 @@ def handle_manual(msg):
         return {'type':'error', 'code':'MANUAL_EVIDENCE_UNAVAILABLE', 'message':'Manual evidence unavailable; details suppressed. No retry authorized.'}
 
 
+def handle_risk_limits(msg):
+    """Owner-set risk per trade / daily loss stop (bridge/ownerlimits.py). Reading needs the bridge token;
+    a change needs the PC-local app, and raising needs the exact typed phrase. Every change is journalled."""
+    msg = msg if isinstance(msg, dict) else {}
+    change = msg.get("set")
+    if change is None:
+        return _risk_limits_reply(True, "STATUS", "")
+    if not isinstance(change, dict):
+        return _risk_limits_reply(False, "RISK_LIMIT_INVALID", "Malformed change.")
+    ok, code, message = _OWNER_LIMITS.set(change.get("field"), change.get("value"), change.get("confirm_phrase"),
+                                          local_app=msg.get("_local_app") is _LOCAL_APP_PEER)
+    if ok and code in ("RAISE", "LOWER"):
+        log.info("owner risk limits changed (%s): %s", code, _OWNER_LIMITS.current())
+    return _risk_limits_reply(ok, code, message)
+
+
+def _risk_limits_reply(ok, code, message):
+    snap = _OWNER_LIMITS.snapshot()
+    snap["not_set_means"]["manual"] = {"risk_pct": LOCAL_MANUAL_POLICY["maxRiskPct"], "daily_loss_pct": LOCAL_MANUAL_POLICY["maxDailyLossPct"]}
+    snap["effective"] = {"manual": {"risk_pct": _manual_risk_pct(), "daily_loss_pct": _manual_daily_loss_pct()},
+                         "automation": {k: _AUTOTRADER.owner_limits()[k] for k in ("risk_pct", "daily_loss_pct")}}
+    snap["max_lots_per_order"] = MT5_MAX_LOTS_PER_ORDER
+    snap["local_manual_execution"] = local_manual_capability()
+    return {"type": "risk_limits", "ok": ok, "code": code, "message": message, **snap}
+
+
 _DEMO_SNIPER = DemoSniper(globals(), _sniper_news, watcher=True)
 # Starts OFF on every bridge start; switched ON only from the PC-local app.
 _AUTOTRADER = AutoTrader(globals(), policy=AUTOTRADE_POLICY)
@@ -2810,6 +2856,7 @@ _ORDER_MANAGEMENT = DemoOrderManagement(globals(), os.path.join(os.path.dirname(
 
 HANDLERS = {**{("manual_"+stage): handle_manual for stage in ("status", "grant", "preview", "submit", "revoke")}, **{("management_"+stage): _ORDER_MANAGEMENT.run for stage in ("preview", "submit", "history")}, **{("supervisor_"+stage): handle_supervisor for stage in ("status", "review", "signoff", "stop_review", "stop_release")}, **{("sniper_"+stage): _DEMO_SNIPER.run for stage in ("arm", "disarm", "scan", "preview", "execute", "monitor", "target", "target_clear", "history", "analysis")},
     "emergency_stop": handle_emergency_stop,
+    "risk_limits": handle_risk_limits,
     **{("autotrade_"+stage): _AUTOTRADER.run for stage in ("status", "log", "enable", "disable", "settings")},
     "login": handle_login,
     "diagnostics": handle_diagnostics,
@@ -2978,7 +3025,8 @@ def _account_session_guard(command, fn):
     return guarded
 
 for _command in set(_NEED_AUTH) | {'login'}:
-    if _command not in ('emergency_stop', 'autotrade_disable', 'sniper_disarm', 'sniper_target_clear', 'manual_revoke'):
+    # risk_limits: token-authenticated, no broker session needed; changes are PC-local only (ownerlimits.py).
+    if _command not in ('emergency_stop', 'autotrade_disable', 'sniper_disarm', 'sniper_target_clear', 'manual_revoke', 'risk_limits'):
         HANDLERS[_command] = _account_session_guard(_command, HANDLERS[_command])
 
 

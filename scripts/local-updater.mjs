@@ -82,6 +82,7 @@ export const PRESERVED_REL_FILES = Object.freeze([
   'bridge/supervisor_audit.jsonl',
   'bridge/order_management_journal.jsonl',
   'bridge/autotrade_journal.jsonl',
+  'bridge/owner_risk_limits.jsonl',
   'bridge/emergency_stop.json',
   'bridge/bridge_token.txt',
   'bridge/terminal_path.txt',
