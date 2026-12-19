@@ -17,6 +17,7 @@ import {mountManualCentre} from './manual/mount.tsx';
 import {createManualStore} from './manual/mount.tsx';
 import {createPortfolioStore,mountPortfolio} from './portfolio/mount.tsx';
 import {mountAutoTradePanel} from './autotradepanel.js';
+import {mountRiskLimitsPanel} from './risklimitspanel.js';
 import {mountSniperDesk} from './sniperdesk/desk.ts';
 import {mountWatchlist} from './watch/mount.tsx';
 import {mountNewsIntel} from './news/mount.tsx';
@@ -559,6 +560,7 @@ function goto(view,opts){
   $('#topCrumb').textContent=VIEW_META[view][1];
   syncNavSections(view);
   syncExecButton(view);
+  syncRiskLimits(view);
   if(!(opts&&opts.fromHistory))navRoute(view,!!(opts&&opts.replace));
   closeSidebar();
   render(view);
@@ -2876,6 +2878,27 @@ function ensureExecPanel(){
     window.addEventListener('pagehide',()=>{execPanel?.dispose();execPanel=null;},{once:true});
   }catch(e){ console.error('Market execution panel failed to start; no order can be sent from it',e); execPanel=null; }
   return execPanel;
+}
+/* Owner-set risk limits (owner decision 18 Dec 2026): risk per trade 0.1-5 %, daily loss stop 1-80 %, one
+   setting for manual / Market-execution orders, REAL automation and Sniper AUTO. The bridge
+   (bridge/ownerlimits.py) validates, needs the typed phrase to raise and journals every change; this card
+   shows its answer only. Changes are PC-local; the Cloudflare viewer never asks the bridge. */
+let riskLimitsPanel=null;
+function syncRiskLimits(view){
+  if(view!=='settings')return;
+  const root=document.getElementById('ownerRiskLimitsCard'); if(!root)return;
+  if(!riskLimitsPanel){
+    try{
+      riskLimitsPanel=mountRiskLimitsPanel(root,{
+        command:payload=>isCloudflareReadonlyMode()?Promise.reject(new Error('risk limits live in the PC app bridge (http://127.0.0.1:8788/app)')):bridge.riskLimitsCommand(payload),
+        isLocalApp:()=>isLocalAppOrigin()&&!isCloudflareReadonlyMode(),
+        prompt:text=>window.prompt(text),
+        confirm:text=>window.confirm(text),
+        audit:(action,detail)=>{ if(typeof recordPlatformAudit==='function')recordPlatformAudit('RISK_LIMITS',action,detail); }
+      });
+    }catch(e){ console.error('Risk limits card failed to start',e); root.textContent='Risk limits are UNVERIFIED here; the bridge still enforces them.'; return; }
+  }
+  void riskLimitsPanel.refresh();
 }
 function execContextSymbol(view){ return view==='gold'?'XAU/USD':(state.chart&&state.chart.sym)||null; }
 function syncExecButton(view){

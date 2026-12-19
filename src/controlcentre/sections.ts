@@ -37,6 +37,7 @@ export const LEGACY_HOSTS: readonly (readonly [string, CcSection])[] = [
   ['settingsBrandCard', 'appearance'], ['cc:appearance', 'appearance'],
   ['settingsConnections', 'marketData'],
   ['autoTradeCard', 'signals'],
+  ['ownerRiskLimitsCard', 'risk'],
   ['settingsTradingCard', 'risk'],
   ['settingsNotifCard', 'notifications'],
   ['settingsSystemUpdates', 'updates'],
@@ -50,12 +51,13 @@ export const LEGACY_HOSTS: readonly (readonly [string, CcSection])[] = [
 /** Old sub-navigation targets (deep links from other screens) → section. */
 export const LEGACY_JUMPS: Readonly<Record<string, CcSection>> = {
   settingsAutomationCentre: 'automation', settingsConnectionsTools: 'api', settingsConnections: 'marketData', settingsBrandCard: 'appearance',
-  settingsTradingCard: 'risk', autoTradeCard: 'signals', settingsNotifCard: 'notifications', settingsSystemUpdates: 'updates', buildDiagnostics: 'about',
+  ownerRiskLimitsCard: 'risk', settingsTradingCard: 'risk', autoTradeCard: 'signals', settingsNotifCard: 'notifications', settingsSystemUpdates: 'updates', buildDiagnostics: 'about',
   settingsAiCard: 'ai', settingsDataCard: 'backup', cloudCard: 'api', securitySection: 'security'
 };
 
 /** Search index: label, section and where the value is stored. */
 export const SEARCH_INDEX: readonly { readonly section: CcSection; readonly label: string; readonly words: string }[] = [
+  { section: 'risk', label: 'Risk limits: risk per trade and daily loss limit', words: 'risk per trade daily loss limit drawdown stop percent owner broker real automation sniper' },
   { section: 'overview', label: 'System health summary', words: 'status health version build overview' },
   { section: 'general', label: 'Time zone', words: 'nairobi eat utc clock zone' },
   { section: 'general', label: 'Date and time format', words: 'date time 24h 12h format locale language' },

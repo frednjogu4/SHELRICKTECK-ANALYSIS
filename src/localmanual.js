@@ -59,12 +59,14 @@ function validCapability(cap) {
   } else if (cap.pending_orders !== false || cap.modifications !== false) return null;
   const environments = Array.isArray(cap.environments) ? cap.environments.filter(e => e === 'demo' || e === 'real') : [];
   const num = (v, max) => (typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= max ? v : null);
-  const maxLots = num(cap.max_lots_per_order, 0.10), maxRisk = num(cap.max_risk_pct, 1.0), maxDaily = num(cap.max_daily_loss_pct, 3.0);
+  // Risk per trade / daily loss are owner-set in the bridge (bridge/ownerlimits.py, 0.1-5 % / 1-80 %, owner
+  // decision 18 Dec 2026); the 0.10-lot cap stays fixed. Anything outside those ranges fails closed.
+  const maxLots = num(cap.max_lots_per_order, 0.10), maxRisk = num(cap.max_risk_pct, 5.0), maxDaily = num(cap.max_daily_loss_pct, 80.0);
   if (!environments.length || !actions.length || maxLots == null || maxRisk == null || maxDaily == null) return null;
   const orderTypes = v2 && actions.includes('pending') ? cap.order_types.filter(t => V2_ORDER_TYPES.includes(t)) : ['MARKET'];
   return Object.freeze({ version: cap.version, environments: Object.freeze(environments), actions: Object.freeze(actions),
     orderTypes: Object.freeze(orderTypes),
-    maxLotsPerOrder: maxLots, maxRiskPct: maxRisk, maxDailyLossPct: maxDaily,
+    maxLotsPerOrder: maxLots, maxRiskPct: maxRisk, maxDailyLossPct: maxDaily, riskOwnerSet: cap.risk_limits_owner_set === true,
     maxOpenPositions: Number.isInteger(cap.max_open_positions) && cap.max_open_positions > 0 ? cap.max_open_positions : 1 });
 }
 

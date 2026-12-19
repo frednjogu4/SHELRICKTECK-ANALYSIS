@@ -352,7 +352,7 @@ test('D5c Sniper AUTO on REAL: real-money confirm, then the separate typed phras
     click(act('pause')); await settle(10);
     assert.deepEqual(world.autoCalls.filter(c => c[0] === 'settings').at(-1)[1], { environment: 'real', settings: { paused: true } });
     const form = el.querySelector('[data-sdk="controls"]');
-    assert.match(form.textContent, /REAL controls \(can only tighten the policy\)/);
+    assert.match(form.textContent, /REAL controls \(can only tighten the policy; leave risk \/ daily loss empty to use your limits from Settings → Risk limits\)/);
     form.querySelector('[name="take_profit"]').value = 'TP1';
     form.querySelector('[name="next_market"]').value = 'other';
     click(act('saveControls')); await settle(10);

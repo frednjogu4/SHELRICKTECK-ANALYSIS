@@ -284,12 +284,11 @@ class DemoOrderManagement:
         from execution_quality import evaluate_quality
         spread=m.order_calc_profit(action_type,symbol,volume,entry,entry-direction*(ask-bid))
         slip=m.order_calc_profit(action_type,symbol,volume,entry,entry-direction*point*slip_points)
-        policy = self.b['LOCAL_MANUAL_POLICY']
         quality=evaluate_quality(side=side,bid=bid,ask=ask,entry=entry,sl=sl,tp=tp,equity=account.equity,loss=loss,reward=reward,
                                  spread_cost=abs(spread) if finite(spread) else None,slippage_cost=abs(slip) if finite(slip) else None,fees=fee*volume,
-                                 max_risk_pct=policy['maxRiskPct'] if local else None)
+                                 max_risk_pct=self.b['_manual_risk_pct']() if local else None)  # owner-set or manual default
         daily=self.b['_mt5_daily_net']()
-        daily_fraction = policy['maxDailyLossPct']/100 if local else .01
+        daily_fraction = self.b['_manual_daily_loss_pct']()/100 if local else .01
         if not quality['ok'] or not finite(daily) or daily<=-account.equity*daily_fraction:
             raise ManagementRejected('PENDING_RISK_COST_OR_DAILY_LIMIT')
         if local and expires == 0:

@@ -100,6 +100,8 @@ export interface LocalCapability {
   readonly maxRiskPct: number;
   readonly maxDailyLossPct: number;
   readonly maxOpenPositions: number;
+  /** True once the owner has set the risk per trade in the bridge (bridge/ownerlimits.py, 18 Dec 2026). */
+  readonly riskOwnerSet?: boolean;
 }
 
 export interface ConnectionFacts {

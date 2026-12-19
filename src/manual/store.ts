@@ -580,6 +580,12 @@ export class ManualStore {
    * equal the verified account mode, so DEMO never becomes REAL silently. REAL reviews always need
    * the explicit confirmation box (needsAck), exactly like a REAL order from the ticket.
    */
+  /** The bridge-reported risk per trade in force (owner-set, bridge/ownerlimits.py); 0.25 % until it is known. */
+  private riskCeiling(): number {
+    const c = this.deps.capability();
+    return c && Number.isFinite(c.maxRiskPct) && c.maxRiskPct > 0 ? Math.min(5, c.maxRiskPct) : 0.25;
+  }
+
   async stageSignal(plan: { readonly symbol: string; readonly side: 'BUY' | 'SELL'; readonly sl: number; readonly tp: number; readonly riskPct: number }, environment: Environment): Promise<string | null> {
     const s0 = this.getSnapshot();
     if (s0.account?.environment !== environment) return environment === 'demo' && s0.account?.environment === 'real' ? 'REAL_ACCOUNT_READ_ONLY' : 'ACCOUNT_MODE_MISMATCH';
@@ -587,7 +593,7 @@ export class ManualStore {
     const spec = MARKETS.find(m => m.symbol === plan.symbol || m.display === plan.symbol);
     if (!spec) return 'INSTRUMENT_NOT_IN_TICKET_CATALOGUE';
     if (!(Number.isFinite(plan.sl) && plan.sl > 0 && Number.isFinite(plan.tp) && plan.tp > 0)) return 'SLTP_INVALID';
-    const risk = Math.min(0.25, Math.max(0.01, Number.isFinite(plan.riskPct) ? plan.riskPct : 0.25));
+    const risk = Math.min(this.riskCeiling(), Math.max(0.01, Number.isFinite(plan.riskPct) ? plan.riskPct : 0.25));
     this.select(spec.display);
     this.setTicket({ side: plan.side, type: 'MARKET', entry: '', sl: String(plan.sl), tp1: String(plan.tp), tp2: '', tp3: '', tpChoice: 'TP1', riskPreset: 'custom', customRisk: String(risk), comment: 'SNIPER-' + environment.toUpperCase() });
     const s1 = this.getSnapshot();
@@ -607,7 +613,7 @@ export class ManualStore {
     if (this.flow && (this.flow.stage === 'submitting' || this.flow.stage === 'previewing')) return { code: 'ORDER_IN_FLIGHT', lots: null, maxLots: null };
     const spec = MARKETS.find(m => m.symbol === plan.symbol || m.display === plan.symbol);
     if (!spec) return { code: 'INSTRUMENT_NOT_IN_TICKET_CATALOGUE', lots: null, maxLots: null };
-    const risk = Math.min(0.25, Math.max(0.01, Number.isFinite(plan.riskPct) ? plan.riskPct : 0.25));
+    const risk = Math.min(this.riskCeiling(), Math.max(0.01, Number.isFinite(plan.riskPct) ? plan.riskPct : 0.25));
     this.select(spec.display);
     if (this.flow && this.flow.stage === 'review') this.flow = null;
     this.setTicket({ side: plan.side, type: 'MARKET', entry: '', sl: Number.isFinite(plan.sl) && plan.sl > 0 ? String(plan.sl) : '', tp1: Number.isFinite(plan.tp) && plan.tp > 0 ? String(plan.tp) : '',

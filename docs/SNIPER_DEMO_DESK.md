@@ -3,6 +3,8 @@
 Owner request: 17 Dec 2026 (MASTER PROMPT, Sniper Entry rebuild). This file covers what was built,
 how it is wired, what was tested and what still needs a live Exness DEMO run.
 
+> **Risk limits are owner-set since 18 Dec 2026** (risk per trade 0.1–5%, daily loss 1–80%, 0.10-lot cap fixed): see [OWNER_RISK_LIMITS.md](OWNER_RISK_LIMITS.md). Figures of 0.25% / 1% (automation) and 1% / 3% (manual) below are the defaults while not set.
+
 ## 1. Summary
 
 The Sniper Entry page (`#view-automation`) now opens with the **Sniper DEMO desk**

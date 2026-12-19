@@ -8,6 +8,8 @@ Owner request: the 18 Dec MASTER PROMPT (login / Exness and Deriv broker connect
 - **Deriv:** real-money order submission stays disabled.
 - **Sniper desk:** may send manual REAL orders, each with its own confirmation.
 
+> **Risk limits are owner-set since 18 Dec 2026** (risk per trade 0.1–5%, daily loss 1–80%, 0.10-lot cap fixed): see [OWNER_RISK_LIMITS.md](OWNER_RISK_LIMITS.md). Figures of 0.25% / 1% (automation) and 1% / 3% (manual) below are the defaults while not set.
+
 ## 1. What changed
 
 | Area | Before | Now |

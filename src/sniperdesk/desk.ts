@@ -10,7 +10,7 @@
  *   - MANUAL         : the app's single execution store (src/manual) preview → explicit confirm
  * REAL accounts (owner decisions, 18 Dec): manual orders each with their own explicit confirmation, and
  * AUTO only after the typed phrase "ENABLE SNIPER REAL AUTO" in the PC-local app, with the REAL automation
- * safeguards (0.25% risk per trade, 1% daily loss stop, one position, broker SL/TP, STOP latch, OFF after a
+ * safeguards (owner-set risk per trade and daily loss limits, one position, broker SL/TP, STOP latch, OFF after a
  * restart). The mode is shown prominently; DEMO never switches to REAL.
  */
 import { accountFrom } from '../manual/adapters.ts';
@@ -284,7 +284,10 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
 
   const limits = () => {
     const s = isObj(st.auto) && isObj(st.auto.automation) && isObj(st.auto.automation.sniper) && isObj(st.auto.automation.sniper.settings) ? st.auto.automation.sniper.settings : {};
-    return { riskPct: typeof s.risk_pct === 'number' ? Math.min(0.25, s.risk_pct) : 0.25, dailyLossPct: typeof s.daily_loss_pct === 'number' ? Math.min(1, s.daily_loss_pct) : 1,
+    // Owner-set limits (bridge-reported ceilings; 0.25 % / 1 % until known); a Sniper control only tightens them.
+    const c = isObj(st.auto) && isObj(st.auto.automation) && isObj(st.auto.automation.sniper) && isObj(st.auto.automation.sniper.ceilings) ? st.auto.automation.sniper.ceilings : {};
+    const capR = typeof c.risk_pct === 'number' && c.risk_pct > 0 ? Math.min(5, c.risk_pct) : 0.25, capD = typeof c.daily_loss_pct === 'number' && c.daily_loss_pct > 0 ? Math.min(80, c.daily_loss_pct) : 1;
+    return { riskPct: typeof s.risk_pct === 'number' ? Math.min(capR, s.risk_pct) : capR, dailyLossPct: typeof s.daily_loss_pct === 'number' ? Math.min(capD, s.daily_loss_pct) : capD,
       maxSpreadPoints: typeof s.max_spread_points === 'number' ? s.max_spread_points : null, maxPositions: 1 };
   };
 
@@ -377,7 +380,8 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     const syms = val('symbols') ? val('symbols').split(/[\s,]+/).filter(Boolean) : null;
     const pick = (n: string, allowed: readonly string[], d: string) => { const v = (form.querySelector('[name="' + n + '"]') as HTMLSelectElement | null)?.value ?? d; return allowed.includes(v) ? v : d; };
     const patch: Obj = {
-      risk_pct: Number(val('risk_pct')), daily_loss_pct: Number(val('daily_loss_pct')),
+      // Empty = no extra Sniper tightening: your owner-set limit (Settings → Risk limits) applies.
+      risk_pct: val('risk_pct') ? Number(val('risk_pct')) : null, daily_loss_pct: val('daily_loss_pct') ? Number(val('daily_loss_pct')) : null,
       max_spread_points: intOrNull(val('max_spread_points')), max_trades_per_day: intOrNull(val('max_trades_per_day')),
       sessions: sessions.length ? sessions : null, symbols: syms,
       take_profit: pick('take_profit', ['TP1', 'TP2'], 'TP2'), next_market: pick('next_market', ['any', 'same', 'other'], 'any')
@@ -485,7 +489,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
   function executionCard(): string {
     const a = account();
     const seg = '<div class="sdk-row" style="justify-content:space-between"><h3>Execution</h3><div class="sdk-seg" role="group" aria-label="Execution mode"><button type="button" data-sdk-mode="MANUAL" aria-pressed="' + (st.mode === 'MANUAL') + '">Manual ' + (a?.environment === 'real' ? 'REAL' : 'DEMO') + '</button><button type="button" data-sdk-mode="AUTO" aria-pressed="' + (st.mode === 'AUTO') + '">Auto ' + (a?.environment === 'real' ? 'REAL' : 'DEMO') + '</button></div></div>';
-    const realWarn = a?.environment === 'real' ? '<div class="sdk-warn" data-sdk="realWarn"><b>REAL account connected — real money.</b> Each manual REAL order needs its own confirmation after a fresh broker preview. Automatic REAL execution stays OFF until you switch it on with its own typed confirmation; it then trades by itself (0.25% risk per trade, 1% daily loss stop, one position, broker SL/TP). The desk never switches DEMO to REAL.</div>' : '';
+    const realWarn = a?.environment === 'real' ? '<div class="sdk-warn" data-sdk="realWarn"><b>REAL account connected — real money.</b> Each manual REAL order needs its own confirmation after a fresh broker preview. Automatic REAL execution stays OFF until you switch it on with its own typed confirmation; it then trades by itself (your risk per trade and daily loss limits from Settings → Risk limits, one position, broker SL/TP). The desk never switches DEMO to REAL.</div>' : '';
     const local = deps.localApp() && !deps.hosted();
     if (!local) return '<div class="sdk-card" data-sdk="execution">' + seg + '<div class="sdk-note">Execution is available only in the PC-local app with Exness MT5 connected. This page analyses only.</div></div>';
     return '<div class="sdk-card" data-sdk="execution">' + seg + realWarn + (st.mode === 'MANUAL' ? manualPane() : autoPane()) + '</div>';
@@ -540,16 +544,16 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     return '<div class="sdk-sig">' + kv('Auto state', '<span class="sdk-status" data-tone="' + tone(as.status) + '">' + esc(String(a.state ?? '?')) + '</span>') + kv('Account', esc(env ? env.toUpperCase() : '—') + (origin ? ' · ' + esc(origin) : ''))
       + kv('Status', esc(as.status)) + kv('Trades today (' + E + ')', esc(num(sn?.trades_today) || '0') + (set?.max_trades_per_day ? ' / ' + esc(set.max_trades_per_day) : '')) + kv('Positions', '1 max (account-wide)') + kv('Orders', 'MARKET · broker SL/TP') + '</div>'
       + '<div class="sdk-note">' + esc(as.detail) + '</div>'
-      + (sniperRealOn ? '<div class="sdk-warn" data-sdk="sniperRealOn"><b>Sniper AUTO is ON for the REAL account — real money.</b> The bridge opens orders by itself: at most ' + esc(num(set?.risk_pct) || '0.25') + '% risk each, ' + esc(num(set?.daily_loss_pct) || '1') + '% daily loss stop, one position, broker SL/TP. Switch it OFF here or press EMERGENCY STOP; a bridge restart leaves it OFF.</div>'
+      + (sniperRealOn ? '<div class="sdk-warn" data-sdk="sniperRealOn"><b>Sniper AUTO is ON for the REAL account — real money.</b> The bridge opens orders by itself: at most ' + esc(limits().riskPct) + '% risk each, ' + esc(limits().dailyLossPct) + '% daily loss stop, one position, broker SL/TP. Switch it OFF here or press EMERGENCY STOP; a bridge restart leaves it OFF.</div>'
         : realOn ? '<div class="sdk-warn"><b>The separate Exness automation module is ON for a REAL account.</b> It was enabled outside the Sniper desk (owner authorisation of 16 Dec). Switch it OFF here, in the automation panel, or with EMERGENCY STOP.</div>' : '')
       + '<div class="sdk-row" style="margin:8px 0">'
       + (on ? '<button type="button" class="sdk-btn sdk-stop" data-sdk-act="autoOff">Switch automation OFF</button>' : '<button type="button" class="sdk-btn sdk-go" data-sdk-act="autoOn"' + (canAuto() && !st.busy ? '' : ' disabled') + '>Enable automatic ' + E + ' execution</button>')
       + '<button type="button" class="sdk-btn" data-sdk-act="pause"' + (set ? '' : ' disabled') + '>' + (set?.paused ? 'Resume scanning' : 'Pause scanning') + '</button>'
       + '<button type="button" class="sdk-btn" data-sdk-act="noNew"' + (set ? '' : ' disabled') + '>' + (set?.no_new_entries ? 'Allow new entries' : 'Stop new entries') + '</button>'
       + '<button type="button" class="sdk-btn" data-sdk-act="autoRefresh">Refresh</button></div>'
-      + '<form data-sdk="controls" onsubmit="return false"><h3>' + E + ' controls (can only tighten the policy)</h3><div class="sdk-sig">'
-      + '<label class="sdk-kv"><b>Max risk / position %</b><input name="risk_pct" type="number" step="0.01" min="0.01" max="' + esc(num(ceil?.risk_pct) || '0.25') + '" value="' + esc(num(set?.risk_pct)) + '"></label>'
-      + '<label class="sdk-kv"><b>Max daily ' + E + ' loss %</b><input name="daily_loss_pct" type="number" step="0.05" min="0.05" max="' + esc(num(ceil?.daily_loss_pct) || '1') + '" value="' + esc(num(set?.daily_loss_pct)) + '"></label>'
+      + '<form data-sdk="controls" onsubmit="return false"><h3>' + E + ' controls (can only tighten the policy; leave risk / daily loss empty to use your limits from Settings → Risk limits)</h3><div class="sdk-sig">'
+      + '<label class="sdk-kv"><b>Max risk / position %</b><input name="risk_pct" type="number" step="0.01" min="0.01" max="' + esc(num(ceil?.risk_pct) || '0.25') + '" value="' + esc(num(set?.risk_pct)) + '" placeholder="' + esc(num(ceil?.risk_pct) || '0.25') + ' (your limit)"></label>'
+      + '<label class="sdk-kv"><b>Max daily ' + E + ' loss %</b><input name="daily_loss_pct" type="number" step="0.05" min="0.05" max="' + esc(num(ceil?.daily_loss_pct) || '1') + '" value="' + esc(num(set?.daily_loss_pct)) + '" placeholder="' + esc(num(ceil?.daily_loss_pct) || '1') + ' (your limit)"></label>'
       + '<label class="sdk-kv"><b>Max spread (points)</b><input name="max_spread_points" type="number" step="1" min="1" placeholder="bridge default" value="' + esc(num(set?.max_spread_points)) + '"></label>'
       + '<label class="sdk-kv"><b>Max trades / session day</b><input name="max_trades_per_day" type="number" step="1" min="1" max="50" placeholder="no cap" value="' + esc(num(set?.max_trades_per_day)) + '"></label>'
       + '<div class="sdk-kv"><b>Max concurrent positions</b><span>1 (policy ceiling)</span></div>'

@@ -10,7 +10,7 @@
  *
  *   - Direction: BUY / SELL / WAIT for the selected market (house engine + D1/H4 gate).
  *   - Lots: prefilled from risk sizing (0.25% of equity at the stop, broker step); editable. The store
- *     and the bridge refuse more than 0.10 lots per order or more than 1% risk at the stop.
+ *     and the bridge refuse more than 0.10 lots per order or more than the owner-set risk per trade at the stop.
  *   - Buy and Sell are both allowed; against the signal or on WAIT the panel warns and needs an extra tick.
  *   - SL / TP: filled from the analysis for the chosen side every time (src/execpanel/plan.ts), editable;
  *     the broker validates them on preview and again on confirm.
@@ -18,7 +18,7 @@
  */
 import { MARKETS, type ManualSnapshot } from '../manual/store.ts';
 import { HOUSE_ENGINE, buildSignal, evidenceFrom, houseReadingFrom, type DeskSignal, type EvidenceTf, type HouseReading, type TfEvidence } from '../sniperdesk/engine.ts';
-import { PREFILL_RISK_PCT, directionWarning, levelsFor, parseLots, type LevelPlan, type Side } from './plan.ts';
+import { prefillRiskPct, directionWarning, levelsFor, parseLots, type LevelPlan, type Side } from './plan.ts';
 
 type Obj = Record<string, unknown>;
 type Env = 'demo' | 'real';
@@ -148,7 +148,7 @@ export function mountExecPanel(doc: Document, deps: PanelDeps): PanelHandle {
       tickSize: sel?.spec?.tickSize ?? null, digits: sel?.spec?.digits ?? sel?.digits ?? null });
     if (st.levels.source === 'UNAVAILABLE' && !(sel?.quote.bid && sel.quote.ask)) return; // keep waiting for the first live quote
     st.fillPending = false;
-    M.prefillMarket({ symbol: m.symbol, side: st.side, sl: st.levels.sl ?? Number.NaN, tp: st.levels.tp ?? Number.NaN, riskPct: PREFILL_RISK_PCT });
+    M.prefillMarket({ symbol: m.symbol, side: st.side, sl: st.levels.sl ?? Number.NaN, tp: st.levels.tp ?? Number.NaN, riskPct: prefillRiskPct(s?.connection.capability) });
   }
 
   /* ------------------------------------------------------------ actions */
@@ -216,7 +216,7 @@ export function mountExecPanel(doc: Document, deps: PanelDeps): PanelHandle {
       + '<div class="xp-row" style="margin-top:8px"><button type="button" class="xp-btn xp-go" data-xp-act="review">Review order</button></div>'
       + '<div data-xp="flow"></div>'
       + '<div class="xp-mut" data-xp="msg" role="status" aria-live="polite" style="margin-top:6px"></div>'
-      + '<div class="xp-mut" style="margin-top:8px">Nothing is sent until you press Confirm. The bridge re-checks price, protection, the 0.10-lot and 1% risk caps and the daily loss stop when you confirm. Opening this panel never sends an order.</div>'
+      + '<div class="xp-mut" style="margin-top:8px">Nothing is sent until you press Confirm. The bridge re-checks price, protection, the 0.10-lot cap, your risk limit and your daily loss limit when you confirm. Opening this panel never sends an order.</div>'
       + '</div>';
   }
 
@@ -244,8 +244,8 @@ export function mountExecPanel(doc: Document, deps: PanelDeps): PanelHandle {
     text('[data-xp="levelNote"]', !st.side ? 'Choose BUY or SELL: the stop-loss, take-profit and lot size are filled from the analysis.' : st.levels ? 'SL / TP source: ' + st.levels.source.replace('_', ' ') + ' — ' + st.levels.note + ' You can edit them; the broker validates them.' : st.fillPending ? 'Waiting for a live quote to place the levels…' : '');
     const r = s?.risk, cur = s?.account?.currency ?? '';
     html('[data-xp="risk"]', !s ? 'The execution store is unavailable.' : '<table><tbody>'
-      + '<tr><td class="xp-mut">Risk-sized volume (' + PREFILL_RISK_PCT + '%)</td><td>' + esc(r?.recommendedLots ?? 'N/A') + ' lots</td></tr>'
-      + '<tr><td class="xp-mut">Largest allowed volume</td><td>' + esc(r?.maxLots ?? 'N/A') + ' lots (0.10 per order, 1% risk at stop)</td></tr>'
+      + '<tr><td class="xp-mut">Risk-sized volume (' + esc(prefillRiskPct(s.connection.capability)) + '%)</td><td>' + esc(r?.recommendedLots ?? 'N/A') + ' lots</td></tr>'
+      + '<tr><td class="xp-mut">Largest allowed volume</td><td>' + esc(r?.maxLots ?? 'N/A') + ' lots (0.10 per order, ' + esc(s.connection.capability?.maxRiskPct ?? 'N/A') + '% risk at stop · daily loss limit ' + esc(s.connection.capability?.maxDailyLossPct ?? 'N/A') + '%)</td></tr>'
       + '<tr><td class="xp-mut">Risk at stop for your volume</td><td>' + (r?.riskMoney !== null && r?.riskMoney !== undefined ? esc(r.riskMoney.toFixed(2) + ' ' + cur) + (r.riskPct !== null ? ' · ' + esc(r.riskPct.toFixed(2)) + '% of equity' : '') : 'N/A') + '</td></tr>'
       + '<tr><td class="xp-mut">Reward at target</td><td>' + (r?.rewardMoney !== null && r?.rewardMoney !== undefined ? esc(r.rewardMoney.toFixed(2) + ' ' + cur) + (r.rr !== null ? ' · R:R ' + esc(r.rr.toFixed(2)) : '') : 'N/A') + '</td></tr>'
       + '<tr><td class="xp-mut">Bid / ask</td><td>' + esc(s.selected.quote.bid ?? '—') + ' / ' + esc(s.selected.quote.ask ?? '—') + '</td></tr>'

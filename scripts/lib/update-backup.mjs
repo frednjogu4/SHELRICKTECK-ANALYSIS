@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 const TOOL = join(dirname(fileURLToPath(import.meta.url)), '..', 'verified_backup.py');
 export const DATA_GROUPS = Object.freeze([
   { name: 'server-data', dir: 'server/data', all: true },
-  { name: 'bridge-records', dir: 'bridge', files: ['sniper_execution_journal.jsonl', 'supervisor_audit.jsonl', 'order_management_journal.jsonl', 'autotrade_journal.jsonl', 'emergency_stop.json'] }
+  { name: 'bridge-records', dir: 'bridge', files: ['sniper_execution_journal.jsonl', 'supervisor_audit.jsonl', 'order_management_journal.jsonl', 'autotrade_journal.jsonl', 'owner_risk_limits.jsonl', 'emergency_stop.json'] }
 ]);
 const SIDE = /-(?:wal|shm|journal)$/i;
 

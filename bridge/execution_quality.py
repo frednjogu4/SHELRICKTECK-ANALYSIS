@@ -10,6 +10,7 @@ MAX_DAILY_LOSS_PCT = POLICY['maxDailyLossPct']
 MIN_NET_RR = POLICY['minNetRR']
 MAX_SPREAD_STOP_RATIO = POLICY['maxSpreadStopRatio']
 MAX_ENTRY_DRIFT_R = POLICY['maxEntryDriftR']
+OWNER_MAX_RISK_PCT = 5.0  # top of the owner-set range in bridge/ownerlimits.py
 
 
 def evaluate_quality(*, side, bid, ask, entry, sl, tp, equity, loss, reward,
@@ -32,11 +33,11 @@ def evaluate_quality(*, side, bid, ask, entry, sl, tp, equity, loss, reward,
     costs = spread_cost + slippage_cost + fees
     risk = abs(loss) + costs
     net_reward = reward - costs
-    # The owner-approved local manual cap may be passed explicitly; it can never
-    # exceed 1% and otherwise the protected-entry policy cap applies.
+    # The owner-set local manual cap (bridge/ownerlimits.py, 0.1-5%, owner decision 18 Dec 2026) may be
+    # passed explicitly; it can never exceed 5% and otherwise the protected-entry policy cap applies.
     risk_cap = MAX_RISK_PCT
     if max_risk_pct is not None:
-        if isinstance(max_risk_pct, bool) or not isinstance(max_risk_pct, (int, float)) or not math.isfinite(max_risk_pct) or not 0 < max_risk_pct <= 1.0:
+        if isinstance(max_risk_pct, bool) or not isinstance(max_risk_pct, (int, float)) or not math.isfinite(max_risk_pct) or not 0 < max_risk_pct <= OWNER_MAX_RISK_PCT:
             return fail('RISK_CAP', 'Risk cap configuration is invalid.')
         risk_cap = float(max_risk_pct)
     if risk/equity*100 > risk_cap + 1e-9:

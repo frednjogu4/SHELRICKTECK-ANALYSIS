@@ -102,6 +102,48 @@ class SniperDemoTests(unittest.TestCase):
         self.assertEqual(self.m.order_send.call_args.args[0]['volume'], 0.66)
         self.assertEqual(self.settings({'risk_pct': 0.1}, env='live')['code'], 'SNIPER_MODE_NOT_ENABLED')
 
+    def owner_limits(self):
+        """A temporary owner-limit journal (never the owner's bridge/owner_risk_limits.jsonl)."""
+        from pathlib import Path
+        from ownerlimits import OwnerRiskLimits
+        old = self.b._OWNER_LIMITS
+        self.b._OWNER_LIMITS = OwnerRiskLimits(Path(self.tmp.name) / 'owner_risk_limits.jsonl', clock=lambda: self.T)
+        self.addCleanup(setattr, self.b, '_OWNER_LIMITS', old)
+        return self.b._OWNER_LIMITS
+
+    def test_15d_owner_set_limits_drive_real_and_sniper_automation(self):
+        # Owner decision 18 Dec 2026: one owner-set risk per trade / daily loss stop for all automation.
+        lim = self.owner_limits()
+        self.assertEqual(self.at.owner_limits()['source'], 'POLICY_DEFAULT')
+        self.assertTrue(lim.set('daily_loss_pct', 10, 'SET DAILY LOSS 10%', local_app=True)[0])
+        self.assertTrue(lim.set('risk_pct', 0.5, 'SET RISK 0.5%', local_app=True)[0])
+        a = self.at.snapshot()['automation']
+        self.assertEqual((a['limits']['max_risk_pct'], a['limits']['max_daily_loss_pct'], a['limits']['source']), (0.5, 10.0, 'OWNER'))
+        self.assertEqual(a['sniper']['ceilings']['risk_pct'], 0.5)
+        # The Sniper control may tighten below the owner limit, never above it.
+        self.assertEqual(self.settings({'risk_pct': 0.6})['code'], 'SETTINGS_RISK_ABOVE_POLICY')
+        self.assertTrue(self.settings({'daily_loss_pct': 4.0})['ok'])
+        # Generic REAL automation sizes at the owner's 0.5 %: twice the 0.25 % default volume (1.66 lots).
+        self.m.account_info.return_value.trade_mode = self.m.ACCOUNT_TRADE_MODE_REAL
+        r = base.AutoTraderTests.enable(self, env='real')
+        self.assertTrue(r['ok'], r)
+        self.assertEqual(self.rows('ENABLED')[-1]['max_risk_pct'], 0.5)
+        self.next_close()
+        req = self.m.order_send.call_args.args[0]
+        self.assertEqual(req['volume'], 3.33)
+        self.assertLessEqual(self.rows('ORDER_SENDING')[-1]['risk_pct'], 0.5)
+        self.assertEqual(self.at.daily_loss_pct(), 10.0, 'Sniper controls do not apply to the generic REAL automation')
+        self.at.disable()
+        # Lowering needs no phrase and applies to the very next entry (Sniper on REAL: min(owner, control)).
+        self.assertTrue(lim.set('risk_pct', 0.1, None, local_app=True)[0])
+        self.m.positions_get.return_value = []
+        self.at.trade = None
+        self.assertTrue(self.enable(env='real', confirm_phrase='ENABLE SNIPER REAL AUTO')['ok'])
+        self.assertEqual((self.at.risk_pct(), self.at.daily_loss_pct()), (0.1, 4.0))
+        self.fresh_close()
+        self.assertEqual(self.m.order_send.call_args.args[0]['volume'], 0.66)
+        print('\n[15d] owner 0.5% -> REAL volume', req['volume'], '| owner 0.1% -> Sniper REAL volume 0.66')
+
     def test_15c_per_trade_target_and_next_market(self):
         from autotrader import validate_sniper_settings
         self.assertEqual(self.settings({'take_profit': 'TP3'})['code'], 'SETTINGS_INVALID_TAKE_PROFIT')
@@ -266,7 +308,8 @@ class SniperDemoTests(unittest.TestCase):
             self.assertFalse(r['ok'], patch)
             self.assertEqual(r['code'], code, patch)
         self.assertEqual(self.settings({'risk_pct': 0.1}, local=False)['code'], 'LOCAL_APP_REQUIRED')
-        self.assertEqual(self.at.sniper['risk_pct'], 0.25)
+        self.assertIsNone(self.at.sniper['risk_pct'], 'unset Sniper control = follow the owner limit')
+        self.assertEqual(self.at.risk_pct(), 0.25)
 
     def test_tighter_risk_gives_smaller_volume(self):
         self.assertTrue(self.settings({'risk_pct': 0.1})['ok'])

@@ -15,7 +15,7 @@
  *
  * Both sides are allowed. Trading against the house direction, or while it says WAIT, needs an extra
  * acknowledgement. The broker / bridge still validate every level and the caps (0.10 lots per order,
- * 1% risk at stop) on preview and again on confirm. Nothing here sends anything.
+ * your risk limit at the stop) on preview and again on confirm. Nothing here sends anything.
  */
 import type { DeskSignal, HouseReading } from '../sniperdesk/engine.ts';
 
@@ -25,8 +25,17 @@ export type LevelSource = 'SIGNAL' | 'SIGNAL_MIRRORED' | 'ATR_TEMPLATE' | 'UNAVA
 
 export const TEMPLATE_STOP_ATR = 1.5;
 export const TEMPLATE_TARGET_R = 2;
-/** Default risk used to prefill the lot size (canonical 0.25% per trade); the operator may change the lots. */
+/** Default risk used to prefill the lot size while the owner has not set a risk per trade (canonical 0.25%). */
 export const PREFILL_RISK_PCT = 0.25;
+
+/**
+ * Risk used to prefill the lots: the owner-set risk per trade once it is set (bridge/ownerlimits.py, owner
+ * decision 18 Dec 2026), else 0.25 %; never above the bridge-reported cap. The operator may lower the lots.
+ */
+export function prefillRiskPct(cap: { readonly maxRiskPct: number; readonly riskOwnerSet?: boolean } | null | undefined): number {
+  if (!cap || !Number.isFinite(cap.maxRiskPct) || cap.maxRiskPct <= 0) return PREFILL_RISK_PCT;
+  return cap.riskOwnerSet === true ? cap.maxRiskPct : Math.min(PREFILL_RISK_PCT, cap.maxRiskPct);
+}
 
 export interface LevelInput {
   readonly side: Side;
