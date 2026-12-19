@@ -1,6 +1,6 @@
 /*
  * Market-execution panel (src/execpanel, owner request 18 Dec 2026): a "Market execution" button in
- * every analysis view. Direction BUY / SELL / WAIT from the house engine; SL / TP always filled from
+ * approved analysis views, never the read-only Signal Analyzer. Direction BUY / SELL / WAIT from the house engine; SL / TP always filled from
  * the analysis for the chosen side; lots prefilled from risk sizing and editable up to the caps;
  * Buy and Sell both allowed with a warning against the signal or on WAIT; execution only through the
  * shared execution store (fresh preview → explicit per-order confirmation), PC-local app only.
@@ -143,7 +143,7 @@ test('X1 opening from an analysis view shows BUY / SELL / WAIT, fills SL/TP and 
 test('X2 review → explicit confirm sends exactly one order with the panel\'s lots, SL and TP', async () => {
   const { panel, calls, q, act, done } = world('demo');
   try {
-    panel.open('XAUUSD', 'Signal Analyzer'); await settle(30);
+    panel.open('XAUUSD', 'Chart Command Centre'); await settle(30);
     input(q('[data-xp="lots"]'), '0.01'); await settle();
     assert.equal(act('review').textContent, 'Review BUY DEMO order');
     click(act('review')); await settle(30);
@@ -266,13 +266,14 @@ test('X9 a market outside the execution catalogue is said so; closing cancels a 
 });
 
 /* ------------------------------------------------------------------ S: wiring */
-test('S1 the button sits in the header of the analysis views only, and the panel is the only path it opens', () => {
+test('S1 the button sits in approved analysis views only, never read-only Signal Analyzer, and the panel is the only path it opens', () => {
   const main = readFileSync(join(root, 'src/main.js'), 'utf8');
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   assert.match(html, /id="topExecBtn" type="button" hidden/);
   const views = main.match(/const EXEC_PANEL_VIEWS=new Set\(\[([^\]]+)\]\)/)[1];
-  for (const v of ['overview', 'markets', 'tv', 'watch', 'intelligence', 'state', 'signals', 'sniper', 'gold', 'news', 'automation']) assert.ok(views.includes("'" + v + "'"), v);
-  for (const v of ['proscalper', 'learn', 'backtest', 'trade', 'settings']) assert.ok(!views.includes("'" + v + "'"), v + ' gets no button (simulation-only or has its own ticket)');
+  for (const v of ['overview', 'markets', 'tv', 'watch', 'intelligence', 'state', 'sniper', 'gold', 'news', 'automation']) assert.ok(views.includes("'" + v + "'"), v);
+  for (const v of ['signals', 'proscalper', 'learn', 'backtest', 'trade', 'settings']) assert.ok(!views.includes("'" + v + "'"), v + ' gets no button (read-only, simulation-only or has its own ticket)');
+  assert.match(main, /if\(!EXEC_PANEL_VIEWS\.has\(view\)&&execPanel&&execPanel\.isOpen\(\)\)execPanel\.close\(\);/, 'entering Signal Analyzer closes an already open execution panel');
   assert.match(main, /manual:ensureSharedManualStore\(\),\s*houseReading:/);
   const panel = readFileSync(join(root, 'src/execpanel/panel.ts'), 'utf8');
   assert.doesNotMatch(panel, /bridge\.|placeOrder|order_send|fetch\(/, 'the panel has no order path of its own');

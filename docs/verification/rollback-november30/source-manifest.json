@@ -66,7 +66,7 @@
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "20b03f3c50210f6b7135bb3db337396feb8220073fa19a591ac0de1af210af27",
+      "sourceSha256": "a38af28fcb20cf10299a799a32c6c731e5c8e6141e317ee1bc52cc8aee9405f8",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -167,7 +167,8 @@
         "95c5bf80ac75ee8832005fb1618842713e70da1809fe49bf45556e29fd02bc31",
         "1308d770209a8b2b39b55329018d4ac605bc50f3fd0bafef7c884987d22ab926",
         "a33a93ec1ed88f17cc2d23f04532136d33979ca322b8fb5cbff41ae5c9dd26b7",
-        "259fc1d3c31e7ebf6620b4117e3dcba68cf1f4c196f075cd39bd91cd7cd7d891"
+        "259fc1d3c31e7ebf6620b4117e3dcba68cf1f4c196f075cd39bd91cd7cd7d891",
+        "20b03f3c50210f6b7135bb3db337396feb8220073fa19a591ac0de1af210af27"
       ],
       "retiredAdaptations": [
         {
@@ -321,8 +322,11 @@
     },
     {
       "path": "src/supervisor.js",
-      "sourceSha256": "b562fff959f542d7f5e5e34f2b54e816be0a8e88138c8b001105f778e51ca62d",
-      "adaptations": []
+      "sourceSha256": "ed22a7ce784fba3e0ed00196513820999232c4d5fde631b2f6593ed729704a90",
+      "adaptations": [],
+      "previousSourceSha256s": [
+        "b562fff959f542d7f5e5e34f2b54e816be0a8e88138c8b001105f778e51ca62d"
+      ]
     },
     {
       "path": "src/tradingview.js",
@@ -339,7 +343,7 @@
     },
     {
       "path": "index.html",
-      "sourceSha256": "b972fc8414c197db079cf3ce3131706558a543f0b0329357fd7bdadd04be0e31",
+      "sourceSha256": "72b5a6087588274a79daeea21ce8d1c5a398e15f92c956d7888e0e3fddd6eca4",
       "adaptations": [
         {
           "before": "    <main class=\"content\" id=\"content\">",
@@ -377,7 +381,8 @@
         "51c2dafbda5726a34ce659f9a6a08ecd139250db42e573859b2b87f52de81d88",
         "a4eda3f1c2efe682bcbf978c30570b76b10ae1d3e985962d403a22ac2645c219",
         "955dabaf852ea5e9d85da16a4ee3de8af42106222b7282a42b85942e3f2a3122",
-        "7fb33365b21df11c4dea9d0dbb2950cc056619e5f1933565f55396171e930107"
+        "7fb33365b21df11c4dea9d0dbb2950cc056619e5f1933565f55396171e930107",
+        "b972fc8414c197db079cf3ce3131706558a543f0b0329357fd7bdadd04be0e31"
       ]
     }
   ],
@@ -620,7 +625,10 @@
     },
     {
       "path": "server/lib/indicators.js",
-      "sha256": "3983641adddb8b58e50745cb2ad0741192a9fc2e5f7efed7bd3e4e600676c755"
+      "sha256": "811cd40c3d32cb7f4ea9d61658da3b9c5a53bbb821123e30cc7641ba438833f1",
+      "previousSha256s": [
+        "3983641adddb8b58e50745cb2ad0741192a9fc2e5f7efed7bd3e4e600676c755"
+      ]
     },
     {
       "path": "server/lib/indices.js",
@@ -1565,6 +1573,21 @@
       ],
       "retainedSafety": [
         "bridge/mt5_bridge.py"
+      ],
+      "retiredPatches": 0
+    },
+    {
+      "repinnedAt": "2026-12-18",
+      "mainCommit": "1a9eb979c16506f0193746970d7d2685d632a06d",
+      "approvedBy": "Owner request: add the reference Multi-Timeframe Signal Strength & Validity Engine to Signal Analyzer",
+      "reason": "Read-only analytical Signal Analyzer upgrade: seven direct timeframe feeds (1m/5m/15m/30m/1h/4h/1D), verified closed candles, shared indicator math including EMA 9/20/50/200, SMA 50/200, RSI(14), MACD, Bollinger, ATR, Fibonacci and HH/HL structure, per-frame source/freshness and bounded technical quality explicitly not a probability of profit. Adds focus-preserving rendering and hosted browser coverage. Removes the global market-execution button from Signal Analyzer and closes any open execution panel on entry: this view has no order ticket, broker command or execution path. Other views and policies are unchanged; manual daily-loss policy remains 3% and the separate automated policy remains 1%. Hashes are re-pinned to the reviewed post-change working tree after existing declared adaptations so any FURTHER unreviewed change fails again; earlier pins are kept on each entry.",
+      "restored": [
+        "src/main.js",
+        "index.html",
+        "src/supervisor.js"
+      ],
+      "retainedSafety": [
+        "server/lib/indicators.js"
       ],
       "retiredPatches": 0
     }

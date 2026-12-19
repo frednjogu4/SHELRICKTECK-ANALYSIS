@@ -9,7 +9,7 @@
  * READ-ONLY: this module describes analyses. It has no order, broker or
  * transaction concept; reference levels are informational only.
  */
-import { emaSeries, atr as atrValue } from '../server/lib/indicators.js';
+import { emaSeries, atr as atrValue, fibonacciAndLevels as calcFibAndLevels } from '../server/lib/indicators.js';
 import { closedCandles, signalAnalysis, outcomeLabel, volatilityState, validSymbol, priceDigits } from './sniperdashboardmodel.js';
 
 export const SA_TIMEFRAMES = Object.freeze({ M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 });
@@ -115,12 +115,28 @@ export function bollingerSeries(closes, period = 20, mult = 2) {
   return { upper, mid, lower };
 }
 
+/** Simple moving average aligned to its source closes (null during warm-up). */
+export function smaSeries(closes, period) {
+  const out = new Array(closes.length).fill(null);
+  if (!Number.isInteger(period) || period <= 0 || closes.length < period || !closes.every(Number.isFinite)) return out;
+  let sum = closes.slice(0, period).reduce((a, b) => a + b, 0);
+  out[period - 1] = sum / period;
+  for (let i = period; i < closes.length; i++) {
+    sum += closes[i] - closes[i - period];
+    out[i] = sum / period;
+  }
+  return out;
+}
+
 export function indicatorSeries(candles) {
   const closes = candles.map(c => c.close);
   return {
+    ema9: align(emaSeries(closes, 9), closes.length),
     ema20: align(emaSeries(closes, 20), closes.length),
     ema50: align(emaSeries(closes, 50), closes.length),
     ema200: align(emaSeries(closes, 200), closes.length),
+    sma50: smaSeries(closes, 50),
+    sma200: smaSeries(closes, 200),
     bb: bollingerSeries(closes),
     rsi: rsiSeries(closes),
     macd: macdSeries(closes)
@@ -137,7 +153,8 @@ export function chartData(candles, points = SA_CHART_POINTS) {
     const c = candles[i];
     out.push({
       t: c.time * 1000, o: c.open, h: c.high, l: c.low, c: c.close,
-      ema20: ind.ema20[i], ema50: ind.ema50[i], ema200: ind.ema200[i],
+      ema9: ind.ema9[i], ema20: ind.ema20[i], ema50: ind.ema50[i], ema200: ind.ema200[i],
+      sma50: ind.sma50[i], sma200: ind.sma200[i],
       bbUpper: ind.bb.upper[i], bbMid: ind.bb.mid[i], bbLower: ind.bb.lower[i],
       rsi: ind.rsi[i], macd: ind.macd.line[i], macdSignal: ind.macd.signal[i], macdHist: ind.macd.histogram[i]
     });
@@ -190,7 +207,11 @@ export function buildAnalysis({ symbol, timeframe, history, analyze, nowMs }) {
     trend: ['UPTREND', 'DOWNTREND', 'CONSOLIDATION'].includes(result.trend) ? result.trend : 'UNAVAILABLE',
     direction: bias === 'BUY' ? 'BULLISH' : bias === 'SELL' ? 'BEARISH' : 'NEUTRAL',
     biasScore: num(result.biasScore),
+    ema9: positive(ind.ema9) ?? positive(ser.ema9[lastIdx]),
     ema20: positive(ind.ema20), ema50: positive(ind.ema50), ema200: positive(ind.ema200),
+    sma50: positive(ind.sma50) ?? positive(ser.sma50[lastIdx]),
+    sma200: positive(ind.sma200) ?? positive(ser.sma200[lastIdx]),
+    fib: calcFibAndLevels(candles, Math.min(80, candles.length)),
     rsi: num(ind.rsi) !== null && ind.rsi >= 0 && ind.rsi <= 100 ? ind.rsi : null,
     macd: { line: num(ind.macd?.line), signal: num(ind.macd?.signal), histogram: num(ind.macd?.histogram) },
     atr, bb: { upper: bbUpper, mid: bbMid, lower: bbLower },
@@ -231,18 +252,26 @@ export function indicatorRows(a) {
   const vol = a.volatility?.label;
   rows.push({ key: 'atr', name: 'ATR (14)', value: fmt(a.atr),
     badge: vol === 'ELEVATED' ? badge('High', 'warn') : vol === 'SUBDUED' ? badge('Low', 'muted') : vol === 'NORMAL' ? badge('Moderate', 'gold') : badge('Unavailable', 'muted') });
+  rows.push({ key: 'ema9', name: 'EMA 9', value: fmt(a.ema9), badge: vsPrice(a.ema9) });
   rows.push({ key: 'ema20', name: 'EMA 20', value: fmt(a.ema20), badge: vsPrice(a.ema20) });
   rows.push({ key: 'ema50', name: 'EMA 50', value: fmt(a.ema50), badge: vsPrice(a.ema50) });
   rows.push({ key: 'ema200', name: 'EMA 200', value: a.ema200 === null ? `Unavailable (needs 200 closed candles, have ${a.candleCount})` : fmt(a.ema200), badge: vsPrice(a.ema200) });
+  rows.push({ key: 'sma50', name: 'SMA 50', value: fmt(a.sma50), badge: vsPrice(a.sma50) });
+  rows.push({ key: 'sma200', name: 'SMA 200', value: a.sma200 === null ? `Unavailable (needs 200 closed candles, have ${a.candleCount})` : fmt(a.sma200), badge: vsPrice(a.sma200) });
   const { upper, lower } = a.bb;
   rows.push({ key: 'bb', name: 'Bollinger (20, 2)', value: positive(upper) && positive(lower) ? `Upper ${fmt(upper)} · Lower ${fmt(lower)}` : 'Unavailable',
     badge: !positive(upper) || !p ? badge('Unavailable', 'muted') : p > upper ? badge('Above upper', 'warn') : p < lower ? badge('Below lower', 'warn') : badge('Inside bands', 'muted') });
+  const fib = a.fib;
+  const structure = String(fib?.structure || '').replaceAll('_', ' ');
+  rows.push({ key: 'fib', name: 'Fibonacci & HH/HL', value: fib ? `38.2% ${fmt(fib.fib382)} · 61.8% ${fmt(fib.fib618)}` : 'Unavailable',
+    detail: fib ? `${structure} · 50% ${fmt(fib.fib500)}` : 'Not enough closed candles',
+    badge: fib?.structure === 'BULLISH_HH_HL' ? badge('Bullish HH/HL', 'good') : fib?.structure === 'BEARISH_LH_LL' ? badge('Bearish LH/LL', 'bad') : badge(fib ? 'Ranging' : 'Unavailable', 'muted') });
   return rows;
 }
 
-/** Counts of directional indicator confirmations (RSI, MACD, EMA 20/50/200). */
+/** Counts of directional indicator confirmations (RSI, MACD, EMA 9/20/50/200, SMA 50/200). */
 export function confirmationCount(rows) {
-  const directional = (Array.isArray(rows) ? rows : []).filter(r => ['rsi', 'macd', 'ema20', 'ema50', 'ema200'].includes(r.key));
+  const directional = (Array.isArray(rows) ? rows : []).filter(r => ['rsi', 'macd', 'ema9', 'ema20', 'ema50', 'ema200', 'sma50', 'sma200'].includes(r.key));
   return {
     bull: directional.filter(r => r.badge.label === 'Bullish').length,
     bear: directional.filter(r => r.badge.label === 'Bearish').length,

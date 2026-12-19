@@ -1,0 +1,226 @@
+/**
+ * Read-only seven-timeframe Signal Strength & Validity model.
+ *
+ * Every direct provider series is validated and reduced to closed candles before
+ * the existing Supervisor engine evaluates it. Missing, corrupt or stale feeds
+ * remain visible as such; they are never resampled or replaced with invented data.
+ * An aggregate score is published only when all seven direct feeds are current.
+ */
+import {
+  SUPPORTED_TIMEFRAMES,
+  evaluateSingleTimeframe,
+  computeMultiTimeframeConfluence,
+} from './supervisor.js';
+import { closedCandles, validSymbol, priceDigits } from './sniperdashboardmodel.js';
+import { formatEat, formatPrice } from './signalanalyzermodel.js';
+
+export const SA_MTF_CANDLE_COUNT = 240;
+export const SA_MTF_SETTLE_MS = 30000;
+export const SA_MTF_KEYS = Object.freeze({ '1m': 'M1', '5m': 'M5', '15m': 'M15', '30m': 'M30', '1h': 'H1', '4h': 'H4', '1d': 'D1' });
+export const SA_MTF_FORMULA_NOTE = 'Weighted technical confluence (EMA 9/20/50/200, SMA 50/200, RSI 14, MACD, Bollinger, ATR, Fibonacci & HH/HL structure) normalized 0–100. Quality score — NOT a probability of profit.';
+
+const finite = value => value !== null && value !== '' && Number.isFinite(Number(value));
+const errorText = value => String(value?.message || value || 'Candle history could not be read').replace(/[\u0000-\u001f]/g, ' ').slice(0, 180);
+
+function unavailableFrame(tf, reason) {
+  return {
+    key: tf.key,
+    canonical: SA_MTF_KEYS[tf.key],
+    timeframe: tf.label,
+    label: tf.label,
+    sec: tf.sec,
+    weight: tf.weight,
+    available: false,
+    status: 'UNAVAILABLE',
+    validity: 'UNAVAILABLE',
+    direction: 'WAIT',
+    score: null,
+    buyStrength: null,
+    sellStrength: null,
+    candleCount: 0,
+    indicators: null,
+    reason,
+    stale: false,
+    lastCloseAt: null,
+    feedTime: null,
+    validUntilMs: null,
+    remainingMs: 0,
+    source: 'Unavailable',
+  };
+}
+
+export function emptyMultiTimeframe(symbol, detail, nowMs = null) {
+  const issues = [errorText(detail)];
+  return {
+    ok: false,
+    status: 'UNAVAILABLE',
+    validity: 'UNAVAILABLE',
+    symbol,
+    generatedAt: finite(nowMs) ? Number(nowMs) : null,
+    verdict: 'NO DATA',
+    qualityScore: null,
+    buyConfluence: null,
+    sellConfluence: null,
+    buyVotes: null,
+    sellVotes: null,
+    waitVotes: null,
+    freshCount: 0,
+    complete: false,
+    frames: SUPPORTED_TIMEFRAMES.map(tf => unavailableFrame(tf, issues[0])),
+    conflicts: [],
+    issues,
+    detail: issues[0],
+    source: 'Unavailable',
+    validThrough: null,
+    remainingMs: 0,
+    formulaNote: SA_MTF_FORMULA_NOTE,
+  };
+}
+
+/** Build the seven-frame view from direct history responses keyed by M1…D1. */
+export function buildMultiTimeframeAnalysis({ symbol, histories = {}, errors = {}, nowMs }) {
+  const at = Number(nowMs);
+  if (!validSymbol(symbol)) return emptyMultiTimeframe(symbol, 'Select a supported instrument.', at);
+  if (!finite(at) || at <= 0) return emptyMultiTimeframe(symbol, 'A valid analysis time is required.', null);
+
+  const frames = [];
+  const freshSeries = {};
+  const sources = new Set();
+  const issues = [];
+
+  for (const tf of SUPPORTED_TIMEFRAMES) {
+    const canonical = SA_MTF_KEYS[tf.key];
+    const history = histories?.[canonical] ?? histories?.[tf.key];
+    const closed = closedCandles(history?.candles, tf.sec, at / 1000);
+    if (closed.error) {
+      const reason = errors?.[canonical] ? errorText(errors[canonical]) : closed.detail;
+      frames.push(unavailableFrame(tf, reason));
+      issues.push(`${tf.label}: ${reason}`);
+      continue;
+    }
+
+    const candles = closed.candles;
+    const last = candles[candles.length - 1];
+    const newest = history.candles[history.candles.length - 1];
+    const evaluated = evaluateSingleTimeframe(candles, tf.label);
+    const lastCloseAt = (last.time + tf.sec) * 1000;
+    const feedTime = Number(newest.time) * 1000;
+    const validUntilMs = feedTime + tf.sec * 1000 + SA_MTF_SETTLE_MS;
+    /* The newest raw candle distinguishes a normal weekend/gap from a dead feed.
+     * Only finished candles enter the indicators; the raw timestamp proves freshness. */
+    const stale = at - feedTime > tf.sec * 1000 + SA_MTF_SETTLE_MS;
+    const available = evaluated.available === true;
+    const source = typeof history.source === 'string' && history.source.trim() ? history.source.trim().slice(0, 100) : 'Provider candle history';
+    if (source !== 'Unavailable') sources.add(source);
+    const reason = !available ? evaluated.reason || 'Not enough closed candles.' : stale ? 'The newest provider candle is stale; the market may be closed or the feed paused.' : '';
+    if (reason) issues.push(`${tf.label}: ${reason}`);
+
+    const frame = {
+      ...evaluated,
+      key: tf.key,
+      canonical,
+      label: tf.label,
+      sec: tf.sec,
+      weight: tf.weight,
+      status: !available ? 'UNAVAILABLE' : stale ? 'STALE' : 'AVAILABLE',
+      validity: !available ? 'UNAVAILABLE' : stale ? 'STALE' : 'VALID',
+      score: available ? evaluated.score : null,
+      buyStrength: available ? evaluated.buyStrength : null,
+      sellStrength: available ? evaluated.sellStrength : null,
+      candleCount: candles.length,
+      stale,
+      reason,
+      lastCloseAt,
+      feedTime,
+      validUntilMs,
+      remainingMs: Math.max(0, validUntilMs - at),
+      source,
+    };
+    frames.push(frame);
+    if (available && !stale) freshSeries[tf.key] = candles;
+  }
+
+  /* Direct series only: this call must never fill a missing card by resampling. */
+  const aggregate = computeMultiTimeframeConfluence(freshSeries, { resample: false });
+  const freshCount = frames.filter(frame => frame.available && !frame.stale).length;
+  const complete = freshCount === SUPPORTED_TIMEFRAMES.length;
+  const ok = complete && aggregate.ok === true;
+  const validThrough = ok ? Math.min(...frames.map(frame => frame.validUntilMs)) : null;
+
+  return {
+    ok,
+    status: ok ? 'AVAILABLE' : freshCount ? 'PARTIAL' : 'UNAVAILABLE',
+    validity: ok ? 'VALID' : freshCount ? 'INCOMPLETE' : 'UNAVAILABLE',
+    symbol,
+    generatedAt: at,
+    verdict: ok ? aggregate.verdict : freshCount ? 'INCOMPLETE' : 'NO DATA',
+    qualityScore: ok ? aggregate.qualityScore : null,
+    buyConfluence: ok ? aggregate.buyConfluence : null,
+    sellConfluence: ok ? aggregate.sellConfluence : null,
+    buyVotes: ok ? aggregate.buyVotes : null,
+    sellVotes: ok ? aggregate.sellVotes : null,
+    waitVotes: ok ? aggregate.waitVotes : null,
+    freshCount,
+    complete,
+    frames,
+    conflicts: ok ? aggregate.conflicts : [],
+    issues,
+    detail: ok ? 'All seven direct timeframe feeds are current; every indicator uses verified closed candles.' : issues.join(' '),
+    source: sources.size ? [...sources].join(' · ') : 'Unavailable',
+    validThrough,
+    remainingMs: validThrough === null ? 0 : Math.max(0, validThrough - at),
+    formulaNote: SA_MTF_FORMULA_NOTE,
+  };
+}
+
+/** Request all seven direct series concurrently, retaining each individual failure. */
+export async function loadMultiTimeframeAnalysis({ symbol, fetchHistory, nowMs, count = SA_MTF_CANDLE_COUNT }) {
+  const readNow = () => typeof nowMs === 'function' ? nowMs() : nowMs;
+  if (typeof fetchHistory !== 'function') return emptyMultiTimeframe(symbol, 'The seven-timeframe candle provider is not configured.', readNow());
+  const settled = await Promise.allSettled(SUPPORTED_TIMEFRAMES.map(tf => Promise.resolve().then(() => fetchHistory({
+    symbol,
+    timeframe: SA_MTF_KEYS[tf.key],
+    key: tf.key,
+    granularity: tf.sec,
+    count,
+  }))));
+  const histories = {}, errors = {};
+  settled.forEach((result, index) => {
+    const canonical = SA_MTF_KEYS[SUPPORTED_TIMEFRAMES[index].key];
+    if (result.status === 'fulfilled') histories[canonical] = result.value;
+    else errors[canonical] = errorText(result.reason);
+  });
+  return buildMultiTimeframeAnalysis({ symbol, histories, errors, nowMs: readNow() });
+}
+
+export function formatMtfCountdown(ms) {
+  const total = Math.max(0, Math.ceil((Number(ms) || 0) / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  return hours ? `${hours}h ${String(minutes).padStart(2, '0')}m` : minutes ? `${minutes}m ${String(seconds).padStart(2, '0')}s` : `${seconds}s`;
+}
+
+/** Full requested indicator set for the timeframe card selected in the panel. */
+export function mtfDetailRows(frame) {
+  if (!frame?.available || !frame.indicators) return [{ label: 'Indicators', value: frame?.reason || 'Unavailable' }];
+  const ind = frame.indicators;
+  const digits = priceDigits(frame.close);
+  const fmt = (value, places = digits) => formatPrice(Number.isFinite(value) ? value : null, places);
+  const macd = ind.macd;
+  const bb = ind.bb;
+  const fib = ind.fib;
+  return [
+    { label: 'Last closed price', value: fmt(frame.close) },
+    { label: 'EMA 9 / 20 / 50 / 200', value: [ind.ema9, ind.ema20, ind.ema50, ind.ema200].map(value => fmt(value)).join(' · ') },
+    { label: 'SMA 50 / 200', value: `${fmt(ind.sma50)} · ${fmt(ind.sma200)}` },
+    { label: 'RSI (14)', value: Number.isFinite(ind.rsi) ? ind.rsi.toFixed(1) : 'Unavailable' },
+    { label: 'MACD (12, 26, 9)', value: macd ? `Line ${fmt(macd.macd, Math.min(digits + 1, 6))} · Signal ${fmt(macd.signal, Math.min(digits + 1, 6))} · Hist ${fmt(macd.histogram, Math.min(digits + 1, 6))}` : 'Unavailable' },
+    { label: 'Bollinger (20, 2)', value: bb ? `Upper ${fmt(bb.upper)} · Mid ${fmt(bb.middle)} · Lower ${fmt(bb.lower)}` : 'Unavailable' },
+    { label: 'ATR (14)', value: `${fmt(ind.atr)} · ${frame.volatilityRegime || 'Regime unavailable'}` },
+    { label: 'Fibonacci retracement', value: fib ? `23.6% ${fmt(fib.fib236)} · 38.2% ${fmt(fib.fib382)} · 50% ${fmt(fib.fib500)} · 61.8% ${fmt(fib.fib618)} · 78.6% ${fmt(fib.fib786)}` : 'Unavailable' },
+    { label: 'Swing & HH/HL structure', value: fib ? `High ${fmt(fib.swingHigh)} · Low ${fmt(fib.swingLow)} · ${String(fib.structure).replaceAll('_', ' ')}` : 'Unavailable' },
+    { label: 'Closed candle / validity', value: `${formatEat(frame.lastCloseAt)} · ${frame.validity}${frame.validUntilMs ? ` · feed valid for ${formatMtfCountdown(frame.remainingMs)}` : ''}` },
+    { label: 'Source', value: `${frame.source} · ${frame.candleCount} validated closed candles` },
+  ];
+}

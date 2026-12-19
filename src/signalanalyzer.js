@@ -14,14 +14,18 @@ import {
   buildAnalysis, buildSignal, summaryCards, indicatorRows, confirmationCount, assessment, deviceRecord, historyRows,
   healthSummary, healthTone, healthLabel, formatEat, formatAgeShort, formatPrice, validSymbol
 } from './signalanalyzermodel.js';
+import {
+  SA_MTF_KEYS, SA_MTF_CANDLE_COUNT, loadMultiTimeframeAnalysis, emptyMultiTimeframe,
+  mtfDetailRows, formatMtfCountdown
+} from './signalanalyzermtfmodel.js';
 
 const STORE_KEY = 'shelricktech-signal-analyzer-v1';
 const HISTORY_KEY = 'shelricktech-signal-analyzer-history-v1';
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const COLORS = { up: '#2ECC8F', down: '#F0616D', ema20: '#4F8FF7', ema50: '#F39A3D', ema200: '#A06BF2', bb: '#8AA0B8', gold: '#E0B45C', grid: 'rgba(255,255,255,.06)', text: '#7A8496' };
+const COLORS = { up: '#2ECC8F', down: '#F0616D', ema9: '#F6C85F', ema20: '#4F8FF7', ema50: '#F39A3D', ema200: '#A06BF2', sma50: '#5EEAD4', sma200: '#F472B6', bb: '#8AA0B8', gold: '#E0B45C', grid: 'rgba(255,255,255,.06)', text: '#7A8496' };
 
 export function mountSignalAnalyzer({
-  root, instruments = [], scan, candles, analyze, request, isHosted = async () => false, user = () => '', scannerScore = () => null,
+  root, instruments = [], scan, candles, mtfCandles = null, analyze, request, isHosted = async () => false, user = () => '', scannerScore = () => null,
   defaultSymbol = 'EUR/USD', now = Date.now, storage = globalThis.localStorage,
   timers = { setInterval: globalThis.setInterval.bind(globalThis), clearInterval: globalThis.clearInterval.bind(globalThis) }
 } = {}) {
@@ -40,6 +44,7 @@ export function mountSignalAnalyzer({
     timeframe: SA_DEFAULT_TIMEFRAME, running: false, disposed: false, busy: false, generation: 0,
     hosted: false, lastRefresh: null, nextRefreshAt: 0, nextHistoryAt: 0, refreshError: '',
     analysis: null, signal: null, rows: [],
+    mtf: null, mtfBusy: false, mtfGeneration: 0, mtfNextRefreshAt: 0, mtfSelected: '1h', mtfGridKey: '',
     serviceRows: [], deviceRows: [], historyState: 'IDLE', historyDetail: '', showAll: false,
     health: { engine: { state: 'CHECKING', detail: 'Not run yet' }, market: { state: 'CHECKING', detail: 'Not checked yet' }, database: { state: 'CHECKING', detail: 'Not checked yet' }, app: { state: 'CHECKING', detail: 'Not checked yet' } }
   };
@@ -66,15 +71,28 @@ export function mountSignalAnalyzer({
       const b = el('button', '', tf); b.type = 'button'; b.dataset.tf = tf; b.setAttribute('aria-pressed', String(tf === st.timeframe)); return b;
     }));
   }
-  const changed = () => { persist(); st.generation++; st.busy = false; st.analysis = null; st.signal = null; st.rows = []; st.refreshError = ''; paint(); if (st.running) void refreshAnalysis(); };
-  const onSymbol = () => { if (!markets.some(i => i.s === symbolSelect.value) || symbolSelect.value === st.symbol) return; st.symbol = symbolSelect.value; changed(); };
+  const changed = (refreshMtf = false) => {
+    persist(); st.generation++; st.busy = false; st.analysis = null; st.signal = null; st.rows = []; st.refreshError = '';
+    if (refreshMtf) { st.mtfGeneration++; st.mtfBusy = false; st.mtf = null; st.mtfNextRefreshAt = 0; }
+    paint();
+    if (st.running) { void refreshAnalysis(); if (refreshMtf) void refreshMultiTimeframe(); }
+  };
+  const onSymbol = () => { if (!markets.some(i => i.s === symbolSelect.value) || symbolSelect.value === st.symbol) return; st.symbol = symbolSelect.value; changed(true); };
   const onTimeframe = event => {
     const b = event.target.closest('button[data-tf]'); if (!b || !SA_TIMEFRAMES[b.dataset.tf] || b.dataset.tf === st.timeframe) return;
     st.timeframe = b.dataset.tf;
+    const mtfKey = Object.keys(SA_MTF_KEYS).find(key => SA_MTF_KEYS[key] === st.timeframe);
+    if (mtfKey) st.mtfSelected = mtfKey;
     for (const x of tfGroup.querySelectorAll('button[data-tf]')) x.setAttribute('aria-pressed', String(x.dataset.tf === st.timeframe));
     changed();
   };
-  const onAnalyze = () => { void refreshAnalysis(); void refreshHealth(); void refreshHistory(); };
+  const onAnalyze = () => { void refreshAnalysis(); void refreshMultiTimeframe(); void refreshHealth(); void refreshHistory(); };
+  const onMtfEvaluate = () => { void refreshMultiTimeframe(); };
+  const onMtfGrid = event => {
+    const b = event.target.closest('button[data-mtf-tf]');
+    if (!b || !SA_MTF_KEYS[b.dataset.mtfTf]) return;
+    st.mtfSelected = b.dataset.mtfTf; paintMtf();
+  };
   const onFilter = () => paintHistory();
   const onAll = () => { st.showAll = !st.showAll; paintHistory(); };
   const profileBtn = q('profileBtn'), profileMenu = q('profileMenu');
@@ -87,6 +105,8 @@ export function mountSignalAnalyzer({
   symbolSelect?.addEventListener('change', onSymbol);
   tfGroup?.addEventListener('click', onTimeframe);
   q('analyze')?.addEventListener('click', onAnalyze);
+  q('mtfEvaluate')?.addEventListener('click', onMtfEvaluate);
+  q('mtfGrid')?.addEventListener('click', onMtfGrid);
   for (const key of ['filterSymbol', 'filterTimeframe', 'filterDirection']) q(key)?.addEventListener('change', onFilter);
   q('historyAll')?.addEventListener('click', onAll);
   profileBtn?.addEventListener('click', onProfile);
@@ -135,6 +155,39 @@ export function mountSignalAnalyzer({
     paint();
   }
 
+  async function refreshMultiTimeframe() {
+    if (st.disposed || st.mtfBusy || !st.symbol) return;
+    if (typeof mtfCandles !== 'function') {
+      st.mtf = emptyMultiTimeframe(st.symbol, 'The seven-timeframe candle provider is not configured.', now());
+      st.mtfNextRefreshAt = now() + SA_REFRESH_MS;
+      paintBusy(); paintMtf();
+      return;
+    }
+    st.mtfBusy = true;
+    const generation = ++st.mtfGeneration;
+    const symbol = st.symbol;
+    st.mtfNextRefreshAt = now() + SA_REFRESH_MS;
+    paintBusy(); paintMtf();
+    try {
+      const result = await loadMultiTimeframeAnalysis({
+        symbol,
+        count: SA_MTF_CANDLE_COUNT,
+        nowMs: now,
+        fetchHistory: ({ timeframe, granularity, count }) => mtfCandles(symbol, timeframe, granularity, count),
+      });
+      if (st.disposed || generation !== st.mtfGeneration) return;
+      st.mtf = result;
+    } catch (error) {
+      if (st.disposed || generation !== st.mtfGeneration) return;
+      st.mtf = emptyMultiTimeframe(symbol, error?.message || 'Seven-timeframe analysis failed.', now());
+    } finally {
+      if (!st.disposed && generation === st.mtfGeneration) {
+        st.mtfBusy = false;
+        paintBusy(); paintMtf();
+      }
+    }
+  }
+
   async function readJson(path) {
     const response = await request(path, { timeoutMs: 12000 });
     let body = null; try { body = await response.json(); } catch { body = null; }
@@ -180,10 +233,85 @@ export function mountSignalAnalyzer({
     return (st.refreshError ? st.refreshError + ' · ' : '') + (st.lastRefresh ? 'Last successful refresh ' + formatEat(st.lastRefresh) + ' · ' : '') + 'next refresh in ' + left + 's';
   }
   function paintBusy() {
-    root.setAttribute('aria-busy', String(st.busy));
+    root.setAttribute('aria-busy', String(st.busy || st.mtfBusy));
     const b = q('analyze'); if (b) { b.disabled = st.busy; b.setAttribute('aria-busy', String(st.busy)); }
     text('analyzeLabel', st.busy ? 'Analyzing…' : 'Analyze Market');
-    text('refreshState', st.busy ? `Reading verified ${st.timeframe} candles for ${st.symbol} and the validated scan…` : refreshLine());
+    text('refreshState', st.busy ? `Reading verified ${st.timeframe} candles for ${st.symbol} and the validated scan…` : st.mtfBusy ? `Reading seven verified timeframe series for ${st.symbol}…` : refreshLine());
+  }
+
+  function paintMtf() {
+    if (!q('mtfPanel')) return;
+    const at = now();
+    const evaluate = q('mtfEvaluate');
+    if (evaluate) { evaluate.disabled = st.mtfBusy; evaluate.setAttribute('aria-busy', String(st.mtfBusy)); }
+    text('mtfEvaluateLabel', st.mtfBusy ? 'Evaluating 7 TF…' : 'Evaluate 7-TF Confluence');
+    const model = st.mtf?.symbol === st.symbol ? st.mtf : null;
+    const frames = Array.isArray(model?.frames) ? model.frames : [];
+    const frameIsCurrent = frame => frame?.available === true && !frame.stale && Number.isFinite(frame.validUntilMs) && at <= frame.validUntilMs;
+    const freshNow = frames.filter(frameIsCurrent).length;
+    const remaining = model?.validThrough ? Math.max(0, model.validThrough - at) : 0;
+    const current = Boolean(model?.ok && freshNow === 7 && remaining > 0);
+    const directionTone = direction => direction === 'BUY' ? 'good' : direction === 'SELL' ? 'bad' : direction === 'WAIT' ? 'warn' : 'muted';
+
+    const placeholders = Object.entries(SA_MTF_KEYS).map(([key, canonical]) => ({ key, canonical, timeframe: key === '1d' ? '1D' : key, available: false, validity: st.mtfBusy ? 'LOADING' : 'WAITING' }));
+    const shownFrames = frames.length === 7 ? frames : placeholders;
+    const grid = q('mtfGrid');
+    const gridKey = JSON.stringify([st.symbol, st.mtfBusy, model?.generatedAt || null, shownFrames.map(frame => [frame.key, frame.available, frame.stale, frame.validity, frameIsCurrent(frame), frame.score, frame.reason, frame.source])]);
+    if (grid && gridKey !== st.mtfGridKey) {
+      st.mtfGridKey = gridKey;
+      grid.replaceChildren(...shownFrames.map(frame => {
+      const key = frame.key;
+      const currentFrame = frameIsCurrent(frame);
+      const direction = frame.available ? frame.direction : 'WAIT';
+      const tone = !frame.available || frame.stale || (frame.validUntilMs && at > frame.validUntilMs) ? 'muted' : directionTone(direction);
+      const button = el('button', 'sa-mtf-frame');
+      button.type = 'button'; button.dataset.mtfTf = key; button.dataset.tone = tone;
+      button.setAttribute('aria-pressed', String(key === st.mtfSelected));
+      button.setAttribute('aria-label', `${frame.timeframe || frame.label} timeframe indicator detail`);
+      if (frame.reason) button.title = frame.reason;
+      const top = el('span', 'sa-mtf-frame-top');
+      top.append(el('span', '', frame.timeframe || frame.label), el('span', 'sa-mtf-frame-validity', frame.validity || 'WAITING'));
+      const score = el('span', 'sa-mtf-frame-score', Number.isFinite(frame.score) ? `${frame.score}/100` : '—');
+      score.style.display = 'block'; score.dataset.tone = tone;
+      const chip = el('span', 'sa-chip sa-mtf-frame-direction', frame.available ? `${direction}${currentFrame ? '' : ' · STALE'}` : (frame.validity || 'UNAVAILABLE'));
+      chip.dataset.tone = tone;
+      const rsi = frame.indicators?.rsi;
+      const meta = el('span', 'sa-mtf-frame-meta', frame.available ? `RSI ${Number.isFinite(rsi) ? rsi.toFixed(0) : '—'} · ATR ${frame.volatilityRegime || '—'} · ${frame.candleCount} closed` : 'No verified closed-candle analysis');
+      button.append(top, score, chip, meta);
+      return button;
+      }));
+    }
+    if (grid) for (const button of grid.querySelectorAll('button[data-mtf-tf]')) button.setAttribute('aria-pressed', String(button.dataset.mtfTf === st.mtfSelected));
+
+    const number = value => Number.isFinite(value) ? `${value} / 100` : '—';
+    text('mtfBuy', current ? number(model.buyConfluence) : '—');
+    text('mtfSell', current ? number(model.sellConfluence) : '—');
+    for (const [key, value, color] of [['mtfBuyBar', current ? model.buyConfluence : 0, '#2ECC8F'], ['mtfSellBar', current ? model.sellConfluence : 0, '#F0616D']]) {
+      const bar = q(key);
+      if (bar) {
+        bar.setAttribute('aria-valuenow', String(value));
+        bar.setAttribute('aria-valuetext', current ? `${value} out of 100` : 'Unavailable');
+        const fill = bar.querySelector('span'); if (fill) { fill.style.width = `${value}%`; fill.style.background = color; }
+      }
+    }
+    const verdict = model ? (model.ok && !current ? 'STALE' : model.verdict) : st.mtfBusy ? 'EVALUATING' : '—';
+    text('mtfVerdict', verdict); tone('mtfVerdict', model?.ok && !current ? 'warn' : directionTone(verdict));
+    text('mtfQuality', current ? `Quality ${model.qualityScore} / 100 · NOT profit probability` : 'Quality score —');
+    text('mtfValidity', model ? `${freshNow}/7 feeds valid · ${model.ok && !current ? 'STALE' : model.validity}${remaining > 0 ? ` · ${formatMtfCountdown(remaining)}` : ''}` : '0/7 feeds valid');
+    text('mtfStatus', st.mtfBusy ? `Reading seven direct timeframe series for ${st.symbol}; closed candles only…` : !model ? 'Run Evaluate 7-TF Confluence to load all seven timeframes.' : model.ok && !current ? 'Validity expired. Refresh to withdraw the old score and evaluate new closed candles.' : model.detail);
+    text('mtfSource', `Source: ${model?.source || '—'}${model?.generatedAt ? ` · evaluated ${formatEat(model.generatedAt)}` : ''}`);
+    text('mtfNote', model?.formulaNote || 'Weighted technical confluence, normalized 0–100. Quality score — NOT a probability of profit or win-rate guarantee.');
+    const conflicts = q('mtfConflicts');
+    if (conflicts) { conflicts.hidden = !model?.conflicts?.length; conflicts.textContent = model?.conflicts?.join(' ') || ''; }
+
+    const selected = frames.find(frame => frame.key === st.mtfSelected) || frames[0];
+    text('mtfDetailTitle', selected ? `${selected.timeframe || selected.label} · full indicator detail` : 'Timeframe indicator detail');
+    const detail = selected ? { ...selected, remainingMs: selected.validUntilMs ? Math.max(0, selected.validUntilMs - at) : 0, validity: selected.available && selected.validUntilMs && at > selected.validUntilMs ? 'STALE' : selected.validity } : null;
+    const rows = detail ? mtfDetailRows(detail) : [{ label: 'Indicators', value: st.mtfBusy ? 'Loading verified closed candles…' : 'Run the seven-timeframe evaluation to inspect every requested indicator.' }];
+    const list = q('mtfDetails');
+    if (list) list.replaceChildren(...rows.map(row => {
+      const wrap = doc.createElement('div'); wrap.append(el('dt', '', row.label), el('dd', '', row.value)); return wrap;
+    }));
   }
 
   function paintCards() {
@@ -234,7 +362,7 @@ export function mountSignalAnalyzer({
     text('sigResistance', a?.resistance.length ? a.resistance.map(v => formatPrice(v, d)).join(' · ') : 'None found above price');
     text('sigStructure', a ? `${{ UPTREND: 'Uptrend', DOWNTREND: 'Downtrend', CONSOLIDATION: 'Consolidation' }[a.trend] || 'Trend unavailable'} · ${a.structure}` : '—');
     const cc = confirmationCount(st.rows);
-    text('sigConfirm', a ? `${cc.bull} bullish · ${cc.bear} bearish of ${cc.available} (RSI, MACD, EMA 20/50/200) · ${s.confirmation}` : s.confirmation);
+    text('sigConfirm', a ? `${cc.bull} bullish · ${cc.bear} bearish of ${cc.available} (RSI, MACD, EMA 9/20/50/200, SMA 50/200) · ${s.confirmation}` : s.confirmation);
     text('sigAssessment', assessment(st.analysis, s, st.rows));
     const lines = s.status === 'DATA UNAVAILABLE' ? [s.statusDetail || s.detail || 'No verified analysis.'] : [s.statusDetail, ...(s.rationale || [])].filter(Boolean);
     q('sigRationale')?.replaceChildren(...lines.slice(0, 6).map(line => el('li', '', line)));
@@ -302,7 +430,8 @@ export function mountSignalAnalyzer({
       paintSignal(); paintHealth();
     }
     if (a && a.status !== 'UNAVAILABLE') paintCards();
-    if (!st.busy) text('refreshState', refreshLine());
+    if (!st.busy && !st.mtfBusy) text('refreshState', refreshLine());
+    paintMtf();
   }
 
   function paintUser() {
@@ -351,7 +480,7 @@ export function mountSignalAnalyzer({
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('width', String(W)); svg.setAttribute('height', String(H));
     const n = pts.length, step = plotW / n, x = i => padL + step * (i + 0.5);
     const vals = [];
-    for (const p of pts) vals.push(p.h, p.l, ...[p.bbUpper, p.bbLower, p.ema20, p.ema50, p.ema200].filter(v => v !== null && Number.isFinite(v)));
+    for (const p of pts) vals.push(p.h, p.l, ...[p.bbUpper, p.bbLower, p.ema9, p.ema20, p.ema50, p.ema200, p.sma50, p.sma200].filter(v => v !== null && Number.isFinite(v)));
     let lo = Math.min(...vals), hi = Math.max(...vals); if (!(hi > lo)) { hi = lo + Math.abs(lo) * 0.001 + 1e-6; }
     const pad = (hi - lo) * 0.06; lo -= pad; hi += pad;
     const y = v => priceTop + (hi - v) / (hi - lo) * priceH;
@@ -383,7 +512,7 @@ export function mountSignalAnalyzer({
       const top = y(Math.max(p.o, p.c)), h = Math.max(1, Math.abs(y(p.o) - y(p.c)));
       nodes.push(svgEl('rect', { x: cx - bodyW / 2, y: top, width: bodyW, height: h, fill: color, 'data-candle': i }));
     });
-    for (const [key, color] of [['ema200', COLORS.ema200], ['ema50', COLORS.ema50], ['ema20', COLORS.ema20]]) {
+    for (const [key, color] of [['sma200', COLORS.sma200], ['ema200', COLORS.ema200], ['sma50', COLORS.sma50], ['ema50', COLORS.ema50], ['ema20', COLORS.ema20], ['ema9', COLORS.ema9]]) {
       const d = pathFor(pts, x, y, key); if (d) nodes.push(svgEl('path', { d, fill: 'none', stroke: color, 'stroke-width': 1.6, 'data-series': key }));
     }
     /* verified reference price: last closed candle */
@@ -431,14 +560,14 @@ export function mountSignalAnalyzer({
     const cross = svgEl('line', { x1: 0, x2: 0, y1: priceTop, y2: macdTop + macdH, stroke: 'rgba(224,180,92,.5)', 'stroke-width': 1, visibility: 'hidden' });
     nodes.push(cross);
     svg.replaceChildren(...nodes);
-    svg.setAttribute('aria-label', `${a.symbol} ${a.timeframe} chart of the last ${n} closed candles with EMA 20, 50, 200, Bollinger Bands (20, 2), RSI (14) and MACD (12, 26, 9). Last close ${last.c.toFixed(a.digits)} at ${formatEat(last.t + a.granularity * 1000, { seconds: false })}.`);
+    svg.setAttribute('aria-label', `${a.symbol} ${a.timeframe} chart of the last ${n} closed candles with EMA 9, 20, 50, 200, SMA 50, 200, Bollinger Bands (20, 2), RSI (14) and MACD (12, 26, 9). Last close ${last.c.toFixed(a.digits)} at ${formatEat(last.t + a.granularity * 1000, { seconds: false })}.`);
     svg.onpointermove = event => {
       const r = svg.getBoundingClientRect(); if (!r.width) return;
       const px = (event.clientX - r.left) * (W / r.width);
       const i = Math.max(0, Math.min(n - 1, Math.floor((px - padL) / step)));
       const p = pts[i]; cross.setAttribute('x1', x(i)); cross.setAttribute('x2', x(i)); cross.setAttribute('visibility', 'visible');
       const f = v => (v === null || !Number.isFinite(v) ? '—' : v.toFixed(a.digits));
-      text('readout', `${formatEat(p.t, { seconds: false })} open · O ${f(p.o)} H ${f(p.h)} L ${f(p.l)} C ${f(p.c)} · EMA20 ${f(p.ema20)} · EMA50 ${f(p.ema50)} · EMA200 ${f(p.ema200)} · RSI ${p.rsi === null ? '—' : p.rsi.toFixed(1)}`);
+      text('readout', `${formatEat(p.t, { seconds: false })} open · O ${f(p.o)} H ${f(p.h)} L ${f(p.l)} C ${f(p.c)} · EMA9 ${f(p.ema9)} · EMA20 ${f(p.ema20)} · EMA50 ${f(p.ema50)} · EMA200 ${f(p.ema200)} · SMA50 ${f(p.sma50)} · SMA200 ${f(p.sma200)} · RSI ${p.rsi === null ? '—' : p.rsi.toFixed(1)}`);
     };
     svg.onpointerleave = () => { cross.setAttribute('visibility', 'hidden'); text('readout', 'Hover or tap the chart to read a candle.'); };
     text('readout', 'Hover or tap the chart to read a candle.');
@@ -455,6 +584,7 @@ export function mountSignalAnalyzer({
     if (doc.hidden) return; // no polling while the tab is hidden
     const t = now();
     if (!st.busy && t >= st.nextRefreshAt) { void refreshAnalysis(); void refreshHealth(); }
+    if (!st.mtfBusy && t >= st.mtfNextRefreshAt) void refreshMultiTimeframe();
     if (st.historyState !== 'LOADING' && t >= st.nextHistoryAt) void refreshHistory();
   }
   const onVisibility = () => { if (!doc.hidden && st.running) tick(); else paintClock(); };
@@ -463,7 +593,7 @@ export function mountSignalAnalyzer({
     st.running = true;
     try { st.hosted = Boolean(await isHosted()); } catch { st.hosted = false; }
     if (!st.running || st.disposed) return;
-    st.nextRefreshAt = 0; st.nextHistoryAt = 0;
+    st.nextRefreshAt = 0; st.mtfNextRefreshAt = 0; st.nextHistoryAt = 0;
     paint();
     timer = timers.setInterval(tick, 1000);
     doc.addEventListener('visibilitychange', onVisibility);
@@ -471,15 +601,15 @@ export function mountSignalAnalyzer({
   }
   function stop() {
     if (!st.running) return;
-    st.running = false; st.generation++; st.busy = false;
+    st.running = false; st.generation++; st.busy = false; st.mtfGeneration++; st.mtfBusy = false;
     if (timer !== null) { timers.clearInterval(timer); timer = null; }
     doc.removeEventListener('visibilitychange', onVisibility);
-    closeMenu(); paintBusy();
+    closeMenu(); paintBusy(); paintMtf();
   }
   function select(symbol) {
     if (!markets.some(i => i.s === symbol)) return false;
     if (symbolSelect) symbolSelect.value = symbol;
-    if (symbol !== st.symbol) { st.symbol = symbol; changed(); }
+    if (symbol !== st.symbol) { st.symbol = symbol; changed(true); }
     return true;
   }
   function dispose() {
@@ -487,6 +617,8 @@ export function mountSignalAnalyzer({
     symbolSelect?.removeEventListener('change', onSymbol);
     tfGroup?.removeEventListener('click', onTimeframe);
     q('analyze')?.removeEventListener('click', onAnalyze);
+    q('mtfEvaluate')?.removeEventListener('click', onMtfEvaluate);
+    q('mtfGrid')?.removeEventListener('click', onMtfGrid);
     for (const key of ['filterSymbol', 'filterTimeframe', 'filterDirection']) q(key)?.removeEventListener('change', onFilter);
     q('historyAll')?.removeEventListener('click', onAll);
     profileBtn?.removeEventListener('click', onProfile);
@@ -498,8 +630,8 @@ export function mountSignalAnalyzer({
   paint();
   return {
     start, stop, dispose, select,
-    refresh: async () => { await Promise.all([refreshAnalysis(), refreshHealth(), refreshHistory()]); },
-    snapshot: () => ({ running: st.running, symbol: st.symbol, timeframe: st.timeframe, analysis: st.analysis, signal: st.signal, rows: st.rows, health: { ...st.health }, historyState: st.historyState, lastRefresh: st.lastRefresh })
+    refresh: async () => { await Promise.all([refreshAnalysis(), refreshMultiTimeframe(), refreshHealth(), refreshHistory()]); },
+    snapshot: () => ({ running: st.running, symbol: st.symbol, timeframe: st.timeframe, analysis: st.analysis, signal: st.signal, rows: st.rows, mtf: st.mtf, mtfBusy: st.mtfBusy, health: { ...st.health }, historyState: st.historyState, lastRefresh: st.lastRefresh })
   };
 }
 

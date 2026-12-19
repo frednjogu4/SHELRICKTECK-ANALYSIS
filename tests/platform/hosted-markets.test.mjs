@@ -942,7 +942,12 @@ test('order ticket and Signal Analyzer use the browser reading: no "levels unava
     await app.waitFor(() => sa('chartSymbol').textContent === 'USD/JPY' && /^Data source: Deriv public feed, read by this browser · \d+ validated closed H1 candles/.test(sa('chartSource').textContent), 'the USD/JPY analysis');
     assert.ok(sa('chart').querySelectorAll('[data-candle]').length > 0, 'candles drawn from the browser feed');
     assert.ok(['WAIT', 'WATCH', 'ANALYSIS COMPLETE'].includes(sa('cardStatus').textContent), sa('cardStatus').textContent);
-    assert.equal(sa('indRows').querySelectorAll('tr').length, 7);
+    assert.equal(sa('indRows').querySelectorAll('tr').length, 11);
+    await app.waitFor(() => sa('mtfGrid').querySelectorAll('button[data-mtf-tf]').length === 7 && /7\/7 feeds valid · VALID/.test(sa('mtfValidity').textContent), 'all seven browser-fed timeframe cards');
+    assert.deepEqual([...sa('mtfGrid').querySelectorAll('button[data-mtf-tf]')].map(button => button.dataset.mtfTf), ['1m', '5m', '15m', '30m', '1h', '4h', '1d']);
+    assert.match(sa('mtfQuality').textContent, /NOT profit probability/);
+    assert.equal(app.doc.getElementById('topExecBtn').hidden, true, 'Signal Analyzer has no market-execution entry');
+    assert.equal(app.doc.querySelector('[data-xp="panel"]'), null, 'Signal Analyzer opens no execution panel');
 
     assert.deepEqual(app.requests.filter((r) => r.path === '/api/signals/analyze'), [], 'no analysis request to the cloud');
     for (const sent of app.scannedByApiAfterEntering()) assert.ok(INDEX_SYMBOLS.includes(sent), `${sent} was not sent to the cloud`);
@@ -2057,14 +2062,18 @@ test('the line above the chart: direction with its score, what each timeframe sh
     assert.match(flat(strip), new RegExp('High-impact release (\\w{3} )?' + eat(start + 150 * 60000) + ' EAT · USD Fixture added release · no new trade from ' + eat(start + 120 * 60000) + ' EAT$'));
 
     /* In the Market Scanner no levels are shown either: the euro reading is a Wait, and by now (82 min later) its candles are old,
-       so the row says STALE and the setup preview says why there is none. */
+       so the row says STALE and the setup preview says why there is none. Keep the provider fixture old too: otherwise a refresh
+       would generate new candles at the shifted clock and could not test withdrawal of the old reading. */
+    app.state.candleAgeSec = 4 * 3600;
     await app.open('markets');
     await app.waitFor(() => /Wait · ▼ leans down/.test(flat(app.doc.querySelector('#mktBody td[data-msig="EUR/USD"] .badge') || { textContent: '' })), 'the euro Wait (leaning down) in the scanner');
     app.doc.querySelector('#mktBody [data-view-analysis="EUR/USD"]').click();
     await app.waitFor(() => app.doc.querySelector('#msxPanel[data-symbol="EUR/USD"] #msxPreview'), 'the euro intelligence panel');
     const preview = app.doc.querySelector('#msxPreview');
+    const statusText = () => flat(app.doc.querySelector('#mktBody td[data-msig="EUR/USD"]').closest('tr').querySelector('[data-mstatus]') || app.doc.querySelector('#mktBody td[data-msig="EUR/USD"]').closest('tr'));
+    await app.waitFor(() => /STALE/.test(statusText()), 'the euro candle analysis after its fixtures became stale');
     assert.ok(preview.querySelector('[data-preview="blocked"]'), flat(preview));
-    assert.match(flat(app.doc.querySelector('#mktBody td[data-msig="EUR/USD"]').closest('tr').querySelector('[data-mstatus]') || app.doc.querySelector('#mktBody td[data-msig="EUR/USD"]').closest('tr')), /STALE/);
+    assert.match(statusText(), /STALE/);
     assert.match(flat(preview), /Data is stale — no setup preview is shown for old candles\./);
     assert.doesNotMatch(flat(preview), /Stop loss|TP1|unconfirmed|1\.0992|≈/, 'the placeholder levels of a Wait are not shown');
     assert.deepEqual(app.problems, []);

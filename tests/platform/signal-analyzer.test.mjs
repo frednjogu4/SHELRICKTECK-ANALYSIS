@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { analyzeTimeframe } from '../../server/lib/analyzer.js';
-import { emaSeries, rsi, macd, bollingerBands } from '../../server/lib/indicators.js';
+import { emaSeries, sma, rsi, macd, bollingerBands } from '../../server/lib/indicators.js';
 import {
-  SA_TIMEFRAMES, SA_STATUSES, SA_LEVEL_NOTICE, rsiSeries, macdSeries, bollingerSeries, indicatorSeries, chartData,
+  SA_TIMEFRAMES, SA_STATUSES, SA_LEVEL_NOTICE, rsiSeries, macdSeries, bollingerSeries, smaSeries, indicatorSeries, chartData,
   buildAnalysis, buildSignal, summaryCards, indicatorRows, confirmationCount, assessment, historyRows, deviceRecord,
   healthSummary, formatEat, confidenceClass, structureOf
 } from '../../src/signalanalyzermodel.js';
@@ -35,11 +35,16 @@ test('indicator series match the app indicator library value for value (EMA, RSI
   const candles = series(400, 3600);
   const closes = candles.map(c => c.close);
   const ind = indicatorSeries(candles);
-  for (const period of [20, 50, 200]) {
+  for (const period of [9, 20, 50, 200]) {
     const lib = emaSeries(closes, period);
     const ours = ind['ema' + period];
     assert.equal(ours.filter(v => v === null).length, period - 1, `EMA ${period} starts at candle ${period}`);
     lib.forEach((v, i) => assert.ok(close(ours[period - 1 + i], v), `EMA ${period} index ${i}`));
+  }
+  for (const period of [50, 200]) {
+    const ours = smaSeries(closes, period);
+    assert.equal(ours.filter(v => v === null).length, period - 1, `SMA ${period} warm-up`);
+    for (const end of [period, period + 1, 400]) assert.ok(close(ours[end - 1], sma(closes.slice(0, end), period)), `SMA ${period} at ${end}`);
   }
   for (const end of [15, 40, 199, 400]) {
     const slice = closes.slice(0, end);
@@ -63,7 +68,10 @@ test('chart data keeps the real candle timestamps and OHLC, aligned with every i
   assert.equal(pts[0].t, candles[180].time * 1000);
   for (let i = 1; i < pts.length; i++) assert.equal(pts[i].t - pts[i - 1].t, 900000, 'one candle per granularity, none invented');
   assert.deepEqual([pts.at(-1).o, pts.at(-1).h, pts.at(-1).l, pts.at(-1).c], [candles.at(-1).open, candles.at(-1).high, candles.at(-1).low, candles.at(-1).close]);
+  assert.ok(close(pts.at(-1).ema9, emaSeries(candles.map(c => c.close), 9).at(-1)));
   assert.ok(close(pts.at(-1).ema200, emaSeries(candles.map(c => c.close), 200).at(-1)));
+  assert.ok(close(pts.at(-1).sma50, sma(candles.map(c => c.close), 50)));
+  assert.ok(close(pts.at(-1).sma200, sma(candles.map(c => c.close), 200)));
   assert.deepEqual(chartData([], 120), []);
 });
 
@@ -73,12 +81,16 @@ test('analysis uses closed candles only, marks stale data and never invents valu
   const a = buildAnalysis({ symbol: 'EUR/USD', timeframe: 'H1', history: { source: 'Deriv public candles', candles: series(400, gran) }, analyze: analyzeTimeframe, nowMs: NOW });
   assert.equal(a.status, 'AVAILABLE'); assert.equal(a.engine, 'OK');
   assert.equal(a.candleCount, 399, 'the forming candle is dropped');
-  for (const k of ['price', 'ema20', 'ema50', 'ema200', 'rsi', 'atr']) assert.ok(Number.isFinite(a[k]), k);
+  for (const k of ['price', 'ema9', 'ema20', 'ema50', 'ema200', 'sma50', 'sma200', 'rsi', 'atr']) assert.ok(Number.isFinite(a[k]), k);
+  assert.ok(a.fib && Number.isFinite(a.fib.fib618), 'Fibonacci levels come from the same closed candles');
   assert.ok(a.support.every(v => v <= a.price) && a.resistance.every(v => v >= a.price), 'support below, resistance above the reference price');
   assert.equal(a.analysedAt, (series(400, gran).at(-2).time + gran) * 1000, 'analysis time = close time of the last closed candle');
   const short = buildAnalysis({ symbol: 'EUR/USD', timeframe: 'H1', history: { candles: series(120, gran) }, analyze: analyzeTimeframe, nowMs: NOW });
   assert.equal(short.ema200, null, 'EMA 200 unavailable with fewer than 200 candles');
+  assert.equal(short.sma200, null, 'SMA 200 unavailable with fewer than 200 candles');
+  assert.ok(Number.isFinite(short.sma50));
   assert.match(indicatorRows(short).find(r => r.key === 'ema200').value, /Unavailable \(needs 200 closed candles/);
+  assert.match(indicatorRows(short).find(r => r.key === 'sma200').value, /Unavailable \(needs 200 closed candles/);
   const old = buildAnalysis({ symbol: 'EUR/USD', timeframe: 'H1', history: { candles: series(400, gran, { endSec: NOW / 1000 - 5 * 86400 }) }, analyze: analyzeTimeframe, nowMs: NOW });
   assert.equal(old.status, 'STALE'); assert.equal(old.stale, true);
   for (const history of [null, { candles: [] }, { candles: series(10, gran) }]) {
@@ -119,13 +131,13 @@ test('signal status: ANALYSIS COMPLETE needs a validated setup AND timeframe con
 test('indicator table badges follow the values; confirmation counts only directional indicators', () => {
   const a = buildAnalysis({ symbol: 'EUR/USD', timeframe: 'H1', history: { candles: series(400, 3600, { drift: 0.0004 }) }, analyze: analyzeTimeframe, nowMs: NOW });
   const rows = indicatorRows(a);
-  assert.deepEqual(rows.map(r => r.key), ['rsi', 'macd', 'atr', 'ema20', 'ema50', 'ema200', 'bb']);
+  assert.deepEqual(rows.map(r => r.key), ['rsi', 'macd', 'atr', 'ema9', 'ema20', 'ema50', 'ema200', 'sma50', 'sma200', 'bb', 'fib']);
   const ema20 = rows.find(r => r.key === 'ema20');
   assert.equal(ema20.badge.label, a.price > a.ema20 ? 'Bullish' : 'Bearish');
   const m = rows.find(r => r.key === 'macd');
   assert.equal(m.badge.label, a.macd.histogram > 0 ? 'Bullish' : 'Bearish');
   const c = confirmationCount(rows);
-  assert.equal(c.available, 5); assert.equal(c.bull + c.bear <= 5, true);
+  assert.equal(c.available, 8); assert.equal(c.bull + c.bear <= 8, true);
   assert.deepEqual(indicatorRows({ status: 'UNAVAILABLE' }), []);
   assert.match(structureOf(series(60, 60, { drift: 0.001 })), /Higher highs/);
 });
@@ -202,10 +214,10 @@ test('mounted page renders cards, chart, indicators, signal, history and health 
     assert.match(f.q('cardTime').textContent, /^\d{4}-\d\d-\d\d \d\d:\d\d EAT$/);
     assert.equal(f.q('chart').querySelectorAll('[data-candle]').length, 120, 'candles drawn');
     const seriesDrawn = new Set([...f.q('chart').querySelectorAll('[data-series]')].map(n => n.dataset.series));
-    for (const s of ['ema20', 'ema50', 'ema200', 'bbUpper', 'bbLower', 'bb-fill', 'rsi', 'macd', 'macdSignal', 'macd-hist', 'reference']) assert.ok(seriesDrawn.has(s), s + ' drawn');
+    for (const s of ['ema9', 'ema20', 'ema50', 'ema200', 'sma50', 'sma200', 'bbUpper', 'bbLower', 'bb-fill', 'rsi', 'macd', 'macdSignal', 'macd-hist', 'reference']) assert.ok(seriesDrawn.has(s), s + ' drawn');
     assert.match(f.q('chartSource').textContent, /Deriv public candles · 399 validated closed H1 candles/);
     assert.equal(f.q('chartMsg').hidden, true);
-    assert.equal(f.q('indRows').querySelectorAll('tr').length, 7);
+    assert.equal(f.q('indRows').querySelectorAll('tr').length, 11);
     assert.equal(f.q('sigStatus').textContent, 'ANALYSIS COMPLETE');
     assert.match(f.q('sigRef').textContent, /^BUY reference 1\.10000/);
     assert.match(f.q('sigNotice').textContent, /not an order/);
@@ -330,7 +342,7 @@ test('exactly one Signal Analyzer page and nav entry; old tools and ticket paths
 });
 
 test('Signal Analyzer modules have no broker, order, ticket or HTML-injection path', () => {
-  for (const file of ['src/signalanalyzer.js', 'src/signalanalyzermodel.js']) {
+  for (const file of ['src/signalanalyzer.js', 'src/signalanalyzermodel.js', 'src/signalanalyzermtfmodel.js']) {
     const src = read(file);
     assert.doesNotMatch(src, /from '\.\/(bridge|localmanual|exnessdemoauto|demosniperui|sniperengine|derivws|derivproxy)\.js'/);
     assert.doesNotMatch(src, /innerHTML|insertAdjacentHTML|outerHTML|eval\(|new Function/);
@@ -338,7 +350,10 @@ test('Signal Analyzer modules have no broker, order, ticket or HTML-injection pa
     assert.doesNotMatch(src, /\/api\/(mt5|deriv|orders?|trade|execute|positions|local-manual)/);
     assert.doesNotMatch(src, /goto\('trade'\)|orderSL|orderTP|placeOrder/);
   }
+  assert.doesNotMatch(read('src/signalanalyzermodel.js'), /from '\.\/supervisor\.js'/, 'the single-timeframe read-only model stays independent of trade supervision');
   const main = read('src/main.js');
+  const execViews = main.match(/const EXEC_PANEL_VIEWS=new Set\(\[([^\]]+)\]\)/);
+  assert.ok(execViews && !execViews[1].includes("'signals'"), 'the global market-execution button has no Signal Analyzer entry path');
   assert.match(main, /if\(view==='signals'\)void signalAnalyzerController\.start\(\); else signalAnalyzerController\.stop\(\);/);
   assert.match(main, /case 'signals': initSignalAnalyzer\(\); break;/);
   for (const gone of ['function azAnalyze', 'function azUseSetup', 'function runForexAnalyst', 'function evaluateAndRenderMtfMatrix', 'function renderSignals', "$('#btRun')", "$('#suRun')", 'runPatternScan', "getElementById('cldLoad')", 'function loadPipelineFlow'])
