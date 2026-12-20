@@ -97,7 +97,7 @@ The bridge enforces all of this. The browser only hides controls and is not trus
 - The existing protected-entry checks still apply:
   - fresh quote;
   - required SL and TP;
-  - known fees (`AURUM_MT5_ROUND_TRIP_FEE_PER_LOT`);
+  - known fees (saved trading cost for the account, or `AURUM_MT5_ROUND_TRIP_FEE_PER_LOT`);
   - spread no more than 20% of the stop distance;
   - net reward:risk of at least 2.0;
   - margin no more than 80% of free margin;
@@ -130,7 +130,8 @@ The template never picks a direction and never sends anything. The bridge previe
 ## Setup on the PC
 
 1. Install the refreshed local update ZIP and restart the bridge.
-2. Set `AURUM_MT5_ROUND_TRIP_FEE_PER_LOT` for your account. Use an explicit `0` only if
+2. Set the round-trip trading cost for your account (Sniper Entry → Execution → Trading cost,
+   typed `SET FEE <value>`; or `AURUM_MT5_ROUND_TRIP_FEE_PER_LOT`). Use an explicit `0` only if
    the account is verified commission-free. Entries stay blocked while fees are unknown.
 3. Open `http://127.0.0.1:8788/app` and connect with your Exness account.
 4. **Test on DEMO first.** Place one 0.01-lot market order with SL and TP. Check it in

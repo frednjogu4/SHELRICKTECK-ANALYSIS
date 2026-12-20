@@ -53,6 +53,8 @@ export interface DeskDeps {
   /** Timeframe analysis from the broker's own candles (any broker name). */
   readonly analyzeBroker: (brokerSymbol: string, tf: string) => Promise<unknown>;
   readonly autotrade: (stage: string, payload?: Obj) => Promise<unknown>;
+  /** Round-trip trading cost per lot saved for the bound account (bridge fee_config). Optional. */
+  readonly feeConfig?: (payload?: Obj) => Promise<unknown>;
   readonly manual: ManualLike | null;
   readonly openTicket: () => void;
   readonly prompt: (text: string) => string | null;
@@ -78,6 +80,9 @@ function withTimeout<T>(p: Promise<T>, ms = TIMEOUT_MS): Promise<T> {
 const errText = (e: unknown): string => (e instanceof Error ? e.message : isObj(e) && typeof e.message === 'string' ? e.message : String(e)).slice(0, 200);
 const replyError = (r: unknown): string | null => (isObj(r) && (r.type === 'error' || r.ok === false) ? String(r.message || r.code || 'Refused').slice(0, 200) + (r.code ? ' (' + String(r.code) + ')' : '') : null);
 
+const ago = (ms: number): string => { const t = Math.max(0, Math.round(ms / 1000)); return (t < 90 ? t + ' s' : t < 5400 ? Math.round(t / 60) + ' min' : Math.round(t / 3600) + ' h') + ' ago'; };
+
+const DISCOVERY_EVERY_MS = 5 * 60_000;
 const STYLE_ID = 'sniperDeskStyles';
 const CSS = `
 .sdk{--bg:#0a0e16;--p1:#10151f;--p2:#141a26;--p3:#1a2130;--gold:#e0b45c;--pos:#2ecc8f;--neg:#f0616d;--mut:#8b95a7;--line:#232b3b;
@@ -86,7 +91,8 @@ const CSS = `
 .sdk-top{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px;margin:10px 0}
 .sdk-kv{background:var(--p1);border:1px solid var(--line);border-radius:8px;padding:6px 8px;min-width:0}
 .sdk-kv b{display:block;font-size:10px;color:var(--mut);font-weight:600;letter-spacing:.06em;text-transform:uppercase}
-.sdk-kv span{font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.sdk-kv span{font-variant-numeric:tabular-nums;white-space:normal;overflow-wrap:anywhere;display:block}
+.sdk-kv input,.sdk-kv select{width:100%;box-sizing:border-box;margin-top:3px;min-width:0}
 .sdk-mode{font-weight:800;padding:2px 8px;border-radius:6px;display:inline-block}
 .sdk-mode[data-env=demo]{background:rgba(46,204,143,.15);color:var(--pos)}.sdk-mode[data-env=real]{background:rgba(240,97,109,.18);color:var(--neg)}
 .sdk-mode[data-env=none]{background:var(--p3);color:var(--mut)}
@@ -109,7 +115,8 @@ const CSS = `
 .sdk tr[data-sel=true] td{background:rgba(224,180,92,.08)}
 .sdk .buy{color:var(--pos);font-weight:800}.sdk .sell{color:var(--neg);font-weight:800}.sdk .wait{color:var(--mut);font-weight:700}
 .sdk .ok{color:var(--pos)}.sdk .no{color:var(--neg)}.sdk .na{color:var(--mut)}
-.sdk-sig{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:6px;margin:8px 0}
+.sdk-sig{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:6px;margin:8px 0}
+.sdk-fee{border:1px solid var(--line);border-radius:8px;padding:8px;margin:8px 0;background:var(--p2)}.sdk-fee[data-set=false]{border-color:rgba(224,180,92,.6)}
 .sdk-note{color:var(--mut);font-size:12px;margin:6px 0 0}
 .sdk-warn{border:1px solid rgba(240,97,109,.5);background:rgba(240,97,109,.08);color:#ffd4d8;border-radius:8px;padding:8px;margin:8px 0}
 .sdk-list{max-height:240px;overflow:auto}
@@ -132,7 +139,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     busy: '' as string,
     status: 'IDLE' as DeskStatus, statusDetail: 'Choose a discovery mode.',
     brokerCount: null as number | null, brokerError: '',
-    rows: [] as ScanRow[], scanAt: null as number | null,
+    rows: [] as ScanRow[], scanAt: null as number | null, discoveryTry: null as number | null,
     query: '', results: [] as string[], searchError: '',
     sel: null as { symbol: string | null; broker: string } | null,
     spec: null as BrokerSpec | null,
@@ -140,6 +147,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     pre: null as PreOrder | null,
     marginLine: null as { ok: boolean | null; detail: string } | null,
     auto: null as Obj | null, autoEvents: [] as unknown[], autoError: '',
+    fee: null as Obj | null, feeError: '', feeDraft: '',
     recent: [] as DeskSignal[],
     log: [] as LogRow[],
     visible: false
@@ -208,6 +216,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     if (st.busy) return;
     if (!connected()) { setStatus('BLOCKED', 'Exness MT5 is not connected in this tab; discovery needs the broker.'); return; }
     st.busy = 'discovery';
+    st.discoveryTry = deps.now();
     try {
       setStatus('SCANNING', 'Reading the broker symbol list…', '');
       try {
@@ -347,13 +356,45 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
       st.auto = r as Obj; st.autoEvents = isObj(r) && Array.isArray(r.events) ? r.events : []; st.autoError = '';
     } catch (e) { st.autoError = errText(e); }
   }
+  async function loadFee(): Promise<void> {
+    if (!deps.feeConfig || !connected()) return;
+    try {
+      const r = await withTimeout(deps.feeConfig({}));
+      if (isObj(r) && r.type === 'fee_config') { st.fee = r; st.feeError = ''; }
+      else { const bad = replyError(r); st.feeError = bad || 'The bridge did not report the trading cost; update the local bridge.'; }
+    } catch (e) { st.feeError = errText(e); }
+  }
+  async function saveFee(): Promise<void> {
+    if (!deps.feeConfig || st.busy) return;
+    if (!canAuto()) { setStatus('BLOCKED', 'The trading cost can be saved only in the PC-local app with a verified Exness account.', '', 'AUTO'); return; }
+    const raw = (root.querySelector('[data-sdk="feeValue"]') as HTMLInputElement | null)?.value ?? st.feeDraft;
+    const value = Number(String(raw).trim());
+    if (String(raw).trim() === '' || !Number.isFinite(value) || value < 0 || value > 100) { setStatus('BLOCKED', 'Enter the round-trip cost per 1.00 lot (0 to 100, account currency) first.', '', 'AUTO'); render(); return; }
+    const shown = String(Math.round(value * 100) / 100);
+    const phrase = 'SET FEE ' + shown;
+    const typed = deps.prompt('Save ' + shown + ' as the round-trip trading cost per 1.00 lot for ' + (account()?.accountMasked ?? 'this account') + '.'
+      + (value === 0 ? ' 0 means the broker charges NO commission on this account; enter 0 only if you verified that.' : '')
+      + ' The bridge uses it to check that every protected entry is worth its costs.\n\nType exactly: ' + phrase);
+    if (typed === null) return;
+    if (typed.trim().toUpperCase() !== phrase) { setStatus('BLOCKED', 'The confirmation did not match, so the trading cost was not saved. Type exactly: ' + phrase + '.', '', 'AUTO'); render(); return; }
+    st.busy = 'fee';
+    try {
+      const r = await withTimeout(deps.feeConfig({ set: { value, confirm_phrase: phrase } }));
+      const bad = replyError(r);
+      if (isObj(r) && r.type === 'fee_config') st.fee = r;
+      if (bad) setStatus('BLOCKED', 'Trading cost not saved: ' + bad, '', 'AUTO');
+      else { st.feeDraft = ''; setStatus('IDLE', 'Trading cost saved for this account: ' + shown + ' per lot. You can now enable automatic execution.', '', 'AUTO'); }
+      try { deps.audit('SNIPER_FEE_SET', { ok: !bad, value }); } catch { /* best effort */ }
+    } catch (e) { setStatus('EXECUTION FAILED', 'Saving the trading cost: ' + errText(e) + ' — state unverified; refresh.', '', 'AUTO'); }
+    finally { st.busy = ''; render(); }
+  }
   async function autoCmd(stage: string, payload: Obj, label: string): Promise<void> {
     if (st.busy) return;
     st.busy = 'auto';
     try {
       const r = await withTimeout(deps.autotrade(stage, payload));
       const bad = replyError(r);
-      if (bad) setStatus('BLOCKED', label + ' refused: ' + bad, '', 'AUTO');
+      if (bad) { setStatus('BLOCKED', label + ' refused: ' + bad, '', 'AUTO'); if (/FEE_UNCONFIGURED/.test(bad)) await loadFee(); }
       else { st.auto = r as Obj; setStatus('IDLE', label + ': done.', '', 'AUTO'); }
       try { deps.audit('SNIPER_AUTO_' + stage.toUpperCase(), { ok: !bad, label }); } catch { /* best effort */ }
     } catch (e) { setStatus('EXECUTION FAILED', label + ': ' + errText(e) + ' — state unverified; refresh.', '', 'AUTO'); }
@@ -475,7 +516,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     return '<div class="sdk-card" data-sdk="scanner">' + head
       + '<div class="sdk-row"><button type="button" class="sdk-btn sdk-go" data-sdk-act="discover"' + (st.busy || !connected() ? ' disabled' : '') + '>Run discovery scan</button>'
       + '<label class="sdk-note"><input type="checkbox" data-sdk="autoDiscovery"' + (st.autoDiscovery ? ' checked' : '') + '> Enable auto discovery (every 5 min while open)</label>' + tfSel + '</div>'
-      + '<div class="sdk-note">Broker symbols on this account: ' + (st.brokerCount === null ? (st.brokerError ? 'unavailable (' + esc(st.brokerError) + ')' : 'N/A') : esc(st.brokerCount)) + (st.scanAt ? ' · last scan ' + Math.round((now - st.scanAt) / 1000) + ' s ago' : '') + '. Auto discovery ranks the app markets this account can trade; any other broker symbol can be analysed through Specific market.</div>'
+      + '<div class="sdk-note">Broker symbols on this account: ' + (st.brokerCount === null ? (st.brokerError ? 'unavailable (' + esc(st.brokerError) + ')' : 'N/A') : esc(st.brokerCount)) + (st.scanAt ? ' · last scan ' + ago(now - st.scanAt) : '') + (st.autoDiscovery && st.discovery === 'AUTO' ? (connected() ? ' · next automatic scan ' + (st.discoveryTry === null ? 'now' : 'in ' + ago(Math.max(0, DISCOVERY_EVERY_MS - (now - st.discoveryTry))).replace(' ago', '')) : ' · auto discovery paused: Exness not connected') : '') + '. Auto discovery ranks the app markets this account can trade; any other broker symbol can be analysed through Specific market.</div>'
       + (rows ? '<div class="sdk-list"><table><thead><tr><th>Symbol</th><th>Trade</th><th>Quote</th><th>Spread</th><th>Signal</th><th>Conf</th><th>Note</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div class="sdk-note">No scan yet.</div>')
       + specTable() + '</div>';
   }
@@ -548,29 +589,54 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     const sessions = Array.isArray(set?.sessions) ? set.sessions as string[] : [];
     const num = (v: unknown) => (typeof v === 'number' ? String(v) : '');
     if (!a) return '<div class="sdk-note">Automation status: ' + esc(st.autoError || 'loading…') + '</div><button type="button" class="sdk-btn" data-sdk-act="autoRefresh">Refresh</button>';
-    return '<div class="sdk-sig">' + kv('Auto state', '<span class="sdk-status" data-tone="' + tone(as.status) + '">' + esc(String(a.state ?? '?')) + '</span>') + kv('Account', esc(env ? env.toUpperCase() : '—') + (origin ? ' · ' + esc(origin) : ''))
+    return '<div class="sdk-sig">' + kv('Auto state', '<span class="sdk-status" data-tone="' + tone(as.status) + '">' + esc(String(a.state ?? '?')) + '</span>') + kv('Account', env ? esc(env.toUpperCase()) + (origin ? ' · ' + esc(origin) : '') : acct ? esc(acct.toUpperCase()) + ' (connected)' : '—')
       + kv('Status', esc(as.status)) + kv('Trades today (' + E + ')', esc(num(sn?.trades_today) || '0') + (set?.max_trades_per_day ? ' / ' + esc(set.max_trades_per_day) : '')) + kv('Positions', '1 max (account-wide)') + kv('Orders', 'MARKET · broker SL/TP') + '</div>'
       + '<div class="sdk-note">' + esc(as.detail) + '</div>'
+      + feeBlock()
       + (sniperRealOn ? '<div class="sdk-warn" data-sdk="sniperRealOn"><b>Sniper AUTO is ON for the REAL account — real money.</b> The bridge opens orders by itself: at most ' + esc(limits().riskPct) + '% risk each, ' + esc(limits().dailyLossPct) + '% daily loss stop, one position, broker SL/TP. Switch it OFF here or press EMERGENCY STOP; a bridge restart leaves it OFF.</div>'
         : realOn ? '<div class="sdk-warn"><b>The separate Exness automation module is ON for a REAL account.</b> It was enabled outside the Sniper desk (owner authorisation of 16 Dec). Switch it OFF here, in the automation panel, or with EMERGENCY STOP.</div>' : '')
       + '<div class="sdk-row" style="margin:8px 0">'
-      + (on ? '<button type="button" class="sdk-btn sdk-stop" data-sdk-act="autoOff">Switch automation OFF</button>' : '<button type="button" class="sdk-btn sdk-go" data-sdk-act="autoOn"' + (canAuto() && !st.busy ? '' : ' disabled') + '>Enable automatic ' + E + ' execution</button>')
+      + (on ? '<button type="button" class="sdk-btn sdk-stop" data-sdk-act="autoOff">Switch automation OFF</button>' : '<button type="button" class="sdk-btn sdk-go" data-sdk-act="autoOn"' + (canAuto() && !st.busy && !feeMissing() ? '' : ' disabled') + (feeMissing() ? ' title="Set the trading cost below first"' : '') + '>Enable automatic ' + E + ' execution</button>')
       + '<button type="button" class="sdk-btn" data-sdk-act="pause"' + (set ? '' : ' disabled') + '>' + (set?.paused ? 'Resume scanning' : 'Pause scanning') + '</button>'
       + '<button type="button" class="sdk-btn" data-sdk-act="noNew"' + (set ? '' : ' disabled') + '>' + (set?.no_new_entries ? 'Allow new entries' : 'Stop new entries') + '</button>'
       + '<button type="button" class="sdk-btn" data-sdk-act="autoRefresh">Refresh</button></div>'
       + '<form data-sdk="controls" onsubmit="return false"><h3>' + E + ' controls (can only tighten the policy; leave risk / daily loss empty to use your limits from Settings → Risk limits)</h3><div class="sdk-sig">'
-      + '<label class="sdk-kv"><b>Max risk / position %</b><input name="risk_pct" type="number" step="0.01" min="0.01" max="' + esc(num(ceil?.risk_pct) || '0.25') + '" value="' + esc(num(set?.risk_pct)) + '" placeholder="' + esc(num(ceil?.risk_pct) || '0.25') + ' (your limit)"></label>'
-      + '<label class="sdk-kv"><b>Max daily ' + E + ' loss %</b><input name="daily_loss_pct" type="number" step="0.05" min="0.05" max="' + esc(num(ceil?.daily_loss_pct) || '1') + '" value="' + esc(num(set?.daily_loss_pct)) + '" placeholder="' + esc(num(ceil?.daily_loss_pct) || '1') + ' (your limit)"></label>'
-      + '<label class="sdk-kv"><b>Max spread (points)</b><input name="max_spread_points" type="number" step="1" min="1" placeholder="bridge default" value="' + esc(num(set?.max_spread_points)) + '"></label>'
+      + '<label class="sdk-kv"><b>Max risk / position %</b><input name="risk_pct" type="number" step="0.01" min="0.01" max="' + esc(num(ceil?.risk_pct) || '0.25') + '" value="' + esc(num(set?.risk_pct)) + '" placeholder="' + esc(num(ceil?.risk_pct) || '0.25') + '" title="Empty = your limit (' + esc(num(ceil?.risk_pct) || '0.25') + '%)"></label>'
+      + '<label class="sdk-kv"><b>Max daily ' + E + ' loss %</b><input name="daily_loss_pct" type="number" step="0.05" min="0.05" max="' + esc(num(ceil?.daily_loss_pct) || '1') + '" value="' + esc(num(set?.daily_loss_pct)) + '" placeholder="' + esc(num(ceil?.daily_loss_pct) || '1') + '" title="Empty = your limit (' + esc(num(ceil?.daily_loss_pct) || '1') + '%)"></label>'
+      + '<label class="sdk-kv"><b>Max spread (points)</b><input name="max_spread_points" type="number" step="1" min="1" placeholder="default" value="' + esc(num(set?.max_spread_points)) + '"></label>'
       + '<label class="sdk-kv"><b>Max trades / session day</b><input name="max_trades_per_day" type="number" step="1" min="1" max="50" placeholder="no cap" value="' + esc(num(set?.max_trades_per_day)) + '"></label>'
       + '<div class="sdk-kv"><b>Max concurrent positions</b><span>1 (policy ceiling)</span></div>'
-      + '<label class="sdk-kv"><b>Target profit (per trade)</b>' + opt('take_profit', set?.take_profit ?? 'TP2', [['TP2', 'TP2 (TP1 if none)'], ['TP1', 'TP1 (nearer)']]) + '</label>'
+      + '<label class="sdk-kv"><b>Target profit (per trade)</b>' + opt('take_profit', set?.take_profit ?? 'TP2', [['TP2', 'TP2 (else TP1)'], ['TP1', 'TP1 (nearer)']]) + '</label>'
       + '<label class="sdk-kv"><b>After the target is hit</b>' + opt('next_market', set?.next_market ?? 'any', [['any', 'Next entry: any market'], ['same', 'Same market only'], ['other', 'A different market']]) + '</label></div>'
       + '<div class="sdk-note" data-sdk="targetNote">Each trade closes at its broker take-profit (or its stop-loss). The desk then rescans on the next closed 5-minute candle and enters again ' + (set?.next_market === 'same' ? 'on the same market' : set?.next_market === 'other' ? 'on a different market' : 'on whichever market has the best fresh house signal') + (typeof sn?.last_symbol === 'string' ? ' (last: ' + esc(sn.last_symbol) + ')' : '') + '. The daily loss stop and the trade cap still apply.</div>'
       + '<div class="sdk-row"><span class="sdk-note">Sessions (UTC):</span>' + sessCat.map(k => '<label class="sdk-note"><input type="checkbox" name="session" value="' + esc(k) + '"' + (sessions.includes(k) ? ' checked' : '') + '> ' + esc(k) + '</label>').join('') + '<span class="sdk-note">(none = all)</span></div>'
       + '<label class="sdk-note" style="display:block;margin-top:6px">Instruments (app symbols, comma-separated; empty = all) <input name="symbols" style="width:100%" value="' + esc(Array.isArray(set?.symbols) ? (set.symbols as string[]).join(', ') : '') + '"></label>'
       + '<div class="sdk-row" style="margin-top:6px"><button type="button" class="sdk-btn" data-sdk-act="saveControls"' + (connected() && !st.busy ? '' : ' disabled') + '>Save ' + E + ' controls</button></div></form>'
       + '<div class="sdk-note">Auto ' + E + ' runs inside the bridge: on every closed 5-minute candle it scans, takes only a fresh house BUY/SELL, re-checks quote age, spread, stop distance, broker margin against free margin and exposure under the order lock, sends one market order with broker SL/TP, and records the broker retcode. An unknown outcome is never retried.</div>';
+  }
+
+  function feeMissing(): boolean { return isObj(st.fee) && st.fee.configured === false; }
+  function feeBlock(): string {
+    if (!deps.feeConfig) return '';
+    const f = st.fee;
+    if (!isObj(f)) return '<div class="sdk-fee" data-sdk="fee"><h3>Trading cost (round trip per 1.00 lot)</h3><div class="sdk-note">' + esc(st.feeError ? 'Unavailable: ' + st.feeError : connected() ? 'Reading from the bridge…' : 'Connect the Exness account to read it.') + '</div></div>';
+    const cur = typeof f.currency === 'string' ? f.currency : 'account currency';
+    const fee = typeof f.fee_per_lot === 'number' ? f.fee_per_lot : null;
+    const ob = isObj(f.observed) ? f.observed : {};
+    const evidence = typeof ob.positions === 'number' && ob.positions > 0 && typeof ob.median === 'number'
+      ? 'MT5 history (90 days): your last ' + esc(ob.positions) + ' closed trade' + (ob.positions === 1 ? '' : 's') + ' on this account were charged ' + esc(ob.median) + ' ' + esc(cur) + ' per lot round trip (highest ' + esc(ob.max) + ').'
+      : ob.unavailable ? 'MT5 deal history could not be read for a suggestion.'
+      : 'No closed trades in the last 90 days of MT5 history to suggest a value. Check your account type in the Exness Personal Area: Exness lists Standard and Pro accounts without commission (enter 0) and Raw Spread / Zero with a commission per lot (enter the round-trip amount).';
+    const source = f.source === 'environment' ? ' (set by START_PROTECTED_LOCAL.bat for this run)' : f.source === 'saved' ? ' (saved for this account)' : '';
+    const status = fee !== null ? '<b class="ok">' + esc(fee) + ' ' + esc(cur) + ' per lot</b>' + esc(source)
+      : '<b class="no">NOT SET</b> — automatic execution and protected entries stay blocked until you set it. The bridge never assumes zero.';
+    const editable = f.source !== 'environment';
+    return '<div class="sdk-fee" data-sdk="fee" data-set="' + (fee !== null) + '"><h3>Trading cost (round trip per 1.00 lot)</h3>'
+      + '<div>' + status + '</div><div class="sdk-note">' + evidence + '</div>'
+      + (editable ? '<div class="sdk-row" style="margin-top:6px"><input data-sdk="feeValue" name="feeValue" type="number" step="0.01" min="0" max="100" style="width:110px" placeholder="' + esc(fee ?? (typeof ob.median === 'number' && ob.positions ? ob.median : '0.00')) + '" value="' + esc(st.feeDraft) + '" aria-label="Round-trip cost per lot">'
+        + '<span class="sdk-note" style="margin:0">' + esc(cur) + ' / lot</span><button type="button" class="sdk-btn' + (fee === null ? ' sdk-go' : '') + '" data-sdk-act="saveFee"' + (canAuto() && !st.busy ? '' : ' disabled') + '>' + (fee === null ? 'Save trading cost' : 'Change') + '</button></div>'
+        + '<div class="sdk-note">Saving asks you to type SET FEE and the value. It is kept on this PC for this account only.</div>' : '')
+      + '</div>';
   }
 
   function monitoringCard(): string {
@@ -596,7 +662,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
   function render(): void {
     if (disposed) return;
     const focus = doc.activeElement as HTMLInputElement | null;
-    const keep = focus && root.contains(focus) && focus.matches('input[type=search],form[data-sdk=controls] input') ? { sel: focus.getAttribute('data-sdk') ? '[data-sdk="' + focus.getAttribute('data-sdk') + '"]' : '[name="' + focus.name + '"]', v: focus.value, pos: focus.selectionStart } : null;
+    const keep = focus && root.contains(focus) && focus.matches('input[type=search],form[data-sdk=controls] input,[data-sdk=feeValue]') ? { sel: focus.getAttribute('data-sdk') ? '[data-sdk="' + focus.getAttribute('data-sdk') + '"]' : '[name="' + focus.name + '"]', v: focus.value, pos: focus.selectionStart } : null;
     if (keep && keep.sel.startsWith('[name=')) return; // never wipe a controls form the user is editing
     root.innerHTML = '<div class="sdk" data-sdk-root><div class="sdk-row" style="justify-content:space-between"><div><h2>Sniper desk</h2><div class="sdk-note">Universal multi-market discovery · house decision ' + esc(HOUSE_ENGINE) + ' · DEMO and REAL · every manual order needs its own confirmation · REAL auto needs its own typed phrase</div></div>'
       + '<span class="sdk-note">Statuses: ' + STATUSES.length + ' broker-verified stages</span></div>'
@@ -630,7 +696,8 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
       case 'pause': { const s = currentSettings(); if (s) autoCmd('settings', { environment: envOf() ?? 'demo', settings: { paused: !s.paused } }, s.paused ? 'Resume scanning' : 'Pause scanning'); break; }
       case 'noNew': { const s = currentSettings(); if (s) autoCmd('settings', { environment: envOf() ?? 'demo', settings: { no_new_entries: !s.no_new_entries } }, s.no_new_entries ? 'Allow new entries' : 'Stop new entries'); break; }
       case 'saveControls': { const f = root.querySelector('[data-sdk="controls"]') as HTMLElement | null; if (f) saveControls(f); break; }
-      case 'autoRefresh': loadAuto().then(render); break;
+      case 'autoRefresh': Promise.all([loadAuto(), loadFee()]).then(render); break;
+      case 'saveFee': saveFee(); break;
       default: break;
     }
   });
@@ -638,10 +705,13 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     const t = e.target as HTMLInputElement;
     const k = t.getAttribute('data-sdk');
     if (k === 'tf') { st.tf = t.value as EvidenceTf; save('tf', st.tf); render(); }
-    else if (k === 'autoDiscovery') { st.autoDiscovery = t.checked; save('autoDiscovery', t.checked ? '1' : '0'); render(); }
+    else if (k === 'autoDiscovery') { st.autoDiscovery = t.checked; save('autoDiscovery', t.checked ? '1' : '0'); if (discoveryDue()) runDiscovery(); else render(); }
     else if (k === 'ack') deps.manual?.setLiveAck(t.checked);
   });
+  root.addEventListener('input', e => { const t = e.target as HTMLInputElement; if (t.getAttribute('data-sdk') === 'feeValue') st.feeDraft = t.value; });
   root.addEventListener('keydown', e => { const t = e.target as HTMLElement; if (e.key === 'Enter' && t.getAttribute('data-sdk') === 'search') { e.preventDefault(); runSearch((t as HTMLInputElement).value); } });
+  const discoveryDue = (): boolean => st.visible && st.autoDiscovery && st.discovery === 'AUTO' && !st.busy && connected()
+    && (st.discoveryTry === null || deps.now() - st.discoveryTry >= DISCOVERY_EVERY_MS);
   const currentSettings = (): Obj | null => (isObj(st.auto) && isObj(st.auto.automation) && isObj(st.auto.automation.sniper) && isObj(st.auto.automation.sniper.settings) ? st.auto.automation.sniper.settings : null);
 
   function onManual(): void {
@@ -660,10 +730,11 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
       if (disposed || st.visible) return;
       st.visible = true;
       if (deps.manual) { manualOff = deps.manual.subscribe(onManual); startedStore = deps.manual.getSnapshot().visible !== true; if (startedStore) deps.manual.start(); }
-      loadAuto().then(render);
-      timers.push(deps.setInterval(() => { if (st.visible && st.mode === 'AUTO') loadAuto().then(render); }, 10_000));
-      timers.push(deps.setInterval(() => { if (st.visible && st.autoDiscovery && st.discovery === 'AUTO' && !st.busy) runDiscovery(); }, 5 * 60_000));
-      timers.push(deps.setInterval(() => { if (st.visible && !st.busy) render(); }, 5_000));
+      Promise.all([loadAuto(), loadFee()]).then(render);
+      timers.push(deps.setInterval(() => { if (st.visible && st.mode === 'AUTO') loadAuto().then(() => (st.fee ? undefined : loadFee())).then(render); }, 10_000));
+      // Auto discovery: every 5 minutes while the desk is open. Checked on the 5-second tick against the last scan
+      // time, so a delayed or skipped browser timer (background tab, sleep) catches up instead of going stale.
+      timers.push(deps.setInterval(() => { if (st.visible && !st.busy) { if (discoveryDue()) runDiscovery(); else render(); } }, 5_000));
       render();
     },
     hide(): void {

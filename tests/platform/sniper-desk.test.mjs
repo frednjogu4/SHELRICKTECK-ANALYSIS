@@ -435,6 +435,111 @@ test('D6 auto DEMO: typed phrase, origin sniper, controls only through the bridg
   } finally { desk.dispose(); }
 });
 
+test('D9 trading cost (owner screenshot 20 Dec: FEE_UNCONFIGURED): shown, saved with SET FEE <value> per account, Enable unlocked', async () => {
+  const { world, deps, desk, el, act, q } = deskWorld();
+  const feeCalls = [];
+  let fee = { type: 'fee_config', ok: true, code: 'STATUS', configured: false, fee_per_lot: null, source: 'not set', currency: 'USD', observed: { positions: 0, median: null, max: null }, recent_changes: [] };
+  deps.feeConfig = async payload => {
+    feeCalls.push(payload);
+    if (payload?.set) {
+      if (payload.set.confirm_phrase !== 'SET FEE ' + payload.set.value) return { ...fee, ok: false, code: 'CONFIRM_PHRASE_REQUIRED', message: 'Type exactly' };
+      fee = { ...fee, code: 'SAVED', configured: true, fee_per_lot: payload.set.value, source: 'saved' };
+    }
+    return fee;
+  };
+  try {
+    desk.show(); await settle();
+    click(el.querySelector('[data-sdk-mode="AUTO"]')); await settle(10);
+    assert.deepEqual(feeCalls[0], {}, 'opening only reads the cost');
+    const box = q('[data-sdk="fee"]');
+    assert.equal(box.getAttribute('data-set'), 'false');
+    assert.match(box.textContent, /NOT SET — automatic execution and protected entries stay blocked until you set it\. The bridge never assumes zero\./);
+    assert.match(box.textContent, /Standard and Pro accounts without commission \(enter 0\)/);
+    assert.equal(act('autoOn').disabled, true, 'Enable waits for the cost');
+    // Empty value: nothing is asked or sent.
+    click(act('saveFee')); await settle(10);
+    assert.equal(feeCalls.length, 1);
+    assert.match(el.textContent, /Enter the round-trip cost per 1\.00 lot/);
+    // Mistyped phrase: nothing is sent.
+    const input = () => el.querySelector('[data-sdk="feeValue"]');
+    input().value = '0'; input().dispatchEvent(new window.Event('input', { bubbles: true }));
+    world.typed = 'SET FEE 1';
+    click(act('saveFee')); await settle(10);
+    assert.match(world.prompts.at(-1), /0 means the broker charges NO commission on this account; enter 0 only if you verified that\./);
+    assert.match(world.prompts.at(-1), /Type exactly: SET FEE 0$/);
+    assert.equal(feeCalls.length, 1);
+    assert.match(el.textContent, /trading cost was not saved\. Type exactly: SET FEE 0\./);
+    // Correct phrase (any case): saved through the bridge, Enable unlocked, then the DEMO phrase flow as before.
+    input().value = '0';
+    world.typed = 'set fee 0';
+    click(act('saveFee')); await settle(10);
+    assert.deepEqual(feeCalls.at(-1), { set: { value: 0, confirm_phrase: 'SET FEE 0' } });
+    assert.match(q('[data-sdk="fee"]').textContent, /0 USD per lot \(saved for this account\)/);
+    assert.match(el.textContent, /Trading cost saved for this account: 0 per lot\. You can now enable automatic execution\./);
+    assert.equal(act('autoOn').disabled, false);
+    world.typed = 'ENABLE DEMO AUTO TRADING';
+    click(act('autoOn')); await settle(10);
+    assert.ok(world.autoCalls.some(c => c[0] === 'enable'));
+    assert.equal(world.calls.filter(c => c[0] === 'stage' || c[0] === 'confirm').length, 0, 'no order involved');
+  } finally { desk.dispose(); }
+});
+
+test('D9b a cost from START_PROTECTED_LOCAL.bat is shown read-only; MT5 history is offered as evidence only', async () => {
+  const { deps, desk, el, act, q } = deskWorld();
+  deps.feeConfig = async () => ({ type: 'fee_config', ok: true, configured: true, fee_per_lot: 7, source: 'environment', currency: 'USD', observed: { positions: 4, median: 7, max: 7.5 } });
+  try {
+    desk.show(); await settle();
+    click(el.querySelector('[data-sdk-mode="AUTO"]')); await settle(10);
+    const box = q('[data-sdk="fee"]');
+    assert.match(box.textContent, /7 USD per lot \(set by START_PROTECTED_LOCAL\.bat for this run\)/);
+    assert.match(box.textContent, /your last 4 closed trades on this account were charged 7 USD per lot round trip \(highest 7\.5\)/);
+    assert.equal(act('saveFee'), null);
+  } finally { desk.dispose(); }
+});
+
+test('D10 auto discovery (owner screenshot 20 Dec: "last scan 1864 s ago"): runs on open and catches up after a missed timer', async () => {
+  const { world, deps, desk, el } = deskWorld();
+  let t = NOW; const ticks = [];
+  let scans = 0;
+  const symbols = deps.symbols; deps.symbols = async () => { scans++; return symbols(); };
+  deps.now = () => t; deps.setInterval = (fn, ms) => { ticks.push({ fn, ms }); return ticks.length; };
+  try {
+    click(el.querySelector('[data-sdk="autoDiscovery"]')); await settle(20);
+    assert.equal(scans, 0, 'nothing runs while the desk is hidden');
+    desk.show(); await settle(20);
+    const tick = ticks.find(x => x.ms === 5_000).fn;
+    assert.equal(ticks.some(x => x.ms === 5 * 60_000), false, 'no separate 5-minute browser timer to be throttled');
+    tick(); await settle(20);
+    assert.equal(scans, 1, 'first scan right after opening');
+    assert.match(el.textContent, /last scan 0 s ago · next automatic scan in 5 min/);
+    t += 60_000; tick(); await settle(20);
+    assert.equal(scans, 1);
+    t += 30 * 60_000; tick(); await settle(20);   // the tab slept; one catch-up scan, not six
+    assert.equal(scans, 2);
+    tick(); await settle(20);
+    assert.equal(scans, 2);
+    t += 2 * 60_000; tick(); await settle(20);
+    assert.match(el.textContent, /last scan 2 min ago · next automatic scan in 3 min/);
+    world.hosted = true; t += 10 * 60_000; tick(); await settle(20);
+    assert.equal(scans, 2, 'no scan while the broker is not connected');
+    assert.match(el.textContent, /auto discovery paused: Exness not connected|analysis only/i);
+  } finally { desk.dispose(); }
+});
+
+test('D11 automation labels and placeholders fit (owner screenshot 20 Dec: truncated text)', async () => {
+  const { desk, el } = deskWorld();
+  try {
+    desk.show(); await settle();
+    click(el.querySelector('[data-sdk-mode="AUTO"]')); await settle(10);
+    const css = document.getElementById('sniperDeskStyles').textContent;
+    assert.match(css, /\.sdk-kv span\{[^}]*white-space:normal/);
+    assert.doesNotMatch(css, /\.sdk-kv span\{[^}]*text-overflow:ellipsis/);
+    for (const i of el.querySelectorAll('[data-sdk="controls"] input[placeholder]')) assert.ok(i.placeholder.length <= 8, i.name + ': ' + i.placeholder);
+    assert.equal(el.querySelector('[name="risk_pct"]').title, 'Empty = your limit (0.25%)');
+    assert.match(el.textContent, /AccountDEMO \(connected\)/);
+  } finally { desk.dispose(); }
+});
+
 test('D7 specific market: broker search, suffix symbol, broker-only names are analysed but not ticketed', async () => {
   const { world, desk, el, q, act } = deskWorld();
   try {

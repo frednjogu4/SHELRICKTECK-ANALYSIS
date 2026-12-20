@@ -42,6 +42,7 @@ bridge/supervisor_audit.jsonl*
 bridge/order_management_journal.jsonl*
 bridge/autotrade_journal.jsonl*
 bridge/owner_risk_limits.jsonl*
+bridge/owner_fees.jsonl*
 
 # Private durable signal databases and SQLite sidecars (including custom local paths).
 *.sqlite

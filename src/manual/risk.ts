@@ -254,7 +254,7 @@ export function validateTicket(ctx: ValidationContext): Validation {
     if (!capability.actions.includes(needed)) errors.push(pendingKind ? 'Pending orders are not enabled by this bridge (update the local bridge to local-manual-v2).' : 'Market orders are not enabled by this bridge.');
   }
   if (account?.emergencyStopped) errors.push('The bridge EMERGENCY STOP is latched; no order can be sent.');
-  if (account && account.feeConfigured !== true) errors.push('Round-trip fees are not configured on the local bridge (AURUM_MT5_ROUND_TRIP_FEE_PER_LOT); the bridge blocks new entries until they are.');
+  if (account && account.feeConfigured !== true) errors.push('Round-trip fees are not configured for this account; set the trading cost once in Sniper Entry → Execution → Trading cost. The bridge blocks new entries until it is set.');
   const fresh = positive(quote.bid) && positive(quote.ask) && quote.at > 0 && now - quote.at <= MAX_QUOTE_AGE_MS;
   if (!fresh) errors.push('No fresh broker bid/ask (≤ 60 s) for this symbol.');
   if (!spec || !positive(spec.volumeMin) || !positive(spec.volumeMax) || !positive(spec.volumeStep)) errors.push('Broker volume rules (min / max / step) are unavailable.');

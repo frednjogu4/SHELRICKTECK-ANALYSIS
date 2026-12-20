@@ -591,6 +591,17 @@ export async function riskLimitsCommand(payload = {}) {
   return reply;
 }
 
+/** Round-trip trading cost per lot for the bound account, bridge/ownerfees.py (owner request 20 Dec 2026).
+ * Read with no payload; save with {set:{value,confirm_phrase:'SET FEE <value>'}} from the PC-local app only.
+ * Unknown stays unknown: the bridge never assumes zero. Never retried. */
+export async function feeConfigCommand(payload = {}) {
+  const reply = await frame({ ...payload, type: 'fee_config' });
+  if (!reply || !['fee_config', 'error'].includes(reply.type)) {
+    throw Object.assign(new Error('Uncorrelated trading-cost reply; state unverified. Refresh.'), { code: 'FEE_CONFIG_REPLY_UNVERIFIED' });
+  }
+  return reply;
+}
+
 /** Local manual (v2) SL/TP changes, partial closes and pending cancellations via the guarded
  * management preview/submit. The account must be verified in the explicitly selected mode. */
 export async function localManagementCommand(stage, payload = {}) {
