@@ -69,6 +69,14 @@ class AccountSessions:
                                   'persistent': persistent is True, 'ref': secrets.token_hex(12)}
             return self.check(session, fingerprint)
 
+    def persistent_alive(self, session):
+        """True while a PC-local (persistent) session is inside its idle window. Read-only: never slides it."""
+        if not isinstance(session, str):
+            return False
+        with self.lock:
+            row = self.rows.get(session)
+            return bool(row and row.get('persistent') and row['started_at'] <= self.now() < row['expires_at'])
+
     def check(self, session, fingerprint):
         if not isinstance(session, str):
             raise SessionRejected('SESSION_AUTHENTICATION_REQUIRED')

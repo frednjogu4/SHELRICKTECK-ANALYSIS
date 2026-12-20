@@ -1164,7 +1164,7 @@ async function refreshMt5Snapshot(showToast=false){
     });
     state.balance=acct.balance!=null&&Number.isFinite(Number(acct.balance))?Number(acct.balance):null;
     state.mt5LivePositions=Array.isArray(positions.list)?positions.list:null;
-    state.mt5LastSnapshotAt=Date.now(); state.mt5SnapshotFailed=false;
+    state.mt5LastSnapshotAt=Date.now(); state.mt5SnapshotFailed=false; state.mt5SnapshotError='';
     if(typeof updateAccountTopBar==='function')updateAccountTopBar();
     updateSessionInfo(); updateKpis(); updatePortfolioLive();
     refreshMt5SizePlan();
@@ -1175,8 +1175,12 @@ async function refreshMt5Snapshot(showToast=false){
     if(showToast)toast('MT5 refreshed',(state.mt5LivePositions||[]).length+' live position(s) · balance/equity from the connected terminal.','ok');
     return true;
   }catch(_e){
-    bridge.disconnectBridge('Account verification failed; fresh authentication required.');
+    /* Owner report 20 Dec 2026 ("Broker: Disconnected"): one slow or dropped read no longer ends the Exness
+       session. The snapshot is marked failed (no execution authority, the pill says why) and the next 15 s read
+       decides. A proven-invalid session is ended by the bridge module itself (SESSION_* / identity codes). */
+    if(epoch!==mt5SnapshotEpoch)return false;
     state.mt5SnapshotFailed=true;
+    state.mt5SnapshotError=String(_e?.code||_e?.message||'').slice(0,120);
     if(portfolioBook)portfolioBook.ingestFailure('The broker sync failed; the last confirmed values are shown.');
     if(typeof updateAccountTopBar==='function')updateAccountTopBar();
     updateSessionInfo(); updateKpis(); renderMt5BrokerPositions(); paintExposureReconcile();
@@ -1197,7 +1201,9 @@ function ingestPortfolioBook(epoch,positions){
 }
 const MT5_SNAPSHOT_REFRESH_MS=15000;
 function scheduleMt5SnapshotRefresh(){
-  if(state.broker?.type!=='mt5'||document.visibilityState==='hidden')return;
+  /* Keeps reading while the tab is in the background (browser-throttled), so switching to the MT5 terminal
+     or minimising the browser no longer lets the session go stale and read as "Broker: Disconnected". */
+  if(state.broker?.type!=='mt5')return;
   void refreshMt5Snapshot(false);
 }
 setInterval(scheduleMt5SnapshotRefresh,MT5_SNAPSHOT_REFRESH_MS);
@@ -8561,6 +8567,25 @@ function isSniperExecutionArmedNow() {
   return sniperExecConfig.authorizedKey === ident.authKey;
 }
 
+/* Owner report 20 Dec 2026: the pill said only "Broker: Disconnected". It now says why, and a session that is
+   still alive but between reads (MT5 terminal reconnecting, slow read) shows as re-verifying, not disconnected. */
+function brokerDisconnectReason(){
+  const st=bridge.bridgeStatus();
+  if(state.readOnlyIdentityPending)return {text:'Broker: verifying identity…',hint:'Waiting for the broker to confirm the account.',reconnecting:true};
+  if(isCloudflareReadonlyMode())return {text:'Broker: not available on the hosted page',hint:'Exness MT5 connects only in the PC app at http://127.0.0.1:8788/app.',reconnecting:false};
+  if(state.broker?.type==='mt5'&&st.status==='connected'&&st.account){
+    const env=st.account.environment==='real'?'REAL':st.account.environment==='demo'?'DEMO':'';
+    const code=String(state.mt5SnapshotError||'');
+    const terminal=/MT5_TERMINAL_RECONNECTING|TERMINAL/i.test(code);
+    return {text:'Broker: Exness '+env+' · re-verifying…',reconnecting:true,
+      hint:terminal?'The MT5 terminal is reconnecting to Exness. Orders stay blocked until a fresh read confirms the same account; no password needed.'
+        :'Waiting for a fresh account read from the bridge. Orders stay blocked until it confirms the same account; no password needed.'};
+  }
+  if(st.status==='connecting')return {text:'Broker: connecting…',hint:'Signing in to Exness MT5.',reconnecting:true};
+  if(state.connections?.mt5||store.get('session')?.mode==='mt5')return {text:'Broker: Disconnected — sign in again',hint:'The Exness session ended (bridge restarted, PC slept, account changed or signed out). Open Connections and sign in to Exness again.',reconnecting:false};
+  return {text:'Broker: Disconnected — not signed in',hint:'Open Connections and sign in to your Exness account.',reconnecting:false};
+}
+
 /* ---------- 1. Permanently Visible Live Account Status Top Bar (Section 3) ---------- */
 function updateAccountTopBar() {
   paintSystemStatus($('#sharedSystemStatus'),systemStatus({
@@ -8605,8 +8630,9 @@ function updateAccountTopBar() {
       recordPlatformAudit('SNIPER_SAFETY_PAUSE', 'BROKER_DISCONNECTED', { note: 'Broker disconnected; Sniper paused safely without closing open positions.' });
       syncSniperUiControls();
     }
-    if (dot) dot.className = 'dot off';
-    if (txt) txt.textContent = 'Broker: Disconnected';
+    const why = brokerDisconnectReason();
+    if (dot) dot.className = why.reconnecting ? 'dot warn' : 'dot off';
+    if (txt) { txt.textContent = why.text; txt.title = why.hint; }
     if (modeBadge) { modeBadge.className = 'badge gray'; modeBadge.textContent = 'NO ACCOUNT'; }
     if (balEl) balEl.textContent = '—';
     if (eqEl) eqEl.textContent = '—';
