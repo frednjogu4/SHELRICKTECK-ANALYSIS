@@ -66,7 +66,7 @@
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "fdd34f052e7144259d03224f9d41c9a2792f47a457e2924a4b7cf9c39b795304",
+      "sourceSha256": "5e6f6ede194a22527fd426678e2eb95050d04553d54cd81557a39b8545b60e3e",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -169,7 +169,8 @@
         "a33a93ec1ed88f17cc2d23f04532136d33979ca322b8fb5cbff41ae5c9dd26b7",
         "259fc1d3c31e7ebf6620b4117e3dcba68cf1f4c196f075cd39bd91cd7cd7d891",
         "20b03f3c50210f6b7135bb3db337396feb8220073fa19a591ac0de1af210af27",
-        "a38af28fcb20cf10299a799a32c6c731e5c8e6141e317ee1bc52cc8aee9405f8"
+        "a38af28fcb20cf10299a799a32c6c731e5c8e6141e317ee1bc52cc8aee9405f8",
+        "fdd34f052e7144259d03224f9d41c9a2792f47a457e2924a4b7cf9c39b795304"
       ],
       "retiredAdaptations": [
         {
@@ -344,7 +345,7 @@
     },
     {
       "path": "index.html",
-      "sourceSha256": "d396d4ca5780674c3cbac34e07dfa12a323b253778e89b238e75fa0e542da8cf",
+      "sourceSha256": "b6b7d1ce410ed558cf9bb8c60090e7848933e37f6cbd11777598331f0a2f69c0",
       "adaptations": [
         {
           "before": "    <main class=\"content\" id=\"content\">",
@@ -384,7 +385,8 @@
         "955dabaf852ea5e9d85da16a4ee3de8af42106222b7282a42b85942e3f2a3122",
         "7fb33365b21df11c4dea9d0dbb2950cc056619e5f1933565f55396171e930107",
         "b972fc8414c197db079cf3ce3131706558a543f0b0329357fd7bdadd04be0e31",
-        "72b5a6087588274a79daeea21ce8d1c5a398e15f92c956d7888e0e3fddd6eca4"
+        "72b5a6087588274a79daeea21ce8d1c5a398e15f92c956d7888e0e3fddd6eca4",
+        "d396d4ca5780674c3cbac34e07dfa12a323b253778e89b238e75fa0e542da8cf"
       ]
     }
   ],
@@ -1616,6 +1618,18 @@
         "bridge/ordermanagement.py",
         "src/bridge.js"
       ],
+      "retiredPatches": 0
+    },
+    {
+      "repinnedAt": "2026-12-18",
+      "mainCommit": "92d665a230335108ede506be4235853ee784e4c0",
+      "approvedBy": "Owner request (18 Dec 2026): \"resolve this issue is not login inn\"; selected a new isolated MT5 repair PR.",
+      "reason": "No-login MT5 identity inspection for IDENTITY_BOUND: the sign-in page uses the existing isolated local diagnostics transport to report masked bound identity and exact server without an MT5 login retry, password inspection, automatic rebind, binding/STOP clearing, permission change, or order action. Bridge-token input reuse and cleanup are covered by regression tests; existing account/server binding guards, newer owner risk limits, analysis-only hosted policy, and per-order confirmation remain unchanged. Clean LOCAL/DEMO package artifacts are refreshed from this main-based tree. Hashes are re-pinned after the existing declared adaptations; earlier pins are retained.",
+      "restored": [
+        "src/main.js",
+        "index.html"
+      ],
+      "retainedSafety": [],
       "retiredPatches": 0
     }
   ]
