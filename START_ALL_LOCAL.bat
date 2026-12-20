@@ -36,11 +36,13 @@ where node >nul 2>&1
 if errorlevel 1 if exist "%ProgramFiles%\nodejs\node.exe" set "PATH=%ProgramFiles%\nodejs;%PATH%"
 rem Exit code 10 = launcher files changed: cmd.exe must not keep reading this file, so the
 rem new launcher is started in a fresh window and this one ends (the block runs from memory).
+rem Every path inside this block stays quoted: a folder name such as "... (token built in)" must not
+rem close the block early (that made the window vanish before any line ran).
 if exist "%~dp0scripts\auto-local-update.mjs" (
   where node >nul 2>&1 && node "%~dp0scripts\auto-local-update.mjs" --target "%~dp0." --mode launch
   if errorlevel 10 (
     echo [updates] Restarting the launcher so the updated version starts...
-    start "Fredrick TRADING - Start all local services" cmd /c ""%~f0""
+    start "Fredrick TRADING - Start all local services" "%ComSpec%" /c call "%~f0"
     exit /b 0
   )
   echo.
