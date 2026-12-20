@@ -371,7 +371,14 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     if (env === 'real' && !deps.confirm('REAL MONEY. Switch ON automatic Sniper execution on the REAL account ' + (a.accountMasked ?? '') + '?\n\nThe bridge will open market orders by itself, with broker SL/TP, at most ' + lim.riskPct + '% risk each, a ' + lim.dailyLossPct + '% daily loss stop and one position at a time. It stays ON until you switch it OFF, press STOP, or the bridge restarts. Losses are real.')) return;
     const typed = deps.prompt('Automatic ' + env.toUpperCase() + ' execution on ' + (a.accountMasked ?? 'this ' + env.toUpperCase() + ' account') + '. The bridge sends market orders with broker SL/TP, at most ' + lim.riskPct + '% risk each, one position at a time.' + (env === 'real' ? ' REAL MONEY.' : '') + '\n\nType exactly: ' + phrase);
     if (typed === null) return;
-    await autoCmd('enable', { environment: env, confirmed: true, acknowledge_risk: true, confirm_phrase: typed, origin: 'sniper' }, 'Enable automatic ' + env.toUpperCase() + ' execution');
+    // Surrounding spaces are ignored; the words must match exactly (capital letters). A mismatch is caught here
+    // with a plain explanation instead of a bridge refusal code; the bridge still checks the phrase itself.
+    const entered = typed.trim();
+    if (entered !== phrase) {
+      setStatus('BLOCKED', 'The confirmation did not match, so automatic ' + env.toUpperCase() + ' execution stays OFF. Type exactly: ' + phrase + (entered && entered.toUpperCase() === phrase ? ' (in capital letters)' : '') + '.', '', 'AUTO');
+      render(); return;
+    }
+    await autoCmd('enable', { environment: env, confirmed: true, acknowledge_risk: true, confirm_phrase: entered, origin: 'sniper' }, 'Enable automatic ' + env.toUpperCase() + ' execution');
   }
   function saveControls(form: HTMLElement): void {
     const val = (n: string) => (form.querySelector('[name="' + n + '"]') as HTMLInputElement | null)?.value.trim() ?? '';

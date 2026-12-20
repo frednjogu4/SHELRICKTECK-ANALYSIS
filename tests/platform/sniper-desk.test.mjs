@@ -376,6 +376,28 @@ test('D5d without the bridge-reported Sniper REAL phrase nothing is enabled', as
   } finally { desk.dispose(); }
 });
 
+test('D5e a mistyped phrase (owner screenshot 20 Dec: CONFIRM_PHRASE_REQUIRED) is explained and sends nothing; surrounding spaces are ignored', async () => {
+  const { world, desk, el, q, act } = deskWorld();
+  try {
+    desk.show(); await settle();
+    click(el.querySelector('[data-sdk-mode="AUTO"]')); await settle(10);
+    world.typed = 'enable demo auto trading';
+    click(act('autoOn')); await settle(10);
+    assert.equal(world.autoCalls.filter(c => c[0] === 'enable').length, 0, 'nothing reaches the bridge');
+    assert.equal(q('[data-sdk="status"]').textContent, 'BLOCKED');
+    assert.match(q('[data-sdk="statusDetail"]').textContent, /did not match, so automatic DEMO execution stays OFF\. Type exactly: ENABLE DEMO AUTO TRADING \(in capital letters\)/);
+    world.typed = 'ENABLE DEMO AUTO';
+    click(act('autoOn')); await settle(10);
+    assert.equal(world.autoCalls.filter(c => c[0] === 'enable').length, 0);
+    assert.doesNotMatch(q('[data-sdk="statusDetail"]').textContent, /capital letters/);
+    world.typed = '  ENABLE DEMO AUTO TRADING ';
+    click(act('autoOn')); await settle(10);
+    const en = world.autoCalls.filter(c => c[0] === 'enable');
+    assert.equal(en.length, 1);
+    assert.equal(en[0][1].confirm_phrase, 'ENABLE DEMO AUTO TRADING', 'trimmed before sending; the bridge still checks the exact phrase');
+  } finally { desk.dispose(); }
+});
+
 test('D5b a REAL review is refused if the account changes mode before confirm', async () => {
   const { world, desk, q, act, el } = deskWorld();
   world.account = { ...world.account, environment: 'real' };
