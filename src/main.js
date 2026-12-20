@@ -10253,7 +10253,12 @@ mountMt5IdentityInspector({
   root:document.getElementById('mt5IdentityInspector'),
   inspect:bridge.inspectBridgeIdentity,
   getUrl:()=>(($('#mt5Url')||{}).value||bridge.localBridgeWs()),
-  getToken:enteredMt5BridgeToken,
+  getToken:async()=>{
+    /* On the PC loopback page, wait for the existing same-origin bootstrap.
+       Manual entry remains a fallback; hosted pages never start that bootstrap. */
+    await localBridgeHydration;
+    return enteredMt5BridgeToken();
+  },
   isHosted:isCloudflareHostedApp,
   fields:[document.getElementById('mt5AuthBridgeToken'),document.getElementById('mt5Token'),document.getElementById('mt5Url'),document.getElementById('exnessAccountMode')],
   timeoutMs:6000

@@ -94,10 +94,33 @@ test('sign-in inspector renders masked recovery steps safely without reading a b
 test('hosted page or missing token sends no diagnostic request',async()=>{
   const hosted=ui({isHosted:async()=>true,getToken:()=>{throw new Error('Hosted must not read token');}});
   try{await hosted.controller.run();assert.equal(hosted.calls.length,0);assert.match(hosted.text(),/No token or local probe/);}finally{hosted.close();}
-  const missing=ui();try{missing.field.value='';await missing.controller.run();assert.equal(missing.calls.length,0);assert.match(missing.text(),/Bridge token required/);}finally{missing.close();}
+  const missing=ui();try{missing.field.value='';await missing.controller.run();assert.equal(missing.calls.length,0);assert.match(missing.text(),/Automatic local configuration did not provide a bridge token/);assert.match(missing.text(),/Optional manual fallback/);}finally{missing.close();}
 });
-test('failed or hanging inspection/host discovery releases the button and never echoes exception secrets',async()=>{
-  for(const options of [{inspect:async()=>{throw new Error('SECRET');}},{inspect:()=>new Promise(()=>{})},{isHosted:()=>new Promise(()=>{})}]){
+test('automatic local token bootstrap is awaited before any diagnostic request',async()=>{
+  let release;const bootstrap=new Promise(resolve=>{release=resolve;});
+  const f=ui({getToken:()=>bootstrap,timeoutMs:1000});
+  try{
+    const pending=f.controller.run();await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(f.calls.length,0);assert.equal(f.button.disabled,true);
+    release('mock-automatic-token');await pending;
+    assert.deepEqual(f.calls,[['ws://127.0.0.1:8788','mock-automatic-token']]);
+    assert.match(f.text(),/••••6789/);assert.doesNotMatch(f.text(),/mock-automatic-token/);
+    assert.equal(f.button.disabled,false);
+  }finally{f.close();}
+});
+test('changed details cancel a pending automatic bootstrap without a late diagnostic',async()=>{
+  let release;const bootstrap=new Promise(resolve=>{release=resolve;});
+  const f=ui({getToken:()=>bootstrap,timeoutMs:1000});
+  try{
+    const pending=f.controller.run();await new Promise(resolve=>setImmediate(resolve));
+    f.field.value='manual-fallback';f.field.dispatchEvent(new f.dom.window.Event('input'));
+    release('late-automatic-token');await pending;await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(f.calls.length,0);assert.match(f.text(),/Details changed/);
+    assert.doesNotMatch(f.text(),/6789|late-automatic-token/);assert.equal(f.button.disabled,false);
+  }finally{f.close();}
+});
+test('failed or hanging inspection/host discovery/token bootstrap releases the button and never echoes exception secrets',async()=>{
+  for(const options of [{inspect:async()=>{throw new Error('SECRET');}},{inspect:()=>new Promise(()=>{})},{isHosted:()=>new Promise(()=>{})},{getToken:()=>new Promise(()=>{})}]){
     const f=ui({...options,timeoutMs:10});try{await f.controller.run();assert.equal(f.button.disabled,false);assert.match(f.text(),/Identity could not be inspected/);assert.doesNotMatch(f.text(),/SECRET/);}finally{f.close();}
   }
 });
@@ -141,7 +164,11 @@ test('the actual sign-in page mounts its no-login inspector without submitting o
   assert.ok(mountAt>main.indexOf("$('#exnessForm').onsubmit"),'main must retain the independent login wiring');
   assert.ok(mountAt<main.lastIndexOf('window.__aurumAppStarted=true;'),'main must mount the actual inspector before startup completes');
   assert.match(main,/inspect:bridge\.inspectBridgeIdentity/);
-  assert.match(main,/getToken:enteredMt5BridgeToken/);
+  const mountConfig=main.slice(mountAt);
+  assert.match(mountConfig,/getToken:async\(\)=>\{/);
+  assert.match(mountConfig,/await localBridgeHydration;\s*return enteredMt5BridgeToken\(\);/);
+  assert.match(html,/optional manual fallback; automatic on this PC/);
+  assert.match(html,/inspection waits for the same-origin local configuration/);
 
   token.value='mock-token';
   const password=doc.getElementById('exnessPass');
