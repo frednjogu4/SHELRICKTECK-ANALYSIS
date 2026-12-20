@@ -3065,6 +3065,24 @@ _ACCOUNT_SESSIONS = AccountSessions()
 _MANUAL_COMMANDS = frozenset(("manual_grant", "manual_preview", "manual_submit"))
 _FINANCIAL_COMMANDS = _MUTATING_COMMANDS | _MANUAL_COMMANDS  # DEMO auto-entry is not shipped in this release
 
+# Owner report 20 Dec 2026 ("Broker: Disconnected"): when the MT5 terminal briefly loses its Exness server
+# (network blip, broker maintenance, terminal reconnect) a PC-local session is kept instead of revoked.
+# Every command is refused while the terminal is offline (no data, no orders); the first read after it is
+# back must match the bound identity exactly (login, server, company, currency, mode) or the session ends.
+# The session still lapses after its 15-minute idle window; hosted / remote sessions are revoked as before.
+_TERMINAL_BLIP_PREFIXES = ("MT5_TERMINAL_DISCONNECTED", "MT5_ACCOUNT_UNAVAILABLE", "MT5 authentication is in progress")
+
+
+def _terminal_blip(identity_error):
+    return isinstance(identity_error, str) and identity_error.startswith(_TERMINAL_BLIP_PREFIXES)
+
+
+def _terminal_reconnecting_reply():
+    return {"type": "error", "code": "MT5_TERMINAL_RECONNECTING",
+            "message": "The MT5 terminal is reconnecting to Exness. Nothing is read or sent until it is back and "
+                       "the same account is confirmed; your session is kept (no password needed)."}
+
+
 def _account_session_guard(command, fn):
     def guarded(msg):
         session = msg.get('_session')
@@ -3096,7 +3114,10 @@ def _account_session_guard(command, fn):
                                                 persistent=msg.get('_local_app') is _LOCAL_APP_PEER)
                 _sync_fee()
             else:
-                if _locked_identity_error():
+                identity_error = _locked_identity_error()
+                if identity_error:
+                    if _terminal_blip(identity_error) and _ACCOUNT_SESSIONS.persistent_alive(session):
+                        return _terminal_reconnecting_reply()
                     raise SessionRejected('SESSION_IDENTITY_OR_CONNECTION_CHANGED')
                 account, terminal = mt5.account_info(), mt5.terminal_info()
                 fingerprint = session_identity(account, terminal, _account_environment(getattr(account, 'trade_mode', None)))
@@ -3118,6 +3139,8 @@ def _account_session_guard(command, fn):
                     'authentication':'verified', 'identity_verified':True, 'terminal_connected':True,
                     'account':_mask_account(account.login), 'bridge_bundle':BRIDGE_BUNDLE}
         except SessionRejected as error:
+            if command != 'login' and error.code == 'SESSION_DISCONNECTED' and _ACCOUNT_SESSIONS.persistent_alive(session):
+                return _terminal_reconnecting_reply()
             _ACCOUNT_SESSIONS.revoke(session)
             _revoke_manual(session)
             _DEMO_SNIPER.revoke(session)

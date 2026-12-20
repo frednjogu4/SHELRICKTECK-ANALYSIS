@@ -248,4 +248,20 @@ has been run on the connected Exness DEMO account. Steps:
   Pro Scalper, Calculator Lab and Backtesting stay simulation-only (no button).
 - **PC-local session: DECIDED 18 Dec 2026** — connected until logout, disconnect or PC shutdown (no
   fixed 15-minute end).
+- **"Broker: Disconnected" fix (owner report, 20 Dec 2026).** These no longer end the PC-local session:
+  - a background tab, or the MT5 window in front, for minutes;
+  - one slow or dropped account read;
+  - a short MT5 terminal reconnect to Exness.
+
+  While a read is stale or failed, the top bar shows `Broker: Exness DEMO · re-verifying…` and orders
+  stay blocked until a fresh read confirms the same account. No password is needed.
+
+  These still end the session:
+  - a different account, server, currency or mode;
+  - 15 minutes without a confirmed read;
+  - a bridge restart or a dropped socket (for example, the PC sleeping);
+  - logout.
+
+  The pill then reads `Disconnected — sign in again` or `Disconnected — not signed in`. Tests:
+  `tests/platform/broker-session-resilience.test.mjs` and `test_exness_account_modes.py`.
 - **Phase 3B.** The Chart Desk ATR seed choice is still pending.
