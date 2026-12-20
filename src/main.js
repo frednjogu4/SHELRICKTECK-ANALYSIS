@@ -425,6 +425,8 @@ function clearMt5AuthBridgeToken(){
   field.value='';
   /* Invalidate pending/late inspection results as well as clearing the field. */
   field.dispatchEvent(new Event('input',{bubbles:true}));
+  /* On this PC the token is part of the installation: put it back (owner request 20 Dec 2026). */
+  if(typeof scheduleBridgeTokenRefill==='function')scheduleBridgeTokenRefill();
 }
 function localApiProxyToken(){
   let t=enteredMt5BridgeToken();
@@ -441,26 +443,80 @@ function isLoopbackAppPage(){
 }
 function markBridgeTokenAutomatic(){
   const f=document.getElementById('mt5AuthBridgeToken');
-  if(f&&!f.value){f.placeholder='Loaded automatically from this PC \u2713 (nothing to type)';f.setAttribute('data-auto-token','1');}
+  if(f){f.placeholder='Filled automatically from this PC \u2713 (nothing to type)';f.setAttribute('data-auto-token','1');}
+}
+/* Owner report (20 Dec 2026): "the token should be filled after running the bat, I shouldn't have to fill it".
+   The token was read automatically but only into the Connections field; the sign-in field stayed visibly empty
+   and a failed read said nothing. Now the sign-in field itself is filled (shown as dots), a status line says
+   what happened, a bridge that is still starting is retried, and the field is refilled after it is cleared. */
+const BRIDGE_TOKEN_RETRY_MS=[2000,4000,8000,15000,30000];
+let bridgeTokenRetries=0,bridgeTokenRetryTimer=null;
+const BRIDGE_TOKEN_STATUS={
+  ok:'\u2713 Filled automatically from this PC \u2014 nothing to type.',
+  reading:'Reading the token from this PC\u2026',
+  unreachable:'The local bridge is not answering yet \u2014 retrying automatically. Keep the START_ALL_LOCAL.bat window open.',
+  unavailable:'The bridge did not hand over a token. Restart with START_ALL_LOCAL.bat; only if that does not help, paste the first line of bridge\\bridge_token.txt here.',
+  manual:'Token entered by hand.',
+  device:'On a phone or another computer, paste the token from bridge\\bridge_token.txt on the PC (on the PC itself it is filled automatically).'
+};
+function paintBridgeTokenStatus(state){
+  const el=document.getElementById('mt5TokenAutoStatus'),retry=document.getElementById('mt5TokenAutoRetry');
+  if(el){el.textContent=BRIDGE_TOKEN_STATUS[state]||'';el.setAttribute('data-token-state',state||'');}
+  if(retry)retry.classList.toggle('hidden',!(state==='unreachable'||state==='unavailable'));
+}
+function fillSignInBridgeToken(token){
+  // No input event: a pending identity inspection waiting for this token must not be cancelled by it.
+  const signIn=document.getElementById('mt5AuthBridgeToken');
+  if(signIn&&token&&!signIn.value){signIn.value=token;markBridgeTokenAutomatic();}
+}
+function scheduleBridgeTokenRetry(){
+  if(bridgeTokenRetryTimer||bridgeTokenRetries>=BRIDGE_TOKEN_RETRY_MS.length)return;
+  bridgeTokenRetryTimer=setTimeout(()=>{bridgeTokenRetryTimer=null;bridgeTokenRetries++;void hydrateLoopbackBridgeToken();},BRIDGE_TOKEN_RETRY_MS[bridgeTokenRetries]);
+}
+function scheduleBridgeTokenRefill(){
+  if(isLoopbackAppPage())setTimeout(()=>{void hydrateLoopbackBridgeToken();},0);
 }
 async function hydrateLoopbackBridgeToken(){
   try{
-    if(!isLoopbackAppPage())return false;
+    if(!isLoopbackAppPage()){if(location.port==='8788')paintBridgeTokenStatus('device');return false;}
     const field=document.getElementById('mt5Token'),signInField=document.getElementById('mt5AuthBridgeToken');
-    if((field&&field.value)||(signInField&&signInField.value))return true;
-    const r=await fetch('/local-config',{cache:'no-store',credentials:'same-origin'});
-    if(!r.ok)return false;
-    const cfg=await r.json();
+    const known=String((field&&field.value)||'').trim();
+    if(known){fillSignInBridgeToken(known);paintBridgeTokenStatus(signInField&&signInField.getAttribute('data-auto-token')==='1'?'ok':'manual');return true;}
+    if(signInField&&signInField.value){paintBridgeTokenStatus(signInField.getAttribute('data-auto-token')==='1'?'ok':'manual');return true;}
+    paintBridgeTokenStatus('reading');
+    let r;
+    try{r=await fetch('/local-config',{cache:'no-store',credentials:'same-origin'});}
+    catch(_e){paintBridgeTokenStatus('unreachable');scheduleBridgeTokenRetry();return false;}
+    if(!r.ok){
+      if(r.status>=500){paintBridgeTokenStatus('unreachable');scheduleBridgeTokenRetry();}
+      else paintBridgeTokenStatus('unavailable');
+      return false;
+    }
+    const cfg=await r.json().catch(()=>null);
     const token=String(cfg&&cfg.bridgeToken||'').trim();
     const server=String(cfg&&cfg.exnessServer||'').trim();
     if(server){['exnessServer','mt5Server'].forEach(id=>{const el=document.getElementById(id);if(el&&!el.value)el.value=server;});}
-    if(!token)return false;
+    if(!token){paintBridgeTokenStatus('unavailable');return false;}
     const input=document.getElementById('mt5Token');
     if(input&&!input.value)input.value=token;
+    fillSignInBridgeToken(token);
     try{sessionStorage.setItem('aurum_local_api_token',token);}catch(_e){}
-    markBridgeTokenAutomatic();
+    bridgeTokenRetries=0;
+    paintBridgeTokenStatus('ok');
     return true;
-  }catch(_e){return false;}
+  }catch(_e){paintBridgeTokenStatus('unavailable');return false;}
+}
+{
+  const retry=document.getElementById('mt5TokenAutoRetry');
+  if(retry)retry.onclick=()=>{bridgeTokenRetries=0;void hydrateLoopbackBridgeToken();};
+  window.addEventListener('focus',()=>{if(isLoopbackAppPage()&&!enteredMt5BridgeToken())void hydrateLoopbackBridgeToken();});
+  // Typing over the automatic value makes it a manual entry; emptying the field reads the PC token again.
+  document.addEventListener('input',e=>{
+    if(e.target&&e.target.id==='mt5AuthBridgeToken'&&e.isTrusted!==false){
+      e.target.removeAttribute('data-auto-token');
+      if(!e.target.value)scheduleBridgeTokenRefill();else paintBridgeTokenStatus('manual');
+    }
+  });
 }
 async function ensureLoopbackBridgeToken(){
   if(!enteredMt5BridgeToken())await hydrateLoopbackBridgeToken();

@@ -640,7 +640,7 @@ test('PC app on this PC: inspection waits for automatic local configuration with
       binding: { bound: true, account_masked: '••••6789', server: 'Exness-Mock' }, password: 'NEVER_RETURN_ME'
     } }) });
     await app.waitFor(() => result.textContent.includes('••••6789'), 'masked identity result');
-    assert.equal(signInField.value, '', 'the automatic token is not duplicated into the manual field');
+    assert.equal(signInField.value, HANDED_OVER.bridgeToken, 'the sign-in field shows the automatic token (as dots)');
     assert.doesNotMatch(result.textContent, /token-written-by-this-test|NEVER_RETURN_ME/);
   } finally {
     releaseConfig();
@@ -675,6 +675,33 @@ test('PC app on this PC: an answer that is not usable changes nothing and is not
     } finally {
       await app.close();
     }
+  }
+});
+
+test('PC app on this PC: a bridge that is still starting is retried automatically and the page says so', async () => {
+  let calls = 0;
+  const app = await bootHostedApp({ origin: PC_APP, offlineApi: true, localConfig: () => (++calls === 1 ? { status: 502, body: {} } : { status: 200, body: HANDED_OVER }) });
+  try {
+    await started(app);
+    assert.match(app.doc.querySelector('#mt5TokenAutoStatus').textContent, /not answering yet — retrying automatically/);
+    assert.equal(app.doc.querySelector('#mt5TokenAutoRetry').classList.contains('hidden'), false, 'a manual retry is offered too');
+    await app.waitFor(() => app.doc.querySelector('#mt5AuthBridgeToken').value === HANDED_OVER.bridgeToken, 'filled on the automatic retry', 5000);
+    assert.equal(settingsRequests(app).length, 2);
+    assert.match(app.doc.querySelector('#mt5TokenAutoStatus').textContent, /Filled automatically from this PC/);
+  } finally {
+    await app.close();
+  }
+});
+
+test('PC app on this PC: a refused or empty answer is explained, not retried in a loop', async () => {
+  const app = await bootHostedApp({ origin: PC_APP, offlineApi: true, localConfig: () => ({ status: 200, body: { bridgeToken: '' } }) });
+  try {
+    await started(app);
+    assert.match(app.doc.querySelector('#mt5TokenAutoStatus').textContent, /did not hand over a token\. Restart with START_ALL_LOCAL\.bat/);
+    await new Promise((r) => setTimeout(r, 2300));
+    assert.equal(settingsRequests(app).length, 1);
+  } finally {
+    await app.close();
   }
 });
 
@@ -916,16 +943,26 @@ test('hosted mode: a #/view deep link opens that page and Back returns to the pr
 });
 
 /* Owner request (20 Dec 2026): the bridge token is built in and never typed on this PC. */
-test('PC app on this PC: the automatic token is shown as automatic on the sign-in form, which stays empty', async () => {
+/* Owner report (20 Dec 2026): "should be auto filled after running the bat; I didn't have to fill it". */
+test('PC app on this PC: the sign-in token field is filled automatically and says so', async () => {
   const app = await bootHostedApp({ origin: PC_APP, offlineApi: true, localConfig: () => ({ status: 200, body: HANDED_OVER }) });
   try {
     await app.waitFor(() => app.doc.querySelector('#mt5Token').value === HANDED_OVER.bridgeToken, 'automatic token');
     const signIn = app.doc.querySelector('#mt5AuthBridgeToken');
-    assert.equal(signIn.value, '', 'the token is not copied into the sign-in field');
+    assert.equal(signIn.value, HANDED_OVER.bridgeToken, 'the sign-in field is filled (shown as dots)');
+    assert.equal(signIn.type, 'password');
     assert.match(signIn.placeholder, /automatically from this PC/);
     assert.equal(signIn.getAttribute('data-auto-token'), '1');
-    assert.match(app.doc.querySelector('label[for="mt5AuthBridgeToken"]').textContent, /automatic on this PC/);
+    assert.match(app.doc.querySelector('label[for="mt5AuthBridgeToken"]').textContent, /filled automatically on this PC — nothing to type/);
+    assert.equal(app.doc.querySelector('#mt5TokenAutoStatus').textContent, '\u2713 Filled automatically from this PC \u2014 nothing to type.');
+    assert.ok(app.doc.querySelector('#mt5TokenAutoRetry').classList.contains('hidden'));
     assert.doesNotMatch(app.doc.body.textContent, new RegExp(HANDED_OVER.bridgeToken));
+    /* Choosing DEMO / REAL clears the sign-in fields; the token comes straight back. */
+    const mode = app.doc.querySelector('[data-mt5-account-mode]');
+    mode.value = mode.value === 'demo' ? 'real' : 'demo';
+    mode.dispatchEvent(new app.window.Event('change', { bubbles: true }));
+    await app.waitFor(() => signIn.value === HANDED_OVER.bridgeToken, 'token refilled after the mode change');
+    assert.equal(settingsRequests(app).length, 1, 'refilled from this tab, not asked again');
   } finally {
     await app.close();
   }
@@ -941,7 +978,7 @@ test('PC app on this PC: when the first automatic read did not give a token, it 
     app.click(app.doc.querySelector('#bridgeTestBtn'));
     await app.waitFor(() => app.doc.querySelector('#mt5Token').value === HANDED_OVER.bridgeToken, 'token read again before connecting');
     assert.equal(settingsRequests(app).length, 2, 'one more read, only because the field was empty');
-    assert.equal(app.doc.querySelector('#mt5AuthBridgeToken').value, '', 'nothing to type');
+    assert.equal(app.doc.querySelector('#mt5AuthBridgeToken').value, HANDED_OVER.bridgeToken, 'filled, nothing to type');
   } finally {
     await app.close();
   }

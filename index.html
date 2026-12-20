@@ -1026,9 +1026,11 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
         </label>
 
         <section id="mt5IdentityInspector" aria-label="Read-only MT5 identity inspection" style="border:1px solid var(--line,#294154);border-radius:8px;padding:10px;margin:10px 0">
-          <label class="field" for="mt5AuthBridgeToken"><span>Local bridge token <span class="faint">(optional manual fallback; automatic on this PC; never your MT5 password)</span></span>
-            <input class="input" id="mt5AuthBridgeToken" type="password" autocomplete="off" spellcheck="false" placeholder="Automatic on this PC; manual fallback only">
+          <label class="field" for="mt5AuthBridgeToken"><span>Local bridge token <span class="faint">(filled automatically on this PC — nothing to type; never your MT5 password)</span></span>
+            <input class="input" id="mt5AuthBridgeToken" type="password" autocomplete="off" spellcheck="false" placeholder="Filled automatically on this PC">
           </label>
+          <p class="hint" id="mt5TokenAutoStatus" role="status" aria-live="polite"></p>
+          <button class="btn ghost sm hidden" type="button" id="mt5TokenAutoRetry">Read the token again</button>
           <button class="btn ghost sm" type="button" data-identity="inspect">Inspect bound identity (no MT5 login)</button>
           <p class="hint">On this PC’s loopback page, inspection waits for the same-origin local configuration and uses it automatically—no token typing. Manual entry is only a fallback. Uses an isolated local diagnostics socket; sends no MT5 login or password and does not disconnect, restart, rebind, clear STOP, or authorize trading. Browser disconnect does not clear a bridge binding.</p>
           <pre data-identity="result" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%"></pre>
