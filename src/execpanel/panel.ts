@@ -111,6 +111,12 @@ export function mountExecPanel(doc: Document, deps: PanelDeps): PanelHandle {
   const local = () => deps.localApp() && !deps.hosted();
   const envOf = (): Env | null => { const e = snap()?.account?.environment; return e === 'demo' || e === 'real' ? e : null; };
   const spec = () => MARKETS.find(m => m.display === st.display) ?? MARKETS[8];
+  /** Bridge-verified: the connected MT5 terminal has no symbol for this market (store status NOT_OFFERED). */
+  const rowFor = (display: string) => snap()?.rows.find(r => r.display === display) ?? null;
+  const notOffered = (display: string): string | null => {
+    const r = rowFor(display);
+    return r && r.status === 'NOT_OFFERED' ? display + ' is not offered by your connected Exness account: the MT5 terminal has no matching symbol (' + (r.detail || 'not in its symbol catalogue') + '). Choose a market your account trades; nothing can be sent for this one.' : null;
+  };
   const q = <T extends HTMLElement>(sel: string): T | null => (back ? back.querySelector(sel) as T | null : null);
 
   /* ------------------------------------------------------------ analysis */
@@ -133,7 +139,7 @@ export function mountExecPanel(doc: Document, deps: PanelDeps): PanelHandle {
       st.signal = buildSignal({ symbol: m.symbol, brokerSymbol: snap()?.selected.bridgeSymbol ?? m.display, reading, evidence, now, digits: snap()?.selected.digits ?? null });
       st.atr = evidence.find(e => e.tf === 'M15')?.atr ?? null;
       st.analysedAt = now;
-      if (st.side === null && st.signal.direction !== 'WAIT') st.side = st.signal.direction;
+      if (st.side === null && st.signal.direction !== 'WAIT' && !notOffered(m.display)) st.side = st.signal.direction;
       st.fillPending = st.side !== null;
     } catch (e) { if (seq === st.seq) st.error = errText(e); }
     finally { if (seq === st.seq) { st.loading = false; fill(); paint(); } }
@@ -153,7 +159,7 @@ export function mountExecPanel(doc: Document, deps: PanelDeps): PanelHandle {
 
   /* ------------------------------------------------------------ actions */
   function choose(side: Side): void {
-    if (st.busy) return;
+    if (st.busy || notOffered(st.display)) return;
     st.side = side; st.ackAgainst = false; st.fillPending = true; st.message = '';
     store()?.editMarket({ side });
     fill(); paint();
@@ -164,6 +170,8 @@ export function mountExecPanel(doc: Document, deps: PanelDeps): PanelHandle {
     if (!M || !m || !st.side || st.busy) return;
     if (!local()) { st.message = 'Execution runs only in the PC-local app next to MetaTrader 5; this page analyses only.'; paint(); return; }
     if (!env) { st.message = 'Connect and verify your Exness DEMO or REAL account first.'; paint(); return; }
+    const missing = notOffered(m.display);
+    if (missing) { st.message = missing; paint(); return; }
     const seen = st.signal?.direction ?? 'WAIT';
     if (directionWarning(seen, st.side) && !st.ackAgainst) { st.message = 'Tick the box to confirm you want to ' + st.side + ' ' + (seen === 'WAIT' ? 'without a signal' : 'against the ' + seen + ' signal') + '.'; paint(); return; }
     st.busy = 'review'; st.message = 'Re-checking the analysis, then asking the bridge for a no-send preview…'; paint();
@@ -231,12 +239,18 @@ export function mountExecPanel(doc: Document, deps: PanelDeps): PanelHandle {
     if (mode) { mode.setAttribute('data-env', env ?? 'none'); mode.textContent = env === 'real' ? 'REAL · REAL MONEY' : env === 'demo' ? 'DEMO' : 'UNVERIFIED'; }
     text('[data-xp="context"]', (st.source ? 'From ' + st.source + '. ' : '') + st.contextNote);
     const sym = q<HTMLSelectElement>('[data-xp="symbol"]'); if (sym && sym !== doc.activeElement) sym.value = st.display;
+    if (sym) for (const o of Array.from(sym.options)) {
+      const m = MARKETS.find(x => x.display === o.value);
+      const label = (m ? m.display + (m.name ? ' · ' + m.name : '') : o.value) + (rowFor(o.value)?.status === 'NOT_OFFERED' ? ' — not on your account' : '');
+      if (o.textContent !== label) o.textContent = label;
+    }
     const dir = q('[data-xp="dir"]');
     const d = st.loading ? '…' : sig ? sig.direction : 'WAIT';
     if (dir) { dir.setAttribute('data-dir', st.loading ? 'WAIT' : d); dir.textContent = st.loading ? 'ANALYSING…' : d; }
-    text('[data-xp="dirInfo"]', st.loading ? 'Reading the house engine and D1 / H4 / M15…' : st.error ? 'Analysis unavailable: ' + st.error
+    const missing = notOffered(st.display);
+    text('[data-xp="dirInfo"]', st.loading ? 'Reading the house engine and D1 / H4 / M15…' : missing ? missing : st.error ? 'Analysis unavailable: ' + st.error
       : sig ? (sig.confidence !== null ? 'Confidence ' + sig.confidence + ' (not a probability). ' : '') + (sig.direction === 'WAIT' ? (sig.reasons[0] ?? 'No confirmed setup.') : 'Fresh closed-candle reading.') : '');
-    for (const sd of ['BUY', 'SELL'] as const) { const b = q('[data-xp-act="' + sd.toLowerCase() + '"]'); if (b) { b.setAttribute('aria-pressed', String(st.side === sd)); (b as HTMLButtonElement).disabled = !!st.busy || st.loading; } }
+    for (const sd of ['BUY', 'SELL'] as const) { const b = q('[data-xp-act="' + sd.toLowerCase() + '"]'); if (b) { b.setAttribute('aria-pressed', String(st.side === sd)); (b as HTMLButtonElement).disabled = !!st.busy || st.loading || !!missing; } }
     const warn = st.side && !st.loading ? directionWarning(sig?.direction ?? 'WAIT', st.side) : '';
     html('[data-xp="against"]', warn ? '<div class="xp-warn" data-xp="againstWarn"><b>' + esc(warn) + '</b><br><label><input type="checkbox" data-xp="ackAgainst"' + (st.ackAgainst ? ' checked' : '') + '> I understand and still want to ' + esc(st.side) + '</label></div>' : '');
     const t = s?.ticket;
@@ -244,14 +258,15 @@ export function mountExecPanel(doc: Document, deps: PanelDeps): PanelHandle {
     text('[data-xp="levelNote"]', !st.side ? 'Choose BUY or SELL: the stop-loss, take-profit and lot size are filled from the analysis.' : st.levels ? 'SL / TP source: ' + st.levels.source.replace('_', ' ') + ' — ' + st.levels.note + ' You can edit them; the broker validates them.' : st.fillPending ? 'Waiting for a live quote to place the levels…' : '');
     const r = s?.risk, cur = s?.account?.currency ?? '';
     html('[data-xp="risk"]', !s ? 'The execution store is unavailable.' : '<table><tbody>'
-      + '<tr><td class="xp-mut">Risk-sized volume (' + esc(prefillRiskPct(s.connection.capability)) + '%)</td><td>' + esc(r?.recommendedLots ?? 'N/A') + ' lots</td></tr>'
+      + '<tr><td class="xp-mut">Risk-sized volume (' + esc(prefillRiskPct(s.connection.capability)) + '%' + (s.connection.capability?.riskOwnerSet ? ', your setting' : ' default; set yours in Settings → Risk limits') + ')</td><td>' + esc(r?.recommendedLots ?? 'N/A') + ' lots</td></tr>'
       + '<tr><td class="xp-mut">Largest allowed volume</td><td>' + esc(r?.maxLots ?? 'N/A') + ' lots (0.10 per order, ' + esc(s.connection.capability?.maxRiskPct ?? 'N/A') + '% risk at stop · daily loss limit ' + esc(s.connection.capability?.maxDailyLossPct ?? 'N/A') + '%)</td></tr>'
       + '<tr><td class="xp-mut">Risk at stop for your volume</td><td>' + (r?.riskMoney !== null && r?.riskMoney !== undefined ? esc(r.riskMoney.toFixed(2) + ' ' + cur) + (r.riskPct !== null ? ' · ' + esc(r.riskPct.toFixed(2)) + '% of equity' : '') : 'N/A') + '</td></tr>'
       + '<tr><td class="xp-mut">Reward at target</td><td>' + (r?.rewardMoney !== null && r?.rewardMoney !== undefined ? esc(r.rewardMoney.toFixed(2) + ' ' + cur) + (r.rr !== null ? ' · R:R ' + esc(r.rr.toFixed(2)) : '') : 'N/A') + '</td></tr>'
-      + '<tr><td class="xp-mut">Bid / ask</td><td>' + esc(s.selected.quote.bid ?? '—') + ' / ' + esc(s.selected.quote.ask ?? '—') + '</td></tr>'
+      + '<tr><td class="xp-mut">Bid / ask</td><td>' + esc(s.selected.quote.bid ?? '—') + ' / ' + esc(s.selected.quote.ask ?? '—')
+        + (s.selected.quote.source === 'bridge' ? ' <span class="xp-mut">(your broker, MT5)</span>' : s.selected.quote.source === 'none' ? '' : ' <span class="xp-mut" data-xp="feedPrice">(public feed: indicative, not your broker\u2019s bid / ask)</span>') + '</td></tr>'
       + '</tbody></table>');
     const errors = s && st.side ? s.validation.errors : [], warnings = s && st.side ? s.validation.warnings : [];
-    const blocker = !local() ? 'Analysis only on this page: execution runs only in the PC-local app (http://127.0.0.1:8788/app) next to MetaTrader 5.' : s && !s.executionReady ? s.executionBlocker : '';
+    const blocker = !local() ? 'Analysis only on this page: execution runs only in the PC-local app (http://127.0.0.1:8788/app) next to MetaTrader 5.' : missing ? missing : s && !s.executionReady ? s.executionBlocker : '';
     html('[data-xp="checks"]', (blocker ? '<div class="xp-warn" data-xp="blocker">' + esc(blocker) + '</div>' : '')
       + (errors.length ? '<div class="xp-warn" data-xp="errors">' + errors.slice(0, 4).map(e => '✖ ' + esc(e)).join('<br>') + '</div>' : '')
       + (warnings.length ? '<div class="xp-info" data-xp="warnings">' + warnings.slice(0, 3).map(w => '⚠ ' + esc(w)).join('<br>') + '</div>' : ''));

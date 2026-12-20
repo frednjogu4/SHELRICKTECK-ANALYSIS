@@ -98,7 +98,8 @@ function world(env = 'demo', over = {}) {
     dailyCandles: async () => ({ candles: [], source: 'none' }),
     bridge: {
       status: () => 'connected',
-      quotes: async syms => ({ type: 'quotes', quotes: syms.filter(s => s === 'XAUUSD').map(s => QUOTE({ requested_symbol: s })), unresolved: [] }),
+      quotes: async syms => ({ type: 'quotes', quotes: syms.filter(s => s === 'XAUUSD').map(s => QUOTE({ requested_symbol: s })),
+        unresolved: (w.unresolved || []).filter(s => syms.includes(s)).map(s => ({ requested: s, message: "MT5 symbol '" + s + "' is not available in the connected terminal's symbol catalogue. Check the exact broker symbol and connected MT5 terminal; no order was sent." })) }),
       positions: async () => ({ type: 'positions', list: [] }), pending: async () => ({ type: 'pending_orders', list: [] }), deals: async () => ({ type: 'deals', list: [] }),
       history: async () => ({ type: 'history', candles: [] }),
       previewOrder: async o => { calls.preview.push(o); return { type: 'order_preview', environment: o.environment, preview_id: 'pv-' + calls.preview.length, side: o.side, lots: o.lots, symbol: 'XAUUSDm', price: o.side === 'BUY' ? 2640.2 : 2640.0, sl: o.sl, tp: o.tp, risk_amount: 24.4, risk_pct: 0.244, reward_amount: 59.6, rr: 2.44, margin: 52.8, currency: 'USD' }; },
@@ -266,6 +267,37 @@ test('X9 a market outside the execution catalogue is said so; closing cancels a 
 });
 
 /* ------------------------------------------------------------------ S: wiring */
+test('X10 a market the connected MT5 account does not offer (owner screenshot 20 Dec: BTCUSD on Exness KE): said plainly, BUY / SELL / Review disabled, nothing sent', async () => {
+  const { panel, calls, q, act, store, done } = world('demo', { unresolved: ['BTCUSD'] });
+  try {
+    panel.open('BTCUSD', 'Sniper Entry'); await settle(30);
+    assert.equal(q('[data-xp="symbol"]').value, 'BTCUSD');
+    assert.equal(store.getSnapshot().rows.find(r => r.display === 'BTCUSD').status, 'NOT_OFFERED');
+    assert.match(q('[data-xp="dirInfo"]').textContent, /BTCUSD is not offered by your connected Exness account: the MT5 terminal has no matching symbol/);
+    assert.equal(act('buy').disabled, true);
+    assert.equal(act('sell').disabled, true);
+    assert.equal(act('review').disabled, true);
+    assert.match(q('[data-xp="blocker"]').textContent, /not offered by your connected Exness account/);
+    const opt = [...q('[data-xp="symbol"]').options].find(o => o.value === 'BTCUSD');
+    assert.match(opt.textContent, /— not on your account$/);
+    assert.doesNotMatch([...q('[data-xp="symbol"]').options].find(o => o.value === 'XAUUSD').textContent, /not on your account/);
+    click(act('buy')); await settle(10);
+    assert.equal(act('buy').getAttribute('aria-pressed'), 'false');
+    assert.equal(calls.preview.length + calls.place.length, 0);
+    // a market the account does trade still works, with the broker price labelled as such
+    const sel = q('[data-xp="symbol"]'); sel.value = 'XAUUSD'; change(sel); await settle(30);
+    assert.equal(act('buy').disabled, false);
+    assert.match(q('[data-xp="risk"]').textContent, /2640 \/ 2640\.2 \(your broker, MT5\)/);
+    assert.match(q('[data-xp="risk"]').textContent, /Risk-sized volume \(0\.25% default; set yours in Settings → Risk limits\)/);
+  } finally { done(); }
+});
+
+test('X11 a public-feed price is never presented as the broker bid / ask', () => {
+  const src = readFileSync(join(root, 'src/execpanel/panel.ts'), 'utf8');
+  assert.match(src, /public feed: indicative, not your broker/);
+  assert.match(src, /quote\.source === 'bridge' \? ' <span class="xp-mut">\(your broker, MT5\)/);
+});
+
 test('S1 the button sits in approved analysis views only, never read-only Signal Analyzer, and the panel is the only path it opens', () => {
   const main = readFileSync(join(root, 'src/main.js'), 'utf8');
   const html = readFileSync(join(root, 'index.html'), 'utf8');
