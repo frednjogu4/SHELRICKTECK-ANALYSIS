@@ -87,7 +87,7 @@ test('P2 direction warnings, lot parsing and the catalogue mapping', () => {
 
 /* ------------------------------------------------------------------ X: the panel on the real store */
 function world(env = 'demo', over = {}) {
-  const calls = { preview: [], place: [], audit: [] };
+  const calls = { preview: [], place: [], audit: [], readingSymbols: [] };
   const w = { reading: READING('BUY'), local: true, hosted: false, ...over };
   const acct = { environment: env, demo: env === 'demo', currency: 'USD', account_masked: '••••3456', server: 'Exness-MT5Trial7', balance: 10000, equity: 10000, margin: 0, margin_free: 9000, margin_level: 0,
     profit: 0, daily_realized_pl: 0, leverage: 200, journal_account_key: 'ab'.repeat(16), entry_fee_configured: true, open_positions_count: 0, pending_orders_count: 0, ts: sec(NOW) };
@@ -98,7 +98,7 @@ function world(env = 'demo', over = {}) {
     dailyCandles: async () => ({ candles: [], source: 'none' }),
     bridge: {
       status: () => 'connected',
-      quotes: async syms => ({ type: 'quotes', quotes: syms.filter(s => s === 'XAUUSD').map(s => QUOTE({ requested_symbol: s })), unresolved: [] }),
+      quotes: async syms => { if (w.quoteGate) await w.quoteGate; return { type: 'quotes', quotes: syms.filter(s => s === 'XAUUSD').map(s => QUOTE({ requested_symbol: s })), unresolved: [] }; },
       positions: async () => ({ type: 'positions', list: [] }), pending: async () => ({ type: 'pending_orders', list: [] }), deals: async () => ({ type: 'deals', list: [] }),
       history: async () => ({ type: 'history', candles: [] }),
       previewOrder: async o => { calls.preview.push(o); return { type: 'order_preview', environment: o.environment, preview_id: 'pv-' + calls.preview.length, side: o.side, lots: o.lots, symbol: 'XAUUSDm', price: o.side === 'BUY' ? 2640.2 : 2640.0, sl: o.sl, tp: o.tp, risk_amount: 24.4, risk_pct: 0.244, reward_amount: 59.6, rr: 2.44, margin: 52.8, currency: 'USD' }; },
@@ -110,7 +110,7 @@ function world(env = 'demo', over = {}) {
   });
   const panel = M.mountExecPanel(document, {
     manual: store,
-    houseReading: async () => w.reading,
+    houseReading: async symbol => { calls.readingSymbols.push(symbol); return w.reading; },
     analyze: async (_s, tf) => (tf === 'D1' || tf === 'H4' ? AVAIL(tf, 'UPTREND') : AVAIL(tf, 'UPTREND', 'BULLISH')),
     localApp: () => w.local, hosted: () => w.hosted,
     audit: (action, detail) => calls.audit.push([action, detail]), now: () => NOW
@@ -135,6 +135,7 @@ test('X1 opening from an analysis view shows BUY / SELL / WAIT, fills SL/TP and 
     assert.ok(lots > 0 && lots <= 0.02 + 1e-9, 'risk-sized at 0.25%: ' + lots);
     assert.match(q('[data-xp="levelNote"]').textContent, /SIGNAL/);
     assert.equal(q('[data-xp="mode"]').textContent, 'DEMO');
+    assert.ok(calls.readingSymbols.includes('XAUUSDm'), 'the house reading uses the exact resolved MT5 name');
     assert.equal(calls.preview.length + calls.place.length, 0, 'opening the panel sends nothing');
     assert.equal(q('[data-xp="againstWarn"]'), null);
   } finally { done(); }
@@ -145,13 +146,13 @@ test('X2 review → explicit confirm sends exactly one order with the panel\'s l
   try {
     panel.open('XAUUSD', 'Chart Command Centre'); await settle(30);
     input(q('[data-xp="lots"]'), '0.01'); await settle();
-    assert.equal(act('review').textContent, 'Review BUY DEMO order');
+    assert.equal(act('review').textContent, 'Review & execute BUY DEMO order');
     click(act('review')); await settle(30);
     assert.equal(calls.preview.length, 1);
     assert.deepEqual([calls.preview[0].side, calls.preview[0].lots, calls.preview[0].sl, calls.preview[0].tp, calls.preview[0].environment], ['BUY', 0.01, 2628, 2670, 'demo']);
     assert.equal(calls.place.length, 0, 'nothing sent at review');
     const confirm = act('confirm');
-    assert.equal(confirm.textContent, 'Confirm DEMO order');
+    assert.equal(confirm.textContent, 'Confirm & execute DEMO order');
     assert.equal(confirm.disabled, true, 'needs the confirmation box');
     const ack = q('[data-xp="liveAck"]'); ack.checked = true; change(ack); await settle();
     click(act('confirm')); await settle(30);
@@ -262,6 +263,61 @@ test('X9 a market outside the execution catalogue is said so; closing cancels a 
     panel.close();
     assert.equal(document.querySelector('[data-xp="panel"]'), null);
     assert.equal(calls.place.length, 0);
+  } finally { done(); }
+});
+
+test('X10 a delayed broker quote completes the automatic volume fill without sending an order', async () => {
+  let release = () => {};
+  const quoteGate = new Promise(resolve => { release = resolve; });
+  const { panel, calls, q, act, done } = world('demo', { quoteGate });
+  try {
+    panel.open('XAU/USD', 'Market Scanner');
+    await settle(12);
+    assert.equal(q('[data-xp="sl"]').value, '2628', 'signal SL can arrive before the broker specification');
+    assert.equal(q('[data-xp="tp"]').value, '2670', 'signal TP can arrive before the broker specification');
+    assert.equal(q('[data-xp="lots"]').value, '', 'volume waits for broker economics instead of being guessed');
+    assert.equal(calls.preview.length + calls.place.length, 0);
+    release();
+    await settle(40);
+    assert.ok(Number(q('[data-xp="lots"]').value) > 0, 'the quote subscription retries the incomplete fill');
+    assert.equal(q('[data-xp="sl"]').value, '2628');
+    assert.equal(q('[data-xp="tp"]').value, '2670');
+    assert.equal(act('review').disabled, false);
+    assert.ok(calls.readingSymbols.includes('XAUUSDm'), 'a late symbol resolution refreshes the reading with the exact MT5 name');
+    assert.equal(calls.preview.length + calls.place.length, 0, 'auto-fill never previews or sends');
+  } finally { release(); done(); }
+});
+
+test('X11 a manual field edit is not overwritten by a late automatic fill', async () => {
+  let release = () => {};
+  const quoteGate = new Promise(resolve => { release = resolve; });
+  const { panel, q, done } = world('demo', { quoteGate });
+  try {
+    panel.open('XAU/USD', 'Market Scanner');
+    await settle(12);
+    input(q('[data-xp="sl"]'), '2600');
+    release();
+    await settle(40);
+    assert.equal(q('[data-xp="sl"]').value, '2600');
+    assert.equal(q('[data-xp="lots"]').value, '', 'the operator can finish the ticket manually');
+  } finally { release(); done(); }
+});
+
+test('X12 a withdrawn automatic signal clears stale auto-filled values but never sends', async () => {
+  const { w, panel, calls, q, act, done } = world('demo');
+  try {
+    panel.open('XAU/USD', 'Market Scanner');
+    await settle(30);
+    assert.equal(q('[data-xp="sl"]').value, '2628');
+    w.reading = READING('WAIT', { entry: null, stop_loss: null, tp1: null, tp2: null });
+    click(act('analyse'));
+    await settle(30);
+    assert.equal(q('[data-xp="dir"]').textContent, 'WAIT');
+    assert.equal(act('buy').getAttribute('aria-pressed'), 'false');
+    assert.equal(q('[data-xp="lots"]').value, '');
+    assert.equal(q('[data-xp="sl"]').value, '');
+    assert.equal(q('[data-xp="tp"]').value, '');
+    assert.equal(calls.preview.length + calls.place.length, 0);
   } finally { done(); }
 });
 
