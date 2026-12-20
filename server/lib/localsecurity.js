@@ -1,14 +1,25 @@
 /* Single-operator local API boundary. Not a multi-user authentication service. */
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { log } from './log.js';
 
+/* Owner request (20 Dec 2026): the installation token lives inside the system. When the launcher did not export
+   it, use the bridge's bridge_token.txt (same file the bridge reads/creates), so the PC page and API agree. */
+export const BRIDGE_TOKEN_FILE = fileURLToPath(new URL('../../bridge/bridge_token.txt', import.meta.url));
+export function readBridgeTokenFile(path = BRIDGE_TOKEN_FILE) {
+  try {
+    const t = String(readFileSync(path, 'utf8')).replace(/^\uFEFF/, '').split(/\r?\n/)[0].trim();
+    return t.length >= 16 && t.length <= 256 && !/\s/.test(t) ? t : '';
+  } catch { return ''; }
+}
 const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i;
 export function localSecurityConfig(env = process.env) {
   const origins = ['http://127.0.0.1:8788', 'http://localhost:8788', 'http://127.0.0.1:5173', 'http://localhost:5173'];
   for (const value of String(env.CORS_ORIGIN || '').split(',')) {
     try { const u = new URL(value.trim()); if (/^https?:$/.test(u.protocol) && u.origin === value.trim()) origins.push(u.origin); } catch { /* never allow wildcard/null */ }
   }
-  return { localApiToken: env.AURUM_LOCAL_API_TOKEN || env.AURUM_BRIDGE_TOKEN || randomBytes(32).toString('hex'), trustedOrigins: origins, operatorId: 'local' };
+  return { localApiToken: env.AURUM_LOCAL_API_TOKEN || env.AURUM_BRIDGE_TOKEN || readBridgeTokenFile(env.AURUM_BRIDGE_TOKEN_FILE || BRIDGE_TOKEN_FILE) || randomBytes(32).toString('hex'), trustedOrigins: origins, operatorId: 'local' };
 }
 function equal(a, b) {
   const aa = Buffer.from(String(a || '')), bb = Buffer.from(String(b || ''));

@@ -914,3 +914,35 @@ test('hosted mode: a #/view deep link opens that page and Back returns to the pr
     await app.close();
   }
 });
+
+/* Owner request (20 Dec 2026): the bridge token is built in and never typed on this PC. */
+test('PC app on this PC: the automatic token is shown as automatic on the sign-in form, which stays empty', async () => {
+  const app = await bootHostedApp({ origin: PC_APP, offlineApi: true, localConfig: () => ({ status: 200, body: HANDED_OVER }) });
+  try {
+    await app.waitFor(() => app.doc.querySelector('#mt5Token').value === HANDED_OVER.bridgeToken, 'automatic token');
+    const signIn = app.doc.querySelector('#mt5AuthBridgeToken');
+    assert.equal(signIn.value, '', 'the token is not copied into the sign-in field');
+    assert.match(signIn.placeholder, /automatically from this PC/);
+    assert.equal(signIn.getAttribute('data-auto-token'), '1');
+    assert.match(app.doc.querySelector('label[for="mt5AuthBridgeToken"]').textContent, /automatic on this PC/);
+    assert.doesNotMatch(app.doc.body.textContent, new RegExp(HANDED_OVER.bridgeToken));
+  } finally {
+    await app.close();
+  }
+});
+
+test('PC app on this PC: when the first automatic read did not give a token, it is read again right before connecting', async () => {
+  let calls = 0;
+  const app = await bootHostedApp({ origin: PC_APP, offlineApi: true, localConfig: () => (++calls === 1 ? { status: 503, body: {} } : { status: 200, body: HANDED_OVER }) });
+  try {
+    await started(app);
+    assert.equal(settingsRequests(app).length, 1, 'asked once at start');
+    assert.equal(app.doc.querySelector('#mt5Token').value, '', 'no token yet');
+    app.click(app.doc.querySelector('#bridgeTestBtn'));
+    await app.waitFor(() => app.doc.querySelector('#mt5Token').value === HANDED_OVER.bridgeToken, 'token read again before connecting');
+    assert.equal(settingsRequests(app).length, 2, 'one more read, only because the field was empty');
+    assert.equal(app.doc.querySelector('#mt5AuthBridgeToken').value, '', 'nothing to type');
+  } finally {
+    await app.close();
+  }
+});
