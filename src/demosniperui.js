@@ -21,7 +21,7 @@ export function createDemoSniperUI({context,command,confirm,render,now=()=>Date.
       const p=c.permissions;
       const flags={terminal_connected:true,identity_verified:true,terminal_trade_allowed:true,terminal_tradeapi_disabled:false,account_trade_allowed:true,account_trade_expert:true};
       if(c.permissionFailed||p?.freshness!=='CURRENT'||!fresh(p?.observed_at)||!Object.entries(flags).every(([k,v])=>p[k]===v))return fail('MT5_PERMISSION_UNVERIFIED: refresh MT5 permissions; no terminal setting is changed by the app.');
-      if(c.account.entry_quality_policy!=='protected-entry-v1'||c.account.entry_fee_configured!==true)return fail('COSTS_UNVERIFIED: configure verified round-trip fees privately in the bridge.');
+      if(c.account.entry_quality_policy!=='protected-entry-v1'||c.account.entry_fee_configured!==true)return fail('COSTS_UNVERIFIED: set this account\'s round-trip trading cost in Sniper Entry → Execution → Trading cost.');
       if(![c.account.equity,c.account.margin_free,c.account.daily_realized_pl].every(Number.isFinite)||c.account.equity<=0||c.account.margin_free<=0)return fail('ACCOUNT_RISK_EVIDENCE_UNAVAILABLE');
       if(c.account.daily_realized_pl<=-c.account.equity*.01)return fail('DAILY_LOSS_LIMIT: protected 1% daily loss cap reached.');
     }

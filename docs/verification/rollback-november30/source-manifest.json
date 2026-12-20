@@ -66,7 +66,7 @@
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "eb401b166ff0ae4bacb2554cea2245c53251840510ca04584020aaf326894c0a",
+      "sourceSha256": "59888d1336e048ea62a08c46a61e58e059b2296b5ca126c1c065215a1c83bce6",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -172,7 +172,8 @@
         "a38af28fcb20cf10299a799a32c6c731e5c8e6141e317ee1bc52cc8aee9405f8",
         "fdd34f052e7144259d03224f9d41c9a2792f47a457e2924a4b7cf9c39b795304",
         "5e6f6ede194a22527fd426678e2eb95050d04553d54cd81557a39b8545b60e3e",
-        "c3596cff014ce941d3cadc740842618406a13a25bd456422785289b52bdae2d0"
+        "c3596cff014ce941d3cadc740842618406a13a25bd456422785289b52bdae2d0",
+        "eb401b166ff0ae4bacb2554cea2245c53251840510ca04584020aaf326894c0a"
       ],
       "retiredAdaptations": [
         {
@@ -401,7 +402,10 @@
     },
     {
       "path": "bridge/README.md",
-      "sha256": "91b1d5672100014f66e7a33e8166dd4d8308bebb6f0db885dfd118cda1f6274f"
+      "sha256": "f35dca2491b223e274d24c5e72902d12d174ac2dc8983f9ed75e39115743608b",
+      "previousSha256s": [
+        "91b1d5672100014f66e7a33e8166dd4d8308bebb6f0db885dfd118cda1f6274f"
+      ]
     },
     {
       "path": "bridge/REMOVE_AUTO_START.bat",
@@ -459,7 +463,7 @@
     },
     {
       "path": "bridge/mt5_bridge.py",
-      "sha256": "0669f9b015c53d5093b821aa0597c3e081f8cea62411fb8a720e84251e004745",
+      "sha256": "9873479b5a133a49fd3bfb9df6fd3c8904e6f56faeabfbf1dcd1e846ee4648e1",
       "previousSha256s": [
         "24491038f57be442890c5cebbd60effa1c07dcd78b579be2967111e1edf6f03f",
         "f7029ef33ba6cd7367636aa2be55f3e974955ff0ba31eb2a8a7f505127a2da45",
@@ -470,7 +474,8 @@
         "93149d1a97ce640d5adcd6d90aee21082e505bbd6f958ac4f265d383c48fbcb5",
         "e380bbea43d8820dde86aa5a9162c2f31c6dfff47eaa0e0c83aecc5639954b56",
         "d0d89d868b9152b08e2fc62fcb57692865c1f5eb4ea971573e6c662767e50b07",
-        "9310589f48dfe6032baf3a71b4f2bb79a35c7810462b7507c9bc6541e4ea62ca"
+        "9310589f48dfe6032baf3a71b4f2bb79a35c7810462b7507c9bc6541e4ea62ca",
+        "0669f9b015c53d5093b821aa0597c3e081f8cea62411fb8a720e84251e004745"
       ]
     },
     {
@@ -898,7 +903,7 @@
     },
     {
       "path": "src/bridge.js",
-      "sha256": "b0219076156f11b654c385c3f9e142f8e0cf8ba3c8b7e84e7e6d2b0a22a07f53",
+      "sha256": "4c39d063811809d9d5ecb3d5516fdb22653fac7e1af5122516471513e6458155",
       "previousSha256s": [
         "905afd6159d65cba7648e7a07b7eea44defd4a73cf088f07f03c406f3436485a",
         "aefdeff072b940ff3093c3b15eeb7db3a19961cfe849331c706377406c06f84e",
@@ -906,7 +911,8 @@
         "90984699d1188b048209c5c0864a1d4da44138342ebb67b11aa93212e3c1aa3b",
         "434dc2fa5f808655cdb8638cb7de276357459fc44c51a5ce1865ab99916552c4",
         "39b03b80e501c4b345b5732a4fd9b0a20d6418bd99d64d63c14d251d92984146",
-        "0def31338a8a1728870de2893be5862a672fc7cf9e8f0e57d1bee20969920f1f"
+        "0def31338a8a1728870de2893be5862a672fc7cf9e8f0e57d1bee20969920f1f",
+        "b0219076156f11b654c385c3f9e142f8e0cf8ba3c8b7e84e7e6d2b0a22a07f53"
       ]
     },
     {
@@ -963,8 +969,8 @@
   "safetyAmendments": [
     {
       "path": "bridge/mt5_bridge.py",
-      "baselineSha256": "0669f9b015c53d5093b821aa0597c3e081f8cea62411fb8a720e84251e004745",
-      "afterSha256": "af8f1a67f7c4f20a9ce3b526ee967360be6d9a12d9be365b2a78ae908a43de95",
+      "baselineSha256": "9873479b5a133a49fd3bfb9df6fd3c8904e6f56faeabfbf1dcd1e846ee4648e1",
+      "afterSha256": "b7c0e339e98e34197098488e84724b14cabe73fbd9757a0ae07b0e2afe693ba3",
       "reason": "Owner subsequently requested confirmed Exness MT5 DEMO/REAL trading. This amendment hardens preview account/STOP binding and rejects one-click/override at external dispatch; it does NOT enable execution. Durable journal and owner-PC acceptance remain blockers.",
       "evidence": "docs/verification/mt5-manual-preparation/after.txt",
       "changes": [
@@ -1021,6 +1027,10 @@
         {
           "baselineSha256": "9310589f48dfe6032baf3a71b4f2bb79a35c7810462b7507c9bc6541e4ea62ca",
           "afterSha256": "6cdf44a4d1e7e57fe09f6caa1fbd595efcd6e2c545c53b43f5123da4a85f9ab4"
+        },
+        {
+          "baselineSha256": "0669f9b015c53d5093b821aa0597c3e081f8cea62411fb8a720e84251e004745",
+          "afterSha256": "af8f1a67f7c4f20a9ce3b526ee967360be6d9a12d9be365b2a78ae908a43de95"
         }
       ],
       "retiredChanges": [
@@ -1668,6 +1678,21 @@
       "retainedSafety": [
         "bridge/mt5_bridge.py",
         "server/lib/localsecurity.js"
+      ],
+      "retiredPatches": 0
+    },
+    {
+      "repinnedAt": "2026-12-20",
+      "mainCommit": "8ba6c08",
+      "approvedBy": "Owner report (20 Dec 2026, screenshots of Sniper Entry): Auto DEMO enable refused with FEE_UNCONFIGURED on the normal START_ALL_LOCAL launcher; request: recheck Sniper Entry settings and execution",
+      "reason": "Owner-set trading cost (bridge/ownerfees.py, owner-fees-v1): the round-trip cost per lot can be saved once per Exness account from the PC-local app (typed SET FEE <value>, hash-chained private journal bridge/owner_fees.jsonl); unknown still blocks every protected entry (FEE_UNCONFIGURED), a damaged journal is unknown, AURUM_MT5_ROUND_TRIP_FEE_PER_LOT still wins. Sniper desk: trading-cost card, auto-discovery catch-up, untruncated labels. Hosted release_policy.json files stay ANALYSIS_ONLY. Hashes re-pinned; earlier pins kept on each entry.",
+      "restored": [
+        "src/main.js"
+      ],
+      "retainedSafety": [
+        "bridge/README.md",
+        "bridge/mt5_bridge.py",
+        "src/bridge.js"
       ],
       "retiredPatches": 0
     }

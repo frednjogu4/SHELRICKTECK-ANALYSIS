@@ -502,7 +502,7 @@ class AutoTrader:
                 return {'type': 'autotrade', 'ok': True, 'code': 'ALREADY_ON', **self.snapshot()}
             fee = b.get('QUALITY_FEE_PER_LOT')
             if not _finite(fee) or fee < 0:
-                return refuse('FEE_UNCONFIGURED', 'Set AURUM_MT5_ROUND_TRIP_FEE_PER_LOT for this account (0 only if verified commission-free).')
+                return refuse('FEE_UNCONFIGURED', 'Set this account\'s round-trip trading cost once in the app: Sniper Entry → Execution → Trading cost (0 only if verified commission-free).')
             if not _finite(b.get('QUALITY_SLIPPAGE_POINTS')) or b['QUALITY_SLIPPAGE_POINTS'] < 0:
                 return refuse('SLIPPAGE_RESERVE_INVALID', 'The slippage reserve setting is invalid.')
             account, problem = b['_mt5_manual_account_gate'](env, automation=True)

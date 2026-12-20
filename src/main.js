@@ -2874,6 +2874,7 @@ function ensureSniperDesk(){
       analyze:(sym,tf)=>sharedAnalysis(sym,tf),
       analyzeBroker:brokerAnalysis,
       autotrade:(stage,payload)=>bridge.autotradeCommand(stage,payload),
+      feeConfig:payload=>bridge.feeConfigCommand(payload),
       manual:ensureSharedManualStore(),
       openTicket:()=>goto('trade'),
       prompt:text=>window.prompt(text),
@@ -4260,7 +4261,7 @@ async function placeMt5ManualOrder({I,amt,sl,tp}){
     toast('Verified Exness account required','MT5 must explicitly verify whether the connected account is REAL or DEMO before app orders are available.','warn');
     return;
   }
-  if(acct.entry_quality_policy!=='protected-entry-v1'||acct.entry_fee_configured!==true){toast('Protected bridge required','Update/restart the local MT5 bridge and configure verified round-trip fees before opening new entries. No order sent.','warn');return;}
+  if(acct.entry_quality_policy!=='protected-entry-v1'||acct.entry_fee_configured!==true){toast('Protected bridge required','Set this account\'s round-trip trading cost once in Sniper Entry → Execution → Trading cost (or update/restart the local MT5 bridge). No order sent.','warn');return;}
   const newsGate=checkHighImpactNewsWindow(getActiveCalendarList(),I.s,{beforeMin:15,afterMin:15});
   if(newsGate.active){toast('WAIT — high-impact news',String(newsGate.title||'A scheduled release is inside the entry exclusion window.')+' No order sent.','warn');return;}
   const demo=acct.demo,environment=demo?'demo':'real',environmentLabel=demo?'DEMO':'REAL';

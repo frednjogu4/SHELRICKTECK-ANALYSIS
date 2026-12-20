@@ -58,6 +58,7 @@ from ordermanagement import DemoOrderManagement
 from manualexecution import CONTRACT as MANUAL_CONTRACT, ManualRejected
 from risklimits import validate_open_positions
 from ownerlimits import OwnerRiskLimits, confirm_phrase as owner_limit_phrase
+from ownerfees import OwnerFees, account_key as owner_fee_key, confirm_phrase as owner_fee_phrase, fmt_fee as owner_fee_fmt, observed_round_trip_per_lot
 from marketmeta import market_category
 from localapiauth import api_proxy_authorized, local_request_allowed
 from signalstream import relay_signal_events
@@ -73,6 +74,30 @@ try:
 except ValueError:
     QUALITY_FEE_PER_LOT = None
     QUALITY_SLIPPAGE_POINTS = float("nan")
+# Owner request (20 Dec 2026): the cost can also be saved once per account from the PC-local app
+# (bridge/ownerfees.py). The environment setting, when present, still wins.
+_OWNER_FEES = OwnerFees()
+_FEE_LAST_SYNCED = QUALITY_FEE_PER_LOT
+
+
+def _fee_source():
+    if _QUALITY_FEE_TEXT:
+        return "environment"
+    return "saved" if _OWNER_FEES.fee_for(owner_fee_key(_LOCKED_LOGIN, _LOCKED_SERVER)) is not None else "not set"
+
+
+def _sync_fee():
+    """Point QUALITY_FEE_PER_LOT at the cost saved for the bound account (unknown -> None, never 0).
+    Only a value this function set itself is replaced, so an explicit environment value is never overridden."""
+    global QUALITY_FEE_PER_LOT, _FEE_LAST_SYNCED
+    if _QUALITY_FEE_TEXT:
+        return QUALITY_FEE_PER_LOT
+    current = QUALITY_FEE_PER_LOT
+    if current is not _FEE_LAST_SYNCED and current != _FEE_LAST_SYNCED:
+        return current
+    QUALITY_FEE_PER_LOT = _OWNER_FEES.fee_for(owner_fee_key(_LOCKED_LOGIN, _LOCKED_SERVER))
+    _FEE_LAST_SYNCED = QUALITY_FEE_PER_LOT
+    return QUALITY_FEE_PER_LOT
 
 with open(os.path.join(os.path.dirname(__file__), "release_policy.json"), encoding="utf-8") as _policy_file:
     RELEASE_POLICY = json.load(_policy_file)
@@ -312,7 +337,7 @@ def _account_environment(trade_mode):
     return None
 
 
-_NEED_AUTH = ("manual_status", "manual_grant", "manual_preview", "manual_submit", "manual_revoke", "management_preview", "management_submit", "management_history", "supervisor_status", "supervisor_review", "supervisor_signoff", "supervisor_stop_review", "supervisor_stop_release", "sniper_analysis", "sniper_arm", "sniper_disarm", "sniper_scan", "sniper_preview", "sniper_execute", "sniper_monitor", "sniper_target", "sniper_history", "sniper_target_clear", "emergency_stop", "autotrade_status", "autotrade_log", "autotrade_enable", "autotrade_disable", "autotrade_settings", "risk_limits", "order", "preview_order", "close", "positions", "pending_orders", "preview_pending", "place_pending", "cancel_pending", "deals_history", "orders_history", "account", "quote", "search", "symbols", "history")
+_NEED_AUTH = ("manual_status", "manual_grant", "manual_preview", "manual_submit", "manual_revoke", "management_preview", "management_submit", "management_history", "supervisor_status", "supervisor_review", "supervisor_signoff", "supervisor_stop_review", "supervisor_stop_release", "sniper_analysis", "sniper_arm", "sniper_disarm", "sniper_scan", "sniper_preview", "sniper_execute", "sniper_monitor", "sniper_target", "sniper_history", "sniper_target_clear", "emergency_stop", "autotrade_status", "autotrade_log", "autotrade_enable", "autotrade_disable", "autotrade_settings", "risk_limits", "order", "preview_order", "close", "positions", "pending_orders", "preview_pending", "place_pending", "cancel_pending", "deals_history", "orders_history", "account", "quote", "search", "symbols", "history", "fee_config")
 _BRIDGE_TOKEN_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bridge_token.txt")
 
 
@@ -1201,7 +1226,7 @@ def _protected_entry(msg, account, info, tick, side, lots, entry, sl, tp):
         if not (sl > 0 and tp > 0):
             return None, "Protected entry requires broker-side stop-loss AND take-profit. No order sent."
         if QUALITY_FEE_PER_LOT is None or not math.isfinite(QUALITY_FEE_PER_LOT) or QUALITY_FEE_PER_LOT < 0:
-            return None, "Configure AURUM_MT5_ROUND_TRIP_FEE_PER_LOT for this account (explicit 0 only if verified commission-free). Unknown fees block entries. No order sent."
+            return None, "Set this account's round-trip trading cost once in the app (Sniper Entry → Execution → Trading cost; explicit 0 only if verified commission-free). Unknown fees block entries. No order sent."
         if not math.isfinite(QUALITY_SLIPPAGE_POINTS) or QUALITY_SLIPPAGE_POINTS < 0:
             return None, "The configured slippage reserve is invalid. No order sent."
         now = time.time()
@@ -2879,6 +2904,43 @@ def handle_risk_limits(msg):
     return _risk_limits_reply(ok, code, message)
 
 
+def _fee_evidence():
+    """Read-only: commission + fee MT5 actually charged per lot on this account's closed positions (90 days)."""
+    try:
+        import datetime as _dt
+        to = _dt.datetime.now() + _dt.timedelta(days=1)
+        deals = mt5.history_deals_get(to - _dt.timedelta(days=91), to)
+        return observed_round_trip_per_lot(deals if deals is not None else ())
+    except Exception:
+        return {"positions": 0, "median": None, "max": None, "unavailable": True}
+
+
+def handle_fee_config(msg):
+    """Owner-set round-trip cost per lot for the bound account (bridge/ownerfees.py). Read with {};
+    save with {set:{value, confirm_phrase}} from the PC-local app only, phrase 'SET FEE <value>'."""
+    msg = msg if isinstance(msg, dict) else {}
+    key = owner_fee_key(_LOCKED_LOGIN, _LOCKED_SERVER)
+    ok, code, message = True, "STATUS", ""
+    change = msg.get("set")
+    if change is not None:
+        if _QUALITY_FEE_TEXT:
+            ok, code, message = False, "FEE_SET_BY_ENVIRONMENT", ("This bridge was started with AURUM_MT5_ROUND_TRIP_FEE_PER_LOT (START_PROTECTED_LOCAL.bat); "
+                                                                  "that value is used. Start with START_ALL_LOCAL.bat to manage the cost here.")
+        elif not isinstance(change, dict):
+            ok, code, message = False, "FEE_INVALID", "Malformed change."
+        else:
+            ok, code, message = _OWNER_FEES.set(key, change.get("value"), change.get("confirm_phrase"), local_app=msg.get("_local_app") is _LOCAL_APP_PEER)
+            if ok:
+                log.info("owner round-trip cost changed for the bound account")
+    fee = _sync_fee()
+    snap = _OWNER_FEES.snapshot(key)
+    return {"type": "fee_config", "ok": ok, "code": code, "message": message,
+            "fee_per_lot": fee if (fee is not None and math.isfinite(fee) and fee >= 0) else None,
+            "configured": fee is not None and math.isfinite(fee) and fee >= 0,
+            "source": _fee_source(), "currency": getattr(mt5.account_info(), "currency", None) if mt5 else None,
+            "phrase_format": "SET FEE <value>", "observed": _fee_evidence(), **snap}
+
+
 def _risk_limits_reply(ok, code, message):
     snap = _OWNER_LIMITS.snapshot()
     snap["not_set_means"]["manual"] = {"risk_pct": LOCAL_MANUAL_POLICY["maxRiskPct"], "daily_loss_pct": LOCAL_MANUAL_POLICY["maxDailyLossPct"]}
@@ -2897,6 +2959,7 @@ _ORDER_MANAGEMENT = DemoOrderManagement(globals(), os.path.join(os.path.dirname(
 HANDLERS = {**{("manual_"+stage): handle_manual for stage in ("status", "grant", "preview", "submit", "revoke")}, **{("management_"+stage): _ORDER_MANAGEMENT.run for stage in ("preview", "submit", "history")}, **{("supervisor_"+stage): handle_supervisor for stage in ("status", "review", "signoff", "stop_review", "stop_release")}, **{("sniper_"+stage): _DEMO_SNIPER.run for stage in ("arm", "disarm", "scan", "preview", "execute", "monitor", "target", "target_clear", "history", "analysis")},
     "emergency_stop": handle_emergency_stop,
     "risk_limits": handle_risk_limits,
+    "fee_config": handle_fee_config,
     **{("autotrade_"+stage): _AUTOTRADER.run for stage in ("status", "log", "enable", "disable", "settings")},
     "login": handle_login,
     "diagnostics": handle_diagnostics,
@@ -3031,12 +3094,14 @@ def _account_session_guard(command, fn):
                 # PC-local app: connected until logout / disconnect / identity change (owner, 18 Dec).
                 state = _ACCOUNT_SESSIONS.grant(session, fingerprint, msg['session_consent'],
                                                 persistent=msg.get('_local_app') is _LOCAL_APP_PEER)
+                _sync_fee()
             else:
                 if _locked_identity_error():
                     raise SessionRejected('SESSION_IDENTITY_OR_CONNECTION_CHANGED')
                 account, terminal = mt5.account_info(), mt5.terminal_info()
                 fingerprint = session_identity(account, terminal, _account_environment(getattr(account, 'trade_mode', None)))
                 state = _ACCOUNT_SESSIONS.check(session, fingerprint)
+                _sync_fee()
                 reply = fn({**msg, '_verified_account': account})
                 # Do not return a snapshot if the account changed during this read.
                 after = mt5.account_info()
