@@ -1,4 +1,6 @@
 import test from 'node:test';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
 import {BROKER_SCOPE} from '../../server/lib/brokerscope.js';
 /* Shape of a verified read-only Exness login reply (bridge/accountsession.py). */
 function verifiedLogged(environment='real',account='••••0993',server='Exness-Exact') {
@@ -123,4 +125,50 @@ test('public-hosted browser origins cannot use the inspector even if a local des
       assert.equal(sent.length,0);assert.equal(sockets.length,0);
     },()=>diagnostic);
   }finally{if(old===undefined)delete globalThis.location;else globalThis.location=old;}
+});
+
+test('the actual sign-in page mounts its no-login inspector without submitting or reading the MT5 password',async()=>{
+  const html=readFileSync(new URL('../../index.html',import.meta.url),'utf8');
+  const main=readFileSync(new URL('../../src/main.js',import.meta.url),'utf8');
+  const dom=new JSDOM(html),doc=dom.window.document,form=doc.getElementById('exnessForm'),root=doc.getElementById('mt5IdentityInspector');
+  assert.ok(form&&root&&form.contains(root),'inspector must be inside the real MT5 sign-in form');
+  assert.equal(doc.querySelectorAll('#mt5IdentityInspector').length,1);
+  const button=root.querySelector('[data-identity="inspect"]'),token=doc.getElementById('mt5AuthBridgeToken'),result=root.querySelector('[data-identity="result"]');
+  assert.equal(button?.type,'button','inspection must never submit the login form');
+  assert.equal(token?.type,'password');assert.equal(result?.getAttribute('aria-live'),'polite');
+  assert.match(main,/import \{\s*mountMt5IdentityInspector\s*\} from '\.\/mt5identityinspector\.js';/);
+  const mountAt=main.indexOf('mountMt5IdentityInspector({');
+  assert.ok(mountAt>main.indexOf("$('#exnessForm').onsubmit"),'main must retain the independent login wiring');
+  assert.ok(mountAt<main.lastIndexOf('window.__aurumAppStarted=true;'),'main must mount the actual inspector before startup completes');
+  assert.match(main,/inspect:bridge\.inspectBridgeIdentity/);
+  assert.match(main,/getToken:enteredMt5BridgeToken/);
+
+  token.value='mock-token';
+  const password=doc.getElementById('exnessPass');
+  Object.defineProperty(password,'value',{get(){throw new Error('Inspector read the MT5 password');}});
+  let submissions=0;form.addEventListener('submit',event=>{submissions++;event.preventDefault();});
+  const calls=[];
+  const controller=mountMt5IdentityInspector({root,inspect:async(...args)=>{calls.push(args);return diagnostic;},
+    getUrl:()=> 'ws://127.0.0.1:8788',getToken:()=>token.value,isHosted:async()=>false,fields:[token],timeoutMs:30});
+  try{
+    button.click();await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(calls,[['ws://127.0.0.1:8788','mock-token']]);
+    assert.equal(submissions,0);assert.equal(button.disabled,false);
+    assert.match(result.textContent,/••••6789/);assert.match(result.textContent,/NOT account authentication/);
+    assert.doesNotMatch(result.textContent,/NEVER_RETURN_ME|mock-token/);
+  }finally{controller.dispose();dom.window.close();}
+});
+
+test('sign-in token cleanup clears the field and emits input to invalidate pending inspection',()=>{
+  const main=readFileSync(new URL('../../src/main.js',import.meta.url),'utf8');
+  const start=main.indexOf('function clearMt5AuthBridgeToken(){'),end=main.indexOf('function localApiProxyToken()',start);
+  assert.ok(start>=0&&end>start);
+  const dom=new JSDOM('<input id="mt5AuthBridgeToken" type="password">'),field=dom.window.document.getElementById('mt5AuthBridgeToken');
+  field.value='mock-token';let inputs=0;field.addEventListener('input',()=>{inputs++;});
+  const context=vm.createContext({document:dom.window.document,Event:dom.window.Event});
+  try{
+    vm.runInContext(main.slice(start,end),context);context.clearMt5AuthBridgeToken();
+    assert.equal(field.value,'');assert.equal(inputs,1);
+    assert.ok(main.split('clearMt5AuthBridgeToken();').length-1>=6,'all existing MT5 clear/disconnect paths use the cleanup helper');
+  }finally{dom.window.close();}
 });
