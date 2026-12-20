@@ -24,9 +24,10 @@ export function mountMt5IdentityInspector({ root, inspect, getUrl, getToken, isH
       });
       if (await Promise.race([Promise.resolve().then(isHosted), interrupted])) { show('MT5 identity inspection is local only. No token or local probe was sent from this hosted page.'); return; }
       if (version !== generation || disposed) return;
-      const token = getToken();
-      if (!token) { show('Bridge token required for private identity diagnostics. Use this running installation’s bridge_token.txt locally; never paste it into chat. No MT5 password is needed.'); return; }
-      const reply = await Promise.race([Promise.resolve().then(() => inspect(getUrl(), token)), interrupted]);
+      const token = await Promise.race([Promise.resolve().then(getToken), interrupted]);
+      if (version !== generation || disposed) return;
+      if (typeof token !== 'string' || !token.trim()) { show('Automatic local configuration did not provide a bridge token. Optional manual fallback: use this running installation’s bridge_token.txt locally; never paste it into chat. No MT5 password is needed.'); return; }
+      const reply = await Promise.race([Promise.resolve().then(() => inspect(getUrl(), token.trim())), interrupted]);
       if (version !== generation || disposed) return;
       const binding = reply?.type === 'diagnostics' ? reply.diagnostics?.binding : null;
       const missing = !binding || typeof binding.bound !== 'boolean';

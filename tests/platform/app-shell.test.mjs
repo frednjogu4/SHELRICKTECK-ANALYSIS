@@ -290,7 +290,7 @@ async function bootHostedApp({ origin = HOSTED_ORIGIN, hash = '', canvasStub = f
         const record = { path: url.pathname, origin: url.origin, method: init.method || 'GET', headers, status: null };
         requests.push(record);
         if (localConfig && url.origin === origin && url.pathname === '/local-config') {
-          const answer = localConfig();
+          const answer = await localConfig();
           const asText = typeof answer.body === 'string';
           record.status = answer.status;
           if (closing) return new Promise(() => {});
@@ -602,6 +602,48 @@ test('PC app on this PC: the bridge token offered by its own app server fills th
     assert.equal(asked[0].method, 'GET');
     assert.equal(asked[0].origin, PC_APP, 'asked of the server that served the page');
   } finally {
+    await app.close();
+  }
+});
+
+test('PC app on this PC: inspection waits for automatic local configuration without manual token entry', async () => {
+  let releaseConfig = () => {};
+  const configGate = new Promise((resolve) => { releaseConfig = resolve; });
+  const app = await bootHostedApp({ origin: PC_APP, offlineApi: true, localConfig: async () => {
+    await configGate;
+    return { status: 200, body: HANDED_OVER };
+  } });
+  try {
+    await app.waitFor(() => app.window.__aurumAppStarted === true, 'application start marker');
+    await app.waitFor(() => settingsRequests(app).length === 1, 'pending local-config request');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const signInField = app.doc.querySelector('#mt5AuthBridgeToken');
+    const result = app.doc.querySelector('[data-identity="result"]');
+    assert.equal(signInField.value, '', 'no manual sign-in token is needed');
+    const before = app.socketLog.length;
+    app.click(app.doc.querySelector('[data-identity="inspect"]'));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(app.socketLog.length, before, 'no diagnostic socket opens while automatic configuration is pending');
+    assert.doesNotMatch(result.textContent, /Automatic local configuration did not provide/);
+
+    releaseConfig();
+    await app.waitFor(() => app.doc.querySelector('#mt5Token').value === HANDED_OVER.bridgeToken, 'automatic token hydration');
+    await app.waitFor(() => app.socketLog.length === before + 1, 'isolated identity socket');
+    const entry = app.socketLog[before];
+    assert.equal(entry.url, 'ws://127.0.0.1:8788');
+    entry.socket.readyState = 1;
+    entry.socket.onopen();
+    assert.deepEqual(JSON.parse(entry.sent[0]), { id: 'identity-auth', type: 'auth', token: HANDED_OVER.bridgeToken });
+    entry.socket.onmessage({ data: JSON.stringify({ id: 'identity-auth', type: 'auth_ok' }) });
+    assert.deepEqual(JSON.parse(entry.sent[1]), { id: 'identity-read', type: 'diagnostics', token: HANDED_OVER.bridgeToken });
+    entry.socket.onmessage({ data: JSON.stringify({ id: 'identity-read', type: 'diagnostics', diagnostics: {
+      binding: { bound: true, account_masked: '••••6789', server: 'Exness-Mock' }, password: 'NEVER_RETURN_ME'
+    } }) });
+    await app.waitFor(() => result.textContent.includes('••••6789'), 'masked identity result');
+    assert.equal(signInField.value, '', 'the automatic token is not duplicated into the manual field');
+    assert.doesNotMatch(result.textContent, /token-written-by-this-test|NEVER_RETURN_ME/);
+  } finally {
+    releaseConfig();
     await app.close();
   }
 });

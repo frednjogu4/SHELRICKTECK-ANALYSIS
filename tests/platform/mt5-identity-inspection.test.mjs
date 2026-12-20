@@ -1,4 +1,6 @@
 import test from 'node:test';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
 import {BROKER_SCOPE} from '../../server/lib/brokerscope.js';
 /* Shape of a verified read-only Exness login reply (bridge/accountsession.py). */
 function verifiedLogged(environment='real',account='••••0993',server='Exness-Exact') {
@@ -92,10 +94,33 @@ test('sign-in inspector renders masked recovery steps safely without reading a b
 test('hosted page or missing token sends no diagnostic request',async()=>{
   const hosted=ui({isHosted:async()=>true,getToken:()=>{throw new Error('Hosted must not read token');}});
   try{await hosted.controller.run();assert.equal(hosted.calls.length,0);assert.match(hosted.text(),/No token or local probe/);}finally{hosted.close();}
-  const missing=ui();try{missing.field.value='';await missing.controller.run();assert.equal(missing.calls.length,0);assert.match(missing.text(),/Bridge token required/);}finally{missing.close();}
+  const missing=ui();try{missing.field.value='';await missing.controller.run();assert.equal(missing.calls.length,0);assert.match(missing.text(),/Automatic local configuration did not provide a bridge token/);assert.match(missing.text(),/Optional manual fallback/);}finally{missing.close();}
 });
-test('failed or hanging inspection/host discovery releases the button and never echoes exception secrets',async()=>{
-  for(const options of [{inspect:async()=>{throw new Error('SECRET');}},{inspect:()=>new Promise(()=>{})},{isHosted:()=>new Promise(()=>{})}]){
+test('automatic local token bootstrap is awaited before any diagnostic request',async()=>{
+  let release;const bootstrap=new Promise(resolve=>{release=resolve;});
+  const f=ui({getToken:()=>bootstrap,timeoutMs:1000});
+  try{
+    const pending=f.controller.run();await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(f.calls.length,0);assert.equal(f.button.disabled,true);
+    release('mock-automatic-token');await pending;
+    assert.deepEqual(f.calls,[['ws://127.0.0.1:8788','mock-automatic-token']]);
+    assert.match(f.text(),/••••6789/);assert.doesNotMatch(f.text(),/mock-automatic-token/);
+    assert.equal(f.button.disabled,false);
+  }finally{f.close();}
+});
+test('changed details cancel a pending automatic bootstrap without a late diagnostic',async()=>{
+  let release;const bootstrap=new Promise(resolve=>{release=resolve;});
+  const f=ui({getToken:()=>bootstrap,timeoutMs:1000});
+  try{
+    const pending=f.controller.run();await new Promise(resolve=>setImmediate(resolve));
+    f.field.value='manual-fallback';f.field.dispatchEvent(new f.dom.window.Event('input'));
+    release('late-automatic-token');await pending;await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(f.calls.length,0);assert.match(f.text(),/Details changed/);
+    assert.doesNotMatch(f.text(),/6789|late-automatic-token/);assert.equal(f.button.disabled,false);
+  }finally{f.close();}
+});
+test('failed or hanging inspection/host discovery/token bootstrap releases the button and never echoes exception secrets',async()=>{
+  for(const options of [{inspect:async()=>{throw new Error('SECRET');}},{inspect:()=>new Promise(()=>{})},{isHosted:()=>new Promise(()=>{})},{getToken:()=>new Promise(()=>{})}]){
     const f=ui({...options,timeoutMs:10});try{await f.controller.run();assert.equal(f.button.disabled,false);assert.match(f.text(),/Identity could not be inspected/);assert.doesNotMatch(f.text(),/SECRET/);}finally{f.close();}
   }
 });
@@ -123,4 +148,54 @@ test('public-hosted browser origins cannot use the inspector even if a local des
       assert.equal(sent.length,0);assert.equal(sockets.length,0);
     },()=>diagnostic);
   }finally{if(old===undefined)delete globalThis.location;else globalThis.location=old;}
+});
+
+test('the actual sign-in page mounts its no-login inspector without submitting or reading the MT5 password',async()=>{
+  const html=readFileSync(new URL('../../index.html',import.meta.url),'utf8');
+  const main=readFileSync(new URL('../../src/main.js',import.meta.url),'utf8');
+  const dom=new JSDOM(html),doc=dom.window.document,form=doc.getElementById('exnessForm'),root=doc.getElementById('mt5IdentityInspector');
+  assert.ok(form&&root&&form.contains(root),'inspector must be inside the real MT5 sign-in form');
+  assert.equal(doc.querySelectorAll('#mt5IdentityInspector').length,1);
+  const button=root.querySelector('[data-identity="inspect"]'),token=doc.getElementById('mt5AuthBridgeToken'),result=root.querySelector('[data-identity="result"]');
+  assert.equal(button?.type,'button','inspection must never submit the login form');
+  assert.equal(token?.type,'password');assert.equal(result?.getAttribute('aria-live'),'polite');
+  assert.match(main,/import \{\s*mountMt5IdentityInspector\s*\} from '\.\/mt5identityinspector\.js';/);
+  const mountAt=main.indexOf('mountMt5IdentityInspector({');
+  assert.ok(mountAt>main.indexOf("$('#exnessForm').onsubmit"),'main must retain the independent login wiring');
+  assert.ok(mountAt<main.lastIndexOf('window.__aurumAppStarted=true;'),'main must mount the actual inspector before startup completes');
+  assert.match(main,/inspect:bridge\.inspectBridgeIdentity/);
+  const mountConfig=main.slice(mountAt);
+  assert.match(mountConfig,/getToken:async\(\)=>\{/);
+  assert.match(mountConfig,/await localBridgeHydration;\s*return enteredMt5BridgeToken\(\);/);
+  assert.match(html,/optional manual fallback; automatic on this PC/);
+  assert.match(html,/inspection waits for the same-origin local configuration/);
+
+  token.value='mock-token';
+  const password=doc.getElementById('exnessPass');
+  Object.defineProperty(password,'value',{get(){throw new Error('Inspector read the MT5 password');}});
+  let submissions=0;form.addEventListener('submit',event=>{submissions++;event.preventDefault();});
+  const calls=[];
+  const controller=mountMt5IdentityInspector({root,inspect:async(...args)=>{calls.push(args);return diagnostic;},
+    getUrl:()=> 'ws://127.0.0.1:8788',getToken:()=>token.value,isHosted:async()=>false,fields:[token],timeoutMs:30});
+  try{
+    button.click();await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(calls,[['ws://127.0.0.1:8788','mock-token']]);
+    assert.equal(submissions,0);assert.equal(button.disabled,false);
+    assert.match(result.textContent,/••••6789/);assert.match(result.textContent,/NOT account authentication/);
+    assert.doesNotMatch(result.textContent,/NEVER_RETURN_ME|mock-token/);
+  }finally{controller.dispose();dom.window.close();}
+});
+
+test('sign-in token cleanup clears the field and emits input to invalidate pending inspection',()=>{
+  const main=readFileSync(new URL('../../src/main.js',import.meta.url),'utf8');
+  const start=main.indexOf('function clearMt5AuthBridgeToken(){'),end=main.indexOf('function localApiProxyToken()',start);
+  assert.ok(start>=0&&end>start);
+  const dom=new JSDOM('<input id="mt5AuthBridgeToken" type="password">'),field=dom.window.document.getElementById('mt5AuthBridgeToken');
+  field.value='mock-token';let inputs=0;field.addEventListener('input',()=>{inputs++;});
+  const context=vm.createContext({document:dom.window.document,Event:dom.window.Event});
+  try{
+    vm.runInContext(main.slice(start,end),context);context.clearMt5AuthBridgeToken();
+    assert.equal(field.value,'');assert.equal(inputs,1);
+    assert.ok(main.split('clearMt5AuthBridgeToken();').length-1>=6,'all existing MT5 clear/disconnect paths use the cleanup helper');
+  }finally{dom.window.close();}
 });

@@ -50,6 +50,7 @@ import {initPlatformWorkspace} from './platformworkspace.js';
 import {groupOf,crumbOf,subnavOf,hashOf,viewFromHash,parseCollapsed} from './navmodel.js';
 import {initHybridMonitor} from './hybridmonitor.js';
 import { formatMt5ConnectionError } from './mt5connectionerror.js';
+import { mountMt5IdentityInspector } from './mt5identityinspector.js';
 import { RELEASE_POLICY, installReadOnlyControls, assertExecutionAvailable } from './releasepolicy.js';
 installReadOnlyControls(document);
 import { localFetch, setLocalSessionReady } from './localfetch.js';
@@ -269,6 +270,7 @@ function clearMt5IdentityFields(){
   forgetMt5Identity();
   clearMt5Session();
   ['exnessLogin','mt5Login','exnessServer','mt5Server','exnessPass','mt5Pass','mt5Token'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';});
+  clearMt5AuthBridgeToken();
 }
 {
   const saved=readMt5Identity();
@@ -411,18 +413,30 @@ async function isCloudflareHostedApp(){
     return await cloudflareReadonlyCheck;
   }catch(e){return false;}
 }
+function enteredMt5BridgeToken(){
+  try{
+    const signIn=document.getElementById('mt5AuthBridgeToken'),settings=document.getElementById('mt5Token');
+    return String((signIn&&signIn.value)||(settings&&settings.value)||'').trim();
+  }catch(e){return '';}
+}
+function clearMt5AuthBridgeToken(){
+  const field=document.getElementById('mt5AuthBridgeToken');
+  if(!field)return;
+  field.value='';
+  /* Invalidate pending/late inspection results as well as clearing the field. */
+  field.dispatchEvent(new Event('input',{bubbles:true}));
+}
 function localApiProxyToken(){
-  let t='';
-  try{const el=document.getElementById('mt5Token');t=String(el&&el.value||'').trim();}catch(e){}
+  let t=enteredMt5BridgeToken();
   try{if(t){sessionStorage.setItem('aurum_local_api_token',t);return t;}return sessionStorage.getItem('aurum_local_api_token')||'';}catch(e){return t;}
 }
-try{document.addEventListener('input',(e)=>{if(e.target&&e.target.id==='mt5Token'&&isPrivateBridgePage()){const t=String(e.target.value||'').trim();try{t?sessionStorage.setItem('aurum_local_api_token',t):sessionStorage.removeItem('aurum_local_api_token');}catch(_){}}});}catch(e){}
+try{document.addEventListener('input',(e)=>{if(e.target&&['mt5Token','mt5AuthBridgeToken'].includes(e.target.id)&&isPrivateBridgePage()){const t=String(e.target.value||'').trim();try{t?sessionStorage.setItem('aurum_local_api_token',t):sessionStorage.removeItem('aurum_local_api_token');}catch(_){}}});}catch(e){}
 async function hydrateLoopbackBridgeToken(){
   try{
     const host=String(location.hostname||'').toLowerCase();
     if(location.protocol!=='http:'||location.port!=='8788'||!['127.0.0.1','localhost','::1'].includes(host))return;
-    const field=document.getElementById('mt5Token');
-    if(field&&field.value)return;
+    const field=document.getElementById('mt5Token'),signInField=document.getElementById('mt5AuthBridgeToken');
+    if((field&&field.value)||(signInField&&signInField.value))return;
     const r=await fetch('/local-config',{cache:'no-store',credentials:'same-origin'});
     if(!r.ok)return;
     const cfg=await r.json();
@@ -732,6 +746,7 @@ function signOut(){
   state.connections={deriv:false,mt5:false}; save();
   patStore.forget(); clearMt5Session(); forgetMt5Identity();
   ['exnessLogin','mt5Login','exnessServer','mt5Server','exnessPass','mt5Pass','mt5Token','derivAppId','derivPat','derivApp','derivToken'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';});
+  clearMt5AuthBridgeToken();
   try{ bridge.disconnectBridge('signed out'); }catch(e){}
   $('#appShell').classList.remove('ready');
   $('#authScreen').classList.remove('hidden');
@@ -1489,7 +1504,7 @@ $('#exnessForm').onsubmit=async e=>{
   authAudit.add('EXNESS_VERIFY_START',{mode:authUi.mode.toUpperCase(),account:maskIdentifier(login),server});
   authPaint();
   try{
-    const connectedAccount=await connectMt5(($('#mt5Url')||{}).value||bridge.localBridgeWs(),login,password,server,($('#mt5Token')||{}).value||'',{consent:authConsent.valid(),environment:$('#exnessAccountMode')?.value});
+    const connectedAccount=await connectMt5(($('#mt5Url')||{}).value||bridge.localBridgeWs(),login,password,server,enteredMt5BridgeToken(),{consent:authConsent.valid(),environment:$('#exnessAccountMode')?.value});
     authUi.exnessBusy=false;
     authAfterExnessVerified(connectedAccount);
     if(!connectedAccount.diagnostics?.auth_test_mode)notify(connectedAccount?.environment==='demo'?'Exness DEMO account verified':connectedAccount?.environment==='real'?'Exness REAL account verified':'Exness account mode unverified','Account, mode and permissions verified. Connecting authorizes no trade: every order needs its own confirmation.','ok');
@@ -1531,6 +1546,7 @@ $('#guestBtn').onclick=()=>{
   state.broker=null; state.balance=null;
   state.connections={deriv:false,mt5:false}; save();
   patStore.forget(); clearMt5Session(); forgetMt5Identity();
+  clearMt5AuthBridgeToken();
   showApp('Live','live');
   toast('Live markets','Real prices, charts and analysis — execution is unavailable in this read-only release.','ok');
 };
@@ -5226,7 +5242,7 @@ $$('.conn-btn').forEach(btn=>btn.onclick=async()=>{
     state.connections[k==='deriv'?'deriv':'mt5']=false; save();
     store.set('session',{name:state.user||'Live',mode:'live'});
     if(k==='deriv'){patStore.forget();}
-    if(k==='mt5'){clearMt5Session();forgetMt5Identity();['exnessLogin','mt5Login','exnessServer','mt5Server','exnessPass','mt5Pass','mt5Token'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';});}
+    if(k==='mt5'){clearMt5Session();forgetMt5Identity();['exnessLogin','mt5Login','exnessServer','mt5Server','exnessPass','mt5Pass','mt5Token'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';});clearMt5AuthBridgeToken();}
     connUI(); updateSessionInfo(); updateTradeHeader(); updateKpis();
     toast('Disconnected',(k==='deriv'?'Deriv':'Exness bridge')+' session closed.');
     return;
@@ -5255,7 +5271,7 @@ $$('.conn-btn').forEach(btn=>btn.onclick=async()=>{
       saveMt5Identity(login,server);
       if(!login||!password)throw new Error('Enter your Exness account number and MT5 password.');
       if(!server)throw new Error('Enter the exact Exness MT5 server shown in the Exness Personal Area.');
-      const bridgeToken=($('#mt5Token')&&$('#mt5Token').value.trim())||'';
+      const bridgeToken=enteredMt5BridgeToken();
       await connectMt5(url,login,password,server,bridgeToken,{consent:$('#mt5SessionConsent')?.checked===true,environment:$('#mt5AccountMode')?.value});
       const env=state.broker?.account?.environment,verifiedEnv=env==='demo'||env==='real';
       toast(verifiedEnv?'Exness '+env.toUpperCase()+' connected':'Exness mode unverified',mt5ConnectionScopeNotice(env),'ok');
@@ -10151,10 +10167,12 @@ document.querySelectorAll('[data-mt5-account-mode]').forEach(select=>{select.onc
   document.querySelectorAll('[data-mt5-account-mode]').forEach(other=>{other.value=select.value;});
   bridge.disconnectBridge('account mode changed');clearMt5Session();clearMt5AuthView();
   ['exnessPass','mt5Pass','exnessLogin','mt5Login','exnessServer','mt5Server'].forEach(id=>{const field=document.getElementById(id);if(field)field.value='';});
+  clearMt5AuthBridgeToken();
 };});
 const mt5AuthDisconnect=document.getElementById('mt5AuthDisconnect');
 if(mt5AuthDisconnect)mt5AuthDisconnect.onclick=()=>{bridge.disconnectBridge('owner disconnected');clearMt5Session();clearMt5AuthView();
   ['exnessPass','mt5Pass'].forEach(id=>{const field=document.getElementById(id);if(field)field.value='';});
+  clearMt5AuthBridgeToken();
   const result=document.getElementById('mt5AuthResult');if(result)result.textContent='Disconnected. Trading disarmed.';
 };
 
@@ -10228,6 +10246,23 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname))document.getEle
 {const node=document.querySelector('#exnessDemoAutoEntry');if(node){node.hidden=true;node.setAttribute('inert','');}}
 
 initPlatformWorkspace(); // Read-only platform diagnostics across all application domains.
+
+/* Actual sign-in recovery UI: isolated token auth + diagnostics only. The broker
+   password and account form are never inspector inputs; no login/rebind/retry path. */
+mountMt5IdentityInspector({
+  root:document.getElementById('mt5IdentityInspector'),
+  inspect:bridge.inspectBridgeIdentity,
+  getUrl:()=>(($('#mt5Url')||{}).value||bridge.localBridgeWs()),
+  getToken:async()=>{
+    /* On the PC loopback page, wait for the existing same-origin bootstrap.
+       Manual entry remains a fallback; hosted pages never start that bootstrap. */
+    await localBridgeHydration;
+    return enteredMt5BridgeToken();
+  },
+  isHosted:isCloudflareHostedApp,
+  fields:[document.getElementById('mt5AuthBridgeToken'),document.getElementById('mt5Token'),document.getElementById('mt5Url'),document.getElementById('exnessAccountMode')],
+  timeoutMs:6000
+});
 
 /* Startup marker for the guard script in index.html: reaching this line means
    the whole module evaluated without throwing. Keep it the LAST statement. */

@@ -1025,6 +1025,15 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           <span class="ac-pass"><input class="input" id="exnessPass" name="exness-password" type="password" autocomplete="section-exness current-password" required placeholder="Trading password (investor is view-only)"><button class="btn ghost sm" type="button" data-mt5-password-toggle="exnessPass" aria-controls="exnessPass">Show password</button></span>
         </label>
 
+        <section id="mt5IdentityInspector" aria-label="Read-only MT5 identity inspection" style="border:1px solid var(--line,#294154);border-radius:8px;padding:10px;margin:10px 0">
+          <label class="field" for="mt5AuthBridgeToken"><span>Local bridge token <span class="faint">(optional manual fallback; automatic on this PC; never your MT5 password)</span></span>
+            <input class="input" id="mt5AuthBridgeToken" type="password" autocomplete="off" spellcheck="false" placeholder="Automatic on this PC; manual fallback only">
+          </label>
+          <button class="btn ghost sm" type="button" data-identity="inspect">Inspect bound identity (no MT5 login)</button>
+          <p class="hint">On this PC’s loopback page, inspection waits for the same-origin local configuration and uses it automatically—no token typing. Manual entry is only a fallback. Uses an isolated local diagnostics socket; sends no MT5 login or password and does not disconnect, restart, rebind, clear STOP, or authorize trading. Browser disconnect does not clear a bridge binding.</p>
+          <pre data-identity="result" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%"></pre>
+        </section>
+
         <div class="ac-consent" id="authConsent" data-state="NONE">
           <div class="acc-head"><b id="authConsentTitle">EXNESS ACCOUNT VERIFICATION AUTHORIZATION</b><span class="acc-timer" id="authConsentTimer" aria-live="polite" title="Verification window">4:00</span></div>
           <div class="acc-body" id="authConsentBody">
