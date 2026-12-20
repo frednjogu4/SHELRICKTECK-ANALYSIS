@@ -427,7 +427,7 @@ test('START_ALL_LOCAL.bat runs the verified update before any service and restar
   const text = bat.toString('latin1');
   const upd = text.indexOf('auto-local-update.mjs" --target "%~dp0." --mode launch'), ps = text.indexOf('powershell.exe -NoLogo');
   assert.ok(upd > 0 && upd < ps, 'update check runs before the services start');
-  assert.match(text, /--mode launch\r\n  if errorlevel 10 \(\r\n    echo \[updates\] Restarting the launcher so the updated version starts\.\.\.\r\n    start "Fredrick TRADING - Start all local services" cmd \/c ""%~f0""\r\n    exit \/b 0\r\n  \)/);
+  assert.match(text, /--mode launch\r\n  if errorlevel 10 \(\r\n    echo \[updates\] Restarting the launcher so the updated version starts\.\.\.\r\n    start "Fredrick TRADING - Start all local services" "%ComSpec%" \/c call "%~f0"\r\n    exit \/b 0\r\n  \)/);
   const root = install(t);
   writeSettings(root, { autoCheck: false });
   const r = spawnSync(process.execPath, [join(REPO, 'scripts', 'auto-local-update.mjs'), '--target', root, '--mode', 'launch'], { encoding: 'utf8', timeout: 30_000 });
