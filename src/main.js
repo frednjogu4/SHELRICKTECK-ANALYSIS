@@ -431,23 +431,40 @@ function localApiProxyToken(){
   try{if(t){sessionStorage.setItem('aurum_local_api_token',t);return t;}return sessionStorage.getItem('aurum_local_api_token')||'';}catch(e){return t;}
 }
 try{document.addEventListener('input',(e)=>{if(e.target&&['mt5Token','mt5AuthBridgeToken'].includes(e.target.id)&&isPrivateBridgePage()){const t=String(e.target.value||'').trim();try{t?sessionStorage.setItem('aurum_local_api_token',t):sessionStorage.removeItem('aurum_local_api_token');}catch(_){}}});}catch(e){}
+/* Owner request (20 Dec 2026): the bridge token lives inside the system and is never typed on this PC. The page
+   reads it from the PC bridge (/local-config, same-origin loopback only) and keeps it only in the field and this
+   tab's session. If the field is still empty when the owner connects, it is read once more right before
+   connecting. Returns true once a token is in place. */
+function isLoopbackAppPage(){
+  const host=String(location.hostname||'').toLowerCase();
+  return location.protocol==='http:'&&location.port==='8788'&&['127.0.0.1','localhost','::1','[::1]'].includes(host);
+}
+function markBridgeTokenAutomatic(){
+  const f=document.getElementById('mt5AuthBridgeToken');
+  if(f&&!f.value){f.placeholder='Loaded automatically from this PC \u2713 (nothing to type)';f.setAttribute('data-auto-token','1');}
+}
 async function hydrateLoopbackBridgeToken(){
   try{
-    const host=String(location.hostname||'').toLowerCase();
-    if(location.protocol!=='http:'||location.port!=='8788'||!['127.0.0.1','localhost','::1'].includes(host))return;
+    if(!isLoopbackAppPage())return false;
     const field=document.getElementById('mt5Token'),signInField=document.getElementById('mt5AuthBridgeToken');
-    if((field&&field.value)||(signInField&&signInField.value))return;
+    if((field&&field.value)||(signInField&&signInField.value))return true;
     const r=await fetch('/local-config',{cache:'no-store',credentials:'same-origin'});
-    if(!r.ok)return;
+    if(!r.ok)return false;
     const cfg=await r.json();
     const token=String(cfg&&cfg.bridgeToken||'').trim();
     const server=String(cfg&&cfg.exnessServer||'').trim();
     if(server){['exnessServer','mt5Server'].forEach(id=>{const el=document.getElementById(id);if(el&&!el.value)el.value=server;});}
-    if(!token)return;
+    if(!token)return false;
     const input=document.getElementById('mt5Token');
     if(input&&!input.value)input.value=token;
     try{sessionStorage.setItem('aurum_local_api_token',token);}catch(_e){}
-  }catch(_e){}
+    markBridgeTokenAutomatic();
+    return true;
+  }catch(_e){return false;}
+}
+async function ensureLoopbackBridgeToken(){
+  if(!enteredMt5BridgeToken())await hydrateLoopbackBridgeToken();
+  return enteredMt5BridgeToken();
 }
 const localBridgeHydration=hydrateLoopbackBridgeToken();
 if(location.port==='8788' && ['127.0.0.1','localhost','[::1]'].includes(location.hostname))setLocalSessionReady(localBridgeHydration);
@@ -1504,7 +1521,7 @@ $('#exnessForm').onsubmit=async e=>{
   authAudit.add('EXNESS_VERIFY_START',{mode:authUi.mode.toUpperCase(),account:maskIdentifier(login),server});
   authPaint();
   try{
-    const connectedAccount=await connectMt5(($('#mt5Url')||{}).value||bridge.localBridgeWs(),login,password,server,enteredMt5BridgeToken(),{consent:authConsent.valid(),environment:$('#exnessAccountMode')?.value});
+    const connectedAccount=await connectMt5(($('#mt5Url')||{}).value||bridge.localBridgeWs(),login,password,server,await ensureLoopbackBridgeToken(),{consent:authConsent.valid(),environment:$('#exnessAccountMode')?.value});
     authUi.exnessBusy=false;
     authAfterExnessVerified(connectedAccount);
     if(!connectedAccount.diagnostics?.auth_test_mode)notify(connectedAccount?.environment==='demo'?'Exness DEMO account verified':connectedAccount?.environment==='real'?'Exness REAL account verified':'Exness account mode unverified','Account, mode and permissions verified. Connecting authorizes no trade: every order needs its own confirmation.','ok');
@@ -1534,6 +1551,7 @@ $('#exnessForm').onsubmit=async e=>{
   box.innerHTML='<div class="tiny faint">Running the step-by-step test…</div>';
   const g=(id)=>{const el=document.getElementById(id); return el?String(el.value||'').trim():'';};
   const url=g('mt5Url')||bridge.localBridgeWs();
+  if(!g('mt5Token'))await ensureLoopbackBridgeToken();
   const token=g('mt5Token');
   const login=g('mt5Login'), password=String(($('#mt5Pass')||{}).value||''), server=g('mt5Server');
   try{
@@ -5271,7 +5289,7 @@ $$('.conn-btn').forEach(btn=>btn.onclick=async()=>{
       saveMt5Identity(login,server);
       if(!login||!password)throw new Error('Enter your Exness account number and MT5 password.');
       if(!server)throw new Error('Enter the exact Exness MT5 server shown in the Exness Personal Area.');
-      const bridgeToken=enteredMt5BridgeToken();
+      const bridgeToken=await ensureLoopbackBridgeToken();
       await connectMt5(url,login,password,server,bridgeToken,{consent:$('#mt5SessionConsent')?.checked===true,environment:$('#mt5AccountMode')?.value});
       const env=state.broker?.account?.environment,verifiedEnv=env==='demo'||env==='real';
       toast(verifiedEnv?'Exness '+env.toUpperCase()+' connected':'Exness mode unverified',mt5ConnectionScopeNotice(env),'ok');

@@ -313,7 +313,47 @@ def _account_environment(trade_mode):
 
 
 _NEED_AUTH = ("manual_status", "manual_grant", "manual_preview", "manual_submit", "manual_revoke", "management_preview", "management_submit", "management_history", "supervisor_status", "supervisor_review", "supervisor_signoff", "supervisor_stop_review", "supervisor_stop_release", "sniper_analysis", "sniper_arm", "sniper_disarm", "sniper_scan", "sniper_preview", "sniper_execute", "sniper_monitor", "sniper_target", "sniper_history", "sniper_target_clear", "emergency_stop", "autotrade_status", "autotrade_log", "autotrade_enable", "autotrade_disable", "autotrade_settings", "risk_limits", "order", "preview_order", "close", "positions", "pending_orders", "preview_pending", "place_pending", "cancel_pending", "deals_history", "orders_history", "account", "quote", "search", "symbols", "history")
-_BRIDGE_TOKEN = os.environ.get("AURUM_BRIDGE_TOKEN", "").strip()
+_BRIDGE_TOKEN_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bridge_token.txt")
+
+
+def _read_bridge_token_file(path=None):
+    """The installation token SETUP_AND_RUN.bat keeps in bridge_token.txt (first line), or '' if absent/unusable."""
+    try:
+        with open(path or _BRIDGE_TOKEN_FILE, "r", encoding="utf-8-sig") as fh:
+            token = fh.readline().strip()
+    except (OSError, UnicodeDecodeError):
+        return ""
+    return token if 16 <= len(token) <= 256 and not any(c.isspace() for c in token) else ""
+
+
+def _ensure_bridge_token(path=None):
+    """Owner request (20 Dec 2026): the token lives inside the system, never typed. When the launcher did not
+    export AURUM_BRIDGE_TOKEN (bridge started another way), use bridge_token.txt; create it once if missing.
+    The value is never logged; the same-origin loopback page reads it from /local-config."""
+    global _BRIDGE_TOKEN, _LOCAL_API_TOKEN
+    if _BRIDGE_TOKEN:
+        return _BRIDGE_TOKEN
+    target = path or _BRIDGE_TOKEN_FILE
+    token = _read_bridge_token_file(target)
+    if not token:
+        candidate = secrets.token_urlsafe(18)
+        try:
+            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(candidate + "\n")
+            token = candidate
+        except FileExistsError:
+            token = _read_bridge_token_file(target)
+        except OSError:
+            token = ""
+    if token:
+        _BRIDGE_TOKEN = token
+        if not os.environ.get("AURUM_LOCAL_API_TOKEN", "").strip():
+            _LOCAL_API_TOKEN = token
+    return _BRIDGE_TOKEN
+
+
+_BRIDGE_TOKEN = os.environ.get("AURUM_BRIDGE_TOKEN", "").strip() or _read_bridge_token_file()
 _LOCAL_API_AUTH = os.environ.get("AURUM_LOCAL_API_AUTH", "").strip() == "1"
 _LOCAL_API_TOKEN = (os.environ.get("AURUM_LOCAL_API_TOKEN", "") or _BRIDGE_TOKEN).strip()
 if _LOCAL_API_AUTH and not _LOCAL_API_TOKEN:
@@ -4146,6 +4186,8 @@ async def main():
     # Keep the local workspace available even if MT5 is closed or the IPC
     # attachment fails. MT5 read-only requests return an explicit terminal error;
     # the static app and other analysis do not depend on a broker login.
+    if not _ensure_bridge_token():
+        log.warning("No bridge token: bridge_token.txt could not be read or created; execution stays refused until it exists.")
     _start_http_app()
     _ATTACH_STATE["wait_ms"] = _START_ATTACH_WAIT_MS  # a terminal the launcher has only just started needs the time
     attached = attach_terminal()
