@@ -431,7 +431,74 @@ test('D6 auto DEMO: typed phrase, origin sniper, controls only through the bridg
     form.querySelector('[name="max_trades_per_day"]').value = '3';
     form.querySelector('input[name="session"][value="london"]').checked = true;
     click(act('saveControls')); await settle(10);
-    assert.deepEqual(world.autoCalls.filter(c => c[0] === 'settings').at(-1)[1].settings, { risk_pct: 0.1, daily_loss_pct: 1, max_spread_points: null, max_trades_per_day: 3, sessions: ['london'], symbols: null, take_profit: 'TP2', next_market: 'any' });
+    assert.deepEqual(world.autoCalls.filter(c => c[0] === 'settings').at(-1)[1].settings, { risk_pct: 0.1, daily_loss_pct: 1, max_spread_points: null, max_trades_per_day: 3, sessions: ['london'], symbols: null, take_profit: 'TP2', next_market: 'any', max_positions: 1 });
+  } finally { desk.dispose(); }
+});
+
+/* Owner report 21 Dec 2026: "the drop-down list keeps on disappearing, not able to select". */
+test('D12 an open drop-down is never redrawn under the pointer; the redraw runs once it closes', async () => {
+  const { deps, desk, el } = deskWorld();
+  const ticks = [];
+  deps.setInterval = (fn, ms) => { ticks.push({ fn, ms }); return ticks.length; };
+  try {
+    desk.show(); await settle();
+    click(el.querySelector('[data-sdk-mode="AUTO"]')); await settle(10);
+    for (const pick of ['[data-sdk="tf"]', 'form[data-sdk="controls"] [name="take_profit"]', 'form[data-sdk="controls"] [name="max_positions"]']) {
+      const sel = el.querySelector(pick);
+      assert.ok(sel, pick);
+      sel.focus();
+      assert.equal(document.activeElement, sel);
+      for (const t of ticks) t.fn();          // the 5 s and 10 s refresh timers fire while the list is open
+      desk.refresh(); await settle(10);
+      assert.equal(el.querySelector(pick), sel, pick + ' survives every periodic redraw while it is open');
+      assert.equal(document.activeElement, sel);
+      sel.blur(); await settle(10);
+      assert.notEqual(el.querySelector(pick), sel, pick + ': the postponed redraw ran after it closed');
+    }
+    // Choosing a timeframe applies at once.
+    const tf = el.querySelector('[data-sdk="tf"]');
+    tf.focus(); tf.value = 'H1'; tf.dispatchEvent(new window.Event('change', { bubbles: true })); await settle(10);
+    assert.notEqual(el.querySelector('[data-sdk="tf"]'), tf, 'redrawn at once after the choice');
+    assert.equal(el.querySelector('[data-sdk="tf"]').value, 'H1');
+  } finally { desk.dispose(); }
+});
+
+/* Owner request 21 Dec 2026: "not able to do more than one trade; I should be able to select the number of markets". */
+test('D13 max open positions: a choice of 1-10, raising needs SET POSITIONS <n>, lowering does not', async () => {
+  const { world, desk, el, act } = deskWorld();
+  try {
+    desk.show(); await settle();
+    click(el.querySelector('[data-sdk-mode="AUTO"]')); await settle(10);
+    const sel = () => el.querySelector('form[data-sdk="controls"] [name="max_positions"]');
+    assert.deepEqual([...sel().options].map(o => o.value), ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
+    assert.equal(sel().value, '1');
+    assert.match(el.textContent, /Positions1 max \(account-wide\)/);
+    sel().value = '3';
+    world.typed = 'SET POSITIONS 2';
+    click(act('saveControls')); await settle(10);
+    assert.match(world.prompts.at(-1), /Allow up to 3 open positions at once \(one per market\)[\s\S]*Type exactly: SET POSITIONS 3$/);
+    assert.equal(world.autoCalls.filter(c => c[0] === 'settings').length, 0, 'a mismatched phrase sends nothing');
+    assert.match(el.textContent, /did not match, so the controls were not saved\. Type exactly: SET POSITIONS 3/);
+    sel().value = '3';
+    world.typed = 'set positions 3';
+    click(act('saveControls')); await settle(10);
+    const sent = world.autoCalls.filter(c => c[0] === 'settings').at(-1)[1];
+    assert.equal(sent.settings.max_positions, 3);
+    assert.equal(sent.confirm_phrase, 'SET POSITIONS 3');
+    // The bridge now reports 3 (2 open): the desk shows it and lowering needs no phrase.
+    world.auto = { ...world.auto, automation: { ...world.auto.automation, on: true, state: 'ON', environment: 'demo', origin: 'sniper', limits: { max_positions_account_wide: 3 },
+      open_trades: [{ side: 'BUY', symbol: 'XAU/USD', lots: 0.02 }, { side: 'SELL', symbol: 'EUR/USD', lots: 0.1 }],
+      sniper: { ...world.auto.automation.sniper, settings: { ...world.auto.automation.sniper.settings, max_positions: 3 } } } };
+    click(act('autoRefresh')); await settle(10);
+    assert.equal(sel().value, '3');
+    assert.match(el.textContent, /Positions2 open · 3 max \(account-wide, one per market\)/);
+    assert.match(el.textContent, /2 of 3 positions open: BUY XAU\/USD · 0\.02 lots \| SELL EUR\/USD · 0\.1 lots · scanning for more/);
+    const prompts = world.prompts.length;
+    sel().value = '2';
+    click(act('saveControls')); await settle(10);
+    assert.equal(world.prompts.length, prompts, 'lowering asks nothing');
+    const lowered = world.autoCalls.filter(c => c[0] === 'settings').at(-1)[1];
+    assert.equal(lowered.settings.max_positions, 2); assert.equal(lowered.confirm_phrase, undefined);
   } finally { desk.dispose(); }
 });
 

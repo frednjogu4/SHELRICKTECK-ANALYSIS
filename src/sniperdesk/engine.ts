@@ -417,7 +417,11 @@ export function autoStatus(snap: unknown): { status: DeskStatus; detail: string 
   if (st === 'PAUSED') return { status: 'IDLE', detail: str(a.reason, 200) };
   if (st === 'BLOCKED' || st === 'HALTED_DAILY') return { status: 'BLOCKED', detail: str(a.reason, 200) };
   if (isObj(a.unresolved_order)) return { status: 'ORDER SUBMITTED', detail: 'Waiting for / reconciling the broker outcome.' };
-  if (isObj(a.open_trade)) return { status: 'POSITION OPENED', detail: str(a.open_trade.side, 4) + ' ' + str(a.open_trade.symbol, 24) + ' · ' + String(a.open_trade.lots ?? '?') + ' lots' };
+  const open: Record<string, unknown>[] = Array.isArray(a.open_trades) ? a.open_trades.filter(isObj) : isObj(a.open_trade) ? [a.open_trade] : [];
+  const cap = typeof a.limits === 'object' && a.limits !== null && Number.isInteger((a.limits as Record<string, unknown>).max_positions_account_wide) ? (a.limits as Record<string, unknown>).max_positions_account_wide as number : 1;
+  const one = (t: Record<string, unknown>) => str(t.side, 4) + ' ' + str(t.symbol, 24) + ' · ' + String(t.lots ?? '?') + ' lots';
+  if (open.length === 1 && cap <= 1) return { status: 'POSITION OPENED', detail: one(open[0] as Record<string, unknown>) };
+  if (open.length) return { status: 'POSITION OPENED', detail: open.length + ' of ' + cap + ' positions open: ' + open.slice(0, 4).map(one).join(' | ') + (open.length < cap ? ' · scanning for more on each closed 5-minute candle' : '') };
   return { status: 'SCANNING', detail: str(a.reason, 200) || 'Scanning on each closed 5-minute candle.' };
 }
 

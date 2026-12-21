@@ -183,7 +183,14 @@ export function buildAnalysis({ symbol, timeframe, history, analyze, nowMs }) {
   const last = candles[candles.length - 1];
   const closesAtMs = (last.time + gran) * 1000;
   const ageMs = Math.max(0, nowMs - closesAtMs);
-  const stale = ageMs > gran * 2000 + 60000;
+  /* Stale = the feed has stopped, not "the market was closed". Owner report (21 Dec 2026): on Monday morning the
+   * newest finished D1/H4 candles are Friday's, so the old age-only rule marked them STALE all morning (D1 all day)
+   * and the Sniper desk's higher-timeframe gate turned every house signal into WAIT. As in the multi-timeframe
+   * model, a current raw candle (the one still forming) proves the provider is live; then the last closed candle
+   * is simply the latest finished one, however long the weekend was. A dead feed has no current candle: STALE. */
+  const newestRaw = Number(history.candles[history.candles.length - 1]?.time) * 1000;
+  const feedLive = Number.isFinite(newestRaw) && newestRaw <= nowMs + 30000 && nowMs - newestRaw <= gran * 1000 + 60000;
+  const stale = ageMs > gran * 2000 + 60000 && !feedLive;
   const digits = priceDigits(last.close);
   const distinct = list => [...new Map((list || []).map(num).filter(v => v !== null && v > 0).map(v => [v.toFixed(digits), v])).values()].slice(0, 3);
   const support = distinct(result.levels?.support).filter(v => v <= last.close).sort((a, b) => b - a);
