@@ -47,7 +47,7 @@ from accountsession import (AccountSessions, SessionRejected, identity as sessio
                             CONSENT as SESSION_CONSENT, ACCOUNT_MODE_ONLY)
 from mt5support import filling_modes, request_problem, retcode_outcome
 from demosniper import DemoSniper
-from autotrader import AutoTrader, load_policy as load_autotrade_policy
+from autotrader import AutoTrader, SNIPER_MAX_POSITIONS_RANGE, load_policy as load_autotrade_policy
 from trusted_news import verify_attestation, NewsBlocked
 
 from permissionstatus import permission_snapshot, permission_report
@@ -260,7 +260,8 @@ def local_manual_capability():
             "per_order_confirmation": True,
             "max_lots_per_order": policy["maxLotsPerOrder"], "max_risk_pct": _manual_risk_pct(),
             "max_daily_loss_pct": _manual_daily_loss_pct(), "risk_limits_owner_set": _owner_limits()["risk_pct"] is not None,
-            "max_open_positions": POLICY["maxAccountExposure"]}
+            "max_open_positions": POLICY["maxAccountExposure"],
+            "demo_max_open_positions": _demo_position_setting()}
 
 HOST = os.environ.get("AURUM_BRIDGE_HOST", "127.0.0.1")
 PORT = 8787
@@ -1217,6 +1218,32 @@ def _mt5_daily_net():
         return None
 
 
+def _manual_position_cap(msg, account=None):
+    """Concurrent positions a protected manual entry may join. REAL and every non-local path: 1 (one account-wide
+    position). A verified DEMO account in the PC-local app: the owner's Sniper control "Max open positions" (1-10,
+    raised only with the typed phrase SET POSITIONS <n>), shared with Sniper AUTO DEMO."""
+    try:
+        if str((msg or {}).get("environment") or "").strip().lower() != "demo" or not _local_manual(msg):
+            return 1
+        account = account if account is not None else mt5.account_info()
+        demo_mode = getattr(mt5, "ACCOUNT_TRADE_MODE_DEMO", None)
+        if account is None or demo_mode is None or getattr(account, "trade_mode", None) != demo_mode:
+            return 1
+        return _demo_position_setting()
+    except Exception:
+        return 1
+
+
+def _demo_position_setting():
+    """The owner's Sniper control "Max open positions" (1-10); 1 when unset, invalid or unreadable."""
+    try:
+        value = _AUTOTRADER.sniper.get("max_positions", 1)
+        lo, hi = SNIPER_MAX_POSITIONS_RANGE
+        return int(value) if isinstance(value, int) and not isinstance(value, bool) and lo <= value <= hi else 1
+    except Exception:
+        return 1
+
+
 def _protected_entry(msg, account, info, tick, side, lots, entry, sl, tp):
     """Apply identically to preview, direct, final-send and pending entries."""
     try:
@@ -1260,14 +1287,34 @@ def _protected_entry(msg, account, info, tick, side, lots, entry, sl, tp):
         positions = mt5.positions_get()
         if pending is None or positions is None:
             return None, "Open/pending exposure is unverifiable. No order sent."
-        if len(pending) or len(positions):
+        cap = _manual_position_cap(msg, account)
+        if len(pending) or (cap <= 1 and len(positions)):
             return None, "Protected entry permits one account-wide position or pending entry at a time. No order sent."
+        if len(positions) >= cap:
+            return None, f"DEMO position limit reached: {len(positions)} open, your limit is {cap} (Sniper Entry → DEMO controls → Max open positions). No order sent."
         daily = _mt5_daily_net()
         if daily is None or not math.isfinite(daily):
             return None, "Today's net broker P/L is unverifiable. No order sent."
         daily_cap = _manual_daily_loss_pct() if _local_manual(msg) else MAX_DAILY_LOSS_PCT
         if daily <= -float(account.equity)*daily_cap/100:
             return None, f"Protected daily-loss limit reached ({daily_cap:.1f}% of current equity); DEMO bypass cannot override this policy. No order sent."
+        if positions:
+            # Several DEMO positions (owner control, 21 Dec 2026): one per market, and the day must stay inside the daily
+            # loss stop even if every open stop AND this new stop are hit: realised today + floating now - further loss
+            # from the current prices to every open stop - this trade's loss at its stop.
+            if any(getattr(p, "symbol", None) == info.name for p in positions):
+                return None, f"{info.name} already has an open position; DEMO multi-position entries allow one position per market. No order sent."
+            open_risk = _AUTOTRADER._open_risk(positions)
+            if open_risk is None:
+                return None, "An open position has no stop-loss (or its risk cannot be computed), so the combined risk is unknown. No order sent."
+            floating = sum(float(getattr(p, "profit", 0) or 0) for p in positions)
+            if loss is None or not math.isfinite(float(loss)) or not math.isfinite(floating):
+                return None, "Combined open-position risk could not be verified. No order sent."
+            worst = daily + floating - open_risk - abs(float(loss))
+            limit = float(account.equity) * daily_cap / 100
+            if worst < -limit:
+                return None, (f"Combined risk too high: if every open stop and this new stop were hit, today's loss would be "
+                              f"{-worst:.2f}, above the {daily_cap:.1f}% daily loss stop ({limit:.2f}). Reduce the size or wait. No order sent.")
         return quality, None
     except (ValueError, TypeError, AttributeError, OverflowError, ZeroDivisionError):
         return None, "Protected entry quote, cost or risk calculation unavailable. No order sent."
@@ -1402,7 +1449,7 @@ def _mt5_order_plan(msg):
     if problem:
         return None, problem
     positions = mt5.positions_get()
-    open_gate = validate_open_positions(positions, MT5_MAX_OPEN_POSITIONS)
+    open_gate = validate_open_positions(positions, _manual_position_cap(msg, account))
     if not open_gate["ok"]:
         return None, open_gate["reason"]
     daily_net = _mt5_daily_net()
@@ -1669,7 +1716,7 @@ def handle_order(msg):
                     or abs(plan["price"] - old["price"]) > max(plan["point"] * 20, old["point"] * 20)
                     or abs(plan["risk_amount"] - old["risk_amount"]) > max(old["risk_amount"] * 0.05, 0.01)):
                 return {**err("Order mode, size, stop/target, quote, or risk changed since preview; review a fresh quote and confirm again. No order was sent.")}
-            pos_cap = MT5_MAX_OPEN_POSITIONS
+            pos_cap = _manual_position_cap(msg)
         try:
             account, account_problem = _mt5_manual_account_gate(plan["environment"], local_manual=local_manual)
             if account_problem:

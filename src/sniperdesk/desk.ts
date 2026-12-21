@@ -302,11 +302,14 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     const s = isObj(st.auto) && isObj(st.auto.automation) && isObj(st.auto.automation.sniper) && isObj(st.auto.automation.sniper.settings) ? st.auto.automation.sniper.settings : {};
     // Owner-set limits (bridge-reported ceilings; 0.25 % / 1 % until known); a Sniper control only tightens them.
     const c = isObj(st.auto) && isObj(st.auto.automation) && isObj(st.auto.automation.sniper) && isObj(st.auto.automation.sniper.ceilings) ? st.auto.automation.sniper.ceilings : {};
+    const autoPos = Number.isInteger(s.max_positions) && (s.max_positions as number) >= 1 && (s.max_positions as number) <= 10 ? s.max_positions as number : 1;
     const capR = typeof c.risk_pct === 'number' && c.risk_pct > 0 ? Math.min(5, c.risk_pct) : 0.25, capD = typeof c.daily_loss_pct === 'number' && c.daily_loss_pct > 0 ? Math.min(80, c.daily_loss_pct) : 1;
     return { riskPct: typeof s.risk_pct === 'number' ? Math.min(capR, s.risk_pct) : capR, dailyLossPct: typeof s.daily_loss_pct === 'number' ? Math.min(capD, s.daily_loss_pct) : capD,
-      // maxPositions = the manual protected-entry rule (one position); autoPositions = the Sniper AUTO control.
-      maxSpreadPoints: typeof s.max_spread_points === 'number' ? s.max_spread_points : null, maxPositions: 1,
-      autoPositions: Number.isInteger(s.max_positions) && (s.max_positions as number) >= 1 && (s.max_positions as number) <= 10 ? s.max_positions as number : 1 };
+      // maxPositions = the manual protected-entry rule; autoPositions = the Sniper control "Max open positions".
+      // Owner request 21 Dec 2026: on a verified DEMO account manual entries follow the same control (the bridge enforces
+      // one per market and the combined risk); REAL manual entries stay at one position.
+      maxSpreadPoints: typeof s.max_spread_points === 'number' ? s.max_spread_points : null, maxPositions: envOf() === 'demo' ? autoPos : 1,
+      autoPositions: autoPos };
   };
 
   /* -------------------------------------------------------------- MANUAL (DEMO / REAL) */

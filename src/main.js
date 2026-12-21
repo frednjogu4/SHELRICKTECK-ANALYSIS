@@ -19,6 +19,7 @@ import {createPortfolioStore,mountPortfolio} from './portfolio/mount.tsx';
 import {mountAutoTradePanel} from './autotradepanel.js';
 import {mountRiskLimitsPanel} from './risklimitspanel.js';
 import {mountSniperDesk} from './sniperdesk/desk.ts';
+import {mountSniperScanner} from './sniperdesk/scanner.ts';
 import {mountWatchlist} from './watch/mount.tsx';
 import {mountNewsIntel} from './news/mount.tsx';
 import {mountSniperAlerts} from './alerts/mount.tsx';
@@ -2916,6 +2917,33 @@ function brokerAnalysis(name,tf){
     return buildAnalysis({symbol:name,timeframe:tf,history:{candles:h.candles,source:'Exness MT5 local candles'},analyze:analyzeTimeframe,nowMs:Date.now()});
   });
 }
+/* Sniper Entry multi-market scanner (owner correction 21 Dec 2026): selected timeframe drives the analysis
+   (src/sniperdesk/decision.ts on sharedAnalysis), several markets in parallel, DEMO orders only through the shared
+   execution store (fresh preview + explicit confirmation per order). */
+let sniperScanner=null;
+function ensureSniperScanner(){
+  if(sniperScanner)return sniperScanner;
+  const root=document.getElementById('sniperScanRoot');
+  if(!root)return null;
+  try{
+    sniperScanner=mountSniperScanner(root,{
+      analyze:(sym,tf)=>sharedAnalysis(sym,tf),
+      quotes:syms=>bridge.quoteBridge(syms),
+      manual:ensureSharedManualStore(),
+      localApp:()=>isLocalAppOrigin()&&!isCloudflareReadonlyMode(),
+      hosted:()=>isCloudflareReadonlyMode(),
+      audit:(action,detail)=>{ if(typeof recordPlatformAudit==='function')recordPlatformAudit('SNIPER_SCAN',action,detail); },
+      storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})(),
+      now:()=>Date.now()
+    });
+    window.addEventListener('pagehide',()=>{sniperScanner?.dispose();sniperScanner=null;},{once:true});
+  }catch(e){
+    console.error('Sniper scanner failed to start',e);
+    root.textContent='The Sniper Entry scanner could not start. No order can be sent from it; the desk below is unaffected.';
+    sniperScanner=null;
+  }
+  return sniperScanner;
+}
 function ensureSniperDesk(){
   if(sniperDesk)return sniperDesk;
   const root=document.getElementById('sniperDeskRoot');
@@ -2970,7 +2998,8 @@ function ensureExecPanel(){
       localApp:()=>isLocalAppOrigin()&&!isCloudflareReadonlyMode(),
       hosted:()=>isCloudflareReadonlyMode(),
       audit:(action,detail)=>{ if(typeof recordPlatformAudit==='function')recordPlatformAudit('EXEC_PANEL',action,detail); },
-      now:()=>Date.now()
+      now:()=>Date.now(),
+      storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})()
     });
     window.addEventListener('pagehide',()=>{execPanel?.dispose();execPanel=null;},{once:true});
   }catch(e){ console.error('Market execution panel failed to start; no order can be sent from it',e); execPanel=null; }
@@ -3009,8 +3038,8 @@ document.getElementById('topExecBtn')?.addEventListener('click',()=>{
   ensureExecPanel()?.open(execContextSymbol(view),(VIEW_META[view]||[view])[0]);
 });
 function syncSniperDesk(view){
-  if(view==='automation'){ ensureSniperDesk()?.show(); }
-  else if(sniperDesk){ sniperDesk.hide(); }
+  if(view==='automation'){ ensureSniperScanner()?.show(); ensureSniperDesk()?.show(); }
+  else { if(sniperDesk)sniperDesk.hide(); if(sniperScanner)sniperScanner.hide(); }
 }
 function ensureSharedManualStore(){
   if(sharedManualStore)return sharedManualStore;

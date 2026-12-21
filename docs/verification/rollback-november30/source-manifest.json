@@ -66,7 +66,7 @@
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "c21709a2636c33413626de9b6ea348ec05ba2cbc601eaf29de3c40b7aadc4bc5",
+      "sourceSha256": "06f951813d3ecfbfa79c57dbb31c2de74f95162bd43b4ed8ea45752584203353",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -175,7 +175,8 @@
         "c3596cff014ce941d3cadc740842618406a13a25bd456422785289b52bdae2d0",
         "eb401b166ff0ae4bacb2554cea2245c53251840510ca04584020aaf326894c0a",
         "59888d1336e048ea62a08c46a61e58e059b2296b5ca126c1c065215a1c83bce6",
-        "6e7806813697f4852b203cb8bd9e653544a2527309032eada059344421884532"
+        "6e7806813697f4852b203cb8bd9e653544a2527309032eada059344421884532",
+        "c21709a2636c33413626de9b6ea348ec05ba2cbc601eaf29de3c40b7aadc4bc5"
       ],
       "retiredAdaptations": [
         {
@@ -350,7 +351,7 @@
     },
     {
       "path": "index.html",
-      "sourceSha256": "4d51bb0d485dc4f33efb3c836ed19f81b7425951b40f7592059d9fa5857a9286",
+      "sourceSha256": "71cca4c0e2a8c32f89648f937757bce57f42ac8360a1081fc4add21cde91856a",
       "adaptations": [
         {
           "before": "    <main class=\"content\" id=\"content\">",
@@ -394,7 +395,8 @@
         "d396d4ca5780674c3cbac34e07dfa12a323b253778e89b238e75fa0e542da8cf",
         "b6b7d1ce410ed558cf9bb8c60090e7848933e37f6cbd11777598331f0a2f69c0",
         "64d7918f2c7b4b529db7d583b8d4f9e3f8dbbf62203f7251b7c37d36dd9ca1fc",
-        "2aef3089a9f0594a812471d0783785f4ef7b3f71ae2eade0834556411550d73a"
+        "2aef3089a9f0594a812471d0783785f4ef7b3f71ae2eade0834556411550d73a",
+        "4d51bb0d485dc4f33efb3c836ed19f81b7425951b40f7592059d9fa5857a9286"
       ]
     }
   ],
@@ -466,7 +468,7 @@
     },
     {
       "path": "bridge/mt5_bridge.py",
-      "sha256": "86189f791bb011a505a110bf246e356f699145f43b8d1566e4f834a520c36c74",
+      "sha256": "13132e80d0d473981764546811328e6099b7ef407fb6298e049bce3a5fb1a211",
       "previousSha256s": [
         "24491038f57be442890c5cebbd60effa1c07dcd78b579be2967111e1edf6f03f",
         "f7029ef33ba6cd7367636aa2be55f3e974955ff0ba31eb2a8a7f505127a2da45",
@@ -479,7 +481,8 @@
         "d0d89d868b9152b08e2fc62fcb57692865c1f5eb4ea971573e6c662767e50b07",
         "9310589f48dfe6032baf3a71b4f2bb79a35c7810462b7507c9bc6541e4ea62ca",
         "0669f9b015c53d5093b821aa0597c3e081f8cea62411fb8a720e84251e004745",
-        "9873479b5a133a49fd3bfb9df6fd3c8904e6f56faeabfbf1dcd1e846ee4648e1"
+        "9873479b5a133a49fd3bfb9df6fd3c8904e6f56faeabfbf1dcd1e846ee4648e1",
+        "86189f791bb011a505a110bf246e356f699145f43b8d1566e4f834a520c36c74"
       ]
     },
     {
@@ -974,8 +977,8 @@
   "safetyAmendments": [
     {
       "path": "bridge/mt5_bridge.py",
-      "baselineSha256": "86189f791bb011a505a110bf246e356f699145f43b8d1566e4f834a520c36c74",
-      "afterSha256": "34bff0c17498a9267b9648d906afc59839b88b97308452aba081199479965ba0",
+      "baselineSha256": "13132e80d0d473981764546811328e6099b7ef407fb6298e049bce3a5fb1a211",
+      "afterSha256": "a8d78d24323e95d9c50a7110a8204669bf8aca4ea17bcfa6e4ea8a7415975dce",
       "reason": "Owner subsequently requested confirmed Exness MT5 DEMO/REAL trading. This amendment hardens preview account/STOP binding and rejects one-click/override at external dispatch; it does NOT enable execution. Durable journal and owner-PC acceptance remain blockers.",
       "evidence": "docs/verification/mt5-manual-preparation/after.txt",
       "changes": [
@@ -1040,6 +1043,10 @@
         {
           "baselineSha256": "9873479b5a133a49fd3bfb9df6fd3c8904e6f56faeabfbf1dcd1e846ee4648e1",
           "afterSha256": "b7c0e339e98e34197098488e84724b14cabe73fbd9757a0ae07b0e2afe693ba3"
+        },
+        {
+          "baselineSha256": "86189f791bb011a505a110bf246e356f699145f43b8d1566e4f834a520c36c74",
+          "afterSha256": "34bff0c17498a9267b9648d906afc59839b88b97308452aba081199479965ba0"
         }
       ],
       "retiredChanges": [
@@ -1729,6 +1736,20 @@
         "index.html"
       ],
       "retainedSafety": [],
+      "retiredPatches": 0
+    },
+    {
+      "repinnedAt": "2026-12-21",
+      "mainCommit": "9468f3b",
+      "approvedBy": "Owner request (20 Dec 2026): \"when running bat ... Local bridge token should be auto fill after running bat\"",
+      "reason": "Sign-in Local bridge token is filled automatically (masked) on the PC loopback page from the same-origin /local-config, refilled after sign-out / mode change / disconnect, retried while the bridge is still starting, with a visible status line and a manual retry. Token stays loopback-only, never shown in plain text, never sent to LAN or hosted pages. Hosted release_policy.json files stay ANALYSIS_ONLY. Hashes re-pinned; earlier pins kept on each entry.",
+      "restored": [
+        "src/main.js",
+        "index.html"
+      ],
+      "retainedSafety": [
+        "bridge/mt5_bridge.py"
+      ],
       "retiredPatches": 0
     }
   ]

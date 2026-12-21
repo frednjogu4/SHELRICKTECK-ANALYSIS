@@ -24,9 +24,9 @@ export const STATUSES = [
 export type DeskStatus = (typeof STATUSES)[number] | 'READY FOR REAL EXECUTION' | 'IDLE' | 'NO SIGNAL' | 'BLOCKED';
 
 /** Timeframes shown in the evidence grid. H3 is listed honestly: no real 3-hour series is served here. */
-export const EVIDENCE_TFS = ['D1', 'H4', 'H3', 'H1', 'M15', 'M5', 'M1'] as const;
+export const EVIDENCE_TFS = ['D1', 'H4', 'H3', 'H1', 'M30', 'M15', 'M5', 'M1'] as const;
 export type EvidenceTf = (typeof EVIDENCE_TFS)[number];
-export const SERVED_TFS: readonly EvidenceTf[] = ['D1', 'H4', 'H1', 'M15', 'M5', 'M1'];
+export const SERVED_TFS: readonly EvidenceTf[] = ['D1', 'H4', 'H1', 'M30', 'M15', 'M5', 'M1'];
 
 /** Freshness of a signal: S1 is built on the last closed 5-minute candle. */
 export const SIGNAL_FRESH_MS = 6 * 60_000;
@@ -143,7 +143,36 @@ export interface TfEvidence {
   readonly support: number | null;
   readonly resistance: number | null;
   readonly detail: string;
+  /* Added 21 Dec 2026 for the selected-timeframe decision (src/sniperdesk/decision.ts). Optional: older callers omit them. */
+  readonly price?: number | null;
+  readonly macdLine?: number | null;
+  readonly macdSignal?: number | null;
+  readonly bbMid?: number | null;
+  readonly adx?: { readonly adx: number; readonly adxPrev: number | null; readonly plusDI: number; readonly minusDI: number } | null;
+  readonly stoch?: { readonly k: number; readonly d: number; readonly kPrev: number; readonly dPrev: number } | null;
+  readonly supports?: readonly number[];
+  readonly resistances?: readonly number[];
+  /** Closed candles with the indicator series per bar (oldest first; up to 120). */
+  readonly chart?: readonly ChartBar[];
+  /** Close time of the newest closed candle (ms) and the candle length (s). */
+  readonly closedAt?: number | null;
+  readonly granularity?: number | null;
+  readonly candleCount?: number | null;
 }
+
+export interface ChartBar {
+  readonly t: number; readonly o: number; readonly h: number; readonly l: number; readonly c: number;
+  readonly ema20: number | null; readonly ema50: number | null; readonly ema200: number | null;
+  readonly bbUpper: number | null; readonly bbMid: number | null; readonly bbLower: number | null;
+  readonly rsi: number | null; readonly macd: number | null; readonly macdSignal: number | null; readonly macdHist: number | null;
+}
+const chartBar = (b: unknown): ChartBar | null => {
+  if (!isObj(b)) return null;
+  const t = fin(b.t), o = fin(b.o), h = fin(b.h), l = fin(b.l), c = fin(b.c);
+  if (t === null || o === null || h === null || l === null || c === null || !(h >= l)) return null;
+  return { t, o, h, l, c, ema20: fin(b.ema20), ema50: fin(b.ema50), ema200: fin(b.ema200), bbUpper: fin(b.bbUpper), bbMid: fin(b.bbMid), bbLower: fin(b.bbLower),
+    rsi: fin(b.rsi), macd: fin(b.macd), macdSignal: fin(b.macdSignal), macdHist: fin(b.macdHist) };
+};
 
 /** Normalise one shared timeframe analysis (src/scanner/types.ts TfAnalysis shape) into evidence. */
 export function evidenceFrom(tf: EvidenceTf, raw: unknown): TfEvidence {
@@ -156,9 +185,19 @@ export function evidenceFrom(tf: EvidenceTf, raw: unknown): TfEvidence {
   const d = raw.direction === 'BULLISH' || raw.direction === 'BEARISH' || raw.direction === 'NEUTRAL' ? raw.direction : null;
   const macd = isObj(raw.macd) ? raw.macd : {}, bb = isObj(raw.bb) ? raw.bb : {}, vol = isObj(raw.volatility) ? raw.volatility : {};
   const sup = Array.isArray(raw.support) ? fin(raw.support[0]) : null, res = Array.isArray(raw.resistance) ? fin(raw.resistance[0]) : null;
+  const nums = (v: unknown): number[] => (Array.isArray(v) ? v.map(fin).filter((x): x is number => x !== null && x > 0) : []);
+  const adx = isObj(raw.adx) && fin(raw.adx.adx) !== null && fin(raw.adx.plusDI) !== null && fin(raw.adx.minusDI) !== null
+    ? { adx: fin(raw.adx.adx) as number, adxPrev: fin(raw.adx.adxPrev), plusDI: fin(raw.adx.plusDI) as number, minusDI: fin(raw.adx.minusDI) as number } : null;
+  const stoch = isObj(raw.stoch) && [raw.stoch.k, raw.stoch.d, raw.stoch.kPrev, raw.stoch.dPrev].every(v => fin(v) !== null)
+    ? { k: fin(raw.stoch.k) as number, d: fin(raw.stoch.d) as number, kPrev: fin(raw.stoch.kPrev) as number, dPrev: fin(raw.stoch.dPrev) as number } : null;
+  const chart = Array.isArray(raw.chart) ? raw.chart.map(chartBar).filter((b): b is ChartBar => b !== null) : [];
+  const gran = pos(raw.granularity);
   return { tf, status, direction: d, trend: str(raw.trend, 24), structure: str(raw.structure, 40), rsi: fin(raw.rsi), macdHist: fin(macd.histogram), atr: fin(raw.atr),
     ema20: fin(raw.ema20), ema50: fin(raw.ema50), ema200: fin(raw.ema200), bbUpper: fin(bb.upper), bbLower: fin(bb.lower), volatility: str(vol.label, 16),
-    support: sup, resistance: res, detail: str(raw.detail, 160) };
+    support: sup, resistance: res, detail: str(raw.detail, 160),
+    price: pos(raw.price), macdLine: fin(macd.line), macdSignal: fin(macd.signal), bbMid: fin(bb.mid), adx, stoch,
+    supports: nums(raw.support), resistances: nums(raw.resistance), chart,
+    closedAt: pos(raw.analysedAt), granularity: gran, candleCount: pos(raw.candleCount) };
 }
 
 export interface HouseReading {
@@ -206,7 +245,34 @@ export interface DeskSignal {
   readonly at: number | null;
   readonly ageMs: number | null;
   readonly fresh: boolean;
+  /** Essential data for the analysed timeframe is present (missing higher-timeframe context never makes it false). */
   readonly complete: boolean;
+  /* Selected-timeframe decision fields (src/sniperdesk/decision.ts, 21 Dec 2026). Absent on house-only signals. */
+  readonly tf?: string;
+  readonly expiresAt?: number | null;
+  readonly dataQuality?: 'FULL' | 'PARTIAL' | 'INSUFFICIENT' | 'STALE';
+  readonly score?: number;
+  readonly models?: readonly ModelLine[];
+  readonly supporting?: readonly string[];
+  readonly conflicting?: readonly string[];
+  readonly limitations?: readonly string[];
+  readonly context?: readonly { readonly tf: string; readonly role: string; readonly status: string; readonly vote: string; readonly agrees: boolean | null; readonly detail: string }[];
+  readonly structureText?: string | null;
+  readonly entrySource?: 'BROKER_QUOTE' | 'LAST_CLOSE' | null;
+  readonly minRR?: number;
+}
+
+/** One indicator model's result (decision.ts). Confidence-style strengths are model scores, not probabilities. */
+export interface ModelLine {
+  readonly id: 'EMA_RSI' | 'MACD_RSI' | 'ADX_STOCH' | 'BB_RSI';
+  readonly name: string;
+  readonly vote: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
+  /** 0..1 */
+  readonly strength: number;
+  readonly available: boolean;
+  readonly detail: string;
+  readonly divergence?: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
+  readonly squeeze?: boolean;
 }
 
 /**
@@ -237,8 +303,10 @@ export function buildSignal(input: { symbol: string; brokerSymbol: string; readi
     reasons.push('D1 and H4 are both in a ' + against.toLowerCase() + '; a lower timeframe never overrides the higher-timeframe structure.');
     dir = 'WAIT';
   }
-  const complete = htfKnown.length >= 1;
-  if (dir !== 'WAIT' && !complete) { reasons.push('Higher-timeframe (D1/H4) analysis is unavailable; analysis is incomplete.'); dir = 'WAIT'; }
+  /* Owner correction (21 Dec 2026): D1/H4 are context, not a mandatory data dependency. Missing higher-timeframe data is
+   * stated as a limitation and never by itself turns a signal into WAIT; only both higher timeframes AGAINST it do (above). */
+  if (dir !== 'WAIT' && htfKnown.length === 0) reasons.push('Limitation: D1/H4 context is unavailable right now; the signal stands on its own timeframes.');
+  const complete = true;
   const entry = r.entry, sl = r.sl, tp = r.tp2 ?? r.tp1;
   const rr = entry !== null && sl !== null && tp !== null && Math.abs(entry - sl) > 0 ? Math.round((Math.abs(tp - entry) / Math.abs(entry - sl)) * 100) / 100 : null;
   const atr = evidence.find(e => e.tf === 'M5')?.atr ?? null;
@@ -312,8 +380,8 @@ export function preOrderChecks(input: { signal: DeskSignal; account: DeskAccount
   add('mode', 'Account mode verified', a?.environment === 'demo' || a?.environment === 'real', a?.environment === 'real' ? 'REAL — real money; manual orders only, each needs its own confirmation' : a?.environment === 'demo' ? 'DEMO' : 'Mode unverified.');
   add('estop', 'Emergency stop clear', a ? !a.emergencyStopped : null, a?.emergencyStopped ? 'Emergency stop is latched.' : 'Clear');
   add('signal', 'Directional signal', s.direction !== 'WAIT', s.direction !== 'WAIT' ? s.direction + ' from ' + s.engine : (s.reasons[0] ?? 'WAIT'));
-  add('fresh', 'Signal fresh', s.fresh, s.ageMs === null ? 'Unknown age' : Math.round(s.ageMs / 1000) + ' s old (limit ' + SIGNAL_FRESH_MS / 60000 + ' min)');
-  add('complete', 'Analysis complete', s.complete, s.complete ? 'D1/H4 evidence present' : 'Higher-timeframe analysis missing');
+  add('fresh', 'Signal fresh', s.fresh, s.ageMs === null ? 'Unknown age' : Math.round(s.ageMs / 1000) + ' s old' + (typeof s.expiresAt === 'number' ? (s.fresh ? ' · valid until the next ' + (s.tf ?? '') + ' close' : ' · expired: the next ' + (s.tf ?? '') + ' candle has closed') : ' (limit ' + SIGNAL_FRESH_MS / 60000 + ' min)'));
+  add('complete', 'Essential data present', s.complete, s.complete ? 'Selected-timeframe data present' + (s.limitations && s.limitations.length ? ' · ' + s.limitations.length + ' limitation(s) listed' : '') : 'Essential data for the selected timeframe is missing.');
   const tradable = sp?.tradeMode === 4 || (sp?.tradeMode === 1 && s.direction === 'BUY') || (sp?.tradeMode === 2 && s.direction === 'SELL');
   add('instrument', 'Instrument tradable', sp ? tradable : null, sp ? 'Trade mode ' + (sp.tradeMode === null ? 'unknown' : TRADE_MODE_TEXT[sp.tradeMode] ?? String(sp.tradeMode)) : 'No broker specification.');
   const qs = quoteState(sp, now);
