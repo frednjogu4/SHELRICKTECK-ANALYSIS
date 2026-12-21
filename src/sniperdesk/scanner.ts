@@ -62,7 +62,33 @@ export interface ScannerDeps {
   readonly storage: Storage | null;
   readonly now: () => number;
 }
-export interface ScannerHandle { show(): void; hide(): void; dispose(): void; state(): { selected: string[]; tf: string; running: boolean; paused: boolean } }
+/** Read-only status for the Sniper Entry workspace header (src/sniperdesk/shell.ts). Real values only; null = not known. */
+export interface ScanSummary {
+  readonly running: boolean;
+  readonly paused: boolean;
+  readonly tf: string;
+  readonly selected: number;
+  readonly total: number;
+  readonly done: number;
+  readonly failed: number;
+  readonly buy: number;
+  readonly sell: number;
+  readonly wait: number;
+  readonly validated: number;
+  readonly picked: number;
+  readonly queued: number;
+  readonly finishedAt: number | null;
+  readonly environment: 'demo' | 'real' | null;
+  readonly equity: number | null;
+  readonly currency: string | null;
+  readonly positions: number | null;
+  readonly positionCap: number;
+  readonly loss: { readonly level: 'OK' | 'WARN' | 'BLOCKED' | 'UNKNOWN'; readonly dailyPct: number | null; readonly weeklyPct: number | null; readonly detail: string };
+  readonly dailyLimitPct: number;
+  readonly weeklyLimitPct: number;
+  readonly ordersToday: number;
+}
+export interface ScannerHandle { show(): void; hide(): void; dispose(): void; state(): { selected: string[]; tf: string; running: boolean; paused: boolean }; summary(): ScanSummary }
 
 const esc = (v: unknown): string => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
 const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e)).slice(0, 200);
@@ -493,6 +519,22 @@ export function mountSniperScanner(root: HTMLElement, deps: ScannerDeps): Scanne
       root.removeEventListener('click', onClick); root.removeEventListener('change', onChange); root.removeEventListener('input', onInput); root.removeEventListener('focusout', onFocusOut);
       root.innerHTML = '';
     },
-    state: () => ({ selected: [...prefs.selected], tf: prefs.tf, running: st.running, paused: st.paused })
+    state: () => ({ selected: [...prefs.selected], tf: prefs.tf, running: st.running, paused: st.paused }),
+    summary: (): ScanSummary => {
+      const f = facts(), rs = [...st.results.values()], dec = (d: string) => rs.filter(r => r.status === 'DONE' && r.decision?.direction === d).length;
+      const s = snap(), cap = s?.connection.capability?.maxDailyLossPct ?? null;
+      return {
+        running: st.running, paused: st.paused, tf: prefs.tf, selected: prefs.selected.length, total: rs.length,
+        done: rs.filter(r => r.status === 'DONE').length, failed: rs.filter(r => r.status === 'FAILED').length,
+        buy: dec('BUY'), sell: dec('SELL'), wait: dec('WAIT'),
+        validated: rs.filter(r => r.decision && r.decision.direction !== 'WAIT' && r.decision.fresh && !r.decision.essentialMissing).length,
+        picked: st.picked.size, queued: st.queue.filter(q => q.status === 'QUEUED' || q.status === 'PREVIEW' || q.status === 'REVIEW' || q.status === 'SUBMITTING').length,
+        finishedAt: st.finishedAt, environment: f.environment, equity: f.equity, currency: s?.account?.currency ?? null,
+        positions: f.positions ? f.positions.length : null, positionCap: Math.max(1, Math.min(prefs.risk.maxConcurrent, f.bridgePositionCap)),
+        loss: { level: f.loss.level, dailyPct: f.loss.dailyPct, weeklyPct: f.loss.weeklyPct, detail: f.loss.detail },
+        dailyLimitPct: cap !== null && cap > 0 ? Math.min(cap, prefs.risk.maxDailyLossPct) : prefs.risk.maxDailyLossPct, weeklyLimitPct: prefs.risk.maxWeeklyLossPct,
+        ordersToday: f.sessionCount
+      };
+    }
   };
 }
