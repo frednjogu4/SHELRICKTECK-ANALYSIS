@@ -29,15 +29,17 @@ import { createStore } from '../../server/lib/store.js';
 import { DERIV_INSTRUMENTS, INDEX_INSTRUMENTS, derivCandleRows, basePriceFor, fakeSocketClass, nowSec } from './helpers/market-fixtures.mjs';
 
 const SCAN_GRANULARITIES = [60, 300, 3600];
+/* Shared by a fake feed and its expectations so a real minute boundary cannot change the expected candle. */
+const FIXTURE_END = 1_800_000_000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** A feed that answers every candle request on the next macrotask with that market's fixture series. */
-function answeringFeed(options = {}) {
+function answeringFeed({ end, ...options } = {}) {
   return fakeSocketClass({
     ...options,
     onRequest: (socket, message) => setTimeout(() => socket.reply({
       msg_type: 'candles', req_id: message.req_id, echo_req: message,
-      candles: derivCandleRows({ count: message.count, granularity: message.granularity, base: basePriceFor(message.ticks_history) })
+      candles: derivCandleRows({ count: message.count, granularity: message.granularity, end, base: basePriceFor(message.ticks_history) })
     }), 0)
   });
 }
@@ -61,7 +63,7 @@ test('the instruments of the "No data" report are the 20 built-in markets with a
 
 for (const instrument of DERIV_INSTRUMENTS) {
   test(`${instrument.s}: 1m, 5m and 1h candles are requested as ${instrument.deriv} and come back validated`, async () => {
-    const { FakeSocket, sockets } = answeringFeed();
+    const { FakeSocket, sockets } = answeringFeed({ end: FIXTURE_END });
     const client = createCandleClient({ WebSocketImpl: FakeSocket, lingerMs: 5 });
     try {
       const series = await Promise.all(SCAN_GRANULARITIES.map((granularity) => client.fetchCandles(instrument.s, granularity, 120)));
@@ -77,7 +79,7 @@ for (const instrument of DERIV_INSTRUMENTS) {
       }
       for (const [index, candles] of series.entries()) {
         assert.equal(candles.length, 120);
-        const expected = derivCandleRows({ count: 120, granularity: SCAN_GRANULARITIES[index], base: basePriceFor(instrument.deriv) });
+        const expected = derivCandleRows({ count: 120, granularity: SCAN_GRANULARITIES[index], end: FIXTURE_END, base: basePriceFor(instrument.deriv) });
         assert.deepEqual(candles.at(-1), { time: expected.at(-1).epoch, open: expected.at(-1).open, high: expected.at(-1).high, low: expected.at(-1).low, close: expected.at(-1).close, volume: 0 });
       }
     } finally { client.close(); }
@@ -126,7 +128,7 @@ test('a full scan (20 markets x 3 timeframes) uses ONE connection, at most six r
       /* Answer in the opposite order to the one the requests arrived in. */
       setTimeout(() => {
         for (const request of waiting.splice(0).reverse()) {
-          socket.reply({ msg_type: 'candles', req_id: request.req_id, candles: derivCandleRows({ count: request.count, granularity: request.granularity, base: basePriceFor(request.ticks_history) }) });
+          socket.reply({ msg_type: 'candles', req_id: request.req_id, candles: derivCandleRows({ count: request.count, granularity: request.granularity, end: FIXTURE_END, base: basePriceFor(request.ticks_history) }) });
         }
       }, 0);
     }
@@ -142,7 +144,7 @@ test('a full scan (20 markets x 3 timeframes) uses ONE connection, at most six r
     assert.ok(mostInFlight <= 6, `never more than six requests awaiting an answer (saw ${mostInFlight})`);
     assert.equal(new Set(sockets[0].sent.map((message) => message.req_id)).size, 60, 'every request has its own req_id');
     for (const [index, job] of jobs.entries()) {
-      const expected = derivCandleRows({ count: 120, granularity: job.granularity, base: basePriceFor(job.instrument.deriv) });
+      const expected = derivCandleRows({ count: 120, granularity: job.granularity, end: FIXTURE_END, base: basePriceFor(job.instrument.deriv) });
       assert.equal(results[index].at(-1).close, expected.at(-1).close, `${job.instrument.s} ${job.granularity}s got its own series, not a neighbour's`);
       assert.equal(results[index].at(-1).time, expected.at(-1).epoch);
     }
