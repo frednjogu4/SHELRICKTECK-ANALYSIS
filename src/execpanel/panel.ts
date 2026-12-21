@@ -23,7 +23,8 @@
  *   - Every preview field is shown with its value or the exact reason it is missing (never a bare N/A).
  *   - The market drop-down is never redrawn while it is focused or open, and a press that starts inside the
  *     dialog never closes it (owner report 21 Dec: "the dropdown disappears").
- *   - Nothing is sent until "Confirm <MODE> order". REAL orders always need the real-money box.
+ *   - Automatic filling follows the signal until the operator chooses a side or edits a field; late quotes never overwrite typed values.
+ *   - Nothing is sent until "Confirm & execute <MODE> order". REAL orders always need the real-money box.
  */
 import { MARKETS, type ManualSnapshot } from '../manual/store.ts';
 import { evidenceFrom, houseReadingFrom, type DeskSignal, type EvidenceTf, type HouseReading, type TfEvidence } from '../sniperdesk/engine.ts';
@@ -99,6 +100,7 @@ const CSS = `
 .xp-side[data-side=BUY][aria-pressed=true]{background:#1c7a55;border-color:#2ecc8f}.xp-side[data-side=SELL][aria-pressed=true]{background:#8a2b34;border-color:#f0616d}
 .xp-btn{background:#1a2130;border:1px solid #2a3346;color:#e6ebf3;border-radius:7px;padding:7px 12px;cursor:pointer;font-weight:700}
 .xp-btn:disabled{opacity:.45;cursor:not-allowed}.xp-go{background:#e0b45c;color:#141a26;border-color:#e0b45c}
+.xp-actions{margin-top:8px}.xp-actions .xp-go{flex:1;min-height:38px}
 .xp-warn{border:1px solid rgba(240,97,109,.5);background:rgba(240,97,109,.08);color:#ffd4d8;border-radius:8px;padding:8px;margin:8px 0}
 .xp-info{border:1px solid #2a3346;background:#111826;border-radius:8px;padding:8px;margin:8px 0}
 .xp table{width:100%;border-collapse:collapse}.xp td{padding:3px 4px;border-bottom:1px solid rgba(42,51,70,.6)}
@@ -121,6 +123,8 @@ export function mountExecPanel(doc: Document, deps: PanelDeps): PanelHandle {
     tf: 'M15' as SelectableTf, minRR: DEFAULT_MIN_RR, search: '',
     stages: [] as { name: string; state: 'run' | 'done' | 'fail'; ms: number | null }[], startedAt: 0, latencyMs: null as number | null,
     side: null as Side | null, levels: null as LevelPlan | null, fillPending: false,
+    /** Automatic filling follows a new signal until the operator chooses a side or edits a field. */
+    sideManual: false, fieldsManual: false, filling: false, analysisBroker: '',
     ackAgainst: false, busy: '', message: '', seq: 0
   };
   let back: HTMLElement | null = null;
@@ -144,6 +148,24 @@ export function mountExecPanel(doc: Document, deps: PanelDeps): PanelHandle {
     return r && r.status === 'NOT_OFFERED' ? display + ' is not offered by your connected Exness account: the MT5 terminal has no matching symbol (' + (r.detail || 'not in its symbol catalogue') + '). Choose a market your account trades; nothing can be sent for this one.' : null;
   };
   const q = <T extends HTMLElement>(sel: string): T | null => (back ? back.querySelector(sel) as T | null : null);
+  /** Use the exact name returned by MT5 when available; the bridge still resolves a candidate fail-closed. */
+  const brokerSymbolFor = (m: { readonly display: string; readonly symbol: string }): string => {
+    const sel = snap()?.selected;
+    return sel?.spec?.brokerSymbol || sel?.bridgeSymbol || m.display;
+  };
+  const readingSymbolFor = (m: { readonly display: string; readonly symbol: string }): string => {
+    const sel = snap()?.selected;
+    return sel?.spec?.brokerSymbol || sel?.bridgeSymbol || m.symbol;
+  };
+  /** Re-read when MT5 resolves a candidate to its exact decorated name after the first response. */
+  function refreshBrokerReading(m: { readonly display: string; readonly symbol: string }): boolean {
+    if (!st.analysisBroker || st.loading || st.filling || st.busy) return false;
+    const current = brokerSymbolFor(m);
+    if (current === st.analysisBroker) return false;
+    st.message = 'MT5 symbol resolved to ' + current + '; refreshing the analysis…';
+    analyse();
+    return true;
+  }
 
   /* ------------------------------------------------------------ analysis */
   const STAGES = ['Scanning', 'Data received', 'Indicators calculated', 'Structure confirmed', 'Signal validated', 'Analysis completed'] as const;
@@ -167,15 +189,19 @@ export function mountExecPanel(doc: Document, deps: PanelDeps): PanelHandle {
     const seq = ++st.seq;
     const m = spec();
     if (!m) return;
-    st.loading = true; st.error = ''; st.reading = null; st.signal = null; st.decision = null; st.atr = null; st.levels = null; st.evidence = [];
+    const broker = brokerSymbolFor(m), readingSymbol = readingSymbolFor(m);
+    st.loading = true; st.error = ''; st.reading = null; st.signal = null; st.decision = null; st.atr = null; st.levels = null; st.evidence = []; st.analysisBroker = broker;
     st.startedAt = deps.now(); st.stages = []; st.latencyMs = null;
     stage('Scanning', 'run');
     paint();
     try {
       // The house reading is informational and slower: never wait for it to show the decision.
-      const house = withTimeout(deps.houseReading(m.symbol), 25_000).catch((e: unknown) => ({ error: 'FEED_ERROR', detail: errText(e) }));
+      const house = withTimeout(deps.houseReading(readingSymbol), 25_000).catch((e: unknown) => ({ error: 'FEED_ERROR', detail: errText(e) }));
       const evidence = await evidenceFor(m.symbol, st.tf);
-      if (seq !== st.seq) return; // superseded by a newer request (market or timeframe changed)
+      if (seq !== st.seq) return; // superseded by a newer request (market, timeframe or broker symbol changed)
+      // A quote can resolve a decorated MT5 name while analysis is in flight. Never attach the old
+      // symbol's levels to the new instrument; run the complete selected-timeframe analysis again.
+      if (brokerSymbolFor(m) !== broker) { analyse(); return; }
       stage('Scanning', 'done');
       const sel = evidence.find(e => e.tf === st.tf);
       stage('Data received', sel && sel.status === 'AVAILABLE' ? 'done' : 'fail');
@@ -183,26 +209,48 @@ export function mountExecPanel(doc: Document, deps: PanelDeps): PanelHandle {
       stage('Indicators calculated', d0.models.length && d0.models.some(x => x.available) ? 'done' : 'fail');
       stage('Structure confirmed', d0.structure ? 'done' : 'fail');
       st.evidence = evidence;
-      apply(m.symbol, d0, evidence);
+      apply(d0, evidence);
       stage('Signal validated', d0.essentialMissing ? 'fail' : 'done');
       stage('Analysis completed', 'done');
       st.latencyMs = deps.now() - st.startedAt;
       st.loading = false; fill(); paint();
       const raw = await house;
-      if (seq !== st.seq) return;
+      if (seq !== st.seq || brokerSymbolFor(m) !== broker) { if (seq === st.seq) analyse(); return; }
       st.reading = houseReadingFrom(raw, deps.now());
-      apply(m.symbol, decideNow(m.symbol, evidence, st.reading), evidence);
-    } catch (e) { if (seq === st.seq) { st.error = errText(e); stage('Analysis completed', 'fail'); } }
-    finally { if (seq === st.seq) { st.loading = false; fill(); paint(); } }
+      apply(decideNow(m.symbol, evidence, st.reading), evidence);
+    } catch (e) {
+      if (seq === st.seq) {
+        st.error = errText(e); stage('Analysis completed', 'fail');
+        if (!st.sideManual) { st.side = null; clearAutomaticFields(); }
+      }
+    }
+    finally {
+      if (seq === st.seq) {
+        st.loading = false; fill();
+        if (seq === st.seq && refreshBrokerReading(m)) return;
+        paint();
+      }
+    }
   }
-  function apply(symbol: string, d: SniperDecision, evidence: TfEvidence[]): void {
+  function apply(d: SniperDecision, evidence: TfEvidence[]): void {
     const m = spec();
+    if (!m) return;
+    const previous = st.decision, previousBroker = st.signal?.brokerSymbol, broker = brokerSymbolFor(m);
+    // The informational house reading arrives after the first decision. It can change the explanation
+    // and score, but must not repeat an identical ticket fill. A real decision/level/symbol change can.
+    const refill = !previous || !st.levels || previousBroker !== broker || previous.direction !== d.direction
+      || previous.entry !== d.entry || previous.sl !== d.sl || previous.tp !== d.tp || previous.atr !== d.atr
+      || previous.essentialMissing !== d.essentialMissing || previous.fresh !== d.fresh || previous.tf !== d.tf || previous.minRR !== d.minRR;
     st.decision = d;
-    st.signal = toDeskSignal(d, snap()?.selected.bridgeSymbol ?? m?.display ?? symbol, evidence, deps.now(), snap()?.selected.spec?.digits ?? snap()?.selected.digits ?? null);
+    st.signal = toDeskSignal(d, broker, evidence, deps.now(), snap()?.selected.spec?.digits ?? snap()?.selected.digits ?? null);
     st.atr = d.atr;
     st.analysedAt = deps.now();
-    if (st.side === null && d.direction !== 'WAIT' && m && !notOffered(m.display)) { st.side = d.direction; st.fillPending = true; }
-    else if (st.side !== null && !st.levels) st.fillPending = true;
+    if (!st.sideManual) {
+      st.side = d.direction === 'WAIT' || notOffered(m.display) ? null : d.direction;
+      if (st.side === null) { st.fillPending = false; clearAutomaticFields(); }
+    }
+    if (notOffered(m.display)) st.fillPending = false;
+    else if (st.side !== null && refill && !st.fieldsManual) st.fillPending = true;
   }
   /** Approval is blocked outright (even against the signal) when the selected timeframe's own data is stale or missing. */
   const dataBlocker = (): string => {
@@ -216,23 +264,47 @@ export function mountExecPanel(doc: Document, deps: PanelDeps): PanelHandle {
   /** Fill SL / TP (and the risk-sized lots) for the chosen side from the analysis. */
   function fill(): void {
     const s = snap(), m = spec(), M = store();
-    if (!st.fillPending || !st.side || !m || !M || st.loading) return;
+    if (!st.fillPending || !st.side || !m || !M || st.loading || st.filling || st.fieldsManual || notOffered(m.display)) return;
     const sel = s?.selected;
     // Against the signal: mirror the decision's own stop / target distances (the levels the operator saw), else the house reading's.
     const d = st.decision;
     const mirror = d && d.entry !== null && d.sl !== null && d.tp !== null ? { entry: d.entry, sl: d.sl, tp1: d.tp, tp2: null } : st.reading;
     st.levels = levelsFor({ side: st.side, signal: st.signal, reading: mirror, bid: sel?.quote.bid ?? null, ask: sel?.quote.ask ?? null, atr: st.atr,
       tickSize: sel?.spec?.tickSize ?? null, digits: sel?.spec?.digits ?? sel?.digits ?? null });
-    if (st.levels.source === 'UNAVAILABLE' && !(sel?.quote.bid && sel.quote.ask)) return; // keep waiting for the first live quote
+    // A signal can have levels before its first broker quote. Keep the fill pending so the quote
+    // subscription retries both the levels and the risk-sized volume when the specification arrives.
+    if (st.levels.source === 'UNAVAILABLE' && !(sel?.quote.bid && sel.quote.ask)) return;
+    st.filling = true;
+    try {
+      const result = M.prefillMarket({ symbol: m.symbol, side: st.side, sl: st.levels.sl ?? Number.NaN, tp: st.levels.tp ?? Number.NaN, riskPct: prefillRiskPct(s?.connection.capability) });
+      const ticket = M.getSnapshot().ticket;
+      const complete = result.code === null && !!(ticket.lots && ticket.sl && ticket.tp1);
+      // SIZING_UNAVAILABLE is retryable when the account/quote arrives. Other refusals are not
+      // hidden by repeatedly resetting the operator's ticket.
+      st.fillPending = !complete && result.code === 'SIZING_UNAVAILABLE' && !!(ticket.sl && ticket.tp1) && !st.fieldsManual;
+      if (result.code && result.code !== 'SIZING_UNAVAILABLE') {
+        st.fillPending = false;
+        st.message = 'Auto-fill unavailable: ' + result.code + '. Nothing was sent.';
+      }
+    } catch (e) {
+      st.fillPending = false;
+      st.message = 'Auto-fill failed: ' + errText(e) + '. Nothing was sent.';
+    } finally { st.filling = false; }
+  }
+
+  /** Withdraw values that were automatic when the directional signal disappears; typed values stay. */
+  function clearAutomaticFields(): void {
+    if (st.fieldsManual) return;
     st.fillPending = false;
-    M.prefillMarket({ symbol: m.symbol, side: st.side, sl: st.levels.sl ?? Number.NaN, tp: st.levels.tp ?? Number.NaN, riskPct: prefillRiskPct(s?.connection.capability) });
+    store()?.editMarket({ lots: '', sl: '', tp: '' });
   }
 
   /* ------------------------------------------------------------ actions */
   function choose(side: Side): void {
     if (st.busy || notOffered(st.display)) return;
-    st.side = side; st.ackAgainst = false; st.fillPending = true; st.message = '';
+    st.side = side; st.sideManual = true; st.fieldsManual = false; st.ackAgainst = false; st.fillPending = false; st.message = '';
     store()?.editMarket({ side });
+    st.fillPending = true;
     fill(); paint();
   }
 
@@ -246,16 +318,22 @@ export function mountExecPanel(doc: Document, deps: PanelDeps): PanelHandle {
     const blocked = dataBlocker();
     if (blocked) { st.message = blocked; paint(); return; }
     const seen = st.signal?.direction ?? 'WAIT';
+    const broker = brokerSymbolFor(m);
+    if (st.signal && broker !== st.signal.brokerSymbol) {
+      st.message = 'The MT5 symbol changed to ' + broker + '. Nothing was sent; the analysis is being refreshed.';
+      await analyse(); return;
+    }
     if (directionWarning(seen, st.side) && !st.ackAgainst) { st.message = 'Tick the box to confirm you want to ' + st.side + ' ' + (seen === 'WAIT' ? 'without a signal' : 'against the ' + seen + ' signal') + '.'; paint(); return; }
     st.busy = 'review'; st.message = 'Re-checking the analysis, then asking the bridge for a no-send preview…'; paint();
     try {
       // Revalidate the direction the operator saw immediately before the preview (fresh selected-timeframe data and quote).
       const evidence = await evidenceFor(m.symbol, st.tf);
+      if (brokerSymbolFor(m) !== broker) { st.message = 'The MT5 symbol changed during the check. Nothing was sent; review again.'; await analyse(); return; }
       const again = decideNow(m.symbol, evidence, st.reading);
       if (again.essentialMissing || again.direction !== seen) {
-        st.evidence = evidence; apply(m.symbol, again, evidence); st.ackAgainst = false; st.levels = null;
+        st.evidence = evidence; apply(again, evidence); st.ackAgainst = false; st.levels = null;
         st.message = again.essentialMissing ? 'Not sent: ' + again.essentialMissing : 'The market direction changed from ' + seen + ' to ' + again.direction + ' just now. Nothing was sent; check the levels and review again.';
-        st.fillPending = true; fill(); return;
+        st.fillPending = st.side !== null && !st.fieldsManual; fill(); return;
       }
       const code = await M.reviewMarket(m.symbol, env);
       const f = M.getSnapshot().flow;
@@ -302,12 +380,12 @@ export function mountExecPanel(doc: Document, deps: PanelDeps): PanelHandle {
       + '<div class="xp-grid"><label>Volume (lots)<input data-xp="lots" type="number" min="0" step="0.01" inputmode="decimal"></label><label>Stop-loss<input data-xp="sl" type="number" step="any" inputmode="decimal"></label><label>Take-profit<input data-xp="tp" type="number" step="any" inputmode="decimal"></label></div>'
       + '<div class="xp-mut" data-xp="levelNote"></div>'
       + '<div class="xp-row" style="margin-top:6px"><button type="button" class="xp-btn" data-xp-act="refill">Re-fill SL / TP / lots from analysis</button></div>'
-      + '<div class="xp-info" data-xp="risk"></div>'
       + '<div data-xp="checks"></div>'
-      + '<div class="xp-row" style="margin-top:8px"><button type="button" class="xp-btn xp-go" data-xp-act="review">Review order</button></div>'
+      + '<div class="xp-row xp-actions"><button type="button" class="xp-btn xp-go" data-xp-act="review" data-xp="execute">Review &amp; execute order</button></div>'
       + '<div data-xp="flow"></div>'
+      + '<div class="xp-info" data-xp="risk"></div>'
       + '<div class="xp-mut" data-xp="msg" role="status" aria-live="polite" style="margin-top:6px"></div>'
-      + '<div class="xp-mut" style="margin-top:8px">Nothing is sent until you press Confirm. The bridge re-checks price, protection, the 0.10-lot cap, your risk limit and your daily loss limit when you confirm. Opening this panel never sends an order. Confidence is a model score, not a probability of winning.</div>'
+      + '<div class="xp-mut" style="margin-top:8px">Review &amp; execute only asks for a no-send preview. Nothing is sent until you press Confirm &amp; execute. The bridge re-checks price, protection, the 0.10-lot cap, your risk limit and your daily loss limit when you confirm. Opening this panel never sends an order. Confidence is a model score, not a probability of winning.</div>'
       + '</div>';
   }
   const marketLabel = (display: string) => { const m = MARKETS.find(x => x.display === display); return (m ? m.display + (m.name ? ' · ' + m.name : '') : display) + (rowFor(display)?.status === 'NOT_OFFERED' ? ' — not on your account' : ''); };
@@ -365,7 +443,11 @@ export function mountExecPanel(doc: Document, deps: PanelDeps): PanelHandle {
     html('[data-xp="against"]', warn ? '<div class="xp-warn" data-xp="againstWarn"><b>' + esc(warn) + '</b><br><label><input type="checkbox" data-xp="ackAgainst"' + (st.ackAgainst ? ' checked' : '') + '> I understand and still want to ' + esc(st.side) + '</label></div>' : '');
     const t = s?.ticket;
     if (t) { setVal('[data-xp="lots"]', t.lots); setVal('[data-xp="sl"]', t.sl); setVal('[data-xp="tp"]', t.tp1); }
-    text('[data-xp="levelNote"]', !st.side ? 'Choose BUY or SELL: the stop-loss, take-profit and lot size are filled from the analysis.' : st.levels ? 'SL / TP source: ' + st.levels.source.replace('_', ' ') + ' — ' + st.levels.note + ' You can edit them; the broker validates them.' : st.fillPending ? 'Waiting for a live quote to place the levels…' : '');
+    const levelNote = !st.side ? 'Choose BUY or SELL: the stop-loss, take-profit and lot size are filled from the analysis.'
+      : st.fieldsManual ? 'Manual values are kept. Use Re-fill SL / TP / lots from analysis to resume automatic filling.'
+      : st.levels ? 'SL / TP source: ' + st.levels.source.replace('_', ' ') + ' — ' + st.levels.note + ' You can edit them; the broker validates them.'
+      : st.fillPending ? 'Waiting for a live quote to place the levels…' : '';
+    text('[data-xp="levelNote"]', levelNote + (st.fillPending && st.side && st.levels ? ' Volume will fill when broker sizing is available.' : ''));
     html('[data-xp="risk"]', !s ? 'The execution store is unavailable.' : previewTable(s));
     const errors = s && st.side ? s.validation.errors : [], warnings = s && st.side ? s.validation.warnings : [];
     const blocker = !local() ? 'Analysis only on this page: execution runs only in the PC-local app (http://127.0.0.1:8788/app) next to MetaTrader 5.' : missing ? missing : dataBlocker() || (s && !s.executionReady ? s.executionBlocker : '');
@@ -375,7 +457,9 @@ export function mountExecPanel(doc: Document, deps: PanelDeps): PanelHandle {
     const inFlight = !!f && ['previewing', 'review', 'submitting'].includes(f.stage);
     const rv = q<HTMLButtonElement>('[data-xp-act="review"]');
     if (rv) {
-      rv.textContent = 'Review ' + (st.side ?? '') + ' ' + (env ? env.toUpperCase() : '') + ' order';
+      const action = (st.side ? st.side + ' ' : '') + (env ? env.toUpperCase() + ' ' : '') + 'order';
+      rv.textContent = 'Review & execute ' + action;
+      rv.setAttribute('aria-label', 'Execute ' + action + ' after a no-send preview and explicit confirmation');
       rv.disabled = !st.side || !!st.busy || st.loading || !!blocker || errors.length > 0 || inFlight || (!!warn && !st.ackAgainst);
     }
     let flow = '';
@@ -384,7 +468,7 @@ export function mountExecPanel(doc: Document, deps: PanelDeps): PanelHandle {
         + '<table><tbody>' + f.lines.map(l => '<tr><td class="xp-mut">' + esc(l.label) + '</td><td class="' + (l.tone === 'bad' ? 'no' : l.tone === 'good' ? 'ok' : '') + '">' + esc(l.value) + '</td></tr>').join('') + '</tbody></table>'
         + '<div class="xp-mut">Broker: ' + esc(f.message || '—') + '</div>'
         + (f.stage === 'review' ? '<div class="xp-row" style="margin-top:6px">' + (f.liveAck && f.environment !== 'real' ? '' : '<label><input type="checkbox" data-xp="liveAck"' + (f.liveAck ? ' checked' : '') + '> I confirm this ' + esc(f.environment.toUpperCase()) + ' order' + (f.environment === 'real' ? ' with real money' : '') + '</label>')
-          + '<button type="button" class="xp-btn xp-go" data-xp-act="confirm"' + (f.liveAck && f.environment === env && !st.busy ? '' : ' disabled') + '>Confirm ' + esc(f.environment.toUpperCase()) + ' order</button><button type="button" class="xp-btn" data-xp-act="cancel">Cancel</button></div>'
+          + '<button type="button" class="xp-btn xp-go" data-xp-act="confirm" data-xp="confirm"' + (f.liveAck && f.environment === env && !st.busy ? '' : ' disabled') + '>Confirm &amp; execute ' + esc(f.environment.toUpperCase()) + ' order</button><button type="button" class="xp-btn" data-xp-act="cancel">Cancel</button></div>'
           : ['confirmed', 'acknowledged', 'failed'].includes(f.stage) ? '<div class="xp-row" style="margin-top:6px"><button type="button" class="xp-btn" data-xp-act="cancel">Dismiss</button></div>' : '')
         + '</div>';
     }
@@ -467,7 +551,7 @@ export function mountExecPanel(doc: Document, deps: PanelDeps): PanelHandle {
       case 'analyse': analyse(); break;
       case 'buy': choose('BUY'); break;
       case 'sell': choose('SELL'); break;
-      case 'refill': if (st.side) { st.fillPending = true; fill(); paint(); } break;
+      case 'refill': if (st.side) { st.fieldsManual = false; st.fillPending = true; st.message = ''; fill(); paint(); } break;
       case 'review': review(); break;
       case 'confirm': confirm(); break;
       case 'cancel': store()?.closeFlow(); st.message = 'Closed; nothing was sent.'; paint(); break;
@@ -480,18 +564,22 @@ export function mountExecPanel(doc: Document, deps: PanelDeps): PanelHandle {
     const M = store();
     if (!M) return;
     if (k === 'search') { st.search = t.value.slice(0, 24); paint(); return; }
-    if (k === 'lots') { M.editMarket({ lots: t.value }); if (t.value && parseLots(t.value) === null) st.message = 'Enter a positive lot size.'; }
-    else if (k === 'sl') M.editMarket({ sl: t.value });
-    else if (k === 'tp') M.editMarket({ tp: t.value });
+    if (k === 'lots' || k === 'sl' || k === 'tp') {
+      // A late quote or signal must never overwrite a value the operator is typing.
+      st.fieldsManual = true; st.fillPending = false;
+      if (k === 'lots') { M.editMarket({ lots: t.value }); if (t.value && parseLots(t.value) === null) st.message = 'Enter a positive lot size.'; }
+      else if (k === 'sl') M.editMarket({ sl: t.value });
+      else M.editMarket({ tp: t.value });
+    }
   }
   function onChange(e: Event): void {
     const t = e.target as HTMLInputElement;
     const k = t.getAttribute('data-xp');
     if (k === 'symbol') { if (t.value !== st.display) { setMarket(t.value); analyse(); } }
-    else if (k === 'tf') { if (isSelectableTf(t.value) && t.value !== st.tf) { st.tf = t.value; keep('tf', t.value); st.side = null; st.levels = null; st.ackAgainst = false; analyse(); } }
+    else if (k === 'tf') { if (isSelectableTf(t.value) && t.value !== st.tf) { st.tf = t.value; keep('tf', t.value); st.side = null; st.sideManual = false; st.fieldsManual = false; st.levels = null; st.ackAgainst = false; analyse(); } }
     else if (k === 'minRR') {
       const v = Number(t.value);
-      if (Number.isFinite(v) && v >= MIN_RR_RANGE[0] && v <= MIN_RR_RANGE[1]) { st.minRR = v; keep('minRR', String(v)); st.levels = null; st.side = null; analyse(); }
+      if (Number.isFinite(v) && v >= MIN_RR_RANGE[0] && v <= MIN_RR_RANGE[1]) { st.minRR = v; keep('minRR', String(v)); st.levels = null; st.side = null; st.sideManual = false; st.fieldsManual = false; st.ackAgainst = false; analyse(); }
       else { st.message = 'Minimum R:R must be between 1:' + MIN_RR_RANGE[0] + ' and 1:' + MIN_RR_RANGE[1] + '.'; t.value = String(st.minRR); paint(); }
     }
     else if (k === 'ackAgainst') { st.ackAgainst = t.checked; paint(); }
@@ -505,7 +593,10 @@ export function mountExecPanel(doc: Document, deps: PanelDeps): PanelHandle {
 
   function setMarket(display: string): void {
     if (!MARKETS.some(m => m.display === display)) return;
-    st.display = display; st.side = null; st.levels = null; st.ackAgainst = false; st.message = '';
+    st.seq++; // invalidate a late reading for the previous market
+    st.display = display; st.side = null; st.sideManual = false; st.fieldsManual = false; st.filling = false;
+    st.levels = null; st.reading = null; st.signal = null; st.decision = null; st.evidence = []; st.atr = null; st.analysedAt = null; st.analysisBroker = '';
+    st.fillPending = false; st.ackAgainst = false; st.message = ''; st.error = ''; st.stages = []; st.latencyMs = null;
     const M = store();
     if (M) { const f = M.getSnapshot().flow; if (f && f.stage === 'review') M.closeFlow(); M.select(display); }
   }
@@ -533,7 +624,14 @@ export function mountExecPanel(doc: Document, deps: PanelDeps): PanelHandle {
       startedStore = M.getSnapshot().visible !== true;
       if (startedStore) M.start();
       // Background updates (quotes every 2 s, the book every 5 s) repaint values only; drop-downs are deferred while open.
-      off = M.subscribe(() => { if (st.open) { if (st.fillPending) fill(); paint(); } });
+      off = M.subscribe(() => {
+        if (!st.open) return;
+        const m = spec();
+        if (m && refreshBrokerReading(m)) return;
+        if (st.fillPending) fill();
+        if (m && refreshBrokerReading(m)) return;
+        paint();
+      });
     }
     setMarket(hit ?? st.display);
     paint();
