@@ -99,9 +99,12 @@ test('E4 WAIT is valid and is never forced into a signal', () => {
   assert.equal(sig('BUY', EVID(), { stop_loss: 2650 }).direction, 'WAIT', 'stop on the wrong side');
   assert.equal(sig('BUY', EVID(), { error: 'FEED_ERROR', detail: 'no candles' }).direction, 'WAIT');
   const noHtf = M.EVIDENCE_TFS.map(tf => M.evidenceFrom(tf, tf === 'D1' || tf === 'H4' ? { status: 'UNAVAILABLE', detail: 'x' } : AVAIL(tf, 'UPTREND')));
+  // Owner correction 21 Dec 2026: D1/H4 are optional context. Missing, the signal stands on its own timeframes with the
+  // limitation stated; it is never turned into "analysis incomplete".
   const w = sig('BUY', noHtf);
-  assert.equal(w.direction, 'WAIT', 'incomplete analysis never executes');
-  assert.match(w.reasons.join(' '), /incomplete/);
+  assert.equal(w.direction, 'BUY', 'D1/H4 unavailable is a limitation, not a veto');
+  assert.match(w.reasons.join(' '), /Limitation: D1\/H4 context is unavailable/);
+  assert.doesNotMatch(w.reasons.join(' '), /incomplete/);
 });
 
 test('E5 pre-order checks pass for a fresh DEMO BUY and size from risk only', () => {

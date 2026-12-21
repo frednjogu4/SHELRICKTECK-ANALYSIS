@@ -100,6 +100,8 @@ export interface LocalCapability {
   readonly maxRiskPct: number;
   readonly maxDailyLossPct: number;
   readonly maxOpenPositions: number;
+  /** DEMO-only manual position limit (Sniper "Max open positions", 1-10); absent/1 = one position. */
+  readonly demoMaxOpenPositions?: number;
   /** True once the owner has set the risk per trade in the bridge (bridge/ownerlimits.py, 18 Dec 2026). */
   readonly riskOwnerSet?: boolean;
 }
