@@ -264,4 +264,27 @@ has been run on the connected Exness DEMO account. Steps:
 
   The pill then reads `Disconnected — sign in again` or `Disconnected — not signed in`. Tests:
   `tests/platform/broker-session-resilience.test.mjs` and `test_exness_account_modes.py`.
+- **Several positions at once (owner request, 21 Dec 2026).** Sniper AUTO (DEMO and Sniper REAL) has a
+  control, *Max open positions (markets at once)*, from 1 to 10. The default is 1, which is the original
+  rule. Raising it needs the typed phrase `SET POSITIONS <n>`; lowering it does not.
+  With more than 1:
+  - at most one position per market;
+  - every open position counts toward the limit, manual ones too;
+  - a pending order still blocks new entries;
+  - each finished 5-minute candle fills the free slots with the best fresh signals.
+
+  Each new entry is sized so that today's loss, plus the loss to every open stop, plus the new trade's
+  planned loss, stays inside the daily loss stop. If every stop is hit together, the day still ends within
+  the stop. An open position without a stop blocks new entries.
+
+  The generic REAL automation and manual protected entries keep one position. Tests:
+  `test_sniper_demo.py` 20–24 and `sniper-desk.test.mjs` D13.
+- **Drop-down lists closing by themselves (owner report, 21 Dec 2026).** The desk redraws every few seconds.
+  It now waits while a drop-down or a controls field is open, and redraws once that field closes.
+  Test: `sniper-desk.test.mjs` D12.
+- **Slow signals on Monday mornings (owner report, 21 Dec 2026).** After the weekend, the newest finished
+  D1/H4 candles are Friday's. The age-only rule marked them STALE: H4 until the first Monday candle closed,
+  and D1 all day. The higher-timeframe gate then turned every house BUY/SELL into WAIT. A timeframe is now
+  STALE only when the feed itself has stopped, meaning no current (forming) candle. This is the same rule as
+  the multi-timeframe model. Test: `signal-analyzer.test.mjs`.
 - **Phase 3B.** The Chart Desk ATR seed choice is still pending.

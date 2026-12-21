@@ -16,8 +16,12 @@ What it does, while switched ON for the account mode MT5 itself reports:
   the room left under the 1% daily loss limit (owner decision 17 Dec 2026: the
   canonical protected-entry limits in entry_policy.json are the ceiling). Lots are rounded DOWN to the broker
   step; below the broker minimum the signal is skipped (never rounded up).
-* Exposure: one position or pending order account-wide. A manual position or
-  pending order blocks new automatic entries.
+* Exposure: one position account-wide by default. The owner may allow up to
+  SNIPER_MAX_POSITIONS_RANGE[1] concurrent positions through the Sniper control `max_positions`
+  (owner request 21 Dec 2026; raising it needs a typed phrase). Then: at most one position per
+  market, every open position counts (manual ones too), a pending order still blocks new entries,
+  and every new entry is sized so that today's loss plus the loss to every open stop plus the
+  new trade's planned loss stays inside the daily loss stop.
 * Exits: broker-side SL and TP (TP2, or TP1 when the reading has no TP2); the
   position is closed when a later reading turns to the opposite direction; the stop
   moves to the fill price once TP1 is reached.
@@ -76,6 +80,14 @@ COMMENT_PREFIX = 'AURUM-AT-'
 SNIPER_SESSIONS = {'asia': (0, 8), 'london': (7, 16), 'newyork': (12, 21)}  # UTC hours [start, end)
 SNIPER_TAKE_PROFIT = ('TP1', 'TP2')        # TP2 = the reading's TP2 when it has one, else TP1 (original behaviour)
 SNIPER_NEXT_MARKET = ('any', 'same', 'other')  # where the next entry may be taken after a trade
+# Concurrent positions (owner request 21 Dec 2026: "I should be able to select the number of markets").
+# 1 = the original one-position rule. Raising it needs the typed phrase SET POSITIONS <n>; the combined
+# worst case (today's loss + loss to every open stop + the new planned loss) always stays inside the daily stop.
+SNIPER_MAX_POSITIONS_RANGE = (1, 10)
+
+
+def positions_phrase(n):
+    return 'SET POSITIONS %d' % int(n)
 _SYMBOL_RE = __import__('re').compile(r'^[A-Za-z0-9/._-]{2,24}$')
 
 
@@ -83,7 +95,7 @@ def default_sniper_settings(policy):
     return {'paused': False, 'no_new_entries': False, 'symbols': None,
             'risk_pct': None, 'daily_loss_pct': None,
             'max_spread_points': None, 'max_trades_per_day': None, 'sessions': None,
-            'take_profit': 'TP2', 'next_market': 'any'}
+            'take_profit': 'TP2', 'next_market': 'any', 'max_positions': 1}
 
 
 OWNER_RANGE_RISK = (0.1, 5.0)     # same ranges as bridge/ownerlimits.py
@@ -121,6 +133,9 @@ def validate_sniper_settings(raw, policy, base=None, ceilings=None):
     if out['sessions'] is not None:
         if not isinstance(out['sessions'], list) or not out['sessions'] or len(set(out['sessions'])) != len(out['sessions']) or any(x not in SNIPER_SESSIONS for x in out['sessions']):
             raise ValueError('SETTINGS_INVALID_SESSIONS')
+    lo, hi = SNIPER_MAX_POSITIONS_RANGE
+    if not (isinstance(out['max_positions'], int) and not isinstance(out['max_positions'], bool) and lo <= out['max_positions'] <= hi):
+        raise ValueError('SETTINGS_INVALID_MAX_POSITIONS')
     if out['take_profit'] not in SNIPER_TAKE_PROFIT:
         raise ValueError('SETTINGS_INVALID_TAKE_PROFIT')
     if out['next_market'] not in SNIPER_NEXT_MARKET:
@@ -239,7 +254,7 @@ class AutoTrader:
         self.thread = None
         self.on = None
         self.state, self.reason = 'OFF', 'Automation is switched OFF.'
-        self.trade = None
+        self.trades = {}
         self.pending = None
         self.used = set()
         self.seq = 0
@@ -263,6 +278,23 @@ class AutoTrader:
         except Exception:
             self.journal_error = 'JOURNAL_UNVERIFIABLE'
 
+    # Compatibility view: the oldest open automatic trade (None when there is none). Setting None clears all.
+    @property
+    def trade(self):
+        return next(iter(self.trades.values()), None) if self.trades else None
+
+    @trade.setter
+    def trade(self, value):
+        self.trades = {} if value is None else {value.get('trade_id'): value}
+
+    def max_positions(self):
+        """Concurrent positions allowed now: the Sniper control while the Sniper controls apply, else 1."""
+        if not self._demo():
+            return 1
+        v = self.sniper.get('max_positions', 1)
+        lo, hi = SNIPER_MAX_POSITIONS_RANGE
+        return int(v) if isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi else 1
+
     # ------------------------------------------------------------ journal
     def load(self):
         data = b''
@@ -271,7 +303,7 @@ class AutoTrader:
                 data = stream.read(int(self.policy['journalMaxBytes']) + 1)
         if len(data) > self.policy['journalMaxBytes'] or (data and not data.endswith(b'\n')):
             raise ValueError('JOURNAL_TORN_OR_FULL')
-        seq, prev, trade, pending, used, events = 0, '', None, None, set(), collections.deque(maxlen=300)
+        seq, prev, trades, pending, used, events = 0, '', {}, None, set(), collections.deque(maxlen=300)
         sniper, day_sends, last_symbol = default_sniper_settings(self.policy), {}, None
         for line in data.decode('utf-8').splitlines():
             row = json.loads(line, parse_constant=lambda _: (_ for _ in ()).throw(ValueError('nonfinite')))
@@ -282,12 +314,12 @@ class AutoTrader:
             if row.get('hash') != hashlib.sha256(json.dumps(body, sort_keys=True, allow_nan=False).encode()).hexdigest():
                 raise ValueError('JOURNAL_HASH_MISMATCH')
             seq, prev = row['seq'], row['hash']
-            trade, pending = self._apply(row, trade, pending, used)
+            trades, pending = self._apply(row, trades, pending, used)
             sniper = self._apply_sniper(row, sniper, day_sends)
             if row['event'] == 'ORDER_SENDING':
                 last_symbol = row.get('symbol')
             events.append(row)
-        self.seq, self.prev, self.trade, self.pending, self.used = seq, prev, trade, pending, used
+        self.seq, self.prev, self.trades, self.pending, self.used = seq, prev, trades, pending, used
         self.sniper, self.day_sends = sniper, day_sends
         self.last_symbol = last_symbol
         self.events, self._journal_bytes = events, data
@@ -365,6 +397,10 @@ class AutoTrader:
                                                    ceilings={'risk_pct': owner['risk_pct'], 'daily_loss_pct': owner['daily_loss_pct']})
             except ValueError as e:
                 return reply(False, str(e), 'Rejected; nothing changed.')
+            before = self.sniper.get('max_positions', 1)
+            if cleaned['max_positions'] > before and msg.get('confirm_phrase') != positions_phrase(cleaned['max_positions']):
+                return reply(False, 'CONFIRM_PHRASE_REQUIRED', 'Allowing more open positions needs the typed phrase '
+                             + positions_phrase(cleaned['max_positions']) + '. Nothing changed.')
             try:
                 self.log('SETTINGS', environment=env, settings=cleaned)
             except RuntimeError:
@@ -372,34 +408,36 @@ class AutoTrader:
             return reply()
 
     @staticmethod
-    def _apply(row, trade, pending, used):
+    def _apply(row, trades, pending, used):
+        """Replay one journal row onto (open trades by trade_id, the in-flight order). Never mutates its inputs."""
         event = row['event']
+        trades = dict(trades or {})
+        tid = row.get('trade_id')
         if event == 'ORDER_SENDING':
             used.add(row['candidate_id'])
             pending = {k: row[k] for k in ('trade_id', 'candidate_id', 'symbol', 'mt5_symbol', 'side', 'lots', 'sl', 'tp',
-                                           'tp1', 'comment', 'environment', 'binding') if k in row}
+                                           'tp1', 'comment', 'environment', 'binding', 'planned_loss_usd') if k in row}
             pending['sent_at'] = row['at']
         elif event in ('ORDER_FILLED', 'RECONCILED') and row.get('outcome', 'OPEN') == 'OPEN':
-            tid = row.get('trade_id')
-            prior = pending if pending and pending.get('trade_id') == tid else trade if trade and trade.get('trade_id') == tid else {}
+            prior = pending if pending and pending.get('trade_id') == tid else trades.get(tid) or {}
             base = dict(prior)
             base.update({k: row[k] for k in row if k in ('trade_id', 'position', 'fill_price', 'lots', 'symbol', 'mt5_symbol',
                                                         'side', 'sl', 'tp', 'tp1', 'comment', 'environment', 'binding', 'candidate_id')})
             base.setdefault('be_done', False)
             base.setdefault('be_attempts', 0)
             base.pop('sent_at', None)
-            trade = base
+            trades[tid] = base
             if pending and pending.get('trade_id') == tid:
                 pending = None
         elif event in ('ORDER_REJECTED',) or (event == 'RECONCILED' and row.get('outcome') in ('NOT_FILLED', 'FILLED_AND_CLOSED')):
             pending = None
-        elif event == 'BREAK_EVEN_MOVED' and trade:
-            trade = {**trade, 'be_done': True, 'sl': row.get('sl', trade.get('sl'))}
-        elif event == 'BREAK_EVEN_FAILED' and trade:
-            trade = {**trade, 'be_attempts': int(trade.get('be_attempts', 0)) + 1}
-        elif event in ('CLOSED', 'FLIP_CLOSED') and trade and row.get('trade_id') == trade.get('trade_id'):
-            trade = None
-        return trade, pending
+        elif event == 'BREAK_EVEN_MOVED' and tid in trades:
+            trades[tid] = {**trades[tid], 'be_done': True, 'sl': row.get('sl', trades[tid].get('sl'))}
+        elif event == 'BREAK_EVEN_FAILED' and tid in trades:
+            trades[tid] = {**trades[tid], 'be_attempts': int(trades[tid].get('be_attempts', 0)) + 1}
+        elif event in ('CLOSED', 'FLIP_CLOSED') and tid in trades:
+            trades.pop(tid)
+        return trades, pending
 
     def log(self, event, **fields):
         """Append one hash-chained, fsync'd event. A failed write switches automation OFF."""
@@ -428,7 +466,7 @@ class AutoTrader:
                 raise RuntimeError(self.journal_error)
             self._journal_bytes += payload
             self.seq, self.prev = row['seq'], row['hash']
-            self.trade, self.pending = self._apply(row, self.trade, self.pending, self.used)
+            self.trades, self.pending = self._apply(row, self.trades, self.pending, self.used)
             self.sniper = self._apply_sniper(row, self.sniper, self.day_sends)
             if event == 'ORDER_SENDING':
                 self.last_symbol = row.get('symbol')
@@ -604,6 +642,7 @@ class AutoTrader:
         # Lock-free read (records are replaced, never mutated) so status never waits for a scan.
         if True:
             trade = copy.deepcopy(self.trade)
+            open_trades = copy.deepcopy(list(self.trades.values()))
             owner = self.owner_limits()
             return {
                 'automation': {
@@ -615,8 +654,8 @@ class AutoTrader:
                     'environments_allowed': list(self.policy['environments']),
                     'confirm_phrases': dict(self.policy['confirmPhrases']),
                     'limits': {'max_risk_pct': owner['risk_pct'], 'max_daily_loss_pct': owner['daily_loss_pct'], 'source': owner['source'],
-                               'max_positions_account_wide': 1, 'exits': list(self.policy['exits'])},
-                    'halted_day': self.halt_day, 'open_trade': trade,
+                               'max_positions_account_wide': self.max_positions(), 'exits': list(self.policy['exits'])},
+                    'halted_day': self.halt_day, 'open_trade': trade, 'open_trades': open_trades,
                     'unresolved_order': copy.deepcopy(self.pending),
                     'journal': {'ok': self.journal_error is None, 'error': self.journal_error, 'events': self.seq,
                                 'path': self.journal.name},
@@ -627,7 +666,8 @@ class AutoTrader:
                                'take_profit_options': list(SNIPER_TAKE_PROFIT), 'next_market_options': list(SNIPER_NEXT_MARKET),
                                'sessions_catalog': {k: list(v) for k, v in SNIPER_SESSIONS.items()},
                                'ceilings': {'risk_pct': owner['risk_pct'], 'daily_loss_pct': owner['daily_loss_pct'],
-                                            'max_positions_account_wide': 1, 'order_types': ['MARKET'], 'exits': list(self.policy['exits'])},
+                                            'max_positions_account_wide': SNIPER_MAX_POSITIONS_RANGE[1], 'order_types': ['MARKET'], 'exits': list(self.policy['exits'])},
+                               'max_positions_range': list(SNIPER_MAX_POSITIONS_RANGE),
                                'effective': {'risk_pct': self.risk_pct(), 'daily_loss_pct': self.daily_loss_pct()}},
                 }
             }
@@ -803,8 +843,8 @@ class AutoTrader:
                 if not self._reconcile_pending(positions, now):
                     return
                 positions = list(mt5.positions_get() or [])
-            if self.trade:
-                self._reconcile_trade(positions)
+            for t in list(self.trades.values()):
+                self._reconcile_trade(positions, t)
             daily = self._daily(account, positions)
             if daily is None:
                 self._block('DAILY_PNL_UNVERIFIED', "Paused: today's broker P/L is unverifiable.")
@@ -818,8 +858,8 @@ class AutoTrader:
                 self.log('DAILY_LIMIT_HALT', day=today, **daily)
             close = int(now // 300) * 300
             new_close = close > self.last_close and now - close >= self.policy['scanGraceSeconds']
-            if self.trade:
-                self._manage(account, positions, new_close, close)
+            for t in list(self.trades.values()):
+                self._manage(account, positions, new_close, close, t)
             if self.halt_day == today:
                 self.state, self.reason = 'HALTED_DAILY', 'Daily loss limit (%g%%) reached; no new entries until 00:00 UTC.' % self.daily_loss_pct()
                 if new_close:
@@ -838,8 +878,15 @@ class AutoTrader:
                 if not in_sessions(st['sessions'], now):
                     self.state, self.reason = 'ON', 'Outside the allowed Sniper sessions (' + ', '.join(st['sessions']) + ', UTC); no scan.'
                     return
-            if self.trade or positions or orders:
+            cap = self.max_positions()
+            if orders:
+                self.state, self.reason = 'ON', 'Automation is ON; a pending order is open on the account, so no new entry.'
+                return
+            if cap <= 1 and (self.trades or positions):
                 self.state, self.reason = 'ON', 'Automation is ON; one position or pending order is open account-wide, so no new entry.'
+                return
+            if max(len(positions), len(self.trades)) >= cap:
+                self.state, self.reason = 'ON', 'Automation is ON; %d of %d allowed positions are open, so no new entry.' % (max(len(positions), len(self.trades)), cap)
                 return
             self._scan_and_enter(account, daily, close)
 
@@ -871,8 +918,10 @@ class AutoTrader:
         self._block('UNRESOLVED_ORDER', 'Paused: waiting for MT5 evidence of automatic order ' + p['trade_id'] + '.')
         return False
 
-    def _reconcile_trade(self, positions):
-        t = self.trade
+    def _reconcile_trade(self, positions, t=None):
+        t = t or self.trade
+        if not t:
+            return
         live = [x for x in positions if int(getattr(x, 'ticket', 0) or 0) == int(t.get('position') or -1)]
         if live:
             return
@@ -896,8 +945,10 @@ class AutoTrader:
                  how='broker SL/TP or outside the app')
 
     # ------------------------------------------------------------ management
-    def _manage(self, account, positions, new_close, close):
-        t, mt5, b = self.trade, self.b['mt5'], self.b
+    def _manage(self, account, positions, new_close, close, t=None):
+        t, mt5, b = t or self.trade, self.b['mt5'], self.b
+        if not t or t.get('position') is None:
+            return
         pos = next((x for x in positions if int(getattr(x, 'ticket', 0) or 0) == int(t['position'])), None)
         if pos is None:
             return
@@ -992,6 +1043,25 @@ class AutoTrader:
             # The position is directly observable: the next tick sees whether it is still open.
             self.log('FLIP_CLOSE_UNKNOWN', trade_id=t['trade_id'], retcode=getattr(result, 'retcode', None))
 
+    def _open_risk(self, positions):
+        """Further loss (account currency) if every open position hit its stop from the current price.
+        None when any position has no stop or its loss cannot be computed (then no new entry)."""
+        mt5, total = self.b['mt5'], 0.0
+        for p in positions:
+            try:
+                sl = float(getattr(p, 'sl', 0) or 0)
+                cur = float(getattr(p, 'price_current', 0) or 0) or float(getattr(p, 'price_open', 0) or 0)
+                kind = mt5.ORDER_TYPE_BUY if getattr(p, 'type', None) == mt5.POSITION_TYPE_BUY else mt5.ORDER_TYPE_SELL
+                if sl <= 0 or cur <= 0:
+                    return None
+                v = mt5.order_calc_profit(kind, p.symbol, float(p.volume), cur, sl)
+            except Exception:
+                return None
+            if v is None or not _finite(float(v)):
+                return None
+            total += max(0.0, -float(v))
+        return total
+
     # ------------------------------------------------------------ entries
     def _scan_and_enter(self, account, daily, close):
         results, candidates = {}, []
@@ -1009,6 +1079,15 @@ class AutoTrader:
             markets = [(s, n) for s, n in markets if s == self.last_symbol]
         elif self._demo() and self.last_symbol and self.sniper['next_market'] == 'other':
             markets = [(s, n) for s, n in markets if s != self.last_symbol]
+        cap = self.max_positions()
+        held = set()
+        if cap > 1:
+            try:
+                held = {getattr(p, 'symbol', None) for p in (self.b['mt5'].positions_get() or [])}
+            except Exception:
+                held = set()
+            held |= {t.get('mt5_symbol') for t in self.trades.values()}
+            markets = [(s, n) for s, n in markets if n not in held]   # one position per market
         for symbol, name in markets:
             r = self.reading(symbol, name)
             sig = r.get('signal')
@@ -1021,25 +1100,39 @@ class AutoTrader:
                 candidates.append((r, symbol, name))
         candidates.sort(key=lambda c: -(c[0].get('confidence') or 0))
         chosen, outcome = None, 'NO_SIGNAL'
+        # cap 1: the original rule, one attempt per finished candle. cap > 1: keep going down the ranked
+        # candidates (one per market) until the free slots are filled; each entry re-checks exposure and risk.
+        slots = max(0, cap - max(len(held - {None}), len(self.trades))) if cap > 1 else 1
+        filled, tried = [], []
         for r, symbol, name in candidates:
+            if len(filled) >= slots or not self.on:
+                break
             cid = hashlib.sha256(json.dumps([self.on['binding'], symbol, r['signal'], int(r['candle_close'])]).encode()).hexdigest()[:32]
             if cid in self.used:
                 results[symbol] += ' (used)'
                 continue
-            chosen = symbol
+            chosen = chosen or symbol
             if self._demo() and self.sniper['no_new_entries']:
                 self.log('SKIPPED', symbol=symbol, side=r['signal'], candidate_id=cid, code='NO_NEW_ENTRIES')
                 outcome = 'SKIPPED_NO_NEW_ENTRIES'
-            elif self._demo() and self.sniper['max_trades_per_day'] is not None and self.trades_today() >= self.sniper['max_trades_per_day']:
+                break
+            if self._demo() and self.sniper['max_trades_per_day'] is not None and self.trades_today() >= self.sniper['max_trades_per_day']:
                 self.log('SKIPPED', symbol=symbol, side=r['signal'], candidate_id=cid, code='MAX_TRADES_PER_DAY')
                 outcome = 'SKIPPED_MAX_TRADES_PER_DAY'
-            else:
-                outcome = self._enter(account, daily, r, symbol, name, cid)
-            break
+                break
+            result = self._enter(account, daily, r, symbol, name, cid)
+            tried.append(symbol + ' ' + result)
+            if result == 'ORDER_FILLED':
+                filled.append(symbol)
+            if cap <= 1 or result == 'ORDER_OUTCOME_UNKNOWN':
+                outcome = result
+                break
+        if cap > 1 and tried:
+            outcome = ('ORDER_FILLED x%d' % len(filled) if filled else 'NO_ENTRY') + ' (' + '; '.join(tried)[:240] + ')'
         self.last_scan = {'close': close, 'at': self.now(), 'markets': len(markets), 'results': results,
-                          'chosen': chosen, 'outcome': outcome}
+                          'chosen': chosen, 'outcome': outcome, 'entered': filled, 'max_positions': cap}
         self.log('SCAN', close=close, markets=len(markets), results=results, chosen=chosen, outcome=outcome,
-                 skipped_markets=getattr(self, 'market_skips', {}))
+                 skipped_markets=getattr(self, 'market_skips', {}), **({'entered': filled, 'max_positions': cap} if cap > 1 else {}))
         self.state, self.reason = 'ON', 'Automation is ON. Last scan: ' + outcome + '.'
 
     def _enter(self, account, daily, r, symbol, name, cid):
@@ -1081,7 +1174,30 @@ class AutoTrader:
         order_type = mt5.ORDER_TYPE_BUY if side == 'BUY' else mt5.ORDER_TYPE_SELL
         fee_lot, slip_pts = float(b['QUALITY_FEE_PER_LOT']), float(b['QUALITY_SLIPPAGE_POINTS'])
         equity = float(account.equity)
-        risk_cap = min(equity * self.risk_pct() / 100, daily['room_usd'])
+        cap = self.max_positions()
+        open_risk = 0.0
+        if cap > 1:
+            # Several positions: today's loss + the loss to every open stop + this trade's planned loss must
+            # fit inside the daily stop, so every stop being hit at once still respects it.
+            try:
+                held = mt5.positions_get()
+            except Exception:
+                held = None
+            if held is None:
+                return skip('EXPOSURE_UNVERIFIED')
+            held = list(held)
+            if any(getattr(p, 'symbol', None) == name for p in held):
+                return skip('MARKET_ALREADY_HELD')
+            if len(held) >= cap:
+                return skip('EXPOSURE_LIMIT', open_positions=len(held), max_positions=cap)
+            if held:
+                daily = self._daily(account, held)
+                open_risk = self._open_risk(held)
+                if daily is None or open_risk is None:
+                    return skip('OPEN_POSITION_RISK_UNVERIFIED')
+                if daily['room_usd'] - open_risk <= 0:
+                    return skip('DAILY_ROOM_USED_BY_OPEN_POSITIONS', open_risk_usd=round(open_risk, 2), daily_room_usd=round(daily['room_usd'], 2))
+        risk_cap = min(equity * self.risk_pct() / 100, daily['room_usd'] - open_risk)
         try:
             loss1 = mt5.order_calc_profit(order_type, name, 1.0, entry, sl)
             spread1 = mt5.order_calc_profit(order_type, name, 1.0, entry, entry - direction * (ask - bid))
@@ -1135,15 +1251,18 @@ class AutoTrader:
                 fresh_positions = fresh_orders = None
             if fresh_positions is None or fresh_orders is None:
                 return skip('EXPOSURE_UNVERIFIED')
-            if len(fresh_positions) or len(fresh_orders):
+            if len(fresh_orders) or (cap <= 1 and len(fresh_positions)):
                 return skip('EXPOSURE_LIMIT')
+            if cap > 1 and (len(fresh_positions) >= cap or any(getattr(p, 'symbol', None) == name for p in fresh_positions)):
+                return skip('EXPOSURE_LIMIT', open_positions=len(fresh_positions), max_positions=cap)
             self.log('ORDER_SENDING', trade_id=trade_id, candidate_id=cid, symbol=symbol, mt5_symbol=name, side=side,
                      lots=lots, entry=entry, sl=sl, tp=tp, tp1=tp1 if tp != tp1 else None, comment=comment,
                      environment=env, binding=self.on['binding'], signal_entry=r['entry'],
                      confidence=r.get('confidence'), candle_close=int(r['candle_close']), votes=r.get('votes'),
                      planned_loss_usd=round(plan['planned_loss'], 2), risk_pct=round(plan['risk_pct'], 4),
                      net_rr=round(plan['net_rr'], 3), costs_usd=round(plan['costs'], 2), margin=round(float(margin), 2),
-                     daily_room_usd=round(daily['room_usd'], 2))
+                     daily_room_usd=round(daily['room_usd'], 2),
+                     **({'open_risk_usd': round(open_risk, 2), 'open_positions': len(fresh_positions), 'max_positions': cap} if cap > 1 else {}))
             try:
                 result = mt5.order_send(request)
             except Exception:
