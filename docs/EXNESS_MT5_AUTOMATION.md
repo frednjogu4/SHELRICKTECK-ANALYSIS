@@ -144,7 +144,9 @@ Automation keeps running while the browser page is closed. Use OFF or STOP to en
 
 1. Install the update and start everything with `START_ALL_LOCAL.bat`. Both the bridge and the
    local server must run, because the server computes the readings.
-2. Set `AURUM_MT5_ROUND_TRIP_FEE_PER_LOT` to your account's real round-trip commission per lot.
+2. Set your account's real round-trip commission per lot once in the app (Sniper Entry → Execution →
+   Trading cost, type `SET FEE <value>`; see `OWNER_TRADING_COST.md`), or start with
+   `START_PROTECTED_LOCAL.bat`, which sets `AURUM_MT5_ROUND_TRIP_FEE_PER_LOT`.
    Use `0` only if the account is verified commission-free. Without it, automation refuses to
    start.
 3. In MT5, enable **Algo Trading**.

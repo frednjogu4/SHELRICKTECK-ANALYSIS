@@ -183,7 +183,8 @@ export function searchBridge(query) {
 }
 
 export function bridgeStatus() {
-  if(account){try{verifyExnessSnapshot(account,{expectedMode:account.environment});}catch{disconnectBridge('Exness session expired or unverified. Authenticate again with fresh consent.');}}
+  // A read older than 45 s is stale, not ended: the page re-reads on its next tick / when it is shown again.
+  if(account){try{verifyExnessSnapshot(account,{expectedMode:account.environment,allowStale:true});}catch{disconnectBridge('Exness session expired or unverified. Authenticate again with fresh consent.');}}
   return {status:st,account};
 }
 export function onBridgeStatus(cb) { statusCbs.add(cb); cb(st, { account }); return () => statusCbs.delete(cb); }
@@ -457,7 +458,13 @@ export async function bridgeAccount() {
     account=verifyExnessSnapshot(snapshot,{previous,expectedMode:previous.environment});
     setLocalManualCapability(snapshot.local_manual_execution);
     return account;
-  } catch(error) {disconnectBridge('Account/session changed or expired. Authenticate again with fresh consent.');throw error;}
+  } catch(error) {
+    // End the session only when it is proven invalid (bridge refusal or failed verification). A time-out, a
+    // dropped request or MT5_TERMINAL_RECONNECTING keeps it: the snapshot is marked failed (no execution
+    // authority) and the next read decides.
+    if(error?.bridgeResponse?/^SESSION_|^ACCOUNT_IDENTITY_/.test(error.code||''):/^SESSION_/.test(error?.code||''))disconnectBridge('Account/session changed or expired. Authenticate again with fresh consent.');
+    throw error;
+  }
 }
 export function bridgeSymbols() { return frame({ type: 'symbols' }); }
 export function bridgeHistory(symbol, timeframe, count = 120) { return frame({ type: 'history', symbol, timeframe, count }); }
@@ -588,6 +595,17 @@ export async function riskLimitsCommand(payload = {}) {
   }
   // The manual ticket's caps follow the limits now in force (the bridge re-checks every order anyway).
   if (reply.type === 'risk_limits' && reply.local_manual_execution) setLocalManualCapability(reply.local_manual_execution);
+  return reply;
+}
+
+/** Round-trip trading cost per lot for the bound account, bridge/ownerfees.py (owner request 20 Dec 2026).
+ * Read with no payload; save with {set:{value,confirm_phrase:'SET FEE <value>'}} from the PC-local app only.
+ * Unknown stays unknown: the bridge never assumes zero. Never retried. */
+export async function feeConfigCommand(payload = {}) {
+  const reply = await frame({ ...payload, type: 'fee_config' });
+  if (!reply || !['fee_config', 'error'].includes(reply.type)) {
+    throw Object.assign(new Error('Uncorrelated trading-cost reply; state unverified. Refresh.'), { code: 'FEE_CONFIG_REPLY_UNVERIFIED' });
+  }
   return reply;
 }
 

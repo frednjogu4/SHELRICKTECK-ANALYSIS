@@ -183,14 +183,15 @@ export function mountAutoTradePanel(root, deps) {
   onBtn.addEventListener('click', async () => {
     const env = envSel.value;
     const want = last?.automation?.confirm_phrases?.[env];
-    if (!want || phrase.value !== want) { say('Type the exact confirmation phrase shown below the controls.', 'err'); return; }
+    const entered = phrase.value.trim(); // surrounding spaces ignored; the words must match exactly (capital letters)
+    if (!want || entered !== want) { say('Type the exact confirmation phrase shown below the controls' + (want ? ': ' + want : '') + ' (capital letters). Nothing was switched on.', 'err'); return; }
     if (!ack.checked) { say('Tick the acknowledgement first.', 'err'); return; }
     const lim = last?.automation?.limits;
     if (!lim || !Number.isFinite(lim.max_risk_pct) || !Number.isFinite(lim.max_daily_loss_pct)) { say('The bridge has not reported its risk limits yet; refresh and try again.', 'err'); return; }
     if (!deps.confirm('Switch ON automatic trading on the ' + env.toUpperCase() + ' Exness account?\n\nThe bridge will open and manage positions by itself (max ' + lim.max_risk_pct + '% planned loss per trade, one position, ' + lim.max_daily_loss_pct + '% daily loss limit) until you switch it OFF or press STOP.')) return;
     onBtn.disabled = true;
     try {
-      const reply = await deps.command('enable', { environment: env, confirmed: true, acknowledge_risk: true, confirm_phrase: phrase.value });
+      const reply = await deps.command('enable', { environment: env, confirmed: true, acknowledge_risk: true, confirm_phrase: entered });
       if (reply.type === 'error' || reply.ok !== true) say('Not switched on: ' + na(reply.code) + ' - ' + na(reply.message), 'err');
       else { say('Automation is ON for the ' + env.toUpperCase() + ' account (bridge-confirmed).', 'ok'); phrase.value = ''; ack.checked = false; }
     } catch (e) { say('Switch-on request UNVERIFIED: ' + String(e && e.message || e).slice(0, 200) + ' Refresh the status before trying again.', 'err'); }

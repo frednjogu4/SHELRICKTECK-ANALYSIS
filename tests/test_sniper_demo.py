@@ -8,6 +8,7 @@ technical report can quote them. Live Exness DEMO verification is a separate, ma
 import json
 import types
 import unittest
+from unittest.mock import Mock
 
 import test_autotrader as base
 
@@ -301,7 +302,7 @@ class SniperDemoTests(unittest.TestCase):
     # ------------------------------------------------------------- controls
     def test_controls_only_tighten_and_need_the_local_app(self):
         for patch, code in (({'risk_pct': 0.3}, 'SETTINGS_RISK_ABOVE_POLICY'), ({'daily_loss_pct': 1.5}, 'SETTINGS_DAILY_LOSS_ABOVE_POLICY'),
-                            ({'risk_pct': 0.25, 'daily_loss_pct': 0.1}, 'SETTINGS_DAILY_BELOW_RISK'), ({'max_positions': 3}, 'SETTINGS_UNKNOWN_FIELD'),
+                            ({'risk_pct': 0.25, 'daily_loss_pct': 0.1}, 'SETTINGS_DAILY_BELOW_RISK'), ({'max_positions': 3}, 'CONFIRM_PHRASE_REQUIRED'), ({'max_positions': 11}, 'SETTINGS_INVALID_MAX_POSITIONS'), ({'max_positions': 0}, 'SETTINGS_INVALID_MAX_POSITIONS'), ({'max_positions': True}, 'SETTINGS_INVALID_MAX_POSITIONS'), ({'max_spread_points': 0, 'bogus': 1}, 'SETTINGS_UNKNOWN_FIELD'),
                             ({'sessions': ['mars']}, 'SETTINGS_INVALID_SESSIONS'), ({'symbols': ['bad sym!']}, 'SETTINGS_INVALID_SYMBOLS'),
                             ({'paused': 'yes'}, 'SETTINGS_INVALID_PAUSED'), ({'max_spread_points': 0}, 'SETTINGS_INVALID_MAX_SPREAD')):
             r = self.settings(patch)
@@ -310,6 +311,117 @@ class SniperDemoTests(unittest.TestCase):
         self.assertEqual(self.settings({'risk_pct': 0.1}, local=False)['code'], 'LOCAL_APP_REQUIRED')
         self.assertIsNone(self.at.sniper['risk_pct'], 'unset Sniper control = follow the owner limit')
         self.assertEqual(self.at.risk_pct(), 0.25)
+
+    # ------------------------------------------------------------- several positions (owner request 21 Dec 2026)
+    MARKETS = {'US30': 'US30Cash', 'XAU/USD': 'XAUUSDm', 'EUR/USD': 'EURUSDm', 'GBP/USD': 'GBPUSDm', 'BTC/USD': 'BTCUSDm', 'US500': 'US500Cash'}
+
+    def multi(self, markets=3):
+        """A fake broker book that fills market orders, and `markets` resolvable app markets."""
+        names = dict(list(self.MARKETS.items())[:markets])
+        self.b.resolve_symbol = lambda s: names.get(s)
+        info = self.m.symbol_info.return_value
+        self.m.symbol_info = Mock(side_effect=lambda n: types.SimpleNamespace(**{**vars(info), 'name': n}))
+        self.book = []
+        def send(req):
+            if req.get('action') != self.m.TRADE_ACTION_DEAL or req.get('position'):
+                return types.SimpleNamespace(retcode=self.m.TRADE_RETCODE_DONE, order=0, price=100.0, comment='done')
+            ticket = 7000 + len(self.book) + 1
+            self.book.append(types.SimpleNamespace(ticket=ticket, magic=self.b.MAGIC, comment=req['comment'], symbol=req['symbol'],
+                                                   type=0 if req['type'] == self.m.ORDER_TYPE_BUY else 1, price_open=100.0, price_current=100.0,
+                                                   volume=req['volume'], sl=req['sl'], tp=req['tp'], profit=0.0, swap=0.0))
+            return types.SimpleNamespace(retcode=self.m.TRADE_RETCODE_DONE, order=ticket, deal=ticket, price=100.0, comment='done')
+        self.m.order_send = Mock(side_effect=send)
+        self.m.positions_get = Mock(side_effect=lambda *a, **k: list(self.book))
+        at = self.AutoTrader(self.b.__dict__, journal=self.journal, clock=lambda: self.T,
+                             signal_source=lambda symbol, sets: dict(self.reading), universe_source=lambda: list(names), start_thread=False)
+        self.at.disable()
+        self.at = at
+        return at
+
+    def allow_positions(self, n, phrase=True):
+        msg = {'type': 'autotrade_settings', 'environment': 'demo', 'settings': {'max_positions': n}, '_local_app': self.b._LOCAL_APP_PEER}
+        if phrase:
+            msg['confirm_phrase'] = 'SET POSITIONS %d' % n
+        return self.at.run(msg)
+
+    def test_20_max_positions_needs_the_typed_phrase_to_raise_and_none_to_lower(self):
+        self.multi()
+        r = self.allow_positions(3, phrase=False)
+        self.assertEqual((r['ok'], r['code']), (False, 'CONFIRM_PHRASE_REQUIRED'))
+        self.assertIn('SET POSITIONS 3', r['message'])
+        bad = self.at.run({'type': 'autotrade_settings', 'environment': 'demo', 'settings': {'max_positions': 3},
+                           '_local_app': self.b._LOCAL_APP_PEER, 'confirm_phrase': 'SET POSITIONS 4'})
+        self.assertEqual(bad['code'], 'CONFIRM_PHRASE_REQUIRED')
+        self.assertEqual(self.at.sniper['max_positions'], 1)
+        self.assertTrue(self.allow_positions(3)['ok'])
+        self.assertEqual(self.at.sniper['max_positions'], 3)
+        self.assertTrue(self.allow_positions(2, phrase=False)['ok'], 'lowering never needs a phrase')
+        a = self.at.snapshot()['automation']['sniper']
+        self.assertEqual(a['max_positions_range'], [1, 10])
+        print('\n[20] max_positions: no phrase ->', r['code'], '| SET POSITIONS 3 -> ok | lower to 2 -> ok')
+
+    def test_21_several_markets_in_one_scan_one_position_each_and_a_freed_slot_is_refilled(self):
+        self.multi(markets=4)
+        self.assertTrue(self.allow_positions(3)['ok'])
+        self.assertTrue(self.enable()['ok'])
+        self.fresh_close()
+        sent = self.rows('ORDER_SENDING')
+        self.assertEqual(len(sent), 3, 'three free slots filled on one finished candle')
+        self.assertEqual(len({r['mt5_symbol'] for r in sent}), 3, 'one position per market')
+        self.assertEqual(len(self.at.trades), 3)
+        self.assertEqual(self.at.snapshot()['automation']['limits']['max_positions_account_wide'], 3)
+        self.assertEqual(len(self.at.snapshot()['automation']['open_trades']), 3)
+        self.fresh_close()
+        self.assertEqual(len(self.rows('ORDER_SENDING')), 3, 'no fourth position while three are open')
+        self.assertIn('3 of 3', self.at.snapshot()['automation']['reason'])
+        closed = self.book.pop(0)        # its broker take-profit was hit
+        self.fresh_close()
+        sent = self.rows('ORDER_SENDING')
+        self.assertEqual(len(sent), 4)
+        self.assertIn('CLOSED', self.events())
+        held = {p.symbol for p in self.book}
+        self.assertEqual(len(held), 3, 'still one position per market after the refill')
+        self.assertNotIn(sent[-1]['mt5_symbol'], {r['mt5_symbol'] for r in sent[1:3]})
+        # A restart replays every open trade from the journal (and starts OFF).
+        again = self.make()
+        self.assertEqual(len(again.trades), 3)
+        self.assertIsNone(again.on)
+        print('\n[21] 3 positions in one scan:', sorted(r['mt5_symbol'] for r in sent[:3]), '| refill after', closed.symbol, '->', sent[-1]['mt5_symbol'])
+
+    def test_22_combined_worst_case_stays_inside_the_daily_stop(self):
+        self.multi(markets=6)
+        self.assertTrue(self.allow_positions(6)['ok'])
+        self.assertTrue(self.enable()['ok'])
+        self.fresh_close()
+        sent = self.rows('ORDER_SENDING')
+        limit = 1000 * self.at.daily_loss_pct() / 100
+        worst = sum(abs(p.price_open - p.sl) * p.volume for p in self.book)
+        self.assertLessEqual(worst, limit + 1e-6, 'every stop hit at once still respects the daily loss stop')
+        self.assertLess(len(sent), 6, 'the daily stop, not the slot count, limits the sixth entry')
+        self.assertTrue(set(self.skipped_codes()) & {'RISK_BELOW_BROKER_MIN_VOLUME', 'DAILY_ROOM_USED_BY_OPEN_POSITIONS'}, self.skipped_codes())
+        for r in sent[1:]:
+            self.assertIn('open_risk_usd', r)
+        print('\n[22] 6 slots ->', len(sent), 'entries; worst case %.2f <= daily stop %.2f' % (worst, limit))
+
+    def test_23_an_open_position_without_a_stop_blocks_new_entries(self):
+        self.multi(markets=3)
+        self.assertTrue(self.allow_positions(3)['ok'])
+        self.assertTrue(self.enable()['ok'])
+        self.book.append(types.SimpleNamespace(ticket=1, magic=0, comment='manual', symbol='EURUSDm', type=0, price_open=100.0,
+                                               price_current=100.0, volume=0.1, sl=0.0, tp=0.0, profit=0.0, swap=0.0))
+        self.fresh_close()
+        self.assertEqual(self.rows('ORDER_SENDING'), [])
+        self.assertIn('OPEN_POSITION_RISK_UNVERIFIED', self.skipped_codes())
+
+    def test_24_generic_real_automation_keeps_one_position(self):
+        self.multi(markets=3)
+        self.assertTrue(self.allow_positions(3)['ok'])
+        self.m.account_info.return_value.trade_mode = self.m.ACCOUNT_TRADE_MODE_REAL
+        self.assertTrue(base.AutoTraderTests.enable(self, env='real')['ok'])
+        self.assertEqual(self.at.max_positions(), 1)
+        self.fresh_close()
+        self.fresh_close()
+        self.assertEqual(len(self.rows('ORDER_SENDING')), 1, 'the Sniper control never applies to the generic REAL automation')
 
     def test_tighter_risk_gives_smaller_volume(self):
         self.assertTrue(self.settings({'risk_pct': 0.1})['ok'])

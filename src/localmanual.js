@@ -67,7 +67,10 @@ function validCapability(cap) {
   return Object.freeze({ version: cap.version, environments: Object.freeze(environments), actions: Object.freeze(actions),
     orderTypes: Object.freeze(orderTypes),
     maxLotsPerOrder: maxLots, maxRiskPct: maxRisk, maxDailyLossPct: maxDaily, riskOwnerSet: cap.risk_limits_owner_set === true,
-    maxOpenPositions: Number.isInteger(cap.max_open_positions) && cap.max_open_positions > 0 ? cap.max_open_positions : 1 });
+    maxOpenPositions: Number.isInteger(cap.max_open_positions) && cap.max_open_positions > 0 ? cap.max_open_positions : 1,
+    // Owner request 21 Dec 2026: the Sniper "Max open positions" (1-10) also covers manual entries on a verified DEMO
+    // account (one per market, combined-risk checked by the bridge). REAL stays at maxOpenPositions (1).
+    demoMaxOpenPositions: Number.isInteger(cap.demo_max_open_positions) && cap.demo_max_open_positions >= 1 && cap.demo_max_open_positions <= 10 ? cap.demo_max_open_positions : 1 });
 }
 
 /** Called by the bridge client with the verified login/account reply (or null on disconnect). */
@@ -109,5 +112,6 @@ export function localManualLimitsText(cap = localManualCapability()) {
     ? 'Market and pending (limit/stop) orders, SL/TP changes, partial closes and pending cancellations each need a fresh bridge preview and your explicit confirmation; no one-click or automatic trading.'
     : 'Market orders only; no pending orders, modifications, one-click or automatic trading.';
   return 'Local manual limits: at most ' + cap.maxLotsPerOrder + ' lots per order, ' + cap.maxRiskPct + '% estimated equity risk at the stop (including cost reserves), new orders stop after a '
-    + cap.maxDailyLossPct + '% realized daily loss, ' + cap.maxOpenPositions + ' open position or pending entry account-wide, net reward:risk at least 2.0. ' + extras;
+    + cap.maxDailyLossPct + '% realized daily loss, ' + cap.maxOpenPositions + ' open position or pending entry account-wide'
+    + (cap.demoMaxOpenPositions > 1 ? ' (DEMO: up to ' + cap.demoMaxOpenPositions + ' positions, one per market, combined risk inside the daily stop)' : '') + ', net reward:risk at least 2.0. ' + extras;
 }

@@ -1026,9 +1026,11 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
         </label>
 
         <section id="mt5IdentityInspector" aria-label="Read-only MT5 identity inspection" style="border:1px solid var(--line,#294154);border-radius:8px;padding:10px;margin:10px 0">
-          <label class="field" for="mt5AuthBridgeToken"><span>Local bridge token <span class="faint">(optional manual fallback; automatic on this PC; never your MT5 password)</span></span>
-            <input class="input" id="mt5AuthBridgeToken" type="password" autocomplete="off" spellcheck="false" placeholder="Automatic on this PC; manual fallback only">
+          <label class="field" for="mt5AuthBridgeToken"><span>Local bridge token <span class="faint">(filled automatically on this PC — nothing to type; never your MT5 password)</span></span>
+            <input class="input" id="mt5AuthBridgeToken" type="password" autocomplete="off" spellcheck="false" placeholder="Filled automatically on this PC">
           </label>
+          <p class="hint" id="mt5TokenAutoStatus" role="status" aria-live="polite"></p>
+          <button class="btn ghost sm hidden" type="button" id="mt5TokenAutoRetry">Read the token again</button>
           <button class="btn ghost sm" type="button" data-identity="inspect">Inspect bound identity (no MT5 login)</button>
           <p class="hint">On this PC’s loopback page, inspection waits for the same-origin local configuration and uses it automatically—no token typing. Manual entry is only a fallback. Uses an isolated local diagnostics socket; sends no MT5 login or password and does not disconnect, restart, rebind, clear STOP, or authorize trading. Browser disconnect does not clear a bridge binding.</p>
           <pre data-identity="result" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%"></pre>
@@ -2198,6 +2200,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
 
       <!-- ======= SNIPER ENTRY & BROKER AUTOMATION (Sections 5 & 6) ======= -->
       <section class="view" id="view-automation" aria-labelledby="sdTitle">
+        <section id="sniperScanRoot" aria-label="Sniper Entry multi-market scanner: selected timeframe, signal results and DEMO order review"></section>
         <section id="sniperDeskRoot" aria-label="Sniper DEMO desk: discovery, house decision and DEMO execution"></section>
         <div class="sd" id="sniperDashboard" data-sd-root aria-busy="false">
           <header class="sd-header">
@@ -2748,7 +2751,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
                   <label class="field" style="margin:0"><span>Account login</span><input class="input" id="mt5Login" name="mt5-login" autocomplete="section-mt5 username" inputmode="numeric" pattern="[0-9]{1,20}" required placeholder="account number"></label>
                   <label class="field" style="margin:0"><span>MT5 server (enter exact server for this account)</span><input class="input" id="mt5Server" required placeholder="copy the exact server from Exness Personal Area"></label>
                   <label class="field" style="margin:0"><span>MT5 account password</span><input class="input" type="password" autocomplete="section-mt5 current-password" id="mt5Pass" name="mt5-password" required placeholder="MT5 password for account diagnostics; investor is view-only; DEMO and REAL remain read-only"><button class="btn ghost sm" type="button" data-mt5-password-toggle="mt5Pass">Show password</button></label>
-                  <label class="field" style="margin:0"><span>Bridge token <span class="faint">(required when configured, including on this PC)</span></span><input class="input" type="password" autocomplete="off" id="mt5Token" placeholder="shared secret — use local bridge_token.txt"><div class="hint">When the bridge has a token configured, it is required on every device. Use the token from the running installation's local bridge_token.txt; it stays in this browser tab only and is also required for phone access to the local analysis API.</div></label>
+                  <label class="field" style="margin:0"><span>Bridge token <span class="faint">(filled automatically on this PC — nothing to type; enter it only on another device)</span></span><input class="input" type="password" autocomplete="off" id="mt5Token" placeholder="Filled automatically on this PC"><div class="hint">When the bridge has a token configured, it is required on every device. Use the token from the running installation's local bridge_token.txt; it stays in this browser tab only and is also required for phone access to the local analysis API.</div></label>
                   <label class="row tiny" style="gap:8px"><input type="checkbox" id="mt5SessionConsent" data-mt5-session-consent> I consent to this Exness read-only verification session only (15 minutes). No trading is authorized.</label>
                   <button class="btn primary conn-btn" data-conn="mt5">Connect Exness locally</button>
                   <div class="hint">MT5 passwords are never saved in browser storage. Refresh requires explicit authentication; account-mode changes clear credential inputs.</div>

@@ -73,7 +73,13 @@ test('ON needs the exact phrase, the acknowledgement and the confirm dialog', as
   const phrase = host.querySelector('input[type=text]');
   on.click(); await tick();
   assert.ok(!calls.some(([s]) => s === 'enable'), 'no phrase: nothing sent');
-  phrase.value = 'ENABLE DEMO AUTO TRADING';
+  phrase.value = 'enable demo auto trading';
+  host.querySelector('#atAck').checked = true;
+  on.click(); await tick();
+  assert.ok(!calls.some(([s]) => s === 'enable'), 'lowercase: nothing sent');
+  assert.match(host.textContent, /Type the exact confirmation phrase shown below the controls: ENABLE DEMO AUTO TRADING \(capital letters\)\. Nothing was switched on\./);
+  host.querySelector('#atAck').checked = false;
+  phrase.value = ' ENABLE DEMO AUTO TRADING  ';
   on.click(); await tick();
   assert.ok(!calls.some(([s]) => s === 'enable'), 'no acknowledgement: nothing sent');
   host.querySelector('#atAck').checked = true;

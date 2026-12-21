@@ -106,6 +106,36 @@ class ExnessAccountModeTests(unittest.TestCase):
         self.assertEqual(self.account()['code'],'SESSION_AUTHENTICATION_REQUIRED')
         self.assertEqual(self.login()['type'],'logged')
 
+    def test_pc_local_session_survives_a_terminal_blip_but_nothing_is_read_or_sent_meanwhile(self):
+        # Owner report 20 Dec 2026 ("Broker: Disconnected"): an MT5 terminal reconnect no longer ends the
+        # PC-local session; every command is refused while offline and the same identity must come back.
+        local=self.b._LOCAL_APP_PEER
+        first=self.login(_local_app=local);self.assertEqual(first['type'],'logged',first)
+        self.fixture.terminal.connected=False
+        for _ in range(3):
+            reply=self.account(_local_app=local)
+            self.assertEqual((reply['type'],reply['code']),('error','MT5_TERMINAL_RECONNECTING'))
+            self.assertNotIn('balance',reply)
+        self.fixture.terminal.connected=True
+        back=self.account(_local_app=local)
+        self.assertEqual(back['type'],'account',back)
+        self.assertEqual(back['session']['ref'],first['session']['ref'],'same session, no new password')
+        # Back with a different account: the session ends.
+        self.fixture.terminal.connected=False
+        self.assertEqual(self.account(_local_app=local)['code'],'MT5_TERMINAL_RECONNECTING')
+        self.fixture.account.login+=1;self.fixture.terminal.connected=True
+        self.assertIn(self.account(_local_app=local)['code'],('SESSION_IDENTITY_CHANGED','SESSION_IDENTITY_OR_CONNECTION_CHANGED'))
+        self.fixture.account.login-=1
+        self.assertEqual(self.account(_local_app=local)['code'],'SESSION_AUTHENTICATION_REQUIRED')
+        # Offline longer than the idle window: the session lapses (reconnecting reads never extend it).
+        self.assertEqual(self.login(_local_app=local)['type'],'logged')
+        self.fixture.terminal.connected=False
+        self.clock[0]+=600;self.assertEqual(self.account(_local_app=local)['code'],'MT5_TERMINAL_RECONNECTING')
+        self.clock[0]+=301
+        self.assertNotEqual(self.account(_local_app=local)['code'],'MT5_TERMINAL_RECONNECTING')
+        self.fixture.terminal.connected=True
+        self.assertIn(self.account(_local_app=local)['code'],('SESSION_EXPIRED','SESSION_AUTHENTICATION_REQUIRED'))
+
     def test_login_server_broker_mode_and_currency_changes_withdraw_session(self):
         for field,new in [('login',456),('server','Exness-Other'),('company','Other broker'),('trade_mode',0),('currency','EUR')]:
             with self.subTest(field=field):

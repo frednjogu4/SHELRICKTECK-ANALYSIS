@@ -162,6 +162,45 @@ export function chartData(candles, points = SA_CHART_POINTS) {
   return out;
 }
 
+/* ---------- ADX / DMI and the stochastic oscillator (Sniper Entry model 3, owner request 21 Dec 2026) ---------- */
+/** Wilder ADX with +DI / -DI over closed candles; null until 2 × period + 1 candles. Last and previous values. */
+export function adxValues(candles, period = 14) {
+  if (!Array.isArray(candles) || candles.length < period * 2 + 1) return null;
+  let tr = 0, pdm = 0, ndm = 0;
+  const dx = [];
+  let plusDI = null, minusDI = null, adx = null, adxPrev = null;
+  for (let i = 1; i < candles.length; i++) {
+    const c = candles[i], p = candles[i - 1];
+    const up = c.high - p.high, down = p.low - c.low;
+    const t = Math.max(c.high - c.low, Math.abs(c.high - p.close), Math.abs(c.low - p.close));
+    const pd = up > down && up > 0 ? up : 0, nd = down > up && down > 0 ? down : 0;
+    if (i <= period) { tr += t; pdm += pd; ndm += nd; if (i < period) continue; }
+    else { tr = tr - tr / period + t; pdm = pdm - pdm / period + pd; ndm = ndm - ndm / period + nd; }
+    if (!(tr > 0)) continue;
+    plusDI = (100 * pdm) / tr; minusDI = (100 * ndm) / tr;
+    const sum = plusDI + minusDI;
+    dx.push(sum > 0 ? (100 * Math.abs(plusDI - minusDI)) / sum : 0);
+    if (dx.length === period) { adx = dx.reduce((a, b) => a + b, 0) / period; }
+    else if (dx.length > period) { adxPrev = adx; adx = (adx * (period - 1) + dx[dx.length - 1]) / period; }
+  }
+  const ok = v => typeof v === 'number' && Number.isFinite(v);
+  return ok(adx) && ok(plusDI) && ok(minusDI) ? { adx, adxPrev: ok(adxPrev) ? adxPrev : null, plusDI, minusDI, period } : null;
+}
+/** Slow stochastic %K(period, smooth) / %D(signal) over closed candles; last and previous values, or null. */
+export function stochValues(candles, period = 14, smooth = 3, signal = 3) {
+  if (!Array.isArray(candles) || candles.length < period + smooth + signal) return null;
+  const raw = [];
+  for (let i = period - 1; i < candles.length; i++) {
+    let hi = -Infinity, lo = Infinity;
+    for (let j = i - period + 1; j <= i; j++) { if (candles[j].high > hi) hi = candles[j].high; if (candles[j].low < lo) lo = candles[j].low; }
+    raw.push(hi > lo ? (100 * (candles[i].close - lo)) / (hi - lo) : 50);
+  }
+  const sma = (arr, n) => arr.map((_, i) => (i < n - 1 ? null : arr.slice(i - n + 1, i + 1).reduce((a, b) => a + b, 0) / n)).filter(v => v !== null);
+  const k = sma(raw, smooth), d = sma(k, signal);
+  if (k.length < 2 || d.length < 2) return null;
+  return { k: k[k.length - 1], d: d[d.length - 1], kPrev: k[k.length - 2], dPrev: d[d.length - 2], period, smooth, signal };
+}
+
 /* ---------- analysis of one instrument / timeframe ---------- */
 /**
  * Build the timeframe analysis from one candle-history response.
@@ -183,7 +222,14 @@ export function buildAnalysis({ symbol, timeframe, history, analyze, nowMs }) {
   const last = candles[candles.length - 1];
   const closesAtMs = (last.time + gran) * 1000;
   const ageMs = Math.max(0, nowMs - closesAtMs);
-  const stale = ageMs > gran * 2000 + 60000;
+  /* Stale = the feed has stopped, not "the market was closed". Owner report (21 Dec 2026): on Monday morning the
+   * newest finished D1/H4 candles are Friday's, so the old age-only rule marked them STALE all morning (D1 all day)
+   * and the Sniper desk's higher-timeframe gate turned every house signal into WAIT. As in the multi-timeframe
+   * model, a current raw candle (the one still forming) proves the provider is live; then the last closed candle
+   * is simply the latest finished one, however long the weekend was. A dead feed has no current candle: STALE. */
+  const newestRaw = Number(history.candles[history.candles.length - 1]?.time) * 1000;
+  const feedLive = Number.isFinite(newestRaw) && newestRaw <= nowMs + 30000 && nowMs - newestRaw <= gran * 1000 + 60000;
+  const stale = ageMs > gran * 2000 + 60000 && !feedLive;
   const digits = priceDigits(last.close);
   const distinct = list => [...new Map((list || []).map(num).filter(v => v !== null && v > 0).map(v => [v.toFixed(digits), v])).values()].slice(0, 3);
   const support = distinct(result.levels?.support).filter(v => v <= last.close).sort((a, b) => b - a);
@@ -216,6 +262,7 @@ export function buildAnalysis({ symbol, timeframe, history, analyze, nowMs }) {
     macd: { line: num(ind.macd?.line), signal: num(ind.macd?.signal), histogram: num(ind.macd?.histogram) },
     atr, bb: { upper: bbUpper, mid: bbMid, lower: bbLower },
     volatility: volatilityState(candles, atr),
+    adx: adxValues(candles), stoch: stochValues(candles),
     structure: structureOf(candles),
     support, resistance,
     chart: chartData(candles)

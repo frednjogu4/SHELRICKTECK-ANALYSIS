@@ -254,7 +254,7 @@ export function validateTicket(ctx: ValidationContext): Validation {
     if (!capability.actions.includes(needed)) errors.push(pendingKind ? 'Pending orders are not enabled by this bridge (update the local bridge to local-manual-v2).' : 'Market orders are not enabled by this bridge.');
   }
   if (account?.emergencyStopped) errors.push('The bridge EMERGENCY STOP is latched; no order can be sent.');
-  if (account && account.feeConfigured !== true) errors.push('Round-trip fees are not configured on the local bridge (AURUM_MT5_ROUND_TRIP_FEE_PER_LOT); the bridge blocks new entries until they are.');
+  if (account && account.feeConfigured !== true) errors.push('Round-trip fees are not configured for this account; set the trading cost once in Sniper Entry → Execution → Trading cost. The bridge blocks new entries until it is set.');
   const fresh = positive(quote.bid) && positive(quote.ask) && quote.at > 0 && now - quote.at <= MAX_QUOTE_AGE_MS;
   if (!fresh) errors.push('No fresh broker bid/ask (≤ 60 s) for this symbol.');
   if (!spec || !positive(spec.volumeMin) || !positive(spec.volumeMax) || !positive(spec.volumeStep)) errors.push('Broker volume rules (min / max / step) are unavailable.');
@@ -326,7 +326,21 @@ export function validateTicket(ctx: ValidationContext): Validation {
     if (capability && pct >= capability.maxDailyLossPct - 1e-9) errors.push(`Today's realized loss (${pct.toFixed(2)}%) reached the bridge's ${capability.maxDailyLossPct}% daily limit; new orders are refused until tomorrow (UTC).`);
     else if (pct >= settings.dailyLossPct - 1e-9) warnings.push(`Today's realized loss (${pct.toFixed(2)}%) reached your ${settings.dailyLossPct}% daily warning.`);
   }
-  if (capability && (ctx.positions.length + ctx.pending.length) >= capability.maxOpenPositions) {
+  // Realised + unrealised (floating, net of swap/commission as the broker reports it) against the daily stop.
+  if (account && capability && positive(account.equity) && finite(account.dailyRealized) && finite(account.floating)) {
+    const total = account.dailyRealized + account.floating;
+    const pct = (-Math.min(0, total) / account.equity) * 100;
+    if (pct >= capability.maxDailyLossPct - 1e-9 && (-Math.min(0, account.dailyRealized) / account.equity) * 100 < capability.maxDailyLossPct - 1e-9) {
+      errors.push(`Today's realised + open loss (${pct.toFixed(2)}%) has reached the ${capability.maxDailyLossPct}% daily loss limit; new orders are blocked until it recovers or the day ends (UTC).`);
+    }
+  }
+  const demoCap = capability && env === 'demo' && Number.isInteger(capability.demoMaxOpenPositions) && (capability.demoMaxOpenPositions as number) > 1 ? capability.demoMaxOpenPositions as number : null;
+  if (capability && demoCap !== null) {
+    if (ctx.pending.length > 0) errors.push('A pending order is open; protected entry allows no new order while it exists. Cancel it first.');
+    else if (ctx.positions.length >= demoCap) errors.push(`DEMO position limit reached: ${ctx.positions.length} open (your Sniper setting allows ${demoCap}). Close one first.`);
+    else if (spec?.brokerSymbol && ctx.positions.some(p => p.symbol === spec.brokerSymbol)) errors.push(`${spec.brokerSymbol} already has an open position; one position per market.`);
+    else if (ctx.positions.some(p => !positive(p.sl))) errors.push('An open position has no stop-loss, so the combined risk cannot be checked; add a stop to it first.');
+  } else if (capability && (ctx.positions.length + ctx.pending.length) >= capability.maxOpenPositions) {
     errors.push(`Protected entry allows ${capability.maxOpenPositions} open position or pending order account-wide; close or cancel the existing one first.`);
   }
   return { errors: dedupe(errors), warnings: dedupe(warnings), orderType, entry, lots, sl, tp, expiresAt };

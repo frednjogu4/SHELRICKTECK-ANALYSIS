@@ -57,8 +57,13 @@ direct entries, final send-time checks and pending placements. No new order
 may omit broker SL/TP. Existing positions, cancellation and manual closes are
 not modified by this policy. App automation remains OFF until separately armed.
 
-Use `START_PROTECTED_LOCAL.bat` to supply your verified **round-trip fee per lot
-in account USD**, including explicit `0` only for a commission-free account.
+**Easiest (20 Dec 2026):** start normally with `START_ALL_LOCAL.bat`, connect the
+Exness account, then save the cost once in the app: *Sniper Entry → Execution →
+Trading cost*, typing `SET FEE <value>`. It is kept per account in the private
+`bridge/owner_fees.jsonl` (never bundled); see `docs/OWNER_TRADING_COST.md`.
+
+Alternatively, use `START_PROTECTED_LOCAL.bat` to supply your verified **round-trip fee per lot
+in account USD** (this environment value wins over a saved one), including explicit `0` only for a commission-free account.
 This non-secret estimate sets `AURUM_MT5_ROUND_TRIP_FEE_PER_LOT` for this process.
 Normal setup may also inherit it from your local environment. Missing/negative/
 nonfinite fees block entries; the app never silently assumes zero. The default

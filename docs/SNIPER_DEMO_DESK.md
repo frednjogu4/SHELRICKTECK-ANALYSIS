@@ -248,4 +248,111 @@ has been run on the connected Exness DEMO account. Steps:
   Pro Scalper, Calculator Lab and Backtesting stay simulation-only (no button).
 - **PC-local session: DECIDED 18 Dec 2026** — connected until logout, disconnect or PC shutdown (no
   fixed 15-minute end).
+- **"Broker: Disconnected" fix (owner report, 20 Dec 2026).** These no longer end the PC-local session:
+  - a background tab, or the MT5 window in front, for minutes;
+  - one slow or dropped account read;
+  - a short MT5 terminal reconnect to Exness.
+
+  While a read is stale or failed, the top bar shows `Broker: Exness DEMO · re-verifying…` and orders
+  stay blocked until a fresh read confirms the same account. No password is needed.
+
+  These still end the session:
+  - a different account, server, currency or mode;
+  - 15 minutes without a confirmed read;
+  - a bridge restart or a dropped socket (for example, the PC sleeping);
+  - logout.
+
+  The pill then reads `Disconnected — sign in again` or `Disconnected — not signed in`. Tests:
+  `tests/platform/broker-session-resilience.test.mjs` and `test_exness_account_modes.py`.
+- **Several positions at once (owner request, 21 Dec 2026).** Sniper AUTO (DEMO and Sniper REAL) has a
+  control, *Max open positions (markets at once)*, from 1 to 10. The default is 1, which is the original
+  rule. Raising it needs the typed phrase `SET POSITIONS <n>`; lowering it does not.
+  With more than 1:
+  - at most one position per market;
+  - every open position counts toward the limit, manual ones too;
+  - a pending order still blocks new entries;
+  - each finished 5-minute candle fills the free slots with the best fresh signals.
+
+  Each new entry is sized so that today's loss, plus the loss to every open stop, plus the new trade's
+  planned loss, stays inside the daily loss stop. If every stop is hit together, the day still ends within
+  the stop. An open position without a stop blocks new entries.
+
+  The generic REAL automation and manual protected entries keep one position. Tests:
+  `test_sniper_demo.py` 20–24 and `sniper-desk.test.mjs` D13.
+- **Drop-down lists closing by themselves (owner report, 21 Dec 2026).** The desk redraws every few seconds.
+  It now waits while a drop-down or a controls field is open, and redraws once that field closes.
+  Test: `sniper-desk.test.mjs` D12.
+- **Slow signals on Monday mornings (owner report, 21 Dec 2026).** After the weekend, the newest finished
+  D1/H4 candles are Friday's. The age-only rule marked them STALE: H4 until the first Monday candle closed,
+  and D1 all day. The higher-timeframe gate then turned every house BUY/SELL into WAIT. A timeframe is now
+  STALE only when the feed itself has stopped, meaning no current (forming) candle. This is the same rule as
+  the multi-timeframe model. Test: `signal-analyzer.test.mjs`.
 - **Phase 3B.** The Chart Desk ATR seed choice is still pending.
+
+## 9. Correction of 21 Dec 2026: selected-timeframe engine, multi-market scanner, several DEMO orders
+
+**Root causes fixed**
+- D1/H4 were mandatory. `engine.ts` turned any signal into WAIT ("analysis incomplete") when neither D1 nor H4 loaded. The selected timeframe now drives the analysis. Missing timing or context timeframes are listed as limitations and lower the model score; they do not block. Only missing, stale or too-short data on the selected timeframe gives `essentialMissing`.
+- The modal showed the house reading, not its own analysis, and many N/A fields. `src/execpanel/panel.ts` now runs `decide()` (`src/sniperdesk/decision.ts`) on the selected timeframe plan. Every preview field states its value or exactly what is missing.
+- The market drop-down closed:
+  - A press inside the dialog that was released over the backdrop closed the modal. The backdrop now closes only when the press also started on it.
+  - Background repaints rewrote the open `<select>`. A focused select is no longer repainted; it is refreshed on focusout.
+- One trade only: the bridge capped every manual DEMO order at one open position. `bridge/mt5_bridge.py` now allows up to `demo_max_open_positions` (the owner's Sniper `max_positions`, 1–10). It still enforces one position per market, a stop-loss on every position, and combined risk within the daily stop. REAL stays at 1.
+
+**Timeframe plan (`TF_PLAN`)**
+
+| Selected | Supporting timeframes |
+|---|---|
+| M1 | M5 confirmation, M15 context |
+| M5 | M15 confirmation, H1 context |
+| M15 | M5 timing, H1 and H4 context |
+| M30 | M5 timing, H1 and H4 context |
+| H1 | M15 timing, H4 and D1 context |
+| H4 | H1 timing, D1 context |
+| D1 | H4 timing |
+
+H3 is shown but disabled, because no provider serves real 3-hour candles and none are synthesised.
+
+**Four models plus a central score (no double counting)**
+- The four models:
+  - EMA20/50/200 + RSI14
+  - MACD + RSI (crossover, histogram, divergence)
+  - ADX14 ±DI + Stochastic 14/3
+  - Bollinger 20/2 (bands, bandwidth, breakout) + RSI
+- Weights:
+  - Trend and momentum: EMA 22, MACD 18, ADX 18, BB 12, RSI 10.
+  - Structure 20 (BOS/CHoCH), with a liquidity sweep or rejection adding ±5.
+  - When EMA and MACD agree, the weaker of the two counts half.
+- Direction needs |score| ≥ 40 and an entry confirmation: structure agrees, or ADX ≥ 25 with no structure against.
+- The result is WAIT on:
+  - consolidation
+  - a material conflict (indicators against structure)
+  - too few candles
+  - stale data
+  - no reliable stop
+  - R:R below the minimum (default 1:2, configurable 1–5)
+- Confidence is a 0–100 **model score**, never a probability.
+
+**Scanner (`src/sniperdesk/scanner.ts`, Sniper Entry page, sections A–H)**
+- Markets: select one, several or all; save watchlists; scan on a selected timeframe; start, pause, resume and stop.
+- Up to 3 markets are analysed in parallel, with a 25 s timeout per timeframe.
+- Results table: instrument, direction, timeframe, model score, status, plus the analysis details.
+- Order basket:
+  - Pick several validated signals and review them one at a time.
+  - Each order gets a fresh re-analysis, its own broker preview and its own explicit confirmation (DEMO only).
+  - Idempotency keys are used. Rejected or cancelled orders never count as active.
+  - Limits: max concurrent (capped by the bridge), per instrument, per session, max selected, aggregate risk, exposure.
+- Risk settings are bounded and persisted in `localStorage` (`sniperScan.v1`):
+  - starting capital
+  - risk per position
+  - daily loss % and weekly loss % (realised + open + costs; warns at 80 %, blocks at 100 %)
+  - max concurrent positions
+  - exposure
+- Performance (`sniperScan.perf.v1`):
+  - A signal is resolved only from later candles: target first = correct, stop first = incorrect, otherwise unresolved after 48 candles.
+  - Accuracy is computed from resolved signals only.
+  - Shows MAE/MFE and the R:R achieved, by instrument, timeframe and model.
+
+**Tests:** `tests/platform/sniper-timeframe-scanner.test.mjs` (owner tests 1–12) and `tests/test_manual_demo_multi_positions.py`.
+
+**Rollback:** revert the merge commit. The new scanner keys in `localStorage` are ignored by older builds. The bridge returns to one manual DEMO position at a time.

@@ -93,6 +93,16 @@ test('analysis uses closed candles only, marks stale data and never invents valu
   assert.match(indicatorRows(short).find(r => r.key === 'sma200').value, /Unavailable \(needs 200 closed candles/);
   const old = buildAnalysis({ symbol: 'EUR/USD', timeframe: 'H1', history: { candles: series(400, gran, { endSec: NOW / 1000 - 5 * 86400 }) }, analyze: analyzeTimeframe, nowMs: NOW });
   assert.equal(old.status, 'STALE'); assert.equal(old.stale, true);
+  /* Owner report 21 Dec 2026: Monday 03:12 UTC. The newest finished D1 candle is Friday's (the market was closed for
+   * the weekend), but Monday's candle is forming, so the feed is live and the analysis is current, not STALE. */
+  const DAY = 86400, monday = Date.UTC(2026, 11, 21, 3, 12) / 1000, fridayOpen = Date.UTC(2026, 11, 18) / 1000;
+  const closedDays = series(300, DAY, { endSec: fridayOpen }), lastClose = closedDays.at(-1).close;
+  const daily = closedDays.concat([{ time: Date.UTC(2026, 11, 21) / 1000, open: lastClose, high: lastClose + 0.001, low: lastClose - 0.001, close: lastClose }]);
+  const weekend = buildAnalysis({ symbol: 'XAU/USD', timeframe: 'D1', history: { candles: daily }, analyze: analyzeTimeframe, nowMs: monday * 1000 });
+  assert.equal(weekend.status, 'AVAILABLE', 'a weekend gap with a live feed is not stale');
+  assert.equal(weekend.lastCandleOpen, fridayOpen * 1000, 'the latest finished candle is still Friday\'s');
+  const dead = buildAnalysis({ symbol: 'XAU/USD', timeframe: 'D1', history: { candles: daily.slice(0, -1) }, analyze: analyzeTimeframe, nowMs: monday * 1000 });
+  assert.equal(dead.status, 'STALE', 'without a current candle the same history is still stale');
   for (const history of [null, { candles: [] }, { candles: series(10, gran) }]) {
     const u = buildAnalysis({ symbol: 'EUR/USD', timeframe: 'H1', history, analyze: analyzeTimeframe, nowMs: NOW });
     assert.equal(u.status, 'UNAVAILABLE'); assert.equal(u.price, undefined); assert.equal(u.chart, undefined);

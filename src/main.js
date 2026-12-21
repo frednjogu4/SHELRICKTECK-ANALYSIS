@@ -19,6 +19,7 @@ import {createPortfolioStore,mountPortfolio} from './portfolio/mount.tsx';
 import {mountAutoTradePanel} from './autotradepanel.js';
 import {mountRiskLimitsPanel} from './risklimitspanel.js';
 import {mountSniperDesk} from './sniperdesk/desk.ts';
+import {mountSniperScanner} from './sniperdesk/scanner.ts';
 import {mountWatchlist} from './watch/mount.tsx';
 import {mountNewsIntel} from './news/mount.tsx';
 import {mountSniperAlerts} from './alerts/mount.tsx';
@@ -425,29 +426,102 @@ function clearMt5AuthBridgeToken(){
   field.value='';
   /* Invalidate pending/late inspection results as well as clearing the field. */
   field.dispatchEvent(new Event('input',{bubbles:true}));
+  /* On this PC the token is part of the installation: put it back (owner request 20 Dec 2026). */
+  if(typeof scheduleBridgeTokenRefill==='function')scheduleBridgeTokenRefill();
 }
 function localApiProxyToken(){
   let t=enteredMt5BridgeToken();
   try{if(t){sessionStorage.setItem('aurum_local_api_token',t);return t;}return sessionStorage.getItem('aurum_local_api_token')||'';}catch(e){return t;}
 }
 try{document.addEventListener('input',(e)=>{if(e.target&&['mt5Token','mt5AuthBridgeToken'].includes(e.target.id)&&isPrivateBridgePage()){const t=String(e.target.value||'').trim();try{t?sessionStorage.setItem('aurum_local_api_token',t):sessionStorage.removeItem('aurum_local_api_token');}catch(_){}}});}catch(e){}
+/* Owner request (20 Dec 2026): the bridge token lives inside the system and is never typed on this PC. The page
+   reads it from the PC bridge (/local-config, same-origin loopback only) and keeps it only in the field and this
+   tab's session. If the field is still empty when the owner connects, it is read once more right before
+   connecting. Returns true once a token is in place. */
+function isLoopbackAppPage(){
+  const host=String(location.hostname||'').toLowerCase();
+  return location.protocol==='http:'&&location.port==='8788'&&['127.0.0.1','localhost','::1','[::1]'].includes(host);
+}
+function markBridgeTokenAutomatic(){
+  const f=document.getElementById('mt5AuthBridgeToken');
+  if(f){f.placeholder='Filled automatically from this PC \u2713 (nothing to type)';f.setAttribute('data-auto-token','1');}
+}
+/* Owner report (20 Dec 2026): "the token should be filled after running the bat, I shouldn't have to fill it".
+   The token was read automatically but only into the Connections field; the sign-in field stayed visibly empty
+   and a failed read said nothing. Now the sign-in field itself is filled (shown as dots), a status line says
+   what happened, a bridge that is still starting is retried, and the field is refilled after it is cleared. */
+const BRIDGE_TOKEN_RETRY_MS=[2000,4000,8000,15000,30000];
+let bridgeTokenRetries=0,bridgeTokenRetryTimer=null;
+const BRIDGE_TOKEN_STATUS={
+  ok:'\u2713 Filled automatically from this PC \u2014 nothing to type.',
+  reading:'Reading the token from this PC\u2026',
+  unreachable:'The local bridge is not answering yet \u2014 retrying automatically. Keep the START_ALL_LOCAL.bat window open.',
+  unavailable:'The bridge did not hand over a token. Restart with START_ALL_LOCAL.bat; only if that does not help, paste the first line of bridge\\bridge_token.txt here.',
+  manual:'Token entered by hand.',
+  device:'On a phone or another computer, paste the token from bridge\\bridge_token.txt on the PC (on the PC itself it is filled automatically).'
+};
+function paintBridgeTokenStatus(state){
+  const el=document.getElementById('mt5TokenAutoStatus'),retry=document.getElementById('mt5TokenAutoRetry');
+  if(el){el.textContent=BRIDGE_TOKEN_STATUS[state]||'';el.setAttribute('data-token-state',state||'');}
+  if(retry)retry.classList.toggle('hidden',!(state==='unreachable'||state==='unavailable'));
+}
+function fillSignInBridgeToken(token){
+  // No input event: a pending identity inspection waiting for this token must not be cancelled by it.
+  const signIn=document.getElementById('mt5AuthBridgeToken');
+  if(signIn&&token&&!signIn.value){signIn.value=token;markBridgeTokenAutomatic();}
+}
+function scheduleBridgeTokenRetry(){
+  if(bridgeTokenRetryTimer||bridgeTokenRetries>=BRIDGE_TOKEN_RETRY_MS.length)return;
+  bridgeTokenRetryTimer=setTimeout(()=>{bridgeTokenRetryTimer=null;bridgeTokenRetries++;void hydrateLoopbackBridgeToken();},BRIDGE_TOKEN_RETRY_MS[bridgeTokenRetries]);
+}
+function scheduleBridgeTokenRefill(){
+  if(isLoopbackAppPage())setTimeout(()=>{void hydrateLoopbackBridgeToken();},0);
+}
 async function hydrateLoopbackBridgeToken(){
   try{
-    const host=String(location.hostname||'').toLowerCase();
-    if(location.protocol!=='http:'||location.port!=='8788'||!['127.0.0.1','localhost','::1'].includes(host))return;
+    if(!isLoopbackAppPage()){if(location.port==='8788')paintBridgeTokenStatus('device');return false;}
     const field=document.getElementById('mt5Token'),signInField=document.getElementById('mt5AuthBridgeToken');
-    if((field&&field.value)||(signInField&&signInField.value))return;
-    const r=await fetch('/local-config',{cache:'no-store',credentials:'same-origin'});
-    if(!r.ok)return;
-    const cfg=await r.json();
+    const known=String((field&&field.value)||'').trim();
+    if(known){fillSignInBridgeToken(known);paintBridgeTokenStatus(signInField&&signInField.getAttribute('data-auto-token')==='1'?'ok':'manual');return true;}
+    if(signInField&&signInField.value){paintBridgeTokenStatus(signInField.getAttribute('data-auto-token')==='1'?'ok':'manual');return true;}
+    paintBridgeTokenStatus('reading');
+    let r;
+    try{r=await fetch('/local-config',{cache:'no-store',credentials:'same-origin'});}
+    catch(_e){paintBridgeTokenStatus('unreachable');scheduleBridgeTokenRetry();return false;}
+    if(!r.ok){
+      if(r.status>=500){paintBridgeTokenStatus('unreachable');scheduleBridgeTokenRetry();}
+      else paintBridgeTokenStatus('unavailable');
+      return false;
+    }
+    const cfg=await r.json().catch(()=>null);
     const token=String(cfg&&cfg.bridgeToken||'').trim();
     const server=String(cfg&&cfg.exnessServer||'').trim();
     if(server){['exnessServer','mt5Server'].forEach(id=>{const el=document.getElementById(id);if(el&&!el.value)el.value=server;});}
-    if(!token)return;
+    if(!token){paintBridgeTokenStatus('unavailable');return false;}
     const input=document.getElementById('mt5Token');
     if(input&&!input.value)input.value=token;
+    fillSignInBridgeToken(token);
     try{sessionStorage.setItem('aurum_local_api_token',token);}catch(_e){}
-  }catch(_e){}
+    bridgeTokenRetries=0;
+    paintBridgeTokenStatus('ok');
+    return true;
+  }catch(_e){paintBridgeTokenStatus('unavailable');return false;}
+}
+{
+  const retry=document.getElementById('mt5TokenAutoRetry');
+  if(retry)retry.onclick=()=>{bridgeTokenRetries=0;void hydrateLoopbackBridgeToken();};
+  window.addEventListener('focus',()=>{if(isLoopbackAppPage()&&!enteredMt5BridgeToken())void hydrateLoopbackBridgeToken();});
+  // Typing over the automatic value makes it a manual entry; emptying the field reads the PC token again.
+  document.addEventListener('input',e=>{
+    if(e.target&&e.target.id==='mt5AuthBridgeToken'&&e.isTrusted!==false){
+      e.target.removeAttribute('data-auto-token');
+      if(!e.target.value)scheduleBridgeTokenRefill();else paintBridgeTokenStatus('manual');
+    }
+  });
+}
+async function ensureLoopbackBridgeToken(){
+  if(!enteredMt5BridgeToken())await hydrateLoopbackBridgeToken();
+  return enteredMt5BridgeToken();
 }
 const localBridgeHydration=hydrateLoopbackBridgeToken();
 if(location.port==='8788' && ['127.0.0.1','localhost','[::1]'].includes(location.hostname))setLocalSessionReady(localBridgeHydration);
@@ -1147,7 +1221,7 @@ async function refreshMt5Snapshot(showToast=false){
     });
     state.balance=acct.balance!=null&&Number.isFinite(Number(acct.balance))?Number(acct.balance):null;
     state.mt5LivePositions=Array.isArray(positions.list)?positions.list:null;
-    state.mt5LastSnapshotAt=Date.now(); state.mt5SnapshotFailed=false;
+    state.mt5LastSnapshotAt=Date.now(); state.mt5SnapshotFailed=false; state.mt5SnapshotError='';
     if(typeof updateAccountTopBar==='function')updateAccountTopBar();
     updateSessionInfo(); updateKpis(); updatePortfolioLive();
     refreshMt5SizePlan();
@@ -1158,8 +1232,12 @@ async function refreshMt5Snapshot(showToast=false){
     if(showToast)toast('MT5 refreshed',(state.mt5LivePositions||[]).length+' live position(s) · balance/equity from the connected terminal.','ok');
     return true;
   }catch(_e){
-    bridge.disconnectBridge('Account verification failed; fresh authentication required.');
+    /* Owner report 20 Dec 2026 ("Broker: Disconnected"): one slow or dropped read no longer ends the Exness
+       session. The snapshot is marked failed (no execution authority, the pill says why) and the next 15 s read
+       decides. A proven-invalid session is ended by the bridge module itself (SESSION_* / identity codes). */
+    if(epoch!==mt5SnapshotEpoch)return false;
     state.mt5SnapshotFailed=true;
+    state.mt5SnapshotError=String(_e?.code||_e?.message||'').slice(0,120);
     if(portfolioBook)portfolioBook.ingestFailure('The broker sync failed; the last confirmed values are shown.');
     if(typeof updateAccountTopBar==='function')updateAccountTopBar();
     updateSessionInfo(); updateKpis(); renderMt5BrokerPositions(); paintExposureReconcile();
@@ -1180,7 +1258,9 @@ function ingestPortfolioBook(epoch,positions){
 }
 const MT5_SNAPSHOT_REFRESH_MS=15000;
 function scheduleMt5SnapshotRefresh(){
-  if(state.broker?.type!=='mt5'||document.visibilityState==='hidden')return;
+  /* Keeps reading while the tab is in the background (browser-throttled), so switching to the MT5 terminal
+     or minimising the browser no longer lets the session go stale and read as "Broker: Disconnected". */
+  if(state.broker?.type!=='mt5')return;
   void refreshMt5Snapshot(false);
 }
 setInterval(scheduleMt5SnapshotRefresh,MT5_SNAPSHOT_REFRESH_MS);
@@ -1504,7 +1584,7 @@ $('#exnessForm').onsubmit=async e=>{
   authAudit.add('EXNESS_VERIFY_START',{mode:authUi.mode.toUpperCase(),account:maskIdentifier(login),server});
   authPaint();
   try{
-    const connectedAccount=await connectMt5(($('#mt5Url')||{}).value||bridge.localBridgeWs(),login,password,server,enteredMt5BridgeToken(),{consent:authConsent.valid(),environment:$('#exnessAccountMode')?.value});
+    const connectedAccount=await connectMt5(($('#mt5Url')||{}).value||bridge.localBridgeWs(),login,password,server,await ensureLoopbackBridgeToken(),{consent:authConsent.valid(),environment:$('#exnessAccountMode')?.value});
     authUi.exnessBusy=false;
     authAfterExnessVerified(connectedAccount);
     if(!connectedAccount.diagnostics?.auth_test_mode)notify(connectedAccount?.environment==='demo'?'Exness DEMO account verified':connectedAccount?.environment==='real'?'Exness REAL account verified':'Exness account mode unverified','Account, mode and permissions verified. Connecting authorizes no trade: every order needs its own confirmation.','ok');
@@ -1534,6 +1614,7 @@ $('#exnessForm').onsubmit=async e=>{
   box.innerHTML='<div class="tiny faint">Running the step-by-step test…</div>';
   const g=(id)=>{const el=document.getElementById(id); return el?String(el.value||'').trim():'';};
   const url=g('mt5Url')||bridge.localBridgeWs();
+  if(!g('mt5Token'))await ensureLoopbackBridgeToken();
   const token=g('mt5Token');
   const login=g('mt5Login'), password=String(($('#mt5Pass')||{}).value||''), server=g('mt5Server');
   try{
@@ -2836,6 +2917,33 @@ function brokerAnalysis(name,tf){
     return buildAnalysis({symbol:name,timeframe:tf,history:{candles:h.candles,source:'Exness MT5 local candles'},analyze:analyzeTimeframe,nowMs:Date.now()});
   });
 }
+/* Sniper Entry multi-market scanner (owner correction 21 Dec 2026): selected timeframe drives the analysis
+   (src/sniperdesk/decision.ts on sharedAnalysis), several markets in parallel, DEMO orders only through the shared
+   execution store (fresh preview + explicit confirmation per order). */
+let sniperScanner=null;
+function ensureSniperScanner(){
+  if(sniperScanner)return sniperScanner;
+  const root=document.getElementById('sniperScanRoot');
+  if(!root)return null;
+  try{
+    sniperScanner=mountSniperScanner(root,{
+      analyze:(sym,tf)=>sharedAnalysis(sym,tf),
+      quotes:syms=>bridge.quoteBridge(syms),
+      manual:ensureSharedManualStore(),
+      localApp:()=>isLocalAppOrigin()&&!isCloudflareReadonlyMode(),
+      hosted:()=>isCloudflareReadonlyMode(),
+      audit:(action,detail)=>{ if(typeof recordPlatformAudit==='function')recordPlatformAudit('SNIPER_SCAN',action,detail); },
+      storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})(),
+      now:()=>Date.now()
+    });
+    window.addEventListener('pagehide',()=>{sniperScanner?.dispose();sniperScanner=null;},{once:true});
+  }catch(e){
+    console.error('Sniper scanner failed to start',e);
+    root.textContent='The Sniper Entry scanner could not start. No order can be sent from it; the desk below is unaffected.';
+    sniperScanner=null;
+  }
+  return sniperScanner;
+}
 function ensureSniperDesk(){
   if(sniperDesk)return sniperDesk;
   const root=document.getElementById('sniperDeskRoot');
@@ -2856,6 +2964,7 @@ function ensureSniperDesk(){
       analyze:(sym,tf)=>sharedAnalysis(sym,tf),
       analyzeBroker:brokerAnalysis,
       autotrade:(stage,payload)=>bridge.autotradeCommand(stage,payload),
+      feeConfig:payload=>bridge.feeConfigCommand(payload),
       manual:ensureSharedManualStore(),
       openTicket:()=>goto('trade'),
       prompt:text=>window.prompt(text),
@@ -2889,7 +2998,8 @@ function ensureExecPanel(){
       localApp:()=>isLocalAppOrigin()&&!isCloudflareReadonlyMode(),
       hosted:()=>isCloudflareReadonlyMode(),
       audit:(action,detail)=>{ if(typeof recordPlatformAudit==='function')recordPlatformAudit('EXEC_PANEL',action,detail); },
-      now:()=>Date.now()
+      now:()=>Date.now(),
+      storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})()
     });
     window.addEventListener('pagehide',()=>{execPanel?.dispose();execPanel=null;},{once:true});
   }catch(e){ console.error('Market execution panel failed to start; no order can be sent from it',e); execPanel=null; }
@@ -2928,8 +3038,8 @@ document.getElementById('topExecBtn')?.addEventListener('click',()=>{
   ensureExecPanel()?.open(execContextSymbol(view),(VIEW_META[view]||[view])[0]);
 });
 function syncSniperDesk(view){
-  if(view==='automation'){ ensureSniperDesk()?.show(); }
-  else if(sniperDesk){ sniperDesk.hide(); }
+  if(view==='automation'){ ensureSniperScanner()?.show(); ensureSniperDesk()?.show(); }
+  else { if(sniperDesk)sniperDesk.hide(); if(sniperScanner)sniperScanner.hide(); }
 }
 function ensureSharedManualStore(){
   if(sharedManualStore)return sharedManualStore;
@@ -4242,7 +4352,7 @@ async function placeMt5ManualOrder({I,amt,sl,tp}){
     toast('Verified Exness account required','MT5 must explicitly verify whether the connected account is REAL or DEMO before app orders are available.','warn');
     return;
   }
-  if(acct.entry_quality_policy!=='protected-entry-v1'||acct.entry_fee_configured!==true){toast('Protected bridge required','Update/restart the local MT5 bridge and configure verified round-trip fees before opening new entries. No order sent.','warn');return;}
+  if(acct.entry_quality_policy!=='protected-entry-v1'||acct.entry_fee_configured!==true){toast('Protected bridge required','Set this account\'s round-trip trading cost once in Sniper Entry → Execution → Trading cost (or update/restart the local MT5 bridge). No order sent.','warn');return;}
   const newsGate=checkHighImpactNewsWindow(getActiveCalendarList(),I.s,{beforeMin:15,afterMin:15});
   if(newsGate.active){toast('WAIT — high-impact news',String(newsGate.title||'A scheduled release is inside the entry exclusion window.')+' No order sent.','warn');return;}
   const demo=acct.demo,environment=demo?'demo':'real',environmentLabel=demo?'DEMO':'REAL';
@@ -5271,7 +5381,7 @@ $$('.conn-btn').forEach(btn=>btn.onclick=async()=>{
       saveMt5Identity(login,server);
       if(!login||!password)throw new Error('Enter your Exness account number and MT5 password.');
       if(!server)throw new Error('Enter the exact Exness MT5 server shown in the Exness Personal Area.');
-      const bridgeToken=enteredMt5BridgeToken();
+      const bridgeToken=await ensureLoopbackBridgeToken();
       await connectMt5(url,login,password,server,bridgeToken,{consent:$('#mt5SessionConsent')?.checked===true,environment:$('#mt5AccountMode')?.value});
       const env=state.broker?.account?.environment,verifiedEnv=env==='demo'||env==='real';
       toast(verifiedEnv?'Exness '+env.toUpperCase()+' connected':'Exness mode unverified',mt5ConnectionScopeNotice(env),'ok');
@@ -8542,6 +8652,25 @@ function isSniperExecutionArmedNow() {
   return sniperExecConfig.authorizedKey === ident.authKey;
 }
 
+/* Owner report 20 Dec 2026: the pill said only "Broker: Disconnected". It now says why, and a session that is
+   still alive but between reads (MT5 terminal reconnecting, slow read) shows as re-verifying, not disconnected. */
+function brokerDisconnectReason(){
+  const st=bridge.bridgeStatus();
+  if(state.readOnlyIdentityPending)return {text:'Broker: verifying identity…',hint:'Waiting for the broker to confirm the account.',reconnecting:true};
+  if(isCloudflareReadonlyMode())return {text:'Broker: not available on the hosted page',hint:'Exness MT5 connects only in the PC app at http://127.0.0.1:8788/app.',reconnecting:false};
+  if(state.broker?.type==='mt5'&&st.status==='connected'&&st.account){
+    const env=st.account.environment==='real'?'REAL':st.account.environment==='demo'?'DEMO':'';
+    const code=String(state.mt5SnapshotError||'');
+    const terminal=/MT5_TERMINAL_RECONNECTING|TERMINAL/i.test(code);
+    return {text:'Broker: Exness '+env+' · re-verifying…',reconnecting:true,
+      hint:terminal?'The MT5 terminal is reconnecting to Exness. Orders stay blocked until a fresh read confirms the same account; no password needed.'
+        :'Waiting for a fresh account read from the bridge. Orders stay blocked until it confirms the same account; no password needed.'};
+  }
+  if(st.status==='connecting')return {text:'Broker: connecting…',hint:'Signing in to Exness MT5.',reconnecting:true};
+  if(state.connections?.mt5||store.get('session')?.mode==='mt5')return {text:'Broker: Disconnected — sign in again',hint:'The Exness session ended (bridge restarted, PC slept, account changed or signed out). Open Connections and sign in to Exness again.',reconnecting:false};
+  return {text:'Broker: Disconnected — not signed in',hint:'Open Connections and sign in to your Exness account.',reconnecting:false};
+}
+
 /* ---------- 1. Permanently Visible Live Account Status Top Bar (Section 3) ---------- */
 function updateAccountTopBar() {
   paintSystemStatus($('#sharedSystemStatus'),systemStatus({
@@ -8586,8 +8715,9 @@ function updateAccountTopBar() {
       recordPlatformAudit('SNIPER_SAFETY_PAUSE', 'BROKER_DISCONNECTED', { note: 'Broker disconnected; Sniper paused safely without closing open positions.' });
       syncSniperUiControls();
     }
-    if (dot) dot.className = 'dot off';
-    if (txt) txt.textContent = 'Broker: Disconnected';
+    const why = brokerDisconnectReason();
+    if (dot) dot.className = why.reconnecting ? 'dot warn' : 'dot off';
+    if (txt) { txt.textContent = why.text; txt.title = why.hint; }
     if (modeBadge) { modeBadge.className = 'badge gray'; modeBadge.textContent = 'NO ACCOUNT'; }
     if (balEl) balEl.textContent = '—';
     if (eqEl) eqEl.textContent = '—';

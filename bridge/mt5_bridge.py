@@ -47,7 +47,7 @@ from accountsession import (AccountSessions, SessionRejected, identity as sessio
                             CONSENT as SESSION_CONSENT, ACCOUNT_MODE_ONLY)
 from mt5support import filling_modes, request_problem, retcode_outcome
 from demosniper import DemoSniper
-from autotrader import AutoTrader, load_policy as load_autotrade_policy
+from autotrader import AutoTrader, SNIPER_MAX_POSITIONS_RANGE, load_policy as load_autotrade_policy
 from trusted_news import verify_attestation, NewsBlocked
 
 from permissionstatus import permission_snapshot, permission_report
@@ -58,6 +58,7 @@ from ordermanagement import DemoOrderManagement
 from manualexecution import CONTRACT as MANUAL_CONTRACT, ManualRejected
 from risklimits import validate_open_positions
 from ownerlimits import OwnerRiskLimits, confirm_phrase as owner_limit_phrase
+from ownerfees import OwnerFees, account_key as owner_fee_key, confirm_phrase as owner_fee_phrase, fmt_fee as owner_fee_fmt, observed_round_trip_per_lot
 from marketmeta import market_category
 from localapiauth import api_proxy_authorized, local_request_allowed
 from signalstream import relay_signal_events
@@ -73,6 +74,30 @@ try:
 except ValueError:
     QUALITY_FEE_PER_LOT = None
     QUALITY_SLIPPAGE_POINTS = float("nan")
+# Owner request (20 Dec 2026): the cost can also be saved once per account from the PC-local app
+# (bridge/ownerfees.py). The environment setting, when present, still wins.
+_OWNER_FEES = OwnerFees()
+_FEE_LAST_SYNCED = QUALITY_FEE_PER_LOT
+
+
+def _fee_source():
+    if _QUALITY_FEE_TEXT:
+        return "environment"
+    return "saved" if _OWNER_FEES.fee_for(owner_fee_key(_LOCKED_LOGIN, _LOCKED_SERVER)) is not None else "not set"
+
+
+def _sync_fee():
+    """Point QUALITY_FEE_PER_LOT at the cost saved for the bound account (unknown -> None, never 0).
+    Only a value this function set itself is replaced, so an explicit environment value is never overridden."""
+    global QUALITY_FEE_PER_LOT, _FEE_LAST_SYNCED
+    if _QUALITY_FEE_TEXT:
+        return QUALITY_FEE_PER_LOT
+    current = QUALITY_FEE_PER_LOT
+    if current is not _FEE_LAST_SYNCED and current != _FEE_LAST_SYNCED:
+        return current
+    QUALITY_FEE_PER_LOT = _OWNER_FEES.fee_for(owner_fee_key(_LOCKED_LOGIN, _LOCKED_SERVER))
+    _FEE_LAST_SYNCED = QUALITY_FEE_PER_LOT
+    return QUALITY_FEE_PER_LOT
 
 with open(os.path.join(os.path.dirname(__file__), "release_policy.json"), encoding="utf-8") as _policy_file:
     RELEASE_POLICY = json.load(_policy_file)
@@ -235,7 +260,8 @@ def local_manual_capability():
             "per_order_confirmation": True,
             "max_lots_per_order": policy["maxLotsPerOrder"], "max_risk_pct": _manual_risk_pct(),
             "max_daily_loss_pct": _manual_daily_loss_pct(), "risk_limits_owner_set": _owner_limits()["risk_pct"] is not None,
-            "max_open_positions": POLICY["maxAccountExposure"]}
+            "max_open_positions": POLICY["maxAccountExposure"],
+            "demo_max_open_positions": _demo_position_setting()}
 
 HOST = os.environ.get("AURUM_BRIDGE_HOST", "127.0.0.1")
 PORT = 8787
@@ -312,8 +338,48 @@ def _account_environment(trade_mode):
     return None
 
 
-_NEED_AUTH = ("manual_status", "manual_grant", "manual_preview", "manual_submit", "manual_revoke", "management_preview", "management_submit", "management_history", "supervisor_status", "supervisor_review", "supervisor_signoff", "supervisor_stop_review", "supervisor_stop_release", "sniper_analysis", "sniper_arm", "sniper_disarm", "sniper_scan", "sniper_preview", "sniper_execute", "sniper_monitor", "sniper_target", "sniper_history", "sniper_target_clear", "emergency_stop", "autotrade_status", "autotrade_log", "autotrade_enable", "autotrade_disable", "autotrade_settings", "risk_limits", "order", "preview_order", "close", "positions", "pending_orders", "preview_pending", "place_pending", "cancel_pending", "deals_history", "orders_history", "account", "quote", "search", "symbols", "history")
-_BRIDGE_TOKEN = os.environ.get("AURUM_BRIDGE_TOKEN", "").strip()
+_NEED_AUTH = ("manual_status", "manual_grant", "manual_preview", "manual_submit", "manual_revoke", "management_preview", "management_submit", "management_history", "supervisor_status", "supervisor_review", "supervisor_signoff", "supervisor_stop_review", "supervisor_stop_release", "sniper_analysis", "sniper_arm", "sniper_disarm", "sniper_scan", "sniper_preview", "sniper_execute", "sniper_monitor", "sniper_target", "sniper_history", "sniper_target_clear", "emergency_stop", "autotrade_status", "autotrade_log", "autotrade_enable", "autotrade_disable", "autotrade_settings", "risk_limits", "order", "preview_order", "close", "positions", "pending_orders", "preview_pending", "place_pending", "cancel_pending", "deals_history", "orders_history", "account", "quote", "search", "symbols", "history", "fee_config")
+_BRIDGE_TOKEN_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bridge_token.txt")
+
+
+def _read_bridge_token_file(path=None):
+    """The installation token SETUP_AND_RUN.bat keeps in bridge_token.txt (first line), or '' if absent/unusable."""
+    try:
+        with open(path or _BRIDGE_TOKEN_FILE, "r", encoding="utf-8-sig") as fh:
+            token = fh.readline().strip()
+    except (OSError, UnicodeDecodeError):
+        return ""
+    return token if 16 <= len(token) <= 256 and not any(c.isspace() for c in token) else ""
+
+
+def _ensure_bridge_token(path=None):
+    """Owner request (20 Dec 2026): the token lives inside the system, never typed. When the launcher did not
+    export AURUM_BRIDGE_TOKEN (bridge started another way), use bridge_token.txt; create it once if missing.
+    The value is never logged; the same-origin loopback page reads it from /local-config."""
+    global _BRIDGE_TOKEN, _LOCAL_API_TOKEN
+    if _BRIDGE_TOKEN:
+        return _BRIDGE_TOKEN
+    target = path or _BRIDGE_TOKEN_FILE
+    token = _read_bridge_token_file(target)
+    if not token:
+        candidate = secrets.token_urlsafe(18)
+        try:
+            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(candidate + "\n")
+            token = candidate
+        except FileExistsError:
+            token = _read_bridge_token_file(target)
+        except OSError:
+            token = ""
+    if token:
+        _BRIDGE_TOKEN = token
+        if not os.environ.get("AURUM_LOCAL_API_TOKEN", "").strip():
+            _LOCAL_API_TOKEN = token
+    return _BRIDGE_TOKEN
+
+
+_BRIDGE_TOKEN = os.environ.get("AURUM_BRIDGE_TOKEN", "").strip() or _read_bridge_token_file()
 _LOCAL_API_AUTH = os.environ.get("AURUM_LOCAL_API_AUTH", "").strip() == "1"
 _LOCAL_API_TOKEN = (os.environ.get("AURUM_LOCAL_API_TOKEN", "") or _BRIDGE_TOKEN).strip()
 if _LOCAL_API_AUTH and not _LOCAL_API_TOKEN:
@@ -1152,6 +1218,32 @@ def _mt5_daily_net():
         return None
 
 
+def _manual_position_cap(msg, account=None):
+    """Concurrent positions a protected manual entry may join. REAL and every non-local path: 1 (one account-wide
+    position). A verified DEMO account in the PC-local app: the owner's Sniper control "Max open positions" (1-10,
+    raised only with the typed phrase SET POSITIONS <n>), shared with Sniper AUTO DEMO."""
+    try:
+        if str((msg or {}).get("environment") or "").strip().lower() != "demo" or not _local_manual(msg):
+            return 1
+        account = account if account is not None else mt5.account_info()
+        demo_mode = getattr(mt5, "ACCOUNT_TRADE_MODE_DEMO", None)
+        if account is None or demo_mode is None or getattr(account, "trade_mode", None) != demo_mode:
+            return 1
+        return _demo_position_setting()
+    except Exception:
+        return 1
+
+
+def _demo_position_setting():
+    """The owner's Sniper control "Max open positions" (1-10); 1 when unset, invalid or unreadable."""
+    try:
+        value = _AUTOTRADER.sniper.get("max_positions", 1)
+        lo, hi = SNIPER_MAX_POSITIONS_RANGE
+        return int(value) if isinstance(value, int) and not isinstance(value, bool) and lo <= value <= hi else 1
+    except Exception:
+        return 1
+
+
 def _protected_entry(msg, account, info, tick, side, lots, entry, sl, tp):
     """Apply identically to preview, direct, final-send and pending entries."""
     try:
@@ -1161,7 +1253,7 @@ def _protected_entry(msg, account, info, tick, side, lots, entry, sl, tp):
         if not (sl > 0 and tp > 0):
             return None, "Protected entry requires broker-side stop-loss AND take-profit. No order sent."
         if QUALITY_FEE_PER_LOT is None or not math.isfinite(QUALITY_FEE_PER_LOT) or QUALITY_FEE_PER_LOT < 0:
-            return None, "Configure AURUM_MT5_ROUND_TRIP_FEE_PER_LOT for this account (explicit 0 only if verified commission-free). Unknown fees block entries. No order sent."
+            return None, "Set this account's round-trip trading cost once in the app (Sniper Entry → Execution → Trading cost; explicit 0 only if verified commission-free). Unknown fees block entries. No order sent."
         if not math.isfinite(QUALITY_SLIPPAGE_POINTS) or QUALITY_SLIPPAGE_POINTS < 0:
             return None, "The configured slippage reserve is invalid. No order sent."
         now = time.time()
@@ -1195,14 +1287,34 @@ def _protected_entry(msg, account, info, tick, side, lots, entry, sl, tp):
         positions = mt5.positions_get()
         if pending is None or positions is None:
             return None, "Open/pending exposure is unverifiable. No order sent."
-        if len(pending) or len(positions):
+        cap = _manual_position_cap(msg, account)
+        if len(pending) or (cap <= 1 and len(positions)):
             return None, "Protected entry permits one account-wide position or pending entry at a time. No order sent."
+        if len(positions) >= cap:
+            return None, f"DEMO position limit reached: {len(positions)} open, your limit is {cap} (Sniper Entry → DEMO controls → Max open positions). No order sent."
         daily = _mt5_daily_net()
         if daily is None or not math.isfinite(daily):
             return None, "Today's net broker P/L is unverifiable. No order sent."
         daily_cap = _manual_daily_loss_pct() if _local_manual(msg) else MAX_DAILY_LOSS_PCT
         if daily <= -float(account.equity)*daily_cap/100:
             return None, f"Protected daily-loss limit reached ({daily_cap:.1f}% of current equity); DEMO bypass cannot override this policy. No order sent."
+        if positions:
+            # Several DEMO positions (owner control, 21 Dec 2026): one per market, and the day must stay inside the daily
+            # loss stop even if every open stop AND this new stop are hit: realised today + floating now - further loss
+            # from the current prices to every open stop - this trade's loss at its stop.
+            if any(getattr(p, "symbol", None) == info.name for p in positions):
+                return None, f"{info.name} already has an open position; DEMO multi-position entries allow one position per market. No order sent."
+            open_risk = _AUTOTRADER._open_risk(positions)
+            if open_risk is None:
+                return None, "An open position has no stop-loss (or its risk cannot be computed), so the combined risk is unknown. No order sent."
+            floating = sum(float(getattr(p, "profit", 0) or 0) for p in positions)
+            if loss is None or not math.isfinite(float(loss)) or not math.isfinite(floating):
+                return None, "Combined open-position risk could not be verified. No order sent."
+            worst = daily + floating - open_risk - abs(float(loss))
+            limit = float(account.equity) * daily_cap / 100
+            if worst < -limit:
+                return None, (f"Combined risk too high: if every open stop and this new stop were hit, today's loss would be "
+                              f"{-worst:.2f}, above the {daily_cap:.1f}% daily loss stop ({limit:.2f}). Reduce the size or wait. No order sent.")
         return quality, None
     except (ValueError, TypeError, AttributeError, OverflowError, ZeroDivisionError):
         return None, "Protected entry quote, cost or risk calculation unavailable. No order sent."
@@ -1337,7 +1449,7 @@ def _mt5_order_plan(msg):
     if problem:
         return None, problem
     positions = mt5.positions_get()
-    open_gate = validate_open_positions(positions, MT5_MAX_OPEN_POSITIONS)
+    open_gate = validate_open_positions(positions, _manual_position_cap(msg, account))
     if not open_gate["ok"]:
         return None, open_gate["reason"]
     daily_net = _mt5_daily_net()
@@ -1604,7 +1716,7 @@ def handle_order(msg):
                     or abs(plan["price"] - old["price"]) > max(plan["point"] * 20, old["point"] * 20)
                     or abs(plan["risk_amount"] - old["risk_amount"]) > max(old["risk_amount"] * 0.05, 0.01)):
                 return {**err("Order mode, size, stop/target, quote, or risk changed since preview; review a fresh quote and confirm again. No order was sent.")}
-            pos_cap = MT5_MAX_OPEN_POSITIONS
+            pos_cap = _manual_position_cap(msg)
         try:
             account, account_problem = _mt5_manual_account_gate(plan["environment"], local_manual=local_manual)
             if account_problem:
@@ -2839,6 +2951,43 @@ def handle_risk_limits(msg):
     return _risk_limits_reply(ok, code, message)
 
 
+def _fee_evidence():
+    """Read-only: commission + fee MT5 actually charged per lot on this account's closed positions (90 days)."""
+    try:
+        import datetime as _dt
+        to = _dt.datetime.now() + _dt.timedelta(days=1)
+        deals = mt5.history_deals_get(to - _dt.timedelta(days=91), to)
+        return observed_round_trip_per_lot(deals if deals is not None else ())
+    except Exception:
+        return {"positions": 0, "median": None, "max": None, "unavailable": True}
+
+
+def handle_fee_config(msg):
+    """Owner-set round-trip cost per lot for the bound account (bridge/ownerfees.py). Read with {};
+    save with {set:{value, confirm_phrase}} from the PC-local app only, phrase 'SET FEE <value>'."""
+    msg = msg if isinstance(msg, dict) else {}
+    key = owner_fee_key(_LOCKED_LOGIN, _LOCKED_SERVER)
+    ok, code, message = True, "STATUS", ""
+    change = msg.get("set")
+    if change is not None:
+        if _QUALITY_FEE_TEXT:
+            ok, code, message = False, "FEE_SET_BY_ENVIRONMENT", ("This bridge was started with AURUM_MT5_ROUND_TRIP_FEE_PER_LOT (START_PROTECTED_LOCAL.bat); "
+                                                                  "that value is used. Start with START_ALL_LOCAL.bat to manage the cost here.")
+        elif not isinstance(change, dict):
+            ok, code, message = False, "FEE_INVALID", "Malformed change."
+        else:
+            ok, code, message = _OWNER_FEES.set(key, change.get("value"), change.get("confirm_phrase"), local_app=msg.get("_local_app") is _LOCAL_APP_PEER)
+            if ok:
+                log.info("owner round-trip cost changed for the bound account")
+    fee = _sync_fee()
+    snap = _OWNER_FEES.snapshot(key)
+    return {"type": "fee_config", "ok": ok, "code": code, "message": message,
+            "fee_per_lot": fee if (fee is not None and math.isfinite(fee) and fee >= 0) else None,
+            "configured": fee is not None and math.isfinite(fee) and fee >= 0,
+            "source": _fee_source(), "currency": getattr(mt5.account_info(), "currency", None) if mt5 else None,
+            "phrase_format": "SET FEE <value>", "observed": _fee_evidence(), **snap}
+
+
 def _risk_limits_reply(ok, code, message):
     snap = _OWNER_LIMITS.snapshot()
     snap["not_set_means"]["manual"] = {"risk_pct": LOCAL_MANUAL_POLICY["maxRiskPct"], "daily_loss_pct": LOCAL_MANUAL_POLICY["maxDailyLossPct"]}
@@ -2857,6 +3006,7 @@ _ORDER_MANAGEMENT = DemoOrderManagement(globals(), os.path.join(os.path.dirname(
 HANDLERS = {**{("manual_"+stage): handle_manual for stage in ("status", "grant", "preview", "submit", "revoke")}, **{("management_"+stage): _ORDER_MANAGEMENT.run for stage in ("preview", "submit", "history")}, **{("supervisor_"+stage): handle_supervisor for stage in ("status", "review", "signoff", "stop_review", "stop_release")}, **{("sniper_"+stage): _DEMO_SNIPER.run for stage in ("arm", "disarm", "scan", "preview", "execute", "monitor", "target", "target_clear", "history", "analysis")},
     "emergency_stop": handle_emergency_stop,
     "risk_limits": handle_risk_limits,
+    "fee_config": handle_fee_config,
     **{("autotrade_"+stage): _AUTOTRADER.run for stage in ("status", "log", "enable", "disable", "settings")},
     "login": handle_login,
     "diagnostics": handle_diagnostics,
@@ -2962,6 +3112,24 @@ _ACCOUNT_SESSIONS = AccountSessions()
 _MANUAL_COMMANDS = frozenset(("manual_grant", "manual_preview", "manual_submit"))
 _FINANCIAL_COMMANDS = _MUTATING_COMMANDS | _MANUAL_COMMANDS  # DEMO auto-entry is not shipped in this release
 
+# Owner report 20 Dec 2026 ("Broker: Disconnected"): when the MT5 terminal briefly loses its Exness server
+# (network blip, broker maintenance, terminal reconnect) a PC-local session is kept instead of revoked.
+# Every command is refused while the terminal is offline (no data, no orders); the first read after it is
+# back must match the bound identity exactly (login, server, company, currency, mode) or the session ends.
+# The session still lapses after its 15-minute idle window; hosted / remote sessions are revoked as before.
+_TERMINAL_BLIP_PREFIXES = ("MT5_TERMINAL_DISCONNECTED", "MT5_ACCOUNT_UNAVAILABLE", "MT5 authentication is in progress")
+
+
+def _terminal_blip(identity_error):
+    return isinstance(identity_error, str) and identity_error.startswith(_TERMINAL_BLIP_PREFIXES)
+
+
+def _terminal_reconnecting_reply():
+    return {"type": "error", "code": "MT5_TERMINAL_RECONNECTING",
+            "message": "The MT5 terminal is reconnecting to Exness. Nothing is read or sent until it is back and "
+                       "the same account is confirmed; your session is kept (no password needed)."}
+
+
 def _account_session_guard(command, fn):
     def guarded(msg):
         session = msg.get('_session')
@@ -2991,12 +3159,17 @@ def _account_session_guard(command, fn):
                 # PC-local app: connected until logout / disconnect / identity change (owner, 18 Dec).
                 state = _ACCOUNT_SESSIONS.grant(session, fingerprint, msg['session_consent'],
                                                 persistent=msg.get('_local_app') is _LOCAL_APP_PEER)
+                _sync_fee()
             else:
-                if _locked_identity_error():
+                identity_error = _locked_identity_error()
+                if identity_error:
+                    if _terminal_blip(identity_error) and _ACCOUNT_SESSIONS.persistent_alive(session):
+                        return _terminal_reconnecting_reply()
                     raise SessionRejected('SESSION_IDENTITY_OR_CONNECTION_CHANGED')
                 account, terminal = mt5.account_info(), mt5.terminal_info()
                 fingerprint = session_identity(account, terminal, _account_environment(getattr(account, 'trade_mode', None)))
                 state = _ACCOUNT_SESSIONS.check(session, fingerprint)
+                _sync_fee()
                 reply = fn({**msg, '_verified_account': account})
                 # Do not return a snapshot if the account changed during this read.
                 after = mt5.account_info()
@@ -3013,6 +3186,8 @@ def _account_session_guard(command, fn):
                     'authentication':'verified', 'identity_verified':True, 'terminal_connected':True,
                     'account':_mask_account(account.login), 'bridge_bundle':BRIDGE_BUNDLE}
         except SessionRejected as error:
+            if command != 'login' and error.code == 'SESSION_DISCONNECTED' and _ACCOUNT_SESSIONS.persistent_alive(session):
+                return _terminal_reconnecting_reply()
             _ACCOUNT_SESSIONS.revoke(session)
             _revoke_manual(session)
             _DEMO_SNIPER.revoke(session)
@@ -4146,6 +4321,8 @@ async def main():
     # Keep the local workspace available even if MT5 is closed or the IPC
     # attachment fails. MT5 read-only requests return an explicit terminal error;
     # the static app and other analysis do not depend on a broker login.
+    if not _ensure_bridge_token():
+        log.warning("No bridge token: bridge_token.txt could not be read or created; execution stays refused until it exists.")
     _start_http_app()
     _ATTACH_STATE["wait_ms"] = _START_ATTACH_WAIT_MS  # a terminal the launcher has only just started needs the time
     attached = attach_terminal()
