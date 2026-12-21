@@ -18,6 +18,8 @@ import {
   SA_MTF_KEYS, SA_MTF_CANDLE_COUNT, loadMultiTimeframeAnalysis, emptyMultiTimeframe,
   mtfDetailRows, formatMtfCountdown
 } from './signalanalyzermtfmodel.js';
+import { actionabilityLabel } from './signalgates.js';
+import { mountSignalReviewPanel } from './signalreviewpanel.js';
 
 const STORE_KEY = 'shelricktech-signal-analyzer-v1';
 const HISTORY_KEY = 'shelricktech-signal-analyzer-history-v1';
@@ -26,7 +28,7 @@ const COLORS = { up: '#2ECC8F', down: '#F0616D', ema9: '#F6C85F', ema20: '#4F8FF
 
 export function mountSignalAnalyzer({
   root, instruments = [], scan, candles, mtfCandles = null, analyze, request, isHosted = async () => false, user = () => '', scannerScore = () => null,
-  defaultSymbol = 'EUR/USD', now = Date.now, storage = globalThis.localStorage,
+  defaultSymbol = 'EUR/USD', now = Date.now, storage = globalThis.localStorage, tradeContext = null,
   timers = { setInterval: globalThis.setInterval.bind(globalThis), clearInterval: globalThis.clearInterval.bind(globalThis) }
 } = {}) {
   const inert = { start() {}, stop() {}, refresh: async () => {}, dispose() {}, select() { return false; }, snapshot: () => null };
@@ -59,6 +61,10 @@ export function mountSignalAnalyzer({
   } catch { /* unreadable history */ }
   const persist = () => { try { storage?.setItem(STORE_KEY, JSON.stringify({ symbol: st.symbol, timeframe: st.timeframe })); } catch { /* private mode */ } };
   const persistHistory = () => { try { storage?.setItem(HISTORY_KEY, JSON.stringify(st.deviceRows.slice(0, SA_DEVICE_HISTORY_MAX))); } catch { /* private mode */ } };
+
+  /* Signal gates & manual review (informational ticket, checklist, breaker, trade log). Read-only:
+   * tradeContext is a caller-supplied read of open positions and closed deals, never an order path. */
+  const review = mountSignalReviewPanel({ root, storage, now, tradeContext });
 
   /* ---------- controls ---------- */
   const symbolSelect = q('symbol'), tfGroup = q('timeframes');
@@ -296,7 +302,9 @@ export function mountSignalAnalyzer({
     }
     const verdict = model ? (model.ok && !current ? 'STALE' : model.verdict) : st.mtfBusy ? 'EVALUATING' : '—';
     text('mtfVerdict', verdict); tone('mtfVerdict', model?.ok && !current ? 'warn' : directionTone(verdict));
-    text('mtfQuality', current ? `Quality ${model.qualityScore} / 100 · NOT profit probability` : 'Quality score —');
+    text('mtfQuality', current ? actionabilityLabel(model.qualityScore, model.gates) : 'Confluence —');
+    tone('mtfQuality', current && model.gates ? (model.gates.actionable ? 'good' : 'warn') : 'muted');
+    review.update(model, st.symbol, current);
     text('mtfValidity', model ? `${freshNow}/7 feeds valid · ${model.ok && !current ? 'STALE' : model.validity}${remaining > 0 ? ` · ${formatMtfCountdown(remaining)}` : ''}` : '0/7 feeds valid');
     text('mtfStatus', st.mtfBusy ? `Reading seven direct timeframe series for ${st.symbol}; closed candles only…` : !model ? 'Run Evaluate 7-TF Confluence to load all seven timeframes.' : model.ok && !current ? 'Validity expired. Refresh to withdraw the old score and evaluate new closed candles.' : model.detail);
     text('mtfSource', `Source: ${model?.source || '—'}${model?.generatedAt ? ` · evaluated ${formatEat(model.generatedAt)}` : ''}`);
@@ -614,6 +622,7 @@ export function mountSignalAnalyzer({
   }
   function dispose() {
     stop(); st.disposed = true;
+    review.dispose();
     symbolSelect?.removeEventListener('change', onSymbol);
     tfGroup?.removeEventListener('click', onTimeframe);
     q('analyze')?.removeEventListener('click', onAnalyze);
