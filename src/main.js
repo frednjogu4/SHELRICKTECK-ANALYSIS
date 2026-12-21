@@ -20,6 +20,7 @@ import {mountAutoTradePanel} from './autotradepanel.js';
 import {mountRiskLimitsPanel} from './risklimitspanel.js';
 import {mountSniperDesk} from './sniperdesk/desk.ts';
 import {mountSniperScanner} from './sniperdesk/scanner.ts';
+import {mountSniperShell} from './sniperdesk/shell.ts';
 import {mountWatchlist} from './watch/mount.tsx';
 import {mountNewsIntel} from './news/mount.tsx';
 import {mountSniperAlerts} from './alerts/mount.tsx';
@@ -3037,9 +3038,25 @@ document.getElementById('topExecBtn')?.addEventListener('click',()=>{
   if(!EXEC_PANEL_VIEWS.has(view))return;
   ensureExecPanel()?.open(execContextSymbol(view),(VIEW_META[view]||[view])[0]);
 });
+/* Sniper Entry workspace (23 Nov 2026 redesign): one page, six tabs. The shell only toggles static panels and shows a
+   status strip from the scanner's own summary; the dashboard, scanner and desk keep running unchanged underneath. */
+let sniperShell=null;
+function ensureSniperShell(){
+  if(sniperShell)return sniperShell;
+  const root=document.getElementById('sniperDashboard');
+  if(!root||!root.hasAttribute('data-se-root'))return null;
+  try{
+    sniperShell=mountSniperShell(root,{
+      scanner:()=>sniperScanner,
+      storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})()
+    });
+    window.addEventListener('pagehide',()=>{sniperShell?.dispose();sniperShell=null;},{once:true});
+  }catch(e){ console.error('Sniper Entry workspace tabs failed to start; every section stays visible',e); sniperShell=null; }
+  return sniperShell;
+}
 function syncSniperDesk(view){
-  if(view==='automation'){ ensureSniperScanner()?.show(); ensureSniperDesk()?.show(); }
-  else { if(sniperDesk)sniperDesk.hide(); if(sniperScanner)sniperScanner.hide(); }
+  if(view==='automation'){ ensureSniperScanner()?.show(); ensureSniperDesk()?.show(); ensureSniperShell()?.show(); }
+  else { if(sniperDesk)sniperDesk.hide(); if(sniperScanner)sniperScanner.hide(); if(sniperShell)sniperShell.hide(); }
 }
 function ensureSharedManualStore(){
   if(sharedManualStore)return sharedManualStore;

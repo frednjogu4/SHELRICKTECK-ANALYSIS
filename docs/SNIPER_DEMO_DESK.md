@@ -356,3 +356,32 @@ H3 is shown but disabled, because no provider serves real 3-hour candles and non
 **Tests:** `tests/platform/sniper-timeframe-scanner.test.mjs` (owner tests 1–12) and `tests/test_manual_demo_multi_positions.py`.
 
 **Rollback:** revert the merge commit. The new scanner keys in `localStorage` are ignored by older builds. The bridge returns to one manual DEMO position at a time.
+
+## 10. Workspace redesign (23 Nov 2026): one page, six tabs
+
+The owner asked to redesign the whole Sniper Entry page as a tabbed workspace in the SHELRICKTECH palette.
+
+**Layout**
+- Header: brand, system status, an account pill (DEMO / REAL ACCOUNT / NO ACCOUNT), the clock, EMERGENCY STOP ALL and the profile menu.
+- Status strip with six cells: account, open positions vs. the concurrent cap, daily loss vs. the limit (realised + open), scanner state, signal counts, DEMO orders. Values come from the scanner's `summary()`; unknown values say what is missing.
+- Tabs:
+
+| Tab | Contents |
+|---|---|
+| Overview | Controls, strength matrix, market analysis, signal analysis |
+| Scanner | Scanner sections A–E |
+| Orders & risk | Scanner sections F–H |
+| Sniper desk | The desk |
+| Performance | Scanner section P and the signals history |
+| System | Account and system health |
+
+**How it works**
+- `src/sniperdesk/shell.ts` only toggles `hidden` on static panels and sets `data-se-tab`. CSS then shows the scanner's own sections for each tab.
+- No module is re-mounted or redrawn, so open drop-downs, typed fields, running scans and pending reviews survive tab switches.
+- The last tab is remembered (`sniperShell.tab`).
+- Keyboard: arrow keys, Home and End.
+- A section jump to a card on another tab opens that tab first.
+- If the shell fails to start, every section stays visible.
+- Workspace CSS uses plain selector lists, never `:is()`, `:where()` or `:has()`. Other pages' jsdom checks compute styles through this sheet.
+
+**Tests:** `tests/platform/sniper-workspace.test.mjs`.
