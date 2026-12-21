@@ -345,7 +345,10 @@ test('exactly one Signal Analyzer page and nav entry; old tools and ticket paths
   const view = html.slice(start, html.indexOf('<!-- ======= SNIPER ALERTS ======= -->', start));
   assert.match(view, /SHELRICKTECK ANALYSIS/); assert.match(view, /Professional Market Intelligence/);
   assert.match(view, /Advanced market analysis and signal detection/);
-  assert.doesNotMatch(view, /data-goto="trade"|Ticket|data-side|placeOrder|One-Click|1-Click/i);
+  /* 21 Dec gates brief: the only "ticket" allowed here is the informational Review Ticket of the signal-gates
+     panel (src/signalreviewpanel.js, permanently labelled "not an order"). It has no order-window path. */
+  assert.doesNotMatch(view.replace(/Review Ticket|Review ticket \(informational\)/g, ''), /data-goto="trade"|Ticket|data-side|placeOrder|One-Click|1-Click/i);
+  assert.match(view, /INFORMATIONAL SIGNAL — NOT AN ORDER OR TRADE AUTHORIZATION\./);
   const buttons = [...view.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map(m => m[1].replace(/<[^>]+>/g, '').trim());
   for (const label of buttons) assert.doesNotMatch(label, /\b(buy|sell|place|execute|submit|close position|modify|order)\b/i, label);
   for (const color of ['#0A0E16', '#10151F', '#141A26', '#1A2130', '#E0B45C', '#2ECC8F', '#F0616D']) assert.ok(html.includes(color), color);

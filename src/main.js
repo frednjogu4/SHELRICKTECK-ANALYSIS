@@ -11,6 +11,7 @@ let selectedSignalLease = null;
 import {systemStatus,paintSystemStatus} from './systemstatus.js';
 import {mountSniperDashboard} from './sniperdashboard.js';
 import {mountSignalAnalyzer} from './signalanalyzer.js';
+import {gateConfluence} from './signalgates.js';
 import {mountMarketScanner} from './scanner/mount.tsx';
 import {mountCommandCentre} from './command/mount.tsx';
 import {mountManualCentre} from './manual/mount.tsx';
@@ -9290,7 +9291,16 @@ function initSignalAnalyzer() {
     request: (path, options = {}) => api(path, options),
     user: () => state.user || '',
     scannerScore: sym => (state.scannerScores && state.scannerScores[sym]) || null,
-    isHosted: () => isCloudflareHostedApp()
+    isHosted: () => isCloudflareHostedApp(),
+    /* Read-only account facts for the review panel's one-trade-at-a-time rule and 3-loss circuit breaker:
+       open positions and the last two days of closed MT5 deals. No order path. Null when no MT5 account. */
+    tradeContext: async () => {
+      if (isCloudflareReadonlyMode() || state.broker?.type !== 'mt5') return null;
+      const [positions, history] = await Promise.all([bridge.bridgePositions(), bridge.bridgeDealsHistory(2)]);
+      if (positions?.type !== 'positions' || !Array.isArray(positions.list)) throw new Error('MT5 open positions are unavailable');
+      if (!history || !Array.isArray(history.deals)) throw new Error('MT5 closed-deal history is unavailable');
+      return { source: 'mt5', balance: Number.isFinite(state.balance) ? state.balance : null, openPositions: positions.list.length, deals: history.deals };
+    }
   });
   if (state.view === 'signals') void signalAnalyzerController.start();
   window.addEventListener('pagehide', () => { signalAnalyzerController?.dispose(); signalAnalyzerController = null; }, {once:true});
@@ -10036,7 +10046,7 @@ async function refreshMarketIntelligenceView() {
     let cached = lastMtfConfluenceBySym[sym];
     if (!cached || Date.now() - cached.atMs > 60_000) {
       const { source, series } = await fetchMultiTimeframeCandles(sym);
-      cached = { mtf: computeMultiTimeframeConfluence(series), source, atMs: Date.now() };
+      cached = { mtf: gateConfluence(computeMultiTimeframeConfluence(series)), source, atMs: Date.now() };
       lastMtfConfluenceBySym[sym] = cached;
     }
     const brief = buildMarketIntelligenceBrief({

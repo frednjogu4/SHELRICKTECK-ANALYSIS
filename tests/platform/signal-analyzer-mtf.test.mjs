@@ -219,7 +219,14 @@ test('mounted panel renders seven cards and safe full detail, evaluates and foll
     const cards = [...f.q('mtfGrid').querySelectorAll('button[data-mtf-tf]')];
     assert.deepEqual(cards.map(card => card.dataset.mtfTf), ['1m', '5m', '15m', '30m', '1h', '4h', '1d']);
     assert.match(f.q('mtfBuy').textContent, /\d+ \/ 100/);
-    assert.match(f.q('mtfQuality').textContent, /NOT profit probability/);
+    assert.match(f.q('mtfQuality').textContent, /^Confluence \d+\/100 — Actionability: (ACTIONABLE|BLOCKED \(reasons: .+\))/);
+    const shown = f.controller.snapshot().mtf;
+    assert.ok(shown.gates, 'the mounted model carries the gate results');
+    if (shown.verdict === 'BUY' || shown.verdict === 'SELL') assert.equal(shown.actionable, true);
+    else assert.doesNotMatch(f.q('mtfQuality').textContent, /ACTIONABLE/);
+    if (!shown.actionable) assert.doesNotMatch(f.q('mtfVerdict').textContent, /^(BUY|SELL)$/, 'no clean direction when a gate fails');
+    assert.match(f.q('mtfNote').textContent, /NOT a probability of profit/);
+    assert.match(f.q('rvLabel').textContent, /^INFORMATIONAL SIGNAL — NOT AN ORDER OR TRADE AUTHORIZATION\.$/);
     assert.match(f.q('mtfValidity').textContent, /7\/7 feeds valid · VALID/);
     assert.match(f.q('mtfDetails').textContent, /EMA 9 \/ 20 \/ 50 \/ 200/);
     assert.match(f.q('mtfDetails').textContent, /Fibonacci retracement/);
@@ -259,7 +266,7 @@ test('mounted aggregate validity expires on the clock without a hidden-tab refre
     f.advance(91000); // the 1m feed validity is 60s + 30s publication settle
     f.tick();
     assert.equal(f.q('mtfVerdict').textContent, 'STALE');
-    assert.equal(f.q('mtfQuality').textContent, 'Quality score —');
+    assert.equal(f.q('mtfQuality').textContent, 'Confluence —');
     assert.equal(f.q('mtfBuy').textContent, '—');
     assert.match(f.q('mtfValidity').textContent, /6\/7 feeds valid · STALE/);
     assert.equal(f.calls.length, calls, 'no provider request while hidden');
@@ -272,7 +279,7 @@ test('mounted provider failure leaves its card unavailable and claims no seven-t
     await f.controller.start();
     await waitFor(() => f.controller.snapshot().mtf && !f.controller.snapshot().mtfBusy, 'partial analysis');
     assert.equal(f.controller.snapshot().mtf.ok, false);
-    assert.equal(f.q('mtfQuality').textContent, 'Quality score —');
+    assert.equal(f.q('mtfQuality').textContent, 'Confluence —');
     assert.equal(f.q('mtfBuy').textContent, '—');
     assert.match(f.q('mtfGrid').querySelector('[data-mtf-tf="30m"]').textContent, /UNAVAILABLE/);
     assert.match(f.q('mtfStatus').textContent, /30m: mounted provider failure/);

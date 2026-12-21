@@ -66,7 +66,7 @@
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "f69574f0dec9ca6f8de5d3aca775a0d2b5460aac70b547dbc75324c289acb9e5",
+      "sourceSha256": "e6014057dacbdcbec31dd538587c188a3c230387572f0a1950156de716c0ce04",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -177,7 +177,8 @@
         "59888d1336e048ea62a08c46a61e58e059b2296b5ca126c1c065215a1c83bce6",
         "6e7806813697f4852b203cb8bd9e653544a2527309032eada059344421884532",
         "c21709a2636c33413626de9b6ea348ec05ba2cbc601eaf29de3c40b7aadc4bc5",
-        "06f951813d3ecfbfa79c57dbb31c2de74f95162bd43b4ed8ea45752584203353"
+        "06f951813d3ecfbfa79c57dbb31c2de74f95162bd43b4ed8ea45752584203353",
+        "f69574f0dec9ca6f8de5d3aca775a0d2b5460aac70b547dbc75324c289acb9e5"
       ],
       "retiredAdaptations": [
         {
@@ -352,7 +353,7 @@
     },
     {
       "path": "index.html",
-      "sourceSha256": "19de755d0ee2fd004a58e88842709114b6352541a1f3007471044ac2ffdfa1d3",
+      "sourceSha256": "ab1205244eb78d05de5673329d5fdfe827fd4fdd7ae336010362688df96cc430",
       "adaptations": [
         {
           "before": "    <main class=\"content\" id=\"content\">",
@@ -399,7 +400,8 @@
         "2aef3089a9f0594a812471d0783785f4ef7b3f71ae2eade0834556411550d73a",
         "4d51bb0d485dc4f33efb3c836ed19f81b7425951b40f7592059d9fa5857a9286",
         "71cca4c0e2a8c32f89648f937757bce57f42ac8360a1081fc4add21cde91856a",
-        "d278d326b3f647b64a1781583040cd23cad927770441fcb03fac3bf9a53c75e9"
+        "d278d326b3f647b64a1781583040cd23cad927770441fcb03fac3bf9a53c75e9",
+        "19de755d0ee2fd004a58e88842709114b6352541a1f3007471044ac2ffdfa1d3"
       ]
     }
   ],
@@ -1773,6 +1775,18 @@
       "approvedBy": "Owner request (20 Dec 2026): \"when running bat ... Local bridge token should be auto fill after running bat\"",
       "reason": "Sign-in Local bridge token is filled automatically (masked) on the PC loopback page from the same-origin /local-config, refilled after sign-out / mode change / disconnect, retried while the bridge is still starting, with a visible status line and a manual retry. Token stays loopback-only, never shown in plain text, never sent to LAN or hosted pages. Hosted release_policy.json files stay ANALYSIS_ONLY. Hashes re-pinned; earlier pins kept on each entry.",
       "restored": [
+        "index.html"
+      ],
+      "retainedSafety": [],
+      "retiredPatches": 0
+    },
+    {
+      "repinnedAt": "2026-12-21",
+      "mainCommit": "9468f3b",
+      "approvedBy": "Owner request (20 Dec 2026): \"when running bat ... Local bridge token should be auto fill after running bat\"",
+      "reason": "Sign-in Local bridge token is filled automatically (masked) on the PC loopback page from the same-origin /local-config, refilled after sign-out / mode change / disconnect, retried while the bridge is still starting, with a visible status line and a manual retry. Token stays loopback-only, never shown in plain text, never sent to LAN or hosted pages. Hosted release_policy.json files stay ANALYSIS_ONLY. Hashes re-pinned; earlier pins kept on each entry.",
+      "restored": [
+        "src/main.js",
         "index.html"
       ],
       "retainedSafety": [],

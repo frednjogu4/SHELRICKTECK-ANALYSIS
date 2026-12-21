@@ -1773,7 +1773,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
               <div class="sa-mtf-heading">
                 <h2 id="saMtfTitle">Multi-Timeframe Signal Strength &amp; Validity Engine</h2>
                 <p class="sa-mtf-sub">1m · 5m · 15m · 30m · 1h · 4h · 1D · verified closed candles</p>
-                <p class="sa-mtf-formula">EMA 9/20/50/200 · SMA 50/200 · RSI(14) · MACD · Bollinger · ATR · Fibonacci &amp; HH/HL structure · quality score 0–100 (NOT profit probability).</p>
+                <p class="sa-mtf-formula">EMA 9/20/50/200 · SMA 50/200 · RSI(14) · MACD · Bollinger · ATR · Fibonacci &amp; HH/HL structure · confluence score 0–100 (NOT profit probability) · a verdict is actionable only after the structure, 1m/5m/15m alignment, EMA200 extension and reward:risk ≥ 1.5 gates pass.</p>
               </div>
               <button type="button" class="sa-analyze" data-sa="mtfEvaluate"><span data-sa="mtfEvaluateLabel">Evaluate 7-TF Confluence</span></button>
             </div>
@@ -1791,7 +1791,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
               <article class="sa-mtf-kpi">
                 <div class="sa-mtf-kpi-label">VERDICT &amp; VALIDITY</div>
                 <div class="sa-mtf-number" data-sa="mtfVerdict" data-tone="muted">—</div>
-                <p class="sa-mtf-quality" data-sa="mtfQuality">Quality score —</p>
+                <p class="sa-mtf-quality" data-sa="mtfQuality" data-tone="muted">Confluence —</p>
                 <p class="sa-mtf-validity" data-sa="mtfValidity">0/7 feeds valid</p>
               </article>
             </div>
@@ -1804,6 +1804,56 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
             <p class="sa-source" data-sa="mtfSource">Source: —</p>
             <p class="sa-mtf-note" data-sa="mtfNote">Weighted technical confluence, normalized 0–100. Quality score — NOT a probability of profit or win-rate guarantee.</p>
             <p class="sa-mtf-conflicts" data-sa="mtfConflicts" hidden></p>
+          </section>
+
+          <section class="sa-card sa-review" aria-labelledby="saReviewTitle" data-sa="reviewPanel">
+            <div class="sa-cardhead">
+              <div class="sa-mtf-heading">
+                <h2 id="saReviewTitle">Signal gates &amp; manual review</h2>
+                <p class="sa-mtf-sub">Analysis only · nothing here sends, stages or changes an order · enter any trade by hand in MT5</p>
+              </div>
+            </div>
+            <p class="sa-review-label" data-sa="rvLabel">INFORMATIONAL SIGNAL — NOT AN ORDER OR TRADE AUTHORIZATION.</p>
+            <p class="sa-review-headline" data-sa="rvHeadline" data-tone="muted">Run the seven-timeframe evaluation to check the gates.</p>
+            <ul class="sa-review-gates" data-sa="rvGates" aria-label="Mandatory signal gates"></ul>
+            <p class="sa-review-guard" data-sa="rvGuard" data-tone="muted" role="status" aria-live="polite">Trading guard: not checked yet.</p>
+            <div class="sa-review-inputs">
+              <label class="sa-review-field"><span>Account balance</span><input type="number" data-sa="rvBalance" min="0" step="0.01" inputmode="decimal" autocomplete="off"></label>
+              <label class="sa-review-field"><span>Risk % per trade</span><input type="number" data-sa="rvRisk" min="0.01" max="5" step="0.01" inputmode="decimal" value="0.25"></label>
+              <label class="sa-review-field"><span>Contract size per lot (optional, from the MT5 symbol specification)</span><input type="number" data-sa="rvContract" min="0" step="any" inputmode="decimal" autocomplete="off"></label>
+              <button type="button" class="sa-analyze" data-sa="rvOpen" disabled>Review Ticket</button>
+            </div>
+            <p class="sa-review-status" data-sa="rvStatus" role="status" aria-live="polite">Waiting for a current seven-timeframe evaluation.</p>
+            <section class="sa-review-sheet" data-sa="rvSheet" aria-labelledby="saReviewSheetTitle" hidden>
+              <h3 id="saReviewSheetTitle">Review ticket (informational)</h3>
+              <p class="sa-review-label" data-sa="rvLabel">INFORMATIONAL SIGNAL — NOT AN ORDER OR TRADE AUTHORIZATION.</p>
+              <dl class="sa-mtf-detail-list" data-sa="rvSheetRows"></dl>
+              <button type="button" class="sa-review-btn" data-sa="rvChecklistOpen">Pre-trade checklist</button>
+            </section>
+            <div class="sa-review-modal" data-sa="rvModal" role="dialog" aria-modal="true" aria-labelledby="saReviewChecklistTitle" hidden>
+              <div class="sa-review-dialog">
+                <h3 id="saReviewChecklistTitle">Pre-trade checklist — acknowledge before any manual entry</h3>
+                <p class="sa-review-label" data-sa="rvLabel">INFORMATIONAL SIGNAL — NOT AN ORDER OR TRADE AUTHORIZATION.</p>
+                <ol class="sa-review-checklist" data-sa="rvChecklist"></ol>
+                <p class="sa-review-status" data-sa="rvChecklistStatus" role="status" aria-live="polite"></p>
+                <div class="sa-review-actions">
+                  <button type="button" class="sa-analyze" data-sa="rvAck" disabled>Acknowledge — I enter it by hand in MT5</button>
+                  <button type="button" class="sa-review-btn" data-sa="rvCancel">Not taking it</button>
+                </div>
+              </div>
+            </div>
+            <details class="sa-review-cheat">
+              <summary>Pending-order cheat sheet</summary>
+              <table class="sa-review-table"><thead><tr><th scope="col">Type</th><th scope="col">Where</th><th scope="col">Use it to</th></tr></thead><tbody data-sa="rvCheat"></tbody></table>
+            </details>
+            <section class="sa-review-log" aria-labelledby="saReviewLogTitle">
+              <h3 id="saReviewLogTitle">Signal &amp; trade log (this device)</h3>
+              <p class="sa-review-status" data-sa="rvLogSummary">No signals logged yet.</p>
+              <div class="sa-review-summary" data-sa="rvReview" hidden></div>
+              <div class="sa-review-scroll">
+                <table class="sa-review-table"><thead><tr><th scope="col">Time (EAT)</th><th scope="col">Symbol</th><th scope="col">Verdict</th><th scope="col">Gates</th><th scope="col">Score</th><th scope="col">Taken?</th></tr></thead><tbody data-sa="rvLogRows"></tbody></table>
+              </div>
+            </section>
           </section>
 
           <div class="sa-cards">
@@ -3358,6 +3408,37 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
 .sa-mtf-note{margin:0;font-size:11px;color:var(--sa-text3);line-height:1.5}
 .sa-mtf-conflicts{margin:0;font-size:11.5px;color:var(--sa-amber);line-height:1.5}
 .sa-mtf-conflicts[hidden]{display:none}
+.sa-mtf-quality[data-tone="good"]{color:var(--sa-green)}.sa-mtf-quality[data-tone="warn"]{color:var(--sa-amber)}
+.sa-review{display:grid;gap:10px;margin-bottom:14px}
+.sa-review-label{margin:0;font-size:11px;font-weight:800;letter-spacing:.06em;color:var(--sa-gold);border:1px solid rgba(224,180,92,.35);border-radius:8px;padding:6px 10px;background:rgba(224,180,92,.08)}
+.sa-review-headline{margin:0;font-size:15px;font-weight:750}
+.sa-review-headline[data-tone="good"],.sa-review-guard[data-tone="good"]{color:var(--sa-green)}
+.sa-review-headline[data-tone="warn"],.sa-review-guard[data-tone="warn"]{color:var(--sa-amber)}
+.sa-review-guard[data-tone="bad"]{color:var(--sa-red);font-weight:750}
+.sa-review-headline[data-tone="muted"],.sa-review-guard[data-tone="muted"]{color:var(--sa-text3)}
+.sa-review-gates{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.sa-review-gate{font-size:12px;color:var(--sa-text2);line-height:1.5;border-bottom:1px solid var(--sa-line);padding:4px 0}
+.sa-review-gate strong{color:var(--sa-text)}
+.sa-review-guard,.sa-review-status{margin:0;font-size:12px;line-height:1.5;color:var(--sa-text2)}
+.sa-review-inputs{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.sa-review-field{display:grid;gap:4px;font-size:11px;color:var(--sa-text3);flex:1 1 150px;max-width:260px}
+.sa-review-field input{background:var(--sa-bg2);color:var(--sa-text);border:1px solid var(--sa-line2);border-radius:8px;padding:8px 10px;font:inherit;font-size:13px}
+.sa-review-sheet{display:grid;gap:8px;border:1px solid var(--sa-line2);border-radius:10px;padding:12px;background:var(--sa-elev)}
+.sa-review-sheet[hidden],.sa-review-modal[hidden],.sa-review-summary[hidden]{display:none}
+.sa-review-sheet h3,.sa-review-log h3,.sa-review-dialog h3{margin:0;font-size:13px}
+.sa-review-btn,.sa-review-mini{background:transparent;color:var(--sa-gold);border:1px solid rgba(224,180,92,.45);border-radius:8px;padding:8px 12px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;justify-self:start}
+.sa-review-mini{padding:2px 8px;font-size:11px;margin-left:4px}
+.sa-review-modal{position:fixed;inset:0;z-index:80;background:rgba(5,8,13,.72);display:flex;align-items:center;justify-content:center;padding:16px}
+.sa-review-dialog{background:var(--sa-panel);border:1px solid var(--sa-line2);border-radius:12px;padding:16px;max-width:620px;width:100%;display:grid;gap:10px;max-height:90vh;overflow:auto}
+.sa-review-checklist{margin:0;padding-left:0;list-style:none;display:grid;gap:8px;font-size:12.5px;color:var(--sa-text)}
+.sa-review-checklist label{display:flex;gap:8px;align-items:flex-start;line-height:1.45;cursor:pointer}
+.sa-review-actions{display:flex;flex-wrap:wrap;gap:8px}
+.sa-review-cheat summary{cursor:pointer;font-size:12.5px;font-weight:700;color:var(--sa-gold)}
+.sa-review-table{width:100%;border-collapse:collapse;font-size:11.5px;margin-top:6px}
+.sa-review-table th,.sa-review-table td{text-align:left;padding:6px 5px;border-bottom:1px solid var(--sa-line);vertical-align:top}
+.sa-review-table th{color:var(--sa-text3);font-weight:700}
+.sa-review-scroll{overflow-x:auto}
+.sa-review-summary p{margin:0 0 4px;font-size:12px;color:var(--sa-text2)}
 .sa-card{background:var(--sa-panel);border:1px solid var(--sa-line);border-radius:12px;padding:14px 16px;min-width:0}
 .sa-card h2{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700}
 .sa-card h2 svg{width:20px;height:20px;fill:none;stroke:var(--sa-gold);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
