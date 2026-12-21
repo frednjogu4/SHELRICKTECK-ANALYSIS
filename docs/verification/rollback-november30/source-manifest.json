@@ -1183,6 +1183,27 @@
           "afterSha256": "014afc4f5b230a3c24d5d750b4f5cf3f59468dc7a08f39de11f8641cd8f424d6"
         }
       ]
+    },
+    {
+      "path": "server/v2/backtest.js",
+      "baselineSha256": "413bbbb0c9c70ad94fb2d30a6fe14be8c07a695ba7f8c8b0e6ca4d55979b837a",
+      "afterSha256": "2e586022eb0023ef87c1d432e740a01bbc96f22e8a9bc157c527a9495c3a8cc0",
+      "reason": "Owner selected daily-loss re-entry continuation for simulated backtests and Sniper DEMO only. The backtest keeps SL-first exits, positive-equity and per-trade-risk checks, and the three-consecutive-loss halt; daily P/L remains recorded but no longer blocks simulated re-entry. REAL/live execution is unchanged and realEligible remains false.",
+      "evidence": "tests/v2/backtest.test.mjs (post-limit re-entry, per-trade sizing, SL exits and three-loss halt); tests/test_sniper_demo.py (Sniper DEMO re-entry and unchanged REAL controls)",
+      "changes": [
+        {
+          "before": "  const remaining = account.dayStart * config.risk.dailyLossPercent / 100 - account.dailyLoss;\n  if (remaining <= 0 || account.equity <= 0) return {reason: 'DAILY_LOSS_HALT'};\n  const budget = Math.min(account.equity * config.risk.riskPerTradePercent / 100, remaining);\n",
+          "after": "  // Daily P/L remains recorded on every position, but it is not a simulated re-entry gate.\n  // Positive equity, per-trade risk and the consecutive-loss halt still fail closed.\n  if (account.equity <= 0) return {reason: 'EQUITY_HALT'};\n  const budget = account.equity * config.risk.riskPerTradePercent / 100;\n"
+        },
+        {
+          "before": "    splitIndex: split, initialEquityUsd, assumptions: {costs: input.costs, sameBar: 'STOP_FIRST', entry: 'NEXT_CONTIGUOUS_BAR_OPEN', tp1: 'CLOSE_ALL', gapStop: 'WORSE_OF_OPEN_AND_STOP'},\n",
+          "after": "    splitIndex: split, initialEquityUsd, assumptions: {costs: input.costs, sameBar: 'STOP_FIRST', entry: 'NEXT_CONTIGUOUS_BAR_OPEN', tp1: 'CLOSE_ALL', gapStop: 'WORSE_OF_OPEN_AND_STOP', dailyLoss: 'REENTRY_ALLOWED_AFTER_LIMIT'},\n"
+        },
+        {
+          "before": "    limitations: ['OHLC-modeled fills, not actual broker fills or SL/TP acceptance', 'Export provenance is declared, not independently attested', 'No parameter search, multi-fold walk-forward or Monte Carlo acceptance', 'No live-market or seven-day broker DEMO evidence']};\n",
+          "after": "    limitations: ['OHLC-modeled fills, not actual broker fills or SL/TP acceptance', 'Export provenance is declared, not independently attested', 'No parameter search, multi-fold walk-forward or Monte Carlo acceptance', 'No live-market or seven-day broker DEMO evidence', 'Daily P/L is tracked but does not halt simulated re-entry; per-trade risk and the three-loss halt still apply']};\n"
+        }
+      ]
     }
   ],
   "repins": [

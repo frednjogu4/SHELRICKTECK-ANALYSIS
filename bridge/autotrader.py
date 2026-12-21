@@ -12,16 +12,18 @@ What it does, while switched ON for the account mode MT5 itself reports:
 * Markets: every app market that the connected Exness account resolves to exactly
   one visible, fully tradable MT5 symbol with a fresh quote.
 * Risk: planned loss at the signal's stop, plus spread, slippage reserve and the
-  configured round-trip fee, is at most 0.25% of verified equity and never more than
-  the room left under the 1% daily loss limit (owner decision 17 Dec 2026: the
-  canonical protected-entry limits in entry_policy.json are the ceiling). Lots are rounded DOWN to the broker
-  step; below the broker minimum the signal is skipped (never rounded up).
+  configured round-trip fee, is at most 0.25% of verified equity (the canonical
+  protected-entry limits in entry_policy.json are the ceiling). REAL and generic automation
+  also cap size by the room left under the daily loss limit. The explicitly selected Sniper
+  DEMO re-entry path ignores that account daily stop, never the per-trade cap. Lots are
+  rounded DOWN to the broker step; below the broker minimum the signal is skipped (never rounded up).
 * Exposure: one position account-wide by default. The owner may allow up to
   SNIPER_MAX_POSITIONS_RANGE[1] concurrent positions through the Sniper control `max_positions`
   (owner request 21 Dec 2026; raising it needs a typed phrase). Then: at most one position per
-  market, every open position counts (manual ones too), a pending order still blocks new entries,
-  and every new entry is sized so that today's loss plus the loss to every open stop plus the
-  new trade's planned loss stays inside the daily loss stop.
+  market, every open position counts (manual ones too), and a pending order still blocks new entries.
+  Except for Sniper DEMO re-entry, every new entry is sized so that today's loss plus the loss
+  to every open stop plus the new trade's planned loss stays inside the daily loss stop. Sniper
+  DEMO still verifies open-position risk and enforces every per-trade cap.
 * Exits: broker-side SL and TP (TP2, or TP1 when the reading has no TP2); the
   position is closed when a later reading turns to the opposite direction; the stop
   moves to the fill price once TP1 is reached.
@@ -61,11 +63,12 @@ COMMENT_PREFIX = 'AURUM-AT-'
 
 # Sniper Entry controls (owner request 17 Dec 2026; REAL added 18 Dec 2026). They apply while automation
 # runs on a DEMO account, and while Sniper automation (origin 'sniper') runs on a REAL account. They can only
-# TIGHTEN the policy: risk and daily loss at most the policy ceilings (themselves capped by
-# entry_policy.json), one position account-wide, market orders with broker SL/TP. The two target
-# settings choose WHICH broker take-profit closes each trade and WHERE the next entry may be taken
-# once it has closed; they never loosen risk. Defaults change nothing. Stored as hash-chained SETTINGS
-# journal events, so they survive a restart (automation itself never does: OFF after restart).
+# TIGHTEN the entry policy: per-trade risk and the other controls stay at or below the policy ceilings,
+# with market orders and broker SL/TP. The daily-loss value remains enforced for generic DEMO and every
+# REAL mode; the explicitly selected Sniper DEMO re-entry path ignores it. The two target settings choose
+# WHICH broker take-profit closes each trade and WHERE the next entry may be taken once it has closed.
+# Default control values preserve the existing target/market choices. Settings are hash-chained journal
+# events, so they survive a restart (automation itself never does: OFF after restart).
 #
 # Sniper AUTO on REAL (owner authorisation 18 Dec 2026): switched ON only from the PC-local app with its
 # own typed phrase (policy confirmPhrases.sniper_real, "ENABLE SNIPER REAL AUTO"), with exactly the REAL
@@ -73,10 +76,11 @@ COMMENT_PREFIX = 'AURUM-AT-'
 # order, emergency STOP latch, OFF after a bridge restart.
 #
 # Owner-set limits (owner decision 18 Dec 2026, bridge/ownerlimits.py): the risk per trade (0.1-5%) and the
-# daily loss stop (1-80%) are set by the owner in the PC-local app (raising needs a typed phrase) and apply to
-# REAL automation and to Sniper AUTO (DEMO and REAL). The policy values (0.25% / 1%) are the defaults and the
-# fallback whenever the owner limits are unavailable. The Sniper risk / daily controls are optional extra
-# tightening (None = use the owner limit); the effective value is always the smaller of the two.
+# daily loss stop (1-80%) are set by the owner in the PC-local app (raising needs a typed phrase). Risk applies
+# to every automatic entry. The daily stop applies to generic DEMO and every REAL mode; Sniper DEMO re-entry
+# reports the value but deliberately does not use it as an entry gate. The policy values (0.25% / 1%) are the
+# defaults and fallback whenever owner limits are unavailable. Optional Sniper controls can only tighten the
+# corresponding effective value (None = use the owner limit).
 SNIPER_SESSIONS = {'asia': (0, 8), 'london': (7, 16), 'newyork': (12, 21)}  # UTC hours [start, end)
 SNIPER_TAKE_PROFIT = ('TP1', 'TP2')        # TP2 = the reading's TP2 when it has one, else TP1 (original behaviour)
 SNIPER_NEXT_MARKET = ('any', 'same', 'other')  # where the next entry may be taken after a trade
@@ -338,6 +342,14 @@ class AutoTrader:
     def _demo(self):
         """True while the Sniper controls apply: any DEMO automation, or Sniper automation on REAL."""
         return bool(self.on) and (self.on.get('environment') == 'demo' or self.on.get('origin') == 'sniper')
+
+    def _daily_loss_stop_enforced(self):
+        """Only the explicitly selected Sniper DEMO re-entry path ignores the account daily stop.
+
+        Generic DEMO automation and every REAL mode retain the daily halt and daily-room sizing cap.
+        """
+        sniper_demo = bool(self.on) and self.on.get('environment') == 'demo' and self.on.get('origin') == 'sniper'
+        return not sniper_demo
 
     def trades_today(self):
         env = (self.on or {}).get('environment') or 'demo'
@@ -853,14 +865,14 @@ class AutoTrader:
             today = utc_day(now)
             if self.halt_day and self.halt_day != today:
                 self.halt_day = None
-            if daily['hit'] and self.halt_day != today:
+            if self._daily_loss_stop_enforced() and daily['hit'] and self.halt_day != today:
                 self.halt_day = today
                 self.log('DAILY_LIMIT_HALT', day=today, **daily)
             close = int(now // 300) * 300
             new_close = close > self.last_close and now - close >= self.policy['scanGraceSeconds']
             for t in list(self.trades.values()):
                 self._manage(account, positions, new_close, close, t)
-            if self.halt_day == today:
+            if self._daily_loss_stop_enforced() and self.halt_day == today:
                 self.state, self.reason = 'HALTED_DAILY', 'Daily loss limit (%g%%) reached; no new entries until 00:00 UTC.' % self.daily_loss_pct()
                 if new_close:
                     self.last_close = close
@@ -1195,9 +1207,11 @@ class AutoTrader:
                 open_risk = self._open_risk(held)
                 if daily is None or open_risk is None:
                     return skip('OPEN_POSITION_RISK_UNVERIFIED')
-                if daily['room_usd'] - open_risk <= 0:
+                if self._daily_loss_stop_enforced() and daily['room_usd'] - open_risk <= 0:
                     return skip('DAILY_ROOM_USED_BY_OPEN_POSITIONS', open_risk_usd=round(open_risk, 2), daily_room_usd=round(daily['room_usd'], 2))
-        risk_cap = min(equity * self.risk_pct() / 100, daily['room_usd'] - open_risk)
+        risk_cap = equity * self.risk_pct() / 100
+        if self._daily_loss_stop_enforced():
+            risk_cap = min(risk_cap, daily['room_usd'] - open_risk)
         try:
             loss1 = mt5.order_calc_profit(order_type, name, 1.0, entry, sl)
             spread1 = mt5.order_calc_profit(order_type, name, 1.0, entry, entry - direction * (ask - bid))

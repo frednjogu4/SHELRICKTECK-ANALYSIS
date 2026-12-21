@@ -33,9 +33,10 @@ function plan(signal, bar, account, costs, multiplier) {
   const perUnitReward = (sign * (signal.tp1 - entry) - slip) * costs.unitValueUsd - costs.commissionPerUnitUsd * multiplier;
   if (perUnitReward / perUnitLoss < config.signal.tp1R) return {reason: 'NET_RR'};
   if (account.lossStreak >= 3) return {reason: 'LOSS_STREAK_HALT'};
-  const remaining = account.dayStart * config.risk.dailyLossPercent / 100 - account.dailyLoss;
-  if (remaining <= 0 || account.equity <= 0) return {reason: 'DAILY_LOSS_HALT'};
-  const budget = Math.min(account.equity * config.risk.riskPerTradePercent / 100, remaining);
+  // Daily P/L remains recorded on every position, but it is not a simulated re-entry gate.
+  // Positive equity, per-trade risk and the consecutive-loss halt still fail closed.
+  if (account.equity <= 0) return {reason: 'EQUITY_HALT'};
+  const budget = account.equity * config.risk.riskPerTradePercent / 100;
   const units = Math.min(costs.maximumUnits, Math.floor((budget / perUnitLoss) / costs.unitStep) * costs.unitStep);
   if (!Number.isFinite(units) || units < costs.minimumUnits || units * perUnitLoss > budget + 1e-9) return {reason: 'SIZE'};
   return {position: {direction: signal.direction, sign, entry, sl: signal.sl, tp1: signal.tp1, tp2: signal.tp2,
@@ -117,8 +118,8 @@ export function runBacktest(input, {timeframe = 'M1', initialEquityUsd = 10000, 
   return {schema: 'sniper-backtest-v1', kind: 'HISTORICAL_MODELED_BACKTEST', inputDigestEncoding: 'JSON_STRINGIFY_PARSED_INPUT_UTF8', inputSha256: historyDigest(input),
     source: input.source, syntheticInput: input.synthetic, sourceIndependentlyVerified: false,
     strategy: strategy === analyze ? 'V2_CLOSED_CANDLE_CONFLUENCE' : 'CUSTOM_TEST_ONLY', pair: input.pair, timeframe,
-    splitIndex: split, initialEquityUsd, assumptions: {costs: input.costs, sameBar: 'STOP_FIRST', entry: 'NEXT_CONTIGUOUS_BAR_OPEN', tp1: 'CLOSE_ALL', gapStop: 'WORSE_OF_OPEN_AND_STOP'},
+    splitIndex: split, initialEquityUsd, assumptions: {costs: input.costs, sameBar: 'STOP_FIRST', entry: 'NEXT_CONTIGUOUS_BAR_OPEN', tp1: 'CLOSE_ALL', gapStop: 'WORSE_OF_OPEN_AND_STOP', dailyLoss: 'REENTRY_ALLOWED_AFTER_LIMIT'},
     inSample, outOfSample, doubleCost, statisticalCriteriaMet,
     realEligible: false, brokerDemoEvidence: false,
-    limitations: ['OHLC-modeled fills, not actual broker fills or SL/TP acceptance', 'Export provenance is declared, not independently attested', 'No parameter search, multi-fold walk-forward or Monte Carlo acceptance', 'No live-market or seven-day broker DEMO evidence']};
+    limitations: ['OHLC-modeled fills, not actual broker fills or SL/TP acceptance', 'Export provenance is declared, not independently attested', 'No parameter search, multi-fold walk-forward or Monte Carlo acceptance', 'No live-market or seven-day broker DEMO evidence', 'Daily P/L is tracked but does not halt simulated re-entry; per-trade risk and the three-loss halt still apply']};
 }
