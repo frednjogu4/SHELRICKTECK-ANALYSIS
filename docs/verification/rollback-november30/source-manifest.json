@@ -66,7 +66,7 @@
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "6e7806813697f4852b203cb8bd9e653544a2527309032eada059344421884532",
+      "sourceSha256": "c21709a2636c33413626de9b6ea348ec05ba2cbc601eaf29de3c40b7aadc4bc5",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -174,7 +174,8 @@
         "5e6f6ede194a22527fd426678e2eb95050d04553d54cd81557a39b8545b60e3e",
         "c3596cff014ce941d3cadc740842618406a13a25bd456422785289b52bdae2d0",
         "eb401b166ff0ae4bacb2554cea2245c53251840510ca04584020aaf326894c0a",
-        "59888d1336e048ea62a08c46a61e58e059b2296b5ca126c1c065215a1c83bce6"
+        "59888d1336e048ea62a08c46a61e58e059b2296b5ca126c1c065215a1c83bce6",
+        "6e7806813697f4852b203cb8bd9e653544a2527309032eada059344421884532"
       ],
       "retiredAdaptations": [
         {
@@ -349,7 +350,7 @@
     },
     {
       "path": "index.html",
-      "sourceSha256": "2aef3089a9f0594a812471d0783785f4ef7b3f71ae2eade0834556411550d73a",
+      "sourceSha256": "4d51bb0d485dc4f33efb3c836ed19f81b7425951b40f7592059d9fa5857a9286",
       "adaptations": [
         {
           "before": "    <main class=\"content\" id=\"content\">",
@@ -392,7 +393,8 @@
         "72b5a6087588274a79daeea21ce8d1c5a398e15f92c956d7888e0e3fddd6eca4",
         "d396d4ca5780674c3cbac34e07dfa12a323b253778e89b238e75fa0e542da8cf",
         "b6b7d1ce410ed558cf9bb8c60090e7848933e37f6cbd11777598331f0a2f69c0",
-        "64d7918f2c7b4b529db7d583b8d4f9e3f8dbbf62203f7251b7c37d36dd9ca1fc"
+        "64d7918f2c7b4b529db7d583b8d4f9e3f8dbbf62203f7251b7c37d36dd9ca1fc",
+        "2aef3089a9f0594a812471d0783785f4ef7b3f71ae2eade0834556411550d73a"
       ]
     }
   ],
@@ -1715,6 +1717,18 @@
         "bridge/mt5_bridge.py",
         "src/bridge.js"
       ],
+      "retiredPatches": 0
+    },
+    {
+      "repinnedAt": "2026-12-20",
+      "mainCommit": "aec9d58",
+      "approvedBy": "Owner request (20 Dec 2026): \"when running bat ... Local bridge token should be auto fill after running bat\"",
+      "reason": "Sign-in Local bridge token is filled automatically (masked) on the PC loopback page from the same-origin /local-config, refilled after sign-out / mode change / disconnect, retried while the bridge is still starting, with a visible status line and a manual retry. Token stays loopback-only, never shown in plain text, never sent to LAN or hosted pages. Hosted release_policy.json files stay ANALYSIS_ONLY. Hashes re-pinned; earlier pins kept on each entry.",
+      "restored": [
+        "src/main.js",
+        "index.html"
+      ],
+      "retainedSafety": [],
       "retiredPatches": 0
     }
   ]

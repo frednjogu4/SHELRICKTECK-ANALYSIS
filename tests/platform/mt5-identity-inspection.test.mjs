@@ -167,7 +167,7 @@ test('the actual sign-in page mounts its no-login inspector without submitting o
   const mountConfig=main.slice(mountAt);
   assert.match(mountConfig,/getToken:async\(\)=>\{/);
   assert.match(mountConfig,/await localBridgeHydration;\s*return enteredMt5BridgeToken\(\);/);
-  assert.match(html,/optional manual fallback; automatic on this PC/);
+  assert.match(html,/filled automatically on this PC — nothing to type; never your MT5 password/);
   assert.match(html,/inspection waits for the same-origin local configuration/);
 
   token.value='mock-token';
