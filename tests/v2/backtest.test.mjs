@@ -58,7 +58,25 @@ test('default confluence engine produces a computed trade from a labeled fixture
  const t=result.outOfSample.trades[0];assert.equal(t.reason,'TP1');assert.equal(t.openedAt,t.signalCandleTime+60);assert.ok(Math.abs(t.netUsd-((t.exit-t.entry)*h.costs.unitValueUsd-h.costs.commissionPerUnitUsd)*t.units)<1e-9);assert.equal(result.syntheticInput,true);assert.equal(result.realEligible,false);
 });
 test('declared historical exports remain unverified evidence, never broker DEMO or REAL authority',()=>{const h=history();h.source='MT5_EXPORT';h.synthetic=false;const r=runBacktest(h);assert.equal(r.sourceIndependentlyVerified,false);assert.equal(r.brokerDemoEvidence,false);assert.equal(r.realEligible,false);});
-test('daily loss reservation includes costs and bounds aggregate modeled losses',()=>{const h=history();h.frames.M1.forEach((r,i)=>{if(i%2){r.high=100.5;r.low=99.99;}else{r.high=100.01;r.low=99.8;}});const r=runBacktest(h,{strategy});for(const segment of [r.inSample,r.outOfSample]){const losses=-segment.trades.filter(t=>t.netUsd<0).reduce((s,t)=>s+t.netUsd,0);assert.ok(losses<=100+1e-7);let equity=10000;for(const t of segment.trades){assert.ok(Math.abs(t.equityBeforeUsd-equity)<1e-7);assert.ok(t.plannedRiskUsd<=equity*0.0025+1e-9);assert.ok(t.plannedRiskUsd<=100-t.dailyLossBeforeUsd+1e-9);equity+=t.netUsd;}}});
+test('simulated re-entry continues after the daily loss limit with per-trade risk and SL exits intact',()=>{
+ const h=history();h.frames.M1.forEach((r,i)=>{if(i%2){r.high=100.5;r.low=99.99;}else{r.high=100.01;r.low=99.8;}});
+ const r=runBacktest(h,{strategy});
+ for(const segment of [r.inSample,r.outOfSample]){
+  const losses=-segment.trades.filter(t=>t.netUsd<0).reduce((s,t)=>s+t.netUsd,0);
+  assert.ok(losses>100,'the fixture exceeds the former 1% daily loss budget');
+  assert.ok(segment.trades.some(t=>t.dailyLossBeforeUsd>=100),'a new position opens after the daily limit was already exceeded');
+  assert.ok(segment.trades.some(t=>t.reason==='SL'||t.reason==='SL_BOTH_HIT_STOP_FIRST'),'individual stops still close positions');
+  assert.equal(segment.rejections.DAILY_LOSS_HALT,undefined);
+  let equity=10000;
+  for(const t of segment.trades){
+   assert.ok(Math.abs(t.equityBeforeUsd-equity)<1e-7);
+   assert.ok(Math.abs(t.riskBudgetUsd-equity*0.0025)<1e-7,'daily room does not reduce the per-trade budget');
+   assert.ok(t.plannedRiskUsd<=equity*0.0025+1e-9);
+   equity+=t.netUsd;
+  }
+ }
+ assert.equal(r.assumptions.dailyLoss,'REENTRY_ALLOWED_AFTER_LIMIT');
+});
 
 for(const [name,change]of [['unknown STOP',a=>delete a.stopped],['missing signal time',a=>delete a.signal.timestamp],['NaN signal time',a=>a.signal.timestamp=NaN],['NaN clock',a=>a.now=NaN],['fabricated confirmations',a=>a.signal.confirmations=['ONE','TWO','THREE']]])test('risk rejects '+name,()=>{const f=syntheticSnapshot();const a={signal:analyze(f),quote:f.quote,equity:10000,dayStartEquity:10000,dailyLoss:0,positions:0,consecutiveLosses:0,stopped:false};change(a);assert.equal(checkRisk(a).ok,false);});
 

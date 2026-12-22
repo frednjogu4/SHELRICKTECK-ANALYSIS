@@ -145,6 +145,40 @@ class SniperDemoTests(unittest.TestCase):
         self.assertEqual(self.m.order_send.call_args.args[0]['volume'], 0.66)
         print('\n[15d] owner 0.5% -> REAL volume', req['volume'], '| owner 0.1% -> Sniper REAL volume 0.66')
 
+    def test_sniper_demo_reenters_after_sl_when_daily_loss_limit_is_exceeded(self):
+        self.assertTrue(self.enable()['ok'])
+        self.fresh_close()
+        self.assertEqual(self.m.order_send.call_count, 1)
+        first = self.m.order_send.call_args.args[0]
+        self.assertGreater(first['sl'], 0)
+        self.assertGreater(first['tp'], 0)
+
+        # The broker closes the first position at its SL and reports the outgoing deal.
+        # Realized loss is above the 1% daily stop, but Sniper DEMO must rescan and re-enter.
+        self.m.positions_get.return_value = []
+        self.m.history_deals_get.return_value = [types.SimpleNamespace(
+            profit=-12.0, commission=0.0, swap=0.0, fee=0.0, entry=3)]
+        self.b._mt5_daily_net.return_value = -12.0  # start 1012, 1% = 10.12; no daily room
+        self.fresh_close()
+
+        self.assertEqual(self.rows('CLOSED')[-1]['net_usd'], -12.0)
+        self.assertEqual(self.m.order_send.call_count, 2)
+        second = self.m.order_send.call_args.args[0]
+        self.assertEqual((second['sl'], second['tp']), (98.5, 104.0))
+        self.assertEqual(second['volume'], 1.66, 'the 0.25% per-trade cap still sizes the new entry')
+        self.assertEqual(self.at.last_scan['outcome'], 'ORDER_FILLED')
+        self.assertNotEqual(self.at.snapshot()['automation']['state'], 'HALTED_DAILY')
+        self.assertNotIn('DAILY_LIMIT_HALT', self.events())
+
+    def test_sniper_real_daily_loss_still_halts_entries(self):
+        self.m.account_info.return_value.trade_mode = self.m.ACCOUNT_TRADE_MODE_REAL
+        self.assertTrue(self.enable(env='real', confirm_phrase='ENABLE SNIPER REAL AUTO')['ok'])
+        self.b._mt5_daily_net.return_value = -12.0
+        self.fresh_close()
+        self.m.order_send.assert_not_called()
+        self.assertEqual(self.at.snapshot()['automation']['state'], 'HALTED_DAILY')
+        self.assertIn('DAILY_LIMIT_HALT', self.events())
+
     def test_15c_per_trade_target_and_next_market(self):
         from autotrader import validate_sniper_settings
         self.assertEqual(self.settings({'take_profit': 'TP3'})['code'], 'SETTINGS_INVALID_TAKE_PROFIT')
@@ -388,20 +422,42 @@ class SniperDemoTests(unittest.TestCase):
         self.assertIsNone(again.on)
         print('\n[21] 3 positions in one scan:', sorted(r['mt5_symbol'] for r in sent[:3]), '| refill after', closed.symbol, '->', sent[-1]['mt5_symbol'])
 
-    def test_22_combined_worst_case_stays_inside_the_daily_stop(self):
+    def test_22_sniper_real_combined_worst_case_stays_inside_the_daily_stop(self):
         self.multi(markets=6)
         self.assertTrue(self.allow_positions(6)['ok'])
-        self.assertTrue(self.enable()['ok'])
+        self.m.account_info.return_value.trade_mode = self.m.ACCOUNT_TRADE_MODE_REAL
+        self.assertTrue(self.enable(env='real', confirm_phrase='ENABLE SNIPER REAL AUTO')['ok'])
         self.fresh_close()
         sent = self.rows('ORDER_SENDING')
         limit = 1000 * self.at.daily_loss_pct() / 100
         worst = sum(abs(p.price_open - p.sl) * p.volume for p in self.book)
-        self.assertLessEqual(worst, limit + 1e-6, 'every stop hit at once still respects the daily loss stop')
-        self.assertLess(len(sent), 6, 'the daily stop, not the slot count, limits the sixth entry')
+        self.assertLessEqual(worst, limit + 1e-6, 'REAL still respects the aggregate daily loss stop')
+        self.assertLess(len(sent), 6, 'the REAL daily stop, not the slot count, limits the sixth entry')
         self.assertTrue(set(self.skipped_codes()) & {'RISK_BELOW_BROKER_MIN_VOLUME', 'DAILY_ROOM_USED_BY_OPEN_POSITIONS'}, self.skipped_codes())
         for r in sent[1:]:
             self.assertIn('open_risk_usd', r)
-        print('\n[22] 6 slots ->', len(sent), 'entries; worst case %.2f <= daily stop %.2f' % (worst, limit))
+        print('\n[22] REAL 6 slots ->', len(sent), 'entries; worst case %.2f <= daily stop %.2f' % (worst, limit))
+
+    def test_22b_sniper_demo_ignores_daily_room_but_keeps_per_trade_risk_and_stops(self):
+        self.multi(markets=6)
+        self.assertTrue(self.allow_positions(6)['ok'])
+        self.assertTrue(self.enable()['ok'])
+        self.b._mt5_daily_net.return_value = -12.0  # daily limit already exceeded before this scan
+        self.fresh_close()
+
+        sent = self.rows('ORDER_SENDING')
+        self.assertEqual(len(sent), 6, 'all free Sniper DEMO slots can be filled after the daily limit')
+        self.assertNotIn('DAILY_ROOM_USED_BY_OPEN_POSITIONS', self.skipped_codes())
+        for row in sent:
+            self.assertLessEqual(row['risk_pct'], 0.25)
+            self.assertGreater(row['sl'], 0)
+            self.assertGreater(row['tp'], 0)
+        for row in sent[1:]:
+            self.assertIn('open_risk_usd', row)
+        limit = 1000 * self.at.daily_loss_pct() / 100
+        worst = sum(abs(p.price_open - p.sl) * p.volume for p in self.book)
+        self.assertGreater(worst, limit, 'the fixture proves aggregate daily room no longer caps Sniper DEMO entries')
+        self.assertNotEqual(self.at.snapshot()['automation']['state'], 'HALTED_DAILY')
 
     def test_23_an_open_position_without_a_stop_blocks_new_entries(self):
         self.multi(markets=3)

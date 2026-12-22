@@ -287,7 +287,7 @@ async function bootApp({ origin = HOSTED_ORIGIN, world = {}, pcApi = null, pcSer
         }, 0);
       };
 
-      window.fetch = async (input, init = {}) => {
+      const fetchResponse = async (input, init = {}) => {
         const url = new URL(String(input), origin);
         const headers = {};
         for (const [name, value] of Object.entries(init.headers || {})) headers[name.toLowerCase()] = String(value);
@@ -342,6 +342,17 @@ async function bootApp({ origin = HOSTED_ORIGIN, world = {}, pcApi = null, pcSer
           };
         }
         return response;
+      };
+      window.fetch = async (input, init = {}) => {
+        try {
+          return await fetchResponse(input, init);
+        } catch (error) {
+          /* Stopping the loopback server can reject an in-flight request during teardown.
+             Hold that late request pending, as for late responses and body reads above, so
+             application code never resumes after window.close() removes its document. */
+          if (closing) return new Promise(() => {});
+          throw error;
+        }
       };
     }
   });

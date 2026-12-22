@@ -1,10 +1,10 @@
 {
   "version": "2.0.0",
-  "id": "v2-6345215e304c9441",
-  "git": "d3e8594958e8",
-  "builtAt": "2026-12-13T13:41:21+03:00",
+  "id": "v2-11e204fedde3c6b0",
+  "git": "6e38b195070e",
+  "builtAt": "2026-12-21T12:38:12+03:00",
   "files": {
-    "server/v2/backtest.js": "413bbbb0c9c70ad94fb2d30a6fe14be8c07a695ba7f8c8b0e6ca4d55979b837a",
+    "server/v2/backtest.js": "2e586022eb0023ef87c1d432e740a01bbc96f22e8a9bc157c527a9495c3a8cc0",
     "server/v2/config.js": "3504cd42dab111dd82674b8e7a7ca79c9ee1bcb715a1704b07c7ff2b56e68206",
     "server/v2/config.json": "1d0a5df8538c994c9e495830820fbef80df491dd19dc5dc71dff9cd52eacbd77",
     "server/v2/data.js": "de4dae828d252e0b6e204f24a0bebd3191d7a7310b810208c52653b954905efd",

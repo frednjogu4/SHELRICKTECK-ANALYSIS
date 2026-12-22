@@ -30,6 +30,7 @@ class LocalUpdatePackageParityTests(unittest.TestCase):
                 manifest = archive.read(prefix + "PACKAGE_MANIFEST.txt")
                 self.assertIn(b"at most 0.25% planned loss per trade including costs", manifest)
                 self.assertIn(b"no new entries after a 1% daily loss (UTC day)", manifest)
+                self.assertIn(b"Sniper DEMO re-entry path ignores that account daily stop", manifest)
                 self.assertIn(b"new entries stop after a 3% daily loss", manifest)
                 self.assertNotIn(b"at most 2% planned loss per trade", manifest)
                 self.assertNotIn(b"no new entries after a 5% daily loss", manifest)
