@@ -11,9 +11,21 @@
  * analysis on live candles; never presented as AI output.
  * ================================================================ */
 
+import { applyGates } from './gateddecision.js';
+
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
+/**
+ * The reading every surface shows and the DEMO AUTO bridge trades: the technical decision below, put
+ * through the mandatory signal gates (server/lib/gateddecision.js). A BUY / SELL the gates do not pass
+ * becomes WAIT with the gates' reasons; `rrr` is the structural reward:risk.
+ */
 export function localDecision(det) {
+  return applyGates(technicalDecision(det), det);
+}
+
+/** The ungated 2-of-3 technical decision (levels from ATR). Exported for level tests; not a reading on its own. */
+export function technicalDecision(det) {
   const { analyses, mtfSignal, symbol } = det;
   const valid = [analyses.m1, analyses.m5, analyses.h1].filter((a) => a && !a.error && a.signal);
   const primary = [analyses.m5, analyses.h1, analyses.m1].find((a) => a && !a.error) || null;
@@ -109,6 +121,9 @@ export function localDecision(det) {
     tp1,
     tp2,
     rrr,
+    /* The ATR unit the levels were built from (after the noise floor), so a reading the signal gates
+       withheld (WAIT with BUY / SELL levels) still tells the levels template its unit (src/levelstemplate.js). */
+    atr_unit: a,
     rationale,
     technical_summary: technical,
     key_levels: { support: levels.support, resistance: levels.resistance },

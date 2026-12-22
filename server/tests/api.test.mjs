@@ -6,7 +6,7 @@ import { join } from 'path';
 import { createStore, todayKey } from '../lib/store.js';
 import { createApp, configFromEnv, authenticatedFetch as fetch } from './helpers/authenticated-api.mjs';
 import { runDeterministicAnalysis } from '../lib/analyzer.js';
-import { localDecision } from '../lib/localdecision.js';
+import { localDecision, technicalDecision } from '../lib/localdecision.js';
 import { closedCandleSets } from '../lib/closedcandles.js';
 
 /* ================================================================
@@ -101,8 +101,14 @@ test('analyze returns the full decision contract (technical, no keys, live stub 
   assert.ok(['BUY', 'SELL', 'WAIT'].includes(d.signal), d.signal);
   assert.ok(d.confidence >= 0 && d.confidence <= 100, 'confidence range');
   assert.ok(d.entry > 0 && d.stop_loss > 0 && d.tp1 > 0 && d.tp2 > 0, 'prices positive');
-  assert.equal(typeof d.rrr, 'number');
-  assert.ok(d.rrr > 0, 'rrr recomputed');
+  /* Phase 1 (SIG-02): rrr is the structural reward:risk the signal gates measured, or null when no direction
+     reached them; the old ATR target multiple is atr_target_ratio. */
+  assert.ok(d.rrr === null || (typeof d.rrr === 'number' && d.rrr >= 0), 'rrr is structural or null');
+  assert.equal(typeof d.atr_target_ratio, 'number');
+  assert.ok(d.atr_target_ratio > 0, 'atr_target_ratio recomputed');
+  assert.match(d.rr_basis, /^structural/);
+  assert.ok(d.gates && d.gates.engine === 'signal-gates-v1', 'the gate record is part of the contract');
+  if (d.signal === 'WAIT' && d.gates.confluence_verdict !== 'WAIT') assert.ok(d.gates.reasons.length > 0, 'a withheld direction names its reasons');
   assert.ok(d.rationale.length > 10);
   assert.ok(Array.isArray(d.risks) && d.risks.length >= 3);
   assert.ok(d.key_levels.support.length > 0 && d.key_levels.resistance.length > 0);
@@ -120,7 +126,8 @@ test('analyze returns the full decision contract (technical, no keys, live stub 
   assert.equal(d.candle_current, true);
   assert.equal(d.latest_candle_time, STUB_CLOSE + 120);
   assert.equal(d.aster.evidenceSource, 'closed OHLC candles; quote/news/account evidence not supplied');
-  assert.equal(d.aster.checks.find(c => c.name === 'd1Trend').status, 'PASSED');
+  /* ASTER judges the published direction: a reading the signal gates withheld (WAIT) aligns with no D1 trend. */
+  assert.equal(d.aster.checks.find(c => c.name === 'd1Trend').status, ['BUY', 'SELL'].includes(d.signal) ? 'PASSED' : 'FAILED');
   assert.equal(d.aster.checks.find(c => c.name === 'bidAskValid').status, 'UNKNOWN');
   assert.equal(d.aster.checks.find(c => c.name === 'newsValidated').status, 'UNKNOWN');
   assert.equal(d.aster.checks.find(c => c.name === 'positionSizingValid').status, 'UNKNOWN');
@@ -138,10 +145,13 @@ test('ASTER publication block never rewrites the deterministic PC technical read
   const candleSets = {
     m1: stubCandles('XAU/USD', 60, 120),
     m5: stubCandles('XAU/USD', 300, 120),
-    h1: stubCandles('XAU/USD', 3600, 120)
+    h1: stubCandles('XAU/USD', 3600, 120),
+    m15: stubCandles('XAU/USD', 900, 240) /* the signal gates' context, as the route fetches it */
   };
   const closed = closedCandleSets(candleSets);
-  const expected = localDecision(runDeterministicAnalysis('XAU/USD', closed.sets));
+  const det = runDeterministicAnalysis('XAU/USD', closed.sets);
+  assert.equal(det.gateFrames['15m'].available, true, 'the expectation is gated with the 15m context');
+  const expected = localDecision(det);
   const response = await post('/api/signals/analyze', {
     symbol: 'XAU/USD', technicalOnly: true, force: true
   });
@@ -335,7 +345,9 @@ test('a market that has just resumed after a pause: scan, analysis and the six-r
   const before = closedCandleSets({ m1: afterPause('EUR/USD', 60, 120), m5: afterPause('EUR/USD', 300, 120), h1: afterPause('EUR/USD', 3600, 120) });
   assert.equal(before.current, false);
   assert.ok(STUB_CLOSE - before.close >= 2400, 'the close is from before the pause');
-  const stale = localDecision(runDeterministicAnalysis('EUR/USD', before.sets));
+  /* The ungated technical vote: the direction the routes would have had to withhold (the published reading of
+     these hand-picked sets has no 15m gate context and so fails closed to WAIT anyway). */
+  const stale = technicalDecision(runDeterministicAnalysis('EUR/USD', before.sets));
   assert.equal(stale.signal, 'BUY', 'the stub no longer reads as a BUY before the pause: the test needs a signal to withhold');
   assert.ok(stale.entry > 0 && stale.stop_loss > 0 && stale.tp1 > 0);
 

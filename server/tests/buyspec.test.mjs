@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPatModule } from '../lib/derivpat.js';
-import { localDecision } from '../lib/localdecision.js';
+import { localDecision, technicalDecision } from '../lib/localdecision.js';
 
 /* ================================================================
  * BUY-spec hardening for the still-failing [InvalidContractProposal]:
@@ -117,7 +117,13 @@ test('stop floor: tiny 1m ATR on EUR/USD is lifted to ≥8 pips', () => {
   const d = localDecision(mkDet('EUR/USD', 0.00012, 1.11569)); /* 1.2-pip ATR */
   const stopDist = Math.abs(d.stop_loss - d.entry);
   assert.ok(stopDist >= 0.0008 - 1e-9, 'stop distance ' + stopDist + ' below the 8-pip floor');
-  assert.ok(d.signal === 'SELL');
+  /* The technical vote is SELL; this hand-made analysis carries no gate frames, so the published
+     reading fails closed to WAIT (server/lib/gateddecision.js). The levels are the same either way. */
+  const t = technicalDecision(mkDet('EUR/USD', 0.00012, 1.11569));
+  assert.ok(t.signal === 'SELL');
+  assert.equal(d.signal, 'WAIT');
+  assert.equal(d.gates.confluence_verdict, 'SELL');
+  assert.equal(d.stop_loss, t.stop_loss);
 });
 
 test('stop floor: JPY pairs use the 0.01 pip size', () => {

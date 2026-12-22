@@ -31,6 +31,7 @@ import { runDeterministicAnalysis, votesSummary, waitReason } from '../server/li
 import { localDecision } from '../server/lib/localdecision.js';
 import { isFeedFailure } from './derivhistory.js';
 import { closedCandleSets } from './closedcandles.js';
+import { GATE_CONTEXT_SEC, GATE_CONTEXT_CANDLES } from './closedcandles.js';
 import { marketStrength } from '../server/lib/strength.js';
 import { contextOnlyDailyReading } from './bestpick.js';
 
@@ -43,6 +44,8 @@ export const LIVE_MAX_AGE_SEC = 300;
 /** The three series one multi-timeframe reading needs: [key, candle width in seconds]. */
 export const SCAN_TIMEFRAMES = Object.freeze([['m1', 60], ['m5', 300], ['h1', 3600]]);
 export const SCAN_CANDLES = 120;
+/** The signal gates' 15-minute context: [key, candle width, count]; read across market closures. */
+export const GATE_CONTEXT = Object.freeze(['m15', GATE_CONTEXT_SEC, GATE_CONTEXT_CANDLES]);
 /* How long a reading from the Shelricktech cloud is reused, so that scans that follow
    each other closely (signal cards, best pick, Markets table) do not each spend
    a request of the cloud's rate limit on the same markets. Daily index readings
@@ -93,7 +96,7 @@ export function buildDerivReading(symbol, sets, nowMs = Date.now()) {
   const closed = closedCandleSets(sets);
   const det = runDeterministicAnalysis(symbol, closed.sets);
   const decision = localDecision(det);
-  const wr = decision.signal === 'WAIT' ? waitReason(det, { maxAgeSec: 3 * 3600 + 300 }) : null;
+  const wr = decision.signal === 'WAIT' ? waitReason(det, { maxAgeSec: 3 * 3600 + 300 }, decision) : null;
   const latest = sets.m1[sets.m1.length - 1];
   return {
     ...decision,
@@ -255,7 +258,8 @@ function unavailableReading(symbol, detail, dataSource) {
 
 /**
  * @param {object}   deps
- * @param {Function} deps.fetchCandles  (symbol, granularity, count) => Promise<candles>; rejects with a CandleError
+ * @param {Function} deps.fetchCandles  (symbol, granularity, count, options?) => Promise<candles>; rejects with a CandleError.
+ *                                     The gate context is asked with options { acrossClosures: true }.
  * @param {Function} deps.cloudScan     (symbols[]) => Promise<Map<symbol, reading>>; the Shelricktech cloud's /api/signals/scan
  * @param {Function} [deps.now]         () => epoch milliseconds on this device
  * @param {Function} [deps.feedClock]   () => { epochMs, seenAtMs } | null; Deriv's clock as seen through live ticks
@@ -278,7 +282,13 @@ export function createHostedScanner({ fetchCandles, cloudScan, now = () => Date.
     /* A feed-level failure decides what happens next (ask the Shelricktech cloud), so it wins over a data-level one. */
     if (failures.length) return { symbol, failure: failures.find(isFeedFailure) || failures[0] };
     const [m1, m5, h1] = settled.map((x) => x.value);
-    try { return { symbol, reading: buildDerivReading(symbol, { m1, m5, h1 }, now()) }; }
+    /* The gate context, asked only once the reading's own series are in (a browser that cannot reach Deriv
+       spends no extra request on it). It never fails the reading: without it the gates fail closed (WAIT),
+       exactly as in the Worker. */
+    const [, contextSec, contextCount] = GATE_CONTEXT;
+    const context = await Promise.resolve().then(() => fetchCandles(symbol, contextSec, contextCount, { acrossClosures: true }))
+      .then((rows) => (Array.isArray(rows) && rows.length ? rows : null), () => null);
+    try { return { symbol, reading: buildDerivReading(symbol, context ? { m1, m5, h1, m15: context } : { m1, m5, h1 }, now()) }; }
     catch (error) { return { symbol, failure: error }; }
   }
 

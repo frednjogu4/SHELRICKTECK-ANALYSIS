@@ -29,7 +29,7 @@ import { join } from 'node:path';
 import { createApp, configFromEnv, authenticatedFetch as fetch } from '../../server/tests/helpers/authenticated-api.mjs';
 import { createStore } from '../../server/lib/store.js';
 import { createReadOnlyWorker } from '../../cloudflare/worker.js';
-import { buildDerivReading, resumedReading, SCAN_TIMEFRAMES, SCAN_CANDLES } from '../../src/hostedscan.js';
+import { buildDerivReading, resumedReading, SCAN_TIMEFRAMES, SCAN_CANDLES, GATE_CONTEXT } from '../../src/hostedscan.js';
 import { normalizeCandles } from '../../src/derivhistory.js';
 import { DERIV_INSTRUMENTS, derivCandleRows, basePriceFor } from './helpers/market-fixtures.mjs';
 
@@ -40,25 +40,35 @@ const codeOf = (symbol) => DERIV_INSTRUMENTS.find((instrument) => instrument.s =
    2 minutes 10 seconds after a 5-minute close. */
 const NOW_SEC = Math.floor(Date.now() / 1000 / 300) * 300 + 130;
 const LAST_CLOSE = NOW_SEC - 130;
-const fixtureRows = (symbol, granularity) => derivCandleRows({ count: SCAN_CANDLES, granularity, end: NOW_SEC, base: basePriceFor(codeOf(symbol)) });
-/* A market that moves one way, with a wave on it. Step and wave are chosen so that the reading of
-   the series is a BUY (rising) or a SELL (falling) with an entry, a stop and targets; the test that
-   uses it checks that direction first, so that it cannot turn into a comparison of two WAITs. Its
-   prices depend on the position of a candle in the series only, not on the time of the test run. */
-function trendRows(granularity, step, wave) {
+const fixtureRows = (symbol, granularity, count = SCAN_CANDLES) => derivCandleRows({ count, granularity, end: NOW_SEC, base: basePriceFor(codeOf(symbol)) });
+/* The signal gates' 15-minute context (240 candles) every place asks for besides 1m / 5m / 1h. */
+const [CONTEXT_KEY, CONTEXT_SEC, CONTEXT_COUNT] = GATE_CONTEXT;
+/* A market that drifts one way with a slow and a fast wave on it, written from the newest candle back
+   (k candles before it), so that every timeframe sees the same shape. Chosen so that the reading is a
+   BUY (side +1) or a SELL (side −1) that passes all four signal gates (1m/5m/15m aligned, within
+   1.5×ATR of the 15m EMA 200, structural reward:risk ≥ 1.5), with an entry, a stop and targets; the
+   test that uses it checks that direction first, so that it cannot turn into a comparison of two
+   WAITs. Its prices depend on the position of a candle in the series only, not on the time of the run. */
+const RUNNING = { drift: 0.000115, slow: 0.017, period: 125, phase: 3.86, fast: 0.0074, fastPeriod: 5.55 };
+/* The same family, chosen so that the candles left from before a 40-minute pause read a gated BUY. */
+const BEFORE_PAUSE = { drift: 0.000104, slow: 0.01877, period: 121.53, phase: 1.424, fast: 0.00544, fastPeriod: 22 };
+const trendPrice = (side, k, w = RUNNING) => 100 * Math.exp(side * (-w.drift * k + w.slow * Math.sin(k / w.period * 2 * Math.PI + w.phase) + w.fast * Math.sin(k / w.fastPeriod * 2 * Math.PI)));
+function trendRows(granularity, side, count = SCAN_CANDLES, w = RUNNING) {
   const newest = Math.floor(NOW_SEC / granularity) * granularity;
   const rows = [];
-  let price = 100;
-  for (let i = 0; i < SCAN_CANDLES; i++) {
-    const open = price;
-    price = price * (1 + step + Math.sin(i / wave) * Math.abs(step) * 0.5);
-    rows.push({ epoch: newest - (SCAN_CANDLES - 1 - i) * granularity, open, high: Math.max(open, price) * 1.0002, low: Math.min(open, price) * 0.9998, close: price });
+  for (let i = 0; i < count; i++) {
+    const k = count - 1 - i, open = trendPrice(side, k + 1, w), close = trendPrice(side, k, w);
+    rows.push({ epoch: newest - k * granularity, open, high: Math.max(open, close) * 1.0002, low: Math.min(open, close) * 0.9998, close });
   }
   return rows;
 }
+/* The candle sets a browser reads: 1m / 5m / 1h and the 15m gate context. */
+const browserSets = (symbol) => Object.assign(
+  Object.fromEntries(SCAN_TIMEFRAMES.map(([key, granularity]) => [key, normalizeCandles(rowsFor(symbol, granularity))])),
+  { [CONTEXT_KEY]: normalizeCandles(rowsFor(symbol, CONTEXT_SEC, CONTEXT_COUNT)) });
 /* The candles all three places are given; a test may put a market of its own writing here. */
 const written = new Map();
-const rowsFor = (symbol, granularity) => (written.has(symbol) ? written.get(symbol)(granularity) : fixtureRows(symbol, granularity));
+const rowsFor = (symbol, granularity, count = SCAN_CANDLES) => (written.has(symbol) ? written.get(symbol)(granularity, count) : fixtureRows(symbol, granularity, count));
 
 /* What a reading says about the market. Everything else in an answer is about the answer (where it was made, when, by which route). */
 const READING = ['symbol', 'signal', 'bias', 'confidence', 'entry', 'stop_loss', 'tp1', 'tp2', 'rrr', 'price', 'mtf_signal', 'votes',
@@ -72,7 +82,7 @@ before(async () => {
   /* The PC server's own feed (server/lib/derivfeed.js) hands on Deriv's rows in this shape. */
   const feed = {
     symbols: Object.fromEntries(DERIV_INSTRUMENTS.map((instrument) => [instrument.s, instrument.deriv])),
-    fetchCandles: async (symbol, granularity) => rowsFor(symbol, granularity)
+    fetchCandles: async (symbol, granularity, count) => rowsFor(symbol, granularity, count || SCAN_CANDLES)
       .map((c) => ({ time: c.epoch, open: +c.open, high: +c.high, low: +c.low, close: +c.close, volume: 0 }))
   };
   const app = createApp({ store: createStore(join(folder, 'store.json')), config, feed });
@@ -91,7 +101,7 @@ const pc = async (path, body) => (await fetch(base + path, { method: 'POST', hea
 const allow = { limit: async () => ({ success: true }) };
 const cloud = async (path, body) => {
   const worker = createReadOnlyWorker({
-    requestImpl: async (payload) => ({ candles: rowsFor(DERIV_INSTRUMENTS.find((instrument) => instrument.deriv === payload.ticks_history).s, payload.granularity) }),
+    requestImpl: async (payload) => ({ candles: rowsFor(DERIV_INSTRUMENTS.find((instrument) => instrument.deriv === payload.ticks_history).s, payload.granularity, payload.count || SCAN_CANDLES) }),
     fetchImpl: async () => { throw new Error('no other provider is part of this test'); },
     log: () => {}
   });
@@ -102,8 +112,7 @@ const cloud = async (path, body) => {
 
 for (const symbol of DERIV_SYMBOLS) {
   test(`${symbol}: the PC server, the Worker and the browser make the same reading from the same candles`, async () => {
-    const sets = Object.fromEntries(SCAN_TIMEFRAMES.map(([key, granularity]) => [key, normalizeCandles(rowsFor(symbol, granularity))]));
-    const inBrowser = reading(buildDerivReading(symbol, sets, NOW_SEC * 1000));
+    const inBrowser = reading(buildDerivReading(symbol, browserSets(symbol), NOW_SEC * 1000));
 
     const fromPcScan = (await pc('/api/signals/scan', { symbols: [symbol] })).results[0];
     assert.equal(fromPcScan.error, undefined, fromPcScan.detail);
@@ -127,13 +136,17 @@ for (const symbol of DERIV_SYMBOLS) {
   });
 }
 
-for (const [direction, step, wave] of [['BUY', 0.0006, 9], ['SELL', -0.0006, 5]]) {
+for (const [direction, side] of [['BUY', 1], ['SELL', -1]]) {
   test(`a ${direction} with its entry, stop and targets is the same in all three places`, async () => {
-    written.set('EUR/USD', (granularity) => trendRows(granularity, step, wave));
+    written.set('EUR/USD', (granularity, count) => trendRows(granularity, side, count));
     try {
-      const sets = Object.fromEntries(SCAN_TIMEFRAMES.map(([key, granularity]) => [key, normalizeCandles(rowsFor('EUR/USD', granularity))]));
-      const inBrowser = reading(buildDerivReading('EUR/USD', sets, NOW_SEC * 1000));
+      const built = buildDerivReading('EUR/USD', browserSets('EUR/USD'), NOW_SEC * 1000);
+      const inBrowser = reading(built);
       assert.equal(inBrowser.signal, direction, 'the fixture no longer reads ' + direction);
+      /* ...because every signal gate passed, on the same frames everywhere (Phase 1, SIG-01). */
+      assert.equal(built.gates.actionable, true);
+      assert.equal(built.gates.verdict, direction);
+      assert.ok(built.rrr >= 1.5, 'structural reward:risk ' + built.rrr);
       for (const level of ['entry', 'stop_loss', 'tp1', 'tp2']) assert.ok(inBrowser[level] > 0, level);
 
       const fromPcScan = (await pc('/api/signals/scan', { symbols: ['EUR/USD'] })).results[0];
@@ -144,6 +157,7 @@ for (const [direction, step, wave] of [['BUY', 0.0006, 9], ['SELL', -0.0006, 5]]
       assert.deepEqual(reading(fromPcAnalysis), inBrowser);
       assert.deepEqual(reading(fromWorkerScan), inBrowser);
       assert.deepEqual(reading(fromWorkerAnalysis), inBrowser);
+      for (const answer of [fromPcScan, fromWorkerScan, fromWorkerAnalysis]) assert.deepEqual(answer.gates, built.gates, 'the same gate record in every place');
 
       /* The entry is the close of the last finished 1-minute candle: the two forming minutes are not in it. */
       const minutes = rowsFor('EUR/USD', 60);
@@ -167,12 +181,12 @@ test('the Gold monitor\'s request (technical only) gets the same reading as the 
 
 test('a market that has just resumed after a pause: the PC server hands out no reading, and its row is the one the website shows', async () => {
   /* A rising market, a BUY while it runs, with nothing traded in the 40 minutes before the newest candle. */
-  written.set('EUR/USD', (granularity) => {
+  written.set('EUR/USD', (granularity, count) => {
     const newest = Math.floor(NOW_SEC / granularity) * granularity;
-    return trendRows(granularity, 0.0006, 9).filter((row) => row.epoch >= newest || row.epoch < newest - 2400);
+    return trendRows(granularity, 1, count, BEFORE_PAUSE).filter((row) => row.epoch >= newest || row.epoch < newest - 2400);
   });
   try {
-    const sets = Object.fromEntries(SCAN_TIMEFRAMES.map(([key, granularity]) => [key, normalizeCandles(rowsFor('EUR/USD', granularity))]));
+    const sets = browserSets('EUR/USD');
     /* The rule still makes a BUY with an entry, a stop and targets of those candles, and marks it: not current. */
     const marked = buildDerivReading('EUR/USD', sets, NOW_SEC * 1000);
     assert.equal(marked.signal, 'BUY', 'the fixture no longer reads BUY before the pause: the test needs a signal to withhold');

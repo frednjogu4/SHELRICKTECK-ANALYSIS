@@ -55,12 +55,13 @@ test.after(() => rmSync(dir, { recursive: true, force: true }));
 const NOW = Date.UTC(2026, 11, 21, 10, 7, 0);
 const sec = ms => Math.floor(ms / 1000);
 /* Fixture path: trend (drift) + pullback waves (amp, period) ending at `end`, newest bar still forming (live feed). */
-function series(tf, n = 400, { drift = 0.25, amp = 1.5, period = 4, end = 2640, scale = 4, phase2 = null, endSec = null, forming = true } = {}) {
+function series(tf, n = 400, { drift = 0.25, amp = 1.5, period = 4, slow = 0, slowPeriod = 60, phase = 0, end = 2640, scale = 4, phase2 = null, endSec = null, forming = true } = {}) {
   const g = M.SA_TIMEFRAMES[tf], last = endSec ?? Math.floor(NOW / 1000 / g) * g, out = [];
-  const d = drift * scale, A = amp * scale;
+  const d = drift * scale, A = amp * scale, S = slow * scale;
   const base = i => (phase2 && i > n - phase2.bars ? d * (n - phase2.bars) + phase2.drift * scale * (i - (n - phase2.bars)) : d * i);
-  const off = end - (base(n) + A * Math.sin(n / period));
-  const lvl = i => off + base(i) + A * Math.sin(i / period);
+  const wave = i => A * Math.sin(i / period) + S * Math.sin(i / slowPeriod + phase);
+  const off = end - (base(n) + wave(n));
+  const lvl = i => off + base(i) + wave(i);
   for (let i = 0; i <= (forming ? n : n - 1); i++) {
     const o = lvl(i - 1), c = lvl(i), r = Math.abs(c - o) * 0.3 + 0.08 * scale;
     out.push({ time: last - (n - i) * g, open: o, high: Math.max(o, c) + r, low: Math.min(o, c) - r, close: c });
@@ -70,7 +71,12 @@ function series(tf, n = 400, { drift = 0.25, amp = 1.5, period = 4, end = 2640, 
 const analysis = (tf, opt) => M.buildAnalysis({ symbol: 'XAU/USD', timeframe: tf, history: { candles: series(tf, 400, opt), source: 'fixture' }, analyze: M.analyzeTimeframe, nowMs: NOW });
 const ev = (tf, opt) => M.evidenceFrom(tf, analysis(tf, opt));
 const missing = tf => M.evidenceFrom(tf, { status: 'UNAVAILABLE', detail: 'provider returned no candles' });
-const BULL = {}, BEAR = { drift: -0.25 };
+/* Phase 1 (21 Dec): a BUY / SELL must also pass the shared signal gates (server/lib/signalgates.js), so a
+   straight trend (far from its EMA 200, price at the range edge) is a WAIT. BULL is a rising market back
+   near its EMA 200 after a slow-wave pullback; BEAR is its exact mirror. Both pass on every timeframe. */
+const BULL = { drift: 0.13, amp: 1.88, period: 2.2, slow: 24.5, slowPeriod: 23.2, phase: 0.64 };
+const BEAR = { ...BULL, drift: -BULL.drift, amp: -BULL.amp, slow: -BULL.slow };
+const STRAIGHT_BULL = { drift: 0.25 };
 const decideOn = (tf, list, extra = {}) => M.decide({ symbol: 'XAU/USD', tf, evidence: list, now: NOW, ...extra });
 
 /* ------------------------------------------------------------------ engine */
@@ -125,6 +131,26 @@ test('T4 strong bearish evidence: validated SELL with entry, stop, target and mi
   assert.ok(d.supporting.length > 0);
   // Every timeframe works the same way.
   for (const tf of ['M1', 'M5', 'M30', 'H1', 'H4', 'D1']) assert.equal(decideOn(tf, M.planTfs(tf).map(t => ev(t, BEAR))).direction, 'SELL', tf);
+  assert.equal(d.gates.actionable, true, 'every signal gate passed');
+  assert.ok(d.gates.rr >= 1.5, 'structural reward:risk ' + d.gates.rr);
+});
+
+test('T4g the shared signal gates: a straight, over-extended trend is WAIT on the desk as in the Signal Analyzer', () => {
+  for (const tf of ['M5', 'M15', 'H1']) {
+    const d = decideOn(tf, M.planTfs(tf).map(t => ev(t, STRAIGHT_BULL)));
+    assert.equal(d.direction, 'WAIT', tf);
+    assert.equal(d.gates.actionable, false, tf);
+    assert.ok(d.gates.reasons.includes('overextended'), tf + ': ' + d.gates.reasons.join(', '));
+    assert.match(d.reasons.join(' '), /Signal gates blocked the BUY/);
+    assert.equal(d.entry, null); assert.equal(d.sl, null); assert.equal(d.tp, null);
+  }
+  /* Missing gate data fails closed: without the selected timeframe's gate frame the BUY is withheld. */
+  const list = M.planTfs('M15').map(t => ev(t, BULL)).map(e => (e.tf === 'M15' ? { ...e, gateFrame: null } : e));
+  const blind = decideOn('M15', list);
+  assert.equal(blind.direction, 'WAIT');
+  assert.equal(blind.gates.actionable, false);
+  /* The desk minimum R:R is never below the analysis floor. */
+  assert.deepEqual([...M.MIN_RR_RANGE], [1.5, 5]);
 });
 
 test('T5 strong bullish evidence: validated BUY; a fresh broker quote is the entry; min R:R is configurable', () => {

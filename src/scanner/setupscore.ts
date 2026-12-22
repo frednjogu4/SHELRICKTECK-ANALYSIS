@@ -18,6 +18,7 @@
  */
 import type { CalendarRisk, Direction, Quote, Reading, Side, TfAnalysis, Tone } from './types.ts';
 import { alignment, priceAction, type PriceAction } from './priceaction.ts';
+import { ANALYSIS_MIN_RR } from '../../server/lib/rrpolicy.js';
 
 export const SCORE_WEIGHTS = Object.freeze({ htf: 20, priceAction: 20, setup: 20, indicators: 15, entry: 15, conditions: 10 });
 export type SetupClass = 'STRONG' | 'VALID' | 'WEAK' | 'NO TRADE';
@@ -162,7 +163,7 @@ export function setupScore(input: ScoreInput): SetupScore {
     if (rr !== null) {
       pts += rr >= 2 ? 6 : rr >= 1.5 ? 4 : rr >= 1 ? 2 : 0;
       why.push(`R:R 1:${rr.toFixed(2)}`);
-      if (rr < 1) overrides.push(`Risk check: reward to TP1 is below the risk (1:${rr.toFixed(2)}).`);
+      if (rr < ANALYSIS_MIN_RR) overrides.push(`Risk check: reward to TP1 (1:${rr.toFixed(2)}) is below the 1:${ANALYSIS_MIN_RR} analysis minimum.`);
     }
     const m = reading.mtfSignal;
     if (/_CONFIRMED$/.test(m)) { pts += 6; why.push('engine timeframes confirmed'); } else if (/_LEAN$/.test(m)) { pts += 3; why.push('engine timeframes lean'); }

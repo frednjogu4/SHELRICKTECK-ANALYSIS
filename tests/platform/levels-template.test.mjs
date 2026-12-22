@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { atrUnitFromReading, riskTemplateLevels, templateEntry, TEMPLATE_STOP_ATR, TEMPLATE_TP1_R, TEMPLATE_TP2_R } from '../../src/levelstemplate.js';
-import { localDecision } from '../../server/lib/localdecision.js';
+import { localDecision, technicalDecision } from '../../server/lib/localdecision.js';
 
 test('template distances: stop 1.5 ATR, TP1 above the 2.0 net reward:risk floor, TP2 further out', () => {
   assert.equal(TEMPLATE_STOP_ATR, 1.5);
@@ -13,9 +13,15 @@ test('ATR unit is read back from both shapes the deterministic decision produces
   const wait = localDecision({ symbol: 'XAU/USD', mtfSignal: 'NO_ALIGNMENT', analyses: analyses('WAIT', 4) });
   assert.equal(wait.signal, 'WAIT');
   assert.equal(atrUnitFromReading(wait), 4);
-  const buy = localDecision({ symbol: 'XAU/USD', mtfSignal: 'BUY_CONFIRMED', analyses: analyses('BUY', 4) });
+  const buy = technicalDecision({ symbol: 'XAU/USD', mtfSignal: 'BUY_CONFIRMED', analyses: analyses('BUY', 4) });
   assert.equal(buy.signal, 'BUY');
   assert.ok(Math.abs(atrUnitFromReading(buy) - 4) < 1e-9);
+  assert.ok(Math.abs(atrUnitFromReading({ ...buy, atr_unit: undefined }) - 4) < 1e-9, 'BUY/SELL shape without atr_unit');
+  /* No gate frames on this hand-made analysis: the published reading is a gate-withheld WAIT carrying the
+     BUY levels. Its unit still reads back (atr_unit), never guessed from the shape. */
+  const withheld = localDecision({ symbol: 'XAU/USD', mtfSignal: 'BUY_CONFIRMED', analyses: analyses('BUY', 4) });
+  assert.equal(withheld.signal, 'WAIT');
+  assert.ok(Math.abs(atrUnitFromReading(withheld) - 4) < 1e-9);
 });
 
 test('no unit is invented from errors, missing levels or a reading of another shape', () => {

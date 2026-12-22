@@ -11,11 +11,34 @@
  */
 import { emaSeries, atr as atrValue, fibonacciAndLevels as calcFibAndLevels } from '../server/lib/indicators.js';
 import { closedCandles, signalAnalysis, outcomeLabel, volatilityState, validSymbol, priceDigits } from './sniperdashboardmodel.js';
+import { evaluateSingleTimeframe } from '../server/lib/tfevaluation.js';
 
 export const SA_TIMEFRAMES = Object.freeze({ M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 });
 export const SA_DEFAULT_TIMEFRAME = 'H1';
 export const SA_CANDLE_COUNT = 400;          // EMA 200 needs 200 closes; the rest is chart + warm-up
 export const SA_CHART_POINTS = 120;
+/** Closed candles the signal-gate frame is evaluated on: the same window as the seven-timeframe view (SA_MTF_CANDLE_COUNT). */
+export const SA_GATE_FRAME_CANDLES = 240;
+const GATE_KEYS = Object.freeze({ M1: '1m', M5: '5m', M15: '15m', M30: '30m', H1: '1h', H4: '4h', D1: '1d' });
+
+/**
+ * The timeframe as the signal gates read it (server/lib/signalgates.js): the single-timeframe evaluator's
+ * direction / score / close and the range, ATR and EMA 200 the gates need. Compact and JSON-safe; used
+ * by the Sniper Entry desk so its gates read the same evaluation the Signal Analyzer does.
+ */
+export function gateFrameOf(candles, timeframe, stale = false) {
+  const key = GATE_KEYS[timeframe] || String(timeframe || '');
+  const e = evaluateSingleTimeframe(Array.isArray(candles) ? candles.slice(-SA_GATE_FRAME_CANDLES) : [], key);
+  const fib = e.indicators && e.indicators.fib;
+  return {
+    key, available: e.available === true, stale: !!stale, direction: e.direction, score: num(e.score),
+    close: e.available ? num(e.close) : null,
+    indicators: e.available ? {
+      fib: fib ? { swingHigh: num(fib.swingHigh), swingLow: num(fib.swingLow), structure: typeof fib.structure === 'string' ? fib.structure : null } : null,
+      atr: num(e.indicators.atr), ema200: num(e.indicators.ema200)
+    } : null
+  };
+}
 export const SA_REFRESH_MS = 60000;
 export const SA_HISTORY_REFRESH_MS = 120000;
 export const SA_HISTORY_PAGE = 8;
@@ -265,7 +288,8 @@ export function buildAnalysis({ symbol, timeframe, history, analyze, nowMs }) {
     adx: adxValues(candles), stoch: stochValues(candles),
     structure: structureOf(candles),
     support, resistance,
-    chart: chartData(candles)
+    chart: chartData(candles),
+    gateFrame: gateFrameOf(candles, timeframe, stale)
   };
 }
 
