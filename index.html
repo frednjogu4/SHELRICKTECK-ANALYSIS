@@ -2741,6 +2741,69 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           <div class="card-head"><h3>Simulated Equity Curve (Historical Replay Only)</h3><span class="tiny faint" id="btDisclaimer">Hypothetical walk-forward test on completed candles; live fills vary with liquidity.</span></div>
           <canvas id="btEquityCanvas" height="200" style="width:100%;height:200px;display:block;background:var(--surface-2);border-radius:8px"></canvas>
         </div>
+
+        <!-- ORB Intelligence (src/orbintelligence.js): read-only opening-range + smart-money panel,
+             mounted by syncOrbIntelligence in src/main.js on this existing view. No new top-level
+             view, no navigation entry, and it calls only /api/orb/* — routes that are analysis-only
+             by construction and cannot place an order. Added 22 December 2026; declared in
+             docs/verification/rollback-november30/source-manifest.json. -->
+        <div class="card oi-host" id="orbIntelHost">
+          <b class="oi-title">Opening-range intelligence (ORB + smart money) &mdash; analysis only</b>
+          <div class="oi-lede">Session windows are resolved in the exchange's own time zone with daylight saving applied, so the London 08:00 open means 08:00 in London. The range is measured on closed candles only. A breakout needs a candle <b>close</b> beyond the level; a wick through it is recorded as a wick-only breach and never counted as a breakout. The smart-money sequence (liquidity sweep, displacement, break of structure, fair value gap, entry zone) is computed independently and shown side by side with the opening-range read: the two are never merged, and a disagreement is displayed as a disagreement. <b>No order can be placed from this panel</b> and no level is invented when the engine did not compute one. <span id="oiMeasured"></span></div>
+        <div id="orbIntelRoot"></div>
+          <div class="oi-note oi-warn" id="oiFallback" hidden>The opening-range analysis service is not reachable from this deployment. Nothing is estimated locally in its place.</div>
+        <details class="oi-about"><summary>How each line is read</summary>
+          <ul>
+            <li><b>Sessions.</b> Sydney, Tokyo, London and New York windows for the selected instrument, each converted from its own IANA zone for the calendar day in question. A day on which the local open falls in a daylight-saving gap or fold is labelled as such rather than given a precise second.</li>
+            <li><b>Opening range.</b> The high and low of the first N minutes after the governing session opens, on closed candles, with its width in price, as a share of price and in ATR. Index markets that trade close to continuously have no session open, so no range is claimed for them.</li>
+            <li><b>Breakout ladder.</b> Every attempt after the range: direction, the level, how far price went, whether a candle closed beyond it, and what happened on the retest. Failed breakouts and reversals are listed, not dropped.</li>
+            <li><b>Daily bias.</b> The evidence the trend factors give on the daily chart, with its coverage. With too little independent evidence it says so instead of naming a direction.</li>
+            <li><b>Sequence stages.</b> Each mandatory smart-money condition, evidenced or not, plus the condition the sequence is waiting on. When a level fails a placement rule the plan is reported as rejected and no level is drawn in its place.</li>
+            <li><b>Signal card.</b> The universal card the module emits: instrument, direction as an evidence label, swept liquidity, displacement, BOS level, gap boundaries, midpoint entry, stop and target levels, reward-to-risk, validity window and the fields that are missing. Confidence is the share of the mandatory sequence that is evidenced; it is not a probability of profit.</li>
+            <li><b>Validation.</b> The out-of-sample figures of the walk-forward run only. In-sample bars are context; no parameter is chosen from them, every fold is reported including the empty ones, and within a bar the stop is resolved before the target. Below 30 out-of-sample trades the panel says the sample is not statistically meaningful.</li>
+          </ul>
+        </details>
+        </div>
+        <style>
+        .oi-host{margin-top:14px}
+        .oi-title{display:block;font-size:14.5px;font-weight:700;margin-bottom:6px}
+        .oi-lede{color:var(--text-2);font-size:13px;line-height:1.6;margin-bottom:10px}
+        .oi-about{margin-top:10px;color:var(--text-2);font-size:12.5px;line-height:1.6}
+        .oi-about summary{cursor:pointer;font-weight:650;color:var(--text)}
+        .oi-about li{margin:6px 0}
+        .oi-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:10px}
+        .oi-bar .field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text-2)}
+        .oi-bar select{min-width:150px}
+        .oi-pills{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+        .oi-pill{border:1px solid var(--border);border-radius:999px;padding:3px 9px;font-size:11.5px;background:var(--surface-2);color:var(--text-2)}
+        .oi-pill b{font-weight:700;color:var(--text);margin-right:4px}
+        .oi-strong{border-color:rgba(216,171,78,.55)} .oi-warn{border-color:rgba(239,68,68,.5)} .oi-warn b{color:var(--red)}
+        .oi-muted{opacity:.75}
+        .oi-sec{border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin:10px 0;background:var(--surface-2)}
+        .oi-h{display:block;font-size:13px;font-weight:700;margin-bottom:8px}
+        .oi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:6px 14px}
+        .oi-kv{display:flex;justify-content:space-between;gap:10px;font-size:12.5px;border-bottom:1px dashed var(--border);padding:4px 0}
+        .oi-kv span{color:var(--text-2)} .oi-kv b{font-weight:650}
+        .oi-kv.oi-missing b{color:var(--text-2);font-style:italic;font-weight:500}
+        .oi-tbl{width:100%;border-collapse:collapse;font-size:12px;margin-top:6px}
+        .oi-tbl th{text-align:left;color:var(--text-2);font-weight:650;border-bottom:1px solid var(--border);padding:4px 6px}
+        .oi-tbl td{border-bottom:1px dashed var(--border);padding:4px 6px}
+        .oi-tbl .oi-active td{background:rgba(216,171,78,.09)}
+        .oi-list,.oi-stages{margin:6px 0 0;padding-left:18px;font-size:12.5px;color:var(--text-2);line-height:1.55}
+        .oi-list li,.oi-stages li{margin:3px 0}
+        .oi-stages{list-style:none;padding-left:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:6px}
+        .oi-stages li{border:1px solid var(--border);border-radius:8px;padding:6px 8px}
+        .oi-stages li span{display:block;font-size:11px;opacity:.8}
+        .oi-pass{border-color:rgba(34,197,94,.5)!important} .oi-pend{opacity:.72}
+        .oi-sub{font-size:11.5px;opacity:.8}
+        .oi-note{font-size:12px;color:var(--text-2);margin-top:8px;line-height:1.55}
+        .oi-error{border:1px solid rgba(239,68,68,.5);background:rgba(239,68,68,.08);border-radius:10px;padding:10px 12px;font-size:12.5px}
+        .oi-conf{display:flex;align-items:center;gap:10px;margin-top:8px;font-size:12.5px}
+        .oi-conf i{font-style:normal;font-size:11px;opacity:.75}
+        .oi-legal{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+        .oi-legal span{font-size:11.5px;color:var(--text-2);border:1px dashed var(--border);border-radius:8px;padding:5px 8px}
+        </style>
+
       </section>
 
       <!-- ======= SECURITY & AUDIT LOGS (Section 20) ======= -->

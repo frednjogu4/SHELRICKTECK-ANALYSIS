@@ -120,6 +120,7 @@ import { candleHistory } from './derivhistory.js';
 import { createHostedScanner, signalState, summarizeReadings, withheldReading, feedTimeMs, ageText, currentFallbackReading } from './hostedscan.js';
 import { STATE_TIMEFRAMES, STATE_CANDLES, ADX_TREND, ADX_RANGE, VOL_WINDOW, timeframeState, summarizeStates, summaryText, feedFreshness, directionalBias, structureWords, eatMoment, TREND_WORDS, VOLATILITY_WORDS, UNAVAILABLE_WORDS, STATE_MEASURED_TEXT } from './marketstate.js';
 import { evaluateSmcSetups, SMC_SETUP_RULES } from './smcplaybook.js';
+import { mountOrbPanel, ORB_UI_VERSION } from './orbintelligence.js';
 import { closedCandleSets, nextReadingCheck } from './closedcandles.js';
 import { measuredText, measuredLine, isDailyReading } from './measured.js';
 import { renderGoldCandlestickChart } from './goldchart.js';
@@ -3420,6 +3421,57 @@ function syncMarketStateCentre(view){
   try{ const crumb=document.getElementById('topCrumb'); if(shown&&crumb)crumb.textContent=mode==='centre'?'Seven timeframes · closed-candle intelligence · analysis only':VIEW_META.state[1]; }catch(_e){}
   if(centre){ if(shown&&mode==='centre')centre.start(); else centre.stop(); }
 }
+/* ORB Intelligence (src/orbintelligence.js): the read-only opening-range + smart-money panel that lives
+   inside the Strategy Backtesting Lab page. It calls only /api/orb/* — routes that are analysis-only by construction,
+   refuse to be served under any other release policy, and write nothing. There is deliberately no control
+   here that can place, modify or close a trade, and no locally invented level: when the service has no
+   answer the panel says so and shows nothing else. */
+let orbIntel=null, orbIntelFailed=false;
+function orbIntelPost(path,body){
+  if(!/^\/api\/orb\/(config|sessions|analyze|smc|combined|backtest)$/.test(String(path||'')))return Promise.reject(new Error('orb endpoint not allowed by the panel'));
+  return api(path,{method:'POST',body,headers:keyHeaders(),timeoutMs:45000}).then(async(res)=>{
+    const json=await Promise.resolve(res&&typeof res.json==='function'?res.json():res).catch(()=>null);
+    if(res&&res.ok===false)throw new Error((json&&json.error)||('analysis service returned '+res.status));
+    if(json&&json.error)throw new Error(json.error);
+    return json;
+  });
+}
+function ensureOrbIntelligence(){
+  if(orbIntel||orbIntelFailed)return orbIntel;
+  const root=document.getElementById('orbIntelRoot');
+  if(!root)return null;
+  try{
+    orbIntel=mountOrbPanel(root,{
+      /* the shared instrument catalogue, not the Market state block's own
+         selector list: this panel must stay independent of that view */
+      symbols:()=>INSTRUMENTS.filter(I=>DERIV_CODE_MAP[I.s]).map(I=>({s:I.s,n:I.n})),
+      timeframes:['5M','15M','1H'],
+      durations:[5,15,30,60],
+      post:orbIntelPost
+    });
+    const fb=document.getElementById('oiFallback'); if(fb)fb.hidden=true;
+    const about=document.getElementById('oiMeasured');
+    if(about&&!about.textContent)about.textContent='Engine '+ORB_UI_VERSION+'; the panel reads closed candles only.';
+  }catch(e){
+    orbIntelFailed=true; orbIntel=null;
+    const fb=document.getElementById('oiFallback'); if(fb)fb.hidden=false;
+  }
+  return orbIntel;
+}
+/* The panel is only read while its page is on screen, so it cannot pile up
+   analysis requests while the user is somewhere else. */
+function syncOrbIntelligence(view){
+  const host=document.getElementById('orbIntelHost');
+  if(!host)return;
+  /* the Market state page keeps exactly one control (its own tests enforce that);
+     this panel belongs to the Backtesting Lab, where validation already lives */
+  const shown=view==='backtest';
+  if(!shown){ if(orbIntel)orbIntel.state.symbol=orbIntel.state.symbol; return; }
+  const panel=ensureOrbIntelligence();
+  if(!panel){ const fb=document.getElementById('oiFallback'); if(fb)fb.hidden=false; return; }
+  if(!panel.state.symbol&&!panel.state.busy)panel.read();
+}
+
 /* Pro Scalper (src/proscalper): the AI Scalping Intelligence Centre — seven timeframes from their own closed
    candles (the Market State loader on the app's history path), the shared Chart Desk indicator library and the
    shared Market State analysis, a documented weighted confidence score and hypothetical levels only. Analysis
@@ -7369,6 +7421,7 @@ function render(view){
     case 'markets': renderMarkets(); break;
     case 'trade': updateTradeHeader(); syncSide(); msInit({followChart:true}); refreshManualCentre(); break;
     case 'state': if(marketStateCentreMode()==='classic')msInit(); break;
+    case 'backtest': syncOrbIntelligence('backtest'); break;
     case 'signals': initSignalAnalyzer(); break;
     case 'sniper': renderSniperView(); break;
     case 'gold': renderGold(); break;
