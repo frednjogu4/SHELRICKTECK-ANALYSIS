@@ -24,6 +24,34 @@ See `verification/rollback-november30/source-manifest.json` for every restored s
 - Read-only connection/guest notices and a permanent historical-baseline notice prevent authentication being mistaken for trading permission. Main UI and API release identity remain distinct from the old source target.
 - The current dependency lock and protected updaters are kept. Package root-file lists were synchronized across Python, Node and both CRLF Windows updater payloads, correcting the earlier remediation consistency failure without weakening its test.
 
+## Post-rollback additions declared in the manifest (22 December 2026)
+
+These are **additive** and analysis-only. They are recorded as declared adaptations
+(`restored[].adaptations` for the two application sources, `safetyAmendments` for the backend)
+rather than as silently rewritten hashes; the regression test reverses exactly these patches and
+still proves that every restored file equals its November 30 source.
+
+- **ORB + SMC research module** (`server/lib/orb`, `server/lib/smc`, `server/lib/orbsmc`, new files):
+  session-resolved opening ranges, breakout/retest classification, liquidity-sweep → displacement →
+  BOS → FVG sequence, the universal signal card and walk-forward validation. Reference:
+  `docs/orb-smc/ORB_SMC_MODULE.md`.
+- **Read-only API mount** (`server/orbapi.js`, 11 appended lines in `server/app.js`): six
+  `/api/orb/*` routes that read candles and return derived research. They refuse to serve unless the
+  release policy is `ANALYSIS_ONLY`, place nothing and write nothing. `AURUM_ORB_ENABLED=false`
+  switches them off.
+- **ORB Intelligence panel** (`src/orbintelligence.js`, 63 appended lines in `index.html`,
+  53 in `src/main.js`): the read-only view of that module, mounted **inside the existing Strategy
+  Backtesting Lab view**. No historical element, id or sentence was altered or removed, no
+  top-level view or navigation entry was added, and no control that can place, modify or close a
+  trade exists in it. The Market state page keeps its single control; the panel calls nothing
+  declared in that block (`tests/platform/market-state.test.mjs` still enforces the separation).
+- **Verification** of this addition: `tests/platform/orb-intelligence.test.mjs` (24),
+  `server/tests/orb-*.test.mjs` and `server/tests/smc-flow.test.mjs` (116 in total), plus the
+  unchanged guards `tests/platform/november30-rollback.test.mjs`,
+  `tests/platform/hosted-markets.test.mjs`, `tests/platform/market-state.test.mjs` and
+  `tests/platform/pc-package.test.mjs`.
+
+
 ## Recovery and preservation
 
 Before restoration, **712 files** of the complete tracked/non-ignored working tree were archived and every archive member hash was verified. The ignored recovery directory is:

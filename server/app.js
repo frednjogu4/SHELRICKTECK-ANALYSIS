@@ -53,6 +53,7 @@ import { createDerivRouter, attachDerivWs } from './derivproxy.js';
 import { runBacktest } from './lib/backtest.js';
 import { evaluateSetups, DEFAULT_SETUP_CONFIG } from './lib/setups.js';
 import { runSetupsBacktest } from './lib/setupsBacktest.js';
+import { mountOrbApi, ORB_ENABLED_ENV } from './orbapi.js';
 import { detectPatterns, studyPatterns, PATTERN_KEYS, PATTERN_META, confirmedClosedCandles } from './lib/patterns.js';
 import { rateLimit, dedupeBody, parseGranularity, parseIntInRange, GRANULARITIES } from './lib/limits.js';
 import { resolveSymbolInput, INSTRUMENT_MAP, INSTRUMENTS } from './lib/symbols.js';
@@ -83,6 +84,11 @@ export function configFromEnv(env = process.env) {
     /* setups module: ANALYSIS-ONLY, opt-in. Default OFF — the endpoints below
        return 503 setups_disabled until AURUM_SETUPS_ENABLED=true. */
     setupsEnabled: String(env.AURUM_SETUPS_ENABLED || '').trim().toLowerCase() === 'true',
+    /* ORB / SMC research engines: ANALYSIS-ONLY, default ON (read-only, rate-limited,
+       no store writes). Set AURUM_ORB_ENABLED=false to switch the endpoints off. */
+    AURUM_ORB_ENABLED: String(env.AURUM_ORB_ENABLED || 'true').trim().toLowerCase() !== 'false',
+    AURUM_ORB_RATE_PER_MIN: Math.max(1, Number(env.AURUM_ORB_RATE_PER_MIN) || 12),
+    AURUM_ORB_DEBUG: String(env.AURUM_ORB_DEBUG || '').trim().toLowerCase() === 'true',
     allowFramePreview: String(env.ALLOW_FRAME_PREVIEW || '').trim().toLowerCase() === 'true'
   };
 }
@@ -1343,6 +1349,11 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       res.status(502).json({ error: 'calendar_unavailable', detail: 'Calendar feed unreachable. The TradingView calendar below is independent and may still work.' });
     }
   });
+
+  /* ---- ORB / SMC research engines (ANALYSIS-ONLY): opening-range breakout, session
+          intelligence, liquidity sweep → displacement → BOS → FVG → retrace sequence.
+          Read-only, rate-limited, no store writes, no order path. See docs/orb-smc/. ---- */
+  mountOrbApi(app, { dataFeed, config, releasePolicy: RELEASE_POLICY, log });
 
   /* ---- News & Economic Intelligence: the central calendar / news service (provider adapters, cache,
          retry with backoff, health). Read-only; the keyed provider's key never leaves the server. ---- */

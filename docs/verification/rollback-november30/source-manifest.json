@@ -137,6 +137,24 @@
         {
           "before": "verifiedEnv?'Verified MT5 account; manual orders only with per-order confirmation and local risk checks. App automation and closes remain disabled.':'MT5 did not verify REAL or DEMO mode; app order entry remains blocked.'",
           "after": "mt5ConnectionScopeNotice(env)"
+        },
+        {
+          "before": "import { STATE_TIMEFRAMES, STATE_CANDLES, ADX_TREND, ADX_RANGE, VOL_WINDOW, timeframeState, summarizeStates, summaryText, feedFreshness, directionalBias, structureWords, eatMoment, TREND_WORDS, VOLATILITY_WORDS, UNAVAILABLE_WORDS, STATE_MEASURED_TEXT } from './marketstate.js';\nimport { evaluateSmcSetups, SMC_SETUP_RULES } from './smcplaybook.js';\nimport { closedCandleSets, nextReadingCheck } from './closedcandles.js';\nimport { GATE_CONTEXT_SEC, GATE_CONTEXT_CANDLES, SCAN_MAX_SYMBOLS } from './closedcandles.js';",
+          "after": "import { STATE_TIMEFRAMES, STATE_CANDLES, ADX_TREND, ADX_RANGE, VOL_WINDOW, timeframeState, summarizeStates, summaryText, feedFreshness, directionalBias, structureWords, eatMoment, TREND_WORDS, VOLATILITY_WORDS, UNAVAILABLE_WORDS, STATE_MEASURED_TEXT } from './marketstate.js';\nimport { evaluateSmcSetups, SMC_SETUP_RULES } from './smcplaybook.js';\nimport { mountOrbPanel, ORB_UI_VERSION } from './orbintelligence.js';\nimport { closedCandleSets, nextReadingCheck } from './closedcandles.js';\nimport { GATE_CONTEXT_SEC, GATE_CONTEXT_CANDLES, SCAN_MAX_SYMBOLS } from './closedcandles.js';",
+          "reason": "Added the mounting of src/orbintelligence.js on the Backtesting Lab view, restricted to the /api/orb/* read routes: 53 lines added, 0 removed. It calls nothing declared in the Market state block. Evidence: docs/orb-smc/ORB_SMC_MODULE.md",
+          "declaredAt": "2026-12-22"
+        },
+        {
+          "before": "  if(centre){ if(shown&&mode==='centre')centre.start(); else centre.stop(); }\n}\n/* Pro Scalper (src/proscalper): the AI Scalping Intelligence Centre — seven timeframes from their own closed\n   candles (the Market State loader on the app's history path), the shared Chart Desk indicator library and the",
+          "after": "  if(centre){ if(shown&&mode==='centre')centre.start(); else centre.stop(); }\n}\n/* ORB Intelligence (src/orbintelligence.js): the read-only opening-range + smart-money panel that lives\n   inside the Strategy Backtesting Lab page. It calls only /api/orb/* — routes that are analysis-only by construction,\n   refuse to be served under any other release policy, and write nothing. There is deliberately no control\n   here that can place, modify or close a trade, and no locally invented level: when the service has no\n   answer the panel says so and shows nothing else. */\nlet orbIntel=null, orbIntelFailed=false;\nfunction orbIntelPost(path,body){\n  if(!/^\\/api\\/orb\\/(config|sessions|analyze|smc|combined|backtest)$/.test(String(path||'')))return Promise.reject(new Error('orb endpoint not allowed by the panel'));\n  return api(path,{method:'POST',body,headers:keyHeaders(),timeoutMs:45000}).then(async(res)=>{\n    const json=await Promise.resolve(res&&typeof res.json==='function'?res.json():res).catch(()=>null);\n    if(res&&res.ok===false)throw new Error((json&&json.error)||('analysis service returned '+res.status));\n    if(json&&json.error)throw new Error(json.error);\n    return json;\n  });\n}\nfunction ensureOrbIntelligence(){\n  if(orbIntel||orbIntelFailed)return orbIntel;\n  const root=document.getElementById('orbIntelRoot');\n  if(!root)return null;\n  try{\n    orbIntel=mountOrbPanel(root,{\n      /* the shared instrument catalogue, not the Market state block's own\n         selector list: this panel must stay independent of that view */\n      symbols:()=>INSTRUMENTS.filter(I=>DERIV_CODE_MAP[I.s]).map(I=>({s:I.s,n:I.n})),\n      timeframes:['5M','15M','1H'],\n      durations:[5,15,30,60],\n      post:orbIntelPost\n    });\n    const fb=document.getElementById('oiFallback'); if(fb)fb.hidden=true;\n    const about=document.getElementById('oiMeasured');\n    if(about&&!about.textContent)about.textContent='Engine '+ORB_UI_VERSION+'; the panel reads closed candles only.';\n  }catch(e){\n    orbIntelFailed=true; orbIntel=null;\n    const fb=document.getElementById('oiFallback'); if(fb)fb.hidden=false;\n  }\n  return orbIntel;\n}\n/* The panel is only read while its page is on screen, so it cannot pile up\n   analysis requests while the user is somewhere else. */\nfunction syncOrbIntelligence(view){\n  const host=document.getElementById('orbIntelHost');\n  if(!host)return;\n  /* the Market state page keeps exactly one control (its own tests enforce that);\n     this panel belongs to the Backtesting Lab, where validation already lives */\n  const shown=view==='backtest';\n  if(!shown){ if(orbIntel)orbIntel.state.symbol=orbIntel.state.symbol; return; }\n  const panel=ensureOrbIntelligence();\n  if(!panel){ const fb=document.getElementById('oiFallback'); if(fb)fb.hidden=false; return; }\n  if(!panel.state.symbol&&!panel.state.busy)panel.read();\n}\n\n/* Pro Scalper (src/proscalper): the AI Scalping Intelligence Centre — seven timeframes from their own closed\n   candles (the Market State loader on the app's history path), the shared Chart Desk indicator library and the",
+          "reason": "Added the mounting of src/orbintelligence.js on the Backtesting Lab view, restricted to the /api/orb/* read routes: 53 lines added, 0 removed. It calls nothing declared in the Market state block. Evidence: docs/orb-smc/ORB_SMC_MODULE.md",
+          "declaredAt": "2026-12-22"
+        },
+        {
+          "before": "    case 'trade': updateTradeHeader(); syncSide(); msInit({followChart:true}); refreshManualCentre(); break;\n    case 'state': if(marketStateCentreMode()==='classic')msInit(); break;\n    case 'signals': initSignalAnalyzer(); break;\n    case 'sniper': renderSniperView(); break;",
+          "after": "    case 'trade': updateTradeHeader(); syncSide(); msInit({followChart:true}); refreshManualCentre(); break;\n    case 'state': if(marketStateCentreMode()==='classic')msInit(); break;\n    case 'backtest': syncOrbIntelligence('backtest'); break;\n    case 'signals': initSignalAnalyzer(); break;\n    case 'sniper': renderSniperView(); break;",
+          "reason": "Added the mounting of src/orbintelligence.js on the Backtesting Lab view, restricted to the /api/orb/* read routes: 53 lines added, 0 removed. It calls nothing declared in the Market state block. Evidence: docs/orb-smc/ORB_SMC_MODULE.md",
+          "declaredAt": "2026-12-22"
         }
       ],
       "previousSourceSha256s": [
@@ -183,7 +201,8 @@
         "f69574f0dec9ca6f8de5d3aca775a0d2b5460aac70b547dbc75324c289acb9e5",
         "e6014057dacbdcbec31dd538587c188a3c230387572f0a1950156de716c0ce04",
         "24a56305627a69ad90460a258ce40208505df3b7d71b78d3dc78b7524b2bcb9f",
-        "27c863288661fa4278f174a37354aa9759a1073083344b459b6392db26329fc2"
+        "27c863288661fa4278f174a37354aa9759a1073083344b459b6392db26329fc2",
+        "6866a2cea78ac9cc72d73b6274fc206696269e3c58621bfc04c101330918235e"
       ],
       "retiredAdaptations": [
         {
@@ -368,6 +387,12 @@
         {
           "before": "    </main>",
           "after": "      <footer id=\"releaseIdentity\" role=\"contentinfo\" aria-label=\"Running application release\" style=\"padding:16px;color:var(--text-2);font-size:12px;overflow-wrap:anywhere\">READ-ONLY · release metadata unavailable until /build.json is verified.</footer>\n    </main>"
+        },
+        {
+          "before": "          <canvas id=\"btEquityCanvas\" height=\"200\" style=\"width:100%;height:200px;display:block;background:var(--surface-2);border-radius:8px\"></canvas>\n        </div>\n      </section>\n",
+          "after": "          <canvas id=\"btEquityCanvas\" height=\"200\" style=\"width:100%;height:200px;display:block;background:var(--surface-2);border-radius:8px\"></canvas>\n        </div>\n\n        <!-- ORB Intelligence (src/orbintelligence.js): read-only opening-range + smart-money panel,\n             mounted by syncOrbIntelligence in src/main.js on this existing view. No new top-level\n             view, no navigation entry, and it calls only /api/orb/* — routes that are analysis-only\n             by construction and cannot place an order. Added 22 December 2026; declared in\n             docs/verification/rollback-november30/source-manifest.json. -->\n        <div class=\"card oi-host\" id=\"orbIntelHost\">\n          <b class=\"oi-title\">Opening-range intelligence (ORB + smart money) &mdash; analysis only</b>\n          <div class=\"oi-lede\">Session windows are resolved in the exchange's own time zone with daylight saving applied, so the London 08:00 open means 08:00 in London. The range is measured on closed candles only. A breakout needs a candle <b>close</b> beyond the level; a wick through it is recorded as a wick-only breach and never counted as a breakout. The smart-money sequence (liquidity sweep, displacement, break of structure, fair value gap, entry zone) is computed independently and shown side by side with the opening-range read: the two are never merged, and a disagreement is displayed as a disagreement. <b>No order can be placed from this panel</b> and no level is invented when the engine did not compute one. <span id=\"oiMeasured\"></span></div>\n        <div id=\"orbIntelRoot\"></div>\n          <div class=\"oi-note oi-warn\" id=\"oiFallback\" hidden>The opening-range analysis service is not reachable from this deployment. Nothing is estimated locally in its place.</div>\n        <details class=\"oi-about\"><summary>How each line is read</summary>\n          <ul>\n            <li><b>Sessions.</b> Sydney, Tokyo, London and New York windows for the selected instrument, each converted from its own IANA zone for the calendar day in question. A day on which the local open falls in a daylight-saving gap or fold is labelled as such rather than given a precise second.</li>\n            <li><b>Opening range.</b> The high and low of the first N minutes after the governing session opens, on closed candles, with its width in price, as a share of price and in ATR. Index markets that trade close to continuously have no session open, so no range is claimed for them.</li>\n            <li><b>Breakout ladder.</b> Every attempt after the range: direction, the level, how far price went, whether a candle closed beyond it, and what happened on the retest. Failed breakouts and reversals are listed, not dropped.</li>\n            <li><b>Daily bias.</b> The evidence the trend factors give on the daily chart, with its coverage. With too little independent evidence it says so instead of naming a direction.</li>\n            <li><b>Sequence stages.</b> Each mandatory smart-money condition, evidenced or not, plus the condition the sequence is waiting on. When a level fails a placement rule the plan is reported as rejected and no level is drawn in its place.</li>\n            <li><b>Signal card.</b> The universal card the module emits: instrument, direction as an evidence label, swept liquidity, displacement, BOS level, gap boundaries, midpoint entry, stop and target levels, reward-to-risk, validity window and the fields that are missing. Confidence is the share of the mandatory sequence that is evidenced; it is not a probability of profit.</li>\n            <li><b>Validation.</b> The out-of-sample figures of the walk-forward run only. In-sample bars are context; no parameter is chosen from them, every fold is reported including the empty ones, and within a bar the stop is resolved before the target. Below 30 out-of-sample trades the panel says the sample is not statistically meaningful.</li>\n          </ul>\n        </details>\n        </div>\n        <style>\n        .oi-host{margin-top:14px}\n        .oi-title{display:block;font-size:14.5px;font-weight:700;margin-bottom:6px}\n        .oi-lede{color:var(--text-2);font-size:13px;line-height:1.6;margin-bottom:10px}\n        .oi-about{margin-top:10px;color:var(--text-2);font-size:12.5px;line-height:1.6}\n        .oi-about summary{cursor:pointer;font-weight:650;color:var(--text)}\n        .oi-about li{margin:6px 0}\n        .oi-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:10px}\n        .oi-bar .field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text-2)}\n        .oi-bar select{min-width:150px}\n        .oi-pills{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}\n        .oi-pill{border:1px solid var(--border);border-radius:999px;padding:3px 9px;font-size:11.5px;background:var(--surface-2);color:var(--text-2)}\n        .oi-pill b{font-weight:700;color:var(--text);margin-right:4px}\n        .oi-strong{border-color:rgba(216,171,78,.55)} .oi-warn{border-color:rgba(239,68,68,.5)} .oi-warn b{color:var(--red)}\n        .oi-muted{opacity:.75}\n        .oi-sec{border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin:10px 0;background:var(--surface-2)}\n        .oi-h{display:block;font-size:13px;font-weight:700;margin-bottom:8px}\n        .oi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:6px 14px}\n        .oi-kv{display:flex;justify-content:space-between;gap:10px;font-size:12.5px;border-bottom:1px dashed var(--border);padding:4px 0}\n        .oi-kv span{color:var(--text-2)} .oi-kv b{font-weight:650}\n        .oi-kv.oi-missing b{color:var(--text-2);font-style:italic;font-weight:500}\n        .oi-tbl{width:100%;border-collapse:collapse;font-size:12px;margin-top:6px}\n        .oi-tbl th{text-align:left;color:var(--text-2);font-weight:650;border-bottom:1px solid var(--border);padding:4px 6px}\n        .oi-tbl td{border-bottom:1px dashed var(--border);padding:4px 6px}\n        .oi-tbl .oi-active td{background:rgba(216,171,78,.09)}\n        .oi-list,.oi-stages{margin:6px 0 0;padding-left:18px;font-size:12.5px;color:var(--text-2);line-height:1.55}\n        .oi-list li,.oi-stages li{margin:3px 0}\n        .oi-stages{list-style:none;padding-left:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:6px}\n        .oi-stages li{border:1px solid var(--border);border-radius:8px;padding:6px 8px}\n        .oi-stages li span{display:block;font-size:11px;opacity:.8}\n        .oi-pass{border-color:rgba(34,197,94,.5)!important} .oi-pend{opacity:.72}\n        .oi-sub{font-size:11.5px;opacity:.8}\n        .oi-note{font-size:12px;color:var(--text-2);margin-top:8px;line-height:1.55}\n        .oi-error{border:1px solid rgba(239,68,68,.5);background:rgba(239,68,68,.08);border-radius:10px;padding:10px 12px;font-size:12.5px}\n        .oi-conf{display:flex;align-items:center;gap:10px;margin-top:8px;font-size:12.5px}\n        .oi-conf i{font-style:normal;font-size:11px;opacity:.75}\n        .oi-legal{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}\n        .oi-legal span{font-size:11.5px;color:var(--text-2);border:1px dashed var(--border);border-radius:8px;padding:5px 8px}\n        </style>\n\n      </section>\n",
+          "reason": "Added the read-only ORB Intelligence card inside the existing Strategy Backtesting Lab view (src/orbintelligence.js): 63 lines added, 0 removed; nothing in the historical markup was altered or removed. It adds no control that can place, modify or close a trade. Evidence: docs/orb-smc/ORB_SMC_MODULE.md",
+          "declaredAt": "2026-12-22"
         }
       ],
       "previousSourceSha256s": [
@@ -407,7 +432,8 @@
         "4d51bb0d485dc4f33efb3c836ed19f81b7425951b40f7592059d9fa5857a9286",
         "71cca4c0e2a8c32f89648f937757bce57f42ac8360a1081fc4add21cde91856a",
         "d278d326b3f647b64a1781583040cd23cad927770441fcb03fac3bf9a53c75e9",
-        "19de755d0ee2fd004a58e88842709114b6352541a1f3007471044ac2ffdfa1d3"
+        "19de755d0ee2fd004a58e88842709114b6352541a1f3007471044ac2ffdfa1d3",
+        "f755bc71496e4a0020c1bf47b18d7e67c3f109691eb361f03ca4376017640f94"
       ]
     }
   ],
@@ -1181,13 +1207,31 @@
     {
       "path": "server/app.js",
       "baselineSha256": "a769e963e91b6e06eaeaaddcf9a286bcc6d5c9c5a3282067410e8dd51f179a38",
-      "afterSha256": "2cf3a80b097701d23cdfedd602edcd8e38734cb0a307050448574ecdb7daa52c",
-      "reason": "Minimal Render HTTP binding, readiness and fatal-startup repair; original historical baseline preserved.",
+      "afterSha256": "966a0c0b6e87e47993b40eee3ed00fc2a6eb7bbb97eed4580ff09ab46e737eac",
+      "reason": "Minimal Render HTTP binding, readiness and fatal-startup repair; original historical baseline preserved. Plus the read-only ORB/SMC research API mount declared 2026-12-22 (analysis only, no execution path; 11 lines added, 0 removed).",
       "evidence": "docs/RENDER_PORT_TIMEOUT_REPORT.md",
       "changes": [
         {
           "before": "",
           "after": "// Readiness of this constructed application/listener only; no provider/account claims.\n  app.get('/healthz', (_req,res)=>res.set('Cache-Control','no-store').json({ok:true}));\n  "
+        },
+        {
+          "before": "import { evaluateSetups, DEFAULT_SETUP_CONFIG } from './lib/setups.js';\nimport { runSetupsBacktest } from './lib/setupsBacktest.js';\nimport { detectPatterns, studyPatterns, PATTERN_KEYS, PATTERN_META, confirmedClosedCandles } from './lib/patterns.js';\nimport { rateLimit, dedupeBody, parseGranularity, parseIntInRange, GRANULARITIES } from './lib/limits.js';",
+          "after": "import { evaluateSetups, DEFAULT_SETUP_CONFIG } from './lib/setups.js';\nimport { runSetupsBacktest } from './lib/setupsBacktest.js';\nimport { mountOrbApi, ORB_ENABLED_ENV } from './orbapi.js';\nimport { detectPatterns, studyPatterns, PATTERN_KEYS, PATTERN_META, confirmedClosedCandles } from './lib/patterns.js';\nimport { rateLimit, dedupeBody, parseGranularity, parseIntInRange, GRANULARITIES } from './lib/limits.js';",
+          "reason": "Added the read-only ORB/SMC research API mount (mountOrbApi) and three configuration keys: 11 lines added, 0 removed. The routes read candles and return derived research only, refuse to serve unless the release policy is ANALYSIS_ONLY, write nothing to the store, and AURUM_ORB_ENABLED=false switches them off. Evidence: docs/orb-smc/ORB_SMC_MODULE.md",
+          "declaredAt": "2026-12-22"
+        },
+        {
+          "before": "       return 503 setups_disabled until AURUM_SETUPS_ENABLED=true. */\n    setupsEnabled: String(env.AURUM_SETUPS_ENABLED || '').trim().toLowerCase() === 'true',\n    allowFramePreview: String(env.ALLOW_FRAME_PREVIEW || '').trim().toLowerCase() === 'true'\n  };",
+          "after": "       return 503 setups_disabled until AURUM_SETUPS_ENABLED=true. */\n    setupsEnabled: String(env.AURUM_SETUPS_ENABLED || '').trim().toLowerCase() === 'true',\n    /* ORB / SMC research engines: ANALYSIS-ONLY, default ON (read-only, rate-limited,\n       no store writes). Set AURUM_ORB_ENABLED=false to switch the endpoints off. */\n    AURUM_ORB_ENABLED: String(env.AURUM_ORB_ENABLED || 'true').trim().toLowerCase() !== 'false',\n    AURUM_ORB_RATE_PER_MIN: Math.max(1, Number(env.AURUM_ORB_RATE_PER_MIN) || 12),\n    AURUM_ORB_DEBUG: String(env.AURUM_ORB_DEBUG || '').trim().toLowerCase() === 'true',\n    allowFramePreview: String(env.ALLOW_FRAME_PREVIEW || '').trim().toLowerCase() === 'true'\n  };",
+          "reason": "Added the read-only ORB/SMC research API mount (mountOrbApi) and three configuration keys: 11 lines added, 0 removed. The routes read candles and return derived research only, refuse to serve unless the release policy is ANALYSIS_ONLY, write nothing to the store, and AURUM_ORB_ENABLED=false switches them off. Evidence: docs/orb-smc/ORB_SMC_MODULE.md",
+          "declaredAt": "2026-12-22"
+        },
+        {
+          "before": "  });\n\n  /* ---- News & Economic Intelligence: the central calendar / news service (provider adapters, cache,\n         retry with backoff, health). Read-only; the keyed provider's key never leaves the server. ---- */",
+          "after": "  });\n\n  /* ---- ORB / SMC research engines (ANALYSIS-ONLY): opening-range breakout, session\n          intelligence, liquidity sweep → displacement → BOS → FVG → retrace sequence.\n          Read-only, rate-limited, no store writes, no order path. See docs/orb-smc/. ---- */\n  mountOrbApi(app, { dataFeed, config, releasePolicy: RELEASE_POLICY, log });\n\n  /* ---- News & Economic Intelligence: the central calendar / news service (provider adapters, cache,\n         retry with backoff, health). Read-only; the keyed provider's key never leaves the server. ---- */",
+          "reason": "Added the read-only ORB/SMC research API mount (mountOrbApi) and three configuration keys: 11 lines added, 0 removed. The routes read candles and return derived research only, refuse to serve unless the release policy is ANALYSIS_ONLY, write nothing to the store, and AURUM_ORB_ENABLED=false switches them off. Evidence: docs/orb-smc/ORB_SMC_MODULE.md",
+          "declaredAt": "2026-12-22"
         }
       ],
       "previousPins": [
@@ -1218,8 +1262,15 @@
         {
           "baselineSha256": "68f468a4f995912f22ada43bd46f067b8410b36872dacca631186947f895a6dc",
           "afterSha256": "a7f50bb3d7571e499d8154134cb3ce7378487dfcb4d5387d362cd0e3eaa7c5a6"
+        },
+        {
+          "baselineSha256": "a769e963e91b6e06eaeaaddcf9a286bcc6d5c9c5a3282067410e8dd51f179a38",
+          "afterSha256": "2cf3a80b097701d23cdfedd602edcd8e38734cb0a307050448574ecdb7daa52c",
+          "supersededAt": "2026-12-22",
+          "reason": "ORB/SMC read-only research API mount declared"
         }
-      ]
+      ],
+      "additionalEvidence": "docs/orb-smc/ORB_SMC_MODULE.md"
     },
     {
       "path": "server/v2/backtest.js",
