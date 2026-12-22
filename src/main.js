@@ -11,6 +11,7 @@ let selectedSignalLease = null;
 import {systemStatus,paintSystemStatus} from './systemstatus.js';
 import {mountSniperDashboard} from './sniperdashboard.js';
 import {mountSignalAnalyzer} from './signalanalyzer.js';
+import {gateConfluence} from './signalgates.js';
 import {mountMarketScanner} from './scanner/mount.tsx';
 import {mountCommandCentre} from './command/mount.tsx';
 import {mountManualCentre} from './manual/mount.tsx';
@@ -20,6 +21,7 @@ import {mountAutoTradePanel} from './autotradepanel.js';
 import {mountRiskLimitsPanel} from './risklimitspanel.js';
 import {mountSniperDesk} from './sniperdesk/desk.ts';
 import {mountSniperScanner} from './sniperdesk/scanner.ts';
+import {mountSniperShell} from './sniperdesk/shell.ts';
 import {mountWatchlist} from './watch/mount.tsx';
 import {mountNewsIntel} from './news/mount.tsx';
 import {mountSniperAlerts} from './alerts/mount.tsx';
@@ -3037,9 +3039,25 @@ document.getElementById('topExecBtn')?.addEventListener('click',()=>{
   if(!EXEC_PANEL_VIEWS.has(view))return;
   ensureExecPanel()?.open(execContextSymbol(view),(VIEW_META[view]||[view])[0]);
 });
+/* Sniper Entry workspace (23 Nov 2026 redesign): one page, six tabs. The shell only toggles static panels and shows a
+   status strip from the scanner's own summary; the dashboard, scanner and desk keep running unchanged underneath. */
+let sniperShell=null;
+function ensureSniperShell(){
+  if(sniperShell)return sniperShell;
+  const root=document.getElementById('sniperDashboard');
+  if(!root||!root.hasAttribute('data-se-root'))return null;
+  try{
+    sniperShell=mountSniperShell(root,{
+      scanner:()=>sniperScanner,
+      storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})()
+    });
+    window.addEventListener('pagehide',()=>{sniperShell?.dispose();sniperShell=null;},{once:true});
+  }catch(e){ console.error('Sniper Entry workspace tabs failed to start; every section stays visible',e); sniperShell=null; }
+  return sniperShell;
+}
 function syncSniperDesk(view){
-  if(view==='automation'){ ensureSniperScanner()?.show(); ensureSniperDesk()?.show(); }
-  else { if(sniperDesk)sniperDesk.hide(); if(sniperScanner)sniperScanner.hide(); }
+  if(view==='automation'){ ensureSniperScanner()?.show(); ensureSniperDesk()?.show(); ensureSniperShell()?.show(); }
+  else { if(sniperDesk)sniperDesk.hide(); if(sniperScanner)sniperScanner.hide(); if(sniperShell)sniperShell.hide(); }
 }
 function ensureSharedManualStore(){
   if(sharedManualStore)return sharedManualStore;
@@ -9273,7 +9291,16 @@ function initSignalAnalyzer() {
     request: (path, options = {}) => api(path, options),
     user: () => state.user || '',
     scannerScore: sym => (state.scannerScores && state.scannerScores[sym]) || null,
-    isHosted: () => isCloudflareHostedApp()
+    isHosted: () => isCloudflareHostedApp(),
+    /* Read-only account facts for the review panel's one-trade-at-a-time rule and 3-loss circuit breaker:
+       open positions and the last two days of closed MT5 deals. No order path. Null when no MT5 account. */
+    tradeContext: async () => {
+      if (isCloudflareReadonlyMode() || state.broker?.type !== 'mt5') return null;
+      const [positions, history] = await Promise.all([bridge.bridgePositions(), bridge.bridgeDealsHistory(2)]);
+      if (positions?.type !== 'positions' || !Array.isArray(positions.list)) throw new Error('MT5 open positions are unavailable');
+      if (!history || !Array.isArray(history.deals)) throw new Error('MT5 closed-deal history is unavailable');
+      return { source: 'mt5', balance: Number.isFinite(state.balance) ? state.balance : null, openPositions: positions.list.length, deals: history.deals };
+    }
   });
   if (state.view === 'signals') void signalAnalyzerController.start();
   window.addEventListener('pagehide', () => { signalAnalyzerController?.dispose(); signalAnalyzerController = null; }, {once:true});
@@ -10019,7 +10046,7 @@ async function refreshMarketIntelligenceView() {
     let cached = lastMtfConfluenceBySym[sym];
     if (!cached || Date.now() - cached.atMs > 60_000) {
       const { source, series } = await fetchMultiTimeframeCandles(sym);
-      cached = { mtf: computeMultiTimeframeConfluence(series), source, atMs: Date.now() };
+      cached = { mtf: gateConfluence(computeMultiTimeframeConfluence(series)), source, atMs: Date.now() };
       lastMtfConfluenceBySym[sym] = cached;
     }
     const brief = buildMarketIntelligenceBrief({

@@ -945,7 +945,9 @@ test('order ticket and Signal Analyzer use the browser reading: no "levels unava
     assert.equal(sa('indRows').querySelectorAll('tr').length, 11);
     await app.waitFor(() => sa('mtfGrid').querySelectorAll('button[data-mtf-tf]').length === 7 && /7\/7 feeds valid · VALID/.test(sa('mtfValidity').textContent), 'all seven browser-fed timeframe cards');
     assert.deepEqual([...sa('mtfGrid').querySelectorAll('button[data-mtf-tf]')].map(button => button.dataset.mtfTf), ['1m', '5m', '15m', '30m', '1h', '4h', '1d']);
-    assert.match(sa('mtfQuality').textContent, /NOT profit probability/);
+    assert.match(sa('mtfQuality').textContent, /^Confluence \d+\/100 — Actionability: (ACTIONABLE|BLOCKED \(reasons: .+\))/);
+    if (/BLOCKED/.test(sa('mtfQuality').textContent)) assert.doesNotMatch(sa('mtfVerdict').textContent, /^(BUY|SELL)$/, 'no clean direction when a gate fails');
+    assert.match(sa('mtfNote').textContent, /NOT a probability of profit/);
     assert.equal(app.doc.getElementById('topExecBtn').hidden, true, 'Signal Analyzer has no market-execution entry');
     assert.equal(app.doc.querySelector('[data-xp="panel"]'), null, 'Signal Analyzer opens no execution panel');
 

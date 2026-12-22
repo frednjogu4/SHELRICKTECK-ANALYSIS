@@ -11,6 +11,7 @@ import {
   evaluateSingleTimeframe,
   computeMultiTimeframeConfluence,
 } from './supervisor.js';
+import { gateConfluence } from './signalgates.js';
 import { closedCandles, validSymbol, priceDigits } from './sniperdashboardmodel.js';
 import { formatEat, formatPrice } from './signalanalyzermodel.js';
 
@@ -146,6 +147,10 @@ export function buildMultiTimeframeAnalysis({ symbol, histories = {}, errors = {
   const complete = freshCount === SUPPORTED_TIMEFRAMES.length;
   const ok = complete && aggregate.ok === true;
   const validThrough = ok ? Math.min(...frames.map(frame => frame.validUntilMs)) : null;
+  /* Mandatory signal gates (structure, 1m/5m/15m alignment, EMA200 extension, reward:risk). They are
+   * evaluated on the same direct frames the cards show. A failed gate turns the verdict into WAIT; the
+   * engine's lean survives only as confluenceVerdict. */
+  const gated = ok ? gateConfluence({ ...aggregate, frames }) : null;
 
   return {
     ok,
@@ -153,7 +158,11 @@ export function buildMultiTimeframeAnalysis({ symbol, histories = {}, errors = {
     validity: ok ? 'VALID' : freshCount ? 'INCOMPLETE' : 'UNAVAILABLE',
     symbol,
     generatedAt: at,
-    verdict: ok ? aggregate.verdict : freshCount ? 'INCOMPLETE' : 'NO DATA',
+    verdict: ok ? gated.verdict : freshCount ? 'INCOMPLETE' : 'NO DATA',
+    confluenceVerdict: ok ? aggregate.verdict : null,
+    actionable: ok ? gated.actionable : false,
+    actionability: ok ? gated.actionability : null,
+    gates: ok ? gated.gates : null,
     qualityScore: ok ? aggregate.qualityScore : null,
     buyConfluence: ok ? aggregate.buyConfluence : null,
     sellConfluence: ok ? aggregate.sellConfluence : null,
@@ -163,7 +172,7 @@ export function buildMultiTimeframeAnalysis({ symbol, histories = {}, errors = {
     freshCount,
     complete,
     frames,
-    conflicts: ok ? aggregate.conflicts : [],
+    conflicts: ok ? gated.conflicts : [],
     issues,
     detail: ok ? 'All seven direct timeframe feeds are current; every indicator uses verified closed candles.' : issues.join(' '),
     source: sources.size ? [...sources].join(' · ') : 'Unavailable',

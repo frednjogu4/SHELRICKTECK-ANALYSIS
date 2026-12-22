@@ -1773,7 +1773,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
               <div class="sa-mtf-heading">
                 <h2 id="saMtfTitle">Multi-Timeframe Signal Strength &amp; Validity Engine</h2>
                 <p class="sa-mtf-sub">1m · 5m · 15m · 30m · 1h · 4h · 1D · verified closed candles</p>
-                <p class="sa-mtf-formula">EMA 9/20/50/200 · SMA 50/200 · RSI(14) · MACD · Bollinger · ATR · Fibonacci &amp; HH/HL structure · quality score 0–100 (NOT profit probability).</p>
+                <p class="sa-mtf-formula">EMA 9/20/50/200 · SMA 50/200 · RSI(14) · MACD · Bollinger · ATR · Fibonacci &amp; HH/HL structure · confluence score 0–100 (NOT profit probability) · a verdict is actionable only after the structure, 1m/5m/15m alignment, EMA200 extension and reward:risk ≥ 1.5 gates pass.</p>
               </div>
               <button type="button" class="sa-analyze" data-sa="mtfEvaluate"><span data-sa="mtfEvaluateLabel">Evaluate 7-TF Confluence</span></button>
             </div>
@@ -1791,7 +1791,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
               <article class="sa-mtf-kpi">
                 <div class="sa-mtf-kpi-label">VERDICT &amp; VALIDITY</div>
                 <div class="sa-mtf-number" data-sa="mtfVerdict" data-tone="muted">—</div>
-                <p class="sa-mtf-quality" data-sa="mtfQuality">Quality score —</p>
+                <p class="sa-mtf-quality" data-sa="mtfQuality" data-tone="muted">Confluence —</p>
                 <p class="sa-mtf-validity" data-sa="mtfValidity">0/7 feeds valid</p>
               </article>
             </div>
@@ -1804,6 +1804,56 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
             <p class="sa-source" data-sa="mtfSource">Source: —</p>
             <p class="sa-mtf-note" data-sa="mtfNote">Weighted technical confluence, normalized 0–100. Quality score — NOT a probability of profit or win-rate guarantee.</p>
             <p class="sa-mtf-conflicts" data-sa="mtfConflicts" hidden></p>
+          </section>
+
+          <section class="sa-card sa-review" aria-labelledby="saReviewTitle" data-sa="reviewPanel">
+            <div class="sa-cardhead">
+              <div class="sa-mtf-heading">
+                <h2 id="saReviewTitle">Signal gates &amp; manual review</h2>
+                <p class="sa-mtf-sub">Analysis only · nothing here sends, stages or changes an order · enter any trade by hand in MT5</p>
+              </div>
+            </div>
+            <p class="sa-review-label" data-sa="rvLabel">INFORMATIONAL SIGNAL — NOT AN ORDER OR TRADE AUTHORIZATION.</p>
+            <p class="sa-review-headline" data-sa="rvHeadline" data-tone="muted">Run the seven-timeframe evaluation to check the gates.</p>
+            <ul class="sa-review-gates" data-sa="rvGates" aria-label="Mandatory signal gates"></ul>
+            <p class="sa-review-guard" data-sa="rvGuard" data-tone="muted" role="status" aria-live="polite">Trading guard: not checked yet.</p>
+            <div class="sa-review-inputs">
+              <label class="sa-review-field"><span>Account balance</span><input type="number" data-sa="rvBalance" min="0" step="0.01" inputmode="decimal" autocomplete="off"></label>
+              <label class="sa-review-field"><span>Risk % per trade</span><input type="number" data-sa="rvRisk" min="0.01" max="5" step="0.01" inputmode="decimal" value="0.25"></label>
+              <label class="sa-review-field"><span>Contract size per lot (optional, from the MT5 symbol specification)</span><input type="number" data-sa="rvContract" min="0" step="any" inputmode="decimal" autocomplete="off"></label>
+              <button type="button" class="sa-analyze" data-sa="rvOpen" disabled>Review Ticket</button>
+            </div>
+            <p class="sa-review-status" data-sa="rvStatus" role="status" aria-live="polite">Waiting for a current seven-timeframe evaluation.</p>
+            <section class="sa-review-sheet" data-sa="rvSheet" aria-labelledby="saReviewSheetTitle" hidden>
+              <h3 id="saReviewSheetTitle">Review ticket (informational)</h3>
+              <p class="sa-review-label" data-sa="rvLabel">INFORMATIONAL SIGNAL — NOT AN ORDER OR TRADE AUTHORIZATION.</p>
+              <dl class="sa-mtf-detail-list" data-sa="rvSheetRows"></dl>
+              <button type="button" class="sa-review-btn" data-sa="rvChecklistOpen">Pre-trade checklist</button>
+            </section>
+            <div class="sa-review-modal" data-sa="rvModal" role="dialog" aria-modal="true" aria-labelledby="saReviewChecklistTitle" hidden>
+              <div class="sa-review-dialog">
+                <h3 id="saReviewChecklistTitle">Pre-trade checklist — acknowledge before any manual entry</h3>
+                <p class="sa-review-label" data-sa="rvLabel">INFORMATIONAL SIGNAL — NOT AN ORDER OR TRADE AUTHORIZATION.</p>
+                <ol class="sa-review-checklist" data-sa="rvChecklist"></ol>
+                <p class="sa-review-status" data-sa="rvChecklistStatus" role="status" aria-live="polite"></p>
+                <div class="sa-review-actions">
+                  <button type="button" class="sa-analyze" data-sa="rvAck" disabled>Acknowledge — I enter it by hand in MT5</button>
+                  <button type="button" class="sa-review-btn" data-sa="rvCancel">Not taking it</button>
+                </div>
+              </div>
+            </div>
+            <details class="sa-review-cheat">
+              <summary>Pending-order cheat sheet</summary>
+              <table class="sa-review-table"><thead><tr><th scope="col">Type</th><th scope="col">Where</th><th scope="col">Use it to</th></tr></thead><tbody data-sa="rvCheat"></tbody></table>
+            </details>
+            <section class="sa-review-log" aria-labelledby="saReviewLogTitle">
+              <h3 id="saReviewLogTitle">Signal &amp; trade log (this device)</h3>
+              <p class="sa-review-status" data-sa="rvLogSummary">No signals logged yet.</p>
+              <div class="sa-review-summary" data-sa="rvReview" hidden></div>
+              <div class="sa-review-scroll">
+                <table class="sa-review-table"><thead><tr><th scope="col">Time (EAT)</th><th scope="col">Symbol</th><th scope="col">Verdict</th><th scope="col">Gates</th><th scope="col">Score</th><th scope="col">Taken?</th></tr></thead><tbody data-sa="rvLogRows"></tbody></table>
+              </div>
+            </section>
           </section>
 
           <div class="sa-cards">
@@ -2200,22 +2250,20 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
 
       <!-- ======= SNIPER ENTRY & BROKER AUTOMATION (Sections 5 & 6) ======= -->
       <section class="view" id="view-automation" aria-labelledby="sdTitle">
-        <section id="sniperScanRoot" aria-label="Sniper Entry multi-market scanner: selected timeframe, signal results and DEMO order review"></section>
-        <section id="sniperDeskRoot" aria-label="Sniper DEMO desk: discovery, house decision and DEMO execution"></section>
-        <div class="sd" id="sniperDashboard" data-sd-root aria-busy="false">
-          <header class="sd-header">
+        <div class="sd se" id="sniperDashboard" data-sd-root data-se-root data-se-tab="overview" aria-busy="false">
+          <header class="sd-header se-header">
             <div class="sd-brand">
               <svg class="sd-logo" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="18" width="5" height="10" rx="1"/><rect x="11" y="13" width="5" height="15" rx="1"/><rect x="19" y="8" width="5" height="20" rx="1"/><path d="M4 14 13 7l6 4 9-7" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
               <div>
                 <div class="sd-brandname">SHELRICKTECK ANALYSIS</div>
                 <h1 id="sdTitle">Sniper Entry</h1>
-                <p class="sd-tagline">Read-only market and signal analysis · informational levels · no order execution</p>
+                <p class="sd-tagline">Multi-timeframe analysis · multi-market scanner · reviewed DEMO orders · the model score is not a win probability</p>
               </div>
             </div>
             <div class="sd-header-meta">
               <div class="sd-meta-item"><span class="sd-k">System</span><span class="sd-pill" data-sd="systemStatus" data-tone="warn" role="status" aria-live="polite">CHECKING</span></div>
               <div class="sd-meta-item"><span class="sd-k">Time</span><time class="sd-clock" data-sd="clock">—</time></div>
-              <span class="sd-readonly" title="This dashboard cannot place, modify or close orders">READ-ONLY</span>
+              <div class="sd-meta-item"><span class="sd-k">Account</span><span class="sd-pill se-mode" data-se="mode" data-tone="muted" role="status" aria-live="polite">NO ACCOUNT</span></div>
               <button class="btn-stop-all" type="button" id="sniperStopAllBtn" title="Halts any automated Sniper entries and auto-closures. Sends no order.">EMERGENCY STOP ALL</button>
               <div class="sd-profile">
                 <button type="button" class="sd-profile-btn" data-sd="profileBtn" aria-haspopup="true" aria-expanded="false" aria-controls="sdProfileMenu" aria-label="Profile menu">
@@ -2230,31 +2278,43 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
             </div>
           </header>
 
-          <nav class="sd-sections" data-sd="sections" aria-label="Sniper Entry sections">
-            <button type="button" data-sd-jump="sdMatrix">Strength matrix</button>
-            <button type="button" data-sd-jump="sdMarket">Market analysis</button>
-            <button type="button" data-sd-jump="sdSignal">Signal analysis</button>
-            <button type="button" data-sd-jump="sdHistory">Signals history</button>
-            <button type="button" data-sd-jump="sdAccount">Account</button>
-            <button type="button" data-sd-jump="sdHealth">System health</button>
-            <span class="sd-sep" aria-hidden="true"></span>
-            <button type="button" data-goto="overview">Dashboard</button>
-            <button type="button" data-goto="markets">Market overview</button>
-            <button type="button" data-goto="security">System logs</button>
-          </nav>
-
-          <div class="sd-controls" role="group" aria-label="Analysis controls">
-            <label class="sd-field"><span>Instrument</span><select data-sd="symbol" aria-label="Instrument"></select></label>
-            <label class="sd-field"><span>Timeframe</span><select data-sd="timeframe" aria-label="Timeframe"></select></label>
-            <button type="button" class="sd-btn" data-sd="refresh">Refresh analysis</button>
-            <p class="sd-refresh" data-sd="refreshState" role="status" aria-live="polite">Paused — open Sniper Entry to resume.</p>
+          <div class="se-kpis" role="group" aria-label="Sniper Entry status">
+            <div class="se-kpi" data-se-kpi="account" data-tone="muted"><span class="se-kpi-k">Account</span><b class="se-kpi-v" data-se-v>—</b><span class="se-kpi-s" data-se-s>Opens with Sniper Entry</span></div>
+            <div class="se-kpi" data-se-kpi="positions" data-tone="muted"><span class="se-kpi-k">Open positions</span><b class="se-kpi-v" data-se-v>—</b><span class="se-kpi-s" data-se-s>Opens with Sniper Entry</span></div>
+            <div class="se-kpi" data-se-kpi="loss" data-tone="muted"><span class="se-kpi-k">Daily loss</span><b class="se-kpi-v" data-se-v>—</b><span class="se-kpi-s" data-se-s>Opens with Sniper Entry</span></div>
+            <div class="se-kpi" data-se-kpi="scanner" data-tone="muted"><span class="se-kpi-k">Scanner</span><b class="se-kpi-v" data-se-v>—</b><span class="se-kpi-s" data-se-s>Opens with Sniper Entry</span></div>
+            <div class="se-kpi" data-se-kpi="signals" data-tone="muted"><span class="se-kpi-k">Signals</span><b class="se-kpi-v" data-se-v>—</b><span class="se-kpi-s" data-se-s>Opens with Sniper Entry</span></div>
+            <div class="se-kpi" data-se-kpi="orders" data-tone="muted"><span class="se-kpi-k">DEMO orders</span><b class="se-kpi-v" data-se-v>—</b><span class="se-kpi-s" data-se-s>Opens with Sniper Entry</span></div>
           </div>
 
-          <section class="sd-card sd-matrix" id="sdMatrix" aria-labelledby="sdMatrixTitle">
-            <div id="sniperStrengthMatrixRoot"><h2 id="sdMatrixTitle">Timeframe strength matrix</h2><p class="sd-sub">Loads when Sniper Entry is open.</p></div>
-          </section>
+          <div class="se-tabs" role="tablist" aria-label="Sniper Entry workspace">
+            <button type="button" role="tab" id="seTab-overview" data-se-tab="overview" aria-controls="sePanel-overview" aria-selected="true">Overview<span class="se-badge" data-se-badge hidden></span></button>
+            <button type="button" role="tab" id="seTab-scanner" data-se-tab="scanner" aria-controls="sePanel-scan" aria-selected="false" tabindex="-1">Scanner<span class="se-badge" data-se-badge hidden></span></button>
+            <button type="button" role="tab" id="seTab-orders" data-se-tab="orders" aria-controls="sePanel-scan" aria-selected="false" tabindex="-1">Orders &amp; risk<span class="se-badge" data-se-badge hidden></span></button>
+            <button type="button" role="tab" id="seTab-desk" data-se-tab="desk" aria-controls="sePanel-desk" aria-selected="false" tabindex="-1">Sniper desk<span class="se-badge" data-se-badge hidden></span></button>
+            <button type="button" role="tab" id="seTab-performance" data-se-tab="performance" aria-controls="sePanel-scan sePanel-performance" aria-selected="false" tabindex="-1">Performance<span class="se-badge" data-se-badge hidden></span></button>
+            <button type="button" role="tab" id="seTab-system" data-se-tab="system" aria-controls="sePanel-system" aria-selected="false" tabindex="-1">System<span class="se-badge" data-se-badge hidden></span></button>
+          </div>
+          <p class="se-intro" data-se="intro">Live analysis of one instrument on the selected timeframe, with the timeframe strength matrix. Reference levels here are informational; nothing is sent from this tab.</p>
 
-          <div class="sd-grid">
+          <div class="se-panel" id="sePanel-overview" role="tabpanel" aria-labelledby="seTab-overview" data-se-panel="overview">
+            <div class="sd-controls" role="group" aria-label="Analysis controls">
+              <label class="sd-field"><span>Instrument</span><select data-sd="symbol" aria-label="Instrument"></select></label>
+              <label class="sd-field"><span>Timeframe</span><select data-sd="timeframe" aria-label="Timeframe"></select></label>
+              <button type="button" class="sd-btn" data-sd="refresh">Refresh analysis</button>
+              <p class="sd-refresh" data-sd="refreshState" role="status" aria-live="polite">Paused — open Sniper Entry to resume.</p>
+            </div>
+            <nav class="sd-sections se-jumps" data-sd="sections" aria-label="Overview sections">
+              <button type="button" data-sd-jump="sdMatrix">Strength matrix</button>
+              <button type="button" data-sd-jump="sdMarket">Market analysis</button>
+              <button type="button" data-sd-jump="sdSignal">Signal analysis</button>
+              <button type="button" data-sd-jump="sdHistory">Signals history</button>
+              <button type="button" data-sd-jump="sdHealth">System health</button>
+            </nav>
+            <section class="sd-card sd-matrix" id="sdMatrix" aria-labelledby="sdMatrixTitle">
+              <div id="sniperStrengthMatrixRoot"><h2 id="sdMatrixTitle">Timeframe strength matrix</h2><p class="sd-sub">Loads when Sniper Entry is open.</p></div>
+            </section>
+            <div class="sd-grid">
             <section class="sd-card sd-market" id="sdMarket" data-sd="marketCard" aria-labelledby="sdMarketTitle">
               <div class="sd-card-head">
                 <div><h2 id="sdMarketTitle">Market analysis</h2><p class="sd-sub"><b data-sd="marketSymbol">—</b> · <span data-sd="marketTimeframe">—</span> · closed candles only</p></div>
@@ -2293,7 +2353,6 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
               </dl>
               <p class="sd-foot">Analysis time <b data-sd="analysedAt">—</b> · Source <span data-sd="marketSource">—</span></p>
             </section>
-
             <section class="sd-card sd-signal" id="sdSignal" data-sd="signalCard" aria-labelledby="sdSignalTitle">
               <div class="sd-card-head">
                 <div><h2 id="sdSignalTitle">Signal analysis</h2><p class="sd-sub">Informational analysis only · existing multi-timeframe method</p></div>
@@ -2329,32 +2388,19 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
               <ul class="sd-rationale" data-sd="rationale"></ul>
               <p class="sd-foot">Confidence is the method's measured score, not a probability of profit. Levels are never sent to a broker from this screen.</p>
             </section>
+            </div>
+          </div>
 
-            <section class="sd-card sd-account" id="sdAccount" aria-labelledby="sdAccountTitle">
-              <div class="sd-card-head"><div><h2 id="sdAccountTitle">Account information</h2><p class="sd-sub">Authorized read-only source only · no balances shown</p></div></div>
-              <dl class="sd-kv">
-                <div><dt>Account identification</dt><dd data-sd="acctIdent">—</dd></div>
-                <div><dt>Account mode</dt><dd><span class="sd-chip" data-sd="acctMode" data-tone="muted">UNVERIFIED</span></dd></div>
-                <div><dt>Connection</dt><dd><span class="sd-chip" data-sd="acctConn" data-tone="muted">—</span></dd></div>
-                <div><dt>Last successful verification</dt><dd data-sd="acctVerified">—</dd></div>
-                <div><dt>Data source</dt><dd data-sd="acctSource">—</dd></div>
-              </dl>
-              <button type="button" class="sd-link" data-goto="settings" data-goto-section="settingsConnectionsTools">Manage connections in Settings →</button>
-            </section>
+          <div class="se-panel" id="sePanel-scan" role="tabpanel" aria-labelledby="seTab-scanner" data-se-panel="scanner orders performance">
+            <section id="sniperScanRoot" aria-label="Sniper Entry multi-market scanner: selected timeframe, signal results and DEMO order review"></section>
+          </div>
 
-            <section class="sd-card sd-health" id="sdHealth" aria-labelledby="sdHealthTitle">
-              <div class="sd-card-head"><div><h2 id="sdHealthTitle">System health</h2><p class="sd-sub">Checked while Sniper Entry is open</p></div></div>
-              <ul class="sd-health-list">
-                <li><span>Application</span><b class="sd-chip" data-sd="healthApp" data-tone="muted">—</b><small data-sd="healthAppDetail"></small></li>
-                <li><span>API</span><b class="sd-chip" data-sd="healthApi" data-tone="muted">—</b><small data-sd="healthApiDetail"></small></li>
-                <li><span>Database</span><b class="sd-chip" data-sd="healthDb" data-tone="muted">—</b><small data-sd="healthDbDetail"></small></li>
-                <li><span>Market data</span><b class="sd-chip" data-sd="healthMarket" data-tone="muted">—</b><small data-sd="healthMarketDetail"></small></li>
-              </ul>
-              <p class="sd-foot">Last successful refresh <b data-sd="healthRefresh">—</b></p>
-              <h3 class="sd-h3">Error notifications</h3>
-              <ul class="sd-errors" data-sd="errors" aria-live="polite"></ul>
-            </section>
+          <div class="se-panel" id="sePanel-desk" role="tabpanel" aria-labelledby="seTab-desk" data-se-panel="desk">
+            <section id="sniperDeskRoot" aria-label="Sniper DEMO desk: discovery, house decision and DEMO execution"></section>
+          </div>
 
+          <div class="se-panel" id="sePanel-performance" role="tabpanel" aria-labelledby="seTab-performance" data-se-panel="performance">
+            <div class="sd-grid">
             <section class="sd-card sd-history" id="sdHistory" aria-labelledby="sdHistoryTitle">
               <div class="sd-card-head">
                 <div><h2 id="sdHistoryTitle">Signals history</h2><p class="sd-sub">Recorded analysis and observed reference outcomes · outcomes are price observations, not fills</p></div>
@@ -2375,6 +2421,35 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
               <p class="sd-empty" data-sd="historyEmpty">History loads when Sniper Entry is open.</p>
               <button type="button" class="sd-btn sd-btn-ghost" data-sd="historyOlder" disabled>Load older records</button>
             </section>
+            </div>
+          </div>
+
+          <div class="se-panel" id="sePanel-system" role="tabpanel" aria-labelledby="seTab-system" data-se-panel="system">
+            <div class="sd-grid">
+            <section class="sd-card sd-account" id="sdAccount" aria-labelledby="sdAccountTitle">
+              <div class="sd-card-head"><div><h2 id="sdAccountTitle">Account information</h2><p class="sd-sub">Authorized read-only source only · no balances shown</p></div></div>
+              <dl class="sd-kv">
+                <div><dt>Account identification</dt><dd data-sd="acctIdent">—</dd></div>
+                <div><dt>Account mode</dt><dd><span class="sd-chip" data-sd="acctMode" data-tone="muted">UNVERIFIED</span></dd></div>
+                <div><dt>Connection</dt><dd><span class="sd-chip" data-sd="acctConn" data-tone="muted">—</span></dd></div>
+                <div><dt>Last successful verification</dt><dd data-sd="acctVerified">—</dd></div>
+                <div><dt>Data source</dt><dd data-sd="acctSource">—</dd></div>
+              </dl>
+              <button type="button" class="sd-link" data-goto="settings" data-goto-section="settingsConnectionsTools">Manage connections in Settings →</button>
+            </section>
+            <section class="sd-card sd-health" id="sdHealth" aria-labelledby="sdHealthTitle">
+              <div class="sd-card-head"><div><h2 id="sdHealthTitle">System health</h2><p class="sd-sub">Checked while Sniper Entry is open</p></div></div>
+              <ul class="sd-health-list">
+                <li><span>Application</span><b class="sd-chip" data-sd="healthApp" data-tone="muted">—</b><small data-sd="healthAppDetail"></small></li>
+                <li><span>API</span><b class="sd-chip" data-sd="healthApi" data-tone="muted">—</b><small data-sd="healthApiDetail"></small></li>
+                <li><span>Database</span><b class="sd-chip" data-sd="healthDb" data-tone="muted">—</b><small data-sd="healthDbDetail"></small></li>
+                <li><span>Market data</span><b class="sd-chip" data-sd="healthMarket" data-tone="muted">—</b><small data-sd="healthMarketDetail"></small></li>
+              </ul>
+              <p class="sd-foot">Last successful refresh <b data-sd="healthRefresh">—</b></p>
+              <h3 class="sd-h3">Error notifications</h3>
+              <ul class="sd-errors" data-sd="errors" aria-live="polite"></ul>
+            </section>
+            </div>
           </div>
         </div>
       </section>
@@ -3203,6 +3278,58 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
 @media (max-width:1180px){.sd-market,.sd-signal{grid-column:span 12}}
 @media (max-width:860px){.sd-account,.sd-health{grid-column:span 12}.sd-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.sd-refresh{margin-left:0;width:100%}}
 @media (max-width:560px){.sd{padding:10px;border-radius:0}.sd-header{padding:12px}.sd-header h1{font-size:19px}.sd-kv{grid-template-columns:1fr}.sd-levels{grid-template-columns:1fr}.sd-price{font-size:25px}.sd-field select,.sd-field input{min-width:0;width:100%}.sd-field{flex:1 1 140px}.sd-health-list li{grid-template-columns:1fr auto}.sd-health-list small{grid-column:1/-1}.sd-sections{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.sd-sections button{flex:none}}
+/* ===== Sniper Entry workspace: header · status strip · tabs (src/sniperdesk/shell.ts). Panels are toggled, never redrawn. ===== */
+.se{padding:16px 18px 22px;gap:12px}
+.sd [data-tone=gold]{color:var(--sd-gold);background:rgba(224,180,92,.1);border-color:rgba(224,180,92,.32)}
+.se-header{background:linear-gradient(120deg,var(--sd-bg2) 0%,var(--sd-panel) 62%,rgba(224,180,92,.07) 100%);border-color:var(--sd-line2)}
+.se .sd-header-meta{gap:14px}
+.se-kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
+.se .se-kpi{position:relative;display:flex;flex-direction:column;gap:3px;min-width:0;overflow:hidden;background:var(--sd-panel);border:1px solid var(--sd-line);border-radius:12px;padding:11px 12px 11px 15px;color:var(--sd-text)}
+.se .se-kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--sd-line2)}
+.se .se-kpi[data-tone=good]::before{background:var(--sd-green)}.se .se-kpi[data-tone=warn]::before{background:var(--sd-amber)}.se .se-kpi[data-tone=bad]::before{background:var(--sd-red)}.se .se-kpi[data-tone=gold]::before{background:var(--sd-gold)}
+.se-kpi-k{font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--sd-text3)}
+.se-kpi-v{font-size:17px;font-weight:750;line-height:1.25;color:var(--sd-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.se .se-kpi[data-tone=good] .se-kpi-v{color:var(--sd-green)}.se .se-kpi[data-tone=warn] .se-kpi-v{color:var(--sd-amber)}.se .se-kpi[data-tone=bad] .se-kpi-v{color:var(--sd-red)}.se .se-kpi[data-tone=gold] .se-kpi-v{color:var(--sd-gold)}.se .se-kpi[data-tone=muted] .se-kpi-v{color:var(--sd-text2)}
+.se-kpi-s{font-size:11.5px;line-height:1.35;color:var(--sd-text3);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.se-tabs{position:sticky;top:0;z-index:6;display:flex;gap:2px;margin-top:2px;background:var(--sd-bg);border-bottom:1px solid var(--sd-line2);overflow-x:auto;scrollbar-width:none}
+.se-tabs::-webkit-scrollbar{display:none}
+.se-tabs button{position:relative;flex:none;display:inline-flex;align-items:center;gap:7px;background:none;border:0;border-radius:8px 8px 0 0;color:var(--sd-text2);font-size:13.5px;font-weight:650;padding:11px 16px;cursor:pointer}
+.se-tabs button:hover{color:var(--sd-text);background:rgba(255,255,255,.03)}
+.se-tabs button[aria-selected=true]{color:var(--sd-gold);background:rgba(224,180,92,.05)}
+.se-tabs button[aria-selected=true]::after{content:"";position:absolute;left:10px;right:10px;bottom:-1px;height:2px;border-radius:2px;background:var(--sd-gold)}
+.se-badge{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:rgba(224,180,92,.16);color:var(--sd-gold);font-size:10.5px;font-weight:800;font-variant-numeric:tabular-nums}
+.se-badge[hidden]{display:none}
+#seTab-system .se-badge{background:rgba(240,97,109,.18);color:var(--sd-red)}
+.se-intro{margin:0;font-size:12.5px;line-height:1.5;color:var(--sd-text3);max-width:1000px}
+.se-panel{display:flex;flex-direction:column;gap:14px;min-width:0}
+.se-panel[hidden]{display:none}
+.se-jumps{gap:6px}
+.se-panel>.sd-grid>.sd-history,.se-panel>.sd-grid>.sd-account,.se-panel>.sd-grid>.sd-health{scroll-margin-top:56px}
+/* The scanner inside the workspace: one 12-column grid; each tab shows its own sections (A–H, P). */
+.se #sniperScanRoot .ssc{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px;background:transparent;border:0;padding:0;margin:0;color:var(--sd-text)}
+.se #sniperScanRoot .ssc>.ssc-row:first-child{display:none}
+.se #sniperScanRoot .ssc-grid{display:contents}
+.se #sniperScanRoot [data-ssc-sec]{grid-column:span 12;min-width:0}
+.se #sniperScanRoot [data-ssc-sec=msg]{order:-1}
+.se #sniperScanRoot [data-ssc-sec=msg]:empty{display:none}
+.se #sniperScanRoot .ssc-card{background:var(--sd-panel);border:1px solid var(--sd-line);border-radius:12px;padding:14px 16px}
+.se #sniperScanRoot .ssc-card h3{font-size:12px;font-weight:750;letter-spacing:.07em;margin:0 0 10px}
+.se #sniperScanRoot .ssc-list{max-height:300px}
+.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=A]{grid-column:span 5}
+.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=B]{grid-column:span 3}
+.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=C]{grid-column:span 4}
+.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=D]{grid-column:span 7}
+.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=E]{grid-column:span 5}
+.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=F],.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=G],.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=H],.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=P]{display:none}
+.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=A],.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=B],.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=C],.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=D],.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=E],.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=P]{display:none}
+.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=F]{grid-column:span 7;order:1}
+.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=G]{grid-column:span 5;order:2}
+.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=H]{order:3}
+.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=A],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=B],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=C],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=D],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=E],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=F],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=G],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=H]{display:none}
+.se #sniperDeskRoot .sdk{margin:0}
+@media (max-width:1280px){.se-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=A],.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=B],.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=C]{grid-column:span 6}.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=A]{grid-column:span 12}}
+@media (max-width:980px){.se #sniperScanRoot [data-ssc-sec]{grid-column:span 12!important}}
+@media (max-width:560px){.se{padding:10px}.se-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.se-kpi-v{font-size:15px}.se-tabs button{padding:10px 12px;font-size:13px}}
 @media (prefers-reduced-motion:reduce){.sd-bar span{transition:none}}
 </style>
 <style>
@@ -3281,6 +3408,37 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
 .sa-mtf-note{margin:0;font-size:11px;color:var(--sa-text3);line-height:1.5}
 .sa-mtf-conflicts{margin:0;font-size:11.5px;color:var(--sa-amber);line-height:1.5}
 .sa-mtf-conflicts[hidden]{display:none}
+.sa-mtf-quality[data-tone="good"]{color:var(--sa-green)}.sa-mtf-quality[data-tone="warn"]{color:var(--sa-amber)}
+.sa-review{display:grid;gap:10px;margin-bottom:14px}
+.sa-review-label{margin:0;font-size:11px;font-weight:800;letter-spacing:.06em;color:var(--sa-gold);border:1px solid rgba(224,180,92,.35);border-radius:8px;padding:6px 10px;background:rgba(224,180,92,.08)}
+.sa-review-headline{margin:0;font-size:15px;font-weight:750}
+.sa-review-headline[data-tone="good"],.sa-review-guard[data-tone="good"]{color:var(--sa-green)}
+.sa-review-headline[data-tone="warn"],.sa-review-guard[data-tone="warn"]{color:var(--sa-amber)}
+.sa-review-guard[data-tone="bad"]{color:var(--sa-red);font-weight:750}
+.sa-review-headline[data-tone="muted"],.sa-review-guard[data-tone="muted"]{color:var(--sa-text3)}
+.sa-review-gates{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.sa-review-gate{font-size:12px;color:var(--sa-text2);line-height:1.5;border-bottom:1px solid var(--sa-line);padding:4px 0}
+.sa-review-gate strong{color:var(--sa-text)}
+.sa-review-guard,.sa-review-status{margin:0;font-size:12px;line-height:1.5;color:var(--sa-text2)}
+.sa-review-inputs{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.sa-review-field{display:grid;gap:4px;font-size:11px;color:var(--sa-text3);flex:1 1 150px;max-width:260px}
+.sa-review-field input{background:var(--sa-bg2);color:var(--sa-text);border:1px solid var(--sa-line2);border-radius:8px;padding:8px 10px;font:inherit;font-size:13px}
+.sa-review-sheet{display:grid;gap:8px;border:1px solid var(--sa-line2);border-radius:10px;padding:12px;background:var(--sa-elev)}
+.sa-review-sheet[hidden],.sa-review-modal[hidden],.sa-review-summary[hidden]{display:none}
+.sa-review-sheet h3,.sa-review-log h3,.sa-review-dialog h3{margin:0;font-size:13px}
+.sa-review-btn,.sa-review-mini{background:transparent;color:var(--sa-gold);border:1px solid rgba(224,180,92,.45);border-radius:8px;padding:8px 12px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;justify-self:start}
+.sa-review-mini{padding:2px 8px;font-size:11px;margin-left:4px}
+.sa-review-modal{position:fixed;inset:0;z-index:80;background:rgba(5,8,13,.72);display:flex;align-items:center;justify-content:center;padding:16px}
+.sa-review-dialog{background:var(--sa-panel);border:1px solid var(--sa-line2);border-radius:12px;padding:16px;max-width:620px;width:100%;display:grid;gap:10px;max-height:90vh;overflow:auto}
+.sa-review-checklist{margin:0;padding-left:0;list-style:none;display:grid;gap:8px;font-size:12.5px;color:var(--sa-text)}
+.sa-review-checklist label{display:flex;gap:8px;align-items:flex-start;line-height:1.45;cursor:pointer}
+.sa-review-actions{display:flex;flex-wrap:wrap;gap:8px}
+.sa-review-cheat summary{cursor:pointer;font-size:12.5px;font-weight:700;color:var(--sa-gold)}
+.sa-review-table{width:100%;border-collapse:collapse;font-size:11.5px;margin-top:6px}
+.sa-review-table th,.sa-review-table td{text-align:left;padding:6px 5px;border-bottom:1px solid var(--sa-line);vertical-align:top}
+.sa-review-table th{color:var(--sa-text3);font-weight:700}
+.sa-review-scroll{overflow-x:auto}
+.sa-review-summary p{margin:0 0 4px;font-size:12px;color:var(--sa-text2)}
 .sa-card{background:var(--sa-panel);border:1px solid var(--sa-line);border-radius:12px;padding:14px 16px;min-width:0}
 .sa-card h2{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700}
 .sa-card h2 svg{width:20px;height:20px;fill:none;stroke:var(--sa-gold);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
