@@ -15,6 +15,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createReadOnlyWorker } from '../../cloudflare/worker.js';
+import * as workerEntry from '../../cloudflare/worker.js';
 import { DERIV_INSTRUMENTS, derivCandleRows, yahooChartFixture } from './helpers/market-fixtures.mjs';
 
 const ORIGIN = 'https://aurum-staging.example';
@@ -49,6 +50,15 @@ function assertNoSecret(logs) {
   for (const [name, value] of Object.entries(SECRETS)) assert.ok(!text.includes(value), `the ${name} of a request never reaches a log line`);
   assert.ok(!/cf-connecting-ip|authorization|cookie|x-ai-/i.test(text), 'no header name either');
 }
+
+/* The Workers runtime refuses to start when the entry module has a named export that is not a handler
+   ("Incorrect type for map entry ... not of type 'function or ExportedHandler'"). A constant exported from
+   worker.js passes every Node test and breaks the deployed Worker, so it is checked here, without wrangler. */
+test('the Worker entry module exports only its handler and functions', () => {
+  for (const [name, value] of Object.entries(workerEntry)) {
+    assert.equal(typeof value === 'function' || (value && typeof value.fetch === 'function'), true, `cloudflare/worker.js exports "${name}", which the Workers runtime rejects`);
+  }
+});
 
 /* ---------------------------------------------------------------- scan */
 

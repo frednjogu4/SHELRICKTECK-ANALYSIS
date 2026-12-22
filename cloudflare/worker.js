@@ -20,7 +20,9 @@ import { runDeterministicAnalysis, votesSummary, waitReason } from '../server/li
 import { localDecision } from '../server/lib/localdecision.js';
 import { validatePublicCandles } from '../server/lib/candlevalidation.js';
 import { closedCandleSets } from '../src/closedcandles.js';
-import { GATE_CONTEXT_SEC, GATE_CONTEXT_CANDLES } from '../src/closedcandles.js';
+/* SCAN_MAX_SYMBOLS: markets per /api/signals/scan request (12 × 4 Deriv requests = 48 of 50 subrequests). Not exported
+   from here: the Workers runtime accepts only handlers as named exports of this entry module. */
+import { GATE_CONTEXT_SEC, GATE_CONTEXT_CANDLES, SCAN_MAX_SYMBOLS } from '../src/closedcandles.js';
 import { marketStrength } from '../server/lib/strength.js';
 import { indexDailySignal, parseYahooChart } from '../server/lib/indices.js';
 import { rsi, sma } from '../server/lib/indicators.js';
@@ -39,8 +41,6 @@ const DERIV_PUBLIC_URL = 'wss://api.derivws.com/trading/v1/options/ws/public';
 const GRANULARITIES = new Set([60, 300, 3600]);
 const SYMBOL_RE = /^[A-Z0-9/._ -]{1,24}$/;
 const CODE_RE = /^[A-Za-z0-9_]{2,32}$/;
-/** Markets per /api/signals/scan request: 12 × 4 Deriv requests (M1, M5, H1, 15m gate context) = 48 of the 50 subrequests a Worker invocation may make. */
-export const SCAN_MAX_SYMBOLS = 12;
 const INDEX_YAHOO = Object.freeze({
   US30: '^DJI', NAS100: '^NDX', US100: '^NDX', SPX500: '^GSPC',
   GER40: '^GDAXI', UK100: '^FTSE'

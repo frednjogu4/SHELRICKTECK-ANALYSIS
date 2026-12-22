@@ -121,7 +121,7 @@ import { createHostedScanner, signalState, summarizeReadings, withheldReading, f
 import { STATE_TIMEFRAMES, STATE_CANDLES, ADX_TREND, ADX_RANGE, VOL_WINDOW, timeframeState, summarizeStates, summaryText, feedFreshness, directionalBias, structureWords, eatMoment, TREND_WORDS, VOLATILITY_WORDS, UNAVAILABLE_WORDS, STATE_MEASURED_TEXT } from './marketstate.js';
 import { evaluateSmcSetups, SMC_SETUP_RULES } from './smcplaybook.js';
 import { closedCandleSets, nextReadingCheck } from './closedcandles.js';
-import { GATE_CONTEXT_SEC, GATE_CONTEXT_CANDLES } from './closedcandles.js';
+import { GATE_CONTEXT_SEC, GATE_CONTEXT_CANDLES, SCAN_MAX_SYMBOLS } from './closedcandles.js';
 import { measuredText, measuredLine, isDailyReading } from './measured.js';
 import { renderGoldCandlestickChart } from './goldchart.js';
 import { analyzeShortOutlook, renderShortOutlook } from './shortoutlook.js';
@@ -2072,8 +2072,8 @@ function fallbackSourceFor(r){
   return ['US30','NAS100','SPX500'].includes(String(r&&r.symbol||''))?'Yahoo Finance public daily data':'Deriv public candles';
 }
 /* One request per 14 symbols to the AURUM signal API on a PC; per 12 to the read-only Worker when hosted
-   (cloudflare/worker.js SCAN_MAX_SYMBOLS: 12 markets × 4 candle series stay inside its 50-subrequest limit). */
-const HOSTED_SCAN_CHUNK=12;
+   (closedcandles.js SCAN_MAX_SYMBOLS: 12 markets × 4 candle series stay inside its 50-subrequest limit). */
+const HOSTED_SCAN_CHUNK=SCAN_MAX_SYMBOLS;
 /* PC app: many panels (Markets, Command Centre, Signal Analyzer, chart, ticket, Sniper) ask for the same markets
    at the same moment. A request already on its way is shared instead of repeated, so the PC server's scan limit
    is not used up by duplicates (going over it used to blank every row as "NO DATA · source: unavailable" and

@@ -76,6 +76,13 @@ export const GATE_CONTEXT_KEY = 'm15';
 export const GATE_CONTEXT_SEC = 900;
 export const GATE_CONTEXT_CANDLES = 240;
 /**
+ * Markets per scan request to the read-only Worker: each needs four candle series (M1, M5, H1 and the gate
+ * context), and 12 × 4 = 48 stays inside a Worker's 50 subrequests. The page sends its scan in chunks of this
+ * size. It lives here, not in cloudflare/worker.js: the Workers runtime accepts only handlers as named exports
+ * of the Worker's entry module.
+ */
+export const SCAN_MAX_SYMBOLS = 12;
+/**
  * How many finished candles each gate frame is evaluated on, on EVERY surface (scan / Worker / Gold /
  * bridge reading and the Signal Analyzer). The alignment frames use the reading window, the context
  * frame the gate context. Indicators depend on how much history they see (EMA warm-up, the EMA 200

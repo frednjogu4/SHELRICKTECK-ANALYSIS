@@ -20,7 +20,8 @@ import {
   BROWSER_LABEL, CLOUD_SUFFIX, DERIV_SOURCE, YAHOO_SOURCE, LIVE_MAX_AGE_SEC, SCAN_TIMEFRAMES, SCAN_CANDLES, BROWSER_RETRY_MS, GATE_CONTEXT
 } from '../../src/hostedscan.js';
 import { CandleError, normalizeCandles } from '../../src/derivhistory.js';
-import { createReadOnlyWorker, SCAN_MAX_SYMBOLS } from '../../cloudflare/worker.js';
+import { createReadOnlyWorker } from '../../cloudflare/worker.js';
+import { SCAN_MAX_SYMBOLS } from '../../src/closedcandles.js';
 import { DERIV_INSTRUMENTS, INDEX_INSTRUMENTS, derivCandleRows, basePriceFor, yahooChartFixture, nowSec } from './helpers/market-fixtures.mjs';
 
 const DERIV_SYMBOLS = DERIV_INSTRUMENTS.map((instrument) => instrument.s);
