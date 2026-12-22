@@ -1,13 +1,10 @@
 import ENTRY_POLICY from '../bridge/entry_policy.json' with { type: 'json' };
 import {
-  sma as referenceSMA,
-  ema as referenceEMA,
-  rsi as referenceRSI,
-  macd as referenceMACD,
-  bollingerBands as referenceBollinger,
-  atr as referenceATR,
-  fibonacciAndLevels as referenceFibAndLevels,
-} from '../server/lib/indicators.js';
+  calcSMA, calcEMA, calcRSI, calcMACD, calcBollinger, calcATR, calcFibAndLevels, evaluateSingleTimeframe,
+} from '../server/lib/tfevaluation.js';
+export {
+  calcSMA, calcEMA, calcRSI, calcMACD, calcBollinger, calcATR, calcFibAndLevels, evaluateSingleTimeframe,
+};
 /* ================================================================
  * SHELRICKTECH — Signal Freshness, 7-Timeframe Confluence,
  * AI Market Intelligence & Independent AI Trade Supervisor.
@@ -30,44 +27,8 @@ export const SUPPORTED_TIMEFRAMES = [
   { key: '1d', label: '1D', sec: 86400, weight: 0.10, ttlSec: 21600 },
 ];
 
-/* ---------------- Core indicator math (completed candles only) ---------------- */
-
-/* Keep one indicator implementation across the Supervisor and Signal Analyzer.
- * These wrappers preserve the Supervisor's established result shapes. */
-export function calcSMA(values, period) {
-  return referenceSMA(values, period);
-}
-
-export function calcEMA(values, period) {
-  return referenceEMA(values, period);
-}
-
-export function calcRSI(closes, period = 14) {
-  return referenceRSI(closes, period);
-}
-
-export function calcMACD(closes, fast = 12, slow = 26, sigPeriod = 9) {
-  const result = referenceMACD(closes, fast, slow, sigPeriod);
-  return result ? { macd: result.line, signal: result.signal, histogram: result.histogram } : null;
-}
-
-export function calcBollinger(closes, period = 20, mult = 2) {
-  const result = referenceBollinger(closes, period, mult);
-  return result ? {
-    upper: result.upper,
-    middle: result.mid,
-    lower: result.lower,
-    bandwidthPct: result.bandwidth === null ? null : result.bandwidth * 100,
-  } : null;
-}
-
-export function calcATR(candles, period = 14) {
-  return referenceATR(candles, period);
-}
-
-export function calcFibAndLevels(candles, lookback = 60) {
-  return referenceFibAndLevels(candles, lookback);
-}
+/* Indicator wrappers and the single-timeframe evaluator live in server/lib/tfevaluation.js (one
+ * implementation for the browser, PC server, Worker and bridge route); re-exported here unchanged. */
 
 /** Resample 1m or 5m candles into a coarser timeframe (e.g. 15m, 30m, 4h) when direct series is absent. */
 export function resampleCandles(candles, targetSec) {
@@ -98,99 +59,6 @@ export function resampleCandles(candles, targetSec) {
   const sorted = [...buckets.values()].sort((a, b) => a.time - b.time);
   // Drop the newest bucket if it may still be forming
   return sorted.length > 2 ? sorted.slice(0, -1) : sorted;
-}
-
-/** Evaluate a single timeframe's completed candles -> BUY/SELL/WAIT + 0..100 confluence scores. */
-export function evaluateSingleTimeframe(rawCandles, tfLabel = '5m') {
-  const valid = (Array.isArray(rawCandles) ? rawCandles : []).filter(
-    (c) => c && Number.isFinite(Number(c.close)) && Number.isFinite(Number(c.high)) && Number.isFinite(Number(c.low)) && Number(c.close) > 0
-  ).map((c) => ({
-    time: Number(c.time) > 1e12 ? Math.floor(Number(c.time) / 1000) : Math.floor(Number(c.time)),
-    open: Number(c.open),
-    high: Number(c.high),
-    low: Number(c.low),
-    close: Number(c.close),
-    volume: Number(c.volume || 0),
-  })).sort((a, b) => a.time - b.time);
-
-  if (valid.length < 30) {
-    return {
-      timeframe: tfLabel,
-      available: false,
-      direction: 'WAIT',
-      buyStrength: 0,
-      sellStrength: 0,
-      score: 0,
-      reason: `Insufficient completed candles (${valid.length}/30 minimum)`,
-    };
-  }
-
-  const closes = valid.map((c) => c.close);
-  const last = valid[valid.length - 1];
-  const prev = valid[valid.length - 2];
-  const ema9 = calcEMA(closes, 9);
-  const ema20 = calcEMA(closes, 20);
-  const ema50 = calcEMA(closes, 50);
-  const ema200 = closes.length >= 200 ? calcEMA(closes, 200) : null;
-  const sma50 = closes.length >= 50 ? calcSMA(closes, 50) : null;
-  const sma200 = closes.length >= 200 ? calcSMA(closes, 200) : null;
-  const rsi = calcRSI(closes, 14);
-  const macd = calcMACD(closes, 12, 26, 9);
-  const bb = calcBollinger(closes, 20, 2);
-  const atr = calcATR(valid, 14);
-  const fib = calcFibAndLevels(valid, Math.min(80, valid.length));
-
-  const vols = valid.slice(-21, -1).map((c) => c.volume).filter((v) => v > 0);
-  const avgVol = vols.length ? vols.reduce((a, b) => a + b, 0) / vols.length : 0;
-  const volRatio = avgVol > 0 && last.volume > 0 ? last.volume / avgVol : null;
-
-  let buyPts = 0, sellPts = 0, totalPossible = 0;
-  const addVote = (w, condBuy, condSell) => {
-    totalPossible += w;
-    if (condBuy) buyPts += w;
-    else if (condSell) sellPts += w;
-  };
-
-  if (ema9 != null && ema20 != null) addVote(16, ema9 > ema20 && last.close > ema9, ema9 < ema20 && last.close < ema9);
-  if (ema20 != null && ema50 != null) addVote(18, ema20 > ema50 && last.close > ema50, ema20 < ema50 && last.close < ema50);
-  if (ema200 != null) addVote(16, last.close > ema200, last.close < ema200);
-  if (sma50 != null && sma200 != null) addVote(10, sma50 > sma200, sma50 < sma200);
-  if (rsi != null) addVote(12, rsi > 52 && rsi < 74, rsi < 48 && rsi > 26);
-  if (macd != null) addVote(14, macd.histogram > 0 && macd.macd > macd.signal, macd.histogram < 0 && macd.macd < macd.signal);
-  if (bb != null) addVote(8, last.close > bb.middle && last.close < bb.upper * 1.002, last.close < bb.middle && last.close > bb.lower * 0.998);
-  if (fib != null) addVote(10, fib.structure === 'BULLISH_HH_HL', fib.structure === 'BEARISH_LH_LL');
-  // Price action candle body confirmation
-  addVote(6, last.close > last.open && last.close > prev.close, last.close < last.open && last.close < prev.close);
-
-  const buyStrength = totalPossible > 0 ? Math.round((buyPts / totalPossible) * 100) : 0;
-  const sellStrength = totalPossible > 0 ? Math.round((sellPts / totalPossible) * 100) : 0;
-  const lead = Math.abs(buyStrength - sellStrength);
-  let direction = 'WAIT';
-  if (buyStrength >= 55 && buyStrength - sellStrength >= 18) direction = 'BUY';
-  else if (sellStrength >= 55 && sellStrength - buyStrength >= 18) direction = 'SELL';
-
-  const score = direction === 'BUY' ? buyStrength : direction === 'SELL' ? sellStrength : Math.max(buyStrength, sellStrength);
-  const atrPct = atr && last.close > 0 ? (atr / last.close) * 100 : 0;
-  const volatilityRegime = atrPct > 0.65 ? 'HIGH' : atrPct < 0.12 ? 'QUIET' : 'NORMAL';
-
-  return {
-    timeframe: tfLabel,
-    available: true,
-    bars: valid.length,
-    asOfSec: last.time,
-    close: last.close,
-    direction,
-    buyStrength,
-    sellStrength,
-    neutralStrength: Math.max(0, 100 - buyStrength - sellStrength),
-    score,
-    lead,
-    volatilityRegime,
-    indicators: {
-      ema9, ema20, ema50, ema200, sma50, sma200,
-      rsi, macd, bb, atr, fib, volRatio,
-    },
-  };
 }
 
 /** Evaluate all supported timeframes (`1m, 5m, 15m, 30m, 1h, 4h, 1D`) and aggregate confluence.

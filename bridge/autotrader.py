@@ -58,6 +58,8 @@ EVENTS = frozenset((
     'RECONCILED', 'BREAK_EVEN_MOVED', 'BREAK_EVEN_FAILED', 'FLIP_CLOSE_SENDING', 'FLIP_CLOSED',
     'FLIP_CLOSE_REJECTED', 'FLIP_CLOSE_UNKNOWN', 'CLOSED', 'SKIPPED', 'SETTINGS'))
 COMMENT_PREFIX = 'AURUM-AT-'
+# Rows of M15 sent as the signal gates' context (server/lib/closedcandles.js GATE_CONTEXT_CANDLES).
+GATE_CONTEXT_CANDLES = 240
 
 # Sniper Entry controls (owner request 17 Dec 2026; REAL added 18 Dec 2026). They apply while automation
 # runs on a DEMO account, and while Sniper automation (origin 'sniper') runs on a REAL account. They can only
@@ -716,12 +718,18 @@ class AutoTrader:
     # ------------------------------------------------------------ evidence helpers
     def _candles(self, mt5_symbol):
         sets = {}
-        for frame, key in (('M1', 'm1'), ('M5', 'm5'), ('H1', 'h1')):
-            reply = self.b['handle_history']({'symbol': mt5_symbol, 'timeframe': frame, 'count': int(self.policy['candleCount'])})
+        # M15 is the signal gates' context (server/lib/gateddecision.js): EMA 200 needs 200 closes, so it
+        # is asked for GATE_CONTEXT_CANDLES rows (the server accepts up to 300 for m15). The policy's
+        # candleCount still sizes M1 / M5 / H1. Without M15 the server gates fail closed: WAIT, no trade.
+        for frame, key, count, most in (('M1', 'm1', int(self.policy['candleCount']), 200),
+                                         ('M5', 'm5', int(self.policy['candleCount']), 200),
+                                         ('H1', 'h1', int(self.policy['candleCount']), 200),
+                                         ('M15', 'm15', GATE_CONTEXT_CANDLES, 300)):
+            reply = self.b['handle_history']({'symbol': mt5_symbol, 'timeframe': frame, 'count': count})
             if reply.get('type') != 'history' or not isinstance(reply.get('candles'), list):
                 raise RuntimeError('MT5_CANDLES_UNAVAILABLE')
             rows = []
-            for c in reply['candles'][-200:]:
+            for c in reply['candles'][-most:]:
                 row = {k: c[k] for k in ('time', 'open', 'high', 'low', 'close') if k in c}
                 if 'volume' in c:
                     row['volume'] = c['volume']
@@ -745,6 +753,12 @@ class AutoTrader:
             return {'symbol': symbol, 'signal': None, 'error': str(reply['error'])[:60]}
         if reply.get('engine') != self.policy['signalEngine'] or reply.get('candle_current') is not True or not _finite(reply.get('candle_close')):
             return {'symbol': symbol, 'signal': None, 'error': 'SIGNAL_INVALID'}
+        # AUTO trades a BUY / SELL only when the server says the signal gates passed for that side. A reply
+        # without that confirmation (an older server, a malformed reply) is not traded.
+        if reply.get('signal') in ('BUY', 'SELL'):
+            gates = reply.get('gates')
+            if not (isinstance(gates, dict) and gates.get('actionable') is True and gates.get('verdict') == reply.get('signal')):
+                return {'symbol': symbol, 'signal': None, 'error': 'GATES_NOT_CONFIRMED'}
         return reply
 
     def _resolve_markets(self):

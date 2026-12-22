@@ -15,6 +15,7 @@
  * ================================================================ */
 
 import { rsi, macd, bollingerBands, ema, sma, atr, findLevels } from './indicators.js';
+import { gateFramesFromSets, gateWaitReason } from './gateddecision.js';
 
 export const MIN_CANDLES = 50;
 
@@ -221,7 +222,10 @@ export function runDeterministicAnalysis(symbol, candleSets) {
   };
   const mtfSignal = confirmMultiTimeframe(analyses);
   const anyValid = ['m1', 'm5', 'h1'].some((k) => !analyses[k].error);
-  return { symbol, analyses, mtfSignal, ok: anyValid && mtfSignal !== 'NO_CONFIRMATION' };
+  /* The signal gates' frames (1m / 5m from these candles, 15m from the optional gate context set),
+     evaluated once here so every decision made from this analysis is gated on the same candles
+     (server/lib/gateddecision.js applyGates, called by localDecision). */
+  return { symbol, analyses, mtfSignal, ok: anyValid && mtfSignal !== 'NO_CONFIRMATION', gateFrames: gateFramesFromSets(candleSets) };
 }
 
 /* ================================================================
@@ -242,10 +246,14 @@ export function freshestCandleAge(det) {
 
 /**
  * Build { code, detail } for a WAIT (or null reasons for BUY/SELL).
- * Codes: INSUFFICIENT_CANDLES | STALE_DATA | MTF_CONFLICT |
+ * Codes: GATE_BLOCKED | INSUFFICIENT_CANDLES | STALE_DATA | MTF_CONFLICT |
  *        MTF_LEAN_NOT_CONFIRMED | MTF_NO_ALIGNMENT | FEED_ERROR
+ * Pass the decision as the third argument so a gate-withheld BUY / SELL reports GATE_BLOCKED.
  */
-export function waitReason(det, opts = {}) {
+export function waitReason(det, opts = {}, decision = null) {
+  /* A confirmed direction the signal gates withheld explains itself with the gates' reasons. */
+  const gated = gateWaitReason(decision);
+  if (gated) return gated;
   if (det.mtfSignal === 'BUY_CONFIRMED' || det.mtfSignal === 'SELL_CONFIRMED') return null; /* no reason needed */
   const a = det.analyses || {};
   const list = [a.m1, a.m5, a.h1].filter(Boolean);

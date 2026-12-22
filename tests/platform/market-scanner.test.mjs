@@ -116,7 +116,7 @@ test('failed critical or risk checks force NO TRADE whatever the score', () => {
     ['news stand-aside', { calendar: { phase: 'aside', detail: 'USD CPI at 16:30 EAT' } }, /stand-aside|CPI/],
     ['selected timeframe against the side', { analysis: analysis({ direction: 'BEARISH', trend: 'DOWNTREND' }) }, /Critical confirmation failed/],
     ['live price past the stop', { quote: { price: 1.098, at: NOW - 1000, changePct: 0 } }, /past the stop/],
-    ['reward below risk', { reading: reading({ tp1: 1.1005 }) }, /below the risk/],
+    ['reward below risk', { reading: reading({ tp1: 1.1005 }) }, /below the 1:1\.5 analysis minimum/],
     ['levels inconsistent', { reading: reading({ stop_loss: 1.101 }) }, /missing or inconsistent/],
     ['stale timeframe', { analysis: analysis({ stale: true }) }, /stale/],
     ['engine WAIT', { reading: reading({ signal: 'WAIT', wait_reason: 'MTF_CONFLICT' }) }, /WAIT/]
@@ -195,6 +195,21 @@ test('filters: asset class, instrument, direction, minimum confidence and R:R na
   assert.deepEqual(f({ search: 'btc' }), ['BTC/USD']);
   const bad = S.sanitizeFilters({ timeframe: 'H7', direction: 'LONG', minConfidence: 900, instruments: ['EUR/USD', 'FAKE'] }, ['EUR/USD']);
   assert.equal(bad.timeframe, 'H1'); assert.equal(bad.direction, 'ALL'); assert.equal(bad.minConfidence, 100); assert.deepEqual(bad.instruments, ['EUR/USD']);
+  /* Phase 1 (SIG-03): 0 still means "any"; a set minimum is never below the 1.5 analysis floor. */
+  assert.equal(S.sanitizeFilters({ minRR: 0 }, []).minRR, 0);
+  assert.equal(S.sanitizeFilters({ minRR: 1 }, []).minRR, 1.5);
+  assert.equal(S.sanitizeFilters({ minRR: 2 }, []).minRR, 2);
+});
+
+test('a directional reading whose TP1 reward:risk is under the 1.5 analysis floor is NO TRADE', () => {
+  const base = { analysis: analysis(), h4: analysis(), d1: analysis(), calendar: clear, quote: fresh, nowMs: NOW };
+  const thin = S.setupScore({ ...base, reading: reading({ tp1: 1.1018 }) }); /* reward 0.0018 / risk 0.0015 = 1.2 */
+  assert.equal(thin.rr, 1.2);
+  assert.equal(thin.cls, 'NO TRADE');
+  assert.ok(thin.overrides.some(o => /below the 1:1\.5 analysis minimum/.test(o)), thin.overrides.join(' | '));
+  const ok = S.setupScore({ ...base, reading: reading() }); /* the engine's own 1.5 */
+  assert.equal(ok.rr, 1.5);
+  assert.ok(!ok.overrides.some(o => /analysis minimum/.test(o)));
 });
 
 /* ------------------------------------------------------------- price action */

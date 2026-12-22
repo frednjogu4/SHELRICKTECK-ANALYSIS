@@ -39,6 +39,9 @@ import { CALENDAR_URL, HEADLINE_SOURCES } from '../../cloudflare/news.js';
 import { createApp, configFromEnv, authenticatedFetch as fetch } from '../../server/tests/helpers/authenticated-api.mjs';
 import { createStore } from '../../server/lib/store.js';
 import { STATE_TIMEFRAMES, STATE_CANDLES, STATE_MEASURED_TEXT, eatMoment } from '../../src/marketstate.js';
+import { GATE_CONTEXT_SEC, GATE_CONTEXT_CANDLES } from '../../server/lib/closedcandles.js';
+/* The signal gates' 15-minute context (server/lib/gateddecision.js) every reading asks for, across closures. */
+const isGateContext = (granularity, count) => Number(granularity) === GATE_CONTEXT_SEC && Number(count) === GATE_CONTEXT_CANDLES;
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const indexHtml = readFileSync(join(root, 'index.html'), 'utf8');
@@ -504,7 +507,11 @@ test('one candle connection serves the whole table: the browser opens two socket
     assert.equal(scanSent.length, asked.size, 'no scan series was requested twice');
     /* The Market Scanner's indicator columns read closed candles across closed hours (like the Signal Analyzer):
        only for its own markets, on its timeframe and H4 / D1, over the same connection, each series once. */
-    const scannerSent = candles.sent.filter((message) => message.start !== undefined);
+    /* The signal gates' 15m context of each reading (240 candles across closures), once per Deriv market. */
+    const gateSent = candles.sent.filter((message) => message.start !== undefined && isGateContext(message.granularity, message.count));
+    for (const message of gateSent) assert.equal(message.adjust_start_time, 1, message.ticks_history + ': the gate context is read across closures');
+    assert.deepEqual(new Set(gateSent.map((message) => message.ticks_history)), new Set(DERIV_INSTRUMENTS.map((instrument) => instrument.deriv)), 'one gate context per Deriv market');
+    const scannerSent = candles.sent.filter((message) => message.start !== undefined && !isGateContext(message.granularity, message.count));
     const scannerDeriv = new Set(DERIV_INSTRUMENTS.filter((instrument) => SCANNER_DERIV.includes(instrument.s)).map((instrument) => instrument.deriv));
     for (const message of scannerSent) assert.ok(scannerDeriv.has(message.ticks_history), message.ticks_history + ' is a scanner market');
     const scannerSeries = new Set(scannerSent.map((message) => message.ticks_history + '|' + message.granularity + '|' + message.start));
@@ -1524,12 +1531,25 @@ test('live confidence, Gold monitor: a stop crossed while another view is open s
    plain series it reads as BUY or SELL, and take the entry, the target and the score from its
    answer. The rule is asked as the application asks it: with the candles that had finished by
    the last 5-minute close (src/closedcandles.js). */
-const BRIDGE_TF = { M1: 60, M5: 300, H1: 3600 };
+const BRIDGE_TF = { M1: 60, M5: 300, M15: 900, H1: 3600 };
+/* The M15 gate context of a bridge market (Phase 1: the reading's signal gates need 240 of them, with a 15m
+   range, ATR and EMA 200 to judge). A pullback shape, counted back from the newest candle and scaled so that
+   it ends at the M1 close; on the first BRIDGE_SHAPES series the gates pass, so the rule still gives these
+   tests a direction. */
+const GATE_SHAPE = { drift: 0.000048, slow: 0.0244, period: 121.4, phase: 3.54, fast: 0.0074, fastPeriod: 18.56 };
+const gateShape = (side, k) => Math.exp(side * (-GATE_SHAPE.drift * k + GATE_SHAPE.slow * Math.sin(k / GATE_SHAPE.period * 2 * Math.PI + GATE_SHAPE.phase) + GATE_SHAPE.fast * Math.sin(k / GATE_SHAPE.fastPeriod * 2 * Math.PI)));
 const BRIDGE_SHAPES = [{ slope: -0.0004, wobble: 0.002 }, { slope: 0.0008, wobble: 0 }, { slope: -0.0008, wobble: 0 }, { slope: 0.0004, wobble: 0.002 }];
 /* `pauseSec`: the terminal's market gave no price for that long before its newest candle, so it holds the candles
    from before the pause and the one of the price that ended it. */
-function bridgeCandles(timeframe, shape, level, pauseSec = 0) {
+function bridgeCandles(timeframe, shape, level, pauseSec = 0, count = GATE_CONTEXT_CANDLES) {
   const period = BRIDGE_TF[timeframe], newest = Math.floor(nowSec() / period) * period;
+  if (timeframe === 'M15') {
+    const last = level * (1 + shape.slope * 119 + shape.wobble * Math.sin(119 / 7)) * 1.0002, side = shape.slope > 0 ? 1 : -1, scale = last / gateShape(side, 0);
+    return Array.from({ length: count }, (_unused, i) => {
+      const k = count - 1 - i, open = scale * gateShape(side, k + 1), close = scale * gateShape(side, k);
+      return { time: newest - k * period, open: Number(open.toFixed(6)), high: Number((Math.max(open, close) * 1.0004).toFixed(6)), low: Number((Math.min(open, close) * 0.9996).toFixed(6)), close: Number(close.toFixed(6)) };
+    }).filter((candle) => candle.time >= newest || candle.time < newest - pauseSec);
+  }
   return Array.from({ length: 120 }, (_unused, i) => {
     const mid = level * (1 + shape.slope * i + shape.wobble * Math.sin(i / 7));
     const open = mid * 0.9998, close = mid * 1.0002;
@@ -1539,7 +1559,7 @@ function bridgeCandles(timeframe, shape, level, pauseSec = 0) {
 /* A market for the bridge: the first series the rule reads as a direction, and what the rule says about it. */
 function bridgeMarket(symbol, { name, level, digits }) {
   for (const shape of BRIDGE_SHAPES) {
-    const sets = { m1: bridgeCandles('M1', shape, level), m5: bridgeCandles('M5', shape, level), h1: bridgeCandles('H1', shape, level) };
+    const sets = { m1: bridgeCandles('M1', shape, level), m5: bridgeCandles('M5', shape, level), h1: bridgeCandles('H1', shape, level), m15: bridgeCandles('M15', shape, level) };
     const decision = localDecision(runDeterministicAnalysis(symbol, closedCandleSets(sets).sets));
     if (decision.signal === 'BUY' || decision.signal === 'SELL') {
       /* `price` is the terminal's quote at this moment (a test moves it); `known` is whether the terminal has the market. */
@@ -1565,7 +1585,7 @@ const exnessBridge = (markets) => { let loggedServer = null; return (frame, page
     const m = market(frame.symbol);
     if (!m) return { type: 'error', message: 'Symbol is not available in the connected MT5 terminal.' };
     /* `only: { M5: 1 }`: the terminal has loaded just the newest candle of that timeframe. */
-    const candles = bridgeCandles(frame.timeframe, m.shape, m.level, m.pauseSec || 0), keep = m.only && m.only[frame.timeframe];
+    const candles = bridgeCandles(frame.timeframe, m.shape, m.level, m.pauseSec || 0, Number(frame.count) || GATE_CONTEXT_CANDLES), keep = m.only && m.only[frame.timeframe];
     return { type: 'history', symbol: m.name, timeframe: frame.timeframe, candles: keep ? candles.slice(-keep) : candles };
   }
   if (frame.type === 'quote') {
@@ -1648,6 +1668,15 @@ function steadyMarket(drift) {
   const priceAt = (base, t) => base * Math.exp((drift * (t - anchor)) / 60);
   return (code, granularity, count, now) => {
     const base = basePriceFor(code), newest = Math.floor(now / granularity) * granularity;
+    /* The 15-minute gate context: the pullback shape above, ending at the current price, so that the signal gates
+       (range, ATR, EMA 200) let a direction through. These tests are about prices and timing, not the gates. */
+    if (granularity === GATE_CONTEXT_SEC) {
+      const side = drift > 0 ? 1 : -1, scale = priceAt(base, now) / gateShape(side, 0);
+      return Array.from({ length: count }, (_unused, i) => {
+        const k = count - 1 - i, open = scale * gateShape(side, k + 1), close = scale * gateShape(side, k);
+        return { epoch: newest - k * granularity, open, high: Math.max(open, close) * 1.0002, low: Math.min(open, close) * 0.9998, close };
+      });
+    }
     return Array.from({ length: count }, (_unused, i) => {
       const start = newest - (count - 1 - i) * granularity, end = Math.min(start + granularity, now);
       const open = priceAt(base, start), close = priceAt(base, end);
@@ -1659,7 +1688,7 @@ function steadyMarket(drift) {
 function directionalMarket() {
   for (const drift of [0.00002, 0.00005, 0.0001, -0.00002, -0.00005, -0.0001]) {
     const market = steadyMarket(drift), now = nowSec();
-    const sets = Object.fromEntries([['m1', 60], ['m5', 300], ['h1', 3600]].map(([key, granularity]) => [key, market('frxEURUSD', granularity, 120, now).map((row) => ({ time: row.epoch, open: row.open, high: row.high, low: row.low, close: row.close }))]));
+    const sets = Object.fromEntries([['m1', 60, 120], ['m5', 300, 120], ['h1', 3600, 120], ['m15', GATE_CONTEXT_SEC, GATE_CONTEXT_CANDLES]].map(([key, granularity, count]) => [key, market('frxEURUSD', granularity, count, now).map((row) => ({ time: row.epoch, open: row.open, high: row.high, low: row.low, close: row.close }))]));
     if (['BUY', 'SELL'].includes(localDecision(runDeterministicAnalysis('EUR/USD', closedCandleSets(sets).sets)).signal)) return market;
   }
   return assert.fail('the rule reads none of these steady markets as BUY or SELL any more: add one that it does');
@@ -3045,7 +3074,9 @@ test('Market state after a weekend, read through the Shelricktech cloud: the clo
     const asked = app.cloudAsked.filter((payload) => payload.count === STATE_CANDLES);
     assert.deepEqual(asked.map(({ req_id: _id, ticks_history: _code, granularity: _width, ...rest }) => rest), STATE_TIMEFRAMES.map(() => STATE_REQUEST));
     /* Every other request of the cloud is as it was: no start. */
-    for (const payload of app.cloudAsked.filter((entry) => entry.count !== STATE_CANDLES)) assert.equal(payload.start, undefined, payload.ticks_history + ' ' + payload.granularity);
+    for (const payload of app.cloudAsked.filter((entry) => entry.count !== STATE_CANDLES && !isGateContext(entry.granularity, entry.count))) assert.equal(payload.start, undefined, payload.ticks_history + ' ' + payload.granularity);
+    /* ...except the signal gates' 15m context of a reading, which is read across closures as well. */
+    for (const payload of app.cloudAsked.filter((entry) => isGateContext(entry.granularity, entry.count))) assert.equal(payload.adjust_start_time, 1);
   } finally { await app.close(); }
 });
 
@@ -3100,7 +3131,8 @@ test('Market state after a weekend in the PC app: the PC\'s server asks for the 
     assert.deepEqual(app.pcAsked.filter((request) => request.count === STATE_CANDLES).sort((a, b) => a.granularity - b.granularity),
       STATE_TIMEFRAMES.map((timeframe) => ({ symbol: view.market, granularity: timeframe.seconds, count: STATE_CANDLES, acrossClosures: true })));
     /* Every other request of the PC's server is as it was: no start. */
-    for (const request of app.pcAsked.filter((entry) => entry.count !== STATE_CANDLES)) assert.equal(request.acrossClosures, false, request.symbol + ' ' + request.granularity);
+    for (const request of app.pcAsked.filter((entry) => entry.count !== STATE_CANDLES && !isGateContext(entry.granularity, entry.count))) assert.equal(request.acrossClosures, false, request.symbol + ' ' + request.granularity);
+    for (const request of app.pcAsked.filter((entry) => isGateContext(entry.granularity, entry.count))) assert.equal(request.acrossClosures, true, request.symbol + ': the gate context');
     assert.deepEqual(stateRequests(app), [], 'the PC app does not open its own candle connection for this view');
     assert.deepEqual(app.problems, []);
   } finally { await app.close(); }

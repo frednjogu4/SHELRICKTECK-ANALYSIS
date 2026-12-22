@@ -19,7 +19,7 @@ import { DERIV_CODE_MAP, INSTRUMENT_MAP } from '../server/lib/symbols.js';
 import { runDeterministicAnalysis, votesSummary, waitReason } from '../server/lib/analyzer.js';
 import { localDecision } from '../server/lib/localdecision.js';
 import { validatePublicCandles } from '../server/lib/candlevalidation.js';
-import { closedCandleSets } from '../src/closedcandles.js';
+import { closedCandleSets, GATE_CONTEXT_SEC, GATE_CONTEXT_CANDLES } from '../src/closedcandles.js';
 import { marketStrength } from '../server/lib/strength.js';
 import { indexDailySignal, parseYahooChart } from '../server/lib/indices.js';
 import { rsi, sma } from '../server/lib/indicators.js';
@@ -38,6 +38,8 @@ const DERIV_PUBLIC_URL = 'wss://api.derivws.com/trading/v1/options/ws/public';
 const GRANULARITIES = new Set([60, 300, 3600]);
 const SYMBOL_RE = /^[A-Z0-9/._ -]{1,24}$/;
 const CODE_RE = /^[A-Za-z0-9_]{2,32}$/;
+/** Markets per /api/signals/scan request: 12 × 4 Deriv requests (M1, M5, H1, 15m gate context) = 48 of the 50 subrequests a Worker invocation may make. */
+export const SCAN_MAX_SYMBOLS = 12;
 const INDEX_YAHOO = Object.freeze({
   US30: '^DJI', NAS100: '^NDX', US100: '^NDX', SPX500: '^GSPC',
   GER40: '^GDAXI', UK100: '^FTSE'
@@ -362,6 +364,16 @@ function createReadOnlyWorker({
     return fetchCandlesByCode(code, granularity, count, false, true);
   }
 
+  /* The signal gates' 15-minute context (server/lib/gateddecision.js): the newest GATE_CONTEXT_CANDLES
+     across market closures, so EMA 200 is there on a Monday morning too. A failure leaves it out and the
+     gates fail closed (the reading becomes WAIT), it never fails the reading itself. */
+  async function fetchGateContext(symbol) {
+    const code = DERIV_CODE_MAP[symbol];
+    if (!code || !CODE_RE.test(code)) return null;
+    try { return await fetchCandlesByCode(code, GATE_CONTEXT_SEC, GATE_CONTEXT_CANDLES, true, true); }
+    catch { return null; }
+  }
+
   async function fetchTick(code) {
     const message = await derivRequest({ ticks: code, req_id: 1 }, 9000);
     const tick = message && message.tick;
@@ -412,16 +424,17 @@ function createReadOnlyWorker({
           daily_bar_time: bar.time, daily_bar_final: bar.final, ts: now()
         };
       }
-      const [m1, m5, h1] = await Promise.all([
+      const [m1, m5, h1, m15] = await Promise.all([
         fetchCandlesForSymbol(symbol, 60, 120),
         fetchCandlesForSymbol(symbol, 300, 120),
-        fetchCandlesForSymbol(symbol, 3600, 120)
+        fetchCandlesForSymbol(symbol, 3600, 120),
+        fetchGateContext(symbol)
       ]);
       /* Finished candles only, as of the last 5-minute close: the same reading this browser makes (src/closedcandles.js). */
-      const closed = closedCandleSets({ m1, m5, h1 });
+      const closed = closedCandleSets(m15 ? { m1, m5, h1, m15 } : { m1, m5, h1 });
       const det = runDeterministicAnalysis(symbol, closed.sets);
       const decision = localDecision(det);
-      const wr = decision.signal === 'WAIT' ? waitReason(det, { maxAgeSec: 3 * 3600 + 300 }) : null;
+      const wr = decision.signal === 'WAIT' ? waitReason(det, { maxAgeSec: 3 * 3600 + 300 }, decision) : null;
       const source = 'Deriv public candles';
       const latest = m1[m1.length - 1];
       return {
@@ -431,7 +444,9 @@ function createReadOnlyWorker({
         votes: votesSummary(det.analyses), wait_reason: wr?.code || null, wait_detail: wr?.detail || null,
         confidence: decision.confidence,
         entry: decision.entry, stop_loss: decision.stop_loss, tp1: decision.tp1, tp2: decision.tp2,
-        rrr: decision.rrr, tf: 'MTF 1m/5m/1h', model: 'technical',
+        rrr: decision.rrr, atr_target_ratio: decision.atr_target_ratio, atr_unit: decision.atr_unit, rr_basis: decision.rr_basis,
+        structural_stop: decision.structural_stop, structural_target: decision.structural_target, gates: decision.gates,
+        tf: 'MTF 1m/5m/1h', model: 'technical',
         source, data_source: source, latest_candle_time: Number(latest?.time || 0), candle_close: closed.close, candle_current: closed.current, ts: now(),
         /* MARKET STRENGTH for every instrument the scan reads (same shared engine as the Gold monitor). */
         strength: marketStrength(closed.sets, { currentPresent: !!closed.current, nowSec: Math.floor(now() / 1000) })
@@ -564,7 +579,9 @@ function createReadOnlyWorker({
       if (limited) return limited;
       const { body, rejected } = await readBody(request);
       if (rejected) return rejected;
-      const requested = Array.isArray(body.symbols) ? body.symbols.slice(0, 14) : [];
+      /* SCAN_MAX_SYMBOLS × 4 candle requests (M1, M5, H1 and the 15m gate context) stays inside the
+         Workers limit of 50 subrequests per invocation. */
+      const requested = Array.isArray(body.symbols) ? body.symbols.slice(0, SCAN_MAX_SYMBOLS) : [];
       const symbols = [...new Set(requested.map((x) => cleanSymbol(x)).filter(Boolean))];
       if (!symbols.length) return responseJson({ error: 'symbols_required', detail: 'Provide one or more supported AURUM market symbols.' }, 400);
       const startedAt = now();
@@ -592,15 +609,16 @@ function createReadOnlyWorker({
         return result?.error ? providerError(result.detail) : responseJson({ ...result, timeframe: 'DAILY', news: { available: false, reason: 'technical_only' }, meta: { mode: 'technical', reason: 'cloudflare_readonly', engines: [], spent: 0, cap: 0, cached: false, at: new Date(now()).toISOString() } });
       }
       try {
-        const [m1, m5, h1] = await Promise.all([
+        const [m1, m5, h1, m15] = await Promise.all([
           fetchCandlesForSymbol(symbol, 60, 120),
           fetchCandlesForSymbol(symbol, 300, 120),
-          fetchCandlesForSymbol(symbol, 3600, 120)
+          fetchCandlesForSymbol(symbol, 3600, 120),
+          fetchGateContext(symbol)
         ]);
-        const closed = closedCandleSets({ m1, m5, h1 });
+        const closed = closedCandleSets(m15 ? { m1, m5, h1, m15 } : { m1, m5, h1 });
         const det = runDeterministicAnalysis(symbol, closed.sets);
         const decision = localDecision(det);
-        const wr = decision.signal === 'WAIT' ? waitReason(det, { maxAgeSec: 3 * 3600 + 300 }) : null;
+        const wr = decision.signal === 'WAIT' ? waitReason(det, { maxAgeSec: 3 * 3600 + 300 }, decision) : null;
         const latest = m1[m1.length - 1];
         const source = 'Deriv public candles';
         return responseJson({

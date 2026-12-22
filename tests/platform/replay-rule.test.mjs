@@ -172,3 +172,19 @@ test('the spread is taken off every finished alert, and nothing else', () => {
   assert.equal(free.perAlertAfterSpread, free.perAlert);
   assert.equal(paid.targetFirstPercent, free.targetFirstPercent);
 });
+
+test('--gates: the rule as published since the 21 Dec signal gates alerts only where every gate passed, never more often', () => {
+  const bars = walk(6000);
+  const plain = collect(bars, { timing: 'close' });
+  const gated = collect(bars, { timing: 'close', gates: true });
+  assert.equal(gated.summary.readings, plain.summary.readings, 'the same readings are made');
+  assert.ok(gated.summary.shown.WAIT >= plain.summary.shown.WAIT, 'a gate can only turn a BUY / SELL into WAIT');
+  assert.ok(gated.summary.shown.BUY <= plain.summary.shown.BUY && gated.summary.shown.SELL <= plain.summary.shown.SELL);
+  for (const alert of gated.alerts) {
+    assert.equal(alert.reading.gates.actionable, true);
+    assert.equal(alert.reading.gates.verdict, alert.reading.signal);
+    assert.ok(alert.reading.rrr >= 1.5, 'structural reward:risk ' + alert.reading.rrr);
+  }
+  /* Without the flag the replay is the ungated vote behind src/measured.js: no gate record at all. */
+  for (const alert of plain.alerts) assert.equal(alert.reading.gates, undefined);
+});

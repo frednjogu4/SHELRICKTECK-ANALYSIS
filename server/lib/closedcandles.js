@@ -66,6 +66,23 @@ export const READING_SETTLE_MS = 5000;
  */
 export const READING_CURRENT_SEC = 2 * READING_PERIOD_SEC;
 
+/**
+ * The signal gates' context series (server/lib/signalgates.js, applied by server/lib/gateddecision.js):
+ * 15-minute candles. EMA 200 needs 200 closes, so every surface asks its feed for GATE_CONTEXT_CANDLES
+ * of them (Deriv: across market closures) and a reading keeps the newest GATE_CONTEXT_CANDLES that had
+ * finished by its 5-minute close. The series is optional here: when it is missing the gates fail closed.
+ */
+export const GATE_CONTEXT_KEY = 'm15';
+export const GATE_CONTEXT_SEC = 900;
+export const GATE_CONTEXT_CANDLES = 240;
+/**
+ * How many finished candles each gate frame is evaluated on, on EVERY surface (scan / Worker / Gold /
+ * bridge reading and the Signal Analyzer). The alignment frames use the reading window, the context
+ * frame the gate context. Indicators depend on how much history they see (EMA warm-up, the EMA 200
+ * vote), so the same market read on two surfaces must use the same window or the same gate can say two
+ * different things (re-audit 21 Dec, SIG-01).
+ */
+export const GATE_FRAME_CANDLES = Object.freeze({ '1m': READING_CANDLES, '5m': READING_CANDLES, '15m': GATE_CONTEXT_CANDLES });
 const PERIOD_SEC = Object.freeze({ m1: 60, m5: 300, h1: 3600 });
 const TIMEFRAMES = Object.keys(PERIOD_SEC);
 
@@ -134,8 +151,9 @@ export function lastCloseOf(sets) {
  * The candles a reading is made from: for each timeframe, the last
  * READING_CANDLES candles that had finished by the reading's 5-minute close.
  *
- * @param {{m1:Array, m5:Array, h1:Array}} sets  candles as the feed returned them, oldest first
- * @returns {{close:number, current:boolean, sets:{m1:Array, m5:Array, h1:Array}}}
+ * @param {{m1:Array, m5:Array, h1:Array, m15?:Array}} sets  candles as the feed returned them, oldest first
+ * @returns {{close:number, current:boolean, sets:{m1:Array, m5:Array, h1:Array, m15?:Array}}}
+ *   (m15, when given, keeps the newest GATE_CONTEXT_CANDLES finished candles for the signal gates)
  *   close    the 5-minute close the reading belongs to, epoch seconds; 0 when there is none
  *   current  false when that close lies READING_CURRENT_SEC or more before the newest candle the
  *            feed holds: the market has resumed after a pause and no candle of the new session has
@@ -159,6 +177,12 @@ export function closedCandleSets(sets) {
     /* With no close to go by (0), nothing passes. */
     const finished = candles.filter((candle) => { const start = startSec(candle); return start > 0 && start + PERIOD_SEC[key] <= close; });
     out[key] = finished.length > READING_CANDLES ? finished.slice(-READING_CANDLES) : finished;
+  }
+  /* The gate context: finished 15-minute candles as of the same close. Absent stays absent. */
+  const quarter = sets && sets[GATE_CONTEXT_KEY];
+  if (Array.isArray(quarter)) {
+    const finished = quarter.filter((candle) => { const start = startSec(candle); return start > 0 && start + GATE_CONTEXT_SEC <= close; });
+    out[GATE_CONTEXT_KEY] = finished.length > GATE_CONTEXT_CANDLES ? finished.slice(-GATE_CONTEXT_CANDLES) : finished;
   }
   return { close, current: close > 0 && feedTime - close < READING_CURRENT_SEC, sets: out };
 }

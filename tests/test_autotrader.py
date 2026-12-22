@@ -53,6 +53,9 @@ class AutoTraderTests(unittest.TestCase):
                 'entry': 100.0, 'stop_loss': 98.5 if side == 'BUY' else 101.5, 'tp1': 103.38 if side == 'BUY' else 96.62,
                 'tp2': 104.0 if side == 'BUY' else 96.0, 'candle_close': (self.T // 300) * 300, 'candle_current': True,
                 'votes': 'M5 +3 BUY, H1 +2 BUY'}
+        if side in ('BUY', 'SELL'):
+            # Phase 1: the server's signal-gate record (server/lib/gateddecision.js) for a direction that passed.
+            base['gates'] = {'engine': 'signal-gates-v1', 'actionable': True, 'verdict': side, 'confluence_verdict': side, 'reasons': []}
         base.update(extra)
         return base
 
@@ -188,6 +191,39 @@ class AutoTraderTests(unittest.TestCase):
         self.m.positions_get.return_value = [self.open_position()]
         self.next_close()
         self.assertEqual(self.m.order_send.call_count, 1)
+
+    def test_a_direction_the_signal_gates_did_not_pass_is_never_traded(self):
+        # Phase 1 (owner 21 Dec: "gate AUTO too"): the server withholds a gated-out BUY as WAIT; AUTO
+        # additionally refuses any BUY / SELL whose reply does not carry a passing gate record for that side.
+        def gate_free():
+            r = self.signal('BUY')
+            r.pop('gates')
+            return r
+        for reading in (gate_free(),
+                        self.signal('BUY', gates={'engine': 'signal-gates-v1', 'actionable': False, 'verdict': 'WAIT', 'reasons': ['overextended']}),
+                        self.signal('BUY', gates={'engine': 'signal-gates-v1', 'actionable': True, 'verdict': 'SELL', 'reasons': []}),
+                        self.signal('BUY', gates='passed')):
+            self.reading = reading
+            self.assertEqual(self.at.reading('US30', 'US30Cash'), {'symbol': 'US30', 'signal': None, 'error': 'GATES_NOT_CONFIRMED'})
+        self.reading = gate_free()
+        self.assertTrue(self.enable()['ok'])
+        self.next_close()
+        self.next_close()
+        self.m.order_send.assert_not_called()
+        # A gated WAIT (the server's own answer for a blocked direction) is a reading, simply not a trade.
+        self.reading = self.signal('WAIT', gates={'engine': 'signal-gates-v1', 'actionable': False, 'verdict': 'WAIT', 'reasons': ['TF conflict']})
+        self.assertEqual(self.at.reading('US30', 'US30Cash')['signal'], 'WAIT')
+
+    def test_the_server_is_sent_the_m15_gate_context(self):
+        from autotrader import GATE_CONTEXT_CANDLES
+        self.assertEqual(GATE_CONTEXT_CANDLES, 240)
+        seen = []
+        self.at.signal_source = lambda symbol, sets: (seen.append(sets), dict(self.reading))[1]
+        self.at.reading('US30', 'US30Cash')
+        asked = {c.args[0]['timeframe']: c.args[0]['count'] for c in self.b.handle_history.call_args_list}
+        self.assertEqual(asked['M15'], 240)
+        self.assertEqual({asked['M1'], asked['M5'], asked['H1']}, {int(self.at.policy['candleCount'])})
+        self.assertEqual(sorted(seen[0]), ['h1', 'm1', 'm15', 'm5'])
 
     def test_any_manual_position_or_pending_order_blocks_new_entries(self):
         self.assertTrue(self.enable()['ok'])

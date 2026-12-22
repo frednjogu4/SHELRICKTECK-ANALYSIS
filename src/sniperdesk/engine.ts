@@ -12,6 +12,7 @@
  */
 
 import { HOUSE_ENGINE_ID, houseLabel } from '../command/engines.ts';
+import type { GateFrame } from '../../server/lib/signalgates.js';
 
 export const HOUSE_ENGINE = HOUSE_ENGINE_ID;
 export const HOUSE_LABEL = houseLabel();
@@ -158,6 +159,8 @@ export interface TfEvidence {
   readonly closedAt?: number | null;
   readonly granularity?: number | null;
   readonly candleCount?: number | null;
+  /** The timeframe as the shared signal gates read it (src/signalanalyzermodel.js gateFrameOf). Null when absent: the gates then fail closed. */
+  readonly gateFrame?: GateFrame | null;
 }
 
 export interface ChartBar {
@@ -173,6 +176,19 @@ const chartBar = (b: unknown): ChartBar | null => {
   return { t, o, h, l, c, ema20: fin(b.ema20), ema50: fin(b.ema50), ema200: fin(b.ema200), bbUpper: fin(b.bbUpper), bbMid: fin(b.bbMid), bbLower: fin(b.bbLower),
     rsi: fin(b.rsi), macd: fin(b.macd), macdSignal: fin(b.macdSignal), macdHist: fin(b.macdHist) };
 };
+
+/** A gate frame from an untrusted analysis object: numbers checked, nothing filled in. */
+function gateFrameFrom(raw: unknown, stale: boolean): GateFrame | null {
+  if (!isObj(raw) || typeof raw.key !== 'string' || typeof raw.direction !== 'string') return null;
+  const ind = isObj(raw.indicators) ? raw.indicators : null;
+  const fib = ind && isObj(ind.fib) ? ind.fib : null;
+  return {
+    key: str(raw.key, 8), available: raw.available === true, stale: stale || raw.stale === true, direction: str(raw.direction, 8),
+    score: fin(raw.score), close: pos(raw.close),
+    indicators: ind ? { fib: fib ? { swingHigh: pos(fib.swingHigh), swingLow: pos(fib.swingLow), structure: typeof fib.structure === 'string' ? str(fib.structure, 24) : null } : null,
+      atr: pos(ind.atr), ema200: pos(ind.ema200) } : null
+  };
+}
 
 /** Normalise one shared timeframe analysis (src/scanner/types.ts TfAnalysis shape) into evidence. */
 export function evidenceFrom(tf: EvidenceTf, raw: unknown): TfEvidence {
@@ -197,7 +213,7 @@ export function evidenceFrom(tf: EvidenceTf, raw: unknown): TfEvidence {
     support: sup, resistance: res, detail: str(raw.detail, 160),
     price: pos(raw.price), macdLine: fin(macd.line), macdSignal: fin(macd.signal), bbMid: fin(bb.mid), adx, stoch,
     supports: nums(raw.support), resistances: nums(raw.resistance), chart,
-    closedAt: pos(raw.analysedAt), granularity: gran, candleCount: pos(raw.candleCount) };
+    closedAt: pos(raw.analysedAt), granularity: gran, candleCount: pos(raw.candleCount), gateFrame: gateFrameFrom(raw.gateFrame, status === 'STALE') };
 }
 
 export interface HouseReading {

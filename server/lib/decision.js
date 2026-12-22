@@ -13,6 +13,7 @@ import { budgetedAiCall } from './aibudget.js';
 
 import { formatAnalysis } from './analyzer.js';
 import { localDecision } from './localdecision.js';
+import { ANALYSIS_MIN_RR } from './rrpolicy.js';
 
 const PRICING = { // approx USD per 1M tokens, for budget accounting
   opus: { in: 15, out: 75 }, sonnet: { in: 3, out: 15 }, haiku: { in: 0.8, out: 4 },
@@ -72,7 +73,7 @@ export function sanitizeDecision(raw, det, sentiment) {
       : stop > entry && tp1 < entry && tp2 < tp1;
     const risk = Math.abs(entry - stop);
     const rr = risk > 0 ? Math.abs(tp1 - entry) / risk : 0;
-    return geometry && Number.isFinite(rr) && rr >= 1.5;
+    return geometry && Number.isFinite(rr) && rr >= ANALYSIS_MIN_RR;
   };
   /* Preserve independently derived local levels if the model proposes
      malformed geometry or violates the advertised minimum 1.5:1 RR policy. */
@@ -85,7 +86,10 @@ export function sanitizeDecision(raw, det, sentiment) {
   d.tp1 = plan.tp1;
   d.tp2 = plan.tp2;
   const risk = Math.abs(d.entry - d.stop_loss);
-  d.rrr = risk > 0 ? Math.round((Math.abs(d.tp1 - d.entry) / risk) * 100) / 100 : null;
+  /* `rrr` stays the structural reward:risk the signal gates measured (base, server/lib/gateddecision.js);
+     the plan's TP1 / stop ratio is reported separately. */
+  d.atr_target_ratio = risk > 0 ? Math.round((Math.abs(d.tp1 - d.entry) / risk) * 100) / 100 : null;
+  d.rrr = base.rrr;
   if (typeof raw.rationale === 'string' && raw.rationale.trim()) d.rationale = raw.rationale.trim().slice(0, 600);
   if (typeof raw.technical_summary === 'string' && raw.technical_summary.trim()) d.technical_summary = raw.technical_summary.trim().slice(0, 800);
   if (typeof raw.next_watch === 'string' && raw.next_watch.trim()) d.next_watch = raw.next_watch.trim().slice(0, 400);
