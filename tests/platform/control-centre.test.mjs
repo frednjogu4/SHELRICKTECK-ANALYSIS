@@ -54,7 +54,8 @@ function runtime(over = {}) {
     hosted: over.hosted ?? (() => false), doc: document,
     paperExport: () => null, paperRestore: () => ({ ok: true, errors: [] }),
     intelRead: () => intel.v, intelWrite: (v) => { intel.v = v; return { ok: true, error: null }; },
-    signedIn: () => true, signOut: over.signOut ?? (() => {})
+    signedIn: () => true, signOut: over.signOut ?? (() => {}),
+    offsite: over.offsite ?? null
   });
   return { rt, storage, requests, intel, setNow: (t) => { now = t; } };
 }
@@ -228,6 +229,7 @@ function store(over = {}) {
     cloudStatus: () => '', mt5Ready: () => false, feed: () => ({ status: 'idle', lastTickAt: 0 }), quote: () => null,
     download: over.download ?? (() => {}), host: () => null, park: () => document.getElementById('park'), confirm: () => true
   };
+  if (over.hosted) deps.hosted = over.hosted;
   return { ...r, deps, cc: new M.CcStore(deps) };
 }
 
@@ -286,6 +288,115 @@ test('every section renders in jsdom without errors and shows no fabricated LIVE
   await settle(10);
   assert.match(root.textContent, /Quiet hours/i);
   h.dispose();
+});
+
+/* ---------------------------------------------------------------- Google Drive copy (src/drivebackup.js port) */
+const DRIVE_STATUS = { schema: 'shelricktech-drive-backup-v1', available: true, hosted: false, source: 'auto', folder: 'G:\\My Drive\\SHELRICKTECK-Backups', driveRoot: 'G:\\My Drive', ready: true, exists: true, looksLikeDrive: true, files: 3, latest: { name: 'shelricktech-settings-20261123-085900Z-SAVED.json', bytes: 2100, at: '2026-11-23T08:59:00.000Z' }, keep: 200, reason: null };
+function offsitePort(where = 'drive') {
+  const saves = [];
+  return {
+    saves,
+    save: async (f) => { saves.push(f); return where === 'drive' ? { ok: true, where, file: `file-${f.tag}.json`, folder: DRIVE_STATUS.folder, detail: `Saved to ${DRIVE_STATUS.folder}` } : { ok: true, where: 'download', file: `file-${f.tag}.json`, folder: null, detail: 'Downloaded to this computer. Google Drive: No Google Drive folder was found on this computer.' }; },
+    status: async () => DRIVE_STATUS,
+    setFolder: async (folder) => ({ ok: true, error: null, status: { ...DRIVE_STATUS, source: folder ? 'setting' : 'auto', folder: folder ?? DRIVE_STATUS.folder } })
+  };
+}
+
+test('every restore point is copied to Google Drive as an importable settings file, and the outcome is audited', async () => {
+  const port = offsitePort('drive');
+  const { rt } = runtime({ offsite: port });
+  const r = rt.createRestorePoint('Manual restore point');
+  assert.equal(r.ok, true);
+  assert.equal(port.saves.length, 1);
+  assert.equal(port.saves[0].tag, r.point.id);
+  assert.equal(port.saves[0].at, NOW);
+  const doc = JSON.parse(port.saves[0].text);
+  assert.equal(doc.kind, 'shelricktech-control-centre-export');
+  assert.equal(doc.restorePoint.id, r.point.id);
+  assert.equal(doc.restorePoint.reason, 'Manual restore point');
+  assert.ok(!/"(password|apiKey|secret|token)"\s*:/i.test(port.saves[0].text), 'no credential fields');
+  const parsed = rt.parseImport(port.saves[0].text);
+  assert.equal(parsed.ok, true, 'the Drive file imports in Settings › Export & import');
+  assert.deepEqual(parsed.errors, []);
+  await settle(5);
+  const last = rt.state().lastOffsite;
+  assert.equal(last.where, 'drive');
+  assert.equal(last.tag, r.point.id);
+  assert.equal(last.folder, DRIVE_STATUS.folder);
+  assert.ok(rt.auditTrail().some((e) => e.type === 'backup' && e.result === 'ok' && e.title === `Restore point ${r.point.id} saved to Google Drive`));
+  /* The restore point itself still counts on its own: the copy never changes VERIFIED. */
+  assert.equal(rt.state().lastBackupResult, 'VERIFIED');
+});
+
+test('Google Drive not reached: the backup is downloaded, and the audit says why (a warning, not a success)', async () => {
+  const { rt, storage } = runtime({ offsite: offsitePort('download') });
+  rt.createRestorePoint('Scheduled restore point');
+  await settle(5);
+  const last = rt.state().lastOffsite;
+  assert.equal(last.where, 'download');
+  assert.match(last.detail, /No Google Drive folder was found/);
+  const e = rt.auditTrail().find((x) => x.type === 'backup' && /downloaded to this computer/.test(x.title));
+  assert.ok(e);
+  assert.equal(e.result, 'warn');
+  /* The last copy survives a restart (shown in Backup & Recovery). */
+  const again = runtime({ storage, offsite: offsitePort('drive') });
+  assert.equal(again.rt.state().lastOffsite.where, 'download');
+});
+
+test('Save: the previous settings (restore point) and the settings just saved both go to Google Drive', async () => {
+  const port = offsitePort('drive');
+  const { cc } = store({ offsite: port });
+  assert.equal(cc.editControl((c) => ({ ...c, general: { ...c.general, dateFormat: 'iso' } }), 'date'), true);
+  assert.equal(cc.save(), true);
+  await settle(5);
+  assert.deepEqual(port.saves.map((x) => x.tag.startsWith('RP-') ? 'RP' : x.tag), ['RP', 'SAVED']);
+  assert.equal(JSON.parse(port.saves[0].text).control.general.dateFormat, 'dmy', 'the restore point holds the previous settings');
+  assert.equal(JSON.parse(port.saves[1].text).control.general.dateFormat, 'iso', 'the second file holds the settings just saved');
+  assert.equal(JSON.parse(port.saves[1].text).restorePoint, undefined);
+});
+
+test('Backup & Recovery shows where backups go: the Drive folder on the PC, downloads on the website', async () => {
+  const nav = { manual: () => {}, security: () => {}, connections: () => {} };
+  const root = document.getElementById('ccRoot');
+  const pc = store({ offsite: offsitePort('drive') });
+  await pc.rt.refreshOffsite();
+  pc.rt.createRestorePoint('Manual restore point');
+  await settle(5);
+  let h = M.mountControlCentre(root, { ...pc.deps, nav });
+  h.open('backup');
+  await settle(10);
+  let text = root.querySelector('.cc-main').textContent;
+  assert.match(text, /GOOGLE DRIVE READY/);
+  assert.ok(text.includes('G:\\My Drive\\SHELRICKTECK-Backups'));
+  assert.match(text, /found automatically \(Google Drive for Desktop\)/);
+  assert.match(text, /3 \(the newest 200 are kept\)/);
+  assert.match(text, /Google Drive · file-RP-/);
+  assert.ok(root.querySelector('input[aria-label="Google Drive folder"]'), 'the folder can be chosen on the PC');
+  assert.ok([...root.querySelectorAll('button')].some((b) => b.textContent === 'Back up now'));
+  h.dispose();
+
+  const web = store({ offsite: offsitePort('download'), hosted: () => true });
+  h = M.mountControlCentre(root, { ...web.deps, nav });
+  h.open('backup');
+  await settle(10);
+  text = root.querySelector('.cc-main').textContent;
+  assert.match(text, /DOWNLOADS \(WEBSITE\)/);
+  assert.match(text, /every backup is downloaded to this computer/);
+  assert.equal(root.querySelector('input[aria-label="Google Drive folder"]'), null, 'no folder choice on the website');
+  h.dispose();
+});
+
+test('Back up now and the folder choice go through the runtime port', async () => {
+  const port = offsitePort('drive');
+  const { cc, rt } = store({ offsite: port });
+  await cc.backupNow();
+  assert.equal(port.saves.at(-1).tag, 'SAVED');
+  assert.equal(await cc.chooseDriveFolder('D:\\GDrive\\Backups'), true);
+  assert.equal(rt.offsiteStatus().source, 'setting');
+  assert.equal(rt.offsiteStatus().folder, 'D:\\GDrive\\Backups');
+  assert.equal(await cc.chooseDriveFolder(''), true);
+  assert.equal(rt.offsiteStatus().source, 'auto');
+  assert.ok(rt.auditTrail().some((e) => e.title === 'Google Drive backup folder chosen'));
 });
 
 test('test notification goes through the real notification path', () => {

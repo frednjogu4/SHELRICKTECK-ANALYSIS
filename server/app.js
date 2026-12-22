@@ -61,6 +61,7 @@ import { derivAuthorize, derivBuy, derivSell, derivContractStatus } from './lib/
 import { createPatModule } from './lib/derivpat.js';
 import { todayKey } from './lib/store.js';
 import { mountUpdatesApi } from './lib/updatesapi.js';
+import { DRIVE_DATA_DIR, createDriveBackup, mountDriveBackupApi } from './lib/drivebackup.js';
 
 export function configFromEnv(env = process.env) {
   return {
@@ -153,7 +154,7 @@ function reusablePublicAnalysis(payload, now = Date.now()) {
   return Number.isFinite(Number(payload.latest_candle_time)) && Number(payload.latest_candle_time) > 0;
 }
 
-export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, paperService = null, newsIntelService = null }) {
+export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, paperService = null, newsIntelService = null, driveBackup = null }) {
   const app = express();
   const analysisCache = new Map();
   app.set('trust proxy', false); /* behind the Railway LB: req.ip = real client so per-IP rate limits key correctly */
@@ -193,6 +194,9 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   mountSniperSignalApi(app,signalService,config);
   mountPaperReplayApi(app,paperService);
   mountUpdatesApi(app);
+  /* Settings backups into the Google Drive for Desktop folder (lib/drivebackup.js). The choice of folder is kept in
+     server/data/, which an update keeps. Tests pass their own service with a temporary folder. */
+  mountDriveBackupApi(app, driveBackup || createDriveBackup({ dataDir: DRIVE_DATA_DIR }));
   mountSniperSimulationApi(app,simulationService);
   app.get('/api/platform/status', (_req,res)=>res.set('Cache-Control','no-store').json(platformStatus({runtime:'local',release:readBuildIdentity(),entryPolicy:ENTRY_POLICY})));
   app.get('/api/release-policy', (_req, res) => res.set('Cache-Control','no-store').json(RELEASE_POLICY));

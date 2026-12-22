@@ -53,12 +53,46 @@ export interface RestorePoint {
   /** AI Market Intelligence settings (no credentials). */
   readonly intel: unknown;
 }
+/** Where a backup went after the browser made it (src/drivebackup.js): Google Drive through the PC, or a download. */
+export interface OffsiteResult {
+  readonly ok: boolean;
+  readonly where: 'drive' | 'download' | 'none';
+  readonly file: string | null;
+  readonly folder: string | null;
+  readonly detail: string;
+}
+export interface OffsiteRecord extends OffsiteResult { readonly at: number; readonly tag: string; readonly reason: string }
+/** The PC server's report on the Google Drive folder (server/lib/drivebackup.js status()). */
+export interface OffsiteStatus {
+  readonly available: boolean;
+  readonly hosted: boolean;
+  readonly source: 'setting' | 'env' | 'auto' | null;
+  readonly folder: string | null;
+  readonly ready: boolean;
+  readonly exists: boolean;
+  readonly looksLikeDrive: boolean;
+  readonly files: number;
+  readonly latest: { readonly name: string; readonly bytes: number | null; readonly at: string | null } | null;
+  readonly keep: number | null;
+  readonly reason: string | null;
+}
+/**
+ * Copies every backup off this browser (owner decision: Backup & Recovery always goes to Google Drive, or is
+ * downloaded when Drive cannot be reached). The port does the network work; this runtime has none.
+ */
+export interface OffsitePort {
+  save(f: { tag: string; at: number; text: string }): Promise<OffsiteResult>;
+  status(): Promise<unknown>;
+  setFolder(folder: string | null): Promise<{ ok: boolean; error: string | null; status: unknown }>;
+}
 export interface RuntimeState {
   readonly lastHealth: HealthRun | null;
   readonly healthRuns: readonly { readonly at: number; readonly ok: number; readonly warn: number; readonly fail: number; readonly trigger: string }[];
   readonly lastBackupAt: number | null;
   readonly lastBackupResult: string | null;
   readonly lastBackupError: string | null;
+  /** The last copy of a backup off this browser (Google Drive or download). */
+  readonly lastOffsite: OffsiteRecord | null;
   readonly facts: ServerFacts;
 }
 export interface NotifyStats { lastDeliveredAt: number | null; lastSuppressedAt: number | null; suppressed: number; delivered: number; lastReason: string | null }
@@ -79,6 +113,8 @@ export interface RuntimeDeps {
   intelWrite(v: unknown): { ok: boolean; error: string | null };
   signedIn(): boolean;
   signOut(reason: string): void;
+  /** Google Drive / download copy of every backup; absent in tests that do not need it. */
+  readonly offsite?: OffsitePort | null;
 }
 
 export const SECTIONS_FOR_STARTUP: readonly string[] = ['overview', 'general', 'appearance', 'marketData', 'scanner', 'ai', 'strategy', 'signals', 'risk', 'chart', 'notifications', 'automation', 'updates', 'backup', 'security', 'api', 'performance', 'logs', 'about'];
@@ -110,6 +146,9 @@ export class ControlRuntime {
   private timer: unknown = null;
   private idleAt: number;
   private checking = false;
+  private offsiteState: OffsiteStatus | null = null;
+  private offsiteAsked = false;
+  private offsiteBusy = 0;
   private readonly listeners = new Set<() => void>();
   private readonly deps: RuntimeDeps;
   private readonly offs: (() => void)[] = [];
@@ -139,6 +178,7 @@ export class ControlRuntime {
       healthRuns: Array.isArray(rs.healthRuns) ? rs.healthRuns.slice(-20) : [],
       lastBackupAt: typeof rs.lastBackupAt === 'number' ? rs.lastBackupAt : null,
       lastBackupResult: str(rs.lastBackupResult), lastBackupError: str(rs.lastBackupError),
+      lastOffsite: offsiteRecord(rs.lastOffsite),
       facts: isObj(rs.facts) ? { ...EMPTY_FACTS, ...(rs.facts as Partial<ServerFacts>) } : EMPTY_FACTS
     };
     this.loadNote = note;
@@ -151,6 +191,11 @@ export class ControlRuntime {
   restorePoints(): readonly RestorePoint[] { return this.points; }
   clientErrors(): readonly { at: number; message: string }[] { return this.errs; }
   isChecking(): boolean { return this.checking; }
+  /** The Drive folder as the PC server last reported it (null: not asked yet, the website, or the server is down). */
+  offsiteStatus(): OffsiteStatus | null { return this.offsiteState; }
+  offsiteChecked(): boolean { return this.offsiteAsked; }
+  offsiteAvailable(): boolean { return !!this.deps.offsite; }
+  offsitePending(): number { return this.offsiteBusy; }
   subscribe = (fn: () => void): (() => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
   private emit(): void { for (const fn of this.listeners) { try { fn(); } catch { /* a listener never breaks the runtime */ } } }
 
@@ -302,7 +347,62 @@ export class ControlRuntime {
     this.points = next;
     this.st = { ...this.st, lastBackupAt: at, lastBackupResult: 'VERIFIED', lastBackupError: null }; this.persistState();
     this.record('backup', 'ok', `Restore point ${point.id} created and verified`, `${reason} · Control Centre${paper ? ' + scanner/strategy' : ''}${intel ? ' + AI settings' : ''}`);
+    void this.copyOffsite(point.id, at, point.reason, this.backupJson(point.control, paper, intel, { id: point.id, at, reason: point.reason }));
     return { ok: true, error: null, point };
+  }
+
+  /** Copy the settings as they are now off this browser (after a Save). Resolves with where they went. */
+  copyCurrent(reason: string): Promise<OffsiteRecord | null> {
+    let paper: string | null = null, intel: unknown = null;
+    try { paper = this.deps.paperExport(); } catch { paper = null; }
+    try { intel = this.deps.intelRead(); } catch { intel = null; }
+    return this.copyOffsite('SAVED', this.deps.now(), redact(reason).slice(0, 80), this.backupJson(this.cfg, paper, intel, null));
+  }
+
+  /** Hand one backup to the offsite port (Google Drive through the PC, else a download) and record the outcome. */
+  private async copyOffsite(tag: string, at: number, reason: string, text: string): Promise<OffsiteRecord | null> {
+    const port = this.deps.offsite;
+    if (!port) return null;
+    this.offsiteBusy++; this.emit();
+    let r: OffsiteResult;
+    try { r = await port.save({ tag, at, text }); }
+    catch (e) { r = { ok: false, where: 'none', file: null, folder: null, detail: `Backup copy failed: ${String((e as Error)?.message || e).slice(0, 120)}` }; }
+    finally { this.offsiteBusy = Math.max(0, this.offsiteBusy - 1); }
+    const rec: OffsiteRecord = { ok: r.ok, where: r.where, file: str(r.file, 120), folder: str(r.folder, 400), detail: redact(String(r.detail || '')), at, tag, reason };
+    this.st = { ...this.st, lastOffsite: rec }; this.persistState();
+    const what = tag === 'SAVED' ? 'Saved settings' : `Restore point ${tag}`;
+    if (rec.where === 'drive') this.record('backup', 'ok', `${what} saved to Google Drive`, `${rec.file ?? ''} · ${rec.detail}`);
+    else if (rec.where === 'download') this.record('backup', 'warn', `${what} downloaded to this computer (Google Drive not reached)`, `${rec.file ?? ''} · ${rec.detail}`);
+    else this.record('backup', 'fail', `${what} not copied off this browser`, rec.detail);
+    if (rec.where === 'drive' && this.offsiteState) void this.refreshOffsite();
+    this.emit();
+    return rec;
+  }
+
+  /** Ask the PC server where Google Drive backups go. */
+  async refreshOffsite(): Promise<OffsiteStatus | null> {
+    const port = this.deps.offsite;
+    if (!port) return null;
+    let raw: unknown = null;
+    try { raw = await port.status(); } catch { raw = null; }
+    this.offsiteState = offsiteStatusOf(raw);
+    this.offsiteAsked = true;
+    this.emit();
+    return this.offsiteState;
+  }
+
+  /** Choose the Google Drive folder on the PC (null: find it automatically). */
+  async chooseOffsiteFolder(folder: string | null): Promise<{ ok: boolean; error: string | null }> {
+    const port = this.deps.offsite;
+    if (!port) return { ok: false, error: 'Google Drive backups are not available here.' };
+    let r: { ok: boolean; error: string | null; status: unknown };
+    try { r = await port.setFolder(folder); } catch (e) { r = { ok: false, error: String((e as Error)?.message || e).slice(0, 160), status: null }; }
+    if (r.ok) {
+      this.offsiteState = offsiteStatusOf(r.status) ?? this.offsiteState; this.offsiteAsked = true;
+      this.record('backup', 'ok', folder ? 'Google Drive backup folder chosen' : 'Google Drive backup folder: automatic', this.offsiteState?.folder ?? '');
+    } else this.record('backup', 'fail', 'Google Drive backup folder not changed', r.error ?? '');
+    this.emit();
+    return { ok: r.ok, error: r.error };
   }
 
   /** Restore a point (the caller asked for confirmation). A safety point of the current state is taken first. */
@@ -324,6 +424,7 @@ export class ControlRuntime {
   start(): void {
     if (this.timer !== null) return;
     this.apply();
+    if (this.deps.offsite) void this.refreshOffsite();
     const doc = this.deps.doc;
     if (doc) {
       const on = () => this.activity();
@@ -345,7 +446,16 @@ export class ControlRuntime {
 
   /* ---------------------------------------------------------------- export / import */
   exportJson(): string {
-    return JSON.stringify({ kind: 'shelricktech-control-centre-export', schema: CONTROL_SCHEMA, exportedAt: new Date(this.deps.now()).toISOString(), note: 'Settings only: no passwords, API keys, tokens, positions or trading history.', control: this.cfg, paper: safeParse(this.deps.paperExport()), intel: this.deps.intelRead() }, null, 2);
+    return this.backupJson(this.cfg, this.deps.paperExport(), this.deps.intelRead(), null);
+  }
+  /** The export format (also the Google Drive backup file). A restore point backup names its point; import ignores it. */
+  private backupJson(control: ControlConfig, paper: string | null, intel: unknown, point: { id: string; at: number; reason: string } | null): string {
+    return JSON.stringify({
+      kind: 'shelricktech-control-centre-export', schema: CONTROL_SCHEMA, exportedAt: new Date(this.deps.now()).toISOString(),
+      note: 'Settings only: no passwords, API keys, tokens, positions or trading history.',
+      ...(point ? { restorePoint: { id: point.id, createdAt: new Date(point.at).toISOString(), reason: point.reason } } : {}),
+      control, paper: safeParse(paper), intel
+    }, null, 2);
   }
   /** Parse and validate an export. Returns the parts to stage; nothing is saved here. */
   parseImport(text: string): { ok: boolean; errors: string[]; control: ControlConfig | null; paper: string | null; intel: unknown } {
@@ -363,6 +473,23 @@ export class ControlRuntime {
 }
 
 function safeParse(t: string | null): unknown { if (!t) return null; try { return JSON.parse(t); } catch { return null; } }
+
+function offsiteRecord(v: unknown): OffsiteRecord | null {
+  if (!isObj(v) || typeof v.at !== 'number' || !['drive', 'download', 'none'].includes(String(v.where))) return null;
+  return { ok: v.ok === true, where: v.where as OffsiteRecord['where'], file: str(v.file, 120), folder: str(v.folder, 400), detail: str(v.detail, 300) ?? '', at: v.at, tag: str(v.tag, 24) ?? '', reason: str(v.reason, 80) ?? '' };
+}
+/** Reduce the PC server's Drive report to what the page shows. */
+export function offsiteStatusOf(v: unknown): OffsiteStatus | null {
+  if (!isObj(v) || v.schema !== 'shelricktech-drive-backup-v1') return null;
+  const src = v.source === 'setting' || v.source === 'env' || v.source === 'auto' ? v.source : null;
+  const l = isObj(v.latest) ? v.latest : null;
+  return {
+    available: v.available === true, hosted: v.hosted === true, source: src, folder: str(v.folder, 400), ready: v.ready === true, exists: v.exists === true,
+    looksLikeDrive: v.looksLikeDrive === true, files: typeof v.files === 'number' ? v.files : 0,
+    latest: l && typeof l.name === 'string' ? { name: str(l.name, 120) ?? '', bytes: typeof l.bytes === 'number' ? l.bytes : null, at: str(l.at, 40) } : null,
+    keep: typeof v.keep === 'number' ? v.keep : null, reason: str(v.reason, 300)
+  };
+}
 
 /** Map a notify() call to a category. */
 export function categoryOf(o: { kind?: string; tag?: string; source?: string; title?: string }): NotifyCategory {
