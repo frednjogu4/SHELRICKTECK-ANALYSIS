@@ -57,17 +57,18 @@
     },
     {
       "path": "src/hostedscan.js",
-      "sourceSha256": "1c98bc7b39a7fdda93f6d822105b22c09548493ada92968ebc501dd175c0857a",
+      "sourceSha256": "cf0be62a042193cefed1fb594812cc4ee07fae315453369845f1e5323d10aa57",
       "adaptations": [],
       "previousSourceSha256s": [
         "8997901cc9489af3fd6eee9e239715d2a73b0df7d4eba4fb160ad30b569efcbb",
         "46148250ff768c27ef0665e7a3c6b3bee01ae137562d277d5f8c76d14a94cd7a",
-        "b9f73548ef3055f5c82e52885ed040a73034b4e0bb50577369c7fcac57b90f11"
+        "b9f73548ef3055f5c82e52885ed040a73034b4e0bb50577369c7fcac57b90f11",
+        "1c98bc7b39a7fdda93f6d822105b22c09548493ada92968ebc501dd175c0857a"
       ]
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "24a56305627a69ad90460a258ce40208505df3b7d71b78d3dc78b7524b2bcb9f",
+      "sourceSha256": "27c863288661fa4278f174a37354aa9759a1073083344b459b6392db26329fc2",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -180,7 +181,8 @@
         "c21709a2636c33413626de9b6ea348ec05ba2cbc601eaf29de3c40b7aadc4bc5",
         "06f951813d3ecfbfa79c57dbb31c2de74f95162bd43b4ed8ea45752584203353",
         "f69574f0dec9ca6f8de5d3aca775a0d2b5460aac70b547dbc75324c289acb9e5",
-        "e6014057dacbdcbec31dd538587c188a3c230387572f0a1950156de716c0ce04"
+        "e6014057dacbdcbec31dd538587c188a3c230387572f0a1950156de716c0ce04",
+        "24a56305627a69ad90460a258ce40208505df3b7d71b78d3dc78b7524b2bcb9f"
       ],
       "retiredAdaptations": [
         {
@@ -558,23 +560,25 @@
     },
     {
       "path": "cloudflare/worker.js",
-      "sha256": "02db24ee0fd20aa121431a1ff9f181892736b0f56f32f30f2652d41859519d3b",
+      "sha256": "53047af3829274e798ffd450e8ecbaa4b7ebd595532532b96ebc56f370e0b2f0",
       "previousSha256s": [
         "fbeacd1a1dfa45525e89109c78313ebe8bf21a2c9e1f02a53970b2fae481386b",
         "4d543fbc96e4cda10d4a7fc5f96c373e45db67572748ccd18258b77ac0fc1891",
-        "b0ead9b25fba9fa016c7033e6b2388b4239fc06db419a207c3b21f46b627279b"
+        "b0ead9b25fba9fa016c7033e6b2388b4239fc06db419a207c3b21f46b627279b",
+        "02db24ee0fd20aa121431a1ff9f181892736b0f56f32f30f2652d41859519d3b"
       ]
     },
     {
       "path": "server/app.js",
-      "sha256": "68f468a4f995912f22ada43bd46f067b8410b36872dacca631186947f895a6dc",
+      "sha256": "a769e963e91b6e06eaeaaddcf9a286bcc6d5c9c5a3282067410e8dd51f179a38",
       "previousSha256s": [
         "0322dee54b1a457cdd0799a41a36fcdb6e5152cdb3dcad48c42b07afb5b40245",
         "d47622e0321cf91475e11cff88b1b05e2899790215dfa9a44ca8897c1ee7fbf2",
         "eed55599fb4d9876c17261298a0f99a3af600eeeddb194b0a4ece07cb428fd93",
         "8d1fb928f0b2d51b38819a1f87f31ce77da5bdcbaefec05c170a2d4d6496d402",
         "53a4f4fe6b03ff104a9684fc24b3f7750eb56cea5657f57fe3f10cf36f1e13cf",
-        "047ed265be1af62a46ff6f54e430c0454c0231fad0559557c39ef93d6dbf57da"
+        "047ed265be1af62a46ff6f54e430c0454c0231fad0559557c39ef93d6dbf57da",
+        "68f468a4f995912f22ada43bd46f067b8410b36872dacca631186947f895a6dc"
       ]
     },
     {
@@ -1173,8 +1177,8 @@
     },
     {
       "path": "server/app.js",
-      "baselineSha256": "68f468a4f995912f22ada43bd46f067b8410b36872dacca631186947f895a6dc",
-      "afterSha256": "a7f50bb3d7571e499d8154134cb3ce7378487dfcb4d5387d362cd0e3eaa7c5a6",
+      "baselineSha256": "a769e963e91b6e06eaeaaddcf9a286bcc6d5c9c5a3282067410e8dd51f179a38",
+      "afterSha256": "2cf3a80b097701d23cdfedd602edcd8e38734cb0a307050448574ecdb7daa52c",
       "reason": "Minimal Render HTTP binding, readiness and fatal-startup repair; original historical baseline preserved.",
       "evidence": "docs/RENDER_PORT_TIMEOUT_REPORT.md",
       "changes": [
@@ -1207,6 +1211,10 @@
         {
           "baselineSha256": "047ed265be1af62a46ff6f54e430c0454c0231fad0559557c39ef93d6dbf57da",
           "afterSha256": "ca69965b7368c1fbe1e26057c97abe5ac2bdd979ed77809583106c11e6fbeeff"
+        },
+        {
+          "baselineSha256": "68f468a4f995912f22ada43bd46f067b8410b36872dacca631186947f895a6dc",
+          "afterSha256": "a7f50bb3d7571e499d8154134cb3ce7378487dfcb4d5387d362cd0e3eaa7c5a6"
         }
       ]
     },
@@ -1851,6 +1859,21 @@
         "server/lib/closedcandles.js",
         "server/lib/decision.js",
         "server/lib/localdecision.js"
+      ],
+      "retiredPatches": 0
+    },
+    {
+      "repinnedAt": "2026-12-21",
+      "mainCommit": "9468f3b",
+      "approvedBy": "Owner request (20 Dec 2026): \"when running bat ... Local bridge token should be auto fill after running bat\"",
+      "reason": "Sign-in Local bridge token is filled automatically (masked) on the PC loopback page from the same-origin /local-config, refilled after sign-out / mode change / disconnect, retried while the bridge is still starting, with a visible status line and a manual retry. Token stays loopback-only, never shown in plain text, never sent to LAN or hosted pages. Hosted release_policy.json files stay ANALYSIS_ONLY. Hashes re-pinned; earlier pins kept on each entry.",
+      "restored": [
+        "src/hostedscan.js",
+        "src/main.js"
+      ],
+      "retainedSafety": [
+        "cloudflare/worker.js",
+        "server/app.js"
       ],
       "retiredPatches": 0
     }

@@ -1813,8 +1813,10 @@ test('Sniper entry alert: the message ends with what the replay measured for tha
 test('Gold monitor on the cloud: right after a pause no signal is shown; the first one comes when a 5-minute candle of the new session has closed', async () => {
   const market = directionalMarket();
   /* Set once the page clock is settled: no gold price between `from` and `to`. A feed has a candle only for a period with a price in it. */
+  /* The 15-minute gate context keeps its shaped candles (steadyMarket): with two of them taken out its range moves and the
+     gates read the price as mid-range. These tests are about the 5-minute timing after a pause, not about the gates. */
   let pause = null;
-  const candleRows = (code, granularity, count, now) => market(code, granularity, count, now).filter((row) => !pause || code !== 'frxXAUUSD' || row.epoch < pause.from || row.epoch + granularity > pause.to);
+  const candleRows = (code, granularity, count, now) => market(code, granularity, count, now).filter((row) => !pause || code !== 'frxXAUUSD' || granularity === GATE_CONTEXT_SEC || row.epoch < pause.from || row.epoch + granularity > pause.to);
   const app = await bootApp({ world: { cloudDeriv: 'down', ticks: true, candleRows } });
   try {
     const clock = pageClock(app);
@@ -2349,8 +2351,8 @@ test('PC app, its own server: the Gold monitor shows one reading per finished 5-
     };
     /* What the rule reads from the finished candles of this market at the page's time: the reading the website shows. */
     const ruleNow = () => {
-      const sets = Object.fromEntries([['m1', 60], ['m5', 300], ['h1', 3600]].map(([key, granularity]) => [key,
-        market('frxXAUUSD', granularity, 120, Math.floor(clock.now())).map((row) => ({ time: row.epoch, open: row.open, high: row.high, low: row.low, close: row.close }))]));
+      const sets = Object.fromEntries([['m1', 60, 120], ['m5', 300, 120], ['h1', 3600, 120], ['m15', GATE_CONTEXT_SEC, GATE_CONTEXT_CANDLES]].map(([key, granularity, count]) => [key,
+        market('frxXAUUSD', granularity, count, Math.floor(clock.now())).map((row) => ({ time: row.epoch, open: row.open, high: row.high, low: row.low, close: row.close }))]));
       return localDecision(runDeterministicAnalysis('XAU/USD', closedCandleSets(sets).sets));
     };
     const shown = (value) => Number(String(value).replace(/,/g, ''));
@@ -2506,7 +2508,7 @@ test('PC app, its own server: a chart chosen right after a pause gets no reading
   const market = directionalMarket();
   /* Set once the page clock is settled: no GBP/USD price between `from` and `to`. A feed has a candle only for a period with a price in it. */
   let pause = null;
-  const candleRows = (code, granularity, count, now) => market(code, granularity, count, now).filter((row) => !pause || code !== 'frxGBPUSD' || row.epoch < pause.from || row.epoch + granularity > pause.to);
+  const candleRows = (code, granularity, count, now) => market(code, granularity, count, now).filter((row) => !pause || code !== 'frxGBPUSD' || granularity === GATE_CONTEXT_SEC || row.epoch < pause.from || row.epoch + granularity > pause.to);
   const app = await bootApp({ origin: PC_ORIGIN, pcServer: true, world: { ticks: true, candleRows } });
   try {
     const clock = pageClock(app);
@@ -2625,7 +2627,7 @@ test('PC app, its own server: right after a pause the Gold monitor shows no sign
   const market = directionalMarket();
   /* Set once the page clock is settled: no gold price between `from` and `to`. */
   let pause = null;
-  const candleRows = (code, granularity, count, now) => market(code, granularity, count, now).filter((row) => !pause || code !== 'frxXAUUSD' || row.epoch < pause.from || row.epoch + granularity > pause.to);
+  const candleRows = (code, granularity, count, now) => market(code, granularity, count, now).filter((row) => !pause || code !== 'frxXAUUSD' || granularity === GATE_CONTEXT_SEC || row.epoch < pause.from || row.epoch + granularity > pause.to);
   const app = await bootApp({ origin: PC_ORIGIN, pcServer: true, world: { ticks: true, candleRows } });
   try {
     const clock = pageClock(app);

@@ -30,7 +30,8 @@ import { DERIV_CODE_MAP } from '../server/lib/symbols.js';
 import { runDeterministicAnalysis, votesSummary, waitReason } from '../server/lib/analyzer.js';
 import { localDecision } from '../server/lib/localdecision.js';
 import { isFeedFailure } from './derivhistory.js';
-import { closedCandleSets, GATE_CONTEXT_SEC, GATE_CONTEXT_CANDLES } from './closedcandles.js';
+import { closedCandleSets } from './closedcandles.js';
+import { GATE_CONTEXT_SEC, GATE_CONTEXT_CANDLES } from './closedcandles.js';
 import { marketStrength } from '../server/lib/strength.js';
 import { contextOnlyDailyReading } from './bestpick.js';
 
