@@ -7,6 +7,9 @@
  * value is ever invented to fill a gap.
  */
 import { atr as atrIndicator, emaSeries } from '../server/lib/indicators.js';
+/* closedCandles lives in server/lib/tfevaluation.js so the server, Worker and bridge route share it. */
+import { closedCandles } from '../server/lib/tfevaluation.js';
+export { closedCandles };
 
 export const SD_TIMEFRAMES = Object.freeze({ '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '4h': 14400 });
 export const SD_DEFAULT_TIMEFRAME = '15m';
@@ -49,30 +52,6 @@ export function formatAge(ms) {
   const h = Math.floor(m / 60);
   if (h < 48) return h + 'h ' + String(m % 60).padStart(2, '0') + 'm';
   return Math.floor(h / 24) + 'd ' + (h % 24) + 'h';
-}
-
-/**
- * Validate a provider candle series and keep only CLOSED candles.
- * One corrupt row rejects the whole series instead of being silently dropped.
- */
-export function closedCandles(rows, granularitySec, nowSec) {
-  if (!Array.isArray(rows) || !rows.length) return { error: 'NO_CANDLES', detail: 'The provider returned no candles.' };
-  if (!positive(granularitySec) || !num(nowSec)) return { error: 'BAD_REQUEST', detail: 'Unsupported timeframe.' };
-  const out = [];
-  let previous = -Infinity;
-  for (const row of rows) {
-    const c = { time: Number(row?.time), open: Number(row?.open), high: Number(row?.high), low: Number(row?.low), close: Number(row?.close) };
-    if (![c.time, c.open, c.high, c.low, c.close].every(Number.isFinite) || c.time <= 0 ||
-        c.open <= 0 || c.close <= 0 || c.low <= 0 || c.high < Math.max(c.open, c.close) || c.low > Math.min(c.open, c.close))
-      return { error: 'INVALID_CANDLES', detail: 'The provider returned a candle with invalid prices. Nothing was inferred.' };
-    if (c.time <= previous) return { error: 'INVALID_CANDLES', detail: 'Candle timestamps are out of order. Nothing was inferred.' };
-    if (c.time > nowSec + 30) return { error: 'INVALID_CANDLES', detail: 'Candle timestamps are in the future. Nothing was inferred.' };
-    previous = c.time;
-    if (typeof row.volume === 'number' && Number.isFinite(row.volume)) c.volume = row.volume;
-    if (c.time + granularitySec <= nowSec) out.push(c);
-  }
-  if (!out.length) return { error: 'NO_CLOSED_CANDLE', detail: 'No closed candle is available yet.' };
-  return { candles: out };
 }
 
 /** Volatility: ATR(14) relative to the median true range of the last 50 closed candles. */

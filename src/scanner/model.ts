@@ -6,6 +6,7 @@ import type {
   AssetClass, CalendarRisk, Direction, EngineReading, MarketState, Quote, Reading, ScannerInstrument, Side, SignalCell, TfAnalysis, Timeframe, Tone
 } from './types.ts';
 import { TIMEFRAMES, ASSET_CLASSES } from './types.ts';
+import { ANALYSIS_MIN_RR } from '../../server/lib/rrpolicy.js';
 import { setupScore, type SetupClass, type SetupScore } from './setupscore.ts';
 
 /* ---------------------------------------------------------------- universe */
@@ -180,7 +181,7 @@ export interface Filters {
   readonly timeframe: Timeframe;
   readonly direction: 'ALL' | Side;
   readonly minConfidence: number;                 // setup score 0–100
-  readonly minRR: number;                         // 0 = any
+  readonly minRR: number;                         // 0 = any; otherwise never below ANALYSIS_MIN_RR
   readonly volatility: 'ANY' | 'ELEVATED' | 'NORMAL' | 'SUBDUED';
   readonly trendStrength: 'ANY' | 'STRONG' | 'MODERATE' | 'WEAK';
   readonly session: 'ANY' | Session;
@@ -203,7 +204,8 @@ export function sanitizeFilters(raw: unknown, symbols: readonly string[]): Filte
     timeframe: pick(o.timeframe, TIMEFRAMES, DEFAULT_FILTERS.timeframe),
     direction: pick(o.direction, ['ALL', 'BUY', 'SELL', 'WAIT'] as const, 'ALL'),
     minConfidence: clamp(o.minConfidence, 0, 100, 0),
-    minRR: clamp(o.minRR, 0, 10, 0),
+    /* 0 = any; a set minimum is never below the analysis floor (server/lib/rrpolicy.js). */
+    minRR: ((v: number) => (v > 0 ? Math.max(ANALYSIS_MIN_RR, v) : 0))(clamp(o.minRR, 0, 10, 0)),
     volatility: pick(o.volatility, ['ANY', 'ELEVATED', 'NORMAL', 'SUBDUED'] as const, 'ANY'),
     trendStrength: pick(o.trendStrength, ['ANY', 'STRONG', 'MODERATE', 'WEAK'] as const, 'ANY'),
     session: pick(o.session, ['ANY', 'ASIA', 'LONDON', 'NEWYORK', 'OVERLAP'] as const, 'ANY'),

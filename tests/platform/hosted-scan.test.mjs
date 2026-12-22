@@ -17,10 +17,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createHostedScanner, buildDerivReading, withheldReading, isDerivBacked, signalState, summarizeReadings, candleAgeSec, ageText,
-  BROWSER_LABEL, CLOUD_SUFFIX, DERIV_SOURCE, YAHOO_SOURCE, LIVE_MAX_AGE_SEC, SCAN_TIMEFRAMES, SCAN_CANDLES, BROWSER_RETRY_MS
+  BROWSER_LABEL, CLOUD_SUFFIX, DERIV_SOURCE, YAHOO_SOURCE, LIVE_MAX_AGE_SEC, SCAN_TIMEFRAMES, SCAN_CANDLES, BROWSER_RETRY_MS, GATE_CONTEXT
 } from '../../src/hostedscan.js';
 import { CandleError, normalizeCandles } from '../../src/derivhistory.js';
 import { createReadOnlyWorker } from '../../cloudflare/worker.js';
+import { SCAN_MAX_SYMBOLS } from '../../src/closedcandles.js';
 import { DERIV_INSTRUMENTS, INDEX_INSTRUMENTS, derivCandleRows, basePriceFor, yahooChartFixture, nowSec } from './helpers/market-fixtures.mjs';
 
 const DERIV_SYMBOLS = DERIV_INSTRUMENTS.map((instrument) => instrument.s);
@@ -31,7 +32,9 @@ const codeOf = (symbol) => DERIV_INSTRUMENTS.find((instrument) => instrument.s =
 const SIGNAL_FIELDS = ['signal', 'bias', 'confidence', 'entry', 'stop_loss', 'tp1', 'tp2', 'rrr', 'price', 'votes', 'mtf_signal'];
 
 /** Raw Deriv rows for one market and timeframe; `ageSec` moves the newest candle into the past. */
-const rowsFor = (symbol, granularity, ageSec = 0, atSec = nowSec()) => derivCandleRows({ count: SCAN_CANDLES, granularity, end: atSec - ageSec, base: basePriceFor(codeOf(symbol)) });
+const rowsFor = (symbol, granularity, ageSec = 0, atSec = nowSec(), count = SCAN_CANDLES) => derivCandleRows({ count, granularity, end: atSec - ageSec, base: basePriceFor(codeOf(symbol)) });
+/* The signal gates' 15-minute context the browser asks for once a market's three series are in. */
+const [CONTEXT_KEY, CONTEXT_SEC, CONTEXT_COUNT] = GATE_CONTEXT;
 
 /** A browser candle source: answers every request with fixtures, or fails the way `failure(symbol, granularity)` says. */
 function browserFeed({ ageSec = 0, failure = null } = {}) {
@@ -40,7 +43,7 @@ function browserFeed({ ageSec = 0, failure = null } = {}) {
     calls.push({ symbol, granularity, count });
     const error = failure && failure(symbol, granularity);
     if (error) throw error;
-    return normalizeCandles(rowsFor(symbol, granularity, ageSec));
+    return normalizeCandles(rowsFor(symbol, granularity, ageSec, nowSec(), count));
   };
   return { fetchCandles, calls };
 }
@@ -53,7 +56,7 @@ function cloud({ deriv = 'ok', yahoo = 'ok', ageSec = 0, now = () => Date.now() 
     requestImpl: async (payload) => {
       if (deriv !== 'ok') throw new Error('Deriv public WebSocket connection failed');
       const symbol = DERIV_INSTRUMENTS.find((instrument) => instrument.deriv === payload.ticks_history).s;
-      return { candles: rowsFor(symbol, payload.granularity, ageSec, Math.floor(now() / 1000)) };
+      return { candles: rowsFor(symbol, payload.granularity, ageSec, Math.floor(now() / 1000), payload.count) };
     },
     fetchImpl: async () => {
       if (yahoo !== 'ok') throw new Error('Yahoo Finance HTTP 503');
@@ -68,8 +71,8 @@ function cloud({ deriv = 'ok', yahoo = 'ok', ageSec = 0, now = () => Date.now() 
   const cloudScan = async (symbols) => {
     requests.push([...symbols]);
     const found = new Map();
-    for (let i = 0; i < symbols.length; i += 14) {
-      const response = await post('/api/signals/scan', { symbols: symbols.slice(i, i + 14) });
+    for (let i = 0; i < symbols.length; i += SCAN_MAX_SYMBOLS) {
+      const response = await post('/api/signals/scan', { symbols: symbols.slice(i, i + SCAN_MAX_SYMBOLS) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || data.error);
       for (const reading of data.results) found.set(reading.symbol, reading);
@@ -112,7 +115,9 @@ for (const symbol of DERIV_SYMBOLS) {
     assert.equal(reading.model, 'technical');
     assert.equal(reading.latest_candle_time, rowsFor(symbol, 60).at(-1).epoch, 'the reading says which candle it ends on');
     assert.ok(['BUY', 'SELL', 'WAIT'].includes(reading.signal));
-    assert.deepEqual(feed.calls, SCAN_TIMEFRAMES.map(([, granularity]) => ({ symbol, granularity, count: SCAN_CANDLES })), 'three series: 1m, 5m, 1h');
+    assert.deepEqual(feed.calls, [...SCAN_TIMEFRAMES.map(([, granularity]) => ({ symbol, granularity, count: SCAN_CANDLES })), { symbol, granularity: CONTEXT_SEC, count: CONTEXT_COUNT }],
+      'three series: 1m, 5m, 1h; then the 15m gate context');
+    assert.ok(reading.gates && reading.gates.engine === 'signal-gates-v1', 'the reading carries the signal-gate record');
     assert.deepEqual(aurum.requests, [], 'the Shelricktech cloud is not asked for a market this browser can read');
   });
 
@@ -121,6 +126,7 @@ for (const symbol of DERIV_SYMBOLS) {
     // stale-age prose is correctly different when wall-clock seconds differ.
     const at = Date.now();
     const sets = Object.fromEntries(SCAN_TIMEFRAMES.map(([key, granularity]) => [key, normalizeCandles(rowsFor(symbol, granularity, 0, Math.floor(at / 1000)))]));
+    sets[CONTEXT_KEY] = normalizeCandles(rowsFor(symbol, CONTEXT_SEC, 0, Math.floor(at / 1000), CONTEXT_COUNT));
     const inBrowser = buildDerivReading(symbol, sets, at);
     const aurum = cloud({ now: () => at });
 
@@ -180,7 +186,7 @@ test('the reported fault: the cloud cannot reach Deriv, the browser can — 20 l
     assert.equal(reading.tf, 'DAILY (index)');
   }
   assert.deepEqual(aurum.requests, [INDEX_SYMBOLS], 'one cloud request, for the index CFDs only');
-  assert.equal(feed.calls.length, 60);
+  assert.equal(feed.calls.length, 80, 'three series and the gate context for each of the 20 markets');
 
   assert.equal(reports.length, 1);
   const { at, ms, ...counts } = reports[0];
@@ -292,7 +298,7 @@ test('a browser that cannot reach Deriv is not asked again for a minute: the clo
   assert.equal(feed.calls.length, 60, 'still inside the minute');
   world.shiftMs = BROWSER_RETRY_MS + 1000;
   readings = await scanner.scan(DERIV_SYMBOLS);
-  assert.equal(feed.calls.length, 120, 'the browser is tried again after a minute');
+  assert.equal(feed.calls.length, 140, 'the browser is tried again after a minute (three series and the gate context per market)');
   assert.ok(readings.every(fromBrowser), 'and its readings replace the cloud\'s');
   assert.equal(reports.at(-1).usedBrowser, true);
   assert.equal(reports.at(-1).askedCloudForDeriv, 0);
@@ -326,7 +332,7 @@ test('the pause is for a browser that reaches nothing: one unreachable market, a
   await scanner.scan(INDEX_SYMBOLS);        /* nothing to ask Deriv */
   const before = feed.calls.length;
   const [pound] = await scanner.scan(['GBP/USD']);
-  assert.equal(feed.calls.length, before + 3, 'the browser is still asked');
+  assert.equal(feed.calls.length, before + 4, 'the browser is still asked (three series and the gate context)');
   assert.equal(pound.source, BROWSER_LABEL);
   assert.ok(reports.every((report) => report.browserPaused === false));
 });
@@ -345,7 +351,7 @@ test('a retry asked for by a person tries the browser again at once', async () =
   const [reading] = await scanner.scan(['EUR/USD']);
   assert.equal(signalState(reading), 'live');
   assert.equal(reading.source, BROWSER_LABEL);
-  assert.equal(feed.calls.length, 6);
+  assert.equal(feed.calls.length, 7, 'three failed series, then three series and the gate context');
 });
 
 /* ---------------------------------------------------------------- stale */

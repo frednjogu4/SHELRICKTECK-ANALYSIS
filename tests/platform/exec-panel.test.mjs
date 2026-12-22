@@ -52,14 +52,19 @@ const READING = (signal = 'BUY', over = {}) => ({ engine: 'gold-card-technical-m
   tp1: signal === 'SELL' ? 2616 : 2664, tp2: signal === 'SELL' ? 2610 : 2670, candle_close: sec(NOW) - 60, votes: 'M5 +3 BUY, H1 +2 BUY', ...over });
 /* 21 Dec 2026: the panel decides from real indicator analysis of candles on the selected timeframe (default M15) and its
    timing / context timeframes; these deterministic fixtures go through the real buildAnalysis + analyzer pipeline. */
-function series(tf, n = 400, { drift = 0.25, amp = 1.5, period = 4, end = 2640, scale = 4 } = {}) {
+function series(tf, n = 400, { drift = 0.25, amp = 1.5, period = 4, slow = 0, slowPeriod = 60, phase = 0, end = 2640, scale = 4 } = {}) {
   const g = M.SA_TIMEFRAMES[tf], last = Math.floor(NOW / 1000 / g) * g, out = [];
-  const d = drift * scale, A = amp * scale, off = end - (d * n + A * Math.sin(n / period));
-  const lvl = i => off + d * i + A * Math.sin(i / period);
+  const d = drift * scale, A = amp * scale, S = slow * scale;
+  const raw = i => d * i + A * Math.sin(i / period) + S * Math.sin(i / slowPeriod + phase);
+  const off = end - raw(n), lvl = i => off + raw(i);
   for (let i = 0; i <= n; i++) { const o = lvl(i - 1), c = lvl(i), r = Math.abs(c - o) * 0.3 + 0.08 * scale; out.push({ time: last - (n - i) * g, open: o, high: Math.max(o, c) + r, low: Math.min(o, c) - r, close: c }); }
   return out;
 }
-const BULL = {}, BEAR = { drift: -0.25 }, FLAT = { drift: 0, amp: 0.4 };
+/* Phase 1 (21 Dec): a BUY / SELL must also pass the shared signal gates (server/lib/signalgates.js), so a
+   straight trend (far above / below its EMA 200, price at the range edge) is a WAIT. BULL is a rising
+   market back near its EMA 200 after a slow-wave pullback; BEAR is its exact mirror. */
+const BULL = { drift: 0.13, amp: 1.88, period: 2.2, slow: 24.5, slowPeriod: 23.2, phase: 0.64 };
+const BEAR = { ...BULL, drift: -BULL.drift, amp: -BULL.amp, slow: -BULL.slow }, FLAT = { drift: 0, amp: 0.4 };
 const analysisOf = (tf, trend) => M.buildAnalysis({ symbol: 'XAU/USD', timeframe: tf, history: { candles: series(tf, 400, trend), source: 'fixture' }, analyze: M.analyzeTimeframe, nowMs: NOW });
 const up2 = v => Math.ceil(Math.round(v * 1e7) / 1e5) / 100, down2 = v => Math.floor(Math.round(v * 1e7) / 1e5) / 100;
 /** The decision the panel must show for M15, computed independently of the panel (same broker quote). */
@@ -150,6 +155,9 @@ test('X1 opening from an analysis view shows BUY / SELL / WAIT, fills SL/TP and 
     assert.equal(act('buy').getAttribute('aria-pressed'), 'true', 'the side follows the signal by default');
     const exp = expected(BULL);
     assert.equal(exp.direction, 'BUY');
+    assert.equal(exp.gates.actionable, true, 'every signal gate passed');
+    assert.equal(expected({ drift: 0.25 }).direction, 'WAIT', 'a straight, over-extended trend is withheld by the gates');
+    assert.match(expected({ drift: 0.25 }).reasons.join(' '), /Signal gates blocked the BUY \(overextended/);
     assert.equal(q('[data-xp="sl"]').value, String(up2(exp.sl)));
     assert.equal(q('[data-xp="tp"]').value, String(up2(exp.tp)));
     assert.ok(exp.sl < 2640.2 && exp.tp > 2640.2 && exp.rr >= 2);

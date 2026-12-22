@@ -15,6 +15,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createReadOnlyWorker } from '../../cloudflare/worker.js';
+import * as workerEntry from '../../cloudflare/worker.js';
 import { DERIV_INSTRUMENTS, derivCandleRows, yahooChartFixture } from './helpers/market-fixtures.mjs';
 
 const ORIGIN = 'https://aurum-staging.example';
@@ -50,15 +51,25 @@ function assertNoSecret(logs) {
   assert.ok(!/cf-connecting-ip|authorization|cookie|x-ai-/i.test(text), 'no header name either');
 }
 
+/* The Workers runtime refuses to start when the entry module has a named export that is not a handler
+   ("Incorrect type for map entry ... not of type 'function or ExportedHandler'"). A constant exported from
+   worker.js passes every Node test and breaks the deployed Worker, so it is checked here, without wrangler. */
+test('the Worker entry module exports only its handler and functions', () => {
+  for (const [name, value] of Object.entries(workerEntry)) {
+    assert.equal(typeof value === 'function' || (value && typeof value.fetch === 'function'), true, `cloudflare/worker.js exports "${name}", which the Workers runtime rejects`);
+  }
+});
+
 /* ---------------------------------------------------------------- scan */
 
 test('scan: when Deriv cannot be read, one line names the markets, the provider and the way it failed', async () => {
   const { logs, post } = setup({ requestImpl: derivDown, fetchImpl: yahooOk });
-  const symbols = [...DERIV_INSTRUMENTS.slice(0, 11).map((instrument) => instrument.s), 'US30', 'NAS100', 'SPX500'];
+  /* SCAN_MAX_SYMBOLS (12) markets per request: the Worker reads M1, M5, H1 and the 15m gate context for each. */
+  const symbols = [...DERIV_INSTRUMENTS.slice(0, 9).map((instrument) => instrument.s), 'US30', 'NAS100', 'SPX500'];
   const response = await post('/api/signals/scan', { symbols });
   assert.equal(response.status, 200);
   const results = (await response.json()).results;
-  assert.equal(results.filter((result) => result.error === 'FEED_ERROR').length, 11);
+  assert.equal(results.filter((result) => result.error === 'FEED_ERROR').length, 9);
   assert.equal(results.filter((result) => !result.error).length, 3, 'index readings are unaffected');
 
   assert.equal(logs.length, 1, 'one line for the request, not one per market');
@@ -66,10 +77,10 @@ test('scan: when Deriv cannot be read, one line names the markets, the provider 
   assert.equal(line.level, 'warn');
   assert.equal(line.event, 'provider_feed_failed');
   assert.equal(line.route, '/api/signals/scan');
-  assert.equal(line.requested, 14);
-  assert.equal(line.failed, 11);
-  assert.deepEqual(line.kinds, { 'deriv:connect': 11 });
-  assert.deepEqual([...line.symbols].sort(), symbols.slice(0, 11).sort());
+  assert.equal(line.requested, 12);
+  assert.equal(line.failed, 9);
+  assert.deepEqual(line.kinds, { 'deriv:connect': 9 });
+  assert.deepEqual([...line.symbols].sort(), symbols.slice(0, 9).sort());
   assert.ok(Number.isFinite(line.duration_ms) && line.duration_ms >= 0);
   assert.equal(line.first.provider, 'deriv');
   assert.equal(line.first.kind, 'connect');

@@ -12,6 +12,7 @@ import {
   computeMultiTimeframeConfluence,
 } from './supervisor.js';
 import { gateConfluence } from './signalgates.js';
+import { GATE_FRAME_CANDLES } from '../server/lib/closedcandles.js';
 import { closedCandles, validSymbol, priceDigits } from './sniperdashboardmodel.js';
 import { formatEat, formatPrice } from './signalanalyzermodel.js';
 
@@ -85,6 +86,7 @@ export function buildMultiTimeframeAnalysis({ symbol, histories = {}, errors = {
   if (!finite(at) || at <= 0) return emptyMultiTimeframe(symbol, 'A valid analysis time is required.', null);
 
   const frames = [];
+  const gateFrames = [];
   const freshSeries = {};
   const sources = new Set();
   const issues = [];
@@ -138,6 +140,16 @@ export function buildMultiTimeframeAnalysis({ symbol, histories = {}, errors = {
       source,
     };
     frames.push(frame);
+    /* The gates read their frames on the window every surface uses (GATE_FRAME_CANDLES): the cards keep
+       the full history, the gate frame of 1m / 5m is the newest READING_CANDLES of the same closed candles,
+       exactly as the scan / Worker / Gold / bridge reading evaluates it. */
+    const window = GATE_FRAME_CANDLES[tf.key];
+    if (window && candles.length > window) {
+      const windowed = evaluateSingleTimeframe(candles.slice(-window), tf.label);
+      gateFrames.push({ ...frame, ...windowed, key: tf.key, label: tf.label, stale, score: windowed.available === true ? windowed.score : null, candleCount: window });
+    } else {
+      gateFrames.push(frame);
+    }
     if (available && !stale) freshSeries[tf.key] = candles;
   }
 
@@ -148,9 +160,9 @@ export function buildMultiTimeframeAnalysis({ symbol, histories = {}, errors = {
   const ok = complete && aggregate.ok === true;
   const validThrough = ok ? Math.min(...frames.map(frame => frame.validUntilMs)) : null;
   /* Mandatory signal gates (structure, 1m/5m/15m alignment, EMA200 extension, reward:risk). They are
-   * evaluated on the same direct frames the cards show. A failed gate turns the verdict into WAIT; the
+   * evaluated on the same direct closed candles the cards show, each on its GATE_FRAME_CANDLES window. A failed gate turns the verdict into WAIT; the
    * engine's lean survives only as confluenceVerdict. */
-  const gated = ok ? gateConfluence({ ...aggregate, frames }) : null;
+  const gated = ok ? gateConfluence({ ...aggregate, frames: gateFrames }) : null;
 
   return {
     ok,

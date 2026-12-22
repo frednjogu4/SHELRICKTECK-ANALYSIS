@@ -26,10 +26,16 @@
  * in file-name order.
  *
  *   node scripts/replay-rule.mjs --data /path/to/XAUUSD/1m --symbol XAU/USD \
- *        --from 2020-01-01 --to 2026-12-31 [--timing close|minute] [--spread 0.25] [--by-year]
+ *        --from 2020-01-01 --to 2026-12-31 [--timing close|minute] [--gates] [--spread 0.25] [--by-year]
  *
  * --timing close   (default) the rule as shipped: finished candles, as of the
  *                  last 5-minute close; a new reading once per 5-minute candle.
+ * --gates          the rule as published since the 21 Dec 2026 signal gates
+ *                  (server/lib/gateddecision.js): a 15-minute series of
+ *                  GATE_CONTEXT_CANDLES is built from the same bars and a
+ *                  BUY / SELL the gates block is a WAIT. Without the flag the
+ *                  replay is the ungated 1m/5m/1h vote (technicalDecision),
+ *                  the rule behind the figures in src/measured.js.
  * --timing minute  the rule as it ran until November 2026: a look at the end
  *                  of every minute, forming candles included.
  *
@@ -42,8 +48,8 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { runDeterministicAnalysis } from '../server/lib/analyzer.js';
-import { localDecision } from '../server/lib/localdecision.js';
-import { closedCandleSets, READING_PERIOD_SEC } from '../src/closedcandles.js';
+import { localDecision, technicalDecision } from '../server/lib/localdecision.js';
+import { closedCandleSets, READING_PERIOD_SEC, GATE_CONTEXT_CANDLES } from '../src/closedcandles.js';
 
 /** Candles the application asks a feed for, per timeframe. */
 const HELD = 120;
@@ -88,9 +94,10 @@ export function follow(bars, from, reading) {
  * @param {number}  [options.spread]      price units taken off every finished alert
  * @param {Function} [options.onAlert]    called with ({ time, reading, outcome }) for every counted alert
  */
-export function replay(bars, { symbol, timing = 'close', from = -Infinity, to = Infinity, spread = 0, onAlert = null } = {}) {
+export function replay(bars, { symbol, timing = 'close', gates = false, from = -Infinity, to = Infinity, spread = 0, onAlert = null } = {}) {
+  const decide = gates ? localDecision : technicalDecision;
   if (timing !== 'close' && timing !== 'minute') throw new Error('timing must be "close" or "minute"');
-  const m5 = [], h1 = [];
+  const m5 = [], h1 = [], m15 = [];
   const stats = {
     symbol, timing, readings: 0, shown: { BUY: 0, SELL: 0, WAIT: 0 },
     alerts: 0, target: 0, stop: 0, open: 0,
@@ -114,7 +121,7 @@ export function replay(bars, { symbol, timing = 'close', from = -Infinity, to = 
   /* One reading and, when it is a new BUY or SELL, its alert. `exposedFrom` is the first bar that can hit a level. */
   function read(sets, at, exposedFrom) {
     const det = runDeterministicAnalysis(symbol, sets);
-    const reading = localDecision(det);
+    const reading = decide(det);
     const signal = reading.signal;
     const counted = at >= from && at < to;
     if (counted) { stats.readings++; stats.shown[signal] = (stats.shown[signal] || 0) + 1; }
@@ -156,26 +163,31 @@ export function replay(bars, { symbol, timing = 'close', from = -Infinity, to = 
         /* The first tick of this bar: a 1-minute candle of which only the start and the first price are known,
            and with it a new 5-minute candle and, on the hour, a new 1-hour candle. */
         const firstTick = (start) => ({ time: start, open: bar.open, high: bar.open, low: bar.open, close: bar.open });
-        const withTick = (list, period) => {
-          const start = Math.floor(bar.time / period) * period, tail = list.slice(-HELD);
-          return tail.length && tail[tail.length - 1].time === start ? tail : [...tail.slice(-(HELD - 1)), firstTick(start)];
+        const withTick = (list, period, n = HELD) => {
+          const start = Math.floor(bar.time / period) * period, tail = list.slice(-n);
+          return tail.length && tail[tail.length - 1].time === start ? tail : [...tail.slice(-(n - 1)), firstTick(start)];
         };
         const held = { m1: [...bars.slice(i - (HELD - 1), i), firstTick(bar.time)], m5: withTick(m5, 300), h1: withTick(h1, 3600) };
+        if (gates) held.m15 = withTick(m15, 900, GATE_CONTEXT_CANDLES);
         const { close, current, sets } = closedCandleSets(held);
         if (close > Math.floor(bar.time / READING_PERIOD_SEC) * READING_PERIOD_SEC) throw new Error('replay: a reading cannot belong to a close that has not passed');
         /* Nothing that starts at or after the close may be part of the reading. */
-        for (const [key, period] of [['m1', 60], ['m5', 300], ['h1', 3600]]) {
-          for (const candle of sets[key]) if (candle.time + period > close) throw new Error('replay: a candle that had not finished went into a reading');
+        for (const [key, period] of [['m1', 60], ['m5', 300], ['h1', 3600], ['m15', 900]]) {
+          for (const candle of sets[key] || []) if (candle.time + period > close) throw new Error('replay: a candle that had not finished went into a reading');
         }
         /* After a pause the application shows no reading until a 5-minute candle of the new session has finished:
            the look is skipped, and the last reading shown stays the one to compare the next with. */
         if (current) read(sets, bar.time, i);
       }
-      addToCandles(m5, bar, 300); addToCandles(h1, bar, 3600);
+      addToCandles(m5, bar, 300); addToCandles(h1, bar, 3600); if (gates) addToCandles(m15, bar, 900);
     } else {
-      addToCandles(m5, bar, 300); addToCandles(h1, bar, 3600);
+      addToCandles(m5, bar, 300); addToCandles(h1, bar, 3600); if (gates) addToCandles(m15, bar, 900);
       /* The look at the end of this minute: every candle as it stands now, the forming ones included. */
-      if (i >= HELD - 1) read({ m1: bars.slice(i - (HELD - 1), i + 1), m5: m5.slice(-HELD), h1: h1.slice(-HELD) }, bar.time + 60, i + 1);
+      if (i >= HELD - 1) {
+        const look = { m1: bars.slice(i - (HELD - 1), i + 1), m5: m5.slice(-HELD), h1: h1.slice(-HELD) };
+        if (gates) look.m15 = m15.slice(-GATE_CONTEXT_CANDLES);
+        read(look, bar.time + 60, i + 1);
+      }
     }
   }
   stats.weekdays = days.size;
@@ -267,8 +279,9 @@ function argument(name, fallback) {
 function main() {
   const data = argument('data', '');
   const symbol = argument('symbol', '');
-  if (!data || !symbol) { console.error('usage: node scripts/replay-rule.mjs --data <dir or file> --symbol XAU/USD [--from 2020-01-01] [--to 2026-12-31] [--timing close|minute] [--spread 0.25] [--by-year]'); process.exit(2); }
+  if (!data || !symbol) { console.error('usage: node scripts/replay-rule.mjs --data <dir or file> --symbol XAU/USD [--from 2020-01-01] [--to 2026-12-31] [--timing close|minute] [--gates] [--spread 0.25] [--by-year]'); process.exit(2); }
   const timing = argument('timing', 'close');
+  const gates = process.argv.includes('--gates');
   const spread = Number(argument('spread', '0')) || 0;
   const fromSec = Date.parse(argument('from', '2000-01-01') + 'T00:00:00Z') / 1000;
   const toSec = Date.parse(argument('to', '2100-01-01') + 'T00:00:00Z') / 1000;
@@ -282,7 +295,7 @@ function main() {
   const out = [];
   for (const [start, end, label] of spans) {
     const bars = loadBars(data, start - WARM, end + WARM);
-    const result = replay(bars, { symbol, timing, from: start, to: end, spread });
+    const result = replay(bars, { symbol, timing, gates, from: start, to: end, spread });
     out.push({ span: label, firstBar: bars.length ? new Date(bars[0].time * 1000).toISOString() : null, lastBar: bars.length ? new Date(bars[bars.length - 1].time * 1000).toISOString() : null, ...result });
   }
   console.log(JSON.stringify(out, null, 1));

@@ -26,10 +26,26 @@ node --test --test-reporter=spec tests/platform/orb-intelligence.test.mjs
 
 ## Full suites
 
+On the branch before merging `origin/main`:
+
 ```
 node scripts/run-node-tests.mjs server     →  # tests 734   # pass 733   # fail 0   # skipped 1
 node scripts/run-node-tests.mjs platform   →  # tests 1682  # pass 1679  # fail 0   # skipped 3
 ```
+
+On the merge of this branch with `origin/main` (b1491e3, PRs #145–#147), after re-declaring the
+adaptations against the merged sources and rebuilding `dist/`, `bridge/app.html` and both update
+packages:
+
+```
+node scripts/run-node-tests.mjs server     →  # tests 735   # pass 734   # fail 0   # skipped 1
+node scripts/run-node-tests.mjs platform   →  # tests 1697  # pass 1694  # fail 0   # skipped 3
+python3 -m unittest discover -s tests -p test_release_packages.py   →  Ran 5 tests … OK
+```
+
+Nothing from either side was dropped in the merge: every line `origin/main` added to `src/main.js`
+(+20), `server/app.js` (+29) and every line this module added (+52, +10, +62) is present in the
+merged file, and the additions to this module remain purely additive (+63 / +53 / +11, −0).
 
 Both runners block outbound network through `scripts/test-network-guard.mjs`, so none of these
 numbers depends on a live feed. The one skipped server test and the three skipped platform tests are

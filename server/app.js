@@ -36,6 +36,7 @@ import { log } from './lib/log.js';
 import { runDeterministicAnalysis, votesSummary, waitReason } from './lib/analyzer.js';
 import { localDecision } from './lib/localdecision.js';
 import { closedCandleSets } from './lib/closedcandles.js';
+import { GATE_CONTEXT_SEC, GATE_CONTEXT_CANDLES } from './lib/closedcandles.js';
 import { marketStrength } from './lib/strength.js';
 import { makeDecision, availableEngines, newsBriefViaPerplexity, newsBriefAny } from './lib/decision.js';
 import { waSend, waStatus, waRateOk } from './lib/wa.js';
@@ -97,7 +98,9 @@ const GRAN = { '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '4h': 14400, '1d': 8
 function cleanSuppliedCandleSets(supplied) {
   if (!supplied || typeof supplied !== 'object') throw new Error('Candle sets are required.');
   const cleanRows = (rows, tf) => {
-    if (!Array.isArray(rows) || rows.length < 50 || rows.length > 200) throw new Error(tf + ' candle count must be 50–200.');
+    /* m15 is also the signal gates' context (EMA 200 needs 200 closes): up to 300 rows, like the bridge's history cap. */
+    const most = tf === 'm15' ? 300 : 200;
+    if (!Array.isArray(rows) || rows.length < 50 || rows.length > most) throw new Error(tf + ' candle count must be 50–' + most + '.');
     const clean = rows.map((c) => {
       if (!c || ['time','open','high','low','close'].some(k =>
         !['number','string'].includes(typeof c[k]) || (typeof c[k] === 'string' && !c[k].trim())))
@@ -155,6 +158,11 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   const analysisCache = new Map();
   app.set('trust proxy', false); /* behind the Railway LB: req.ip = real client so per-IP rate limits key correctly */
   const dataFeed = feed || { fetchCandles: derivFetchCandles, symbols: DERIV_SYMBOLS };
+  /* The signal gates' 15-minute context (lib/gateddecision.js): GATE_CONTEXT_CANDLES across market closures.
+     A failure leaves it out and the gates fail closed (the reading becomes WAIT); the reading itself stands. */
+  const fetchGateContext = (symbol) => Promise.resolve()
+    .then(() => dataFeed.fetchCandles(symbol, GATE_CONTEXT_SEC, GATE_CONTEXT_CANDLES, 2, { acrossClosures: true }))
+    .then((rows) => (Array.isArray(rows) && rows.length ? rows : null), () => null);
   const marketFeed = feed || { fetchCandlesByCode: derivFetchCandlesByCode, fetchActiveSymbols: derivFetchActiveSymbols, fetchTickByCode: derivFetchTickByCode };
 
 
@@ -455,7 +463,8 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
          the technical PC-parity reading continues to use its original M1/M5/H1 sets. */
       if (dataSource === 'Deriv public candles') {
         const extra = await Promise.allSettled([
-          dataFeed.fetchCandles(symbol, GRAN['15m'], 120),
+          /* 15m doubles as the signal gates' context: GATE_CONTEXT_CANDLES across closures (ASTER still reads its last 120). */
+          dataFeed.fetchCandles(symbol, GATE_CONTEXT_SEC, GATE_CONTEXT_CANDLES, 2, { acrossClosures: true }),
           dataFeed.fetchCandles(symbol, GRAN['4h'], 120),
           dataFeed.fetchCandles(symbol, GRAN['1d'], 120)
         ]);
@@ -496,7 +505,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
         ? { decision: localDecision(det), meta: { mode: 'technical', reason: 'technical_only', engines: [], spent: 0, cap: config.dailyBudgetUsd } }
         : await makeDecision({ det, symbol, sentiment, config, store, user, reqKeys, newsBrief });
 
-      const wr = decision.signal === 'WAIT' ? waitReason(det, { maxAgeSec: 3 * 3600 + 300 }) : null;
+      const wr = decision.signal === 'WAIT' ? waitReason(det, { maxAgeSec: 3 * 3600 + 300 }, decision) : null;
       const payload = Object.assign({}, decision, {
         symbol,
         timeframe: 'MTF',
@@ -558,7 +567,8 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       }
       const rawDirection = String(payload.signal || '').toUpperCase();
       const asterDirection = rawDirection === 'BUY' ? 'LONG' : rawDirection === 'SELL' ? 'SHORT' : rawDirection;
-      const candleEvidence = buildAsterCandleEvidence({ candleSets, direction: asterDirection });
+      const asterSets = Array.isArray(candleSets.m15) && candleSets.m15.length > 120 ? Object.assign({}, candleSets, { m15: candleSets.m15.slice(-120) }) : candleSets;
+      const candleEvidence = buildAsterCandleEvidence({ candleSets: asterSets, direction: asterDirection });
       const planEvidence = buildAsterPlanEvidence({
         direction: asterDirection, entry: payload.entry, stopLoss: payload.stop_loss,
         tp1: payload.tp1, tp2: payload.tp2
@@ -664,14 +674,15 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
             tf: 'DAILY (index)', model: 'technical-daily', source: 'Yahoo Finance public daily data', ts: Date.now()
           };
         }
-        const [m1, m5, h1] = await Promise.all([
+        const [m1, m5, h1, m15] = await Promise.all([
           dataFeed.fetchCandles(symbol, GRAN['1m'], 120),
           dataFeed.fetchCandles(symbol, GRAN['5m'], 120),
-          dataFeed.fetchCandles(symbol, GRAN['1h'], 120)
+          dataFeed.fetchCandles(symbol, GRAN['1h'], 120),
+          fetchGateContext(symbol)
         ]);
         /* Finished candles only, as of the last 5-minute close: the same reading the Cloudflare
            site makes (lib/closedcandles.js; see /api/signals/analyze above for the three fields). */
-        const closed = closedCandleSets({ m1, m5, h1 });
+        const closed = closedCandleSets(m15 ? { m1, m5, h1, m15 } : { m1, m5, h1 });
         const latestCandleTime = Number(m1?.[m1.length - 1]?.time || 0);
         /* Just resumed after a pause: a row without a reading (see resumedAnswer above). */
         if (isResumed(closed)) return Object.assign(resumedAnswer(symbol, 'Deriv public candles', latestCandleTime, closed), { ts: Date.now() });
@@ -695,14 +706,14 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
             htfStructure: null, priceAction: null, setupQuality: null,
             indicators: null, entryConfirmation: null, newsConditions: null
           },
-          rrAtTp1: dec.rrr == null ? null : Number(dec.rrr),
+          rrAtTp1: dec.atr_target_ratio == null ? null : Number(dec.atr_target_ratio),
           accountRiskPercent: null,
           configuredRiskLimitPercent: Number(process.env.ASTER_MAX_ACCOUNT_RISK_PERCENT)
         }, {
           minimumConfluenceScore: Number(process.env.ASTER_MIN_CONFLUENCE_SCORE || 70)
         });
         const price = det.analyses.m1?.currentPrice ?? null;
-        const wr = dec.signal === 'WAIT' ? waitReason(det, { maxAgeSec: 3 * 3600 + 300 }) : null;
+        const wr = dec.signal === 'WAIT' ? waitReason(det, { maxAgeSec: 3 * 3600 + 300 }, dec) : null;
         return {
           symbol, price, mtf_signal: det.mtfSignal, data_ok: det.ok,
           /* Preserve the canonical deterministic reading for PC/browser/Worker parity.
@@ -716,7 +727,9 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
           wait_reason: wr ? wr.code : null, wait_detail: wr ? wr.detail : null,
           confidence: dec.confidence,
           entry: dec.entry, stop_loss: dec.stop_loss, tp1: dec.tp1, tp2: dec.tp2,
-          rrr: dec.rrr, tf: 'MTF 1m/5m/1h', model: 'technical',
+          rrr: dec.rrr, atr_target_ratio: dec.atr_target_ratio, atr_unit: dec.atr_unit, rr_basis: dec.rr_basis,
+          structural_stop: dec.structural_stop, structural_target: dec.structural_target, gates: dec.gates,
+          tf: 'MTF 1m/5m/1h', model: 'technical',
           /* This scan reads Deriv public candles only (feed: 'deriv-public'). Naming it lets the
              page tie a reading to its source (src/signallease.js) instead of guessing. */
           source: 'Deriv public candles',
@@ -756,6 +769,8 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     const closed = closedCandleSets(sets);
     if (!(closed.close > 0) || closed.current !== true)
       return res.status(409).json({ error: 'no_current_closed_candle', symbol, candle_close: closed.close || null });
+    /* Gated like every other reading (lib/gateddecision.js): the bridge sends M15 as the gate context, and
+       a BUY / SELL the gates do not pass is WAIT here, so DEMO AUTO never trades it. Levels are unchanged. */
     const det = runDeterministicAnalysis(symbol, closed.sets);
     const dec = localDecision(det);
     const pos = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null);
@@ -763,6 +778,8 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       engine: AUTOTRADE_ENGINE, symbol, signal: String(dec.signal || 'WAIT').toUpperCase(),
       confidence: Number.isFinite(Number(dec.confidence)) ? Number(dec.confidence) : null,
       entry: pos(dec.entry), stop_loss: pos(dec.stop_loss), tp1: pos(dec.tp1), tp2: pos(dec.tp2), rrr: dec.rrr ?? null,
+      atr_target_ratio: dec.atr_target_ratio ?? null, gates: dec.gates,
+      wait_reason: (waitReason(det, {}, dec) || {}).code || null,
       mtf_signal: det.mtfSignal, votes: votesSummary(det.analyses), data_ok: det.ok === true,
       data_source: 'Exness MT5 local candles', candle_close: closed.close, candle_current: true, ts: Date.now()
     });
@@ -827,12 +844,13 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
         try { candleSets = cleanSuppliedCandleSets(req.body.candleSets); dataSource = 'Exness MT5 local candles'; }
         catch (e) { return res.status(400).json({ error: 'invalid_exness_candles', detail: 'Provider request failed; sensitive details suppressed.' }); }
       } else {
-        const [m1, m5, h1] = await Promise.all([
+        const [m1, m5, h1, m15] = await Promise.all([
           dataFeed.fetchCandles(symbol, GRAN['1m'], 120),
           dataFeed.fetchCandles(symbol, GRAN['5m'], 120),
           dataFeed.fetchCandles(symbol, GRAN['1h'], 120),
+          fetchGateContext(symbol),
         ]);
-        candleSets = { m1, m5, h1 };
+        candleSets = m15 ? { m1, m5, h1, m15 } : { m1, m5, h1 };
       }
       /* The finished candles of the last 5-minute close: the ones the reading shown above this
          panel was made from (/api/signals/analyze, lib/closedcandles.js), so the six roles and

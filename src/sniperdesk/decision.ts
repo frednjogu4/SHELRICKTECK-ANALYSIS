@@ -17,12 +17,18 @@
  *   - Levels: entry = live broker quote (else the last close, labelled), stop beyond the last confirmed swing
  *     (ATR-bounded, else 1.5 ATR), target = minimum R:R (default 1:2). A nearer opposing level that blocks
  *     the target → WAIT. No signal without entry, stop and target.
+ *   - Signal gates (server/lib/signalgates.js, shared with the Signal Analyzer and the scan / Gold / bridge
+ *     reading): a BUY / SELL must also pass structure (no mid-range trade in a RANGING market), alignment,
+ *     extension (≤ 1.5×ATR from EMA 200) and structural reward:risk (≥ 1.5), anchored on the selected
+ *     timeframe. A failed gate → WAIT with the gate's reason. Missing gate data fails closed.
  *   - Confidence is a model score (0-100), not a probability.
  *
  * The house decision S1 (gold-card-technical-mtf-v1) is listed as supporting / conflicting evidence but
  * not scored (it is built from the same EMA / RSI / MACD inputs). Sniper AUTO in the bridge still trades only the house decision (unchanged).
  */
 import { detectBreaks, findSwings } from '../strategy/structure.ts';
+import { GATE_RULES, evaluateSignalGates, type GateFrame, type GateRules } from '../../server/lib/signalgates.js';
+import { ANALYSIS_MAX_MIN_RR, ANALYSIS_MIN_RR } from '../../server/lib/rrpolicy.js';
 import type { Candle, Tf } from '../strategy/types.ts';
 import type { ChartBar, Decision, DeskSignal, EvidenceTf, HouseReading, ModelLine, TfEvidence } from './engine.ts';
 
@@ -48,7 +54,32 @@ export const isSelectableTf = (v: unknown): v is SelectableTf => typeof v === 's
 export const planTfs = (tf: SelectableTf): EvidenceTf[] => [tf, ...TF_PLAN[tf].map(p => p.tf)];
 
 export const DEFAULT_MIN_RR = 2;
-export const MIN_RR_RANGE: readonly [number, number] = [1, 5];
+/** The owner may raise or lower the desk minimum, never below the analysis floor (server/lib/rrpolicy.js). */
+export const MIN_RR_RANGE: readonly [number, number] = [ANALYSIS_MIN_RR, ANALYSIS_MAX_MIN_RR];
+
+/** Gate frame keys per evidence timeframe (src/signalanalyzermodel.js gateFrameOf). */
+const GATE_KEY: Readonly<Record<SelectableTf, string>> = { M1: '1m', M5: '5m', M15: '15m', M30: '30m', H1: '1h', H4: '4h', D1: '1d' };
+
+/**
+ * The shared gate rules anchored on the selected timeframe: its range, ATR, EMA 200 and close are the
+ * context, and it must agree with its timing / confirmation timeframes (TF_PLAN; context timeframes are
+ * judged separately below). Same thresholds as the Signal Analyzer (GATE_RULES).
+ */
+export function gateRulesFor(tf: SelectableTf): GateRules {
+  const key = GATE_KEY[tf];
+  const lower = TF_PLAN[tf].filter(p => p.role !== 'context').map(p => GATE_KEY[p.tf as SelectableTf]).filter((k): k is string => typeof k === 'string');
+  return { ...GATE_RULES, contextFrame: key, priceFrame: key, alignmentFrames: [key, ...lower] };
+}
+
+export interface SniperGates {
+  readonly actionable: boolean;
+  readonly headline: string;
+  readonly reasons: readonly string[];
+  readonly details: readonly string[];
+  /** Structural reward:risk the gate measured (range stop / opposite side), or null. */
+  readonly rr: number | null;
+  readonly frames: readonly string[];
+}
 export const MIN_BARS = 50;
 /** Combined score needed for a direction (of ±100). */
 export const DIRECTION_THRESHOLD = 40;
@@ -108,6 +139,8 @@ export interface SniperDecision {
   readonly expiresAt: number | null;
   readonly fresh: boolean;
   readonly house: { readonly signal: Decision; readonly confidence: number | null; readonly note: string } | null;
+  /** The shared signal gates for the direction the models found (null when they found none). */
+  readonly gates: SniperGates | null;
 }
 
 /* ------------------------------------------------------------------ four indicator models */
@@ -296,7 +329,7 @@ export function decide(input: DecideInput): SniperDecision {
   const supporting: string[] = [], conflicting: string[] = [], limitations: string[] = [], reasons: string[] = [];
   const h = input.house ?? null;
   const house = h ? { signal: h.error ? 'WAIT' as Decision : h.signal, confidence: h.confidence, note: h.error ? 'House check unavailable: ' + h.reason : 'House decision S1 says ' + h.signal + (h.confidence !== null ? ' (score ' + h.confidence + ')' : '') } : null;
-  const base = { symbol: input.symbol, tf, engine: SNIPER_ENGINE, minRR, house };
+  const base = { symbol: input.symbol, tf, engine: SNIPER_ENGINE, minRR, house, gates: null as SniperGates | null };
   const chart = sel?.chart ?? [];
   const lastBar = chart[chart.length - 1] ?? null;
   const price = lastBar ? lastBar.c : sel?.price ?? null;
@@ -384,6 +417,20 @@ export function decide(input: DecideInput): SniperDecision {
     reasons.push('Every available higher timeframe (' + ctx.map(r => r.tf).join(', ') + ') is against the ' + direction + '; the selected timeframe does not override them.');
     direction = 'WAIT';
   }
+  // 4b. The shared signal gates (same code as the Signal Analyzer and the scan / Gold / bridge reading).
+  let gates: SniperGates | null = null;
+  if (direction !== 'WAIT') {
+    const rules = gateRulesFor(tf);
+    const frames: Record<string, GateFrame | null> = {};
+    for (const t of planTfs(tf)) { const ev = byTf.get(t); const k = GATE_KEY[t as SelectableTf]; if (k) frames[k] = ev?.gateFrame ?? null; }
+    const g = evaluateSignalGates({ direction, frames, rules });
+    const failed = Object.values(g.gates).filter(x => !x.pass);
+    gates = { actionable: g.actionable, headline: g.headline, reasons: g.reasons, details: failed.map(x => x.detail), rr: g.levels?.rr ?? null, frames: rules.alignmentFrames };
+    if (!g.actionable) {
+      reasons.push('Signal gates blocked the ' + direction + ' (' + (g.reasons.join(', ') || 'gate failed') + '): ' + failed.map(x => x.detail).join(' '));
+      direction = 'WAIT';
+    }
+  }
 
   // 5. Levels: entry, structure stop, minimum-R:R target.
   const atr = e.atr;
@@ -419,7 +466,7 @@ export function decide(input: DecideInput): SniperDecision {
   const agreeBonus = supporting.length >= 4 ? 4 : 0;
   const confidence = Math.round(clamp(Math.abs(score) + agreeBonus - penalty, 0, 100));
   const missingPlan = context.some(r => r.status !== 'AVAILABLE');
-  return { ...base, direction, score: Math.round(score), confidence, dataQuality: missingPlan ? 'PARTIAL' : 'FULL', essentialMissing: null, models, structure, context,
+  return { ...base, gates, direction, score: Math.round(score), confidence, dataQuality: missingPlan ? 'PARTIAL' : 'FULL', essentialMissing: null, models, structure, context,
     supporting, conflicting, limitations, reasons: direction === 'WAIT' ? reasons : [], entry, entrySource, sl, tp, rr, atr: fin(atr) ? atr : null, price, at, expiresAt, fresh };
 }
 

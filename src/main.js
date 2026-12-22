@@ -122,6 +122,7 @@ import { STATE_TIMEFRAMES, STATE_CANDLES, ADX_TREND, ADX_RANGE, VOL_WINDOW, time
 import { evaluateSmcSetups, SMC_SETUP_RULES } from './smcplaybook.js';
 import { mountOrbPanel, ORB_UI_VERSION } from './orbintelligence.js';
 import { closedCandleSets, nextReadingCheck } from './closedcandles.js';
+import { GATE_CONTEXT_SEC, GATE_CONTEXT_CANDLES, SCAN_MAX_SYMBOLS } from './closedcandles.js';
 import { measuredText, measuredLine, isDailyReading } from './measured.js';
 import { renderGoldCandlestickChart } from './goldchart.js';
 import { analyzeShortOutlook, renderShortOutlook } from './shortoutlook.js';
@@ -2044,10 +2045,13 @@ function signalPriceFromQuote(q){
 }
 async function exnessSignalFor(I,includeCandles=false){
   if(state.broker?.type!=='mt5')throw new Error('Exness MT5 bridge is not connected in this tab.');
-  const [m1,m5,h1,qr]=await Promise.all([
-    bridge.bridgeHistory(I.s,'M1',120),bridge.bridgeHistory(I.s,'M5',120),bridge.bridgeHistory(I.s,'H1',120),bridge.quoteBridge([I.s])
+  /* M15 is the signal gates' context (lib/gateddecision.js); without it the gates fail closed (WAIT). */
+  const [m1,m5,h1,qr,m15]=await Promise.all([
+    bridge.bridgeHistory(I.s,'M1',120),bridge.bridgeHistory(I.s,'M5',120),bridge.bridgeHistory(I.s,'H1',120),bridge.quoteBridge([I.s]),
+    Promise.resolve().then(()=>bridge.bridgeHistory(I.s,'M15',GATE_CONTEXT_CANDLES)).catch(()=>null)
   ]);
   const sets={m1:m1&&m1.candles,m5:m5&&m5.candles,h1:h1&&h1.candles};
+  if(m15&&Array.isArray(m15.candles))sets.m15=m15.candles;
   if(!sets.m1||!sets.m5||!sets.h1)throw new Error('Exness MT5 did not return all required M1/M5/H1 candles.');
   const q=qr&&qr.quotes&&qr.quotes[0],price=signalPriceFromQuote(q);
   if(!q||!(price>0)||!marketCandleFresh(q.time,120000))throw new Error('No fresh Exness MT5 quote for '+I.s+'.');
@@ -2061,14 +2065,16 @@ async function exnessSignalFor(I,includeCandles=false){
   const limits={m1:180000,m5:660000,h1:7260000};
   const stale=['m1','m5','h1'].find(k=>!newest[k]||!marketCandleFresh(newest[k].time,limits[k]));
   if(stale)throw new Error('Exness latest '+({m1:'M1',m5:'M5',h1:'H1'}[stale])+' candle is stale.');
-  const dec=localDecision(det),wr=dec.signal==='WAIT'?waitReason(det,{maxAgeSec:3*3600+300}):null;
-  return {symbol:I.s,price,signal:dec.signal,bias:dec.bias,confidence:dec.confidence,entry:dec.entry,stop_loss:dec.stop_loss,tp1:dec.tp1,tp2:dec.tp2,rrr:dec.rrr,mtf_signal:det.mtfSignal,data_ok:true,votes:votesSummary(det.analyses),wait_reason:wr&&wr.code,wait_detail:wr&&wr.detail,tf:'MTF 1m/5m/1h',model:'technical-exness',source:'Exness MT5 local candles',data_source:'Exness MT5 local candles · '+String(q.symbol||I.s),latest_candle_time:newest.m1.time,candle_close:closed.close,ts:Date.now(),fallback:false,...(includeCandles?{candle_sets:sets}: {})};
+  const dec=localDecision(det),wr=dec.signal==='WAIT'?waitReason(det,{maxAgeSec:3*3600+300},dec):null;
+  return {symbol:I.s,price,signal:dec.signal,bias:dec.bias,confidence:dec.confidence,entry:dec.entry,stop_loss:dec.stop_loss,tp1:dec.tp1,tp2:dec.tp2,rrr:dec.rrr,atr_target_ratio:dec.atr_target_ratio,gates:dec.gates,mtf_signal:det.mtfSignal,data_ok:true,votes:votesSummary(det.analyses),wait_reason:wr&&wr.code,wait_detail:wr&&wr.detail,tf:'MTF 1m/5m/1h',model:'technical-exness',source:'Exness MT5 local candles',data_source:'Exness MT5 local candles · '+String(q.symbol||I.s),latest_candle_time:newest.m1.time,candle_close:closed.close,ts:Date.now(),fallback:false,...(includeCandles?{candle_sets:sets}: {})};
 }
 function fallbackSourceFor(r){
   if(r&&r.source)return String(r.source);
   return ['US30','NAS100','SPX500'].includes(String(r&&r.symbol||''))?'Yahoo Finance public daily data':'Deriv public candles';
 }
-/* One request per 14 symbols to the AURUM signal API: the local server on a PC, the read-only Worker when hosted. */
+/* One request per 14 symbols to the AURUM signal API on a PC; per 12 to the read-only Worker when hosted
+   (closedcandles.js SCAN_MAX_SYMBOLS: 12 markets × 4 candle series stay inside its 50-subrequest limit). */
+const HOSTED_SCAN_CHUNK=SCAN_MAX_SYMBOLS;
 /* PC app: many panels (Markets, Command Centre, Signal Analyzer, chart, ticket, Sniper) ask for the same markets
    at the same moment. A request already on its way is shared instead of repeated, so the PC server's scan limit
    is not used up by duplicates (going over it used to blank every row as "NO DATA · source: unavailable" and
@@ -2086,8 +2092,8 @@ async function apiSignalScanRequest(chunk){
 async function apiSignalScan(symbols){
   const found=new Map();
   if(isCloudflareReadonlyMode()){
-    for(let i=0;i<symbols.length;i+=14){
-      for(const [k,v] of await apiSignalScanRequest(symbols.slice(i,i+14)))found.set(k,v);
+    for(let i=0;i<symbols.length;i+=HOSTED_SCAN_CHUNK){
+      for(const [k,v] of await apiSignalScanRequest(symbols.slice(i,i+HOSTED_SCAN_CHUNK)))found.set(k,v);
     }
     return found;
   }
@@ -2120,7 +2126,7 @@ let hostedScannerInstance=null;
 let enteredWorkspace=false;
 function hostedSignalBatch(symbols){
   if(!hostedScannerInstance)hostedScannerInstance=createHostedScanner({
-    fetchCandles:(symbol,granularity,count)=>candleHistory.fetchCandles(symbol,granularity,count),
+    fetchCandles:(symbol,granularity,count,options)=>candleHistory.fetchCandles(symbol,granularity,count,options||{}),
     cloudScan:apiSignalScan,
     feedClock:()=>feed.feedClock(),
     onScan:noteHostedScan
@@ -6394,8 +6400,9 @@ async function goldDerivFallback(reason){
     if(j.candle_current===false)throw new Error('The signal API has no current Gold reading.'); /* for whichever reason: this browser reads the candles below and says which */
     return Object.assign({},j,{data_source:label,fallback:true,fallback_reason:reason});
   }catch(serverError){
-    const [m1,m5,h1]=await Promise.all([feed.fetchPublicCandles(GOLD_SYMBOL,60,120),feed.fetchPublicCandles(GOLD_SYMBOL,300,120),feed.fetchPublicCandles(GOLD_SYMBOL,3600,120)]);
-    const closed=closedCandleSets({m1,m5,h1}),det=runDeterministicAnalysis(GOLD_SYMBOL,closed.sets);
+    const [m1,m5,h1,m15]=await Promise.all([feed.fetchPublicCandles(GOLD_SYMBOL,60,120),feed.fetchPublicCandles(GOLD_SYMBOL,300,120),feed.fetchPublicCandles(GOLD_SYMBOL,3600,120),
+      candleHistory.fetchCandles(GOLD_SYMBOL,GATE_CONTEXT_SEC,GATE_CONTEXT_CANDLES,{acrossClosures:true}).catch(()=>null)]); /* gate context; missing = gates fail closed */
+    const closed=closedCandleSets(Array.isArray(m15)?{m1,m5,h1,m15}:{m1,m5,h1}),det=runDeterministicAnalysis(GOLD_SYMBOL,closed.sets);
     const short=['m1','m5','h1'].find(k=>det.analyses[k].error);
     if(short){const a=det.analyses[short];throw new Error('Deriv '+a.timeframe+' history has '+(a.have||0)+' verified candles; at least '+(a.required||50)+' are needed.');}
     const lastCandle=m1[m1.length-1];if(!lastCandle||!goldFreshTimestamp(lastCandle.time))throw new Error('Deriv Gold M1 candles are stale; no live signal will be shown.');
@@ -6415,11 +6422,13 @@ async function runGoldAnalysis(){
       try{
       /* Exness MT5 is primary; on a verified failure the approved, labelled fallback is attempted. */
       const mt5GoldSymbol=await resolveGoldMt5Symbol();if(!ownsView())return;
-      const [m1,m5,h1,qReply]=await Promise.all([
-        bridge.bridgeHistory(mt5GoldSymbol,'M1',120),bridge.bridgeHistory(mt5GoldSymbol,'M5',120),bridge.bridgeHistory(mt5GoldSymbol,'H1',120),bridge.quoteBridge([mt5GoldSymbol])
+      const [m1,m5,h1,qReply,m15]=await Promise.all([
+        bridge.bridgeHistory(mt5GoldSymbol,'M1',120),bridge.bridgeHistory(mt5GoldSymbol,'M5',120),bridge.bridgeHistory(mt5GoldSymbol,'H1',120),bridge.quoteBridge([mt5GoldSymbol]),
+        Promise.resolve().then(()=>bridge.bridgeHistory(mt5GoldSymbol,'M15',GATE_CONTEXT_CANDLES)).catch(()=>null) /* gate context; missing = gates fail closed */
       ]);
       if(!ownsView())return;
       const sets={m1:m1&&m1.candles,m5:m5&&m5.candles,h1:h1&&h1.candles};
+      if(m15&&Array.isArray(m15.candles))sets.m15=m15.candles;
       if(!sets.m1||!sets.m5||!sets.h1)throw new Error('Exness MT5 did not return all required Gold timeframes.');
       const closed=closedCandleSets(sets);
       const det=runDeterministicAnalysis(GOLD_SYMBOL,closed.sets),decision=localDecision(det),q=qReply&&qReply.quotes&&qReply.quotes[0],price=goldQuotePrice(q),lastCandle=sets.m1[sets.m1.length-1];

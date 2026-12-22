@@ -45,7 +45,7 @@ export function FiltersBar({ f, universe, shown, onChange, onReset }: {
         </Field>
         <Field label="Min. R:R" htmlFor="msxMinRR">
           <select id="msxMinRR" className="msx-input" value={String(f.minRR)} onChange={(e) => onChange({ minRR: Number(e.currentTarget.value) })}>
-            <option value="0">Any</option><option value="1">1:1+</option><option value="1.5">1:1.5+</option><option value="2">1:2+</option><option value="3">1:3+</option>
+            <option value="0">Any</option><option value="1.5">1:1.5+</option><option value="2">1:2+</option><option value="3">1:3+</option>
           </select>
         </Field>
         <Field label="Volatility" htmlFor="msxVol">
