@@ -68,7 +68,7 @@
     },
     {
       "path": "src/main.js",
-      "sourceSha256": "ce733f25554afbf7e1f6b478c79331aa185822b0a035daed0b3466e39ed7b095",
+      "sourceSha256": "2adb2c57d0eb909f8f3507ad57640a7a9d813a2d1d37b42185cff304616d4d49",
       "adaptations": [
         {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
@@ -202,7 +202,8 @@
         "e6014057dacbdcbec31dd538587c188a3c230387572f0a1950156de716c0ce04",
         "24a56305627a69ad90460a258ce40208505df3b7d71b78d3dc78b7524b2bcb9f",
         "27c863288661fa4278f174a37354aa9759a1073083344b459b6392db26329fc2",
-        "6866a2cea78ac9cc72d73b6274fc206696269e3c58621bfc04c101330918235e"
+        "6866a2cea78ac9cc72d73b6274fc206696269e3c58621bfc04c101330918235e",
+        "ce733f25554afbf7e1f6b478c79331aa185822b0a035daed0b3466e39ed7b095"
       ],
       "retiredAdaptations": [
         {
@@ -598,7 +599,7 @@
     },
     {
       "path": "server/app.js",
-      "sha256": "a769e963e91b6e06eaeaaddcf9a286bcc6d5c9c5a3282067410e8dd51f179a38",
+      "sha256": "5ceb8a5c31705ae74e9fb73da4fabafb00e19ad69e41c5405d25aa268bd6c54a",
       "previousSha256s": [
         "0322dee54b1a457cdd0799a41a36fcdb6e5152cdb3dcad48c42b07afb5b40245",
         "d47622e0321cf91475e11cff88b1b05e2899790215dfa9a44ca8897c1ee7fbf2",
@@ -606,7 +607,8 @@
         "8d1fb928f0b2d51b38819a1f87f31ce77da5bdcbaefec05c170a2d4d6496d402",
         "53a4f4fe6b03ff104a9684fc24b3f7750eb56cea5657f57fe3f10cf36f1e13cf",
         "047ed265be1af62a46ff6f54e430c0454c0231fad0559557c39ef93d6dbf57da",
-        "68f468a4f995912f22ada43bd46f067b8410b36872dacca631186947f895a6dc"
+        "68f468a4f995912f22ada43bd46f067b8410b36872dacca631186947f895a6dc",
+        "a769e963e91b6e06eaeaaddcf9a286bcc6d5c9c5a3282067410e8dd51f179a38"
       ]
     },
     {
@@ -1206,8 +1208,8 @@
     },
     {
       "path": "server/app.js",
-      "baselineSha256": "a769e963e91b6e06eaeaaddcf9a286bcc6d5c9c5a3282067410e8dd51f179a38",
-      "afterSha256": "966a0c0b6e87e47993b40eee3ed00fc2a6eb7bbb97eed4580ff09ab46e737eac",
+      "baselineSha256": "5ceb8a5c31705ae74e9fb73da4fabafb00e19ad69e41c5405d25aa268bd6c54a",
+      "afterSha256": "bfbab5828d919525c8046f7872ba0bbdb8a37c9d71ee4f97d625a9612ad2ee0f",
       "reason": "Minimal Render HTTP binding, readiness and fatal-startup repair; original historical baseline preserved. Plus the read-only ORB/SMC research API mount declared 2026-12-22 (analysis only, no execution path; 11 lines added, 0 removed).",
       "evidence": "docs/RENDER_PORT_TIMEOUT_REPORT.md",
       "changes": [
@@ -1268,6 +1270,10 @@
           "afterSha256": "2cf3a80b097701d23cdfedd602edcd8e38734cb0a307050448574ecdb7daa52c",
           "supersededAt": "2026-12-22",
           "reason": "ORB/SMC read-only research API mount declared"
+        },
+        {
+          "baselineSha256": "a769e963e91b6e06eaeaaddcf9a286bcc6d5c9c5a3282067410e8dd51f179a38",
+          "afterSha256": "966a0c0b6e87e47993b40eee3ed00fc2a6eb7bbb97eed4580ff09ab46e737eac"
         }
       ],
       "additionalEvidence": "docs/orb-smc/ORB_SMC_MODULE.md"
@@ -1942,6 +1948,19 @@
       "retainedSafety": [
         "cloudflare/worker.js",
         "server/lib/closedcandles.js"
+      ],
+      "retiredPatches": 0
+    },
+    {
+      "repinnedAt": "2026-12-21",
+      "mainCommit": "9468f3b",
+      "approvedBy": "Owner request (20 Dec 2026): \"when running bat ... Local bridge token should be auto fill after running bat\"",
+      "reason": "Sign-in Local bridge token is filled automatically (masked) on the PC loopback page from the same-origin /local-config, refilled after sign-out / mode change / disconnect, retried while the bridge is still starting, with a visible status line and a manual retry. Token stays loopback-only, never shown in plain text, never sent to LAN or hosted pages. Hosted release_policy.json files stay ANALYSIS_ONLY. Hashes re-pinned; earlier pins kept on each entry.",
+      "restored": [
+        "src/main.js"
+      ],
+      "retainedSafety": [
+        "server/app.js"
       ],
       "retiredPatches": 0
     }

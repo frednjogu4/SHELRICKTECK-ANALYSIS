@@ -16,7 +16,7 @@ import type { PaperQuote } from '../paper/types.ts';
 import { controlErrors, defaultControl, diffControl, labelOf, type ControlConfig } from './config.ts';
 import type { ChartPort, ChartPrefs, IntelPort } from './adapters.ts';
 import { chartPrefsErrors } from './adapters.ts';
-import { SECTIONS_FOR_STARTUP, type AuditEntry, type ControlRuntime, type HealthRun, type NotifyStats, type RestorePoint, type RuntimeState } from './runtime.ts';
+import { SECTIONS_FOR_STARTUP, type AuditEntry, type ControlRuntime, type HealthRun, type NotifyStats, type OffsiteStatus, type RestorePoint, type RuntimeState } from './runtime.ts';
 import { CC_SECTION_IDS, type CcSection } from './sections.ts';
 
 export interface CcSession { readonly signedIn: boolean; readonly name: string | null; readonly mode: string; readonly broker: string }
@@ -77,6 +77,8 @@ export interface CcSnap {
   readonly checking: boolean;
   readonly loadNote: string | null;
   readonly auditVerified: boolean;
+  /** Google Drive copy of the backups: the PC server's report on its folder, and whether copies are in flight. */
+  readonly offsite: { readonly enabled: boolean; readonly checked: boolean; readonly status: OffsiteStatus | null; readonly pending: number };
 }
 
 const show = (v: unknown): string => (Array.isArray(v) ? v.join(', ') || '(none)' : String(v));
@@ -215,6 +217,8 @@ export class CcStore {
     }
     if (errors.length) { this.deps.runtime.record('settings', 'fail', 'Some settings were not saved', errors.join(' ')); this.flash(`Saved ${saved}; not saved: ${errors.join(' ')}`, 'bad'); this.emit(); return false; }
     this.flash(`Saved ${pend.length} change(s). Restore point ${rp.point?.id ?? ''} holds the previous configuration.`);
+    /* The settings just saved go to Google Drive too (or are downloaded when Drive cannot be reached). */
+    void this.deps.runtime.copyCurrent(`After saving ${pend.length} change(s)`);
     this.emit();
     return true;
   }
@@ -246,6 +250,25 @@ export class CcStore {
   }
   createPoint(): void { const r = this.deps.runtime.createRestorePoint('Manual restore point'); this.flash(r.ok ? `Restore point ${r.point?.id} created and verified.` : r.error ?? 'Restore point failed.', r.ok ? 'good' : 'bad'); }
 
+  /** Ask the PC again where Google Drive backups go. */
+  async checkDrive(): Promise<void> {
+    const st = await this.deps.runtime.refreshOffsite();
+    if (!this.deps.runtime.offsiteAvailable()) return;
+    this.flash(st?.ready ? `Google Drive folder ready: ${st.folder}` : st?.reason ?? 'The PC app could not be asked about Google Drive; backups are downloaded to this computer.', st?.ready ? 'good' : 'warn');
+  }
+  /** Choose the Google Drive folder on the PC (empty: find Google Drive automatically). */
+  async chooseDriveFolder(folder: string): Promise<boolean> {
+    const f = String(folder || '').trim();
+    const r = await this.deps.runtime.chooseOffsiteFolder(f ? f : null);
+    this.flash(r.ok ? (f ? `Backups now go to ${this.deps.runtime.offsiteStatus()?.folder ?? f}.` : 'Google Drive is found automatically again.') : `Folder not changed: ${r.error ?? 'unknown error'}`, r.ok ? 'good' : 'bad');
+    return r.ok;
+  }
+  /** Copy the current settings to Google Drive now (or download them when Drive cannot be reached). */
+  async backupNow(): Promise<void> {
+    const r = await this.deps.runtime.copyCurrent('Backup now');
+    if (!r) { this.flash('Google Drive backups are not available here.', 'warn'); return; }
+    this.flash(r.where === 'drive' ? `Saved to Google Drive: ${r.file ?? ''}` : r.where === 'download' ? `Google Drive not reached; downloaded ${r.file ?? 'the backup'} to this computer.` : r.detail, r.where === 'drive' ? 'good' : r.where === 'download' ? 'warn' : 'bad');
+  }
   exportAll(): void {
     const text = this.deps.runtime.exportJson();
     this.deps.download(`shelricktech-settings-${new Date(this.deps.now()).toISOString().slice(0, 10)}.json`, text, 'application/json');
@@ -294,7 +317,8 @@ export class CcStore {
       v: this.v, now: this.deps.now(), section: this.section, query: this.query, control: this.control(), saved: r.get(),
       intel: this.intel(), chart: this.chart(), paper: this.deps.paper?.getSnapshot() ?? null, pending: this.pending(), flash: this.flashMsg,
       runtime: r.state(), audit: r.auditTrail(), points: r.restorePoints(), notifyStats: { ...r.notifyStats }, errors: r.clientErrors(), checking: r.isChecking(),
-      loadNote: [r.loadNote, this.deps.paper?.getSnapshot().loadNote ?? null].filter(Boolean).join(' ') || null, auditVerified: r.auditVerified
+      loadNote: [r.loadNote, this.deps.paper?.getSnapshot().loadNote ?? null].filter(Boolean).join(' ') || null, auditVerified: r.auditVerified,
+      offsite: { enabled: r.offsiteAvailable(), checked: r.offsiteChecked(), status: r.offsiteStatus(), pending: r.offsitePending() }
     };
   }
 }

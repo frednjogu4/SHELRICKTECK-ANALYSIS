@@ -35,6 +35,7 @@ import {mountSettingsCentre} from './settingscentre/mount.tsx';
 import {mountSystemUpdates} from './updates/mount.tsx';
 import {mountIntelCentre} from './intel/mount.tsx';
 import {ControlRuntime} from './controlcentre/runtime.ts';
+import { createDriveBackupClient } from './drivebackup.js';
 import {mountControlCentre} from './controlcentre/mount.tsx';
 import {mountMarketStateCentre} from './marketstate/mount.tsx';
 import {mountCalcLab, storedCalcLabMode} from './calclab/mount.tsx';
@@ -2784,7 +2785,9 @@ try{
     paperExport:()=>{ const h=ensurePaperHub(); return h?h.settings.exportJson():null; },
     paperRestore:text=>{ const h=ensurePaperHub(); return h?h.settings.restore(text):{ok:false,errors:['The paper engine is not available.']}; },
     intelRead:()=>ccIntelPort.read(), intelWrite:v=>ccIntelPort.replace(v),
-    signedIn:()=>!!state.user, signOut:()=>signOut()
+    signedIn:()=>!!state.user, signOut:()=>signOut(),
+    /* Every restore point and every Save: to Google Drive through the PC app, else downloaded (src/drivebackup.js). */
+    offsite:createDriveBackupClient({api, hosted:()=>!isLoopbackPage(), download:ccDownload})
   });
   controlRuntime.apply();
   setNotificationPolicy(meta=>controlRuntime.policy(meta));

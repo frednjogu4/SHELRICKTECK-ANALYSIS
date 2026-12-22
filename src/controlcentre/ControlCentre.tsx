@@ -6,7 +6,7 @@
  * engine, the updater records); anything that was not observed shows N/A or
  * UNAVAILABLE.
  */
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Emergency, PaperSection } from '../settingscentre/SettingsCentre.tsx';
 import type { ScNav } from '../settingscentre/SettingsCentre.tsx';
 import {
@@ -345,11 +345,12 @@ function Backup({ snap, store }: SectionProps) {
   const points = [...snap.points].reverse();
   return (
     <>
-      <Head title="Backup & Recovery" sub="Verified restore points of the configuration, export / import, and the update backups of the local installation. Restoring always asks for confirmation and first saves a safety point." />
+      <Head title="Backup & Recovery" sub="Verified restore points of the configuration, export / import, and the update backups of the local installation. Every restore point and every Save is also copied to Google Drive (or downloaded to this computer when Drive cannot be reached). Restoring always asks for confirmation and first saves a safety point." />
+      <DriveCard snap={snap} store={store} />
       <Card title="Restore points" icon="archive" right={<button type="button" className="cc-btn ghost" onClick={() => store.createPoint()}>Create restore point now</button>}>
         <KV rows={[
           ['Recovery status', snap.runtime.lastBackupResult === 'VERIFIED' ? 'Ready — latest restore point verified' : snap.runtime.lastBackupResult ? `Last attempt: ${snap.runtime.lastBackupResult}` : 'No restore point yet'],
-          ['Location', 'This browser (local storage) — settings only, no credentials, positions or history'],
+          ['Location', 'This browser (local storage), and a copy of each point in Google Drive (see above) — settings only, no credentials, positions or history'],
           ['Schedule', a.enabled ? `Every ${a.everyHours} h · keep ${a.keep}` : 'Off (manual only)'],
           ['Last restore point', snap.runtime.lastBackupAt ? `${fmt(snap, snap.runtime.lastBackupAt)} (${ago(snap.runtime.lastBackupAt, snap.now)})` : 'never']
         ]} />
@@ -386,6 +387,49 @@ function Backup({ snap, store }: SectionProps) {
         <LegacySlot ids={['cc:data']} host={store.deps.host} park={store.deps.park} title="Journal data" />
       </Card>
     </>
+  );
+}
+
+/* ---------------------------------------------------------------- Google Drive copy */
+const DRIVE_SOURCE: Record<string, string> = { setting: 'chosen here', env: 'BACKUP_DRIVE_DIR on the PC', auto: 'found automatically (Google Drive for Desktop)' };
+function DriveCard({ snap, store }: SectionProps) {
+  const o = snap.offsite, st = o.status, last = snap.runtime.lastOffsite, hosted = store.deps.hosted();
+  const [folder, setFolder] = useState('');
+  const [busy, setBusy] = useState(false);
+  const run = (fn: () => Promise<unknown>) => { setBusy(true); void fn().finally(() => setBusy(false)); };
+  const state: [string, 'good' | 'warn' | 'bad'] = !o.enabled ? ['NOT AVAILABLE', 'bad']
+    : hosted ? ['DOWNLOADS (WEBSITE)', 'warn']
+    : !o.checked ? ['CHECKING', 'warn']
+    : !st ? ['PC SERVER NOT REACHED', 'warn']
+    : st.ready ? ['GOOGLE DRIVE READY', 'good'] : ['DRIVE FOLDER NOT FOUND', 'bad'];
+  const where = !o.enabled ? 'Backups are kept in this browser only.'
+    : hosted ? 'This is the website: every backup is downloaded to this computer. Google Drive copies are made by the PC app.'
+    : !o.checked ? 'Asking the PC app…'
+    : !st ? 'The PC app could not be asked. Until it can, every backup is downloaded to this computer.'
+    : st.ready ? (st.folder ?? '') : (st.reason ?? 'The Google Drive folder cannot be reached; every backup is downloaded to this computer.');
+  const lastText = !last ? 'none yet'
+    : `${fmt(snap, last.at)} (${ago(last.at, snap.now)}) · ${last.where === 'drive' ? 'Google Drive' : last.where === 'download' ? 'downloaded to this computer' : 'FAILED'}${last.file ? ` · ${last.file}` : ''}`;
+  return (
+    <Card title="Google Drive" icon="archive" sub="Every restore point and every Save is copied as a settings file. In the PC app it goes to your Google Drive folder and Google Drive for Desktop uploads it. When that folder cannot be reached, the file is downloaded to this computer instead (your browser may ask once to allow several downloads)."
+      right={<div className="cc-row-actions"><button type="button" className="cc-btn ghost" disabled={busy || !o.enabled} onClick={() => run(() => store.backupNow())}>Back up now</button>{!hosted && <button type="button" className="cc-btn ghost" disabled={busy || !o.enabled} onClick={() => run(() => store.checkDrive())}>Check Google Drive</button>}</div>}>
+      <KV rows={[
+        ['Status', <Pill tone={state[1]}>{state[0]}</Pill>],
+        ['Saving to', where],
+        ...(st && st.folder ? [['Folder', `${DRIVE_SOURCE[st.source ?? ''] ?? '—'}${st.looksLikeDrive ? '' : ' · this folder does not look like Google Drive; files saved there may not be uploaded'}`] as const] : []),
+        ...(st && st.ready ? [['Backups in the folder', `${st.files}${st.keep ? ` (the newest ${st.keep} are kept)` : ''}${st.latest ? ` · latest ${st.latest.name}` : ''}`] as const] : []),
+        ['Last copy', `${lastText}${o.pending ? ' · copying…' : ''}`],
+        ...(last && last.where !== 'drive' && last.detail ? [['Why', last.detail] as const] : [])
+      ]} />
+      {!hosted && o.enabled && (
+        <Row label="Google Drive folder" hint="Leave it empty to find Google Drive for Desktop automatically (for example G:\My Drive\SHELRICKTECK-Backups). The folder is created inside a folder that already exists.">
+          <span className="cc-row-actions">
+            <input className="cc-input mono" aria-label="Google Drive folder" style={{ width: 300 }} placeholder={st?.folder ?? 'G:\\My Drive\\SHELRICKTECK-Backups'} value={folder} onChange={e => setFolder(e.target.value)} />
+            <button type="button" className="cc-btn ghost" disabled={busy || !folder.trim()} onClick={() => run(async () => { if (await store.chooseDriveFolder(folder)) setFolder(''); })}>Use this folder</button>
+            {st?.source === 'setting' && <button type="button" className="cc-btn ghost" disabled={busy} onClick={() => run(() => store.chooseDriveFolder(''))}>Find automatically</button>}
+          </span>
+        </Row>
+      )}
+    </Card>
   );
 }
 
