@@ -297,7 +297,7 @@ export function upstreamNoticeText(res) {
   const why = res.remoteNewer === true
     ? 'The published build is newer than the one this PC runs.'
     : 'The build times are not available, so which one is newer cannot be shown.';
-  const steps = 'Automatic updates are managed in Settings → System Updates. When automatic detection, download and installation are enabled, this PC checks for CI-approved releases, verifies and stages the package while the app is running, then installs it at the next safe app start. No files are replaced while local services are running. Check Settings → System Updates for the recorded status.';
+  const steps = 'Automatic updates are managed in Settings → System Updates. When automatic detection, download and installation are enabled, this PC checks for CI-approved releases, verifies and stages the package while the app is running, then installs it at the next safe app start. No files are replaced while local services are running. To update by hand: close this app, then double-click UPDATE_LOCAL_APP.bat in the app folder. It backs up the current files first and rolls back if a check fails.';
   return { title, installed, published, why, steps };
 }
 

@@ -39,6 +39,9 @@ test('upstreamNoticeText: "newer" only when build times prove it; otherwise says
     assert.match(t.steps, /CI-approved releases/);
     assert.match(t.steps, /next safe app start/);
     assert.match(t.steps, /No files are replaced while local services are running/);
+    assert.match(t.steps, /close this app/);
+    assert.match(t.steps, /UPDATE_LOCAL_APP\.bat/);
+    assert.match(t.steps, /backs up/);
   }
 });
 

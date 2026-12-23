@@ -1671,13 +1671,13 @@
     {
       "path": "src/buildinfo.js",
       "baselineSha256": "196c0beb7e53def9fb8dec37a58eb305639aaf2dd91c3f0057ed178b9b94b6f8",
-      "afterSha256": "36d286808d0f84da539f9cfaa3f14d8c6c8e9726a289e7076c921172fdbc4776",
+      "afterSha256": "747143d4dc878da8ffa87118487f3759dd7d304d162a525b4318820ddd356509",
       "reason": "Update notice describes automatic updates.",
       "evidence": "docs/PLATFORM_REPAIR_2026-12-23.md",
       "changes": [
         {
           "before": "  const steps = 'To update: close this app, then double-click UPDATE_LOCAL_APP.bat in the app folder. It backs up the current files first and rolls back if a check fails. Your settings and records are kept. Nothing is installed automatically.';\n",
-          "after": "  const steps = 'Automatic updates are managed in Settings → System Updates. When automatic detection, download and installation are enabled, this PC checks for CI-approved releases, verifies and stages the package while the app is running, then installs it at the next safe app start. No files are replaced while local services are running. Check Settings → System Updates for the recorded status.';\n",
+          "after": "  const steps = 'Automatic updates are managed in Settings → System Updates. When automatic detection, download and installation are enabled, this PC checks for CI-approved releases, verifies and stages the package while the app is running, then installs it at the next safe app start. No files are replaced while local services are running. To update by hand: close this app, then double-click UPDATE_LOCAL_APP.bat in the app folder. It backs up the current files first and rolls back if a check fails.';\n",
           "reason": "Update notice describes automatic updates. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
           "declaredAt": "2026-12-23"
         }
