@@ -12,7 +12,7 @@
  *    "layout changes not appearing locally" — see bridge /app no-cache headers).
  *  - The shell cache exists for OFFLINE use only; it is refreshed on every
  *    successful online navigation.
- *  - /api/*, bridge commands, /build.json, /update-check and cross-origin
+ *  - /api/*, bridge commands, /build.json, /update-check, /watch.html and cross-origin
  *    requests are NEVER cached: live API responses, WebSocket data and
  *    authentication traffic must not be stored. Browser storage (localStorage,
  *    sessionStorage, IndexedDB) is never cleared.
@@ -58,7 +58,7 @@ self.addEventListener('message', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   /* Never cache live API, bridge commands, the SW script itself, or release/update probes. */
-  if (url.pathname.startsWith('/api/') || url.pathname === '/bridge' || url.pathname === '/build.json' || url.pathname === '/update-check' || url.pathname === '/sw.js') return;
+  if (url.pathname.startsWith('/api/') || url.pathname === '/bridge' || url.pathname === '/build.json' || url.pathname === '/update-check' || url.pathname === '/sw.js' || url.pathname === '/watch.html') return;
   if (e.request.method !== 'GET') return;
   if (url.origin !== self.location.origin) return;
 

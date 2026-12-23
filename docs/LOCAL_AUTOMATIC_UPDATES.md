@@ -48,7 +48,7 @@ Automatic updates now **install** a verified newer release by themselves. They a
 | Trigger | What happens |
 |---|---|
 | `START_ALL_LOCAL.bat` (every app start) | Runs `scripts/auto-local-update.mjs --mode launch` **before any service starts**. If a verified update installs (or files change on a rollback), the launcher restarts itself in a new window, because cmd.exe must not keep reading a batch file that was replaced. If GitHub is unreachable or anything fails, the current version starts normally (exit code 0). |
-| Scheduled Task (optional, `scripts\INSTALL_AUTO_UPDATES.ps1`) | Fires every 5 minutes. The schedule chosen in Settings (15 min / 1 h / 6 h / daily / only at app start) is enforced inside the script, so runs that are not due return `NOT_DUE` without contacting GitHub. While the app runs, it only **downloads and verifies** (stages). While the app is closed, it installs. |
+| Scheduled Task (optional, `scripts\INSTALL_AUTO_UPDATES.ps1`) | Fires every 5 minutes. The schedule chosen in Settings (15 min / 30 min / 1 h / 6 h / daily / only at app start; 30 min is the default for installations that never changed it) is enforced inside the script, so runs that are not due return `NOT_DUE` without contacting GitHub. While the app runs, it only **downloads and verifies** (stages). While the app is closed, it installs. |
 | Settings → System updates → **Check now** | Starts one check. While the app is running, the most it does is download and verify; installation happens at the next app start. |
 
 ### Pipeline (every installation, none of these steps can be switched off)

@@ -318,6 +318,7 @@ export function initUpstreamReleaseNotice(options = {}) {
     fetchImpl = typeof fetch !== 'undefined' ? fetch : null,
     intervalMs = 300000,
     firstDelayMs = 12000,
+    automatic = null, /* async () => true when the PC updates itself: then no manual steps are shown */
     setIntervalImpl = setInterval,
     clearIntervalImpl = clearInterval,
     setTimeoutImpl = setTimeout,
@@ -393,7 +394,9 @@ export function initUpstreamReleaseNotice(options = {}) {
     const origin = (win.location && win.location.origin) || '';
     const res = await fetchUpstreamCheck(fetchImpl, origin + '/update-check');
     if (disposed) return;
-    if (res.ok) { last = res; if (res.updateAvailable) showUpstreamBanner(res); else removeNotice(); }
+    const handled = res.ok && res.updateAvailable && automatic ? await Promise.resolve().then(automatic).catch(() => false) : false;
+    if (disposed) return;
+    if (res.ok) { last = handled ? null : res; if (res.updateAvailable && !handled) showUpstreamBanner(res); else removeNotice(); }
   }
 
   const first = setTimeoutImpl(check, firstDelayMs);

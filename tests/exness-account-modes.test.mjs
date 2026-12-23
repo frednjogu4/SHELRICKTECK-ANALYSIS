@@ -41,7 +41,7 @@ test('disconnection and stale snapshots withdraw display authority; startup is r
 test('real DOM status is text-only; both forms require separate unchecked consent',()=>{
  const dom=new JSDOM(readFileSync('index.html','utf8'));const d=dom.window.document;
  const root=d.querySelector('#exnessAccountStatus');assert.ok(root);let tick;
- const status={status:'connected',account:snapshot('demo')};status.account.session.started_at=Date.now()/1000-10;status.account.session.verified_at=Date.now()/1000;status.account.session.expires_at=Date.now()/1000+890;
+ const status={status:'connected',account:snapshot('demo')};/* one whole-second reading: separate readings a millisecond apart made this exact 900 s lease 900.001 s and rejected it */const at=Math.floor(Date.now()/1000);status.account.session.started_at=at-10;status.account.session.verified_at=at;status.account.session.expires_at=at+890;
  const view=mountExnessAccountStatus({root,status:()=>status,interval:fn=>(tick=fn,1),clear:()=>{}});
  assert.equal(root.dataset.mode,'DEMO');assert.equal(root.querySelector('[data-account=deriv]').textContent,DERIV_ACCOUNT_LABEL);
  status.status='error';tick();assert.equal(root.dataset.mode,'UNVERIFIED');

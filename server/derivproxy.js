@@ -208,6 +208,7 @@ export function attachDerivWs(httpServer, conn, config = {}) {
   httpServer.on('upgrade', (req, socket, head) => {
     let pathname = '';
     try { pathname = new URL(req.url, 'http://x').pathname; } catch { /* noop */ }
+    if (pathname === '/ws/sniper' && config.sniperSocket === true) return; /* server/ws_sniper.js answers it */
     if (pathname !== '/api/deriv') { socket.destroy(); return; }
     if (config.hosted || !BROKER_SCOPE.derivConnectivity) {socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');return;}
     if (!requestAuthorized(req, config)) { socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n'); return; }

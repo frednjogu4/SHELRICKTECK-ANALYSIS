@@ -71,6 +71,36 @@
       "sourceSha256": "2adb2c57d0eb909f8f3507ad57640a7a9d813a2d1d37b42185cff304616d4d49",
       "adaptations": [
         {
+          "before": "  initUpstreamReleaseNotice();\n",
+          "after": "  /* While automatic updates are on and healthy there is nothing for the user to do, so the notice stays away. */\n  initUpstreamReleaseNotice({automatic:async()=>{\n    const r=await api('/api/system/updates',{timeoutMs:8000}); if(!r.ok)return false;\n    const u=await r.json(), s=u&&u.settings||{}, last=u&&u.state&&u.state.lastInstall;\n    return u.available===true&&s.autoCheck===true&&s.autoDownload===true&&s.autoInstall===true&&!(last&&['ROLLED_BACK','ROLLBACK_NEEDS_ATTENTION','INSTALL_FAILED'].includes(last.status));\n  }});\n",
+          "reason": "Mounts the Sniper dashboard above the Watchlist; REAL uses the existing guarded order store. The manual update notice is hidden while automatic updates work. Evidence: docs/SNIPER_WATCH_DASHBOARD.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "",
+          "after": "  if(state.view==='watch')ensureSniperHost()?.show(); else sniperHost?.hide();\n",
+          "reason": "Mounts the Sniper dashboard above the Watchlist; REAL uses the existing guarded order store. The manual update notice is hidden while automatic updates work. Evidence: docs/SNIPER_WATCH_DASHBOARD.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "",
+          "after": "/* Sniper Entry dashboard (src/sniperwatch + bridge/watch.html): whole-market scan above the Watchlist, PC app only.\n   DEMO is a paper account on the local server; REAL uses the shared execution store and its MT5 review. */\nlet sniperHost=null;\nfunction ensureSniperHost(){\n  if(sniperHost||!isLocalAppOrigin()||isCloudflareReadonlyMode())return sniperHost;\n  const view=document.getElementById('view-watch');\n  if(!view)return null;\n  try{\n    const json=async(path,opts)=>{ const r=await api(path,{timeoutMs:15000,...opts}); return {ok:!!r.ok,body:await r.json().catch(()=>({}))}; };\n    sniperHost=mountSniperHost(view,{\n      store:ensureSharedManualStore,\n      markets:MANUAL_MARKETS,\n      report:async body=>{ const r=await json('/api/execute/result',{method:'POST',body}); return {ok:r.ok,detail:r.body&&r.body.detail}; },\n      status:async()=>{ const r=await json('/api/execute/status'); return r.ok?r.body:null; },\n      quote:async name=>{\n        const r=await bridge.quoteBridge([name]), q=r&&Array.isArray(r.quotes)?r.quotes[0]:null;\n        return q&&q.bid>0&&q.ask>0?{bid:q.bid,ask:q.ask}:null; /* the bridge itself refuses an order on a quote older than 60 s */\n      },\n      now:()=>Date.now(),\n      openConnections:()=>goto('settings')\n    });\n    window.addEventListener('pagehide',()=>{sniperHost?.dispose();sniperHost=null;},{once:true});\n  }catch(e){ console.error('Sniper Entry dashboard failed to start; the Watchlist stays available',e); sniperHost=null; }\n  return sniperHost;\n}\n",
+          "reason": "Mounts the Sniper dashboard above the Watchlist; REAL uses the existing guarded order store. The manual update notice is hidden while automatic updates work. Evidence: docs/SNIPER_WATCH_DASHBOARD.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "",
+          "after": "  if(sniperHost&&view!=='watch')sniperHost.hide();\n",
+          "reason": "Mounts the Sniper dashboard above the Watchlist; REAL uses the existing guarded order store. The manual update notice is hidden while automatic updates work. Evidence: docs/SNIPER_WATCH_DASHBOARD.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "",
+          "after": "import {mountSniperHost} from './sniperwatch/host.ts';\nimport {MARKETS as MANUAL_MARKETS} from './manual/store.ts';\n",
+          "reason": "Mounts the Sniper dashboard above the Watchlist; REAL uses the existing guarded order store. The manual update notice is hidden while automatic updates work. Evidence: docs/SNIPER_WATCH_DASHBOARD.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
           "before": "if(typeof window!=='undefined'&&isLoopbackPage())setTimeout(()=>{ ensureSystemUpdates()?.checkNews().catch(()=>{}); },15000);\n",
           "after": "/* Local update checks are app-wide, not tied to Settings or the selected route.\n   The scheduled mode respects the user's saved cadence and autoCheck switch.\n   While any local service is running the updater only stages a verified package;\n   installation remains restricted to the next safe app start. */\nif(typeof window!=='undefined'&&isLoopbackPage()){\n  const runScheduledLocalUpdateCheck=()=>{\n    if(document.hidden)return;\n    api('/api/system/updates/check',{method:'POST',body:{mode:'scheduled'},timeoutMs:15000}).catch(()=>{});\n  };\n  setTimeout(()=>{\n    ensureSystemUpdates()?.checkNews().catch(()=>{});\n    runScheduledLocalUpdateCheck();\n  },15000);\n  setInterval(runScheduledLocalUpdateCheck,5*60*1000);\n}\n",
           "reason": "Scheduled local update check on every page of the PC app. No order path changed. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
@@ -466,6 +496,12 @@
       "path": "index.html",
       "sourceSha256": "ab1205244eb78d05de5673329d5fdfe827fd4fdd7ae336010362688df96cc430",
       "adaptations": [
+        {
+          "before": "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; script-src 'self' 'unsafe-inline' https://s3.tradingview.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co wss://api.derivws.com; frame-src https://www.tradingview.com https://s.tradingview.com; font-src 'self' data:; object-src 'none'; base-uri 'self'\">\n",
+          "after": "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; script-src 'self' 'unsafe-inline' https://s3.tradingview.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co wss://api.derivws.com; frame-src 'self' https://www.tradingview.com https://s.tradingview.com; font-src 'self' data:; object-src 'none'; base-uri 'self'\">\n",
+          "reason": "The app may frame its own pages (frame-src self). Evidence: docs/SNIPER_WATCH_DASHBOARD.md",
+          "declaredAt": "2026-12-23"
+        },
         {
           "before": "        <h2 class=\"gold-legacy-head\" style=\"font-size:14px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#8B95A7);margin:4px 0 10px\">Gold monitor · live M1 / M5 / H1 reading</h2>\n",
           "after": "        <h2 class=\"gold-legacy-head\" style=\"font-size:14px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#8B95A7);margin:4px 0 10px\">Gold monitor · M1 / M5 / H1 reading</h2>\n",
@@ -1168,10 +1204,34 @@
     {
       "path": "bridge/mt5_bridge.py",
       "baselineSha256": "13132e80d0d473981764546811328e6099b7ef407fb6298e049bce3a5fb1a211",
-      "afterSha256": "f823873a71b6e26c13c71d925ec94229ca1bd3fc7c64450a0cff30976a67bfeb",
+      "afterSha256": "fa9daa3248c4047fa3025e878b0962a2360294a96af4180f3e017fbfcaab7467",
       "reason": "Owner subsequently requested confirmed Exness MT5 DEMO/REAL trading. This amendment hardens preview account/STOP binding and rejects one-click/override at external dispatch; it does NOT enable execution. Durable journal and owner-PC acceptance remain blockers.",
       "evidence": "docs/verification/mt5-manual-preparation/after.txt",
       "changes": [
+        {
+          "before": "",
+          "after": "                if path == \"/watch.html\" and self.command == \"GET\":\n                    try:\n                        with open(_WATCH_FILE, \"rb\") as f:\n                            page = f.read()\n                    except OSError:\n                        self._send(404, \"text/plain; charset=utf-8\", b\"watch.html missing - re-extract the latest local app package\", [(\"Cache-Control\", \"no-store\")])\n                        return\n                    self._send(200, \"text/html; charset=utf-8\", page, [(\"Cache-Control\", \"no-store\"), (\"X-Content-Type-Options\", \"nosniff\"), (\"X-Frame-Options\", \"SAMEORIGIN\")])\n                    return\n",
+          "reason": "Serves watch.html and relays the /ws/sniper data socket. No order, account or STOP path is touched. Evidence: docs/SNIPER_WATCH_DASHBOARD.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "",
+          "after": "                if (self.headers.get(\"Upgrade\") or \"\").lower() == \"websocket\" and path == _SNIPER_WS_PATH:\n                    if not local_request_allowed(self.client_address[0]):\n                        self._send(429, 'application/json', b'{\"error\":\"local_rate_limited\"}', [('Retry-After','60')])\n                        return\n                    relay_sniper_socket(self, UPSTREAM, _LOCAL_API_TOKEN)\n                    return\n",
+          "reason": "Serves watch.html and relays the /ws/sniper data socket. No order, account or STOP path is touched. Evidence: docs/SNIPER_WATCH_DASHBOARD.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "",
+          "after": "_WATCH_FILE = os.path.join(_BRIDGE_DIR, \"watch.html\")\n",
+          "reason": "Serves watch.html and relays the /ws/sniper data socket. No order, account or STOP path is touched. Evidence: docs/SNIPER_WATCH_DASHBOARD.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "",
+          "after": "from sniperws import PATH as _SNIPER_WS_PATH, relay_sniper_socket\n",
+          "reason": "Serves watch.html and relays the /ws/sniper data socket. No order, account or STOP path is touched. Evidence: docs/SNIPER_WATCH_DASHBOARD.md",
+          "declaredAt": "2026-12-23"
+        },
         {
           "before": "        return {**err(\"Timeframe must be M1, M5, M15, M30, H1, H4, D1, or W1.\"), \"code\": \"CANDLE_TIMEFRAME_UNSUPPORTED\"}\n",
           "after": "        return {**err(\"Timeframe must be M1, M5, M15, M30, H1, H2, H4, D1, or W1.\"), \"code\": \"CANDLE_TIMEFRAME_UNSUPPORTED\"}\n",
@@ -1253,6 +1313,10 @@
         {
           "baselineSha256": "13132e80d0d473981764546811328e6099b7ef407fb6298e049bce3a5fb1a211",
           "afterSha256": "a8d78d24323e95d9c50a7110a8204669bf8aca4ea17bcfa6e4ea8a7415975dce"
+        },
+        {
+          "baselineSha256": "13132e80d0d473981764546811328e6099b7ef407fb6298e049bce3a5fb1a211",
+          "afterSha256": "f823873a71b6e26c13c71d925ec94229ca1bd3fc7c64450a0cff30976a67bfeb"
         }
       ],
       "retiredChanges": [
@@ -1270,7 +1334,8 @@
         }
       ],
       "additionalEvidence": [
-        "docs/PLATFORM_REPAIR_2026-12-23.md"
+        "docs/PLATFORM_REPAIR_2026-12-23.md",
+        "docs/SNIPER_WATCH_DASHBOARD.md"
       ]
     },
     {
@@ -1324,10 +1389,40 @@
     {
       "path": "server/server.js",
       "baselineSha256": "eb77b6160dea5b86f9d27cf120f61eec9d0792e3e084b3b5f60dd420d52f80b6",
-      "afterSha256": "224066d6c9571a2e290c6442e2c3df67afd62f70f208705301620493a8701c1c",
+      "afterSha256": "c061ba99317347694f51ad0c4e8b676e1778b858d1cb8c603fc2091f22d96755",
       "reason": "Minimal Render HTTP binding, readiness and fatal-startup repair; original historical baseline preserved.",
       "evidence": "docs/RENDER_PORT_TIMEOUT_REPORT.md",
       "changes": [
+        {
+          "before": "",
+          "after": "    sniperWatch?.start();\n",
+          "reason": "Starts the whole-market scan on the PC only. Evidence: docs/SNIPER_WATCH_DASHBOARD.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "    try{simulationService?.close();await signalService?.close();paperService?.close();store.flush();}catch{/* preserve on-disk evidence */}\n",
+          "after": "    try{sniperWatch?.stop();simulationService?.close();await signalService?.close();paperService?.close();store.flush();}catch{/* preserve on-disk evidence */}\n",
+          "reason": "Starts the whole-market scan on the PC only. Evidence: docs/SNIPER_WATCH_DASHBOARD.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "",
+          "after": "  if(sniperWatch)attachSniperWs(httpServer, sniperWatch, config);\n",
+          "reason": "Starts the whole-market scan on the PC only. Evidence: docs/SNIPER_WATCH_DASHBOARD.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "  const app = createApp({ store, config, derivConn, signalService, paperService, simulationService });\n",
+          "after": "  let sniperWatch=null;\n  try { sniperWatch=createSniperWatchForPc({root:join(dirname(fileURLToPath(import.meta.url)),'..'),isStopped:isTradingKilled}); }\n  catch { log.error('sniper.watch',{event:'service_unavailable',notice:'Market scan and paper account unavailable; journals retained.'}); }\n  config.sniperSocket=Boolean(sniperWatch);\n  const app = createApp({ store, config, derivConn, signalService, paperService, simulationService, sniperExecution: sniperWatch?.execution || null });\n",
+          "reason": "Starts the whole-market scan on the PC only. Evidence: docs/SNIPER_WATCH_DASHBOARD.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "",
+          "after": "import { attachSniperWs, createSniperWatchForPc } from './ws_sniper.js';\n",
+          "reason": "Starts the whole-market scan on the PC only. Evidence: docs/SNIPER_WATCH_DASHBOARD.md",
+          "declaredAt": "2026-12-23"
+        },
         {
           "before": "",
           "after": "listenAddress} from './lib/listenaddress.js';\nimport {"
@@ -1341,6 +1436,10 @@
         {
           "baselineSha256": "626af68817d3642aee4b006690d05a0bf0ea998a267ef74caaf0792179797cc4",
           "afterSha256": "f1047e66284e08e421cfff08484ef77a592403d862bd25e0975bafb808ff9799"
+        },
+        {
+          "baselineSha256": "eb77b6160dea5b86f9d27cf120f61eec9d0792e3e084b3b5f60dd420d52f80b6",
+          "afterSha256": "224066d6c9571a2e290c6442e2c3df67afd62f70f208705301620493a8701c1c"
         }
       ],
       "retiredChanges": [
@@ -1356,15 +1455,36 @@
           "retiredAt": "2026-12-13",
           "why": "patched text no longer present in the reviewed file"
         }
+      ],
+      "additionalEvidence": [
+        "docs/SNIPER_WATCH_DASHBOARD.md"
       ]
     },
     {
       "path": "server/app.js",
       "baselineSha256": "5ceb8a5c31705ae74e9fb73da4fabafb00e19ad69e41c5405d25aa268bd6c54a",
-      "afterSha256": "c4ee4f85c67cd4279ec46c33ad603ee0f2773efc52c7a428061117c33bca89f3",
+      "afterSha256": "ed4c605aae4eb2d0b22d35b7f2cb1342c88d35ecdb26810111bc580189460cda",
       "reason": "Minimal Render HTTP binding, readiness and fatal-startup repair; original historical baseline preserved. Plus the read-only ORB/SMC research API mount declared 2026-12-22 (analysis only, no execution path; 11 lines added, 0 removed).",
       "evidence": "docs/RENDER_PORT_TIMEOUT_REPORT.md",
       "changes": [
+        {
+          "before": "",
+          "after": "  if(sniperExecution)mountExecuteApi(app,sniperExecution);\n",
+          "reason": "Mounts the paper account and trade limits of the Sniper dashboard on the PC. Sends no broker order. Evidence: docs/SNIPER_WATCH_DASHBOARD.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, paperService = null, newsIntelService = null, driveBackup = null }) {\n",
+          "after": "export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, sniperExecution = null, paperService = null, newsIntelService = null, driveBackup = null }) {\n",
+          "reason": "Mounts the paper account and trade limits of the Sniper dashboard on the PC. Sends no broker order. Evidence: docs/SNIPER_WATCH_DASHBOARD.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "",
+          "after": "import {mountExecuteApi} from './execute.js';\n",
+          "reason": "Mounts the paper account and trade limits of the Sniper dashboard on the PC. Sends no broker order. Evidence: docs/SNIPER_WATCH_DASHBOARD.md",
+          "declaredAt": "2026-12-23"
+        },
         {
           "before": "            const r = await fetch('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(INDEX_MAP[symbol].yahoo) + '?interval=1d&range=1y', { signal: AbortSignal.timeout(9000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; aurum-indices)' } });\n",
           "after": "            const r = await fetch('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(index.yahoo) + '?interval=1d&range=1y', { signal: AbortSignal.timeout(9000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; aurum-indices)' } });\n",
@@ -1484,6 +1604,10 @@
         {
           "baselineSha256": "5ceb8a5c31705ae74e9fb73da4fabafb00e19ad69e41c5405d25aa268bd6c54a",
           "afterSha256": "bfbab5828d919525c8046f7872ba0bbdb8a37c9d71ee4f97d625a9612ad2ee0f"
+        },
+        {
+          "baselineSha256": "5ceb8a5c31705ae74e9fb73da4fabafb00e19ad69e41c5405d25aa268bd6c54a",
+          "afterSha256": "c4ee4f85c67cd4279ec46c33ad603ee0f2773efc52c7a428061117c33bca89f3"
         }
       ],
       "additionalEvidence": "docs/orb-smc/ORB_SMC_MODULE.md"
@@ -1512,16 +1636,31 @@
     {
       "path": "server/derivproxy.js",
       "baselineSha256": "2afede6894fcd3297a2e9680194aa91f9c39db18a66d17f58a9de45e122cfa76",
-      "afterSha256": "e4c848d16120fcca4058d26468c1cca2753ce934e798e2428e3e31042eedb43a",
+      "afterSha256": "339bdce16b3d8d8cc7807b4650c7b2d7bf9bed0a0e6c28dd3122cc5a143457c1",
       "reason": "A hosted copy is treated as having no Deriv connectivity (tightening).",
       "evidence": "docs/PLATFORM_REPAIR_2026-12-23.md",
       "changes": [
+        {
+          "before": "",
+          "after": "    if (pathname === '/ws/sniper' && config.sniperSocket === true) return; /* server/ws_sniper.js answers it */\n",
+          "reason": "Leaves the /ws/sniper socket to its own handler. Evidence: docs/SNIPER_WATCH_DASHBOARD.md",
+          "declaredAt": "2026-12-23"
+        },
         {
           "before": "    if (!BROKER_SCOPE.derivConnectivity) {socket.end('HTTP/1.1 403 Forbidden\\r\\nConnection: close\\r\\n\\r\\n');return;}\n",
           "after": "    if (config.hosted || !BROKER_SCOPE.derivConnectivity) {socket.end('HTTP/1.1 403 Forbidden\\r\\nConnection: close\\r\\n\\r\\n');return;}\n",
           "reason": "A hosted copy is treated as having no Deriv connectivity (tightening). Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
           "declaredAt": "2026-12-23"
         }
+      ],
+      "previousPins": [
+        {
+          "baselineSha256": "2afede6894fcd3297a2e9680194aa91f9c39db18a66d17f58a9de45e122cfa76",
+          "afterSha256": "e4c848d16120fcca4058d26468c1cca2753ce934e798e2428e3e31042eedb43a"
+        }
+      ],
+      "additionalEvidence": [
+        "docs/SNIPER_WATCH_DASHBOARD.md"
       ]
     },
     {
@@ -1671,16 +1810,37 @@
     {
       "path": "src/buildinfo.js",
       "baselineSha256": "196c0beb7e53def9fb8dec37a58eb305639aaf2dd91c3f0057ed178b9b94b6f8",
-      "afterSha256": "747143d4dc878da8ffa87118487f3759dd7d304d162a525b4318820ddd356509",
+      "afterSha256": "8eeb61514a9295425cfe215d296ce85a711d56e294b9088aca4c7a9987ff4e6d",
       "reason": "Update notice describes automatic updates.",
       "evidence": "docs/PLATFORM_REPAIR_2026-12-23.md",
       "changes": [
+        {
+          "before": "    if (res.ok) { last = res; if (res.updateAvailable) showUpstreamBanner(res); else removeNotice(); }\n",
+          "after": "    const handled = res.ok && res.updateAvailable && automatic ? await Promise.resolve().then(automatic).catch(() => false) : false;\n    if (disposed) return;\n    if (res.ok) { last = handled ? null : res; if (res.updateAvailable && !handled) showUpstreamBanner(res); else removeNotice(); }\n",
+          "reason": "The manual update notice can be skipped while automatic updates work. Evidence: docs/SNIPER_WATCH_DASHBOARD.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "",
+          "after": "    automatic = null, /* async () => true when the PC updates itself: then no manual steps are shown */\n",
+          "reason": "The manual update notice can be skipped while automatic updates work. Evidence: docs/SNIPER_WATCH_DASHBOARD.md",
+          "declaredAt": "2026-12-23"
+        },
         {
           "before": "  const steps = 'To update: close this app, then double-click UPDATE_LOCAL_APP.bat in the app folder. It backs up the current files first and rolls back if a check fails. Your settings and records are kept. Nothing is installed automatically.';\n",
           "after": "  const steps = 'Automatic updates are managed in Settings → System Updates. When automatic detection, download and installation are enabled, this PC checks for CI-approved releases, verifies and stages the package while the app is running, then installs it at the next safe app start. No files are replaced while local services are running. To update by hand: close this app, then double-click UPDATE_LOCAL_APP.bat in the app folder. It backs up the current files first and rolls back if a check fails.';\n",
           "reason": "Update notice describes automatic updates. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
           "declaredAt": "2026-12-23"
         }
+      ],
+      "previousPins": [
+        {
+          "baselineSha256": "196c0beb7e53def9fb8dec37a58eb305639aaf2dd91c3f0057ed178b9b94b6f8",
+          "afterSha256": "747143d4dc878da8ffa87118487f3759dd7d304d162a525b4318820ddd356509"
+        }
+      ],
+      "additionalEvidence": [
+        "docs/SNIPER_WATCH_DASHBOARD.md"
       ]
     }
   ],

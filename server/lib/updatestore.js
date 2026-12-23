@@ -17,6 +17,7 @@ export const STATE_SCHEMA = 'shelricktech-auto-update-state-v1';
 export const HISTORY_SCHEMA = 'shelricktech-auto-update-history-v1';
 export const SCHEDULES = Object.freeze({
   '15m': { label: 'Every 15 minutes', ms: 15 * 60_000 },
+  '30m': { label: 'Every 30 minutes', ms: 30 * 60_000 },
   '1h': { label: 'Every hour', ms: 60 * 60_000 },
   '6h': { label: 'Every 6 hours', ms: 6 * 60 * 60_000 },
   '24h': { label: 'Once a day', ms: 24 * 60 * 60_000 },
@@ -35,7 +36,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   autoCheck: true,
   autoDownload: true,
   autoInstall: true,
-  schedule: '15m',
+  schedule: '30m',
   updatedAt: null,
   updatedBy: 'default'
 });
@@ -168,7 +169,7 @@ export function runLockState(root, nowMs = Date.now()) {
 /** Is a scheduled check due under the chosen schedule? Manual and launch checks always run. */
 export function checkDue(settings, state, mode, nowMs = Date.now()) {
   if (mode !== 'scheduled') return true;
-  const sched = SCHEDULES[settings.schedule] || SCHEDULES['15m'];
+  const sched = SCHEDULES[settings.schedule] || SCHEDULES[DEFAULT_SETTINGS.schedule];
   if (sched.ms === null) return false;
   const last = Date.parse(state.lastCheckAt || '');
   return !Number.isFinite(last) || nowMs - last >= sched.ms - 30_000;

@@ -45,6 +45,13 @@ export function updatesStatus(root = INSTALL_ROOT, env = process.env) {
   };
 }
 
+/** Starts one updater run in its own process. The updater applies the saved schedule and switches itself. */
+export function spawnUpdateCheck(root, mode) {
+  const child = spawn(process.execPath, [join(root, 'scripts', 'auto-local-update.mjs'), '--target', root, '--mode', mode], { cwd: root, detached: true, stdio: 'ignore', windowsHide: true });
+  child.on('error', () => {});
+  child.unref();
+}
+
 export function mountUpdatesApi(app, { root = INSTALL_ROOT, env = process.env, spawnCheck = null } = {}) {
   const lastCheck = new Map();
   app.get('/api/system/updates', (_req, res) => { res.set('Cache-Control', 'no-store'); res.json(updatesStatus(root, env)); });
@@ -67,10 +74,7 @@ export function mountUpdatesApi(app, { root = INSTALL_ROOT, env = process.env, s
     const now = Date.now(), previous = lastCheck.get(mode) || 0;
     if (now - previous < 60_000) return res.status(429).set('Retry-After', '60').json({ error: 'CHECK_RATE_LIMITED' });
     lastCheck.set(mode, now);
-    const run = spawnCheck || ((selectedMode) => {
-      const child = spawn(process.execPath, [join(root, 'scripts', 'auto-local-update.mjs'), '--target', root, '--mode', selectedMode], { cwd: root, detached: true, stdio: 'ignore', windowsHide: true });
-      child.unref();
-    });
+    const run = spawnCheck || ((selectedMode) => spawnUpdateCheck(root, selectedMode));
     try { run(mode); } catch { return res.status(500).json({ error: 'CHECK_NOT_STARTED' }); }
     res.status(202).json({ ok: true, started: true, mode, note: mode === 'scheduled'
       ? 'Scheduled check requested. The saved cadence and automatic-update settings are enforced by the updater.'
