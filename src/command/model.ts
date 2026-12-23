@@ -590,7 +590,7 @@ export function riskAssessment(rows: readonly WatchRow[], cal: CalendarFacts, se
   const weekend = !fxWeekOpen(now);
   const lPts = weekend || !anyOpen ? 1 : 0;
   factors.push({ id: 'liquidity', label: 'Liquidity', points: lPts, rule: RISK_RULES.liquidity,
-    value: weekend ? 'FX weekend — forex, metals and indices closed; crypto only' : anyOpen ? 'Main session open: ' + dominantSession(sessions) : 'Between main sessions — thin liquidity' });
+    value: weekend ? (sessions.some(s => s.status === 'HOLIDAY') ? 'Market holiday' : 'FX weekend') + ' — forex, metals and indices closed; crypto only' : anyOpen ? 'Main session open: ' + dominantSession(sessions) : 'Between main sessions — thin liquidity' });
 
   const points = factors.reduce((a, f) => a + f.points, 0);
   const cls: RiskClass = h1Read.length < 3 ? 'INSUFFICIENT DATA' : points >= 6 ? 'EXTREME CONDITIONS' : points >= 4 ? 'HIGH RISK' : points >= 2 ? 'MODERATE RISK' : 'LOW RISK';

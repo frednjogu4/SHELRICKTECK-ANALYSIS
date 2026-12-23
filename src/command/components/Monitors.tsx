@@ -93,7 +93,7 @@ export function Sessions({ states, rows, now }: { states: readonly SessionState[
         const tone: Tone = s.status === 'OPEN' ? 'good' : 'muted';
         return (
           <article key={s.def.id} className={'mcc-session' + (s.status === 'OPEN' ? ' open' : '')} data-session={s.def.id}>
-            <header><h3>{s.def.label}</h3><Badge tone={tone}>{s.status === 'OPEN' ? 'Open' : s.status === 'WEEKEND' ? 'Weekend' : 'Closed'}</Badge></header>
+            <header><h3>{s.def.label}</h3><Badge tone={tone}>{s.status === 'OPEN' ? 'Open' : s.status === 'WEEKEND' ? 'Weekend' : s.status === 'HOLIDAY' ? 'Holiday' : 'Closed'}</Badge></header>
             <dl>
               <div><dt>Hours (EAT)</dt><dd>{s.window ? eatClock(s.window.open) + ' – ' + eatClock(s.window.close) : '—'}</dd></div>
               <div><dt>{s.status === 'OPEN' ? 'Closes in' : 'Opens in'}</dt><dd className="mcc-count">{countdown(s.countdownMs)}</dd></div>

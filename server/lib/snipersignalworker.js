@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {INSTRUMENTS} from './symbols.js';
-import {SIGNAL_TIMEFRAMES,evaluateSniperSignal,advanceSniperSignal} from './snipersignalstrategy.js';
+import {SIGNAL_TIMEFRAMES,evaluateSniperSignal,advanceSniperSignal,reversedBySignal} from './snipersignalstrategy.js';
 
 export const SIGNAL_CATALOG=Object.freeze(INSTRUMENTS.map(i=>({symbol:i.s,name:i.n,supported:!!i.deriv,source:i.deriv?'Deriv public candles':null})));
 export const DEFAULT_SIGNAL_CONFIG=Object.freeze({enabled:true,symbols:SIGNAL_CATALOG.filter(i=>i.supported).map(i=>i.symbol),timeframes:Object.keys(SIGNAL_TIMEFRAMES),intervalMs:30000});
@@ -62,6 +62,12 @@ export function createSniperSignalWorker({store,fetchHistory,catalog=SIGNAL_CATA
      }
      if(!current(revision))return;
      const updates=checked.ok?store.open(symbol,timeframe).map(s=>{const patch=advanceSniperSignal(s,checked.closed,now());return patch?{...s,...patch}:null;}).filter(Boolean):[];
+     if(checked.ok&&checked.signal){
+      // Judge reversals on the state after this candle: a stop or target reached first keeps its own outcome.
+      const touched=new Map(updates.map(u=>[u.id,u]));
+      for(const r of reversedBySignal(store.open(symbol,timeframe).map(s=>touched.get(s.id)||s),checked.signal,now()))touched.set(r.id,{...r,lastEvaluatedAt:checked.closeAt});
+      updates.splice(0,updates.length,...touched.values());
+     }
      const committed=store.commit({owner,epoch,revision,updates,signal:checked.signal||null,
       job:{symbol,timeframe,checkedAt:now(),code:checked.code,source:checked.ok?SIGNAL_CATALOG.find(i=>i.symbol===symbol)?.source||'Configured read-only provider':null,
        candleCloseAt:checked.closeAt||null,available:checked.ok===true}});

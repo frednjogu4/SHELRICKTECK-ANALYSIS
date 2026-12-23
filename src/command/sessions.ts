@@ -7,8 +7,11 @@
  * applied automatically. Nairobi (EAT) is UTC+3 all year.
  *
  * The FX week opens Sunday 17:00 and closes Friday 17:00 New York time; a
- * session is OPEN only inside its local hours AND inside the FX week.
+ * session is OPEN only inside its local hours AND inside the FX week. Christmas Day and New Year's Day are
+ * closed as well (typical calendar in server/lib/markethours.js).
  */
+
+import { marketHoliday } from '../../server/lib/markethours.js';
 
 export type SessionId = 'SYDNEY' | 'TOKYO' | 'LONDON' | 'NEW_YORK';
 
@@ -63,8 +66,9 @@ export function zonedToUtc(zone: string, y: number, m: number, d: number, h: num
   return t;
 }
 
-/** True inside the FX week: Sunday 17:00 to Friday 17:00 New York time. */
+/** True inside the FX week: Sunday 17:00 to Friday 17:00 New York time, except the full-day market holidays. */
 export function fxWeekOpen(ms: number): boolean {
+  if (marketHoliday('forex', ms)) return false;
   const p = zonedParts('America/New_York', ms);
   if (p.wd === 6) return false;
   if (p.wd === 0) return p.h >= 17;
@@ -88,7 +92,7 @@ function windowsAround(def: SessionDef, ms: number, days: number): SessionWindow
   return out;
 }
 
-export type SessionStatus = 'OPEN' | 'CLOSED' | 'WEEKEND';
+export type SessionStatus = 'OPEN' | 'CLOSED' | 'WEEKEND' | 'HOLIDAY';
 
 export interface SessionState {
   readonly def: SessionDef;
@@ -114,10 +118,10 @@ export function sessionState(def: SessionDef, now: number): SessionState {
   if (current) return { def, status: 'OPEN', window: current, countdownMs: current.close - now, utcOffset };
   /* Next window that starts in the future and (at least partly) inside the FX week. */
   const next = wins.find(w => w.open > now && (fxWeekOpen(w.open) || fxWeekOpen(w.close - 60000)));
-  const weekend = !fxWeekOpen(now);
-  if (!next) return { def, status: weekend ? 'WEEKEND' : 'CLOSED', window: null, countdownMs: null, utcOffset };
+  const status: SessionStatus = marketHoliday('forex', now) ? 'HOLIDAY' : fxWeekOpen(now) ? 'CLOSED' : 'WEEKEND';
+  if (!next) return { def, status, window: null, countdownMs: null, utcOffset };
   const opensAt = fxWeekOpen(next.open) ? next.open : firstFxOpenAfter(next.open);
-  return { def, status: weekend ? 'WEEKEND' : 'CLOSED', window: { open: opensAt, close: next.close }, countdownMs: opensAt - now, utcOffset };
+  return { def, status, window: { open: opensAt, close: next.close }, countdownMs: opensAt - now, utcOffset };
 }
 
 /** First minute at or after `ms` inside the FX week (searches up to three days, minute steps of 15). */
@@ -137,6 +141,7 @@ export function sessionStates(now: number): SessionState[] { return SESSION_DEFS
 /** "London + New York overlap", "Tokyo", or a closed-market sentence. */
 export function dominantSession(states: readonly SessionState[]): string {
   const open = states.filter(s => s.status === 'OPEN').map(s => s.def.label);
+  if (!open.length && states.some(s => s.status === 'HOLIDAY')) return 'None — market holiday';
   if (!open.length) return states.some(s => s.status === 'WEEKEND') ? 'None — FX weekend' : 'None — between sessions';
   if (open.includes('London') && open.includes('New York')) return 'London / New York overlap';
   if (open.includes('Tokyo') && open.includes('London')) return 'Tokyo / London overlap';

@@ -30,7 +30,7 @@ export const COMMAND_CSS = String.raw`
 .mcc-chips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .mcc-chip{background:var(--mcc-card);border:1px solid var(--mcc-line);border-radius:7px;padding:5px 8px;min-width:0}
 .mcc-chip-k{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--mcc-mute)}
-.mcc-chip-v{display:flex;align-items:center;gap:6px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mcc-chip-v{display:flex;align-items:center;gap:6px;font-weight:600;line-height:1.25;overflow-wrap:anywhere}
 .mcc-actions{display:flex;flex-direction:column;gap:6px}
 .mcc-dot{display:inline-block;width:8px;height:8px;border-radius:50%;flex:none;background:var(--mcc-mute)}
 .mcc-dot.t-good{background:var(--mcc-bull)} .mcc-dot.t-bad{background:var(--mcc-bear)} .mcc-dot.t-warn{background:var(--mcc-amber)} .mcc-dot.t-gold{background:var(--mcc-gold)} .mcc-dot.t-info{background:var(--mcc-info)}
@@ -239,7 +239,7 @@ i.mcc-cell{width:12px;height:12px;cursor:default;vertical-align:-2px;margin-righ
 .mcc-dialog h2{font-size:15px;margin:0}
 
 /* responsive */
-@media (max-width:1400px){.mcc-header{grid-template-columns:minmax(240px,1fr) auto auto}.mcc-chips{grid-column:1/-1;grid-row:2;grid-template-columns:repeat(6,minmax(0,1fr))}.mcc-actions{flex-direction:row}.mcc-senti-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:1560px){.mcc-header{grid-template-columns:minmax(240px,1fr) auto auto}.mcc-chips{grid-column:1/-1;grid-row:2;grid-template-columns:repeat(6,minmax(0,1fr))}.mcc-actions{flex-direction:row}.mcc-senti-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:1180px){.mcc-grid-main{grid-template-columns:1fr}.mcc-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.mcc-watch .mcc-table-wrap{max-height:none}}
 @media (max-width:960px){.mcc-grid-2{grid-template-columns:1fr}.mcc-chips{grid-template-columns:repeat(3,minmax(0,1fr))}.mcc-header{grid-template-columns:1fr auto}.mcc-clock{border-left:0;padding-left:0}.mcc-actions{grid-column:1/-1;grid-row:auto}.mcc-adopt .grid.c4{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:720px){.mcc{padding:8px;gap:10px}.mcc-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.mcc-senti-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.mcc-brief-top{grid-template-columns:repeat(2,minmax(0,1fr))}.mcc-brief-grid{grid-template-columns:1fr}.mcc-sessions{grid-template-columns:1fr}

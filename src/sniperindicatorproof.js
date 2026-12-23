@@ -1,7 +1,8 @@
 import {CANDLE_TIMEFRAMES} from './candlehealth.js';
 /** Supplemental read-only evidence; never replaces the shared M1/M5/H1 decision or authorizes an order. */
 import { analyzeTimeframe } from '../server/lib/analyzer.js';
-export const SNIPER_EVIDENCE_TIMEFRAMES = CANDLE_TIMEFRAMES;
+/* The six frames the Sniper proof reads. Named here so a frame added for the Signal Analyzer costs no extra broker reads. */
+export const SNIPER_EVIDENCE_TIMEFRAMES = Object.freeze(Object.fromEntries(['M1', 'M5', 'M15', 'H1', 'H4', 'D1'].map((k) => [k, CANDLE_TIMEFRAMES[k]])));
 export function inspectSniperTimeframe(symbol, timeframe, rows, now = Date.now()/1000) {
   const seconds = SNIPER_EVIDENCE_TIMEFRAMES[timeframe];
   const unavailable = (reason,code='CANDLE_HISTORY_INVALID') => ({timeframe,status:'UNAVAILABLE',reason,code});

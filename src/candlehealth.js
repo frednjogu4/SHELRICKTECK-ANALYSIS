@@ -1,5 +1,5 @@
 /** Safe read-only candle transport diagnostics. Never displays arbitrary provider errors. */
-export const CANDLE_TIMEFRAMES=Object.freeze({M1:60,M5:300,M15:900,H1:3600,H4:14400,D1:86400});
+export const CANDLE_TIMEFRAMES=Object.freeze({M1:60,M5:300,M15:900,M30:1800,H1:3600,H2:7200,H4:14400,D1:86400});
 const REASONS=Object.freeze({
  CANDLE_TIMEFRAME_UNSUPPORTED:'The requested historical timeframe is unsupported.',
  CANDLE_SYMBOL_UNRESOLVED:'The requested instrument has no unique verified broker mapping.',

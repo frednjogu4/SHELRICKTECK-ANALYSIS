@@ -75,6 +75,8 @@ for (const i of INSTRUMENTS) {
   ALIAS[i.s.toUpperCase()] = i.s;
   ALIAS[i.s.replace(/[^A-Z0-9]/gi, '').toUpperCase()] = i.s;
 }
+/* Other common names of the listed index CFDs (Exness and most charting sites call SPX500 "US500"). */
+Object.assign(ALIAS, { US500: 'SPX500', SP500: 'SPX500', USTEC: 'NAS100', DE40: 'GER40', DAX40: 'GER40', GOLD: 'XAU/USD' });
 export function resolveSymbolInput(raw) {
   if (!raw) return null;
   const key = String(raw).trim().toUpperCase().replace(/[^A-Z0-9]/g, '');

@@ -71,6 +71,54 @@
       "sourceSha256": "2adb2c57d0eb909f8f3507ad57640a7a9d813a2d1d37b42185cff304616d4d49",
       "adaptations": [
         {
+          "before": "      ctx.strokeStyle = equity >= 0 ? '#1ec98a' : '#f05262';\n",
+          "after": "      ctx.strokeStyle = equity >= 0 ? '#2ecc8f' : '#f0616d';\n",
+          "reason": "Gold data age from real data; shared quote-freshness label; GER40/UK100 source label; requested colours. No order path changed. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "",
+          "after": "    quoteState: sym => quotes.get(sym).freshness,\n",
+          "reason": "Gold data age from real data; shared quote-freshness label; GER40/UK100 source label; requested colours. No order path changed. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "  paintStrengthBox(box, s, {provRows:goldProvenanceRows({source:d.data_source||null,lastUpdateMs:goldAnalysisAt||d.updatedAt||0,chartSource:goldChartSource||null,analysisSource:'shared analyzer pipeline (completed M1/M5/H1 candles)'})});\n",
+          "after": "  paintStrengthBox(box, s, {provRows:goldProvenanceRows({source:d.data_source||null,lastUpdateMs:goldDataAtMs(),chartSource:goldChartSource||null,analysisSource:'shared analyzer pipeline (completed M1/M5/H1 candles)'})});\n",
+          "reason": "Gold data age from real data; shared quote-freshness label; GER40/UK100 source label; requested colours. No order path changed. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "  paintStrengthBox($('#goldStrength'), null, {msg:msg, provRows:goldProvenanceRows({source:state.goldAnalysis&&state.goldAnalysis.data_source||null,lastUpdateMs:goldAnalysisAt,chartSource:goldChartSource||null})});\n",
+          "after": "  paintStrengthBox($('#goldStrength'), null, {msg:msg, provRows:goldProvenanceRows({source:state.goldAnalysis&&state.goldAnalysis.data_source||null,lastUpdateMs:goldDataAtMs(),chartSource:goldChartSource||null})});\n",
+          "reason": "Gold data age from real data; shared quote-freshness label; GER40/UK100 source label; requested colours. No order path changed. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "  const I=bySym[GOLD_SYMBOL];\n  const lastMs=goldUsingExnessResult()?(goldMt5Quote?goldEpochMs(goldMt5Quote.time):goldAnalysisAt):(goldAnalysisAt||(I&&I.t)||0);\n",
+          "after": "  const lastMs=goldDataAtMs();\n",
+          "reason": "Gold data age from real data; shared quote-freshness label; GER40/UK100 source label; requested colours. No order path changed. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "",
+          "after": "/* Time of the newest market data behind the Gold page (ms), 0 when there is none. goldAnalysisAt is the time of the\n   last ATTEMPT (it paces the retry), so it never counts as data: a failed check must not read as LIVE. */\nfunction goldDataAtMs(){\n  const a=state.goldAnalysis,I=bySym[GOLD_SYMBOL];\n  if(goldUsingExnessResult())return goldMt5Quote?goldEpochMs(goldMt5Quote.time):goldEpochMs(a&&a.latest_candle_time);\n  return Math.max(goldEpochMs(a&&a.latest_candle_time),I&&I.p!=null&&I.t?Number(I.t):0);\n}\n",
+          "reason": "Gold data age from real data; shared quote-freshness label; GER40/UK100 source label; requested colours. No order path changed. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "  if(quote&&quote.price>0){const age=Date.now()-quote.time;const freshness=quote.time&&age>=0&&age<60000?'LIVE':quote.time&&age<15*60000?'DELAYED':'HISTORICAL';priceText=freshness+' quote '+fmtPx(quote.price,Number.isInteger(m.raw?.digits)?m.raw.digits:5)+' · '+quote.source+(quote.time?' · '+new Date(quote.time).toLocaleString():'');}\n",
+          "after": "  if(quote&&quote.price>0){const rule=quoteFreshness(quote.time);const freshness=rule==='LIVE'||rule==='DELAYED'?rule:'HISTORICAL';priceText=freshness+' quote '+fmtPx(quote.price,Number.isInteger(m.raw?.digits)?m.raw.digits:5)+' · '+quote.source+(quote.time?' · '+new Date(quote.time).toLocaleString():'');}\n",
+          "reason": "Gold data age from real data; shared quote-freshness label; GER40/UK100 source label; requested colours. No order path changed. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "  return ['US30','NAS100','SPX500'].includes(String(r&&r.symbol||''))?'Yahoo Finance public daily data':'Deriv public candles';\n",
+          "after": "  return ['US30','NAS100','SPX500','GER40','UK100'].includes(String(r&&r.symbol||''))?'Yahoo Finance public daily data':'Deriv public candles';\n",
+          "reason": "Gold data age from real data; shared quote-freshness label; GER40/UK100 source label; requested colours. No order path changed. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
           "before": "import { localFetch, setLocalSessionReady } from './localfetch.js';",
           "after": "import { RELEASE_POLICY, installReadOnlyControls, assertExecutionAvailable } from './releasepolicy.js';\ninstallReadOnlyControls(document);\nimport { localFetch, setLocalSessionReady } from './localfetch.js';"
         },
@@ -323,7 +371,38 @@
     {
       "path": "src/provenance.js",
       "sourceSha256": "990203d48f69b28c80fba54794689d85868d5a3f8e6a6c178414f5e653aae847",
-      "adaptations": []
+      "adaptations": [
+        {
+          "before": "    freshness = `STALE (${Math.round(ageMs / 60000)}m old)`;\n",
+          "after": "    freshness = `HISTORICAL (${Math.round(ageMs / 60000)}m old \\u2014 not a current price)`;\n",
+          "reason": "DELAYED/HISTORICAL labels; holiday closures. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "  } else if (ageMs <= AGE_STALE_MS) {\n    freshness = `RECENT (${Math.round(ageMs / 60000)}m old)`;\n",
+          "after": "  } else if (ageMs <= AGE_STALE_MS) {\n    freshness = `DELAYED (${Math.round(ageMs / 60000)}m old)`;\n",
+          "reason": "DELAYED/HISTORICAL labels; holiday closures. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": " *   - freshness        (LIVE / STALE / CACHED / DELAYED / UNAVAILABLE + age).\n",
+          "after": " *   - freshness        (LIVE / DELAYED / HISTORICAL / CACHED / UNAVAILABLE + age; LIVE only up to 2 minutes).\n",
+          "reason": "DELAYED/HISTORICAL labels; holiday closures. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "",
+          "after": "  const holiday = marketHoliday('forex', nowMs);\n  if (holiday) return { label: 'Market holiday \\u2014 ' + holiday.name, window: 'forex and metals typically closed; crypto trades' };\n",
+          "reason": "DELAYED/HISTORICAL labels; holiday closures. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "",
+          "after": "\nimport { marketHoliday } from '../server/lib/markethours.js';\n",
+          "reason": "DELAYED/HISTORICAL labels; holiday closures. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        }
+      ]
     },
     {
       "path": "src/schedulednews.js",
@@ -381,6 +460,54 @@
       "path": "index.html",
       "sourceSha256": "ab1205244eb78d05de5673329d5fdfe827fd4fdd7ae336010362688df96cc430",
       "adaptations": [
+        {
+          "before": "        <h2 class=\"gold-legacy-head\" style=\"font-size:14px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#8B95A7);margin:4px 0 10px\">Gold monitor · live M1 / M5 / H1 reading</h2>\n",
+          "after": "        <h2 class=\"gold-legacy-head\" style=\"font-size:14px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#8B95A7);margin:4px 0 10px\">Gold monitor · M1 / M5 / H1 reading</h2>\n",
+          "reason": "Requested palette, phone layout and five Signal Analyzer evidence rows. Read-only notice kept. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "",
+          "after": "                <dt>Supporting evidence</dt><dd data-sa=\"sigFor\">—</dd>\n                <dt>Contradictory evidence</dt><dd data-sa=\"sigAgainst\">—</dd>\n                <dt>Invalidated when</dt><dd data-sa=\"sigInvalid\">—</dd>\n                <dt>Confidence calculation</dt><dd data-sa=\"sigConfRule\">—</dd>\n                <dt>Data source</dt><dd data-sa=\"sigData\" data-tone=\"muted\">—</dd>\n",
+          "reason": "Requested palette, phone layout and five Signal Analyzer evidence rows. Read-only notice kept. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "",
+          "after": "/* Phones: one compact header row, and the account strip scrolls sideways instead of stacking (it filled most of the\n   first screen). Broker, account and STOP ALL stay visible without scrolling. */\n@media(max-width:640px){\n  .hide-sm{display:none !important}\n  .topbar{flex-wrap:nowrap}\n  .topbar>.grow{min-width:0}\n  .topbar .crumb,.topbar .top-section{display:none}\n  .topbar h2{font-size:15.5px;line-height:1.25}\n  .topbar .btn.primary.sm{min-height:34px;padding:6px 10px;white-space:nowrap;flex:none}\n  /* pages with the Market execution button: actions on a second line, title keeps its room */\n  .topbar:has(.exec-top-btn:not([hidden])){flex-wrap:wrap}\n  .topbar:has(.exec-top-btn:not([hidden]))>.grow{flex:1 1 0}\n  .topbar .exec-top-btn{order:8;flex:1 1 auto}\n  .topbar:has(.exec-top-btn:not([hidden])) .btn.primary.sm{order:9}\n  .topbar:has(.exec-top-btn:not([hidden]))::after{content:\"\";order:7;flex:0 0 100%;height:0}\n  .acct-topbar{flex-wrap:wrap}\n  .acct-metrics{flex:1 1 100%;flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding-bottom:2px}\n  .acct-metrics>*{flex:none}\n  .acct-metrics #sharedSystemStatus{order:9;white-space:nowrap}\n  .acct-actions{width:100%}\n  .acct-actions #topBarSyncTs{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n  .acct-actions .btn{min-height:34px}\n  #view-trade .mp-legacy-bar .btn{white-space:normal;text-align:left;max-width:100%}\n  #anyMarketPick label{flex-wrap:wrap;width:100%}\n  #anyMarketPick select{flex:1 1 100%;min-width:0 !important;max-width:100%}\n}\n",
+          "reason": "Requested palette, phone layout and five Signal Analyzer evidence rows. Read-only notice kept. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "",
+          "after": "html[data-theme=\"dark\"] .card,html[data-theme=\"dark\"] .kpi,html[data-theme=\"dark\"] .bot-card{background-color:var(--surface-2)}\n",
+          "reason": "Requested palette, phone layout and five Signal Analyzer evidence rows. Read-only notice kept. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "  --brand:#d9b66e; --brand-hi:#ebca88; --brand-ink:#181307;\n",
+          "after": "  --brand:#e0b45c; --brand-hi:#ecca88; --brand-ink:#181307;\n",
+          "reason": "Requested palette, phone layout and five Signal Analyzer evidence rows. Read-only notice kept. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "  color-scheme:dark;\n  --bg:#090d14; --surface:#0f1621; --surface-2:#141d2a; --surface-3:#1a2636;\n",
+          "after": "  color-scheme:dark;\n  --bg:#0a0e16; --surface:#10151f; --surface-2:#141a26; --surface-3:#1a2130;\n",
+          "reason": "Requested palette, phone layout and five Signal Analyzer evidence rows. Read-only notice kept. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "  --brand:#d8ab4e; --brand-hi:#ecc36d; --brand-ink:#161004;\n  --gold:#d8ab4e;\n  --green:#1ec98a; --green-soft:rgba(30,201,138,.13);\n  --red:#f05262; --red-soft:rgba(240,82,98,.13);\n",
+          "after": "  --brand:#e0b45c; --brand-hi:#ecc36d; --brand-ink:#161004;\n  --gold:#e0b45c;\n  --green:#2ecc8f; --green-soft:rgba(46,204,143,.13);\n  --red:#f0616d; --red-soft:rgba(240,97,109,.13);\n",
+          "reason": "Requested palette, phone layout and five Signal Analyzer evidence rows. Read-only notice kept. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": ":root{\n  --bg:#070b12; --surface:#0d131f; --surface-2:#121a2a; --surface-3:#182338;\n",
+          "after": ":root{\n  --bg:#0a0e16; --surface:#10151f; --surface-2:#141a26; --surface-3:#1a2130;\n",
+          "reason": "Requested palette, phone layout and five Signal Analyzer evidence rows. Read-only notice kept. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
         {
           "before": "    <main class=\"content\" id=\"content\">",
           "after": "    <main class=\"content\" id=\"content\">\n      <aside id=\"rollbackNotice\" role=\"note\" style=\"padding:10px 14px;margin-bottom:12px;border:1px solid #b79758;border-radius:8px;color:var(--text-2)\">30 November 2026 application baseline · READ-ONLY safety protections retained. Broker execution remains unavailable.</aside>"
@@ -1035,10 +1162,22 @@
     {
       "path": "bridge/mt5_bridge.py",
       "baselineSha256": "13132e80d0d473981764546811328e6099b7ef407fb6298e049bce3a5fb1a211",
-      "afterSha256": "a8d78d24323e95d9c50a7110a8204669bf8aca4ea17bcfa6e4ea8a7415975dce",
+      "afterSha256": "f823873a71b6e26c13c71d925ec94229ca1bd3fc7c64450a0cff30976a67bfeb",
       "reason": "Owner subsequently requested confirmed Exness MT5 DEMO/REAL trading. This amendment hardens preview account/STOP binding and rejects one-click/override at external dispatch; it does NOT enable execution. Durable journal and owner-PC acceptance remain blockers.",
       "evidence": "docs/verification/mt5-manual-preparation/after.txt",
       "changes": [
+        {
+          "before": "        return {**err(\"Timeframe must be M1, M5, M15, M30, H1, H4, D1, or W1.\"), \"code\": \"CANDLE_TIMEFRAME_UNSUPPORTED\"}\n",
+          "after": "        return {**err(\"Timeframe must be M1, M5, M15, M30, H1, H2, H4, D1, or W1.\"), \"code\": \"CANDLE_TIMEFRAME_UNSUPPORTED\"}\n",
+          "reason": "Read-only history request also accepts H2 (2-hour candles). No order, account or STOP path is touched. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "",
+          "after": "        \"H2\": getattr(mt5, \"TIMEFRAME_H2\", None),\n",
+          "reason": "Read-only history request also accepts H2 (2-hour candles). No order, account or STOP path is touched. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
         {
           "before": "\n\ndef handle_order_preview(msg):\n    \"\"\"Create a 30-second, no-send preview for one explicitly selected account mode.\"\"\"\n    plan, problem = _mt5_order_plan(msg)\n    if problem:\n        return {**err(problem)}\n    preview_id = secrets.token_urlsafe(18)\n    now = time.time()\n",
           "after": "\n\ndef _manual_preview_binding(environment):\n    \"\"\"Server-owned preview scope; never accept an account binding from the client.\"\"\"\n    if (environment not in (\"demo\", \"real\") or type(_LOCKED_LOGIN) is not int\n            or _LOCKED_LOGIN <= 0 or not _LOCKED_SERVER\n            or type(_STOP_GENERATION) is not int or _STOP_GENERATION < 0):\n        return None\n    return {\"account\": _journal_account_key(), \"environment\": environment,\n            \"stop_generation\": _STOP_GENERATION}\n\n\ndef handle_order_preview(msg):\n    \"\"\"Create a 30-second, no-send preview for one explicitly selected account mode.\"\"\"\n    binding = _manual_preview_binding(msg.get(\"environment\"))\n    plan, problem = _mt5_order_plan(msg)\n    if problem:\n        return {**err(problem)}\n    if binding is None or binding != _manual_preview_binding(plan[\"environment\"]):\n        return {**err(\"Account identity or STOP generation changed during preview; no order sent.\"),\n                \"code\": \"PREVIEW_BINDING_CHANGED\"}\n    preview_id = secrets.token_urlsafe(18)\n    now = time.time()\n"
@@ -1104,6 +1243,10 @@
         {
           "baselineSha256": "86189f791bb011a505a110bf246e356f699145f43b8d1566e4f834a520c36c74",
           "afterSha256": "34bff0c17498a9267b9648d906afc59839b88b97308452aba081199479965ba0"
+        },
+        {
+          "baselineSha256": "13132e80d0d473981764546811328e6099b7ef407fb6298e049bce3a5fb1a211",
+          "afterSha256": "a8d78d24323e95d9c50a7110a8204669bf8aca4ea17bcfa6e4ea8a7415975dce"
         }
       ],
       "retiredChanges": [
@@ -1119,6 +1262,9 @@
           "retiredAt": "2026-12-13",
           "why": "patched text no longer present in the reviewed file"
         }
+      ],
+      "additionalEvidence": [
+        "docs/PLATFORM_REPAIR_2026-12-23.md"
       ]
     },
     {
@@ -1209,10 +1355,64 @@
     {
       "path": "server/app.js",
       "baselineSha256": "5ceb8a5c31705ae74e9fb73da4fabafb00e19ad69e41c5405d25aa268bd6c54a",
-      "afterSha256": "bfbab5828d919525c8046f7872ba0bbdb8a37c9d71ee4f97d625a9612ad2ee0f",
+      "afterSha256": "c4ee4f85c67cd4279ec46c33ad603ee0f2773efc52c7a428061117c33bca89f3",
       "reason": "Minimal Render HTTP binding, readiness and fatal-startup repair; original historical baseline preserved. Plus the read-only ORB/SMC research API mount declared 2026-12-22 (analysis only, no execution path; 11 lines added, 0 removed).",
       "evidence": "docs/RENDER_PORT_TIMEOUT_REPORT.md",
       "changes": [
+        {
+          "before": "            const r = await fetch('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(INDEX_MAP[symbol].yahoo) + '?interval=1d&range=1y', { signal: AbortSignal.timeout(9000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; aurum-indices)' } });\n",
+          "after": "            const r = await fetch('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(index.yahoo) + '?interval=1d&range=1y', { signal: AbortSignal.timeout(9000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; aurum-indices)' } });\n",
+          "reason": "Hosted copies refuse every state change (lib/hostedguard.js); GER40 daily context source. No execution path is added. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "        if (INDEX_MAP[symbol]) {\n",
+          "after": "        const index = dailyIndex(symbol);\n        if (index) {\n",
+          "reason": "Hosted copies refuse every state change (lib/hostedguard.js); GER40 daily context source. No execution path is added. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "        /* US stock indices: Deriv does not carry them (probe-verified) — daily\n",
+          "after": "        /* Stock indices (US and GER40): Deriv does not carry them (probe-verified) — daily\n",
+          "reason": "Hosted copies refuse every state change (lib/hostedguard.js); GER40 daily context source. No execution path is added. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "  const executionMode=createExecutionModeService({runtime:'local'});\n",
+          "after": "  const executionMode=createExecutionModeService({runtime:config.hosted?'render-readonly':'local'});\n",
+          "reason": "Hosted copies refuse every state change (lib/hostedguard.js); GER40 daily context source. No execution path is added. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "  app.get('/api/platform/status', (_req,res)=>res.set('Cache-Control','no-store').json(platformStatus({runtime:'local',release:readBuildIdentity(),entryPolicy:ENTRY_POLICY})));\n",
+          "after": "  app.get('/api/platform/status', (_req,res)=>res.set('Cache-Control','no-store').json(platformStatus({runtime:config.hosted?'render-readonly':'local',release:readBuildIdentity(),entryPolicy:ENTRY_POLICY})));\n",
+          "reason": "Hosted copies refuse every state change (lib/hostedguard.js); GER40 daily context source. No execution path is added. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "",
+          "after": "  app.use(hostedGuard(config));\n",
+          "reason": "Hosted copies refuse every state change (lib/hostedguard.js); GER40 daily context source. No execution path is added. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "",
+          "after": "    hosted: isHostedRuntime(env), /* read-only website copy: lib/hostedguard.js */\n",
+          "reason": "Hosted copies refuse every state change (lib/hostedguard.js); GER40 daily context source. No execution path is added. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "",
+          "after": "import { hostedGuard, isHostedRuntime } from './lib/hostedguard.js';\n",
+          "reason": "Hosted copies refuse every state change (lib/hostedguard.js); GER40 daily context source. No execution path is added. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "import { INDEX_MAP, parseYahooChart, indexDailySignal } from './lib/indices.js';\n",
+          "after": "import { dailyIndex, parseYahooChart, indexDailySignal } from './lib/indices.js';\n",
+          "reason": "Hosted copies refuse every state change (lib/hostedguard.js); GER40 daily context source. No execution path is added. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
         {
           "before": "",
           "after": "// Readiness of this constructed application/listener only; no provider/account claims.\n  app.get('/healthz', (_req,res)=>res.set('Cache-Control','no-store').json({ok:true}));\n  "
@@ -1274,6 +1474,10 @@
         {
           "baselineSha256": "a769e963e91b6e06eaeaaddcf9a286bcc6d5c9c5a3282067410e8dd51f179a38",
           "afterSha256": "966a0c0b6e87e47993b40eee3ed00fc2a6eb7bbb97eed4580ff09ab46e737eac"
+        },
+        {
+          "baselineSha256": "5ceb8a5c31705ae74e9fb73da4fabafb00e19ad69e41c5405d25aa268bd6c54a",
+          "afterSha256": "bfbab5828d919525c8046f7872ba0bbdb8a37c9d71ee4f97d625a9612ad2ee0f"
         }
       ],
       "additionalEvidence": "docs/orb-smc/ORB_SMC_MODULE.md"
@@ -1296,6 +1500,165 @@
         {
           "before": "    limitations: ['OHLC-modeled fills, not actual broker fills or SL/TP acceptance', 'Export provenance is declared, not independently attested', 'No parameter search, multi-fold walk-forward or Monte Carlo acceptance', 'No live-market or seven-day broker DEMO evidence']};\n",
           "after": "    limitations: ['OHLC-modeled fills, not actual broker fills or SL/TP acceptance', 'Export provenance is declared, not independently attested', 'No parameter search, multi-fold walk-forward or Monte Carlo acceptance', 'No live-market or seven-day broker DEMO evidence', 'Daily P/L is tracked but does not halt simulated re-entry; per-trade risk and the three-loss halt still apply']};\n"
+        }
+      ]
+    },
+    {
+      "path": "server/derivproxy.js",
+      "baselineSha256": "2afede6894fcd3297a2e9680194aa91f9c39db18a66d17f58a9de45e122cfa76",
+      "afterSha256": "e4c848d16120fcca4058d26468c1cca2753ce934e798e2428e3e31042eedb43a",
+      "reason": "A hosted copy is treated as having no Deriv connectivity (tightening).",
+      "evidence": "docs/PLATFORM_REPAIR_2026-12-23.md",
+      "changes": [
+        {
+          "before": "    if (!BROKER_SCOPE.derivConnectivity) {socket.end('HTTP/1.1 403 Forbidden\\r\\nConnection: close\\r\\n\\r\\n');return;}\n",
+          "after": "    if (config.hosted || !BROKER_SCOPE.derivConnectivity) {socket.end('HTTP/1.1 403 Forbidden\\r\\nConnection: close\\r\\n\\r\\n');return;}\n",
+          "reason": "A hosted copy is treated as having no Deriv connectivity (tightening). Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        }
+      ]
+    },
+    {
+      "path": "server/lib/indicators.js",
+      "baselineSha256": "811cd40c3d32cb7f4ea9d61658da3b9c5a53bbb821123e30cc7641ba438833f1",
+      "afterSha256": "bf4c6df608c86c75ce60b28e351fa536dc3cb300ac3fe5efb83a813f9768be34",
+      "reason": "Re-exports the existing Parabolic SAR for display.",
+      "evidence": "docs/PLATFORM_REPAIR_2026-12-23.md",
+      "changes": [
+        {
+          "before": "",
+          "after": "\n/* Parabolic SAR (0.02 / 0.2) over closed candles: {value, direction:'UP'|'DOWN', acceleration} or null.\n   One implementation, shared with the v2 analysis server. */\nexport { parabolicSAR } from '../v2/technical.js';\n",
+          "reason": "Re-exports the existing Parabolic SAR for display. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        }
+      ]
+    },
+    {
+      "path": "server/lib/indices.js",
+      "baselineSha256": "a57a2cb5d7dbac040a7a15d8465502c644a9f7316ab67c7aba5330d667d5da8d",
+      "afterSha256": "ba6a4700c235eb571ec5668c47430d0e4c6a8d0e2b98d4bae1a7b1bc3680361d",
+      "reason": "GER40 daily public source, context only.",
+      "evidence": "docs/PLATFORM_REPAIR_2026-12-23.md",
+      "changes": [
+        {
+          "before": "",
+          "after": "\n/** Other indices with the same public daily source (same codes as the hosted Worker). */\nexport const EUROPE_INDEX_MAP = {\n  GER40: { yahoo: '^GDAXI', n: 'Germany 40 (DAX) Index' }\n};\n\n/** The daily source for an index symbol, or null. */\nexport const dailyIndex = (symbol) => (Object.hasOwn(INDEX_MAP, symbol) ? INDEX_MAP[symbol] : Object.hasOwn(EUROPE_INDEX_MAP, symbol) ? EUROPE_INDEX_MAP[symbol] : null);\n",
+          "reason": "GER40 daily public source, context only. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        }
+      ]
+    },
+    {
+      "path": "server/lib/limits.js",
+      "baselineSha256": "00a4d9bed3860ee02f430b534f58cd20d578937c4623876916dbe4bb7334d34b",
+      "afterSha256": "6671dd5bf9ac58f6deb94c09e665a5ba6897ff27797f6128474a33f495e8c1cd",
+      "reason": "2H granularity (7200) accepted for candle reads.",
+      "evidence": "docs/PLATFORM_REPAIR_2026-12-23.md",
+      "changes": [
+        {
+          "before": "export const GRANULARITIES = [60, 180, 300, 900, 1800, 3600, 14400, 86400];\n",
+          "after": "export const GRANULARITIES = [60, 180, 300, 900, 1800, 3600, 7200, 14400, 86400];\n",
+          "reason": "2H granularity (7200) accepted for candle reads. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        }
+      ]
+    },
+    {
+      "path": "server/lib/markethours.js",
+      "baselineSha256": "2ad4c2678dc29c5c0ae61e5509823f355a218778f4700e3502b68fc021144bce",
+      "afterSha256": "154fbf90f95749ea8a40f38680e7e4f6635fed7d0d70e18d7b271f6ba5840ff4",
+      "reason": "Typical holiday closures.",
+      "evidence": "docs/PLATFORM_REPAIR_2026-12-23.md",
+      "changes": [
+        {
+          "before": "",
+          "after": "    const holiday = marketHoliday(cat, nowMs);\n    if (holiday) return { status: 'closed', label: 'CLOSED', detail: holiday.name + ' \\u00b7 typical holiday calendar, brokers differ \\u00b7 reopens ' + new Date(holiday.reopensAt).toUTCString().slice(0, 22) + ' UTC', open: false };\n",
+          "reason": "Typical holiday closures. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "",
+          "after": "\n/* Gregorian Easter Sunday (UTC midnight) — Good Friday is two days earlier. */\nfunction easterSunday(year) {\n  const a = year % 19, b = Math.floor(year / 100), c = year % 100, d = Math.floor(b / 4), e = b % 4;\n  const g = Math.floor((8 * b + 13) / 25), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4;\n  const l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 19 * l) / 433);\n  const month = Math.floor((h + l - 7 * m + 90) / 25), day = (h + l - 7 * m + 33 * month + 19) % 32;\n  return Date.UTC(year, month - 1, day);\n}\n\n/**\n * Full-day closures of the typical calendar: Christmas Day and New Year's Day for forex and metals, plus Good Friday\n * for metals and index CFDs. A trading day starts at 22:00 UTC the evening before, like the weekly and daily breaks.\n * Shortened sessions (24 and 31 December, US holidays) differ per broker and are not guessed.\n * @returns {{name:string, reopensAt:number}|null}\n */\nexport function marketHoliday(category, nowMs = Date.now()) {\n  if (!Number.isFinite(nowMs) || !['forex', 'commodities', 'indices', 'stockindices'].includes(category)) return null;\n  const shifted = new Date(nowMs + 2 * 3600000); /* 22:00 UTC belongs to the next trading day */\n  const y = shifted.getUTCFullYear(), m = shifted.getUTCMonth(), d = shifted.getUTCDate(), day = Date.UTC(y, m, d);\n  const name = m === 11 && d === 25 ? 'Christmas Day' : m === 0 && d === 1 ? 'New Year\\u2019s Day'\n    : category !== 'forex' && day === easterSunday(y) - 2 * 86400000 ? 'Good Friday' : null;\n  if (!name) return null;\n  let next = day + 86400000;\n  while ([0, 6].includes(new Date(next).getUTCDay())) next += 86400000; /* a holiday next to the weekend reopens on Sunday evening */\n  return { name, reopensAt: next - 2 * 3600000 };\n}\n",
+          "reason": "Typical holiday closures. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        }
+      ]
+    },
+    {
+      "path": "server/lib/snipersignalstrategy.js",
+      "baselineSha256": "80f4bd4dae68a0de450340f2c94736dadc8c294a44a33138ce2157ce7197ba92",
+      "afterSha256": "0dd07cfa33cf8852de26e676db9bb851a976be00e20002c5ef763cc6d7e694f7",
+      "reason": "An open signal is withdrawn when a confirmed opposite setup forms later (information only).",
+      "evidence": "docs/PLATFORM_REPAIR_2026-12-23.md",
+      "changes": [
+        {
+          "before": "",
+          "after": "/** Open signals of the opposite side, once a confirmed opposite setup exists on the same market and timeframe on a\n * later candle. The older idea is withdrawn (INVALIDATED) and stays in history; no stop, fill or outcome is claimed. */\nexport function reversedBySignal(open,signal,now=Date.now()) {\n if(!signal)return [];\n return (open||[]).filter(s=>s&&OPEN_SIGNAL_STATUSES.includes(s.status)&&s.symbol===signal.symbol&&s.timeframe===signal.timeframe\n  &&s.side!==signal.side&&s.candleCloseAt<signal.candleCloseAt&&s.expiresAt>now)\n  .map(s=>({...s,status:'INVALIDATED',reason:'REVERSED_BY_OPPOSITE_CONFIRMED_SETUP',reversedBy:signal.signal_id}));\n}\n",
+          "reason": "An open signal is withdrawn when a confirmed opposite setup forms later (information only). Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        }
+      ]
+    },
+    {
+      "path": "server/lib/snipersignalworker.js",
+      "baselineSha256": "2943a3b7c7bcab40c5beeb4b8be47dcc4ac8294497e56705711e840c92786e05",
+      "afterSha256": "40a7064d3d3c1a65c1daae5f10747e6188059e7704fa0c03b8b59863c09622b2",
+      "reason": "Applies that withdrawal in the same transaction as the new signal.",
+      "evidence": "docs/PLATFORM_REPAIR_2026-12-23.md",
+      "changes": [
+        {
+          "before": "",
+          "after": "     if(checked.ok&&checked.signal){\n      // Judge reversals on the state after this candle: a stop or target reached first keeps its own outcome.\n      const touched=new Map(updates.map(u=>[u.id,u]));\n      for(const r of reversedBySignal(store.open(symbol,timeframe).map(s=>touched.get(s.id)||s),checked.signal,now()))touched.set(r.id,{...r,lastEvaluatedAt:checked.closeAt});\n      updates.splice(0,updates.length,...touched.values());\n     }\n",
+          "reason": "Applies that withdrawal in the same transaction as the new signal. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "import {SIGNAL_TIMEFRAMES,evaluateSniperSignal,advanceSniperSignal} from './snipersignalstrategy.js';\n",
+          "after": "import {SIGNAL_TIMEFRAMES,evaluateSniperSignal,advanceSniperSignal,reversedBySignal} from './snipersignalstrategy.js';\n",
+          "reason": "Applies that withdrawal in the same transaction as the new signal. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        }
+      ]
+    },
+    {
+      "path": "server/lib/symbols.js",
+      "baselineSha256": "db9677652c08bbb5a65d56a42fd433d3f9331678df602aa82b18932feb2b1214",
+      "afterSha256": "f949ef43e03b43a5220e9d7a0c91f4984006a6d2ffffb5b330f34ba6e51a70f0",
+      "reason": "Common index and gold aliases.",
+      "evidence": "docs/PLATFORM_REPAIR_2026-12-23.md",
+      "changes": [
+        {
+          "before": "",
+          "after": "/* Other common names of the listed index CFDs (Exness and most charting sites call SPX500 \"US500\"). */\nObject.assign(ALIAS, { US500: 'SPX500', SP500: 'SPX500', USTEC: 'NAS100', DE40: 'GER40', DAX40: 'GER40', GOLD: 'XAU/USD' });\n",
+          "reason": "Common index and gold aliases. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        }
+      ]
+    },
+    {
+      "path": "server/v2/signals.js",
+      "baselineSha256": "8ed54134001757abbc483066d4251966f87e22438ff04198a94db607770174e4",
+      "afterSha256": "a514692da09c170c8c2019970cfb5f67f66a86475eb55130f0b1bc5e94fb7d6c",
+      "reason": "Uses the Wilder RSI/ATR and seeded EMA of technical.js; refuses a signal during warm-up.",
+      "evidence": "docs/PLATFORM_REPAIR_2026-12-23.md",
+      "changes": [
+        {
+          "before": " if(a/c.close<config.signal.minimumAtrFraction||a>previousAtr*config.signal.maximumAtrSpike)return {...shared,reason:'VOLATILITY_VETO'};\n",
+          "after": " if(![fast,slow,a,recentRange,previousRange].every(Number.isFinite))return {...base,reason:'INDICATOR_WARMUP'};\n if(a/c.close<config.signal.minimumAtrFraction||recentRange>previousRange*config.signal.maximumAtrSpike)return {...shared,reason:'VOLATILITY_VETO'};\n",
+          "reason": "Uses the Wilder RSI/ATR and seeded EMA of technical.js; refuses a signal during warm-up. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": " const a=atr(rows),previousAtr=atr(rows.slice(0,-14));const c=rows.at(-1),p=rows.at(-2);\n",
+          "after": " const a=atr(rows),recentRange=meanTrueRange(rows),previousRange=meanTrueRange(rows.slice(0,-14));const c=rows.at(-1),p=rows.at(-2);\n",
+          "reason": "Uses the Wilder RSI/ATR and seeded EMA of technical.js; refuses a signal during warm-up. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
+          "before": "export function ema(values,period){let e=values[0];for(const v of values.slice(1))e=v*2/(period+1)+e*(1-2/(period+1));return e;}\nexport function rsi(values,period=14){let up=0,down=0;for(let i=values.length-period;i<values.length;i++){const d=values[i]-values[i-1];up+=Math.max(0,d);down+=Math.max(0,-d);}return down===0?(up===0?50:100):100-100/(1+up/down);}\nexport function atr(rows,period=14){const tail=rows.slice(-period);return tail.reduce((s,r,i)=>{const prev=rows[rows.length-period+i-1]?.close??r.open;return s+Math.max(r.high-r.low,Math.abs(r.high-prev),Math.abs(r.low-prev));},0)/period;}\n",
+          "after": "import {ema,wilderRSI,wilderATR} from './technical.js';\n// One indicator implementation for the v2 server (IND-1): seeded EMA, Wilder RSI and Wilder ATR from technical.js.\nexport {ema};\nexport const rsi=wilderRSI,atr=wilderATR;\n// Mean true range of the last `period` bars. Used ONLY for the volatility-spike veto: a Wilder ATR reacts slowly by\n// design, so comparing two Wilder values would let a sudden spike through that this veto has always blocked.\nexport function meanTrueRange(rows,period=14){if(rows.length<period+1)return null;return rows.slice(-period).reduce((s,r,i)=>{const prev=rows[rows.length-period+i-1].close;return s+Math.max(r.high-r.low,Math.abs(r.high-prev),Math.abs(r.low-prev));},0)/period;}\n",
+          "reason": "Uses the Wilder RSI/ATR and seeded EMA of technical.js; refuses a signal during warm-up. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
         }
       ]
     }

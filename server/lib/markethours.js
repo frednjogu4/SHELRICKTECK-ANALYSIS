@@ -12,6 +12,33 @@ export const MARKET_HOURS_NOTE =
   'Typical active windows are approximate Nairobi time (EAT), shift with daylight saving, and are not a trading edge; ' +
   'check the broker schedule, live quote, spread and instrument conditions.';
 
+/* Gregorian Easter Sunday (UTC midnight) — Good Friday is two days earlier. */
+function easterSunday(year) {
+  const a = year % 19, b = Math.floor(year / 100), c = year % 100, d = Math.floor(b / 4), e = b % 4;
+  const g = Math.floor((8 * b + 13) / 25), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 19 * l) / 433);
+  const month = Math.floor((h + l - 7 * m + 90) / 25), day = (h + l - 7 * m + 33 * month + 19) % 32;
+  return Date.UTC(year, month - 1, day);
+}
+
+/**
+ * Full-day closures of the typical calendar: Christmas Day and New Year's Day for forex and metals, plus Good Friday
+ * for metals and index CFDs. A trading day starts at 22:00 UTC the evening before, like the weekly and daily breaks.
+ * Shortened sessions (24 and 31 December, US holidays) differ per broker and are not guessed.
+ * @returns {{name:string, reopensAt:number}|null}
+ */
+export function marketHoliday(category, nowMs = Date.now()) {
+  if (!Number.isFinite(nowMs) || !['forex', 'commodities', 'indices', 'stockindices'].includes(category)) return null;
+  const shifted = new Date(nowMs + 2 * 3600000); /* 22:00 UTC belongs to the next trading day */
+  const y = shifted.getUTCFullYear(), m = shifted.getUTCMonth(), d = shifted.getUTCDate(), day = Date.UTC(y, m, d);
+  const name = m === 11 && d === 25 ? 'Christmas Day' : m === 0 && d === 1 ? 'New Year\u2019s Day'
+    : category !== 'forex' && day === easterSunday(y) - 2 * 86400000 ? 'Good Friday' : null;
+  if (!name) return null;
+  let next = day + 86400000;
+  while ([0, 6].includes(new Date(next).getUTCDay())) next += 86400000; /* a holiday next to the weekend reopens on Sunday evening */
+  return { name, reopensAt: next - 2 * 3600000 };
+}
+
 /**
  * Session status for one instrument. For indices the caller may replace UNKNOWN
  * only when a fresh broker tick and a known terminal trade mode are available.
@@ -30,6 +57,8 @@ export function marketStatus(inst, nowMs = Date.now()) {
     const h = d.getUTCHours() + d.getUTCMinutes() / 60;
     const weekend = (day === 5 && h >= 22) || day === 6 || (day === 0 && h < 22);
     if (weekend) return { status: 'closed', label: 'CLOSED', detail: 'typical Deriv weekend calendar · reopens Sun 22:00 UTC', open: false };
+    const holiday = marketHoliday(cat, nowMs);
+    if (holiday) return { status: 'closed', label: 'CLOSED', detail: holiday.name + ' \u00b7 typical holiday calendar, brokers differ \u00b7 reopens ' + new Date(holiday.reopensAt).toUTCString().slice(0, 22) + ' UTC', open: false };
     const brk = h >= 21 && h < 22 && day >= 1 && day <= 5;
     if (brk) return { status: 'break', label: 'BREAK', detail: 'typical Deriv daily maintenance 21:00–22:00 UTC', open: false };
     const detail = day === 5 ? 'typical Deriv hours · weekend close today 22:00 UTC' : 'typical Deriv hours · daily break 21:00–22:00 UTC · Fri close 22:00 UTC';

@@ -210,7 +210,10 @@ const OUTCOMES = Object.freeze({
   AMBIGUOUS: ['Ambiguous — stop and target in the same bar', 'muted'],
   CONFLICTED: ['Conflicted — opposing active signal', 'muted']
 });
-export function outcomeLabel(status) { return OUTCOMES[status] || ['Unknown status — not interpreted', 'muted']; }
+export function outcomeLabel(status, reason = '') {
+  if (status === 'INVALIDATED' && reason === 'REVERSED_BY_OPPOSITE_CONFIRMED_SETUP') return ['Withdrawn — reversed by an opposite setup', 'bad'];
+  return OUTCOMES[status] || ['Unknown status — not interpreted', 'muted'];
+}
 
 /** Validate durable history rows and apply instrument / date / timeframe filters. */
 export function historyView(rows, { symbol = '', timeframe = '', date = '' } = {}) {
@@ -225,7 +228,7 @@ export function historyView(rows, { symbol = '', timeframe = '', date = '' } = {
       day: new Date(at).toISOString().slice(0, 10),
       entry: positive(row.entry), sl: positive(row.stop_loss), tp1: positive(row.tp1), tp2: positive(row.tp2),
       status: typeof row.status === 'string' ? row.status : 'UNKNOWN',
-      outcome: outcomeLabel(row.status)
+      outcome: outcomeLabel(row.status, row.reason)
     });
   }
   const unique = [...new Map(valid.map(r => [r.id, r])).values()].sort((a, b) => b.at - a.at || a.id.localeCompare(b.id));

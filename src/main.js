@@ -2071,7 +2071,7 @@ async function exnessSignalFor(I,includeCandles=false){
 }
 function fallbackSourceFor(r){
   if(r&&r.source)return String(r.source);
-  return ['US30','NAS100','SPX500'].includes(String(r&&r.symbol||''))?'Yahoo Finance public daily data':'Deriv public candles';
+  return ['US30','NAS100','SPX500','GER40','UK100'].includes(String(r&&r.symbol||''))?'Yahoo Finance public daily data':'Deriv public candles';
 }
 /* One request per 14 symbols to the AURUM signal API on a PC; per 12 to the read-only Worker when hosted
    (closedcandles.js SCAN_MAX_SYMBOLS: 12 markets × 4 candle series stay inside its 50-subrequest limit). */
@@ -3934,7 +3934,7 @@ async function analyzeBrokerMarket(m){
   if(line&&closes.length>1){const mn=Math.min(...closes),mx=Math.max(...closes),rg=mx-mn||1;line.setAttribute('points',closes.map((v,i)=>(8+i*624/(closes.length-1)).toFixed(1)+','+(112-(v-mn)*104/rg).toFixed(1)).join(' '));line.setAttribute('stroke',closes.at(-1)>=closes[0]?'var(--green)':'var(--red)');}
   else if(line)line.setAttribute('points','');
   let priceText='UNAVAILABLE · no current quote or candle history';
-  if(quote&&quote.price>0){const age=Date.now()-quote.time;const freshness=quote.time&&age>=0&&age<60000?'LIVE':quote.time&&age<15*60000?'DELAYED':'HISTORICAL';priceText=freshness+' quote '+fmtPx(quote.price,Number.isInteger(m.raw?.digits)?m.raw.digits:5)+' · '+quote.source+(quote.time?' · '+new Date(quote.time).toLocaleString():'');}
+  if(quote&&quote.price>0){const rule=quoteFreshness(quote.time);const freshness=rule==='LIVE'||rule==='DELAYED'?rule:'HISTORICAL';priceText=freshness+' quote '+fmtPx(quote.price,Number.isInteger(m.raw?.digits)?m.raw.digits:5)+' · '+quote.source+(quote.time?' · '+new Date(quote.time).toLocaleString():'');}
   else if(last)priceText='HISTORICAL · last candle close '+fmtPx(Number(last.close),Number.isInteger(m.raw?.digits)?m.raw.digits:5)+' · quote unavailable';
   priceEl.textContent=priceText;
   framesEl.replaceChildren();
@@ -6149,12 +6149,18 @@ function goldDataSource(){
   return state.broker&&state.broker.type==='mt5'?'mt5':'deriv';
 }
 function goldUsingExnessResult(){return state.goldAnalysis?String(state.goldAnalysis.data_source||'').startsWith('Exness MT5'):goldDataSource()==='mt5';}
+/* Time of the newest market data behind the Gold page (ms), 0 when there is none. goldAnalysisAt is the time of the
+   last ATTEMPT (it paces the retry), so it never counts as data: a failed check must not read as LIVE. */
+function goldDataAtMs(){
+  const a=state.goldAnalysis,I=bySym[GOLD_SYMBOL];
+  if(goldUsingExnessResult())return goldMt5Quote?goldEpochMs(goldMt5Quote.time):goldEpochMs(a&&a.latest_candle_time);
+  return Math.max(goldEpochMs(a&&a.latest_candle_time),I&&I.p!=null&&I.t?Number(I.t):0);
+}
 function renderGoldDataSourceSummary(){
   const box=$('#goldDataSourceDetails');if(!box)return;
   const mt5Ok=bridge.bridgeStatus().status==='connected'&&(state.broker&&state.broker.type==='mt5');
   const acctMode=state.broker&&state.broker.type==='mt5'?(state.broker.trade_mode===0?'demo':state.broker.trade_mode===2?'real':null):null;
-  const I=bySym[GOLD_SYMBOL];
-  const lastMs=goldUsingExnessResult()?(goldMt5Quote?goldEpochMs(goldMt5Quote.time):goldAnalysisAt):(goldAnalysisAt||(I&&I.t)||0);
+  const lastMs=goldDataAtMs();
   const inst=goldUsingExnessResult()&&goldMt5Quote&&goldMt5Quote.symbol?`XAU/USD (${goldMt5Quote.symbol})`:'XAU/USD';
   const summary=describeDataSourceSelection({
     selectedMode:state.settings.goldSource||'auto',
@@ -6341,13 +6347,13 @@ function paintStrengthBox(box, s, opts){
   const pv=q('prov');if(pv&&opts.provRows)pv.textContent=opts.provRows.map(r=>r.k+': '+r.v).join('  ·  ');
 }
 function renderGoldStrengthUnavailable(msg){
-  paintStrengthBox($('#goldStrength'), null, {msg:msg, provRows:goldProvenanceRows({source:state.goldAnalysis&&state.goldAnalysis.data_source||null,lastUpdateMs:goldAnalysisAt,chartSource:goldChartSource||null})});
+  paintStrengthBox($('#goldStrength'), null, {msg:msg, provRows:goldProvenanceRows({source:state.goldAnalysis&&state.goldAnalysis.data_source||null,lastUpdateMs:goldDataAtMs(),chartSource:goldChartSource||null})});
 }
 function renderGoldStrength(d){
   const box=$('#goldStrength');if(!box)return;
   const s=d&&d.strength;
   if(!s||!s.ok){renderGoldStrengthUnavailable(s&&s.detail||'Waiting for completed M1 / M5 / H1 candles.');return;}
-  paintStrengthBox(box, s, {provRows:goldProvenanceRows({source:d.data_source||null,lastUpdateMs:goldAnalysisAt||d.updatedAt||0,chartSource:goldChartSource||null,analysisSource:'shared analyzer pipeline (completed M1/M5/H1 candles)'})});
+  paintStrengthBox(box, s, {provRows:goldProvenanceRows({source:d.data_source||null,lastUpdateMs:goldDataAtMs(),chartSource:goldChartSource||null,analysisSource:'shared analyzer pipeline (completed M1/M5/H1 candles)'})});
 }
 function goldAnalysisNoticeText(){
   const auto=state.settings.goldAuto!==false;
@@ -9355,6 +9361,7 @@ function initSignalAnalyzer() {
     analyze: analyzeTimeframe,
     request: (path, options = {}) => api(path, options),
     user: () => state.user || '',
+    quoteState: sym => quotes.get(sym).freshness,
     scannerScore: sym => (state.scannerScores && state.scannerScores[sym]) || null,
     isHosted: () => isCloudflareHostedApp(),
     /* Read-only account facts for the review panel's one-trade-at-a-time rule and 3-loss circuit breaker:
@@ -10224,7 +10231,7 @@ async function runHistoricalStrategyBacktest() {
       const minV = Math.min(...eqSeries, 0);
       const maxV = Math.max(...eqSeries, 1);
       const span = maxV - minV || 1;
-      ctx.strokeStyle = equity >= 0 ? '#1ec98a' : '#f05262';
+      ctx.strokeStyle = equity >= 0 ? '#2ecc8f' : '#f0616d';
       ctx.lineWidth = 2.2;
       ctx.beginPath();
       eqSeries.forEach((v, idx) => {
