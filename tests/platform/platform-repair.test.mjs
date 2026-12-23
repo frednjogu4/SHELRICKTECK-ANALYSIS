@@ -50,10 +50,11 @@ test('data source labels use LIVE / DELAYED / HISTORICAL / UNAVAILABLE; old data
 });
 
 /* ---------- hosted guard ---------- */
-test('hosted runtime is recognised from Render or the explicit runtime name only', () => {
+test('hosted runtime is recognised from Render, Railway or the explicit runtime name only', () => {
   assert.equal(isHostedRuntime({ RENDER: 'true' }), true);
   assert.equal(isHostedRuntime({ RENDER_SERVICE_ID: 'srv-x' }), true);
   assert.equal(isHostedRuntime({ SHELRICKTECK_RUNTIME: 'render-readonly' }), true);
+  for (const key of ['RAILWAY_ENVIRONMENT', 'RAILWAY_ENVIRONMENT_ID', 'RAILWAY_ENVIRONMENT_NAME', 'RAILWAY_PROJECT_ID', 'RAILWAY_SERVICE_ID']) assert.equal(isHostedRuntime({ [key]: 'x' }), true, key);
   assert.equal(isHostedRuntime({}), false);
 });
 
@@ -77,8 +78,8 @@ test('every state-changing route of the server is refused on a hosted runtime un
 
 test('the running server refuses orders on a hosted runtime even with a valid token and an open release policy', async t => {
   const store = { listSignals: () => [], statsToday: () => ({}), getActive: () => null, addSignal() {}, flush() {} };
-  const start = async hosted => {
-    const config = { ...configFromEnv({ AURUM_LOCAL_API_TOKEN: 'x'.repeat(32), ...(hosted ? { RENDER: 'true' } : {}) }) };
+  const start = async (env = {}) => {
+    const config = { ...configFromEnv({ AURUM_LOCAL_API_TOKEN: 'x'.repeat(32), ...env }) };
     const server = createServer(createApp({ store, config, releasePolicy: { executionAvailable: true, mode: 'DEMO_ONLY', demoExecution: true } }));
     await new Promise(r => server.listen(0, '127.0.0.1', r)); t.after(() => server.close());
     return (method, path) => new Promise((resolve, reject) => {
@@ -88,12 +89,15 @@ test('the running server refuses orders on a hosted runtime even with a valid to
       req.on('error', reject); req.end(method === 'POST' ? '{}' : undefined);
     });
   };
-  const hosted = await start(true), pc = await start(false);
+  const pc = await start();
+  for (const env of [{ RENDER: 'true' }, { RAILWAY_ENVIRONMENT_NAME: 'production' }]) {
+  const hosted = await start(env);
   for (const path of ['/api/deriv/order', '/api/deriv/pat/close', '/api/sniper/loop/start', '/api/ctl/killswitch/release', '/api/system/updates/settings']) {
     const r = await hosted('POST', path);
     assert.equal(r.status, 403, path); assert.match(r.body, /HOSTED_READ_ONLY/);
   }
   assert.equal(JSON.parse((await hosted('GET', '/api/platform/status')).body).runtime, 'render-readonly');
+  }
   assert.equal(JSON.parse((await pc('GET', '/api/platform/status')).body).runtime, 'local');
   assert.doesNotMatch((await pc('POST', '/api/sniper/loop/stop')).body, /HOSTED_READ_ONLY/);
 });

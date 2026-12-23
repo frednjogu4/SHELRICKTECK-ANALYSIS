@@ -2,10 +2,11 @@ import {join} from 'node:path';
 import {createSimulationStore,createSimulationAdapter,createSimulationLoop} from './lib/snipersimulation.js';
 import {fetchActiveSymbols,fetchTickByCode} from './lib/derivfeed.js';
 import {isTradingKilled} from './lib/killswitch.js';
+import {isHostedRuntime} from './lib/hostedguard.js';
 
 /** Local operator runtime only. No cloud deployment or broker/account adapter. */
 export function createSniperSimulationRuntime({signalService,root=process.cwd(),env=process.env}={}) {
- if(env.RENDER || env.RENDER_SERVICE_ID || env.SHELRICKTECK_RUNTIME)throw Error('SIMULATION_LOCAL_RUNTIME_REQUIRED');
+ if(env.RENDER || env.SHELRICKTECK_RUNTIME || isHostedRuntime(env))throw Error('SIMULATION_LOCAL_RUNTIME_REQUIRED');
  if(!signalService?.store)throw Error('SIMULATION_SIGNAL_SERVICE_REQUIRED');
  const store=createSimulationStore(join(root,'server','data','sniper-simulation.sqlite'));
  try {

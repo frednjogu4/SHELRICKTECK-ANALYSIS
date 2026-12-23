@@ -71,6 +71,12 @@
       "sourceSha256": "2adb2c57d0eb909f8f3507ad57640a7a9d813a2d1d37b42185cff304616d4d49",
       "adaptations": [
         {
+          "before": "if(typeof window!=='undefined'&&isLoopbackPage())setTimeout(()=>{ ensureSystemUpdates()?.checkNews().catch(()=>{}); },15000);\n",
+          "after": "/* Local update checks are app-wide, not tied to Settings or the selected route.\n   The scheduled mode respects the user's saved cadence and autoCheck switch.\n   While any local service is running the updater only stages a verified package;\n   installation remains restricted to the next safe app start. */\nif(typeof window!=='undefined'&&isLoopbackPage()){\n  const runScheduledLocalUpdateCheck=()=>{\n    if(document.hidden)return;\n    api('/api/system/updates/check',{method:'POST',body:{mode:'scheduled'},timeoutMs:15000}).catch(()=>{});\n  };\n  setTimeout(()=>{\n    ensureSystemUpdates()?.checkNews().catch(()=>{});\n    runScheduledLocalUpdateCheck();\n  },15000);\n  setInterval(runScheduledLocalUpdateCheck,5*60*1000);\n}\n",
+          "reason": "Scheduled local update check on every page of the PC app. No order path changed. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        },
+        {
           "before": "      ctx.strokeStyle = equity >= 0 ? '#1ec98a' : '#f05262';\n",
           "after": "      ctx.strokeStyle = equity >= 0 ? '#2ecc8f' : '#f0616d';\n",
           "reason": "Gold data age from real data; shared quote-freshness label; GER40/UK100 source label; requested colours. No order path changed. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
@@ -1658,6 +1664,21 @@
           "before": "export function ema(values,period){let e=values[0];for(const v of values.slice(1))e=v*2/(period+1)+e*(1-2/(period+1));return e;}\nexport function rsi(values,period=14){let up=0,down=0;for(let i=values.length-period;i<values.length;i++){const d=values[i]-values[i-1];up+=Math.max(0,d);down+=Math.max(0,-d);}return down===0?(up===0?50:100):100-100/(1+up/down);}\nexport function atr(rows,period=14){const tail=rows.slice(-period);return tail.reduce((s,r,i)=>{const prev=rows[rows.length-period+i-1]?.close??r.open;return s+Math.max(r.high-r.low,Math.abs(r.high-prev),Math.abs(r.low-prev));},0)/period;}\n",
           "after": "import {ema,wilderRSI,wilderATR} from './technical.js';\n// One indicator implementation for the v2 server (IND-1): seeded EMA, Wilder RSI and Wilder ATR from technical.js.\nexport {ema};\nexport const rsi=wilderRSI,atr=wilderATR;\n// Mean true range of the last `period` bars. Used ONLY for the volatility-spike veto: a Wilder ATR reacts slowly by\n// design, so comparing two Wilder values would let a sudden spike through that this veto has always blocked.\nexport function meanTrueRange(rows,period=14){if(rows.length<period+1)return null;return rows.slice(-period).reduce((s,r,i)=>{const prev=rows[rows.length-period+i-1].close;return s+Math.max(r.high-r.low,Math.abs(r.high-prev),Math.abs(r.low-prev));},0)/period;}\n",
           "reason": "Uses the Wilder RSI/ATR and seeded EMA of technical.js; refuses a signal during warm-up. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
+          "declaredAt": "2026-12-23"
+        }
+      ]
+    },
+    {
+      "path": "src/buildinfo.js",
+      "baselineSha256": "196c0beb7e53def9fb8dec37a58eb305639aaf2dd91c3f0057ed178b9b94b6f8",
+      "afterSha256": "747143d4dc878da8ffa87118487f3759dd7d304d162a525b4318820ddd356509",
+      "reason": "Update notice describes automatic updates.",
+      "evidence": "docs/PLATFORM_REPAIR_2026-12-23.md",
+      "changes": [
+        {
+          "before": "  const steps = 'To update: close this app, then double-click UPDATE_LOCAL_APP.bat in the app folder. It backs up the current files first and rolls back if a check fails. Your settings and records are kept. Nothing is installed automatically.';\n",
+          "after": "  const steps = 'Automatic updates are managed in Settings → System Updates. When automatic detection, download and installation are enabled, this PC checks for CI-approved releases, verifies and stages the package while the app is running, then installs it at the next safe app start. No files are replaced while local services are running. To update by hand: close this app, then double-click UPDATE_LOCAL_APP.bat in the app folder. It backs up the current files first and rolls back if a check fails.';\n",
+          "reason": "Update notice describes automatic updates. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
           "declaredAt": "2026-12-23"
         }
       ]

@@ -22,6 +22,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync,
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isHostedRuntime } from './hostedguard.js';
 import { BACKUP_FILE_RE, BACKUP_KIND, CREDENTIAL_FIELD_RE, MAX_BACKUP_BYTES, backupFileName } from './drivebackupname.js';
 
 export { BACKUP_FILE_RE, MAX_BACKUP_BYTES, backupFileName };
@@ -78,7 +79,7 @@ const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 
 export function createDriveBackup({
   dataDir, env = process.env, platform = process.platform, home = homedir(), fsx = realFs, now = () => Date.now(),
-  hosted = env.RENDER === 'true' || Boolean(env.RENDER_SERVICE_ID)
+  hosted = isHostedRuntime(env)
 } = {}) {
   const p = platform === 'win32' ? path.win32 : path.posix;
   const settingPath = dataDir ? path.join(dataDir, DRIVE_SETTING_FILE) : null;
