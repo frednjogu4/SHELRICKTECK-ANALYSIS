@@ -8,7 +8,7 @@
  * token, environment value or account identifier is ever written.
  */
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const UPDATES_DIR = 'updates';
@@ -142,6 +142,27 @@ export function readHistory(root, { limit = 100 } = {}) {
     all.push(e); prev = e;
   }
   return { entries: all.slice(-Math.max(1, Math.min(limit, 1000))).reverse(), verified, total: all.length };
+}
+
+/** Installs take minutes, so an older run lock is abandoned even if its process id is in use again. */
+export const STALE_LOCK_MS = 3 * 60 * 60 * 1000;
+export const runLockPath = (root) => join(root, 'logs', 'auto-update.lock');
+/* Signal 0 only tests for existence. Anything but "no such process" (such as access denied) counts as running. */
+function processGone(pid) { try { process.kill(pid, 0); return false; } catch (e) { return e.code === 'ESRCH'; } }
+
+/**
+ * State of the updater's run lock: 'free', 'held', or 'abandoned' when the run
+ * that wrote it was killed or crashed. A lock that cannot be read counts as held.
+ */
+export function runLockState(root, nowMs = Date.now()) {
+  const path = runLockPath(root);
+  let raw, ageMs;
+  try { raw = readFileSync(path, 'utf8'); ageMs = nowMs - statSync(path).mtimeMs; } catch (e) { return { state: e.code === 'ENOENT' ? 'free' : 'held' }; }
+  if (ageMs > STALE_LOCK_MS) return { state: 'abandoned', raw, reason: `older than ${STALE_LOCK_MS / 3600000} h` };
+  let pid = null;
+  try { pid = JSON.parse(raw).pid; } catch { /* being written, or unreadable: only its age can release it */ }
+  if (Number.isInteger(pid) && pid > 0 && processGone(pid)) return { state: 'abandoned', raw, reason: 'its process is no longer running' };
+  return { state: 'held', raw };
 }
 
 /** Is a scheduled check due under the chosen schedule? Manual and launch checks always run. */

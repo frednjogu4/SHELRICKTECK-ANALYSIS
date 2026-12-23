@@ -132,7 +132,8 @@ Python 3 (already required by the bridge) is needed for the verified data backup
   - unit and integration tests;
   - static checks of the `.bat`/`.ps1` files.
 - **Idle detection:** Windows idle detection uses ports 8788/8787/4100 and process command lines. A service started by hand during the short install window is caught by the recheck immediately before copying, not by a shared lock.
-- **Stale locks:** a lock left by a killed run is replaced after 3 hours, and this is recorded in the history.
+- **Stale locks:** a lock whose run was killed or crashed is replaced by the next run as soon as its process has ended, and this is recorded in the history. A lock without a readable process id, or whose id is in use by another program, is replaced after 3 hours.
+- **Poor connection:** a download that drops or stalls (60 s without data) starts again, three attempts in total; it always starts from the beginning because GitHub archives cannot be resumed. If all attempts fail, nothing is changed, `DOWNLOAD_FAILED` is recorded, the current version starts, and the next check tries again. A lost connection is never kept as a rejected package.
 - **Health-check coverage:** the health checks prove the API, auth, databases, scanner service, policy and settings in a sandbox. They do not prove a live market-data connection, which the app re-checks at startup.
 
 ## Automatic website publication

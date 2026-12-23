@@ -355,30 +355,62 @@ export function restoreFromBackup(targetRoot, backupDir) {
   return manifest.previousBuildId;
 }
 
-export function downloadFile(url, destFile) {
+export const DOWNLOAD_ATTEMPTS = 3;
+
+/** One GET into `destFile`. Always settles: an incomplete body is a failure, never a file. */
+function downloadOnce(url, destFile, timeoutMs) {
   return new Promise((resolvePromise, rejectPromise) => {
+    const fail = (message, retryable) => rejectPromise(Object.assign(new Error(message), { retryable }));
     const mod = url.startsWith('https:') ? https : http;
-    const req = mod.get(url, { timeout: 60000 }, (res) => {
+    let timedOut = false;
+    let received = 0;
+    /* A connection that drops part-way emits 'error'/'close' and never 'end'. */
+    const interrupted = (e) => fail(timedOut || received
+      ? `Download ${timedOut ? 'stalled' : 'interrupted'} after ${(received / 1048576).toFixed(1)} MB`
+      : `Download failed: ${e?.message || 'connection closed'}`, true);
+    const req = mod.get(url, { timeout: timeoutMs }, (res) => {
       if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         res.resume();
-        downloadFile(res.headers.location, destFile).then(resolvePromise, rejectPromise);
+        downloadOnce(res.headers.location, destFile, timeoutMs).then(resolvePromise, rejectPromise);
         return;
       }
       if (res.statusCode !== 200) {
         res.resume();
-        rejectPromise(new Error(`Download HTTP ${res.statusCode} from ${url}`));
+        fail(`Download HTTP ${res.statusCode} from ${url}`, res.statusCode >= 500 || res.statusCode === 429);
         return;
       }
       const chunks = [];
-      res.on('data', (c) => chunks.push(c));
+      res.on('data', (c) => { chunks.push(c); received += c.length; });
+      res.on('error', interrupted);
+      res.on('close', () => { if (!res.complete) interrupted(); });
       res.on('end', () => {
-        writeFileSync(destFile, Buffer.concat(chunks));
+        if (!res.complete) { interrupted(); return; }
+        try { writeFileSync(destFile, Buffer.concat(chunks)); } catch (e) { fail(`Download could not be saved: ${e.message}`, false); return; }
         resolvePromise(destFile);
       });
     });
-    req.on('error', rejectPromise);
-    req.on('timeout', () => { req.destroy(new Error('Download timed out')); });
+    req.on('error', interrupted);
+    req.on('timeout', () => { timedOut = true; req.destroy(new Error('Download timed out')); });
   });
+}
+
+/**
+ * Download `url` to `destFile`, starting again when the connection drops,
+ * stalls or the server fails. Rejects after the last attempt.
+ */
+export async function downloadFile(url, destFile, {
+  attempts = DOWNLOAD_ATTEMPTS, timeoutMs = 60000, retryDelayMs = 3000,
+  onRetry = (message) => console.log(`[updates] ${message}`)
+} = {}) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await downloadOnce(url, destFile, timeoutMs);
+    } catch (e) {
+      if (!e.retryable || attempt >= attempts) throw e;
+      onRetry(`${e.message}; trying again (${attempt + 1} of ${attempts})...`);
+      await new Promise((r) => setTimeout(r, retryDelayMs * attempt));
+    }
+  }
 }
 
 export function extractZipCrossPlatform(zipPath, extractDir) {
