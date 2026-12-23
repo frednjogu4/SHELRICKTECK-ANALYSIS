@@ -56,7 +56,7 @@ export function Header({ snap, now, onRefresh, onSettings }: { snap: CommandSnap
         <Chip label="Last update" value={ov.latestTick ? eatClock(ov.latestTick, true) : '—'} tone={ov.latestTick && t - ov.latestTick < 60_000 ? 'good' : 'muted'} title="Newest live tick across the watchlist (EAT)" />
         <Chip label="Next cycle" value={nextIn === null ? 'Paused' : nextIn < 1000 ? 'Running…' : Math.ceil(nextIn / 1000) + ' s'} tone="muted"
           title={'Analysis cycle every 60 s while this page is open' + (snap.analysesPending ? ' · ' + snap.analysesPending + ' analyses queued' : '')} />
-        <Chip label="Session" value={open.length ? open.join(' + ') : (snap.sessions.some(s => s.status === 'WEEKEND') ? 'FX weekend' : 'Between sessions')} tone={open.length ? 'gold' : 'muted'}
+        <Chip label="Session" value={open.length ? open.join(' + ') : (snap.sessions.some(s => s.status === 'HOLIDAY') ? 'Market holiday' : snap.sessions.some(s => s.status === 'WEEKEND') ? 'FX weekend' : 'Between sessions')} tone={open.length ? 'gold' : 'muted'}
           title={snap.sessions.map(s => s.def.label + ': ' + s.status.toLowerCase() + (s.countdownMs !== null ? ' (' + (s.status === 'OPEN' ? 'closes in ' : 'opens in ') + countdown(s.countdownMs) + ')' : '')).join(' · ')} />
       </div>
       <div className="mcc-actions">

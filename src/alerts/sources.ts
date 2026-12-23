@@ -98,6 +98,7 @@ const REASON_TEXT: Readonly<Record<string, string>> = {
   HISTORY_GAP_NO_OUTCOME_INFERRED: 'A gap in candle history; the outcome cannot be verified and none is inferred.',
   SIGNAL_LIFETIME_ENDED_NO_TRADE_OUTCOME_INFERRED: 'The signal lifetime (three candles after the signal candle) ended. No outcome is inferred.',
   LIFETIME_ENDED_NO_TRADE_OUTCOME_INFERRED: 'The signal lifetime (three candles after the signal candle) ended. No outcome is inferred.',
+  REVERSED_BY_OPPOSITE_CONFIRMED_SETUP: 'A confirmed setup in the opposite direction formed on a later candle of the same market and timeframe, so this signal was withdrawn. No stop or target touch is claimed.',
   CLOSED_CANDLE_UPDATE: 'Re-evaluated on a newly closed candle.'
 };
 export const reasonText = (code: string | undefined): string => (code && REASON_TEXT[code]) || (code ? code.replace(/_/g, ' ').toLowerCase() : '');

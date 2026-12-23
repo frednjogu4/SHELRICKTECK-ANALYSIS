@@ -46,7 +46,7 @@ import { buildAsterCandleEvidence, buildAsterPlanEvidence } from './lib/asterevi
 import { isTradingKilled, setTradingKilled, requireTrading, reviewStopRecovery, releaseStopRecovery } from './lib/killswitch.js';
 import { runPipeline } from './lib/pipeline/index.js';
 import { parseRss, biasFor, calendarTodayUtc, parseFfCalendar, calendarWeek, RSS_SOURCES } from './lib/news.js';
-import { INDEX_MAP, parseYahooChart, indexDailySignal } from './lib/indices.js';
+import { dailyIndex, parseYahooChart, indexDailySignal } from './lib/indices.js';
 import { sma, rsi } from './lib/indicators.js';
 import { fetchCandles as derivFetchCandles, fetchCandlesByCode as derivFetchCandlesByCode, fetchActiveSymbols as derivFetchActiveSymbols, fetchTickByCode as derivFetchTickByCode, DERIV_SYMBOLS } from './lib/derivfeed.js';
 import { createDerivRouter, attachDerivWs } from './derivproxy.js';
@@ -61,11 +61,13 @@ import { derivAuthorize, derivBuy, derivSell, derivContractStatus } from './lib/
 import { createPatModule } from './lib/derivpat.js';
 import { todayKey } from './lib/store.js';
 import { mountUpdatesApi } from './lib/updatesapi.js';
+import { hostedGuard, isHostedRuntime } from './lib/hostedguard.js';
 import { DRIVE_DATA_DIR, createDriveBackup, mountDriveBackupApi } from './lib/drivebackup.js';
 
 export function configFromEnv(env = process.env) {
   return {
     ...localSecurityConfig(env),
+    hosted: isHostedRuntime(env), /* read-only website copy: lib/hostedguard.js */
     apiKey: env.ANTHROPIC_API_KEY || '',
     openaiKey: env.OPENAI_API_KEY || '',
     perplexityKey: env.PERPLEXITY_API_KEY || '',
@@ -186,6 +188,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   app.get('/healthz', (_req,res)=>res.set('Cache-Control','no-store').json({ok:true}));
   app.use(localSecurity(config));
   app.use(express.json({ limit: '512kb' }));
+  app.use(hostedGuard(config));
   app.get('/api/broker-scope', (_req,res)=>res.set('Cache-Control','no-store').json(BROKER_SCOPE));
   app.use((req,res,next)=>{
     if(!BROKER_SCOPE.derivConnectivity&&/^\/api\/deriv(?:\/|$)/i.test(req.path))return res.status(403).json({error:'DERIV_CONNECTIVITY_DISABLED',broker:'EXNESS',derivStatus:'DISABLED'});
@@ -198,10 +201,10 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
      server/data/, which an update keeps. Tests pass their own service with a temporary folder. */
   mountDriveBackupApi(app, driveBackup || createDriveBackup({ dataDir: DRIVE_DATA_DIR }));
   mountSniperSimulationApi(app,simulationService);
-  app.get('/api/platform/status', (_req,res)=>res.set('Cache-Control','no-store').json(platformStatus({runtime:'local',release:readBuildIdentity(),entryPolicy:ENTRY_POLICY})));
+  app.get('/api/platform/status', (_req,res)=>res.set('Cache-Control','no-store').json(platformStatus({runtime:config.hosted?'render-readonly':'local',release:readBuildIdentity(),entryPolicy:ENTRY_POLICY})));
   app.get('/api/release-policy', (_req, res) => res.set('Cache-Control','no-store').json(RELEASE_POLICY));
   // Diagnostic only: no broker adapter/authorization is installed by this route.
-  const executionMode=createExecutionModeService({runtime:'local'});
+  const executionMode=createExecutionModeService({runtime:config.hosted?'render-readonly':'local'});
   app.get('/api/execution-mode', (_req,res)=>res.set('Cache-Control','no-store').json(executionMode.status()));
   // Requirements preview only. Never infer trading authority from a saved risk profile.
   app.get('/api/sniper/automation-plan', (_req, res) => res.set('Cache-Control','no-store').json({
@@ -656,13 +659,14 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       const symbol = String(rawSym || '').toUpperCase().trim();
       if (!SYM_RE.test(symbol)) return null;
       try {
-        /* US stock indices: Deriv does not carry them (probe-verified) — daily
+        /* Stock indices (US and GER40): Deriv does not carry them (probe-verified) — daily
            candles from Yahoo's public endpoint, one-timeframe technical read,
            labelled 'technical-daily'. Analysis-only: no order levels invented. */
-        if (INDEX_MAP[symbol]) {
+        const index = dailyIndex(symbol);
+        if (index) {
           let rows = idxCache.get(symbol);
           if (!rows || Date.now() - rows.at > 900000) {
-            const r = await fetch('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(INDEX_MAP[symbol].yahoo) + '?interval=1d&range=1y', { signal: AbortSignal.timeout(9000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; aurum-indices)' } });
+            const r = await fetch('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(index.yahoo) + '?interval=1d&range=1y', { signal: AbortSignal.timeout(9000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; aurum-indices)' } });
             if (!r.ok) throw new Error('index feed HTTP ' + r.status);
             rows = { at: Date.now(), candles: parseYahooChart(await r.json()) };
             idxCache.set(symbol, rows);

@@ -198,7 +198,12 @@ export const DESK_CSS = `
 }
 @media (max-width:820px){
   .cd-root{height:auto;min-height:calc(100vh - 120px);border-radius:0}
-  .cd-body{flex-direction:column}
+  /* nowrap: in a wrapping column the row takes the widest child's full width, which pushed the drawing tools, tabs and
+     Fullscreen outside the phone with no way to scroll to them. */
+  .cd-body{flex-direction:column;flex-wrap:nowrap}
+  .cd-body>*{min-width:0;max-width:100%}
+  .cd-left>*{flex:none}
+  .cd-tfs{flex-wrap:wrap}
   .cd-left{width:auto;flex-direction:row;height:auto;overflow-x:auto;border-right:0;border-bottom:1px solid var(--cd-line);padding:3px 4px}
   .cd-tool-group{flex-direction:row;border-top:0;border-left:1px solid var(--cd-line);padding:0 0 0 4px;margin:0 0 0 2px}
   .cd-center{min-height:62vh;height:auto;flex:none}

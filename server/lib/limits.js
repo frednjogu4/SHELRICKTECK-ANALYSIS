@@ -23,7 +23,7 @@ export function rateLimit({ windowMs = 60000, max = 60, name = 'default' } = {})
   };
 }
 
-export const GRANULARITIES = [60, 180, 300, 900, 1800, 3600, 14400, 86400];
+export const GRANULARITIES = [60, 180, 300, 900, 1800, 3600, 7200, 14400, 86400];
 export const DURATION_UNITS = ['s', 'm', 'h', 'd', 't']; // t=ticks, per Deriv docs
 
 export function parseGranularity(v) {

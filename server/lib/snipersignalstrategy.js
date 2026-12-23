@@ -108,6 +108,14 @@ function signalReadings(a,closed,closeAt){
 }
 
 export const OPEN_SIGNAL_STATUSES=Object.freeze(['ACTIVE','TP1_OBSERVED']);
+/** Open signals of the opposite side, once a confirmed opposite setup exists on the same market and timeframe on a
+ * later candle. The older idea is withdrawn (INVALIDATED) and stays in history; no stop, fill or outcome is claimed. */
+export function reversedBySignal(open,signal,now=Date.now()) {
+ if(!signal)return [];
+ return (open||[]).filter(s=>s&&OPEN_SIGNAL_STATUSES.includes(s.status)&&s.symbol===signal.symbol&&s.timeframe===signal.timeframe
+  &&s.side!==signal.side&&s.candleCloseAt<signal.candleCloseAt&&s.expiresAt>now)
+  .map(s=>({...s,status:'INVALIDATED',reason:'REVERSED_BY_OPPOSITE_CONFIRMED_SETUP',reversedBy:signal.signal_id}));
+}
 /** Closed-bar observations only. No inference of an order fill or intrabar touch ordering. */
 export function advanceSniperSignal(signal,closed,now) {
  if(!OPEN_SIGNAL_STATUSES.includes(signal.status))return null;

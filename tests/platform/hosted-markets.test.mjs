@@ -960,7 +960,8 @@ test('order ticket and Signal Analyzer use the browser reading: no "levels unava
     await app.waitFor(() => sa('chartSymbol').textContent === 'USD/JPY' && /^Data source: Deriv public feed, read by this browser · \d+ validated closed H1 candles/.test(sa('chartSource').textContent), 'the USD/JPY analysis');
     assert.ok(sa('chart').querySelectorAll('[data-candle]').length > 0, 'candles drawn from the browser feed');
     assert.ok(['WAIT', 'WATCH', 'ANALYSIS COMPLETE'].includes(sa('cardStatus').textContent), sa('cardStatus').textContent);
-    assert.equal(sa('indRows').querySelectorAll('tr').length, 11);
+    assert.equal(sa('indRows').querySelectorAll('tr').length, 12);
+    assert.match(sa('indRows').textContent, /Parabolic SAR/);
     await app.waitFor(() => sa('mtfGrid').querySelectorAll('button[data-mtf-tf]').length === 7 && /7\/7 feeds valid · VALID/.test(sa('mtfValidity').textContent), 'all seven browser-fed timeframe cards');
     assert.deepEqual([...sa('mtfGrid').querySelectorAll('button[data-mtf-tf]')].map(button => button.dataset.mtfTf), ['1m', '5m', '15m', '30m', '1h', '4h', '1d']);
     assert.match(sa('mtfQuality').textContent, /^Confluence \d+\/100 — Actionability: (ACTIONABLE|BLOCKED \(reasons: .+\))/);

@@ -1,8 +1,8 @@
 {
   "version": "2.0.0",
-  "id": "v2-11e204fedde3c6b0",
-  "git": "6e38b195070e",
-  "builtAt": "2026-12-21T12:38:12+03:00",
+  "id": "v2-93b57c82c5093777",
+  "git": "4ba4b437733a",
+  "builtAt": "2026-12-23T12:23:58+03:00",
   "files": {
     "server/v2/backtest.js": "2e586022eb0023ef87c1d432e740a01bbc96f22e8a9bc157c527a9495c3a8cc0",
     "server/v2/config.js": "3504cd42dab111dd82674b8e7a7ca79c9ee1bcb715a1704b07c7ff2b56e68206",
@@ -18,7 +18,7 @@
     "server/v2/risk.js": "a353ecb64e08bef5ef7f6cb94a5dd011ea76d2841647d13a12d94f6c3de4dbe8",
     "server/v2/runtime.js": "c2fd268eeb31dfd15f285f3485257716bb03b24da2d6e669696b1b054b0fe07c",
     "server/v2/server.js": "788bf3eefe7bb4f5c13d756549b67238ed70be0636083acbda84f393503251a1",
-    "server/v2/signals.js": "8ed54134001757abbc483066d4251966f87e22438ff04198a94db607770174e4",
+    "server/v2/signals.js": "a514692da09c170c8c2019970cfb5f67f66a86475eb55130f0b1bc5e94fb7d6c",
     "server/v2/technical.js": "bbcecb14bffd16c42b573e9a243b8ad33531d95cc12606aa1a4bce5cf3e2e2fb",
     "server/v2/trade-plan.js": "d425348f59d183961e1327ff9bf84825ecc688545dff56d4f375c17ffa246e99",
     "public/v2/config.json": "1d0a5df8538c994c9e495830820fbef80df491dd19dc5dc71dff9cd52eacbd77",

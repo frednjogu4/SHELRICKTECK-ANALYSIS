@@ -9,17 +9,18 @@
  * READ-ONLY: this module describes analyses. It has no order, broker or
  * transaction concept; reference levels are informational only.
  */
-import { emaSeries, atr as atrValue, fibonacciAndLevels as calcFibAndLevels } from '../server/lib/indicators.js';
+import { emaSeries, atr as atrValue, fibonacciAndLevels as calcFibAndLevels, parabolicSAR } from '../server/lib/indicators.js';
+import { formatPrice } from './sniperdashboardmodel.js';
 import { closedCandles, signalAnalysis, outcomeLabel, volatilityState, validSymbol, priceDigits } from './sniperdashboardmodel.js';
 import { evaluateSingleTimeframe } from '../server/lib/tfevaluation.js';
 
-export const SA_TIMEFRAMES = Object.freeze({ M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 });
+export const SA_TIMEFRAMES = Object.freeze({ M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H2: 7200, H4: 14400, D1: 86400 });
 export const SA_DEFAULT_TIMEFRAME = 'H1';
 export const SA_CANDLE_COUNT = 400;          // EMA 200 needs 200 closes; the rest is chart + warm-up
 export const SA_CHART_POINTS = 120;
 /** Closed candles the signal-gate frame is evaluated on: the same window as the seven-timeframe view (SA_MTF_CANDLE_COUNT). */
 export const SA_GATE_FRAME_CANDLES = 240;
-const GATE_KEYS = Object.freeze({ M1: '1m', M5: '5m', M15: '15m', M30: '30m', H1: '1h', H4: '4h', D1: '1d' });
+const GATE_KEYS = Object.freeze({ M1: '1m', M5: '5m', M15: '15m', M30: '30m', H1: '1h', H2: '2h', H4: '4h', D1: '1d' });
 
 /**
  * The timeframe as the signal gates read it (server/lib/signalgates.js): the single-timeframe evaluator's
@@ -271,7 +272,7 @@ export function buildAnalysis({ symbol, timeframe, history, analyze, nowMs }) {
     symbol, timeframe, granularity: gran,
     source: typeof history.source === 'string' && history.source.trim() ? history.source.trim().slice(0, 80) : 'Provider candle history',
     price: positive(last.close), digits,
-    lastCandleOpen: last.time * 1000, analysedAt: closesAtMs, ageMs, stale,
+    feedLive, lastCandleOpen: last.time * 1000, analysedAt: closesAtMs, ageMs, stale,
     candleCount: candles.length,
     trend: ['UPTREND', 'DOWNTREND', 'CONSOLIDATION'].includes(result.trend) ? result.trend : 'UNAVAILABLE',
     direction: bias === 'BUY' ? 'BULLISH' : bias === 'SELL' ? 'BEARISH' : 'NEUTRAL',
@@ -286,6 +287,7 @@ export function buildAnalysis({ symbol, timeframe, history, analyze, nowMs }) {
     atr, bb: { upper: bbUpper, mid: bbMid, lower: bbLower },
     volatility: volatilityState(candles, atr),
     adx: adxValues(candles), stoch: stochValues(candles),
+    sar: parabolicSAR(candles),
     structure: structureOf(candles),
     support, resistance,
     chart: chartData(candles),
@@ -329,6 +331,8 @@ export function indicatorRows(a) {
   rows.push({ key: 'ema200', name: 'EMA 200', value: a.ema200 === null ? `Unavailable (needs 200 closed candles, have ${a.candleCount})` : fmt(a.ema200), badge: vsPrice(a.ema200) });
   rows.push({ key: 'sma50', name: 'SMA 50', value: fmt(a.sma50), badge: vsPrice(a.sma50) });
   rows.push({ key: 'sma200', name: 'SMA 200', value: a.sma200 === null ? `Unavailable (needs 200 closed candles, have ${a.candleCount})` : fmt(a.sma200), badge: vsPrice(a.sma200) });
+  rows.push({ key: 'sar', name: 'Parabolic SAR', value: fmt(positive(a.sar?.value)), detail: a.sar ? 'Step 0.02 · maximum 0.20' : '',
+    badge: !a.sar ? badge('Unavailable', 'muted') : a.sar.direction === 'UP' ? badge('Bullish', 'good') : badge('Bearish', 'bad') });
   const { upper, lower } = a.bb;
   rows.push({ key: 'bb', name: 'Bollinger (20, 2)', value: positive(upper) && positive(lower) ? `Upper ${fmt(upper)} · Lower ${fmt(lower)}` : 'Unavailable',
     badge: !positive(upper) || !p ? badge('Unavailable', 'muted') : p > upper ? badge('Above upper', 'warn') : p < lower ? badge('Below lower', 'warn') : badge('Inside bands', 'muted') });
@@ -417,8 +421,53 @@ export function assessment(analysis, signal, rows) {
   return base + ' The validated scan is unavailable, so no signal status is claimed.';
 }
 
+/* ---------- evidence record ---------- */
+export const SA_CONFIDENCE_RULE = '15 base + 7 per valid timeframe + 5 × average bias strength (at most 25) + 20 when the multi-timeframe signal is confirmed; WAIT is capped at 45 and the total at 93. A quality score, not a probability.';
+/** LIVE needs current candles AND a live quote (≤ 15 s); current candles alone are DELAYED; a stale series is HISTORICAL. */
+export function analysisDataState(analysis, quote = null) {
+  if (!analysis || analysis.status === 'UNAVAILABLE') return 'UNAVAILABLE';
+  if (/synthetic|simulat|sample|demo candles/i.test(analysis.source || '')) return 'SIMULATED';
+  if (analysis.stale) return 'HISTORICAL';
+  return analysis.feedLive === true && quote === 'LIVE' ? 'LIVE' : 'DELAYED';
+}
+/**
+ * The complete evidence behind one analysis: which readings support the shown direction, which contradict it,
+ * what would invalidate it, and how the confidence is calculated. It explains the signal; it never changes it.
+ */
+export function evidenceRecord(analysis, signal, rows, nowMs, quote = null) {
+  const a = analysis && analysis.status !== 'UNAVAILABLE' ? analysis : null;
+  const current = signal && signal.status !== 'DATA UNAVAILABLE';
+  const side = current && ['BUY', 'SELL'].includes(signal.side) ? signal.side : 'WAIT';
+  const supporting = [], contradicting = [], bullish = [], bearish = [];
+  if (a) {
+    for (const r of Array.isArray(rows) ? rows : []) {
+      if (r.badge.tone === 'good') bullish.push(`${r.name} ${r.badge.label.toLowerCase()}`);
+      else if (r.badge.tone === 'bad') bearish.push(`${r.name} ${r.badge.label.toLowerCase()}`);
+    }
+    if (a.trend === 'UPTREND') bullish.push(`${a.timeframe} uptrend`);
+    if (a.trend === 'DOWNTREND') bearish.push(`${a.timeframe} downtrend`);
+  }
+  if (side === 'BUY') { supporting.push(...bullish); contradicting.push(...bearish); }
+  if (side === 'SELL') { supporting.push(...bearish); contradicting.push(...bullish); }
+  const stop = side !== 'WAIT' && signal.levels?.ok ? positive(signal.levels.sl) : null;
+  const invalidation = [];
+  if (side !== 'WAIT') {
+    const under = side === 'BUY';
+    if (stop !== null) invalidation.push(`Price reaches the ${under ? 'lower' : 'upper'} stop reference ${formatPrice(stop, a?.digits)}`);
+    invalidation.push(`A new 5-minute close no longer reads ${side} in the validated scan`);
+    if (a) invalidation.push(`${a.timeframe} turns ${under ? 'bearish' : 'bullish'} on a closed candle`);
+  }
+  return {
+    symbol: a?.symbol ?? signal?.symbol ?? null, timeframe: a?.timeframe ?? null,
+    analysedAt: a?.analysedAt ?? null, evaluatedAt: num(nowMs), source: a?.source ?? 'Unavailable',
+    dataState: analysisDataState(analysis, quote), direction: side, analyticalStatus: signal?.status || 'DATA UNAVAILABLE',
+    confidence: current ? num(signal.confidence) : null, confidenceClass: confidenceClass(current ? signal.confidence : null),
+    confidenceRule: SA_CONFIDENCE_RULE, supporting, contradicting, bullish, bearish, invalidation
+  };
+}
+
 /* ---------- analysis history ---------- */
-const TF_ALIASES = { '1m': 'M1', '5m': 'M5', '15m': 'M15', '30m': 'M30', '1h': 'H1', '4h': 'H4', '1d': 'D1' };
+const TF_ALIASES = { '1m': 'M1', '5m': 'M5', '15m': 'M15', '30m': 'M30', '1h': 'H1', '2h': 'H2', '4h': 'H4', '1d': 'D1' };
 const normTf = tf => (typeof tf === 'string' ? (TF_ALIASES[tf.toLowerCase()] || tf.toUpperCase()).slice(0, 8) : '');
 
 /** A device record of one completed analysis (stored locally, never sent anywhere). */

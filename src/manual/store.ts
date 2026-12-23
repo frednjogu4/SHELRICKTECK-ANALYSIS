@@ -22,6 +22,7 @@ import { accountFrom, errorText, parseDeals, parsePending, parsePositions, parse
 import { MAX_QUOTE_AGE_MS, RISK_PRESETS, calcRisk, effectiveRiskPct, floorToStep, num, orderTypeOf, referencePrice, roundPrice, selectedTp, tpLadder, validateTicket } from './risk.ts';
 import type { RiskResult, Validation } from './risk.ts';
 import { fxWeekOpen } from '../command/sessions.ts';
+import { marketHoliday } from '../../server/lib/markethours.js';
 
 type Obj = Record<string, unknown>;
 
@@ -335,7 +336,7 @@ export class ManualStore {
     else {
       const weekend = spec.category !== 'Crypto' && !fxWeekOpen(now);
       status = weekend ? 'CLOSED' : 'STALE';
-      detail = weekend ? 'Market closed for the weekend; last price shown.' : 'No tick for over 60 s; the last price is shown as stale.';
+      detail = weekend ? 'Market closed for ' + (marketHoliday('forex', now)?.name ?? 'the weekend') + '; last price shown.' : 'No tick for over 60 s; the last price is shown as stale.';
     }
     if (specFacts && specFacts.tradeMode === 0) { status = 'CLOSED'; detail = 'The broker reports trading disabled for this symbol.'; }
     return {

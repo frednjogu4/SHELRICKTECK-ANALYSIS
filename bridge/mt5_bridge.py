@@ -2695,12 +2695,13 @@ def handle_history(msg):
         "M15": getattr(mt5, "TIMEFRAME_M15", None),
         "M30": getattr(mt5, "TIMEFRAME_M30", None),
         "H1": getattr(mt5, "TIMEFRAME_H1", None),
+        "H2": getattr(mt5, "TIMEFRAME_H2", None),
         "H4": getattr(mt5, "TIMEFRAME_H4", None),
         "D1": getattr(mt5, "TIMEFRAME_D1", None),
         "W1": getattr(mt5, "TIMEFRAME_W1", None),
     }
     if frame not in frames or frames[frame] is None:
-        return {**err("Timeframe must be M1, M5, M15, M30, H1, H4, D1, or W1."), "code": "CANDLE_TIMEFRAME_UNSUPPORTED"}
+        return {**err("Timeframe must be M1, M5, M15, M30, H1, H2, H4, D1, or W1."), "code": "CANDLE_TIMEFRAME_UNSUPPORTED"}
     try:
         count = max(50, min(300, int(msg.get("count") or 120)))
     except (TypeError, ValueError, OverflowError):

@@ -11,6 +11,7 @@
 import type { ChartBar, EngineTf, LiveQuote, MatrixCell, TfAnalysis, Trend, VolClass } from '../command/types.ts';
 import { buildRow, matrixCell, alignment, usable, QUOTE_FRESH_MS, fmtPrice, type SignalCellLike, type WatchRow } from '../command/model.ts';
 import { fxWeekOpen } from '../command/sessions.ts';
+import { marketHoliday } from '../../server/lib/markethours.js';
 import type { Reading } from '../command/types.ts';
 import type { AssetTab, BrokerQuote, Instrument, SignalFilter, SortKey, WatchSettings } from './types.ts';
 import { MONITOR_TFS } from './types.ts';
@@ -107,7 +108,10 @@ export function marketState(inst: Instrument, fresh: boolean, lastAt: number, br
   if (!inst.symbol && !(broker && fresh)) return { state: 'NO PROVIDER', detail: inst.unavailableReason + (inst.aliases.length ? ' On the PC, the MT5 bridge is asked for ' + inst.aliases.join(' / ') + '.' : '') };
   if (broker && broker.tradeMode === 0) return { state: 'BROKER DISABLED', detail: 'Trading is disabled for ' + broker.symbol + ' on this MT5 server.' };
   const weekOpen = inst.asset === 'Crypto' || inst.asset === 'Synthetics' ? true : fxWeekOpen(now);
-  if (!weekOpen) return { state: 'CLOSED', detail: 'Weekend: the market is closed. Prices are the last ticks before the close.' };
+  const holiday = weekOpen ? null : marketHoliday('forex', now);
+  /* The holiday calendar is typical, not the broker's own: a market that is really ticking is not called closed. */
+  if (holiday && !fresh) return { state: 'CLOSED', detail: holiday.name + ': the market is closed. Prices are the last ticks before the close.' };
+  if (!weekOpen && !holiday) return { state: 'CLOSED', detail: 'Weekend: the market is closed. Prices are the last ticks before the close.' };
   if (!lastAt) return { state: 'NO QUOTE', detail: inst.publicFeed ? 'No tick received from the price stream yet.' : 'No public price stream for this market. Bid / ask come from the MT5 bridge on the PC.' };
   if (!fresh) return { state: 'STALE', detail: 'Last tick ' + Math.round((now - lastAt) / 1000) + ' s ago (older than 60 s).' };
   return { state: 'OPEN', detail: inst.symbol ? 'Live' : 'MT5 broker quote only (' + (broker?.symbol ?? '') + '): no candle provider, so no trend, RSI or signal.' };
