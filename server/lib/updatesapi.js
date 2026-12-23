@@ -11,7 +11,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_SETTINGS, MANDATORY_STEPS, SCHEDULES, installedIdentity, readHistory, readSettings, readState, writeSettings } from './updatestore.js';
+import { DEFAULT_SETTINGS, MANDATORY_STEPS, SCHEDULES, installedIdentity, readHistory, readSettings, readState, runLockState, writeSettings } from './updatestore.js';
 
 export const INSTALL_ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 
@@ -39,7 +39,7 @@ export function updatesStatus(root = INSTALL_ROOT, env = process.env) {
     state: readState(root),
     history: readHistory(root, { limit: 50 }),
     backups: backupCount(root),
-    running: existsSync(join(root, 'logs', 'auto-update.lock')),
+    running: runLockState(root).state === 'held',
     platform: process.platform
   };
 }
@@ -60,7 +60,7 @@ export function mountUpdatesApi(app, { root = INSTALL_ROOT, env = process.env, s
   app.post('/api/system/updates/check', (_req, res) => {
     res.set('Cache-Control', 'no-store');
     if (!updatesAvailability(root, env).available) return res.status(409).json({ error: 'UPDATES_NOT_AVAILABLE' });
-    if (existsSync(join(root, 'logs', 'auto-update.lock'))) return res.status(409).json({ error: 'UPDATE_RUN_IN_PROGRESS' });
+    if (runLockState(root).state === 'held') return res.status(409).json({ error: 'UPDATE_RUN_IN_PROGRESS' });
     const now = Date.now();
     if (now - lastCheck < 60_000) return res.status(429).set('Retry-After', '60').json({ error: 'CHECK_RATE_LIMITED' });
     lastCheck = now;
