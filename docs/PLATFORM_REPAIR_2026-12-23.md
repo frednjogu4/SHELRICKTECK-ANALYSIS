@@ -1,7 +1,8 @@
 # Platform repair, 23 December 2026
 
 Base (and rollback) commit: `4ba4b437733a98508d47cba0d1c9e58db2cc814d` on `main`.
-Branch: `arena/832af18d-shelrickteck-analysis`. Nothing was deployed. No database, setting or stored record was changed.
+Branch: `arena/832af18d-shelrickteck-analysis`. Nothing was published to the main site; Cloudflare built a
+preview version of the branch by itself. No database, setting or stored record was changed.
 
 ## Rollback
 
@@ -15,7 +16,8 @@ redeploy the base commit. Signals withdrawn as "reversed" stay readable by the o
 | Owner's PC | Express API and Python MT5 bridge on `127.0.0.1` | Only through the PC bridge and its existing gates (not changed here) |
 | Render | Website copy of the same server | No; now enforced by `server/lib/hostedguard.js` |
 | Cloudflare Worker | Hosted read-only website, 17 allowlisted routes | No |
-| Cloudflare staging | Publishing stops: `CLOUDFLARE_ACCOUNT_ID` is not set | No |
+| `cloudflare-staging` Worker, via Cloudflare's own Git connection | Builds every pushed branch as a preview, and builds `main` as the main version | No |
+| `cloudflare-staging` Worker, via the GitHub workflow | Stops: `CLOUDFLARE_ACCOUNT_ID` is not set | No |
 
 ## What was wrong and what changed
 
