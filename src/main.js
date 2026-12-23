@@ -2766,7 +2766,21 @@ function ensureSystemUpdates(){
   }
   return systemUpdates;
 }
-if(typeof window!=='undefined'&&isLoopbackPage())setTimeout(()=>{ ensureSystemUpdates()?.checkNews().catch(()=>{}); },15000);
+/* Local update checks are app-wide, not tied to Settings or the selected route.
+   The scheduled mode respects the user's saved cadence and autoCheck switch.
+   While any local service is running the updater only stages a verified package;
+   installation remains restricted to the next safe app start. */
+if(typeof window!=='undefined'&&isLoopbackPage()){
+  const runScheduledLocalUpdateCheck=()=>{
+    if(document.hidden)return;
+    api('/api/system/updates/check',{method:'POST',body:{mode:'scheduled'},timeoutMs:15000}).catch(()=>{});
+  };
+  setTimeout(()=>{
+    ensureSystemUpdates()?.checkNews().catch(()=>{});
+    runScheduledLocalUpdateCheck();
+  },15000);
+  setInterval(runScheduledLocalUpdateCheck,5*60*1000);
+}
 /* Settings & Control Centre (src/controlcentre). The runtime starts with the page: it applies the
    appearance options, the notification policy (categories, frequency, quiet hours), the optional idle
    sign-out and the scheduled read-only health checks / settings restore points. The centre itself is

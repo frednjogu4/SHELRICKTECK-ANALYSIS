@@ -72,6 +72,8 @@ function derivReply(req) {
   return { ...base, msg_type: 'candles', candles: fixtureCandles(code, req.granularity || 60, Math.min(req.count || 100, 5000), req.end && req.end !== 'latest' ? Number(req.end) : undefined) };
 }
 
+/* The PC page starts update checks by itself; this keeps the real updater away from the checkout. */
+process.env.AURUM_UPDATE_SANDBOX = '1';
 const store = { listSignals: () => [], statsToday: () => ({ cost: 0, calls: 0 }), getActive: () => null, addSignal() {}, flush() {} };
 const refuse = async () => { throw new Error('HARNESS_PROVIDER_OFFLINE'); };
 

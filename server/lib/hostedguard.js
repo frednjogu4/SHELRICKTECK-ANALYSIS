@@ -1,6 +1,6 @@
-/* Read-only boundary for hosted (Render) copies of this server (audit SEC-01).
+/* Read-only boundary for hosted (Render, Railway) copies of this server (audit SEC-01).
  *
- * The PC and Render run the same createApp(). Execution belongs to the PC only (owner decision `keep_pc`), and until
+ * The PC, Render and Railway run the same createApp(). Execution belongs to the PC only (owner decision `keep_pc`), and until
  * now a hosted copy was read-only merely because the release policy is off and it has no local token. This guard makes
  * it a property of the hosted runtime itself: every state-changing request is refused unless it is on the short list
  * of analysis requests below, whatever the release policy, environment or credentials say. A new route is therefore
@@ -23,8 +23,12 @@ const ANALYSIS = new Set(HOSTED_ANALYSIS_POSTS), STOPS = new Set(HOSTED_STOP_POS
 /* Broker reads and sessions have no place on a public website either: account data stays on the PC. */
 const BROKER = /^\/api\/(?:deriv|autotrade|bridge|mt5)(?:\/|$)/i;
 
+/* Railway sets these on every deployment; railway.json starts this same server. */
+const RAILWAY = ['RAILWAY_ENVIRONMENT', 'RAILWAY_ENVIRONMENT_ID', 'RAILWAY_ENVIRONMENT_NAME', 'RAILWAY_PROJECT_ID', 'RAILWAY_SERVICE_ID'];
+
+/** True when a hosting platform runs this server. One rule for every feature that belongs to the PC only. */
 export function isHostedRuntime(env = process.env) {
-  return String(env.RENDER || '').toLowerCase() === 'true' || Boolean(env.RENDER_SERVICE_ID) || env.SHELRICKTECK_RUNTIME === 'render-readonly';
+  return RAILWAY.some((key) => Boolean(env[key])) || String(env.RENDER || '').toLowerCase() === 'true' || Boolean(env.RENDER_SERVICE_ID) || env.SHELRICKTECK_RUNTIME === 'render-readonly';
 }
 
 /** Why a request is refused on a hosted runtime, or null when it may pass. */
