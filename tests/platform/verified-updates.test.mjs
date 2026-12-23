@@ -321,7 +321,7 @@ test('settings: all on by default, dependent toggles, schedule gating, audited c
   const { settings } = writeSettings(root, { autoDownload: false, schedule: '6h' }, 'test');
   assert.equal(settings.autoInstall, false, 'installation needs a verified download'); assert.equal(settings.schedule, '6h');
   assert.equal(sanitizeSettings({ autoCheck: false, autoDownload: true, autoInstall: true }).autoInstall, false);
-  assert.equal(sanitizeSettings({ schedule: 'every-second' }).schedule, '15m');
+  assert.equal(sanitizeSettings({ schedule: 'every-second' }).schedule, '30m');
   assert.match(readHistory(root).entries[0].detail, /autoDownload: true -> false/);
   const now = Date.parse('2026-11-23T12:00:00Z');
   assert.equal(checkDue({ schedule: '1h' }, { lastCheckAt: '2026-11-23T11:30:00Z' }, 'scheduled', now), false);

@@ -6,6 +6,7 @@ import {platformStatus} from './lib/platformcontract.js';
 import {readBuildIdentity} from './lib/buildidentity.js';
 import {mountPaperReplayApi} from './paperreplayapi.js';
 import {mountSniperSignalApi} from './snipersignalapi.js';
+import {mountExecuteApi} from './execute.js';
 import { RELEASE_POLICY } from './lib/releasepolicy.js';
 import { SNIPER_AUTOMATION_DRAFT } from './lib/sniperautomationplan.js';
 import { createSniperLoop } from './lib/sniperloop.js';
@@ -156,7 +157,7 @@ function reusablePublicAnalysis(payload, now = Date.now()) {
   return Number.isFinite(Number(payload.latest_candle_time)) && Number(payload.latest_candle_time) > 0;
 }
 
-export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, paperService = null, newsIntelService = null, driveBackup = null }) {
+export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, sniperExecution = null, paperService = null, newsIntelService = null, driveBackup = null }) {
   const app = express();
   const analysisCache = new Map();
   app.set('trust proxy', false); /* behind the Railway LB: req.ip = real client so per-IP rate limits key correctly */
@@ -195,6 +196,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     next();
   });
   mountSniperSignalApi(app,signalService,config);
+  if(sniperExecution)mountExecuteApi(app,sniperExecution);
   mountPaperReplayApi(app,paperService);
   mountUpdatesApi(app);
   /* Settings backups into the Google Drive for Desktop folder (lib/drivebackup.js). The choice of folder is kept in

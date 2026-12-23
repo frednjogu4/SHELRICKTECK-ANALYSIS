@@ -14,6 +14,7 @@
     "api": "node server/server.js",
     "build": "vite build && node scripts/postbuild.mjs",
     "typecheck": "tsc -p tsconfig.json",
+    "sniper:backtest": "node scripts/sniper-backtest.mjs",
     "website": "node server/websiteserver.js",
     "preview": "vite preview",
     "test": "node --import ./scripts/test-network-guard.mjs tests/smoke.mjs && node scripts/run-node-tests.mjs",

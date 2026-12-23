@@ -23,6 +23,8 @@ import {mountSniperDesk} from './sniperdesk/desk.ts';
 import {mountSniperScanner} from './sniperdesk/scanner.ts';
 import {mountSniperShell} from './sniperdesk/shell.ts';
 import {mountWatchlist} from './watch/mount.tsx';
+import {mountSniperHost} from './sniperwatch/host.ts';
+import {MARKETS as MANUAL_MARKETS} from './manual/store.ts';
 import {mountNewsIntel} from './news/mount.tsx';
 import {mountSniperAlerts} from './alerts/mount.tsx';
 import {mountStrategyBuilder} from './strategy/mount.tsx';
@@ -666,6 +668,7 @@ function goto(view,opts){
   if(manualCentre&&view!=='trade')manualCentre.stop();
   if(paperCentre&&view!=='trade')paperCentre.stop();
   refreshSettingsCentre();
+  if(sniperHost&&view!=='watch')sniperHost.hide();
   if(watchCentre&&view!=='watch')watchCentre.stop();
   if(newsIntel&&view!=='news')newsIntel.stop();
   if(intelCentre&&view!=='intelligence')intelCentre.stop();
@@ -3212,6 +3215,31 @@ function refreshCommandCentre(){
    Favourites is the same list as the old pins (state.watchlist), which the
    Command Centre star and the Scanner pin keep writing.
    ================================================================ */
+/* Sniper Entry dashboard (src/sniperwatch + bridge/watch.html): whole-market scan above the Watchlist, PC app only.
+   DEMO is a paper account on the local server; REAL uses the shared execution store and its MT5 review. */
+let sniperHost=null;
+function ensureSniperHost(){
+  if(sniperHost||!isLocalAppOrigin()||isCloudflareReadonlyMode())return sniperHost;
+  const view=document.getElementById('view-watch');
+  if(!view)return null;
+  try{
+    const json=async(path,opts)=>{ const r=await api(path,{timeoutMs:15000,...opts}); return {ok:!!r.ok,body:await r.json().catch(()=>({}))}; };
+    sniperHost=mountSniperHost(view,{
+      store:ensureSharedManualStore,
+      markets:MANUAL_MARKETS,
+      report:async body=>{ const r=await json('/api/execute/result',{method:'POST',body}); return {ok:r.ok,detail:r.body&&r.body.detail}; },
+      status:async()=>{ const r=await json('/api/execute/status'); return r.ok?r.body:null; },
+      quote:async name=>{
+        const r=await bridge.quoteBridge([name]), q=r&&Array.isArray(r.quotes)?r.quotes[0]:null;
+        return q&&q.bid>0&&q.ask>0?{bid:q.bid,ask:q.ask}:null; /* the bridge itself refuses an order on a quote older than 60 s */
+      },
+      now:()=>Date.now(),
+      openConnections:()=>goto('settings')
+    });
+    window.addEventListener('pagehide',()=>{sniperHost?.dispose();sniperHost=null;},{once:true});
+  }catch(e){ console.error('Sniper Entry dashboard failed to start; the Watchlist stays available',e); sniperHost=null; }
+  return sniperHost;
+}
 let watchCentre=null;
 let watchWa={configured:false,hint:'Checking the local server…',at:0,pending:false};
 function watchWaRefresh(){
@@ -3309,6 +3337,7 @@ function ensureWatchlistCentre(){
   return watchCentre;
 }
 function refreshWatchCentre(){
+  if(state.view==='watch')ensureSniperHost()?.show(); else sniperHost?.hide();
   const wc=ensureWatchlistCentre(); if(!wc)return null;
   if(state.view==='watch')wc.start(); else wc.stop();
   return wc;
@@ -8274,7 +8303,12 @@ registerServiceWorker();
    delivery with this release's facts. */
 {
   initBuildUpdateWatch();
-  initUpstreamReleaseNotice();
+  /* While automatic updates are on and healthy there is nothing for the user to do, so the notice stays away. */
+  initUpstreamReleaseNotice({automatic:async()=>{
+    const r=await api('/api/system/updates',{timeoutMs:8000}); if(!r.ok)return false;
+    const u=await r.json(), s=u&&u.settings||{}, last=u&&u.state&&u.state.lastInstall;
+    return u.available===true&&s.autoCheck===true&&s.autoDownload===true&&s.autoInstall===true&&!(last&&['ROLLED_BACK','ROLLBACK_NEEDS_ATTENTION','INSTALL_FAILED'].includes(last.status));
+  }});
   const refill = (forceUpstream = false) => fillDiagnostics({ bridgeStatus: () => bridge.bridgeStatus(), forceUpstream });
   refill(false);
   try {

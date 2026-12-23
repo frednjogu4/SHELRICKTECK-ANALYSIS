@@ -18,6 +18,7 @@ import { attachDerivWs } from './derivproxy.js';
 import { waAutoFeed } from './lib/wa.js';
 import { parseRss, biasFor, RSS_SOURCES } from './lib/news.js';
 import { log } from './lib/log.js';
+import { attachSniperWs, createSniperWatchForPc } from './ws_sniper.js';
 
 import { waSend as waSendSafe } from './lib/wa.js';
 
@@ -61,7 +62,11 @@ if (isMain) {
   let simulationService=null;
   try { simulationService=createSniperSimulationRuntime({signalService}); }
   catch { log.error('sniper.simulation',{event:'service_unavailable',notice:'Simulation unavailable; no broker execution enabled.'}); }
-  const app = createApp({ store, config, derivConn, signalService, paperService, simulationService });
+  let sniperWatch=null;
+  try { sniperWatch=createSniperWatchForPc({root:join(dirname(fileURLToPath(import.meta.url)),'..'),isStopped:isTradingKilled}); }
+  catch { log.error('sniper.watch',{event:'service_unavailable',notice:'Market scan and paper account unavailable; journals retained.'}); }
+  config.sniperSocket=Boolean(sniperWatch);
+  const app = createApp({ store, config, derivConn, signalService, paperService, simulationService, sniperExecution: sniperWatch?.execution || null });
 
   /* single-port production hosting: serve the built PWA from the API
      process (Render/Railway/etc). /api and the Deriv WS stay as-is. */
@@ -92,12 +97,13 @@ if (isMain) {
 
   const httpServer = createServer(app);
   attachDerivWs(httpServer, derivConn, config);
+  if(sniperWatch)attachSniperWs(httpServer, sniperWatch, config);
   let shuttingDown=false;
   const shutdown=async(exitCode=0)=>{
     if(shuttingDown)return;shuttingDown=true;
     setTimeout(()=>process.exit(exitCode),5000).unref();
     derivConn.stop();
-    try{simulationService?.close();await signalService?.close();paperService?.close();store.flush();}catch{/* preserve on-disk evidence */}
+    try{sniperWatch?.stop();simulationService?.close();await signalService?.close();paperService?.close();store.flush();}catch{/* preserve on-disk evidence */}
     httpServer.close(()=>process.exit(exitCode));
   };
   process.once('SIGINT',()=>void shutdown());process.once('SIGTERM',()=>void shutdown());
@@ -111,6 +117,7 @@ if (isMain) {
     // Optional background work must not delay or compete with the public listener.
     derivConn.start();
     signalService?.start();
+    sniperWatch?.start();
     const eng = [config.apiKey && 'claude', config.openaiKey && 'chatgpt', config.perplexityKey && 'perplexity'].filter(Boolean);
     console.log(`[Shelricktech] listening on http://${listenHost}:${config.port}`);
     console.log(`[Shelricktech] feed=deriv-public engines=${eng.length ? eng.join('+') : 'none (technical mode)'} budget=$${config.dailyBudgetUsd}/day`);

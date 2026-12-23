@@ -62,6 +62,7 @@ from ownerfees import OwnerFees, account_key as owner_fee_key, confirm_phrase as
 from marketmeta import market_category
 from localapiauth import api_proxy_authorized, local_request_allowed
 from signalstream import relay_signal_events
+from sniperws import PATH as _SNIPER_WS_PATH, relay_sniper_socket
 
 from execution_quality import evaluate_quality, POLICY_VERSION, MAX_DAILY_LOSS_PCT, MAX_RISK_PCT, POLICY
 
@@ -3507,6 +3508,7 @@ def _up_txt():
 UPSTREAM = os.environ.get("AURUM_UPSTREAM", "http://127.0.0.1:4100")
 _BRIDGE_DIR = os.path.dirname(os.path.abspath(__file__))
 _APP_FILE = os.path.join(_BRIDGE_DIR, "app.html")
+_WATCH_FILE = os.path.join(_BRIDGE_DIR, "watch.html")
 _PWA_FILES = {
     "/manifest.webmanifest": (os.path.join(_BRIDGE_DIR, "pwa", "manifest.webmanifest"), "application/manifest+json; charset=utf-8"),
     "/sw.js": (os.path.join(_BRIDGE_DIR, "pwa", "sw.js"), "application/javascript; charset=utf-8"),
@@ -4121,6 +4123,12 @@ def _start_http_app(port=8788):
                 if self.command == "OPTIONS":
                     self._send(204, "text/plain", b"")
                     return
+                if (self.headers.get("Upgrade") or "").lower() == "websocket" and path == _SNIPER_WS_PATH:
+                    if not local_request_allowed(self.client_address[0]):
+                        self._send(429, 'application/json', b'{"error":"local_rate_limited"}', [('Retry-After','60')])
+                        return
+                    relay_sniper_socket(self, UPSTREAM, _LOCAL_API_TOKEN)
+                    return
                 if (self.headers.get("Upgrade") or "").lower() == "websocket":
                     self._ws()
                     return
@@ -4251,6 +4259,15 @@ def _start_http_app(port=8788):
                         ("Clear-Site-Data", '"cache"'),
                         ("X-Content-Type-Options", "nosniff"),
                     ])
+                    return
+                if path == "/watch.html" and self.command == "GET":
+                    try:
+                        with open(_WATCH_FILE, "rb") as f:
+                            page = f.read()
+                    except OSError:
+                        self._send(404, "text/plain; charset=utf-8", b"watch.html missing - re-extract the latest local app package", [("Cache-Control", "no-store")])
+                        return
+                    self._send(200, "text/html; charset=utf-8", page, [("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "SAMEORIGIN")])
                     return
                 if path == "/build.json":
                     payload, st = _build_json()
