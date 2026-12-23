@@ -45,7 +45,7 @@ export function updatesStatus(root = INSTALL_ROOT, env = process.env) {
 }
 
 export function mountUpdatesApi(app, { root = INSTALL_ROOT, env = process.env, spawnCheck = null } = {}) {
-  let lastCheck = 0;
+  const lastCheck = new Map();
   app.get('/api/system/updates', (_req, res) => { res.set('Cache-Control', 'no-store'); res.json(updatesStatus(root, env)); });
   app.post('/api/system/updates/settings', (req, res) => {
     res.set('Cache-Control', 'no-store');
@@ -61,14 +61,18 @@ export function mountUpdatesApi(app, { root = INSTALL_ROOT, env = process.env, s
     res.set('Cache-Control', 'no-store');
     if (!updatesAvailability(root, env).available) return res.status(409).json({ error: 'UPDATES_NOT_AVAILABLE' });
     if (runLockState(root).state === 'held') return res.status(409).json({ error: 'UPDATE_RUN_IN_PROGRESS' });
-    const now = Date.now();
-    if (now - lastCheck < 60_000) return res.status(429).set('Retry-After', '60').json({ error: 'CHECK_RATE_LIMITED' });
-    lastCheck = now;
-    const run = spawnCheck || (() => {
-      const child = spawn(process.execPath, [join(root, 'scripts', 'auto-local-update.mjs'), '--target', root, '--mode', 'now'], { cwd: root, detached: true, stdio: 'ignore', windowsHide: true });
+    const mode = req.body?.mode === undefined ? 'now' : req.body.mode;
+    if (mode !== 'now' && mode !== 'scheduled') return res.status(400).json({ error: 'INVALID_CHECK_MODE' });
+    const now = Date.now(), previous = lastCheck.get(mode) || 0;
+    if (now - previous < 60_000) return res.status(429).set('Retry-After', '60').json({ error: 'CHECK_RATE_LIMITED' });
+    lastCheck.set(mode, now);
+    const run = spawnCheck || ((selectedMode) => {
+      const child = spawn(process.execPath, [join(root, 'scripts', 'auto-local-update.mjs'), '--target', root, '--mode', selectedMode], { cwd: root, detached: true, stdio: 'ignore', windowsHide: true });
       child.unref();
     });
-    try { run(); } catch { return res.status(500).json({ error: 'CHECK_NOT_STARTED' }); }
-    res.status(202).json({ ok: true, started: true, note: 'Checking GitHub. While the app runs, a verified update is downloaded and staged; it installs the next time the app starts.' });
+    try { run(mode); } catch { return res.status(500).json({ error: 'CHECK_NOT_STARTED' }); }
+    res.status(202).json({ ok: true, started: true, mode, note: mode === 'scheduled'
+      ? 'Scheduled check requested. The saved cadence and automatic-update settings are enforced by the updater.'
+      : 'Checking GitHub. While the app runs, a verified update is downloaded and staged; it installs the next time the app starts.' });
   });
 }
