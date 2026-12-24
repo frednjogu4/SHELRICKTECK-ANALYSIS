@@ -3,11 +3,11 @@
 // Installs only while every local service is stopped (at app launch, or while the app is closed).
 // Never restarts services/MT5, changes execution permission, resets STOP or touches broker accounts.
 import {spawnSync} from 'node:child_process';
-import {existsSync,readFileSync,writeFileSync,writeSync,mkdirSync,openSync,closeSync,unlinkSync,readdirSync,renameSync,rmSync} from 'node:fs';
+import {existsSync,readFileSync,writeFileSync,mkdirSync,readdirSync,rmSync} from 'node:fs';
 import {resolve,join,dirname} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {runLocalUpdate,validateAurumRoot,verifyReleaseTree,downloadFile,extractZipCrossPlatform,isPreservedRel} from './local-updater.mjs';
-import {readSettings,readState,patchState,appendHistory,checkDue,redact,installedIdentity,runLockPath,runLockState,STALE_LOCK_MS} from '../server/lib/updatestore.js';
+import {readSettings,readState,patchState,appendHistory,checkDue,redact,installedIdentity,runLockState,acquireRunLock,releaseRunLock,STALE_LOCK_MS} from '../server/lib/updatestore.js';
 export {installedIdentity,STALE_LOCK_MS};
 import {sha256,fileSha256,sha256Manifest,checkSha256Manifest,verifyAgainstGitTree,policyScan,compatibilityProblems} from './lib/update-verify.mjs';
 import {snapshotRuntimeData,findPython} from './lib/update-backup.mjs';
@@ -164,24 +164,6 @@ export function verifyRestored(root,backupDir,expectedBuildId){
  return problems.slice(0,20);
 }
 
-/** Exclusive run lock. A lock whose run was killed or crashed (see runLockState) is replaced. */
-function lockOrNull(root,nowMs=Date.now()){
- mkdirSync(join(root,'logs'),{recursive:true});
- const path=runLockPath(root);
- const take=()=>{const fd=openSync(path,'wx');try{writeSync(fd,JSON.stringify({pid:process.pid,at:new Date(nowMs).toISOString()}));}catch{}return fd;};
- try{return {fd:take(),stale:null};}catch{}
- const old=runLockState(root,nowMs);
- if(old.state!=='abandoned')return null;
- // Move it aside first: two runs starting together must not both replace it. A lock that
- // another run has just written is put back.
- const aside=`${path}.abandoned-${process.pid}`;
- try{
-  renameSync(path,aside);
-  if(readFileSync(aside,'utf8')!==old.raw){renameSync(aside,path);return null;}
-  rmSync(aside,{force:true});
-  return {fd:take(),stale:old.reason};
- }catch{return null;}
-}
 /** Do not retry automatically a release that already failed verification or was rolled back; a newer release, or Check now, retries. */
 const NO_AUTO_RETRY=new Set(['REJECTED_VERIFICATION','ROLLED_BACK','ROLLBACK_NEEDS_ATTENTION','INSTALL_FAILED']);
 
@@ -190,8 +172,7 @@ export async function automaticUpdate({targetRoot,get=github,busy=localServicesB
  const settings=readSettings(root),state=readState(root);
  if(mode!=='now'&&!settings.autoCheck)return {status:'AUTOMATIC_UPDATES_OFF'};
  if(!checkDue(settings,state,mode,now().getTime()))return {status:'NOT_DUE'};
- const held=lockOrNull(root,now().getTime());if(held===null)return {status:'ALREADY_RUNNING_OR_STALE_LOCK'};
- const fd=held.fd,lock=runLockPath(root);
+ const held=acquireRunLock(root,now().getTime());if(held===null)return {status:'ALREADY_RUNNING_OR_STALE_LOCK'};
  if(held.stale)appendHistory(root,{event:'STALE_LOCK_CLEARED',status:'OK',detail:`a previous update run stopped without releasing its lock (${held.stale})`},now());
  const at=()=>now().toISOString();
  const check=(status,extra={})=>{patchState(root,{lastCheckAt:at(),lastCheck:{status,mode,...extra}});return {status,...extra};};
@@ -248,7 +229,7 @@ export async function automaticUpdate({targetRoot,get=github,busy=localServicesB
   patchState(root,{lastSuccessAt:at(),lastInstall:{status:'INSTALLED',at:at(),from:installed,to:{...cand,buildId:result.activeBuildId},backupDir:result.backupDir||null,checks:checks.slice(0,30)},lastBackup:backupInfo,
    rollback:result.backupDir?{available:true,backupDir:result.backupDir,previousBuildId:backupInfo.previousBuildId,previousSha:id.sha}:null,staged:null,lastCheck:{status:'INSTALLED',mode,installed:{sha:candidate,buildId:result.activeBuildId},candidate:null}});
   return {status:'APPLIED_NO_SERVICES_RESTARTED',sha:candidate,buildId:result.activeBuildId};
- }finally{closeSync(fd);unlinkSync(lock);}
+ }finally{releaseRunLock(root,held);}
 }
 
 if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
