@@ -469,6 +469,23 @@ test('bars are validated by the same rule as the Cloudflare Worker', async () =>
   assert.deepEqual(normalizeCandles('candles'), []);
 });
 
+test('a series with a repeated or out-of-order candle is refused whole, by the browser and by the Worker', async () => {
+  const good = derivCandleRows({ count: 40, base: 1.2 });
+  const repeated = [...good.slice(0, 20), good[19], ...good.slice(20)];
+  const swapped = [...good]; [swapped[10], swapped[11]] = [swapped[11], swapped[10]];
+  assert.equal(normalizeCandles(good).length, 40);
+  const allow = { limit: async () => ({ success: true }) };
+  for (const raw of [repeated, swapped]) {
+    assert.deepEqual(normalizeCandles(raw), []);
+    const worker = createReadOnlyWorker({ requestImpl: async () => ({ candles: raw }), fetchImpl: async () => { throw new Error('not used'); }, log: () => {} });
+    const response = await worker.fetch(new Request('https://aurum-test.workers.dev/api/history/candles', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sym: 'EUR/USD', granularity: 60, count: 400 })
+    }), { AURUM_SIGNAL_LIMITER: allow, AURUM_MARKET_LIMITER: allow });
+    assert.notEqual(response.status, 200);
+    assert.ok(!Array.isArray((await response.json()).candles));
+  }
+});
+
 test('invalid requests are refused before anything is sent', async () => {
   const { FakeSocket, sockets } = answeringFeed();
   const client = createCandleClient({ WebSocketImpl: FakeSocket });

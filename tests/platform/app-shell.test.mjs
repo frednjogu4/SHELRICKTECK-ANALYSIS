@@ -835,7 +835,7 @@ for(const outcome of ['success','error','replaced']){
  });
 }
 
-/* ---------------------------------------------------------------- eight sections (src/navmodel.js) */
+/* ---------------------------------------------------------------- sections (src/navmodel.js) */
 
 test('hosted mode: every page sits in its section, with breadcrumb, sub-navigation and a #/view address', async () => {
   const { NAV_GROUPS, NAV_LABELS } = await import('../../src/navmodel.js');
@@ -874,11 +874,15 @@ test('hosted mode: every page sits in its section, with breadcrumb, sub-navigati
     app.click(doc.querySelector('.nav-item[data-view="positions"]'));
     app.click(doc.querySelector('#viewSubnav a[data-subnav-view="pending"]'));
     assert.ok(doc.getElementById('view-pending').classList.contains('active'));
-    const rel = doc.querySelector('#viewSubnav a.related[data-subnav-view="learn"]');
-    assert.ok(rel && /Trading Tools/.test(rel.title));
+    const rel = doc.querySelector('#viewSubnav a.related[data-subnav-view="settings"]');
+    assert.ok(rel && /History & System/.test(rel.title));
     app.click(rel);
-    assert.ok(doc.getElementById('view-learn').classList.contains('active'));
-    assert.ok(doc.querySelector('#mainNav [data-nav-group="tools"]').classList.contains('has-current'));
+    assert.ok(doc.getElementById('view-settings').classList.contains('active'));
+    assert.ok(doc.querySelector('#mainNav [data-nav-group="system"]').classList.contains('has-current'));
+    /* the website's menu leaves the PC account section out; the platform areas stay */
+    assert.equal(doc.querySelector('#mainNav [data-nav-group="pc"]').hidden, true, 'no PC account section in the website menu');
+    assert.equal(doc.querySelector('#mobPortfolioBtn').hidden, true);
+    assert.equal(doc.querySelectorAll('#mainNav .nav-group:not([hidden]) .nav-item').length, 15);
     assert.deepEqual(app.problems, []);
   } finally {
     await app.close();
@@ -892,14 +896,14 @@ test('hosted mode: sections collapse and stay collapsed, but the open page\'s se
     app.click(app.doc.querySelector('#guestBtn'));
     await app.waitFor(() => app.doc.querySelector('#appShell').classList.contains('ready'), 'app shell');
     const doc = app.doc;
-    const head = doc.querySelector('[data-nav-group-toggle="tools"]');
+    const head = doc.querySelector('[data-nav-group-toggle="research"]');
     assert.equal(head.getAttribute('aria-expanded'), 'true');
     app.click(head);
     assert.equal(head.getAttribute('aria-expanded'), 'false');
-    assert.ok(doc.querySelector('[data-nav-group="tools"]').classList.contains('collapsed'));
-    assert.deepEqual(JSON.parse(app.window.localStorage.getItem('aurum_nav_collapsed')), ['tools']);
+    assert.ok(doc.querySelector('[data-nav-group="research"]').classList.contains('collapsed'));
+    assert.deepEqual(JSON.parse(app.window.localStorage.getItem('aurum_nav_closed')), ['pc', 'research']);
     /* opening a page of a collapsed section shows it while that page is open */
-    app.click(doc.querySelector('.nav-item[data-view="backtest"]'));
+    app.click(doc.querySelector('.nav-item[data-view="gold"]'));
     assert.equal(head.getAttribute('aria-expanded'), 'true');
     app.click(head); /* the open page's section does not collapse */
     assert.equal(head.getAttribute('aria-expanded'), 'true');
@@ -907,7 +911,57 @@ test('hosted mode: sections collapse and stay collapsed, but the open page\'s se
     assert.equal(head.getAttribute('aria-expanded'), 'false', 'remembered collapse returns when another page is open');
     app.click(head);
     assert.equal(head.getAttribute('aria-expanded'), 'true');
-    assert.deepEqual(JSON.parse(app.window.localStorage.getItem('aurum_nav_collapsed')), []);
+    assert.deepEqual(JSON.parse(app.window.localStorage.getItem('aurum_nav_closed')), ['pc']);
+    assert.deepEqual(app.problems, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test('PC app: the PC account section is offered, closed until it is opened, and opens for a page inside it', async () => {
+  const app = await bootHostedApp({ origin: 'http://127.0.0.1:8788', offlineApi: true });
+  try {
+    await app.waitFor(() => app.window.__aurumAppStarted === true, 'application start marker');
+    app.click(app.doc.querySelector('#guestBtn'));
+    await app.waitFor(() => app.doc.querySelector('#appShell').classList.contains('ready'), 'app shell');
+    const doc = app.doc, group = doc.querySelector('#mainNav [data-nav-group="pc"]'), head = group.querySelector('[data-nav-group-toggle]');
+    assert.equal(group.hidden, false);
+    assert.equal(doc.querySelector('#mobPortfolioBtn').hidden, false);
+    assert.ok(group.classList.contains('collapsed'));
+    assert.equal(head.getAttribute('aria-expanded'), 'false');
+    app.click(head);
+    assert.equal(head.getAttribute('aria-expanded'), 'true');
+    app.click(head);
+    app.click(doc.querySelector('.nav-item[data-view="learn"]'));
+    assert.equal(head.getAttribute('aria-expanded'), 'true', 'the open page is always visible in the menu');
+    assert.deepEqual(app.problems, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test('Analysis History and System Health are real pages: own route, mounted content, empty and not-available states', async () => {
+  const app = await bootHostedApp({ hash: '#/records' });
+  try {
+    await app.waitFor(() => app.window.__aurumAppStarted === true, 'application start marker');
+    app.click(app.doc.querySelector('#guestBtn'));
+    const doc = app.doc;
+    await app.waitFor(() => doc.querySelector('#analysisHistoryRoot h1'), 'Analysis History');
+    assert.ok(doc.getElementById('view-records').classList.contains('active'));
+    assert.match(doc.querySelector('#analysisHistoryRoot').textContent, /No analyses recorded yet/);
+    assert.equal(doc.querySelector('#analysisHistoryRoot [role="alert"]'), null, 'the website has no PC signal service and reports no failure of one');
+    /* a record another page stores appears after Refresh */
+    app.window.localStorage.setItem('shelricktech-signal-analyzer-history-v1', JSON.stringify([{ id: 'device:EUR/USD:H1:1', at: Date.now() - 60000, symbol: 'EUR/USD', timeframe: 'H1', direction: 'BULLISH', status: 'ANALYSIS COMPLETE', stale: false }]));
+    app.click([...doc.querySelectorAll('#analysisHistoryRoot button')].find((b) => b.textContent === 'Refresh'));
+    await app.waitFor(() => doc.querySelectorAll('#analysisHistoryRoot tbody tr').length === 1, 'the stored record');
+    app.click(doc.querySelector('.nav-item[data-view="health"]'));
+    await app.waitFor(() => doc.querySelector('#systemHealthRoot [data-health="api"]'), 'System Health');
+    assert.equal(app.window.location.hash, '#/health');
+    const states = Object.fromEntries([...doc.querySelectorAll('#systemHealthRoot [data-health]')].map((r) => [r.dataset.health, r.dataset.state]));
+    assert.equal(states.mt5, 'NOT_AVAILABLE');
+    assert.equal(states.database, 'NOT_AVAILABLE');
+    assert.equal(states.execution, 'DISABLED');
+    assert.ok(doc.querySelector('#systemHealthRoot [data-health-headline]').textContent.length > 0);
     assert.deepEqual(app.problems, []);
   } finally {
     await app.close();
@@ -921,7 +975,7 @@ test('hosted mode: a #/view deep link opens that page and Back returns to the pr
     app.click(app.doc.querySelector('#guestBtn'));
     await app.waitFor(() => app.doc.getElementById('view-history').classList.contains('active'), 'deep-linked page');
     const doc = app.doc, win = app.window;
-    assert.equal(doc.getElementById('topSection').textContent, 'Trading & Portfolio');
+    assert.equal(doc.getElementById('topSection').textContent, 'PC account');
     app.click(doc.querySelector('.nav-item[data-view="news"]'));
     assert.equal(win.location.hash, '#/news');
     win.history.back();

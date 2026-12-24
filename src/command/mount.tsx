@@ -7,6 +7,7 @@
 import { createRoot, type Root } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { CommandApp } from './CommandApp.tsx';
+import { HealthPage } from './HealthPage.tsx';
 import { CommandStore, type CommandDeps } from './store.ts';
 import { COMMAND_CSS } from './styles.ts';
 
@@ -17,6 +18,8 @@ export interface CommandController {
   dispose(): void;
   selectChart(symbol: string): void;
   store(): CommandStore;
+  /** Draws the System Health page from this store into its own host (once). */
+  mountHealth(host: HTMLElement): void;
 }
 
 export function mountCommandCentre(root: HTMLElement, deps: CommandDeps): CommandController {
@@ -27,6 +30,7 @@ export function mountCommandCentre(root: HTMLElement, deps: CommandDeps): Comman
     document.head.appendChild(style);
   }
   const store = new CommandStore(deps);
+  let healthRoot: Root | null = null;
   let reactRoot: Root | null = createRoot(root);
   const r = reactRoot;
   flushSync(() => { r.render(<CommandApp store={store} now={deps.now} headlineMarkets={deps.headlineMarkets} />); });
@@ -43,10 +47,17 @@ export function mountCommandCentre(root: HTMLElement, deps: CommandDeps): Comman
     refresh: () => sync(() => store.refresh()),
     selectChart: (symbol) => sync(() => store.selectChart(symbol)),
     store: () => store,
+    mountHealth: (host) => {
+      if (healthRoot || !reactRoot) return;
+      const h = healthRoot = createRoot(host);
+      sync(() => h.render(<HealthPage store={store} />));
+    },
     dispose: () => {
       store.dispose();
       const current = reactRoot; reactRoot = null;
       if (current) current.unmount();
+      const h = healthRoot; healthRoot = null;
+      if (h) h.unmount();
       if (legacy) legacy.hidden = false;
     }
   };

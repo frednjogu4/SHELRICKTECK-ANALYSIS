@@ -1132,51 +1132,34 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
       <div><span id="brandName">Shelricktech</span><span class="tag" id="brandTag">INVESTMENT</span></div>
     </div>
     <nav class="nav" id="mainNav" aria-label="Main">
-      <!-- Eight sections; each specialist page keeps its own data-view. The section table lives in src/navmodel.js. -->
+      <!-- The fifteen platform areas, then the PC account group (hidden on the website). The section table lives in src/navmodel.js. -->
       <div class="nav-group nav-group-solo" data-nav-group="overview">
         <button class="nav-item active" data-view="overview">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
-          Overview Dashboard
+          Market Command Centre
         </button>
       </div>
-      <div class="nav-group" data-nav-group="market">
-        <button class="nav-group-head" type="button" data-nav-group-toggle="market" aria-expanded="true" aria-controls="navGroup-market"><span>Market Intelligence</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
-        <div class="nav-group-items" id="navGroup-market" role="group" aria-label="Market Intelligence">
+      <div class="nav-group" data-nav-group="markets">
+        <button class="nav-group-head" type="button" data-nav-group-toggle="markets" aria-expanded="true" aria-controls="navGroup-markets"><span>Markets</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <div class="nav-group-items" id="navGroup-markets" role="group" aria-label="Markets">
+        <button class="nav-item" data-view="state">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l4-6 4 3 4-7 3 4 3-5"/><path d="M3 21h18" opacity=".45"/></svg>
+          Market Overview
+        </button>
         <button class="nav-item" data-view="markets">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-5 4 3 6-7"/><path d="M14 8h4v4"/></svg>
           Market Scanner
         </button>
-        <button class="nav-item" data-view="state">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l4-6 4 3 4-7 3 4 3-5"/><path d="M3 21h18" opacity=".45"/></svg>
-          Market State
-        </button>
-        <button class="nav-item" data-view="tv">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M7 14l3-4 3 2 4-5"/><path d="M8 21h8"/></svg>
-          Chart Command Centre
-        </button>
-        <button class="nav-item" data-view="watch">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 17.5 5.5 11l1.4-1.4L12 14.7l5.1-5.1 1.4 1.4L12 17.5Z"/><path d="M12 12.6 5.5 6.1 6.9 4.7 12 9.8l5.1-5.1 1.4 1.4L12 12.6Z" opacity=".45"/></svg>
-          <span>Watchlist</span>
-        </button>
         </div>
       </div>
       <div class="nav-group" data-nav-group="signals">
-        <button class="nav-group-head" type="button" data-nav-group-toggle="signals" aria-expanded="true" aria-controls="navGroup-signals"><span>AI Analysis &amp; Signals</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
-        <div class="nav-group-items" id="navGroup-signals" role="group" aria-label="AI Analysis &amp; Signals">
+        <button class="nav-group-head" type="button" data-nav-group-toggle="signals" aria-expanded="true" aria-controls="navGroup-signals"><span>Signals</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <div class="nav-group-items" id="navGroup-signals" role="group" aria-label="Signals">
         <button class="nav-item" data-view="signals">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/><circle cx="12" cy="12" r="3.4"/></svg>
           Signal Analyzer
           <span class="nav-count" id="navSigCount">0</span>
         </button>
-        <button class="nav-item" data-view="proscalper">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-6 4 3 5-8 4 2"/><path d="M3 21h18"/></svg>
-          Pro Scalper
-        </button>
-        </div>
-      </div>
-      <div class="nav-group" data-nav-group="sniper">
-        <button class="nav-group-head" type="button" data-nav-group-toggle="sniper" aria-expanded="true" aria-controls="navGroup-sniper"><span>Sniper Trading</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
-        <div class="nav-group-items" id="navGroup-sniper" role="group" aria-label="Sniper Trading">
         <button class="nav-item" data-view="automation">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.2"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/></svg>
           Sniper Entry
@@ -1186,11 +1169,57 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
           Sniper Alerts
           <span class="nav-count" id="navSniperCount">0</span>
         </button>
+        <button class="nav-item" data-view="proscalper">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-6 4 3 5-8 4 2"/><path d="M3 21h18"/></svg>
+          Pro Scalper
+        </button>
         </div>
       </div>
-      <div class="nav-group" data-nav-group="trading">
-        <button class="nav-group-head" type="button" data-nav-group-toggle="trading" aria-expanded="true" aria-controls="navGroup-trading"><span>Trading &amp; Portfolio</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
-        <div class="nav-group-items" id="navGroup-trading" role="group" aria-label="Trading &amp; Portfolio">
+      <div class="nav-group" data-nav-group="research">
+        <button class="nav-group-head" type="button" data-nav-group-toggle="research" aria-expanded="true" aria-controls="navGroup-research"><span>Research</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <div class="nav-group-items" id="navGroup-research" role="group" aria-label="Research">
+        <button class="nav-item" data-view="watch">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 17.5 5.5 11l1.4-1.4L12 14.7l5.1-5.1 1.4 1.4L12 17.5Z"/><path d="M12 12.6 5.5 6.1 6.9 4.7 12 9.8l5.1-5.1 1.4 1.4L12 12.6Z" opacity=".45"/></svg>
+          <span>Watchlist</span>
+        </button>
+        <button class="nav-item" data-view="intelligence">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a7 7 0 0 1 7 7c0 2.5-1.3 4.6-3.2 5.9L15 18H9l-.8-3.1A7 7 0 0 1 12 2z"/><path d="M9 21h6"/></svg>
+          Market Intelligence
+        </button>
+        <button class="nav-item" data-view="gold">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18h18M5 16l4-5 3 2 6-8"/><path d="M15 5h3v3"/></svg>
+          Strategy Research
+        </button>
+        <button class="nav-item" data-view="tv">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M7 14l3-4 3 2 4-5"/><path d="M8 21h8"/></svg>
+          Charting Centre
+        </button>
+        <button class="nav-item" data-view="news">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h13v14a1.5 1.5 0 0 0 1.5 1.5H5.5A1.5 1.5 0 0 1 4 19V5z"/><path d="M17 8h2.5v9.5a1.5 1.5 0 0 1-3 0V5"/><path d="M7 9h7M7 13h7M7 17h4"/></svg>
+          Economic Calendar
+        </button>
+        </div>
+      </div>
+      <div class="nav-group" data-nav-group="system">
+        <button class="nav-group-head" type="button" data-nav-group-toggle="system" aria-expanded="true" aria-controls="navGroup-system"><span>History &amp; System</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <div class="nav-group-items" id="navGroup-system" role="group" aria-label="History &amp; System">
+        <button class="nav-item" data-view="records">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h10l4 4v14H5z"/><path d="M9 12h6M9 16h6M9 8h3"/></svg>
+          Analysis History
+        </button>
+        <button class="nav-item" data-view="health">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg>
+          System Health
+        </button>
+        <button class="nav-item" data-view="settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.01a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55h.01a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.01a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z"/></svg>
+          Settings and Diagnostics
+        </button>
+        </div>
+      </div>
+      <div class="nav-group collapsed" data-nav-group="pc">
+        <button class="nav-group-head" type="button" data-nav-group-toggle="pc" aria-expanded="false" aria-controls="navGroup-pc"><span>PC account</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <div class="nav-group-items" id="navGroup-pc" role="group" aria-label="PC account">
         <button class="nav-item" data-view="portfolio">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M3 10h18"/><path d="M16 15h2.5"/></svg>
           Portfolio Overview
@@ -1226,44 +1255,13 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5"/><path d="M4 19h16"/><rect x="7" y="11" width="3" height="5" rx=".6"/><rect x="12" y="8" width="3" height="8" rx=".6"/><rect x="17" y="5" width="3" height="11" rx=".6"/></svg>
           Manual Trading
         </button>
-        </div>
-      </div>
-      <div class="nav-group" data-nav-group="tools">
-        <button class="nav-group-head" type="button" data-nav-group-toggle="tools" aria-expanded="true" aria-controls="navGroup-tools"><span>Trading Tools</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
-        <div class="nav-group-items" id="navGroup-tools" role="group" aria-label="Trading Tools">
         <button class="nav-item" data-view="learn">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="M6 10.5V15c0 1.5 2.7 3 6 3s6-1.5 6-3v-4.5"/></svg>
           <span>Calculator Lab</span>
         </button>
-        <button class="nav-item" data-view="gold">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18h18M5 16l4-5 3 2 6-8"/><path d="M15 5h3v3"/></svg>
-          Strategy Builder
-        </button>
         <button class="nav-item" data-view="backtest">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h16"/><path d="M6 15l4-5 4 3 5-7"/><circle cx="19" cy="6" r="2"/></svg>
           Backtesting
-        </button>
-        </div>
-      </div>
-      <div class="nav-group" data-nav-group="reports">
-        <button class="nav-group-head" type="button" data-nav-group-toggle="reports" aria-expanded="true" aria-controls="navGroup-reports"><span>Intelligence &amp; Reports</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
-        <div class="nav-group-items" id="navGroup-reports" role="group" aria-label="Intelligence &amp; Reports">
-        <button class="nav-item" data-view="intelligence">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a7 7 0 0 1 7 7c0 2.5-1.3 4.6-3.2 5.9L15 18H9l-.8-3.1A7 7 0 0 1 12 2z"/><path d="M9 21h6"/></svg>
-          AI Market Intelligence
-        </button>
-        <button class="nav-item" data-view="news">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h13v14a1.5 1.5 0 0 0 1.5 1.5H5.5A1.5 1.5 0 0 1 4 19V5z"/><path d="M17 8h2.5v9.5a1.5 1.5 0 0 1-3 0V5"/><path d="M7 9h7M7 13h7M7 17h4"/></svg>
-          News &amp; Economic Calendar
-        </button>
-        </div>
-      </div>
-      <div class="nav-group" data-nav-group="admin">
-        <button class="nav-group-head" type="button" data-nav-group-toggle="admin" aria-expanded="true" aria-controls="navGroup-admin"><span>System Administration</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
-        <div class="nav-group-items" id="navGroup-admin" role="group" aria-label="System Administration">
-        <button class="nav-item" data-view="settings">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.01a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55h.01a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.01a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z"/></svg>
-          Settings
         </button>
         <button class="nav-item" data-view="security">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
@@ -1529,7 +1527,7 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
       <section class="view" id="view-tv">
         <div class="view-head cd-view-head">
           <div>
-            <h1>Chart Command Centre</h1>
+            <h1>Charting Centre</h1>
             <p class="sub">SHELRICKTECK Chart Desk on verified candles: drawings, indicators, smart-money overlays and multi-timeframe structure. Analysis and education only; nothing here places or changes an order.</p>
           </div>
         </div>
@@ -2882,6 +2880,16 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
 
       </section>
 
+      <!-- ======= ANALYSIS HISTORY (every stored analysis record of this device; src/analysishistory/) ======= -->
+      <section class="view" id="view-records" aria-label="Analysis History">
+        <div id="analysisHistoryRoot"></div>
+      </section>
+
+      <!-- ======= SYSTEM HEALTH (the Command Centre's health facts in full; src/command/HealthPage.tsx) ======= -->
+      <section class="view mcc-host" id="view-health" aria-label="System Health">
+        <div id="systemHealthRoot"></div>
+      </section>
+
       <!-- ======= SECURITY & AUDIT LOGS (Section 20) ======= -->
       <section class="view" id="view-security">
         <div class="view-head">
@@ -3586,7 +3594,7 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
 .sa-mtf-conflicts{margin:0;font-size:11.5px;color:var(--sa-amber);line-height:1.5}
 .sa-mtf-conflicts[hidden]{display:none}
 .sa-mtf-quality[data-tone="good"]{color:var(--sa-green)}.sa-mtf-quality[data-tone="warn"]{color:var(--sa-amber)}
-.sa-review{display:grid;gap:10px;margin-bottom:14px}
+.sa-review{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-bottom:14px}
 .sa-review-label{margin:0;font-size:11px;font-weight:800;letter-spacing:.06em;color:var(--sa-gold);border:1px solid rgba(224,180,92,.35);border-radius:8px;padding:6px 10px;background:rgba(224,180,92,.08)}
 .sa-review-headline{margin:0;font-size:15px;font-weight:750}
 .sa-review-headline[data-tone="good"],.sa-review-guard[data-tone="good"]{color:var(--sa-green)}
@@ -3599,7 +3607,7 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
 .sa-review-guard,.sa-review-status{margin:0;font-size:12px;line-height:1.5;color:var(--sa-text2)}
 .sa-review-inputs{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
 .sa-review-field{display:grid;gap:4px;font-size:11px;color:var(--sa-text3);flex:1 1 150px;max-width:260px}
-.sa-review-field input{background:var(--sa-bg2);color:var(--sa-text);border:1px solid var(--sa-line2);border-radius:8px;padding:8px 10px;font:inherit;font-size:13px}
+.sa-review-field input{min-width:0;width:100%;box-sizing:border-box;background:var(--sa-bg2);color:var(--sa-text);border:1px solid var(--sa-line2);border-radius:8px;padding:8px 10px;font:inherit;font-size:13px}
 .sa-review-sheet{display:grid;gap:8px;border:1px solid var(--sa-line2);border-radius:10px;padding:12px;background:var(--sa-elev)}
 .sa-review-sheet[hidden],.sa-review-modal[hidden],.sa-review-summary[hidden]{display:none}
 .sa-review-sheet h3,.sa-review-log h3,.sa-review-dialog h3{margin:0;font-size:13px}

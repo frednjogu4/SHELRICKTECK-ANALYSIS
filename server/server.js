@@ -18,6 +18,7 @@ import { attachDerivWs } from './derivproxy.js';
 import { waAutoFeed } from './lib/wa.js';
 import { parseRss, biasFor, RSS_SOURCES } from './lib/news.js';
 import { log } from './lib/log.js';
+import { isHostedRuntime } from './lib/hostedguard.js';
 import { attachSniperWs, createSniperWatchForPc } from './ws_sniper.js';
 
 import { waSend as waSendSafe } from './lib/wa.js';
@@ -25,8 +26,10 @@ import { waSend as waSendSafe } from './lib/wa.js';
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 
 if (isMain) {
-  const onRender=process.env.RENDER==='true'||Boolean(process.env.RENDER_SERVICE_ID);
-  const binding = listenAddress(process.env,{cloud:onRender});
+  /* Render and Railway reach the process from outside the container, so a hosted copy (always read-only,
+     lib/hostedguard.js) listens publicly. A PC never sets those variables and stays on loopback. */
+  const hosted=isHostedRuntime(process.env);
+  const binding = listenAddress(process.env,{cloud:hosted});
   const config = {...configFromEnv(),port:binding.port};
   const store = createStore(join(dirname(fileURLToPath(import.meta.url)), 'data', 'store.json'));
 
@@ -112,7 +115,7 @@ if (isMain) {
   process.once('unhandledRejection',fatal);process.once('uncaughtException',fatal);
 
   // The current render.yaml runs this server with `npm start`; the hybrid launcher is not wired (docs/render-proposals/).
-  const listenHost = onRender ? '0.0.0.0' : process.env.HOST || '127.0.0.1';
+  const listenHost = hosted ? '0.0.0.0' : process.env.HOST || '127.0.0.1';
   httpServer.listen(config.port, listenHost, () => {
     // Optional background work must not delay or compete with the public listener.
     derivConn.start();
