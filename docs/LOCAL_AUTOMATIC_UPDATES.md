@@ -27,7 +27,7 @@ Both also report `pid` and `restartNonce`, a random marker the updater writes to
 
 MetaTrader 5 and all other programs are never ended. Databases, journals, accounts, tokens and settings are never replaced.
 
-**Tests.** `tests/windows/updater.e2e.ps1` runs the real updater on Windows with real programs and ports (workflow *Windows updater*): from `b0591f6738952` to the current release, a release that cannot start, the complete-setup path that failed on 24 December, a mixed package, a file that cannot be replaced, another program changing the files, a second updater, and another program on port 8788. `tests/platform/updater-build-verification.test.mjs` covers the shared engine.
+**Tests.** `tests/windows/updater.e2e.ps1` runs the real updater on Windows with real programs and ports (workflow *Windows updater*): from `b0591f6738952` to the published release and on to the current one, a preview, a release that cannot start, the complete-setup path that failed on 24 December, a mixed package, a file that cannot be replaced, another program changing the files, a second updater, and another program on port 8788. `tests/platform/updater-build-verification.test.mjs` covers the shared engine.
 
 **Remaining limits.** The one-click updater installs the newest `main` and does not wait for its tests to pass; the automatic updater does. `START_LOCAL_API.bat` still reuses an API that is already healthy; after an update that would be refused by step 6, not accepted.
 

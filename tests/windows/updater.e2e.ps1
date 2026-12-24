@@ -26,12 +26,12 @@ function New-Release([string]$ref, [string]$label, [string]$fault) {
   Native { git -C $dir archive --format=zip --prefix=release/ -o $zip HEAD } | Out-Null
   return [PSCustomObject]@{ Id = $id; Zip = $zip; Commit = (Native { git -C $dir rev-parse HEAD } | Select-Object -Last 1) }
 }
-function Update($release, [string]$bat = (Join-Path $app 'UPDATE_LOCAL_APP.bat')) {
+function Update($release, [string]$bat = (Join-Path $app 'UPDATE_LOCAL_APP.bat'), [string]$more = '') {
   if ($clock.Elapsed.TotalMinutes -gt 32) { throw 'out of time' }
   $env:AURUM_UPDATE_ZIP_URL = $release.Zip
   $sw = [Diagnostics.Stopwatch]::StartNew()
   $file = Join-Path $work ('update-' + [guid]::NewGuid().ToString('N') + '.txt')
-  $p = Start-Process $env:ComSpec -ArgumentList "/c `"`"$bat`" --no-pause`"" -PassThru -NoNewWindow -RedirectStandardOutput $file
+  $p = Start-Process $env:ComSpec -ArgumentList "/c `"`"$bat`" --no-pause $more`"" -PassThru -NoNewWindow -RedirectStandardOutput $file
   $null = $p.Handle
   $done = $p.WaitForExit(480000)
   if (-not $done) { Native { taskkill /PID $p.Id /T /F } | Out-Null; Start-Sleep 2 }
@@ -78,6 +78,7 @@ function Started([int]$port) { $o = Owner $port; if ($o) { (Get-CimInstance Win3
 try {
   Say '== Preparing releases'
   $old = New-Release '0a812de' 'plain-old' ''        # the build that was on the owner's PC: b0591f6738952
+  $published = New-Release 'bf82fa6' 'plain-published' ''   # the release on main when the updater was repaired; its programs do not report what they were started from
   $current = New-Release 'HEAD' 'plain-current' ''
   $next = New-Release 'HEAD' 'next' ''
   $later = New-Release 'HEAD' 'later' ''
@@ -107,10 +108,19 @@ try {
   Check 'the old release was really restarted' ((Started 8788) -gt $t -and (Started 4100) -gt $t)
   Check-Untouched
 
-  Say '== 2. From the old build b0591f6738952 to this release, with the new updater run from Downloads'
-  $r = Update $current $loose
+  Say '== 2a. Preview, then the owner''s first use: the new updater from Downloads installs the published release over b0591f6738952'
+  $pidBefore = Owner 8788
+  $r = Update $published $loose '--dry-run'
+  Check "the preview succeeds and changes nothing ($($r.Seconds) s)" ($r.Code -eq 0 -and (Owner 8788) -eq $pidBefore -and (Hash 'bridge\mt5_bridge.py') -eq $before) $r.Text
+  $r = Update $published $loose
   Check "succeeds ($($r.Seconds) s)" ($r.Code -eq 0) $r.Text
   $script:good = Last-Log
+  Check-Live $published.Id $false
+  Check-Untouched
+
+  Say '== 2b. The published release to this one: same page, so the same Build ID, but different programs'
+  $r = Update $current $loose
+  Check "succeeds ($($r.Seconds) s)" ($r.Code -eq 0) $r.Text
   Check-Live $current.Id
   $note = Get-Content -LiteralPath (Join-Path $app 'logs\auto-update-receipt.json') -Raw | ConvertFrom-Json
   Check 'the install note names the installed commit' ($note.sha -eq $current.Commit -and $note.uiBuild -eq $current.Id)

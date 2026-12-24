@@ -638,11 +638,11 @@ function Start-AurumServices([string]$rootDir, [string]$mode) {
     $p = Start-Process -FilePath $autoStartBat -WorkingDirectory (Join-Path $rootDir 'bridge') -PassThru -WindowStyle Normal
     $null = $p.Handle   # keeps the exit code readable
     $script:launcher = $p
-    if ($p.WaitForExit(120000)) {
+    if ($p.WaitForExit(300000)) {
       if ($p.ExitCode -eq 0) { return }
       Write-UpdateLog "      The quick start ended with code $($p.ExitCode); running the complete setup instead..."
     } else {
-      Write-UpdateLog '      The quick start did not finish within 2 minutes; running the complete setup instead...'
+      Write-UpdateLog '      The quick start did not finish within 5 minutes; running the complete setup instead...'
       Stop-Launcher
     }
     Stop-AurumProcesses (Get-VerifiedAurumProcesses $rootDir)
