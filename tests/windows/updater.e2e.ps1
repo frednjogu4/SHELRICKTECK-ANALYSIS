@@ -40,6 +40,9 @@ function Update($release, [string]$bat = (Join-Path $app 'UPDATE_LOCAL_APP.bat')
   $code = if ($done) { $p.ExitCode } else { -1 }
   return [PSCustomObject]@{ Code = $code; Text = $text; Seconds = [int]$sw.Elapsed.TotalSeconds }
 }
+# The automatic updater writes every step here. The running application may only look for an update and note that one is
+# available (UPDATE_AVAILABLE, DOWNLOAD_FAILED, PACKAGE_REJECTED before an install); any attempt to install starts with INSTALL_STARTED.
+function Second-Installs { Get-Content -LiteralPath (Join-Path $app 'updates\history.jsonl') -ErrorAction SilentlyContinue | Where-Object { $_ -match '"event":"(INSTALL|ROLL)' } }
 function Last-Log { Get-Content -LiteralPath (Get-ChildItem (Join-Path $app 'logs') -Filter 'local-update-*.log' | Sort-Object LastWriteTime | Select-Object -Last 1).FullName -Raw }
 function Json([string]$url) { try { $r = Invoke-WebRequest -UseBasicParsing $url -TimeoutSec 5; return ($r.Content | ConvertFrom-Json) } catch { return $null } }
 function Owner([int]$port) { [int](Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty OwningProcess) }
@@ -142,10 +145,11 @@ try {
 
   Say '== 3. The path that failed on 24 December: no quick start available, complete setup instead'
   Remove-Item -LiteralPath (Join-Path $app 'bridge\python_runtime.txt')
+  $earlier = @(Second-Installs).Count
   $r = Update $next
   Check "succeeds ($($r.Seconds) s)" ($r.Code -eq 0) $r.Text
   Check-Live $next.Id
-  Check 'no second updater ran during the update' (-not (Test-Path (Join-Path $app 'updates\history.jsonl')))
+  Check 'no second updater installed anything during the update' (@(Second-Installs | Select-Object -Skip $earlier).Count -eq 0) (Second-Installs | Out-String)
   Check-Untouched
 
   Say '== 4. A mixed package is refused before anything is stopped'
@@ -199,6 +203,7 @@ try {
   Check-Live $later.Id
   Check-Untouched
 
+  Check 'the automatic updater never installed during any scenario' (@(Second-Installs).Count -eq 0) (Second-Installs | Out-String)
   Say '== 9. Another program owns port 8788: it is left alone and nothing changes'
   Stop-App
   $other = Start-Process python -ArgumentList '-m', 'http.server', '8788', '--bind', '127.0.0.1' -PassThru -WindowStyle Hidden; Start-Sleep 3
