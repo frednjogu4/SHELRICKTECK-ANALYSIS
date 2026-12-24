@@ -3426,6 +3426,7 @@ test('sign-in: Exness DEMO verification shows broker facts, then Continue enters
     assert.match(statusOf(app, 'sync'), /ago\)$/);
     assert.equal(statusOf(app, 'cloud'), 'NOT USED — this is the PC-local app');
     assert.equal(doc.getElementById('authConsent').dataset.state, 'USED');
+    assert.equal(doc.getElementById('authActions').classList.contains('hidden'), false, 'Continue is on screen');
     assert.equal(doc.getElementById('authContinueBtn').disabled, false);
     assert.ok(!doc.getElementById('appShell').classList.contains('ready'), 'verification does not enter by itself');
     const audit = doc.getElementById('authAuditLog').textContent;
@@ -3467,6 +3468,9 @@ for (const [name, code, message, recovery] of [
       await app.waitFor(() => app.doc.getElementById('authErr').style.display === 'block', 'the failure');
       assert.equal(app.doc.getElementById('authExnessState').textContent, 'NOT CONNECTED');
       assert.match(app.doc.getElementById('authRecovery').textContent, recovery);
+      assert.match(app.doc.getElementById('authErr').textContent, new RegExp(message.replace('.', '\\.')), 'the bridge message itself stays visible');
+      assert.ok(app.doc.getElementById('authErr').textContent.length < 200, 'short on the card');
+      assert.match(app.doc.getElementById('mt5AuthResult').textContent, /never sends or authorizes an order/, 'the full text is under Connection details');
       assert.equal(app.doc.getElementById('authContinueBtn').disabled, true);
       assert.equal(app.doc.getElementById('exnessPass').value, '');
       assert.notEqual(statusOf(app, 'auth').includes('VERIFIED'), true);
@@ -3485,6 +3489,33 @@ test('sign-in: bridge not running → LOCAL MT5 BRIDGE OFFLINE and the start ins
     assert.match(app.doc.getElementById('authRecovery').textContent, /START_ALL_LOCAL/);
     assert.equal(app.doc.getElementById('authContinueBtn').disabled, true);
     assert.notEqual(app.doc.getElementById('authExnessState').textContent, 'CONNECTED · VERIFIED');
+  } finally { await app.close(); }
+});
+
+test('sign-in: a bridge that was not ready when the page opened is found by itself, without Refresh', async () => {
+  let ready = false; const base = signInBridge();
+  const bridgeApi = (frame, page) => frame.type === 'ping' && !ready ? { type: 'error', message: 'still starting' } : base(frame, page);
+  const app = await bootApp({ origin: PC_ORIGIN, pcApi: liveScanApi, bridgeApi });
+  try {
+    const doc = app.doc, pill = doc.getElementById('authNetPill'), hint = doc.getElementById('authBridgeHint');
+    await app.waitFor(() => pill.dataset.tone === 'err', 'the bridge problem');
+    assert.equal(hint.classList.contains('hidden'), false, 'the one next step is shown');
+    ready = true;
+    await app.waitFor(() => pill.textContent === 'MT5 bridge ready', 'the automatic re-check', 15000);
+    assert.match(statusOf(app, 'bridge'), /^ONLINE/); assert.equal(hint.classList.contains('hidden'), true);
+  } finally { await app.close(); }
+});
+
+test('sign-in: the first DEMO/REAL choice keeps what was typed; a switch still clears it', async () => {
+  const app = await bootApp({ origin: PC_ORIGIN, pcApi: liveScanApi, bridgeApi: signInBridge() });
+  try {
+    const doc = app.doc, ids = ['exnessLogin', 'exnessServer', 'exnessPass'], typed = ['10000001', 'Exness-MT5Trial8', 'typed-by-the-test'];
+    const values = () => ids.map((id) => doc.getElementById(id).value);
+    ids.forEach((id, i) => { doc.getElementById(id).value = typed[i]; });
+    app.click(doc.getElementById('authModeDemo'));
+    assert.deepEqual(values(), typed);
+    app.click(doc.getElementById('authModeReal'));
+    assert.deepEqual(values(), ['', '', ''], 'DEMO details are never reused for REAL');
   } finally { await app.close(); }
 });
 

@@ -186,44 +186,32 @@ table.tbl{width:100%; border-collapse:collapse; font-size:13.5px}
 .kpi .delta{margin-top:7px; font-size:12.5px; font-weight:600; color:var(--text-3); display:flex; align-items:center; gap:6px}
 .kpi .delta .v{font-variant-numeric:tabular-nums}
 
-/* ============ Auth screen (18 Dec redesign: two panels, one focused card) ============ */
+/* ============ Auth screen (24 Dec: one short centred card; everything technical is behind "Connection details") ============ */
 .auth{
   --a-bg:#0a0e16; --a-panel:#10151f; --a-card:#141a26; --a-border:#1a2130; --a-border-hi:#263047;
   --a-gold:#e0b45c; --a-ok:#2ecc8f; --a-err:#f0616d; --a-warn:#e8a54a; --a-text:#e8edf5; --a-text-2:#9aa6b8; --a-text-3:#6c788c;
   --a-field:38px;
-  min-height:100vh; display:grid; grid-template-columns:minmax(300px,5fr) 7fr; background:var(--a-bg); color:var(--a-text);
+  min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:safe center; gap:20px; padding:24px 16px; background:radial-gradient(60% 40% at 50% 0%, rgba(224,180,92,.08), transparent 70%), var(--a-bg); color:var(--a-text);
 }
-@media (min-width:961px){ .auth{height:100vh} .auth-brand,.auth-form-side{overflow:auto} }
-.auth-brand{
-  padding:36px 40px 28px; display:flex; flex-direction:column; gap:22px;
-  background:radial-gradient(70% 45% at 0% 0%, rgba(224,180,92,.10), transparent 70%), var(--a-panel);
-  border-right:1px solid var(--a-border);
-}
-.ab-top{display:flex; align-items:center; gap:16px}
+.auth-brand{display:flex; flex-wrap:wrap; align-items:center; gap:14px 16px; width:100%; max-width:460px}
+.auth-brand > div:not(.ab-env){flex:1; min-width:0}
 .ab-logo{border-radius:18px; object-fit:cover; box-shadow:0 8px 28px rgba(0,0,0,.45); flex:none}
 .auth-welcome{font-size:13px; font-weight:600; letter-spacing:.04em; color:var(--a-text-2)}
-.ab-title{font-size:clamp(19px,1.9vw,25px); line-height:1.2; letter-spacing:.04em; margin-top:4px; font-weight:800; text-transform:uppercase}
+.ab-title{font-size:18px; line-height:1.25; letter-spacing:.04em; margin:0 0 4px; font-weight:800; text-transform:uppercase}
 .ab-title em{font-style:normal; color:var(--a-gold)}
-.ab-lede{color:var(--a-text-2); font-size:14px; line-height:1.6; max-width:46ch}
-.ab-points{list-style:none; display:grid; gap:12px; padding:0; margin:0}
-.ab-points li{display:flex; gap:10px; font-size:13px; line-height:1.55; color:var(--a-text-2)}
-.ab-points b{color:var(--a-text); font-weight:650}
-.ab-dot{width:8px; height:8px; border-radius:50%; background:var(--a-gold); margin-top:6px; flex:none}
-.ab-env{font-size:12.5px; line-height:1.5; color:var(--a-text-2); border:1px solid var(--a-border); background:var(--a-card); border-radius:10px; padding:10px 12px}
+.ab-env{flex:1 1 100%; font-size:12.5px; line-height:1.5; color:var(--a-text-2); border:1px solid var(--a-border); background:var(--a-card); border-radius:10px; padding:10px 12px}
 .ab-env b{color:var(--a-text)}
-.auth-foot{color:var(--a-text-3); font-size:11.5px; line-height:1.6; margin-top:auto}
-.auth-form-side{display:flex; justify-content:center; align-items:flex-start; padding:28px 24px; background:var(--a-bg)}
-.auth-card{width:100%; max-width:620px; background:var(--a-card); border:1px solid var(--a-border); border-radius:16px; padding:22px 22px 18px; box-shadow:0 18px 50px rgba(0,0,0,.35)}
-.ac-head{display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:14px}
-.auth-card h2{font-size:19px; margin:0 0 2px; letter-spacing:.01em}
-.auth-card .sub{color:var(--a-text-2); font-size:13px}
+.auth-foot{color:var(--a-text-3); font-size:11px; line-height:1.5; margin-top:14px; text-align:center}
+.auth-form-side{width:100%; max-width:460px}
+.auth-card{width:100%; background:var(--a-card); border:1px solid var(--a-border); border-radius:16px; padding:22px 22px 18px; box-shadow:0 18px 50px rgba(0,0,0,.35)}
+.ac-head{display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:14px}
+.auth-card h2{font-size:17px; margin:0; letter-spacing:.01em}
 .ac-pill{font-size:11px; font-weight:700; letter-spacing:.05em; padding:4px 10px; border-radius:999px; border:1px solid var(--a-border-hi); color:var(--a-text-2); white-space:nowrap}
 .auth [data-tone=ok]{--tone:var(--a-ok)} .auth [data-tone=err]{--tone:var(--a-err)} .auth [data-tone=warn]{--tone:var(--a-warn)} .auth [data-tone=busy]{--tone:var(--a-gold)} .auth [data-tone=idle]{--tone:var(--a-text-3)}
 .ac-pill[data-tone],.acb-state[data-tone]{color:var(--tone); border-color:color-mix(in srgb,var(--tone) 45%,transparent)}
-.ac-label{font-size:11px; font-weight:700; letter-spacing:.08em; color:var(--a-text-3); margin:12px 0 6px; text-transform:uppercase}
-.ac-brokers,.ac-modes{display:grid; grid-template-columns:1fr 1fr; gap:10px}
+.ac-brokers,.ac-modes{display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px}
 .ac-broker,.ac-mode{
-  display:flex; flex-direction:column; align-items:flex-start; gap:3px; text-align:left; cursor:pointer;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; text-align:center; cursor:pointer;
   padding:11px 13px; border-radius:11px; border:1px solid var(--a-border-hi); background:var(--a-panel); color:var(--a-text);
   font:inherit; transition:border-color .15s, background .15s;
 }
@@ -232,13 +220,15 @@ table.tbl{width:100%; border-collapse:collapse; font-size:13.5px}
 .ac-broker.sel,.ac-mode[aria-checked=true]{border-color:var(--a-gold); background:rgba(224,180,92,.08)}
 .ac-broker:disabled{opacity:.55; cursor:not-allowed}
 .acb-name{font-weight:800; letter-spacing:.08em; font-size:14px}
-.acb-sub{font-size:11.5px; color:var(--a-text-2)}
-.acb-state{margin-top:4px; font-size:10.5px; font-weight:750; letter-spacing:.06em; padding:2px 8px; border-radius:999px; border:1px solid var(--a-border-hi)}
+/* Problems are explained in the message box; the verified card says "Your account". */
+.ac-broker .acb-state[data-tone=idle],.ac-broker .acb-state[data-tone=err],.acv-head .acb-state[data-tone=ok]{display:none}
+#authBridgeHint{margin:0 0 10px}
+.acb-state{ font-size:10.5px; font-weight:750; letter-spacing:.06em; padding:2px 8px; border-radius:999px; border:1px solid var(--a-border-hi)}
 .ac-mode b{font-size:13px; letter-spacing:.1em}
-.ac-mode span{font-size:11.5px; color:var(--a-text-2)}
 .ac-mode[data-auth-mode=real][aria-checked=true]{border-color:var(--a-err); background:rgba(240,97,109,.08)}
 .ac-mode[data-auth-mode=demo][aria-checked=true]{border-color:var(--a-ok); background:rgba(46,204,143,.08)}
-.ac-modeline{font-size:12px; color:var(--a-text-2); margin:8px 0 2px; min-height:18px}
+.ac-modeline{font-size:12px; color:var(--a-text-2); margin:0 0 8px}
+.ac-modeline:empty{display:none}
 .ac-modeline b{letter-spacing:.06em}
 .ac-modeline[data-env=demo] b{color:var(--a-ok)} .ac-modeline[data-env=real] b{color:var(--a-err)}
 .auth-card .auth-err{background:rgba(240,97,109,.10); color:#ffb3b9; border:1px solid rgba(240,97,109,.35); padding:9px 12px; border-radius:9px; font-size:12.5px; margin:10px 0 0; display:none; line-height:1.5}
@@ -249,24 +239,28 @@ table.tbl{width:100%; border-collapse:collapse; font-size:13.5px}
 .auth-card .field{margin-bottom:10px}
 .auth-card .field > span{font-size:12px; color:var(--a-text-2)}
 .auth-card .input{height:var(--a-field); background:var(--a-panel); border-color:var(--a-border-hi); font-size:13.5px}
-.ac-pass{display:flex; gap:8px; align-items:center}
-.ac-pass .input{flex:1}
-.ac-pass .btn{height:var(--a-field); white-space:nowrap}
+.auth-card .field > .ac-pass{display:block; position:relative; margin:0}
+.ac-pass .input{padding-right:112px}
+.ac-pass .ac-link{position:absolute; right:4px; top:0; height:var(--a-field); padding:0 8px}
+.ac-link{border:0; background:none; padding:6px 0; color:var(--a-gold); font:inherit; font-size:12px; font-weight:600; cursor:pointer}
+.ac-link:disabled{display:none}
+.ac-link:focus-visible,.ac-guest:focus-visible,.auth-card summary:focus-visible{outline:2px solid var(--a-gold); outline-offset:2px; border-radius:6px}
+.auth-card[data-verified=exness] .ac-cred{display:none}
 .ac-seg{display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px}
 .auth-card .side-btn{width:100%; height:34px; border-radius:9px; border:1px solid var(--a-border-hi); background:var(--a-panel); color:var(--a-text-2); font-weight:650; font-size:12.5px; cursor:pointer}
 .auth-card .side-btn.sel-buy{border-color:var(--a-gold); background:rgba(224,180,92,.10); color:var(--a-gold)}
-.ac-consent{border:1px solid var(--a-border-hi); border-radius:11px; padding:11px 13px; background:var(--a-panel); margin:4px 0 12px}
-.ac-consent[data-state=ACTIVE]{border-color:rgba(46,204,143,.55)}
-.ac-consent[data-state=EXPIRED],.ac-consent[data-state=REVOKED]{border-color:rgba(240,97,109,.5)}
-.acc-head{display:flex; justify-content:space-between; align-items:center; gap:10px; font-size:12px; letter-spacing:.05em}
+.ac-consent{margin:2px 0 14px}
+.ac-consent[data-state=NONE] .acc-foot,.ac-consent:not([data-state=ACTIVE]) .acc-timer{display:none}
+.acc-title{display:block; margin-top:8px; font-size:11.5px; letter-spacing:.05em; color:var(--a-text)}
 .acc-timer{font-family:var(--mono); font-weight:700; font-size:13px; color:var(--a-gold); border:1px solid rgba(224,180,92,.45); border-radius:999px; padding:2px 10px}
 .ac-consent[data-state=EXPIRED] .acc-timer,.ac-consent[data-state=REVOKED] .acc-timer{color:var(--a-err); border-color:rgba(240,97,109,.5)}
-.acc-body{font-size:12px; line-height:1.55; color:var(--a-text-2); margin-top:6px; max-height:132px; overflow:auto}
+.acc-body{font-size:12px; line-height:1.55; color:var(--a-text-2); margin-top:6px}
 .acc-body p{margin:0 0 6px}
 .acc-warn{color:#f3d08d}
-.acc-check{display:flex; gap:9px; align-items:flex-start; font-size:12.5px; line-height:1.45; margin-top:6px; cursor:pointer}
+.acc-check{display:flex; gap:9px; align-items:flex-start; font-size:12.5px; line-height:1.45; cursor:pointer}
 .acc-check input{margin-top:2px; width:16px; height:16px; accent-color:var(--a-gold); flex:none}
-.acc-foot{display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:8px; font-size:11.5px; color:var(--a-text-3)}
+.acc-foot{display:flex; align-items:center; gap:10px; margin-top:8px; font-size:12px; color:var(--a-text-2)}
+.acc-foot #authConsentState{flex:1}
 .ac-submit{width:100%}
 .ac-submit[aria-busy=true]{opacity:.8; cursor:progress}
 .ac-submit[aria-busy=true]::before{content:""; display:inline-block; width:12px; height:12px; margin-right:8px; border-radius:50%; border:2px solid currentColor; border-right-color:transparent; animation:acspin .8s linear infinite; vertical-align:-2px}
@@ -284,25 +278,21 @@ table.tbl{width:100%; border-collapse:collapse; font-size:13.5px}
 .acv-rows dt,.acs-rows dt{color:var(--a-text-3); font-size:11px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; padding-top:2px}
 .acv-rows dd,.acs-rows dd{margin:0; color:var(--a-text)}
 .acs-rows dd[data-tone]::before{content:""; display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--tone); margin-right:7px; vertical-align:1px}
-.ac-actions{display:flex; align-items:center; gap:12px; margin-top:14px; flex-wrap:wrap}
-.ac-actions .btn{min-width:160px}
-.ac-actions .hint{flex:1; min-width:180px; font-size:12px}
+.ac-actions{margin:12px 0}
+.ac-actions .btn{width:100%}
+.ac-actions .hint{margin-top:6px; font-size:12px; text-align:center}
+.acv-rows:not(.all) .extra{display:none}
+.ac-guest{display:block; width:100%; margin-top:14px; padding:13px 0 0; border:0; border-top:1px solid var(--a-border-hi); background:none; color:var(--a-text-2); font:inherit; font-size:13px; font-weight:600; cursor:pointer}
+.ac-guest:hover{color:var(--a-text)}
 .auth-card .btn.lg{height:42px}
-.auth-divider{display:flex; align-items:center; gap:12px; color:var(--a-text-3); font-size:11px; margin:14px 0; letter-spacing:.08em}
-.auth-divider::before,.auth-divider::after{content:""; flex:1; height:1px; background:var(--a-border)}
 .auth-note{margin-top:10px; font-size:11.5px; color:var(--a-text-3); line-height:1.55}
 .auth-details{margin-top:10px; font-size:12.5px}
 .auth-details summary{cursor:pointer; color:var(--a-text-2); font-weight:600}
 .ac-audit{margin:6px 0 0; padding-left:18px; max-height:160px; overflow:auto; font-size:11.5px; line-height:1.55; font-family:var(--mono)}
-@media (max-width:960px){
-  .auth{grid-template-columns:1fr}
-  .auth-brand{padding:22px 18px; gap:14px; border-right:0; border-bottom:1px solid var(--a-border)}
-  .ab-points,.ab-lede{display:none}
-  .auth-form-side{padding:16px 12px 28px}
-  .auth-card{padding:16px 14px}
-}
 @media (max-width:520px){
-  .ac-grid{grid-template-columns:1fr}
+  .auth{justify-content:flex-start; padding:16px 12px}
+  .auth-card{padding:16px 14px}
+  .ac-grid{grid-template-columns:1fr; gap:0}
   .ab-logo{width:56px!important; height:56px!important}
   .acv-rows,.acs-rows{grid-template-columns:1fr; gap:1px}
   .acv-rows dd,.acs-rows dd{margin-bottom:6px}
@@ -988,71 +978,98 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
 <!-- ============ AUTH ============ -->
 <div class="auth" id="authScreen">
   <aside class="auth-brand" aria-label="Shelricktech Investment">
-    <div class="ab-top">
-      <img id="authLogo" alt="Shelricktech Investment logo" class="ab-logo" style="width:76px;height:76px">
-      <div>
-        <div id="authWelcome" class="auth-welcome">Good evening, trader</div>
-        <h1 class="ab-title">Shelricktech Investment <em>Trading Analysis</em> Tool</h1>
-      </div>
+    <img id="authLogo" alt="Shelricktech Investment logo" class="ab-logo" style="width:76px;height:76px">
+    <div>
+      <h1 class="ab-title">Shelricktech Investment <em>Trading Analysis</em> Tool</h1>
+      <div id="authWelcome" class="auth-welcome">Good evening, trader</div>
     </div>
-    <p class="ab-lede">Market analysis, Sniper entries and portfolio tracking for your Exness MT5 and Deriv accounts. Connect a broker to see your verified account, or continue with live markets only.</p>
-    <ul class="ab-points" aria-label="Security">
-      <li><span class="ab-dot" aria-hidden="true"></span><span><b>Exness runs on your PC.</b> The local MT5 bridge talks to your own MetaTrader 5 terminal; passwords are never stored in the browser or in logs.</span></li>
-      <li><span class="ab-dot" aria-hidden="true"></span><span><b>Verified, not assumed.</b> A broker shows as connected only after it confirms your account, mode and permissions.</span></li>
-      <li><span class="ab-dot" aria-hidden="true"></span><span><b>Nothing trades on its own.</b> Every order needs its own confirmation; DEMO and REAL are never mixed.</span></li>
-    </ul>
-    <div class="ab-env" id="authEnvLine" role="note">Checking where this page is running…</div>
-    <div class="auth-foot" id="authFoot">&#8482; Designed by Fredrick K under Shelricktech Investment. Analysis and education; trading only where you confirm it.</div>
+    <div class="ab-env hidden" id="authEnvLine" role="note"></div>
   </aside>
 
   <div class="auth-form-side">
-    <section class="auth-card" aria-labelledby="authCardTitle">
+    <section class="auth-card" id="authCard" aria-labelledby="authCardTitle">
       <header class="ac-head">
-        <div>
-          <h2 id="authCardTitle">Broker connection</h2>
-          <div class="sub">Choose a broker and account mode, then verify your account.</div>
-        </div>
-        <span class="ac-pill" id="authNetPill" data-tone="idle">Network …</span>
+        <h2 id="authCardTitle">Connect your account</h2>
+        <span class="ac-pill" id="authNetPill" data-tone="idle" role="status">Checking…</span>
       </header>
+      <p class="ac-recovery hidden" id="authBridgeHint">Run <b>START_ALL_LOCAL.bat</b> and keep its window open. This page reconnects by itself.</p>
 
-      <div class="ac-label" id="authBrokerLabel">Broker</div>
-      <div class="ac-brokers" role="tablist" aria-labelledby="authBrokerLabel">
+      <div class="ac-brokers" role="tablist" aria-label="Broker">
         <button class="ac-broker sel" type="button" role="tab" aria-selected="true" aria-controls="authPaneMt5" id="authTabMt5">
-          <span class="acb-name">EXNESS</span><span class="acb-sub">MetaTrader 5 · local bridge</span>
-          <span class="acb-state" id="authExnessState" data-tone="idle">CONNECT BROKER</span>
+          <span class="acb-name">EXNESS</span><span class="acb-state" id="authExnessState" data-tone="idle">CONNECT BROKER</span>
         </button>
         <button class="ac-broker" type="button" role="tab" aria-selected="false" aria-controls="authPaneDeriv" id="authTabDeriv">
-          <span class="acb-name">DERIV</span><span class="acb-sub">Deriv API · account read</span>
-          <span class="acb-state" id="authDerivState" data-tone="idle">CONNECT BROKER</span>
+          <span class="acb-name">DERIV</span><span class="acb-state" id="authDerivState" data-tone="idle">CONNECT BROKER</span>
         </button>
       </div>
-
-      <div class="ac-label" id="authModeLabel">Account mode</div>
-      <div class="ac-modes" role="radiogroup" aria-labelledby="authModeLabel">
-        <button class="ac-mode" type="button" role="radio" aria-checked="false" id="authModeDemo" data-auth-mode="demo"><b>DEMO</b><span>Authorised simulated testing</span></button>
-        <button class="ac-mode" type="button" role="radio" aria-checked="false" id="authModeReal" data-auth-mode="real"><b>REAL</b><span>Real-money account via MT5</span></button>
+      <div class="ac-modes" role="radiogroup" aria-label="Account mode">
+        <button class="ac-mode" type="button" role="radio" aria-checked="false" id="authModeDemo" data-auth-mode="demo"><b>DEMO</b></button>
+        <button class="ac-mode" type="button" role="radio" aria-checked="false" id="authModeReal" data-auth-mode="real"><b>REAL</b></button>
       </div>
-      <div class="ac-modeline" id="authModeLine" role="status">No account mode selected. Nothing switches between DEMO and REAL on its own.</div>
+      <div class="ac-modeline" id="authModeLine" role="status"></div>
 
       <div class="auth-err" id="authErr" role="alert"></div>
       <div class="ac-recovery hidden" id="authRecovery" role="note"></div>
 
+      <section class="ac-verify hidden" id="authVerify" aria-live="polite" aria-labelledby="authVerifyTitle">
+        <div class="acv-head"><b id="authVerifyTitle">Your account</b><span class="acb-state" id="authVerifyState" data-tone="idle">—</span></div>
+        <dl class="acv-rows" id="authVerifyRows"></dl>
+        <button class="ac-link" type="button" id="authVerifyMore" aria-expanded="false" aria-controls="authVerifyRows">Show all details</button>
+      </section>
+      <div class="ac-actions hidden" id="authActions">
+        <button class="btn primary lg" type="button" id="authContinueBtn" disabled aria-describedby="authContinueWhy">Continue to workspace</button>
+        <div class="hint" id="authContinueWhy" role="status">Verify an account first.</div>
+      </div>
+
       <div id="authPaneMt5" role="tabpanel" aria-labelledby="authTabMt5">
       <form id="exnessForm" autocomplete="on" novalidate style="position:relative">
         <select class="input ac-hidden-select" id="exnessAccountMode" data-mt5-account-mode required aria-label="Exness account mode" tabindex="-1"><option value="">Select REAL or DEMO</option><option value="real">REAL</option><option value="demo">DEMO</option></select>
+        <div class="ac-cred">
         <div class="ac-grid">
-          <label class="field"><span>Exness MT5 account login</span>
-            <input class="input" id="exnessLogin" name="exness-login" autocomplete="section-exness username" type="text" inputmode="numeric" pattern="[0-9]{1,20}" required placeholder="e.g. 12345678">
+          <label class="field"><span>Account number</span>
+            <input class="input" id="exnessLogin" title="Exness MT5 account login" name="exness-login" autocomplete="section-exness username" type="text" inputmode="numeric" pattern="[0-9]{1,20}" required placeholder="e.g. 12345678">
           </label>
-          <label class="field"><span>Exact Exness MT5 server (required)</span>
-            <input class="input" id="exnessServer" type="text" required placeholder="e.g. Exness-MT5Trial8" autocapitalize="off" spellcheck="false">
+          <label class="field"><span>Server</span>
+            <input class="input" id="exnessServer" title="Exact Exness MT5 server (required)" type="text" required placeholder="e.g. Exness-MT5Trial8" autocapitalize="off" spellcheck="false">
           </label>
         </div>
-        <label class="field"><span>MT5 trading password</span>
-          <span class="ac-pass"><input class="input" id="exnessPass" name="exness-password" type="password" autocomplete="section-exness current-password" required placeholder="Trading password (investor is view-only)"><button class="btn ghost sm" type="button" data-mt5-password-toggle="exnessPass" aria-controls="exnessPass">Show password</button></span>
+        <label class="field"><span>Trading password</span>
+          <span class="ac-pass"><input class="input" id="exnessPass" title="Trading password (investor is view-only)" name="exness-password" type="password" autocomplete="section-exness current-password" required placeholder="MT5 (investor is view-only)"><button class="ac-link" type="button" data-mt5-password-toggle="exnessPass" aria-controls="exnessPass">Show password</button></span>
         </label>
 
-        <section id="mt5IdentityInspector" aria-label="Read-only MT5 identity inspection" style="border:1px solid var(--line,#294154);border-radius:8px;padding:10px;margin:10px 0">
+        <div class="ac-consent" id="authConsent" data-state="NONE">
+          <label class="acc-check"><input type="checkbox" id="exnessSessionConsent" data-mt5-session-consent required> <span>I consent to the 4-minute Exness account verification session and understand its permissions.</span></label>
+          <div class="acc-foot"><span class="acc-timer" id="authConsentTimer" title="Verification window">4:00</span><span id="authConsentState" role="status">Not given.</span><button class="ac-link" type="button" id="authConsentRevoke" disabled>Revoke</button></div>
+          <details class="ac-more"><summary>Read the full authorization</summary>
+            <b class="acc-title" id="authConsentTitle">EXNESS ACCOUNT VERIFICATION AUTHORIZATION</b>
+            <div class="acc-body" id="authConsentBody">
+            <p>I authorize SHELRICKTECK-ANALYSIS to establish a secure, temporary Exness MT5 account verification session for up to 4 minute.</p>
+            <p>During this session, the application may verify my authenticated account, account mode, broker connectivity, trading permissions, available margin and supported instruments.</p>
+            <p>This authorization expires automatically after 4 minute or immediately upon disconnection.</p>
+            <p class="acc-warn">This verification consent does not authorize blanket trade execution. Each DEMO order requires its own explicit confirmation. REAL account transactions remain must be enabled same as demo.</p>
+          </div>
+          </details>
+        </div>
+
+        <button class="btn primary lg ac-submit" type="submit" id="exnessLoginBtn">Verify Exness account</button>
+        </div>
+        <details class="ac-more ac-adv"><summary>Connection details</summary>
+          <div id="authShared">
+            <div class="ac-status">
+              <div class="acs-head"><b id="authStatusTitle">Connection status</b><button class="ac-link" type="button" id="authStatusRefresh">Refresh</button></div>
+              <dl class="acs-rows" id="authStatusPanel" aria-labelledby="authStatusTitle"></dl>
+            </div>
+            <details class="ac-more" id="authAuditWrap"><summary>Session audit log</summary><ol class="ac-audit" id="authAuditLog"><li class="faint">No events yet.</li></ol></details>
+          </div>
+          <div class="ac-inline">
+            <button class="btn ghost sm" type="button" id="mt5AuthDisconnect">Disconnect</button>
+            <button class="btn ghost sm" id="mt5ForgetAuth" type="button">Forget saved details</button>
+          </div>
+          <div class="ac-result" id="mt5AuthResult" role="status">Not authenticated</div>
+          <div id="mt5LastSuccess" class="hint">No successful connection in this page session</div>
+          <p class="auth-note">MT5 passwords are not saved in browser storage or logs; enter the password each time.</p>
+          <details class="ac-more"><summary>Bridge token and identity check</summary>
+        <section id="mt5IdentityInspector" aria-label="Read-only MT5 identity inspection">
           <label class="field" for="mt5AuthBridgeToken"><span>Local bridge token <span class="faint">(filled automatically on this PC — nothing to type; never your MT5 password)</span></span>
             <input class="input" id="mt5AuthBridgeToken" type="password" autocomplete="off" spellcheck="false" placeholder="Filled automatically on this PC">
           </label>
@@ -1062,28 +1079,9 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
           <p class="hint">On this PC’s loopback page, inspection waits for the same-origin local configuration and uses it automatically—no token typing. Manual entry is only a fallback. Uses an isolated local diagnostics socket; sends no MT5 login or password and does not disconnect, restart, rebind, clear STOP, or authorize trading. Browser disconnect does not clear a bridge binding.</p>
           <pre data-identity="result" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%"></pre>
         </section>
-
-        <div class="ac-consent" id="authConsent" data-state="NONE">
-          <div class="acc-head"><b id="authConsentTitle">EXNESS ACCOUNT VERIFICATION AUTHORIZATION</b><span class="acc-timer" id="authConsentTimer" aria-live="polite" title="Verification window">4:00</span></div>
-          <div class="acc-body" id="authConsentBody">
-            <p>I authorize SHELRICKTECK-ANALYSIS to establish a secure, temporary Exness MT5 account verification session for up to 4 minute.</p>
-            <p>During this session, the application may verify my authenticated account, account mode, broker connectivity, trading permissions, available margin and supported instruments.</p>
-            <p>This authorization expires automatically after 4 minute or immediately upon disconnection.</p>
-            <p class="acc-warn">This verification consent does not authorize blanket trade execution. Each DEMO order requires its own explicit confirmation. REAL account transactions remain must be enabled same as demo.</p>
-          </div>
-          <label class="acc-check"><input type="checkbox" id="exnessSessionConsent" data-mt5-session-consent required> <span>I consent to the 4-minute Exness account verification session and understand its permissions.</span></label>
-          <div class="acc-foot"><span id="authConsentState" role="status">Not given.</span><button class="btn ghost sm" type="button" id="authConsentRevoke" disabled>Revoke</button></div>
-        </div>
-
-        <button class="btn primary lg ac-submit" type="submit" id="exnessLoginBtn">Verify Exness account</button>
-        <div class="ac-inline">
-          <button class="btn ghost sm" type="button" id="mt5AuthDisconnect">Disconnect</button>
-          <button class="btn ghost sm" id="mt5ForgetAuth" type="button">Forget saved details</button>
-        </div>
-        <p class="auth-note">MT5 passwords are not saved in browser storage or logs; enter the password each time. The local bridge and MetaTrader 5 must stay running.</p>
-        <div class="ac-result" id="mt5AuthResult" role="status">Not authenticated</div>
-        <div id="mt5LastSuccess" class="hint">No successful connection in this page session</div>
-        <details class="ac-more"><summary>Redacted MT5 diagnostics</summary><pre id="mt5AuthDiagnostics"></pre></details>
+          </details>
+          <details class="ac-more"><summary>Redacted MT5 diagnostics</summary><pre id="mt5AuthDiagnostics"></pre></details>
+        </details>
       </form>
       </div>
 
@@ -1093,15 +1091,13 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
           <button class="side-btn sel-buy" type="button" id="derivKindClassic">Classic token</button>
           <button class="side-btn" type="button" id="derivKindPat">New API · PAT</button>
         </div>
-        <label class="field"><span>Deriv App ID <span class="faint">(copy exactly — may contain letters)</span></span>
-          <input class="input" id="derivAppId" type="text" placeholder="e.g. 1089" autocapitalize="off" spellcheck="false">
+        <label class="field"><span>Deriv App ID</span>
+          <input class="input" id="derivAppId" title="Copy it exactly; it may contain letters" type="text" placeholder="e.g. 1089" autocapitalize="off" spellcheck="false">
         </label>
         <label class="field"><span id="derivPatLabel">Deriv API token (classic — Read-only scope)</span>
-          <span class="ac-pass"><input class="input" id="derivPat" type="password" placeholder="your Deriv API token" autocomplete="off"><button class="btn ghost sm" type="button" data-mt5-password-toggle="derivPat" aria-controls="derivPat">Show password</button></span>
+          <span class="ac-pass"><input class="input" id="derivPat" type="password" placeholder="your Deriv API token" autocomplete="off"><button class="ac-link" type="button" data-mt5-password-toggle="derivPat" aria-controls="derivPat">Show password</button></span>
         </label>
-        <div class="hint" id="rememberNote">Deriv credentials are kept in this browser tab’s session so a refresh can reconnect; they are cleared when you disconnect or sign out.</div>
         <button class="btn primary lg ac-submit" type="submit" id="derivLoginBtn">Verify Deriv account (read-only)</button>
-        <p class="auth-note" id="derivKindNote">Classic token: <b>home.deriv.com</b> &rarr; API Tokens &rarr; <b>Read</b> scope. Deriv order submission is disabled in this release.</p>
       </form>
       <div id="patAccounts" data-pat-accounts></div>
       <details class="auth-details" id="dmt5Card">
@@ -1112,28 +1108,15 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
         </div>
         <p class="hint">Deriv MT5 uses a separate MT5 password and server from Trader's Hub. This app connects Exness MT5 accounts through the local bridge only.</p>
       </details>
+      <details class="ac-more ac-adv"><summary>Connection details</summary>
+        <p class="auth-note" id="derivKindNote">Classic token: <b>home.deriv.com</b> &rarr; API Tokens &rarr; <b>Read</b> scope. Deriv order submission is disabled in this release.</p>
+        <p class="auth-note" id="rememberNote">Deriv credentials are kept in this browser tab’s session so a refresh can reconnect; they are cleared when you disconnect or sign out.</p>
+      </details>
       </div>
 
-      <section class="ac-verify hidden" id="authVerify" aria-live="polite" aria-labelledby="authVerifyTitle">
-        <div class="acv-head"><b id="authVerifyTitle">Verification result</b><span class="acb-state" id="authVerifyState" data-tone="idle">—</span></div>
-        <dl class="acv-rows" id="authVerifyRows"></dl>
-      </section>
-
-      <section class="ac-status" aria-labelledby="authStatusTitle">
-        <div class="acs-head"><b id="authStatusTitle">Connection status</b><button class="btn ghost sm" type="button" id="authStatusRefresh">Refresh</button></div>
-        <dl class="acs-rows" id="authStatusPanel"></dl>
-      </section>
-
-      <div class="ac-actions">
-        <button class="btn primary lg" type="button" id="authContinueBtn" disabled aria-describedby="authContinueWhy">Continue to workspace</button>
-        <div class="hint" id="authContinueWhy" role="status">Verify an account first.</div>
-      </div>
-
-      <div class="auth-divider">OR</div>
-      <button class="btn lg" id="guestBtn" type="button" style="width:100%">Continue &mdash; live markets, no trading</button>
-
-      <details class="ac-more" id="authAuditWrap"><summary>Session audit log</summary><ol class="ac-audit" id="authAuditLog"><li class="faint">No events yet.</li></ol></details>
+      <button class="ac-guest" id="guestBtn" type="button">View live markets without an account</button>
     </section>
+    <div class="auth-foot" id="authFoot">&#8482; Designed by Fredrick K under Shelricktech Investment. Analysis and education; trading only where you confirm it.</div>
   </div>
 </div>
 

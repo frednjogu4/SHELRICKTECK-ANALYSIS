@@ -291,6 +291,9 @@ export function exnessRecovery(error) {
     IDENTITY_BOUND: 'The bridge is bound to another Exness account. Disconnect, restart the bridge, then verify the account you want.',
     ACCOUNT_MISMATCH: 'The terminal reports a different account than you entered. Log MT5 into this account, or enter the account MT5 shows.',
     BROKER_MISMATCH: 'The terminal is not an Exness terminal or account. Select the Exness MetaTrader 5 terminal.',
+    BRIDGE_TOKEN_REJECTED: 'Close the bridge window, run START_ALL_LOCAL.bat again, then reload this page. The token fills itself in.',
+    AUTH_TIMEOUT: 'The login may still have reached MetaTrader 5. Look at MT5 and wait for its result before you verify again.',
+    LOGIN_OUTCOME_UNVERIFIED: 'The login may still have reached MetaTrader 5. Look at MT5 and wait for its result before you verify again.',
     AUTH_BUSY: 'Another verification is in progress. Wait a few seconds and try again.',
   };
   if (BY_CODE[code]) return BY_CODE[code];
