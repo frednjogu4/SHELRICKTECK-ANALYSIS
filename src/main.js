@@ -2995,7 +2995,8 @@ function ensureSniperScanner(){
       hosted:()=>isCloudflareReadonlyMode(),
       audit:(action,detail)=>{ if(typeof recordPlatformAudit==='function')recordPlatformAudit('SNIPER_SCAN',action,detail); },
       storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})(),
-      now:()=>Date.now()
+      now:()=>Date.now(),
+      onSize:display=>sniperDashboardController?.size(display)
     });
     window.addEventListener('pagehide',()=>{sniperScanner?.dispose();sniperScanner=null;},{once:true});
   }catch(e){
@@ -3233,7 +3234,7 @@ function refreshCommandCentre(){
    Favourites is the same list as the old pins (state.watchlist), which the
    Command Centre star and the Scanner pin keep writing.
    ================================================================ */
-/* Sniper Entry dashboard (src/sniperwatch + bridge/watch.html): whole-market scan above the Watchlist, PC app only.
+/* Sniper Watch (src/sniperwatch + bridge/watch.html): whole-market scan above the Watchlist, PC app only.
    DEMO is a paper account on the local server; REAL uses the shared execution store and its MT5 review. */
 let sniperHost=null;
 function ensureSniperHost(){
@@ -9474,6 +9475,8 @@ function initializeRestoredDemoSniper() {
       scannerScore: sym => (state.scannerScores && state.scannerScores[sym]) || null,
       isHosted: () => isCloudflareHostedApp(),
       mountShell: mountSniperShell,
+      /* The one existing MT5 workstation (Trade page), opened there: Sniper Entry never mounts a second one. */
+      openWorkstation: () => { goto('trade'); if (state.view === 'trade') { if (!mt5WorkstationOpen) toggleMt5Workstation(); document.getElementById('manualCentreRoot')?.scrollIntoView({block:'start'}); } },
       shellDeps: {scanner:()=>sniperScanner, storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})()}
     });
     initializeRestoredDemoSniper.controller = controller;

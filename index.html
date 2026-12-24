@@ -2272,7 +2272,7 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
               <div>
                 <div class="sd-brandname">SHELRICKTECK ANALYSIS</div>
                 <h1 id="sdTitle">Sniper Entry</h1>
-                <p class="sd-tagline">Multi-timeframe analysis · multi-market scanner · reviewed DEMO orders · the model score is not a win probability</p>
+                <p class="sd-tagline">Market-wide signals, checked on six timeframes</p>
               </div>
             </div>
             <div class="sd-header-meta">
@@ -2305,14 +2305,44 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
           <div class="se-tabs" role="tablist" aria-label="Sniper Entry workspace">
             <button type="button" role="tab" id="seTab-overview" data-se-tab="overview" aria-controls="sePanel-overview" aria-selected="true">Overview<span class="se-badge" data-se-badge hidden></span></button>
             <button type="button" role="tab" id="seTab-scanner" data-se-tab="scanner" aria-controls="sePanel-scan" aria-selected="false" tabindex="-1">Scanner<span class="se-badge" data-se-badge hidden></span></button>
-            <button type="button" role="tab" id="seTab-orders" data-se-tab="orders" aria-controls="sePanel-scan" aria-selected="false" tabindex="-1">Orders &amp; risk<span class="se-badge" data-se-badge hidden></span></button>
+            <button type="button" role="tab" id="seTab-orders" data-se-tab="orders" aria-controls="sePanel-orders sePanel-scan" aria-selected="false" tabindex="-1">Orders &amp; risk<span class="se-badge" data-se-badge hidden></span></button>
             <button type="button" role="tab" id="seTab-desk" data-se-tab="desk" aria-controls="sePanel-desk" aria-selected="false" tabindex="-1">Sniper desk<span class="se-badge" data-se-badge hidden></span></button>
             <button type="button" role="tab" id="seTab-performance" data-se-tab="performance" aria-controls="sePanel-scan sePanel-performance" aria-selected="false" tabindex="-1">Performance<span class="se-badge" data-se-badge hidden></span></button>
             <button type="button" role="tab" id="seTab-system" data-se-tab="system" aria-controls="sePanel-system" aria-selected="false" tabindex="-1">System<span class="se-badge" data-se-badge hidden></span></button>
           </div>
-          <p class="se-intro" data-se="intro">Live analysis of one instrument on the selected timeframe, with the timeframe strength matrix. Reference levels here are informational; nothing is sent from this tab.</p>
+          <p class="se-intro" data-se="intro">Every selected market at a glance. The scan repeats by itself when a new candle closes. Nothing is sent from this tab.</p>
 
           <div class="se-panel" id="sePanel-overview" role="tabpanel" aria-labelledby="seTab-overview" data-se-panel="overview">
+            <section class="sd-card sc-command" id="sdCommand" aria-labelledby="sdCommandTitle">
+              <div class="sc-top">
+                <div class="sc-lead">
+                  <h2 id="sdCommandTitle" data-sc="headline" role="status" aria-live="polite">Loading the market scan…</h2>
+                  <p class="sd-sub" data-sc="scope">The first scan starts by itself while this page is open.</p>
+                </div>
+                <button type="button" class="sd-btn" data-sc="scanBtn" data-sc-act="scan">Scan now</button>
+              </div>
+              <dl class="sc-counts">
+                <div data-k="buy"><dt>BUY</dt><dd data-sc="buy">—</dd></div>
+                <div data-k="sell"><dt>SELL</dt><dd data-sc="sell">—</dd></div>
+                <div data-k="wait"><dt>WAIT</dt><dd data-sc="wait">—</dd><dd class="sc-note" data-sc="lean">No current reading</dd><dd class="sc-lean" data-sc="leanBar" hidden aria-hidden="true"><i></i></dd></div>
+                <div data-k="none"><dt>No current reading</dt><dd data-sc="none">—</dd><dd class="sc-note" data-sc="noneDetail">No scan yet</dd></div>
+              </dl>
+              <div class="sc-split">
+                <div>
+                  <div class="sc-h"><h3>Strongest first</h3><button type="button" class="sd-link" data-sc-act="signals">All signals</button></div>
+                  <ul class="sc-list" data-sc="top"></ul>
+                </div>
+                <div>
+                  <div class="sc-h"><h3 data-sc="ladderTitle">Timeframe agreement</h3><button type="button" class="sd-link" data-sc="cardBtn" data-sc-act="card" hidden>Open the full signal</button></div>
+                  <p class="sc-words" data-sc="ladderWords">Pick a market from the list.</p>
+                  <ul class="sc-ladder" data-sc="ladder"></ul>
+                </div>
+              </div>
+              <p class="sd-foot"><span data-sc="sources">Prices: no source has answered yet.</span> The score is the method’s own 0–100 reading, not a chance of winning.</p>
+            </section>
+            <details class="sc-focus" id="sdFocus">
+            <summary>One market in detail <span>chart, indicators and strength matrix</span></summary>
+            <div class="sc-focus-body">
             <div class="sd-controls" role="group" aria-label="Analysis controls">
               <label class="sd-field"><span>Instrument</span><select data-sd="symbol" aria-label="Instrument"></select></label>
               <label class="sd-field"><span>Timeframe</span><select data-sd="timeframe" aria-label="Timeframe"></select></label>
@@ -2404,6 +2434,34 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
               <p class="sd-foot">Confidence is the method's measured score, not a probability of profit. Levels are never sent to a broker from this screen.</p>
             </section>
             </div>
+            </div>
+            </details>
+          </div>
+
+          <div class="se-panel" id="sePanel-orders" role="tabpanel" aria-labelledby="seTab-orders" data-se-panel="orders">
+            <div class="sd-grid">
+            <section class="sd-card sc-size" id="sdRisk" aria-labelledby="sdRiskTitle">
+              <div class="sd-card-head"><div><h2 id="sdRiskTitle">Stop, target and volume</h2><p class="sd-sub" data-sc="szState">Waiting for the first scan.</p></div>
+                <label class="sd-field"><span>Signal</span><select data-sc="sizeMarket" aria-label="Signal to size" disabled></select></label></div>
+              <dl class="sc-tiles">
+                <div><dt>Entry</dt><dd data-sc="szEntry">—</dd></div>
+                <div><dt>Stop loss</dt><dd class="sd-bad" data-sc="szStop">—</dd></div>
+                <div><dt>Take profit</dt><dd class="sd-good" data-sc="szTarget">—</dd></div>
+                <div><dt>Reward to risk</dt><dd data-sc="szRr">—</dd></div>
+                <div><dt>Money at risk</dt><dd data-sc="szRisk">—</dd></div>
+                <div><dt>Volume estimate</dt><dd data-sc="szVolume">—</dd></div>
+              </dl>
+              <h3 class="sd-h3">How it is worked out</h3>
+              <ol class="sc-steps" data-sc="szSteps"></ol>
+              <p class="sd-foot">An estimate only. Spread, commission, swap and slippage are not included. The broker preview has the final word.</p>
+            </section>
+            <section class="sd-card sc-access" id="sdAccess" aria-labelledby="sdAccessTitle">
+              <div class="sd-card-head"><h2 id="sdAccessTitle">What this account can do here</h2><span class="sd-pill" data-sc="accessMode" data-tone="muted">NO ACCOUNT</span></div>
+              <p class="sd-detail" data-sc="accessDetail">No verified account. Analysis works; nothing can be ordered.</p>
+              <p class="sd-detail">Open positions, pending orders and the manual ticket are in the MT5 Bridge Workstation on the Trade page. It uses the same account connection and the same order log as this page.</p>
+              <button type="button" class="sd-btn sd-btn-ghost" data-sc-act="workstation">Open the MT5 workstation</button>
+            </section>
+            </div>
           </div>
 
           <div class="se-panel" id="sePanel-scan" role="tabpanel" aria-labelledby="seTab-scanner" data-se-panel="scanner orders performance">
@@ -2411,6 +2469,7 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
           </div>
 
           <div class="se-panel" id="sePanel-desk" role="tabpanel" aria-labelledby="seTab-desk" data-se-panel="desk">
+            <p class="sc-bar">Positions and the manual ticket live in one place. <button type="button" class="sd-link" data-sc-act="workstation">Open the MT5 workstation</button></p>
             <section id="sniperDeskRoot" aria-label="Sniper DEMO desk: discovery, house decision and DEMO execution"></section>
           </div>
 
@@ -2418,7 +2477,7 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
             <div class="sd-grid">
             <section class="sd-card sd-history" id="sdHistory" aria-labelledby="sdHistoryTitle">
               <div class="sd-card-head">
-                <div><h2 id="sdHistoryTitle">Signals history</h2><p class="sd-sub">Recorded analysis and observed reference outcomes · outcomes are price observations, not fills</p></div>
+                <div><h2 id="sdHistoryTitle">Signals history</h2><p class="sd-sub" data-sd="historySummary">Recorded by the PC app’s signal service. Price observations, not fills.</p></div>
                 <button type="button" class="sd-btn sd-btn-ghost" data-sd="historyRefresh">Reload</button>
               </div>
               <div class="sd-filters" role="group" aria-label="History filters">
@@ -2453,12 +2512,14 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
               <button type="button" class="sd-link" data-goto="settings" data-goto-section="settingsConnectionsTools">Manage connections in Settings →</button>
             </section>
             <section class="sd-card sd-health" id="sdHealth" aria-labelledby="sdHealthTitle">
-              <div class="sd-card-head"><div><h2 id="sdHealthTitle">System health</h2><p class="sd-sub">Checked while Sniper Entry is open</p></div></div>
+              <div class="sd-card-head"><div><h2 id="sdHealthTitle">System health</h2><p class="sd-sub">Checked every minute while Sniper Entry is open</p></div></div>
               <ul class="sd-health-list">
                 <li><span>Application</span><b class="sd-chip" data-sd="healthApp" data-tone="muted">—</b><small data-sd="healthAppDetail"></small></li>
                 <li><span>API</span><b class="sd-chip" data-sd="healthApi" data-tone="muted">—</b><small data-sd="healthApiDetail"></small></li>
                 <li><span>Database</span><b class="sd-chip" data-sd="healthDb" data-tone="muted">—</b><small data-sd="healthDbDetail"></small></li>
                 <li><span>Market data</span><b class="sd-chip" data-sd="healthMarket" data-tone="muted">—</b><small data-sd="healthMarketDetail"></small></li>
+                <li><span>Market scan</span><b class="sd-chip" data-sd="healthScan" data-tone="muted">—</b><small data-sd="healthScanDetail"></small></li>
+                <li><span>MT5 bridge</span><b class="sd-chip" data-sd="healthBridge" data-tone="muted">—</b><small data-sd="healthBridgeDetail"></small></li>
               </ul>
               <p class="sd-foot">Last successful refresh <b data-sd="healthRefresh">—</b></p>
               <h3 class="sd-h3">Error notifications</h3>
@@ -3396,18 +3457,56 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
 .se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=A]{grid-column:span 5}
 .se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=B]{grid-column:span 3}
 .se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=C]{grid-column:span 4}
-.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=D]{grid-column:span 7}
-.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=E]{grid-column:span 5}
 .se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=F],.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=G],.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=H],.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=P]{display:none}
-.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=A],.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=B],.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=C],.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=D],.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=E],.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=P]{display:none}
+.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=A],.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=B],.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=C],.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=D],.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=P]{display:none}
 .se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=F]{grid-column:span 7;order:1}
-.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=G]{grid-column:span 5;order:2}
-.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=H]{order:3}
-.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=A],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=B],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=C],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=D],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=E],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=F],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=G],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=H]{display:none}
+.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=F],.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=H]{align-self:start}
+.se[data-se-tab=orders] #sniperScanRoot .ssc{grid-template-rows:auto 1fr}
+.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=G]{grid-column:span 5;grid-row:span 2;order:2}
+.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=H]{grid-column:span 7;order:3}
+.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=A],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=B],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=C],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=D],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=F],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=G],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=H]{display:none}
 .se #sniperDeskRoot .sdk{margin:0}
+/* V2 terminal: Overview command screen, estimate card (src/sniperterminalview.js). */
+.sc-top{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px}
+.se .sc-lead h2{font-size:24px;font-weight:750;line-height:1.2}
+.sc-counts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0 18px}
+.sc-counts>div{background:var(--sd-bg2);border:1px solid var(--sd-line);border-radius:10px;padding:12px 14px;min-width:0}
+.se .sc-counts dt{letter-spacing:.02em;text-transform:none;font-size:12px}
+.se .sc-counts dd{font-size:28px;font-weight:750;line-height:1.1}
+.se .sc-counts [data-k=buy] dd{color:var(--sd-green)}.se .sc-counts [data-k=sell] dd{color:var(--sd-red)}.se .sc-counts [data-k=wait] dd{color:var(--sd-gold)}
+.se .sc-counts dd.sc-note{font-size:12px;font-weight:500;color:var(--sd-text2);line-height:1.35}
+.se .sc-lean{height:5px;border-radius:4px;background:var(--sd-red);overflow:hidden}.sc-lean i{display:block;height:100%;background:var(--sd-green)}.se .sc-lean[hidden]{display:none}
+.sc-split{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:22px}
+.sc-split>div{min-width:0}
+.sc-h{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:8px}.se .sc-h h3{font-size:14px;font-weight:700}.sc-h .sd-link{margin:0}
+.sc-list,.sc-ladder,.sc-steps{list-style:none;margin:0;padding:0}
+.sc-list{display:grid;gap:6px}
+.sc-row{width:100%;display:grid;grid-template-columns:minmax(84px,1fr) 58px 62px auto;gap:3px 10px;align-items:center;text-align:left;background:var(--sd-bg2);border:1px solid var(--sd-line);border-left:3px solid var(--sd-line2);border-radius:9px;padding:9px 12px;color:var(--sd-text);font:inherit;cursor:pointer}
+.sc-row[data-side=BUY]{border-left-color:var(--sd-green)}.sc-row[data-side=SELL]{border-left-color:var(--sd-red)}.sc-row[data-side=WAIT]{border-left-color:var(--sd-gold)}
+.sc-row[aria-pressed=true]{background:var(--sd-elev);box-shadow:inset 0 0 0 1px rgba(224,180,92,.45)}
+.sc-name{font-weight:750;font-size:14px}.sc-score{font-size:12.5px;color:var(--sd-text2)}
+.sc-side{font-size:12px;font-weight:800;color:var(--sd-text2)}.sc-side[data-side=BUY]{color:var(--sd-green)}.sc-side[data-side=SELL]{color:var(--sd-red)}.sc-side[data-side=WAIT]{color:var(--sd-gold)}
+.sc-age{font-size:11.5px;color:var(--sd-text3);text-align:right}.sc-age b{color:var(--sd-text2);font-weight:650}.sc-age[data-fresh=CURRENT] b{color:var(--sd-green)}.sc-age[data-fresh=STALE] b{color:var(--sd-amber)}
+.sc-why{grid-column:1/-1;font-size:12px;line-height:1.4;color:var(--sd-text2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sc-words{margin:0 0 10px;font-size:18px;font-weight:700;color:var(--sd-text)}
+.sc-ladder{display:grid;gap:5px}
+.sc-ladder li{display:grid;grid-template-columns:44px 92px minmax(0,1fr);gap:10px;align-items:baseline;background:var(--sd-bg2);border-radius:8px;padding:8px 12px;font-size:12.5px}
+.sc-ladder em{font-style:normal;font-weight:700;color:var(--sd-text2)}.sc-ladder [data-bias=UP] em{color:var(--sd-green)}.sc-ladder [data-bias=DOWN] em{color:var(--sd-red)}.sc-ladder span{color:var(--sd-text3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sc-focus{border:1px solid var(--sd-line);border-radius:12px;background:var(--sd-bg2)}
+.sc-focus>summary{cursor:pointer;padding:13px 16px;font-weight:700;font-size:14px;color:var(--sd-text)}.sc-focus>summary span{font-weight:500;font-size:12px;color:var(--sd-text3);margin-left:8px}
+.sc-focus>summary:focus-visible{outline:2px solid var(--sd-gold);outline-offset:2px;border-radius:10px}
+.sc-focus-body{display:flex;flex-direction:column;gap:14px;padding:2px 14px 14px}
+.se-panel>.sd-grid{align-items:start}
+.sc-size{grid-column:span 7}.sc-access{grid-column:span 5}
+.sc-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0}
+.sc-tiles>div{background:var(--sd-bg2);border:1px solid var(--sd-line);border-radius:9px;padding:10px 12px;min-width:0}.se .sc-tiles dt{text-transform:none;letter-spacing:0;font-size:12px}.se .sc-tiles dd{font-size:17px;font-weight:700}
+.sc-steps{display:grid;gap:5px;font-size:12.5px;line-height:1.45;color:var(--sd-text2)}
+.sc-steps:empty::before{content:"Shown when there is a current signal.";color:var(--sd-text3)}
+.sc-bar{margin:0;font-size:12.5px;color:var(--sd-text2)}.sc-bar .sd-link{margin:0 0 0 6px}
+.sd-health-list li small time{display:block;color:var(--sd-text3)}
 @media (max-width:1280px){.se-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=A],.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=B],.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=C]{grid-column:span 6}.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=A]{grid-column:span 12}}
-@media (max-width:980px){.se #sniperScanRoot [data-ssc-sec]{grid-column:span 12!important}}
-@media (max-width:560px){.se{padding:10px}.se-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.se-kpi-v{font-size:15px}.se-tabs button{padding:10px 12px;font-size:13px}}
+@media (max-width:980px){.se #sniperScanRoot [data-ssc-sec]{grid-column:span 12!important}.sc-size,.sc-access{grid-column:span 12}.sc-split{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:560px){.sc-counts,.sc-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.se .sc-lead h2{font-size:20px}.sc-row{grid-template-columns:minmax(0,1fr) 46px 60px}.sc-row .sc-age{grid-column:1/-1;text-align:left;grid-row:3}.sc-why{white-space:normal}.sc-focus-body{padding:2px 8px 10px}.sc-ladder li{grid-template-columns:36px 86px minmax(0,1fr)}.se{padding:10px}.se-kpis{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.se-kpi-v{font-size:13px;white-space:normal}.se-kpi-s{display:none}.se .se-kpi{padding:8px 8px 8px 11px}.se-tabs button{padding:10px 12px;font-size:13px}}
 @media (prefers-reduced-motion:reduce){.sd-bar span{transition:none}}
 </style>
 <style>
