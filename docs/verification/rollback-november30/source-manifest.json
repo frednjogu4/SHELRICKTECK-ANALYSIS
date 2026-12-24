@@ -71,6 +71,72 @@
       "sourceSha256": "2adb2c57d0eb909f8f3507ad57640a7a9d813a2d1d37b42185cff304616d4d49",
       "adaptations": [
         {
+          "before": "    authShowError(display.text,exnessRecovery(ex));\n",
+          "after": "    authShowError(display.text.split('\\n\\n').slice(0,2).join('\\n'),exnessRecovery(ex));\n",
+          "reason": "Sign-in screen: automatic bridge re-check, first mode choice keeps typed details, shorter messages. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "  /* Same text as #authErr (kept for the Settings diagnostics); hidden on the sign-in card so it is not shown twice. */\n  const result=$('#mt5AuthResult');if(result){result.textContent=display.text;result.hidden=!!result.closest('#authScreen');}\n",
+          "after": "  /* The full explanation is kept under \"Connection details\"; the sign-in card itself shows what failed and the next step. */\n  const result=$('#mt5AuthResult');if(result)result.textContent=display.text;\n",
+          "reason": "Sign-in screen: automatic bridge re-check, first mode choice keeps typed details, shorter messages. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "",
+          "after": "    /* The page often opens before the bridge has finished starting, and the bridge can stop later: keep the\n       status true without a Refresh. Every 5 s while it does not answer, every 20 s while it does. */\n    let probeTick=0;\n    setInterval(()=>{\n      if(!isLocalAppOrigin()||!authUi.bridge||authUi.exnessBusy||authUi.exnessAccount||document.hidden||$('#authScreen')?.classList.contains('hidden'))return;\n      if(!authUi.bridge.ok||++probeTick%4===0)void authProbeBridge({quiet:true});\n    },5000);\n    const more=document.getElementById('authVerifyMore');\n    if(more)more.onclick=()=>{const all=document.getElementById('authVerifyRows').classList.toggle('all');more.textContent=all?'Show less':'Show all details';more.setAttribute('aria-expanded',String(all));};\n",
+          "reason": "Sign-in screen: automatic bridge re-check, first mode choice keeps typed details, shorter messages. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "",
+          "after": "  for(const [el,value] of typed)if(el&&value)el.value=value;\n",
+          "reason": "Sign-in screen: automatic bridge re-check, first mode choice keeps typed details, shorter messages. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "",
+          "after": "  /* A first choice switches nothing, so what was already typed (or filled by the browser) stays. */\n  const typed=previous?[]:['exnessLogin','exnessServer','exnessPass'].map(id=>[document.getElementById(id),document.getElementById(id)?.value]);\n",
+          "reason": "Sign-in screen: automatic bridge re-check, first mode choice keeps typed details, shorter messages. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "",
+          "after": "  /* One status table and audit log, shown under the selected broker. */\n  const adv=$(which==='exness'?'#authPaneMt5 .ac-adv':'#authPaneDeriv .ac-adv'),shared=$('#authShared');\n  if(adv&&shared&&shared.parentElement!==adv)adv.querySelector('summary').after(shared);\n",
+          "reason": "Sign-in screen: automatic bridge re-check, first mode choice keeps typed details, shorter messages. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "  const why=document.getElementById('authContinueWhy');if(why)why.textContent=gate.ok?'Checks passed — '+card.broker+' '+String(card.environment).toUpperCase()+' verified.':gate.reason;\n",
+          "after": "  document.getElementById('authActions')?.classList.toggle('hidden',!show);\n  const authCard=document.getElementById('authCard');if(authCard)authCard.dataset.verified=gate.ok?authUi.broker:'';\n  const why=document.getElementById('authContinueWhy');if(why)why.textContent=gate.ok?'':gate.reason;\n",
+          "reason": "Sign-in screen: automatic bridge re-check, first mode choice keeps typed details, shorter messages. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "  if(line){line.dataset.env=authUi.mode||'none';line.innerHTML=authUi.mode?'Selected: <b>'+authUi.mode.toUpperCase()+'</b> — '+(authUi.mode==='demo'?'authorised simulated testing.':'real-money account; every order needs its own confirmation.')+' Changing mode disconnects and asks you to verify again.':'No account mode selected. Nothing switches between DEMO and REAL on its own.';}\n",
+          "after": "  if(line){line.dataset.env=authUi.mode||'none';line.innerHTML=authUi.mode!=='real'?'':authUi.broker==='exness'?'<b>Real money.</b> Every order needs its own confirmation.':'<b>Real account.</b> Read-only here: no orders are sent to Deriv.';}\n",
+          "reason": "Sign-in screen: automatic bridge re-check, first mode choice keeps typed details, shorter messages. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "  if(env)env.innerHTML=authUi.hosted?'<b>Cloudflare page.</b> Analysis and Deriv read-only only. It cannot reach your PC, so Exness is not connected here — open <b>http://127.0.0.1:8788/app</b> on your Windows PC.':'<b>PC-local app.</b> Exness connects through the MT5 bridge running on this computer.';\n",
+          "after": "  if(env){env.classList.toggle('hidden',!authUi.hosted);env.innerHTML=authUi.hosted?'<b>Cloudflare page.</b> Analysis and Deriv read-only only. It cannot reach your PC, so Exness is not connected here — open <b>http://127.0.0.1:8788/app</b> on your Windows PC.':'';}\n",
+          "reason": "Sign-in screen: automatic bridge re-check, first mode choice keeps typed details, shorter messages. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "  if(net){const on=navigator.onLine!==false;net.textContent=on?'Network online':'Offline';net.dataset.tone=on?'ok':'err';}\n",
+          "after": "  const [linkText,linkTone]=authLink();\n  if(net&&net.textContent!==linkText)net.textContent=linkText;\n  if(net)net.dataset.tone=linkTone;\n  document.getElementById('authBridgeHint')?.classList.toggle('hidden',!(!authUi.hosted&&authUi.broker==='exness'&&authUi.bridge&&!authUi.bridge.ok));\n",
+          "reason": "Sign-in screen: automatic bridge re-check, first mode choice keeps typed details, shorter messages. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "function authRows(list){return list.map(([k,v])=>'<dt>'+authEsc(k)+'</dt><dd>'+authEsc(v)+'</dd>').join('');}\n",
+          "after": "/* The card shows who and how much, plus anything the broker reports as OFF; the other facts are one click away. */\nconst AUTH_MAIN_ROWS=['MT5 account','Account','Account mode','Balance','Status','How to connect'];\nfunction authRows(list){return list.map(([k,v])=>{const c=AUTH_MAIN_ROWS.includes(k)||v==='OFF'?'':' class=\"extra\"';return '<dt'+c+'>'+authEsc(k)+'</dt><dd'+c+'>'+authEsc(v)+'</dd>';}).join('');}\n/* One status for the whole card: what stops you from connecting right now, or that nothing does. */\nfunction authLink(){\n  if(navigator.onLine===false)return ['No internet','err'];\n  if(authUi.hosted)return ['View only','warn'];\n  if(authUi.broker!=='exness')return ['Online','ok'];\n  if(!authUi.bridge)return ['Checking…','idle'];\n  if(authUi.bridge.ok)return ['MT5 bridge ready','ok'];\n  return authUi.bridge.state==='protocol'?['Restart the MT5 bridge','err']:['MT5 bridge offline','err'];\n}\n",
+          "reason": "Sign-in screen: automatic bridge re-check, first mode choice keeps typed details, shorter messages. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
           "before": "  initUpstreamReleaseNotice();\n",
           "after": "  /* While automatic updates are on and healthy there is nothing for the user to do, so the notice stays away. */\n  initUpstreamReleaseNotice({automatic:async()=>{\n    const r=await api('/api/system/updates',{timeoutMs:8000}); if(!r.ok)return false;\n    const u=await r.json(), s=u&&u.settings||{}, last=u&&u.state&&u.state.lastInstall;\n    return u.available===true&&s.autoCheck===true&&s.autoDownload===true&&s.autoInstall===true&&!(last&&['ROLLED_BACK','ROLLBACK_NEEDS_ATTENTION','INSTALL_FAILED'].includes(last.status));\n  }});\n",
           "reason": "Mounts the Sniper dashboard above the Watchlist; REAL uses the existing guarded order store. The manual update notice is hidden while automatic updates work. Evidence: docs/SNIPER_WATCH_DASHBOARD.md",
@@ -496,6 +562,270 @@
       "path": "index.html",
       "sourceSha256": "ab1205244eb78d05de5673329d5fdfe827fd4fdd7ae336010362688df96cc430",
       "adaptations": [
+        {
+          "before": "",
+          "after": "    <div class=\"auth-foot\" id=\"authFoot\">&#8482; Designed by Fredrick K under Shelricktech Investment. Analysis and education; trading only where you confirm it.</div>\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "      <section class=\"ac-verify hidden\" id=\"authVerify\" aria-live=\"polite\" aria-labelledby=\"authVerifyTitle\">\n        <div class=\"acv-head\"><b id=\"authVerifyTitle\">Verification result</b><span class=\"acb-state\" id=\"authVerifyState\" data-tone=\"idle\">—</span></div>\n        <dl class=\"acv-rows\" id=\"authVerifyRows\"></dl>\n      </section>\n\n      <section class=\"ac-status\" aria-labelledby=\"authStatusTitle\">\n        <div class=\"acs-head\"><b id=\"authStatusTitle\">Connection status</b><button class=\"btn ghost sm\" type=\"button\" id=\"authStatusRefresh\">Refresh</button></div>\n        <dl class=\"acs-rows\" id=\"authStatusPanel\"></dl>\n      </section>\n\n      <div class=\"ac-actions\">\n        <button class=\"btn primary lg\" type=\"button\" id=\"authContinueBtn\" disabled aria-describedby=\"authContinueWhy\">Continue to workspace</button>\n        <div class=\"hint\" id=\"authContinueWhy\" role=\"status\">Verify an account first.</div>\n      </div>\n\n      <div class=\"auth-divider\">OR</div>\n      <button class=\"btn lg\" id=\"guestBtn\" type=\"button\" style=\"width:100%\">Continue &mdash; live markets, no trading</button>\n\n      <details class=\"ac-more\" id=\"authAuditWrap\"><summary>Session audit log</summary><ol class=\"ac-audit\" id=\"authAuditLog\"><li class=\"faint\">No events yet.</li></ol></details>\n",
+          "after": "      <button class=\"ac-guest\" id=\"guestBtn\" type=\"button\">View live markets without an account</button>\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "",
+          "after": "      <details class=\"ac-more ac-adv\"><summary>Connection details</summary>\n        <p class=\"auth-note\" id=\"derivKindNote\">Classic token: <b>home.deriv.com</b> &rarr; API Tokens &rarr; <b>Read</b> scope. Deriv order submission is disabled in this release.</p>\n        <p class=\"auth-note\" id=\"rememberNote\">Deriv credentials are kept in this browser tab’s session so a refresh can reconnect; they are cleared when you disconnect or sign out.</p>\n      </details>\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "        <button class=\"btn primary lg ac-submit\" type=\"submit\" id=\"derivLoginBtn\">Verify Deriv account (read-only)</button>\n        <p class=\"auth-note\" id=\"derivKindNote\">Classic token: <b>home.deriv.com</b> &rarr; API Tokens &rarr; <b>Read</b> scope. Deriv order submission is disabled in this release.</p>\n",
+          "after": "        <button class=\"btn primary lg ac-submit\" type=\"submit\" id=\"derivLoginBtn\">Verify Deriv account (read-only)</button>\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "        </label>\n        <div class=\"hint\" id=\"rememberNote\">Deriv credentials are kept in this browser tab’s session so a refresh can reconnect; they are cleared when you disconnect or sign out.</div>\n        <button class=\"btn primary lg ac-submit\" type=\"submit\" id=\"derivLoginBtn\">Verify Deriv account (read-only)</button>\n",
+          "after": "        </label>\n        <button class=\"btn primary lg ac-submit\" type=\"submit\" id=\"derivLoginBtn\">Verify Deriv account (read-only)</button>\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "          <span class=\"ac-pass\"><input class=\"input\" id=\"derivPat\" type=\"password\" placeholder=\"your Deriv API token\" autocomplete=\"off\"><button class=\"btn ghost sm\" type=\"button\" data-mt5-password-toggle=\"derivPat\" aria-controls=\"derivPat\">Show password</button></span>\n",
+          "after": "          <span class=\"ac-pass\"><input class=\"input\" id=\"derivPat\" type=\"password\" placeholder=\"your Deriv API token\" autocomplete=\"off\"><button class=\"ac-link\" type=\"button\" data-mt5-password-toggle=\"derivPat\" aria-controls=\"derivPat\">Show password</button></span>\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "        <label class=\"field\"><span>Deriv App ID <span class=\"faint\">(copy exactly — may contain letters)</span></span>\n          <input class=\"input\" id=\"derivAppId\" type=\"text\" placeholder=\"e.g. 1089\" autocapitalize=\"off\" spellcheck=\"false\">\n",
+          "after": "        <label class=\"field\"><span>Deriv App ID</span>\n          <input class=\"input\" id=\"derivAppId\" title=\"Copy it exactly; it may contain letters\" type=\"text\" placeholder=\"e.g. 1089\" autocapitalize=\"off\" spellcheck=\"false\">\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "\n        <div class=\"ac-consent\" id=\"authConsent\" data-state=\"NONE\">\n          <div class=\"acc-head\"><b id=\"authConsentTitle\">EXNESS ACCOUNT VERIFICATION AUTHORIZATION</b><span class=\"acc-timer\" id=\"authConsentTimer\" aria-live=\"polite\" title=\"Verification window\">4:00</span></div>\n          <div class=\"acc-body\" id=\"authConsentBody\">\n            <p>I authorize SHELRICKTECK-ANALYSIS to establish a secure, temporary Exness MT5 account verification session for up to 4 minute.</p>\n            <p>During this session, the application may verify my authenticated account, account mode, broker connectivity, trading permissions, available margin and supported instruments.</p>\n            <p>This authorization expires automatically after 4 minute or immediately upon disconnection.</p>\n            <p class=\"acc-warn\">This verification consent does not authorize blanket trade execution. Each DEMO order requires its own explicit confirmation. REAL account transactions remain must be enabled same as demo.</p>\n          </div>\n          <label class=\"acc-check\"><input type=\"checkbox\" id=\"exnessSessionConsent\" data-mt5-session-consent required> <span>I consent to the 4-minute Exness account verification session and understand its permissions.</span></label>\n          <div class=\"acc-foot\"><span id=\"authConsentState\" role=\"status\">Not given.</span><button class=\"btn ghost sm\" type=\"button\" id=\"authConsentRevoke\" disabled>Revoke</button></div>\n        </div>\n\n        <button class=\"btn primary lg ac-submit\" type=\"submit\" id=\"exnessLoginBtn\">Verify Exness account</button>\n        <div class=\"ac-inline\">\n          <button class=\"btn ghost sm\" type=\"button\" id=\"mt5AuthDisconnect\">Disconnect</button>\n          <button class=\"btn ghost sm\" id=\"mt5ForgetAuth\" type=\"button\">Forget saved details</button>\n        </div>\n        <p class=\"auth-note\">MT5 passwords are not saved in browser storage or logs; enter the password each time. The local bridge and MetaTrader 5 must stay running.</p>\n        <div class=\"ac-result\" id=\"mt5AuthResult\" role=\"status\">Not authenticated</div>\n        <div id=\"mt5LastSuccess\" class=\"hint\">No successful connection in this page session</div>\n        <details class=\"ac-more\"><summary>Redacted MT5 diagnostics</summary><pre id=\"mt5AuthDiagnostics\"></pre></details>\n",
+          "after": "          </details>\n          <details class=\"ac-more\"><summary>Redacted MT5 diagnostics</summary><pre id=\"mt5AuthDiagnostics\"></pre></details>\n        </details>\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "        <section id=\"mt5IdentityInspector\" aria-label=\"Read-only MT5 identity inspection\" style=\"border:1px solid var(--line,#294154);border-radius:8px;padding:10px;margin:10px 0\">\n",
+          "after": "        <div class=\"ac-consent\" id=\"authConsent\" data-state=\"NONE\">\n          <label class=\"acc-check\"><input type=\"checkbox\" id=\"exnessSessionConsent\" data-mt5-session-consent required> <span>I consent to the 4-minute Exness account verification session and understand its permissions.</span></label>\n          <div class=\"acc-foot\"><span class=\"acc-timer\" id=\"authConsentTimer\" title=\"Verification window\">4:00</span><span id=\"authConsentState\" role=\"status\">Not given.</span><button class=\"ac-link\" type=\"button\" id=\"authConsentRevoke\" disabled>Revoke</button></div>\n          <details class=\"ac-more\"><summary>Read the full authorization</summary>\n            <b class=\"acc-title\" id=\"authConsentTitle\">EXNESS ACCOUNT VERIFICATION AUTHORIZATION</b>\n            <div class=\"acc-body\" id=\"authConsentBody\">\n            <p>I authorize SHELRICKTECK-ANALYSIS to establish a secure, temporary Exness MT5 account verification session for up to 4 minute.</p>\n            <p>During this session, the application may verify my authenticated account, account mode, broker connectivity, trading permissions, available margin and supported instruments.</p>\n            <p>This authorization expires automatically after 4 minute or immediately upon disconnection.</p>\n            <p class=\"acc-warn\">This verification consent does not authorize blanket trade execution. Each DEMO order requires its own explicit confirmation. REAL account transactions remain must be enabled same as demo.</p>\n          </div>\n          </details>\n        </div>\n\n        <button class=\"btn primary lg ac-submit\" type=\"submit\" id=\"exnessLoginBtn\">Verify Exness account</button>\n        </div>\n        <details class=\"ac-more ac-adv\"><summary>Connection details</summary>\n          <div id=\"authShared\">\n            <div class=\"ac-status\">\n              <div class=\"acs-head\"><b id=\"authStatusTitle\">Connection status</b><button class=\"ac-link\" type=\"button\" id=\"authStatusRefresh\">Refresh</button></div>\n              <dl class=\"acs-rows\" id=\"authStatusPanel\" aria-labelledby=\"authStatusTitle\"></dl>\n            </div>\n            <details class=\"ac-more\" id=\"authAuditWrap\"><summary>Session audit log</summary><ol class=\"ac-audit\" id=\"authAuditLog\"><li class=\"faint\">No events yet.</li></ol></details>\n          </div>\n          <div class=\"ac-inline\">\n            <button class=\"btn ghost sm\" type=\"button\" id=\"mt5AuthDisconnect\">Disconnect</button>\n            <button class=\"btn ghost sm\" id=\"mt5ForgetAuth\" type=\"button\">Forget saved details</button>\n          </div>\n          <div class=\"ac-result\" id=\"mt5AuthResult\" role=\"status\">Not authenticated</div>\n          <div id=\"mt5LastSuccess\" class=\"hint\">No successful connection in this page session</div>\n          <p class=\"auth-note\">MT5 passwords are not saved in browser storage or logs; enter the password each time.</p>\n          <details class=\"ac-more\"><summary>Bridge token and identity check</summary>\n        <section id=\"mt5IdentityInspector\" aria-label=\"Read-only MT5 identity inspection\">\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "        <label class=\"field\"><span>MT5 trading password</span>\n          <span class=\"ac-pass\"><input class=\"input\" id=\"exnessPass\" name=\"exness-password\" type=\"password\" autocomplete=\"section-exness current-password\" required placeholder=\"Trading password (investor is view-only)\"><button class=\"btn ghost sm\" type=\"button\" data-mt5-password-toggle=\"exnessPass\" aria-controls=\"exnessPass\">Show password</button></span>\n",
+          "after": "        <label class=\"field\"><span>Trading password</span>\n          <span class=\"ac-pass\"><input class=\"input\" id=\"exnessPass\" title=\"Trading password (investor is view-only)\" name=\"exness-password\" type=\"password\" autocomplete=\"section-exness current-password\" required placeholder=\"MT5 (investor is view-only)\"><button class=\"ac-link\" type=\"button\" data-mt5-password-toggle=\"exnessPass\" aria-controls=\"exnessPass\">Show password</button></span>\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "          <label class=\"field\"><span>Exact Exness MT5 server (required)</span>\n            <input class=\"input\" id=\"exnessServer\" type=\"text\" required placeholder=\"e.g. Exness-MT5Trial8\" autocapitalize=\"off\" spellcheck=\"false\">\n",
+          "after": "          <label class=\"field\"><span>Server</span>\n            <input class=\"input\" id=\"exnessServer\" title=\"Exact Exness MT5 server (required)\" type=\"text\" required placeholder=\"e.g. Exness-MT5Trial8\" autocapitalize=\"off\" spellcheck=\"false\">\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "          <label class=\"field\"><span>Exness MT5 account login</span>\n            <input class=\"input\" id=\"exnessLogin\" name=\"exness-login\" autocomplete=\"section-exness username\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]{1,20}\" required placeholder=\"e.g. 12345678\">\n",
+          "after": "          <label class=\"field\"><span>Account number</span>\n            <input class=\"input\" id=\"exnessLogin\" title=\"Exness MT5 account login\" name=\"exness-login\" autocomplete=\"section-exness username\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]{1,20}\" required placeholder=\"e.g. 12345678\">\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "",
+          "after": "        <div class=\"ac-cred\">\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "",
+          "after": "      <section class=\"ac-verify hidden\" id=\"authVerify\" aria-live=\"polite\" aria-labelledby=\"authVerifyTitle\">\n        <div class=\"acv-head\"><b id=\"authVerifyTitle\">Your account</b><span class=\"acb-state\" id=\"authVerifyState\" data-tone=\"idle\">—</span></div>\n        <dl class=\"acv-rows\" id=\"authVerifyRows\"></dl>\n        <button class=\"ac-link\" type=\"button\" id=\"authVerifyMore\" aria-expanded=\"false\" aria-controls=\"authVerifyRows\">Show all details</button>\n      </section>\n      <div class=\"ac-actions hidden\" id=\"authActions\">\n        <button class=\"btn primary lg\" type=\"button\" id=\"authContinueBtn\" disabled aria-describedby=\"authContinueWhy\">Continue to workspace</button>\n        <div class=\"hint\" id=\"authContinueWhy\" role=\"status\">Verify an account first.</div>\n      </div>\n\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "      <div class=\"ac-modeline\" id=\"authModeLine\" role=\"status\">No account mode selected. Nothing switches between DEMO and REAL on its own.</div>\n",
+          "after": "      <div class=\"ac-modeline\" id=\"authModeLine\" role=\"status\"></div>\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "\n      <div class=\"ac-label\" id=\"authModeLabel\">Account mode</div>\n      <div class=\"ac-modes\" role=\"radiogroup\" aria-labelledby=\"authModeLabel\">\n        <button class=\"ac-mode\" type=\"button\" role=\"radio\" aria-checked=\"false\" id=\"authModeDemo\" data-auth-mode=\"demo\"><b>DEMO</b><span>Authorised simulated testing</span></button>\n        <button class=\"ac-mode\" type=\"button\" role=\"radio\" aria-checked=\"false\" id=\"authModeReal\" data-auth-mode=\"real\"><b>REAL</b><span>Real-money account via MT5</span></button>\n",
+          "after": "      <div class=\"ac-modes\" role=\"radiogroup\" aria-label=\"Account mode\">\n        <button class=\"ac-mode\" type=\"button\" role=\"radio\" aria-checked=\"false\" id=\"authModeDemo\" data-auth-mode=\"demo\"><b>DEMO</b></button>\n        <button class=\"ac-mode\" type=\"button\" role=\"radio\" aria-checked=\"false\" id=\"authModeReal\" data-auth-mode=\"real\"><b>REAL</b></button>\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "          <span class=\"acb-name\">DERIV</span><span class=\"acb-sub\">Deriv API · account read</span>\n          <span class=\"acb-state\" id=\"authDerivState\" data-tone=\"idle\">CONNECT BROKER</span>\n",
+          "after": "          <span class=\"acb-name\">DERIV</span><span class=\"acb-state\" id=\"authDerivState\" data-tone=\"idle\">CONNECT BROKER</span>\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "          <span class=\"acb-name\">EXNESS</span><span class=\"acb-sub\">MetaTrader 5 · local bridge</span>\n          <span class=\"acb-state\" id=\"authExnessState\" data-tone=\"idle\">CONNECT BROKER</span>\n",
+          "after": "          <span class=\"acb-name\">EXNESS</span><span class=\"acb-state\" id=\"authExnessState\" data-tone=\"idle\">CONNECT BROKER</span>\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "      <div class=\"ac-label\" id=\"authBrokerLabel\">Broker</div>\n      <div class=\"ac-brokers\" role=\"tablist\" aria-labelledby=\"authBrokerLabel\">\n",
+          "after": "      <div class=\"ac-brokers\" role=\"tablist\" aria-label=\"Broker\">\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "",
+          "after": "      <p class=\"ac-recovery hidden\" id=\"authBridgeHint\">Run <b>START_ALL_LOCAL.bat</b> and keep its window open. This page reconnects by itself.</p>\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "        <div>\n          <h2 id=\"authCardTitle\">Broker connection</h2>\n          <div class=\"sub\">Choose a broker and account mode, then verify your account.</div>\n        </div>\n        <span class=\"ac-pill\" id=\"authNetPill\" data-tone=\"idle\">Network …</span>\n",
+          "after": "        <h2 id=\"authCardTitle\">Connect your account</h2>\n        <span class=\"ac-pill\" id=\"authNetPill\" data-tone=\"idle\" role=\"status\">Checking…</span>\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "    <section class=\"auth-card\" aria-labelledby=\"authCardTitle\">\n",
+          "after": "    <section class=\"auth-card\" id=\"authCard\" aria-labelledby=\"authCardTitle\">\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "    <p class=\"ab-lede\">Market analysis, Sniper entries and portfolio tracking for your Exness MT5 and Deriv accounts. Connect a broker to see your verified account, or continue with live markets only.</p>\n    <ul class=\"ab-points\" aria-label=\"Security\">\n      <li><span class=\"ab-dot\" aria-hidden=\"true\"></span><span><b>Exness runs on your PC.</b> The local MT5 bridge talks to your own MetaTrader 5 terminal; passwords are never stored in the browser or in logs.</span></li>\n      <li><span class=\"ab-dot\" aria-hidden=\"true\"></span><span><b>Verified, not assumed.</b> A broker shows as connected only after it confirms your account, mode and permissions.</span></li>\n      <li><span class=\"ab-dot\" aria-hidden=\"true\"></span><span><b>Nothing trades on its own.</b> Every order needs its own confirmation; DEMO and REAL are never mixed.</span></li>\n    </ul>\n    <div class=\"ab-env\" id=\"authEnvLine\" role=\"note\">Checking where this page is running…</div>\n    <div class=\"auth-foot\" id=\"authFoot\">&#8482; Designed by Fredrick K under Shelricktech Investment. Analysis and education; trading only where you confirm it.</div>\n",
+          "after": "    <div class=\"ab-env hidden\" id=\"authEnvLine\" role=\"note\"></div>\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "    <div class=\"ab-top\">\n      <img id=\"authLogo\" alt=\"Shelricktech Investment logo\" class=\"ab-logo\" style=\"width:76px;height:76px\">\n      <div>\n        <div id=\"authWelcome\" class=\"auth-welcome\">Good evening, trader</div>\n        <h1 class=\"ab-title\">Shelricktech Investment <em>Trading Analysis</em> Tool</h1>\n      </div>\n",
+          "after": "    <img id=\"authLogo\" alt=\"Shelricktech Investment logo\" class=\"ab-logo\" style=\"width:76px;height:76px\">\n    <div>\n      <h1 class=\"ab-title\">Shelricktech Investment <em>Trading Analysis</em> Tool</h1>\n      <div id=\"authWelcome\" class=\"auth-welcome\">Good evening, trader</div>\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "}\n@media (max-width:520px){\n  .ac-grid{grid-template-columns:1fr}\n",
+          "after": "  .ac-grid{grid-template-columns:1fr; gap:0}\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "@media (max-width:960px){\n  .auth{grid-template-columns:1fr}\n  .auth-brand{padding:22px 18px; gap:14px; border-right:0; border-bottom:1px solid var(--a-border)}\n  .ab-points,.ab-lede{display:none}\n  .auth-form-side{padding:16px 12px 28px}\n",
+          "after": "@media (max-width:520px){\n  .auth{justify-content:flex-start; padding:16px 12px}\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": ".auth-card .btn.lg{height:42px}\n.auth-divider{display:flex; align-items:center; gap:12px; color:var(--a-text-3); font-size:11px; margin:14px 0; letter-spacing:.08em}\n.auth-divider::before,.auth-divider::after{content:\"\"; flex:1; height:1px; background:var(--a-border)}\n",
+          "after": ".auth-card .btn.lg{height:42px}\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": ".ac-actions{display:flex; align-items:center; gap:12px; margin-top:14px; flex-wrap:wrap}\n.ac-actions .btn{min-width:160px}\n.ac-actions .hint{flex:1; min-width:180px; font-size:12px}\n",
+          "after": ".ac-actions{margin:12px 0}\n.ac-actions .btn{width:100%}\n.ac-actions .hint{margin-top:6px; font-size:12px; text-align:center}\n.acv-rows:not(.all) .extra{display:none}\n.ac-guest{display:block; width:100%; margin-top:14px; padding:13px 0 0; border:0; border-top:1px solid var(--a-border-hi); background:none; color:var(--a-text-2); font:inherit; font-size:13px; font-weight:600; cursor:pointer}\n.ac-guest:hover{color:var(--a-text)}\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": ".acc-foot{display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:8px; font-size:11.5px; color:var(--a-text-3)}\n",
+          "after": ".acc-foot{display:flex; align-items:center; gap:10px; margin-top:8px; font-size:12px; color:var(--a-text-2)}\n.acc-foot #authConsentState{flex:1}\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": ".acc-check{display:flex; gap:9px; align-items:flex-start; font-size:12.5px; line-height:1.45; margin-top:6px; cursor:pointer}\n",
+          "after": ".acc-check{display:flex; gap:9px; align-items:flex-start; font-size:12.5px; line-height:1.45; cursor:pointer}\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": ".acc-body{font-size:12px; line-height:1.55; color:var(--a-text-2); margin-top:6px; max-height:132px; overflow:auto}\n",
+          "after": ".acc-body{font-size:12px; line-height:1.55; color:var(--a-text-2); margin-top:6px}\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": ".ac-consent{border:1px solid var(--a-border-hi); border-radius:11px; padding:11px 13px; background:var(--a-panel); margin:4px 0 12px}\n.ac-consent[data-state=ACTIVE]{border-color:rgba(46,204,143,.55)}\n.ac-consent[data-state=EXPIRED],.ac-consent[data-state=REVOKED]{border-color:rgba(240,97,109,.5)}\n.acc-head{display:flex; justify-content:space-between; align-items:center; gap:10px; font-size:12px; letter-spacing:.05em}\n",
+          "after": ".ac-consent{margin:2px 0 14px}\n.ac-consent[data-state=NONE] .acc-foot,.ac-consent:not([data-state=ACTIVE]) .acc-timer{display:none}\n.acc-title{display:block; margin-top:8px; font-size:11.5px; letter-spacing:.05em; color:var(--a-text)}\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": ".ac-pass{display:flex; gap:8px; align-items:center}\n.ac-pass .input{flex:1}\n.ac-pass .btn{height:var(--a-field); white-space:nowrap}\n",
+          "after": ".auth-card .field > .ac-pass{display:block; position:relative; margin:0}\n.ac-pass .input{padding-right:112px}\n.ac-pass .ac-link{position:absolute; right:4px; top:0; height:var(--a-field); padding:0 8px}\n.ac-link{border:0; background:none; padding:6px 0; color:var(--a-gold); font:inherit; font-size:12px; font-weight:600; cursor:pointer}\n.ac-link:disabled{display:none}\n.ac-link:focus-visible,.ac-guest:focus-visible,.auth-card summary:focus-visible{outline:2px solid var(--a-gold); outline-offset:2px; border-radius:6px}\n.auth-card[data-verified=exness] .ac-cred{display:none}\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": ".ac-modeline{font-size:12px; color:var(--a-text-2); margin:8px 0 2px; min-height:18px}\n",
+          "after": ".ac-modeline{font-size:12px; color:var(--a-text-2); margin:0 0 8px}\n.ac-modeline:empty{display:none}\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": ".ac-mode b{font-size:13px; letter-spacing:.1em}\n.ac-mode span{font-size:11.5px; color:var(--a-text-2)}\n",
+          "after": ".ac-mode b{font-size:13px; letter-spacing:.1em}\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": ".acb-sub{font-size:11.5px; color:var(--a-text-2)}\n.acb-state{margin-top:4px; font-size:10.5px; font-weight:750; letter-spacing:.06em; padding:2px 8px; border-radius:999px; border:1px solid var(--a-border-hi)}\n",
+          "after": "/* Problems are explained in the message box; the verified card says \"Your account\". */\n.ac-broker .acb-state[data-tone=idle],.ac-broker .acb-state[data-tone=err],.acv-head .acb-state[data-tone=ok]{display:none}\n#authBridgeHint{margin:0 0 10px}\n.acb-state{ font-size:10.5px; font-weight:750; letter-spacing:.06em; padding:2px 8px; border-radius:999px; border:1px solid var(--a-border-hi)}\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "  display:flex; flex-direction:column; align-items:flex-start; gap:3px; text-align:left; cursor:pointer;\n",
+          "after": "  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; text-align:center; cursor:pointer;\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": ".ac-label{font-size:11px; font-weight:700; letter-spacing:.08em; color:var(--a-text-3); margin:12px 0 6px; text-transform:uppercase}\n.ac-brokers,.ac-modes{display:grid; grid-template-columns:1fr 1fr; gap:10px}\n",
+          "after": ".ac-brokers,.ac-modes{display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px}\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": ".auth-foot{color:var(--a-text-3); font-size:11.5px; line-height:1.6; margin-top:auto}\n.auth-form-side{display:flex; justify-content:center; align-items:flex-start; padding:28px 24px; background:var(--a-bg)}\n.auth-card{width:100%; max-width:620px; background:var(--a-card); border:1px solid var(--a-border); border-radius:16px; padding:22px 22px 18px; box-shadow:0 18px 50px rgba(0,0,0,.35)}\n.ac-head{display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:14px}\n.auth-card h2{font-size:19px; margin:0 0 2px; letter-spacing:.01em}\n.auth-card .sub{color:var(--a-text-2); font-size:13px}\n",
+          "after": ".auth-foot{color:var(--a-text-3); font-size:11px; line-height:1.5; margin-top:14px; text-align:center}\n.auth-form-side{width:100%; max-width:460px}\n.auth-card{width:100%; background:var(--a-card); border:1px solid var(--a-border); border-radius:16px; padding:22px 22px 18px; box-shadow:0 18px 50px rgba(0,0,0,.35)}\n.ac-head{display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:14px}\n.auth-card h2{font-size:17px; margin:0; letter-spacing:.01em}\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": ".ab-lede{color:var(--a-text-2); font-size:14px; line-height:1.6; max-width:46ch}\n.ab-points{list-style:none; display:grid; gap:12px; padding:0; margin:0}\n.ab-points li{display:flex; gap:10px; font-size:13px; line-height:1.55; color:var(--a-text-2)}\n.ab-points b{color:var(--a-text); font-weight:650}\n.ab-dot{width:8px; height:8px; border-radius:50%; background:var(--a-gold); margin-top:6px; flex:none}\n.ab-env{font-size:12.5px; line-height:1.5; color:var(--a-text-2); border:1px solid var(--a-border); background:var(--a-card); border-radius:10px; padding:10px 12px}\n",
+          "after": ".ab-env{flex:1 1 100%; font-size:12.5px; line-height:1.5; color:var(--a-text-2); border:1px solid var(--a-border); background:var(--a-card); border-radius:10px; padding:10px 12px}\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": ".ab-title{font-size:clamp(19px,1.9vw,25px); line-height:1.2; letter-spacing:.04em; margin-top:4px; font-weight:800; text-transform:uppercase}\n",
+          "after": ".ab-title{font-size:18px; line-height:1.25; letter-spacing:.04em; margin:0 0 4px; font-weight:800; text-transform:uppercase}\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "@media (min-width:961px){ .auth{height:100vh} .auth-brand,.auth-form-side{overflow:auto} }\n.auth-brand{\n  padding:36px 40px 28px; display:flex; flex-direction:column; gap:22px;\n  background:radial-gradient(70% 45% at 0% 0%, rgba(224,180,92,.10), transparent 70%), var(--a-panel);\n  border-right:1px solid var(--a-border);\n}\n.ab-top{display:flex; align-items:center; gap:16px}\n",
+          "after": ".auth-brand{display:flex; flex-wrap:wrap; align-items:center; gap:14px 16px; width:100%; max-width:460px}\n.auth-brand > div:not(.ab-env){flex:1; min-width:0}\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "  min-height:100vh; display:grid; grid-template-columns:minmax(300px,5fr) 7fr; background:var(--a-bg); color:var(--a-text);\n",
+          "after": "  min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:safe center; gap:20px; padding:24px 16px; background:radial-gradient(60% 40% at 50% 0%, rgba(224,180,92,.08), transparent 70%), var(--a-bg); color:var(--a-text);\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "/* ============ Auth screen (18 Dec redesign: two panels, one focused card) ============ */\n",
+          "after": "/* ============ Auth screen (24 Dec: one short centred card; everything technical is behind \"Connection details\") ============ */\n",
+          "reason": "Shorter sign-in screen; technical items moved into closed sections, none removed. Evidence: docs/SIGN_IN_SCREEN.md",
+          "declaredAt": "2026-12-24"
+        },
         {
           "before": "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; script-src 'self' 'unsafe-inline' https://s3.tradingview.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co wss://api.derivws.com; frame-src https://www.tradingview.com https://s.tradingview.com; font-src 'self' data:; object-src 'none'; base-uri 'self'\">\n",
           "after": "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; script-src 'self' 'unsafe-inline' https://s3.tradingview.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co wss://api.derivws.com; frame-src 'self' https://www.tradingview.com https://s.tradingview.com; font-src 'self' data:; object-src 'none'; base-uri 'self'\">\n",

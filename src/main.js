@@ -1338,7 +1338,18 @@ function authCards(){
   return {exness,deriv};
 }
 function authSetState(id,card){const el=document.getElementById(id);if(el){el.textContent=card.status;el.dataset.tone=card.tone;}}
-function authRows(list){return list.map(([k,v])=>'<dt>'+authEsc(k)+'</dt><dd>'+authEsc(v)+'</dd>').join('');}
+/* The card shows who and how much, plus anything the broker reports as OFF; the other facts are one click away. */
+const AUTH_MAIN_ROWS=['MT5 account','Account','Account mode','Balance','Status','How to connect'];
+function authRows(list){return list.map(([k,v])=>{const c=AUTH_MAIN_ROWS.includes(k)||v==='OFF'?'':' class="extra"';return '<dt'+c+'>'+authEsc(k)+'</dt><dd'+c+'>'+authEsc(v)+'</dd>';}).join('');}
+/* One status for the whole card: what stops you from connecting right now, or that nothing does. */
+function authLink(){
+  if(navigator.onLine===false)return ['No internet','err'];
+  if(authUi.hosted)return ['View only','warn'];
+  if(authUi.broker!=='exness')return ['Online','ok'];
+  if(!authUi.bridge)return ['Checking…','idle'];
+  if(authUi.bridge.ok)return ['MT5 bridge ready','ok'];
+  return authUi.bridge.state==='protocol'?['Restart the MT5 bridge','err']:['MT5 bridge offline','err'];
+}
 function authPaintConsent(){
   const snap=authConsent.tick();
   const box=document.getElementById('authConsent');if(box)box.dataset.state=snap.state;
@@ -1358,11 +1369,14 @@ function authPaint(){
   const {exness,deriv}=authCards();
   authSetState('authExnessState',exness);authSetState('authDerivState',deriv);
   const net=document.getElementById('authNetPill');
-  if(net){const on=navigator.onLine!==false;net.textContent=on?'Network online':'Offline';net.dataset.tone=on?'ok':'err';}
+  const [linkText,linkTone]=authLink();
+  if(net&&net.textContent!==linkText)net.textContent=linkText;
+  if(net)net.dataset.tone=linkTone;
+  document.getElementById('authBridgeHint')?.classList.toggle('hidden',!(!authUi.hosted&&authUi.broker==='exness'&&authUi.bridge&&!authUi.bridge.ok));
   const env=document.getElementById('authEnvLine');
-  if(env)env.innerHTML=authUi.hosted?'<b>Cloudflare page.</b> Analysis and Deriv read-only only. It cannot reach your PC, so Exness is not connected here — open <b>http://127.0.0.1:8788/app</b> on your Windows PC.':'<b>PC-local app.</b> Exness connects through the MT5 bridge running on this computer.';
+  if(env){env.classList.toggle('hidden',!authUi.hosted);env.innerHTML=authUi.hosted?'<b>Cloudflare page.</b> Analysis and Deriv read-only only. It cannot reach your PC, so Exness is not connected here — open <b>http://127.0.0.1:8788/app</b> on your Windows PC.':'';}
   const line=document.getElementById('authModeLine');
-  if(line){line.dataset.env=authUi.mode||'none';line.innerHTML=authUi.mode?'Selected: <b>'+authUi.mode.toUpperCase()+'</b> — '+(authUi.mode==='demo'?'authorised simulated testing.':'real-money account; every order needs its own confirmation.')+' Changing mode disconnects and asks you to verify again.':'No account mode selected. Nothing switches between DEMO and REAL on its own.';}
+  if(line){line.dataset.env=authUi.mode||'none';line.innerHTML=authUi.mode!=='real'?'':authUi.broker==='exness'?'<b>Real money.</b> Every order needs its own confirmation.':'<b>Real account.</b> Read-only here: no orders are sent to Deriv.';}
   document.querySelectorAll('[data-auth-mode]').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.authMode===authUi.mode)));
   const card=authUi.broker==='exness'?exness:deriv;
   const verifyBox=document.getElementById('authVerify');
@@ -1377,7 +1391,9 @@ function authPaint(){
   }
   const gate=continueGate({broker:authUi.broker,mode:authUi.mode,exness,deriv});
   const cont=document.getElementById('authContinueBtn');if(cont)cont.disabled=!gate.ok;
-  const why=document.getElementById('authContinueWhy');if(why)why.textContent=gate.ok?'Checks passed — '+card.broker+' '+String(card.environment).toUpperCase()+' verified.':gate.reason;
+  document.getElementById('authActions')?.classList.toggle('hidden',!show);
+  const authCard=document.getElementById('authCard');if(authCard)authCard.dataset.verified=gate.ok?authUi.broker:'';
+  const why=document.getElementById('authContinueWhy');if(why)why.textContent=gate.ok?'':gate.reason;
   authPaintConsent();authPaintAudit();
 }
 function authSetBroker(which){
@@ -1387,6 +1403,9 @@ function authSetBroker(which){
   for(const [k,el] of Object.entries(tabs)){if(!el)continue;el.classList.toggle('sel',k===which);el.setAttribute('aria-selected',String(k===which));}
   $('#authPaneMt5')?.classList.toggle('hidden',which!=='exness');
   $('#authPaneDeriv')?.classList.toggle('hidden',which!=='deriv');
+  /* One status table and audit log, shown under the selected broker. */
+  const adv=$(which==='exness'?'#authPaneMt5 .ac-adv':'#authPaneDeriv .ac-adv'),shared=$('#authShared');
+  if(adv&&shared&&shared.parentElement!==adv)adv.querySelector('summary').after(shared);
   const err=$('#authErr');if(err)err.style.display='none';$('#authRecovery')?.classList.add('hidden');
   authPaint();
 }
@@ -1397,7 +1416,10 @@ function authSetMode(mode){
   if(authConsent.snapshot().state==='ACTIVE')authConsent.revoke('Account mode changed; authorize again for '+mode.toUpperCase()+'.');
   const sel=document.getElementById('exnessAccountMode');
   /* The existing change handler disconnects MT5 and clears the fields: no silent DEMO/REAL switch. */
+  /* A first choice switches nothing, so what was already typed (or filled by the browser) stays. */
+  const typed=previous?[]:['exnessLogin','exnessServer','exnessPass'].map(id=>[document.getElementById(id),document.getElementById(id)?.value]);
   if(sel&&sel.value!==mode){sel.value=mode;sel.dispatchEvent(new Event('change'));}
+  for(const [el,value] of typed)if(el&&value)el.value=value;
   authPaint();
 }
 function authShowError(message,recovery){
@@ -1485,6 +1507,15 @@ function authAfterDerivVerified(){
     });
     window.addEventListener('online',authPaint);window.addEventListener('offline',authPaint);
     setInterval(()=>{if(!$('#authScreen')?.classList.contains('hidden'))authPaintConsent();},1000);
+    /* The page often opens before the bridge has finished starting, and the bridge can stop later: keep the
+       status true without a Refresh. Every 5 s while it does not answer, every 20 s while it does. */
+    let probeTick=0;
+    setInterval(()=>{
+      if(!isLocalAppOrigin()||!authUi.bridge||authUi.exnessBusy||authUi.exnessAccount||document.hidden||$('#authScreen')?.classList.contains('hidden'))return;
+      if(!authUi.bridge.ok||++probeTick%4===0)void authProbeBridge({quiet:true});
+    },5000);
+    const more=document.getElementById('authVerifyMore');
+    if(more)more.onclick=()=>{const all=document.getElementById('authVerifyRows').classList.toggle('all');more.textContent=all?'Show less':'Show all details';more.setAttribute('aria-expanded',String(all));};
     authPaint();
     if(isLocalAppOrigin())void authProbeBridge();
   } }
@@ -1560,8 +1591,8 @@ authUi.derivBusy=false; btn.disabled=false; btn.removeAttribute('aria-busy'); bt
 function paintMt5ConnectionFailure(error){
   const display=formatMt5ConnectionError(error,{hostname:location.hostname,protocol:location.protocol});
   const err=$('#authErr');if(err){err.textContent=display.text;err.style.whiteSpace='pre-line';err.style.display='block';}
-  /* Same text as #authErr (kept for the Settings diagnostics); hidden on the sign-in card so it is not shown twice. */
-  const result=$('#mt5AuthResult');if(result){result.textContent=display.text;result.hidden=!!result.closest('#authScreen');}
+  /* The full explanation is kept under "Connection details"; the sign-in card itself shows what failed and the next step. */
+  const result=$('#mt5AuthResult');if(result)result.textContent=display.text;
   const local=['localhost','127.0.0.1','[::1]'].includes(location.hostname);
   document.getElementById('openLocalMode')?.classList.toggle('hidden',local);
   return display;
@@ -1603,7 +1634,7 @@ $('#exnessForm').onsubmit=async e=>{
     const diagnostics=$('#mt5AuthDiagnostics');if(diagnostics)diagnostics.textContent=JSON.stringify(ex.diagnostics||{},null,2);
     if(/BRIDGE_UNREACHABLE|BRIDGE_TRANSPORT_UNAVAILABLE/.test(String(ex.code||''))||/unreachable|not reachable|Bridge not/i.test(m))authUi.bridge={ok:false,state:'unreachable'};
     const display=paintMt5ConnectionFailure(ex);
-    authShowError(display.text,exnessRecovery(ex));
+    authShowError(display.text.split('\n\n').slice(0,2).join('\n'),exnessRecovery(ex));
     authAudit.add('EXNESS_VERIFY_FAILED',{code:ex.code||'',mode:authUi.mode.toUpperCase()});
   }finally{
     $('#exnessPass').value='';
