@@ -71,6 +71,48 @@
       "sourceSha256": "2adb2c57d0eb909f8f3507ad57640a7a9d813a2d1d37b42185cff304616d4d49",
       "adaptations": [
         {
+          "before": "    window.addEventListener('pagehide', () => {controller.dispose();initializeRestoredDemoSniper.controller=null;sniperDashboardController=null;strengthMatrixController?.dispose();strengthMatrixController=null;}, {once:true});\n",
+          "after": "    window.addEventListener('pagehide', () => {controller.dispose();initializeRestoredDemoSniper.controller=null;sniperDashboardController=null;initializeRestoredDemoSniper.released=true;strengthMatrixController?.dispose();strengthMatrixController=null;}, {once:true});\n",
+          "reason": "Sniper Entry: the dashboard controller owns the tab shell; scanner starts first; rebuilt after a Back-cache restore. Evidence: docs/SNIPER_V2_TERMINAL_SPEC.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "",
+          "after": "    initializeRestoredDemoSniper.released = false;\n",
+          "reason": "Sniper Entry: the dashboard controller owns the tab shell; scanner starts first; rebuilt after a Back-cache restore. Evidence: docs/SNIPER_V2_TERMINAL_SPEC.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "      isHosted: () => isCloudflareHostedApp()\n",
+          "after": "      isHosted: () => isCloudflareHostedApp(),\n      mountShell: mountSniperShell,\n      shellDeps: {scanner:()=>sniperScanner, storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})()}\n",
+          "reason": "Sniper Entry: the dashboard controller owns the tab shell; scanner starts first; rebuilt after a Back-cache restore. Evidence: docs/SNIPER_V2_TERMINAL_SPEC.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "  if(view==='automation'){ ensureSniperScanner()?.show(); ensureSniperDesk()?.show(); ensureSniperShell()?.show(); }\n  else { if(sniperDesk)sniperDesk.hide(); if(sniperScanner)sniperScanner.hide(); if(sniperShell)sniperShell.hide(); }\n",
+          "after": "  if(view==='automation'){ ensureSniperScanner()?.show(); ensureSniperDesk()?.show(); }\n  else { if(sniperDesk)sniperDesk.hide(); if(sniperScanner)sniperScanner.hide(); }\n",
+          "reason": "Sniper Entry: the dashboard controller owns the tab shell; scanner starts first; rebuilt after a Back-cache restore. Evidence: docs/SNIPER_V2_TERMINAL_SPEC.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "   status strip from the scanner's own summary; the dashboard, scanner and desk keep running unchanged underneath. */\nlet sniperShell=null;\nfunction ensureSniperShell(){\n  if(sniperShell)return sniperShell;\n  const root=document.getElementById('sniperDashboard');\n  if(!root||!root.hasAttribute('data-se-root'))return null;\n  try{\n    sniperShell=mountSniperShell(root,{\n      scanner:()=>sniperScanner,\n      storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})()\n    });\n    window.addEventListener('pagehide',()=>{sniperShell?.dispose();sniperShell=null;},{once:true});\n  }catch(e){ console.error('Sniper Entry workspace tabs failed to start; every section stays visible',e); sniperShell=null; }\n  return sniperShell;\n}\n",
+          "after": "   status strip from the scanner's own summary; the dashboard, scanner and desk keep running unchanged underneath. */\n",
+          "reason": "Sniper Entry: the dashboard controller owns the tab shell; scanner starts first; rebuilt after a Back-cache restore. Evidence: docs/SNIPER_V2_TERMINAL_SPEC.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "  if(sniperDashboardController){ if(view==='automation')void sniperDashboardController.start(); else sniperDashboardController.stop(); }\n  syncSniperDesk(view);\n",
+          "after": "  if(sniperDashboardController){ if(view==='automation')void sniperDashboardController.start(); else sniperDashboardController.stop(); }\n",
+          "reason": "Sniper Entry: the dashboard controller owns the tab shell; scanner starts first; rebuilt after a Back-cache restore. Evidence: docs/SNIPER_V2_TERMINAL_SPEC.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
+          "before": "",
+          "after": "  syncSniperDesk(view); // before the dashboard: its tab strip reads the scanner on the first paint\n  if(view==='automation'&&initializeRestoredDemoSniper.released)initializeRestoredDemoSniper(); // page restored by the browser's Back button\n",
+          "reason": "Sniper Entry: the dashboard controller owns the tab shell; scanner starts first; rebuilt after a Back-cache restore. Evidence: docs/SNIPER_V2_TERMINAL_SPEC.md",
+          "declaredAt": "2026-12-24"
+        },
+        {
           "before": "    authShowError(display.text,exnessRecovery(ex));\n",
           "after": "    authShowError(display.text.split('\\n\\n').slice(0,2).join('\\n'),exnessRecovery(ex));\n",
           "reason": "Sign-in screen: automatic bridge re-check, first mode choice keeps typed details, shorter messages. Evidence: docs/SIGN_IN_SCREEN.md",

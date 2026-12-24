@@ -659,8 +659,9 @@ function goto(view,opts){
   if(!(opts&&opts.fromHistory))navRoute(view,!!(opts&&opts.replace));
   closeSidebar();
   render(view);
+  syncSniperDesk(view); // before the dashboard: its tab strip reads the scanner on the first paint
+  if(view==='automation'&&initializeRestoredDemoSniper.released)initializeRestoredDemoSniper(); // page restored by the browser's Back button
   if(sniperDashboardController){ if(view==='automation')void sniperDashboardController.start(); else sniperDashboardController.stop(); }
-  syncSniperDesk(view);
   if(strengthMatrixController){ if(view==='automation')strengthMatrixController.start(); else strengthMatrixController.stop(); }
   if(signalAnalyzerController){ if(view==='signals')void signalAnalyzerController.start(); else signalAnalyzerController.stop(); }
   if(marketScanner&&view!=='markets')marketScanner.stop();
@@ -9476,10 +9477,11 @@ function initializeRestoredDemoSniper() {
       shellDeps: {scanner:()=>sniperScanner, storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})()}
     });
     initializeRestoredDemoSniper.controller = controller;
+    initializeRestoredDemoSniper.released = false;
     sniperDashboardController = controller;
     if (state.view === 'automation') void controller.start();
     mountSniperStrengthMatrix(dashboardRoot);
-    window.addEventListener('pagehide', () => {controller.dispose();initializeRestoredDemoSniper.controller=null;sniperDashboardController=null;strengthMatrixController?.dispose();strengthMatrixController=null;}, {once:true});
+    window.addEventListener('pagehide', () => {controller.dispose();initializeRestoredDemoSniper.controller=null;sniperDashboardController=null;initializeRestoredDemoSniper.released=true;strengthMatrixController?.dispose();strengthMatrixController=null;}, {once:true});
   }
   return initializeRestoredDemoSniper.controller || null;
 }

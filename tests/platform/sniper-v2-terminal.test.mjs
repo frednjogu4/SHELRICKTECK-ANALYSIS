@@ -29,9 +29,12 @@ test('the controller root keeps its existing identifiers', () => {
 });
 
 test('the Sniper Entry screen stays read-only: no order-submission control is added to it', () => {
+  // The whole view, not only its first nested section.
   const start = html.indexOf('id="view-automation"');
-  const end = html.indexOf('</section>', start);
+  const end = html.indexOf('id="view-', start + 1);
+  assert.ok(start > 0 && end > start, 'the Sniper Entry view is found');
   const screen = html.slice(start, end);
+  for (const tab of ['desk', 'performance', 'system']) assert.match(screen, new RegExp(`data-se-panel="[^"]*${tab}`), `${tab} panel is inside the checked range`);
   assert.doesNotMatch(screen, /data-sd="(submit|placeOrder|closePosition)"/);
   assert.doesNotMatch(screen, /type="submit"/);
 });
@@ -153,9 +156,17 @@ test('Real identity is read-only in the terminal model', { todo: 'Phase 5' }, as
   assert.equal(terminalAccessMode({ identity: 'real' }).canSubmit, false);
 });
 
-test('no order endpoint is reachable from the terminal', { todo: 'Phase 5' }, () => {
-  const terminalSource = (() => { try { return read('src/sniperterminalmodel.js'); } catch { return ''; } })();
-  assert.doesNotMatch(terminalSource, /\/api\/(orders|trade|execute)/);
+test('no order endpoint is reachable from the dashboard controller or its model', () => {
+  for (const file of ['src/sniperdashboard.js', 'src/sniperdashboardmodel.js', 'src/sniperdesk/shell.ts']) {
+    const source = read(file);
+    assert.ok(source.length > 1000, `${file} is read`);
+    assert.doesNotMatch(source, /\/api\/(orders|trade|execute|manual|sniper\/execute)/, file);
+  }
+});
+
+test('no order endpoint is reachable from the terminal model', { todo: 'Phase 5' }, () => {
+  // Reads the file directly: while it does not exist this is pending, not a pass.
+  assert.doesNotMatch(read('src/sniperterminalmodel.js'), /\/api\/(orders|trade|execute)/);
 });
 
 test('the controller mounts the shell once and drives its show, hide and dispose', async () => {
@@ -183,4 +194,13 @@ test('the controller mounts the shell once and drives its show, hide and dispose
   assert.equal(mounts, 1, 'the shell is mounted exactly once');
   // start, stop, restart, then dispose (which stops and disposes): hide comes from stop inside dispose.
   assert.deepEqual(calls, ['mount', 'show', 'hide', 'show', 'hide', 'dispose']);
+});
+
+test('main.js starts the scanner before the dashboard, and rebuilds the dashboard after a browser Back restore', () => {
+  const view = main.slice(main.indexOf('syncRiskLimits(view);\n'));
+  const scanner = view.indexOf('syncSniperDesk(view);');
+  const rebuild = view.indexOf('initializeRestoredDemoSniper.released)initializeRestoredDemoSniper();');
+  const dashboard = view.indexOf('sniperDashboardController.start()');
+  assert.ok(scanner > 0 && scanner < rebuild && rebuild < dashboard, 'scanner, rebuild, dashboard, in that order');
+  assert.match(main, /controller\.dispose\(\);initializeRestoredDemoSniper\.controller=null;sniperDashboardController=null;initializeRestoredDemoSniper\.released=true;/);
 });

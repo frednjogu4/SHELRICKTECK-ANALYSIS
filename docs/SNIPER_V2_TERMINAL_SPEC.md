@@ -89,4 +89,14 @@ Each phase is a separate commit. Reverting the branch restores the current Snipe
 
 ## 10. Branch and publication
 
-Work is on the local branch `sniper-v2-intelligence-terminal`. Pushing and opening a pull request require explicit owner authorization. None has been given.
+Written on the local branch `sniper-v2-intelligence-terminal`, uploaded by the owner as a Git bundle on 24 December 2026 and merged into the working branch at the owner's request the same day.
+
+**Status:** phases 1 and 2 only. Phases 3 to 7 (everything a user would see as new) are not built. Their tests are marked `todo` and report as pending. The Orders & risk tab still shares the Scanner panel.
+
+**Corrections made while merging (phase 2):**
+
+- The scanner starts before the dashboard. In the uploaded version the status strip painted first, so it showed no scanner data for about a second when the page opened.
+- The dashboard is rebuilt after the browser restores the page from its Back cache. In the uploaded version the tabs stopped working and all sections showed at once.
+- The read-only test now covers the whole Sniper Entry view, and the order-endpoint test reads files that exist.
+
+**Rollback:** revert the merge commit. No settings, records or server code change.
