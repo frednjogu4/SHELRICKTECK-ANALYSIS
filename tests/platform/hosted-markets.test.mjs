@@ -2778,7 +2778,7 @@ test('Market state on the website: four timeframes of one market, read by this b
     const now = clock.now(), view = stateView(app);
 
     assert.equal(view.market, chartMarket, 'the first visit shows the market of the chart');
-    assert.equal(app.doc.getElementById('topTitle').textContent, 'Market state');
+    assert.equal(app.doc.getElementById('topTitle').textContent, 'Market Overview');
     assert.deepEqual(view.cards.map((card) => card.timeframe), ['h4', 'h1', 'm15', 'm5'], 'the larger picture first');
     for (const [index, timeframe] of STATE_SHOWN.entries()) {
       const card = view.cards[index];
@@ -2829,7 +2829,9 @@ test('the main live chart includes the four timeframe market-state view and foll
     await app.open('trade');
     const symbol = app.doc.getElementById('chartSymbol').value;
     const panel = app.doc.getElementById('chartMarketState');
-    await app.waitFor(() => app.doc.querySelectorAll('#chartMsGrid [data-chart-ms-tf] svg.ms-sketch').length === 4, 'four timeframe tiles with candle readings on the live chart');
+    /* The read-only lock (src/releasepolicy.js) checks every added element. jsdom's selector engine needs 7 to 10 s for
+       that here, the edge of the usual 8 s limit; Chromium's longest stall on any page was 0.15 s (24 Dec 2026). */
+    await app.waitFor(() => app.doc.querySelectorAll('#chartMsGrid [data-chart-ms-tf] svg.ms-sketch').length === 4, 'four timeframe tiles with candle readings on the live chart', 30000);
     assert.equal(app.doc.querySelectorAll('#chartMsGrid [data-chart-ms-tf]').length, 4);
     assert.deepEqual([...app.doc.querySelectorAll('#chartMsGrid [data-chart-ms-tf]')].map((tile) => tile.dataset.chartMsTf), ['h4', 'h1', 'm15', 'm5']);
     assert.match(app.doc.getElementById('chartMsBias').textContent, /WAIT|BUY|SELL/);
@@ -3297,7 +3299,7 @@ test('Market State Intelligence Centre on the website: seven timeframes from six
     const host = app.doc.getElementById('msCentreHost'), section = app.doc.getElementById('view-state');
     assert.equal(host.hidden, false);
     assert.ok(section.classList.contains('ms-off'), 'the classic view is not shown at the same time');
-    assert.equal(app.doc.getElementById('topTitle').textContent, 'Market state');
+    assert.equal(app.doc.getElementById('topTitle').textContent, 'Market Overview');
     assert.deepEqual(centreRows(app).map((row) => row.querySelector('.ms2-tfbtn').textContent), ['1D', '4H', '2H', '1H', '15M', '5M', '1M']);
     const market = app.doc.querySelector('#msCentreRoot select').value;
     const sent = centreCandleRequests(app, codeOf(market));

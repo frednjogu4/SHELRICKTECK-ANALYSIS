@@ -75,7 +75,7 @@ export function sameCandle(thenMs, nowMs, granularity) {
  */
 export function normalizeCandles(raw) {
   if (!Array.isArray(raw)) return [];
-  return raw.map((c) => ({
+  const rows = raw.map((c) => ({
     time: Number(c && (c.epoch ?? c.time)),
     open: Number(c && c.open),
     high: Number(c && c.high),
@@ -85,6 +85,9 @@ export function normalizeCandles(raw) {
   })).filter((c) => Number.isFinite(c.time) && c.time > 0 &&
     [c.open, c.high, c.low, c.close].every((n) => Number.isFinite(n) && n > 0) &&
     c.high >= Math.max(c.open, c.close, c.low) && c.low <= Math.min(c.open, c.close, c.high));
+  /* A repeated or out-of-order candle means the series cannot be trusted: every average, RSI and ATR read from
+     it would be wrong. It is refused whole; nothing is reordered or guessed. */
+  return rows.every((c, i) => !i || c.time > rows[i - 1].time) ? rows : [];
 }
 
 /** Deriv tick-history payload -> chronological [{time, price}] quote observations. */

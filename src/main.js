@@ -49,11 +49,12 @@ import {setNotificationPolicy} from './notify.js';
 import {currentSession as sniperAlertSession} from './news/time.ts';
 import {createSignalSubscription} from './snipersignalstream.js';
 import {playSignalChime} from './notify.js';
-import {buildAnalysis,SA_TIMEFRAMES,SA_CANDLE_COUNT} from './signalanalyzermodel.js';
+import {buildAnalysis,historyRows,SA_TIMEFRAMES,SA_CANDLE_COUNT} from './signalanalyzermodel.js';
 import {buildPreNewsAdvisories,selectPreNewsUpdates,preNewsText} from './prenews.js';
 import {captureViewLease} from './viewlease.js';
 import {initPlatformWorkspace} from './platformworkspace.js';
-import {groupOf,crumbOf,subnavOf,hashOf,viewFromHash,parseCollapsed} from './navmodel.js';
+import {groupOf,crumbOf,subnavOf,hashOf,viewFromHash,parseCollapsed,NAV_GROUPS,DEFAULT_COLLAPSED,groupVisible} from './navmodel.js';
+import {mountAnalysisHistory} from './analysishistory/mount.tsx';
 import {initHybridMonitor} from './hybridmonitor.js';
 import { formatMt5ConnectionError } from './mt5connectionerror.js';
 import { mountMt5IdentityInspector } from './mt5identityinspector.js';
@@ -110,7 +111,7 @@ import { planPosition } from './sizer.js';
 import { analyzeTimeframe, confirmMultiTimeframe, votesSummary, runDeterministicAnalysis, waitReason } from '../server/lib/analyzer.js';
 import { marketStrength } from '../server/lib/strength.js';
 import { mccProvenance, goldProvenanceRows, describeDataSourceSelection } from './provenance.js';
-import { initBuildUpdateWatch, initUpstreamReleaseNotice, fillDiagnostics } from './buildinfo.js';
+import { initBuildUpdateWatch, initUpstreamReleaseNotice, fillDiagnostics, pageBuildMeta } from './buildinfo.js';
 import { localDecision } from '../server/lib/localdecision.js';
 import { notify, initNotifications, enableNotifications, notifState, LEVEL_GUIDE } from './notify.js';
 import { getKeys, setKeys, clearKeys, hasAnyKey, keyHeaders } from './vault.js';
@@ -365,7 +366,7 @@ function renderWatchChips(){
 }
 
 /* module-wide HTML escaper (used by signal cards, history tables, tooltips) */
-const escHtml = (x) => String(x == null ? '' : x).replace(/[<>&"]/g, (c) => ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));
+const escHtml = (x) => String(x == null ? '' : x).replace(/[<>&"']/g, (c) => ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c]));
 
 /* Broker secrets are session-only: they survive page refreshes in this tab,
    but never go to localStorage/server disk. Logout/disconnect clears them. */
@@ -614,7 +615,7 @@ let controlRuntime=null, controlCentre=null; /* Settings & Control Centre runtim
 const VIEW_META={
   overview:['Market Command Centre','Workspace · unified market and portfolio overview'],
   markets:['Market Scanner','All instruments · live multi-asset quotes & signals'],
-  tv:['Chart Command Centre','Chart Desk · verified candles · drawings · indicators · smart-money overlays'],
+  tv:['Charting Centre','Chart Desk · verified candles · drawings · indicators · smart-money overlays'],
   watch:['Watchlist','Real-time market monitoring · lists, alerts & instrument detail'],
   trade:['Manual Trading Centre','Market & pending limit/stop ticket · live pre-order AI Supervisor'],
   positions:['Open Positions','Live broker positions · net P&L after fees · dynamic monetary target close'],
@@ -624,17 +625,19 @@ const VIEW_META={
   risk:['Risk & Exposure','Open risk, margin, exposure by symbol, missing stops & alerts · one risk engine'],
   analytics:['Performance Analytics','Realized results from MT5 deals · floating P/L excluded'],
   accounts:['Account Management','Authoritative account · DEMO/REAL isolation · integrations'],
-  intelligence:['AI Market Intelligence','Observed market facts vs AI technical & macro scenarios'],
-  state:['Market state','Four timeframes · live directional bias'],
+  intelligence:['Market Intelligence','Observed market facts vs AI technical & macro scenarios'],
+  state:['Market Overview','Four timeframes · live directional bias'],
   signals:['Signal Analyzer','Advanced market analysis and signal detection · read-only · no order execution'],
   sniper:['Sniper Alerts','Sniper Alert Centre · signal lifecycle · notifications · analysis only'],
-  gold:['Strategy Builder · Gold / USD','Transparent multi-rule setup evaluation & XAU/USD lab'],
+  gold:['Strategy Research','Transparent multi-rule setup evaluation & XAU/USD lab'],
   proscalper:['Pro Scalper','Deterministic technical analysis · execution disabled'],
-  news:['News & Economic Calendar','EAT + UTC macro releases · high-impact Sniper risk windows'],
+  news:['Economic Calendar','EAT + UTC macro releases · high-impact Sniper risk windows'],
   automation:['Sniper Entry','Market & signal analysis · Sniper desk: confirmed manual orders and opt-in AUTO (DEMO / REAL, PC app only)'],
   learn:['Calculator Lab','Risk Management · sizing, drawdown & leverage calculators'],
   backtest:['Backtesting Lab','Historical candle replay with spread, slippage & commission modelling'],
-  settings:['Settings','Connections, risk defaults, Sniper rules, notifications & appearance'],
+  records:['Analysis History','Every analysis recorded on this device · read-only'],
+  health:['System Health','Data, engines and connections · checked while this page is open'],
+  settings:['Settings and Diagnostics','Connections, risk defaults, Sniper rules, notifications & appearance'],
   security:['Security & Audit Logs','Credential isolation · DEMO/REAL locks · immutable execution audit log']
 };
 /* Analysis views that show the Market execution button (see ensureExecPanel). */
@@ -665,7 +668,7 @@ function goto(view,opts){
   if(strengthMatrixController){ if(view==='automation')strengthMatrixController.start(); else strengthMatrixController.stop(); }
   if(signalAnalyzerController){ if(view==='signals')void signalAnalyzerController.start(); else signalAnalyzerController.stop(); }
   if(marketScanner&&view!=='markets')marketScanner.stop();
-  if(commandCentre&&view!=='overview')commandCentre.stop();
+  if(commandCentre&&view!=='overview'&&view!=='health')commandCentre.stop();
   if(manualCentre&&view!=='trade')manualCentre.stop();
   if(paperCentre&&view!=='trade')paperCentre.stop();
   refreshSettingsCentre();
@@ -701,7 +704,12 @@ $$('.nav-item').forEach(b=>b.onclick=()=>goto(b.dataset.view));
    The section table is src/navmodel.js. Collapsing a sidebar section only hides its links; the
    section holding the open page is always expanded. A deep link (#/positions) opens that page,
    and the browser Back/Forward buttons move between pages. */
-let navCollapsed=new Set(parseCollapsed(JSON.stringify(store.get('nav_collapsed',[]))));
+let navCollapsed=new Set(parseCollapsed(JSON.stringify(store.get('nav_closed',DEFAULT_COLLAPSED))));
+/* The PC account section belongs to the PC app: the website's menu leaves it out (owner decision, 24 Dec 2026). */
+for(const g of NAV_GROUPS)if(!groupVisible(g,location.hostname)){
+  const el=document.querySelector('#mainNav [data-nav-group="'+g.id+'"]'); if(el)el.hidden=true;
+  const quick=$('#mobPortfolioBtn'); if(quick&&g.views.includes('portfolio'))quick.hidden=true;
+}
 function paintNavGroups(view){
   const current=groupOf(view);
   $$('#mainNav .nav-group').forEach(el=>{
@@ -745,7 +753,7 @@ $('#mainNav').addEventListener('click',e=>{
   const id=head.dataset.navGroupToggle, g=groupOf(state.view);
   if(g&&g.id===id)return; /* the open page's section always stays visible */
   if(navCollapsed.has(id))navCollapsed.delete(id); else navCollapsed.add(id);
-  store.set('nav_collapsed',[...navCollapsed]);
+  store.set('nav_closed',[...navCollapsed]);
   paintNavGroups(state.view);
 });
 $('#viewSubnav')?.addEventListener('click',e=>{
@@ -2649,7 +2657,7 @@ function ensureCommandCentre(){
       broker:commandBroker,
       probe:commandProbe,
       hosted:()=>isCloudflareReadonlyMode(),
-      buildId:()=>null,
+      buildId:pageBuildId,
       pinned:sym=>state.watchlist.some(w=>w.id===sym),
       togglePin:sym=>{
         const I=INSTRUMENT_MAP[sym]; if(!I)return;
@@ -3221,9 +3229,40 @@ function toggleAutoTrade(){
   }else if(autoTradePanel){autoTradePanel.stop();}
 }
 document.getElementById('autoTradeToggle')?.addEventListener('click',toggleAutoTrade);
+/* System Health (#/health): the Command Centre's own health facts in full, from the same store. */
+function renderSystemHealth(){
+  const cc=ensureCommandCentre(), root=document.getElementById('systemHealthRoot'); if(!cc||!root)return;
+  cc.mountHealth(root);
+  void platformWorkspace?.refresh();
+  refreshCommandCentre();
+}
+/* Analysis History (#/records): the analysis records of this device in one read-only list (src/analysishistory). */
+let analysisHistory=null, platformWorkspace=null;
+/** Build identity stamped into this page by the build; null on an unstamped development page. */
+function pageBuildId(){ const id=pageBuildMeta(document); return id&&id!=='dev'?id:null; }
+function renderAnalysisHistory(){
+  const root=document.getElementById('analysisHistoryRoot'); if(!root)return;
+  if(!analysisHistory){
+    let storage=null; try{ storage=window.localStorage; }catch(_e){ storage=null; }
+    analysisHistory=mountAnalysisHistory(root,{
+      storage, now:()=>Date.now(), signalRows:historyRows,
+      service:async()=>{
+        if(isCloudflareReadonlyMode())return null;
+        const r=await api('/api/sniper/signals/history?limit=100',{timeoutMs:8000});
+        if(r.status===404)return null;
+        const j=r.ok?await r.json():null;
+        if(!j||!Array.isArray(j.signals))throw new Error('HTTP '+r.status);
+        return j.signals;
+      },
+      download:(name,text)=>ccDownload(name,text,'text/csv;charset=utf-8')
+    });
+    window.addEventListener('pagehide',()=>{ analysisHistory?.dispose(); analysisHistory=null; },{once:true});
+  }
+  void analysisHistory.refresh();
+}
 function refreshCommandCentre(){
   const cc=ensureCommandCentre(); if(!cc)return;
-  if(state.view==='overview'&&enteredWorkspace)cc.start(); else cc.stop();
+  if((state.view==='overview'||state.view==='health')&&enteredWorkspace)cc.start(); else cc.stop();
   cc.refresh();
 }
 /* ================================================================
@@ -5094,29 +5133,29 @@ function posRow(p){
        valuation + expiry countdown. Resale only when Deriv allows it. */
     const durLbl=p.dur?(p.dur.duration+p.dur.duration_unit):'';
     const settle=p.settleAt?('settles '+new Date(p.settleAt).toTimeString().slice(0,8)+(durLbl?' · '+durLbl+' contract':'')):'awaiting expiry';
-    currentCol='<td class="num mono tiny faint" data-exp="'+p.id+'" title="Countdown to Deriv settlement. Until resale unlocks, Deriv itself will not accept an early close — the result books automatically at settlement.">'+settle+'<div data-expin="'+p.id+'" class="faint"></div></td>';
+    currentCol='<td class="num mono tiny faint" data-exp="'+escHtml(p.id)+'" title="Countdown to Deriv settlement. Until resale unlocks, Deriv itself will not accept an early close — the result books automatically at settlement.">'+escHtml(settle)+'<div data-expin="'+escHtml(p.id)+'" class="faint"></div></td>';
     const tgtState=p.targetHit?'<span class="badge gray" style="color:var(--amber)">TARGET HIT — settles automatically</span>'
-      :(p.profitTarget?('<span class="tiny faint">target +$'+p.profitTarget+(p.canSell===false?' · alerts only (Deriv-locked)':' · auto-close when resale unlocks')+'</span>'):'');
+      :(p.profitTarget?('<span class="tiny faint">target +$'+escHtml(p.profitTarget)+(p.canSell===false?' · alerts only (Deriv-locked)':' · auto-close when resale unlocks')+'</span>'):'');
     slCol='<td class="num mono tiny faint">payout '+fmtMoney(p.payout||((p.buy_price||p.amt)*1.9))+' if win'
       +(p.canSell===false?'<div class="tiny faint" style="margin-top:2px">Deriv-locked · rides to expiry</div>':'')
-      +(p.closeOnUnlock?'<div class="badge" data-unqueue="'+p.id+'" title="Force close is queued — it closes automatically the instant Deriv unlocks resale. Click to cancel and let it ride to settlement." style="color:var(--amber);margin-top:4px;cursor:pointer">FORCE QUEUED — auto-closes when Deriv unlocks ✕</div>':'')
+      +(p.closeOnUnlock?'<div class="badge" data-unqueue="'+escHtml(p.id)+'" title="Force close is queued — it closes automatically the instant Deriv unlocks resale. Click to cancel and let it ride to settlement." style="color:var(--amber);margin-top:4px;cursor:pointer">FORCE QUEUED — auto-closes when Deriv unlocks ✕</div>':'')
       +(tgtState?'<div style="margin-top:2px">'+tgtState+'</div>':'')
       +'<div style="display:flex;gap:4px;align-items:center;margin-top:4px">'
-      +'<input class="input mono" data-ptarget="'+p.id+'" type="number" step="0.5" min="0.5" placeholder="+$" value="'+(p.profitTarget||'')+'" style="width:64px;padding:2px 6px;font-size:11px" title="Alert + auto-close at this profit (if Deriv allows resale)">'
+      +'<input class="input mono" data-ptarget="'+escHtml(p.id)+'" type="number" step="0.5" min="0.5" placeholder="+$" value="'+escHtml(p.profitTarget||'')+'" style="width:64px;padding:2px 6px;font-size:11px" title="Alert + auto-close at this profit (if Deriv allows resale)">'
       +'</div></td>';
     closeCol='<td class="num"><button class="btn sm danger pos-close">Close</button></td>';
   }else{
-    currentCol='<td class="num mono" data-px="'+p.sym+'">'+fmtPx(I?I.p:null,I?I.d:4)+'</td>';
+    currentCol='<td class="num mono" data-px="'+escHtml(p.sym)+'">'+fmtPx(I?I.p:null,I?I.d:4)+'</td>';
     slCol='<td class="num mono tiny faint">'+(p.sl?fmtPx(p.sl,I?I.d:4):'—')+' / '+(p.tp1?fmtPx(p.tp1,I?I.d:4):(p.tp?fmtPx(p.tp,I?I.d:4):'—'))+'</td>';
     closeCol='<td class="num"><button class="btn sm danger pos-close">Close</button></td>';
   }
   tr.innerHTML=
-    '<td><div class="sym-cell"><div class="sym-avatar">'+p.sym.replace(/[^A-Z0-9]/g,'').slice(0,3)+'</div><div><div class="sym-name">'+p.sym+'</div><div class="sym-full">'+(bin?(p.external?'synced from your Deriv account':'Deriv binary · stake held'):dateStr(p.t))+'</div></div></div></td>'+
-    '<td><span class="badge '+(p.side==='BUY'?'buy':'sell')+'">'+p.side+'</span></td>'+
+    '<td><div class="sym-cell"><div class="sym-avatar">'+p.sym.replace(/[^A-Z0-9]/g,'').slice(0,3)+'</div><div><div class="sym-name">'+escHtml(p.sym)+'</div><div class="sym-full">'+(bin?(p.external?'synced from your Deriv account':'Deriv binary · stake held'):dateStr(p.t))+'</div></div></div></td>'+
+    '<td><span class="badge '+(p.side==='BUY'?'buy':'sell')+'">'+escHtml(p.side)+'</span></td>'+
     '<td class="num mono">'+fmtMoney(p.amt)+'</td>'+
     '<td class="num mono">'+fmtPx(p.entry,I?I.d:4)+'</td>'+
     currentCol+
-    '<td class="num pl-pos '+(pl==null?'':(up?'up':'down'))+'" data-pnl="'+p.id+'">'+(pl==null?(bin?'·':'—'):fmtMoney(pl,true))+'</td>'+
+    '<td class="num pl-pos '+(pl==null?'':(up?'up':'down'))+'" data-pnl="'+escHtml(p.id)+'">'+(pl==null?(bin?'·':'—'):fmtMoney(pl,true))+'</td>'+
     slCol+
     closeCol;
   const uq=tr.querySelector('[data-unqueue]');
@@ -5171,8 +5210,8 @@ function renderPortfolio(){
     rows.forEach(h=>{
       const I=bySym[h.sym]||{d:2};
       const tr=document.createElement('tr');
-      tr.innerHTML='<td class="tiny faint mono">'+dateStr(h.t)+'</td><td><b>'+h.sym+'</b></td>'+
-        '<td><span class="badge '+(h.side==='BUY'?'buy':'sell')+'">'+h.side+'</span></td>'+
+      tr.innerHTML='<td class="tiny faint mono">'+dateStr(h.t)+'</td><td><b>'+escHtml(h.sym)+'</b></td>'+
+        '<td><span class="badge '+(h.side==='BUY'?'buy':'sell')+'">'+escHtml(h.side)+'</span></td>'+
         '<td class="num mono">'+fmtMoney(h.amt)+'</td>'+
         '<td class="num mono">'+fmtPx(h.entry,I.d)+'</td>'+
         '<td class="num mono">'+fmtPx(h.exit,I.d)+'</td>'+
@@ -5440,9 +5479,9 @@ function renderBots(){
     const badge=b.risk==='HIGH'?'sell':b.risk==='MEDIUM'?'wait':'buy';
     const el=document.createElement('div');
     el.className='bot-card';
-    el.innerHTML='<div class="row between" style="margin-bottom:6px"><h4>'+b.name+'</h4><span class="badge '+badge+'">'+b.risk+'</span></div>'+
-      '<div class="d">'+b.desc+'</div>'+
-      '<div class="row between"><span class="tiny faint mono">'+b.type+'</span>'+
+    el.innerHTML='<div class="row between" style="margin-bottom:6px"><h4>'+escHtml(b.name)+'</h4><span class="badge '+badge+'">'+escHtml(b.risk)+'</span></div>'+
+      '<div class="d">'+escHtml(b.desc)+'</div>'+
+      '<div class="row between"><span class="tiny faint mono">'+escHtml(b.type)+'</span>'+
       '<button class="btn sm '+(b.armed?'':'primary')+' bot-arm">'+(b.armed?'Disarm':'Arm')+'</button></div>';
     el.querySelector('.bot-arm').onclick=async()=>{
       if(!b.armed&&!state.broker){
@@ -6034,7 +6073,7 @@ function applyBrand(){
   const bn=$('#brandName'), bt=$('#brandTag'), bm=$('#brandMark');
   if(bn)bn.textContent=name; if(bt)bt.textContent=tag;
   if(bm){
-    if(b.logo||BRAND_DEFAULT.logo){ bm.innerHTML='<img src="'+(b.logo||BRAND_DEFAULT.logo)+'" alt="logo" style="width:26px;height:26px;border-radius:8px;object-fit:cover;display:block">'; }
+    if(b.logo||BRAND_DEFAULT.logo){ bm.innerHTML='<img src="'+escHtml(b.logo||BRAND_DEFAULT.logo)+'" alt="logo" style="width:26px;height:26px;border-radius:8px;object-fit:cover;display:block">'; }
     else bm.textContent=(name.trim()[0]||'S').toUpperCase();
   }
   const al=document.getElementById('authLogo');
@@ -7498,6 +7537,8 @@ function msSketch(tf,r,formatPrice=(value)=>String(value),idSuffix=''){
 function render(view){
   switch(view){
     case 'overview': renderOverview(); break;
+    case 'health': renderSystemHealth(); break;
+    case 'records': renderAnalysisHistory(); break;
     case 'markets': renderMarkets(); break;
     case 'trade': updateTradeHeader(); syncSide(); msInit({followChart:true}); refreshManualCentre(); break;
     case 'state': if(marketStateCentreMode()==='classic')msInit(); break;
@@ -8829,7 +8870,7 @@ function brokerDisconnectReason(){
 
 /* ---------- 1. Permanently Visible Live Account Status Top Bar (Section 3) ---------- */
 function updateAccountTopBar() {
-  paintSystemStatus($('#sharedSystemStatus'),systemStatus({
+  paintSystemStatus($('#sharedSystemStatus'),systemStatus({buildId:pageBuildId(),
     hosted:isCloudflareReadonlyMode(),transport:bridge.bridgeStatus().status,
     account:state.readOnlyIdentityPending?null:state.broker?.type==='mt5'?state.broker.account:null,
     snapshotFailed:state.mt5SnapshotFailed,permissions:mt5PermissionReport,
@@ -10073,15 +10114,15 @@ async function refreshAndRenderPendingOrders() {
   tbody.innerHTML = mt5PendingOrdersCache.map((o) => {
     const ts = o.time_setup ? new Date(o.time_setup * 1000).toISOString().replace('T', ' ').slice(0, 19) : '—';
     return `<tr>
-      <td class="mono">#${o.ticket}</td>
+      <td class="mono">#${escHtml(o.ticket)}</td>
       <td><b>${escHtml(o.symbol)}</b></td>
       <td><span class="badge ${o.side === 'BUY' ? 'buy' : 'sell'}">${escHtml(o.order_type)}</span></td>
       <td class="num mono">${Number(o.volume).toFixed(2)}</td>
-      <td class="num mono">${o.price_open}</td>
-      <td class="num mono">${o.sl || '—'}</td>
-      <td class="num mono">${o.tp || '—'}</td>
+      <td class="num mono">${escHtml(o.price_open)}</td>
+      <td class="num mono">${escHtml(o.sl || '—')}</td>
+      <td class="num mono">${escHtml(o.tp || '—')}</td>
       <td class="mono tiny">${ts}</td>
-      <td class="right"><button class="btn danger sm" type="button" data-cancel-pending="${o.ticket}" data-pend-env="${env}">Cancel</button></td>
+      <td class="right"><button class="btn danger sm" type="button" data-cancel-pending="${escHtml(o.ticket)}" data-pend-env="${escHtml(env)}">Cancel</button></td>
     </tr>`;
   }).join('');
 }
@@ -10546,7 +10587,7 @@ if(['localhost','127.0.0.1','[::1]'].includes(location.hostname))document.getEle
 }
 {const node=document.querySelector('#exnessDemoAutoEntry');if(node){node.hidden=true;node.setAttribute('inert','');}}
 
-initPlatformWorkspace(); // Read-only platform diagnostics across all application domains.
+platformWorkspace=initPlatformWorkspace(); // Read-only platform diagnostics across all application domains.
 
 /* Actual sign-in recovery UI: isolated token auth + diagnostics only. The broker
    password and account form are never inspector inputs; no login/rebind/retry path. */

@@ -1,11 +1,11 @@
 /* ================================================================
  * Shelricktech — navigation model (single source of truth).
  *
- * The eight top-level sections of the workspace and the specialist pages
- * inside each one. The sidebar groups, the breadcrumb above the page title,
- * the section sub-navigation strip and the #/view deep links are all derived
- * from this table, so a page cannot be listed in one place and missing from
- * another.
+ * The fifteen platform areas in their fixed order, held in five sections,
+ * followed by one "PC account" section with the pages that need the owner's
+ * PC. The sidebar groups, the breadcrumb above the page title, the section
+ * sub-navigation strip and the #/view deep links are all derived from this
+ * table, so a page cannot be listed in one place and missing from another.
  *
  * Every page keeps its own existing view id (data-view) — nothing is merged
  * away. Each page belongs to exactly ONE section; `related` adds clearly
@@ -14,27 +14,39 @@
  * ================================================================ */
 
 export const NAV_GROUPS = Object.freeze([
-  Object.freeze({ id: 'overview', label: 'Overview Dashboard', views: Object.freeze(['overview']), related: Object.freeze([]) }),
-  Object.freeze({ id: 'market', label: 'Market Intelligence', views: Object.freeze(['markets', 'state', 'tv', 'watch']), related: Object.freeze([]) }),
-  Object.freeze({ id: 'signals', label: 'AI Analysis & Signals', views: Object.freeze(['signals', 'proscalper']), related: Object.freeze(['intelligence']) }),
-  Object.freeze({ id: 'sniper', label: 'Sniper Trading', views: Object.freeze(['automation', 'sniper']), related: Object.freeze(['signals']) }),
-  Object.freeze({ id: 'trading', label: 'Trading & Portfolio', views: Object.freeze(['portfolio', 'positions', 'pending', 'history', 'risk', 'analytics', 'accounts', 'trade']), related: Object.freeze(['learn']) }),
-  Object.freeze({ id: 'tools', label: 'Trading Tools', views: Object.freeze(['learn', 'gold', 'backtest']), related: Object.freeze([]) }),
-  Object.freeze({ id: 'reports', label: 'Intelligence & Reports', views: Object.freeze(['intelligence', 'news']), related: Object.freeze(['analytics']) }),
-  Object.freeze({ id: 'admin', label: 'System Administration', views: Object.freeze(['settings', 'security']), related: Object.freeze([]) })
+  Object.freeze({ id: 'overview', label: 'Market Command Centre', views: Object.freeze(['overview']), related: Object.freeze([]) }),
+  Object.freeze({ id: 'markets', label: 'Markets', views: Object.freeze(['state', 'markets']), related: Object.freeze([]) }),
+  Object.freeze({ id: 'signals', label: 'Signals', views: Object.freeze(['signals', 'automation', 'sniper', 'proscalper']), related: Object.freeze([]) }),
+  Object.freeze({ id: 'research', label: 'Research', views: Object.freeze(['watch', 'intelligence', 'gold', 'tv', 'news']), related: Object.freeze([]) }),
+  Object.freeze({ id: 'system', label: 'History & System', views: Object.freeze(['records', 'health', 'settings']), related: Object.freeze([]) }),
+  /* Owner decision, 24 Dec 2026: shown on the PC only, closed until opened. On the website the pages stay
+   * reachable by address and by in-page links, but the menu does not offer them. */
+  Object.freeze({ id: 'pc', label: 'PC account', pcOnly: true, views: Object.freeze(['portfolio', 'positions', 'pending', 'history', 'risk', 'analytics', 'accounts', 'trade', 'learn', 'backtest', 'security']), related: Object.freeze(['settings']) })
 ]);
+
+/** The fifteen platform areas, in the order of the engineering directive. */
+export const PLATFORM_AREAS = Object.freeze(NAV_GROUPS.filter((g) => !g.pcOnly).flatMap((g) => g.views));
+
+/** Sections closed until the user opens them. */
+export const DEFAULT_COLLAPSED = Object.freeze(['pc']);
 
 /** Short page names for the sidebar and the sub-navigation strip (the page titles stay in VIEW_META). */
 export const NAV_LABELS = Object.freeze({
-  overview: 'Overview Dashboard',
+  overview: 'Market Command Centre',
+  state: 'Market Overview',
   markets: 'Market Scanner',
-  state: 'Market State',
-  tv: 'Chart Command Centre',
-  watch: 'Watchlist',
   signals: 'Signal Analyzer',
-  proscalper: 'Pro Scalper',
   automation: 'Sniper Entry',
   sniper: 'Sniper Alerts',
+  proscalper: 'Pro Scalper',
+  watch: 'Watchlist',
+  intelligence: 'Market Intelligence',
+  gold: 'Strategy Research',
+  tv: 'Charting Centre',
+  news: 'Economic Calendar',
+  records: 'Analysis History',
+  health: 'System Health',
+  settings: 'Settings and Diagnostics',
   portfolio: 'Portfolio Overview',
   positions: 'Open Positions',
   pending: 'Orders',
@@ -44,20 +56,13 @@ export const NAV_LABELS = Object.freeze({
   accounts: 'Account Management',
   trade: 'Manual Trading',
   learn: 'Calculator Lab',
-  gold: 'Strategy Builder',
   backtest: 'Backtesting',
-  intelligence: 'AI Market Intelligence',
-  news: 'News & Economic Calendar',
-  settings: 'Settings',
   security: 'Security & Audit Logs'
 });
 
 /** Labels of `related` cross-links, saying what the other page is used for here. */
 const RELATED_LABELS = Object.freeze({
-  intelligence: 'AI reports',
-  signals: 'Signal Analyzer',
-  learn: 'Position sizing',
-  analytics: 'Performance reports'
+  settings: 'Connections'
 });
 
 const VIEW_RE = /^[a-z][a-z0-9]{1,23}$/;
@@ -72,7 +77,29 @@ export function groupOf(view) {
   return NAV_GROUPS.find((g) => g.views.includes(view)) || null;
 }
 
-/** Breadcrumb for a page: "Trading & Portfolio" (no breadcrumb for the single-page overview section). */
+/**
+ * True when the page is served by the owner's own computer: loopback, a private network address, a
+ * machine name without a domain, or a file. Everything else is a website. This decides menu
+ * visibility only; what the server allows is decided by the server.
+ */
+export function isPrivateHost(hostname) {
+  const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (!h || h === 'localhost' || h === '::1' || h.endsWith('.localhost') || h.endsWith('.local')) return true;
+  const ip = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (ip) {
+    const a = Number(ip[1]), b = Number(ip[2]);
+    return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254);
+  }
+  if (h.includes(':')) return /^f[cd]|^fe[89ab]/.test(h);
+  return !h.includes('.');
+}
+
+/** Whether the menu offers a section on this host. */
+export function groupVisible(group, hostname) {
+  return !group.pcOnly || isPrivateHost(hostname);
+}
+
+/** Breadcrumb for a page: "PC account" (no breadcrumb for the single-page Command Centre section). */
 export function crumbOf(view) {
   const g = groupOf(view);
   if (!g || g.views.length === 1) return '';

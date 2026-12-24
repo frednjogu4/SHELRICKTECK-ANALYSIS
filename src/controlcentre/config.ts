@@ -18,9 +18,9 @@ export const CONTROL_AUDIT_KEY = 'shelricktech-control-centre-audit-v1';
 export const CONTROL_RUNTIME_KEY = 'shelricktech-control-centre-runtime-v1';
 
 export const LANDING_VIEWS = [
-  ['overview', 'Market Command Centre'], ['markets', 'Market Scanner'], ['tv', 'Chart Command Centre'], ['watch', 'Watchlist'],
-  ['trade', 'Manual Trading Centre (paper)'], ['intelligence', 'AI Market Intelligence'], ['signals', 'Signal Analyzer'],
-  ['sniper', 'Sniper Alerts'], ['news', 'News & Economic Calendar'], ['settings', 'Settings & Control Centre']
+  ['overview', 'Market Command Centre'], ['markets', 'Market Scanner'], ['tv', 'Charting Centre'], ['watch', 'Watchlist'],
+  ['trade', 'Manual Trading Centre (paper)'], ['intelligence', 'Market Intelligence'], ['signals', 'Signal Analyzer'],
+  ['sniper', 'Sniper Alerts'], ['news', 'Economic Calendar'], ['settings', 'Settings and Diagnostics']
 ] as const;
 export type LandingView = typeof LANDING_VIEWS[number][0];
 

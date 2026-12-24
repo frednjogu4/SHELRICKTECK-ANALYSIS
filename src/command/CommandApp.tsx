@@ -8,7 +8,7 @@ import { Watchlist } from './components/Watchlist.tsx';
 import { Chart, levelsFrom } from './components/Chart.tsx';
 import { HOUSE_ENGINE_ID } from './engines.ts';
 import { BriefingPanel, Matrix, Opportunities, SentimentPanels } from './components/Intelligence.tsx';
-import { CalendarNews, Health, QuickNav, Risk, Sessions } from './components/Monitors.tsx';
+import { CalendarNews, HealthSummary, QuickNav, Risk, Sessions } from './components/Monitors.tsx';
 import { Panel, Stamp } from './components/ui.tsx';
 import { fmtPct, fmtPrice } from './model.ts';
 import { eatClock } from './sessions.ts';
@@ -173,16 +173,19 @@ export function CommandApp({ store, now, headlineMarkets }: { store: CommandStor
       </div>
 
       <Panel id="mccHealth" title="System Health" sub="Analysis and execution are reported separately">
-        <PanelBoundary name="Health" onError={onError}><Health items={snap.health} now={snap.now} /></PanelBoundary>
+        <PanelBoundary name="Health" onError={onError}><HealthSummary items={snap.health} /></PanelBoundary>
         <details className="mcc-legacy-block"><summary>Provider status and data provenance</summary><Adopt id="ccProviderBlock" /></details>
       </Panel>
 
-      <Panel id="mccPortfolio" title="Portfolio" sub="Broker figures only — not connected means not shown">
-        <Adopt id="ccPortfolioBlock" />
-      </Panel>
+      {/* Account figures exist in the PC app only; the website keeps the block mounted but does not show it. */}
+      <div hidden={snap.hosted}>
+        <Panel id="mccPortfolio" title="Portfolio" sub="Broker figures only — not connected means not shown">
+          <Adopt id="ccPortfolioBlock" />
+        </Panel>
+      </div>
 
       <Panel id="mccNav" title="Quick Navigation" sub="Specialist workspaces">
-        <QuickNav />
+        <QuickNav hosted={snap.hosted} />
       </Panel>
       {settings ? <SettingsDialog store={store} onClose={() => setSettings(false)} /> : null}
     </div>
