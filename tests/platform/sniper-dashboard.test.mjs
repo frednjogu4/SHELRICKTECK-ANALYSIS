@@ -216,8 +216,14 @@ test('the page has exactly one Sniper Entry screen and no execution controls on 
   const view = html.slice(start, html.indexOf('<!-- ======= SETTINGS ======= -->', start));
   assert.match(view, /SHELRICKTECK ANALYSIS/);
   assert.doesNotMatch(view, /data-conn|data-side|id="sideBuy"|id="sideSell"|placeOrder|One-Click|1-Click/i);
-  const buttons = [...view.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map(m => m[1].replace(/<[^>]+>/g, '').trim());
+  // Analysis controls never carry direct order verbs; execution buttons live ONLY in the separated
+  // Market Execution panel (data-lc-sec="execution"), which delegates to the shared preview + confirm store.
+  const execStart = view.indexOf('data-lc-sec="execution"');
+  const execEnd = view.indexOf('</section>', execStart);
+  const analysisPart = execStart > 0 ? view.slice(0, execStart) + view.slice(execEnd) : view;
+  const buttons = [...analysisPart.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map(m => m[1].replace(/<[^>]+>/g, '').trim());
   for (const label of buttons) assert.doesNotMatch(label, /\b(buy|sell|place|execute|submit|close position|modify)\b/i, label);
+  assert.doesNotMatch(view, /type="submit"|data-sd="(submit|placeOrder|closePosition)"/);
   const settings = html.slice(html.indexOf('<section class="view" id="view-settings">'));
   for (const moved of ['id="connGrid"', 'id="botGrid"', 'id="settingsToolPanels"', 'data-conn="mt5"']) assert.ok(settings.includes(moved), moved + ' is in Settings');
   assert.match(html, /id="topBarSwitchBrokerBtn" data-goto="settings" data-goto-section="settingsConnectionsTools"/);
