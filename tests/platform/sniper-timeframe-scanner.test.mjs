@@ -499,3 +499,18 @@ test('S wiring: scanner mounted on the Sniper Entry page; H3 never synthesised; 
   assert.match(bridge, /"demo_max_open_positions": _demo_position_setting\(\)/);
   assert.match(readFileSync(join(root, 'src/localmanual.js'), 'utf8'), /demoMaxOpenPositions:/);
 });
+
+test('T-redraw an unchanged scanner is not rebuilt, and a limited risk value still snaps back on screen', async () => {
+  const { h, el, q, act } = scannerWorld();
+  try {
+    click(act('start')); await settle(80); await new Promise(r => setTimeout(r, 80));
+    let added = 0; const seen = new window.MutationObserver(list => { for (const m of list) added += m.addedNodes.length; });
+    seen.observe(el, { childList: true, subtree: true });
+    for (let i = 0; i < 3; i++) h.show();
+    await settle(4); seen.disconnect();
+    assert.equal(added, 0, 'nothing changed, so no section is rebuilt (disabled buttons and ticked boxes included)');
+    const risk = q('[data-ssc-risk="riskPct"]'), before = risk.value;
+    risk.value = '9999'; change(risk); await settle(4);
+    assert.notEqual(q('[data-ssc-risk="riskPct"]').value, '9999', 'the stored, limited value is shown (was ' + before + ')');
+  } finally { h.dispose(); }
+});

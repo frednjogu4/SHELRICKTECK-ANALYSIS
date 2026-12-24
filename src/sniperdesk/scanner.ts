@@ -235,7 +235,7 @@ export function mountSniperScanner(root: HTMLElement, deps: ScannerDeps): Scanne
     if (!m) return;
     const prev = st.results.get(display), keep = prev?.decision && prev.decision.tf === prefs.tf ? prev : null; // the last reading stays visible (with its own age) while it is refreshed
     const r: Result = { display, symbol: m.symbol, stage: 'Scanning', status: 'SCANNING', decision: keep?.decision ?? null, evidence: keep?.evidence ?? [], analysis: keep?.analysis ?? null, ms: null, error: '' };
-    st.results.set(display, r); render();
+    st.results.set(display, r); renderSoon();
     const t0 = deps.now();
     try {
       const tf = prefs.tf;
@@ -251,7 +251,7 @@ export function mountSniperScanner(root: HTMLElement, deps: ScannerDeps): Scanne
       r.decision = d; r.status = 'DONE'; r.ms = deps.now() - t0;
       track(display, d, evidence);
     } catch (e) { if (runId === st.runId) { r.status = 'FAILED'; r.decision = null; r.analysis = null; r.error = errText(e); r.stage = 'Failed'; r.ms = deps.now() - t0; } }
-    render();
+    renderSoon();
   }
   async function quoteFor(symbol: string): Promise<{ bid: number | null; ask: number | null; at: number | null } | null> {
     if (!deps.quotes || !local()) return null;
@@ -333,7 +333,7 @@ export function mountSniperScanner(root: HTMLElement, deps: ScannerDeps): Scanne
       void Promise.all(TERMINAL_TFS.map(async tf => {
         try { entry.analyses[tf] = await withTimeout(deps.analyze(m.symbol, tf), 25_000); }
         catch (e) { entry.analyses[tf] = { status: 'UNAVAILABLE', detail: errText(e) }; }
-        if (!disposed && st.focus === display) render();
+        if (!disposed && st.focus === display) renderSoon();
       })).then(() => { entry.loading = false; entry.at = deps.now(); if (!disposed && st.focus === display) render(); });
     }
     return timeframeLadder(st.ladders.get(display)?.analyses ?? {}, now);
@@ -440,6 +440,11 @@ export function mountSniperScanner(root: HTMLElement, deps: ScannerDeps): Scanne
 
   /* -------------------------------------------------------------- rendering (per section; a section holding a focused drop-down is deferred) */
   const sections = ['msg', 'A', 'B', 'C', 'DF', 'DL', 'F', 'G', 'H', 'P'] as const;
+  /** Progress of a scan arrives in bursts: one redraw for each burst. The end of a scan always redraws at once. */
+  let soon: ReturnType<typeof setTimeout> | null = null;
+  const renderSoon = (): void => { soon ??= setTimeout(() => { soon = null; render(); }, 60); };
+  /** Last markup per section element. The browser rewrites markup (disabled becomes disabled=""), so innerHTML never matches and would redraw every time. */
+  const drawn = new WeakMap<Element, string>();
   function render(): void {
     if (!st.visible || disposed) return;
     if (!root.querySelector('[data-ssc-root]')) {
@@ -456,7 +461,8 @@ export function mountSniperScanner(root: HTMLElement, deps: ScannerDeps): Scanne
       // An open drop-down or a half-typed field is never redrawn. A checkbox or button is: its focus is put back below.
       if (inside && (inside.tagName === 'SELECT' || (inside.tagName === 'INPUT' && (inside as HTMLInputElement).type !== 'checkbox'))) { deferred = true; continue; }
       const markup = SECTION[k]();
-      if (el.innerHTML !== markup) {
+      if (drawn.get(el) !== markup) {
+        drawn.set(el, markup);
         const lists = Array.from(el.querySelectorAll('.ssc-list')).map(x => (x as HTMLElement).scrollTop);
         el.innerHTML = markup;
         Array.from(el.querySelectorAll('.ssc-list')).forEach((x, i) => { (x as HTMLElement).scrollTop = lists[i] ?? 0; });
@@ -661,6 +667,10 @@ export function mountSniperScanner(root: HTMLElement, deps: ScannerDeps): Scanne
   function onToggle(e: Event): void { const t = e.target as HTMLElement; if (t.getAttribute?.('data-ssc') === 'marketsMore') st.marketsOpen = (t as HTMLDetailsElement).open; }
   function onFocusOut(): void { setTimeout(() => { if (deferred) { deferred = false; render(); } }, 0); }
   root.addEventListener('click', onClick);
+  /* What a person typed or ticked is not in the markup: redraw that section next time, so a refused or limited value shows as it is stored. */
+  const touched = (e: Event) => { const el = (e.target as Element | null)?.closest('[data-ssc-sec]'); for (let n: Element | null | undefined = el; n; n = n.parentElement?.closest('[data-ssc-sec]')) drawn.delete(n); };
+  root.addEventListener('change', touched);
+  root.addEventListener('input', touched);
   root.addEventListener('change', onChange);
   root.addEventListener('input', onInput);
   root.addEventListener('focusout', onFocusOut);
@@ -677,7 +687,7 @@ export function mountSniperScanner(root: HTMLElement, deps: ScannerDeps): Scanne
     hide(): void { st.visible = false; if (ageTimer !== null) { clearInterval(ageTimer); ageTimer = null; } if (off) { off(); off = null; } if (startedStore) { try { deps.manual?.stop(); } catch { /* ignore */ } startedStore = false; } },
     dispose(): void {
       this.hide(); disposed = true; stopScan();
-      root.removeEventListener('click', onClick); root.removeEventListener('change', onChange); root.removeEventListener('input', onInput); root.removeEventListener('focusout', onFocusOut); root.removeEventListener('toggle', onToggle, true);
+      root.removeEventListener('click', onClick); if (soon !== null) { clearTimeout(soon); soon = null; } root.removeEventListener('change', touched); root.removeEventListener('input', touched); root.removeEventListener('change', onChange); root.removeEventListener('input', onInput); root.removeEventListener('focusout', onFocusOut); root.removeEventListener('toggle', onToggle, true);
       root.innerHTML = '';
     },
     terminal: (): TerminalView => {
