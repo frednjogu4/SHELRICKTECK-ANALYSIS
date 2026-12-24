@@ -8,6 +8,7 @@
  */
 import { scannerScoreText } from './scannerscore.js';
 import { mountTerminalView } from './sniperterminalview.js';
+import { mountSniperLiveCentre } from './sniperdesk/livecentre.ts';
 import { outcomeSummary } from './sniperterminalmodel.js';
 import {
   SD_TIMEFRAMES, SD_DEFAULT_TIMEFRAME, SD_CANDLE_COUNT, SD_REFRESH_MS, SD_HISTORY_REFRESH_MS, SD_MAX_ERRORS, SD_LEVEL_NOTICE,
@@ -379,10 +380,23 @@ export function mountSniperDashboard({
   /* ---------- lifecycle ---------- */
   /* The controller is the single owner of the Sniper Entry tab shell (src/sniperdesk/shell.ts is a tab engine
    * only). It mounts the shell once, on first start, and shows, hides and disposes it with its own lifecycle. */
-  let shell = null;
+  let shell = null, liveCentre = null;
   function ensureShell() {
     if (shell || !mountShell || !root.hasAttribute('data-se-root')) return shell;
-    try { shell = mountShell(root, { ...shellDeps, onTab: tab => { shellDeps.onTab?.(tab); if (st.running && ['overview', 'orders'].includes(tab)) terminal.paint(); } }); }
+    try {
+      shell = mountShell(root, { ...shellDeps, onTab: tab => { shellDeps.onTab?.(tab); if (st.running && ['overview', 'orders'].includes(tab)) terminal.paint(); liveCentre?.paint(); } });
+      // The compact live terminal reads the same scanner; it owns no timer and adds no order path.
+      liveCentre = mountSniperLiveCentre(root.querySelector('[data-lc-root]'), {
+        scanner: () => shellDeps.scanner?.() ?? null,
+        now,
+        storage: shellDeps.storage ?? null,
+        onTab: tab => shell?.activate?.(tab),
+        stopAll: shellDeps.stopAll,
+        notify: shellDeps.notify,
+        enableDesktopAlerts: shellDeps.enableDesktopAlerts,
+        desktopPermission: shellDeps.desktopPermission
+      });
+    }
     catch (e) { console.error('Sniper Entry workspace tabs failed to start; every section stays visible', e); shell = null; }
     return shell;
   }
@@ -396,6 +410,7 @@ export function mountSniperDashboard({
     if (st.ticks % 5 === 0) paintAccount();
     if (doc.hidden) return; // no polling while the tab is hidden
     if (tabNow() === 'overview' || tabNow() === 'orders') terminal.paint();
+    if (tabNow() === 'overview') liveCentre?.paint();
     if (st.ticks % 5 === 0 && tabNow() === 'system') paintHealth();
     if (st.ticks % 5 === 1 && tabNow() !== 'desk') { try { shellDeps.scanner?.()?.scanIfDue?.(); } catch { /* the scanner reports its own errors */ } }
     const t = now();
@@ -425,7 +440,7 @@ export function mountSniperDashboard({
   }
   function dispose() {
     stop(); st.disposed = true;
-    shell?.dispose(); shell = null; terminal.dispose();
+    shell?.dispose(); shell = null; liveCentre?.dispose(); liveCentre = null; terminal.dispose();
     symbolSelect?.removeEventListener('change', onSymbol);
     tfSelect?.removeEventListener('change', onTimeframe);
     q('refresh')?.removeEventListener('click', onRefresh);

@@ -2311,6 +2311,81 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
           <p class="se-intro" data-se="intro">Every selected market at a glance. The scan repeats by itself when a new candle closes. Nothing is sent from this tab.</p>
 
           <div class="se-panel" id="sePanel-overview" role="tabpanel" aria-labelledby="seTab-overview" data-se-panel="overview">
+            <!-- Compact institutional Sniper Desk terminal: four separated sections, one 5-second heartbeat. -->
+            <section class="lc" id="sniperLiveCentre" aria-label="Sniper Desk live terminal" data-lc-root>
+              <div class="lc-bar">
+                <div class="lc-brand">SNIPER DESK <span>· LIVE TERMINAL</span></div>
+                <div class="lc-status">
+                  <i class="lc-dot" data-lc="dot" aria-hidden="true"></i>
+                  <span data-lc="heartbeat">5s heartbeat · waiting</span>
+                  <span class="lc-sep"></span>
+                  <span data-lc="freshness">DATA UNAVAILABLE</span>
+                  <span class="lc-sep"></span>
+                  <span data-lc="connection">CONNECTION UNKNOWN</span>
+                  <span class="lc-sep"></span>
+                  <span data-lc="lastUpdate">Last update —</span>
+                </div>
+              </div>
+              <div class="lc-grid">
+                <section class="lc-card lc-overview" data-lc-sec="overview" aria-labelledby="lcOverviewTitle">
+                  <h2 id="lcOverviewTitle">A · LIVE MARKET OVERVIEW</h2>
+                  <div class="lc-kpis">
+                    <div><span>Broker</span><b data-lc="broker">—</b></div>
+                    <div><span>Account mode</span><b data-lc="mode">—</b></div>
+                    <div><span>Balance</span><b data-lc="balance">—</b></div>
+                    <div><span>Equity</span><b data-lc="equity">—</b></div>
+                    <div><span>Free margin</span><b data-lc="freeMargin">—</b></div>
+                    <div><span>Floating P/L</span><b data-lc="floating">—</b></div>
+                    <div><span>Open positions</span><b data-lc="positions">—</b></div>
+                    <div><span>Current spread</span><b data-lc="spread">—</b></div>
+                    <div><span>Data freshness</span><b data-lc="dataFreshness">—</b></div>
+                    <div><span>Last successful update</span><b data-lc="lastUpdateFull">—</b></div>
+                    <div><span>Broker health</span><b data-lc="brokerHealth">—</b></div>
+                    <div><span>Heartbeat</span><b data-lc="heartbeatAge">—</b></div>
+                  </div>
+                </section>
+                <section class="lc-card lc-signals" data-lc-sec="signals" aria-labelledby="lcSignalsTitle">
+                  <div class="lc-head"><h2 id="lcSignalsTitle">B · SNIPER SIGNAL CENTRE</h2><div class="lc-pills" data-lc="counts"></div></div>
+                  <div class="lc-table-wrap"><table class="lc-tbl"><thead><tr>
+                    <th>Instrument</th><th>Category</th><th>Price</th><th>Entry</th><th>SL</th><th>TP1</th><th>TP2</th><th>R:R</th><th>Score</th><th>MTF</th><th>Spread</th><th>Age / Expiry</th>
+                  </tr></thead><tbody data-lc="signalRows"><tr><td colspan="12" class="lc-empty">Waiting for the first validated reading…</td></tr></tbody></table></div>
+                  <div class="lc-detail" data-lc="signalDetail">Pick a signal row for supporting and rejecting reasons.</div>
+                </section>
+                <section class="lc-card lc-scanner" data-lc-sec="scanner" aria-labelledby="lcScannerTitle">
+                  <div class="lc-head"><h2 id="lcScannerTitle">C · AUTOMATIC MARKET SCANNER</h2>
+                    <div class="lc-scanctrl">
+                      <select data-lc="tf" aria-label="Scanner timeframe"></select>
+                      <input data-lc="search" type="search" placeholder="Filter markets…" aria-label="Filter scanner markets">
+                      <input data-lc="maxSpread" type="number" min="0" max="10000" step="1" placeholder="Max spread pts" aria-label="Maximum spread in points">
+                    </div>
+                  </div>
+                  <div class="lc-table-wrap lc-small"><table class="lc-tbl"><thead><tr>
+                    <th>Market</th><th>Bid</th><th>Ask</th><th>Spread</th><th>Score</th><th>Trend</th><th>Freshness</th>
+                  </tr></thead><tbody data-lc="marketRows"><tr><td colspan="7" class="lc-empty">No markets scanned yet.</td></tr></tbody></table></div>
+                  <div class="lc-diag" data-lc="scannerDiag">Scanner health · last successful scan — · next scheduled check —</div>
+                </section>
+                <section class="lc-card lc-exec" data-lc-sec="execution" aria-labelledby="lcExecTitle">
+                  <div class="lc-head"><h2 id="lcExecTitle">D · MARKET EXECUTION</h2><span class="lc-tag" data-lc="execMode">—</span></div>
+                  <div class="lc-exec-row">
+                    <button type="button" class="lc-btn buy" data-lc-act="manualBuy">MANUAL BUY</button>
+                    <button type="button" class="lc-btn sell" data-lc-act="manualSell">MANUAL SELL</button>
+                    <button type="button" class="lc-btn gold" data-lc-act="openOrders">Order review</button>
+                    <button type="button" class="lc-btn stop" data-lc-act="stopAll">STOP ALL</button>
+                  </div>
+                  <div class="lc-exec-grid" data-lc="execFacts"></div>
+                  <div class="lc-exec-note" data-lc="execNote">Analysis and execution are separate. Every order requires a fresh broker preview and explicit confirmation.</div>
+                </section>
+              </div>
+              <div class="lc-alerts">
+                <div class="lc-alerts-head">
+                  <b>Sniper alerts</b>
+                  <label><input type="checkbox" data-lc="sound"> Sound</label>
+                  <label><input type="checkbox" data-lc="desktop"> Desktop</label>
+                  <button type="button" class="lc-link" data-lc-act="enableDesktop">Enable desktop permission</button>
+                </div>
+                <ul data-lc="alertFeed"><li class="lc-empty">No signal events yet.</li></ul>
+              </div>
+            </section>
             <section class="sd-card sc-command" id="sdCommand" aria-labelledby="sdCommandTitle">
               <div class="sc-top">
                 <div class="sc-lead">
@@ -3512,6 +3587,85 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
 .sc-steps:empty::before{content:"Shown when there is a current signal.";color:var(--sd-text3)}
 .sc-bar{margin:0;font-size:12.5px;color:var(--sd-text2)}.sc-bar .sd-link{margin:0 0 0 6px}
 .sd-health-list li small time{display:block;color:var(--sd-text3)}
+/* ===== Sniper Desk live terminal (src/sniperdesk/livecentre.ts) — compact institutional grid ===== */
+.lc{--lc-bg:#070b12;--lc-panel:#0d131e;--lc-elev:#141c2a;--lc-line:#222d3f;--lc-gold:#e0b45c;--lc-buy:#2ecc8f;--lc-sell:#f0616d;--lc-wait:#9aa5b6;--lc-txt:#e7eaf0;--lc-mut:#8b95a7;
+ background:var(--lc-bg);border:1px solid var(--lc-line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px;min-width:0;color:var(--lc-txt);font-variant-numeric:tabular-nums}
+.lc *{box-sizing:border-box}
+.lc-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;background:var(--lc-panel);border:1px solid var(--lc-line);border-radius:8px;padding:7px 11px}
+.lc-brand{font-size:12px;font-weight:850;letter-spacing:.14em;color:var(--lc-gold)}
+.lc-brand span{font-weight:550;letter-spacing:.06em;color:var(--lc-mut)}
+.lc-status{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:11px;color:var(--lc-mut)}
+.lc-dot{width:7px;height:7px;border-radius:50%;background:var(--lc-mut);flex:none}
+.lc-dot[data-tone=good]{background:var(--lc-buy);box-shadow:0 0 0 3px rgba(46,204,143,.14)}
+.lc-dot[data-tone=warn]{background:var(--lc-gold);box-shadow:0 0 0 3px rgba(224,180,92,.14)}
+.lc-dot[data-tone=bad]{background:var(--lc-sell);box-shadow:0 0 0 3px rgba(240,97,109,.14)}
+.lc-sep{width:1px;height:12px;background:var(--lc-line)}
+.lc-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:8px}
+.lc-card{background:var(--lc-panel);border:1px solid var(--lc-line);border-radius:9px;padding:9px 11px;min-width:0}
+.lc-card h2{margin:0 0 7px;font-size:11px;font-weight:800;letter-spacing:.09em;color:var(--lc-gold)}
+.lc-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.lc-head h2{margin:0}
+.lc-overview{grid-column:span 12}.lc-signals{grid-column:span 12}.lc-scanner{grid-column:span 6}.lc-exec{grid-column:span 6}
+.lc-kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px}
+.lc-kpis>div{background:var(--lc-elev);border:1px solid var(--lc-line);border-radius:6px;padding:5px 8px;min-width:0;display:flex;flex-direction:column;gap:2px}
+.lc-kpis span{font-size:9.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--lc-mut)}
+.lc-kpis b{font-size:12.5px;font-weight:700;color:var(--lc-txt);overflow-wrap:anywhere}
+.lc-kpis b[data-tone=good]{color:var(--lc-buy)}.lc-kpis b[data-tone=bad]{color:var(--lc-sell)}.lc-kpis b[data-tone=warn]{color:var(--lc-gold)}
+.lc-pills{display:flex;flex-wrap:wrap;gap:4px}
+.lc-pill{font-size:10px;font-weight:800;border-radius:5px;padding:2px 7px;background:var(--lc-elev);color:var(--lc-wait);letter-spacing:.04em}
+.lc-pill[data-tone=good]{color:var(--lc-buy);background:rgba(46,204,143,.12)}
+.lc-pill[data-tone=bad]{color:var(--lc-sell);background:rgba(240,97,109,.12)}
+.lc-pill[data-tone=gold]{color:var(--lc-gold);background:rgba(224,180,92,.12)}
+.lc-table-wrap{overflow-x:auto;border:1px solid var(--lc-line);border-radius:7px;max-height:240px;overflow-y:auto}
+.lc-tbl{width:100%;border-collapse:collapse;font-size:11.5px;white-space:nowrap}
+.lc-tbl th{position:sticky;top:0;z-index:1;background:var(--lc-elev);color:var(--lc-mut);font-size:9.5px;font-weight:750;letter-spacing:.05em;text-transform:uppercase;text-align:left;padding:5px 7px;border-bottom:1px solid var(--lc-line)}
+.lc-tbl td{padding:5px 7px;border-bottom:1px solid rgba(34,45,63,.65);color:var(--lc-txt)}
+.lc-tbl tbody tr{cursor:pointer}.lc-tbl tbody tr:hover{background:rgba(224,180,92,.06)}
+.lc-tbl tbody tr[data-focus=true]{background:rgba(224,180,92,.11)}
+.lc-tbl tbody tr[data-cat=STRONG_BUY] td:nth-child(2){border-left:3px solid var(--lc-buy)}
+.lc-empty{color:var(--lc-mut)!important;font-style:italic;text-align:center;padding:12px!important}
+.lc-cat{display:inline-block;font-size:10px;font-weight:850;letter-spacing:.05em;padding:2px 6px;border-radius:4px;background:var(--lc-elev);color:var(--lc-wait)}
+.lc-cat[data-tone=good]{background:rgba(46,204,143,.14);color:var(--lc-buy)}
+.lc-cat[data-tone=bad]{background:rgba(240,97,109,.14);color:var(--lc-sell)}
+.lc-cat[data-tone=gold]{background:rgba(224,180,92,.14);color:var(--lc-gold)}
+.lc-good{color:var(--lc-buy)}.lc-bad{color:var(--lc-sell)}.lc-wait{color:var(--lc-wait)}.lc-gold{color:var(--lc-gold)}
+.lc-detail{margin-top:7px;font-size:11.5px;color:var(--lc-mut);line-height:1.4}
+.lc-detail b{color:var(--lc-txt)}
+.lc-detail ul{margin:4px 0 0;padding-left:16px;display:grid;gap:2px}
+.lc-scanctrl{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.lc-scanctrl select,.lc-scanctrl input{background:var(--lc-elev);border:1px solid var(--lc-line);color:var(--lc-txt);border-radius:6px;padding:4px 7px;font-size:11px;min-width:0}
+.lc-scanctrl input[type=search]{width:118px}.lc-scanctrl input[type=number]{width:100px}
+.lc-small{max-height:190px}
+.lc-diag{margin-top:6px;font-size:10.5px;color:var(--lc-mut);line-height:1.4}
+.lc-diag[data-tone=bad]{color:var(--lc-sell)}
+.lc-tag{font-size:10px;font-weight:850;letter-spacing:.08em;padding:3px 8px;border-radius:5px;background:var(--lc-elev);color:var(--lc-wait)}
+.lc-tag[data-tone=good]{color:var(--lc-buy);background:rgba(46,204,143,.12)}
+.lc-tag[data-tone=bad]{color:var(--lc-sell);background:rgba(240,97,109,.12)}
+.lc-tag[data-tone=gold]{color:var(--lc-gold);background:rgba(224,180,92,.12)}
+.lc-exec-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.lc-btn{border-radius:6px;border:1px solid var(--lc-line);background:var(--lc-elev);color:var(--lc-txt);font-size:11px;font-weight:800;letter-spacing:.05em;padding:8px 6px;cursor:pointer}
+.lc-btn:disabled{opacity:.42;cursor:not-allowed}
+.lc-btn.buy{background:rgba(46,204,143,.16);border-color:rgba(46,204,143,.48);color:var(--lc-buy)}
+.lc-btn.sell{background:rgba(240,97,109,.16);border-color:rgba(240,97,109,.48);color:var(--lc-sell)}
+.lc-btn.gold{background:rgba(224,180,92,.14);border-color:rgba(224,180,92,.45);color:var(--lc-gold)}
+.lc-btn.stop{background:rgba(240,97,109,.08);border-color:rgba(240,97,109,.35);color:var(--lc-sell)}
+.lc-exec-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:7px}
+.lc-exec-grid>div{background:var(--lc-elev);border:1px solid var(--lc-line);border-radius:6px;padding:5px 7px}
+.lc-exec-grid span{display:block;font-size:9.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--lc-mut)}
+.lc-exec-grid b{display:block;font-size:11.5px;color:var(--lc-txt);overflow-wrap:anywhere}
+.lc-exec-note{margin-top:6px;font-size:10.5px;color:var(--lc-mut);line-height:1.35}
+.lc-alerts{background:var(--lc-panel);border:1px solid var(--lc-line);border-radius:8px;padding:7px 10px}
+.lc-alerts-head{display:flex;flex-wrap:wrap;align-items:center;gap:12px;font-size:11px;color:var(--lc-mut)}
+.lc-alerts-head b{color:var(--lc-gold);letter-spacing:.06em}
+.lc-alerts-head label{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
+.lc-link{background:none;border:0;color:var(--lc-gold);font-size:11px;cursor:pointer;padding:0}
+.lc-alerts ul{list-style:none;margin:5px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:5px}
+.lc-alerts li{font-size:10.5px;background:var(--lc-elev);border:1px solid var(--lc-line);border-radius:5px;padding:3px 7px;color:var(--lc-mut)}
+.lc-alerts li[data-kind=NEW_BUY],.lc-alerts li[data-kind=NEW_SELL]{color:var(--lc-txt);border-left:2px solid var(--lc-gold)}
+.lc-alerts li[data-kind=INVALIDATED],.lc-alerts li[data-kind=SL_OBSERVED],.lc-alerts li[data-kind=BROKER_DISCONNECTED],.lc-alerts li[data-kind=EXECUTION_REJECTION]{border-left:2px solid var(--lc-sell)}
+@media (max-width:1280px){.lc-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (max-width:980px){.lc-scanner,.lc-exec{grid-column:span 12}.lc-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.lc-exec-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:560px){.lc-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.lc-exec-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.lc{padding:7px}}
 @media (max-width:1280px){.se-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=A],.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=B],.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=C]{grid-column:span 6}.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=A]{grid-column:span 12}}
 @media (max-width:980px){.se #sniperScanRoot [data-ssc-sec]{grid-column:span 12!important}.sc-size,.sc-access{grid-column:span 12}.sc-split{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:560px){.sc-counts,.sc-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.se .sc-lead h2{font-size:20px}.sc-row{grid-template-columns:minmax(0,1fr) 46px 60px}.sc-row .sc-age{grid-column:1/-1;text-align:left;grid-row:3}.sc-why{white-space:normal}.sc-focus-body{padding:2px 8px 10px}.sc-ladder li{grid-template-columns:36px 86px minmax(0,1fr)}.se{padding:10px}.se-kpis{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.se-kpi-v{font-size:13px;white-space:normal}.se-kpi-s{display:none}.se .se-kpi{padding:8px 8px 8px 11px}.se-tabs button{padding:10px 12px;font-size:13px}}
