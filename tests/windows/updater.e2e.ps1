@@ -66,8 +66,13 @@ $private = @{ 'bridge\bridge_token.txt' = 'synthetic-e2e-token-000000'; '.env.lo
 # That is allowed only for that program, while it runs, and only until it is done. A lock left by this updater is a failure.
 function Check-Lock {
   $lock = Join-Path $app 'logs\auto-update.lock'
-  $text = try { [IO.File]::ReadAllText($lock) } catch { '' }
-  if (-not $text) { Check 'no lock left behind' (-not (Test-Path -LiteralPath $lock)); return }
+  # The application's background check keeps its lock file open for writing, so it must be opened in shared mode to be read.
+  $text = ''; $why = ''
+  try {
+    $fs = New-Object IO.FileStream($lock, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
+    try { $text = (New-Object IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
+  } catch { $why = $_.Exception.GetBaseException().Message }
+  if (-not $text) { Check 'no lock left behind' (-not (Test-Path -LiteralPath $lock)) "unreadable: $why"; return }
   $holder = if ($text -match '"pid":\s*(\d+)') { Get-CimInstance Win32_Process -Filter "ProcessId=$($Matches[1])" }
   $own = $holder -and $holder.CommandLine -match 'auto-local-update\.mjs'
   for ($i = 0; $i -lt 90 -and (Test-Path -LiteralPath $lock); $i++) { Start-Sleep 1 }
