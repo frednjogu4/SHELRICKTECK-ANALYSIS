@@ -4,6 +4,7 @@ import {createExecutionModeService} from './lib/executionmode.js';
 import {ENTRY_POLICY} from './lib/entrypolicy.js';
 import {platformStatus} from './lib/platformcontract.js';
 import {readBuildIdentity} from './lib/buildidentity.js';
+import {RUNNING} from './lib/runtimeidentity.js';
 import {mountPaperReplayApi} from './paperreplayapi.js';
 import {mountSniperSignalApi} from './snipersignalapi.js';
 import {mountExecuteApi} from './execute.js';
@@ -399,6 +400,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       ok: true,
       build: BOOT_ID, // legacy process-instance marker, not the release identity
       release: readBuildIdentity(),
+      ...(config.hosted ? {} : { running: RUNNING }), // the build this process was started from; the updater compares it
       runtime: 'local',
       release_policy: RELEASE_POLICY,
       engines: { claude: Boolean(config.apiKey), chatgpt: Boolean(config.openaiKey), perplexity: Boolean(config.perplexityKey) },

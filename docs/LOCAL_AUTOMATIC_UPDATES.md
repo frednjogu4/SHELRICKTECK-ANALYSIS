@@ -1,4 +1,37 @@
-# Locked database updater repair and safe automatic delivery
+# Local updates: the one-click updater and the automatic updater
+
+## One Build ID, and how an update is proven (repair of 24 December 2026)
+
+**What happened.** `UPDATE_LOCAL_APP` was installing `bf027725c0d7d`. When it restarted the application it used `START_ALL_LOCAL.bat`, which runs the *automatic* updater first. That second updater installed the newer release `bb48391e1436b` into the same folder while the first was still checking. `/build.json` then correctly answered `bb48391e1436b`, the first updater correctly refused it, and rolled back to `b0591f6738952`. It was not a cache problem. The rollback restored files only: the newer programs kept running over the old files, and the install note (`logs/auto-update-receipt.json`) still named the newer release. All of this was reproduced on Windows with the unmodified updater (GitHub Actions run 51607801629).
+
+**The Build ID** is the fingerprint of the page's content, calculated by `scripts/build-revision.mjs`. It is never typed in. The same value is in `bridge/app.html`, `bridge/pwa/build.json`, `bridge/pwa/sw.js` and the `dist` copies. Every updater recalculates it from the page and refuses a package where any of these differ.
+
+**What the running programs report**
+
+| Address | `id` / `release.id` | `runningId` / `running.buildId` |
+|---|---|---|
+| `http://127.0.0.1:8788/build.json` | the page on disk now | the build this bridge process was started from |
+| `http://127.0.0.1:4100/api/health` | the build on disk now | the build this API process was started from |
+
+Both also report `pid` and `restartNonce`, a random marker the updater writes to `updates/restart-check.json` just before the restart. An old program that only reads the new files is therefore recognised. `/build.json` is sent with `no-cache, no-store, must-revalidate`, and the service worker never handles it.
+
+**Order of one update**
+
+1. Take `logs/auto-update.lock`, shared by all updaters. Another running update is waited for (5 minutes); the lock of a run that has ended is replaced.
+2. Download into `updates/incoming-*`, and check the package there. Nothing installed has changed yet.
+3. Identify the owner of ports 8788, 8787 and 4100 by program, folder and start time. If it is another program or another folder, stop here: it is never ended and nothing changes.
+4. Back up, stop only this installation's own API and bridge, then replace each file by renaming a finished copy. The SHA-256 of every release file is checked afterwards.
+5. Restart with `bridge/AUTO_START.bat` or `bridge/SETUP_AND_RUN.bat`, never with the launcher that updates by itself.
+6. Accept only when five checks in a row agree: full Build ID, running build, restart marker, port owner, page, and local API. The limit is 300 seconds (`AURUM_UPDATE_VERIFY_SECONDS`, 15 to 600).
+7. Otherwise stop the failed release, restore the backup, restart it and check it the same way. The result is `[ROLLBACK COMPLETE]`, or `[ROLLBACK NEEDS ATTENTION]` when the restored service could not be confirmed. The backup is kept either way.
+
+MetaTrader 5 and all other programs are never ended. Databases, journals, accounts, tokens and settings are never replaced.
+
+**Tests.** `tests/windows/updater.e2e.ps1` runs the real updater on Windows with real programs and ports (workflow *Windows updater*): from `b0591f6738952` to the published release and on to the current one, a preview, a release that cannot start, the complete-setup path that failed on 24 December, a mixed package, a file that cannot be replaced, another program changing the files, a second updater, and another program on port 8788. `tests/platform/updater-build-verification.test.mjs` covers the shared engine.
+
+**Remaining limits.** The one-click updater installs the newest `main` and does not wait for its tests to pass; the automatic updater does. `START_LOCAL_API.bat` still reuses an API that is already healthy; after an update that would be refused by step 6, not accepted.
+
+# Earlier increment: locked database repair and automatic delivery
 
 ## What the screenshot proves
 
@@ -127,11 +160,11 @@ Python 3 (already required by the bridge) is needed for the verified data backup
 
 ### Limits
 
-- **Not yet tested on Windows:** no real Windows PC acceptance run has been done. The tests run on Linux:
+- **Not yet tested on the owner's PC:** the one-click updater is tested on a Windows server (see the top of this page). The scheduled updater's tests run on Linux:
   - a full rehearsal on an extracted previous release (real verification, verified backup, two real sandbox boots, install, injected rollback, tampered package);
   - unit and integration tests;
   - static checks of the `.bat`/`.ps1` files.
-- **Idle detection:** Windows idle detection uses ports 8788/8787/4100 and process command lines. A service started by hand during the short install window is caught by the recheck immediately before copying, not by a shared lock.
+- **Idle detection:** Windows idle detection uses ports 8788/8787/4100 and process command lines. A service started by hand during the short install window is caught by the recheck immediately before copying. Two updaters at once are prevented by the shared lock.
 - **Stale locks:** a lock whose run was killed or crashed is replaced by the next run as soon as its process has ended, and this is recorded in the history. A lock without a readable process id, or whose id is in use by another program, is replaced after 3 hours.
 - **Poor connection:** a download that drops or stalls (60 s without data) starts again, three attempts in total; it always starts from the beginning because GitHub archives cannot be resumed. If all attempts fail, nothing is changed, `DOWNLOAD_FAILED` is recorded, the current version starts, and the next check tries again. A lost connection is never kept as a rejected package.
 - **Health-check coverage:** the health checks prove the API, auth, databases, scanner service, policy and settings in a sandbox. They do not prove a live market-data connection, which the app re-checks at startup.

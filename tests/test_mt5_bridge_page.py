@@ -189,6 +189,26 @@ class PcPageTests(unittest.TestCase):
         # git is a short sha inside a checkout and None inside a ZIP package — never anything else.
         self.assertTrue(info["git"] is None or (isinstance(info["git"], str) and 4 <= len(info["git"]) <= 40))
 
+    def test_build_json_tells_a_restarted_bridge_from_an_old_one_that_reads_new_files(self):
+        import json as _json
+        import os as _os
+        _status, headers, body = self.get("/build.json")
+        info = _json.loads(body)
+        self.assertIn("no-cache", headers["cache-control"])
+        self.assertEqual(headers["pragma"], "no-cache")
+        self.assertEqual(info["pid"], _os.getpid())
+        self.assertIn("restartNonce", info)
+        started_from = self.bridge._RUNNING["runningId"]
+        try:
+            self.bridge._RUNNING["runningId"] = "b000000000000"  # as if this process had started from the previous release
+            stale = _json.loads(self.get("/build.json")[2])
+            self.assertEqual((stale["runningId"], stale["restartRequired"]), ("b000000000000", True))
+            self.assertEqual(stale["id"], info["id"], "the page on disk is still reported as it is")
+            self.bridge._RUNNING["runningId"] = info["id"]
+            self.assertFalse(_json.loads(self.get("/build.json")[2])["restartRequired"])
+        finally:
+            self.bridge._RUNNING["runningId"] = started_from
+
     def test_the_page_stamps_exactly_the_release_build_json_reports(self):
         import json as _json
         page = (DIST / "index.html").read_text(encoding="utf-8")
