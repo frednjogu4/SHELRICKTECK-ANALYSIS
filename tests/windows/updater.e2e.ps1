@@ -59,10 +59,24 @@ function Set-Bystanders {
     (Start-Process python -ArgumentList '-m', 'http.server', '5998', '--bind', '127.0.0.1' -PassThru -WindowStyle Hidden))
 }
 $private = @{ 'bridge\bridge_token.txt' = 'synthetic-e2e-token-000000'; '.env.local' = 'KEEP=1'; 'server\data\e2e-journal.json' = '{"keep":true}'; 'bridge\owner_risk_limits.jsonl' = '{"keep":true}' }
+# The restarted application looks for updates by itself one minute after it starts and then holds the same lock for a moment.
+# That is allowed only for that program, while it runs, and only until it is done. A lock left by this updater is a failure.
+function Check-Lock {
+  $lock = Join-Path $app 'logs\auto-update.lock'
+  $text = try { [IO.File]::ReadAllText($lock) } catch { '' }
+  if (-not $text) { Check 'no lock left behind' (-not (Test-Path -LiteralPath $lock)); return }
+  $holder = if ($text -match '"pid":\s*(\d+)') { Get-CimInstance Win32_Process -Filter "ProcessId=$($Matches[1])" }
+  $own = $holder -and $holder.CommandLine -match 'auto-local-update\.mjs'
+  for ($i = 0; $i -lt 90 -and (Test-Path -LiteralPath $lock); $i++) { Start-Sleep 1 }
+  $gone = -not (Test-Path -LiteralPath $lock)
+  if ($own -or -not $gone) { Check "the lock belongs to the application's own background check, which released it" ($own -and $gone) "lock=$text holder=$($holder.CommandLine)" }
+  else { Check 'the lock was released while it was being examined, by a program that had already ended' ($gone -and -not $holder) "lock=$text holder=$($holder.CommandLine)" }
+}
 function Check-Untouched {
   foreach ($k in $private.Keys) { Check "kept: $k" ((Get-Content -LiteralPath (Join-Path $app $k) -Raw) -eq $private[$k]) }
   Check 'MT5 stand-in and unrelated Node and Python programs still run' (@($bystanders | Where-Object { $_.HasExited }).Count -eq 0)
-  Check 'no lock or staging folder left behind' (-not (Test-Path (Join-Path $app 'logs\auto-update.lock')) -and @(Get-ChildItem (Join-Path $app 'updates') -Filter 'incoming-*' -ErrorAction SilentlyContinue).Count -eq 0)
+  Check 'no staging folder left behind' (@(Get-ChildItem (Join-Path $app 'updates') -Filter 'incoming-*' -ErrorAction SilentlyContinue).Count -eq 0)
+  Check-Lock
 }
 function Check-Live([string]$id, [bool]$proves = $true) {
   $b = Json 'http://127.0.0.1:8788/build.json'; $h = Json 'http://127.0.0.1:4100/api/health'
