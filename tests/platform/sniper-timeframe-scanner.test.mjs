@@ -300,7 +300,7 @@ test('T7 five markets selected: all stay selected and every one is scanned on th
     for (const s of ['XAU/USD', 'EUR/USD', 'GBP/USD', 'USD/JPY', 'AUD/USD']) for (const t of ['M5', 'M15', 'H1']) assert.ok(world.analyzed.includes(s + '|' + t), s + ' ' + t);
     assert.ok(!world.analyzed.some(x => x.endsWith('|D1') || x.endsWith('|H4')), 'M5 never asks for D1/H4');
     assert.match(q('[data-ssc="scanState"]').textContent, /Scan completed · 5 markets/);
-    assert.equal([...el.querySelectorAll('[data-ssc="results"] tbody tr')].length, 5);
+    assert.equal([...el.querySelectorAll('[data-ssc="results"] > li[data-ssc-row]')].length, 5);
     assert.match(q('[data-ssc="results"]').textContent, /BUY/);
     assert.match(q('[data-ssc="results"]').textContent, /\/100/);
     // Pause / resume exist and act on a running scan.

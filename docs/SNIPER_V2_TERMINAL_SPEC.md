@@ -91,7 +91,28 @@ Each phase is a separate commit. Reverting the branch restores the current Snipe
 
 Written on the local branch `sniper-v2-intelligence-terminal`, uploaded by the owner as a Git bundle on 24 December 2026 and merged into the working branch at the owner's request the same day.
 
-**Status:** phases 1 and 2 only. Phases 3 to 7 (everything a user would see as new) are not built. Their tests are marked `todo` and report as pending. The Orders & risk tab still shares the Scanner panel.
+**Status:** phases 1 to 7 are built. No test is marked `todo` any more.
+
+| Tab | What it shows now | Where it comes from |
+|---|---|---|
+| Overview | BUY / SELL / WAIT counts, the strongest six signals, six-timeframe agreement. The earlier single-market view is folded under "One market in detail". | `src/sniperterminalview.js` paints the scanner's own results |
+| Scanner | Filters, ranking, expandable cards: levels, reason, evidence for and against, six timeframes, indicators, source and time | `src/sniperdesk/scanner.ts`, worded by `src/sniperterminalmodel.js` |
+| Orders & risk | Stop, target and volume estimate with its arithmetic; what the account may do; the existing DEMO review below it | same two files |
+| Sniper desk | The existing desk, plus a link to the MT5 Bridge Workstation on the Trade page | unchanged desk |
+| Performance | Outcome tiles with sample size, history table | existing history service |
+| System | Six health rows with the last success time | existing health checks, scan and bridge state |
+
+**Decisions**
+
+- There is one engine. The terminal files never decide a direction, a score or a level.
+- 2H is a real series of the shared analysis service. It is not built from 1H.
+- Ranking: current before expired, BUY / SELL before WAIT, then score. Ties keep the order the markets were chosen in.
+- "Against it" adds the signal timeframe's own indicators that read the other way. They are shown, not scored.
+- Units are hidden when the price currency differs from the account currency. Lots appear only with the broker's tick value, are rounded down and respect the bridge's lot cap.
+- New surfaces are read-only for a Real account. The Sniper desk's own Real confirmations (owner decision of 18 December) are unchanged; whether to remove them is an open owner decision.
+- `#/watch` is a separate PC-only page with its own scoring. It is now titled "Sniper Watch" and does not feed this page.
+
+**Browser check:** `scripts/audit-ui-browser.mjs --views automation --tabs --clicks --modes signals,offline --sizes desktop,tablet,mobile,small` opens every tab at 1440, 820, 390 and 360 px, presses every control and saves screenshots. Its prices are synthetic.
 
 **Corrections made while merging (phase 2):**
 
@@ -99,4 +120,4 @@ Written on the local branch `sniper-v2-intelligence-terminal`, uploaded by the o
 - The dashboard is rebuilt after the browser restores the page from its Back cache. In the uploaded version the tabs stopped working and all sections showed at once.
 - The read-only test now covers the whole Sniper Entry view, and the order-endpoint test reads files that exist.
 
-**Rollback:** revert the merge commit. No settings, records or server code change.
+**Rollback:** revert the phase 3 to 7 commit to return to phases 1 and 2, or also the merge commit to return to the page before V2. No settings, records or server code change.

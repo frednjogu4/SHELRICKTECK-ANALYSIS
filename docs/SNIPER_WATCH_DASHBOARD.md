@@ -1,4 +1,6 @@
-# Sniper Entry dashboard (`http://127.0.0.1:8788/app#/watch`)
+# Sniper Watch dashboard (`http://127.0.0.1:8788/app#/watch`)
+
+Renamed from "Sniper Entry dashboard" on 24 December 2026, so it is not mistaken for the Sniper Entry page. It has its own scoring and does not feed Sniper Entry. Nothing else changed.
 
 PC app only. It sits above the Watchlist, which is unchanged. The dashboard file also opens on its own at `/watch.html` (DEMO only there).
 
