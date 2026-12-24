@@ -33,6 +33,10 @@ import {
   FILTERS, MIN_SAMPLE, againstSignal, levelText, levelValue, RANK_RULE, TERMINAL_TFS, TF_LABEL, filterSignals, indicatorEvidence, rankSignals, riskBudget, riskPlan, signalFreshness, signalRow, timeframeLadder,
   type Ladder, type RiskBudget, type RiskPlan, type RiskSpec, type SignalRow
 } from '../sniperterminalmodel.js';
+import {
+  HEARTBEAT_MS, alertDiff, gradeFreshness, quoteBatchFrom, rankLiveSignals, scanDue, setupKey, signalCategory,
+  type AlertEvent, type ConnectionHealth, type LiveQuote, type QuoteFreshness, type SignalView
+} from './live.ts';
 
 type Obj = Record<string, unknown>;
 
@@ -68,6 +72,15 @@ export interface ScannerDeps {
   readonly now: () => number;
   /** "Estimate volume" on a signal card: the page shows this market on the Orders & risk tab. */
   readonly onSize?: (display: string) => void;
+  /** True when the operator's emergency STOP latch is active: heartbeat never triggers new scans or orders. */
+  readonly stopped?: () => boolean;
+  /** Emitted once per distinct alert event from the 5-second heartbeat. */
+  readonly onAlerts?: (events: readonly AlertEvent[]) => void;
+  /** Called when a staged or confirmed order is rejected, for the alert feed. */
+  readonly onExecutionRejection?: (display: string, detail: string) => void;
+  /** Optional timer injection for deterministic testing; defaults to global timers. */
+  readonly setInterval?: (fn: () => void, ms: number) => unknown;
+  readonly clearInterval?: (id: unknown) => void;
 }
 /** Read-only status for the Sniper Entry workspace header (src/sniperdesk/shell.ts). Real values only; null = not known. */
 export interface ScanSummary {
@@ -87,6 +100,8 @@ export interface ScanSummary {
   readonly finishedAt: number | null;
   readonly environment: 'demo' | 'real' | null;
   readonly equity: number | null;
+  readonly balance: number | null;
+  readonly freeMargin: number | null;
   readonly currency: string | null;
   readonly positions: number | null;
   readonly positionCap: number;
@@ -94,6 +109,17 @@ export interface ScanSummary {
   readonly dailyLimitPct: number;
   readonly weeklyLimitPct: number;
   readonly ordersToday: number;
+  /** Five-second heartbeat fields (real values only; null when not observed yet). */
+  readonly heartbeatAt: number | null;
+  readonly heartbeatMs: number;
+  readonly freshness: QuoteFreshness;
+  readonly connection: ConnectionHealth;
+  readonly lastQuoteAt: number | null;
+  readonly lastUpdateAt: number | null;
+  readonly lastSuccessfulScanAt: number | null;
+  readonly nextScheduledScanAt: number | null;
+  readonly failedSymbols: readonly { readonly display: string; readonly detail: string }[];
+  readonly stopped: boolean;
 }
 /** Read-only market-wide view for the Overview and Orders tabs. It repeats the scanner's own results, ranked. */
 export interface TerminalView {
@@ -101,10 +127,40 @@ export interface TerminalView {
   readonly sources: readonly string[]; readonly environment: 'demo' | 'real' | null; readonly local: boolean; readonly currency: string | null;
 }
 export interface SizedSignal { readonly row: SignalRow; readonly plan: RiskPlan; readonly budget: RiskBudget; readonly lotCap: number | null }
+export interface HeartbeatSnapshot {
+  readonly at: number | null;
+  readonly intervalMs: number;
+  readonly tick: number;
+  readonly freshness: QuoteFreshness;
+  readonly connection: ConnectionHealth;
+  readonly lastQuoteAt: number | null;
+  readonly lastUpdateAt: number | null;
+  readonly lastSuccessfulScanAt: number | null;
+  readonly nextScheduledScanAt: number | null;
+  readonly quotes: Readonly<Record<string, LiveQuote>>;
+  readonly failedSymbols: Readonly<Record<string, string>>;
+  readonly signals: readonly SignalView[];
+  readonly alerts: readonly AlertEvent[];
+  readonly stopped: boolean;
+  readonly stats: {
+    readonly total: number; readonly strongBuy: number; readonly buy: number; readonly strongSell: number; readonly sell: number;
+    readonly wait: number; readonly invalidated: number; readonly expired: number; readonly unavailable: number;
+    readonly liveQuotes: number; readonly staleQuotes: number; readonly failed: number; readonly scanned: number;
+  };
+}
 export interface ScannerHandle {
   show(): void; hide(): void; dispose(): void;
-  state(): { selected: string[]; tf: string; running: boolean; paused: boolean };
+  state(): { selected: string[]; tf: string; running: boolean; paused: boolean; maxSpreadPoints: number | null };
   summary(): ScanSummary;
+  /** Single 5-second heartbeat snapshot: quotes, connection health, ranked signals, alerts and diagnostics. */
+  heartbeat(): HeartbeatSnapshot;
+  subscribeHeartbeat(fn: (s: HeartbeatSnapshot) => void): () => void;
+  /** Compact mirror controls for the Live Centre; they change the same scanner state, never a second scanner. */
+  setTimeframe(tf: string): boolean;
+  setSearch(text: string): void;
+  setMaxSpreadPoints(points: number | null): void;
+  /** Manual BUY/SELL from a validated live signal → the existing DEMO preview + explicit confirmation flow. */
+  stageManual(display: string, direction: 'BUY' | 'SELL'): Promise<string | null>;
   terminal(): TerminalView;
   /** Starts a scan of the selected markets, unless one runs or an order review is open. Returns whether it started. */
   scan(): boolean;
@@ -199,12 +255,14 @@ interface Result {
   analysis: unknown;
   ms: number | null;
   error: string;
+  /** Derived live category (STRONG_BUY … EXPIRED / INVALIDATED), recomputed on every 5-second heartbeat. */
+  live: SignalView | null;
 }
 interface QueueItem { key: string; display: string; status: 'QUEUED' | 'PREVIEW' | 'REVIEW' | 'SUBMITTING' | 'ACCEPTED' | 'REJECTED' | 'CANCELLED'; detail: string }
 
 const CONCURRENCY = 3;
-const AUTO_MIN_MS = 60_000, AUTO_RETRY_MS = 5 * 60_000, AGE_TICK_MS = 15_000;
-const noScan: SignalRow['state'][] = ['STALE', 'UNAVAILABLE'];
+const AUTO_MIN_MS = 60_000, AUTO_RETRY_MS = 5 * 60_000;
+const QUOTE_TIMEOUT_MS = 6_000, INCREMENTAL_MIN_MS = 15_000;
 
 export function mountSniperScanner(root: HTMLElement, deps: ScannerDeps): ScannerHandle {
   const doc = root.ownerDocument;
@@ -220,29 +278,198 @@ export function mountSniperScanner(root: HTMLElement, deps: ScannerDeps): Scanne
     filter: { status: '', freshness: '', category: '', search: '' }, evidenceTf: '', stopped: false, marketsOpen: false,
     ladders: new Map<string, { at: number; loading: boolean; analyses: Record<string, unknown> }>()
   };
-  let ageTimer: ReturnType<typeof setInterval> | null = null;
+  /* Single owner of the 5-second live update loop. Quotes are refreshed in one batched broker call;
+     technical analysis is recalculated only when a new closed candle or expired reading requires it. */
+  const hb = {
+    tick: 0, at: null as number | null, quoteAt: null as number | null, updateAt: null as number | null,
+    lastSuccessfulScanAt: null as number | null, nextScheduledScanAt: null as number | null,
+    connection: 'UNKNOWN' as ConnectionHealth, freshness: 'UNAVAILABLE' as QuoteFreshness,
+    quotes: new Map<string, LiveQuote>(), failedSymbols: new Map<string, string>(),
+    previous: new Map<string, SignalView>(), signals: [] as SignalView[], alerts: [] as AlertEvent[], seen: new Set<string>(),
+    connectionLost: false, failureStreak: 0, quoteInFlight: false, heartbeatInFlight: false,
+    incrementalInFlight: false, lastIncrementalAt: 0
+  };
+  const hbListeners = new Set<(s: HeartbeatSnapshot) => void>();
+  let ageTimer: unknown = null;
   let off: (() => void) | null = null, startedStore = false, deferred = false, disposed = false;
   const resume: (() => void)[] = [];
+  const stopped = () => Boolean(deps.stopped?.());
 
   const save = () => { if (!savePrefs(deps.storage, prefs)) st.message = 'Settings could not be saved in this browser (storage unavailable); they apply until the page reloads.'; };
   const snap = () => { try { return deps.manual?.getSnapshot() ?? null; } catch { return null; } };
-  const local = () => deps.localApp() && !deps.hosted();
+  const local = () => Boolean(deps.localApp?.()) && !Boolean(deps.hosted?.());
   const marketOf = (display: string) => MARKETS.find(m => m.display === display) ?? null;
+
+  /* -------------------------------------------------------------- 5-second heartbeat */
+  function ageQuotes(now: number): void {
+    for (const [key, q] of hb.quotes) {
+      // A broker timestamp without usable bid/ask is never a LIVE quote.
+      const freshness = q.bid === null || q.ask === null || q.error !== null ? 'UNAVAILABLE'
+        : hb.connectionLost && hb.failureStreak >= 2 ? 'STALE'
+        : gradeFreshness(q.at, now);
+      if (freshness !== q.freshness || q.ageMs !== (q.at !== null ? Math.max(0, now - q.at) : null)) {
+        hb.quotes.set(key, { ...q, freshness, ageMs: q.at !== null ? Math.max(0, now - q.at) : null });
+      }
+    }
+  }
+
+  function liveViewOf(r: Result, now: number): SignalView {
+    const q = hb.quotes.get(r.display) ?? null, d = r.decision;
+    const cat = signalCategory(d, { now, quote: q, maxSpreadPoints: prefs.maxSpreadPoints, minRR: prefs.minRR, stopped: stopped(), connectionLost: hb.connectionLost && hb.failureStreak >= 2 });
+    const refPrice = q && q.freshness === 'LIVE' ? (d?.direction === 'BUY' ? q.ask : q.bid) : q ? (q.bid !== null && q.ask !== null ? (q.bid + q.ask) / 2 : null) : null;
+    const mtf = d?.context.length ? d.context.map(c => c.tf + (c.agrees === true ? ' ▲' : c.agrees === false ? ' ▼' : ' ·')).join(' ') : '—';
+    return {
+      display: r.display, symbol: r.symbol, category: cat.category, side: cat.side, executable: cat.executable, decision: d,
+      price: refPrice ?? d?.price ?? null, entry: d?.entry ?? null, sl: d?.sl ?? null, tp1: d?.tp ?? null, tp2: d?.tp2 ?? null,
+      rr: d?.rr ?? null, confidence: d?.confidence ?? null, timeframe: d?.tf ?? prefs.tf, mtf,
+      spreadPoints: q?.spreadPoints ?? null, quoteFreshness: q?.freshness ?? 'UNAVAILABLE',
+      signalAt: d?.at ?? null, expiresAt: d?.expiresAt ?? null,
+      ageMs: d?.at !== null && d?.at !== undefined ? Math.max(0, now - d.at) : null,
+      reasons: cat.reasons, rejectReasons: [...cat.rejectReasons, ...(r.error ? [r.error] : [])], setupKey: setupKey(d, r.display)
+    };
+  }
+
+  function refreshLiveStatus(now: number): void {
+    const views: SignalView[] = [];
+    for (const r of st.results.values()) {
+      const v = liveViewOf(r, now);
+      r.live = v;
+      views.push(v);
+    }
+    hb.signals = rankLiveSignals(views);
+    const liveCount = [...hb.quotes.values()].filter(q => q.freshness === 'LIVE').length;
+    const delayedCount = [...hb.quotes.values()].filter(q => q.freshness === 'DELAYED').length;
+    const down = hb.connectionLost && hb.failureStreak >= 2;
+    hb.freshness = down ? 'STALE' : liveCount > 0 ? 'LIVE' : delayedCount > 0 ? 'DELAYED' : hb.quotes.size > 0 ? 'STALE' : 'UNAVAILABLE';
+    hb.connection = down ? 'CONNECTION_LOST' : liveCount > 0 ? 'CONNECTED' : delayedCount > 0 ? 'DEGRADED' : 'CONNECTION_LOST';
+    const events = alertDiff({
+      previous: hb.previous, current: hb.signals, now,
+      connectionLost: hb.connectionLost && hb.failureStreak >= 2,
+      scannerFailure: hb.failedSymbols.size > 0 ? [...hb.failedSymbols.values()][0] ?? null : null,
+      stopActivated: stopped(), seenKeys: hb.seen
+    });
+    for (const e of events) hb.seen.add(e.key);
+    if (hb.seen.size > 600) hb.seen = new Set([...hb.seen].slice(-300));
+    if (events.length) {
+      hb.alerts = [...events.reverse(), ...hb.alerts].slice(0, 40);
+      try { deps.onAlerts?.(events); } catch { /* a notification failure never breaks the heartbeat */ }
+    }
+    hb.previous = new Map(hb.signals.map(v => [v.display, v]));
+  }
+
+  function heartbeatSnapshot(): HeartbeatSnapshot {
+    const counts = { strongBuy: 0, buy: 0, strongSell: 0, sell: 0, wait: 0, invalidated: 0, expired: 0, unavailable: 0 };
+    for (const v of hb.signals) {
+      if (v.category === 'STRONG_BUY') counts.strongBuy++;
+      else if (v.category === 'BUY') counts.buy++;
+      else if (v.category === 'STRONG_SELL') counts.strongSell++;
+      else if (v.category === 'SELL') counts.sell++;
+      else if (v.category === 'WAIT') counts.wait++;
+      else if (v.category === 'INVALIDATED') counts.invalidated++;
+      else if (v.category === 'EXPIRED') counts.expired++;
+      else counts.unavailable++;
+    }
+    const quotes: Record<string, LiveQuote> = {};
+    for (const [k, v] of hb.quotes) quotes[k] = v;
+    const failedSymbols: Record<string, string> = {};
+    for (const [k, v] of hb.failedSymbols) failedSymbols[k] = v;
+    return {
+      at: hb.at, intervalMs: HEARTBEAT_MS, tick: hb.tick, freshness: hb.freshness, connection: hb.connection,
+      lastQuoteAt: hb.quoteAt, lastUpdateAt: hb.updateAt, lastSuccessfulScanAt: hb.lastSuccessfulScanAt,
+      nextScheduledScanAt: hb.nextScheduledScanAt, quotes, failedSymbols, signals: hb.signals, alerts: hb.alerts,
+      stopped: stopped(),
+      stats: {
+        total: hb.signals.length, ...counts,
+        liveQuotes: [...hb.quotes.values()].filter(q => q.freshness === 'LIVE').length,
+        staleQuotes: [...hb.quotes.values()].filter(q => q.freshness !== 'LIVE').length,
+        failed: hb.failedSymbols.size, scanned: st.results.size
+      }
+    };
+  }
+
+  function notifyHeartbeat(): void {
+    const s = heartbeatSnapshot();
+    for (const fn of hbListeners) { try { fn(s); } catch { /* listener errors are isolated */ } }
+  }
+
+  async function refreshQuotes(): Promise<void> {
+    if (!deps.quotes || hb.quoteInFlight || !prefs.selected.length || !local()) return;
+    if (hb.quoteAt !== null && deps.now() - hb.quoteAt < HEARTBEAT_MS - 500) return;
+    hb.quoteInFlight = true;
+    try {
+      const symbols = prefs.selected.map(d => marketOf(d)?.symbol ?? d);
+      const reply = await withTimeout(deps.quotes(symbols), QUOTE_TIMEOUT_MS);
+      const now = deps.now();
+      const parsed = quoteBatchFrom(reply, prefs.selected, now, symbols);
+      for (const [display, q] of parsed) hb.quotes.set(display, q);
+      for (const key of [...hb.quotes.keys()]) if (!prefs.selected.includes(key)) hb.quotes.delete(key);
+      for (const [display, q] of parsed) {
+        if (q.error) hb.failedSymbols.set(display, q.error);
+        else hb.failedSymbols.delete(display);
+      }
+      hb.quoteAt = now; hb.updateAt = now; hb.failureStreak = 0; hb.connectionLost = false;
+    } catch (e) {
+      hb.failureStreak++;
+      const detail = errText(e);
+      for (const d of prefs.selected) hb.failedSymbols.set(d, detail);
+      if (hb.failureStreak >= 2) {
+        // Last known prices remain for context, but are never presented as live or executable.
+        for (const [key, q] of hb.quotes) hb.quotes.set(key, { ...q, freshness: 'STALE' });
+        hb.connection = 'CONNECTION_LOST';
+        hb.connectionLost = true;
+      } else {
+        hb.connection = 'DEGRADED';
+      }
+    } finally { hb.quoteInFlight = false; }
+  }
+
+  async function heartbeatTick(): Promise<void> {
+    if (disposed || !st.visible || hb.heartbeatInFlight) return;
+    hb.heartbeatInFlight = true;
+    try {
+      const t0 = deps.now();
+      hb.tick++; hb.at = t0;
+      ageQuotes(t0);
+      if (!doc.hidden) {
+        await refreshQuotes();
+        const t1 = deps.now();
+        ageQuotes(t1);
+        refreshLiveStatus(t1);
+        const rows = [...st.results.values()].map(r => rowOf(r));
+        const due = scanDue({
+          now: t1, lastScanAt: st.finishedAt, inFlight: st.running, reviewOpen: reviewOpen(), stopped: stopped(),
+          selected: prefs.selected.length, expired: rows.filter(r => r.state === 'STALE').length,
+          failed: [...st.results.values()].filter(r => r.status === 'FAILED' || (r.status === 'DONE' && !!r.decision?.essentialMissing)).length,
+          stale: hb.freshness === 'STALE' || hb.freshness === 'UNAVAILABLE' ? 1 : 0,
+          minMs: INCREMENTAL_MIN_MS, retryMs: AUTO_RETRY_MS, failureStreak: hb.failureStreak
+        });
+        hb.nextScheduledScanAt = due.nextAt;
+        if (due.run && !st.running && !reviewOpen() && !stopped()) void startScan(true);
+        renderSoon();
+      } else {
+        refreshLiveStatus(t0);
+      }
+      notifyHeartbeat();
+    } finally { hb.heartbeatInFlight = false; }
+  }
 
   /* -------------------------------------------------------------- scanning */
   async function analyseOne(display: string, runId: number): Promise<void> {
     const m = marketOf(display);
     if (!m) return;
     const prev = st.results.get(display), keep = prev?.decision && prev.decision.tf === prefs.tf ? prev : null; // the last reading stays visible (with its own age) while it is refreshed
-    const r: Result = { display, symbol: m.symbol, stage: 'Scanning', status: 'SCANNING', decision: keep?.decision ?? null, evidence: keep?.evidence ?? [], analysis: keep?.analysis ?? null, ms: null, error: '' };
+    const r: Result = { display, symbol: m.symbol, stage: 'Scanning', status: 'SCANNING', decision: keep?.decision ?? null, evidence: keep?.evidence ?? [], analysis: keep?.analysis ?? null, ms: null, error: '', live: null };
     st.results.set(display, r); renderSoon();
     const t0 = deps.now();
     try {
       const tf = prefs.tf;
       let selected: unknown = null;
+      const cached = hb.quotes.get(display);
+      const usableQuote = cached && cached.bid !== null && cached.ask !== null && cached.at !== null && cached.freshness === 'LIVE'
+        ? { bid: cached.bid, ask: cached.ask, at: cached.at } : null;
       const [evidence, quote] = await Promise.all([
         Promise.all(planTfs(tf).map(t => withTimeout(deps.analyze(m.symbol, t), 25_000).then(x => { if (t === tf) selected = x; return evidenceFrom(t as EvidenceTf, x); }, (e: unknown) => evidenceFrom(t as EvidenceTf, { status: 'UNAVAILABLE', detail: errText(e) })))),
-        quoteFor(m.symbol)
+        Promise.resolve(usableQuote ?? await quoteFor(m.symbol))
       ]);
       if (runId !== st.runId) return; // superseded (stopped or restarted)
       r.stage = 'Data received'; r.evidence = evidence; r.analysis = selected;
@@ -274,6 +501,7 @@ export function mountSniperScanner(root: HTMLElement, deps: ScannerDeps): Scanne
   }
 
   async function startScan(auto = false): Promise<void> {
+    if (auto && stopped()) return;
     if (!auto) st.stopped = false;
     if (!prefs.selected.length) { st.message = 'Select at least one market (section A).'; render(); return; }
     const runId = ++st.runId;
@@ -281,7 +509,7 @@ export function mountSniperScanner(root: HTMLElement, deps: ScannerDeps): Scanne
     const list = [...prefs.selected];
     for (const d of list) {
       const prev = st.results.get(d), keep = prev?.decision && prev.decision.tf === prefs.tf ? prev : null;
-      st.results.set(d, { display: d, symbol: marketOf(d)?.symbol ?? d, stage: 'Queued', status: 'QUEUED', decision: keep?.decision ?? null, evidence: keep?.evidence ?? [], analysis: keep?.analysis ?? null, ms: null, error: '' });
+      st.results.set(d, { display: d, symbol: marketOf(d)?.symbol ?? d, stage: 'Queued', status: 'QUEUED', decision: keep?.decision ?? null, evidence: keep?.evidence ?? [], analysis: keep?.analysis ?? null, ms: null, error: '', live: null });
     }
     for (const k of [...st.results.keys()]) if (!list.includes(k)) st.results.delete(k);
     render();
@@ -296,8 +524,11 @@ export function mountSniperScanner(root: HTMLElement, deps: ScannerDeps): Scanne
     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, list.length) }, worker));
     if (runId !== st.runId) return;
     st.running = false; st.finishedAt = deps.now();
+    const failedNow = [...st.results.values()].filter(r => r.status === 'FAILED' || (r.status === 'DONE' && !!r.decision?.essentialMissing)).length;
+    if (failedNow === 0) hb.lastSuccessfulScanAt = st.finishedAt;
+    refreshLiveStatus(st.finishedAt);
     if (!auto) try { deps.audit('SNIPER_SCAN', { markets: list.length, tf: prefs.tf, ms: st.finishedAt - st.startedAt }); } catch { /* best effort */ }
-    render();
+    render(); notifyHeartbeat();
   }
   function pause(): void { if (st.running) { st.paused = true; render(); } }
   function resumeScan(): void { if (st.running && st.paused) { st.paused = false; resume.splice(0).forEach(f => f()); render(); } }
@@ -316,13 +547,18 @@ export function mountSniperScanner(root: HTMLElement, deps: ScannerDeps): Scanne
     void startScan(auto); return true;
   }
   function scanIfDue(): boolean {
-    if (st.stopped || st.running) return false;
-    const now = deps.now(), since = now - (st.finishedAt ?? 0), rows = [...st.results.values()].map(rowOf);
-    if (rows.length && !rows.some(r => noScan.includes(r.state))) return false;
-    // A reading that expired after the last scan has a newer candle waiting. Anything else (closed market, failed source) is retried slowly.
-    const newer = rows.some(r => r.expiresAt !== null && r.expiresAt > (st.finishedAt ?? 0) && r.expiresAt < now);
-    if (st.finishedAt !== null && since < (newer ? AUTO_MIN_MS : AUTO_RETRY_MS)) return false;
-    return scanNow(true);
+    if (st.stopped || stopped() || st.running || reviewOpen()) return false;
+    const now = deps.now(), rows = [...st.results.values()].map(rowOf);
+    const due = scanDue({
+      now, lastScanAt: st.finishedAt, inFlight: st.running, reviewOpen: reviewOpen(), stopped: stopped(),
+      selected: prefs.selected.length,
+      expired: rows.filter(r => r.state === 'STALE').length,
+      failed: [...st.results.values()].filter(r => r.status === 'FAILED' || (r.status === 'DONE' && !!r.decision?.essentialMissing)).length,
+      stale: hb.freshness === 'STALE' || hb.freshness === 'UNAVAILABLE' ? 1 : 0,
+      minMs: INCREMENTAL_MIN_MS, retryMs: AUTO_RETRY_MS, failureStreak: hb.failureStreak
+    });
+    hb.nextScheduledScanAt = due.nextAt;
+    return due.run ? scanNow(true) : false;
   }
   /** The six terminal timeframes of one market. Read through the shared cache and only on demand. */
   function ladderOf(display: string): Ladder {
@@ -410,6 +646,15 @@ export function mountSniperScanner(root: HTMLElement, deps: ScannerDeps): Scanne
     saveOrders(deps.storage, orders);
     if (status === 'ACCEPTED') st.picked.delete(item.display);
     if (st.reviewing === item.key) st.reviewing = null;
+    if (status === 'REJECTED') {
+      const key = 'ORDER|REJECT|' + item.display + '|' + detail.slice(0, 60);
+      if (!hb.alerts.some(a => a.key === key)) {
+        const alert: AlertEvent = { key, kind: 'EXECUTION_REJECTION', display: item.display, direction: '', message: 'Execution rejected (' + item.display + '): ' + detail.slice(0, 160), at: deps.now(), price: null };
+        hb.alerts = [alert, ...hb.alerts].slice(0, 40);
+        notifyHeartbeat();
+      }
+      try { deps.onExecutionRejection?.(item.display, detail); } catch { /* best effort */ }
+    }
     try { deps.audit('SNIPER_SCAN_ORDER_' + status, { market: item.display, key: item.key }); } catch { /* best effort */ }
     render();
     void nextInQueue();
@@ -524,7 +769,8 @@ export function mountSniperScanner(root: HTMLElement, deps: ScannerDeps): Scanne
     },
     B: () => '<h3>B · Timeframe</h3><div class="ssc-row"><select data-ssc="tf" aria-label="Scanner timeframe">'
       + (['D1', 'H4', 'H3', 'H2', 'H1', 'M30', 'M15', 'M5', 'M1'] as const).map(t => t === 'H3' ? '<option value="H3" disabled>H3 — not served</option>' : '<option' + (t === prefs.tf ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>'
-      + '<label class="ssc-mut">Min R:R 1:<input data-ssc="minRR" type="number" min="' + MIN_RR_RANGE[0] + '" max="' + MIN_RR_RANGE[1] + '" step="0.1" value="' + prefs.minRR + '" style="width:60px"></label></div>'
+      + '<label class="ssc-mut">Min R:R 1:<input data-ssc="minRR" type="number" min="' + MIN_RR_RANGE[0] + '" max="' + MIN_RR_RANGE[1] + '" step="0.1" value="' + prefs.minRR + '" style="width:60px"></label>'
+      + '<label class="ssc-mut">Max spread (pts):<input data-ssc="maxSpread" type="number" min="0" max="10000" step="1" placeholder="off" value="' + (prefs.maxSpreadPoints ?? '') + '" style="width:70px"></label></div>'
       + '<div class="ssc-mut" style="margin-top:6px">' + esc(prefs.tf) + ' drives the analysis' + (TF_PLAN[prefs.tf].length ? ' · ' + TF_PLAN[prefs.tf].map(p => p.tf + ' ' + ROLE_TEXT[p.role]).join(' · ') : '') + '. If one of these is missing, the signal says so and scores lower.</div>',
     C: () => {
       const rs = [...st.results.values()];
@@ -535,7 +781,9 @@ export function mountSniperScanner(root: HTMLElement, deps: ScannerDeps): Scanne
         + '<button class="ssc-btn" data-ssc-act="pause"' + (!st.running || st.paused ? ' disabled' : '') + '>Pause</button>'
         + '<button class="ssc-btn" data-ssc-act="resume"' + (!st.paused ? ' disabled' : '') + '>Resume</button>'
         + '<button class="ssc-btn" data-ssc-act="stop"' + (!st.running ? ' disabled' : '') + '>Stop</button></div>'
-        + '<div class="ssc-mut" data-ssc="scanState" style="margin-top:6px">' + (st.running ? (st.paused ? 'PAUSED' : 'SCANNING') + ' · ' + done + ' / ' + rs.length + ' markets · ' + CONCURRENCY + ' in parallel' : st.finishedAt ? 'Scan completed · ' + rs.length + ' markets in ' + ((st.finishedAt - st.startedAt) / 1000).toFixed(1) + ' s' + (ms.length ? ' · per market median ' + (median(ms) / 1000).toFixed(1) + ' s' : '') : 'Idle. The scan also repeats by itself when a new candle closes.') + '</div>';
+        + '<div class="ssc-mut" data-ssc="scanState" style="margin-top:6px">' + (st.running ? (st.paused ? 'PAUSED' : 'SCANNING') + ' · ' + done + ' / ' + rs.length + ' markets · ' + CONCURRENCY + ' in parallel' : st.finishedAt ? 'Scan completed · ' + rs.length + ' markets in ' + ((st.finishedAt - st.startedAt) / 1000).toFixed(1) + ' s' + (ms.length ? ' · per market median ' + (median(ms) / 1000).toFixed(1) + ' s' : '') : 'Idle. The scan also repeats by itself when a new candle closes.') + '</div>'
+        + '<div class="ssc-mut" data-ssc="scanHealth" style="margin-top:6px">Heartbeat every ' + (HEARTBEAT_MS / 1000) + ' s · data ' + hb.freshness + ' · quotes ' + (hb.quoteAt ? new Date(hb.quoteAt).toISOString().slice(11, 19) + ' UTC' : 'not received') + ' · last full scan ' + (hb.lastSuccessfulScanAt ? new Date(hb.lastSuccessfulScanAt).toISOString().slice(11, 19) + ' UTC' : 'none') + ' · next check ' + (hb.nextScheduledScanAt ? new Date(hb.nextScheduledScanAt).toISOString().slice(11, 19) + ' UTC' : 'on new candle') + '</div>'
+        + (hb.failedSymbols.size ? '<div class="ssc-warn" data-ssc="failedDiag">Failed instruments (' + hb.failedSymbols.size + '): ' + [...hb.failedSymbols].slice(0, 6).map(([d, e]) => esc(d) + ' — ' + esc(e.slice(0, 70))).join('; ') + '</div>' : '');
     },
     DF: () => {
       if (!st.results.size) return '<h3>D · Signals</h3>';
@@ -655,6 +903,12 @@ export function mountSniperScanner(root: HTMLElement, deps: ScannerDeps): Scanne
     if (k === 'fCat') { st.filter.category = t.value; render(); return; }
     if (k === 'tf' && (SELECTABLE_TFS as readonly string[]).includes(t.value)) { prefs = { ...prefs, tf: t.value as SelectableTf }; save(); st.picked.clear(); render(); return; }
     if (k === 'minRR') { const v = Number(t.value); if (Number.isFinite(v) && v >= MIN_RR_RANGE[0] && v <= MIN_RR_RANGE[1]) { prefs = { ...prefs, minRR: v }; save(); } else st.message = 'Minimum R:R must be between 1:' + MIN_RR_RANGE[0] + ' and 1:' + MIN_RR_RANGE[1] + '.'; render(); return; }
+    if (k === 'maxSpread') {
+      const v = t.value.trim() === '' ? null : Number(t.value);
+      if (v === null || (Number.isFinite(v) && v > 0 && v <= 10000)) { prefs = { ...prefs, maxSpreadPoints: v }; save(); st.message = ''; }
+      else st.message = 'Maximum spread must be a positive number of points, or blank for off.';
+      render(); return;
+    }
     if (k === 'wlLoad') { const w = prefs.watchlists.find(x => x.name === t.value); if (w) { st.message = 'Loaded watchlist "' + w.name + '".'; setSelected([...w.markets]); } return; }
     if (k === 'liveAck') { deps.manual?.setLiveAck(t.checked); render(); }
   }
@@ -682,13 +936,46 @@ export function mountSniperScanner(root: HTMLElement, deps: ScannerDeps): Scanne
       const M = deps.manual;
       if (M && !off) { off = M.subscribe(() => render()); try { startedStore = (M.getSnapshot() as { visible?: boolean }).visible !== true; if (startedStore) M.start(); } catch { startedStore = false; } }
       render();
-      if (ageTimer === null) ageTimer = setInterval(() => { if (!doc.hidden) render(); }, AGE_TICK_MS); // ages and expiry move on without a new scan
+      void heartbeatTick(); // immediate first 5-second-cycle update (single-flight)
+      if (ageTimer === null) ageTimer = (deps.setInterval ?? globalThis.setInterval)(() => { void heartbeatTick(); }, HEARTBEAT_MS); // ONE 5s timer: quotes, status, health, expiry, incremental analysis
     },
-    hide(): void { st.visible = false; if (ageTimer !== null) { clearInterval(ageTimer); ageTimer = null; } if (off) { off(); off = null; } if (startedStore) { try { deps.manual?.stop(); } catch { /* ignore */ } startedStore = false; } },
+    hide(): void { st.visible = false; if (ageTimer !== null) { (deps.clearInterval ?? globalThis.clearInterval)(ageTimer as number); ageTimer = null; } if (off) { off(); off = null; } if (startedStore) { try { deps.manual?.stop(); } catch { /* ignore */ } startedStore = false; } },
     dispose(): void {
       this.hide(); disposed = true; stopScan();
       root.removeEventListener('click', onClick); if (soon !== null) { clearTimeout(soon); soon = null; } root.removeEventListener('change', touched); root.removeEventListener('input', touched); root.removeEventListener('change', onChange); root.removeEventListener('input', onInput); root.removeEventListener('focusout', onFocusOut); root.removeEventListener('toggle', onToggle, true);
       root.innerHTML = '';
+    },
+    heartbeat: heartbeatSnapshot,
+    subscribeHeartbeat(fn: (s: HeartbeatSnapshot) => void): () => void {
+      hbListeners.add(fn); return () => hbListeners.delete(fn);
+    },
+    setTimeframe(tf: string): boolean {
+      if (!(SELECTABLE_TFS as readonly string[]).includes(tf)) return false;
+      prefs = { ...prefs, tf: tf as SelectableTf };
+      st.picked.clear(); save(); hb.previous.clear(); render(); notifyHeartbeat();
+      return true;
+    },
+    setSearch(text: string): void {
+      st.filter.search = String(text ?? '').slice(0, 24); render();
+    },
+    setMaxSpreadPoints(points: number | null): void {
+      prefs = { ...prefs, maxSpreadPoints: points !== null && Number.isFinite(points) && points > 0 ? Math.min(10000, points) : null };
+      save(); refreshLiveStatus(deps.now()); render(); notifyHeartbeat();
+    },
+    stageManual(display: string, direction: 'BUY' | 'SELL'): Promise<string | null> {
+      if (stopped()) { st.message = 'EMERGENCY STOP ALL is active; no order was queued.'; render(); return Promise.resolve('EMERGENCY_STOP'); }
+      if (!local()) { st.message = 'DEMO orders run only in the PC-local app next to MetaTrader 5.'; render(); return Promise.resolve('LOCAL_APP_REQUIRED'); }
+      const r = st.results.get(display), v = r?.live ?? (r ? liveViewOf(r, deps.now()) : null);
+      if (!v || !v.executable || v.side !== direction) {
+        st.message = display + ' has no fresh executable ' + direction + ' signal; no order was queued.';
+        render(); return Promise.resolve('NO_EXECUTABLE_SIGNAL');
+      }
+      if (st.reviewing || st.queue.some(q => q.status !== 'ACCEPTED' && q.status !== 'REJECTED' && q.status !== 'CANCELLED')) {
+        st.message = 'Finish or cancel the current order review first.'; render(); return Promise.resolve('REVIEW_IN_PROGRESS');
+      }
+      st.picked = new Set([display]);
+      reviewSelected();
+      return Promise.resolve(st.queue.length ? null : (st.message || 'ORDER_NOT_QUEUED'));
     },
     terminal: (): TerminalView => {
       const rs = [...st.results.values()], src = new Set<string>();
@@ -700,7 +987,7 @@ export function mountSniperScanner(root: HTMLElement, deps: ScannerDeps): Scanne
     open(display: string): void { if (!st.results.has(display)) return; st.filter = { status: '', freshness: '', category: '', search: '' }; st.focus = display; st.evidenceTf = ''; render(); },
     ladder: ladderOf,
     size: sizeOf,
-    state: () => ({ selected: [...prefs.selected], tf: prefs.tf, running: st.running, paused: st.paused }),
+    state: () => ({ selected: [...prefs.selected], tf: prefs.tf, running: st.running, paused: st.paused, maxSpreadPoints: prefs.maxSpreadPoints }),
     summary: (): ScanSummary => {
       const f = facts(), rs = [...st.results.values()], dec = (d: string) => rs.filter(r => r.status === 'DONE' && !r.decision?.essentialMissing && r.decision?.direction === d).length; // a market without data is not a WAIT
       const s = snap(), cap = s?.connection.capability?.maxDailyLossPct ?? null;
@@ -710,11 +997,18 @@ export function mountSniperScanner(root: HTMLElement, deps: ScannerDeps): Scanne
         buy: dec('BUY'), sell: dec('SELL'), wait: dec('WAIT'),
         validated: rs.filter(r => r.decision && r.decision.direction !== 'WAIT' && r.decision.fresh && !r.decision.essentialMissing).length,
         picked: st.picked.size, queued: st.queue.filter(q => q.status === 'QUEUED' || q.status === 'PREVIEW' || q.status === 'REVIEW' || q.status === 'SUBMITTING').length,
-        finishedAt: st.finishedAt, environment: f.environment, equity: f.equity, currency: s?.account?.currency ?? null,
+        finishedAt: st.finishedAt, environment: f.environment, equity: f.equity,
+        balance: s?.account?.balance ?? null, freeMargin: s?.account?.freeMargin ?? null,
+        currency: s?.account?.currency ?? null,
         positions: f.positions ? f.positions.length : null, positionCap: Math.max(1, Math.min(prefs.risk.maxConcurrent, f.bridgePositionCap)),
         loss: { level: f.loss.level, dailyPct: f.loss.dailyPct, weeklyPct: f.loss.weeklyPct, detail: f.loss.detail },
         dailyLimitPct: cap !== null && cap > 0 ? Math.min(cap, prefs.risk.maxDailyLossPct) : prefs.risk.maxDailyLossPct, weeklyLimitPct: prefs.risk.maxWeeklyLossPct,
-        ordersToday: f.sessionCount
+        ordersToday: f.sessionCount,
+        heartbeatAt: hb.at, heartbeatMs: HEARTBEAT_MS,
+        freshness: hb.freshness, connection: hb.connection, lastQuoteAt: hb.quoteAt, lastUpdateAt: hb.updateAt,
+        lastSuccessfulScanAt: hb.lastSuccessfulScanAt, nextScheduledScanAt: hb.nextScheduledScanAt,
+        failedSymbols: [...hb.failedSymbols].map(([display, detail]) => ({ display, detail })),
+        stopped: stopped()
       };
     }
   };

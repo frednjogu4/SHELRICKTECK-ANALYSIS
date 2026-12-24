@@ -3004,7 +3004,20 @@ function ensureSniperScanner(){
       audit:(action,detail)=>{ if(typeof recordPlatformAudit==='function')recordPlatformAudit('SNIPER_SCAN',action,detail); },
       storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})(),
       now:()=>Date.now(),
-      onSize:display=>sniperDashboardController?.size(display)
+      onSize:display=>sniperDashboardController?.size(display),
+      stopped:()=>Boolean(sniperExecConfig.emergencyHalted),
+      /* Alerts share the live terminal's dedupe keys and sound/desktop preferences so one event
+         is never delivered twice to the browser notification centre. */
+      onAlerts:events=>{
+        let sound=true,desktop=false;
+        try{const v=JSON.parse(localStorage.getItem('sniperLiveAlerts.v1')||'null');if(v&&typeof v==='object'){sound=v.sound!==false;desktop=v.desktop===true;}}catch(_e){}
+        for(const e of events)notify('Sniper · '+e.kind.replace(/_/g,' '),e.message.slice(0,180),
+          {tag:'sniper-live',kind:e.kind==='INVALIDATED'||e.kind==='EXPIRED'||e.kind.includes('FAIL')||e.kind==='CONNECTION_LOST'?'err':e.kind==='NEW_SELL'?'sell':'buy',
+           dedupeKey:'sniper-live|'+e.key,generatedAtMs:e.at,sound,browser:desktop,symbol:e.display,direction:e.direction,source:'sniper-desk',
+           status:e.kind==='INVALIDATED'||e.kind==='EXPIRED'?e.kind:'ACTIVE'});
+      },
+      onExecutionRejection:(display,detail)=>notify('Sniper · EXECUTION REJECTION',display+' · '+detail.slice(0,160),
+        {tag:'sniper-live',kind:'err',dedupeKey:'sniper-live|ORDER|REJECT|'+display+'|'+detail.slice(0,60),symbol:display,source:'sniper-desk'})
     });
     window.addEventListener('pagehide',()=>{sniperScanner?.dispose();sniperScanner=null;},{once:true});
   }catch(e){
@@ -9518,7 +9531,11 @@ function initializeRestoredDemoSniper() {
       mountShell: mountSniperShell,
       /* The one existing MT5 workstation (Trade page), opened there: Sniper Entry never mounts a second one. */
       openWorkstation: () => { goto('trade'); if (state.view === 'trade') { if (!mt5WorkstationOpen) toggleMt5Workstation(); document.getElementById('manualCentreRoot')?.scrollIntoView({block:'start'}); } },
-      shellDeps: {scanner:()=>sniperScanner, storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})()}
+      shellDeps: {scanner:()=>sniperScanner, storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})(),
+        stopAll:()=>triggerEmergencyStopAll('Sniper Desk Execution Panel'),
+        notify:(title,body,opts)=>notify(title,body,opts),
+        enableDesktopAlerts:()=>{void enableNotifications();},
+        desktopPermission:()=>notifState()}
     });
     initializeRestoredDemoSniper.controller = controller;
     initializeRestoredDemoSniper.released = false;
