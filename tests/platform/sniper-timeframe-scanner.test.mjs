@@ -300,7 +300,7 @@ test('T7 five markets selected: all stay selected and every one is scanned on th
     for (const s of ['XAU/USD', 'EUR/USD', 'GBP/USD', 'USD/JPY', 'AUD/USD']) for (const t of ['M5', 'M15', 'H1']) assert.ok(world.analyzed.includes(s + '|' + t), s + ' ' + t);
     assert.ok(!world.analyzed.some(x => x.endsWith('|D1') || x.endsWith('|H4')), 'M5 never asks for D1/H4');
     assert.match(q('[data-ssc="scanState"]').textContent, /Scan completed · 5 markets/);
-    assert.equal([...el.querySelectorAll('[data-ssc="results"] tbody tr')].length, 5);
+    assert.equal([...el.querySelectorAll('[data-ssc="results"] > li[data-ssc-row]')].length, 5);
     assert.match(q('[data-ssc="results"]').textContent, /BUY/);
     assert.match(q('[data-ssc="results"]').textContent, /\/100/);
     // Pause / resume exist and act on a running scan.
@@ -498,4 +498,19 @@ test('S wiring: scanner mounted on the Sniper Entry page; H3 never synthesised; 
   const bridge = readFileSync(join(root, 'bridge/mt5_bridge.py'), 'utf8');
   assert.match(bridge, /"demo_max_open_positions": _demo_position_setting\(\)/);
   assert.match(readFileSync(join(root, 'src/localmanual.js'), 'utf8'), /demoMaxOpenPositions:/);
+});
+
+test('T-redraw an unchanged scanner is not rebuilt, and a limited risk value still snaps back on screen', async () => {
+  const { h, el, q, act } = scannerWorld();
+  try {
+    click(act('start')); await settle(80); await new Promise(r => setTimeout(r, 80));
+    let added = 0; const seen = new window.MutationObserver(list => { for (const m of list) added += m.addedNodes.length; });
+    seen.observe(el, { childList: true, subtree: true });
+    for (let i = 0; i < 3; i++) h.show();
+    await settle(4); seen.disconnect();
+    assert.equal(added, 0, 'nothing changed, so no section is rebuilt (disabled buttons and ticked boxes included)');
+    const risk = q('[data-ssc-risk="riskPct"]'), before = risk.value;
+    risk.value = '9999'; change(risk); await settle(4);
+    assert.notEqual(q('[data-ssc-risk="riskPct"]').value, '9999', 'the stored, limited value is shown (was ' + before + ')');
+  } finally { h.dispose(); }
 });

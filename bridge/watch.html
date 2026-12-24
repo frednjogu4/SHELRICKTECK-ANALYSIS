@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self' ws://127.0.0.1:8788 ws://localhost:8788; base-uri 'none'; form-action 'none'">
-<title>Sniper Entry — whole-market dashboard</title>
+<title>Sniper Watch — whole-market scan</title>
 <style>
 :root{--bg:#0a0e14;--p1:#0f1520;--p2:#151d2b;--line:#1f2a3b;--text:#e8edf5;--mute:#93a0b4;--gold:#e0b45c;--up:#2ecc8f;--down:#f0616d;--amber:#e8a33d;--mode:var(--amber)}
 body[data-mode=real]{--mode:var(--down)}
@@ -124,7 +124,7 @@ dialog input[type=checkbox]{width:18px;height:18px;flex:none;accent-color:var(--
 <body data-mode="demo">
 <main id="app">
   <header class="panel">
-    <h1>Sniper Entry</h1>
+    <h1>Sniper Watch</h1>
     <div class="facts"><span id="conn" class="warn" role="status">● CONNECTING</span><span id="upd">AUTO-UPDATE: …</span><span class="mute">Build <span id="build">—</span></span></div>
     <div id="acct"></div>
     <div class="seg" role="group" aria-label="Account mode"><button type="button" data-mode="demo" aria-pressed="true">DEMO</button><button type="button" data-mode="real" aria-pressed="false">REAL</button></div>

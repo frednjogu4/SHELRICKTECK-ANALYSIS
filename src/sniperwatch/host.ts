@@ -1,5 +1,5 @@
 /*
- * Sniper Entry dashboard inside the app (#/watch, PC only).
+ * Sniper Watch dashboard inside the app (#/watch, PC only).
  *
  * The dashboard is one self-contained page (bridge/watch.html) shown in a same-origin frame above the Watchlist.
  * This module is its only link to a real account: it passes the account mode and the review state to the frame, and
@@ -70,7 +70,7 @@ export function settle(t: LedgerTrade, positions: readonly { ticket: number; sym
 export function mountSniperHost(view: HTMLElement, deps: SniperHostDeps): SniperHost {
   const frame = document.createElement('iframe');
   frame.id = 'sniperWatchFrame';
-  frame.title = 'Sniper Entry — whole-market dashboard';
+  frame.title = 'Sniper Watch — whole-market scan';
   frame.style.cssText = 'display:block;width:100%;height:900px;border:0;margin:0 0 14px;background:#0a0e14;border-radius:10px';
   view.prepend(frame);
   let ready = false, visible = false, started = false, realId: string | null = null, sent = false, busy = false, note = '', off: (() => void) | null = null, timer: ReturnType<typeof setInterval> | null = null;

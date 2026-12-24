@@ -11,7 +11,7 @@ import { atr as atrIndicator, emaSeries } from '../server/lib/indicators.js';
 import { closedCandles } from '../server/lib/tfevaluation.js';
 export { closedCandles };
 
-export const SD_TIMEFRAMES = Object.freeze({ '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '4h': 14400 });
+export const SD_TIMEFRAMES = Object.freeze({ '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '2h': 7200, '4h': 14400, '1d': 86400 });
 export const SD_DEFAULT_TIMEFRAME = '15m';
 export const SD_CANDLE_COUNT = 260;
 export const SD_REFRESH_MS = 60000;
@@ -19,6 +19,8 @@ export const SD_HISTORY_REFRESH_MS = 120000;
 export const SD_MAX_ERRORS = 6;
 export const SD_CHART_POINTS = 80;
 export const SD_SIGNAL_STATUSES = Object.freeze(['WAIT', 'WATCH', 'ANALYSIS COMPLETE', 'DATA UNAVAILABLE']);
+/* The six Sniper Entry tabs, in order. Mirrors SHELL_TABS in src/sniperdesk/shell.ts (checked by a test). */
+export const SD_TABS = Object.freeze(['overview', 'scanner', 'orders', 'desk', 'performance', 'system']);
 export const SD_LEVEL_NOTICE = 'Informational reference levels only — not an order, not an instruction to trade. This dashboard cannot place, modify or close orders.';
 
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9/._ -]{1,23}$/;

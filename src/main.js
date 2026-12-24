@@ -659,8 +659,9 @@ function goto(view,opts){
   if(!(opts&&opts.fromHistory))navRoute(view,!!(opts&&opts.replace));
   closeSidebar();
   render(view);
+  syncSniperDesk(view); // before the dashboard: its tab strip reads the scanner on the first paint
+  if(view==='automation'&&initializeRestoredDemoSniper.released)initializeRestoredDemoSniper(); // page restored by the browser's Back button
   if(sniperDashboardController){ if(view==='automation')void sniperDashboardController.start(); else sniperDashboardController.stop(); }
-  syncSniperDesk(view);
   if(strengthMatrixController){ if(view==='automation')strengthMatrixController.start(); else strengthMatrixController.stop(); }
   if(signalAnalyzerController){ if(view==='signals')void signalAnalyzerController.start(); else signalAnalyzerController.stop(); }
   if(marketScanner&&view!=='markets')marketScanner.stop();
@@ -2994,7 +2995,8 @@ function ensureSniperScanner(){
       hosted:()=>isCloudflareReadonlyMode(),
       audit:(action,detail)=>{ if(typeof recordPlatformAudit==='function')recordPlatformAudit('SNIPER_SCAN',action,detail); },
       storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})(),
-      now:()=>Date.now()
+      now:()=>Date.now(),
+      onSize:display=>sniperDashboardController?.size(display)
     });
     window.addEventListener('pagehide',()=>{sniperScanner?.dispose();sniperScanner=null;},{once:true});
   }catch(e){
@@ -3099,23 +3101,9 @@ document.getElementById('topExecBtn')?.addEventListener('click',()=>{
 });
 /* Sniper Entry workspace (23 Nov 2026 redesign): one page, six tabs. The shell only toggles static panels and shows a
    status strip from the scanner's own summary; the dashboard, scanner and desk keep running unchanged underneath. */
-let sniperShell=null;
-function ensureSniperShell(){
-  if(sniperShell)return sniperShell;
-  const root=document.getElementById('sniperDashboard');
-  if(!root||!root.hasAttribute('data-se-root'))return null;
-  try{
-    sniperShell=mountSniperShell(root,{
-      scanner:()=>sniperScanner,
-      storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})()
-    });
-    window.addEventListener('pagehide',()=>{sniperShell?.dispose();sniperShell=null;},{once:true});
-  }catch(e){ console.error('Sniper Entry workspace tabs failed to start; every section stays visible',e); sniperShell=null; }
-  return sniperShell;
-}
 function syncSniperDesk(view){
-  if(view==='automation'){ ensureSniperScanner()?.show(); ensureSniperDesk()?.show(); ensureSniperShell()?.show(); }
-  else { if(sniperDesk)sniperDesk.hide(); if(sniperScanner)sniperScanner.hide(); if(sniperShell)sniperShell.hide(); }
+  if(view==='automation'){ ensureSniperScanner()?.show(); ensureSniperDesk()?.show(); }
+  else { if(sniperDesk)sniperDesk.hide(); if(sniperScanner)sniperScanner.hide(); }
 }
 function ensureSharedManualStore(){
   if(sharedManualStore)return sharedManualStore;
@@ -3246,7 +3234,7 @@ function refreshCommandCentre(){
    Favourites is the same list as the old pins (state.watchlist), which the
    Command Centre star and the Scanner pin keep writing.
    ================================================================ */
-/* Sniper Entry dashboard (src/sniperwatch + bridge/watch.html): whole-market scan above the Watchlist, PC app only.
+/* Sniper Watch (src/sniperwatch + bridge/watch.html): whole-market scan above the Watchlist, PC app only.
    DEMO is a paper account on the local server; REAL uses the shared execution store and its MT5 review. */
 let sniperHost=null;
 function ensureSniperHost(){
@@ -9485,13 +9473,18 @@ function initializeRestoredDemoSniper() {
       request: (path, options = {}) => api(path, options),
       account: () => { const status = bridge.bridgeStatus(); return {presentation: accountPresentation(status), bridgeState: status.status}; },
       scannerScore: sym => (state.scannerScores && state.scannerScores[sym]) || null,
-      isHosted: () => isCloudflareHostedApp()
+      isHosted: () => isCloudflareHostedApp(),
+      mountShell: mountSniperShell,
+      /* The one existing MT5 workstation (Trade page), opened there: Sniper Entry never mounts a second one. */
+      openWorkstation: () => { goto('trade'); if (state.view === 'trade') { if (!mt5WorkstationOpen) toggleMt5Workstation(); document.getElementById('manualCentreRoot')?.scrollIntoView({block:'start'}); } },
+      shellDeps: {scanner:()=>sniperScanner, storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})()}
     });
     initializeRestoredDemoSniper.controller = controller;
+    initializeRestoredDemoSniper.released = false;
     sniperDashboardController = controller;
     if (state.view === 'automation') void controller.start();
     mountSniperStrengthMatrix(dashboardRoot);
-    window.addEventListener('pagehide', () => {controller.dispose();initializeRestoredDemoSniper.controller=null;sniperDashboardController=null;strengthMatrixController?.dispose();strengthMatrixController=null;}, {once:true});
+    window.addEventListener('pagehide', () => {controller.dispose();initializeRestoredDemoSniper.controller=null;sniperDashboardController=null;initializeRestoredDemoSniper.released=true;strengthMatrixController?.dispose();strengthMatrixController=null;}, {once:true});
   }
   return initializeRestoredDemoSniper.controller || null;
 }

@@ -7,6 +7,8 @@
  * submit a transaction. All dynamic text is written with textContent.
  */
 import { scannerScoreText } from './scannerscore.js';
+import { mountTerminalView } from './sniperterminalview.js';
+import { outcomeSummary } from './sniperterminalmodel.js';
 import {
   SD_TIMEFRAMES, SD_DEFAULT_TIMEFRAME, SD_CANDLE_COUNT, SD_REFRESH_MS, SD_HISTORY_REFRESH_MS, SD_MAX_ERRORS, SD_LEVEL_NOTICE,
   marketAnalysis, signalAnalysis, historyView, accountView, healthView, validSymbol,
@@ -19,7 +21,8 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 export function mountSniperDashboard({
   root, instruments = [], scan, candles, analyze, request, account = () => ({ presentation: null, bridgeState: 'disconnected' }), scannerScore = () => null,
   isHosted = async () => false, now = Date.now, storage = globalThis.localStorage,
-  timers = { setInterval: globalThis.setInterval.bind(globalThis), clearInterval: globalThis.clearInterval.bind(globalThis) }
+  timers = { setInterval: globalThis.setInterval.bind(globalThis), clearInterval: globalThis.clearInterval.bind(globalThis) },
+  mountShell = null, shellDeps = {}, openWorkstation = () => {}
 } = {}) {
   const inert = { start() {}, stop() {}, refresh: async () => {}, dispose() {}, snapshot: () => null };
   if (!root) return inert;
@@ -74,7 +77,8 @@ export function mountSniperDashboard({
   const onKey = event => { if (event.key === 'Escape' && profileMenu && !profileMenu.hidden) { closeMenu(); profileBtn?.focus(); } };
   const onJump = event => {
     const button = event.target.closest('[data-sd-jump]'); if (!button) return;
-    const target = doc.getElementById(button.dataset.sdJump); if (target && root.contains(target)) target.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    const target = doc.getElementById(button.dataset.sdJump), fold = target?.closest('details'); if (fold) fold.open = true;
+    if (target && root.contains(target)) target.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   };
   symbolSelect?.addEventListener('change', onSymbol);
   tfSelect?.addEventListener('change', onTimeframe);
@@ -297,14 +301,30 @@ export function mountSniperDashboard({
     text('acctVerified', v.verifiedAt); text('acctSource', v.source);
   }
 
+  const lastOk = {};
   const healthTone = s => (s === 'OK' ? 'good' : s === 'DOWN' ? 'bad' : s === 'N/A' ? 'muted' : 'warn');
+  /** Detail line plus when the check last succeeded. */
+  function checked(key, detail, at, never = false) {
+    const n = q(key); if (!n) return;
+    const when = at ? 'Last success ' + formatUtc(at).slice(11) : never && detail && !/^Not checked/.test(detail) && !/runs only/.test(detail) ? 'No success in this session' : '';
+    if (n.dataset.key === detail + when) return;
+    n.dataset.key = detail + when; n.textContent = detail;
+    if (when) { const t = doc.createElement('time'); t.textContent = when; n.append(t); }
+  }
   function paintHealth() {
+    for (const key of ['api', 'database', 'market']) { const p = st.health[key]; if (p.state === 'OK' && p.at) lastOk[key] = p.at; p.okAt = lastOk[key] ?? null; }
     const h = healthView({ ...st.health, lastRefresh: st.lastRefresh, errors: st.errors });
     text('systemStatus', h.overall); tone('systemStatus', h.overall === 'OPERATIONAL' ? 'good' : h.overall === 'CHECKING' ? 'warn' : 'bad');
     for (const [key, part] of [['App', st.health.app], ['Api', st.health.api], ['Db', st.health.database], ['Market', st.health.market]]) {
-      text('health' + key, part.state === 'N/A' ? 'N/A' : part.state); tone('health' + key, healthTone(part.state)); text('health' + key + 'Detail', part.detail || '');
+      text('health' + key, part.state === 'N/A' ? 'N/A' : part.state); tone('health' + key, healthTone(part.state)); checked('health' + key + 'Detail', part.detail || '', key === 'App' || part.state === 'N/A' ? null : part.okAt ?? null, part.state !== 'OK');
     }
     text('healthRefresh', h.lastRefresh ? formatUtc(h.lastRefresh) : 'No successful refresh yet');
+    const scanHealth = terminal.health(); let status = 'disconnected';
+    try { status = account()?.bridgeState || status; } catch { /* not connected */ }
+    text('healthScan', scanHealth.state); tone('healthScan', scanHealth.state === 'PARTIAL' ? 'warn' : healthTone(scanHealth.state)); checked('healthScanDetail', scanHealth.detail, scanHealth.at);
+    const up = /^connected$/i.test(String(status));
+    text('healthBridge', st.hosted ? 'N/A' : up ? 'OK' : status === 'connecting' ? 'CONNECTING' : 'OFF'); tone('healthBridge', st.hosted ? 'muted' : up ? 'good' : 'muted');
+    checked('healthBridgeDetail', st.hosted ? 'The bridge runs only in the PC app' : up ? 'Connected to MetaTrader 5 on this PC' : 'Not connected. Analysis works without it.', null);
     const list = q('errors');
     if (list) {
       if (!h.errors.length) { const li = doc.createElement('li'); li.className = 'sd-muted'; li.textContent = 'No errors recorded in this session.'; list.replaceChildren(li); }
@@ -342,6 +362,8 @@ export function mountSniperDashboard({
     else if (!view.total) message = 'No signals recorded yet. The continuous signal service adds rows as candles close.';
     else if (!view.rows.length) message = 'No records match these filters.';
     if (empty) { empty.textContent = message; empty.hidden = !message; }
+    const o = outcomeSummary(view.rows);
+    text('historySummary', st.historyState === 'READY' && o.total ? `${o.target} reached the target · ${o.stop} reached the stop · ${o.active} still active · ${o.other} without a clear result` + (o.targetPct !== null ? ` · target first in ${o.targetPct}% of ${o.resolved} resolved` + (o.small ? ' (small sample)' : '') : '') + '. Price observations, not fills.' : 'Recorded by the PC app’s signal service. Price observations, not fills.');
     text('historyCount', st.historyState === 'READY' ? `${view.rows.length} of ${view.total} loaded record(s)` + (view.rejected ? ` · ${view.rejected} invalid record(s) not shown` : '') : '');
     const older = q('historyOlder'); if (older) older.disabled = !st.nextBefore || st.historyState === 'LOADING';
   }
@@ -355,6 +377,17 @@ export function mountSniperDashboard({
   function paint() { paintBusy(); paintMarket(); paintSignal(); paintAccount(); paintHealth(); paintHistory(); paintClock(); }
 
   /* ---------- lifecycle ---------- */
+  /* The controller is the single owner of the Sniper Entry tab shell (src/sniperdesk/shell.ts is a tab engine
+   * only). It mounts the shell once, on first start, and shows, hides and disposes it with its own lifecycle. */
+  let shell = null;
+  function ensureShell() {
+    if (shell || !mountShell || !root.hasAttribute('data-se-root')) return shell;
+    try { shell = mountShell(root, { ...shellDeps, onTab: tab => { shellDeps.onTab?.(tab); if (st.running && ['overview', 'orders'].includes(tab)) terminal.paint(); } }); }
+    catch (e) { console.error('Sniper Entry workspace tabs failed to start; every section stays visible', e); shell = null; }
+    return shell;
+  }
+  const terminal = mountTerminalView({ root, scanner: () => shellDeps.scanner?.() ?? null, now, openTab: tab => shell?.activate?.(tab), openWorkstation });
+  const tabNow = () => shell?.tab?.() ?? 'overview';
   let timer = null;
   function tick() {
     if (st.disposed || !st.running) return;
@@ -362,6 +395,9 @@ export function mountSniperDashboard({
     paintClock();
     if (st.ticks % 5 === 0) paintAccount();
     if (doc.hidden) return; // no polling while the tab is hidden
+    if (tabNow() === 'overview' || tabNow() === 'orders') terminal.paint();
+    if (st.ticks % 5 === 0 && tabNow() === 'system') paintHealth();
+    if (st.ticks % 5 === 1 && tabNow() !== 'desk') { try { shellDeps.scanner?.()?.scanIfDue?.(); } catch { /* the scanner reports its own errors */ } }
     const t = now();
     if (!st.busy && t >= st.nextRefreshAt) { void refreshAnalysis(); void refreshHealth(); }
     if (st.historyState !== 'LOADING' && t >= st.nextHistoryAt) void refreshHistory(false);
@@ -370,6 +406,7 @@ export function mountSniperDashboard({
   async function start() {
     if (st.disposed || st.running) return;
     st.running = true;
+    ensureShell()?.show();
     try { st.hosted = Boolean(await isHosted()); } catch { st.hosted = false; }
     if (!st.running || st.disposed) return;
     st.nextRefreshAt = 0; st.nextHistoryAt = 0;
@@ -381,12 +418,14 @@ export function mountSniperDashboard({
   function stop() {
     if (!st.running) return;
     st.running = false; st.generation++; st.busy = false;
+    shell?.hide();
     if (timer !== null) { timers.clearInterval(timer); timer = null; }
     doc.removeEventListener('visibilitychange', onVisibility);
     closeMenu(); paintBusy();
   }
   function dispose() {
     stop(); st.disposed = true;
+    shell?.dispose(); shell = null; terminal.dispose();
     symbolSelect?.removeEventListener('change', onSymbol);
     tfSelect?.removeEventListener('change', onTimeframe);
     q('refresh')?.removeEventListener('click', onRefresh);
@@ -402,6 +441,8 @@ export function mountSniperDashboard({
   paint();
   return {
     start, stop, dispose,
+    /** Shows one market on the Orders & risk tab (the "Estimate volume" button of a signal card). */
+    size: display => { terminal.size(display); shell?.activate?.('orders', true); },
     refresh: async () => { await Promise.all([refreshAnalysis(), refreshHealth(), refreshHistory(false)]); },
     snapshot: () => ({ running: st.running, symbol: st.symbol, timeframe: st.timeframe, market: st.market, signal: st.signal, errors: [...st.errors], historyState: st.historyState })
   };

@@ -19,12 +19,12 @@ export const SHELL_TAB_KEY = 'sniperShell.tab';
 export const SHELL_TICK_MS = 1000;
 
 export const SHELL_INTRO: Readonly<Record<ShellTab, string>> = {
-  overview: 'Live analysis of one instrument on the selected timeframe, with the timeframe strength matrix. Reference levels here are informational; nothing is sent from this tab.',
-  scanner: 'Choose markets and a timeframe, then scan. Each market is analysed on the selected timeframe plus its timing and context timeframes; missing ones are listed as limitations, never invented.',
-  orders: 'Pick validated signals, check them against your risk limits, then review each DEMO order on its own: a fresh broker preview and your explicit confirmation for every order.',
+  overview: 'Every selected market at a glance. The scan repeats by itself when a new candle closes. Nothing is sent from this tab.',
+  scanner: 'Signals from strongest to weakest. Open one to see its levels, its reasons and six timeframes.',
+  orders: 'See how the stop, target and volume are worked out, then review each DEMO order on its own with a fresh broker preview.',
   desk: 'Sniper desk: multi-market discovery, the house decision, manual orders with confirmation and opt-in AUTO (PC-local app only; REAL AUTO needs its own typed phrase).',
-  performance: 'How past signals turned out, resolved from later candles only, and the recorded signals history. Accuracy counts resolved signals only; the model score is not a win probability.',
-  system: 'Account verification, connections and system health for this page.'
+  performance: 'How past signals turned out, judged from later candles only. These are price observations, not trades.',
+  system: 'What is working, when it last worked, and which account is connected.'
 };
 
 export type Tone = 'good' | 'warn' | 'bad' | 'gold' | 'muted';
@@ -64,6 +64,7 @@ export function kpiView(s: ScanSummary | null): Record<KpiKey, KpiCell> {
       : { value: 'Idle', sub: s.selected + ' market' + (s.selected === 1 ? '' : 's') + ' selected · ' + s.tf, tone: 'muted' };
   const signals: KpiCell = s.done === 0
     ? { value: '—', sub: 'No scan results yet', tone: 'muted' }
+    : s.buy + s.sell + s.wait === 0 ? { value: '—', sub: 'No market returned data', tone: 'warn' }
     : { value: s.buy + ' BUY · ' + s.sell + ' SELL', sub: s.wait + ' WAIT · ' + s.validated + ' validated', tone: s.validated > 0 ? 'good' : 'muted' };
   const orders: KpiCell = { value: s.picked + ' selected', sub: s.queued + ' in review · ' + s.ordersToday + ' sent today (DEMO)', tone: s.queued > 0 ? 'gold' : 'muted' };
   return { account, positions, loss, scanner, signals, orders };

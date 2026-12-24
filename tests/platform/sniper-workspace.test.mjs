@@ -103,7 +103,7 @@ test('W2 tabs: one panel set per tab, ARIA state, arrow keys, the last tab is re
     assert.deepEqual(visiblePanels(p.el), ['sePanel-overview']);
     assert.equal(p.tab('overview').getAttribute('aria-selected'), 'true');
     assert.equal(p.tab('scanner').tabIndex, -1);
-    const expect = { overview: ['sePanel-overview'], scanner: ['sePanel-scan'], orders: ['sePanel-scan'], desk: ['sePanel-desk'], performance: ['sePanel-scan', 'sePanel-performance'], system: ['sePanel-system'] };
+    const expect = { overview: ['sePanel-overview'], scanner: ['sePanel-scan'], orders: ['sePanel-orders', 'sePanel-scan'], desk: ['sePanel-desk'], performance: ['sePanel-scan', 'sePanel-performance'], system: ['sePanel-system'] };
     for (const [t, panels] of Object.entries(expect)) {
       click(p.tab(t));
       assert.equal(p.el.dataset.seTab, t);
@@ -133,7 +133,7 @@ test('W2 tabs: one panel set per tab, ARIA state, arrow keys, the last tab is re
     p.q('[data-sd="systemStatus"]').dataset.tone = 'bad'; sh.paint();
     assert.equal(p.tab('system').querySelector('[data-se-badge]').hidden, false);
   } finally { sh.dispose(); }
-  assert.deepEqual(visiblePanels(p.el).length, 5, 'disposed: every section visible again (no hidden dead ends)');
+  assert.deepEqual(visiblePanels(p.el).length, 6, 'disposed: every section visible again (no hidden dead ends)');
   // "Refresh": a new mount opens the remembered tab; an unknown saved value falls back to Overview.
   const again = page(p.storage);
   const sh2 = M.mountSniperShell(again.el, { scanner: () => null, storage: p.storage, setInterval: () => 0, clearInterval: () => {} });
@@ -240,7 +240,10 @@ test('W6 static: every card once, tab order, per-tab CSS, palette, wiring; the s
   for (const c of ['#0A0E16', '#10151F', '#141A26', '#1A2130', '#E0B45C', '#2ECC8F', '#F0616D']) assert.ok(html.includes(c), c);
   const main = read('src/main.js');
   assert.match(main, /import \{mountSniperShell\} from '\.\/sniperdesk\/shell\.ts';/);
-  assert.match(main, /if\(view==='automation'\)\{ ensureSniperScanner\(\)\?\.show\(\); ensureSniperDesk\(\)\?\.show\(\); ensureSniperShell\(\)\?\.show\(\); \}/);
+  // The controller owns the shell (mountSniperDashboard mounts, shows, hides and disposes it); main.js only injects it.
+  assert.match(main, /if\(view==='automation'\)\{ ensureSniperScanner\(\)\?\.show\(\); ensureSniperDesk\(\)\?\.show\(\); \}/);
+  assert.match(main, /mountShell: mountSniperShell,/);
+  assert.doesNotMatch(main, /ensureSniperShell/);
   assert.match(main, /scanner:\(\)=>sniperScanner,/);
   const shell = read('src/sniperdesk/shell.ts');
   assert.doesNotMatch(shell, /innerHTML|insertAdjacentHTML|outerHTML|eval\(|new Function|fetch\(|stageSignal|confirm\(|placeOrder/);
