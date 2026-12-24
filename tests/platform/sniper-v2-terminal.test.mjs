@@ -1,0 +1,145 @@
+/*
+ * Sniper Entry V2 Intelligence Terminal: Phase 1 contract tests.
+ *
+ * Plain tests are guards that must hold before and after every phase.
+ * Tests marked `todo` are targets from docs/SNIPER_V2_TERMINAL_SPEC.md; they
+ * run, report as pending, and must be promoted to plain tests when their phase
+ * lands. A todo test that unexpectedly passes is a signal to promote it.
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const root = new URL('../../', import.meta.url);
+const read = p => readFileSync(new URL(p, root), 'utf8');
+const html = read('index.html');
+const main = read('src/main.js');
+
+// ---- Guards (must hold now and after every phase) ----
+
+test('six Sniper Entry tabs exist in the spec order', () => {
+  const tabs = [...html.matchAll(/data-se-tab="([a-z]+)"/g)].map(m => m[1]);
+  const unique = [...new Set(tabs)];
+  assert.deepEqual(unique, ['overview', 'scanner', 'orders', 'desk', 'performance', 'system']);
+});
+
+test('the controller root keeps its existing identifiers', () => {
+  assert.match(html, /id="sniperDashboard"[^>]*data-sd-root/);
+  assert.match(html, /id="view-automation"/);
+});
+
+test('the Sniper Entry screen stays read-only: no order-submission control is added to it', () => {
+  const start = html.indexOf('id="view-automation"');
+  const end = html.indexOf('</section>', start);
+  const screen = html.slice(start, end);
+  assert.doesNotMatch(screen, /data-sd="(submit|placeOrder|closePosition)"/);
+  assert.doesNotMatch(screen, /type="submit"/);
+});
+
+test('Markets scanner mount is untouched by this change', () => {
+  assert.match(main, /mountMarketScanner\(root,/);
+  assert.match(html, /id="marketScannerRoot"/);
+});
+
+test('the strength matrix root is unchanged', () => {
+  assert.match(html, /id="sniperStrengthMatrixRoot"/);
+});
+
+// ---- Targets (Phases 1-2: single controller and tab ownership) ----
+
+test('Orders & risk has its own panel, not the Scanner panel', { todo: 'Phase 2' }, () => {
+  const tab = html.match(/data-se-tab="orders"[^>]*aria-controls="([^"]+)"/);
+  assert.ok(tab, 'orders tab exists');
+  assert.notEqual(tab[1], 'sePanel-scan', 'orders must not share the scanner panel');
+});
+
+test('main.js mounts exactly one controller on #sniperDashboard', { todo: 'Phase 2' }, () => {
+  const mounts = main.match(/mountSniperShell\(/g) ?? [];
+  assert.equal(mounts.length, 0, 'shell.ts must no longer own tabs or KPIs');
+});
+
+test('the scanner and desk engines receive panel roots from the controller', { todo: 'Phase 2' }, () => {
+  assert.match(main, /ensureSniperScanner[\s\S]*controller/);
+  assert.match(main, /ensureSniperDesk[\s\S]*controller/);
+});
+
+test('the Sniper Entry model exposes the six tabs as a single list', { todo: 'Phase 2' }, async () => {
+  const mod = await import('../../src/sniperdashboardmodel.js');
+  assert.deepEqual(mod.SD_TABS, ['overview', 'scanner', 'orders', 'desk', 'performance', 'system']);
+});
+
+// ---- Targets (Phase 3: timeframes and market-wide view models) ----
+
+test('analysis covers 1D, 4H, 2H, 15M, 5M and 1M', { todo: 'Phase 4' }, async () => {
+  const mod = await import('../../src/sniperdashboardmodel.js');
+  for (const tf of ['1d', '4h', '2h', '15m', '5m', '1m']) {
+    assert.ok(Object.hasOwn(mod.SD_TIMEFRAMES, tf), `timeframe ${tf} is missing`);
+  }
+});
+
+test('market-wide ranking and freshness are pure functions in a terminal model', { todo: 'Phase 3' }, async () => {
+  const mod = await import('../../src/sniperterminalmodel.js');
+  assert.equal(typeof mod.rankSignals, 'function');
+  assert.equal(typeof mod.signalFreshness, 'function');
+});
+
+test('ranking is deterministic: identical input gives identical order', { todo: 'Phase 3' }, async () => {
+  const { rankSignals } = await import('../../src/sniperterminalmodel.js');
+  const rows = [
+    { symbol: 'XAU/USD', score: 70, ageMs: 1000 },
+    { symbol: 'EUR/USD', score: 70, ageMs: 1000 },
+    { symbol: 'NAS100', score: 80, ageMs: 2000 }
+  ];
+  assert.deepEqual(rankSignals(rows).map(r => r.symbol), rankSignals([...rows].reverse()).map(r => r.symbol));
+});
+
+test('stale rows are never ranked above fresh rows', { todo: 'Phase 3' }, async () => {
+  const { rankSignals } = await import('../../src/sniperterminalmodel.js');
+  const ranked = rankSignals([
+    { symbol: 'STALE', score: 99, ageMs: 10 * 60 * 1000, stale: true },
+    { symbol: 'FRESH', score: 10, ageMs: 1000, stale: false }
+  ]);
+  assert.equal(ranked[0].symbol, 'FRESH');
+});
+
+test('an unknown price or score is reported as unavailable, never zero', { todo: 'Phase 3' }, async () => {
+  const { rankSignals } = await import('../../src/sniperterminalmodel.js');
+  const [row] = rankSignals([{ symbol: 'X', score: null, ageMs: 1000 }]);
+  assert.equal(row.scoreText, 'unavailable');
+});
+
+// ---- Targets (Phase 4: signal cards and levels) ----
+
+test('stop, target and volume are rejected when levels are inconsistent', { todo: 'Phase 6' }, async () => {
+  const { riskPlan } = await import('../../src/sniperterminalmodel.js');
+  const bad = riskPlan({ side: 'BUY', entry: 100, stop: 101, target: 110, riskAmount: 50 });
+  assert.equal(bad.status, 'DATA UNAVAILABLE');
+  assert.equal(bad.volume, undefined);
+});
+
+test('volume estimate is risk amount divided by stop distance, with its inputs', { todo: 'Phase 6' }, async () => {
+  const { riskPlan } = await import('../../src/sniperterminalmodel.js');
+  const plan = riskPlan({ side: 'BUY', entry: 100, stop: 99, target: 103, riskAmount: 50 });
+  assert.equal(plan.volume, 50);
+  assert.deepEqual(plan.inputs, { entry: 100, stop: 99, riskAmount: 50 });
+});
+
+test('indicators with too few candles return null, not an estimate', { todo: 'Phase 4' }, async () => {
+  const { indicatorEvidence } = await import('../../src/sniperterminalmodel.js');
+  const evidence = indicatorEvidence([]);
+  assert.equal(evidence.ema200, null);
+  assert.equal(evidence.rsi, null);
+});
+
+// ---- Targets (Phase 5: safety boundaries of the new surfaces) ----
+
+test('Real identity is read-only in the terminal model', { todo: 'Phase 5' }, async () => {
+  const { terminalAccessMode } = await import('../../src/sniperterminalmodel.js');
+  assert.equal(terminalAccessMode({ identity: 'real' }).canTrade, false);
+  assert.equal(terminalAccessMode({ identity: 'real' }).canSubmit, false);
+});
+
+test('no order endpoint is reachable from the terminal', { todo: 'Phase 5' }, () => {
+  const terminalSource = (() => { try { return read('src/sniperterminalmodel.js'); } catch { return ''; } })();
+  assert.doesNotMatch(terminalSource, /\/api\/(orders|trade|execute)/);
+});
