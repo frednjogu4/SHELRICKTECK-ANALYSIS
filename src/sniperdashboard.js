@@ -19,7 +19,8 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 export function mountSniperDashboard({
   root, instruments = [], scan, candles, analyze, request, account = () => ({ presentation: null, bridgeState: 'disconnected' }), scannerScore = () => null,
   isHosted = async () => false, now = Date.now, storage = globalThis.localStorage,
-  timers = { setInterval: globalThis.setInterval.bind(globalThis), clearInterval: globalThis.clearInterval.bind(globalThis) }
+  timers = { setInterval: globalThis.setInterval.bind(globalThis), clearInterval: globalThis.clearInterval.bind(globalThis) },
+  mountShell = null, shellDeps = {}
 } = {}) {
   const inert = { start() {}, stop() {}, refresh: async () => {}, dispose() {}, snapshot: () => null };
   if (!root) return inert;
@@ -355,6 +356,15 @@ export function mountSniperDashboard({
   function paint() { paintBusy(); paintMarket(); paintSignal(); paintAccount(); paintHealth(); paintHistory(); paintClock(); }
 
   /* ---------- lifecycle ---------- */
+  /* The controller is the single owner of the Sniper Entry tab shell (src/sniperdesk/shell.ts is a tab engine
+   * only). It mounts the shell once, on first start, and shows, hides and disposes it with its own lifecycle. */
+  let shell = null;
+  function ensureShell() {
+    if (shell || !mountShell || !root.hasAttribute('data-se-root')) return shell;
+    try { shell = mountShell(root, shellDeps); }
+    catch (e) { console.error('Sniper Entry workspace tabs failed to start; every section stays visible', e); shell = null; }
+    return shell;
+  }
   let timer = null;
   function tick() {
     if (st.disposed || !st.running) return;
@@ -370,6 +380,7 @@ export function mountSniperDashboard({
   async function start() {
     if (st.disposed || st.running) return;
     st.running = true;
+    ensureShell()?.show();
     try { st.hosted = Boolean(await isHosted()); } catch { st.hosted = false; }
     if (!st.running || st.disposed) return;
     st.nextRefreshAt = 0; st.nextHistoryAt = 0;
@@ -381,12 +392,14 @@ export function mountSniperDashboard({
   function stop() {
     if (!st.running) return;
     st.running = false; st.generation++; st.busy = false;
+    shell?.hide();
     if (timer !== null) { timers.clearInterval(timer); timer = null; }
     doc.removeEventListener('visibilitychange', onVisibility);
     closeMenu(); paintBusy();
   }
   function dispose() {
     stop(); st.disposed = true;
+    shell?.dispose(); shell = null;
     symbolSelect?.removeEventListener('change', onSymbol);
     tfSelect?.removeEventListener('change', onTimeframe);
     q('refresh')?.removeEventListener('click', onRefresh);

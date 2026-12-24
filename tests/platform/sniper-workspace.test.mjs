@@ -240,7 +240,10 @@ test('W6 static: every card once, tab order, per-tab CSS, palette, wiring; the s
   for (const c of ['#0A0E16', '#10151F', '#141A26', '#1A2130', '#E0B45C', '#2ECC8F', '#F0616D']) assert.ok(html.includes(c), c);
   const main = read('src/main.js');
   assert.match(main, /import \{mountSniperShell\} from '\.\/sniperdesk\/shell\.ts';/);
-  assert.match(main, /if\(view==='automation'\)\{ ensureSniperScanner\(\)\?\.show\(\); ensureSniperDesk\(\)\?\.show\(\); ensureSniperShell\(\)\?\.show\(\); \}/);
+  // The controller owns the shell (mountSniperDashboard mounts, shows, hides and disposes it); main.js only injects it.
+  assert.match(main, /if\(view==='automation'\)\{ ensureSniperScanner\(\)\?\.show\(\); ensureSniperDesk\(\)\?\.show\(\); \}/);
+  assert.match(main, /mountShell: mountSniperShell,/);
+  assert.doesNotMatch(main, /ensureSniperShell/);
   assert.match(main, /scanner:\(\)=>sniperScanner,/);
   const shell = read('src/sniperdesk/shell.ts');
   assert.doesNotMatch(shell, /innerHTML|insertAdjacentHTML|outerHTML|eval\(|new Function|fetch\(|stageSignal|confirm\(|placeOrder/);
