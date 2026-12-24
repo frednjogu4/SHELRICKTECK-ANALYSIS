@@ -9,7 +9,8 @@ $env:AURUM_UPDATE_VERIFY_SECONDS = '150'
 $script:failed = 0; $script:report = New-Object System.Collections.Generic.List[string]
 New-Item -ItemType Directory -Force -Path $work | Out-Null
 
-function Say($t) { Write-Host $t; $script:report.Add($t) }
+$clock = [Diagnostics.Stopwatch]::StartNew()
+function Say($t) { if ($t -match '^==') { $t += " [" + [int]$clock.Elapsed.TotalSeconds + " s]" }; Write-Host $t; $script:report.Add($t) }
 function Check([string]$what, $ok, $detail = '') { if ($ok) { Say "  ok    $what" } else { $script:failed++; Say "  FAIL  $what $detail" } }
 function Native([scriptblock]$b) { $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'; try { & $b 2>&1 | ForEach-Object { "$_" } } finally { $ErrorActionPreference = $old } }
 function New-Release([string]$ref, [string]$label, [string]$fault) {
@@ -26,14 +27,27 @@ function New-Release([string]$ref, [string]$label, [string]$fault) {
   return [PSCustomObject]@{ Id = $id; Zip = $zip; Commit = (Native { git -C $dir rev-parse HEAD } | Select-Object -Last 1) }
 }
 function Update($release, [string]$bat = (Join-Path $app 'UPDATE_LOCAL_APP.bat')) {
+  if ($clock.Elapsed.TotalMinutes -gt 32) { throw 'out of time' }
   $env:AURUM_UPDATE_ZIP_URL = $release.Zip
   $sw = [Diagnostics.Stopwatch]::StartNew()
-  $out = Native { cmd /c "`"$bat`" --no-pause" }
-  return [PSCustomObject]@{ Code = $LASTEXITCODE; Text = ($out -join "`n"); Seconds = [int]$sw.Elapsed.TotalSeconds }
+  $file = Join-Path $work ('update-' + [guid]::NewGuid().ToString('N') + '.txt')
+  $p = Start-Process $env:ComSpec -ArgumentList "/c `"`"$bat`" --no-pause`"" -PassThru -NoNewWindow -RedirectStandardOutput $file
+  $null = $p.Handle
+  $done = $p.WaitForExit(480000)
+  if (-not $done) { Native { taskkill /PID $p.Id /T /F } | Out-Null; Start-Sleep 2 }
+  $text = Get-Content -LiteralPath $file -Raw
+  if (-not $done) { $text += "`nTEST: the updater did not finish within 8 minutes" }
+  $code = if ($done) { $p.ExitCode } else { -1 }
+  return [PSCustomObject]@{ Code = $code; Text = $text; Seconds = [int]$sw.Elapsed.TotalSeconds }
 }
 function Json([string]$url) { try { $r = Invoke-WebRequest -UseBasicParsing $url -TimeoutSec 5; return ($r.Content | ConvertFrom-Json) } catch { return $null } }
 function Owner([int]$port) { [int](Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty OwningProcess) }
-function Start-App { $null = Start-Process (Join-Path $app 'bridge\AUTO_START.bat') -WorkingDirectory (Join-Path $app 'bridge') -Wait -PassThru -WindowStyle Normal }
+# Not -Wait: that would also wait for the bridge the file starts.
+function Start-App {
+  $p = Start-Process (Join-Path $app 'bridge\AUTO_START.bat') -WorkingDirectory (Join-Path $app 'bridge') -PassThru -WindowStyle Normal
+  $null = $p.Handle
+  if ($p.WaitForExit(120000)) { return $p.ExitCode } else { Stop-Process -Id $p.Id -Force; return -1 }
+}
 function Stop-App { foreach ($p in 8788, 8787, 4100) { $o = Owner $p; if ($o) { Stop-Process -Id $o -Force -ErrorAction SilentlyContinue } }; Start-Sleep 2 }
 function Hash([string]$p) { (Get-FileHash -LiteralPath (Join-Path $app $p) -Algorithm SHA256).Hash }
 function Set-Bystanders {
@@ -77,7 +91,8 @@ try {
   New-Item -ItemType Directory -Force -Path (Join-Path $app 'logs') | Out-Null
   [IO.File]::WriteAllText((Join-Path $app 'logs\auto-update-receipt.json'), '{"sha":"bf82fa682207ea202d6e4c4cc3e7a27cf374af75","uiBuild":"bb48391e1436b"}')   # the wrong note the failed update left
   Set-Bystanders
-  Start-App
+  $started = Start-App
+  Check 'the old build runs before the first update' ($started -eq 0 -and (Json 'http://127.0.0.1:8788/build.json').id -eq $old.Id) "code=$started"
   $loose = Join-Path $work 'Downloads'; New-Item -ItemType Directory $loose | Out-Null
   Copy-Item (Join-Path $Repo 'UPDATE_LOCAL_APP.bat') $loose; $loose = Join-Path $loose 'UPDATE_LOCAL_APP.bat'
 
@@ -165,8 +180,8 @@ try {
   $r = Update $next
   Check 'refused' ($r.Code -ne 0 -and $r.Text -match 'unrelated process') $r.Text
   Check 'the other program still runs' (-not $other.HasExited -and (Owner 8788) -eq $other.Id)
-  $a = Start-Process (Join-Path $app 'bridge\AUTO_START.bat') -WorkingDirectory (Join-Path $app 'bridge') -Wait -PassThru -WindowStyle Normal
-  Check 'AUTO_START.bat does not stop it either' ($a.ExitCode -ne 0 -and -not $other.HasExited)
+  $a = Start-App
+  Check 'AUTO_START.bat does not stop it either' ($a -ne 0 -and -not $other.HasExited)
   Check 'installed files unchanged' ((Get-Content -LiteralPath (Join-Path $app 'bridge\pwa\build.json') -Raw | ConvertFrom-Json).id -eq $later.Id)
   Stop-Process -Id $other.Id -Force
 } catch {

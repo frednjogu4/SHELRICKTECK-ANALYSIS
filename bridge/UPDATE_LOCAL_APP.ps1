@@ -47,6 +47,7 @@ $packageRootFiles = @(
 )
 # Upper limit for the restarted service to prove itself, and for waiting on another updater. It normally takes seconds.
 $verifySeconds = 300
+$script:launcher = $null
 if ($env:AURUM_UPDATE_VERIFY_SECONDS -match '^\d{1,3}$') { $verifySeconds = [Math]::Min(600, [Math]::Max(15, [int]$env:AURUM_UPDATE_VERIFY_SECONDS)) }
 $preservedRelPaths = @(
   'bridge/sniper_execution_journal.jsonl',
@@ -598,6 +599,12 @@ function Open-AurumLocalAppTab {
   } catch {}
 }
 
+# Ends the setup window this run opened (that one process only), so it cannot start programs during a rollback.
+function Stop-Launcher {
+  if ($script:launcher -and -not $script:launcher.HasExited) { Stop-Process -Id $script:launcher.Id -Force -ErrorAction SilentlyContinue }
+  $script:launcher = $null
+}
+
 function Start-AurumServices([string]$rootDir, [string]$mode) {
   $hasStartAll = Test-Path -LiteralPath (Join-Path $rootDir 'START_ALL_LOCAL.bat') -PathType Leaf
   $hasCmdCentre = Test-Path -LiteralPath (Join-Path $rootDir 'START_LOCAL_MARKET_COMMAND_CENTRE.bat') -PathType Leaf
@@ -626,16 +633,22 @@ function Start-AurumServices([string]$rootDir, [string]$mode) {
     }
   }
   if ($canAutoStart) {
-    $p = Start-Process -FilePath $autoStartBat -WorkingDirectory (Join-Path $rootDir 'bridge') -Wait -PassThru -WindowStyle Normal
-    if ($p.ExitCode -eq 0) {
-      return
+    # Not -Wait: Windows PowerShell would also wait for the bridge this starts, which never ends by itself.
+    $p = Start-Process -FilePath $autoStartBat -WorkingDirectory (Join-Path $rootDir 'bridge') -PassThru -WindowStyle Normal
+    $null = $p.Handle   # keeps the exit code readable
+    $script:launcher = $p
+    if ($p.WaitForExit(120000)) {
+      if ($p.ExitCode -eq 0) { return }
+      Write-UpdateLog "      The quick start ended with code $($p.ExitCode); running the complete setup instead..."
+    } else {
+      Write-UpdateLog '      The quick start did not finish within 2 minutes; running the complete setup instead...'
+      Stop-Launcher
     }
-    Write-UpdateLog "      The quick start ended with code $($p.ExitCode); running the complete setup instead..."
     Stop-AurumProcesses (Get-VerifiedAurumProcesses $rootDir)
   }
   # Not START_ALL_LOCAL.bat: that launcher runs the automatic updater first, which would install a newer release
   # over the one being verified (24 Dec 2026: expected bf027725c0d7d, found bb48391e1436b).
-  Start-Process -FilePath $env:ComSpec -ArgumentList '/c', 'call bridge\SETUP_AND_RUN.bat' -WorkingDirectory $rootDir -WindowStyle Normal | Out-Null
+  $script:launcher = Start-Process -FilePath $env:ComSpec -ArgumentList '/c', 'call bridge\SETUP_AND_RUN.bat' -WorkingDirectory $rootDir -PassThru -WindowStyle Normal
 }
 
 function Restore-AurumBackup([string]$rootDir, [string]$backupDir) {
@@ -999,6 +1012,7 @@ try {
     $stopError = ''
     if (-not $skipRestart) {
       # The failed release may be running already. It is stopped first, or it would go on running over the old files.
+      Stop-Launcher
       try { Stop-AurumProcesses (Get-VerifiedAurumProcesses $targetRoot) } catch { $stopError = $_.Exception.Message; Write-UpdateLog "[ROLLBACK] $stopError" }
     }
     $restoredId = Restore-AurumBackup $targetRoot $backupDir
