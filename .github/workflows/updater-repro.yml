@@ -1,0 +1,37 @@
+name: Updater failure reproduction
+# One-off evidence run: the ORIGINAL updater, unmodified. Removed after the root cause is recorded.
+on:
+  push:
+    branches: ["arena/**"]
+    paths: [".github/workflows/updater-repro.yml"]
+permissions:
+  contents: read
+jobs:
+  reproduce:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: '3.13' }
+      - name: Original updater, installed b0591f6738952, expected bf027725c0d7d
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Continue'; $ProgressPreference='SilentlyContinue'
+          [Net.ServicePointManager]::SecurityProtocol='Tls12'
+          $w='C:\aurum'; mkdir $w | Out-Null
+          Invoke-WebRequest -UseBasicParsing https://codeload.github.com/frednjogu4/SHELRICKTECK-ANALYSIS/zip/0a812de -OutFile $w\old.zip
+          Invoke-WebRequest -UseBasicParsing https://codeload.github.com/frednjogu4/SHELRICKTECK-ANALYSIS/zip/5362a42007151113bd5e41d3678961689dc9ae62 -OutFile $w\new.zip
+          Expand-Archive $w\old.zip $w\x; $app="$w\app"; Move-Item (Get-ChildItem $w\x -Directory)[0].FullName $app
+          Push-Location $app; cmd /c "npm ci --omit=dev --no-audit --no-fund >nul 2>&1"; python -m pip install -q -r bridge\requirements.txt; Pop-Location
+          $env:AURUM_UPDATE_ZIP_URL="$w\new.zip"
+          $out = cmd /c "`"$app\UPDATE_LOCAL_APP.bat`" --no-pause 2>&1" | Out-String
+          function Note($t,$s){ $s=$s.Substring([Math]::Max(0,$s.Length-3800)); Write-Host ("::notice title=$t::" + $s.Replace('%','%25').Replace("`r",'').Replace("`n",'%0A')) }
+          Note 'updater output' $out
+          Note 'update log' ((Get-ChildItem $app\logs\local-update-*.log | % { "== $($_.Name)`n" + (Get-Content $_ -Raw) }) -join "`n")
+          Note 'automatic updater history' ((Get-Content $app\updates\history.jsonl -ErrorAction SilentlyContinue | % { $e=$_|ConvertFrom-Json; "$($e.at) $($e.event) $($e.status) $($e.from) -> $($e.to) $($e.detail)" }) -join "`n")
+          Note 'receipt vs disk after rollback' ("receipt: " + (Get-Content $app\logs\auto-update-receipt.json -Raw -ErrorAction SilentlyContinue) + "`ndisk: " + (Get-Content $app\bridge\pwa\build.json -Raw))
+          $live = Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | ? { $_.LocalPort -in 8788,8787,4100 } | % { $p=Get-CimInstance Win32_Process -Filter "ProcessId=$($_.OwningProcess)"; "$($_.LocalPort) pid $($_.OwningProcess) started $($p.CreationDate.ToUniversalTime().ToString('HH:mm:ssZ')) $($p.CommandLine)" }
+          Note 'processes after rollback' (($live -join "`n") + "`nnow " + (Get-Date).ToUniversalTime().ToString('HH:mm:ssZ') + "`nlive build.json: " + $(try{(Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8788/build.json -TimeoutSec 5).Content}catch{$_.Exception.Message}))
+          exit 0
