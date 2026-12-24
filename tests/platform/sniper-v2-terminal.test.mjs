@@ -53,9 +53,15 @@ test('Orders & risk has its own panel, not the Scanner panel', { todo: 'Phase 2'
   assert.notEqual(tab[1], 'sePanel-scan', 'orders must not share the scanner panel');
 });
 
-test('main.js mounts exactly one controller on #sniperDashboard', { todo: 'Phase 2' }, () => {
-  const mounts = main.match(/mountSniperShell\(/g) ?? [];
-  assert.equal(mounts.length, 0, 'shell.ts must no longer own tabs or KPIs');
+test('the controller alone owns the Sniper Entry shell', () => {
+  // main.js injects the shell factory once and never mounts, shows or hides the shell itself.
+  assert.doesNotMatch(main, /mountSniperShell\(/);
+  assert.doesNotMatch(main, /ensureSniperShell/);
+  assert.match(main, /mountShell: mountSniperShell,/);
+  const controllerSrc = read('src/sniperdashboard.js');
+  assert.equal((controllerSrc.match(/mountShell\(root/g) ?? []).length, 1, 'the controller mounts the shell once');
+  assert.match(controllerSrc, /shell\?\.hide\(\)/);
+  assert.match(controllerSrc, /shell\?\.dispose\(\)/);
 });
 
 test('scanner, desk and strength-matrix roots sit inside the controller root', async () => {
@@ -150,4 +156,31 @@ test('Real identity is read-only in the terminal model', { todo: 'Phase 5' }, as
 test('no order endpoint is reachable from the terminal', { todo: 'Phase 5' }, () => {
   const terminalSource = (() => { try { return read('src/sniperterminalmodel.js'); } catch { return ''; } })();
   assert.doesNotMatch(terminalSource, /\/api\/(orders|trade|execute)/);
+});
+
+test('the controller mounts the shell once and drives its show, hide and dispose', async () => {
+  const { JSDOM } = await import('jsdom');
+  const { mountSniperDashboard } = await import('../../src/sniperdashboard.js');
+  const dom = new JSDOM('<div id="d" data-sd-root data-se-root data-se-tab="overview"></div>');
+  const root = dom.window.document.getElementById('d');
+  const calls = [];
+  let mounts = 0;
+  const mountShell = () => {
+    mounts++;
+    calls.push('mount');
+    return { show() { calls.push('show'); }, hide() { calls.push('hide'); }, dispose() { calls.push('dispose'); } };
+  };
+  const controller = mountSniperDashboard({
+    root, instruments: [], scan: async () => [], candles: async () => ({ candles: [] }),
+    analyze: () => null, request: async () => ({ ok: false, status: 404, json: async () => ({}) }),
+    isHosted: async () => true, storage: null, mountShell, shellDeps: {},
+    timers: { setInterval: () => 0, clearInterval() {} }
+  });
+  await controller.start();
+  controller.stop();
+  await controller.start();
+  controller.dispose();
+  assert.equal(mounts, 1, 'the shell is mounted exactly once');
+  // start, stop, restart, then dispose (which stops and disposes): hide comes from stop inside dispose.
+  assert.deepEqual(calls, ['mount', 'show', 'hide', 'show', 'hide', 'dispose']);
 });

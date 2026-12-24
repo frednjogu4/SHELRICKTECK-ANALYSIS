@@ -3068,23 +3068,9 @@ document.getElementById('topExecBtn')?.addEventListener('click',()=>{
 });
 /* Sniper Entry workspace (23 Nov 2026 redesign): one page, six tabs. The shell only toggles static panels and shows a
    status strip from the scanner's own summary; the dashboard, scanner and desk keep running unchanged underneath. */
-let sniperShell=null;
-function ensureSniperShell(){
-  if(sniperShell)return sniperShell;
-  const root=document.getElementById('sniperDashboard');
-  if(!root||!root.hasAttribute('data-se-root'))return null;
-  try{
-    sniperShell=mountSniperShell(root,{
-      scanner:()=>sniperScanner,
-      storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})()
-    });
-    window.addEventListener('pagehide',()=>{sniperShell?.dispose();sniperShell=null;},{once:true});
-  }catch(e){ console.error('Sniper Entry workspace tabs failed to start; every section stays visible',e); sniperShell=null; }
-  return sniperShell;
-}
 function syncSniperDesk(view){
-  if(view==='automation'){ ensureSniperScanner()?.show(); ensureSniperDesk()?.show(); ensureSniperShell()?.show(); }
-  else { if(sniperDesk)sniperDesk.hide(); if(sniperScanner)sniperScanner.hide(); if(sniperShell)sniperShell.hide(); }
+  if(view==='automation'){ ensureSniperScanner()?.show(); ensureSniperDesk()?.show(); }
+  else { if(sniperDesk)sniperDesk.hide(); if(sniperScanner)sniperScanner.hide(); }
 }
 function ensureSharedManualStore(){
   if(sharedManualStore)return sharedManualStore;
@@ -9454,7 +9440,9 @@ function initializeRestoredDemoSniper() {
       request: (path, options = {}) => api(path, options),
       account: () => { const status = bridge.bridgeStatus(); return {presentation: accountPresentation(status), bridgeState: status.status}; },
       scannerScore: sym => (state.scannerScores && state.scannerScores[sym]) || null,
-      isHosted: () => isCloudflareHostedApp()
+      isHosted: () => isCloudflareHostedApp(),
+      mountShell: mountSniperShell,
+      shellDeps: {scanner:()=>sniperScanner, storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})()}
     });
     initializeRestoredDemoSniper.controller = controller;
     sniperDashboardController = controller;
