@@ -48,6 +48,7 @@ $packageRootFiles = @(
 # Upper limit for the restarted service to prove itself, and for waiting on another updater. It normally takes seconds.
 $verifySeconds = 300
 $script:launcher = $null
+$applyStarted = $false
 if ($env:AURUM_UPDATE_VERIFY_SECONDS -match '^\d{1,3}$') { $verifySeconds = [Math]::Min(600, [Math]::Max(15, [int]$env:AURUM_UPDATE_VERIFY_SECONDS)) }
 $preservedRelPaths = @(
   'bridge/sniper_execution_journal.jsonl',
@@ -928,6 +929,7 @@ try {
     $stagedByRel[$entry.Rel] = $stagedFile
   }
 
+  $applyStarted = $true
   try {
     if (-not $skipRestart -and $aurumProcsToStop.Count -gt 0) {
       Write-UpdateLog "      Stopping $($aurumProcsToStop.Count) verified AURUM process(es)..."
@@ -1044,6 +1046,11 @@ try {
     Write-UpdateLog "[ROLLBACK COMPLETE] Restored previous Build ID: $restoredId$(if (-not $skipRestart) { '; the service runs it and is healthy' })."
     throw "Update failed and was automatically rolled back to $restoredId ($errMsg)"
   }
+} catch {
+  # The reason always reaches the window and the log, also when the update is refused before anything starts.
+  Write-UpdateLog "[STOPPED] $($_.Exception.Message)"
+  if (-not $applyStarted) { Write-UpdateLog '          Nothing was changed: no file was replaced and no program was stopped.' }
+  exit 1
 } finally {
   foreach ($work in @($tempDir, $incomingDir)) {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }

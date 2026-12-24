@@ -40,6 +40,7 @@ function Update($release, [string]$bat = (Join-Path $app 'UPDATE_LOCAL_APP.bat')
   $code = if ($done) { $p.ExitCode } else { -1 }
   return [PSCustomObject]@{ Code = $code; Text = $text; Seconds = [int]$sw.Elapsed.TotalSeconds }
 }
+function Last-Log { Get-Content -LiteralPath (Get-ChildItem (Join-Path $app 'logs') -Filter 'local-update-*.log' | Sort-Object LastWriteTime | Select-Object -Last 1).FullName -Raw }
 function Json([string]$url) { try { $r = Invoke-WebRequest -UseBasicParsing $url -TimeoutSec 5; return ($r.Content | ConvertFrom-Json) } catch { return $null } }
 function Owner([int]$port) { [int](Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty OwningProcess) }
 # Not -Wait: that would also wait for the bridge the file starts.
@@ -109,7 +110,7 @@ try {
   Say '== 2. From the old build b0591f6738952 to this release, with the new updater run from Downloads'
   $r = Update $current $loose
   Check "succeeds ($($r.Seconds) s)" ($r.Code -eq 0) $r.Text
-  $script:good = $r.Text
+  $script:good = Last-Log
   Check-Live $current.Id
   $note = Get-Content -LiteralPath (Join-Path $app 'logs\auto-update-receipt.json') -Raw | ConvertFrom-Json
   Check 'the install note names the installed commit' ($note.sha -eq $current.Commit -and $note.uiBuild -eq $current.Id)
@@ -126,7 +127,7 @@ try {
   Say '== 4. A mixed package is refused before anything is stopped'
   $pidBefore = Owner 8788
   $r = Update $mixed
-  Check 'refused' ($r.Code -ne 0 -and $r.Text -match 'consistency check failed') $r.Text
+  Check 'refused' ($r.Code -ne 0 -and $r.Text -match 'consistency check failed' -and $r.Text -match 'no file was replaced') $r.Text
   Check 'the running application was not interrupted' ((Owner 8788) -eq $pidBefore)
   Check-Live $next.Id
 
@@ -155,7 +156,7 @@ try {
   Remove-Job $foreign -Force
   Check 'not accepted, and the message names the cause' ($r.Code -ne 0 -and $r.Text -match 'another program') $r.Text
   Check 'rolled back' ($r.Text -match 'ROLLBACK COMPLETE') $r.Text
-  $script:rolled = $r.Text
+  $script:rolled = Last-Log
   Check-Live $next.Id
   Check-Untouched
 
@@ -164,7 +165,7 @@ try {
   $env:AURUM_UPDATE_VERIFY_SECONDS = '15'
   [IO.File]::WriteAllText($lock, "{`"pid`":$($bystanders[1].Id)}")
   $r = Update $later
-  Check 'refused' ($r.Code -ne 0 -and $r.Text -match 'still running') $r.Text
+  Check 'refused' ($r.Code -ne 0 -and $r.Text -match 'still running' -and $r.Text -match 'no file was replaced') $r.Text
   Check 'its lock was not taken away' (Test-Path -LiteralPath $lock)
   $env:AURUM_UPDATE_VERIFY_SECONDS = '150'
   Say '== 8. The lock of a run that no longer exists does not block'
@@ -178,7 +179,7 @@ try {
   Stop-App
   $other = Start-Process python -ArgumentList '-m', 'http.server', '8788', '--bind', '127.0.0.1' -PassThru -WindowStyle Hidden; Start-Sleep 3
   $r = Update $next
-  Check 'refused' ($r.Code -ne 0 -and $r.Text -match 'unrelated process') $r.Text
+  Check 'refused' ($r.Code -ne 0 -and $r.Text -match 'unrelated process' -and $r.Text -match 'no file was replaced') $r.Text
   Check 'the other program still runs' (-not $other.HasExited -and (Owner 8788) -eq $other.Id)
   $a = Start-App
   Check 'AUTO_START.bat does not stop it either' ($a -ne 0 -and -not $other.HasExited)
