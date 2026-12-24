@@ -26,7 +26,7 @@ Turn the existing Sniper Entry (`#view-automation`) into one market-wide intelli
 | Performance | controller | Outcome history |
 | System | controller | App, API, database and market-data health |
 
-`src/sniperdesk/shell.ts` stops owning tabs and KPIs. It is retired only after its behaviour is covered by tests.
+**Decision (option A, owner-approved):** `src/sniperdesk/shell.ts` stays as the tab engine (six tabs, KPI strip, badges, keyboard and ARIA). `src/sniperdashboard.js` is the single owner: it mounts the shell once on first start, shows and hides it with its own lifecycle, and disposes it. `main.js` injects the shell factory and no longer mounts or drives it.
 
 ## 4. Acceptance criteria
 
@@ -69,7 +69,7 @@ Each deliverable is labelled Verified, Partially Verified or Unverified.
 ## 8. Phases and rollback
 
 1. Contract tests and view models (no UI change). *Phase 1 tests exist in `tests/platform/sniper-v2-terminal.test.mjs`.*
-2. Controller consolidation; `shell.ts` retired.
+2. Controller consolidation: the controller owns the shell (option A, done). `shell.ts` is kept, not retired.
 3. Overview and Scanner.
 4. Signal cards, timeframe and indicator evidence.
 5. Orders & risk.
