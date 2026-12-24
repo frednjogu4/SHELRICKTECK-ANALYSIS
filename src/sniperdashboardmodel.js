@@ -11,7 +11,7 @@ import { atr as atrIndicator, emaSeries } from '../server/lib/indicators.js';
 import { closedCandles } from '../server/lib/tfevaluation.js';
 export { closedCandles };
 
-export const SD_TIMEFRAMES = Object.freeze({ '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '4h': 14400 });
+export const SD_TIMEFRAMES = Object.freeze({ '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '2h': 7200, '4h': 14400, '1d': 86400 });
 export const SD_DEFAULT_TIMEFRAME = '15m';
 export const SD_CANDLE_COUNT = 260;
 export const SD_REFRESH_MS = 60000;

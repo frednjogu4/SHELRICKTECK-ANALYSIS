@@ -34,7 +34,7 @@ import type { ChartBar, Decision, DeskSignal, EvidenceTf, HouseReading, ModelLin
 
 export const SNIPER_ENGINE = 'sniper-tf-models-v1';
 export const SNIPER_ENGINE_LABEL = 'Sniper Entry engine · selected timeframe · 4 indicator models + structure';
-export const SELECTABLE_TFS = ['D1', 'H4', 'H1', 'M30', 'M15', 'M5', 'M1'] as const;
+export const SELECTABLE_TFS = ['D1', 'H4', 'H2', 'H1', 'M30', 'M15', 'M5', 'M1'] as const;
 export type SelectableTf = (typeof SELECTABLE_TFS)[number];
 export type Role = 'timing' | 'confirmation' | 'context';
 export const ROLE_TEXT: Readonly<Record<Role, string>> = { timing: 'entry timing', confirmation: 'confirmation', context: 'broader context' };
@@ -46,6 +46,7 @@ export const TF_PLAN: Readonly<Record<SelectableTf, readonly { readonly tf: Evid
   M15: [{ tf: 'M5', role: 'timing' }, { tf: 'H1', role: 'context' }, { tf: 'H4', role: 'context' }],
   M30: [{ tf: 'M15', role: 'timing' }, { tf: 'H1', role: 'context' }, { tf: 'H4', role: 'context' }],
   H1: [{ tf: 'M15', role: 'timing' }, { tf: 'H4', role: 'context' }, { tf: 'D1', role: 'context' }],
+  H2: [{ tf: 'M15', role: 'timing' }, { tf: 'H4', role: 'context' }, { tf: 'D1', role: 'context' }],
   H4: [{ tf: 'H1', role: 'timing' }, { tf: 'D1', role: 'context' }],
   D1: [{ tf: 'H4', role: 'timing' }]
 };
@@ -58,7 +59,7 @@ export const DEFAULT_MIN_RR = 2;
 export const MIN_RR_RANGE: readonly [number, number] = [ANALYSIS_MIN_RR, ANALYSIS_MAX_MIN_RR];
 
 /** Gate frame keys per evidence timeframe (src/signalanalyzermodel.js gateFrameOf). */
-const GATE_KEY: Readonly<Record<SelectableTf, string>> = { M1: '1m', M5: '5m', M15: '15m', M30: '30m', H1: '1h', H4: '4h', D1: '1d' };
+const GATE_KEY: Readonly<Record<SelectableTf, string>> = { M1: '1m', M5: '5m', M15: '15m', M30: '30m', H1: '1h', H2: '2h', H4: '4h', D1: '1d' };
 
 /**
  * The shared gate rules anchored on the selected timeframe: its range, ATR, EMA 200 and close are the
