@@ -58,14 +58,22 @@ test('main.js mounts exactly one controller on #sniperDashboard', { todo: 'Phase
   assert.equal(mounts.length, 0, 'shell.ts must no longer own tabs or KPIs');
 });
 
-test('the scanner and desk engines receive panel roots from the controller', { todo: 'Phase 2' }, () => {
-  assert.match(main, /ensureSniperScanner[\s\S]*controller/);
-  assert.match(main, /ensureSniperDesk[\s\S]*controller/);
+test('scanner, desk and strength-matrix roots sit inside the controller root', async () => {
+  const { JSDOM } = await import('jsdom');
+  const doc = new JSDOM(html).window.document;
+  const controller = doc.getElementById('sniperDashboard');
+  assert.ok(controller, 'controller root exists');
+  for (const id of ['sniperScanRoot', 'sniperDeskRoot', 'sniperStrengthMatrixRoot']) {
+    assert.ok(controller.contains(doc.getElementById(id)), `${id} must be inside #sniperDashboard`);
+  }
 });
 
-test('the Sniper Entry model exposes the six tabs as a single list', { todo: 'Phase 2' }, async () => {
+test('the model lists the six tabs in the same order as the shell', async () => {
   const mod = await import('../../src/sniperdashboardmodel.js');
-  assert.deepEqual(mod.SD_TABS, ['overview', 'scanner', 'orders', 'desk', 'performance', 'system']);
+  const shell = read('src/sniperdesk/shell.ts');
+  const shellTabs = shell.match(/SHELL_TABS = \[([^\]]+)\]/)[1].match(/'([a-z]+)'/g).map(s => s.slice(1, -1));
+  assert.deepEqual([...mod.SD_TABS], shellTabs);
+  assert.deepEqual([...mod.SD_TABS], ['overview', 'scanner', 'orders', 'desk', 'performance', 'system']);
 });
 
 // ---- Targets (Phase 3: timeframes and market-wide view models) ----

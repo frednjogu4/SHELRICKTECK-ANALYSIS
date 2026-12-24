@@ -19,6 +19,8 @@ export const SD_HISTORY_REFRESH_MS = 120000;
 export const SD_MAX_ERRORS = 6;
 export const SD_CHART_POINTS = 80;
 export const SD_SIGNAL_STATUSES = Object.freeze(['WAIT', 'WATCH', 'ANALYSIS COMPLETE', 'DATA UNAVAILABLE']);
+/* The six Sniper Entry tabs, in order. Mirrors SHELL_TABS in src/sniperdesk/shell.ts (checked by a test). */
+export const SD_TABS = Object.freeze(['overview', 'scanner', 'orders', 'desk', 'performance', 'system']);
 export const SD_LEVEL_NOTICE = 'Informational reference levels only — not an order, not an instruction to trade. This dashboard cannot place, modify or close orders.';
 
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9/._ -]{1,23}$/;
