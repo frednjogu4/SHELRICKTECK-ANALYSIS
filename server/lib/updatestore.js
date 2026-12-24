@@ -8,8 +8,8 @@
  * token, environment value or account identifier is ever written.
  */
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 export const UPDATES_DIR = 'updates';
 export const SETTINGS_SCHEMA = 'shelricktech-auto-update-settings-v1';
@@ -166,6 +166,29 @@ export function runLockState(root, nowMs = Date.now()) {
   return { state: 'held', raw };
 }
 
+/**
+ * Take the run lock every updater shares (this one, scripts/local-updater.mjs and UPDATE_LOCAL_APP.bat).
+ * Returns { fd, stale } or null while another run holds it. A lock whose run was killed or crashed is replaced.
+ */
+export function acquireRunLock(root, nowMs = Date.now()) {
+  const path = runLockPath(root);
+  mkdirSync(dirname(path), { recursive: true });
+  const take = () => { const fd = openSync(path, 'wx'); try { writeSync(fd, JSON.stringify({ pid: process.pid, at: new Date(nowMs).toISOString() })); } catch { /* the age releases it */ } return fd; };
+  try { return { fd: take(), stale: null }; } catch { /* exists */ }
+  const old = runLockState(root, nowMs);
+  if (old.state !== 'abandoned') return null;
+  /* Move it aside first: two runs starting together must not both replace it. A lock that
+     another run has just written is put back. */
+  const aside = `${path}.abandoned-${process.pid}`;
+  try {
+    renameSync(path, aside);
+    if (readFileSync(aside, 'utf8') !== old.raw) { renameSync(aside, path); return null; }
+    rmSync(aside, { force: true });
+    return { fd: take(), stale: old.reason };
+  } catch { return null; }
+}
+export function releaseRunLock(root, held) { closeSync(held.fd); unlinkSync(runLockPath(root)); }
+
 /** Is a scheduled check due under the chosen schedule? Manual and launch checks always run. */
 export function checkDue(settings, state, mode, nowMs = Date.now()) {
   if (mode !== 'scheduled') return true;
@@ -176,12 +199,14 @@ export function checkDue(settings, state, mode, nowMs = Date.now()) {
 }
 
 const SHA_RE = /^[a-f0-9]{7,40}$/;
-/** Installed identity: last automatic-update receipt, else the packaged build manifest. */
+/** Installed identity: last update receipt, else the packaged build manifest. A receipt describes the installation only
+ * while the build it names is the one on disk; after a rollback or a hand-made copy it does not. */
 export function installedIdentity(root) {
   const build = readJson(join(root, 'bridge', 'pwa', 'build.json')) || {};
   const receipt = readJson(join(root, 'logs', 'auto-update-receipt.json')) || {};
   let sha = null, source = null;
-  if (SHA_RE.test(receipt.sha || '')) { sha = receipt.sha; source = 'receipt'; }
+  const describesDisk = !receipt.uiBuild || !build.id || receipt.uiBuild === build.id;
+  if (describesDisk && SHA_RE.test(receipt.sha || '')) { sha = receipt.sha; source = 'receipt'; }
   else if (SHA_RE.test(build.git || '')) { sha = build.git; source = 'build.json'; }
   return { sha, source, buildId: typeof build.id === 'string' ? build.id : null, version: typeof build.version === 'string' ? build.version : null, builtAt: typeof build.builtAt === 'string' ? build.builtAt : null };
 }

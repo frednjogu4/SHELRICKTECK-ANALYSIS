@@ -29,12 +29,13 @@ if exist "%~dp0terminal_path.txt" set /p AURUM_MT5_PATH=<"%~dp0terminal_path.txt
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File ".\START_MT5_IF_CLOSED.ps1" -PathFile ".\terminal_path.txt" -NoPrompt >nul 2>&1
 if exist "%~dp0terminal_path.txt" set /p AURUM_MT5_PATH=<"%~dp0terminal_path.txt"
 if not exist "%~dp0terminal_path.txt" set "AURUM_MT5_PATH="
-rem Reuse an already healthy local bridge ONLY when its live /build.json matches this folder's pwa\build.json.
+rem Reuse an already healthy local bridge ONLY when its live /build.json matches this folder's pwa\build.json
+rem and it was started from that build. Only this application's own bridge is ever stopped; another program on a port ends the start.
 set "AURUM_PWA_BUILD_JSON=%~dp0pwa\build.json"
-powershell -NoProfile -Command "try{$r=Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:8788/ready' -TimeoutSec 2;if($r.StatusCode -eq 200 -and $r.Content -match 'AURUM local app bridge ready'){$disk=(Get-Content -LiteralPath $env:AURUM_PWA_BUILD_JSON -Raw -Encoding UTF8|ConvertFrom-Json).id;$live=((Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:8788/build.json' -Headers @{'Cache-Control'='no-cache'} -TimeoutSec 2).Content|ConvertFrom-Json).id;if($disk -and $live -eq $disk){exit 0}}}catch{};exit 1" >nul 2>&1
+powershell -NoProfile -Command "try{$r=Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:8788/ready' -TimeoutSec 2;if($r.StatusCode -eq 200 -and $r.Content -match 'AURUM local app bridge ready'){$disk=(Get-Content -LiteralPath $env:AURUM_PWA_BUILD_JSON -Raw -Encoding UTF8|ConvertFrom-Json).id;$b=(Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:8788/build.json' -Headers @{'Cache-Control'='no-cache'} -TimeoutSec 2).Content|ConvertFrom-Json;$run=if($b.runningId){$b.runningId}else{$b.id};if($disk -and $b.id -eq $disk -and $run -eq $disk){exit 0}}}catch{};exit 1" >nul 2>&1
 if not errorlevel 1 goto open_app
-powershell -NoProfile -Command "$ports=@(8787,8788);foreach($pt in $ports){$cs=Get-NetTCPConnection -LocalPort $pt -State Listen -ErrorAction SilentlyContinue;if($cs){foreach($id in ($cs|Select-Object -ExpandProperty OwningProcess -Unique)){if($id -gt 0){$p=Get-Process -Id $id -ErrorAction SilentlyContinue;if($p -and $p.ProcessName -notmatch '^(?i)terminal(64)?$'){Stop-Process -Id $id -Force -ErrorAction SilentlyContinue}}}}}" >nul 2>&1
-timeout /t 1 /nobreak >nul
+powershell -NoProfile -Command "$ports=@(8787,8788);foreach($pt in $ports){$cs=Get-NetTCPConnection -LocalPort $pt -State Listen -ErrorAction SilentlyContinue;if($cs){foreach($id in ($cs|Select-Object -ExpandProperty OwningProcess -Unique)){if($id -gt 0){$p=Get-CimInstance Win32_Process -Filter ('ProcessId='+$id) -ErrorAction SilentlyContinue;if($p -and $p.CommandLine -match 'mt5_bridge\.py'){Stop-Process -Id $id -Force -ErrorAction SilentlyContinue}}}}};$until=(Get-Date).AddSeconds(10);while((Get-Date) -lt $until){if(-not (Get-NetTCPConnection -LocalPort $ports -State Listen -ErrorAction SilentlyContinue)){exit 0};Start-Sleep -Milliseconds 300};exit 1" >nul 2>&1
+if errorlevel 1 exit /b 1
 start "Fredrick TRADING - Exness MT5 Bridge" /min "%PY_EXE%" "%~dp0mt5_bridge.py"
 set /a tries=0
 :wait_for_bridge

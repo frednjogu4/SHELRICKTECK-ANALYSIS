@@ -3643,6 +3643,25 @@ def _read_build_manifest():
     except Exception:
         return None
 
+def _read_restart_nonce():
+    """Random marker the updater writes just before it starts this program (updates/restart-check.json)."""
+    try:
+        with open(os.path.join(os.path.dirname(_BRIDGE_DIR), "updates", "restart-check.json"), "r", encoding="utf-8-sig") as f:
+            nonce = json.load(f).get("nonce")
+        return nonce if isinstance(nonce, str) and nonce.isalnum() and len(nonce) <= 64 else None
+    except Exception:
+        return None
+
+# What THIS process was started from. The files on disk can be replaced later; these values cannot change,
+# so the updater can tell a restarted bridge from an old one that merely reads the new files.
+_RUNNING = {
+    "runningId": (_read_build_manifest() or {}).get("id"),
+    "restartNonce": _read_restart_nonce(),
+    "pid": os.getpid(),
+    "startedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+}
+_NO_CACHE = [("Cache-Control", "no-cache, no-store, must-revalidate"), ("Pragma", "no-cache"), ("Expires", "0")]
+
 def _build_json():
     """The release facts of the page this bridge serves: the content id + source
     git sha/timestamp from pwa/build.json (written by npm run build) plus local
@@ -3686,6 +3705,8 @@ def _build_json():
         "environment": "local_dev" if mode.startswith("LOCAL DEV") else "local",
         "consistent": True,
         "service": "mt5-bridge",
+        **_RUNNING,
+        "restartRequired": bool(_RUNNING["runningId"]) and _RUNNING["runningId"] != manifest_id,
     }
     return json.dumps(out).encode("utf-8"), 200
 
@@ -4272,7 +4293,7 @@ def _start_http_app(port=8788):
                 if path == "/build.json":
                     payload, st = _build_json()
                     self._send(st, "application/json; charset=utf-8", payload,
-                               [("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff")])
+                               _NO_CACHE + [("X-Content-Type-Options", "nosniff")])
                     return
                 if path == "/update-check" and (self.command or "GET").upper() == "GET":
                     force_q = "force=1" in ((self.path or "").split("?", 1)[1] if "?" in (self.path or "") else "")

@@ -45,11 +45,16 @@ $packageRootFiles = @(
   'package.json',
   'package-lock.json'
 )
+# Upper limit for the restarted service to prove itself, and for waiting on another updater. It normally takes seconds.
+$verifySeconds = 300
+if ($env:AURUM_UPDATE_VERIFY_SECONDS -match '^\d{1,3}$') { $verifySeconds = [Math]::Min(600, [Math]::Max(15, [int]$env:AURUM_UPDATE_VERIFY_SECONDS)) }
 $preservedRelPaths = @(
   'bridge/sniper_execution_journal.jsonl',
   'bridge/supervisor_audit.jsonl',
   'bridge/order_management_journal.jsonl',
   'bridge/autotrade_journal.jsonl',
+  'bridge/owner_risk_limits.jsonl',
+  'bridge/owner_fees.jsonl',
   'bridge/emergency_stop.json',
   'bridge/bridge_token.txt',
   'bridge/terminal_path.txt',
@@ -62,7 +67,8 @@ $preservedDirPrefixes = @(
   'server/data/',
   'logs/',
   'node_modules/',
-  'backups/'
+  'backups/',
+  'updates/'
 )
 
 function Normalize-Dir([string]$p) {
@@ -125,6 +131,7 @@ function Get-ProcInfo([int]$procId) {
       Name        = if ($gp) { [string]$gp.ProcessName } elseif ($cim) { [string]$cim.Name } else { '' }
       CommandLine = if ($cim -and $cim.CommandLine) { [string]$cim.CommandLine } else { '' }
       ExePath     = if ($cim -and $cim.ExecutablePath) { [string]$cim.ExecutablePath } else { '' }
+      StartedAt   = if ($cim -and $cim.CreationDate) { [datetime]$cim.CreationDate } else { $null }
       ParentPid   = if ($cim -and $cim.ParentProcessId) { [int]$cim.ParentProcessId } else { 0 }
       WindowTitle = if ($gp -and $gp.MainWindowTitle) { [string]$gp.MainWindowTitle } else { '' }
     }
@@ -138,7 +145,8 @@ function Resolve-RootFromCommandLine([string]$cmd, [string]$markerRegex, [int]$u
   $matchesList = [regex]::Matches($cmd, '"([^"]+)"|(\S+)')
   foreach ($m in $matchesList) {
     $tok = if ($m.Groups[1].Success) { $m.Groups[1].Value } else { $m.Groups[2].Value }
-    if ($tok -match $markerRegex -and (Test-Path -LiteralPath $tok)) {
+    # A relative path would be read against THIS window's folder and name the wrong installation.
+    if ($tok -match $markerRegex -and [System.IO.Path]::IsPathRooted($tok) -and (Test-Path -LiteralPath $tok)) {
       $cur = Split-Path -Parent ([System.IO.Path]::GetFullPath($tok))
       for ($i = 0; $i -lt $upLevels; $i++) {
         if ($cur) { $cur = Split-Path -Parent $cur }
@@ -253,12 +261,320 @@ function Get-FileSha256([string]$path) {
   }
 }
 
-function Test-AurumApiHealth {
+# What a listener on one of the three ports is. Anything not recognised is 'unrelated' and is never stopped.
+function Get-AurumRole([int]$port, $info) {
+  if ($info.Name -match '^(?i)terminal(64)?(\.exe)?$') { return 'mt5' }
+  if ($port -ne 4100) {
+    if ($info.CommandLine -match 'mt5_bridge\.py' -or $info.WindowTitle -match 'Exness MT5 Bridge') { return 'bridge' }
+    if (($info.CommandLine -match 'wrangler' -and $info.CommandLine -match 'wrangler\.jsonc') -or $info.WindowTitle -match 'Shelricktech Local Dashboard') { return 'wrangler' }
+    return 'unrelated'
+  }
+  if ($info.CommandLine -match 'server[\\/]server\.js' -or $info.WindowTitle -match 'Fredrick AURUM Local API') { return 'api' }
+  if ($info.ParentPid -gt 0) {
+    $parent = Get-ProcInfo $info.ParentPid
+    if ($parent -and ($parent.CommandLine -match 'RUN_LOCAL_API\.bat' -or $parent.WindowTitle -match 'Fredrick AURUM Local API')) { return 'api' }
+  }
+  return 'unrelated'
+}
+
+# The installation folder a process was started from, or '' when its command line has no full path.
+function Get-ProcessRoot($info, [string]$role) {
+  if ($role -eq 'bridge') { return (Resolve-RootFromCommandLine $info.CommandLine 'mt5_bridge\.py$' 1) }
+  if ($role -eq 'wrangler') { return (Resolve-RootFromCommandLine $info.CommandLine 'wrangler\.jsonc$' 0) }
+  if ($role -eq 'api') { return (Resolve-RootFromCommandLine $info.CommandLine 'server[\\/]server\.js$' 1) }
+  return ''
+}
+
+# Every AURUM process that owns a port, after checking that no port belongs to another program or another folder.
+# Throws before anything is stopped.
+function Get-VerifiedAurumProcesses([string]$rootDir) {
+  $found = New-Object System.Collections.Generic.List[object]
+  foreach ($port in @(8788, 8787, 4100)) {
+    foreach ($procId in (Get-ListeningPids $port)) {
+      $info = Get-ProcInfo $procId
+      if (-not $info) { continue }
+      $role = Get-AurumRole $port $info
+      if ($role -eq 'mt5') { continue }
+      if ($role -eq 'unrelated') {
+        throw "Port $port is occupied by unrelated process PID $procId ($($info.Name)). Refusing to terminate unrelated process; aborting safely."
+      }
+      $procRoot = Get-ProcessRoot $info $role
+      if ($procRoot -and $procRoot -ine (Normalize-Dir $rootDir)) {
+        throw "Port $port is served by another installation ($procRoot, PID $procId), not by $rootDir. Nothing was stopped."
+      }
+      if (@($found | Where-Object { $_.ProcessId -eq $procId }).Count -eq 0) {
+        $found.Add([PSCustomObject]@{ ProcessId = $procId; Role = $role; Port = $port; StartedAt = $info.StartedAt; Name = $info.Name; ExePath = $info.ExePath; Root = $procRoot })
+      }
+      if ($role -eq 'api' -and $info.ParentPid -gt 0) {
+        $parentInfo = Get-ProcInfo $info.ParentPid
+        if ($parentInfo -and ($parentInfo.CommandLine -match 'RUN_LOCAL_API\.bat' -or $parentInfo.WindowTitle -match 'Fredrick AURUM Local API') -and
+            @($found | Where-Object { $_.ProcessId -eq $info.ParentPid }).Count -eq 0) {
+          $found.Add([PSCustomObject]@{ ProcessId = $info.ParentPid; Role = 'api window'; Port = $port; StartedAt = $parentInfo.StartedAt; Name = $parentInfo.Name; ExePath = $parentInfo.ExePath; Root = '' })
+        }
+      }
+    }
+  }
+  return $found
+}
+
+# Stops exactly the processes that were identified. A process id that now belongs to another program is skipped.
+# Throws when a port is not free afterwards: files are never replaced under a running program.
+function Stop-AurumProcesses($procs) {
+  foreach ($p in @($procs)) {
+    if (-not $p) { continue }
+    $now = Get-ProcInfo $p.ProcessId
+    if (-not $now -or [string]$now.StartedAt -ne [string]$p.StartedAt) { continue }
+    Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+  }
+  $waitUntil = (Get-Date).AddSeconds(20)
+  $busy = @()
+  do {
+    $busy = @(foreach ($port in @(8788, 8787, 4100)) { if (@(Get-ListeningPids $port).Count -gt 0) { $port } })
+    if ($busy.Count -eq 0) { return }
+    Start-Sleep -Milliseconds 300
+  } while ((Get-Date) -lt $waitUntil)
+  throw "Port(s) $($busy -join ', ') are still in use 20 seconds after the local services were stopped."
+}
+
+# One updater at a time. This is the same lock file the automatic updater uses (logs\auto-update.lock).
+function Enter-UpdateLock([string]$rootDir) {
+  $path = Join-Path $rootDir 'logs\auto-update.lock'
+  $deadline = (Get-Date).AddSeconds($verifySeconds)
+  $told = $false
+  while ($true) {
+    try {
+      $fs = [System.IO.File]::Open($path, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::Read)
+      try {
+        $bytes = [System.Text.Encoding]::ASCII.GetBytes((@{ pid = $PID; at = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') } | ConvertTo-Json -Compress))
+        $fs.Write($bytes, 0, $bytes.Length)
+      } finally { $fs.Dispose() }
+      return $path
+    } catch {
+      if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        if ((Get-Date) -ge $deadline) { throw "The update lock $path could not be created. Nothing was changed." }
+        Start-Sleep -Milliseconds 300
+        continue
+      }
+    }
+    $abandoned = $false
+    try {
+      $text = [System.IO.File]::ReadAllText($path)
+      if (((Get-Date).ToUniversalTime() - [System.IO.File]::GetLastWriteTimeUtc($path)).TotalHours -gt 3) { $abandoned = $true }
+      elseif ($text -match '"pid"\s*:\s*(\d+)') {
+        $holder = Get-Process -Id ([int]$Matches[1]) -ErrorAction SilentlyContinue
+        if (-not $holder -or $holder.ProcessName -notmatch '^(?i)(node|powershell|pwsh)$') { $abandoned = $true }
+      }
+      if ($abandoned) {
+        $aside = "$path.abandoned-$PID"
+        Move-Item -LiteralPath $path -Destination $aside -Force
+        if ([System.IO.File]::ReadAllText($aside) -ne $text) { Move-Item -LiteralPath $aside -Destination $path }
+        else { Remove-Item -LiteralPath $aside -Force }
+        continue
+      }
+    } catch {}
+    if ((Get-Date) -ge $deadline) {
+      throw "Another update of this folder is still running (it holds $path). Nothing was changed. Wait until it finishes, then run this again."
+    }
+    if (-not $told) { Write-UpdateLog "      Another update of this folder is running; waiting for it to finish (up to $verifySeconds seconds)..."; $told = $true }
+    Start-Sleep -Seconds 1
+  }
+}
+
+# Release identity ------------------------------------------------------------------------------------------------
+# The Build ID is the fingerprint of the page itself (scripts/build-revision.mjs), so it is recalculated from the bytes.
+function Get-PageMetaId([string]$html) {
+  $m = [regex]::Match($html, '<meta name="aurum-build" content="([^"]+)">')
+  if ($m.Success) { return $m.Groups[1].Value }
+  return ''
+}
+function Get-PageContentId([string]$html) {
+  $plain = [regex]::Replace($html, '<meta name="aurum-build(?:-git)?" content="[^"]*">', '')
+  $sha = [System.Security.Cryptography.SHA256]::Create()
+  try { return 'b' + ([System.BitConverter]::ToString($sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($plain)))).Replace('-', '').ToLowerInvariant().Substring(0, 12) } finally { $sha.Dispose() }
+}
+function Get-SwBuildId([string]$js) {
+  $m = [regex]::Match($js, "const VERSION = 'aurum-local-([^']+)'")
+  if ($m.Success) { return $m.Groups[1].Value }
+  return ''
+}
+function Get-DiskBuildId([string]$rootDir) {
+  try { return [string](([System.IO.File]::ReadAllText((Join-Path $rootDir 'bridge\pwa\build.json')) | ConvertFrom-Json).id) } catch { return '' }
+}
+# GitHub writes the full commit into the comment at the end of every source archive.
+function Get-ArchiveCommit([string]$zipPath) {
+  $fs = [System.IO.File]::OpenRead($zipPath)
   try {
-    $j = Invoke-RestMethod -Uri 'http://127.0.0.1:4100/api/health' -TimeoutSec 2
-    return [bool]($j -and $j.ok -eq $true -and $j.live_feed -eq 'deriv-public')
+    $tail = New-Object byte[] 62
+    if ($fs.Length -lt 62) { return '' }
+    $null = $fs.Seek(-62, [System.IO.SeekOrigin]::End)
+    $null = $fs.Read($tail, 0, 62)
+    $text = [System.Text.Encoding]::ASCII.GetString($tail)
+    if ($text.StartsWith("PK$([char]5)$([char]6)") -and $tail[20] -eq 40 -and $text.Substring(22) -match '^[0-9a-f]{40}$') { return $text.Substring(22) }
+    return ''
+  } finally { $fs.Dispose() }
+}
+
+# Files of $shaByRel that are not byte for byte the expected file.
+function Get-WrongFiles([string]$rootDir, $shaByRel) {
+  $wrong = New-Object System.Collections.Generic.List[string]
+  foreach ($rel in $shaByRel.Keys) {
+    if ((Get-FileSha256 (Join-Path $rootDir ($rel -replace '/', '\'))) -ne $shaByRel[$rel]) { $wrong.Add($rel) }
+  }
+  return $wrong
+}
+
+# Puts a finished, already checked file in place with a rename, so the old or the new file is there, never half of one.
+function Install-FileAtomically([string]$stagedFile, [string]$dst) {
+  $parent = Split-Path -Parent $dst
+  if (-not (Test-Path -LiteralPath $parent -PathType Container)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+  for ($try = 1; ; $try++) {
+    try {
+      if (Test-Path -LiteralPath $dst -PathType Leaf) { [System.IO.File]::Replace($stagedFile, $dst, [NullString]::Value, $true) }
+      else { [System.IO.File]::Move($stagedFile, $dst) }
+      return
+    } catch {
+      if ($try -ge 20) { throw "Could not replace $dst : $($_.Exception.Message)" }
+      Start-Sleep -Milliseconds 250
+    }
+  }
+}
+
+# Live verification -----------------------------------------------------------------------------------------------
+# A new, uncached, direct request every time (no proxy, no connection reuse).
+function Get-Fresh([string]$url) {
+  $req = [System.Net.HttpWebRequest]::Create($url + '?fresh=' + [guid]::NewGuid().ToString('N'))
+  $req.Proxy = $null
+  $req.KeepAlive = $false
+  $req.Timeout = 5000
+  $req.ReadWriteTimeout = 5000
+  $req.CachePolicy = New-Object System.Net.Cache.RequestCachePolicy([System.Net.Cache.RequestCacheLevel]::NoCacheNoStore)
+  $resp = $null
+  try { $resp = $req.GetResponse() } catch {
+    $inner = $_.Exception
+    while ($inner -and -not ($inner -is [System.Net.WebException])) { $inner = $inner.InnerException }
+    if (-not $inner -or -not $inner.Response) { throw }
+    $resp = $inner.Response
+  }
+  try {
+    $ms = New-Object System.IO.MemoryStream
+    $resp.GetResponseStream().CopyTo($ms)
+    return [PSCustomObject]@{ Status = [int]$resp.StatusCode; Bytes = $ms.ToArray(); Text = [System.Text.Encoding]::UTF8.GetString($ms.ToArray()) }
+  } finally { $resp.Close() }
+}
+function Get-BytesSha256([byte[]]$bytes) {
+  $sha = [System.Security.Cryptography.SHA256]::Create()
+  try { return ([System.BitConverter]::ToString($sha.ComputeHash($bytes))).Replace('-', '').ToLowerInvariant() } finally { $sha.Dispose() }
+}
+
+function New-RestartMarker([string]$rootDir, [string]$buildId) {
+  $nonce = [guid]::NewGuid().ToString('N')
+  $dir = Join-Path $rootDir 'updates'
+  if (-not (Test-Path -LiteralPath $dir -PathType Container)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+  [System.IO.File]::WriteAllText((Join-Path $dir 'restart-check.json'), (@{ nonce = $nonce; buildId = $buildId; at = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') } | ConvertTo-Json -Compress))
+  return $nonce
+}
+
+# Does exactly one thing: is the process that owns $port the one this run started from $rootDir?
+function Test-PortOwner([string]$rootDir, [int]$port, [string]$wantRole, [datetime]$notBefore) {
+  $pids = @(Get-ListeningPids $port)
+  if ($pids.Count -eq 0) { return [PSCustomObject]@{ Problem = "nothing is listening on port $port yet"; Final = $false; Id = 0 } }
+  foreach ($procId in $pids) {
+    $info = Get-ProcInfo $procId
+    if (-not $info) { return [PSCustomObject]@{ Problem = "the process on port $port is changing"; Final = $false; Id = 0 } }
+    $role = Get-AurumRole $port $info
+    if ($role -ne $wantRole) { return [PSCustomObject]@{ Problem = "port $port belongs to another program (PID $procId, $($info.Name)), not to this application"; Final = $true; Id = $procId } }
+    $procRoot = Get-ProcessRoot $info $role
+    if ($procRoot -and $procRoot -ine (Normalize-Dir $rootDir)) { return [PSCustomObject]@{ Problem = "port $port is served from another folder ($procRoot, PID $procId)"; Final = $true; Id = $procId } }
+    if ($info.StartedAt -and $info.StartedAt -lt $notBefore.AddSeconds(-2)) { return [PSCustomObject]@{ Problem = "port $port is still served by a process from before the restart (PID $procId, started $($info.StartedAt.ToString('HH:mm:ss')))"; Final = $true; Id = $procId } }
+  }
+  return [PSCustomObject]@{ Problem = ''; Final = $false; Id = [int]$pids[0] }
+}
+
+# One complete check. Problem is '' only when every part agrees. Final means that waiting cannot fix it.
+function Test-LiveRelease([string]$rootDir, [string]$expectedId, [string]$mode, [string]$nonce, [datetime]$notBefore) {
+  $r = [PSCustomObject]@{ Problem = ''; Final = $false; LiveId = ''; LiveGit = ''; Owners = '' }
+  $bridgeProves = $false; $apiProves = $false
+  try {
+    $bridgeProves = [System.IO.File]::ReadAllText((Join-Path $rootDir 'bridge\mt5_bridge.py')) -match 'restart-check\.json'
+    $apiProves = Test-Path -LiteralPath (Join-Path $rootDir 'server\lib\runtimeidentity.js') -PathType Leaf
+  } catch {}
+  $wantId = $expectedId -and $expectedId -notmatch '^none'
+  try {
+    if ($mode -eq 'bridge') {
+      $owner = Test-PortOwner $rootDir 8788 'bridge' $notBefore
+      if ($owner.Problem) { $r.Problem = $owner.Problem; $r.Final = $owner.Final; return $r }
+      $r.Owners = "8788=$($owner.Id)"
+      $ready = Get-Fresh 'http://127.0.0.1:8788/ready'
+      if ($ready.Status -ne 200 -or $ready.Text -notmatch 'AURUM local app bridge ready') { $r.Problem = 'the application on port 8788 is not ready'; return $r }
+    }
+    if ($wantId) {
+      $build = Get-Fresh 'http://127.0.0.1:8788/build.json'
+      $b = $null
+      try { $b = $build.Text | ConvertFrom-Json } catch {}
+      if ($build.Status -ne 200 -or -not $b -or -not $b.id) {
+        $r.Problem = if ($b -and $b.error) { "build.json answered '$($b.error)'" } else { "build.json answered HTTP $($build.Status) without a Build ID" }
+        return $r
+      }
+      $r.LiveId = [string]$b.id
+      $r.LiveGit = if ($b.git) { [string]$b.git } else { '' }
+      if ($r.LiveId -cne $expectedId) {
+        $disk = Get-DiskBuildId $rootDir
+        $r.Problem = "http://127.0.0.1:8788/build.json reported '$($r.LiveId)' instead of '$expectedId'"
+        if ($disk -cne $expectedId) { $r.Final = $true; $r.Problem += ". The installed files now carry '$disk': another program changed them during this update" }
+        return $r
+      }
+      if ($mode -eq 'bridge' -and $bridgeProves) {
+        if ([string]$b.runningId -cne $expectedId) { $r.Problem = "port 8788 serves the files of '$expectedId', but the running program was started from '$($b.runningId)'"; return $r }
+        if ([string]$b.restartNonce -cne $nonce -or [int]$b.pid -ne $owner.Id) { $r.Problem = 'the program that answers on port 8788 was not started by this run'; return $r }
+      }
+      $page = Get-Fresh 'http://127.0.0.1:8788/app'
+      if ($page.Status -ne 200 -or (Get-PageMetaId $page.Text) -cne $expectedId) { $r.Problem = "the page at /app is not Build ID '$expectedId' (HTTP $($page.Status), '$(Get-PageMetaId $page.Text)')"; return $r }
+      if ($mode -eq 'bridge') {
+        if ((Get-BytesSha256 $page.Bytes) -ne (Get-FileSha256 (Join-Path $rootDir 'bridge\app.html'))) { $r.Problem = 'the page at /app is not the installed file'; return $r }
+        $sw = Get-Fresh 'http://127.0.0.1:8788/sw.js'
+        if ((Get-SwBuildId $sw.Text) -cne $expectedId) { $r.Problem = "the service worker is not from Build ID '$expectedId'"; return $r }
+      }
+    }
+    if ($mode -eq 'bridge' -and (Test-Path -LiteralPath (Join-Path $rootDir 'server\server.js') -PathType Leaf)) {
+      $api = Test-PortOwner $rootDir 4100 'api' $notBefore
+      if ($api.Problem) { $r.Problem = $api.Problem; $r.Final = $api.Final; return $r }
+      $r.Owners += " 4100=$($api.Id)"
+      $health = Get-Fresh 'http://127.0.0.1:4100/api/health'
+      $h = $null
+      try { $h = $health.Text | ConvertFrom-Json } catch {}
+      if ($health.Status -ne 200 -or -not $h -or $h.ok -ne $true) { $r.Problem = "the local API on port 4100 is not healthy (HTTP $($health.Status))"; return $r }
+      if ($wantId -and $h.PSObject.Properties['release'] -and [string]$h.release.id -cne $expectedId) { $r.Problem = "the local API on port 4100 reports release '$($h.release.id)' instead of '$expectedId'"; return $r }
+      if ($apiProves) {
+        if ($wantId -and [string]$h.running.buildId -cne $expectedId) { $r.Problem = "the local API was started from '$($h.running.buildId)' instead of '$expectedId'"; return $r }
+        if ([string]$h.running.restartNonce -cne $nonce -or [int]$h.running.pid -ne $api.Id) { $r.Problem = 'the local API that answers was not started by this run from this folder'; return $r }
+      }
+    }
   } catch {
-    return $false
+    $r.Problem = "not answering yet ($($_.Exception.GetBaseException().Message))"
+  }
+  return $r
+}
+
+# Bounded wait, then a short stability period: five complete checks in a row from the same processes.
+function Wait-LiveRelease([string]$rootDir, [string]$expectedId, [string]$mode, [string]$nonce, [datetime]$notBefore) {
+  $deadline = (Get-Date).AddSeconds($verifySeconds)
+  $good = 0; $owners = ''; $shown = ''
+  $last = $null
+  while ($true) {
+    $last = Test-LiveRelease $rootDir $expectedId $mode $nonce $notBefore
+    if (-not $last.Problem) {
+      if ($good -gt 0 -and $owners -ne $last.Owners) { $good = 0 }
+      $owners = $last.Owners
+      $good++
+      if ($good -ge 5) { return $last }
+      Start-Sleep -Seconds 2
+      continue
+    }
+    if ($good -gt 0) { Write-UpdateLog "      The service stopped being healthy: $($last.Problem)" }
+    elseif ($last.Problem -ne $shown) { Write-UpdateLog "      Waiting: $($last.Problem)" }
+    $good = 0; $shown = $last.Problem
+    if ($last.Final -or (Get-Date) -ge $deadline) { throw "Live verification failed: $($last.Problem)." }
+    Start-Sleep -Seconds 1
   }
 }
 
@@ -293,7 +609,7 @@ function Start-AurumServices([string]$rootDir, [string]$mode) {
 
   if (($mode -eq 'wrangler' -and $hasCmdCentre) -or (-not $hasStartAll -and $hasCmdCentre)) {
     Start-Process -FilePath (Join-Path $rootDir 'START_LOCAL_MARKET_COMMAND_CENTRE.bat') -WorkingDirectory $rootDir -WindowStyle Normal | Out-Null
-    return $false
+    return
   }
 
   if (Test-Path -LiteralPath $mt5Script -PathType Leaf) {
@@ -312,11 +628,14 @@ function Start-AurumServices([string]$rootDir, [string]$mode) {
   if ($canAutoStart) {
     $p = Start-Process -FilePath $autoStartBat -WorkingDirectory (Join-Path $rootDir 'bridge') -Wait -PassThru -WindowStyle Normal
     if ($p.ExitCode -eq 0) {
-      return $true
+      return
     }
+    Write-UpdateLog "      The quick start ended with code $($p.ExitCode); running the complete setup instead..."
+    Stop-AurumProcesses (Get-VerifiedAurumProcesses $rootDir)
   }
-  Start-Process -FilePath (Join-Path $rootDir 'START_ALL_LOCAL.bat') -WorkingDirectory $rootDir -WindowStyle Normal | Out-Null
-  return $false
+  # Not START_ALL_LOCAL.bat: that launcher runs the automatic updater first, which would install a newer release
+  # over the one being verified (24 Dec 2026: expected bf027725c0d7d, found bb48391e1436b).
+  Start-Process -FilePath $env:ComSpec -ArgumentList '/c', 'call bridge\SETUP_AND_RUN.bat' -WorkingDirectory $rootDir -WindowStyle Normal | Out-Null
 }
 
 function Restore-AurumBackup([string]$rootDir, [string]$backupDir) {
@@ -336,7 +655,10 @@ function Restore-AurumBackup([string]$rootDir, [string]$backupDir) {
     if (-not (Test-Path -LiteralPath $dstParent -PathType Container)) {
       New-Item -ItemType Directory -Force -Path $dstParent | Out-Null
     }
-    [System.IO.File]::Copy($src, $dst, $true)
+    if ((Get-FileSha256 $dst) -eq $expectedSha) { continue }
+    for ($try = 1; ; $try++) {
+      try { [System.IO.File]::Copy($src, $dst, $true); break } catch { if ($try -ge 20) { throw }; Start-Sleep -Milliseconds 250 }
+    }
     if ((Get-FileSha256 $dst) -ne $expectedSha) {
       throw "Rollback checksum mismatch on $rel"
     }
@@ -347,6 +669,7 @@ function Restore-AurumBackup([string]$rootDir, [string]$backupDir) {
     $dst = Join-Path $rootDir ($r -replace '/', '\')
     if (Test-Path -LiteralPath $dst -PathType Leaf) {
       Remove-Item -LiteralPath $dst -Force -ErrorAction SilentlyContinue
+      if (Test-Path -LiteralPath $dst -PathType Leaf) { throw "Rollback could not remove $r, which the update had added" }
     }
   }
   return [string]$manifest.previousBuildId
@@ -369,24 +692,20 @@ function Write-UpdateLog([string]$msg) {
   Write-Host $msg
 }
 
-$oldBuildJsonPath = Join-Path $targetRoot 'bridge\pwa\build.json'
-$oldBuildId = 'none (pre-repair package)'
-if (Test-Path -LiteralPath $oldBuildJsonPath -PathType Leaf) {
-  try {
-    $parsedOld = Get-Content -LiteralPath $oldBuildJsonPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ($parsedOld -and $parsedOld.id) { $oldBuildId = [string]$parsedOld.id }
-  } catch {}
-}
-
-Write-UpdateLog "[1/7] Located local package folder: $targetRoot"
-Write-UpdateLog "      Current installed Build ID: $oldBuildId"
-Write-UpdateLog "      Update log: $logFile"
-if ($dryRun) { Write-UpdateLog "      Mode: DRY-RUN (read-only verification; zero files or processes will be modified)" }
-
 $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ('aurum-local-update-' + [guid]::NewGuid().ToString('N').Substring(0, 10))
 New-Item -ItemType Directory -Force -Path $tempDir | Out-Null
+$incomingDir = Join-Path $targetRoot ('updates\incoming-' + $stamp)
+$lockPath = ''
 
 try {
+  Write-UpdateLog "[1/7] Located local package folder: $targetRoot"
+  Write-UpdateLog "      Update log: $logFile"
+  if ($dryRun) { Write-UpdateLog "      Mode: DRY-RUN (read-only verification; zero files or processes will be modified)" }
+  else { $lockPath = Enter-UpdateLock $targetRoot }
+  $oldBuildId = Get-DiskBuildId $targetRoot
+  if (-not $oldBuildId) { $oldBuildId = 'none (pre-repair package)' }
+  Write-UpdateLog "      Current installed Build ID: $oldBuildId"
+
   $zipFile = Join-Path $tempDir 'aurum-main.zip'
   $extractDir = Join-Path $tempDir 'extracted'
   New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
@@ -405,6 +724,7 @@ try {
     throw "Downloaded archive is missing or unexpectedly small. Aborting without changing local files."
   }
 
+  $releaseCommit = Get-ArchiveCommit $zipFile
   Expand-Archive -LiteralPath $zipFile -DestinationPath $extractDir -Force
   $subDirs = @(Get-ChildItem -LiteralPath $extractDir -Directory)
   $srcRoot = if ($subDirs.Count -eq 1 -and (Test-Path -LiteralPath (Join-Path $subDirs[0].FullName 'bridge\app.html'))) {
@@ -439,10 +759,20 @@ try {
   }
   $newAppHtml = [System.IO.File]::ReadAllText((Join-Path $srcRoot 'bridge\app.html'), [System.Text.Encoding]::UTF8)
   $newSwJs = [System.IO.File]::ReadAllText((Join-Path $srcRoot 'bridge\pwa\sw.js'), [System.Text.Encoding]::UTF8)
-  if ($newAppHtml -notmatch [regex]::Escape($newBuildId) -or $newSwJs -notmatch [regex]::Escape($newBuildId)) {
-    throw "Release consistency check failed: bridge\app.html and bridge\pwa\sw.js do not match Build ID $newBuildId."
+  # All of it must be one release: the label on the page, the page's own fingerprint, the service worker and the copies in dist.
+  $identity = [ordered]@{
+    'the label in bridge\app.html'    = (Get-PageMetaId $newAppHtml)
+    'the content of bridge\app.html'  = (Get-PageContentId $newAppHtml)
+    'bridge\pwa\sw.js'                = (Get-SwBuildId $newSwJs)
   }
-  Write-UpdateLog "      Verified incoming release Build ID: $newBuildId (git: $newGitSha)"
+  foreach ($part in $identity.Keys) {
+    if ($identity[$part] -cne $newBuildId) { throw "Release consistency check failed: $part is '$($identity[$part])', but build.json says '$newBuildId'. Nothing was changed." }
+  }
+  foreach ($pair in @(@('dist\index.html', 'bridge\app.html'), @('dist\build.json', 'bridge\pwa\build.json'))) {
+    $distSha = Get-FileSha256 (Join-Path $srcRoot $pair[0])
+    if ($distSha -and $distSha -ne (Get-FileSha256 (Join-Path $srcRoot $pair[1]))) { throw "Release consistency check failed: $($pair[0]) and $($pair[1]) belong to different releases. Nothing was changed." }
+  }
+  Write-UpdateLog "      Verified incoming release Build ID: $newBuildId (git: $newGitSha$(if ($releaseCommit) { ', release commit ' + $releaseCommit.Substring(0, 12) }))"
 
   if ((Test-Path -LiteralPath (Join-Path $targetRoot 'server\lib\snipersignalstore.js')) -and
       -not (Test-Path -LiteralPath (Join-Path $srcRoot 'server\lib\snipersignalstore.js'))) {
@@ -493,11 +823,15 @@ try {
     }
   }
 
-  $changedCount = 0
+  # SHA-256 of every file of this release, taken from the checked download. The installation must equal it.
+  $releaseSha = [ordered]@{}
+  $changedEntries = New-Object System.Collections.Generic.List[object]
   foreach ($entry in $candidateList) {
-    $dstCheck = Join-Path $targetRoot ($entry.Rel -replace '/', '\')
-    if ((Get-FileSha256 $dstCheck) -ne (Get-FileSha256 $entry.Src)) { $changedCount++ }
+    if ((Test-IsPreservedRel $entry.Rel) -or $releaseSha.Contains($entry.Rel)) { continue }
+    $releaseSha[$entry.Rel] = Get-FileSha256 $entry.Src
+    if ((Get-FileSha256 (Join-Path $targetRoot ($entry.Rel -replace '/', '\'))) -ne $releaseSha[$entry.Rel]) { $changedEntries.Add($entry) }
   }
+  $changedCount = $changedEntries.Count
 
   if ($dryRun) {
     Write-UpdateLog "[DRY-RUN OK] $changedCount of $($candidateList.Count) canonical file(s) would update ($oldBuildId -> $newBuildId, git $newGitSha)."
@@ -521,42 +855,13 @@ try {
 
   # Verify port ownership BEFORE stopping anything or touching any files
   $launchMode = 'bridge'
-  $aurumProcsToStop = New-Object System.Collections.Generic.List[int]
+  $aurumProcsToStop = @()
   if (-not $skipRestart) {
     Write-UpdateLog "[3/7] Verifying running processes on ports 8788, 8787, and 4100 (MT5 & unrelated apps are NEVER stopped)..."
-    foreach ($port in @(8788, 8787)) {
-      foreach ($procId in (Get-ListeningPids $port)) {
-        $info = Get-ProcInfo $procId
-        if (-not $info) { continue }
-        if ($info.Name -match '^(?i)terminal(64)?(\.exe)?$') { continue }
-        if ($info.CommandLine -match 'mt5_bridge\.py' -or $info.WindowTitle -match 'Exness MT5 Bridge') {
-          $launchMode = 'bridge'
-          if (-not $aurumProcsToStop.Contains($procId)) { $aurumProcsToStop.Add($procId) }
-        } elseif (($info.CommandLine -match 'wrangler' -and $info.CommandLine -match 'wrangler\.jsonc') -or $info.WindowTitle -match 'Shelricktech Local Dashboard') {
-          $launchMode = 'wrangler'
-          if (-not $aurumProcsToStop.Contains($procId)) { $aurumProcsToStop.Add($procId) }
-        } else {
-          throw "Port $port is occupied by unrelated process PID $procId ($($info.Name)). Refusing to terminate unrelated process; aborting safely."
-        }
-      }
-    }
-
-    foreach ($procId in (Get-ListeningPids 4100)) {
-      $info = Get-ProcInfo $procId
-      if (-not $info) { continue }
-      if ($info.Name -match '^(?i)terminal(64)?(\.exe)?$') { continue }
-      $parentInfo = if ($info.ParentPid -gt 0) { Get-ProcInfo $info.ParentPid } else { $null }
-      $isVerifiedAurumApi = ($info.CommandLine -match 'server[\\/]server\.js') -or
-                            ($info.WindowTitle -match 'Fredrick AURUM Local API') -or
-                            ($parentInfo -and ($parentInfo.CommandLine -match 'RUN_LOCAL_API\.bat' -or $parentInfo.WindowTitle -match 'Fredrick AURUM Local API'))
-      if ($isVerifiedAurumApi) {
-        if (-not $aurumProcsToStop.Contains($procId)) { $aurumProcsToStop.Add($procId) }
-        if ($parentInfo -and ($parentInfo.CommandLine -match 'RUN_LOCAL_API\.bat' -or $parentInfo.WindowTitle -match 'Fredrick AURUM Local API')) {
-          if (-not $aurumProcsToStop.Contains($info.ParentPid)) { $aurumProcsToStop.Add($info.ParentPid) }
-        }
-      } else {
-        throw "Port 4100 is occupied by unrelated process PID $procId ($($info.Name)). Refusing to terminate unrelated process; aborting safely."
-      }
+    $aurumProcsToStop = @(Get-VerifiedAurumProcesses $targetRoot)
+    foreach ($p in $aurumProcsToStop) {
+      if ($p.Role -eq 'wrangler') { $launchMode = 'wrangler' }
+      Write-UpdateLog "      Port $($p.Port): $($p.Role), PID $($p.ProcessId), $($p.ExePath), folder $(if ($p.Root) { $p.Root } else { 'not shown by Windows' })"
     }
   } else {
     Write-UpdateLog "[3/7] Skipping process inspection (--no-restart)."
@@ -579,8 +884,10 @@ try {
       if (-not (Test-Path -LiteralPath $bParent -PathType Container)) {
         New-Item -ItemType Directory -Force -Path $bParent | Out-Null
       }
+      $originalSha = Get-FileSha256 $existingPath
       [System.IO.File]::Copy($existingPath, $bDst, $true)
       $backupHashes[$entry.Rel] = Get-FileSha256 $bDst
+      if ($backupHashes[$entry.Rel] -ne $originalSha) { throw "Backup copy of $($entry.Rel) does not match the original. Nothing was changed." }
     } else {
       $addedIfApplied.Add($entry.Rel)
     }
@@ -597,33 +904,31 @@ try {
   # Never prune owner backups implicitly; deletion needs separate approval.
   Write-UpdateLog "[4/7] Created timestamped backup ($($backupHashes.Count) files): $backupDir"
 
+  # Stage the changed files next to the installation and check them while the old version keeps running.
+  $stagedByRel = @{}
+  $n = 0
+  New-Item -ItemType Directory -Force -Path $incomingDir | Out-Null
+  foreach ($entry in $changedEntries) {
+    $stagedFile = Join-Path $incomingDir ("{0:d5}" -f $n++)
+    [System.IO.File]::Copy($entry.Src, $stagedFile, $true)
+    if ((Get-FileSha256 $stagedFile) -ne $releaseSha[$entry.Rel]) { throw "The staged copy of $($entry.Rel) is damaged. Nothing was changed." }
+    $stagedByRel[$entry.Rel] = $stagedFile
+  }
+
   try {
     if (-not $skipRestart -and $aurumProcsToStop.Count -gt 0) {
       Write-UpdateLog "      Stopping $($aurumProcsToStop.Count) verified AURUM process(es)..."
-      foreach ($pidToStop in $aurumProcsToStop) {
-        Stop-Process -Id $pidToStop -Force -ErrorAction SilentlyContinue
-      }
-      $waitUntil = (Get-Date).AddSeconds(10)
-      while ((Get-Date) -lt $waitUntil) {
-        if ((Get-ListeningPids 8788).Count -eq 0 -and (Get-ListeningPids 4100).Count -eq 0) { break }
-        Start-Sleep -Milliseconds 300
-      }
+      Stop-AurumProcesses $aurumProcsToStop
     }
 
     Write-UpdateLog "[5/7] Replacing approved canonical files ($changedCount changed of $($candidateList.Count))..."
     $selfFull = if ($env:AURUM_UPDATER_BAT) { [System.IO.Path]::GetFullPath($env:AURUM_UPDATER_BAT) } else { '' }
-    foreach ($entry in $candidateList) {
-      if (Test-IsPreservedRel $entry.Rel) { continue }
-      $dstFile = Join-Path $targetRoot ($entry.Rel -replace '/', '\')
-      if ($selfFull -and ([System.IO.Path]::GetFullPath($dstFile) -ieq $selfFull) -and ((Get-FileSha256 $entry.Src) -eq (Get-FileSha256 $dstFile))) {
-        continue
-      }
-      $dstParent = Split-Path -Parent $dstFile
-      if (-not (Test-Path -LiteralPath $dstParent -PathType Container)) {
-        New-Item -ItemType Directory -Force -Path $dstParent | Out-Null
-      }
-      [System.IO.File]::Copy($entry.Src, $dstFile, $true)
+    foreach ($entry in $changedEntries) {
+      Install-FileAtomically $stagedByRel[$entry.Rel] (Join-Path $targetRoot ($entry.Rel -replace '/', '\'))
     }
+    $wrong = @(Get-WrongFiles $targetRoot $releaseSha)
+    if ($wrong.Count -gt 0) { throw "Partial installation: $($wrong.Count) file(s) are not from release $newBuildId ($(($wrong | Select-Object -First 3) -join ', '))" }
+    Write-UpdateLog "      All $($releaseSha.Count) installed files match release $newBuildId (SHA-256)."
 
     # Verify local-only files + server\data were preserved byte-for-byte
     foreach ($kv in $preservedBefore.GetEnumerator()) {
@@ -651,37 +956,25 @@ try {
 
     if (-not $skipRestart) {
       Write-UpdateLog "[6/7] Restarting local service ($launchMode) for http://127.0.0.1:8788/app..."
-      $autoOpenedBrowser = Start-AurumServices $targetRoot $launchMode
+      $restartNonce = New-RestartMarker $targetRoot $newBuildId
+      $restartedAt = Get-Date
+      Start-AurumServices $targetRoot $launchMode
 
-      Write-UpdateLog "[7/7] Verifying live http://127.0.0.1:8788/build.json matches Build ID $newBuildId..."
-      $liveId = ''
-      $liveGit = ''
-      $deadline = (Get-Date).AddSeconds(180)
-      while ((Get-Date) -lt $deadline) {
-        try {
-          $resp = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:8788/build.json' -Headers @{ 'Cache-Control' = 'no-cache' } -TimeoutSec 3
-          if ($resp.StatusCode -eq 200 -and $resp.Content) {
-            $b = $resp.Content | ConvertFrom-Json
-            if ($b -and $b.id) {
-              $liveId = [string]$b.id
-              $liveGit = if ($b.git) { [string]$b.git } else { '' }
-              if ($liveId -eq $newBuildId) { break }
-            }
-          }
-        } catch {}
-        Start-Sleep -Seconds 1
-      }
+      Write-UpdateLog "[7/7] Verifying live http://127.0.0.1:8788/build.json, the page, the running programs and the local API against Build ID $newBuildId (up to $verifySeconds s)..."
+      $live = Wait-LiveRelease $targetRoot $newBuildId $launchMode $restartNonce $restartedAt
+      $wrong = @(Get-WrongFiles $targetRoot $releaseSha)
+      if ($wrong.Count -gt 0) { throw "Live verification failed: $($wrong.Count) installed file(s) were changed by another program during this update ($(($wrong | Select-Object -First 3) -join ', '))." }
+      $liveId = $live.LiveId
+      $liveGit = $live.LiveGit
 
-      if ($liveId -ne $newBuildId) {
-        throw "Live verification failed: http://127.0.0.1:8788/build.json reported '$liveId' instead of '$newBuildId'."
-      }
+      # What is installed now, for the automatic updater. Without a commit in the archive the old note would be wrong.
+      $receipt = Join-Path $logsDir 'auto-update-receipt.json'
+      if ($releaseCommit) {
+        [System.IO.File]::WriteAllText($receipt, (([ordered]@{ sha = $releaseCommit; uiBuild = $newBuildId; appliedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') } | ConvertTo-Json -Compress) + "`n"))
+      } elseif (Test-Path -LiteralPath $receipt -PathType Leaf) { Remove-Item -LiteralPath $receipt -Force }
       Open-AurumLocalAppTab
 
-      $apiStatus = if ($launchMode -eq 'bridge') {
-        if (Test-AurumApiHealth) { 'HTTP 200 (ok)' } else { 'starting' }
-      } else {
-        'not applicable (Wrangler dashboard mode)'
-      }
+      $apiStatus = if ($launchMode -eq 'bridge') { "healthy, Build ID $liveId" } else { 'not applicable (Wrangler dashboard mode)' }
 
       Write-UpdateLog ""
       Write-UpdateLog "============================================================"
@@ -696,12 +989,18 @@ try {
       Write-UpdateLog "============================================================"
     } else {
       Write-UpdateLog "[6/7] Skipped service restart (--no-restart)."
+      if (@(Get-ListeningPids 8788).Count -gt 0 -or @(Get-ListeningPids 4100).Count -gt 0) { Write-UpdateLog "      The running programs are still the previous release. Close them and start START_ALL_LOCAL.bat to use $newBuildId." }
       Write-UpdateLog "[7/7] Verified on-disk Build ID $newBuildId (backup at $backupDir)."
     }
   } catch {
     $errMsg = $_.Exception.Message
     Write-UpdateLog "[ERROR] Update failed: $errMsg"
     Write-UpdateLog "[ROLLBACK] Automatically restoring previous version ($oldBuildId) from $backupDir..."
+    $stopError = ''
+    if (-not $skipRestart) {
+      # The failed release may be running already. It is stopped first, or it would go on running over the old files.
+      try { Stop-AurumProcesses (Get-VerifiedAurumProcesses $targetRoot) } catch { $stopError = $_.Exception.Message; Write-UpdateLog "[ROLLBACK] $stopError" }
+    }
     $restoredId = Restore-AurumBackup $targetRoot $backupDir
     foreach ($kv in $preservedBefore.GetEnumerator()) {
       $pFull = Join-Path $targetRoot ($kv.Key -replace '/', '\')
@@ -709,15 +1008,31 @@ try {
         throw "Rollback safety check failed on preserved file $($kv.Key)"
       }
     }
+    if ((Get-DiskBuildId $targetRoot) -cne $restoredId -and $restoredId -notmatch '^none') { throw "Rollback safety check failed: Build ID on disk is '$(Get-DiskBuildId $targetRoot)', expected '$restoredId'" }
+    Write-UpdateLog "[ROLLBACK] Files of Build ID $restoredId are back and match the backup. Preserved files verified intact."
     if (-not $skipRestart) {
-      Write-UpdateLog "[ROLLBACK] Restarting restored local service ($restoredId)..."
-      try { $null = Start-AurumServices $targetRoot $launchMode } catch {}
+      $rollbackError = $stopError
+      if (-not $rollbackError) {
+        Write-UpdateLog "[ROLLBACK] Restarting restored local service ($restoredId) and checking it..."
+        try {
+          $restartNonce = New-RestartMarker $targetRoot $restoredId
+          $restartedAt = Get-Date
+          Start-AurumServices $targetRoot $launchMode
+          $null = Wait-LiveRelease $targetRoot $restoredId $launchMode $restartNonce $restartedAt
+        } catch { $rollbackError = $_.Exception.Message }
+      }
+      if ($rollbackError) {
+        Write-UpdateLog "[ROLLBACK NEEDS ATTENTION] The previous files ($restoredId) are back, but the running service is not confirmed: $rollbackError"
+        Write-UpdateLog "                           Close the Fredrick TRADING windows and start START_ALL_LOCAL.bat."
+        throw "Update failed ($errMsg). The files were rolled back to $restoredId, but the service still needs a restart: $rollbackError"
+      }
     }
-    Write-UpdateLog "[ROLLBACK COMPLETE] Restored previous Build ID: $restoredId. Preserved files verified intact."
+    Write-UpdateLog "[ROLLBACK COMPLETE] Restored previous Build ID: $restoredId$(if (-not $skipRestart) { '; the service runs it and is healthy' })."
     throw "Update failed and was automatically rolled back to $restoredId ($errMsg)"
   }
 } finally {
-  if (Test-Path -LiteralPath $tempDir) {
-    Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue
+  foreach ($work in @($tempDir, $incomingDir)) {
+    if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
   }
+  if ($lockPath) { Remove-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue }
 }
