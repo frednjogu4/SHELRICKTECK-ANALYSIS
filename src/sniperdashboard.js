@@ -9,6 +9,7 @@
 import { scannerScoreText } from './scannerscore.js';
 import { mountTerminalView } from './sniperterminalview.js';
 import { mountSniperLiveCentre } from './sniperdesk/livecentre.ts';
+import { mountSniperSignalPanel } from './snipersignalpanel.js';
 import { outcomeSummary } from './sniperterminalmodel.js';
 import {
   SD_TIMEFRAMES, SD_DEFAULT_TIMEFRAME, SD_CANDLE_COUNT, SD_REFRESH_MS, SD_HISTORY_REFRESH_MS, SD_MAX_ERRORS, SD_LEVEL_NOTICE,
@@ -418,12 +419,23 @@ export function mountSniperDashboard({
     if (st.historyState !== 'LOADING' && t >= st.nextHistoryAt) void refreshHistory(false);
   }
   const onVisibility = () => { if (!doc.hidden && st.running) tick(); else paintClock(); };
+  /* Continuous (durable) signal service controls — PC app only. Mounted once into the
+   * System health card; the panel reads backend truth over REST/SSE and never
+   * depends on a bridge session. Hosted surfaces skip it (the service is PC-local). */
+  let signalPanel = null;
+  function ensureSignalPanel() {
+    if (signalPanel || st.hosted || st.disposed) return;
+    const host = root.querySelector('#sniperSignalPanelRoot');
+    if (!host) return;
+    try { signalPanel = mountSniperSignalPanel({ root: host, request, now }); } catch { signalPanel = null; }
+  }
   async function start() {
     if (st.disposed || st.running) return;
     st.running = true;
     ensureShell()?.show();
     try { st.hosted = Boolean(await isHosted()); } catch { st.hosted = false; }
     if (!st.running || st.disposed) return;
+    ensureSignalPanel();
     st.nextRefreshAt = 0; st.nextHistoryAt = 0;
     paint();
     timer = timers.setInterval(tick, 1000);
@@ -440,7 +452,7 @@ export function mountSniperDashboard({
   }
   function dispose() {
     stop(); st.disposed = true;
-    shell?.dispose(); shell = null; liveCentre?.dispose(); liveCentre = null; terminal.dispose();
+    shell?.dispose(); shell = null; liveCentre?.dispose(); liveCentre = null; signalPanel?.dispose(); signalPanel = null; terminal.dispose();
     symbolSelect?.removeEventListener('change', onSymbol);
     tfSelect?.removeEventListener('change', onTimeframe);
     q('refresh')?.removeEventListener('click', onRefresh);
