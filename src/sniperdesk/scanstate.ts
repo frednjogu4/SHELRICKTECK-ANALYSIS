@@ -59,7 +59,7 @@ export interface ScanPrefs {
   readonly watchlists: readonly Watchlist[];
   readonly risk: RiskSettings;
 }
-export const DEFAULT_PREFS: ScanPrefs = { selected: [...DEFAULT_MARKETS.slice(0, 5)], tf: 'M15', minRR: DEFAULT_MIN_RR, maxSpreadPoints: null, watchlists: [], risk: DEFAULT_RISK };
+export const DEFAULT_PREFS: ScanPrefs = { selected: [...DEFAULT_MARKETS], tf: 'M15', minRR: DEFAULT_MIN_RR, maxSpreadPoints: null, watchlists: [], risk: DEFAULT_RISK };
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -240,7 +240,7 @@ export interface PerfRecord {
   readonly tp: number | null;
   readonly score: number;
   readonly models: readonly { readonly id: string; readonly vote: string }[];
-  outcome: 'OPEN' | 'CORRECT' | 'INCORRECT' | 'UNRESOLVED' | 'NONE';
+  outcome: 'OPEN' | 'CORRECT' | 'INCORRECT' | 'UNRESOLVED' | 'AMBIGUOUS' | 'NONE';
   mae: number | null;
   mfe: number | null;
   rrAchieved: number | null;
@@ -261,7 +261,8 @@ export function recordSignal(list: PerfRecord[], r: Omit<PerfRecord, 'outcome' |
 
 /**
  * Resolve open signals against closed candles that started AFTER the signal (t >= at). A bar that touches
- * both stop and target counts as INCORRECT (the conservative reading). MAE / MFE are in R (stop distance).
+ * both stop and target is AMBIGUOUS (the order inside the bar cannot be established from OHLC) and is
+ * excluded from the hit rate. MAE / MFE are in R (stop distance).
  */
 export function resolveSignals(list: PerfRecord[], display: string, tf: string, bars: readonly { t: number; h: number; l: number; c: number }[]): PerfRecord[] {
   return list.map(r => {
@@ -276,6 +277,7 @@ export function resolveSignals(list: PerfRecord[], display: string, tf: string, 
       const favour = buy ? (b.h - r.entry) / risk : (r.entry - b.l) / risk;
       mae = Math.max(mae, adverse); mfe = Math.max(mfe, favour);
       const hitSl = buy ? b.l <= r.sl : b.h >= r.sl, hitTp = buy ? b.h >= r.tp : b.l <= r.tp;
+      if (hitSl && hitTp) return { ...r, outcome: 'AMBIGUOUS' as const, mae: round2(mae), mfe: round2(mfe), rrAchieved: null, resolvedAt: b.t };
       if (hitSl) return { ...r, outcome: 'INCORRECT' as const, mae: round2(mae), mfe: round2(mfe), rrAchieved: -1, resolvedAt: b.t };
       if (hitTp) return { ...r, outcome: 'CORRECT' as const, mae: round2(mae), mfe: round2(mfe), rrAchieved: round2(Math.abs(r.tp - r.entry) / risk), resolvedAt: b.t };
     }
@@ -291,7 +293,7 @@ const round2 = (v: number) => Math.round(v * 100) / 100;
 export interface PerfGroup { readonly key: string; readonly total: number; readonly correct: number; readonly incorrect: number; readonly unresolved: number; readonly open: number; readonly accuracy: number | null }
 export interface PerfStats {
   readonly total: number; readonly buy: number; readonly sell: number; readonly wait: number;
-  readonly correct: number; readonly incorrect: number; readonly unresolved: number; readonly open: number;
+  readonly correct: number; readonly incorrect: number; readonly unresolved: number; readonly open: number; readonly ambiguous: number;
   /** correct / (correct + incorrect): resolved signals only; null with none resolved. */
   readonly accuracy: number | null;
   readonly avgMae: number | null; readonly avgMfe: number | null; readonly avgRR: number | null;
@@ -300,8 +302,8 @@ export interface PerfStats {
 export function perfStats(list: readonly PerfRecord[]): PerfStats {
   const dir = list.filter(r => r.direction !== 'WAIT');
   const n = (o: PerfRecord['outcome']) => dir.filter(r => r.outcome === o).length;
-  const correct = n('CORRECT'), incorrect = n('INCORRECT');
-  const resolved = dir.filter(r => r.outcome === 'CORRECT' || r.outcome === 'INCORRECT' || r.outcome === 'UNRESOLVED');
+  const correct = n('CORRECT'), incorrect = n('INCORRECT'), ambiguous = n('AMBIGUOUS');
+  const resolved = dir.filter(r => r.outcome === 'CORRECT' || r.outcome === 'INCORRECT' || r.outcome === 'UNRESOLVED' || r.outcome === 'AMBIGUOUS');
   const avg = (vals: (number | null)[]) => { const v = vals.filter(fin); return v.length ? round2(v.reduce((a, b) => a + b, 0) / v.length) : null; };
   const group = (keyOf: (r: PerfRecord) => string[]): PerfGroup[] => {
     const m = new Map<string, PerfRecord[]>();
@@ -314,7 +316,7 @@ export function perfStats(list: readonly PerfRecord[]): PerfStats {
   // A model is credited with a signal when it voted in the signal's direction.
   const modelKeys = (r: PerfRecord) => r.models.filter(m => (m.vote === 'BULLISH' && r.direction === 'BUY') || (m.vote === 'BEARISH' && r.direction === 'SELL')).map(m => m.id);
   return { total: list.length, buy: list.filter(r => r.direction === 'BUY').length, sell: list.filter(r => r.direction === 'SELL').length, wait: list.filter(r => r.direction === 'WAIT').length,
-    correct, incorrect, unresolved: n('UNRESOLVED'), open: n('OPEN'), accuracy: correct + incorrect ? round2((correct / (correct + incorrect)) * 100) : null,
+    correct, incorrect, unresolved: n('UNRESOLVED'), open: n('OPEN'), ambiguous, accuracy: correct + incorrect ? round2((correct / (correct + incorrect)) * 100) : null,
     avgMae: avg(resolved.map(r => r.mae)), avgMfe: avg(resolved.map(r => r.mfe)), avgRR: avg(resolved.map(r => r.rrAchieved)),
     byInstrument: group(r => [r.display]), byTimeframe: group(r => [r.tf]), byModel: group(modelKeys) };
 }

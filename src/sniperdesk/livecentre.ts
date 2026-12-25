@@ -43,10 +43,10 @@ const px = (v: number | null): string => v === null || !Number.isFinite(v) ? '�
 const utc = (ms: number | null): string => ms === null ? '—' : new Date(ms).toISOString().slice(11, 19) + ' UTC';
 const ago = (ms: number | null): string => ms === null ? '—' : ageText(ms);
 const catTone = (c: SignalView['category']): string =>
-  c === 'STRONG_BUY' || c === 'BUY' ? 'good' : c === 'STRONG_SELL' || c === 'SELL' ? 'bad' : c === 'WAIT' ? 'gold' : 'muted';
+  c === 'STRONG_BUY' || c === 'BUY' ? 'good' : c === 'STRONG_SELL' || c === 'SELL' ? 'bad' : c === 'WAIT' ? 'gold' : 'muted'; // UNAVAILABLE / EXPIRED / INVALIDATED stay muted
 const CATEGORY_LABEL: Readonly<Record<SignalView['category'], string>> = {
   STRONG_BUY: 'STRONG BUY', BUY: 'BUY', STRONG_SELL: 'STRONG SELL', SELL: 'SELL',
-  WAIT: 'WAIT', INVALIDATED: 'INVALIDATED', EXPIRED: 'EXPIRED'
+  WAIT: 'WAIT', INVALIDATED: 'INVALIDATED', EXPIRED: 'EXPIRED', UNAVAILABLE: 'DATA UNAVAILABLE'
 };
 
 export function mountSniperLiveCentre(root: HTMLElement | null, deps: LiveCentreDeps): LiveCentreHandle {
@@ -207,7 +207,8 @@ export function mountSniperLiveCentre(root: HTMLElement | null, deps: LiveCentre
         ['SELL ' + (hb?.stats.sell ?? 0), 'bad', 'sell'],
         ['WAIT ' + (hb?.stats.wait ?? 0), 'gold', 'wait'],
         ['INVALIDATED ' + (hb?.stats.invalidated ?? 0), 'bad', 'invalidated'],
-        ['EXPIRED ' + (hb?.stats.expired ?? 0), 'muted', 'expired']
+        ['EXPIRED ' + (hb?.stats.expired ?? 0), 'muted', 'expired'],
+        ['DATA UNAVAILABLE ' + (hb?.stats.unavailable ?? 0), 'muted', 'unavailable']
       ];
       for (const [label, cTone, key] of pills) {
         if ((hb?.stats as unknown as Record<string, number> | undefined)?.[key] === undefined) continue;
@@ -278,7 +279,9 @@ export function mountSniperLiveCentre(root: HTMLElement | null, deps: LiveCentre
         const quote = hb?.quotes[v.display] ?? null;
         const tr = el('tr');
         tr.dataset.lcDisplay = v.display;
-        const trend = v.decision?.structure?.bias ?? (v.decision ? (v.decision.score >= 40 ? 'BULLISH' : v.decision.score <= -40 ? 'BEARISH' : 'NEUTRAL') : '—');
+        // Structure bias only — never derived from the score, so this column can never
+        // present a score lean as a trend (the signal direction is the Category column).
+        const trend = v.decision ? (v.decision.structure?.bias ?? 'NEUTRAL') : '—';
         append(tr,
           el('td', undefined, v.display),
           el('td', undefined, px(quote?.bid ?? null)),

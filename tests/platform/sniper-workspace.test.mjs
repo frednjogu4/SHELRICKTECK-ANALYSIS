@@ -202,8 +202,8 @@ test('W4 + W5 switching tabs never redraws the scanner: same drop-down node and 
     node.focus();
     click(p.q('[data-ssc-act="start"]')); await settle(4);
     sh.paint();
-    assert.match(p.q('[data-se-kpi="scanner"] [data-se-v]').textContent, /^Scanning 0\/5$/);
-    assert.equal(p.tab('scanner').querySelector('[data-se-badge]').textContent, '0/5');
+    assert.match(p.q('[data-se-kpi="scanner"] [data-se-v]').textContent, /^Scanning 0\/11$/, 'the full owner market list is scanned by default');
+    assert.equal(p.tab('scanner').querySelector('[data-se-badge]').textContent, '0/11');
     for (const t of ['orders', 'desk', 'performance', 'system', 'overview', 'scanner']) { click(p.tab(t)); await settle(1); }
     assert.equal(p.q('[data-ssc="tf"]'), node, 'the same <select> node: a tab switch never re-renders the scanner');
     assert.equal(node.value, 'M5');
@@ -212,7 +212,7 @@ test('W4 + W5 switching tabs never redraws the scanner: same drop-down node and 
     sh.paint();
     assert.equal(scanner.state().running, false);
     assert.equal(p.q('[data-se-kpi="scanner"] [data-se-v]').textContent, 'Completed');
-    assert.match(p.q('[data-se-kpi="scanner"] [data-se-s]').textContent, /^5\/5 · M5 · 10:07 UTC$/);
+    assert.match(p.q('[data-se-kpi="scanner"] [data-se-s]').textContent, /^11\/11 · M5 · 10:07 UTC$/);
     assert.match(p.q('[data-se-kpi="signals"] [data-se-v]').textContent, /^\d+ BUY · \d+ SELL$/);
     assert.equal(p.q('[data-se-kpi="loss"] [data-se-v]').textContent, '0.30% / 1%', 'realised + open (−20 − 10) of 10 000');
     assert.equal(p.q('[data-se-kpi="positions"] [data-se-v]').textContent, '0 / 3');

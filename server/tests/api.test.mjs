@@ -261,8 +261,10 @@ test('scan: technical-only results on live candles, no AI cost', async () => {
   assert.equal(r.status, 200);
   const d = await r.json();
   assert.equal(d.feed, 'deriv-public');
-  assert.equal(d.results.length, 2); // invalid symbol dropped
-  for (const s of d.results) {
+  assert.equal(d.results.length, 3); // invalid symbol reported explicitly, never silently dropped
+  assert.deepEqual(d.results.map(r => r.symbol), ['EUR/USD', 'XAU/USD', 'NOPE/<SCRIPT>']);
+  assert.equal(d.results[2].error, 'INVALID_SYMBOL');
+  for (const s of d.results.slice(0, 2)) {
     assert.ok(['BUY', 'SELL', 'WAIT'].includes(s.signal), s.signal);
     assert.equal(s.model, 'technical');
     assert.ok(s.price > 0);
@@ -272,6 +274,27 @@ test('scan: technical-only results on live candles, no AI cost', async () => {
   }
   const bad = await post('/api/signals/scan', { symbols: [] });
   assert.equal(bad.status, 400);
+  const badLimit = await get('/api/signals/history?limit=abc', { 'x-aurum-user': 'tester' });
+  assert.equal(badLimit.status, 400, 'a non-numeric history limit is schema-invalid');
+  const zeroLimit = await get('/api/signals/history?limit=0', { 'x-aurum-user': 'tester' });
+  assert.equal(zeroLimit.status, 400, 'limit 0 is outside the 1..100 contract');
+});
+
+test('scan: provider fan-out is bounded (at most 4 symbols in flight), order preserved', async () => {
+  let active = 0, maxActive = 0;
+  const slowFetch = async (sym, g, n) => {
+    active++; maxActive = Math.max(maxActive, active);
+    await new Promise((r) => setTimeout(r, 25));
+    active--;
+    return stubCandles(sym, g, n);
+  };
+  await withFeed(slowFetch, async (call) => {
+    const symbols = ['EUR/USD', 'GBP/USD', 'BTC/USD', 'XAU/USD', 'ETH/USD', 'AUD/USD', 'USD/JPY', 'USD/CHF'];
+    const r = await call('/api/signals/scan', { symbols });
+    assert.deepEqual(r.results.map(x => x.symbol), symbols, 'result order matches request order');
+    assert.ok(maxActive > 4, 'scanning is actually parallel (' + maxActive + ' fetches in flight)');
+    assert.ok(maxActive <= 16, 'at most 4 symbols x 4 fetches in flight, saw ' + maxActive);
+  });
 });
 
 /* ---- one reading per finished 5-minute candle (server/lib/closedcandles.js) ---- */

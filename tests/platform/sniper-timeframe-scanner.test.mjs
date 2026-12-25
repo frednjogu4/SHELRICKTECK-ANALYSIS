@@ -250,6 +250,17 @@ test('T11a performance: resolved from later candles only; accuracy from resolved
   assert.deepEqual(s.byModel.map(g => g.key), ['EMA_RSI'], 'a model is credited only when it voted with the signal');
 });
 
+test('T11b performance: a candle touching both stop and target is AMBIGUOUS, excluded from the hit rate', () => {
+  let list = M.recordSignal([], { id: 'amb', display: 'EURUSD', tf: 'M15', direction: 'BUY', at: 1000, entry: 100, sl: 99, tp: 102, score: 60, models: [] });
+  list = M.resolveSignals(list, 'EURUSD', 'M15', [{ t: 1000, h: 102.5, l: 98.5, c: 100 }]);
+  const rec = list.find(r => r.id === 'amb');
+  assert.equal(rec.outcome, 'AMBIGUOUS', 'both levels touched in one candle: ordering unknowable');
+  assert.equal(rec.rrAchieved, null, 'no realised R is invented for an ambiguous candle');
+  const s = M.perfStats(list);
+  assert.equal(s.ambiguous, 1); assert.equal(s.correct, 0); assert.equal(s.incorrect, 0);
+  assert.equal(s.accuracy, null, 'ambiguous outcomes never enter the hit-rate denominator');
+});
+
 /* ------------------------------------------------------------------ scanner (JSDOM) */
 const settle = async (n = 20) => { for (let i = 0; i < n; i++) await new Promise(r => setTimeout(r, 0)); };
 const click = el => el.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
@@ -512,5 +523,28 @@ test('T-redraw an unchanged scanner is not rebuilt, and a limited risk value sti
     const risk = q('[data-ssc-risk="riskPct"]'), before = risk.value;
     risk.value = '9999'; change(risk); await settle(4);
     assert.notEqual(q('[data-ssc-risk="riskPct"]').value, '9999', 'the stored, limited value is shown (was ' + before + ')');
+  } finally { h.dispose(); }
+});
+
+test('T13 scanner efficiency: an unavailable selected timeframe costs ONE analysis per market (no context fan-out)', async () => {
+  const storage = memStorage();
+  const world = { calls: [], flow: null, positions: [], analyzed: [], account: { environment: 'demo', equity: 10000, balance: 10000, margin: 0, freeMargin: 10000, dailyRealized: 0, floating: 0, currency: 'USD' } };
+  const el = document.getElementById('scan'); el.innerHTML = '';
+  const h = M.mountSniperScanner(el, {
+    analyze: async (sym, tf) => { world.analyzed.push(sym + '|' + tf); return { status: 'UNAVAILABLE', detail: 'fixture: no candles' }; },
+    manual: fakeStore(world), localApp: () => true, hosted: () => false, audit: () => {}, storage, now: () => NOW
+  });
+  h.show();
+  try {
+    assert.equal(h.state().selected.length, 11, 'fresh prefs select the full owner market list, not a subset');
+    const act = a => el.querySelector('[data-ssc-act="' + a + '"]');
+    click(act('none')); await settle(2);
+    for (const d of ['XAUUSD', 'EURUSD']) { const box = el.querySelector('[data-ssc-mkt="' + d + '"]'); box.checked = true; change(box); await settle(1); }
+    click(act('start')); await settle(80);
+    assert.deepEqual([...world.analyzed].sort(), ['EUR/USD|M15', 'XAU/USD|M15'], 'only the selected timeframe was requested per market');
+    const sum = h.summary();
+    assert.equal(sum.failed, 2); assert.equal(sum.buy + sum.sell + sum.wait, 0, 'unavailable markets are not WAITs');
+    assert.ok(h.heartbeat().signals.every(v => v.category === 'UNAVAILABLE'), 'live categories are DATA UNAVAILABLE');
+    assert.match(el.querySelector('[data-ssc="results"]').textContent, /NO DATA/, 'cards label the state instead of a bare dash');
   } finally { h.dispose(); }
 });
