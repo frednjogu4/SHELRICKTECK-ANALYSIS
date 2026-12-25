@@ -2308,7 +2308,7 @@
     {
       "path": "server/server.js",
       "baselineSha256": "eb77b6160dea5b86f9d27cf120f61eec9d0792e3e084b3b5f60dd420d52f80b6",
-      "afterSha256": "af2fbd87fc1a0bb481985659e7aec97e7c0991088c4a1044065ae870e43f21b9",
+      "afterSha256": "ddc171890772dd152835c1c7980b6a9fe2d712055d78c85f8a861db7c2d0150a",
       "reason": "Minimal Render HTTP binding, readiness and fatal-startup repair; original historical baseline preserved.",
       "evidence": "docs/RENDER_PORT_TIMEOUT_REPORT.md",
       "changes": [
@@ -2363,6 +2363,18 @@
         {
           "before": "",
           "after": "listenAddress} from './lib/listenaddress.js';\nimport {"
+        },
+        {
+          "before": "",
+          "after": "    /* Market Intelligence background scan: on by default on the PC, read-only (server/lib/intel/service.js). */\n    app.locals.marketIntelligence?.startBackground();\n",
+          "reason": "Market Intelligence background scan, on by default on the PC as the owner chose on 2026-12-25; read-only, never orders. Evidence: docs/INDICATOR_CORRECTNESS_AND_DATA_QUALITY.md",
+          "declaredAt": "2026-12-25"
+        },
+        {
+          "before": "",
+          "after": "    try{app.locals.marketIntelligence?.stop();}catch{/* scan history is already on disk */}\n",
+          "reason": "Market Intelligence background scan, on by default on the PC as the owner chose on 2026-12-25; read-only, never orders. Evidence: docs/INDICATOR_CORRECTNESS_AND_DATA_QUALITY.md",
+          "declaredAt": "2026-12-25"
         }
       ],
       "previousPins": [
@@ -2400,8 +2412,8 @@
     {
       "path": "server/app.js",
       "baselineSha256": "5ceb8a5c31705ae74e9fb73da4fabafb00e19ad69e41c5405d25aa268bd6c54a",
-      "afterSha256": "cde13607ac8d98a577bd23bd1e8a597436f07b821a190112dceb41a9d33bca09",
-      "reason": "Minimal Render HTTP binding, readiness and fatal-startup repair; original historical baseline preserved. Read-only ORB/SMC research API mount (2026-12-22), plus fresh same-operator STOP recovery on both local API routes (2026-12-25); no execution path is enabled.",
+      "afterSha256": "a65a073ccb4d18a6f69f3fe60893a7015fb4b1f58caf229614fe45b817d29aa2",
+      "reason": "Minimal Render HTTP binding, readiness and fatal-startup repair; original historical baseline preserved. Read-only ORB/SMC research API mount (2026-12-22), plus fresh same-operator STOP recovery on both local API routes (2026-12-25); no execution path is enabled. Read-only Market Intelligence API mount (2026-12-25): GET routes only, ANALYSIS_ONLY; no execution path is enabled.",
       "evidence": "docs/RENDER_PORT_TIMEOUT_REPORT.md; server/tests/stop-recovery.test.mjs",
       "changes": [
         {
@@ -2533,6 +2545,18 @@
           "after": "  });\n\n  /* ---- ORB / SMC research engines (ANALYSIS-ONLY): opening-range breakout, session\n          intelligence, liquidity sweep \u2192 displacement \u2192 BOS \u2192 FVG \u2192 retrace sequence.\n          Read-only, rate-limited, no store writes, no order path. See docs/orb-smc/. ---- */\n  mountOrbApi(app, { dataFeed, config, releasePolicy: RELEASE_POLICY, log });\n\n  /* ---- News & Economic Intelligence: the central calendar / news service (provider adapters, cache,\n         retry with backoff, health). Read-only; the keyed provider's key never leaves the server. ---- */",
           "reason": "Added the read-only ORB/SMC research API mount (mountOrbApi) and three configuration keys: 11 lines added, 0 removed. The routes read candles and return derived research only, refuse to serve unless the release policy is ANALYSIS_ONLY, write nothing to the store, and AURUM_ORB_ENABLED=false switches them off. Evidence: docs/orb-smc/ORB_SMC_MODULE.md",
           "declaredAt": "2026-12-22"
+        },
+        {
+          "before": "import {mountNewsIntelApi} from './newsintelapi.js';\n",
+          "after": "import {mountNewsIntelApi} from './newsintelapi.js';\nimport { mountMarketIntelligence } from './lib/intel/routes.js';\n",
+          "reason": "Import the read-only Market Intelligence routes (server/lib/intel/routes.js).",
+          "declaredAt": "2026-12-25"
+        },
+        {
+          "before": "  mountNewsIntelApi(app, { service: newsIntelService, env: process.env, log, rateLimit });\n",
+          "after": "  const newsIntel = mountNewsIntelApi(app, { service: newsIntelService, env: process.env, log, rateLimit });\n  /* ---- Market Intelligence: registry, multi-timeframe evidence engine, scanner, history and research.\n         GET only, ANALYSIS_ONLY; never orders (server/lib/intel/, docs/MARKET_INTELLIGENCE_AUDIT_AND_PLAN.md). ---- */\n  mountMarketIntelligence(app, { feed: dataFeed, newsService: newsIntel, env: process.env, log: (e) => { try { (log[e.level] || log.info)(e.scope || 'intel', e); } catch { /* logging never breaks a request */ } } });\n",
+          "reason": "Keep the news-intelligence service instance and mount the GET-only Market Intelligence API after local security and the hosted guard.",
+          "declaredAt": "2026-12-25"
         }
       ],
       "previousPins": [
@@ -2585,6 +2609,10 @@
         {
           "baselineSha256": "5ceb8a5c31705ae74e9fb73da4fabafb00e19ad69e41c5405d25aa268bd6c54a",
           "afterSha256": "0e32653c1dc446cd3beeb66a10ed5b29dcaa2c980dc41e18c102725d7ad3622f"
+        },
+        {
+          "baselineSha256": "5ceb8a5c31705ae74e9fb73da4fabafb00e19ad69e41c5405d25aa268bd6c54a",
+          "afterSha256": "cde13607ac8d98a577bd23bd1e8a597436f07b821a190112dceb41a9d33bca09"
         }
       ],
       "additionalEvidence": "docs/orb-smc/ORB_SMC_MODULE.md"
@@ -2901,6 +2929,21 @@
           "after": "powershell -NoProfile -Command \"$ports=@(8787,8788);foreach($pt in $ports){$cs=Get-NetTCPConnection -LocalPort $pt -State Listen -ErrorAction SilentlyContinue;if($cs){foreach($id in ($cs|Select-Object -ExpandProperty OwningProcess -Unique)){if($id -gt 0){$p=Get-CimInstance Win32_Process -Filter ('ProcessId='+$id) -ErrorAction SilentlyContinue;if($p -and $p.CommandLine -match 'mt5_bridge\\.py'){Stop-Process -Id $id -Force -ErrorAction SilentlyContinue}}}}};$until=(Get-Date).AddSeconds(10);while((Get-Date) -lt $until){if(-not (Get-NetTCPConnection -LocalPort $ports -State Listen -ErrorAction SilentlyContinue)){exit 0};Start-Sleep -Milliseconds 300};exit 1\" >nul 2>&1\r\nif errorlevel 1 exit /b 1\r\n",
           "reason": "Stops only this application's own bridge (previously every program on 8787/8788 except MetaTrader 5), waits until the ports are free, and reuses a running bridge only when it was started from the build on disk. Evidence: docs/LOCAL_AUTOMATIC_UPDATES.md",
           "declaredAt": "2026-12-24"
+        }
+      ]
+    },
+    {
+      "path": "server/lib/patterns.js",
+      "baselineSha256": "2803ed3e666327ff4e7e4378a2d06e49557a4a8423acb3c7da1bf4ea070c15e3",
+      "afterSha256": "423343bcd78d2c851dd06876f7d3d78e084529ee21710f790444a00b67fd8a44",
+      "reason": "Indicator correctness (owner priority, 2026-12-25): atrOf() averaged len - 1 true ranges because its window started one candle late; it now averages exactly len (checked against TA-Lib SMA(TRANGE, 14)). Pattern scale unit only; no execution path.",
+      "evidence": "docs/INDICATOR_CORRECTNESS_AND_DATA_QUALITY.md; tests/platform/indicator-reference-extended.test.mjs",
+      "changes": [
+        {
+          "before": "export function atrOf(candles, len = 14) {\n  const n = candles.length;\n  if (n < 2) return 0;\n  const s = candles.slice(Math.max(1, n - len));\n",
+          "after": "/**\n * Pattern scale unit: the simple average of the last `len` true ranges (fewer while history is short), falling back\n * to the latest candle's range. Not Wilder's smoothed ATR; it only sizes pattern tolerances and stop offsets.\n * The window used to start one candle late and averaged len - 1 true ranges (docs/INDICATOR_CORRECTNESS_AND_DATA_QUALITY.md).\n */\nexport function atrOf(candles, len = 14) {\n  const n = candles.length;\n  if (n < 2) return 0;\n  const s = candles.slice(Math.max(0, n - len - 1));\n",
+          "reason": "Average exactly len true ranges (was len - 1).",
+          "declaredAt": "2026-12-25"
         }
       ]
     },
