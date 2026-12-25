@@ -9,6 +9,7 @@ import { Chart, levelsFrom } from './components/Chart.tsx';
 import { HOUSE_ENGINE_ID } from './engines.ts';
 import { BriefingPanel, Matrix, Opportunities, SentimentPanels } from './components/Intelligence.tsx';
 import { CalendarNews, HealthSummary, QuickNav, Risk, Sessions } from './components/Monitors.tsx';
+import { ExecutionStatus } from './components/ExecutionStatus.tsx';
 import { Panel, Stamp } from './components/ui.tsx';
 import { fmtPct, fmtPrice } from './model.ts';
 import { eatClock } from './sessions.ts';
@@ -111,6 +112,11 @@ export function CommandApp({ store, now, headlineMarkets }: { store: CommandStor
   return (
     <div className="mcc" data-command-ready="1">
       <PanelBoundary name="Header" onError={onError}><Header snap={snap} now={now} onRefresh={() => { void store.refreshNow(); }} onSettings={() => setSettings(true)} /></PanelBoundary>
+      <PanelBoundary name="Market execution status" onError={onError}>
+        <ExecutionStatus evidence={snap.execution}>
+          <details className="mcc-integrity-details"><summary>Component details &amp; provider provenance</summary><HealthSummary items={snap.health} /><details className="mcc-legacy-block"><summary>Provider status and data provenance</summary><Adopt id="ccProviderBlock" /></details></details>
+        </ExecutionStatus>
+      </PanelBoundary>
       <PanelBoundary name="Overview" onError={onError}><Kpis ov={snap.overview} prev={snap.prevOverview} at={snap.now} loading={!anyAnalysis && snap.visible} onOpen={onKpi} /></PanelBoundary>
 
       <div className="mcc-grid-main">
@@ -171,11 +177,6 @@ export function CommandApp({ store, now, headlineMarkets }: { store: CommandStor
           <PanelBoundary name="Sessions" onError={onError}><Sessions states={snap.sessions} rows={snap.rows} now={snap.now} /></PanelBoundary>
         </Panel>
       </div>
-
-      <Panel id="mccHealth" title="System Health" sub="Analysis and execution are reported separately">
-        <PanelBoundary name="Health" onError={onError}><HealthSummary items={snap.health} /></PanelBoundary>
-        <details className="mcc-legacy-block"><summary>Provider status and data provenance</summary><Adopt id="ccProviderBlock" /></details>
-      </Panel>
 
       {/* Account figures exist in the PC app only; the website keeps the block mounted but does not show it. */}
       <div hidden={snap.hosted}>

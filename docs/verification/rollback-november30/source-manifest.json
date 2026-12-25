@@ -84,6 +84,48 @@
       "sourceSha256": "2adb2c57d0eb909f8f3507ad57640a7a9d813a2d1d37b42185cff304616d4d49",
       "adaptations": [
         {
+          "before": "function api(path,{method='GET',body,headers={},timeoutMs=0,signal}={}){\n",
+          "after": "function api(path,{method='GET',body,headers={},timeoutMs=0,signal,cache}={}){\n",
+          "reason": "API cache option is forwarded only for same-origin diagnostics; no broker path changes. Evidence: tests/platform/market-execution-status.test.mjs",
+          "declaredAt": "2026-12-25"
+        },
+        {
+          "before": "    return localFetch(path,{method,headers:reqHeaders,body:body?JSON.stringify(body):undefined,signal:sig||signal});\n",
+          "after": "    return localFetch(path,{method,headers:reqHeaders,body:body?JSON.stringify(body):undefined,signal:sig||signal,...(cache?{cache}:{})});\n",
+          "reason": "API cache forwarding to the existing fetch boundary for diagnostics. Evidence: tests/platform/market-execution-status.test.mjs",
+          "declaredAt": "2026-12-25"
+        },
+        {
+          "before": "function commandBroker(){\n  const hosted=isCloudflareReadonlyMode();\n",
+          "after": "function commandHosted(){ return isCloudflareReadonlyMode()||!!document.querySelector('meta[name=\"shelrickteck-cloud\"]'); }\nfunction commandRuntime(){\n  if(document.querySelector('meta[name=\"shelrickteck-cloud\"]'))return 'render-readonly';\n  if(isCloudflareReadonlyMode())return 'cloudflare-readonly';\n  return ['localhost','127.0.0.1','[::1]'].includes(location.hostname)?'local':'';\n}\nfunction commandBroker(){\n  const hosted=commandHosted();\n",
+          "reason": "Render read-only and Cloudflare runtime detection for status evidence; broker paths remain unchanged. Evidence: tests/platform/market-execution-status.test.mjs",
+          "declaredAt": "2026-12-25"
+        },
+        {
+          "before": "    const r=await api(path,{timeoutMs:8000});\n",
+          "after": "    const signal=typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(8000):undefined;\n    const r=path==='/build.json'?await fetch(path,{cache:'no-store',...(signal?{signal}:{})}):await api(path,{timeoutMs:8000,cache:'no-store'});\n",
+          "reason": "Manifest probe bypasses the API proxy and does not reuse a cached build identity. Evidence: tests/platform/market-execution-status.test.mjs",
+          "declaredAt": "2026-12-25"
+        },
+        {
+          "before": "      hosted:()=>isCloudflareReadonlyMode(),\n      buildId:pageBuildId,\n",
+          "after": "      hosted:commandHosted,\n      buildId:pageBuildId,\n      expectedRuntime:commandRuntime,\n",
+          "reason": "Command Centre receives the current runtime and hosted evidence without changing its broker callback. Evidence: tests/platform/market-execution-status.test.mjs",
+          "declaredAt": "2026-12-25"
+        },
+        {
+          "before": "function syncExecButton(view){\n  const b=document.getElementById('topExecBtn');\n  if(b)b.hidden=!EXEC_PANEL_VIEWS.has(view);\n  if(!EXEC_PANEL_VIEWS.has(view)&&execPanel&&execPanel.isOpen())execPanel.close();\n}\ndocument.getElementById('topExecBtn')?.addEventListener('click',()=>{\n  const view=state.view;\n  if(!EXEC_PANEL_VIEWS.has(view))return;\n  ensureExecPanel()?.open(execContextSymbol(view),(VIEW_META[view]||[view])[0]);\n});\n",
+          "after": "function syncExecButton(view){\n  const b=document.getElementById('topExecBtn');\n  if(b){\n    b.hidden=!EXEC_PANEL_VIEWS.has(view);\n    b.textContent=view==='overview'?'Market execution status':'Market execution';\n    b.setAttribute('aria-label',view==='overview'?'Open market execution status':'Open market execution');\n    b.title=view==='overview'?'Read-only market execution status and system integrity':'Market execution: direction, lot size, Buy / Sell with SL and TP from the analysis';\n    if(view==='overview')b.setAttribute('aria-controls','mccHealth');else b.removeAttribute('aria-controls');\n  }\n  if(!EXEC_PANEL_VIEWS.has(view)&&execPanel&&execPanel.isOpen())execPanel.close();\n  if(view==='overview'&&execPanel&&execPanel.isOpen())execPanel.close();\n}\ndocument.getElementById('topExecBtn')?.addEventListener('click',()=>{\n  const view=state.view;\n  if(!EXEC_PANEL_VIEWS.has(view))return;\n  if(view==='overview'){\n    ensureCommandCentre();\n    const panel=document.getElementById('mccHealth');\n    if(panel){panel.scrollIntoView?.({behavior:'smooth',block:'start'});panel.focus?.({preventScroll:true});}\n    return;\n  }\n  ensureExecPanel()?.open(execContextSymbol(view),(VIEW_META[view]||[view])[0]);\n});\n",
+          "reason": "Overview button scrolls to the inline read-only status panel; legacy views keep their original trading modal. Evidence: tests/platform/market-execution-status.test.mjs",
+          "declaredAt": "2026-12-25"
+        },
+        {
+          "before": "  enteredWorkspace=true; /* cloud viewer: from here on this browser may read Deriv candles (see hostedSignalBatch) */\n  applyBrand();",
+          "after": "  enteredWorkspace=true; /* cloud viewer: from here on this browser may read Deriv candles (see hostedSignalBatch) */\n  syncExecButton(state.view||'overview');\n  applyBrand();",
+          "reason": "Guest entry labels the overview status button before the first navigation event. Evidence: tests/platform/market-execution-status.test.mjs",
+          "declaredAt": "2026-12-25"
+        },
+        {
           "before": "import { initConnectivityNotices, registerServiceWorker, removeAiKeyHeaders } from './resilience.js';\nimport { candleHistory } from './derivhistory.js';\n",
           "after": "import { initConnectivityNotices, registerServiceWorker, removeAiKeyHeaders } from './resilience.js';\nimport { toggleApiStop } from './stopcontrol.js';\nimport { safeHeadlineLink } from '../server/lib/news.js';\nimport { candleHistory } from './derivhistory.js';\n",
           "reason": "Settings STOP recovery and safe Gold headline links; no execution is armed. Evidence: tests/platform/stopcontrol.test.mjs and tests/platform/page-markup-escape.test.mjs",

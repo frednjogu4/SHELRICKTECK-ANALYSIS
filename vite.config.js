@@ -13,7 +13,7 @@ export default defineConfig({
     host: process.env.HOST || '127.0.0.1',
     port: 5173,
     allowedHosts: ['.e2b.app'],
-    proxy: { '/api': 'http://localhost:4100' }   // Express API (npm run api)
+    proxy: { '/api': 'http://127.0.0.1:4100', '/build.json': 'http://127.0.0.1:4100' }   // Express API and built release manifest (npm run api)
   },
   build: {
     copyPublicDir: false, // postbuild copies main assets only; V2 is an independent artifact

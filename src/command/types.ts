@@ -51,6 +51,10 @@ export interface LiveQuote {
   readonly ask: number | null;
   /** Tick time in ms, 0 when no tick has arrived. */
   readonly at: number;
+  /** The shared quote store identifies the provider only when a price actually arrived. */
+  readonly source?: string | null;
+  readonly sourceLabel?: string | null;
+  readonly freshness?: string;
 }
 
 /** A raw candle as returned by the app's candle history (seconds). */

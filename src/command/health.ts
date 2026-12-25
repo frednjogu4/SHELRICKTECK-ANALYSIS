@@ -9,12 +9,12 @@ import type { BrokerFacts, FeedStatus, HealthItem, HealthState, ProbeResult, Sca
 export interface ProbeRecord { readonly last: ProbeResult | null; readonly lastOkAt: number | null; readonly lastError: string; readonly lastErrorAt: number | null }
 export const EMPTY_PROBE: ProbeRecord = { last: null, lastOkAt: null, lastError: '', lastErrorAt: null };
 
-export function recordProbe(prev: ProbeRecord, r: ProbeResult, now: number): ProbeRecord {
-  return r.ok ? { last: r, lastOkAt: now, lastError: prev.lastError, lastErrorAt: prev.lastErrorAt }
-    : { last: r, lastOkAt: prev.lastOkAt, lastError: r.error || 'HTTP ' + r.status, lastErrorAt: now };
+export function recordProbe(prev: ProbeRecord, r: ProbeResult, now: number, valid = (value: ProbeResult) => value.ok): ProbeRecord {
+  return valid(r) ? { last: r, lastOkAt: now, lastError: prev.lastError, lastErrorAt: prev.lastErrorAt }
+    : { last: r, lastOkAt: prev.lastOkAt, lastError: r.error || (r.ok ? 'Invalid response payload' : 'HTTP ' + r.status), lastErrorAt: now };
 }
 
-export interface AnalysisFacts { readonly lastOkAt: number | null; readonly ok: number; readonly failed: number; readonly lastError: string; readonly source: string }
+export interface AnalysisFacts { readonly lastOkAt: number | null; readonly ok: number; readonly failed: number; readonly lastError: string; readonly source: string; readonly lastDataAt?: number | null; readonly lastDataSource?: string; readonly lastDataStale?: boolean; readonly lastFreshAt?: number | null; readonly lastFreshSource?: string; readonly lastEngineError?: string; readonly engineErrors?: number }
 export interface BriefFacts { readonly at: number | null; readonly h1: number }
 
 export interface HealthInput {

@@ -402,7 +402,7 @@ test('the mounted Command Centre renders every section from the deps, and its ne
     assert.equal(f.calls.probe.length, 0, 'passing through the page opens nothing');
     f.run(1);
     await settle();
-    assert.deepEqual(f.calls.probe.sort(), ['/api/health', '/api/sniper/signals/status']);
+    assert.deepEqual(f.calls.probe.sort(), ['/api/health', '/api/platform/status', '/api/sniper/signals/status', '/build.json']);
     assert.equal(f.calls.analyze.length, 0, 'timeframe analyses wait for the first engine scan');
     assert.equal(f.calls.news, 0, 'headlines wait until their panel is on screen');
     assert.ok(q('#mccOpps .mcc-skel'), 'opportunities wait for the first scan instead of saying there are none');
@@ -461,7 +461,7 @@ test('a hosted (cloud) page never probes the PC-only signal service', async () =
     cc.start();
     f.run(C.START_DELAY_MS);
     await settle();
-    assert.deepEqual(f.calls.probe, ['/api/health']);
+    assert.deepEqual(f.calls.probe, ['/api/health', '/api/platform/status', '/build.json']);
     assert.equal(host.querySelector('[data-health="sniper"]').dataset.state, 'NOT_AVAILABLE');
   } finally { cc.dispose(); }
 });
