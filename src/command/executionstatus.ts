@@ -13,12 +13,12 @@ export const STATUS_DEFINITIONS: Readonly<Record<IntegrityStatus, string>> = {
 };
 export interface IntegrityValue { readonly state: IntegrityStatus; readonly detail: string }
 export interface IntegrityPermissions {
-  readonly mode: string; readonly inspection: IntegrityValue; readonly research: IntegrityValue;
+  readonly mode: string; readonly modeValue: IntegrityValue; readonly inspection: IntegrityValue; readonly research: IntegrityValue;
   readonly execution: IntegrityValue; readonly transactions: IntegrityValue; readonly automated: IntegrityValue;
 }
 export interface ExecutionEvidence {
   readonly market: { readonly overall: IntegrityValue; readonly provider: IntegrityValue; readonly freshness: IntegrityValue; readonly activeProvider: string | null; readonly lastUpdate: number | null };
-  readonly analysis: { readonly overall: IntegrityValue; readonly scan: IntegrityValue; readonly lastScan: number | null };
+  readonly analysis: { readonly overall: IntegrityValue; readonly scan: IntegrityValue; readonly lastScan: number | null; readonly lastOk: number | null };
   readonly application: { readonly overall: IntegrityValue; readonly frontend: IntegrityValue; readonly api: IntegrityValue; readonly broker: IntegrityValue; readonly lastHealth: number | null };
   readonly deployment: { readonly overall: IntegrityValue; readonly identity: IntegrityValue; readonly verification: IntegrityValue; readonly buildId: string | null; readonly buildSha: string | null; readonly buildShaSource: string | null; readonly deploymentSha: string | null; readonly lastVerification: number | null };
   readonly permissions: IntegrityPermissions;
@@ -160,13 +160,37 @@ function engineStatus(i: ExecutionInput): ExecutionEvidence['analysis'] {
     overall = i.now - i.analyses.lastOkAt > 10 * 60_000 ? state('DEGRADED', 'The engine has not returned a recent analytical result.')
       : state('VERIFIED', 'The timeframe engine returned a computed result. This does not imply live data or execution.');
   } else overall = state('UNVERIFIED', i.analyses.failed > 0 ? 'No analytical result: market inputs could not be read; engine failure is not inferred.' : 'No analytical result observed yet.');
+  /* Scan outcome, kept honest in both directions:
+     - a completed scan whose markets were closed/stale (service answered, no verified reading) is DEGRADED, never ERROR;
+     - a hard failure (service unreachable/busy) is ERROR only when no scan has ever returned a verified reading;
+     - a recent verified scan keeps the card VERIFIED/DEGRADED through a transient failure instead of flickering to ERROR. */
+  const now = i.now;
   const scanAt = stamp(i.scan.lastAt);
-  const scan = i.scan.failed ? state('ERROR', 'The last scan returned no verified reading.')
-    : i.scan.busy ? state('UNVERIFIED', 'A scan is in progress; no new result yet.')
-    : !scanAt || scanAt > i.now ? state('UNVERIFIED', 'No scan has completed with a valid timestamp yet.')
-    : i.now - scanAt > 5 * 60_000 ? state('DEGRADED', 'The last scan is older than 5 minutes.')
-    : state('VERIFIED', 'A market scan completed; this is not broker execution.');
-  return { overall, scan, lastScan: scanAt !== null && scanAt <= i.now ? scanAt : null };
+  const last = scanAt !== null && scanAt <= now ? scanAt : null;
+  let okAt = stamp(i.scan.lastOkAt);
+  if (okAt === null && !i.scan.failed && last !== null) okAt = last; /* legacy producer: a completed non-failed scan had readings */
+  if (okAt !== null && okAt > now) okAt = null;
+  let failAt = stamp(i.scan.lastFailAt);
+  if (failAt !== null && failAt > now) failAt = null;
+  const freshOk = okAt !== null && now - okAt <= 5 * 60_000;
+  let scan: IntegrityValue;
+  if (i.scan.busy) {
+    scan = freshOk && (failAt === null || okAt === null || failAt <= okAt)
+      ? state('VERIFIED', 'A scan is in progress; the last completed scan returned verified readings.')
+      : freshOk ? state('DEGRADED', 'A scan is in progress; the previous attempt failed and the last verified scan is still recent.')
+      : state('UNVERIFIED', 'A scan is in progress; no new result yet.');
+  } else if (failAt !== null && (okAt === null || failAt > okAt)) {
+    scan = freshOk ? state('DEGRADED', 'The latest scan attempt failed (service unavailable or busy); the previous verified scan is still recent.')
+      : okAt !== null ? state('DEGRADED', 'No verified scan reading recently; the latest attempt failed. Market-data freshness is shown separately.')
+      : state('ERROR', 'No scan has returned a verified reading and the latest attempt failed (service unavailable or busy).');
+  } else if (okAt !== null) {
+    scan = now - okAt > 5 * 60_000
+      ? state('DEGRADED', 'The last scan with verified readings is older than 5 minutes.' + (i.scan.failed ? ' The latest completed scan returned no verified reading.' : ''))
+      : state('VERIFIED', 'A market scan completed with verified readings; this is not broker execution.');
+  } else if (i.scan.failed || last !== null) {
+    scan = state('DEGRADED', 'The scan service answered, but no market has returned a verified reading yet; markets may be closed or stale. This is not an engine failure.');
+  } else scan = state('UNVERIFIED', 'No scan has completed with a valid timestamp yet.');
+  return { overall, scan, lastScan: last, lastOk: okAt };
 }
 
 function brokerStatus(i: ExecutionInput): IntegrityValue {
@@ -222,8 +246,13 @@ export function executionStatus(i: ExecutionInput): ExecutionEvidence {
   const frontend = i.frontendErrors.length ? state('ERROR', 'A Command Centre panel reported a rendering error.') : state('VERIFIED', 'The Command Centre rendered without a reported application error.');
   const application = frontend.state === 'ERROR' ? frontend : api.state === 'ERROR' || api.state === 'UNAVAILABLE' || api.state === 'DEGRADED' ? api
     : api.state === 'UNVERIFIED' ? state('UNVERIFIED', 'The page rendered, but backend application health has not been independently checked.') : state('VERIFIED', 'The page rendered and the backend health check returned valid evidence.');
+  const policyReadOnly = RELEASE_POLICY.mode === 'ANALYSIS_ONLY' && RELEASE_POLICY.executionAvailable === false
+    && RELEASE_POLICY.automaticEntries === false && RELEASE_POLICY.automaticClosures === false && RELEASE_POLICY.realExecution === false;
   const permissions: IntegrityPermissions = {
-    mode: 'READ-ONLY',
+    mode: policyReadOnly ? 'READ-ONLY' : 'UNVERIFIED',
+    modeValue: state(policyReadOnly ? 'VERIFIED' : 'UNVERIFIED', policyReadOnly
+      ? 'READ-ONLY is active: the code-owned release policy (ANALYSIS_ONLY) disables broker execution, financial transactions and automated order placement on this surface.'
+      : 'The release policy could not be verified as ANALYSIS_ONLY here; no execution authority is inferred.'),
     inspection: state(RELEASE_POLICY.mode === 'ANALYSIS_ONLY' ? 'AVAILABLE' : 'UNVERIFIED', 'Analytical market inspection is permitted by the read-only release policy; it is not live-data evidence.'),
     research: state(RELEASE_POLICY.mode === 'ANALYSIS_ONLY' ? 'AVAILABLE' : 'UNVERIFIED', 'Historical research is permitted by the read-only release policy; it is not a broker capability.'),
     execution: state(RELEASE_POLICY.executionAvailable === false && RELEASE_POLICY.realExecution === false ? 'DISABLED' : 'UNVERIFIED', 'Broker execution is disabled by the code-owned release policy.'),

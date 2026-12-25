@@ -110,7 +110,18 @@ export interface BrokerFacts {
   readonly releaseCode: string;
 }
 
-export interface ScanFacts { readonly busy: boolean; readonly lastAt: number; readonly failed: boolean }
+export interface ScanFacts {
+  readonly busy: boolean;
+  /** Last completed scan attempt (ms), 0 if none. */
+  readonly lastAt: number;
+  /** True when the last completed scan returned no verified reading (markets closed/stale counts here). */
+  readonly failed: boolean;
+  /** Last scan that returned at least one verified reading (ms), 0 if none. Optional: older producers omit it. */
+  readonly lastOkAt?: number;
+  /** Last scan attempt that hard-failed — the signal service was unreachable or busy (ms), 0 if none.
+      A completed scan where markets were closed or stale is NOT a hard failure. */
+  readonly lastFailAt?: number;
+}
 
 /** Answer of a JSON probe of the app's own API, timed by the caller. */
 export interface ProbeResult { readonly ok: boolean; readonly status: number; readonly body: unknown; readonly ms: number; readonly error: string }

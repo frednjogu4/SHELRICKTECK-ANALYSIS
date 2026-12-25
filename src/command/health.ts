@@ -75,13 +75,26 @@ export function buildHealth(i: HealthInput): HealthItem[] {
     ({ live: tickFresh ? 'Deriv public tick stream · ticks arriving' : 'Connected · no tick in the last 30 s', connecting: 'Connecting…', reconnecting: 'Reconnecting with back-off', stale: 'Open but no valid tick in 30 s', unavailable: 'Could not open the public price socket', stopped: 'Stopped', disabled: 'Public data disabled by policy', idle: 'Not started yet' } as Record<string, string>)[f.status] ?? f.status,
     f.lastTickAt || null, ws === 'DOWN' || ws === 'DEGRADED' ? f.detail : '');
 
-  /* Signal engine: the existing multi-timeframe scan (scanSignalsPreferred). */
+  /* Signal engine: the existing multi-timeframe scan (scanSignalsPreferred). A completed scan whose
+     markets were closed/stale is DEGRADED, not DOWN; DOWN needs a hard failure with no verified scan ever. */
   const s = i.scan;
-  const scanAge = s.lastAt ? i.now - s.lastAt : null;
-  add('signals', 'Signal engine', 'analysis',
-    s.failed ? 'DOWN' : !s.lastAt ? 'CHECKING' : scanAge !== null && scanAge > 5 * 60_000 ? 'DEGRADED' : 'OPERATIONAL',
-    s.failed ? 'Last scan returned no verified reading' : !s.lastAt ? (s.busy ? 'First scan in progress' : 'Waiting for the first scan') : 'Multi-timeframe scan (M1/M5/H1)' + (s.busy ? ' · scanning now' : ''),
-    s.lastAt || null, s.failed ? 'No market returned a verified reading' : '');
+  const stampOk = (v?: number): number | null => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= i.now ? v : null;
+  const scanLive = stampOk(s.lastAt);
+  const scanOkAt = stampOk(s.lastOkAt) ?? (!s.failed && scanLive !== null ? scanLive : null);
+  const scanFailAt = stampOk(s.lastFailAt);
+  const scanFreshOk = scanOkAt !== null && i.now - scanOkAt <= 5 * 60_000;
+  const scanHardLatest = scanFailAt !== null && (scanOkAt === null || scanFailAt > scanOkAt);
+  const sigState: HealthState = scanHardLatest && scanOkAt === null && !s.busy ? 'DOWN'
+    : scanFreshOk ? (scanHardLatest ? 'DEGRADED' : 'OPERATIONAL')
+    : scanOkAt !== null || s.failed || s.lastAt ? 'DEGRADED' : 'CHECKING';
+  add('signals', 'Signal engine', 'analysis', sigState,
+    sigState === 'DOWN' ? 'No scan has returned a verified reading; latest attempt failed (service unavailable or busy)'
+    : sigState === 'OPERATIONAL' ? 'Multi-timeframe scan (M1/M5/H1)' + (s.busy ? ' · scanning now' : '')
+    : sigState === 'CHECKING' ? (s.busy ? 'First scan in progress' : 'Waiting for the first scan')
+    : scanHardLatest ? 'Latest scan attempt failed; previous verified scan ' + (scanOkAt !== null ? 'is still recent' : 'has no fresh reading')
+    : !scanOkAt ? 'Scan service answered; no verified reading yet (markets may be closed or stale)'
+    : 'Last verified scan is older than 5 minutes',
+    scanOkAt ?? scanLive, sigState === 'DOWN' || scanHardLatest ? 'Latest scan attempt failed (service unavailable or busy)' : '');
 
   /* AI analysis engine: the Command Centre's rule-based synthesis; language-model keys reported by /api/health. */
   add('ai', 'AI analysis engine', 'analysis',

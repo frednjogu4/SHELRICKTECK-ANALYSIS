@@ -96,7 +96,13 @@ const CSS = `
 .sdk-mode{font-weight:800;padding:2px 8px;border-radius:6px;display:inline-block}
 .sdk-mode[data-env=demo]{background:rgba(46,204,143,.15);color:var(--pos)}.sdk-mode[data-env=real]{background:rgba(240,97,109,.18);color:var(--neg)}
 .sdk-mode[data-env=none]{background:var(--p3);color:var(--mut)}
-.sdk-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:10px}@media(max-width:980px){.sdk-grid{grid-template-columns:1fr}}
+.sdk-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:10px;align-items:start}@media(max-width:980px){.sdk-grid{grid-template-columns:1fr}}
+.sdk-rail{display:grid;gap:10px;align-content:start;min-width:0;position:sticky;top:10px}@media(max-width:980px){.sdk-rail{position:static}}
+.sdk-mon{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:10px;align-items:start;margin-top:10px}
+.sdk-card[data-sdk=main]{border-top:3px solid rgba(224,180,92,.55)}
+.sdk-card.sdk-exec{border-color:rgba(224,180,92,.45)}
+.sdk-kv[data-sdk-kv=account]{border-left:3px solid var(--gold)}
+.sdk-list table{min-width:480px}
 .sdk-card{background:var(--p1);border:1px solid var(--line);border-radius:10px;padding:10px;min-width:0}
 .sdk-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .sdk-seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
@@ -474,7 +480,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     const qs = st.spec ? quoteState(st.spec, now) : null;
     return '<div class="sdk-top">'
       + kv('Broker', connected() ? 'Exness MT5' + (a?.server ? ' · ' + esc(a.server) : '') : '<span class="na">NOT CONNECTED</span>')
-      + kv('Account mode', '<span class="sdk-mode" data-sdk="mode" data-env="' + (env ?? 'none') + '">' + (env === 'real' ? 'REAL · REAL MONEY' : env === 'demo' ? 'DEMO' : 'UNVERIFIED') + '</span>')
+      + kv('Account mode', '<span class="sdk-mode" data-sdk="mode" data-env="' + (env ?? 'none') + '">' + (env === 'real' ? 'REAL · REAL MONEY' : env === 'demo' ? 'DEMO' : 'UNVERIFIED') + '</span>', ' data-sdk-kv="account"')
       + kv('Connection', esc(deps.hosted() ? 'Hosted (no broker)' : (deps.bridgeStatus() || 'unknown').toUpperCase()) + (a?.accountMasked ? ' · ' + esc(a.accountMasked) : ''))
       + kv('Balance', esc(money(a?.balance, a?.currency ?? null)))
       + kv('Equity', esc(money(a?.equity, a?.currency ?? null)))
@@ -561,8 +567,8 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     const seg = '<div class="sdk-row" style="justify-content:space-between"><h3>Execution</h3><div class="sdk-seg" role="group" aria-label="Execution mode"><button type="button" data-sdk-mode="MANUAL" aria-pressed="' + (st.mode === 'MANUAL') + '">Manual ' + (a?.environment === 'real' ? 'REAL' : 'DEMO') + '</button><button type="button" data-sdk-mode="AUTO" aria-pressed="' + (st.mode === 'AUTO') + '">Auto ' + (a?.environment === 'real' ? 'REAL' : 'DEMO') + '</button></div></div>';
     const realWarn = a?.environment === 'real' ? '<div class="sdk-warn" data-sdk="realWarn"><b>REAL account connected — real money.</b> Each manual REAL order needs its own confirmation after a fresh broker preview. Automatic REAL execution stays OFF until you switch it on with its own typed confirmation; it then trades by itself (your risk per trade and daily loss limits from Settings → Risk limits, one position, broker SL/TP). The desk never switches DEMO to REAL.</div>' : '';
     const local = deps.localApp() && !deps.hosted();
-    if (!local) return '<div class="sdk-card" data-sdk="execution">' + seg + '<div class="sdk-note">Execution is available only in the PC-local app with Exness MT5 connected. This page analyses only.</div></div>';
-    return '<div class="sdk-card" data-sdk="execution">' + seg + realWarn + (st.mode === 'MANUAL' ? manualPane() : autoPane()) + '</div>';
+    if (!local) return '<div class="sdk-card sdk-exec" data-sdk="execution">' + seg + '<div class="sdk-note">Execution is available only in the PC-local app with Exness MT5 connected. This page analyses only.</div></div>';
+    return '<div class="sdk-card sdk-exec" data-sdk="execution">' + seg + realWarn + (st.mode === 'MANUAL' ? manualPane() : autoPane()) + '</div>';
   }
 
   function checksHtml(pre: PreOrder | null): string {
@@ -673,7 +679,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     const sigRows = st.recent.slice(0, 10).map(s => '<tr><td>' + (s.at ? t(s.at) : '—') + '</td><td>' + esc(s.brokerSymbol) + '</td><td class="' + dirCls(s.direction) + '">' + s.direction + '</td><td>' + esc(s.confidence ?? '—') + '</td><td class="na">' + esc(s.engine) + '</td></tr>').join('');
     const logRows = st.log.slice(0, 25).map(r => '<tr><td>' + t(r.at) + '</td><td>' + r.source + '</td><td>' + esc(r.symbol || '—') + '</td><td>' + esc(r.status) + '</td><td class="na">' + esc(r.detail) + '</td></tr>').join('');
     const tbl = (title: string, head: string[], body: string, empty: string) => '<div class="sdk-card"><h3>' + esc(title) + '</h3>' + (body ? '<div class="sdk-list"><table><thead><tr>' + head.map(h => '<th>' + esc(h) + '</th>').join('') + '</tr></thead><tbody>' + body + '</tbody></table></div>' : '<div class="sdk-note">' + esc(empty) + '</div>') + '</div>';
-    return '<div class="sdk-grid" style="margin-top:10px" data-sdk="monitoring">'
+    return '<div class="sdk-mon" data-sdk="monitoring">'
       + tbl('Active positions (broker book)', ['Ticket', 'Symbol', 'Side', 'Lots', 'Entry', 'SL / TP', 'P/L'], posRows, m ? (m.positions.state === 'ready' ? 'No open positions.' : 'Broker book: ' + m.positions.state) : 'Unavailable.')
       + tbl('Manual orders (executed / rejected)', ['Time', 'Mode', 'Symbol', 'Kind', 'Status', 'Broker response'], execRows, 'No manual orders yet.')
       + tbl('Auto journal (bridge)', ['Time', 'Mode', 'Symbol', 'Status', 'Detail'], autoRows, st.autoError ? 'Unavailable: ' + st.autoError : 'No automation events.')
@@ -695,7 +701,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     if (keep && keep.sel.startsWith('[name=')) return; // never wipe a controls form the user is editing
     root.innerHTML = '<div class="sdk" data-sdk-root><div class="sdk-row" style="justify-content:space-between"><div><h2>Sniper desk</h2><div class="sdk-note">Universal multi-market discovery · house decision ' + esc(HOUSE_ENGINE) + ' · DEMO and REAL · every manual order needs its own confirmation · REAL auto needs its own typed phrase</div></div>'
       + '<span class="sdk-note">Statuses: ' + STATUSES.length + ' broker-verified stages</span></div>'
-      + topBar() + '<div class="sdk-grid">' + mainCard() + '<div style="display:grid;gap:10px;align-content:start">' + scannerCard() + executionCard() + '</div></div>' + monitoringCard() + '</div>';
+      + topBar() + '<div class="sdk-grid">' + mainCard() + '<div class="sdk-rail">' + scannerCard() + executionCard() + '</div></div>' + monitoringCard() + '</div>';
     if (keep) { const el = root.querySelector(keep.sel) as HTMLInputElement | null; if (el) { el.focus(); el.value = keep.v; try { el.setSelectionRange(keep.pos, keep.pos); } catch { /* not a text field */ } } }
   }
 
