@@ -17,6 +17,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { JSDOM } from 'jsdom';
 import { build } from 'esbuild';
 
+import * as SI from '../../server/lib/indicators.js';
+import { stochastic as suiteStochastic } from '../../server/lib/intel/indicatorsuite.js';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const read = (p) => readFileSync(join(root, p), 'utf8');
 const dom = new JSDOM('<!doctype html><html><head></head><body><section id="view-tv"><div id="chartDeskRoot"></div></section></body></html>', { url: 'http://127.0.0.1:8788/app', pretendToBeVisual: true });
@@ -233,6 +235,26 @@ test('indicators: EMA / RSI / MACD computed from candles, volume indicators UNAV
   assert.equal(ha[5].o, (ha[4].o + ha[4].c) / 2);
   assert.equal(Object.keys(M.IND_DEFS).length, 19);
   for (const p of ['EMA 9', 'EMA 20', 'EMA 50', 'EMA 100', 'EMA 200', 'SMA 20', 'SMA 50', 'SMA 200']) assert.ok(M.PRESETS.some(x => x.label === p), p);
+});
+
+test('indicator parity with the canonical engines: EMA / SMA / RSI / MACD / ATR / Stochastic / Momentum on the same candles', () => {
+  const rs = rows(3600, 320);
+  const b = bars(rs);
+  const closes = rs.map(r => r.close);
+  const near = (a, c, t = 1e-9) => Math.abs(a - c) <= t;
+  const line1 = (kind, params, key) => { const l = M.compute(b, M.newIndicator(kind, params)).lines; return (key ? l[key] : Object.values(l)[0]); };
+  assert.ok(near(line1('EMA', { period: 20 }).at(-1), SI.ema(closes, 20)), 'EMA 20');
+  assert.ok(near(line1('EMA', { period: 200 }).at(-1), SI.ema(closes, 200)), 'EMA 200');
+  assert.ok(near(line1('SMA', { period: 50 }).at(-1), SI.sma(closes, 50)), 'SMA 50');
+  assert.ok(near(line1('RSI').at(-1), SI.rsi(closes, 14)), 'RSI 14');
+  const macd = M.compute(b, M.newIndicator('MACD')).lines, sm = SI.macd(closes);
+  assert.ok(near(macd.macd.at(-1), sm.line), 'MACD line');
+  assert.ok(near(macd.signal.at(-1), sm.signal), 'MACD signal');
+  const atrLine = line1('ATR');
+  assert.equal(atrLine.findIndex(v => v !== null), 14, 'ATR first value at index 14 (seed needs a previous close; TR[0] is never used)');
+  assert.ok(near(atrLine.at(-1), SI.atr(rs, 14)), 'ATR 14 equals the canonical Wilder ATR');
+  assert.ok(near(line1('STOCH', {}, 'k').at(-1), suiteStochastic(rs, 14, 3, 3).k), 'Stochastic %K equals the intel suite');
+  assert.ok(near(line1('MOM', { period: 10 }).at(-1), closes.at(-1) - closes.at(-11)), 'Momentum 10');
 });
 
 test('smart-money detection uses closed candles; the forming candle can only give PROVISIONAL breaks; rules are documented', () => {

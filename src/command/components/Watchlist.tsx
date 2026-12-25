@@ -6,6 +6,7 @@ import { eatClock } from '../sessions.ts';
 import { Badge, trendArrow, trendLabel, trendTone, volLabel, volTone } from './ui.tsx';
 
 const SIG_TONE: Readonly<Record<string, 'good' | 'bad' | 'muted' | 'warn'>> = { BUY: 'good', SELL: 'bad', WAIT: 'muted', STALE: 'warn', 'NO DATA': 'muted', SCANNING: 'muted', 'NO PROVIDER': 'muted' };
+const DATA_TONE: Readonly<Record<string, 'good' | 'bad' | 'muted' | 'warn'>> = { LIVE: 'good', STALE: 'warn', LOADING: 'muted', UNAVAILABLE: 'muted', UNSUPPORTED: 'muted', PROVIDER_ERROR: 'bad' };
 
 const Row = memo(function Row({ r, selected, onSelect, onPin, onAnalyse }: { r: WatchRow; selected: boolean; onSelect: (s: string) => void; onPin: (s: string) => void; onAnalyse: (s: string) => void }) {
   const sym = r.inst.symbol;
@@ -33,6 +34,7 @@ const Row = memo(function Row({ r, selected, onSelect, onPin, onAnalyse }: { r: 
         <Badge tone={volTone(r.vol)}>{volLabel(r.vol)}</Badge><small>{atr !== null ? fmtPrice(atr, d) : ''}</small>
       </td>
       <td className="c-sig" title={r.signalDetail}><Badge tone={SIG_TONE[r.signal] ?? 'muted'}>{r.signal}</Badge></td>
+      <td className="c-data" title={r.dataDetail}><Badge tone={DATA_TONE[r.dataStatus] ?? 'muted'}>{r.dataStatus}</Badge></td>
       <td className="c-act">
         {sym ? <button type="button" className="mcc-link" onClick={e => { e.stopPropagation(); onAnalyse(sym); }} aria-label={'Open the Signal Analyzer for ' + r.inst.display}>Analyse</button> : <small className="mcc-mute">{r.inst.unavailableReason}</small>}
       </td>
@@ -79,12 +81,12 @@ export function Watchlist({ rows, filters, selected, onFilters, onReset, onSelec
               <th scope="col" className="c-num c-bid">Bid</th><th scope="col" className="c-num c-ask">Ask</th>
               <th scope="col" className="c-num c-chg">Change %</th><th scope="col" className="c-trend">Trend</th>
               <th scope="col" className="c-num c-rsi">RSI</th><th scope="col" className="c-vol">Volatility (ATR)</th>
-              <th scope="col" className="c-sig">Signal</th><th scope="col" className="c-act"><span className="sr-only">Action</span></th>
+              <th scope="col" className="c-sig">Signal</th><th scope="col" className="c-data">Data</th><th scope="col" className="c-act"><span className="sr-only">Action</span></th>
             </tr>
           </thead>
           {groups.map(g => (
             <tbody key={g.c ?? 'all'}>
-              {g.c ? <tr className="grp"><th colSpan={11} scope="rowgroup">{g.c}</th></tr> : null}
+              {g.c ? <tr className="grp"><th colSpan={12} scope="rowgroup">{g.c}</th></tr> : null}
               {g.rows.map(r => <Row key={r.inst.display} r={r} selected={r.inst.symbol === selected} onSelect={onSelect} onPin={onPin} onAnalyse={onAnalyse} />)}
             </tbody>
           ))}
@@ -93,7 +95,7 @@ export function Watchlist({ rows, filters, selected, onFilters, onReset, onSelec
           <div className="mcc-empty" role="status"><b>No market matches these filters.</b><button type="button" className="mcc-link" onClick={onReset}>Clear filters</button></div>
         ) : null}
       </div>
-      <p className="mcc-note">Change % is measured from the previous UTC daily close (H1 candles). Price is the last live tick; markets without a public feed show their provider state instead. Trend = D1/H4/H1 majority. Signal = the engine's current reading.</p>
+      <p className="mcc-note">Change % is measured from the previous UTC daily close (H1 candles). Price is the last live tick; markets without a public feed show their provider state instead. Trend = D1/H4/H1 majority. Signal = the engine's current reading. Data = that market's provider state (live tick, freshness and last verified analysis); hover for the source and timestamps behind it.</p>
     </div>
   );
 }

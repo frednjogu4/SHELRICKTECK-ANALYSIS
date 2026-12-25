@@ -19,7 +19,7 @@ export interface IntegrityPermissions {
 export interface ExecutionEvidence {
   readonly market: { readonly overall: IntegrityValue; readonly provider: IntegrityValue; readonly freshness: IntegrityValue; readonly activeProvider: string | null; readonly lastUpdate: number | null };
   readonly analysis: { readonly overall: IntegrityValue; readonly scan: IntegrityValue; readonly lastScan: number | null; readonly lastOk: number | null };
-  readonly application: { readonly overall: IntegrityValue; readonly frontend: IntegrityValue; readonly api: IntegrityValue; readonly broker: IntegrityValue; readonly lastHealth: number | null };
+  readonly application: { readonly overall: IntegrityValue; readonly frontend: IntegrityValue; readonly api: IntegrityValue; readonly broker: IntegrityValue; readonly database: IntegrityValue; readonly lastHealth: number | null; readonly lastDatabase: number | null };
   readonly deployment: { readonly overall: IntegrityValue; readonly identity: IntegrityValue; readonly verification: IntegrityValue; readonly buildId: string | null; readonly buildSha: string | null; readonly buildShaSource: string | null; readonly deploymentSha: string | null; readonly lastVerification: number | null };
   readonly permissions: IntegrityPermissions;
 }
@@ -31,7 +31,7 @@ export interface MarketAnalysisEvidence {
 }
 export interface ExecutionInput {
   readonly now: number; readonly hosted: boolean; readonly expectedRuntime?: string;
-  readonly pageBuildId: string | null; readonly api: ProbeRecord; readonly platform: ProbeRecord; readonly manifest: ProbeRecord;
+  readonly pageBuildId: string | null; readonly api: ProbeRecord; readonly platform: ProbeRecord; readonly manifest: ProbeRecord; readonly database?: ProbeRecord;
   readonly feed: FeedStatus; readonly quotes: readonly LiveQuote[]; readonly analyses: MarketAnalysisEvidence;
   readonly scan: ScanFacts; readonly broker: BrokerFacts; readonly frontendErrors: readonly string[];
   readonly lastDeploymentVerification: number | null;
@@ -241,6 +241,15 @@ function deploymentStatus(i: ExecutionInput): ExecutionEvidence['deployment'] {
   return { overall, identity, verification, buildId: id, buildSha: sha, buildShaSource: shaSource, deploymentSha, lastVerification: stamp(i.lastDeploymentVerification) };
 }
 
+function databaseStatus(i: ExecutionInput): IntegrityValue {
+  const d = i.database;
+  if (i.hosted) return state('UNAVAILABLE', 'The durable signal database runs only in the PC app; it is not probed from the cloud.');
+  if (!d || !d.last) return state('UNVERIFIED', 'The signal database has not been checked yet on this surface.');
+  return d.last.ok
+    ? state('VERIFIED', 'The durable signal store answered a timed probe (/api/sniper/signals/status).')
+    : state('ERROR', 'The durable signal store probe failed (' + (d.lastError || d.last.error || 'HTTP ' + d.last.status) + ').');
+}
+
 export function executionStatus(i: ExecutionInput): ExecutionEvidence {
   const market = marketStatus(i), analysis = engineStatus(i), api = apiStatus(i), broker = brokerStatus(i);
   const frontend = i.frontendErrors.length ? state('ERROR', 'A Command Centre panel reported a rendering error.') : state('VERIFIED', 'The Command Centre rendered without a reported application error.');
@@ -259,5 +268,5 @@ export function executionStatus(i: ExecutionInput): ExecutionEvidence {
     transactions: state(RELEASE_POLICY.executionAvailable === false && RELEASE_POLICY.realExecution === false ? 'DISABLED' : 'UNVERIFIED', 'Financial transactions are disabled; no transaction controls are exposed here.'),
     automated: state(RELEASE_POLICY.automaticEntries === false && RELEASE_POLICY.automaticClosures === false ? 'DISABLED' : 'UNVERIFIED', 'Automated order placement, entries and closures are disabled by policy.')
   };
-  return { market, analysis, application: { overall: application, frontend, api, broker, lastHealth: apiLastSuccess(i.api) }, deployment: deploymentStatus(i), permissions };
+  return { market, analysis, application: { overall: application, frontend, api, broker, database: databaseStatus(i), lastHealth: apiLastSuccess(i.api), lastDatabase: i.database ? lastSuccess(i.database) : null }, deployment: deploymentStatus(i), permissions };
 }

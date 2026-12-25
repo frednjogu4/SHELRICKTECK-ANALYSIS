@@ -16,10 +16,10 @@ export type Category = 'Forex' | 'Metals' | 'Indices' | 'Commodities' | 'Crypto'
 export const CATEGORIES: readonly Category[] = ['Forex', 'Metals', 'Indices', 'Commodities', 'Crypto'];
 
 /** Timeframes the engine analyses. W1 is chart-only: weekly bars are built from verified D1 candles. */
-export type EngineTf = 'M1' | 'M5' | 'M15' | 'M30' | 'H1' | 'H4' | 'D1';
+export type EngineTf = 'M1' | 'M5' | 'M15' | 'M30' | 'H1' | 'H2' | 'H4' | 'D1';
 export type ChartTf = EngineTf | 'W1';
-export const CHART_TIMEFRAMES: readonly ChartTf[] = ['M1', 'M5', 'M15', 'M30', 'H1', 'H4', 'D1', 'W1'];
-export const TF_SEC: Readonly<Record<ChartTf, number>> = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400, W1: 604800 };
+export const CHART_TIMEFRAMES: readonly ChartTf[] = ['M1', 'M5', 'M15', 'M30', 'H1', 'H2', 'H4', 'D1', 'W1'];
+export const TF_SEC: Readonly<Record<ChartTf, number>> = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H2: 7200, H4: 14400, D1: 86400, W1: 604800 };
 /** Columns of the multi-timeframe matrix, highest first. */
 export const MATRIX_TIMEFRAMES: readonly EngineTf[] = ['D1', 'H4', 'H1', 'M30', 'M15', 'M5'];
 /** Timeframes every watchlist market is read on (trend, sentiment, KPIs). */

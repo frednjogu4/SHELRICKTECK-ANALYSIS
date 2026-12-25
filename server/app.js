@@ -305,7 +305,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     const symbol = resolveSymbolInput(req.body?.symbol);
     if (!symbol) return res.status(400).json({ error: 'invalid_symbol', hint: 'e.g. EURUSD or EUR/USD' });
     const granularity = parseGranularity(req.body?.granularity ?? 300);
-    if (!granularity) return res.status(400).json({ error: 'invalid_granularity', allowed: [60, 180, 300, 900, 1800, 3600, 14400, 86400] });
+    if (!granularity) return res.status(400).json({ error: 'invalid_granularity', allowed: [60, 180, 300, 900, 1800, 3600, 7200, 14400, 86400] });
     const bars = parseIntInRange(req.body?.bars, 40, 240, 120);
     try {
       /* Request one look-ahead bar so the requested response count remains
@@ -357,7 +357,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       const symbol = resolveSymbolInput(req.body?.symbol);
       if (!symbol) return res.status(400).json({ error: 'invalid_symbol', hint: 'e.g. EURUSD or EUR/USD' });
       const granularity = parseGranularity(req.body?.granularity ?? 300);
-      if (!granularity) return res.status(400).json({ error: 'invalid_granularity', allowed: [60, 180, 300, 900, 1800, 3600, 14400, 86400] });
+      if (!granularity) return res.status(400).json({ error: 'invalid_granularity', allowed: [60, 180, 300, 900, 1800, 3600, 7200, 14400, 86400] });
       const bars = parseIntInRange(req.body?.bars, 100, 1500, 500);
       try {
         const candles = await dataFeed.fetchCandles(symbol, granularity, bars);
@@ -392,7 +392,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     const symbol = resolveSymbolInput(req.body?.symbol);
     if (!symbol) return res.status(400).json({ error: 'invalid_symbol', hint: 'e.g. EURUSD or EUR/USD' });
     const granularity = parseGranularity(req.body?.granularity ?? 300);
-    if (!granularity) return res.status(400).json({ error: 'invalid_granularity', allowed: [60, 180, 300, 900, 1800, 3600, 14400, 86400] });
+    if (!granularity) return res.status(400).json({ error: 'invalid_granularity', allowed: [60, 180, 300, 900, 1800, 3600, 7200, 14400, 86400] });
     const sessionStartUTC = Math.max(0, Math.min(23, parseIntInRange(req.body?.sessionStartUTC ?? DEFAULT_SETUP_CONFIG.orb.sessionStartUTC, 0, 23, DEFAULT_SETUP_CONFIG.orb.sessionStartUTC)));
     const category = setupsCategory(req.body?.category, symbol);
     (async () => {
@@ -406,7 +406,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     const symbol = resolveSymbolInput(req.body?.symbol);
     if (!symbol) return res.status(400).json({ error: 'invalid_symbol', hint: 'e.g. EURUSD or EUR/USD' });
     const granularity = parseGranularity(req.body?.granularity ?? 300);
-    if (!granularity) return res.status(400).json({ error: 'invalid_granularity', allowed: [60, 180, 300, 900, 1800, 3600, 14400, 86400] });
+    if (!granularity) return res.status(400).json({ error: 'invalid_granularity', allowed: [60, 180, 300, 900, 1800, 3600, 7200, 14400, 86400] });
     const bars = parseIntInRange(req.body?.bars, 150, 1500, 800);
     const scoring = req.body?.scoring === 'r' ? 'r' : 'binary';
     const category = setupsCategory(req.body?.category, symbol);
