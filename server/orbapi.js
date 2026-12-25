@@ -141,8 +141,8 @@ export function mountOrbApi(app, { dataFeed, config = {}, releasePolicy = null, 
       classifications: [...CLASSIFICATIONS],
       sequenceStatuses: [...SEQUENCE_STATUSES],
       playbookEngineVersion: PLAYBOOK_ENGINE_VERSION,
-      playbooks: ['structure-anchored-levels', 'ict-ote-reversal', 'ema-crossover-smc', 'cup-and-handle', 'mtf-ladder', 'macd-crossover-model', 'multiple-confluences'],
-      playbookTimeframes: ['1D', '4H', '1H', '15M', '5M'],
+      playbooks: ['structure-anchored-levels', 'ict-ote-reversal', 'ema-crossover-smc', 'cup-and-handle', 'mtf-ladder', 'macd-crossover-model', 'multiple-confluences', 'fvg-execution-model'],
+      playbookTimeframes: ['1D', '4H', '1H', '15M', '5M', '1M'],
       requiredCardFields: [...REQUIRED_FIELDS],
       defaults: {
         breakout: BREAKOUT_DEFAULTS, quality: QUALITY_DEFAULTS, bias: BIAS_DEFAULTS,
@@ -198,14 +198,15 @@ export function mountOrbApi(app, { dataFeed, config = {}, releasePolicy = null, 
     } catch (e) { reject(req, res, 'smc', e); }
   });
 
-  /* ---------------- SMC/ICT chart playbooks (7 setups) ----------------
+  /* ---------------- SMC/ICT chart playbooks (8 setups) ----------------
      Structure-anchored SL/TP, ICT→OTE reversal, 9/21 EMA crossover + SMC,
      4H cup & handle (options A/B), the Daily/4H→1H→15M→5M ladder,
-     MACD (12,26,9) crossover + structure, and the minimum-3-confluences stack.
+     MACD (12,26,9) crossover + structure, the minimum-3-confluences stack,
+     and the FVG execution model (needs the next-lower timeframe for LTF MSS).
      Multi-timeframe fetch is best-effort per layer: a frame the feed does
      not serve is reported missing in availableFrames, never fabricated.
      The forming candle of every frame is dropped (closed candles only). */
-  const PLAYBOOK_FRAMES = { '1D': 86400, '4H': 14400, '1H': 3600, '15M': 900, '5M': 300 };
+  const PLAYBOOK_FRAMES = { '1D': 86400, '4H': 14400, '1H': 3600, '15M': 900, '5M': 300, '1M': 60 };
   app.post(base + '/playbooks', rl, async (req, res) => {
     if (!guard(req, res)) return;
     try {

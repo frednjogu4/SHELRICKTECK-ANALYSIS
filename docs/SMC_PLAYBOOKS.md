@@ -1,6 +1,6 @@
 # SMC / ICT chart playbooks
 
-`server/lib/smc/playbooks.js` (`smc-playbooks-v2`) turns the reference
+`server/lib/smc/playbooks.js` (`smc-playbooks-v3`) turns the reference
 charts into deterministic, closed-candle classifiers. It is **analysis only**:
 no order path imports it, every response carries `analysisOnly: true` /
 `executionImplied: false`, and a missing structure produces a `null` level —
@@ -23,7 +23,7 @@ POST /api/orb/playbooks   { "symbol": "XAUUSD", "timeframe": "15M" }
   On the hosted Worker build the endpoint does not exist (smaller API
   subset) and the panel says so instead of showing stale tiles.
 
-## The seven playbooks
+## The eight playbooks
 
 ### 1. `structure-anchored-levels` — “How to set SL & TP”
 
@@ -139,6 +139,32 @@ total. SL anchors below the demand/trendline low; TP at the prior major
 swing high; RR below 1:2 ⇒ `REJECTED_RR`. The count is reported as
 evidence strength for study — more alignment removes noise, but it is
 never presented as a win probability.
+
+### 8. `fvg-execution-model` — FVG Execution Model (precision entry)
+
+The seven-step sequence from the chart, enforced in order:
+
+1. **Market structure** identified from confirmed swings (HH/HL vs LH/LL).
+2. **BOS / CHoCH** — a close through the last confirmed swing, classified
+   BOS when the prevailing structure already agrees, CHoCH when it flips.
+3. **Strong displacement** — the existing displacement detector
+   (body ≥1.8× median, ≥1.5 ATR net travel, limited opposition) on the
+   leg starting at the break.
+4. **Fair value gap** inside the displacement leg (live ones preferred).
+5. **Retracement** — price trades back into the gap; a close through the
+   far edge invalidates it (`INVALIDATED`).
+6. **Lower timeframe MSS** — an MSS (lower low → close through the
+   internal swing) on the next-lower timeframe inside the retracement
+   window. The orchestrator passes the largest supplied frame below the
+   primary (15M→5M, 5M→1M, …). Without LTF candles the card stays
+   `FORMING` with the stage reported missing — never assumed.
+7. **Entry from the FVG zone** — reference entry is the 50 % midpoint
+   (consequent encroachment); SL sits beyond the far edge of the gap,
+   TP at the prior major swing high/low, RR floor 1:2 enforced.
+
+A pre-leg liquidity sweep is reported as context (`liquiditySweep`) when
+present — the chart lists liquidity as a key concept, but its execution
+steps do not gate on it, so it never blocks the entry stage.
 
 ## Reference charts not implemented as playbooks
 

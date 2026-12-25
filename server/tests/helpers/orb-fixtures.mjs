@@ -520,3 +520,41 @@ export function confluenceBuySeries({ startSec, stepSec = 900 }) {
   b.at(108.2, { w: 0.35 });
   return { candles: b.bars, meta: { low1: 99.6, low2: 101.7, low3: 105, bosLevel: 106.6 } };
 }
+
+/** BUY FVG-execution chain (15M): bearish structure → CHoCH → displacement → FVG → retracement to midpoint. */
+export function fvgModelBuySeries({ startSec, stepSec = 900 }) {
+  const b = pathBuilder(startSec, stepSec);
+  b.pad(108.5, 40);
+  b.at(108.5);
+  b.at(109, { hi: 110, lo: 108.6 });                /* HH 110 */
+  b.at(108.2, { w: 0.4 }); b.at(108.6, { w: 0.3 });
+  b.run(102, 4, 0.3);
+  b.at(101, { lo: 100 });                           /* swing low 100 */
+  b.at(102.3, { w: 0.3 }); b.at(103.4, { w: 0.3 });
+  b.at(103.9, { hi: 104.2 });                       /* internal swing high 104.2 (LH) */
+  b.at(103, { w: 0.3 }); b.at(101.8, { w: 0.3 }); b.at(100.6);
+  b.at(99.6, { lo: 98, hi: 100.2 });                /* LL 98 */
+  b.at(100.6, { w: 0.3 }); b.at(101.9, { w: 0.3 });
+  b.at(105.6, { hi: 106.1, lo: 101.5 });            /* CHoCH close > 104.2, wide displacement candle */
+  b.at(106.6, { hi: 107.2, lo: 106.2 });            /* FVG forms: [102.2 , 106.2], midpoint 104.2 */
+  b.at(105.8, { w: 0.35 });                         /* retracement into the zone */
+  b.at(105.2, { w: 0.3 });
+  b.at(104.2, { lo: 103.2, hi: 105 });              /* reaches the midpoint exactly */
+  b.at(104.9, { w: 0.3 }); b.at(105.7, { w: 0.3 });
+  return { candles: b.bars, meta: { hh: 110, gapLower: 102.2, gapUpper: 106.2, gapMidpoint: 104.2, breakLevel: 104.2 } };
+}
+
+/** Lower-timeframe (5M vs 15M HTF) script: quiet pad, then a lower-low + MSS close inside the HTF retracement window. */
+export function fvgModelLowerBuySeries({ startSec, stepSec = 300 }) {
+  const b = pathBuilder(startSec, stepSec);
+  b.pad(105, 175);
+  b.at(104.6);
+  b.at(104, { lo: 103.8 });                         /* LTF swing low 103.8 */
+  b.at(105.2, { w: 0.3 }); b.at(106, { hi: 106.4 });/* LTF internal swing high 106.4 */
+  b.at(105.4, { w: 0.3 }); b.at(104.8, { w: 0.3 });
+  b.at(104.2, { lo: 103.5 });                       /* LTF lower low 103.5 */
+  b.at(105, { w: 0.3 });
+  b.at(106.8, { hi: 107, lo: 106.5 });              /* LTF MSS close > 106.4 */
+  b.at(107.4, { w: 0.3 });
+  return { candles: b.bars, meta: { internalHigh: 106.4 } };
+}

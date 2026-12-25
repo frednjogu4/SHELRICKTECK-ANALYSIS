@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   analyzePlaybooks, analyzeStructureLevels, analyzeIctOte,
-  analyzeEmaCrossover, analyzeCupAndHandle, analyzeMtfLadder,
+  analyzeEmaCrossover, analyzeCupAndHandle, analyzeMtfLadder, analyzeFvgModel,
   PLAYBOOK_ENGINE_VERSION
 } from '../lib/smc/playbooks.js';
 import {
   structureBuySeries, ictBullReversalSeries, emaCrossBuySeries,
-  cupHandleSeries, risingStairSeries, flatSeries
+  cupHandleSeries, risingStairSeries, flatSeries, fvgModelBuySeries, fvgModelLowerBuySeries
 } from './helpers/orb-fixtures.mjs';
 
 /* The five chart playbooks (docs/SMC_PLAYBOOKS.md). Synthetic fixtures only:
@@ -183,7 +183,7 @@ test('orchestrator returns all five playbooks, analysis-only, with per-frame as-
   assert.equal(r.analysisOnly, true);
   assert.equal(r.executionImplied, false);
   const keys = r.playbooks.map((p) => p.playbook);
-  for (const k of ['structure-anchored-levels', 'ict-ote-reversal', 'ema-crossover-smc', 'cup-and-handle', 'mtf-ladder', 'macd-crossover-model', 'multiple-confluences']) assert.ok(keys.includes(k), k + ' present');
+  for (const k of ['structure-anchored-levels', 'ict-ote-reversal', 'ema-crossover-smc', 'cup-and-handle', 'mtf-ladder', 'macd-crossover-model', 'multiple-confluences', 'fvg-execution-model']) assert.ok(keys.includes(k), k + ' present');
   assert.equal(keys.filter((k) => k === 'structure-anchored-levels').length, 2, 'BUY and SELL structure reads');
   assert.ok(r.asOfByTimeframe['15M'] > 0 && r.asOfByTimeframe['4H'] > 0);
   for (const p of r.playbooks) {
@@ -295,4 +295,73 @@ test('chart 7: without the engulfing trigger the stack never confirms, however m
   assert.notEqual(r.status, 'CONFIRMED');
   assert.equal(stageOk(r, 'ENGULFING_CONFIRMATION'), false);
   assert.match(r.nextRequiredCondition, /engulfing/);
+});
+
+/* ---- 8 · FVG Execution Model (chart 8) ---- */
+
+test('chart 8 FVG model BUY: structure → CHoCH → displacement → FVG → retracement → LTF MSS → entry', () => {
+  const { candles, meta } = fvgModelBuySeries({ startSec: START });
+  const lower = fvgModelLowerBuySeries({ startSec: START }).candles;
+  const r = analyzeFvgModel({ candles, lowerCandles: lower, direction: 'BUY', timeframe: '15M', lowerTimeframe: '5M', ...OPTS });
+  assert.equal(r.playbook, 'fvg-execution-model');
+  assert.equal(r.status, 'CONFIRMED', r.evidence.join(' ') + ' ' + r.stages.map((s) => s.key + ':' + s.satisfied).join(' '));
+  for (const k of ['MARKET_STRUCTURE', 'BOS_CHOCH', 'DISPLACEMENT', 'FVG', 'RETRACEMENT', 'LTF_MSS', 'ENTRY_FROM_FVG']) assert.ok(stageOk(r, k), k);
+  assert.equal(r.breakKind, 'CHoCH', 'a break against the prevailing bearish structure is a CHoCH');
+  assert.equal(r.levels.fvg.lower, meta.gapLower);
+  assert.equal(r.levels.fvg.upper, meta.gapUpper);
+  assert.equal(r.levels.entry, meta.gapMidpoint, 'entry reference is the FVG 50% midpoint');
+  assert.ok(r.levels.stop < meta.gapLower, 'stop beyond the far edge of the FVG');
+  assert.equal(r.levels.takeProfit, meta.hh, 'TP at the prior major swing high');
+  assert.ok(r.levels.rewardToRisk >= 2);
+  assert.ok(r.levels.ltfMss && r.levels.ltfMss.level === 106.4, 'LTF MSS level recorded');
+  /* stages are strictly ordered in time */
+  const times = r.stages.filter((s) => s.at !== null).map((s) => s.at);
+  assert.deepEqual(times, [...times].sort((a, b) => a - b), 'stage timestamps never go backwards');
+});
+
+test('chart 8 mirrored SELL: CHoCH down → bearish FVG → entry from the zone, stop above the far edge', () => {
+  const { candles, meta } = fvgModelBuySeries({ startSec: START });
+  const lower = fvgModelLowerBuySeries({ startSec: START }).candles;
+  const r = analyzeFvgModel({ candles: mirror(candles), lowerCandles: mirror(lower), direction: 'SELL', timeframe: '15M', lowerTimeframe: '5M', ...OPTS });
+  assert.equal(r.status, 'CONFIRMED', r.evidence.join(' '));
+  assert.equal(r.levels.entry, -meta.gapMidpoint);
+  assert.equal(r.levels.fvg.lower, -meta.gapUpper);
+  assert.equal(r.levels.fvg.upper, -meta.gapLower);
+  assert.ok(r.levels.stop > -meta.gapLower, 'SELL stop above the far (upper) edge');
+  assert.ok(r.levels.takeProfit < r.levels.entry);
+  assert.ok(r.levels.entryZone.low < r.levels.entryZone.high);
+});
+
+test('chart 8: without lower-timeframe candles the model stays FORMING — LTF MSS is missing, not assumed', () => {
+  const { candles } = fvgModelBuySeries({ startSec: START });
+  const r = analyzeFvgModel({ candles, direction: 'BUY', ...OPTS });
+  assert.equal(r.status, 'FORMING');
+  assert.equal(stageOk(r, 'LTF_MSS'), false);
+  assert.match(r.stages.find((s) => s.key === 'LTF_MSS').evidence, /not supplied/);
+  assert.match(r.nextRequiredCondition, /lower timeframe/i);
+});
+
+test('chart 8: cut right after the FVG forms, there is no retracement and no entry', () => {
+  const { candles } = fvgModelBuySeries({ startSec: START });
+  const lower = fvgModelLowerBuySeries({ startSec: START }).candles;
+  const gapBar = candles.findIndex((c) => c.close === 106.6 && c.low === 106.2);
+  assert.ok(gapBar > 0);
+  const r = analyzeFvgModel({ candles: candles.slice(0, gapBar + 1), lowerCandles: lower, direction: 'BUY', ...OPTS });
+  assert.equal(r.status, 'FORMING');
+  assert.equal(stageOk(r, 'RETRACEMENT'), false);
+  assert.equal(stageOk(r, 'ENTRY_FROM_FVG'), false);
+});
+
+test('chart 8 orchestrator wiring: primary 15M picks the 5M frame as its lower timeframe', () => {
+  const r = analyzePlaybooks({
+    symbol: 'XAU/USD', timeframe: '15M', ...OPTS,
+    frames: {
+      '15M': fvgModelBuySeries({ startSec: START }).candles,
+      '5M': fvgModelLowerBuySeries({ startSec: START }).candles
+    }
+  });
+  const fvg = r.playbooks.find((p) => p.playbook === 'fvg-execution-model' && p.direction === 'BUY');
+  assert.ok(fvg, 'FVG model card present');
+  assert.equal(fvg.lowerTimeframe, '5M');
+  assert.equal(fvg.status, 'CONFIRMED', fvg.evidence.join(' '));
 });
