@@ -242,10 +242,7 @@ fixed before commit: the registry double-count (B7), and a test fixture that nev
 
 ## K. Remaining limitations
 
-1. **No dashboard UI yet.** That is Increment 2, inside the existing Intelligence Centre (`src/intel/`): a market overview, the analysis table, a detail panel with the
-   matrix, indicators, structure, S/R, volume, economic context, conflicts and explanation, and a history view.
-   Its numbers will come from these endpoints only, so the dashboard agrees with the backend by construction, and
-   it will be tested that way.
+1. **Dashboard UI integration — delivered in Increment 2.** See `docs/MARKET_INTELLIGENCE_INCREMENT2_REPORT.md`. The existing Intelligence Centre (`src/intel/`) now reads verified `/api/intel/*` responses, shows the eight-timeframe matrix, indicator-family evidence, market registry, server history, walk-forward research and deployed commit SHA, and shares the indicator suite with the server. The Cloudflare Worker serves the bounded static registry only and answers `501 unsupported_service` for the analytical routes.
 2. **Missing providers:** oil, natural gas, stocks and ETFs (needs the owner's Twelve Data or FMP key).
 3. **Indices** have 1D only, so their intraday rows are UNAVAILABLE.
 4. **Deriv has no volume,** so the volume family is missing for every Deriv market (coverage 90%).

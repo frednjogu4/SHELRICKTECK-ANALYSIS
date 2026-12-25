@@ -1,10 +1,12 @@
 /*
  * Technical analysis engine of the Intelligence Centre.
  *
- * Indicator values come from the Chart Desk's indicator functions
- * (src/chartdesk/indicators.ts) and structure / smart-money readings from the
- * Strategy Builder engine (src/strategy) — no second implementation. Only
- * closed candles are used, so every reading is confirmed by a closed candle.
+ * Indicator values come from the SHARED indicator suite
+ * (server/lib/intel/indicatorsuite.js) that the server-side Market Intelligence
+ * engine also uses, so the browser readings and API readings cannot drift.
+ * Structure / smart-money readings come from the Strategy Builder engine
+ * (src/strategy). Only closed candles are used, so every reading is confirmed
+ * by a closed candle.
  * A timeframe whose series is stale, insufficient or unavailable produces no
  * interpretation: its rows read N/A with the reason.
  *
@@ -19,7 +21,8 @@
  *   Bollinger 20/2 — %B position and band width relative to its 100-bar median (no direction unless outside a band).
  *   Average range 14 — the mean high–low range versus its 50-bar mean (no direction).
  */
-import { atr, avgRange, bollinger, ema, macd, momentum, roc, rsi, sma, stochastic, type Line } from '../chartdesk/indicators.ts';
+import { atrSeries, bollingerSeries, emaAligned, macdSeries, momentum, roc, rsiSeries, smaSeries, stochastic, type CandleLike, type NumLine } from '../../server/lib/intel/indicatorsuite.js';
+import { avgRange } from '../chartdesk/indicators.ts';
 import type { Analysis, Candle, Series, Tf, TfAnalysis } from '../strategy/types.ts';
 import { LIQ_LABEL, TF_SEC } from '../strategy/types.ts';
 import { fin, fmtPx } from './types.ts';
@@ -53,14 +56,14 @@ export interface TfTechnical {
   readonly raw: { readonly close: number | null; readonly rsi: number | null; readonly macdHist: number | null; readonly atrRatio: number | null; readonly bbWidthRatio: number | null; readonly ema20: number | null; readonly ema50: number | null; readonly ema200: number | null };
 }
 
-const last = (l: Line): number | null => { for (let i = l.length - 1; i >= 0; i--) { const v = l[i]; if (fin(v)) return v; } return null; };
-function median(l: Line, n: number): number | null {
-  const v = l.slice(-n).filter(fin).sort((a, b) => a - b);
+const last = (l: NumLine): number | null => { for (let i = l.length - 1; i >= 0; i--) { const v = l[i]; if (fin(v)) return v; } return null; };
+function median(l: NumLine, n: number): number | null {
+  const v = l.slice(-n).filter((x): x is number => fin(x)).sort((a, b) => a - b);
   if (v.length < Math.min(20, n)) return null;
   const m = Math.floor(v.length / 2);
   return v.length % 2 ? v[m] as number : ((v[m - 1] as number) + (v[m] as number)) / 2;
 }
-const mean = (l: Line, n: number): number | null => { const v = l.slice(-n).filter(fin); return v.length >= Math.min(10, n) ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+const mean = (l: NumLine, n: number): number | null => { const v = l.slice(-n).filter((x): x is number => fin(x)); return v.length >= Math.min(10, n) ? v.reduce((a, b) => a + b, 0) / v.length : null; };
 
 export const usableTf = (a: TfAnalysis | undefined): boolean => !!a && a.status === 'OK';
 
@@ -71,7 +74,8 @@ export function tfTechnical(series: Series, a: TfAnalysis): TfTechnical {
   if (!usableTf(a)) return empty(a.status === 'STALE' ? 'Stale: ' + (a.quality.note || 'the newest closed candle is too old') + ' — not interpreted.' : (a.reason || a.status + ' — not interpreted.'));
   const c: readonly Candle[] = series.candles;
   if (c.length < 30) return empty('Fewer than 30 closed candles — not interpreted.');
-  const closes = c.map(x => x.c);
+  const closes: NumLine = c.map(x => x.c);
+  const ohlc: readonly CandleLike[] = c.map(x => ({ time: x.t, open: x.o, high: x.h, low: x.l, close: x.c }));
   const lastBar = c[c.length - 1] as Candle;
   const at = (lastBar.t + TF_SEC[tf]) * 1000;
   const close = lastBar.c;
@@ -83,7 +87,8 @@ export function tfTechnical(series: Series, a: TfAnalysis): TfTechnical {
   /* ---- trend: moving averages */
   const ma: Record<string, number | null> = {};
   for (const [kind, n] of [['EMA', 9], ['EMA', 20], ['EMA', 50], ['EMA', 100], ['EMA', 200], ['SMA', 20], ['SMA', 50], ['SMA', 200]] as const) {
-    const v = c.length >= n ? last(kind === 'EMA' ? ema(closes, n) : sma(closes, n)) : null;
+    const line = c.length >= n ? (kind === 'EMA' ? emaAligned(closes, n) : smaSeries(closes, n)) : null;
+    const v = line ? last(line) : null;
     ma[kind + n] = v;
     if (v === null) { na(kind.toLowerCase() + n, 'Trend', kind + ' ' + n, 'Needs ' + n + ' closed candles; ' + c.length + ' available.'); continue; }
     const above = close > v, eq = close === v;
@@ -95,37 +100,38 @@ export function tfTechnical(series: Series, a: TfAnalysis): TfTechnical {
     add('stack', 'Trend', 'EMA alignment 20/50/200', bull ? '20 > 50 > 200' : bear ? '20 < 50 < 200' : 'Mixed', bull ? 'Averages are stacked bullishly.' : bear ? 'Averages are stacked bearishly.' : 'Averages are not stacked in one direction.', bull ? 'BULLISH' : bear ? 'BEARISH' : 'NEUTRAL');
   } else na('stack', 'Trend', 'EMA alignment 20/50/200', 'Needs EMA 20, 50 and 200.');
 
-  /* ---- momentum */
-  const r = last(rsi(closes, 14));
+  /* ---- momentum (shared server/UI indicator suite) */
+  const rsiLine = rsiSeries(closes, 14);
+  const r = rsiLine ? last(rsiLine) : null;
   if (r === null) na('rsi', 'Momentum', 'RSI 14', 'Not enough closed candles.');
   else add('rsi', 'Momentum', 'RSI 14', r.toFixed(1), (r >= 55 ? 'Bullish momentum' : r <= 45 ? 'Bearish momentum' : 'Neutral momentum') + (r >= 70 ? ' — stretched (≥ 70); stretched readings can persist in strong trends.' : r <= 30 ? ' — stretched (≤ 30); stretched readings can persist in strong trends.' : '.'), r >= 55 ? 'BULLISH' : r <= 45 ? 'BEARISH' : 'NEUTRAL');
-  const m = macd(closes, 12, 26, 9);
-  const hist = last(m.hist), line = last(m.line), sig = last(m.signal);
+  const m = macdSeries(closes, 12, 26, 9);
+  const hist = m ? last(m.hist) : null, line = m ? last(m.line) : null, sig = m ? last(m.signal) : null;
   if (hist === null || line === null || sig === null) na('macd', 'Momentum', 'MACD 12/26/9', 'Not enough closed candles.');
   else add('macd', 'Momentum', 'MACD 12/26/9', 'hist ' + hist.toPrecision(3), 'MACD line is ' + (line > sig ? 'above' : line < sig ? 'below' : 'at') + ' its signal; histogram ' + (hist > 0 ? 'positive' : hist < 0 ? 'negative' : 'flat') + '.', hist > 0 ? 'BULLISH' : hist < 0 ? 'BEARISH' : 'NEUTRAL');
-  const st = stochastic(c, 14, 3, 3);
-  const k = last(st.k), d = last(st.d);
+  const st = stochastic(ohlc, 14, 3, 3);
+  const k = st?.k ?? null, d = st?.d ?? null;
   if (k === null || d === null) na('stoch', 'Momentum', 'Stochastic 14/3/3', 'Not enough closed candles.');
   else add('stoch', 'Momentum', 'Stochastic 14/3/3', '%K ' + k.toFixed(1) + ' / %D ' + d.toFixed(1), '%K ' + (k > d ? 'above' : k < d ? 'below' : 'at') + ' %D' + (k >= 80 ? '; stretched (≥ 80).' : k <= 20 ? '; stretched (≤ 20).' : '.'), k > d ? 'BULLISH' : k < d ? 'BEARISH' : 'NEUTRAL');
-  const mo = last(momentum(closes, 10));
+  const mo = momentum(ohlc, 10);
   if (mo === null) na('mom', 'Momentum', 'Momentum 10', 'Not enough closed candles.');
   else add('mom', 'Momentum', 'Momentum 10', fmtPx(mo), 'Close is ' + (mo > 0 ? 'higher' : mo < 0 ? 'lower' : 'unchanged') + ' than 10 closed candles ago.', mo > 0 ? 'BULLISH' : mo < 0 ? 'BEARISH' : 'NEUTRAL');
-  const rc = last(roc(closes, 10));
+  const rc = roc(ohlc, 10);
   if (rc === null) na('roc', 'Momentum', 'Rate of change 10', 'Not enough closed candles.');
   else add('roc', 'Momentum', 'Rate of change 10', rc.toFixed(2) + '%', 'Change over 10 closed candles.', rc > 0 ? 'BULLISH' : rc < 0 ? 'BEARISH' : 'NEUTRAL');
 
   /* ---- volatility (no direction) */
-  const atrL = atr(c, 14);
+  const atrL = atrSeries(ohlc, 14) ?? [];
   const atrV = last(atrL), atrMed = median(atrL, 100);
   const atrRatio = atrV !== null && atrMed ? atrV / atrMed : null;
   if (atrV === null) na('atr', 'Volatility', 'ATR 14', 'Not enough closed candles.');
   else add('atr', 'Volatility', 'ATR 14', fmtPx(atrV) + (atrRatio !== null ? ' (×' + atrRatio.toFixed(2) + ' of median)' : ''), atrRatio === null ? 'No 100-bar median yet.' : atrRatio >= 1.3 ? 'Volatility expansion versus the 100-bar median.' : atrRatio <= 0.75 ? 'Volatility contraction versus the 100-bar median.' : 'Volatility near its 100-bar median.', 'NEUTRAL');
-  const bb = bollinger(closes, 20, 2);
-  const up = last(bb.upper), lo = last(bb.lower), mid = last(bb.mid);
+  const bb = bollingerSeries(closes, 20, 2);
+  const up = bb ? last(bb.upper) : null, lo = bb ? last(bb.lower) : null, mid = bb ? last(bb.mid) : null;
   let bbWidthRatio: number | null = null;
-  if (up === null || lo === null || mid === null || up === lo) na('bb', 'Volatility', 'Bollinger 20/2', 'Not enough closed candles.');
+  if (!bb || up === null || lo === null || mid === null || up === lo) na('bb', 'Volatility', 'Bollinger 20/2', 'Not enough closed candles.');
   else {
-    const widths: Line = bb.upper.map((u, i) => { const l = bb.lower[i], md = bb.mid[i]; return fin(u) && fin(l) && fin(md) && md !== 0 ? (u - l) / md : null; });
+    const widths: NumLine = bb.upper.map((u, i) => { const l = bb.lower[i], md = bb.mid[i]; return fin(u) && fin(l) && fin(md) && md !== 0 ? (u - l) / md : null; });
     const wMed = median(widths, 100), w = (up - lo) / mid;
     bbWidthRatio = wMed ? w / wMed : null;
     const pb = (close - lo) / (up - lo);

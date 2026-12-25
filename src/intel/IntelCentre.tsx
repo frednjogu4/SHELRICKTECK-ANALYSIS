@@ -17,6 +17,10 @@ import { FUND_TOPICS } from './fundamentals.ts';
 import type { AssetClass, EvidenceRef, HealthItem, IntelInstrument, ReasonItem, Scenario, Section, SummaryClass } from './types.ts';
 import { ASSET_CLASSES, INTEL_ENGINE_VERSION, INTEL_NOTICE, SECTIONS, SECTION_LABEL, STRENGTH_NOTE, ago, fmtPx, isoUtc } from './types.ts';
 import { STOCKS_NOTE } from './universe.ts';
+import {
+  BackendAnalysisPanel, BackendHistoryPanel, BackendModeBadge, BackendOverviewPanel, BackendServicePanel,
+  BuildIdentityPanel, EightTimeframeMatrix, IndicatorFamilyPanel, MarketRegistry, ResearchPanel, SourceStamp
+} from './backendviews.tsx';
 
 type Tone = 'bull' | 'bear' | 'neutral' | 'warn' | 'muted' | 'gold' | 'good' | 'bad';
 const Badge = ({ tone, children, title }: { tone: Tone; children: ReactNode; title?: string }) => <span className={`ic-badge ic-${tone}`} title={title}>{children}</span>;
@@ -63,20 +67,22 @@ export function IntelCentre({ store }: { store: IntelStore }) {
 
 function SectionView({ snap, store }: { snap: IntelSnap; store: IntelStore }) {
   const s: Section = snap.section;
-  if (s === 'overview') return <Overview snap={snap} store={store} />;
+  if (s === 'overview') return <><BackendOverviewPanel backend={snap.backend} store={store} now={snap.now} /><Overview snap={snap} store={store} /></>;
+  if (s === 'registry') return <MarketRegistry backend={snap.backend} store={store} now={snap.now} />;
+  if (s === 'research') return <ResearchPanel backend={snap.backend} store={store} now={snap.now} />;
   if (s === 'compare') return <Compare snap={snap} store={store} />;
   if (s === 'reports') return <Reports snap={snap} store={store} />;
-  if (s === 'history') return <History snap={snap} store={store} />;
+  if (s === 'history') return <><BackendHistoryPanel backend={snap.backend} store={store} now={snap.now} /><History snap={snap} store={store} /></>;
   if (s === 'assistant') return <Assistant snap={snap} store={store} />;
-  if (s === 'health') return <Health items={snap.health} />;
+  if (s === 'health') return <><BuildIdentityPanel snap={snap.backend} /><BackendServicePanel backend={snap.backend} store={store} now={snap.now} /><Health items={snap.health} /></>;
   if (s === 'settings') return <SettingsView snap={snap} store={store} />;
   if (s === 'sentiment') return <Sentiment snap={snap} />;
   /* instrument sections need a loaded analysis */
   const w = snap.current;
   if (!w) return <RunStatus snap={snap} store={store} />;
-  if (s === 'intelligence') return <><RunStatus snap={snap} store={store} compact /><Intelligence snap={snap} /></>;
-  if (s === 'mtf') return <Mtf snap={snap} />;
-  if (s === 'technical') return <Technical snap={snap} />;
+  if (s === 'intelligence') return <><RunStatus snap={snap} store={store} compact /><BackendAnalysisPanel backend={snap.backend} store={store} now={snap.now} /><Intelligence snap={snap} /></>;
+  if (s === 'mtf') return <><EightTimeframeMatrix backend={snap.backend} now={snap.now} /><Mtf snap={snap} /></>;
+  if (s === 'technical') return <><IndicatorFamilyPanel backend={snap.backend} now={snap.now} /><Technical snap={snap} /></>;
   if (s === 'liquidity') return <Liquidity snap={snap} />;
   if (s === 'fundamentals') return <FundamentalsView snap={snap} store={store} />;
   return <Scenarios list={w.brief.scenarios} />;
@@ -112,8 +118,12 @@ function Header({ snap, store }: { snap: IntelSnap; store: IntelStore }) {
         <div><dt>AI engine</dt><dd>{ai ? <Badge tone={healthTone(ai.state)} title={ai.lastError || ai.limits}>{ai.state === 'OK' ? 'RULES ENGINE · VALIDATED' : ai.state}</Badge> : 'N/A'}</dd></div>
         <div><dt>Last analysis</dt><dd title={w ? isoUtc(w.brief.at) : ''}>{w ? ago(w.brief.at, snap.now) : 'none yet'}</dd></div>
         <div><dt>Last data update</dt><dd title={lastData ? isoUtc(lastData) : ''}>{lastData ? 'candle closed ' + ago(lastData, snap.now) : 'N/A'}</dd></div>
+        <div><dt>Backend engine</dt><dd><BackendModeBadge backend={snap.backend} /></dd></div>
+        <div><dt>Verified source time</dt><dd title={snap.backend.lastSourceAt ? isoUtc(snap.backend.lastSourceAt) : ''}>{snap.backend.lastSourceAt ? isoUtc(snap.backend.lastSourceAt) : 'N/A'}</dd></div>
+        <div><dt>Deployed commit</dt><dd className="ic-mono" title={snap.backend.build?.deployedSha || 'Not verified'}>{snap.backend.build?.deployedSha ? snap.backend.build.deployedSha.slice(0, 12) : 'UNAVAILABLE'}</dd></div>
         <div><dt>Refresh</dt><dd>{snap.settings.refreshSec ? 'every ' + (snap.settings.refreshSec >= 60 ? snap.settings.refreshSec / 60 + ' min' : snap.settings.refreshSec + ' s') : 'manual only'}</dd></div>
       </dl>
+      <div className="ic-row ic-srcrow"><SourceStamp at={snap.backend.lastSourceAt} fetchedAt={snap.backend.analysis.fetchedAt} now={snap.now} label="Latest verified data source" /></div>
     </header>
   );
 }
@@ -722,6 +732,11 @@ export const INTEL_CSS = `
 .ic-ans.ic-missing{border-color:rgba(240,180,92,.4)}
 .ic-qa{display:flex;flex-direction:column}
 .ic-notice{color:var(--ic-tx2);font-size:11px;margin:10px 0 0}
+.ic-pright{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end;font-weight:400;font-size:11px;color:var(--ic-tx2)}
+.ic-stamp{display:inline-flex;gap:4px;align-items:center;flex-wrap:wrap;color:var(--ic-tx2);font-size:11px}
+.ic-stamp b{color:var(--ic-tx);font-weight:600}
+.ic-viewtitle{margin:0 0 10px;font-size:14px;color:var(--ic-gold);letter-spacing:.04em}
+.ic-srcrow{margin:8px 0 0;justify-content:flex-end}
 @media (max-width:760px){
   .ic-root{padding:10px}
   .ic-head{grid-template-columns:1fr}
@@ -730,5 +745,11 @@ export const INTEL_CSS = `
   .ic-split{grid-template-columns:1fr}
   .ic-item{grid-template-columns:1fr}.ic-refs{grid-column:1}
   .ic-grid2{grid-template-columns:1fr}
+  .ic-pright{justify-content:flex-start}
+  .ic-srcrow{justify-content:flex-start}
+}
+@media (min-width:761px) and (max-width:1100px){
+  .ic-status{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}
+  .ic-pright{flex-basis:100%;justify-content:flex-start}
 }
 `;
