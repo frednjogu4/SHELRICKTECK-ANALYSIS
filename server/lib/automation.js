@@ -12,7 +12,7 @@ import { isHostedRuntime } from './hostedguard.js';
 import { isTradingKilled } from './killswitch.js';
 import { readBridgeTokenFile } from './localsecurity.js';
 import { brokerGatewayUrl, createOperatingBroker } from './operatingbroker.js';
-import autoPolicy from '../../bridge/autotrade_policy.json' with { type: 'json' };
+import autoPolicy from './autotrade_policy.json' with { type: 'json' };
 
 export const AUTOMATION_MAGIC = 234000;
 export const MONITOR_INTERVAL_MS = 5000;

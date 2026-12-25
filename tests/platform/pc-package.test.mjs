@@ -69,6 +69,10 @@ test('the PC\'s server folder is complete on its own: nothing under server/ need
   assert.ok(importsOf(join(serverRoot, 'app.js')).includes('./lib/closedcandles.js'));
 });
 
+test('the standalone server and Python bridge agree on the separate owner-authorized automation policy', () => {
+  assert.deepEqual(JSON.parse(text('server', 'lib', 'autotrade_policy.json')), JSON.parse(text('bridge', 'autotrade_policy.json')));
+});
+
 test('every package the PC\'s server imports is installed by "npm ci --omit=dev"', () => {
   const manifest = JSON.parse(text('package.json'));
   const runtime = new Set(Object.keys(manifest.dependencies || {}));

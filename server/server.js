@@ -125,7 +125,8 @@ if (isMain) {
     // Optional background work must not delay or compete with the public listener.
     derivConn.start();
     /* Operating configuration is durable and starts safe backend services independently of any dashboard. */
-    try { app.locals.operatingMode?.start(); } catch { log.error('operating.mode',{event:'startup_failed',notice:'Individual safe services are started independently.'}); }
+    try { if (app.locals.operatingMode) app.locals.operatingMode.start(); else signalService?.start(); }
+    catch { try { if (isTradingKilled() === false) signalService?.start(); } catch {} log.error('operating.mode',{event:'startup_failed',notice:'Individual safe services are started independently.'}); }
     const eng = [config.apiKey && 'claude', config.openaiKey && 'chatgpt', config.perplexityKey && 'perplexity'].filter(Boolean);
     console.log(`[Shelricktech] listening on http://${listenHost}:${config.port}`);
     console.log(`[Shelricktech] feed=deriv-public engines=${eng.length ? eng.join('+') : 'none (technical mode)'} budget=$${config.dailyBudgetUsd}/day`);
