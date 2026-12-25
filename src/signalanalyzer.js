@@ -11,7 +11,7 @@
 import { scannerScoreText } from './scannerscore.js';
 import {
   SA_TIMEFRAMES, SA_DEFAULT_TIMEFRAME, SA_CANDLE_COUNT, SA_REFRESH_MS, SA_HISTORY_REFRESH_MS, SA_HISTORY_PAGE, SA_DEVICE_HISTORY_MAX, SA_LEVEL_NOTICE,
-  buildAnalysis, buildSignal, summaryCards, indicatorRows, confirmationCount, assessment, deviceRecord, historyRows,
+  buildAnalysis, buildSignal, evidenceRecord, summaryCards, indicatorRows, confirmationCount, assessment, deviceRecord, historyRows,
   healthSummary, healthTone, healthLabel, formatEat, formatAgeShort, formatPrice, validSymbol
 } from './signalanalyzermodel.js';
 import {
@@ -27,7 +27,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const COLORS = { up: '#2ECC8F', down: '#F0616D', ema9: '#F6C85F', ema20: '#4F8FF7', ema50: '#F39A3D', ema200: '#A06BF2', sma50: '#5EEAD4', sma200: '#F472B6', bb: '#8AA0B8', gold: '#E0B45C', grid: 'rgba(255,255,255,.06)', text: '#7A8496' };
 
 export function mountSignalAnalyzer({
-  root, instruments = [], scan, candles, mtfCandles = null, analyze, request, isHosted = async () => false, user = () => '', scannerScore = () => null,
+  root, instruments = [], scan, candles, mtfCandles = null, analyze, request, isHosted = async () => false, user = () => '', scannerScore = () => null, quoteState = () => null,
   defaultSymbol = 'EUR/USD', now = Date.now, storage = globalThis.localStorage, tradeContext = null,
   timers = { setInterval: globalThis.setInterval.bind(globalThis), clearInterval: globalThis.clearInterval.bind(globalThis) }
 } = {}) {
@@ -356,7 +356,7 @@ export function mountSignalAnalyzer({
     const banner = q('sigBanner');
     if (!s) {
       text('sigBanner', st.busy ? 'Analyzing…' : 'Waiting for analysis…'); tone('sigBanner', 'muted');
-      for (const k of ['sigSymbol', 'sigStatus', 'sigRef', 'sigSupport', 'sigResistance', 'sigStructure', 'sigConfirm', 'sigAssessment']) text(k, '—');
+      for (const k of ['sigSymbol', 'sigStatus', 'sigRef', 'sigSupport', 'sigResistance', 'sigStructure', 'sigConfirm', 'sigAssessment', 'sigFor', 'sigAgainst', 'sigInvalid', 'sigConfRule', 'sigData']) text(k, '—');
       q('sigRationale')?.replaceChildren(); text('sigNotice', SA_LEVEL_NOTICE); paintScannerScore(); return;
     }
     const toneOf = { 'ANALYSIS COMPLETE': 'good', WATCH: 'warn', WAIT: 'muted', 'DATA UNAVAILABLE': 'bad' }[s.status] || 'muted';
@@ -372,6 +372,16 @@ export function mountSignalAnalyzer({
     const cc = confirmationCount(st.rows);
     text('sigConfirm', a ? `${cc.bull} bullish · ${cc.bear} bearish of ${cc.available} (RSI, MACD, EMA 9/20/50/200, SMA 50/200) · ${s.confirmation}` : s.confirmation);
     text('sigAssessment', assessment(st.analysis, s, st.rows));
+    let quote = null;
+    try { quote = quoteState(st.symbol); } catch { quote = null; }
+    const e = evidenceRecord(st.analysis, s, st.rows, now(), quote);
+    const list = (items, none) => (items.length ? items.join(' · ') : none);
+    text('sigFor', e.direction === 'WAIT' ? `No direction to support. ${e.bullish.length} readings are bullish and ${e.bearish.length} bearish.` : list(e.supporting, 'None'));
+    text('sigAgainst', e.direction === 'WAIT' ? (e.bullish.length && e.bearish.length ? `Mixed: ${list(e.bullish, '')} — against ${list(e.bearish, '')}` : 'None') : list(e.contradicting, 'None'));
+    text('sigInvalid', list(e.invalidation, 'Not applicable without a BUY or SELL reading'));
+    text('sigConfRule', (e.confidence === null ? 'Unavailable. ' : `${Math.round(e.confidence)}/100 (${e.confidenceClass}). `) + e.confidenceRule);
+    text('sigData', `${e.dataState} · ${e.source}` + (e.analysedAt ? ` · closed candle ${formatEat(e.analysedAt, { seconds: false })}` : ''));
+    tone('sigData', e.dataState === 'LIVE' ? 'good' : e.dataState === 'DELAYED' ? 'warn' : 'muted');
     const lines = s.status === 'DATA UNAVAILABLE' ? [s.statusDetail || s.detail || 'No verified analysis.'] : [s.statusDetail, ...(s.rationale || [])].filter(Boolean);
     q('sigRationale')?.replaceChildren(...lines.slice(0, 6).map(line => el('li', '', line)));
     text('sigNotice', SA_LEVEL_NOTICE + (s.source && s.source !== 'Unavailable' ? ' Validated scan source: ' + s.source + ' (' + (s.timeframe || 'MTF') + ').' : ''));

@@ -11,7 +11,7 @@ import { atr as atrIndicator, emaSeries } from '../server/lib/indicators.js';
 import { closedCandles } from '../server/lib/tfevaluation.js';
 export { closedCandles };
 
-export const SD_TIMEFRAMES = Object.freeze({ '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '4h': 14400 });
+export const SD_TIMEFRAMES = Object.freeze({ '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '2h': 7200, '4h': 14400, '1d': 86400 });
 export const SD_DEFAULT_TIMEFRAME = '15m';
 export const SD_CANDLE_COUNT = 260;
 export const SD_REFRESH_MS = 60000;
@@ -19,6 +19,8 @@ export const SD_HISTORY_REFRESH_MS = 120000;
 export const SD_MAX_ERRORS = 6;
 export const SD_CHART_POINTS = 80;
 export const SD_SIGNAL_STATUSES = Object.freeze(['WAIT', 'WATCH', 'ANALYSIS COMPLETE', 'DATA UNAVAILABLE']);
+/* The six Sniper Entry tabs, in order. Mirrors SHELL_TABS in src/sniperdesk/shell.ts (checked by a test). */
+export const SD_TABS = Object.freeze(['overview', 'scanner', 'orders', 'desk', 'performance', 'system']);
 export const SD_LEVEL_NOTICE = 'Informational reference levels only — not an order, not an instruction to trade. This dashboard cannot place, modify or close orders.';
 
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9/._ -]{1,23}$/;
@@ -210,7 +212,10 @@ const OUTCOMES = Object.freeze({
   AMBIGUOUS: ['Ambiguous — stop and target in the same bar', 'muted'],
   CONFLICTED: ['Conflicted — opposing active signal', 'muted']
 });
-export function outcomeLabel(status) { return OUTCOMES[status] || ['Unknown status — not interpreted', 'muted']; }
+export function outcomeLabel(status, reason = '') {
+  if (status === 'INVALIDATED' && reason === 'REVERSED_BY_OPPOSITE_CONFIRMED_SETUP') return ['Withdrawn — reversed by an opposite setup', 'bad'];
+  return OUTCOMES[status] || ['Unknown status — not interpreted', 'muted'];
+}
 
 /** Validate durable history rows and apply instrument / date / timeframe filters. */
 export function historyView(rows, { symbol = '', timeframe = '', date = '' } = {}) {
@@ -225,7 +230,7 @@ export function historyView(rows, { symbol = '', timeframe = '', date = '' } = {
       day: new Date(at).toISOString().slice(0, 10),
       entry: positive(row.entry), sl: positive(row.stop_loss), tp1: positive(row.tp1), tp2: positive(row.tp2),
       status: typeof row.status === 'string' ? row.status : 'UNKNOWN',
-      outcome: outcomeLabel(row.status)
+      outcome: outcomeLabel(row.status, row.reason)
     });
   }
   const unique = [...new Map(valid.map(r => [r.id, r])).values()].sort((a, b) => b.at - a.at || a.id.localeCompare(b.id));

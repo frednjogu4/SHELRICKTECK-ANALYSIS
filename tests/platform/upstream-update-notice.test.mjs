@@ -2,7 +2,7 @@
  * Local update notice (src/buildinfo.js initUpstreamReleaseNotice + /update-check).
  * Wording must never overstate: a different content id is not proof of a newer
  * build; build times decide "newer" only when both manifests carry one.
- * Nothing is ever installed automatically.
+ * Automatic installation remains gated by the local updater's settings and safe-start rules.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -35,10 +35,13 @@ test('upstreamNoticeText: "newer" only when build times prove it; otherwise says
   assert.equal(unknown.title, 'GITHUB MAIN HAS A DIFFERENT BUILD');
   assert.match(unknown.why, /cannot be shown/);
   for (const t of [newer, unknown]) {
+    assert.match(t.steps, /Settings → System Updates/);
+    assert.match(t.steps, /CI-approved releases/);
+    assert.match(t.steps, /next safe app start/);
+    assert.match(t.steps, /No files are replaced while local services are running/);
     assert.match(t.steps, /close this app/);
     assert.match(t.steps, /UPDATE_LOCAL_APP\.bat/);
     assert.match(t.steps, /backs up/);
-    assert.match(t.steps, /Nothing is installed automatically/);
   }
 });
 
@@ -61,7 +64,7 @@ function setup(json, html = '') {
   return { dom, doc: dom.window.document, handle };
 }
 
-test('notice shows both ids and the manual steps, and is never shown when the installed build is newer', async () => {
+test('notice shows both ids and automatic-update guidance, and is never shown when the installed build is newer', async () => {
   const { doc, handle } = setup(reply({ remoteNewer: true, remoteBuiltAt: '2026-12-15T14:11:00Z', localBuiltAt: '2026-11-01T08:00:00Z' }));
   try {
     await handle.check();

@@ -202,3 +202,7 @@ export function findLevels(candles, lookback = 50, maxLevels = 3) {
     resistance: uniq(resistance).sort((a, b) => a - b).slice(0, maxLevels)
   };
 }
+
+/* Parabolic SAR (0.02 / 0.2) over closed candles: {value, direction:'UP'|'DOWN', acceleration} or null.
+   One implementation, shared with the v2 analysis server. */
+export { parabolicSAR } from '../v2/technical.js';

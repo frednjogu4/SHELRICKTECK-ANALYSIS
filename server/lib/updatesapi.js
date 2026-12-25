@@ -11,12 +11,13 @@ import { spawn } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_SETTINGS, MANDATORY_STEPS, SCHEDULES, installedIdentity, readHistory, readSettings, readState, writeSettings } from './updatestore.js';
+import { isHostedRuntime } from './hostedguard.js';
+import { DEFAULT_SETTINGS, MANDATORY_STEPS, SCHEDULES, installedIdentity, readHistory, readSettings, readState, runLockState, writeSettings } from './updatestore.js';
 
 export const INSTALL_ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 
 export function updatesAvailability(root = INSTALL_ROOT, env = process.env) {
-  if (env.RENDER === 'true' || env.RENDER_SERVICE_ID) return { available: false, reason: 'This is the hosted server; automatic updates apply to the Windows installation only.' };
+  if (isHostedRuntime(env)) return { available: false, reason: 'This is the hosted server; automatic updates apply to the Windows installation only.' };
   if (env.AURUM_UPDATE_SANDBOX === '1') return { available: false, reason: 'Update health-check sandbox.' };
   const need = ['package.json', 'bridge/mt5_bridge.py', 'scripts/auto-local-update.mjs'];
   const missing = need.filter((f) => !existsSync(join(root, ...f.split('/'))));
@@ -39,13 +40,20 @@ export function updatesStatus(root = INSTALL_ROOT, env = process.env) {
     state: readState(root),
     history: readHistory(root, { limit: 50 }),
     backups: backupCount(root),
-    running: existsSync(join(root, 'logs', 'auto-update.lock')),
+    running: runLockState(root).state === 'held',
     platform: process.platform
   };
 }
 
+/** Starts one updater run in its own process. The updater applies the saved schedule and switches itself. */
+export function spawnUpdateCheck(root, mode) {
+  const child = spawn(process.execPath, [join(root, 'scripts', 'auto-local-update.mjs'), '--target', root, '--mode', mode], { cwd: root, detached: true, stdio: 'ignore', windowsHide: true });
+  child.on('error', () => {});
+  child.unref();
+}
+
 export function mountUpdatesApi(app, { root = INSTALL_ROOT, env = process.env, spawnCheck = null } = {}) {
-  let lastCheck = 0;
+  const lastCheck = new Map();
   app.get('/api/system/updates', (_req, res) => { res.set('Cache-Control', 'no-store'); res.json(updatesStatus(root, env)); });
   app.post('/api/system/updates/settings', (req, res) => {
     res.set('Cache-Control', 'no-store');
@@ -57,18 +65,19 @@ export function mountUpdatesApi(app, { root = INSTALL_ROOT, env = process.env, s
     const out = writeSettings(root, patch, 'settings-panel');
     res.json({ ok: true, ...out });
   });
-  app.post('/api/system/updates/check', (_req, res) => {
+  app.post('/api/system/updates/check', (req, res) => {
     res.set('Cache-Control', 'no-store');
     if (!updatesAvailability(root, env).available) return res.status(409).json({ error: 'UPDATES_NOT_AVAILABLE' });
-    if (existsSync(join(root, 'logs', 'auto-update.lock'))) return res.status(409).json({ error: 'UPDATE_RUN_IN_PROGRESS' });
-    const now = Date.now();
-    if (now - lastCheck < 60_000) return res.status(429).set('Retry-After', '60').json({ error: 'CHECK_RATE_LIMITED' });
-    lastCheck = now;
-    const run = spawnCheck || (() => {
-      const child = spawn(process.execPath, [join(root, 'scripts', 'auto-local-update.mjs'), '--target', root, '--mode', 'now'], { cwd: root, detached: true, stdio: 'ignore', windowsHide: true });
-      child.unref();
-    });
-    try { run(); } catch { return res.status(500).json({ error: 'CHECK_NOT_STARTED' }); }
-    res.status(202).json({ ok: true, started: true, note: 'Checking GitHub. While the app runs, a verified update is downloaded and staged; it installs the next time the app starts.' });
+    if (runLockState(root).state === 'held') return res.status(409).json({ error: 'UPDATE_RUN_IN_PROGRESS' });
+    const mode = req.body?.mode === undefined ? 'now' : req.body.mode;
+    if (mode !== 'now' && mode !== 'scheduled') return res.status(400).json({ error: 'INVALID_CHECK_MODE' });
+    const now = Date.now(), previous = lastCheck.get(mode) || 0;
+    if (now - previous < 60_000) return res.status(429).set('Retry-After', '60').json({ error: 'CHECK_RATE_LIMITED' });
+    lastCheck.set(mode, now);
+    const run = spawnCheck || ((selectedMode) => spawnUpdateCheck(root, selectedMode));
+    try { run(mode); } catch { return res.status(500).json({ error: 'CHECK_NOT_STARTED' }); }
+    res.status(202).json({ ok: true, started: true, mode, note: mode === 'scheduled'
+      ? 'Scheduled check requested. The saved cadence and automatic-update settings are enforced by the updater.'
+      : 'Checking GitHub. While the app runs, a verified update is downloaded and staged; it installs the next time the app starts.' });
   });
 }

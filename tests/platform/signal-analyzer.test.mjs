@@ -107,8 +107,8 @@ test('analysis uses closed candles only, marks stale data and never invents valu
     const u = buildAnalysis({ symbol: 'EUR/USD', timeframe: 'H1', history, analyze: analyzeTimeframe, nowMs: NOW });
     assert.equal(u.status, 'UNAVAILABLE'); assert.equal(u.price, undefined); assert.equal(u.chart, undefined);
   }
-  assert.equal(buildAnalysis({ symbol: 'EUR/USD', timeframe: 'H2', history: {}, analyze: analyzeTimeframe, nowMs: NOW }).reason, 'BAD_TIMEFRAME');
-  assert.deepEqual(Object.keys(SA_TIMEFRAMES), ['M1', 'M5', 'M15', 'M30', 'H1', 'H4', 'D1']);
+  assert.equal(buildAnalysis({ symbol: 'EUR/USD', timeframe: 'H3', history: {}, analyze: analyzeTimeframe, nowMs: NOW }).reason, 'BAD_TIMEFRAME');
+  assert.deepEqual(Object.keys(SA_TIMEFRAMES), ['M1', 'M5', 'M15', 'M30', 'H1', 'H2', 'H4', 'D1']);
 });
 
 test('signal status: ANALYSIS COMPLETE needs a validated setup AND timeframe confirmation; confidence only when current', () => {
@@ -141,7 +141,7 @@ test('signal status: ANALYSIS COMPLETE needs a validated setup AND timeframe con
 test('indicator table badges follow the values; confirmation counts only directional indicators', () => {
   const a = buildAnalysis({ symbol: 'EUR/USD', timeframe: 'H1', history: { candles: series(400, 3600, { drift: 0.0004 }) }, analyze: analyzeTimeframe, nowMs: NOW });
   const rows = indicatorRows(a);
-  assert.deepEqual(rows.map(r => r.key), ['rsi', 'macd', 'atr', 'ema9', 'ema20', 'ema50', 'ema200', 'sma50', 'sma200', 'bb', 'fib']);
+  assert.deepEqual(rows.map(r => r.key), ['rsi', 'macd', 'atr', 'ema9', 'ema20', 'ema50', 'ema200', 'sma50', 'sma200', 'sar', 'bb', 'fib']);
   const ema20 = rows.find(r => r.key === 'ema20');
   assert.equal(ema20.badge.label, a.price > a.ema20 ? 'Bullish' : 'Bearish');
   const m = rows.find(r => r.key === 'macd');
@@ -227,7 +227,7 @@ test('mounted page renders cards, chart, indicators, signal, history and health 
     for (const s of ['ema9', 'ema20', 'ema50', 'ema200', 'sma50', 'sma200', 'bbUpper', 'bbLower', 'bb-fill', 'rsi', 'macd', 'macdSignal', 'macd-hist', 'reference']) assert.ok(seriesDrawn.has(s), s + ' drawn');
     assert.match(f.q('chartSource').textContent, /Deriv public candles · 399 validated closed H1 candles/);
     assert.equal(f.q('chartMsg').hidden, true);
-    assert.equal(f.q('indRows').querySelectorAll('tr').length, 11);
+    assert.equal(f.q('indRows').querySelectorAll('tr').length, 12);
     assert.equal(f.q('sigStatus').textContent, 'ANALYSIS COMPLETE');
     assert.match(f.q('sigRef').textContent, /^BUY reference 1\.10000/);
     assert.match(f.q('sigNotice').textContent, /not an order/);
@@ -250,7 +250,7 @@ test('instrument select, timeframe pills, Analyze, filters and View All all work
   try {
     await f.controller.start(); await settle(); await settle();
     const pills = [...f.q('timeframes').querySelectorAll('button')].map(b => b.textContent);
-    assert.deepEqual(pills, ['M1', 'M5', 'M15', 'M30', 'H1', 'H4', 'D1']);
+    assert.deepEqual(pills, ['M1', 'M5', 'M15', 'M30', 'H1', 'H2', 'H4', 'D1']);
     f.q('timeframes').querySelector('[data-tf="M15"]').click(); await settle(); await settle();
     assert.equal(f.q('timeframes').querySelector('[aria-pressed="true"]').dataset.tf, 'M15');
     assert.deepEqual(f.calls.filter(c => c[0] === 'candles').at(-1), ['candles', 'EUR/USD', 900, 400]);

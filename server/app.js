@@ -4,8 +4,10 @@ import {createExecutionModeService} from './lib/executionmode.js';
 import {ENTRY_POLICY} from './lib/entrypolicy.js';
 import {platformStatus} from './lib/platformcontract.js';
 import {readBuildIdentity} from './lib/buildidentity.js';
+import {RUNNING} from './lib/runtimeidentity.js';
 import {mountPaperReplayApi} from './paperreplayapi.js';
 import {mountSniperSignalApi} from './snipersignalapi.js';
+import {mountExecuteApi} from './execute.js';
 import { RELEASE_POLICY } from './lib/releasepolicy.js';
 import { SNIPER_AUTOMATION_DRAFT } from './lib/sniperautomationplan.js';
 import { createSniperLoop } from './lib/sniperloop.js';
@@ -46,7 +48,7 @@ import { buildAsterCandleEvidence, buildAsterPlanEvidence } from './lib/asterevi
 import { isTradingKilled, setTradingKilled, requireTrading, reviewStopRecovery, releaseStopRecovery } from './lib/killswitch.js';
 import { runPipeline } from './lib/pipeline/index.js';
 import { parseRss, biasFor, calendarTodayUtc, parseFfCalendar, calendarWeek, RSS_SOURCES } from './lib/news.js';
-import { INDEX_MAP, parseYahooChart, indexDailySignal } from './lib/indices.js';
+import { dailyIndex, parseYahooChart, indexDailySignal } from './lib/indices.js';
 import { sma, rsi } from './lib/indicators.js';
 import { fetchCandles as derivFetchCandles, fetchCandlesByCode as derivFetchCandlesByCode, fetchActiveSymbols as derivFetchActiveSymbols, fetchTickByCode as derivFetchTickByCode, DERIV_SYMBOLS } from './lib/derivfeed.js';
 import { createDerivRouter, attachDerivWs } from './derivproxy.js';
@@ -61,11 +63,13 @@ import { derivAuthorize, derivBuy, derivSell, derivContractStatus } from './lib/
 import { createPatModule } from './lib/derivpat.js';
 import { todayKey } from './lib/store.js';
 import { mountUpdatesApi } from './lib/updatesapi.js';
+import { hostedGuard, isHostedRuntime } from './lib/hostedguard.js';
 import { DRIVE_DATA_DIR, createDriveBackup, mountDriveBackupApi } from './lib/drivebackup.js';
 
 export function configFromEnv(env = process.env) {
   return {
     ...localSecurityConfig(env),
+    hosted: isHostedRuntime(env), /* read-only website copy: lib/hostedguard.js */
     apiKey: env.ANTHROPIC_API_KEY || '',
     openaiKey: env.OPENAI_API_KEY || '',
     perplexityKey: env.PERPLEXITY_API_KEY || '',
@@ -154,7 +158,7 @@ function reusablePublicAnalysis(payload, now = Date.now()) {
   return Number.isFinite(Number(payload.latest_candle_time)) && Number(payload.latest_candle_time) > 0;
 }
 
-export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, paperService = null, newsIntelService = null, driveBackup = null }) {
+export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, sniperExecution = null, paperService = null, newsIntelService = null, driveBackup = null }) {
   const app = express();
   const analysisCache = new Map();
   app.set('trust proxy', false); /* behind the Railway LB: req.ip = real client so per-IP rate limits key correctly */
@@ -186,22 +190,24 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   app.get('/healthz', (_req,res)=>res.set('Cache-Control','no-store').json({ok:true}));
   app.use(localSecurity(config));
   app.use(express.json({ limit: '512kb' }));
+  app.use(hostedGuard(config));
   app.get('/api/broker-scope', (_req,res)=>res.set('Cache-Control','no-store').json(BROKER_SCOPE));
   app.use((req,res,next)=>{
     if(!BROKER_SCOPE.derivConnectivity&&/^\/api\/deriv(?:\/|$)/i.test(req.path))return res.status(403).json({error:'DERIV_CONNECTIVITY_DISABLED',broker:'EXNESS',derivStatus:'DISABLED'});
     next();
   });
   mountSniperSignalApi(app,signalService,config);
+  if(sniperExecution)mountExecuteApi(app,sniperExecution);
   mountPaperReplayApi(app,paperService);
   mountUpdatesApi(app);
   /* Settings backups into the Google Drive for Desktop folder (lib/drivebackup.js). The choice of folder is kept in
      server/data/, which an update keeps. Tests pass their own service with a temporary folder. */
   mountDriveBackupApi(app, driveBackup || createDriveBackup({ dataDir: DRIVE_DATA_DIR }));
   mountSniperSimulationApi(app,simulationService);
-  app.get('/api/platform/status', (_req,res)=>res.set('Cache-Control','no-store').json(platformStatus({runtime:'local',release:readBuildIdentity(),entryPolicy:ENTRY_POLICY})));
+  app.get('/api/platform/status', (_req,res)=>res.set('Cache-Control','no-store').json(platformStatus({runtime:config.hosted?'render-readonly':'local',release:readBuildIdentity(),entryPolicy:ENTRY_POLICY})));
   app.get('/api/release-policy', (_req, res) => res.set('Cache-Control','no-store').json(RELEASE_POLICY));
   // Diagnostic only: no broker adapter/authorization is installed by this route.
-  const executionMode=createExecutionModeService({runtime:'local'});
+  const executionMode=createExecutionModeService({runtime:config.hosted?'render-readonly':'local'});
   app.get('/api/execution-mode', (_req,res)=>res.set('Cache-Control','no-store').json(executionMode.status()));
   // Requirements preview only. Never infer trading authority from a saved risk profile.
   app.get('/api/sniper/automation-plan', (_req, res) => res.set('Cache-Control','no-store').json({
@@ -394,6 +400,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       ok: true,
       build: BOOT_ID, // legacy process-instance marker, not the release identity
       release: readBuildIdentity(),
+      ...(config.hosted ? {} : { running: RUNNING }), // the build this process was started from; the updater compares it
       runtime: 'local',
       release_policy: RELEASE_POLICY,
       engines: { claude: Boolean(config.apiKey), chatgpt: Boolean(config.openaiKey), perplexity: Boolean(config.perplexityKey) },
@@ -656,13 +663,14 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       const symbol = String(rawSym || '').toUpperCase().trim();
       if (!SYM_RE.test(symbol)) return null;
       try {
-        /* US stock indices: Deriv does not carry them (probe-verified) — daily
+        /* Stock indices (US and GER40): Deriv does not carry them (probe-verified) — daily
            candles from Yahoo's public endpoint, one-timeframe technical read,
            labelled 'technical-daily'. Analysis-only: no order levels invented. */
-        if (INDEX_MAP[symbol]) {
+        const index = dailyIndex(symbol);
+        if (index) {
           let rows = idxCache.get(symbol);
           if (!rows || Date.now() - rows.at > 900000) {
-            const r = await fetch('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(INDEX_MAP[symbol].yahoo) + '?interval=1d&range=1y', { signal: AbortSignal.timeout(9000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; aurum-indices)' } });
+            const r = await fetch('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(index.yahoo) + '?interval=1d&range=1y', { signal: AbortSignal.timeout(9000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; aurum-indices)' } });
             if (!r.ok) throw new Error('index feed HTTP ' + r.status);
             rows = { at: Date.now(), candles: parseYahooChart(await r.json()) };
             idxCache.set(symbol, rows);

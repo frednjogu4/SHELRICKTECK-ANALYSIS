@@ -201,7 +201,7 @@ const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
 const doc = new JSDOM(html).window.document;
 const auth = doc.getElementById('authScreen');
 
-test('H1 two panels; left has the brand, title, welcome and security notes; no forecast card or quote', () => {
+test('H1 the brand, title and welcome above one card; no forecast card or quote', () => {
   assert.ok(auth.querySelector('.auth-brand #authLogo'));
   assert.match(auth.querySelector('.auth-brand').textContent, /SHELRICKTECH INVESTMENT\s+TRADING ANALYSIS\s+TOOL/i);
   assert.match(html, /\.ab-title\{[^}]*text-transform:uppercase/, 'shown in capitals as the owner wrote it');
@@ -252,6 +252,14 @@ test('H5 credentials: labels, password toggles, nothing prefilled; Continue star
   const labels = [...doc.querySelectorAll('#authStatusPanel')]; assert.equal(labels.length, 1, 'one compact status panel');
 });
 
+test('H5b the sign-in card stays short: technical items wait in closed sections', () => {
+  for (const id of ['mt5AuthBridgeToken', 'mt5IdentityInspector', 'authStatusPanel', 'authAuditLog', 'mt5AuthDiagnostics', 'mt5AuthDisconnect', 'mt5ForgetAuth', 'authConsentBody', 'derivKindNote', 'rememberNote']) {
+    const box = doc.getElementById(id).closest('details'); assert.ok(box && !box.open, id);
+  }
+  for (const id of ['exnessLogin', 'exnessServer', 'exnessPass', 'exnessSessionConsent', 'exnessLoginBtn', 'guestBtn', 'authErr', 'authBridgeHint']) assert.equal(doc.getElementById(id).closest('details'), null, id);
+  assert.equal(auth.querySelectorAll('.ab-points, .ab-lede').length, 0);
+});
+
 test('H6 the auth palette is the owner palette', () => {
   for (const c of ['#0a0e16', '#10151f', '#141a26', '#1a2130', '#e0b45c', '#2ecc8f', '#f0616d']) assert.ok(html.includes(c), c);
 });
@@ -261,4 +269,6 @@ test('G3 bridge login codes map to specific recovery steps', () => {
   assert.match(A.exnessRecovery({ code: 'IDENTITY_BOUND' }), /bound to another Exness account/);
   assert.match(A.exnessRecovery({ code: 'TERMINAL_UNAVAILABLE' }), /Open MetaTrader 5/);
   assert.match(A.exnessRecovery({ code: 'BROKER_MISMATCH' }), /not an Exness terminal/);
+  assert.match(A.exnessRecovery({ code: 'BRIDGE_TOKEN_REJECTED' }), /START_ALL_LOCAL/);
+  for (const code of ['AUTH_TIMEOUT', 'LOGIN_OUTCOME_UNVERIFIED']) assert.match(A.exnessRecovery({ code }), /wait for its result/, 'an unknown outcome is never answered with "try the password again"');
 });

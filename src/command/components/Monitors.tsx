@@ -93,7 +93,7 @@ export function Sessions({ states, rows, now }: { states: readonly SessionState[
         const tone: Tone = s.status === 'OPEN' ? 'good' : 'muted';
         return (
           <article key={s.def.id} className={'mcc-session' + (s.status === 'OPEN' ? ' open' : '')} data-session={s.def.id}>
-            <header><h3>{s.def.label}</h3><Badge tone={tone}>{s.status === 'OPEN' ? 'Open' : s.status === 'WEEKEND' ? 'Weekend' : 'Closed'}</Badge></header>
+            <header><h3>{s.def.label}</h3><Badge tone={tone}>{s.status === 'OPEN' ? 'Open' : s.status === 'WEEKEND' ? 'Weekend' : s.status === 'HOLIDAY' ? 'Holiday' : 'Closed'}</Badge></header>
             <dl>
               <div><dt>Hours (EAT)</dt><dd>{s.window ? eatClock(s.window.open) + ' – ' + eatClock(s.window.close) : '—'}</dd></div>
               <div><dt>{s.status === 'OPEN' ? 'Closes in' : 'Opens in'}</dt><dd className="mcc-count">{countdown(s.countdownMs)}</dd></div>
@@ -144,6 +144,22 @@ function rel(ms: number | null, now: number): string {
   return s < 60 ? s + ' s ago' : s < 3600 ? Math.round(s / 60) + ' min ago' : eatClock(ms) + ' EAT';
 }
 
+/** Command Centre view: one line per component; the full table is the System Health page. */
+export function HealthSummary({ items }: { items: readonly HealthItem[] }) {
+  return (
+    <div className="mcc-hsum">
+      <ul className="mcc-hsum-list" aria-label="Component status">
+        {items.map(i => (
+          <li key={i.id} data-health={i.id} data-state={i.state} title={i.detail}>
+            <span>{i.label}</span><span className={'mcc-hstate t-' + HEALTH_TONE[i.state]}><Dot tone={HEALTH_TONE[i.state]} />{HEALTH_LABEL[i.state]}</span>
+          </li>
+        ))}
+      </ul>
+      <button type="button" className="mcc-btn sm" data-goto="health">Open System Health</button>
+    </div>
+  );
+}
+
 export function Health({ items, now }: { items: readonly HealthItem[]; now: number }) {
   const groups: readonly ['analysis' | 'execution', string][] = [['analysis', 'Analysis & data'], ['execution', 'Broker execution (separate)']];
   return (
@@ -181,20 +197,23 @@ export const QUICK_NAV: readonly NavTarget[] = [
   { label: 'Market Scanner', view: 'markets', note: 'Live multi-asset scan' },
   { label: 'Signal Analyzer', view: 'signals', note: 'Chart, indicators, signal status' },
   { label: 'Sniper Entry', view: 'automation', note: 'Independent signal dashboard' },
-  { label: 'Gold monitor', view: 'gold', note: 'XAU/USD strategy lab' },
-  { label: 'TradingView', view: 'tv', note: 'Interactive multi-pane charts' },
+  { label: 'Strategy Research', view: 'gold', note: 'XAU/USD strategy lab' },
+  { label: 'Charting Centre', view: 'tv', note: 'Verified candles, drawings' },
   { label: 'Portfolio', view: 'portfolio', note: 'Balance, exposure, risk' },
   { label: 'History', view: 'history', note: 'Broker-confirmed deals' },
   { label: 'Economic calendar', view: 'news', note: 'EAT releases, risk windows' },
   { label: 'AI Supervisor', view: 'trade', section: 'ticketSupervisorBanner', note: 'Pre-order AI checks' },
-  { label: 'Diagnostics', view: 'settings', section: 'buildDiagnostics', note: 'Build and connection checks' },
+  { label: 'System Health', view: 'health', note: 'Every component, last check' },
   { label: 'Settings', view: 'settings', note: 'Connections, risk, alerts' }
 ];
 
-export function QuickNav() {
+/** Pages of the PC account: the website does not offer them (owner decision, 24 Dec 2026). */
+const PC_ONLY_VIEWS: readonly string[] = ['portfolio', 'history', 'trade'];
+
+export function QuickNav({ hosted = false }: { hosted?: boolean }) {
   return (
     <nav className="mcc-nav" aria-label="Quick navigation">
-      {QUICK_NAV.map(n => (
+      {QUICK_NAV.filter(n => !hosted || !PC_ONLY_VIEWS.includes(n.view)).map(n => (
         <button key={n.label} type="button" className="mcc-nav-link" data-goto={n.view} {...(n.section ? { 'data-goto-section': n.section } : {})}>
           <b>{n.label}</b><span>{n.note}</span>
         </button>

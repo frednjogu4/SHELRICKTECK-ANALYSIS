@@ -54,10 +54,12 @@ export interface ScanPrefs {
   readonly selected: readonly string[];
   readonly tf: SelectableTf;
   readonly minRR: number;
+  /** Optional maximum spread in points (null = no configured ceiling; freshness still applies). */
+  readonly maxSpreadPoints: number | null;
   readonly watchlists: readonly Watchlist[];
   readonly risk: RiskSettings;
 }
-export const DEFAULT_PREFS: ScanPrefs = { selected: [...DEFAULT_MARKETS.slice(0, 5)], tf: 'M15', minRR: DEFAULT_MIN_RR, watchlists: [], risk: DEFAULT_RISK };
+export const DEFAULT_PREFS: ScanPrefs = { selected: [...DEFAULT_MARKETS.slice(0, 5)], tf: 'M15', minRR: DEFAULT_MIN_RR, maxSpreadPoints: null, watchlists: [], risk: DEFAULT_RISK };
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -80,11 +82,12 @@ export function sanitizePrefs(raw: unknown, known: readonly string[]): ScanPrefs
   const selected = Array.isArray(r.selected) ? uniq(r.selected.filter(okMarket)) : [...DEFAULT_PREFS.selected];
   const tf = typeof r.tf === 'string' && (SELECTABLE_TFS as readonly string[]).includes(r.tf) ? r.tf as SelectableTf : DEFAULT_PREFS.tf;
   const minRR = fin(r.minRR) && r.minRR >= MIN_RR_RANGE[0] && r.minRR <= MIN_RR_RANGE[1] ? r.minRR : DEFAULT_MIN_RR;
+  const maxSpreadPoints = fin(r.maxSpreadPoints) && r.maxSpreadPoints > 0 && r.maxSpreadPoints <= 10000 ? r.maxSpreadPoints : null;
   const watchlists = Array.isArray(r.watchlists) ? r.watchlists.filter(isObj).map(w => ({ name: String(w.name ?? '').trim().slice(0, 32), markets: Array.isArray(w.markets) ? uniq(w.markets.filter(okMarket)) : [] }))
     .filter(w => w.name && w.markets.length).slice(0, 20) : [];
   const rr = isObj(r.risk) ? r.risk : {};
   const risk = Object.fromEntries((Object.keys(DEFAULT_RISK) as (keyof RiskSettings)[]).map(k => { const c = checkRiskField(k, rr[k]); return [k, c.ok ? c.value : DEFAULT_RISK[k]]; })) as unknown as RiskSettings;
-  return { selected, tf, minRR, watchlists, risk };
+  return { selected, tf, minRR, maxSpreadPoints, watchlists, risk };
 }
 
 export function loadPrefs(storage: Storage | null, known: readonly string[]): ScanPrefs {

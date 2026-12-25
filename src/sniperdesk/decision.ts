@@ -34,7 +34,7 @@ import type { ChartBar, Decision, DeskSignal, EvidenceTf, HouseReading, ModelLin
 
 export const SNIPER_ENGINE = 'sniper-tf-models-v1';
 export const SNIPER_ENGINE_LABEL = 'Sniper Entry engine · selected timeframe · 4 indicator models + structure';
-export const SELECTABLE_TFS = ['D1', 'H4', 'H1', 'M30', 'M15', 'M5', 'M1'] as const;
+export const SELECTABLE_TFS = ['D1', 'H4', 'H2', 'H1', 'M30', 'M15', 'M5', 'M1'] as const;
 export type SelectableTf = (typeof SELECTABLE_TFS)[number];
 export type Role = 'timing' | 'confirmation' | 'context';
 export const ROLE_TEXT: Readonly<Record<Role, string>> = { timing: 'entry timing', confirmation: 'confirmation', context: 'broader context' };
@@ -46,6 +46,7 @@ export const TF_PLAN: Readonly<Record<SelectableTf, readonly { readonly tf: Evid
   M15: [{ tf: 'M5', role: 'timing' }, { tf: 'H1', role: 'context' }, { tf: 'H4', role: 'context' }],
   M30: [{ tf: 'M15', role: 'timing' }, { tf: 'H1', role: 'context' }, { tf: 'H4', role: 'context' }],
   H1: [{ tf: 'M15', role: 'timing' }, { tf: 'H4', role: 'context' }, { tf: 'D1', role: 'context' }],
+  H2: [{ tf: 'M15', role: 'timing' }, { tf: 'H4', role: 'context' }, { tf: 'D1', role: 'context' }],
   H4: [{ tf: 'H1', role: 'timing' }, { tf: 'D1', role: 'context' }],
   D1: [{ tf: 'H4', role: 'timing' }]
 };
@@ -58,7 +59,7 @@ export const DEFAULT_MIN_RR = 2;
 export const MIN_RR_RANGE: readonly [number, number] = [ANALYSIS_MIN_RR, ANALYSIS_MAX_MIN_RR];
 
 /** Gate frame keys per evidence timeframe (src/signalanalyzermodel.js gateFrameOf). */
-const GATE_KEY: Readonly<Record<SelectableTf, string>> = { M1: '1m', M5: '5m', M15: '15m', M30: '30m', H1: '1h', H4: '4h', D1: '1d' };
+const GATE_KEY: Readonly<Record<SelectableTf, string>> = { M1: '1m', M5: '5m', M15: '15m', M30: '30m', H1: '1h', H2: '2h', H4: '4h', D1: '1d' };
 
 /**
  * The shared gate rules anchored on the selected timeframe: its range, ATR, EMA 200 and close are the
@@ -128,7 +129,10 @@ export interface SniperDecision {
   readonly entry: number | null;
   readonly entrySource: 'BROKER_QUOTE' | 'LAST_CLOSE' | null;
   readonly sl: number | null;
+  /** Minimum-R:R target (TP1). */
   readonly tp: number | null;
+  /** Optional second target from the next measured opposing structural level; null when none qualifies. */
+  readonly tp2: number | null;
   readonly rr: number | null;
   readonly minRR: number;
   readonly atr: number | null;
@@ -344,7 +348,7 @@ export function decide(input: DecideInput): SniperDecision {
   else if (chart.length < MIN_BARS || price === null) essentialMissing = tf + ' has ' + chart.length + ' closed candles; at least ' + MIN_BARS + ' are needed for the four models and structure.';
   if (essentialMissing) {
     return { ...base, direction: 'WAIT', score: 0, confidence: 0, dataQuality: sel?.status === 'STALE' ? 'STALE' : 'INSUFFICIENT', essentialMissing, models: [], structure: null,
-      context: contextRows(input.tf, byTf, 'NEUTRAL'), supporting, conflicting, limitations, reasons: [essentialMissing], entry: null, entrySource: null, sl: null, tp: null, rr: null,
+      context: contextRows(input.tf, byTf, 'NEUTRAL'), supporting, conflicting, limitations, reasons: [essentialMissing], entry: null, entrySource: null, sl: null, tp: null, tp2: null, rr: null,
       atr: sel?.atr ?? null, price, at, expiresAt, fresh: false };
   }
   const e = sel as TfEvidence;
@@ -436,7 +440,7 @@ export function decide(input: DecideInput): SniperDecision {
   const atr = e.atr;
   const q = input.quote ?? null;
   const qFresh = !!q && q.at !== null && now - q.at <= QUOTE_FRESH_MS && fin(q.bid) && fin(q.ask) && (q.bid as number) > 0 && (q.ask as number) >= (q.bid as number);
-  let entry: number | null = null, entrySource: SniperDecision['entrySource'] = null, sl: number | null = null, tp: number | null = null, rr: number | null = null;
+  let entry: number | null = null, entrySource: SniperDecision['entrySource'] = null, sl: number | null = null, tp: number | null = null, tp2: number | null = null, rr: number | null = null;
   if (direction !== 'WAIT') {
     const buy = direction === 'BUY';
     entry = qFresh ? (buy ? (q as { ask: number }).ask : (q as { bid: number }).bid) : price;
@@ -457,17 +461,24 @@ export function decide(input: DecideInput): SniperDecision {
         const got = Math.abs(blocking - entry) / risk;
         reasons.push('Risk-to-reward to the next ' + (buy ? 'resistance' : 'support') + ' (' + fmtPx(blocking) + ') is ' + got.toFixed(2) + ', below the 1:' + minRR + ' minimum.');
         direction = 'WAIT';
-      } else { sl = stop; tp = target; rr = Math.round(minRR * 100) / 100; }
+      } else {
+        sl = stop; tp = target; rr = Math.round(minRR * 100) / 100;
+        // TP2 is never invented: only the next measured opposing structural level beyond TP1, and only
+        // when it offers at least 1.5x the minimum reward:risk. Otherwise it stays null ("not published").
+        const beyond = levels.filter(v => (buy ? v > target + 0.25 * risk : v < target - 0.25 * risk))
+          .sort((a, b) => (buy ? a - b : b - a))[0];
+        if (beyond !== undefined && Math.abs(beyond - entry) / risk >= minRR * 1.5) tp2 = beyond;
+      }
     }
-    if (direction === 'WAIT') { entry = null; entrySource = null; sl = null; tp = null; rr = null; }
+    if (direction === 'WAIT') { entry = null; entrySource = null; sl = null; tp = null; tp2 = null; rr = null; }
   }
   const fresh = expiresAt !== null && now <= expiresAt;
-  if (direction !== 'WAIT' && !fresh) { reasons.push('The ' + tf + ' reading has expired (next candle closed); rescan for a fresh signal.'); direction = 'WAIT'; entry = sl = tp = rr = null; entrySource = null; }
+  if (direction !== 'WAIT' && !fresh) { reasons.push('The ' + tf + ' reading has expired (next candle closed); rescan for a fresh signal.'); direction = 'WAIT'; entry = sl = tp = tp2 = rr = null; entrySource = null; }
   const agreeBonus = supporting.length >= 4 ? 4 : 0;
   const confidence = Math.round(clamp(Math.abs(score) + agreeBonus - penalty, 0, 100));
   const missingPlan = context.some(r => r.status !== 'AVAILABLE');
   return { ...base, gates, direction, score: Math.round(score), confidence, dataQuality: missingPlan ? 'PARTIAL' : 'FULL', essentialMissing: null, models, structure, context,
-    supporting, conflicting, limitations, reasons: direction === 'WAIT' ? reasons : [], entry, entrySource, sl, tp, rr, atr: fin(atr) ? atr : null, price, at, expiresAt, fresh };
+    supporting, conflicting, limitations, reasons: direction === 'WAIT' ? reasons : [], entry, entrySource, sl, tp, tp2, rr, atr: fin(atr) ? atr : null, price, at, expiresAt, fresh };
 }
 
 const fmtPx = (v: number) => (Math.abs(v) >= 100 ? v.toFixed(2) : Math.abs(v) >= 1 ? v.toFixed(4) : v.toFixed(5));

@@ -321,7 +321,7 @@ test('settings: all on by default, dependent toggles, schedule gating, audited c
   const { settings } = writeSettings(root, { autoDownload: false, schedule: '6h' }, 'test');
   assert.equal(settings.autoInstall, false, 'installation needs a verified download'); assert.equal(settings.schedule, '6h');
   assert.equal(sanitizeSettings({ autoCheck: false, autoDownload: true, autoInstall: true }).autoInstall, false);
-  assert.equal(sanitizeSettings({ schedule: 'every-second' }).schedule, '15m');
+  assert.equal(sanitizeSettings({ schedule: 'every-second' }).schedule, '30m');
   assert.match(readHistory(root).entries[0].detail, /autoDownload: true -> false/);
   const now = Date.parse('2026-11-23T12:00:00Z');
   assert.equal(checkDue({ schedule: '1h' }, { lastCheckAt: '2026-11-23T11:30:00Z' }, 'scheduled', now), false);
@@ -369,13 +369,13 @@ test('history is append-only and hash-chained; edits and deletions are detected;
 /* ---------- System updates API ---------- */
 async function serve(t, root, extra = {}) {
   const app = express(); app.use(express.json());
-  let spawned = 0;
-  mountUpdatesApi(app, { root, env: {}, spawnCheck: () => { spawned++; }, ...extra });
+  const spawned = [];
+  mountUpdatesApi(app, { root, env: {}, spawnCheck: (mode) => { spawned.push(mode); }, ...extra });
   const server = app.listen(0, '127.0.0.1'); await new Promise((r) => server.once('listening', r));
   t.after(() => new Promise((r) => server.close(r)));
   const base = `http://127.0.0.1:${server.address().port}`;
   const call = async (path, init = {}) => { const r = await fetch(base + path, { ...init, headers: { 'content-type': 'application/json' }, body: init.body ? JSON.stringify(init.body) : undefined }); return { status: r.status, body: await r.json() }; };
-  return { call, spawned: () => spawned };
+  return { call, spawned: () => [...spawned] };
 }
 
 test('System updates API: status, validated settings, rate-limited check; hosted servers report not available', async (t) => {
@@ -395,7 +395,11 @@ test('System updates API: status, validated settings, rate-limited check; hosted
   assert.equal((await call('/api/system/updates')).body.history.entries[0].event, 'SETTINGS_CHANGED');
   assert.equal((await call('/api/system/updates/check', { method: 'POST', body: {} })).status, 202);
   assert.equal((await call('/api/system/updates/check', { method: 'POST', body: {} })).status, 429);
-  assert.equal(spawned(), 1);
+  assert.deepEqual(spawned(), ['now']);
+  assert.equal((await call('/api/system/updates/check', { method: 'POST', body: { mode: 'scheduled' } })).status, 202);
+  assert.equal((await call('/api/system/updates/check', { method: 'POST', body: { mode: 'scheduled' } })).status, 429);
+  assert.equal((await call('/api/system/updates/check', { method: 'POST', body: { mode: 'unsafe' } })).status, 400);
+  assert.deepEqual(spawned(), ['now', 'scheduled']);
   assert.equal(updatesAvailability(root, { RENDER: 'true' }).available, false);
   assert.equal(updatesAvailability(root, { AURUM_UPDATE_SANDBOX: '1' }).available, false);
   const hosted = await serve(t, root, { env: { RENDER_SERVICE_ID: 'srv' } });

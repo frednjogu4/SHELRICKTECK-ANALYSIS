@@ -1,0 +1,45 @@
+name: Windows updater
+# Runs the real one-click PC updater on Windows. Verification only: no secrets, no deployment, no broker.
+on:
+  push:
+    branches: [main, "arena/**"]
+    paths:
+      - 'UPDATE_LOCAL_APP.bat'
+      - 'bridge/**.ps1'
+      - 'bridge/**.bat'
+      - 'bridge/mt5_bridge.py'
+      - 'START_LOCAL_API.bat'
+      - 'RUN_LOCAL_API.bat'
+      - 'server/lib/runtimeidentity.js'
+      - 'server/lib/updatestore.js'
+      - 'scripts/*update*.mjs'
+      - 'scripts/build-revision.mjs'
+      - 'tests/windows/**'
+      - '.github/workflows/windows-updater.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-updater-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  updater:
+    name: One-click updater on Windows PowerShell
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Keep line endings as committed
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Update, rollback and refusal scenarios
+        shell: powershell
+        run: .\tests\windows\updater.e2e.ps1

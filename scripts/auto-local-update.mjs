@@ -3,12 +3,12 @@
 // Installs only while every local service is stopped (at app launch, or while the app is closed).
 // Never restarts services/MT5, changes execution permission, resets STOP or touches broker accounts.
 import {spawnSync} from 'node:child_process';
-import {existsSync,readFileSync,writeFileSync,writeSync,mkdirSync,openSync,closeSync,unlinkSync,readdirSync,rmSync,statSync} from 'node:fs';
+import {existsSync,readFileSync,writeFileSync,mkdirSync,readdirSync,rmSync} from 'node:fs';
 import {resolve,join,dirname} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {runLocalUpdate,validateAurumRoot,verifyReleaseTree,downloadFile,extractZipCrossPlatform,isPreservedRel} from './local-updater.mjs';
-import {readSettings,readState,patchState,appendHistory,checkDue,redact,installedIdentity} from '../server/lib/updatestore.js';
-export {installedIdentity};
+import {readSettings,readState,patchState,appendHistory,checkDue,redact,installedIdentity,runLockState,acquireRunLock,releaseRunLock,STALE_LOCK_MS} from '../server/lib/updatestore.js';
+export {installedIdentity,STALE_LOCK_MS};
 import {sha256,fileSha256,sha256Manifest,checkSha256Manifest,verifyAgainstGitTree,policyScan,compatibilityProblems} from './lib/update-verify.mjs';
 import {snapshotRuntimeData,findPython} from './lib/update-backup.mjs';
 import {sandboxHealth,frontendMarkers} from './lib/update-health.mjs';
@@ -69,6 +69,8 @@ export async function stageRelease({root,sha,get=github,download=downloadFile,no
  await download(`https://codeload.github.com/${REPO}/zip/${sha}`,zip);
  const bytes=readFileSync(zip);
  const archiveSha256=sha256(bytes);
+ // Fetched outside the verdict below: a network fault must not be cached as a rejected package.
+ const listing=await get(`git/trees/${sha}?recursive=1`);
  const v={schema:VERIFICATION_SCHEMA,sha,archiveSha256,archiveBytes:bytes.length,verifiedAt:now().toISOString(),buildId:null,version:null,builtAt:null,problems:[],findings:[],compatibility:[],files:{},fileCount:0,ok:false};
  let treeDir=null;
  try{
@@ -77,7 +79,7 @@ export async function stageRelease({root,sha,get=github,download=downloadFile,no
   treeDir=findTree(treeHome);
   const m=verifyReleaseTree(treeDir);
   v.buildId=String(m.id);v.version=m.version||null;v.builtAt=m.builtAt||null;
-  v.problems=verifyAgainstGitTree(treeDir,await get(`git/trees/${sha}?recursive=1`));
+  v.problems=verifyAgainstGitTree(treeDir,listing);
   v.findings=policyScan(root,treeDir);
   v.compatibility=compatibilityProblems(root,treeDir);
   v.files=sha256Manifest(treeDir);v.fileCount=Object.keys(v.files).length;
@@ -102,7 +104,8 @@ const failedChecks=h=>(h?.checks||[]).filter(c=>c.critical&&!c.ok).map(c=>`${c.l
  */
 export async function verifiedInstall({targetRoot,sha,get=github,inspectListeners=async()=>[],stage=stageRelease,health=sandboxHealth,backupData=snapshotRuntimeData,python,update=runLocalUpdate}={}){
  const root=resolve(targetRoot);
- const staged=await stage({root,sha,get});
+ let staged;
+ try{staged=await stage({root,sha,get});}catch(e){return {ok:false,rolledBack:false,phase:'download',status:'DOWNLOAD_FAILED',error:redact(e.message)};}
  const v=staged.verification;
  if(!v.ok||!staged.treeDir)return {ok:false,rolledBack:false,phase:'verification',status:'REJECTED_VERIFICATION',error:verificationSummary(v),verification:v};
  const tamper=checkSha256Manifest(staged.treeDir,v.files);
@@ -161,19 +164,6 @@ export function verifyRestored(root,backupDir,expectedBuildId){
  return problems.slice(0,20);
 }
 
-export const STALE_LOCK_MS=3*60*60*1000;
-/** Exclusive run lock. A lock older than STALE_LOCK_MS is left by a run that was killed (installs take minutes) and is replaced. */
-function lockOrNull(root,nowMs=Date.now()){
- mkdirSync(join(root,'logs'),{recursive:true});
- const path=join(root,'logs','auto-update.lock');
- const take=()=>{const fd=openSync(path,'wx');try{writeSync(fd,JSON.stringify({pid:process.pid,at:new Date(nowMs).toISOString()}));}catch{}return fd;};
- try{return {fd:take(),stale:false};}catch{}
- try{
-  const age=nowMs-statSync(path).mtimeMs;
-  if(age>STALE_LOCK_MS){unlinkSync(path);return {fd:take(),stale:true};}
- }catch{}
- return null;
-}
 /** Do not retry automatically a release that already failed verification or was rolled back; a newer release, or Check now, retries. */
 const NO_AUTO_RETRY=new Set(['REJECTED_VERIFICATION','ROLLED_BACK','ROLLBACK_NEEDS_ATTENTION','INSTALL_FAILED']);
 
@@ -182,9 +172,8 @@ export async function automaticUpdate({targetRoot,get=github,busy=localServicesB
  const settings=readSettings(root),state=readState(root);
  if(mode!=='now'&&!settings.autoCheck)return {status:'AUTOMATIC_UPDATES_OFF'};
  if(!checkDue(settings,state,mode,now().getTime()))return {status:'NOT_DUE'};
- const held=lockOrNull(root,now().getTime());if(held===null)return {status:'ALREADY_RUNNING_OR_STALE_LOCK'};
- const fd=held.fd,lock=join(root,'logs','auto-update.lock');
- if(held.stale)appendHistory(root,{event:'STALE_LOCK_CLEARED',status:'OK',detail:`a previous update run stopped without releasing its lock (older than ${STALE_LOCK_MS/3600000} h)`},now());
+ const held=acquireRunLock(root,now().getTime());if(held===null)return {status:'ALREADY_RUNNING_OR_STALE_LOCK'};
+ if(held.stale)appendHistory(root,{event:'STALE_LOCK_CLEARED',status:'OK',detail:`a previous update run stopped without releasing its lock (${held.stale})`},now());
  const at=()=>now().toISOString();
  const check=(status,extra={})=>{patchState(root,{lastCheckAt:at(),lastCheck:{status,mode,...extra}});return {status,...extra};};
  try{
@@ -222,6 +211,11 @@ export async function automaticUpdate({targetRoot,get=github,busy=localServicesB
   appendHistory(root,{event:'INSTALL_STARTED',status:'STARTED',from:short(id.sha),to:short(candidate),detail:`mode ${mode}`},now());
   const result=await update({targetRoot:root,source:`https://codeload.github.com/${REPO}/zip/${candidate}`,sha:candidate,get,skipRestart:true,
    inspectListeners:async()=>{if(await busy())throw new Error('Services started during update check; safely deferred');return [];}});
+  // Nothing was installed or judged, so this is not a failed release: the next check tries again.
+  if(result?.status==='DOWNLOAD_FAILED'){
+   appendHistory(root,{event:'DOWNLOAD_FAILED',status:'FAILED',from:short(id.sha),to:short(candidate),detail:result.error},now());
+   return check('DOWNLOAD_FAILED',{installed,candidate:cand,error:result.error});
+  }
   const checks=[...(result?.postHealth?.checks||result?.preHealth?.checks||[])];
   if(!result||!result.ok){
    const st=result?.status||(result?.rolledBack?'ROLLED_BACK':'INSTALL_FAILED');
@@ -235,7 +229,7 @@ export async function automaticUpdate({targetRoot,get=github,busy=localServicesB
   patchState(root,{lastSuccessAt:at(),lastInstall:{status:'INSTALLED',at:at(),from:installed,to:{...cand,buildId:result.activeBuildId},backupDir:result.backupDir||null,checks:checks.slice(0,30)},lastBackup:backupInfo,
    rollback:result.backupDir?{available:true,backupDir:result.backupDir,previousBuildId:backupInfo.previousBuildId,previousSha:id.sha}:null,staged:null,lastCheck:{status:'INSTALLED',mode,installed:{sha:candidate,buildId:result.activeBuildId},candidate:null}});
   return {status:'APPLIED_NO_SERVICES_RESTARTED',sha:candidate,buildId:result.activeBuildId};
- }finally{closeSync(fd);unlinkSync(lock);}
+ }finally{releaseRunLock(root,held);}
 }
 
 if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
@@ -245,17 +239,18 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
  const say=m=>{if(mode==='launch')console.log('[updates] '+m);};
  const TEXT={CURRENT:'This installation is up to date.',APPLIED_NO_SERVICES_RESTARTED:'A verified update was installed and passed every health check.',NOT_DUE:'Not due yet.',AUTOMATIC_UPDATES_OFF:'Automatic updates are switched off (Settings - System updates).',
   WAITING_FOR_CI:'A newer release exists but its tests have not passed yet.',DEFERRED_SERVICES_RUNNING_OR_UNKNOWN:'Local services are running; a verified update installs the next time the app starts.',AUTO_INSTALL_OFF:'An update is available; automatic installation is off.',
-  CHECK_FAILED:'Could not reach GitHub; nothing changed.',PREVIOUS_ATTEMPT_FAILED:'This release already failed once and is not retried automatically (Settings - System updates - Check now retries).',NO_VERIFIED_FORWARD_UPDATE:'No verified newer release (never downgrades).',ALREADY_RUNNING_OR_STALE_LOCK:'Another update run holds logs/auto-update.lock.',UNVERIFIED_IDENTITY:'Installed build identity is unknown; automatic updates are paused.'};
+  CHECK_FAILED:'Could not reach GitHub; nothing changed.',DOWNLOAD_FAILED:'The update could not be downloaded completely; nothing changed. The current version starts now and the next start tries again.',PREVIOUS_ATTEMPT_FAILED:'This release already failed once and is not retried automatically (Settings - System updates - Check now retries).',NO_VERIFIED_FORWARD_UPDATE:'No verified newer release (never downgrades).',ALREADY_RUNNING_OR_STALE_LOCK:'Another update run holds logs/auto-update.lock.',UNVERIFIED_IDENTITY:'Installed build identity is unknown; automatic updates are paused.'};
  if(mode==='launch')say('Checking for a verified update before starting...');
  // Launch mode exit codes: 0 = start the services as they are; 10 = installation files changed
  // (or a background run just finished), so START_ALL_LOCAL.bat restarts itself before starting anything.
  const RESTART=10;
- const lockPath=join(root,'logs','auto-update.lock');
  const waitForBackgroundRun=async()=>{
+  // An abandoned lock is still here only when it could not be replaced: start the app instead of restarting in a loop.
+  if(runLockState(root).state==='abandoned')return false;
   say('A background update is running; waiting for it to finish before starting...');
   const until=Date.now()+15*60_000;
-  while(existsSync(lockPath)&&Date.now()<until)await new Promise(r=>setTimeout(r,2000));
-  return !existsSync(lockPath);
+  while(runLockState(root).state==='held'&&Date.now()<until)await new Promise(r=>setTimeout(r,2000));
+  return runLockState(root).state!=='held';
  };
  automaticUpdate({targetRoot:root,mode}).then(async r=>{
   say(TEXT[r.status]||r.status);console.log(JSON.stringify(r));

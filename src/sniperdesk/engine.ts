@@ -26,8 +26,9 @@ export type DeskStatus = (typeof STATUSES)[number] | 'READY FOR REAL EXECUTION' 
 
 /** Timeframes shown in the evidence grid. H3 is listed honestly: no real 3-hour series is served here. */
 export const EVIDENCE_TFS = ['D1', 'H4', 'H3', 'H1', 'M30', 'M15', 'M5', 'M1'] as const;
-export type EvidenceTf = (typeof EVIDENCE_TFS)[number];
-export const SERVED_TFS: readonly EvidenceTf[] = ['D1', 'H4', 'H1', 'M30', 'M15', 'M5', 'M1'];
+/** H2 is a real provider series (7200 s). Only the scanner and the terminal use it; the desk table above is unchanged. */
+export type EvidenceTf = (typeof EVIDENCE_TFS)[number] | 'H2';
+export const SERVED_TFS: readonly EvidenceTf[] = ['D1', 'H4', 'H2', 'H1', 'M30', 'M15', 'M5', 'M1'];
 
 /** Freshness of a signal: S1 is built on the last closed 5-minute candle. */
 export const SIGNAL_FRESH_MS = 6 * 60_000;

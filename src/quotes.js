@@ -11,8 +11,9 @@
  *  - The newest quote wins: an older timestamp never replaces a newer one, whatever the source.
  *  - Bid / ask are kept only as a two-sided pair (both > 0, ask >= bid) from the same quote; a quote
  *    without them clears any earlier pair, so a feed price is never shown with another source's spread.
- *  - Freshness is computed from the quote's own time at read time (never stored), with ONE rule for
- *    the whole app: LIVE < 15 s, DELAYED < 5 min, otherwise STALE; no quote → UNAVAILABLE.
+ *  - Freshness is computed from the quote's own time at read time (never stored): LIVE < 15 s, DELAYED < 5 min,
+ *    otherwise STALE; no quote → UNAVAILABLE. LIVE means the same 15 s everywhere. Market State and the Calculator
+ *    stop accepting a DELAYED quote earlier (2 min), because they calculate money and structure from it.
  * Pure module: no network, no DOM, no transport imports. */
 
 export const QUOTE_LIVE_MS = 15_000;

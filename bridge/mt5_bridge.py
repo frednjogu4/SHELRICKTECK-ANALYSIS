@@ -62,6 +62,7 @@ from ownerfees import OwnerFees, account_key as owner_fee_key, confirm_phrase as
 from marketmeta import market_category
 from localapiauth import api_proxy_authorized, local_request_allowed
 from signalstream import relay_signal_events
+from sniperws import PATH as _SNIPER_WS_PATH, relay_sniper_socket
 
 from execution_quality import evaluate_quality, POLICY_VERSION, MAX_DAILY_LOSS_PCT, MAX_RISK_PCT, POLICY
 
@@ -2695,12 +2696,13 @@ def handle_history(msg):
         "M15": getattr(mt5, "TIMEFRAME_M15", None),
         "M30": getattr(mt5, "TIMEFRAME_M30", None),
         "H1": getattr(mt5, "TIMEFRAME_H1", None),
+        "H2": getattr(mt5, "TIMEFRAME_H2", None),
         "H4": getattr(mt5, "TIMEFRAME_H4", None),
         "D1": getattr(mt5, "TIMEFRAME_D1", None),
         "W1": getattr(mt5, "TIMEFRAME_W1", None),
     }
     if frame not in frames or frames[frame] is None:
-        return {**err("Timeframe must be M1, M5, M15, M30, H1, H4, D1, or W1."), "code": "CANDLE_TIMEFRAME_UNSUPPORTED"}
+        return {**err("Timeframe must be M1, M5, M15, M30, H1, H2, H4, D1, or W1."), "code": "CANDLE_TIMEFRAME_UNSUPPORTED"}
     try:
         count = max(50, min(300, int(msg.get("count") or 120)))
     except (TypeError, ValueError, OverflowError):
@@ -3506,6 +3508,7 @@ def _up_txt():
 UPSTREAM = os.environ.get("AURUM_UPSTREAM", "http://127.0.0.1:4100")
 _BRIDGE_DIR = os.path.dirname(os.path.abspath(__file__))
 _APP_FILE = os.path.join(_BRIDGE_DIR, "app.html")
+_WATCH_FILE = os.path.join(_BRIDGE_DIR, "watch.html")
 _PWA_FILES = {
     "/manifest.webmanifest": (os.path.join(_BRIDGE_DIR, "pwa", "manifest.webmanifest"), "application/manifest+json; charset=utf-8"),
     "/sw.js": (os.path.join(_BRIDGE_DIR, "pwa", "sw.js"), "application/javascript; charset=utf-8"),
@@ -3640,6 +3643,25 @@ def _read_build_manifest():
     except Exception:
         return None
 
+def _read_restart_nonce():
+    """Random marker the updater writes just before it starts this program (updates/restart-check.json)."""
+    try:
+        with open(os.path.join(os.path.dirname(_BRIDGE_DIR), "updates", "restart-check.json"), "r", encoding="utf-8-sig") as f:
+            nonce = json.load(f).get("nonce")
+        return nonce if isinstance(nonce, str) and nonce.isalnum() and len(nonce) <= 64 else None
+    except Exception:
+        return None
+
+# What THIS process was started from. The files on disk can be replaced later; these values cannot change,
+# so the updater can tell a restarted bridge from an old one that merely reads the new files.
+_RUNNING = {
+    "runningId": (_read_build_manifest() or {}).get("id"),
+    "restartNonce": _read_restart_nonce(),
+    "pid": os.getpid(),
+    "startedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+}
+_NO_CACHE = [("Cache-Control", "no-cache, no-store, must-revalidate"), ("Pragma", "no-cache"), ("Expires", "0")]
+
 def _build_json():
     """The release facts of the page this bridge serves: the content id + source
     git sha/timestamp from pwa/build.json (written by npm run build) plus local
@@ -3683,6 +3705,8 @@ def _build_json():
         "environment": "local_dev" if mode.startswith("LOCAL DEV") else "local",
         "consistent": True,
         "service": "mt5-bridge",
+        **_RUNNING,
+        "restartRequired": bool(_RUNNING["runningId"]) and _RUNNING["runningId"] != manifest_id,
     }
     return json.dumps(out).encode("utf-8"), 200
 
@@ -4120,6 +4144,12 @@ def _start_http_app(port=8788):
                 if self.command == "OPTIONS":
                     self._send(204, "text/plain", b"")
                     return
+                if (self.headers.get("Upgrade") or "").lower() == "websocket" and path == _SNIPER_WS_PATH:
+                    if not local_request_allowed(self.client_address[0]):
+                        self._send(429, 'application/json', b'{"error":"local_rate_limited"}', [('Retry-After','60')])
+                        return
+                    relay_sniper_socket(self, UPSTREAM, _LOCAL_API_TOKEN)
+                    return
                 if (self.headers.get("Upgrade") or "").lower() == "websocket":
                     self._ws()
                     return
@@ -4251,10 +4281,19 @@ def _start_http_app(port=8788):
                         ("X-Content-Type-Options", "nosniff"),
                     ])
                     return
+                if path == "/watch.html" and self.command == "GET":
+                    try:
+                        with open(_WATCH_FILE, "rb") as f:
+                            page = f.read()
+                    except OSError:
+                        self._send(404, "text/plain; charset=utf-8", b"watch.html missing - re-extract the latest local app package", [("Cache-Control", "no-store")])
+                        return
+                    self._send(200, "text/html; charset=utf-8", page, [("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "SAMEORIGIN")])
+                    return
                 if path == "/build.json":
                     payload, st = _build_json()
                     self._send(st, "application/json; charset=utf-8", payload,
-                               [("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff")])
+                               _NO_CACHE + [("X-Content-Type-Options", "nosniff")])
                     return
                 if path == "/update-check" and (self.command or "GET").upper() == "GET":
                     force_q = "force=1" in ((self.path or "").split("?", 1)[1] if "?" in (self.path or "") else "")

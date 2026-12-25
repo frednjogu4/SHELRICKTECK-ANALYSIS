@@ -5,6 +5,8 @@
  * or present a market SESSION as a data source.
  * ================================================================ */
 
+import { marketHoliday } from '../server/lib/markethours.js';
+
 export const PROVIDERS = {
   deriv: { id: 'deriv', label: 'Deriv public feed', role: 'Live ticks and closed candles (analysis input)' },
   exness: { id: 'exness', label: 'Exness MT5 local bridge', role: 'Gold quotes and candles when the PC bridge is connected' },
@@ -20,6 +22,8 @@ export function sessionNow(nowMs = Date.now()) {
   const day = d.getUTCDay();
   const h = d.getUTCHours() + d.getUTCMinutes() / 60;
   if (day === 5 && h >= 22 || day === 6 || day === 0 && h < 22) return { label: 'Weekend', window: 'forex closed Sun 22:00 – Fri 22:00 UTC' };
+  const holiday = marketHoliday('forex', nowMs);
+  if (holiday) return { label: 'Market holiday \u2014 ' + holiday.name, window: 'forex and metals typically closed; crypto trades' };
   if (h >= 12 && h < 16) return { label: 'London / New York overlap', window: '12:00–16:00 UTC' };
   if (h >= 7 && h < 12) return { label: 'London session', window: '07:00–16:00 UTC (overlaps Asian until 09:00)' };
   if (h >= 16 && h < 21) return { label: 'New York session', window: '12:00–21:00 UTC' };
@@ -66,7 +70,7 @@ export function goldProvenanceRows({ source = null, lastUpdateMs = 0, chartSourc
  *   - session          (UTC market session clock — never labelled as a feed),
  *   - instrument       (canonical + broker symbol if mapped),
  *   - timeframe        (candle timeframes evaluated),
- *   - freshness        (LIVE / STALE / CACHED / DELAYED / UNAVAILABLE + age).
+ *   - freshness        (LIVE / DELAYED / HISTORICAL / CACHED / UNAVAILABLE + age; LIVE only up to 2 minutes).
  */
 export function describeDataSourceSelection({
   selectedMode = 'auto',
@@ -130,9 +134,9 @@ export function describeDataSourceSelection({
   } else if (ageMs <= 2 * 60 * 1000) {
     freshness = `LIVE (${ageMs < 1000 ? '<1s' : Math.round(ageMs / 1000) + 's'} old)`;
   } else if (ageMs <= AGE_STALE_MS) {
-    freshness = `RECENT (${Math.round(ageMs / 60000)}m old)`;
+    freshness = `DELAYED (${Math.round(ageMs / 60000)}m old)`;
   } else {
-    freshness = `STALE (${Math.round(ageMs / 60000)}m old)`;
+    freshness = `HISTORICAL (${Math.round(ageMs / 60000)}m old \u2014 not a current price)`;
   }
 
   return {

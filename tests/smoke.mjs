@@ -346,7 +346,7 @@ async function run() {
   click(doc.querySelector('.nav-item[data-view="signals"]'));
   await sleep(200);
   check('one Signal Analyzer page; legacy tools and ticket buttons removed', doc.querySelectorAll('#view-signals').length === 1 && !!$('#signalAnalyzer') && $('#topExecBtn').hidden && !$('#sigGrid') && !$('#refreshSigs') && !$('#azRun') && !$('#azUse') && !$('#fxaAnalyze') && !$('#mtfMatrixGrid') && !$('#patRun') && !$('#suRun') && !$('#cldLoad'));
-  check('analyzer controls: instrument, seven timeframes, Analyze Market', $('[data-sa=symbol]').options.length > 0 && doc.querySelectorAll('[data-sa=timeframes] button').length === 7 && /Analyze/.test($('[data-sa=analyze]').textContent));
+  check('analyzer controls: instrument, eight timeframes including H2, Analyze Market', $('[data-sa=symbol]').options.length > 0 && [...doc.querySelectorAll('[data-sa=timeframes] button')].map((b) => b.textContent.trim()).join() === 'M1,M5,M15,M30,H1,H2,H4,D1' && /Analyze/.test($('[data-sa=analyze]').textContent));
   check('analyzer status is one of the allowed states', ['LOADING', 'WAIT', 'WATCH', 'ANALYSIS COMPLETE', 'DATA UNAVAILABLE'].includes($('[data-sa=cardStatus]').textContent), $('[data-sa=cardStatus]').textContent);
   check('background scan still feeds the nav badge (6 Deriv + 3 indices)', $('#navSigCount').textContent === '9', $('#navSigCount').textContent);
   click(doc.querySelector('.nav-item[data-view="trade"]'));

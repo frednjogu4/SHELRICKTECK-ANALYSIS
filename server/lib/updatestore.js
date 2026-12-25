@@ -8,8 +8,8 @@
  * token, environment value or account identifier is ever written.
  */
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 export const UPDATES_DIR = 'updates';
 export const SETTINGS_SCHEMA = 'shelricktech-auto-update-settings-v1';
@@ -17,6 +17,7 @@ export const STATE_SCHEMA = 'shelricktech-auto-update-state-v1';
 export const HISTORY_SCHEMA = 'shelricktech-auto-update-history-v1';
 export const SCHEDULES = Object.freeze({
   '15m': { label: 'Every 15 minutes', ms: 15 * 60_000 },
+  '30m': { label: 'Every 30 minutes', ms: 30 * 60_000 },
   '1h': { label: 'Every hour', ms: 60 * 60_000 },
   '6h': { label: 'Every 6 hours', ms: 6 * 60 * 60_000 },
   '24h': { label: 'Once a day', ms: 24 * 60 * 60_000 },
@@ -35,7 +36,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   autoCheck: true,
   autoDownload: true,
   autoInstall: true,
-  schedule: '15m',
+  schedule: '30m',
   updatedAt: null,
   updatedBy: 'default'
 });
@@ -144,22 +145,68 @@ export function readHistory(root, { limit = 100 } = {}) {
   return { entries: all.slice(-Math.max(1, Math.min(limit, 1000))).reverse(), verified, total: all.length };
 }
 
+/** Installs take minutes, so an older run lock is abandoned even if its process id is in use again. */
+export const STALE_LOCK_MS = 3 * 60 * 60 * 1000;
+export const runLockPath = (root) => join(root, 'logs', 'auto-update.lock');
+/* Signal 0 only tests for existence. Anything but "no such process" (such as access denied) counts as running. */
+function processGone(pid) { try { process.kill(pid, 0); return false; } catch (e) { return e.code === 'ESRCH'; } }
+
+/**
+ * State of the updater's run lock: 'free', 'held', or 'abandoned' when the run
+ * that wrote it was killed or crashed. A lock that cannot be read counts as held.
+ */
+export function runLockState(root, nowMs = Date.now()) {
+  const path = runLockPath(root);
+  let raw, ageMs;
+  try { raw = readFileSync(path, 'utf8'); ageMs = nowMs - statSync(path).mtimeMs; } catch (e) { return { state: e.code === 'ENOENT' ? 'free' : 'held' }; }
+  if (ageMs > STALE_LOCK_MS) return { state: 'abandoned', raw, reason: `older than ${STALE_LOCK_MS / 3600000} h` };
+  let pid = null;
+  try { pid = JSON.parse(raw).pid; } catch { /* being written, or unreadable: only its age can release it */ }
+  if (Number.isInteger(pid) && pid > 0 && processGone(pid)) return { state: 'abandoned', raw, reason: 'its process is no longer running' };
+  return { state: 'held', raw };
+}
+
+/**
+ * Take the run lock every updater shares (this one, scripts/local-updater.mjs and UPDATE_LOCAL_APP.bat).
+ * Returns { fd, stale } or null while another run holds it. A lock whose run was killed or crashed is replaced.
+ */
+export function acquireRunLock(root, nowMs = Date.now()) {
+  const path = runLockPath(root);
+  mkdirSync(dirname(path), { recursive: true });
+  const take = () => { const fd = openSync(path, 'wx'); try { writeSync(fd, JSON.stringify({ pid: process.pid, at: new Date(nowMs).toISOString() })); } catch { /* the age releases it */ } return fd; };
+  try { return { fd: take(), stale: null }; } catch { /* exists */ }
+  const old = runLockState(root, nowMs);
+  if (old.state !== 'abandoned') return null;
+  /* Move it aside first: two runs starting together must not both replace it. A lock that
+     another run has just written is put back. */
+  const aside = `${path}.abandoned-${process.pid}`;
+  try {
+    renameSync(path, aside);
+    if (readFileSync(aside, 'utf8') !== old.raw) { renameSync(aside, path); return null; }
+    rmSync(aside, { force: true });
+    return { fd: take(), stale: old.reason };
+  } catch { return null; }
+}
+export function releaseRunLock(root, held) { closeSync(held.fd); unlinkSync(runLockPath(root)); }
+
 /** Is a scheduled check due under the chosen schedule? Manual and launch checks always run. */
 export function checkDue(settings, state, mode, nowMs = Date.now()) {
   if (mode !== 'scheduled') return true;
-  const sched = SCHEDULES[settings.schedule] || SCHEDULES['15m'];
+  const sched = SCHEDULES[settings.schedule] || SCHEDULES[DEFAULT_SETTINGS.schedule];
   if (sched.ms === null) return false;
   const last = Date.parse(state.lastCheckAt || '');
   return !Number.isFinite(last) || nowMs - last >= sched.ms - 30_000;
 }
 
 const SHA_RE = /^[a-f0-9]{7,40}$/;
-/** Installed identity: last automatic-update receipt, else the packaged build manifest. */
+/** Installed identity: last update receipt, else the packaged build manifest. A receipt describes the installation only
+ * while the build it names is the one on disk; after a rollback or a hand-made copy it does not. */
 export function installedIdentity(root) {
   const build = readJson(join(root, 'bridge', 'pwa', 'build.json')) || {};
   const receipt = readJson(join(root, 'logs', 'auto-update-receipt.json')) || {};
   let sha = null, source = null;
-  if (SHA_RE.test(receipt.sha || '')) { sha = receipt.sha; source = 'receipt'; }
+  const describesDisk = !receipt.uiBuild || !build.id || receipt.uiBuild === build.id;
+  if (describesDisk && SHA_RE.test(receipt.sha || '')) { sha = receipt.sha; source = 'receipt'; }
   else if (SHA_RE.test(build.git || '')) { sha = build.git; source = 'build.json'; }
   return { sha, source, buildId: typeof build.id === 'string' ? build.id : null, version: typeof build.version === 'string' ? build.version : null, builtAt: typeof build.builtAt === 'string' ? build.builtAt : null };
 }

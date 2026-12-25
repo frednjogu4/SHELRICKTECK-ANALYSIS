@@ -18,14 +18,18 @@ import { attachDerivWs } from './derivproxy.js';
 import { waAutoFeed } from './lib/wa.js';
 import { parseRss, biasFor, RSS_SOURCES } from './lib/news.js';
 import { log } from './lib/log.js';
+import { isHostedRuntime } from './lib/hostedguard.js';
+import { attachSniperWs, createSniperWatchForPc } from './ws_sniper.js';
 
 import { waSend as waSendSafe } from './lib/wa.js';
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 
 if (isMain) {
-  const onRender=process.env.RENDER==='true'||Boolean(process.env.RENDER_SERVICE_ID);
-  const binding = listenAddress(process.env,{cloud:onRender});
+  /* Render and Railway reach the process from outside the container, so a hosted copy (always read-only,
+     lib/hostedguard.js) listens publicly. A PC never sets those variables and stays on loopback. */
+  const hosted=isHostedRuntime(process.env);
+  const binding = listenAddress(process.env,{cloud:hosted});
   const config = {...configFromEnv(),port:binding.port};
   const store = createStore(join(dirname(fileURLToPath(import.meta.url)), 'data', 'store.json'));
 
@@ -61,7 +65,11 @@ if (isMain) {
   let simulationService=null;
   try { simulationService=createSniperSimulationRuntime({signalService}); }
   catch { log.error('sniper.simulation',{event:'service_unavailable',notice:'Simulation unavailable; no broker execution enabled.'}); }
-  const app = createApp({ store, config, derivConn, signalService, paperService, simulationService });
+  let sniperWatch=null;
+  try { sniperWatch=createSniperWatchForPc({root:join(dirname(fileURLToPath(import.meta.url)),'..'),isStopped:isTradingKilled}); }
+  catch { log.error('sniper.watch',{event:'service_unavailable',notice:'Market scan and paper account unavailable; journals retained.'}); }
+  config.sniperSocket=Boolean(sniperWatch);
+  const app = createApp({ store, config, derivConn, signalService, paperService, simulationService, sniperExecution: sniperWatch?.execution || null });
 
   /* single-port production hosting: serve the built PWA from the API
      process (Render/Railway/etc). /api and the Deriv WS stay as-is. */
@@ -92,12 +100,13 @@ if (isMain) {
 
   const httpServer = createServer(app);
   attachDerivWs(httpServer, derivConn, config);
+  if(sniperWatch)attachSniperWs(httpServer, sniperWatch, config);
   let shuttingDown=false;
   const shutdown=async(exitCode=0)=>{
     if(shuttingDown)return;shuttingDown=true;
     setTimeout(()=>process.exit(exitCode),5000).unref();
     derivConn.stop();
-    try{simulationService?.close();await signalService?.close();paperService?.close();store.flush();}catch{/* preserve on-disk evidence */}
+    try{sniperWatch?.stop();simulationService?.close();await signalService?.close();paperService?.close();store.flush();}catch{/* preserve on-disk evidence */}
     httpServer.close(()=>process.exit(exitCode));
   };
   process.once('SIGINT',()=>void shutdown());process.once('SIGTERM',()=>void shutdown());
@@ -106,11 +115,12 @@ if (isMain) {
   process.once('unhandledRejection',fatal);process.once('uncaughtException',fatal);
 
   // The current render.yaml runs this server with `npm start`; the hybrid launcher is not wired (docs/render-proposals/).
-  const listenHost = onRender ? '0.0.0.0' : process.env.HOST || '127.0.0.1';
+  const listenHost = hosted ? '0.0.0.0' : process.env.HOST || '127.0.0.1';
   httpServer.listen(config.port, listenHost, () => {
     // Optional background work must not delay or compete with the public listener.
     derivConn.start();
     signalService?.start();
+    sniperWatch?.start();
     const eng = [config.apiKey && 'claude', config.openaiKey && 'chatgpt', config.perplexityKey && 'perplexity'].filter(Boolean);
     console.log(`[Shelricktech] listening on http://${listenHost}:${config.port}`);
     console.log(`[Shelricktech] feed=deriv-public engines=${eng.length ? eng.join('+') : 'none (technical mode)'} budget=$${config.dailyBudgetUsd}/day`);

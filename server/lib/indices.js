@@ -15,6 +15,14 @@ export const INDEX_MAP = {
   SPX500: { yahoo: '^GSPC', n: 'S&P 500 Index' }
 };
 
+/** Other indices with the same public daily source (same codes as the hosted Worker). */
+export const EUROPE_INDEX_MAP = {
+  GER40: { yahoo: '^GDAXI', n: 'Germany 40 (DAX) Index' }
+};
+
+/** The daily source for an index symbol, or null. */
+export const dailyIndex = (symbol) => (Object.hasOwn(INDEX_MAP, symbol) ? INDEX_MAP[symbol] : Object.hasOwn(EUROPE_INDEX_MAP, symbol) ? EUROPE_INDEX_MAP[symbol] : null);
+
 /** Parse Yahoo chart JSON into [{time,open,high,low,close,volume}] (nulls dropped). */
 export function parseYahooChart(json) {
   const r = json && json.chart && Array.isArray(json.chart.result) ? json.chart.result[0] : null;

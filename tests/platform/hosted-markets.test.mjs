@@ -960,7 +960,8 @@ test('order ticket and Signal Analyzer use the browser reading: no "levels unava
     await app.waitFor(() => sa('chartSymbol').textContent === 'USD/JPY' && /^Data source: Deriv public feed, read by this browser · \d+ validated closed H1 candles/.test(sa('chartSource').textContent), 'the USD/JPY analysis');
     assert.ok(sa('chart').querySelectorAll('[data-candle]').length > 0, 'candles drawn from the browser feed');
     assert.ok(['WAIT', 'WATCH', 'ANALYSIS COMPLETE'].includes(sa('cardStatus').textContent), sa('cardStatus').textContent);
-    assert.equal(sa('indRows').querySelectorAll('tr').length, 11);
+    assert.equal(sa('indRows').querySelectorAll('tr').length, 12);
+    assert.match(sa('indRows').textContent, /Parabolic SAR/);
     await app.waitFor(() => sa('mtfGrid').querySelectorAll('button[data-mtf-tf]').length === 7 && /7\/7 feeds valid · VALID/.test(sa('mtfValidity').textContent), 'all seven browser-fed timeframe cards');
     assert.deepEqual([...sa('mtfGrid').querySelectorAll('button[data-mtf-tf]')].map(button => button.dataset.mtfTf), ['1m', '5m', '15m', '30m', '1h', '4h', '1d']);
     assert.match(sa('mtfQuality').textContent, /^Confluence \d+\/100 — Actionability: (ACTIONABLE|BLOCKED \(reasons: .+\))/);
@@ -2777,7 +2778,7 @@ test('Market state on the website: four timeframes of one market, read by this b
     const now = clock.now(), view = stateView(app);
 
     assert.equal(view.market, chartMarket, 'the first visit shows the market of the chart');
-    assert.equal(app.doc.getElementById('topTitle').textContent, 'Market state');
+    assert.equal(app.doc.getElementById('topTitle').textContent, 'Market Overview');
     assert.deepEqual(view.cards.map((card) => card.timeframe), ['h4', 'h1', 'm15', 'm5'], 'the larger picture first');
     for (const [index, timeframe] of STATE_SHOWN.entries()) {
       const card = view.cards[index];
@@ -2828,7 +2829,9 @@ test('the main live chart includes the four timeframe market-state view and foll
     await app.open('trade');
     const symbol = app.doc.getElementById('chartSymbol').value;
     const panel = app.doc.getElementById('chartMarketState');
-    await app.waitFor(() => app.doc.querySelectorAll('#chartMsGrid [data-chart-ms-tf] svg.ms-sketch').length === 4, 'four timeframe tiles with candle readings on the live chart');
+    /* The read-only lock (src/releasepolicy.js) checks every added element. jsdom's selector engine needs 7 to 10 s for
+       that here, the edge of the usual 8 s limit; Chromium's longest stall on any page was 0.15 s (24 Dec 2026). */
+    await app.waitFor(() => app.doc.querySelectorAll('#chartMsGrid [data-chart-ms-tf] svg.ms-sketch').length === 4, 'four timeframe tiles with candle readings on the live chart', 30000);
     assert.equal(app.doc.querySelectorAll('#chartMsGrid [data-chart-ms-tf]').length, 4);
     assert.deepEqual([...app.doc.querySelectorAll('#chartMsGrid [data-chart-ms-tf]')].map((tile) => tile.dataset.chartMsTf), ['h4', 'h1', 'm15', 'm5']);
     assert.match(app.doc.getElementById('chartMsBias').textContent, /WAIT|BUY|SELL/);
@@ -3296,7 +3299,7 @@ test('Market State Intelligence Centre on the website: seven timeframes from six
     const host = app.doc.getElementById('msCentreHost'), section = app.doc.getElementById('view-state');
     assert.equal(host.hidden, false);
     assert.ok(section.classList.contains('ms-off'), 'the classic view is not shown at the same time');
-    assert.equal(app.doc.getElementById('topTitle').textContent, 'Market state');
+    assert.equal(app.doc.getElementById('topTitle').textContent, 'Market Overview');
     assert.deepEqual(centreRows(app).map((row) => row.querySelector('.ms2-tfbtn').textContent), ['1D', '4H', '2H', '1H', '15M', '5M', '1M']);
     const market = app.doc.querySelector('#msCentreRoot select').value;
     const sent = centreCandleRequests(app, codeOf(market));
@@ -3425,6 +3428,7 @@ test('sign-in: Exness DEMO verification shows broker facts, then Continue enters
     assert.match(statusOf(app, 'sync'), /ago\)$/);
     assert.equal(statusOf(app, 'cloud'), 'NOT USED — this is the PC-local app');
     assert.equal(doc.getElementById('authConsent').dataset.state, 'USED');
+    assert.equal(doc.getElementById('authActions').classList.contains('hidden'), false, 'Continue is on screen');
     assert.equal(doc.getElementById('authContinueBtn').disabled, false);
     assert.ok(!doc.getElementById('appShell').classList.contains('ready'), 'verification does not enter by itself');
     const audit = doc.getElementById('authAuditLog').textContent;
@@ -3466,6 +3470,9 @@ for (const [name, code, message, recovery] of [
       await app.waitFor(() => app.doc.getElementById('authErr').style.display === 'block', 'the failure');
       assert.equal(app.doc.getElementById('authExnessState').textContent, 'NOT CONNECTED');
       assert.match(app.doc.getElementById('authRecovery').textContent, recovery);
+      assert.match(app.doc.getElementById('authErr').textContent, new RegExp(message.replace('.', '\\.')), 'the bridge message itself stays visible');
+      assert.ok(app.doc.getElementById('authErr').textContent.length < 200, 'short on the card');
+      assert.match(app.doc.getElementById('mt5AuthResult').textContent, /never sends or authorizes an order/, 'the full text is under Connection details');
       assert.equal(app.doc.getElementById('authContinueBtn').disabled, true);
       assert.equal(app.doc.getElementById('exnessPass').value, '');
       assert.notEqual(statusOf(app, 'auth').includes('VERIFIED'), true);
@@ -3484,6 +3491,33 @@ test('sign-in: bridge not running → LOCAL MT5 BRIDGE OFFLINE and the start ins
     assert.match(app.doc.getElementById('authRecovery').textContent, /START_ALL_LOCAL/);
     assert.equal(app.doc.getElementById('authContinueBtn').disabled, true);
     assert.notEqual(app.doc.getElementById('authExnessState').textContent, 'CONNECTED · VERIFIED');
+  } finally { await app.close(); }
+});
+
+test('sign-in: a bridge that was not ready when the page opened is found by itself, without Refresh', async () => {
+  let ready = false; const base = signInBridge();
+  const bridgeApi = (frame, page) => frame.type === 'ping' && !ready ? { type: 'error', message: 'still starting' } : base(frame, page);
+  const app = await bootApp({ origin: PC_ORIGIN, pcApi: liveScanApi, bridgeApi });
+  try {
+    const doc = app.doc, pill = doc.getElementById('authNetPill'), hint = doc.getElementById('authBridgeHint');
+    await app.waitFor(() => pill.dataset.tone === 'err', 'the bridge problem');
+    assert.equal(hint.classList.contains('hidden'), false, 'the one next step is shown');
+    ready = true;
+    await app.waitFor(() => pill.textContent === 'MT5 bridge ready', 'the automatic re-check', 15000);
+    assert.match(statusOf(app, 'bridge'), /^ONLINE/); assert.equal(hint.classList.contains('hidden'), true);
+  } finally { await app.close(); }
+});
+
+test('sign-in: the first DEMO/REAL choice keeps what was typed; a switch still clears it', async () => {
+  const app = await bootApp({ origin: PC_ORIGIN, pcApi: liveScanApi, bridgeApi: signInBridge() });
+  try {
+    const doc = app.doc, ids = ['exnessLogin', 'exnessServer', 'exnessPass'], typed = ['10000001', 'Exness-MT5Trial8', 'typed-by-the-test'];
+    const values = () => ids.map((id) => doc.getElementById(id).value);
+    ids.forEach((id, i) => { doc.getElementById(id).value = typed[i]; });
+    app.click(doc.getElementById('authModeDemo'));
+    assert.deepEqual(values(), typed);
+    app.click(doc.getElementById('authModeReal'));
+    assert.deepEqual(values(), ['', '', ''], 'DEMO details are never reused for REAL');
   } finally { await app.close(); }
 });
 

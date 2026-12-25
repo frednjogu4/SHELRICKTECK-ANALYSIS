@@ -13,7 +13,7 @@
  *   - structured secret-free update log under `logs/local-update-<timestamp>.log`.
  */
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import {
   copyFileSync, existsSync, mkdirSync, mkdtempSync,
   readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync
@@ -23,6 +23,8 @@ import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { contentId, stripBuildMeta } from './build-revision.mjs';
+import { acquireRunLock, releaseRunLock } from '../server/lib/updatestore.js';
 
 export const DEFAULT_GITHUB_ZIP_URL =
   'https://codeload.github.com/frednjogu4/SHELRICKTECK-ANALYSIS/zip/refs/heads/main';
@@ -238,6 +240,17 @@ export function verifyReleaseTree(srcRoot) {
   if (!metaMatch || metaMatch[1] !== manifest.id) {
     throw new Error(`Candidate bridge/app.html meta (${metaMatch ? metaMatch[1] : 'missing'}) does not match build.json (${manifest.id})`);
   }
+  // The Build ID is the fingerprint of the page itself, so it is recalculated instead of only being compared as a label.
+  const actualId = contentId(Buffer.from(stripBuildMeta(appHtml), 'utf8'));
+  if (/^b[0-9a-f]{12}$/.test(String(manifest.id)) && actualId !== manifest.id) {
+    throw new Error(`Candidate bridge/app.html content has Build ID ${actualId}, but build.json says ${manifest.id}`);
+  }
+  for (const [distRel, bridgeRel] of [['dist/index.html', 'bridge/app.html'], ['dist/build.json', 'bridge/pwa/build.json']]) {
+    const dist = sha256File(join(srcRoot, ...distRel.split('/')));
+    if (dist && dist !== sha256File(join(srcRoot, ...bridgeRel.split('/')))) {
+      throw new Error(`Candidate release is mixed: ${distRel} differs from ${bridgeRel}`);
+    }
+  }
   const swJs = readFileSync(join(srcRoot, 'bridge', 'pwa', 'sw.js'), 'utf8');
   const swMatch = swJs.match(/const VERSION = '([^']+)'/);
   if (!swMatch || swMatch[1] !== `aurum-local-${manifest.id}`) {
@@ -355,30 +368,62 @@ export function restoreFromBackup(targetRoot, backupDir) {
   return manifest.previousBuildId;
 }
 
-export function downloadFile(url, destFile) {
+export const DOWNLOAD_ATTEMPTS = 3;
+
+/** One GET into `destFile`. Always settles: an incomplete body is a failure, never a file. */
+function downloadOnce(url, destFile, timeoutMs) {
   return new Promise((resolvePromise, rejectPromise) => {
+    const fail = (message, retryable) => rejectPromise(Object.assign(new Error(message), { retryable }));
     const mod = url.startsWith('https:') ? https : http;
-    const req = mod.get(url, { timeout: 60000 }, (res) => {
+    let timedOut = false;
+    let received = 0;
+    /* A connection that drops part-way emits 'error'/'close' and never 'end'. */
+    const interrupted = (e) => fail(timedOut || received
+      ? `Download ${timedOut ? 'stalled' : 'interrupted'} after ${(received / 1048576).toFixed(1)} MB`
+      : `Download failed: ${e?.message || 'connection closed'}`, true);
+    const req = mod.get(url, { timeout: timeoutMs }, (res) => {
       if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         res.resume();
-        downloadFile(res.headers.location, destFile).then(resolvePromise, rejectPromise);
+        downloadOnce(res.headers.location, destFile, timeoutMs).then(resolvePromise, rejectPromise);
         return;
       }
       if (res.statusCode !== 200) {
         res.resume();
-        rejectPromise(new Error(`Download HTTP ${res.statusCode} from ${url}`));
+        fail(`Download HTTP ${res.statusCode} from ${url}`, res.statusCode >= 500 || res.statusCode === 429);
         return;
       }
       const chunks = [];
-      res.on('data', (c) => chunks.push(c));
+      res.on('data', (c) => { chunks.push(c); received += c.length; });
+      res.on('error', interrupted);
+      res.on('close', () => { if (!res.complete) interrupted(); });
       res.on('end', () => {
-        writeFileSync(destFile, Buffer.concat(chunks));
+        if (!res.complete) { interrupted(); return; }
+        try { writeFileSync(destFile, Buffer.concat(chunks)); } catch (e) { fail(`Download could not be saved: ${e.message}`, false); return; }
         resolvePromise(destFile);
       });
     });
-    req.on('error', rejectPromise);
-    req.on('timeout', () => { req.destroy(new Error('Download timed out')); });
+    req.on('error', interrupted);
+    req.on('timeout', () => { timedOut = true; req.destroy(new Error('Download timed out')); });
   });
+}
+
+/**
+ * Download `url` to `destFile`, starting again when the connection drops,
+ * stalls or the server fails. Rejects after the last attempt.
+ */
+export async function downloadFile(url, destFile, {
+  attempts = DOWNLOAD_ATTEMPTS, timeoutMs = 60000, retryDelayMs = 3000,
+  onRetry = (message) => console.log(`[updates] ${message}`)
+} = {}) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await downloadOnce(url, destFile, timeoutMs);
+    } catch (e) {
+      if (!e.retryable || attempt >= attempts) throw e;
+      onRetry(`${e.message}; trying again (${attempt + 1} of ${attempts})...`);
+      await new Promise((r) => setTimeout(r, retryDelayMs * attempt));
+    }
+  }
 }
 
 export function extractZipCrossPlatform(zipPath, extractDir) {
@@ -415,6 +460,44 @@ async function fetchJsonNoCache(url, timeoutMs = 4000) {
     req.on('error', rejectPromise);
     req.on('timeout', () => { req.destroy(new Error('timeout')); });
   });
+}
+
+/** Marker a restarted service reads once, at its start: it proves the answer comes from a program started after the files changed. */
+export function writeRestartMarker(targetRoot, buildId) {
+  const nonce = randomBytes(16).toString('hex');
+  mkdirSync(join(targetRoot, 'updates'), { recursive: true });
+  writeFileSync(join(targetRoot, 'updates', 'restart-check.json'), JSON.stringify({ nonce, buildId, at: new Date().toISOString() }) + '\n');
+  return nonce;
+}
+
+const diskBuildId = (root) => { try { return String(JSON.parse(readFileSync(join(root, 'bridge', 'pwa', 'build.json'), 'utf8')).id || ''); } catch { return ''; } };
+
+/** Why a live /build.json answer does not prove that `expectedId` is running, or '' when it does. */
+export function liveReleaseProblem(info, { expectedId, nonce = null } = {}) {
+  if (!info || !info.id) return 'no Build ID in the answer';
+  if (info.consistent === false) return 'the served page and its build.json belong to different releases';
+  if (String(info.id) !== expectedId) return `reported '${info.id}'`;
+  if (info.runningId !== undefined && String(info.runningId) !== expectedId) return `serves ${expectedId} files, but the running program was started from '${info.runningId}'`;
+  if (nonce && info.restartNonce !== undefined && info.restartNonce !== nonce) return 'the program that answers was not started by this update';
+  return '';
+}
+
+/** Poll with fresh requests until the release is proven `stable` times in a row. Throws when it is not within the limit. */
+async function waitForLiveRelease({ targetRoot, expectedId, nonce, verifyUrl, fetchBuildJson, timeoutMs, stable = 3 }) {
+  const deadline = Date.now() + timeoutMs;
+  let good = 0, last = 'the service did not answer', liveId = null;
+  while (Date.now() < deadline) {
+    try {
+      const info = await fetchBuildJson(verifyUrl, 2500);
+      liveId = info?.id ? String(info.id) : liveId;
+      const problem = liveReleaseProblem(info, { expectedId, nonce });
+      if (!problem) { if (++good >= stable) return liveId; } else { good = 0; last = problem; }
+    } catch (e) { good = 0; last = `not ready (${e.message})`; }
+    const disk = diskBuildId(targetRoot);
+    if (disk !== expectedId) { last = `the installed files now carry Build ID '${disk}': another program changed them during this update`; break; }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw new Error(`Post-restart build verification failed at ${verifyUrl}: expected ${expectedId}, got ${liveId || 'unreachable'} (${last})`);
 }
 
 /**
@@ -500,6 +583,7 @@ export async function runLocalUpdate({
       throw new Error('UPDATE_WOULD_REGRESS_CAPABILITY: incoming release lacks the installed durable scanner. Keep the current installation.');
     }
     const entries = collectCanonicalFiles(srcRoot);
+    const releaseFiles = [...new Map(entries.filter(({ rel }) => !isPreservedRel(rel)).map(({ rel, src }) => [rel, sha256File(src)]))];
     const changed = entries.filter(({ rel, src }) => {
       const dst = join(resolvedTarget, ...rel.split('/'));
       return sha256File(dst) !== sha256File(src);
@@ -566,28 +650,19 @@ export async function runLocalUpdate({
         await injectFaultAfterCopy(resolvedTarget);
       }
 
+      const partial = releaseFiles.filter(([rel, sha]) => sha256File(join(resolvedTarget, ...rel.split('/'))) !== sha).map(([rel]) => rel);
+      if (partial.length) throw new Error(`Partial installation: ${partial.length} file(s) are not from this release (${partial.slice(0, 3).join(', ')})`);
+      writeLog(`Verified ${releaseFiles.length} installed file(s) against the release by SHA-256.`);
+
       assertPreservedState(resolvedTarget, preservedBefore);
       writeLog('Verified all preserved local credentials/configs/data files are byte-for-byte unchanged.');
 
       if (!skipRestart) {
         writeLog(`Restarting local service (${launchMode})...`);
+        const nonce = writeRestartMarker(resolvedTarget, targetBuildId);
         await restartServices({ targetRoot: resolvedTarget, launchMode });
 
-        const deadline = Date.now() + verifyTimeoutMs;
-        let liveId = null;
-        while (Date.now() < deadline) {
-          try {
-            const info = await fetchBuildJson(verifyUrl, 2500);
-            if (info && info.id) {
-              liveId = String(info.id);
-              if (liveId === targetBuildId) break;
-            }
-          } catch { /* service still starting */ }
-          await new Promise((r) => setTimeout(r, 250));
-        }
-        if (liveId !== targetBuildId) {
-          throw new Error(`Post-restart build verification failed at ${verifyUrl}: expected ${targetBuildId}, got ${liveId || 'unreachable'}`);
-        }
+        const liveId = await waitForLiveRelease({ targetRoot: resolvedTarget, expectedId: targetBuildId, nonce, verifyUrl, fetchBuildJson, timeoutMs: verifyTimeoutMs });
         writeLog(`[SUCCESS] Verified live endpoint ${verifyUrl} serving Build ID ${liveId}.`);
       } else {
         const diskBj = JSON.parse(readFileSync(join(resolvedTarget, 'bridge', 'pwa', 'build.json'), 'utf8'));
@@ -614,13 +689,26 @@ export async function runLocalUpdate({
     } catch (updateErr) {
       writeLog(`[ERROR] Update failed: ${updateErr.message}`);
       writeLog(`[ROLLBACK] Restoring previous installation (${previousBuildId}) from ${backupDir}...`);
-      const restoredId = restoreFromBackup(resolvedTarget, backupDir);
-      assertPreservedState(resolvedTarget, preservedBefore);
+      // The failed release may already be running: stop it first, or the old files would be served by the new program.
       if (!skipRestart) {
         try {
+          const running = (await inspectListeners()).filter((item) => classifyPortListener(item).action === 'stop_aurum');
+          if (running.length) await stopProcesses(running);
+        } catch (stopErr) { writeLog(`[ROLLBACK] Warning while stopping the failed release: ${stopErr.message}`); }
+      }
+      const restoredId = restoreFromBackup(resolvedTarget, backupDir);
+      assertPreservedState(resolvedTarget, preservedBefore);
+      let rollbackVerified = skipRestart ? null : false;
+      if (!skipRestart) {
+        try {
+          const nonce = writeRestartMarker(resolvedTarget, restoredId);
           await restartServices({ targetRoot: resolvedTarget, launchMode, isRollback: true });
+          if (restoredId !== 'none') {
+            await waitForLiveRelease({ targetRoot: resolvedTarget, expectedId: restoredId, nonce, verifyUrl, fetchBuildJson, timeoutMs: verifyTimeoutMs });
+            rollbackVerified = true;
+          }
         } catch (restartErr) {
-          writeLog(`[ROLLBACK] Warning during rollback service restart: ${restartErr.message}`);
+          writeLog(`[ROLLBACK] The previous files are back, but the restarted service is not confirmed: ${restartErr.message}`);
         }
       }
       writeLog(`[ROLLBACK] Restored previous Build ID ${restoredId}; preserved local files verified intact.`);
@@ -628,6 +716,7 @@ export async function runLocalUpdate({
         ok: false,
         dryRun: false,
         rolledBack: true,
+        rollbackVerified,
         restoredBuildId: restoredId,
         backupDir,
         error: updateErr.message,
@@ -665,6 +754,9 @@ if (invokedDirectly) {
     process.exit(r.status === null ? 1 : r.status);
   }
 
+  const held = dryRun || !validateAurumRoot(targetRoot) ? null : acquireRunLock(targetRoot);
+  if (!dryRun && validateAurumRoot(targetRoot) && !held) { console.error('[UPDATER ABORTED] Another update is already running for this folder. Nothing was changed.'); process.exit(1); }
+  process.on('exit', () => { if (held) try { releaseRunLock(targetRoot, held); } catch { /* its age releases it */ } });
   runLocalUpdate({ targetRoot, source, dryRun, skipRestart, verifyUrl })
     .then((res) => {
       if (res.ok) {

@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
 <title>Shelricktech — Trading Workspace</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://s3.tradingview.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co wss://api.derivws.com; frame-src https://www.tradingview.com https://s.tradingview.com; font-src 'self' data:; object-src 'none'; base-uri 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://s3.tradingview.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co wss://api.derivws.com; frame-src 'self' https://www.tradingview.com https://s.tradingview.com; font-src 'self' data:; object-src 'none'; base-uri 'self'">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#0a0e16">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -18,13 +18,13 @@
 <style>
 /* ============ Design tokens (Institutional Dark Charcoal/Navy & Gold Terminal) ============ */
 :root{
-  --bg:#070b12; --surface:#0d131f; --surface-2:#121a2a; --surface-3:#182338;
+  --bg:#0a0e16; --surface:#10151f; --surface-2:#141a26; --surface-3:#1a2130;
   --border:#22304a; --border-soft:#182438;
   --text:#edf2fa; --text-2:#9eabbe; --text-3:#6b7a92;
-  --brand:#d8ab4e; --brand-hi:#ecc36d; --brand-ink:#161004;
-  --gold:#d8ab4e;
-  --green:#1ec98a; --green-soft:rgba(30,201,138,.13);
-  --red:#f05262; --red-soft:rgba(240,82,98,.13);
+  --brand:#e0b45c; --brand-hi:#ecc36d; --brand-ink:#161004;
+  --gold:#e0b45c;
+  --green:#2ecc8f; --green-soft:rgba(46,204,143,.13);
+  --red:#f0616d; --red-soft:rgba(240,97,109,.13);
   --amber:#f4b342; --amber-soft:rgba(244,179,66,.13);
   --blue:#589af7; --blue-soft:rgba(88,154,247,.13);
   --radius:10px; --radius-sm:6px; --radius-lg:14px;
@@ -186,44 +186,32 @@ table.tbl{width:100%; border-collapse:collapse; font-size:13.5px}
 .kpi .delta{margin-top:7px; font-size:12.5px; font-weight:600; color:var(--text-3); display:flex; align-items:center; gap:6px}
 .kpi .delta .v{font-variant-numeric:tabular-nums}
 
-/* ============ Auth screen (18 Dec redesign: two panels, one focused card) ============ */
+/* ============ Auth screen (24 Dec: one short centred card; everything technical is behind "Connection details") ============ */
 .auth{
   --a-bg:#0a0e16; --a-panel:#10151f; --a-card:#141a26; --a-border:#1a2130; --a-border-hi:#263047;
   --a-gold:#e0b45c; --a-ok:#2ecc8f; --a-err:#f0616d; --a-warn:#e8a54a; --a-text:#e8edf5; --a-text-2:#9aa6b8; --a-text-3:#6c788c;
   --a-field:38px;
-  min-height:100vh; display:grid; grid-template-columns:minmax(300px,5fr) 7fr; background:var(--a-bg); color:var(--a-text);
+  min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:safe center; gap:20px; padding:24px 16px; background:radial-gradient(60% 40% at 50% 0%, rgba(224,180,92,.08), transparent 70%), var(--a-bg); color:var(--a-text);
 }
-@media (min-width:961px){ .auth{height:100vh} .auth-brand,.auth-form-side{overflow:auto} }
-.auth-brand{
-  padding:36px 40px 28px; display:flex; flex-direction:column; gap:22px;
-  background:radial-gradient(70% 45% at 0% 0%, rgba(224,180,92,.10), transparent 70%), var(--a-panel);
-  border-right:1px solid var(--a-border);
-}
-.ab-top{display:flex; align-items:center; gap:16px}
+.auth-brand{display:flex; flex-wrap:wrap; align-items:center; gap:14px 16px; width:100%; max-width:460px}
+.auth-brand > div:not(.ab-env){flex:1; min-width:0}
 .ab-logo{border-radius:18px; object-fit:cover; box-shadow:0 8px 28px rgba(0,0,0,.45); flex:none}
 .auth-welcome{font-size:13px; font-weight:600; letter-spacing:.04em; color:var(--a-text-2)}
-.ab-title{font-size:clamp(19px,1.9vw,25px); line-height:1.2; letter-spacing:.04em; margin-top:4px; font-weight:800; text-transform:uppercase}
+.ab-title{font-size:18px; line-height:1.25; letter-spacing:.04em; margin:0 0 4px; font-weight:800; text-transform:uppercase}
 .ab-title em{font-style:normal; color:var(--a-gold)}
-.ab-lede{color:var(--a-text-2); font-size:14px; line-height:1.6; max-width:46ch}
-.ab-points{list-style:none; display:grid; gap:12px; padding:0; margin:0}
-.ab-points li{display:flex; gap:10px; font-size:13px; line-height:1.55; color:var(--a-text-2)}
-.ab-points b{color:var(--a-text); font-weight:650}
-.ab-dot{width:8px; height:8px; border-radius:50%; background:var(--a-gold); margin-top:6px; flex:none}
-.ab-env{font-size:12.5px; line-height:1.5; color:var(--a-text-2); border:1px solid var(--a-border); background:var(--a-card); border-radius:10px; padding:10px 12px}
+.ab-env{flex:1 1 100%; font-size:12.5px; line-height:1.5; color:var(--a-text-2); border:1px solid var(--a-border); background:var(--a-card); border-radius:10px; padding:10px 12px}
 .ab-env b{color:var(--a-text)}
-.auth-foot{color:var(--a-text-3); font-size:11.5px; line-height:1.6; margin-top:auto}
-.auth-form-side{display:flex; justify-content:center; align-items:flex-start; padding:28px 24px; background:var(--a-bg)}
-.auth-card{width:100%; max-width:620px; background:var(--a-card); border:1px solid var(--a-border); border-radius:16px; padding:22px 22px 18px; box-shadow:0 18px 50px rgba(0,0,0,.35)}
-.ac-head{display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:14px}
-.auth-card h2{font-size:19px; margin:0 0 2px; letter-spacing:.01em}
-.auth-card .sub{color:var(--a-text-2); font-size:13px}
+.auth-foot{color:var(--a-text-3); font-size:11px; line-height:1.5; margin-top:14px; text-align:center}
+.auth-form-side{width:100%; max-width:460px}
+.auth-card{width:100%; background:var(--a-card); border:1px solid var(--a-border); border-radius:16px; padding:22px 22px 18px; box-shadow:0 18px 50px rgba(0,0,0,.35)}
+.ac-head{display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:14px}
+.auth-card h2{font-size:17px; margin:0; letter-spacing:.01em}
 .ac-pill{font-size:11px; font-weight:700; letter-spacing:.05em; padding:4px 10px; border-radius:999px; border:1px solid var(--a-border-hi); color:var(--a-text-2); white-space:nowrap}
 .auth [data-tone=ok]{--tone:var(--a-ok)} .auth [data-tone=err]{--tone:var(--a-err)} .auth [data-tone=warn]{--tone:var(--a-warn)} .auth [data-tone=busy]{--tone:var(--a-gold)} .auth [data-tone=idle]{--tone:var(--a-text-3)}
 .ac-pill[data-tone],.acb-state[data-tone]{color:var(--tone); border-color:color-mix(in srgb,var(--tone) 45%,transparent)}
-.ac-label{font-size:11px; font-weight:700; letter-spacing:.08em; color:var(--a-text-3); margin:12px 0 6px; text-transform:uppercase}
-.ac-brokers,.ac-modes{display:grid; grid-template-columns:1fr 1fr; gap:10px}
+.ac-brokers,.ac-modes{display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px}
 .ac-broker,.ac-mode{
-  display:flex; flex-direction:column; align-items:flex-start; gap:3px; text-align:left; cursor:pointer;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; text-align:center; cursor:pointer;
   padding:11px 13px; border-radius:11px; border:1px solid var(--a-border-hi); background:var(--a-panel); color:var(--a-text);
   font:inherit; transition:border-color .15s, background .15s;
 }
@@ -232,13 +220,15 @@ table.tbl{width:100%; border-collapse:collapse; font-size:13.5px}
 .ac-broker.sel,.ac-mode[aria-checked=true]{border-color:var(--a-gold); background:rgba(224,180,92,.08)}
 .ac-broker:disabled{opacity:.55; cursor:not-allowed}
 .acb-name{font-weight:800; letter-spacing:.08em; font-size:14px}
-.acb-sub{font-size:11.5px; color:var(--a-text-2)}
-.acb-state{margin-top:4px; font-size:10.5px; font-weight:750; letter-spacing:.06em; padding:2px 8px; border-radius:999px; border:1px solid var(--a-border-hi)}
+/* Problems are explained in the message box; the verified card says "Your account". */
+.ac-broker .acb-state[data-tone=idle],.ac-broker .acb-state[data-tone=err],.acv-head .acb-state[data-tone=ok]{display:none}
+#authBridgeHint{margin:0 0 10px}
+.acb-state{ font-size:10.5px; font-weight:750; letter-spacing:.06em; padding:2px 8px; border-radius:999px; border:1px solid var(--a-border-hi)}
 .ac-mode b{font-size:13px; letter-spacing:.1em}
-.ac-mode span{font-size:11.5px; color:var(--a-text-2)}
 .ac-mode[data-auth-mode=real][aria-checked=true]{border-color:var(--a-err); background:rgba(240,97,109,.08)}
 .ac-mode[data-auth-mode=demo][aria-checked=true]{border-color:var(--a-ok); background:rgba(46,204,143,.08)}
-.ac-modeline{font-size:12px; color:var(--a-text-2); margin:8px 0 2px; min-height:18px}
+.ac-modeline{font-size:12px; color:var(--a-text-2); margin:0 0 8px}
+.ac-modeline:empty{display:none}
 .ac-modeline b{letter-spacing:.06em}
 .ac-modeline[data-env=demo] b{color:var(--a-ok)} .ac-modeline[data-env=real] b{color:var(--a-err)}
 .auth-card .auth-err{background:rgba(240,97,109,.10); color:#ffb3b9; border:1px solid rgba(240,97,109,.35); padding:9px 12px; border-radius:9px; font-size:12.5px; margin:10px 0 0; display:none; line-height:1.5}
@@ -249,24 +239,28 @@ table.tbl{width:100%; border-collapse:collapse; font-size:13.5px}
 .auth-card .field{margin-bottom:10px}
 .auth-card .field > span{font-size:12px; color:var(--a-text-2)}
 .auth-card .input{height:var(--a-field); background:var(--a-panel); border-color:var(--a-border-hi); font-size:13.5px}
-.ac-pass{display:flex; gap:8px; align-items:center}
-.ac-pass .input{flex:1}
-.ac-pass .btn{height:var(--a-field); white-space:nowrap}
+.auth-card .field > .ac-pass{display:block; position:relative; margin:0}
+.ac-pass .input{padding-right:112px}
+.ac-pass .ac-link{position:absolute; right:4px; top:0; height:var(--a-field); padding:0 8px}
+.ac-link{border:0; background:none; padding:6px 0; color:var(--a-gold); font:inherit; font-size:12px; font-weight:600; cursor:pointer}
+.ac-link:disabled{display:none}
+.ac-link:focus-visible,.ac-guest:focus-visible,.auth-card summary:focus-visible{outline:2px solid var(--a-gold); outline-offset:2px; border-radius:6px}
+.auth-card[data-verified=exness] .ac-cred{display:none}
 .ac-seg{display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px}
 .auth-card .side-btn{width:100%; height:34px; border-radius:9px; border:1px solid var(--a-border-hi); background:var(--a-panel); color:var(--a-text-2); font-weight:650; font-size:12.5px; cursor:pointer}
 .auth-card .side-btn.sel-buy{border-color:var(--a-gold); background:rgba(224,180,92,.10); color:var(--a-gold)}
-.ac-consent{border:1px solid var(--a-border-hi); border-radius:11px; padding:11px 13px; background:var(--a-panel); margin:4px 0 12px}
-.ac-consent[data-state=ACTIVE]{border-color:rgba(46,204,143,.55)}
-.ac-consent[data-state=EXPIRED],.ac-consent[data-state=REVOKED]{border-color:rgba(240,97,109,.5)}
-.acc-head{display:flex; justify-content:space-between; align-items:center; gap:10px; font-size:12px; letter-spacing:.05em}
+.ac-consent{margin:2px 0 14px}
+.ac-consent[data-state=NONE] .acc-foot,.ac-consent:not([data-state=ACTIVE]) .acc-timer{display:none}
+.acc-title{display:block; margin-top:8px; font-size:11.5px; letter-spacing:.05em; color:var(--a-text)}
 .acc-timer{font-family:var(--mono); font-weight:700; font-size:13px; color:var(--a-gold); border:1px solid rgba(224,180,92,.45); border-radius:999px; padding:2px 10px}
 .ac-consent[data-state=EXPIRED] .acc-timer,.ac-consent[data-state=REVOKED] .acc-timer{color:var(--a-err); border-color:rgba(240,97,109,.5)}
-.acc-body{font-size:12px; line-height:1.55; color:var(--a-text-2); margin-top:6px; max-height:132px; overflow:auto}
+.acc-body{font-size:12px; line-height:1.55; color:var(--a-text-2); margin-top:6px}
 .acc-body p{margin:0 0 6px}
 .acc-warn{color:#f3d08d}
-.acc-check{display:flex; gap:9px; align-items:flex-start; font-size:12.5px; line-height:1.45; margin-top:6px; cursor:pointer}
+.acc-check{display:flex; gap:9px; align-items:flex-start; font-size:12.5px; line-height:1.45; cursor:pointer}
 .acc-check input{margin-top:2px; width:16px; height:16px; accent-color:var(--a-gold); flex:none}
-.acc-foot{display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:8px; font-size:11.5px; color:var(--a-text-3)}
+.acc-foot{display:flex; align-items:center; gap:10px; margin-top:8px; font-size:12px; color:var(--a-text-2)}
+.acc-foot #authConsentState{flex:1}
 .ac-submit{width:100%}
 .ac-submit[aria-busy=true]{opacity:.8; cursor:progress}
 .ac-submit[aria-busy=true]::before{content:""; display:inline-block; width:12px; height:12px; margin-right:8px; border-radius:50%; border:2px solid currentColor; border-right-color:transparent; animation:acspin .8s linear infinite; vertical-align:-2px}
@@ -284,25 +278,21 @@ table.tbl{width:100%; border-collapse:collapse; font-size:13.5px}
 .acv-rows dt,.acs-rows dt{color:var(--a-text-3); font-size:11px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; padding-top:2px}
 .acv-rows dd,.acs-rows dd{margin:0; color:var(--a-text)}
 .acs-rows dd[data-tone]::before{content:""; display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--tone); margin-right:7px; vertical-align:1px}
-.ac-actions{display:flex; align-items:center; gap:12px; margin-top:14px; flex-wrap:wrap}
-.ac-actions .btn{min-width:160px}
-.ac-actions .hint{flex:1; min-width:180px; font-size:12px}
+.ac-actions{margin:12px 0}
+.ac-actions .btn{width:100%}
+.ac-actions .hint{margin-top:6px; font-size:12px; text-align:center}
+.acv-rows:not(.all) .extra{display:none}
+.ac-guest{display:block; width:100%; margin-top:14px; padding:13px 0 0; border:0; border-top:1px solid var(--a-border-hi); background:none; color:var(--a-text-2); font:inherit; font-size:13px; font-weight:600; cursor:pointer}
+.ac-guest:hover{color:var(--a-text)}
 .auth-card .btn.lg{height:42px}
-.auth-divider{display:flex; align-items:center; gap:12px; color:var(--a-text-3); font-size:11px; margin:14px 0; letter-spacing:.08em}
-.auth-divider::before,.auth-divider::after{content:""; flex:1; height:1px; background:var(--a-border)}
 .auth-note{margin-top:10px; font-size:11.5px; color:var(--a-text-3); line-height:1.55}
 .auth-details{margin-top:10px; font-size:12.5px}
 .auth-details summary{cursor:pointer; color:var(--a-text-2); font-weight:600}
 .ac-audit{margin:6px 0 0; padding-left:18px; max-height:160px; overflow:auto; font-size:11.5px; line-height:1.55; font-family:var(--mono)}
-@media (max-width:960px){
-  .auth{grid-template-columns:1fr}
-  .auth-brand{padding:22px 18px; gap:14px; border-right:0; border-bottom:1px solid var(--a-border)}
-  .ab-points,.ab-lede{display:none}
-  .auth-form-side{padding:16px 12px 28px}
-  .auth-card{padding:16px 14px}
-}
 @media (max-width:520px){
-  .ac-grid{grid-template-columns:1fr}
+  .auth{justify-content:flex-start; padding:16px 12px}
+  .auth-card{padding:16px 14px}
+  .ac-grid{grid-template-columns:1fr; gap:0}
   .ab-logo{width:56px!important; height:56px!important}
   .acv-rows,.acs-rows{grid-template-columns:1fr; gap:1px}
   .acv-rows dd,.acs-rows dd{margin-bottom:6px}
@@ -906,10 +896,10 @@ input[type=range].range{accent-color:var(--brand); width:min(220px,100%); max-wi
 /* ============ Professional terminal polish (visual-only; layout and workflows unchanged) ============ */
 html[data-theme="dark"]{
   color-scheme:dark;
-  --bg:#090d14; --surface:#0f1621; --surface-2:#141d2a; --surface-3:#1a2636;
+  --bg:#0a0e16; --surface:#10151f; --surface-2:#141a26; --surface-3:#1a2130;
   --border:#263346; --border-soft:#1c2838;
   --text:#e9eef7; --text-2:#a3afc1; --text-3:#728097;
-  --brand:#d9b66e; --brand-hi:#ebca88; --brand-ink:#181307;
+  --brand:#e0b45c; --brand-hi:#ecca88; --brand-ink:#181307;
   --shadow:0 18px 44px rgba(0,0,0,.34),0 2px 8px rgba(0,0,0,.18);
 }
 body{background:radial-gradient(ellipse at 76% -18%,rgba(217,182,110,.055),transparent 36%),var(--bg)}
@@ -925,6 +915,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
   border-color:var(--border);
   box-shadow:0 1px 0 rgba(255,255,255,.018) inset,0 8px 24px rgba(0,0,0,.08);
 }
+html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark"] .bot-card{background-color:var(--surface-2)}
 .card{border-radius:12px}
 .card-head{margin-bottom:16px}
 .card-head h3{letter-spacing:.005em}
@@ -950,6 +941,32 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
 .modal{border-color:color-mix(in srgb,var(--border) 80%,var(--brand));}
 .toast{border-radius:9px;backdrop-filter:blur(12px);box-shadow:0 14px 38px rgba(0,0,0,.3)}
 :focus-visible{outline-color:color-mix(in srgb,var(--blue) 82%,white);outline-offset:3px}
+/* Phones: one compact header row, and the account strip scrolls sideways instead of stacking (it filled most of the
+   first screen). Broker, account and STOP ALL stay visible without scrolling. */
+@media(max-width:640px){
+  .hide-sm{display:none !important}
+  .topbar{flex-wrap:nowrap}
+  .topbar>.grow{min-width:0}
+  .topbar .crumb,.topbar .top-section{display:none}
+  .topbar h2{font-size:15.5px;line-height:1.25}
+  .topbar .btn.primary.sm{min-height:34px;padding:6px 10px;white-space:nowrap;flex:none}
+  /* pages with the Market execution button: actions on a second line, title keeps its room */
+  .topbar:has(.exec-top-btn:not([hidden])){flex-wrap:wrap}
+  .topbar:has(.exec-top-btn:not([hidden]))>.grow{flex:1 1 0}
+  .topbar .exec-top-btn{order:8;flex:1 1 auto}
+  .topbar:has(.exec-top-btn:not([hidden])) .btn.primary.sm{order:9}
+  .topbar:has(.exec-top-btn:not([hidden]))::after{content:"";order:7;flex:0 0 100%;height:0}
+  .acct-topbar{flex-wrap:wrap}
+  .acct-metrics{flex:1 1 100%;flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding-bottom:2px}
+  .acct-metrics>*{flex:none}
+  .acct-metrics #sharedSystemStatus{order:9;white-space:nowrap}
+  .acct-actions{width:100%}
+  .acct-actions #topBarSyncTs{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .acct-actions .btn{min-height:34px}
+  #view-trade .mp-legacy-bar .btn{white-space:normal;text-align:left;max-width:100%}
+  #anyMarketPick label{flex-wrap:wrap;width:100%}
+  #anyMarketPick select{flex:1 1 100%;min-width:0 !important;max-width:100%}
+}
 @media(max-width:960px){
   .card,.kpi,.bot-card{box-shadow:0 1px 0 rgba(255,255,255,.018) inset,0 5px 16px rgba(0,0,0,.08)}
   .sidebar{box-shadow:12px 0 36px rgba(0,0,0,.22)}
@@ -961,71 +978,98 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
 <!-- ============ AUTH ============ -->
 <div class="auth" id="authScreen">
   <aside class="auth-brand" aria-label="Shelricktech Investment">
-    <div class="ab-top">
-      <img id="authLogo" alt="Shelricktech Investment logo" class="ab-logo" style="width:76px;height:76px">
-      <div>
-        <div id="authWelcome" class="auth-welcome">Good evening, trader</div>
-        <h1 class="ab-title">Shelricktech Investment <em>Trading Analysis</em> Tool</h1>
-      </div>
+    <img id="authLogo" alt="Shelricktech Investment logo" class="ab-logo" style="width:76px;height:76px">
+    <div>
+      <h1 class="ab-title">Shelricktech Investment <em>Trading Analysis</em> Tool</h1>
+      <div id="authWelcome" class="auth-welcome">Good evening, trader</div>
     </div>
-    <p class="ab-lede">Market analysis, Sniper entries and portfolio tracking for your Exness MT5 and Deriv accounts. Connect a broker to see your verified account, or continue with live markets only.</p>
-    <ul class="ab-points" aria-label="Security">
-      <li><span class="ab-dot" aria-hidden="true"></span><span><b>Exness runs on your PC.</b> The local MT5 bridge talks to your own MetaTrader 5 terminal; passwords are never stored in the browser or in logs.</span></li>
-      <li><span class="ab-dot" aria-hidden="true"></span><span><b>Verified, not assumed.</b> A broker shows as connected only after it confirms your account, mode and permissions.</span></li>
-      <li><span class="ab-dot" aria-hidden="true"></span><span><b>Nothing trades on its own.</b> Every order needs its own confirmation; DEMO and REAL are never mixed.</span></li>
-    </ul>
-    <div class="ab-env" id="authEnvLine" role="note">Checking where this page is running…</div>
-    <div class="auth-foot" id="authFoot">&#8482; Designed by Fredrick K under Shelricktech Investment. Analysis and education; trading only where you confirm it.</div>
+    <div class="ab-env hidden" id="authEnvLine" role="note"></div>
   </aside>
 
   <div class="auth-form-side">
-    <section class="auth-card" aria-labelledby="authCardTitle">
+    <section class="auth-card" id="authCard" aria-labelledby="authCardTitle">
       <header class="ac-head">
-        <div>
-          <h2 id="authCardTitle">Broker connection</h2>
-          <div class="sub">Choose a broker and account mode, then verify your account.</div>
-        </div>
-        <span class="ac-pill" id="authNetPill" data-tone="idle">Network …</span>
+        <h2 id="authCardTitle">Connect your account</h2>
+        <span class="ac-pill" id="authNetPill" data-tone="idle" role="status">Checking…</span>
       </header>
+      <p class="ac-recovery hidden" id="authBridgeHint">Run <b>START_ALL_LOCAL.bat</b> and keep its window open. This page reconnects by itself.</p>
 
-      <div class="ac-label" id="authBrokerLabel">Broker</div>
-      <div class="ac-brokers" role="tablist" aria-labelledby="authBrokerLabel">
+      <div class="ac-brokers" role="tablist" aria-label="Broker">
         <button class="ac-broker sel" type="button" role="tab" aria-selected="true" aria-controls="authPaneMt5" id="authTabMt5">
-          <span class="acb-name">EXNESS</span><span class="acb-sub">MetaTrader 5 · local bridge</span>
-          <span class="acb-state" id="authExnessState" data-tone="idle">CONNECT BROKER</span>
+          <span class="acb-name">EXNESS</span><span class="acb-state" id="authExnessState" data-tone="idle">CONNECT BROKER</span>
         </button>
         <button class="ac-broker" type="button" role="tab" aria-selected="false" aria-controls="authPaneDeriv" id="authTabDeriv">
-          <span class="acb-name">DERIV</span><span class="acb-sub">Deriv API · account read</span>
-          <span class="acb-state" id="authDerivState" data-tone="idle">CONNECT BROKER</span>
+          <span class="acb-name">DERIV</span><span class="acb-state" id="authDerivState" data-tone="idle">CONNECT BROKER</span>
         </button>
       </div>
-
-      <div class="ac-label" id="authModeLabel">Account mode</div>
-      <div class="ac-modes" role="radiogroup" aria-labelledby="authModeLabel">
-        <button class="ac-mode" type="button" role="radio" aria-checked="false" id="authModeDemo" data-auth-mode="demo"><b>DEMO</b><span>Authorised simulated testing</span></button>
-        <button class="ac-mode" type="button" role="radio" aria-checked="false" id="authModeReal" data-auth-mode="real"><b>REAL</b><span>Real-money account via MT5</span></button>
+      <div class="ac-modes" role="radiogroup" aria-label="Account mode">
+        <button class="ac-mode" type="button" role="radio" aria-checked="false" id="authModeDemo" data-auth-mode="demo"><b>DEMO</b></button>
+        <button class="ac-mode" type="button" role="radio" aria-checked="false" id="authModeReal" data-auth-mode="real"><b>REAL</b></button>
       </div>
-      <div class="ac-modeline" id="authModeLine" role="status">No account mode selected. Nothing switches between DEMO and REAL on its own.</div>
+      <div class="ac-modeline" id="authModeLine" role="status"></div>
 
       <div class="auth-err" id="authErr" role="alert"></div>
       <div class="ac-recovery hidden" id="authRecovery" role="note"></div>
 
+      <section class="ac-verify hidden" id="authVerify" aria-live="polite" aria-labelledby="authVerifyTitle">
+        <div class="acv-head"><b id="authVerifyTitle">Your account</b><span class="acb-state" id="authVerifyState" data-tone="idle">—</span></div>
+        <dl class="acv-rows" id="authVerifyRows"></dl>
+        <button class="ac-link" type="button" id="authVerifyMore" aria-expanded="false" aria-controls="authVerifyRows">Show all details</button>
+      </section>
+      <div class="ac-actions hidden" id="authActions">
+        <button class="btn primary lg" type="button" id="authContinueBtn" disabled aria-describedby="authContinueWhy">Continue to workspace</button>
+        <div class="hint" id="authContinueWhy" role="status">Verify an account first.</div>
+      </div>
+
       <div id="authPaneMt5" role="tabpanel" aria-labelledby="authTabMt5">
       <form id="exnessForm" autocomplete="on" novalidate style="position:relative">
         <select class="input ac-hidden-select" id="exnessAccountMode" data-mt5-account-mode required aria-label="Exness account mode" tabindex="-1"><option value="">Select REAL or DEMO</option><option value="real">REAL</option><option value="demo">DEMO</option></select>
+        <div class="ac-cred">
         <div class="ac-grid">
-          <label class="field"><span>Exness MT5 account login</span>
-            <input class="input" id="exnessLogin" name="exness-login" autocomplete="section-exness username" type="text" inputmode="numeric" pattern="[0-9]{1,20}" required placeholder="e.g. 12345678">
+          <label class="field"><span>Account number</span>
+            <input class="input" id="exnessLogin" title="Exness MT5 account login" name="exness-login" autocomplete="section-exness username" type="text" inputmode="numeric" pattern="[0-9]{1,20}" required placeholder="e.g. 12345678">
           </label>
-          <label class="field"><span>Exact Exness MT5 server (required)</span>
-            <input class="input" id="exnessServer" type="text" required placeholder="e.g. Exness-MT5Trial8" autocapitalize="off" spellcheck="false">
+          <label class="field"><span>Server</span>
+            <input class="input" id="exnessServer" title="Exact Exness MT5 server (required)" type="text" required placeholder="e.g. Exness-MT5Trial8" autocapitalize="off" spellcheck="false">
           </label>
         </div>
-        <label class="field"><span>MT5 trading password</span>
-          <span class="ac-pass"><input class="input" id="exnessPass" name="exness-password" type="password" autocomplete="section-exness current-password" required placeholder="Trading password (investor is view-only)"><button class="btn ghost sm" type="button" data-mt5-password-toggle="exnessPass" aria-controls="exnessPass">Show password</button></span>
+        <label class="field"><span>Trading password</span>
+          <span class="ac-pass"><input class="input" id="exnessPass" title="Trading password (investor is view-only)" name="exness-password" type="password" autocomplete="section-exness current-password" required placeholder="MT5 (investor is view-only)"><button class="ac-link" type="button" data-mt5-password-toggle="exnessPass" aria-controls="exnessPass">Show password</button></span>
         </label>
 
-        <section id="mt5IdentityInspector" aria-label="Read-only MT5 identity inspection" style="border:1px solid var(--line,#294154);border-radius:8px;padding:10px;margin:10px 0">
+        <div class="ac-consent" id="authConsent" data-state="NONE">
+          <label class="acc-check"><input type="checkbox" id="exnessSessionConsent" data-mt5-session-consent required> <span>I consent to the 4-minute Exness account verification session and understand its permissions.</span></label>
+          <div class="acc-foot"><span class="acc-timer" id="authConsentTimer" title="Verification window">4:00</span><span id="authConsentState" role="status">Not given.</span><button class="ac-link" type="button" id="authConsentRevoke" disabled>Revoke</button></div>
+          <details class="ac-more"><summary>Read the full authorization</summary>
+            <b class="acc-title" id="authConsentTitle">EXNESS ACCOUNT VERIFICATION AUTHORIZATION</b>
+            <div class="acc-body" id="authConsentBody">
+            <p>I authorize SHELRICKTECK-ANALYSIS to establish a secure, temporary Exness MT5 account verification session for up to 4 minute.</p>
+            <p>During this session, the application may verify my authenticated account, account mode, broker connectivity, trading permissions, available margin and supported instruments.</p>
+            <p>This authorization expires automatically after 4 minute or immediately upon disconnection.</p>
+            <p class="acc-warn">This verification consent does not authorize blanket trade execution. Each DEMO order requires its own explicit confirmation. REAL account transactions remain must be enabled same as demo.</p>
+          </div>
+          </details>
+        </div>
+
+        <button class="btn primary lg ac-submit" type="submit" id="exnessLoginBtn">Verify Exness account</button>
+        </div>
+        <details class="ac-more ac-adv"><summary>Connection details</summary>
+          <div id="authShared">
+            <div class="ac-status">
+              <div class="acs-head"><b id="authStatusTitle">Connection status</b><button class="ac-link" type="button" id="authStatusRefresh">Refresh</button></div>
+              <dl class="acs-rows" id="authStatusPanel" aria-labelledby="authStatusTitle"></dl>
+            </div>
+            <details class="ac-more" id="authAuditWrap"><summary>Session audit log</summary><ol class="ac-audit" id="authAuditLog"><li class="faint">No events yet.</li></ol></details>
+          </div>
+          <div class="ac-inline">
+            <button class="btn ghost sm" type="button" id="mt5AuthDisconnect">Disconnect</button>
+            <button class="btn ghost sm" id="mt5ForgetAuth" type="button">Forget saved details</button>
+          </div>
+          <div class="ac-result" id="mt5AuthResult" role="status">Not authenticated</div>
+          <div id="mt5LastSuccess" class="hint">No successful connection in this page session</div>
+          <p class="auth-note">MT5 passwords are not saved in browser storage or logs; enter the password each time.</p>
+          <details class="ac-more"><summary>Bridge token and identity check</summary>
+        <section id="mt5IdentityInspector" aria-label="Read-only MT5 identity inspection">
           <label class="field" for="mt5AuthBridgeToken"><span>Local bridge token <span class="faint">(filled automatically on this PC — nothing to type; never your MT5 password)</span></span>
             <input class="input" id="mt5AuthBridgeToken" type="password" autocomplete="off" spellcheck="false" placeholder="Filled automatically on this PC">
           </label>
@@ -1035,28 +1079,9 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           <p class="hint">On this PC’s loopback page, inspection waits for the same-origin local configuration and uses it automatically—no token typing. Manual entry is only a fallback. Uses an isolated local diagnostics socket; sends no MT5 login or password and does not disconnect, restart, rebind, clear STOP, or authorize trading. Browser disconnect does not clear a bridge binding.</p>
           <pre data-identity="result" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%"></pre>
         </section>
-
-        <div class="ac-consent" id="authConsent" data-state="NONE">
-          <div class="acc-head"><b id="authConsentTitle">EXNESS ACCOUNT VERIFICATION AUTHORIZATION</b><span class="acc-timer" id="authConsentTimer" aria-live="polite" title="Verification window">4:00</span></div>
-          <div class="acc-body" id="authConsentBody">
-            <p>I authorize SHELRICKTECK-ANALYSIS to establish a secure, temporary Exness MT5 account verification session for up to 4 minute.</p>
-            <p>During this session, the application may verify my authenticated account, account mode, broker connectivity, trading permissions, available margin and supported instruments.</p>
-            <p>This authorization expires automatically after 4 minute or immediately upon disconnection.</p>
-            <p class="acc-warn">This verification consent does not authorize blanket trade execution. Each DEMO order requires its own explicit confirmation. REAL account transactions remain must be enabled same as demo.</p>
-          </div>
-          <label class="acc-check"><input type="checkbox" id="exnessSessionConsent" data-mt5-session-consent required> <span>I consent to the 4-minute Exness account verification session and understand its permissions.</span></label>
-          <div class="acc-foot"><span id="authConsentState" role="status">Not given.</span><button class="btn ghost sm" type="button" id="authConsentRevoke" disabled>Revoke</button></div>
-        </div>
-
-        <button class="btn primary lg ac-submit" type="submit" id="exnessLoginBtn">Verify Exness account</button>
-        <div class="ac-inline">
-          <button class="btn ghost sm" type="button" id="mt5AuthDisconnect">Disconnect</button>
-          <button class="btn ghost sm" id="mt5ForgetAuth" type="button">Forget saved details</button>
-        </div>
-        <p class="auth-note">MT5 passwords are not saved in browser storage or logs; enter the password each time. The local bridge and MetaTrader 5 must stay running.</p>
-        <div class="ac-result" id="mt5AuthResult" role="status">Not authenticated</div>
-        <div id="mt5LastSuccess" class="hint">No successful connection in this page session</div>
-        <details class="ac-more"><summary>Redacted MT5 diagnostics</summary><pre id="mt5AuthDiagnostics"></pre></details>
+          </details>
+          <details class="ac-more"><summary>Redacted MT5 diagnostics</summary><pre id="mt5AuthDiagnostics"></pre></details>
+        </details>
       </form>
       </div>
 
@@ -1066,15 +1091,13 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           <button class="side-btn sel-buy" type="button" id="derivKindClassic">Classic token</button>
           <button class="side-btn" type="button" id="derivKindPat">New API · PAT</button>
         </div>
-        <label class="field"><span>Deriv App ID <span class="faint">(copy exactly — may contain letters)</span></span>
-          <input class="input" id="derivAppId" type="text" placeholder="e.g. 1089" autocapitalize="off" spellcheck="false">
+        <label class="field"><span>Deriv App ID</span>
+          <input class="input" id="derivAppId" title="Copy it exactly; it may contain letters" type="text" placeholder="e.g. 1089" autocapitalize="off" spellcheck="false">
         </label>
         <label class="field"><span id="derivPatLabel">Deriv API token (classic — Read-only scope)</span>
-          <span class="ac-pass"><input class="input" id="derivPat" type="password" placeholder="your Deriv API token" autocomplete="off"><button class="btn ghost sm" type="button" data-mt5-password-toggle="derivPat" aria-controls="derivPat">Show password</button></span>
+          <span class="ac-pass"><input class="input" id="derivPat" type="password" placeholder="your Deriv API token" autocomplete="off"><button class="ac-link" type="button" data-mt5-password-toggle="derivPat" aria-controls="derivPat">Show password</button></span>
         </label>
-        <div class="hint" id="rememberNote">Deriv credentials are kept in this browser tab’s session so a refresh can reconnect; they are cleared when you disconnect or sign out.</div>
         <button class="btn primary lg ac-submit" type="submit" id="derivLoginBtn">Verify Deriv account (read-only)</button>
-        <p class="auth-note" id="derivKindNote">Classic token: <b>home.deriv.com</b> &rarr; API Tokens &rarr; <b>Read</b> scope. Deriv order submission is disabled in this release.</p>
       </form>
       <div id="patAccounts" data-pat-accounts></div>
       <details class="auth-details" id="dmt5Card">
@@ -1085,28 +1108,15 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
         </div>
         <p class="hint">Deriv MT5 uses a separate MT5 password and server from Trader's Hub. This app connects Exness MT5 accounts through the local bridge only.</p>
       </details>
+      <details class="ac-more ac-adv"><summary>Connection details</summary>
+        <p class="auth-note" id="derivKindNote">Classic token: <b>home.deriv.com</b> &rarr; API Tokens &rarr; <b>Read</b> scope. Deriv order submission is disabled in this release.</p>
+        <p class="auth-note" id="rememberNote">Deriv credentials are kept in this browser tab’s session so a refresh can reconnect; they are cleared when you disconnect or sign out.</p>
+      </details>
       </div>
 
-      <section class="ac-verify hidden" id="authVerify" aria-live="polite" aria-labelledby="authVerifyTitle">
-        <div class="acv-head"><b id="authVerifyTitle">Verification result</b><span class="acb-state" id="authVerifyState" data-tone="idle">—</span></div>
-        <dl class="acv-rows" id="authVerifyRows"></dl>
-      </section>
-
-      <section class="ac-status" aria-labelledby="authStatusTitle">
-        <div class="acs-head"><b id="authStatusTitle">Connection status</b><button class="btn ghost sm" type="button" id="authStatusRefresh">Refresh</button></div>
-        <dl class="acs-rows" id="authStatusPanel"></dl>
-      </section>
-
-      <div class="ac-actions">
-        <button class="btn primary lg" type="button" id="authContinueBtn" disabled aria-describedby="authContinueWhy">Continue to workspace</button>
-        <div class="hint" id="authContinueWhy" role="status">Verify an account first.</div>
-      </div>
-
-      <div class="auth-divider">OR</div>
-      <button class="btn lg" id="guestBtn" type="button" style="width:100%">Continue &mdash; live markets, no trading</button>
-
-      <details class="ac-more" id="authAuditWrap"><summary>Session audit log</summary><ol class="ac-audit" id="authAuditLog"><li class="faint">No events yet.</li></ol></details>
+      <button class="ac-guest" id="guestBtn" type="button">View live markets without an account</button>
     </section>
+    <div class="auth-foot" id="authFoot">&#8482; Designed by Fredrick K under Shelricktech Investment. Analysis and education; trading only where you confirm it.</div>
   </div>
 </div>
 
@@ -1122,51 +1132,34 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
       <div><span id="brandName">Shelricktech</span><span class="tag" id="brandTag">INVESTMENT</span></div>
     </div>
     <nav class="nav" id="mainNav" aria-label="Main">
-      <!-- Eight sections; each specialist page keeps its own data-view. The section table lives in src/navmodel.js. -->
+      <!-- The fifteen platform areas, then the PC account group (hidden on the website). The section table lives in src/navmodel.js. -->
       <div class="nav-group nav-group-solo" data-nav-group="overview">
         <button class="nav-item active" data-view="overview">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
-          Overview Dashboard
+          Market Command Centre
         </button>
       </div>
-      <div class="nav-group" data-nav-group="market">
-        <button class="nav-group-head" type="button" data-nav-group-toggle="market" aria-expanded="true" aria-controls="navGroup-market"><span>Market Intelligence</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
-        <div class="nav-group-items" id="navGroup-market" role="group" aria-label="Market Intelligence">
+      <div class="nav-group" data-nav-group="markets">
+        <button class="nav-group-head" type="button" data-nav-group-toggle="markets" aria-expanded="true" aria-controls="navGroup-markets"><span>Markets</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <div class="nav-group-items" id="navGroup-markets" role="group" aria-label="Markets">
+        <button class="nav-item" data-view="state">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l4-6 4 3 4-7 3 4 3-5"/><path d="M3 21h18" opacity=".45"/></svg>
+          Market Overview
+        </button>
         <button class="nav-item" data-view="markets">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-5 4 3 6-7"/><path d="M14 8h4v4"/></svg>
           Market Scanner
         </button>
-        <button class="nav-item" data-view="state">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l4-6 4 3 4-7 3 4 3-5"/><path d="M3 21h18" opacity=".45"/></svg>
-          Market State
-        </button>
-        <button class="nav-item" data-view="tv">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M7 14l3-4 3 2 4-5"/><path d="M8 21h8"/></svg>
-          Chart Command Centre
-        </button>
-        <button class="nav-item" data-view="watch">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 17.5 5.5 11l1.4-1.4L12 14.7l5.1-5.1 1.4 1.4L12 17.5Z"/><path d="M12 12.6 5.5 6.1 6.9 4.7 12 9.8l5.1-5.1 1.4 1.4L12 12.6Z" opacity=".45"/></svg>
-          <span>Watchlist</span>
-        </button>
         </div>
       </div>
       <div class="nav-group" data-nav-group="signals">
-        <button class="nav-group-head" type="button" data-nav-group-toggle="signals" aria-expanded="true" aria-controls="navGroup-signals"><span>AI Analysis &amp; Signals</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
-        <div class="nav-group-items" id="navGroup-signals" role="group" aria-label="AI Analysis &amp; Signals">
+        <button class="nav-group-head" type="button" data-nav-group-toggle="signals" aria-expanded="true" aria-controls="navGroup-signals"><span>Signals</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <div class="nav-group-items" id="navGroup-signals" role="group" aria-label="Signals">
         <button class="nav-item" data-view="signals">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/><circle cx="12" cy="12" r="3.4"/></svg>
           Signal Analyzer
           <span class="nav-count" id="navSigCount">0</span>
         </button>
-        <button class="nav-item" data-view="proscalper">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-6 4 3 5-8 4 2"/><path d="M3 21h18"/></svg>
-          Pro Scalper
-        </button>
-        </div>
-      </div>
-      <div class="nav-group" data-nav-group="sniper">
-        <button class="nav-group-head" type="button" data-nav-group-toggle="sniper" aria-expanded="true" aria-controls="navGroup-sniper"><span>Sniper Trading</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
-        <div class="nav-group-items" id="navGroup-sniper" role="group" aria-label="Sniper Trading">
         <button class="nav-item" data-view="automation">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.2"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/></svg>
           Sniper Entry
@@ -1176,11 +1169,57 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           Sniper Alerts
           <span class="nav-count" id="navSniperCount">0</span>
         </button>
+        <button class="nav-item" data-view="proscalper">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-6 4 3 5-8 4 2"/><path d="M3 21h18"/></svg>
+          Pro Scalper
+        </button>
         </div>
       </div>
-      <div class="nav-group" data-nav-group="trading">
-        <button class="nav-group-head" type="button" data-nav-group-toggle="trading" aria-expanded="true" aria-controls="navGroup-trading"><span>Trading &amp; Portfolio</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
-        <div class="nav-group-items" id="navGroup-trading" role="group" aria-label="Trading &amp; Portfolio">
+      <div class="nav-group" data-nav-group="research">
+        <button class="nav-group-head" type="button" data-nav-group-toggle="research" aria-expanded="true" aria-controls="navGroup-research"><span>Research</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <div class="nav-group-items" id="navGroup-research" role="group" aria-label="Research">
+        <button class="nav-item" data-view="watch">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 17.5 5.5 11l1.4-1.4L12 14.7l5.1-5.1 1.4 1.4L12 17.5Z"/><path d="M12 12.6 5.5 6.1 6.9 4.7 12 9.8l5.1-5.1 1.4 1.4L12 12.6Z" opacity=".45"/></svg>
+          <span>Watchlist</span>
+        </button>
+        <button class="nav-item" data-view="intelligence">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a7 7 0 0 1 7 7c0 2.5-1.3 4.6-3.2 5.9L15 18H9l-.8-3.1A7 7 0 0 1 12 2z"/><path d="M9 21h6"/></svg>
+          Market Intelligence
+        </button>
+        <button class="nav-item" data-view="gold">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18h18M5 16l4-5 3 2 6-8"/><path d="M15 5h3v3"/></svg>
+          Strategy Research
+        </button>
+        <button class="nav-item" data-view="tv">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M7 14l3-4 3 2 4-5"/><path d="M8 21h8"/></svg>
+          Charting Centre
+        </button>
+        <button class="nav-item" data-view="news">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h13v14a1.5 1.5 0 0 0 1.5 1.5H5.5A1.5 1.5 0 0 1 4 19V5z"/><path d="M17 8h2.5v9.5a1.5 1.5 0 0 1-3 0V5"/><path d="M7 9h7M7 13h7M7 17h4"/></svg>
+          Economic Calendar
+        </button>
+        </div>
+      </div>
+      <div class="nav-group" data-nav-group="system">
+        <button class="nav-group-head" type="button" data-nav-group-toggle="system" aria-expanded="true" aria-controls="navGroup-system"><span>History &amp; System</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <div class="nav-group-items" id="navGroup-system" role="group" aria-label="History &amp; System">
+        <button class="nav-item" data-view="records">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h10l4 4v14H5z"/><path d="M9 12h6M9 16h6M9 8h3"/></svg>
+          Analysis History
+        </button>
+        <button class="nav-item" data-view="health">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg>
+          System Health
+        </button>
+        <button class="nav-item" data-view="settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.01a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55h.01a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.01a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z"/></svg>
+          Settings and Diagnostics
+        </button>
+        </div>
+      </div>
+      <div class="nav-group collapsed" data-nav-group="pc">
+        <button class="nav-group-head" type="button" data-nav-group-toggle="pc" aria-expanded="false" aria-controls="navGroup-pc"><span>PC account</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <div class="nav-group-items" id="navGroup-pc" role="group" aria-label="PC account">
         <button class="nav-item" data-view="portfolio">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M3 10h18"/><path d="M16 15h2.5"/></svg>
           Portfolio Overview
@@ -1216,44 +1255,13 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5"/><path d="M4 19h16"/><rect x="7" y="11" width="3" height="5" rx=".6"/><rect x="12" y="8" width="3" height="8" rx=".6"/><rect x="17" y="5" width="3" height="11" rx=".6"/></svg>
           Manual Trading
         </button>
-        </div>
-      </div>
-      <div class="nav-group" data-nav-group="tools">
-        <button class="nav-group-head" type="button" data-nav-group-toggle="tools" aria-expanded="true" aria-controls="navGroup-tools"><span>Trading Tools</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
-        <div class="nav-group-items" id="navGroup-tools" role="group" aria-label="Trading Tools">
         <button class="nav-item" data-view="learn">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="M6 10.5V15c0 1.5 2.7 3 6 3s6-1.5 6-3v-4.5"/></svg>
           <span>Calculator Lab</span>
         </button>
-        <button class="nav-item" data-view="gold">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18h18M5 16l4-5 3 2 6-8"/><path d="M15 5h3v3"/></svg>
-          Strategy Builder
-        </button>
         <button class="nav-item" data-view="backtest">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h16"/><path d="M6 15l4-5 4 3 5-7"/><circle cx="19" cy="6" r="2"/></svg>
           Backtesting
-        </button>
-        </div>
-      </div>
-      <div class="nav-group" data-nav-group="reports">
-        <button class="nav-group-head" type="button" data-nav-group-toggle="reports" aria-expanded="true" aria-controls="navGroup-reports"><span>Intelligence &amp; Reports</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
-        <div class="nav-group-items" id="navGroup-reports" role="group" aria-label="Intelligence &amp; Reports">
-        <button class="nav-item" data-view="intelligence">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a7 7 0 0 1 7 7c0 2.5-1.3 4.6-3.2 5.9L15 18H9l-.8-3.1A7 7 0 0 1 12 2z"/><path d="M9 21h6"/></svg>
-          AI Market Intelligence
-        </button>
-        <button class="nav-item" data-view="news">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h13v14a1.5 1.5 0 0 0 1.5 1.5H5.5A1.5 1.5 0 0 1 4 19V5z"/><path d="M17 8h2.5v9.5a1.5 1.5 0 0 1-3 0V5"/><path d="M7 9h7M7 13h7M7 17h4"/></svg>
-          News &amp; Economic Calendar
-        </button>
-        </div>
-      </div>
-      <div class="nav-group" data-nav-group="admin">
-        <button class="nav-group-head" type="button" data-nav-group-toggle="admin" aria-expanded="true" aria-controls="navGroup-admin"><span>System Administration</span><svg class="nav-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
-        <div class="nav-group-items" id="navGroup-admin" role="group" aria-label="System Administration">
-        <button class="nav-item" data-view="settings">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.01a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55h.01a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.01a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z"/></svg>
-          Settings
         </button>
         <button class="nav-item" data-view="security">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
@@ -1519,7 +1527,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
       <section class="view" id="view-tv">
         <div class="view-head cd-view-head">
           <div>
-            <h1>Chart Command Centre</h1>
+            <h1>Charting Centre</h1>
             <p class="sub">SHELRICKTECK Chart Desk on verified candles: drawings, indicators, smart-money overlays and multi-timeframe structure. Analysis and education only; nothing here places or changes an order.</p>
           </div>
         </div>
@@ -1920,6 +1928,11 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
                 <dt>Trend structure</dt><dd data-sa="sigStructure">—</dd>
                 <dt>Indicator confirmation</dt><dd data-sa="sigConfirm">—</dd>
                 <dt>Overall assessment</dt><dd data-sa="sigAssessment">—</dd>
+                <dt>Supporting evidence</dt><dd data-sa="sigFor">—</dd>
+                <dt>Contradictory evidence</dt><dd data-sa="sigAgainst">—</dd>
+                <dt>Invalidated when</dt><dd data-sa="sigInvalid">—</dd>
+                <dt>Confidence calculation</dt><dd data-sa="sigConfRule">—</dd>
+                <dt>Data source</dt><dd data-sa="sigData" data-tone="muted">—</dd>
                 <dt>Market Scanner score</dt><dd data-sa="sigScanner" data-tone="muted">—</dd>
               </dl>
               <h3 class="sa-h3">Rationale</h3>
@@ -2052,7 +2065,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
         </div>
         <div id="anyMarketPanel" class="hidden" aria-live="polite"></div>
         <div id="strategyBuilderRoot" aria-label="Strategy Builder | Gold / USD — multi-timeframe analysis"></div>
-        <h2 class="gold-legacy-head" style="font-size:14px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#8B95A7);margin:4px 0 10px">Gold monitor · live M1 / M5 / H1 reading</h2>
+        <h2 class="gold-legacy-head" style="font-size:14px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#8B95A7);margin:4px 0 10px">Gold monitor · M1 / M5 / H1 reading</h2>
         <div class="card" style="margin-bottom:14px">
           <div class="card-head wrap">
             <div><h3>Gold signal monitor</h3><div class="sub">M1 / M5 / H1 confirmation · one reading per finished 5-minute candle, checked every minute at no cost. Analysis source is separate from the order broker; no silent source switching.</div></div>
@@ -2257,7 +2270,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
               <div>
                 <div class="sd-brandname">SHELRICKTECK ANALYSIS</div>
                 <h1 id="sdTitle">Sniper Entry</h1>
-                <p class="sd-tagline">Multi-timeframe analysis · multi-market scanner · reviewed DEMO orders · the model score is not a win probability</p>
+                <p class="sd-tagline">Market-wide signals, checked on six timeframes</p>
               </div>
             </div>
             <div class="sd-header-meta">
@@ -2290,14 +2303,119 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           <div class="se-tabs" role="tablist" aria-label="Sniper Entry workspace">
             <button type="button" role="tab" id="seTab-overview" data-se-tab="overview" aria-controls="sePanel-overview" aria-selected="true">Overview<span class="se-badge" data-se-badge hidden></span></button>
             <button type="button" role="tab" id="seTab-scanner" data-se-tab="scanner" aria-controls="sePanel-scan" aria-selected="false" tabindex="-1">Scanner<span class="se-badge" data-se-badge hidden></span></button>
-            <button type="button" role="tab" id="seTab-orders" data-se-tab="orders" aria-controls="sePanel-scan" aria-selected="false" tabindex="-1">Orders &amp; risk<span class="se-badge" data-se-badge hidden></span></button>
+            <button type="button" role="tab" id="seTab-orders" data-se-tab="orders" aria-controls="sePanel-orders sePanel-scan" aria-selected="false" tabindex="-1">Orders &amp; risk<span class="se-badge" data-se-badge hidden></span></button>
             <button type="button" role="tab" id="seTab-desk" data-se-tab="desk" aria-controls="sePanel-desk" aria-selected="false" tabindex="-1">Sniper desk<span class="se-badge" data-se-badge hidden></span></button>
             <button type="button" role="tab" id="seTab-performance" data-se-tab="performance" aria-controls="sePanel-scan sePanel-performance" aria-selected="false" tabindex="-1">Performance<span class="se-badge" data-se-badge hidden></span></button>
             <button type="button" role="tab" id="seTab-system" data-se-tab="system" aria-controls="sePanel-system" aria-selected="false" tabindex="-1">System<span class="se-badge" data-se-badge hidden></span></button>
           </div>
-          <p class="se-intro" data-se="intro">Live analysis of one instrument on the selected timeframe, with the timeframe strength matrix. Reference levels here are informational; nothing is sent from this tab.</p>
+          <p class="se-intro" data-se="intro">Every selected market at a glance. The scan repeats by itself when a new candle closes. Nothing is sent from this tab.</p>
 
           <div class="se-panel" id="sePanel-overview" role="tabpanel" aria-labelledby="seTab-overview" data-se-panel="overview">
+            <!-- Compact institutional Sniper Desk terminal: four separated sections, one 5-second heartbeat. -->
+            <section class="lc" id="sniperLiveCentre" aria-label="Sniper Desk live terminal" data-lc-root>
+              <div class="lc-bar">
+                <div class="lc-brand">SNIPER DESK <span>· LIVE TERMINAL</span></div>
+                <div class="lc-status">
+                  <i class="lc-dot" data-lc="dot" aria-hidden="true"></i>
+                  <span data-lc="heartbeat">5s heartbeat · waiting</span>
+                  <span class="lc-sep"></span>
+                  <span data-lc="freshness">DATA UNAVAILABLE</span>
+                  <span class="lc-sep"></span>
+                  <span data-lc="connection">CONNECTION UNKNOWN</span>
+                  <span class="lc-sep"></span>
+                  <span data-lc="lastUpdate">Last update —</span>
+                </div>
+              </div>
+              <div class="lc-grid">
+                <section class="lc-card lc-overview" data-lc-sec="overview" aria-labelledby="lcOverviewTitle">
+                  <h2 id="lcOverviewTitle">A · LIVE MARKET OVERVIEW</h2>
+                  <div class="lc-kpis">
+                    <div><span>Broker</span><b data-lc="broker">—</b></div>
+                    <div><span>Account mode</span><b data-lc="mode">—</b></div>
+                    <div><span>Balance</span><b data-lc="balance">—</b></div>
+                    <div><span>Equity</span><b data-lc="equity">—</b></div>
+                    <div><span>Free margin</span><b data-lc="freeMargin">—</b></div>
+                    <div><span>Floating P/L</span><b data-lc="floating">—</b></div>
+                    <div><span>Open positions</span><b data-lc="positions">—</b></div>
+                    <div><span>Current spread</span><b data-lc="spread">—</b></div>
+                    <div><span>Data freshness</span><b data-lc="dataFreshness">—</b></div>
+                    <div><span>Last successful update</span><b data-lc="lastUpdateFull">—</b></div>
+                    <div><span>Broker health</span><b data-lc="brokerHealth">—</b></div>
+                    <div><span>Heartbeat</span><b data-lc="heartbeatAge">—</b></div>
+                  </div>
+                </section>
+                <section class="lc-card lc-signals" data-lc-sec="signals" aria-labelledby="lcSignalsTitle">
+                  <div class="lc-head"><h2 id="lcSignalsTitle">B · SNIPER SIGNAL CENTRE</h2><div class="lc-pills" data-lc="counts"></div></div>
+                  <div class="lc-table-wrap"><table class="lc-tbl"><thead><tr>
+                    <th>Instrument</th><th>Category</th><th>Price</th><th>Entry</th><th>SL</th><th>TP1</th><th>TP2</th><th>R:R</th><th>Score</th><th>MTF</th><th>Spread</th><th>Age / Expiry</th>
+                  </tr></thead><tbody data-lc="signalRows"><tr><td colspan="12" class="lc-empty">Waiting for the first validated reading…</td></tr></tbody></table></div>
+                  <div class="lc-detail" data-lc="signalDetail">Pick a signal row for supporting and rejecting reasons.</div>
+                </section>
+                <section class="lc-card lc-scanner" data-lc-sec="scanner" aria-labelledby="lcScannerTitle">
+                  <div class="lc-head"><h2 id="lcScannerTitle">C · AUTOMATIC MARKET SCANNER</h2>
+                    <div class="lc-scanctrl">
+                      <select data-lc="tf" aria-label="Scanner timeframe"></select>
+                      <input data-lc="search" type="search" placeholder="Filter markets…" aria-label="Filter scanner markets">
+                      <input data-lc="maxSpread" type="number" min="0" max="10000" step="1" placeholder="Max spread pts" aria-label="Maximum spread in points">
+                    </div>
+                  </div>
+                  <div class="lc-table-wrap lc-small"><table class="lc-tbl"><thead><tr>
+                    <th>Market</th><th>Bid</th><th>Ask</th><th>Spread</th><th>Score</th><th>Trend</th><th>Freshness</th>
+                  </tr></thead><tbody data-lc="marketRows"><tr><td colspan="7" class="lc-empty">No markets scanned yet.</td></tr></tbody></table></div>
+                  <div class="lc-diag" data-lc="scannerDiag">Scanner health · last successful scan — · next scheduled check —</div>
+                </section>
+                <section class="lc-card lc-exec" data-lc-sec="execution" aria-labelledby="lcExecTitle">
+                  <div class="lc-head"><h2 id="lcExecTitle">D · MARKET EXECUTION</h2><span class="lc-tag" data-lc="execMode">—</span></div>
+                  <div class="lc-exec-row">
+                    <button type="button" class="lc-btn buy" data-lc-act="manualBuy">MANUAL BUY</button>
+                    <button type="button" class="lc-btn sell" data-lc-act="manualSell">MANUAL SELL</button>
+                    <button type="button" class="lc-btn gold" data-lc-act="openOrders">Order review</button>
+                    <button type="button" class="lc-btn stop" data-lc-act="stopAll">STOP ALL</button>
+                  </div>
+                  <div class="lc-exec-grid" data-lc="execFacts"></div>
+                  <div class="lc-exec-note" data-lc="execNote">Analysis and execution are separate. Every order requires a fresh broker preview and explicit confirmation.</div>
+                </section>
+              </div>
+              <div class="lc-alerts">
+                <div class="lc-alerts-head">
+                  <b>Sniper alerts</b>
+                  <label><input type="checkbox" data-lc="sound"> Sound</label>
+                  <label><input type="checkbox" data-lc="desktop"> Desktop</label>
+                  <button type="button" class="lc-link" data-lc-act="enableDesktop">Enable desktop permission</button>
+                </div>
+                <ul data-lc="alertFeed"><li class="lc-empty">No signal events yet.</li></ul>
+              </div>
+            </section>
+            <section class="sd-card sc-command" id="sdCommand" aria-labelledby="sdCommandTitle">
+              <div class="sc-top">
+                <div class="sc-lead">
+                  <h2 id="sdCommandTitle" data-sc="headline" role="status" aria-live="polite">Loading the market scan…</h2>
+                  <p class="sd-sub" data-sc="scope">The first scan starts by itself while this page is open.</p>
+                </div>
+                <button type="button" class="sd-btn" data-sc="scanBtn" data-sc-act="scan">Scan now</button>
+              </div>
+              <dl class="sc-counts">
+                <div data-k="buy"><dt>BUY</dt><dd data-sc="buy">—</dd></div>
+                <div data-k="sell"><dt>SELL</dt><dd data-sc="sell">—</dd></div>
+                <div data-k="wait"><dt>WAIT</dt><dd data-sc="wait">—</dd><dd class="sc-note" data-sc="lean">No current reading</dd><dd class="sc-lean" data-sc="leanBar" hidden aria-hidden="true"><i></i></dd></div>
+                <div data-k="none"><dt>No current reading</dt><dd data-sc="none">—</dd><dd class="sc-note" data-sc="noneDetail">No scan yet</dd></div>
+              </dl>
+              <div class="sc-split">
+                <div>
+                  <div class="sc-h"><h3>Strongest first</h3><button type="button" class="sd-link" data-sc-act="signals">All signals</button></div>
+                  <ul class="sc-list" data-sc="top"></ul>
+                </div>
+                <div>
+                  <div class="sc-h"><h3 data-sc="ladderTitle">Timeframe agreement</h3><button type="button" class="sd-link" data-sc="cardBtn" data-sc-act="card" hidden>Open the full signal</button></div>
+                  <p class="sc-words" data-sc="ladderWords">Pick a market from the list.</p>
+                  <ul class="sc-ladder" data-sc="ladder"></ul>
+                </div>
+              </div>
+              <p class="sd-foot"><span data-sc="sources">Prices: no source has answered yet.</span> The score is the method’s own 0–100 reading, not a chance of winning.</p>
+            </section>
+            <details class="sc-focus" id="sdFocus">
+            <summary>One market in detail <span>chart, indicators and strength matrix</span></summary>
+            <div class="sc-focus-body">
             <div class="sd-controls" role="group" aria-label="Analysis controls">
               <label class="sd-field"><span>Instrument</span><select data-sd="symbol" aria-label="Instrument"></select></label>
               <label class="sd-field"><span>Timeframe</span><select data-sd="timeframe" aria-label="Timeframe"></select></label>
@@ -2389,6 +2507,34 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
               <p class="sd-foot">Confidence is the method's measured score, not a probability of profit. Levels are never sent to a broker from this screen.</p>
             </section>
             </div>
+            </div>
+            </details>
+          </div>
+
+          <div class="se-panel" id="sePanel-orders" role="tabpanel" aria-labelledby="seTab-orders" data-se-panel="orders">
+            <div class="sd-grid">
+            <section class="sd-card sc-size" id="sdRisk" aria-labelledby="sdRiskTitle">
+              <div class="sd-card-head"><div><h2 id="sdRiskTitle">Stop, target and volume</h2><p class="sd-sub" data-sc="szState">Waiting for the first scan.</p></div>
+                <label class="sd-field"><span>Signal</span><select data-sc="sizeMarket" aria-label="Signal to size" disabled></select></label></div>
+              <dl class="sc-tiles">
+                <div><dt>Entry</dt><dd data-sc="szEntry">—</dd></div>
+                <div><dt>Stop loss</dt><dd class="sd-bad" data-sc="szStop">—</dd></div>
+                <div><dt>Take profit</dt><dd class="sd-good" data-sc="szTarget">—</dd></div>
+                <div><dt>Reward to risk</dt><dd data-sc="szRr">—</dd></div>
+                <div><dt>Money at risk</dt><dd data-sc="szRisk">—</dd></div>
+                <div><dt>Volume estimate</dt><dd data-sc="szVolume">—</dd></div>
+              </dl>
+              <h3 class="sd-h3">How it is worked out</h3>
+              <ol class="sc-steps" data-sc="szSteps"></ol>
+              <p class="sd-foot">An estimate only. Spread, commission, swap and slippage are not included. The broker preview has the final word.</p>
+            </section>
+            <section class="sd-card sc-access" id="sdAccess" aria-labelledby="sdAccessTitle">
+              <div class="sd-card-head"><h2 id="sdAccessTitle">What this account can do here</h2><span class="sd-pill" data-sc="accessMode" data-tone="muted">NO ACCOUNT</span></div>
+              <p class="sd-detail" data-sc="accessDetail">No verified account. Analysis works; nothing can be ordered.</p>
+              <p class="sd-detail">Open positions, pending orders and the manual ticket are in the MT5 Bridge Workstation on the Trade page. It uses the same account connection and the same order log as this page.</p>
+              <button type="button" class="sd-btn sd-btn-ghost" data-sc-act="workstation">Open the MT5 workstation</button>
+            </section>
+            </div>
           </div>
 
           <div class="se-panel" id="sePanel-scan" role="tabpanel" aria-labelledby="seTab-scanner" data-se-panel="scanner orders performance">
@@ -2396,6 +2542,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
           </div>
 
           <div class="se-panel" id="sePanel-desk" role="tabpanel" aria-labelledby="seTab-desk" data-se-panel="desk">
+            <p class="sc-bar">Positions and the manual ticket live in one place. <button type="button" class="sd-link" data-sc-act="workstation">Open the MT5 workstation</button></p>
             <section id="sniperDeskRoot" aria-label="Sniper DEMO desk: discovery, house decision and DEMO execution"></section>
           </div>
 
@@ -2403,7 +2550,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
             <div class="sd-grid">
             <section class="sd-card sd-history" id="sdHistory" aria-labelledby="sdHistoryTitle">
               <div class="sd-card-head">
-                <div><h2 id="sdHistoryTitle">Signals history</h2><p class="sd-sub">Recorded analysis and observed reference outcomes · outcomes are price observations, not fills</p></div>
+                <div><h2 id="sdHistoryTitle">Signals history</h2><p class="sd-sub" data-sd="historySummary">Recorded by the PC app’s signal service. Price observations, not fills.</p></div>
                 <button type="button" class="sd-btn sd-btn-ghost" data-sd="historyRefresh">Reload</button>
               </div>
               <div class="sd-filters" role="group" aria-label="History filters">
@@ -2438,12 +2585,14 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
               <button type="button" class="sd-link" data-goto="settings" data-goto-section="settingsConnectionsTools">Manage connections in Settings →</button>
             </section>
             <section class="sd-card sd-health" id="sdHealth" aria-labelledby="sdHealthTitle">
-              <div class="sd-card-head"><div><h2 id="sdHealthTitle">System health</h2><p class="sd-sub">Checked while Sniper Entry is open</p></div></div>
+              <div class="sd-card-head"><div><h2 id="sdHealthTitle">System health</h2><p class="sd-sub">Checked every minute while Sniper Entry is open</p></div></div>
               <ul class="sd-health-list">
                 <li><span>Application</span><b class="sd-chip" data-sd="healthApp" data-tone="muted">—</b><small data-sd="healthAppDetail"></small></li>
                 <li><span>API</span><b class="sd-chip" data-sd="healthApi" data-tone="muted">—</b><small data-sd="healthApiDetail"></small></li>
                 <li><span>Database</span><b class="sd-chip" data-sd="healthDb" data-tone="muted">—</b><small data-sd="healthDbDetail"></small></li>
                 <li><span>Market data</span><b class="sd-chip" data-sd="healthMarket" data-tone="muted">—</b><small data-sd="healthMarketDetail"></small></li>
+                <li><span>Market scan</span><b class="sd-chip" data-sd="healthScan" data-tone="muted">—</b><small data-sd="healthScanDetail"></small></li>
+                <li><span>MT5 bridge</span><b class="sd-chip" data-sd="healthBridge" data-tone="muted">—</b><small data-sd="healthBridgeDetail"></small></li>
               </ul>
               <p class="sd-foot">Last successful refresh <b data-sd="healthRefresh">—</b></p>
               <h3 class="sd-h3">Error notifications</h3>
@@ -2804,6 +2953,16 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
         .oi-legal span{font-size:11.5px;color:var(--text-2);border:1px dashed var(--border);border-radius:8px;padding:5px 8px}
         </style>
 
+      </section>
+
+      <!-- ======= ANALYSIS HISTORY (every stored analysis record of this device; src/analysishistory/) ======= -->
+      <section class="view" id="view-records" aria-label="Analysis History">
+        <div id="analysisHistoryRoot"></div>
+      </section>
+
+      <!-- ======= SYSTEM HEALTH (the Command Centre's health facts in full; src/command/HealthPage.tsx) ======= -->
+      <section class="view mcc-host" id="view-health" aria-label="System Health">
+        <div id="systemHealthRoot"></div>
       </section>
 
       <!-- ======= SECURITY & AUDIT LOGS (Section 20) ======= -->
@@ -3381,18 +3540,135 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
 .se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=A]{grid-column:span 5}
 .se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=B]{grid-column:span 3}
 .se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=C]{grid-column:span 4}
-.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=D]{grid-column:span 7}
-.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=E]{grid-column:span 5}
 .se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=F],.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=G],.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=H],.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=P]{display:none}
-.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=A],.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=B],.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=C],.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=D],.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=E],.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=P]{display:none}
+.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=A],.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=B],.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=C],.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=D],.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=P]{display:none}
 .se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=F]{grid-column:span 7;order:1}
-.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=G]{grid-column:span 5;order:2}
-.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=H]{order:3}
-.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=A],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=B],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=C],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=D],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=E],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=F],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=G],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=H]{display:none}
+.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=F],.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=H]{align-self:start}
+.se[data-se-tab=orders] #sniperScanRoot .ssc{grid-template-rows:auto 1fr}
+.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=G]{grid-column:span 5;grid-row:span 2;order:2}
+.se[data-se-tab=orders] #sniperScanRoot [data-ssc-sec=H]{grid-column:span 7;order:3}
+.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=A],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=B],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=C],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=D],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=F],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=G],.se[data-se-tab=performance] #sniperScanRoot [data-ssc-sec=H]{display:none}
 .se #sniperDeskRoot .sdk{margin:0}
+/* V2 terminal: Overview command screen, estimate card (src/sniperterminalview.js). */
+.sc-top{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px}
+.se .sc-lead h2{font-size:24px;font-weight:750;line-height:1.2}
+.sc-counts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0 18px}
+.sc-counts>div{background:var(--sd-bg2);border:1px solid var(--sd-line);border-radius:10px;padding:12px 14px;min-width:0}
+.se .sc-counts dt{letter-spacing:.02em;text-transform:none;font-size:12px}
+.se .sc-counts dd{font-size:28px;font-weight:750;line-height:1.1}
+.se .sc-counts [data-k=buy] dd{color:var(--sd-green)}.se .sc-counts [data-k=sell] dd{color:var(--sd-red)}.se .sc-counts [data-k=wait] dd{color:var(--sd-gold)}
+.se .sc-counts dd.sc-note{font-size:12px;font-weight:500;color:var(--sd-text2);line-height:1.35}
+.se .sc-lean{height:5px;border-radius:4px;background:var(--sd-red);overflow:hidden}.sc-lean i{display:block;height:100%;background:var(--sd-green)}.se .sc-lean[hidden]{display:none}
+.sc-split{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:22px}
+.sc-split>div{min-width:0}
+.sc-h{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:8px}.se .sc-h h3{font-size:14px;font-weight:700}.sc-h .sd-link{margin:0}
+.sc-list,.sc-ladder,.sc-steps{list-style:none;margin:0;padding:0}
+.sc-list{display:grid;gap:6px}
+.sc-row{width:100%;display:grid;grid-template-columns:minmax(84px,1fr) 58px 62px auto;gap:3px 10px;align-items:center;text-align:left;background:var(--sd-bg2);border:1px solid var(--sd-line);border-left:3px solid var(--sd-line2);border-radius:9px;padding:9px 12px;color:var(--sd-text);font:inherit;cursor:pointer}
+.sc-row[data-side=BUY]{border-left-color:var(--sd-green)}.sc-row[data-side=SELL]{border-left-color:var(--sd-red)}.sc-row[data-side=WAIT]{border-left-color:var(--sd-gold)}
+.sc-row[aria-pressed=true]{background:var(--sd-elev);box-shadow:inset 0 0 0 1px rgba(224,180,92,.45)}
+.sc-name{font-weight:750;font-size:14px}.sc-score{font-size:12.5px;color:var(--sd-text2)}
+.sc-side{font-size:12px;font-weight:800;color:var(--sd-text2)}.sc-side[data-side=BUY]{color:var(--sd-green)}.sc-side[data-side=SELL]{color:var(--sd-red)}.sc-side[data-side=WAIT]{color:var(--sd-gold)}
+.sc-age{font-size:11.5px;color:var(--sd-text3);text-align:right}.sc-age b{color:var(--sd-text2);font-weight:650}.sc-age[data-fresh=CURRENT] b{color:var(--sd-green)}.sc-age[data-fresh=STALE] b{color:var(--sd-amber)}
+.sc-why{grid-column:1/-1;font-size:12px;line-height:1.4;color:var(--sd-text2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sc-words{margin:0 0 10px;font-size:18px;font-weight:700;color:var(--sd-text)}
+.sc-ladder{display:grid;gap:5px}
+.sc-ladder li{display:grid;grid-template-columns:44px 92px minmax(0,1fr);gap:10px;align-items:baseline;background:var(--sd-bg2);border-radius:8px;padding:8px 12px;font-size:12.5px}
+.sc-ladder em{font-style:normal;font-weight:700;color:var(--sd-text2)}.sc-ladder [data-bias=UP] em{color:var(--sd-green)}.sc-ladder [data-bias=DOWN] em{color:var(--sd-red)}.sc-ladder span{color:var(--sd-text3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sc-focus{border:1px solid var(--sd-line);border-radius:12px;background:var(--sd-bg2)}
+.sc-focus>summary{cursor:pointer;padding:13px 16px;font-weight:700;font-size:14px;color:var(--sd-text)}.sc-focus>summary span{font-weight:500;font-size:12px;color:var(--sd-text3);margin-left:8px}
+.sc-focus>summary:focus-visible{outline:2px solid var(--sd-gold);outline-offset:2px;border-radius:10px}
+.sc-focus-body{display:flex;flex-direction:column;gap:14px;padding:2px 14px 14px}
+.se-panel>.sd-grid{align-items:start}
+.sc-size{grid-column:span 7}.sc-access{grid-column:span 5}
+.sc-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0}
+.sc-tiles>div{background:var(--sd-bg2);border:1px solid var(--sd-line);border-radius:9px;padding:10px 12px;min-width:0}.se .sc-tiles dt{text-transform:none;letter-spacing:0;font-size:12px}.se .sc-tiles dd{font-size:17px;font-weight:700}
+.sc-steps{display:grid;gap:5px;font-size:12.5px;line-height:1.45;color:var(--sd-text2)}
+.sc-steps:empty::before{content:"Shown when there is a current signal.";color:var(--sd-text3)}
+.sc-bar{margin:0;font-size:12.5px;color:var(--sd-text2)}.sc-bar .sd-link{margin:0 0 0 6px}
+.sd-health-list li small time{display:block;color:var(--sd-text3)}
+/* ===== Sniper Desk live terminal (src/sniperdesk/livecentre.ts) — compact institutional grid ===== */
+.lc{--lc-bg:#070b12;--lc-panel:#0d131e;--lc-elev:#141c2a;--lc-line:#222d3f;--lc-gold:#e0b45c;--lc-buy:#2ecc8f;--lc-sell:#f0616d;--lc-wait:#9aa5b6;--lc-txt:#e7eaf0;--lc-mut:#8b95a7;
+ background:var(--lc-bg);border:1px solid var(--lc-line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px;min-width:0;color:var(--lc-txt);font-variant-numeric:tabular-nums}
+.lc *{box-sizing:border-box}
+.lc-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;background:var(--lc-panel);border:1px solid var(--lc-line);border-radius:8px;padding:7px 11px}
+.lc-brand{font-size:12px;font-weight:850;letter-spacing:.14em;color:var(--lc-gold)}
+.lc-brand span{font-weight:550;letter-spacing:.06em;color:var(--lc-mut)}
+.lc-status{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:11px;color:var(--lc-mut)}
+.lc-dot{width:7px;height:7px;border-radius:50%;background:var(--lc-mut);flex:none}
+.lc-dot[data-tone=good]{background:var(--lc-buy);box-shadow:0 0 0 3px rgba(46,204,143,.14)}
+.lc-dot[data-tone=warn]{background:var(--lc-gold);box-shadow:0 0 0 3px rgba(224,180,92,.14)}
+.lc-dot[data-tone=bad]{background:var(--lc-sell);box-shadow:0 0 0 3px rgba(240,97,109,.14)}
+.lc-sep{width:1px;height:12px;background:var(--lc-line)}
+.lc-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:8px}
+.lc-card{background:var(--lc-panel);border:1px solid var(--lc-line);border-radius:9px;padding:9px 11px;min-width:0}
+.lc-card h2{margin:0 0 7px;font-size:11px;font-weight:800;letter-spacing:.09em;color:var(--lc-gold)}
+.lc-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.lc-head h2{margin:0}
+.lc-overview{grid-column:span 12}.lc-signals{grid-column:span 12}.lc-scanner{grid-column:span 6}.lc-exec{grid-column:span 6}
+.lc-kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px}
+.lc-kpis>div{background:var(--lc-elev);border:1px solid var(--lc-line);border-radius:6px;padding:5px 8px;min-width:0;display:flex;flex-direction:column;gap:2px}
+.lc-kpis span{font-size:9.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--lc-mut)}
+.lc-kpis b{font-size:12.5px;font-weight:700;color:var(--lc-txt);overflow-wrap:anywhere}
+.lc-kpis b[data-tone=good]{color:var(--lc-buy)}.lc-kpis b[data-tone=bad]{color:var(--lc-sell)}.lc-kpis b[data-tone=warn]{color:var(--lc-gold)}
+.lc-pills{display:flex;flex-wrap:wrap;gap:4px}
+.lc-pill{font-size:10px;font-weight:800;border-radius:5px;padding:2px 7px;background:var(--lc-elev);color:var(--lc-wait);letter-spacing:.04em}
+.lc-pill[data-tone=good]{color:var(--lc-buy);background:rgba(46,204,143,.12)}
+.lc-pill[data-tone=bad]{color:var(--lc-sell);background:rgba(240,97,109,.12)}
+.lc-pill[data-tone=gold]{color:var(--lc-gold);background:rgba(224,180,92,.12)}
+.lc-table-wrap{overflow-x:auto;border:1px solid var(--lc-line);border-radius:7px;max-height:240px;overflow-y:auto}
+.lc-tbl{width:100%;border-collapse:collapse;font-size:11.5px;white-space:nowrap}
+.lc-tbl th{position:sticky;top:0;z-index:1;background:var(--lc-elev);color:var(--lc-mut);font-size:9.5px;font-weight:750;letter-spacing:.05em;text-transform:uppercase;text-align:left;padding:5px 7px;border-bottom:1px solid var(--lc-line)}
+.lc-tbl td{padding:5px 7px;border-bottom:1px solid rgba(34,45,63,.65);color:var(--lc-txt)}
+.lc-tbl tbody tr{cursor:pointer}.lc-tbl tbody tr:hover{background:rgba(224,180,92,.06)}
+.lc-tbl tbody tr[data-focus=true]{background:rgba(224,180,92,.11)}
+.lc-tbl tbody tr[data-cat=STRONG_BUY] td:nth-child(2){border-left:3px solid var(--lc-buy)}
+.lc-empty{color:var(--lc-mut)!important;font-style:italic;text-align:center;padding:12px!important}
+.lc-cat{display:inline-block;font-size:10px;font-weight:850;letter-spacing:.05em;padding:2px 6px;border-radius:4px;background:var(--lc-elev);color:var(--lc-wait)}
+.lc-cat[data-tone=good]{background:rgba(46,204,143,.14);color:var(--lc-buy)}
+.lc-cat[data-tone=bad]{background:rgba(240,97,109,.14);color:var(--lc-sell)}
+.lc-cat[data-tone=gold]{background:rgba(224,180,92,.14);color:var(--lc-gold)}
+.lc-good{color:var(--lc-buy)}.lc-bad{color:var(--lc-sell)}.lc-wait{color:var(--lc-wait)}.lc-gold{color:var(--lc-gold)}
+.lc-detail{margin-top:7px;font-size:11.5px;color:var(--lc-mut);line-height:1.4}
+.lc-detail b{color:var(--lc-txt)}
+.lc-detail ul{margin:4px 0 0;padding-left:16px;display:grid;gap:2px}
+.lc-scanctrl{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.lc-scanctrl select,.lc-scanctrl input{background:var(--lc-elev);border:1px solid var(--lc-line);color:var(--lc-txt);border-radius:6px;padding:4px 7px;font-size:11px;min-width:0}
+.lc-scanctrl input[type=search]{width:118px}.lc-scanctrl input[type=number]{width:100px}
+.lc-small{max-height:190px}
+.lc-diag{margin-top:6px;font-size:10.5px;color:var(--lc-mut);line-height:1.4}
+.lc-diag[data-tone=bad]{color:var(--lc-sell)}
+.lc-tag{font-size:10px;font-weight:850;letter-spacing:.08em;padding:3px 8px;border-radius:5px;background:var(--lc-elev);color:var(--lc-wait)}
+.lc-tag[data-tone=good]{color:var(--lc-buy);background:rgba(46,204,143,.12)}
+.lc-tag[data-tone=bad]{color:var(--lc-sell);background:rgba(240,97,109,.12)}
+.lc-tag[data-tone=gold]{color:var(--lc-gold);background:rgba(224,180,92,.12)}
+.lc-exec-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.lc-btn{border-radius:6px;border:1px solid var(--lc-line);background:var(--lc-elev);color:var(--lc-txt);font-size:11px;font-weight:800;letter-spacing:.05em;padding:8px 6px;cursor:pointer}
+.lc-btn:disabled{opacity:.42;cursor:not-allowed}
+.lc-btn.buy{background:rgba(46,204,143,.16);border-color:rgba(46,204,143,.48);color:var(--lc-buy)}
+.lc-btn.sell{background:rgba(240,97,109,.16);border-color:rgba(240,97,109,.48);color:var(--lc-sell)}
+.lc-btn.gold{background:rgba(224,180,92,.14);border-color:rgba(224,180,92,.45);color:var(--lc-gold)}
+.lc-btn.stop{background:rgba(240,97,109,.08);border-color:rgba(240,97,109,.35);color:var(--lc-sell)}
+.lc-exec-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:7px}
+.lc-exec-grid>div{background:var(--lc-elev);border:1px solid var(--lc-line);border-radius:6px;padding:5px 7px}
+.lc-exec-grid span{display:block;font-size:9.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--lc-mut)}
+.lc-exec-grid b{display:block;font-size:11.5px;color:var(--lc-txt);overflow-wrap:anywhere}
+.lc-exec-note{margin-top:6px;font-size:10.5px;color:var(--lc-mut);line-height:1.35}
+.lc-alerts{background:var(--lc-panel);border:1px solid var(--lc-line);border-radius:8px;padding:7px 10px}
+.lc-alerts-head{display:flex;flex-wrap:wrap;align-items:center;gap:12px;font-size:11px;color:var(--lc-mut)}
+.lc-alerts-head b{color:var(--lc-gold);letter-spacing:.06em}
+.lc-alerts-head label{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
+.lc-link{background:none;border:0;color:var(--lc-gold);font-size:11px;cursor:pointer;padding:0}
+.lc-alerts ul{list-style:none;margin:5px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:5px}
+.lc-alerts li{font-size:10.5px;background:var(--lc-elev);border:1px solid var(--lc-line);border-radius:5px;padding:3px 7px;color:var(--lc-mut)}
+.lc-alerts li[data-kind=NEW_BUY],.lc-alerts li[data-kind=NEW_SELL]{color:var(--lc-txt);border-left:2px solid var(--lc-gold)}
+.lc-alerts li[data-kind=INVALIDATED],.lc-alerts li[data-kind=SL_OBSERVED],.lc-alerts li[data-kind=BROKER_DISCONNECTED],.lc-alerts li[data-kind=EXECUTION_REJECTION]{border-left:2px solid var(--lc-sell)}
+@media (max-width:1280px){.lc-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (max-width:980px){.lc-scanner,.lc-exec{grid-column:span 12}.lc-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.lc-exec-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:560px){.lc-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.lc-exec-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.lc{padding:7px}}
 @media (max-width:1280px){.se-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=A],.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=B],.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=C]{grid-column:span 6}.se[data-se-tab=scanner] #sniperScanRoot [data-ssc-sec=A]{grid-column:span 12}}
-@media (max-width:980px){.se #sniperScanRoot [data-ssc-sec]{grid-column:span 12!important}}
-@media (max-width:560px){.se{padding:10px}.se-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.se-kpi-v{font-size:15px}.se-tabs button{padding:10px 12px;font-size:13px}}
+@media (max-width:980px){.se #sniperScanRoot [data-ssc-sec]{grid-column:span 12!important}.sc-size,.sc-access{grid-column:span 12}.sc-split{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:560px){.sc-counts,.sc-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.se .sc-lead h2{font-size:20px}.sc-row{grid-template-columns:minmax(0,1fr) 46px 60px}.sc-row .sc-age{grid-column:1/-1;text-align:left;grid-row:3}.sc-why{white-space:normal}.sc-focus-body{padding:2px 8px 10px}.sc-ladder li{grid-template-columns:36px 86px minmax(0,1fr)}.se{padding:10px}.se-kpis{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.se-kpi-v{font-size:13px;white-space:normal}.se-kpi-s{display:none}.se .se-kpi{padding:8px 8px 8px 11px}.se-tabs button{padding:10px 12px;font-size:13px}}
 @media (prefers-reduced-motion:reduce){.sd-bar span{transition:none}}
 </style>
 <style>
@@ -3472,7 +3748,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
 .sa-mtf-conflicts{margin:0;font-size:11.5px;color:var(--sa-amber);line-height:1.5}
 .sa-mtf-conflicts[hidden]{display:none}
 .sa-mtf-quality[data-tone="good"]{color:var(--sa-green)}.sa-mtf-quality[data-tone="warn"]{color:var(--sa-amber)}
-.sa-review{display:grid;gap:10px;margin-bottom:14px}
+.sa-review{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-bottom:14px}
 .sa-review-label{margin:0;font-size:11px;font-weight:800;letter-spacing:.06em;color:var(--sa-gold);border:1px solid rgba(224,180,92,.35);border-radius:8px;padding:6px 10px;background:rgba(224,180,92,.08)}
 .sa-review-headline{margin:0;font-size:15px;font-weight:750}
 .sa-review-headline[data-tone="good"],.sa-review-guard[data-tone="good"]{color:var(--sa-green)}
@@ -3485,7 +3761,7 @@ button,.btn,.chip,.icon-btn,.nav-item,.theme-card,.side-btn{ -webkit-tap-highlig
 .sa-review-guard,.sa-review-status{margin:0;font-size:12px;line-height:1.5;color:var(--sa-text2)}
 .sa-review-inputs{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
 .sa-review-field{display:grid;gap:4px;font-size:11px;color:var(--sa-text3);flex:1 1 150px;max-width:260px}
-.sa-review-field input{background:var(--sa-bg2);color:var(--sa-text);border:1px solid var(--sa-line2);border-radius:8px;padding:8px 10px;font:inherit;font-size:13px}
+.sa-review-field input{min-width:0;width:100%;box-sizing:border-box;background:var(--sa-bg2);color:var(--sa-text);border:1px solid var(--sa-line2);border-radius:8px;padding:8px 10px;font:inherit;font-size:13px}
 .sa-review-sheet{display:grid;gap:8px;border:1px solid var(--sa-line2);border-radius:10px;padding:12px;background:var(--sa-elev)}
 .sa-review-sheet[hidden],.sa-review-modal[hidden],.sa-review-summary[hidden]{display:none}
 .sa-review-sheet h3,.sa-review-log h3,.sa-review-dialog h3{margin:0;font-size:13px}

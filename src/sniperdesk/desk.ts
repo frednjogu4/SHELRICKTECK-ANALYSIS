@@ -134,7 +134,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
   const st = {
     mode: (saved('mode', 'MANUAL') === 'AUTO' ? 'AUTO' : 'MANUAL') as 'AUTO' | 'MANUAL',
     discovery: (saved('discovery', 'AUTO') === 'SPECIFIC' ? 'SPECIFIC' : 'AUTO') as 'AUTO' | 'SPECIFIC',
-    tf: (EVIDENCE_TFS.includes(saved('tf', 'M15') as EvidenceTf) ? saved('tf', 'M15') : 'M15') as EvidenceTf,
+    tf: ((EVIDENCE_TFS as readonly string[]).includes(saved('tf', 'M15')) ? saved('tf', 'M15') : 'M15') as EvidenceTf,
     autoDiscovery: saved('autoDiscovery', '0') === '1',
     busy: '' as string,
     status: 'IDLE' as DeskStatus, statusDetail: 'Choose a discovery mode.',

@@ -16,7 +16,7 @@ const binding = value => value && !Array.isArray(value) && identityKeys.every(k 
  */
 export function createExecutionModeService({runtime='local', release=RELEASE_POLICY, readAccount=null,
   expectedIdentity=null, clock=Date.now, timeoutMs=2000}={}) {
-  if(!['local','cloudflare-readonly','v2-research'].includes(runtime) ||
+  if(!['local','cloudflare-readonly','render-readonly','v2-research'].includes(runtime) ||
     !Number.isSafeInteger(timeoutMs) || timeoutMs<1 || timeoutMs>5000) throw Error('INVALID_EXECUTION_MODE_FACTORY');
   const policy=Object.freeze({...release});
   const expected=expectedIdentity ? Object.freeze({...expectedIdentity}) : null;

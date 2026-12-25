@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self' ws://127.0.0.1:8788 ws://localhost:8788; base-uri 'none'; form-action 'none'">
+<title>Sniper Watch — whole-market scan</title>
+<style>
+:root{--bg:#0a0e14;--p1:#0f1520;--p2:#151d2b;--line:#1f2a3b;--text:#e8edf5;--mute:#93a0b4;--gold:#e0b45c;--up:#2ecc8f;--down:#f0616d;--amber:#e8a33d;--mode:var(--amber)}
+body[data-mode=real]{--mode:var(--down)}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text)}
+body{font:13px/1.45 ui-monospace,"Cascadia Mono","JetBrains Mono",Consolas,Menlo,monospace;font-variant-numeric:tabular-nums}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+button:disabled{cursor:not-allowed}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+#app{padding:12px;display:grid;gap:12px;position:relative}
+.up{color:var(--up)}.down{color:var(--down)}.warn{color:var(--amber)}.mute{color:var(--mute)}.gold{color:var(--gold)}
+.panel{background:var(--p1);border:1px solid var(--line);border-radius:10px;min-width:0}
+.panel>h2{margin:0;padding:10px 14px;font-size:12px;font-weight:700;color:var(--gold);border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:10px;align-items:center}
+.panel>h2 small{font-weight:400;color:var(--mute);font-size:11.5px;text-align:right}
+/* header */
+header{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;padding:10px 14px;border-top:3px solid var(--mode)}
+header h1{margin:0;font-size:18px;color:var(--gold)}
+header .facts{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;flex:1 1 260px}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:transparent;padding:8px 16px;font-weight:700;color:var(--mute);min-height:38px}
+.seg button[aria-pressed=true][data-mode=demo]{background:var(--amber);color:#1a1204}
+.seg button[aria-pressed=true][data-mode=real]{background:var(--down);color:#1c0507}
+#acct{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px}
+/* layout */
+.cols{display:grid;grid-template-columns:minmax(280px,1fr) minmax(360px,1.35fr) minmax(280px,1fr);gap:12px;align-items:stretch}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);border-bottom:1px solid var(--line)}
+.stats div{padding:9px 14px;border-right:1px solid var(--line)}
+.stats div:last-child{border:0}
+.stats b{display:block;font-size:20px;line-height:1.2}
+.stats span{font-size:11.5px;color:var(--mute)}
+#scanPanel{display:flex;flex-direction:column}
+.filter{display:flex;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line)}
+.filter input,.filter select{background:var(--p2);border:1px solid var(--line);border-radius:6px;padding:6px 8px;min-width:0;flex:1;min-height:34px}
+#list{overflow-y:auto;flex:1 1 0;min-height:360px;overscroll-behavior:contain}
+.item{display:grid;grid-template-columns:minmax(0,1fr) 84px 42px;gap:2px 10px;align-items:center;width:100%;text-align:left;background:transparent;border:0;border-left:3px solid transparent;border-bottom:1px solid #141c29;padding:7px 11px;min-height:44px}
+.item:hover{background:var(--p2)}
+.item[aria-pressed=true]{background:var(--p2);border-left-color:var(--gold)}
+.item .s{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .n{font-size:11px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .v{text-align:right;font-weight:700}
+.bar{height:7px;border-radius:4px;background:#1b2534;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--amber);transition:width .4s}
+.bar i.up{background:var(--up)}.bar i.down{background:var(--down)}
+.empty{padding:18px 14px;color:var(--mute)}
+/* target */
+#hero{position:relative;overflow:hidden;padding:14px 16px 16px;display:grid;gap:12px}
+#mark{position:absolute;right:12px;top:62px;font-weight:800;font-size:clamp(30px,3.6vw,54px);line-height:1;color:var(--mode);opacity:.3;pointer-events:none;white-space:nowrap}
+body[data-mode=real] #mark{white-space:normal;width:min-content;text-align:right;font-size:clamp(26px,2.9vw,42px)}
+.sym{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+.sym b{font-size:24px}
+.sym .px{font-size:20px}
+#sig{font-size:clamp(46px,6vw,76px);font-weight:800;line-height:1}
+.conf{display:grid;gap:6px}
+.conf .row{display:flex;justify-content:space-between}
+.conf .track{height:14px;border-radius:7px;background:#1b2534;position:relative}
+.conf .fill{height:100%;border-radius:7px;background:linear-gradient(90deg,#f0616d,#e8a33d 45%,#e0b45c 65%,#2ecc8f);clip-path:inset(0 100% 0 0 round 7px);transition:clip-path .4s}
+.conf .gate{position:absolute;left:70%;top:-3px;bottom:-3px;width:2px;background:var(--text)}
+.lv{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.lv div{background:var(--p2);border-radius:8px;padding:8px 10px;min-width:0}
+.lv span{display:block;font-size:11px;color:var(--mute)}
+.lv b{font-size:15px;overflow-wrap:anywhere}
+.tags{display:flex;flex-wrap:wrap;gap:6px;min-height:25px}
+.tag{border:1px solid var(--line);border-radius:5px;padding:2px 8px;font-size:12px;background:var(--p2)}
+#exec{width:100%;min-height:52px;border:0;border-radius:9px;font-size:16px;font-weight:800;background:var(--amber);color:#1a1204}
+body[data-mode=real] #exec{background:var(--down);color:#1c0507}
+#exec:disabled{background:#202b3b!important;color:#8895aa!important}
+#why{font-size:12px;color:var(--mute);min-height:18px}
+#why.bad{color:var(--down)}#why.good{color:var(--up)}
+.link{background:none;border:1px solid var(--line);border-radius:6px;padding:5px 10px;min-height:32px}
+.link:hover{border-color:var(--gold)}
+#pos{border:1px solid var(--mode);border-radius:8px;padding:10px 12px;display:grid;gap:6px;background:var(--bg);position:relative}
+/* tools */
+.tool{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:0 8px;padding:9px 14px;border-bottom:1px solid #141c29;align-items:center}
+.tool:last-of-type{border:0}
+.tool b{font-weight:700}
+.tool .pts{font-weight:700;font-size:15px}
+.tool small{grid-column:2/4;color:var(--mute);font-size:11.5px}
+.foot{padding:9px 14px;font-size:11.5px;color:var(--mute);border-top:1px solid var(--line)}
+/* table */
+.scroll{overflow-x:auto;max-height:520px;overflow-y:auto;overscroll-behavior:contain}
+table{border-collapse:collapse;width:100%;min-width:900px}
+th,td{padding:7px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid #141c29}
+th{position:sticky;top:0;background:var(--p1);color:var(--mute);font-weight:400;font-size:12px;z-index:1}
+th:first-child,td:first-child{text-align:left}
+tr.long td{background:#0d2620}tr.short td{background:#2a141b}
+tr.flash td{animation:fl .9s}
+@keyframes fl{from{background:#5a4a24}}
+td .link{padding:3px 9px;min-height:28px;font-size:12px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.tabs button{background:transparent;border:1px solid var(--line);border-radius:6px;padding:5px 12px;color:var(--mute);min-height:32px}
+.tabs button[aria-pressed=true]{color:var(--text);border-color:var(--gold)}
+#exp{display:flex;flex-wrap:wrap;gap:6px 22px;padding:9px 14px;border-bottom:1px solid var(--line);font-size:12px}
+details{padding:10px 14px}summary{cursor:pointer;color:var(--gold);font-weight:700}
+details ol{margin:10px 0 2px;padding-left:22px;max-width:88ch}details li{margin:5px 0}
+dialog{position:absolute;margin:0 auto;border:2px solid var(--down);border-radius:12px;background:var(--p1);color:var(--text);max-width:540px;width:calc(100% - 28px);padding:18px}
+dialog::backdrop{background:rgba(4,7,12,.78)}
+dialog h3{margin:0 0 8px;color:var(--down);font-size:18px}
+dialog ul{margin:8px 0;padding-left:20px}
+dialog dl{display:grid;grid-template-columns:auto 1fr;gap:3px 14px;margin:10px 0;background:var(--p2);border-radius:8px;padding:10px 12px}
+dialog dt{color:var(--mute)}dialog dd{margin:0;text-align:right;overflow-wrap:anywhere}
+dialog label{display:flex;gap:9px;align-items:flex-start;margin:10px 0}
+dialog input[type=checkbox]{width:18px;height:18px;flex:none;accent-color:var(--down)}
+.acts{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:12px}
+.acts button{min-height:42px;border-radius:8px;padding:8px 16px;border:1px solid var(--line);background:var(--p2);font-weight:700}
+.acts .go{background:var(--down);color:#1c0507;border:0}.acts .go:disabled{background:#202b3b;color:#8895aa}
+[hidden]{display:none!important}
+@media (max-width:1100px){
+ .cols{grid-template-columns:minmax(0,1fr)}
+ #heroPanel{order:-1}
+ #list{flex:none;max-height:420px;min-height:0}
+}
+@media (max-width:560px){#app{padding:8px}.lv{grid-template-columns:1fr 1fr}.stats div{padding:8px 10px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body data-mode="demo">
+<main id="app">
+  <header class="panel">
+    <h1>Sniper Watch</h1>
+    <div class="facts"><span id="conn" class="warn" role="status">● CONNECTING</span><span id="upd">AUTO-UPDATE: …</span><span class="mute">Build <span id="build">—</span></span></div>
+    <div id="acct"></div>
+    <div class="seg" role="group" aria-label="Account mode"><button type="button" data-mode="demo" aria-pressed="true">DEMO</button><button type="button" data-mode="real" aria-pressed="false">REAL</button></div>
+  </header>
+
+  <div class="cols">
+    <section class="panel" id="scanPanel" aria-label="Market scan">
+      <h2>Market scan <small id="feed">waiting for the feed</small></h2>
+      <div class="stats"><div><b id="nSym">0</b><span>markets scanned</span></div><div><b id="nHot">0</b><span>hot setups</span></div><div><b id="tScan">—</b><span>last scan</span></div></div>
+      <div class="filter"><input id="q" type="search" placeholder="Find a market" aria-label="Find a market"><select id="cat" aria-label="Market group"><option value="">All groups</option></select></div>
+      <div id="list"><div class="empty">Loading candles for every market. The first full scan takes about half a minute.</div></div>
+    </section>
+
+    <section class="panel" id="heroPanel" aria-label="Sniper target">
+      <h2>Sniper target <button type="button" class="link" id="follow" hidden>Follow best setup</button></h2>
+      <div id="hero">
+        <div id="mark" aria-hidden="true">PAPER</div>
+        <div class="sym"><div><b id="tSym">—</b> <span id="tName" class="mute"></span></div><div><span id="tPx" class="px">—</span> <span id="tState" class="mute"></span></div></div>
+        <div id="sig" class="warn">WAIT</div>
+        <div class="conf"><div class="row"><span>Confidence</span><b id="cVal">0%</b></div><div class="track" role="img" aria-label="Confidence bar. The mark is the 70% limit."><div class="fill" id="cBar"></div><div class="gate"></div></div><div class="mute" id="cNote" style="font-size:11.5px"></div></div>
+        <div class="lv"><div><span>Entry (live)</span><b id="lE">—</b></div><div><span>Stop · 1.5 ATR</span><b id="lS" class="down">—</b></div><div><span>TP1 · 1.67 R</span><b id="l1" class="up">—</b></div><div><span>TP2 · 3.0 R</span><b id="l2" class="up">—</b></div></div>
+        <div class="tags" id="tags"></div>
+        <div id="size" class="mute"></div>
+        <button type="button" id="exec" disabled>EXECUTE</button>
+        <div id="why" role="status"></div>
+        <div id="pos" hidden></div>
+      </div>
+    </section>
+
+    <section class="panel" aria-label="Tool stack">
+      <h2>Tool stack <small id="toolSym"></small></h2>
+      <div id="tools"></div>
+      <div class="foot">Closed 5-minute candles. ✅ bullish · ❌ bearish · — neutral. Points add up to the score.</div>
+    </section>
+  </div>
+
+  <section class="panel" aria-label="Confluence table">
+    <h2>Confluence table <small id="tblNote"></small></h2>
+    <div class="scroll"><table><thead><tr><th>Symbol</th><th>Score</th><th>EMA</th><th>RSI</th><th>MACD</th><th>BB</th><th>Vol</th><th>VWAP</th><th>Signal</th><th>Action</th></tr></thead><tbody id="tb"></tbody></table></div>
+  </section>
+
+  <section class="panel" aria-label="Journal">
+    <h2>Journal <span class="tabs" id="jtabs"><button type="button" data-j="signals" aria-pressed="true">All signals</button><button type="button" data-j="demo" aria-pressed="false">Demo trades</button><button type="button" data-j="real" aria-pressed="false">Real trades</button></span></h2>
+    <div id="exp"></div>
+    <div class="scroll" style="max-height:340px"><table><thead id="jh"></thead><tbody id="jb"></tbody></table></div>
+  </section>
+
+  <section class="panel"><details><summary>Daily workout</summary><ol>
+    <li><b>Warm up.</b> Read the 4-hour and 1-hour trend of the markets you trade. Write down the direction you will accept today.</li>
+    <li><b>Act only on 80% or more, with at least 3 tools aligned,</b> in the direction of your warm-up. The button unlocks at 70%; 80% is your own rule.</li>
+    <li><b>Risk 1% per trade, at most 3 trades a day.</b> The app enforces both limits here.</li>
+    <li><b>Two losses: stop.</b> No new trade is accepted until tomorrow.</li>
+    <li><b>Leave the stop and target alone</b> once the trade is on.</li>
+    <li><b>Once a week,</b> read the expectancy per threshold in the journal and run <code>npm run sniper:backtest</code>. Change a threshold only with at least 30 closed signals behind it.</li>
+    <li><b>Every change goes through DEMO first</b> for at least 30 trades.</li>
+  </ol></details></section>
+</main>
+
+<dialog id="dlg" aria-labelledby="dT"><h3 id="dT"></h3><div id="dB"></div></dialog>
+
+<script>
+(() => {
+'use strict';
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+const put = (n, t) => { t = String(t); if (n.textContent !== t) n.textContent = t; };
+const cls = (n, c) => { if (n.className !== c) n.className = c; };
+const embed = window.parent !== window && new URLSearchParams(location.search).has('embed');
+const NAMES = { ema: 'EMA 9/21', rsi: 'RSI', macd: 'MACD', bb: 'Bollinger', atr: 'ATR', vwap: 'VWAP', vol: 'Volume spike', sr: 'S/R zones' };
+const S = { mode: 'demo', rows: [], map: new Map(), best: null, pinned: null, account: null, build: null, at: null, counts: null, weights: {}, feed: null, online: false, host: null, busy: false, note: '', noteCls: '', journal: 'signals', token: '', real: null };
+
+/* ---------- formatting ---------- */
+const num = (v, d = 2) => (Number.isFinite(v) ? v.toLocaleString('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—');
+const price = (r, v) => (Number.isFinite(v) ? v.toFixed(Math.min(8, r.digits ?? 2)) : '—');
+const signed = (v, d = 0) => (Number.isFinite(v) ? (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(d) : '—');
+const clockOf = (t) => (t ? new Date(t).toLocaleTimeString('en-GB') : '—');
+const stamp = (t) => (t ? new Date(t).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
+const tone = (score) => (score >= 70 ? 'up' : score <= -70 ? 'down' : 'warn');
+/* A price is only LIVE while this page keeps receiving it. */
+const stateOf = (r) => (r.state === 'LIVE' && (!S.online || Date.now() - r.priceAt > 25000) ? 'DELAYED' : r.state);
+const signalOf = (r) => (stateOf(r) === 'LIVE' ? r.signal : 'WAIT');
+const markOf = (t) => (!t || t.state === 'unavailable' ? 'n/a' : t.state === 'bull' ? '✅' : t.state === 'bear' ? '❌' : '—');
+const target = () => (S.pinned && S.map.get(S.pinned)) || (S.best && S.map.get(S.best)) || S.rows[0] || null;
+
+/* ---------- market list ---------- */
+const items = new Map(), trs = new Map();
+function shown() { const q = $('q').value.trim().toLowerCase(), c = $('cat').value; return S.rows.filter((r) => (!c || r.category === c) && (!q || (r.symbol + ' ' + r.name).toLowerCase().includes(q))); }
+function drawList() {
+  const list = $('list'), rows = shown(), keep = new Set(rows.map((r) => r.symbol)), t = target();
+  if (!rows.length) { list.replaceChildren(el('div', 'empty', S.rows.length ? 'No market matches this filter.' : S.online ? 'Loading candles for every market. The first full scan takes about half a minute.' : 'Waiting for the local server.')); items.clear(); return; }
+  if (!items.size) list.replaceChildren();
+  for (const [k, n] of items) if (!keep.has(k)) { n.b.remove(); items.delete(k); }
+  rows.forEach((r, i) => {
+    let n = items.get(r.symbol);
+    if (!n) {
+      const b = el('button', 'item'); b.type = 'button';
+      const left = el('span'), s = el('div', 's'), nm = el('div', 'n'), bar = el('span', 'bar'), f = el('i'), v = el('span', 'v');
+      left.append(s, nm); bar.append(f); b.append(left, bar, v); b.addEventListener('click', () => pin(r.symbol));
+      n = { b, s, nm, f, v }; items.set(r.symbol, n);
+    }
+    put(n.s, r.symbol); const st = stateOf(r); put(n.nm, (st === 'LIVE' ? '' : st + ' · ') + (r.score === null ? reasonText(r.reason) : r.name));
+    n.f.style.width = r.confidence + '%'; cls(n.f, r.score === null ? '' : tone(r.score)); put(n.v, r.score === null ? '—' : signed(r.score)); cls(n.v, 'v ' + (r.score === null ? 'mute' : tone(r.score)));
+    n.b.setAttribute('aria-pressed', String(t && t.symbol === r.symbol));
+    if (list.children[i] !== n.b) list.insertBefore(n.b, list.children[i] || null);
+  });
+}
+const REASON = { INSUFFICIENT_CANDLES: 'not enough candles yet', WAITING_FOR_CANDLES: 'loading candles', FLAT_OR_UNAVAILABLE_INDICATORS: 'price is not moving', INVALID_CANDLES: 'candles failed the checks' };
+const reasonText = (c) => REASON[c] || String(c || 'unavailable').replace(/_/g, ' ').toLowerCase();
+
+/* ---------- table ---------- */
+const COLS = ['ema', 'rsi', 'macd', 'bb', 'vol', 'vwap'];
+function drawTable() {
+  const tb = $('tb'), rows = shown(), keep = new Set(rows.map((r) => r.symbol));
+  for (const [k, n] of trs) if (!keep.has(k)) { n.tr.remove(); trs.delete(k); }
+  rows.forEach((r, i) => {
+    let n = trs.get(r.symbol);
+    if (!n) {
+      const tr = el('tr'), td = Array.from({ length: 10 }, () => el('td')), b = el('button', 'link', 'TARGET'); b.type = 'button'; b.setAttribute('aria-label', 'Target ' + r.symbol);
+      b.addEventListener('click', () => { pin(r.symbol); $('heroPanel').scrollIntoView({ block: 'nearest' }); });
+      td[9].append(b); tr.append(...td); n = { tr, td, key: null }; trs.set(r.symbol, n);
+    }
+    const sg = signalOf(r), st = stateOf(r), key = r.score + '|' + sg + '|' + r.candleTime;
+    put(n.td[0], r.symbol); put(n.td[1], r.score === null ? '—' : signed(r.score)); cls(n.td[1], r.score === null ? 'mute' : tone(r.score));
+    COLS.forEach((c, k) => { const t = r.tools[c]; put(n.td[2 + k], r.score === null ? '—' : markOf(t) + (t && t.points ? ' ' + signed(t.points) : '')); n.td[2 + k].title = t ? t.reading : ''; });
+    put(n.td[8], sg === 'WAIT' ? 'WAIT' + (st === 'LIVE' ? '' : ' · ' + st) : (sg === 'LONG' ? '▲ ' : '▼ ') + sg); cls(n.td[8], sg === 'LONG' ? 'up' : sg === 'SHORT' ? 'down' : 'mute');
+    cls(n.tr, (sg === 'LONG' ? 'long' : sg === 'SHORT' ? 'short' : '') + (n.key !== null && n.key !== key ? ' flash' : '')); n.key = key;
+    if (tb.children[i] !== n.tr) tb.insertBefore(n.tr, tb.children[i] || null);
+  });
+}
+
+/* ---------- target ---------- */
+function blocked(r) {
+  const a = S.account && S.account[S.mode], rules = S.account && S.account.rules;
+  if (S.busy) return 'Working…';
+  if (!S.online) return 'No connection to the local server.';
+  if (!r) return 'No market yet.';
+  if (!a) return 'Loading the account.';
+  if (S.account.stopped) return 'The emergency STOP is active. No new trades.';
+  if (a.damaged) return 'The ' + S.mode + ' journal has an unreadable line, so the limits cannot be checked.';
+  if (a.open.length >= rules.maxOpen) return 'One position at a time: ' + a.open[0].symbol + ' is still open.';
+  if (a.tradesToday >= rules.maxTradesPerDay) return rules.maxTradesPerDay + ' trades today. That is the daily limit.';
+  if (a.lossesToday >= rules.maxLossesPerDay) return rules.maxLossesPerDay + ' losses today. Trading stops until tomorrow.';
+  if (stateOf(r) !== 'LIVE') return 'The price is ' + stateOf(r) + '. Only a live price can be traded.';
+  if (signalOf(r) === 'WAIT') return 'Unlocks at ' + rules.minConfidence + '% confidence.';
+  if (S.mode === 'real') {
+    const h = S.host;
+    if (!embed || !h) return 'REAL orders need the app: open it at /app#/watch.';
+    if (h.account.environment !== 'real') return 'No verified REAL MT5 account is connected.';
+    if (!h.tradable.includes(r.symbol)) return 'This market is not in the MT5 order ticket. Trade it in DEMO.';
+    if (!h.account.ready) return h.account.blocker || 'MT5 is not ready for orders.';
+  }
+  return '';
+}
+function drawTarget() {
+  const r = target(), live = r && stateOf(r) === 'LIVE', sg = r ? signalOf(r) : 'WAIT', c = r ? r.confidence : 0, L = sg !== 'WAIT' && r.levels;
+  $('follow').hidden = !S.pinned;
+  put($('tSym'), r ? r.symbol : '—'); put($('tName'), r && r.name !== r.symbol ? r.name : ''); put($('tPx'), r ? price(r, r.price) : '—');
+  put($('tState'), r ? stateOf(r) + (r.priceAt ? ' · ' + (live ? clockOf(r.priceAt) : stamp(r.priceAt)) : '') : ''); cls($('tState'), live ? 'up' : 'warn'); $('tState').title = r ? r.source : '';
+  put($('sig'), (sg === 'LONG' ? '▲ ' : sg === 'SHORT' ? '▼ ' : '') + sg); cls($('sig'), sg === 'LONG' ? 'up' : sg === 'SHORT' ? 'down' : 'warn');
+  put($('cVal'), c + '%'); $('cBar').style.clipPath = 'inset(0 ' + (100 - c) + '% 0 0 round 7px)';
+  put($('cNote'), !r || r.score === null ? (r ? 'No score: ' + reasonText(r.reason) + '.' : '') : (r.score > 0 ? 'Leans long' : r.score < 0 ? 'Leans short' : 'Balanced') + ' · ' + r.aligned + ' tools aligned' + (r.maxScore < 100 ? ' · no volume data here, so ' + r.maxScore + '% is the maximum' : '') + '. Agreement of the tools, not a chance of winning.');
+  put($('lE'), L ? price(r, L.entry) : '—'); put($('lS'), L ? price(r, L.sl) : '—'); put($('l1'), L ? price(r, L.tp1) : '—'); put($('l2'), L ? price(r, L.tp2) : '—');
+  const tags = r ? r.triggers : []; if ($('tags').dataset.k !== tags.join('|')) { $('tags').dataset.k = tags.join('|'); $('tags').replaceChildren(...(tags.length ? tags.map((t) => el('span', 'tag', t)) : [el('span', 'mute', 'No trigger on the last candle')])); }
+  const eq = S.mode === 'demo' ? S.account && S.account.demo.equity : S.host && S.host.account.equity, cur = S.mode === 'demo' ? 'USD' : (S.host && S.host.account.currency) || '';
+  put($('size'), L && eq > 0 ? 'Risk 1% = ' + num(eq * 0.01) + ' ' + cur + ' · size ' + num(eq * 0.01 / Math.abs(L.entry - L.sl), 4) + ' units' + (S.mode === 'real' ? ' · final lots from the MT5 review' : '') : 'Risk per trade: 1% of equity');
+  const why = blocked(r), e = $('exec');
+  e.disabled = !!why; put(e, sg === 'WAIT' ? 'EXECUTE' : 'EXECUTE ' + (S.mode === 'real' ? 'REAL ' : 'PAPER ') + sg);
+  put($('why'), S.note || why || (r && (c < 80 || r.aligned < 3) ? 'Unlocked, but below your 80% / 3-tool rule.' : 'Meets your 80% / 3-tool rule.')); cls($('why'), S.note ? S.noteCls : '');
+  drawTools(r); drawPosition();
+}
+function drawTools(r) {
+  put($('toolSym'), r ? r.symbol + (r.score === null ? '' : ' · ' + signed(r.score)) : '');
+  const box = $('tools');
+  if (!box.children.length) for (const id of Object.keys(NAMES)) { const d = el('div', 'tool'); d.append(el('span'), el('b', '', NAMES[id]), el('span', 'pts'), el('small')); box.append(d); }
+  Object.keys(NAMES).forEach((id, i) => {
+    const t = r && r.tools[id], d = box.children[i], p = t ? t.points : 0, max = S.weights[id];
+    put(d.children[0], markOf(t)); put(d.children[2], t && t.state !== 'unavailable' ? signed(p) + (max ? ' / ' + max : '') : '—'); cls(d.children[2], 'pts ' + (p > 0 ? 'up' : p < 0 ? 'down' : 'mute')); put(d.children[3], t ? t.reading : 'no reading');
+  });
+}
+function drawPosition() {
+  const a = S.account && S.account[S.mode], p = a && a.open[0], box = $('pos'); box.hidden = !p;
+  if (!p) { box.dataset.k = ''; return; }
+  const row = S.map.get(p.symbol) || { digits: 5 }, now = row.price ?? p.price, f = now ? (now - p.entry) * (p.side === 'LONG' ? 1 : -1) / Math.abs(p.entry - p.sl) : null;
+  if (box.dataset.k !== p.id + p.status) {
+    box.dataset.k = p.id + p.status; const top = el('div', 'sym'), l = el('b', '', (S.mode === 'demo' ? 'PAPER ' : 'REAL ') + p.side + ' ' + p.symbol); l.style.fontSize = '14px';
+    top.append(l, el('b', '', '')); box.replaceChildren(top, el('div', 'mute', ''));
+    if (S.mode === 'demo') { const b = el('button', 'link', 'Close paper position'); b.type = 'button'; b.addEventListener('click', () => closePaper(p.id)); box.append(b); }
+  }
+  const v = box.children[0].children[1]; put(v, p.status === 'OPEN' ? signed(f, 2) + ' R' + (p.risk ? ' · ' + signed(f * p.risk, 2) + ' USD' : '') : p.status === 'UNKNOWN' ? 'OUTCOME UNKNOWN — check MT5' : p.status); cls(v, f > 0 ? 'up' : f < 0 ? 'down' : 'mute');
+  put(box.children[1], 'Entry ' + price(row, p.entry) + ' · stop ' + price(row, p.sl) + ' · target ' + price(row, p.tp2) + (p.tp1Hit ? ' · TP1 reached' : ''));
+}
+function drawHead() {
+  put($('conn'), S.online ? '● CONNECTED' : '● RECONNECTING'); cls($('conn'), S.online ? 'up' : 'warn');
+  const u = S.build && S.build.update; put($('build'), (S.build && S.build.build) || '—');
+  put($('upd'), !u ? 'AUTO-UPDATE: …' : 'AUTO-UPDATE: ' + u.auto + (u.running ? ' · checking' : u.attention ? ' · last update was undone' : u.ready ? ' · update ' + (u.ready.build || '') + (u.ready.installs === 'AT_NEXT_START' ? ' installs at the next start' : ' waiting') : u.auto === 'ON' && u.lastCheckAt ? ' · checked ' + clockOf(Date.parse(u.lastCheckAt)) : ''));
+  cls($('upd'), !u ? 'mute' : u.attention || u.auto !== 'ON' ? 'warn' : 'up'); $('upd').title = u ? [u.schedule, u.reason].filter(Boolean).join(' · ') : '';
+  const a = S.account && S.account[S.mode], box = $('acct'), eq = S.mode === 'demo' ? a && a.equity : S.host && S.host.account.equity;
+  const bits = [S.mode === 'demo' ? 'Paper equity ' + num(eq) : 'Real equity ' + (Number.isFinite(eq) ? num(eq) + ' ' + (S.host.account.currency || '') : 'not connected'), 'Trades today ' + (a ? a.tradesToday : '—') + '/3', 'Losses ' + (a ? a.lossesToday : '—') + '/2'];
+  if (box.dataset.k !== bits.join()) { box.dataset.k = bits.join(); box.replaceChildren(...bits.map((b) => el('span', '', b))); }
+  put($('nSym'), S.counts ? S.counts.markets : 0); put($('nHot'), S.rows.filter((r) => signalOf(r) !== 'WAIT').length); cls($('nHot'), S.counts && S.counts.hot ? 'up' : ''); put($('tScan'), clockOf(S.at));
+  put($('feed'), S.feed ? (S.feed.connected ? '' : 'feed reconnecting · ') + (S.counts ? S.rows.filter((r) => stateOf(r) === 'LIVE').length : 0) + ' live prices' : 'waiting for the feed');
+  put($('tblNote'), S.counts ? S.counts.scored + ' of ' + S.counts.markets + ' scored' : ''); put($('mark'), S.mode === 'demo' ? 'PAPER' : 'LIVE MONEY');
+}
+function draw() { drawHead(); drawTarget(); }
+function drawAll() { draw(); drawList(); drawTable(); }
+function pin(symbol) { S.pinned = symbol; note(''); sendWs({ type: 'select', symbol }); draw(); drawList(); }
+function note(t, c = '') { S.note = t; S.noteCls = c; }
+
+/* ---------- local API ---------- */
+async function api(path, body) {
+  for (let again = 0; ; again++) {
+    if (!S.token) { const c = await fetch('/local-config', { cache: 'no-store' }); if (!c.ok) throw new Error('Open this page on the PC that runs the app.'); S.token = (await c.json()).bridgeToken || ''; }
+    const r = await fetch(path, { method: body ? 'POST' : 'GET', cache: 'no-store', headers: { 'x-aurum-local-api-token': S.token, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    if (r.status === 403 && !again) { S.token = ''; continue; }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.detail || j.error || 'The local server refused the request (' + r.status + ').');
+    return j;
+  }
+}
+async function run(fn) { if (S.busy) return; S.busy = true; note(''); draw(); try { await fn(); } catch (e) { note(String(e.message || e), 'bad'); } S.busy = false; draw(); }
+const closePaper = (id) => run(async () => { const j = await api('/api/execute/close', { id }); note('Paper position closed: ' + signed(j.trade.r, 2) + ' R.', j.trade.r < 0 ? 'bad' : 'good'); loadJournal(); });
+$('exec').addEventListener('click', () => {
+  const r = target(); if (!r || blocked(r)) return;
+  const symbol = r.symbol, side = signalOf(r);
+  if (S.mode === 'demo') return run(async () => { const j = await api('/api/execute', { mode: 'demo', symbol, side }); note('Paper ' + side + ' filled at ' + price(r, j.trade.entry) + '.', 'good'); loadJournal(); });
+  ask('Real money: ' + side + ' ' + symbol, ['This uses the money in your MT5 account.', 'You can lose the full 1% risk, and more if the price jumps over the stop.', 'Next you see the exact MT5 order. Nothing is sent before you confirm it.'], 'Prepare the MT5 order', () => run(async () => {
+    const j = await api('/api/execute', { mode: 'real', symbol, side, confirmed: true });
+    S.real = j.id; toHost({ type: 'stage', id: j.id, plan: j.plan });
+  }), $('exec'));
+});
+
+/* ---------- dialogs ---------- */
+const dlg = $('dlg'); let onClose = null;
+/* Inside the app this page is as tall as its content, so the dialog is placed next to the button that opened it. */
+function place(anchor) { const y = Math.max(16, anchor.getBoundingClientRect().top + scrollY - 260); dlg.style.top = y + 'px'; if (!dlg.open) dlg.showModal(); dlg.scrollIntoView({ block: 'center' }); }
+function ask(title, points, go, fn, anchor) {
+  put($('dT'), title); const ul = el('ul'), box = el('input'), lab = el('label'), acts = el('div', 'acts'), no = el('button', '', 'Cancel'), yes = el('button', 'go', go);
+  points.forEach((p) => ul.append(el('li', '', p))); box.type = 'checkbox'; lab.append(box, el('span', '', 'I understand that this is real money.')); no.type = yes.type = 'button'; yes.disabled = true;
+  box.addEventListener('change', () => { yes.disabled = !box.checked; }); no.addEventListener('click', () => dlg.close()); yes.addEventListener('click', () => { dlg.close(); fn(); });
+  acts.append(no, yes); $('dB').replaceChildren(ul, lab, acts); onClose = null; place(anchor); no.focus();
+}
+dlg.addEventListener('close', () => { const f = onClose; onClose = null; reviewId = null; if (f) f(); });
+let reviewId = null;
+function drawReview(v) {
+  if (!v || v.stage !== 'review' && v.stage !== 'submitting') { if (reviewId) { onClose = null; dlg.close(); } return; }
+  if (reviewId !== v.id) {
+    reviewId = v.id; put($('dT'), 'Confirm REAL order'); const dl = el('dl'); for (const l of v.lines) dl.append(el('dt', '', l.label), el('dd', '', l.value));
+    const lab = el('label'), box = el('input'), acts = el('div', 'acts'), no = el('button', '', 'Cancel'), yes = el('button', 'go', 'Send REAL order'), left = el('div', 'warn'); box.type = 'checkbox'; no.type = yes.type = 'button';
+    lab.append(box, el('span', '', 'I confirm this REAL order: ' + v.title)); box.addEventListener('change', () => toHost({ type: 'ack', on: box.checked })); no.addEventListener('click', () => dlg.close()); yes.addEventListener('click', () => toHost({ type: 'confirm' }));
+    acts.append(no, yes); $('dB').replaceChildren(dl, lab, left, acts); $('dB').parts = { box, yes, no, left }; place($('exec')); onClose = () => toHost({ type: 'cancel' }); no.focus();
+  }
+  const q = $('dB').parts, s = Math.max(0, Math.ceil((v.expiresAt - Date.now()) / 1000)), sending = v.stage === 'submitting' || S.host.busy;
+  q.box.checked = v.ack; q.box.disabled = sending; q.no.disabled = sending; q.yes.disabled = !v.ack || sending || s <= 0; put(q.left, sending ? 'Sending to MT5. Keep this page open.' : s > 0 ? 'This preview expires in ' + s + ' s.' : 'The preview expired. Nothing was sent. Cancel and try again.');
+}
+for (const b of document.querySelectorAll('.seg button')) b.addEventListener('click', () => {
+  if (b.dataset.mode === S.mode) return;
+  if (b.dataset.mode === 'demo') return setMode('demo');
+  ask('Switch to REAL money', ['Trades in REAL mode use the money in your MT5 account and can lose it.', 'A 70% score means the tools agree. It is not a 70% chance of winning.', 'Every order still needs your confirmation. This page always starts in DEMO.'], 'Switch to REAL', () => setMode('real'), b);
+});
+function setMode(m) { S.mode = m; document.body.dataset.mode = m; note(''); for (const b of document.querySelectorAll('.seg button')) b.setAttribute('aria-pressed', String(b.dataset.mode === m)); if (S.journal !== 'signals') { S.journal = m; loadJournal(); } draw(); }
+
+/* ---------- journal ---------- */
+const JH = { signals: ['Time', 'Symbol', 'Side', 'Score', 'Tools', 'Entry', 'Stop', 'TP2', 'Outcome', 'Result', 'Decision'], demo: ['Time', 'Symbol', 'Side', 'Score', 'Entry', 'Stop', 'TP2', 'Exit', 'Status', 'Result', 'P/L'], real: ['Time', 'Symbol', 'Side', 'Score', 'Entry', 'Stop', 'TP2', 'Lots', 'Status', 'Ticket', 'P/L'] };
+async function loadJournal() {
+  const name = S.journal; let j; try { j = await api('/api/execute/journal?name=' + name + '&limit=100'); } catch (e) { $('exp').replaceChildren(el('span', 'warn', String(e.message))); return; }
+  if (name !== S.journal) return;
+  for (const b of $('jtabs').children) b.setAttribute('aria-pressed', String(b.dataset.j === name));
+  const tr = el('tr'); JH[name].forEach((h) => tr.append(el('th', '', h))); $('jh').replaceChildren(tr);
+  if (name === 'signals') $('exp').replaceChildren(el('span', 'mute', 'Average result per closed signal, no costs included:'), ...j.summary.expectancy.map((x) => el('span', x.expectancyR > 0 ? 'up' : x.expectancyR < 0 ? 'down' : 'mute', x.min + '%+  ' + (x.trades ? signed(x.expectancyR, 2) + ' R (' + x.trades + ')' : 'none yet'))));
+  else $('exp').replaceChildren(el('span', 'mute', name === 'demo' ? 'Paper account. Live prices, no spread or swap. No broker is involved.' : 'Orders confirmed in this dashboard, as reported by MT5.'));
+  const cell = (r, v) => { const d = S.map.get(r.symbol); return Number.isFinite(v) ? v.toFixed(d ? d.digits : 5) : '—'; };
+  $('jb').replaceChildren(...(j.rows.length ? j.rows.map((r) => {
+    const t = el('tr'), head = [stamp(r.openedAt), r.symbol, r.side, signed(r.score)], lv = [cell(r, r.entry), cell(r, r.sl), cell(r, r.tp2)], res = Number.isFinite(r.r) ? signed(r.r, 2) + ' R' : '—';
+    const tail = name === 'signals' ? [r.outcome || 'OPEN', res, r.decision] : name === 'demo' ? [cell(r, r.exit), r.status + (r.reason ? ' · ' + r.reason : ''), res, Number.isFinite(r.pnl) ? signed(r.pnl, 2) : '—'] : [r.lots ?? '—', r.status, r.ticket ?? '—', Number.isFinite(r.pnl) ? signed(r.pnl, 2) : '—'];
+    for (const v of [...head, ...(name === 'signals' ? [r.aligned] : []), ...lv, ...tail]) t.append(el('td', '', v)); if (r.detail) t.title = r.detail; return t;
+  }) : [(() => { const t = el('tr'), d = el('td', 'mute', name === 'signals' ? 'No signal has reached 70% yet. Every one is recorded here, taken or not.' : 'No trades yet.'); d.colSpan = 11; t.append(d); return t; })()]));
+}
+$('jtabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { S.journal = b.dataset.j; loadJournal(); } });
+
+/* ---------- live stream ---------- */
+let ws = null;
+const sendWs = (m) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
+const HANDLE = {
+  scan(d, m) {
+    S.rows = d; S.map = new Map(d.map((r) => [r.symbol, r])); S.at = m.at; S.counts = m.counts; S.weights = m.weights || {}; S.feed = m.feed; if (S.pinned && !S.map.has(S.pinned)) S.pinned = null;
+    const cats = [...new Set(d.map((r) => r.category))].sort(), sel = $('cat'); if (sel.dataset.k !== cats.join()) { const v = sel.value; sel.dataset.k = cats.join(); sel.replaceChildren(new Option('All groups', ''), ...cats.map((c) => new Option(c[0].toUpperCase() + c.slice(1), c))); sel.value = cats.includes(v) ? v : ''; }
+    drawAll();
+  },
+  target(d) { S.best = d ? d.symbol : null; draw(); },
+  tick(d) { for (const t of d) { const r = S.map.get(t.symbol); if (r) Object.assign(r, t); } draw(); },
+  build(d) { S.build = d; drawHead(); },
+  account(d) { const before = S.account && JSON.stringify([S.account.demo.open.length, S.account.real.open.length, S.account.signals.total, S.account.signals.open]); S.account = d; draw(); if (before !== JSON.stringify([d.demo.open.length, d.real.open.length, d.signals.total, d.signals.open])) loadJournal(); }
+};
+function connect() {
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/sniper');
+  ws.onopen = () => { S.online = true; if (S.pinned) sendWs({ type: 'select', symbol: S.pinned }); drawAll(); };
+  ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } if (HANDLE[m.type]) HANDLE[m.type](m.data, m); };
+  ws.onclose = () => { S.online = false; ws = null; drawAll(); setTimeout(connect, 3000); };
+}
+
+/* ---------- link to the app ---------- */
+function toHost(m) { if (embed) window.parent.postMessage({ source: 'sniper-watch', ...m }, location.origin); }
+window.addEventListener('message', (e) => {
+  if (!embed || e.source !== window.parent || e.origin !== location.origin || !e.data || e.data.source !== 'sniper-host' || e.data.type !== 'host') return;
+  const had = S.host && S.host.note; S.host = e.data; if (e.data.note !== had) note(e.data.note || '', ''); drawReview(e.data.review); draw();
+});
+if (embed) { new ResizeObserver(() => toHost({ type: 'height', height: $('app').offsetHeight })).observe($('app')); toHost({ type: 'hello' }); }
+
+$('q').addEventListener('input', () => { drawList(); drawTable(); }); $('cat').addEventListener('change', () => { drawList(); drawTable(); });
+$('follow').addEventListener('click', () => { S.pinned = null; note(''); draw(); drawList(); });
+setInterval(() => { draw(); if (S.host) drawReview(S.host.review); }, 1000);
+connect(); loadJournal(); draw();
+})();
+</script>
+</body>
+</html>

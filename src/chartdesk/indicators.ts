@@ -114,11 +114,13 @@ export function rsi(c: readonly number[], n: number): Line {
   let g = 0, l = 0;
   for (let i = 1; i <= n; i++) { const d = (c[i] as number) - (c[i - 1] as number); if (d > 0) g += d; else l -= d; }
   g /= n; l /= n;
-  out[n] = l === 0 ? 100 : 100 - 100 / (1 + g / l);
+  /* A market that has not moved has no direction: 50, as in server/lib/indicators.js. It is not 100 (overbought). */
+  const value = (): number => (l === 0 ? (g === 0 ? 50 : 100) : 100 - 100 / (1 + g / l));
+  out[n] = value();
   for (let i = n + 1; i < c.length; i++) {
     const d = (c[i] as number) - (c[i - 1] as number);
     g = (g * (n - 1) + Math.max(d, 0)) / n; l = (l * (n - 1) + Math.max(-d, 0)) / n;
-    out[i] = l === 0 ? 100 : 100 - 100 / (1 + g / l);
+    out[i] = value();
   }
   return out;
 }

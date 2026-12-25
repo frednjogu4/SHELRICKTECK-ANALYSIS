@@ -297,7 +297,7 @@ export function upstreamNoticeText(res) {
   const why = res.remoteNewer === true
     ? 'The published build is newer than the one this PC runs.'
     : 'The build times are not available, so which one is newer cannot be shown.';
-  const steps = 'To update: close this app, then double-click UPDATE_LOCAL_APP.bat in the app folder. It backs up the current files first and rolls back if a check fails. Your settings and records are kept. Nothing is installed automatically.';
+  const steps = 'Automatic updates are managed in Settings → System Updates. When automatic detection, download and installation are enabled, this PC checks for CI-approved releases, verifies and stages the package while the app is running, then installs it at the next safe app start. No files are replaced while local services are running. To update by hand: close this app, then double-click UPDATE_LOCAL_APP.bat in the app folder. It backs up the current files first and rolls back if a check fails.';
   return { title, installed, published, why, steps };
 }
 
@@ -318,6 +318,7 @@ export function initUpstreamReleaseNotice(options = {}) {
     fetchImpl = typeof fetch !== 'undefined' ? fetch : null,
     intervalMs = 300000,
     firstDelayMs = 12000,
+    automatic = null, /* async () => true when the PC updates itself: then no manual steps are shown */
     setIntervalImpl = setInterval,
     clearIntervalImpl = clearInterval,
     setTimeoutImpl = setTimeout,
@@ -393,7 +394,9 @@ export function initUpstreamReleaseNotice(options = {}) {
     const origin = (win.location && win.location.origin) || '';
     const res = await fetchUpstreamCheck(fetchImpl, origin + '/update-check');
     if (disposed) return;
-    if (res.ok) { last = res; if (res.updateAvailable) showUpstreamBanner(res); else removeNotice(); }
+    const handled = res.ok && res.updateAvailable && automatic ? await Promise.resolve().then(automatic).catch(() => false) : false;
+    if (disposed) return;
+    if (res.ok) { last = handled ? null : res; if (res.updateAvailable && !handled) showUpstreamBanner(res); else removeNotice(); }
   }
 
   const first = setTimeoutImpl(check, firstDelayMs);
