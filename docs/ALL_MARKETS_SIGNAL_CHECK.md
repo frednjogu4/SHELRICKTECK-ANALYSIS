@@ -74,6 +74,11 @@ every market shows WAIT. **This rule was approved in #147 and is not changed her
 Any of options 2–3 changes when BUY/SELL can appear on every surface, and on the PC's DEMO/Sniper AUTO, which trade
 the same gated reading. They need the owner's explicit decision first.
 
+**Owner decision (2026-12-25): option 1, keep as is.** The #147 gates (minimum reward:risk 1.5 with the range target
+and the far-extreme stop, 2-of-3 trend confirmation, the over-extension check) stay unchanged on every surface and on
+DEMO/Sniper AUTO. WAIT on most markets is therefore the expected, fail-closed result, not a defect. Options 2 and 3
+are not implemented; changing this needs a new explicit owner decision.
+
 ### Smaller notes
 
 - `POST /api/signals/analyze` on the PC answers 502 for the six index CFDs (the Worker answers with the daily
