@@ -481,3 +481,42 @@ export function risingStairSeries({ startSec, stepSec = 3600, bars = 120, from =
   }
   return { candles: b.bars };
 }
+
+/** BUY MACD chain: long decline from 140 → bottom near 112 → rally; MACD(12,26,9) crosses up with expanding histogram. */
+export function macdBuySeries({ startSec, stepSec = 900 }) {
+  const b = pathBuilder(startSec, stepSec);
+  b.pad(140, 35);
+  b.at(140, { hi: 140.4 });
+  b.run(112.4, 38, 0.3);                           /* steep decline: MACD below signal */
+  b.at(112.9, { lo: 112.2 });                      /* swing support ~112.2 */
+  b.at(114.2, { w: 0.4 });
+  b.at(116, { w: 0.45 });
+  b.at(117.8, { w: 0.45 });
+  b.at(119.6, { w: 0.45 });
+  b.at(121.2, { w: 0.45 });
+  return { candles: b.bars, meta: { support: 112.2 } };
+}
+
+/** BUY confluence chain: 3 rising swing lows on a trendline → BOS → pullback to demand/trendline → bullish engulfing (+ live FVG). */
+export function confluenceBuySeries({ startSec, stepSec = 900 }) {
+  const b = pathBuilder(startSec, stepSec);
+  b.pad(100.5, 45);
+  b.at(100.4);
+  b.at(99.9, { lo: 99.6 });                        /* swing low 1: 99.6 */
+  b.at(100.8, { w: 0.3 }); b.at(102, { w: 0.35 });
+  b.at(104.4, { w: 0.35 }); b.at(106, { hi: 106.6, lo: 105.4 });
+  b.at(105.2, { w: 0.35 }); b.at(104.1, { w: 0.35 });
+  b.at(102.2, { lo: 101.7 });                      /* swing low 2: 101.7 (collinear on the trendline) */
+  b.at(104, { w: 0.35 }); b.at(105.3, { w: 0.35 });
+  b.at(106.6, { hi: 106.9, lo: 106 });             /* BOS leg starts */
+  b.at(108.9, { hi: 109.3, lo: 108.3 });
+  b.at(109.6, { hi: 110, lo: 109.1 });             /* close above 106.6 = BOS */
+  b.at(108.8, { w: 0.4 }); b.at(107.9, { w: 0.4 });
+  b.at(106.9, { w: 0.4 }); b.at(106.1, { hi: 106.4, lo: 105.7 });
+  b.at(105.5, { hi: 105.9, lo: 105.2 });           /* pullback */
+  b.at(105.3, { hi: 105.8, lo: 105 });             /* swing low 3: 105 (third touch) */
+  b.at(106.5, { open: undefined, hi: 106.8, lo: 105.1 }); /* bullish engulfing of the prior bar */
+  b.at(107.4, { hi: 107.7, lo: 106.6 });           /* live FVG above the pullback highs */
+  b.at(108.2, { w: 0.35 });
+  return { candles: b.bars, meta: { low1: 99.6, low2: 101.7, low3: 105, bosLevel: 106.6 } };
+}

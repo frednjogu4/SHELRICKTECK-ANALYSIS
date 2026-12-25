@@ -243,10 +243,10 @@ test('/api/orb/playbooks returns the five SMC/ICT chart playbooks, analysis-only
   assert.equal(r.status, 200, JSON.stringify(j).slice(0, 300));
   assert.equal(j.analysisOnly, true);
   assert.equal(j.executionImplied, false);
-  assert.equal(j.playbookEngineVersion, 'smc-playbooks-v1');
-  assert.ok(Array.isArray(j.playbooks) && j.playbooks.length === 8, 'both directions x 3 + cup & handle + MTF ladder');
+  assert.equal(j.playbookEngineVersion, 'smc-playbooks-v2');
+  assert.ok(Array.isArray(j.playbooks) && j.playbooks.length === 12, 'both directions x 5 + cup & handle + MTF ladder');
   const keys = j.playbooks.map((p) => p.playbook);
-  for (const k of ['structure-anchored-levels', 'ict-ote-reversal', 'ema-crossover-smc', 'cup-and-handle', 'mtf-ladder']) assert.ok(keys.includes(k), k);
+  for (const k of ['structure-anchored-levels', 'ict-ote-reversal', 'ema-crossover-smc', 'cup-and-handle', 'mtf-ladder', 'macd-crossover-model', 'multiple-confluences']) assert.ok(keys.includes(k), k);
   assert.ok(j.availableFrames.includes('15M') && j.availableFrames.includes('5M'), 'multi-timeframe fetch ran');
   assert.equal(res.hasOrderPath(j), false, 'no order path anywhere in the payload');
 
@@ -256,7 +256,7 @@ test('/api/orb/playbooks returns the five SMC/ICT chart playbooks, analysis-only
 
 test('/api/orb/config publishes the playbook vocabulary', async () => {
   const j = await (await fetch(base + '/api/orb/config')).json();
-  assert.equal(j.playbookEngineVersion, 'smc-playbooks-v1');
-  assert.ok(j.playbooks.includes('cup-and-handle'));
+  assert.equal(j.playbookEngineVersion, 'smc-playbooks-v2');
+  assert.ok(j.playbooks.includes('cup-and-handle') && j.playbooks.includes('macd-crossover-model') && j.playbooks.includes('multiple-confluences'));
   assert.deepEqual(j.playbookTimeframes, ['1D', '4H', '1H', '15M', '5M']);
 });
