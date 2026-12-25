@@ -39,6 +39,11 @@ export const GATE_RULES = Object.freeze({
      the one a manual intraday entry is managed on. The current price is the newest closed 1m candle. */
   contextFrame: '15m',
   priceFrame: '1m',
+  /* Owner decision 25 Dec 2026 (docs/ALL_MARKETS_SIGNAL_CHECK.md option 2): trending structures use a
+     measured-move target from the previous swing instead of the range edge price is already at.
+     RANGING markets keep the range-opposite-edge target and the range-edge structure gate. */
+  trendTargetEnabled: true,
+  trendStructures: Object.freeze(['BULLISH_HH_HL', 'BEARISH_LH_LL']),
 });
 
 export const INFORMATIONAL_LABEL = 'INFORMATIONAL SIGNAL — NOT AN ORDER OR TRADE AUTHORIZATION.';
@@ -111,13 +116,29 @@ export function rewardRisk({ direction, entry, stop, target } = {}) {
   return Number((reward / risk).toFixed(2));
 }
 
-/** Informational levels: stop beyond the range extreme + 1×ATR, target at the opposite side. */
+/**
+ * Informational levels:
+ *  - stop: beyond the range extreme + 1×ATR (unchanged on every structure);
+ *  - target: for a trend-aligned direction on BULLISH_HH_HL / BEARISH_LH_LL, a measured move of
+ *    the previous swing (owner option 2, 25 Dec 2026); otherwise the opposite side of the range.
+ */
 export function rangeLevels({ direction, price, fib, atr, rules = GATE_RULES } = {}) {
   const high = fib?.swingHigh, low = fib?.swingLow;
   if (!isSide(direction) || !finite(price) || !finite(high) || !finite(low) || high <= low || !finite(atr) || atr <= 0) return null;
   const stop = direction === 'SELL' ? high + rules.stopAtrBuffer * atr : low - rules.stopAtrBuffer * atr;
-  const target = direction === 'SELL' ? low : high;
-  return { entry: price, stop, target, stopDistance: Math.abs(price - stop), rr: rewardRisk({ direction, entry: price, stop, target }) };
+  const structure = fib?.structure || null;
+  const trendAligned = rules.trendTargetEnabled === true && rules.trendStructures.includes(structure)
+    && ((direction === 'BUY' && structure === 'BULLISH_HH_HL') || (direction === 'SELL' && structure === 'BEARISH_LH_LL'));
+  const measuredMove = high - low;
+  const target = trendAligned
+    ? (direction === 'SELL' ? low - measuredMove : high + measuredMove)
+    : (direction === 'SELL' ? low : high);
+  return {
+    entry: price, stop, target,
+    basis: trendAligned ? 'trend-measured-move' : 'range-opposite-edge',
+    stopDistance: Math.abs(price - stop),
+    rr: rewardRisk({ direction, entry: price, stop, target }),
+  };
 }
 
 /** Gate 4 — reward:risk ≥ 1.5 or the trade is rejected. */
