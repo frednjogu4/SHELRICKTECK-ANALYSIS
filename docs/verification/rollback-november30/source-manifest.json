@@ -2478,10 +2478,22 @@
     {
       "path": "server/lib/indices.js",
       "baselineSha256": "a57a2cb5d7dbac040a7a15d8465502c644a9f7316ab67c7aba5330d667d5da8d",
-      "afterSha256": "ba6a4700c235eb571ec5668c47430d0e4c6a8d0e2b98d4bae1a7b1bc3680361d",
-      "reason": "GER40 daily public source, context only.",
+      "afterSha256": "448bac3bf406c69fe1f877baaf982c9fec5d44c96eba28972d2b881a3cba5ff2",
+      "reason": "GER40 daily public source, context only. US100 (alias of NAS100) and UK100 daily public sources, context only (25 Dec 2026).",
       "evidence": "docs/PLATFORM_REPAIR_2026-12-23.md",
+      "previousPins": [
+        {
+          "baselineSha256": "a57a2cb5d7dbac040a7a15d8465502c644a9f7316ab67c7aba5330d667d5da8d",
+          "afterSha256": "ba6a4700c235eb571ec5668c47430d0e4c6a8d0e2b98d4bae1a7b1bc3680361d"
+        }
+      ],
       "changes": [
+        {
+          "before": "\n/** Other indices with the same public daily source (same codes as the hosted Worker). */\nexport const EUROPE_INDEX_MAP = {\n  GER40: { yahoo: '^GDAXI', n: 'Germany 40 (DAX) Index' }\n};\n\n/** The daily source for an index symbol, or null. */\nexport const dailyIndex = (symbol) => (Object.hasOwn(INDEX_MAP, symbol) ? INDEX_MAP[symbol] : Object.hasOwn(EUROPE_INDEX_MAP, symbol) ? EUROPE_INDEX_MAP[symbol] : null);\n",
+          "after": "\n/** Other indices with the same public daily source (same codes as the hosted Worker). */\nexport const EUROPE_INDEX_MAP = {\n  GER40: { yahoo: '^GDAXI', n: 'Germany 40 (DAX) Index' },\n  UK100: { yahoo: '^FTSE', n: 'UK 100 (FTSE) Index' }\n};\n\n/** Built-in symbols that are another name for an index above (same codes as the hosted Worker's INDEX_YAHOO).\n *  US100 is the Nasdaq-100 CFD: without this the PC scan asked Deriv for it, which has no such market, and the\n *  row came back FEED_ERROR on every scan while the website read it. */\nexport const INDEX_ALIASES = { US100: 'NAS100' };\n\n/** The daily source for an index symbol, or null. */\nexport const dailyIndex = (symbol) => {\n  const key = Object.hasOwn(INDEX_ALIASES, symbol) ? INDEX_ALIASES[symbol] : symbol;\n  return Object.hasOwn(INDEX_MAP, key) ? INDEX_MAP[key] : Object.hasOwn(EUROPE_INDEX_MAP, key) ? EUROPE_INDEX_MAP[key] : null;\n};\n",
+          "reason": "US100 (alias of NAS100, ^NDX) and UK100 (^FTSE) daily public sources, context only, the same codes as the hosted Worker. Evidence: docs/ALL_MARKETS_SIGNAL_CHECK.md",
+          "declaredAt": "2026-12-25"
+        },
         {
           "before": "",
           "after": "\n/** Other indices with the same public daily source (same codes as the hosted Worker). */\nexport const EUROPE_INDEX_MAP = {\n  GER40: { yahoo: '^GDAXI', n: 'Germany 40 (DAX) Index' }\n};\n\n/** The daily source for an index symbol, or null. */\nexport const dailyIndex = (symbol) => (Object.hasOwn(INDEX_MAP, symbol) ? INDEX_MAP[symbol] : Object.hasOwn(EUROPE_INDEX_MAP, symbol) ? EUROPE_INDEX_MAP[symbol] : null);\n",

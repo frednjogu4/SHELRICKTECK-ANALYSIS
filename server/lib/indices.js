@@ -17,11 +17,20 @@ export const INDEX_MAP = {
 
 /** Other indices with the same public daily source (same codes as the hosted Worker). */
 export const EUROPE_INDEX_MAP = {
-  GER40: { yahoo: '^GDAXI', n: 'Germany 40 (DAX) Index' }
+  GER40: { yahoo: '^GDAXI', n: 'Germany 40 (DAX) Index' },
+  UK100: { yahoo: '^FTSE', n: 'UK 100 (FTSE) Index' }
 };
 
+/** Built-in symbols that are another name for an index above (same codes as the hosted Worker's INDEX_YAHOO).
+ *  US100 is the Nasdaq-100 CFD: without this the PC scan asked Deriv for it, which has no such market, and the
+ *  row came back FEED_ERROR on every scan while the website read it. */
+export const INDEX_ALIASES = { US100: 'NAS100' };
+
 /** The daily source for an index symbol, or null. */
-export const dailyIndex = (symbol) => (Object.hasOwn(INDEX_MAP, symbol) ? INDEX_MAP[symbol] : Object.hasOwn(EUROPE_INDEX_MAP, symbol) ? EUROPE_INDEX_MAP[symbol] : null);
+export const dailyIndex = (symbol) => {
+  const key = Object.hasOwn(INDEX_ALIASES, symbol) ? INDEX_ALIASES[symbol] : symbol;
+  return Object.hasOwn(INDEX_MAP, key) ? INDEX_MAP[key] : Object.hasOwn(EUROPE_INDEX_MAP, key) ? EUROPE_INDEX_MAP[key] : null;
+};
 
 /** Parse Yahoo chart JSON into [{time,open,high,low,close,volume}] (nulls dropped). */
 export function parseYahooChart(json) {
