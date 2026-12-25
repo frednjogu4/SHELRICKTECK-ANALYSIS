@@ -1563,7 +1563,7 @@
   },
   {
    "path": "bridge/mt5_bridge.py",
-   "sha256": "13132e80d0d473981764546811328e6099b7ef407fb6298e049bce3a5fb1a211",
+   "sha256": "3128e0b0dadb384f28c90ec8c7fe056034b87a7ba939366c3fbbf776976733f3",
    "previousSha256s": [
     "24491038f57be442890c5cebbd60effa1c07dcd78b579be2967111e1edf6f03f",
     "f7029ef33ba6cd7367636aa2be55f3e974955ff0ba31eb2a8a7f505127a2da45",
@@ -1577,7 +1577,8 @@
     "9310589f48dfe6032baf3a71b4f2bb79a35c7810462b7507c9bc6541e4ea62ca",
     "0669f9b015c53d5093b821aa0597c3e081f8cea62411fb8a720e84251e004745",
     "9873479b5a133a49fd3bfb9df6fd3c8904e6f56faeabfbf1dcd1e846ee4648e1",
-    "86189f791bb011a505a110bf246e356f699145f43b8d1566e4f834a520c36c74"
+    "86189f791bb011a505a110bf246e356f699145f43b8d1566e4f834a520c36c74",
+    "13132e80d0d473981764546811328e6099b7ef407fb6298e049bce3a5fb1a211"
    ]
   },
   {
@@ -2024,7 +2025,7 @@
   },
   {
    "path": "src/bridge.js",
-   "sha256": "2f093693ddc2732fec2f9d309c8147aa8f434dd6d7bbe7e61d5718b852eda16e",
+   "sha256": "8c6c6d25b983e1e5245516ea0eb5148b6ccbb314d6ebf1e916fb462aa4c01cf0",
    "previousSha256s": [
     "905afd6159d65cba7648e7a07b7eea44defd4a73cf088f07f03c406f3436485a",
     "aefdeff072b940ff3093c3b15eeb7db3a19961cfe849331c706377406c06f84e",
@@ -2034,7 +2035,8 @@
     "39b03b80e501c4b345b5732a4fd9b0a20d6418bd99d64d63c14d251d92984146",
     "0def31338a8a1728870de2893be5862a672fc7cf9e8f0e57d1bee20969920f1f",
     "b0219076156f11b654c385c3f9e142f8e0cf8ba3c8b7e84e7e6d2b0a22a07f53",
-    "4c39d063811809d9d5ecb3d5516fdb22653fac7e1af5122516471513e6458155"
+    "4c39d063811809d9d5ecb3d5516fdb22653fac7e1af5122516471513e6458155",
+    "2f093693ddc2732fec2f9d309c8147aa8f434dd6d7bbe7e61d5718b852eda16e"
    ]
   },
   {
@@ -2064,9 +2066,10 @@
   },
   {
    "path": "src/mt5connectionerror.js",
-   "sha256": "3e69be5915e62b24fb0258b29db3095bd148817cec52d16071c2981610196fda",
+   "sha256": "08b9beec902e50fc0b2061179f8f03ddfd1825044ae28de91ee7ca8a4de1427d",
    "previousSha256s": [
-    "8db9069354e1b6b7f4f3c057b256fb2d45cbd7188597858116c171f2edad6d7e"
+    "8db9069354e1b6b7f4f3c057b256fb2d45cbd7188597858116c171f2edad6d7e",
+    "3e69be5915e62b24fb0258b29db3095bd148817cec52d16071c2981610196fda"
    ]
   },
   {
@@ -2146,8 +2149,8 @@
   },
   {
    "path": "bridge/mt5_bridge.py",
-   "baselineSha256": "13132e80d0d473981764546811328e6099b7ef407fb6298e049bce3a5fb1a211",
-   "afterSha256": "c173f4f7be7a53da3d4bab0d11245250899340c086a7eb8295f7c5925b9b40d1",
+   "baselineSha256": "3128e0b0dadb384f28c90ec8c7fe056034b87a7ba939366c3fbbf776976733f3",
+   "afterSha256": "b9b434c183b20a475769036bb14407d80fbda0d4394779d553bdd19357125557",
    "reason": "Owner subsequently requested confirmed Exness MT5 DEMO/REAL trading. This amendment hardens preview account/STOP binding and rejects one-click/override at external dispatch; it does NOT enable execution. Durable journal and owner-PC acceptance remain blockers.",
    "evidence": "docs/verification/mt5-manual-preparation/after.txt",
    "changes": [
@@ -2278,6 +2281,10 @@
     {
      "baselineSha256": "13132e80d0d473981764546811328e6099b7ef407fb6298e049bce3a5fb1a211",
      "afterSha256": "f823873a71b6e26c13c71d925ec94229ca1bd3fc7c64450a0cff30976a67bfeb"
+    },
+    {
+     "baselineSha256": "13132e80d0d473981764546811328e6099b7ef407fb6298e049bce3a5fb1a211",
+     "afterSha256": "c173f4f7be7a53da3d4bab0d11245250899340c086a7eb8295f7c5925b9b40d1"
     }
    ],
    "retiredChanges": [
@@ -3744,6 +3751,19 @@
    ],
    "retainedSafety": [
     "server/app.js"
+   ],
+   "retiredPatches": 0
+  },
+  {
+   "repinnedAt": "2026-12-25",
+   "mainCommit": "d9bc31e",
+   "approvedBy": "Owner request (25 Dec 2026): \"FIX LIVE MT5 IDENTITY_BOUND - SAME IDENTITY DIAGNOSTIC\"",
+   "reason": "IDENTITY_BOUND rejections now carry the evidence of the exact check that refused the request (site, account/server match, exact server, hidden-character counts, request id, bridge PID) and diagnostics expose the answering bridge process (PID, start time, running build, source fingerprint, masked installation/terminal labels, stale-build flags). Servers containing hidden or non-ASCII characters are refused at validation (SERVER_INVALID_CHARACTERS) before any binding check or MT5 login. The binding rule itself, STOP, release policy and execution locks are unchanged; nothing restarts, rebinds or retries. Hashes re-pinned; earlier pins kept on each entry.",
+   "restored": [],
+   "retainedSafety": [
+    "bridge/mt5_bridge.py",
+    "src/bridge.js",
+    "src/mt5connectionerror.js"
    ],
    "retiredPatches": 0
   }

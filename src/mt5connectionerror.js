@@ -1,6 +1,7 @@
 /** Presentation only. A message keyword is not evidence of transport failure.
  * Keep broker/bridge rejections intact; never retry login or relax execution gates.
  */
+import { formatIdentityCheck, formatProcessIdentity } from './mt5processidentity.js';
 export function formatMt5ConnectionError(error, {hostname='', protocol=''}={}) {
   const code=typeof error?.code==='string'?error.code:'';
   const step=typeof error?.step==='string'?error.step:'';
@@ -13,6 +14,9 @@ export function formatMt5ConnectionError(error, {hostname='', protocol=''}={}) {
   } else if(code==='IDENTITY_BOUND'||code==='SERVER_MISMATCH'||code==='BROKER_MISMATCH') {
     category='identity';title='MT5 identity verification rejected';
     help='Use Inspect bound identity (no MT5 login) on this sign-in page. Compare the masked account and exact server locally with Exness Personal Area and the selected MT5 installation. If they match, select REAL or DEMO explicitly and Connect yourself. A different binding is not cleared by browser disconnect: inspect existing positions and account state before any owner-managed bridge restart. No automatic rebind or login retry is performed.';
+  } else if(code==='SERVER_INVALID_CHARACTERS') {
+    category='server';title='MT5 server name contains hidden characters';
+    help='Delete the server field and type the server by hand exactly as MetaTrader 5 shows it (letters, digits and a plain hyphen). Copied text can carry invisible or look-alike characters that never match. No MT5 login was attempted.';
   } else if(code==='AUTHORIZATION_FAILED') {
     category='authentication';title='MT5 rejected account authentication';
     help='Check the selected REAL/DEMO mode, exact Exness server and password locally. Confirm the terminal is online. Do not share passwords or bridge tokens.';
@@ -39,5 +43,9 @@ export function formatMt5ConnectionError(error, {hostname='', protocol=''}={}) {
       ? 'The bridge returned this rejection. Follow its specific MT5 diagnostic; do not treat it as proof the bridge is down.'
       : 'Check the terminal and local bridge diagnostics before explicitly reconnecting. This error alone does not establish whether the bridge or MT5 failed.';
   }
-  return {category,code,step,text:[title+(code?' ['+code+']':''),message,help,'Authentication alone never sends or authorizes an order; every order needs its own explicit confirmation.'].join('\n\n')};
+  const evidence=code==='IDENTITY_BOUND'
+    ? [formatIdentityCheck(error?.diagnostics?.binding)+(error?.requestId?'\nApp request id: '+String(error.requestId).replace(/[^A-Za-z0-9_-]/g,'').slice(0,64):''),
+       formatProcessIdentity(error?.diagnostics?.process,{pageBuildId:typeof document!=='undefined'?document.querySelector?.('meta[name="aurum-build"]')?.content||'':''})]
+    : [];
+  return {category,code,step,text:[title+(code?' ['+code+']':''),message,help,...evidence,'Authentication alone never sends or authorizes an order; every order needs its own explicit confirmation.'].join('\n\n')};
 }
