@@ -119,12 +119,12 @@ export interface HealthItem {
   readonly limits: string;
 }
 
-export const SECTIONS = ['overview', 'intelligence', 'mtf', 'technical', 'liquidity', 'fundamentals', 'sentiment', 'scenarios', 'compare', 'reports', 'history', 'assistant', 'health', 'settings'] as const;
+export const SECTIONS = ['overview', 'intelligence', 'mtf', 'technical', 'liquidity', 'fundamentals', 'sentiment', 'scenarios', 'compare', 'reports', 'history', 'registry', 'research', 'assistant', 'health', 'settings'] as const;
 export type Section = typeof SECTIONS[number];
 export const SECTION_LABEL: Readonly<Record<Section, string>> = {
   overview: 'Global overview', intelligence: 'Intelligence & reasoning', mtf: 'Multi-timeframe', technical: 'Technical', liquidity: 'Liquidity & structure',
   fundamentals: 'Fundamentals', sentiment: 'Sentiment', scenarios: 'Scenarios', compare: 'Compare', reports: 'Reports', history: 'History',
-  assistant: 'Assistant', health: 'System health', settings: 'Settings'
+  registry: 'Market registry', research: 'Historical research', assistant: 'Assistant', health: 'System health', settings: 'Settings'
 };
 
 export const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);

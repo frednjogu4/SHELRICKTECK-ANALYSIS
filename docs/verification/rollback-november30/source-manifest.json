@@ -2887,7 +2887,7 @@
     {
       "path": "cloudflare/worker.js",
       "baselineSha256": "a3f3ab2895ccee1494c08938fa6bfe9bfcdf7b451a98b19d1b45e1a735c8173f",
-      "reason": "Master engineering directive, 24 Dec 2026: menu areas, Analysis History, System Health, escaped page markup, candle order check, hosted listener. Evidence: docs/FULL_SYSTEM_REMEDIATION_PLAN.md",
+      "reason": "Master engineering directive, 24 Dec 2026: menu areas, Analysis History, System Health, escaped page markup, candle order check, hosted listener. Evidence: docs/FULL_SYSTEM_REMEDIATION_PLAN.md Increment 2: bounded static-only Market Intelligence registry and explicit unsupported-service responses in the Worker.",
       "evidence": "docs/FULL_SYSTEM_REMEDIATION_PLAN.md",
       "changes": [
         {
@@ -2901,9 +2901,33 @@
           "reason": "Master engineering directive, 24 Dec 2026: menu areas, Analysis History, System Health, escaped page markup, candle order check, hosted listener. Evidence: docs/FULL_SYSTEM_REMEDIATION_PLAN.md",
           "before": "",
           "after": "  /* A repeated or out-of-order candle means the series cannot be trusted: every average, RSI and ATR read from\n     it would be wrong. It is refused whole; nothing is reordered or guessed. */\n  return rows.every((c, i) => !i || c.time > rows[i - 1].time) ? rows : [];\n"
+        },
+        {
+          "before": "",
+          "after": "import { buildRegistry, CATEGORIES } from '../server/lib/intel/registry.js';\nimport { READ_ONLY_FLAGS } from '../server/lib/intel/engine.js';\n",
+          "reason": "Increment 2 Cloudflare compatibility: bounded static-only /api/intel/registry and explicit 501 unsupported_service for analytical routes.",
+          "declaredAt": "2026-12-25"
+        },
+        {
+          "before": "",
+          "after": "  /* Explicitly supported, bounded, static-only Market Intelligence view (no provider call, no DB, no timer). */\n  ['/api/intel/registry', ['GET']],\n",
+          "reason": "Increment 2 Cloudflare compatibility: bounded static-only /api/intel/registry and explicit 501 unsupported_service for analytical routes.",
+          "declaredAt": "2026-12-25"
+        },
+        {
+          "before": "",
+          "after": "    /* Market Intelligence compatibility (Increment 2). The analytical service needs\n       8 timeframes \u00d7 up to 300\u20131000 provider candles per instrument, an SQLite store and\n       a background scanner; an ephemeral Worker has a 50-subrequest cap, no durable\n       database and no scheduled jobs. Only the static, unverified market registry is\n       migrated; every other /api/intel/* route answers explicitly unsupported. */\n    if (url.pathname === '/api/intel' || url.pathname.startsWith('/api/intel/')) {\n      if (url.pathname !== '/api/intel/registry') {\n        if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...COMMON_HEADERS, allow: 'GET' } });\n        const limited = await enforceRateLimit(env, request, 'AURUM_MARKET_LIMITER', 'intel-unsupported');\n        if (limited) return limited;\n        return responseJson({\n          error: 'unsupported_service',\n          detail: 'This Market Intelligence analytical service is not available in the Cloudflare Worker (ephemeral runtime: no persistent store, no background jobs, provider candle limits). Use the PC local server.',\n          supported: false, runtime: 'cloudflare-readonly', path: url.pathname, ...READ_ONLY_FLAGS\n        }, 501);\n      }\n    }\n\n",
+          "reason": "Increment 2 Cloudflare compatibility: bounded static-only /api/intel/registry and explicit 501 unsupported_service for analytical routes.",
+          "declaredAt": "2026-12-25"
+        },
+        {
+          "before": "",
+          "after": "    if (url.pathname === '/api/intel/registry' && method === 'GET') {\n      const limited = await enforceRateLimit(env, request, 'AURUM_MARKET_LIMITER', 'intel-registry');\n      if (limited) return limited;\n      const declared = Number(request.headers.get('content-length') || 0);\n      if (declared > MAX_JSON_BODY_BYTES) return responseJson({ error: 'payload_too_large', detail: 'Request exceeds the size limit.', ...READ_ONLY_FLAGS }, 413);\n      const cat = url.searchParams.get('category');\n      if (cat && !CATEGORIES.includes(cat)) return responseJson({ error: 'category_invalid', detail: 'Category must be one of ' + CATEGORIES.join(', ') + '.', ...READ_ONLY_FLAGS }, 400);\n      const av = url.searchParams.get('available');\n      if (av !== null && av !== 'true' && av !== 'false') return responseJson({ error: 'available_invalid', detail: 'available must be true or false.', ...READ_ONLY_FLAGS }, 400);\n      const reg = buildRegistry({ activeSymbols: null, activeSymbolsError: null, nowMs: now() });\n      let instruments = reg.instruments;\n      if (cat) instruments = instruments.filter((i) => i.category === cat);\n      if (av !== null) instruments = instruments.filter((i) => i.available === (av === 'true'));\n      return responseJson({\n        ...reg,\n        workers: {\n          supported: true, mode: 'static-unverified', database: false, backgroundScan: false,\n          providerStatus: 'ACTIVE_SYMBOLS_UNAVAILABLE',\n          note: 'Static instrument catalogue only: provider listing is UNVERIFIED in this ephemeral Worker; no live candles, no SQLite history, no background scan.'\n        },\n        instruments\n      });\n    }\n\n",
+          "reason": "Increment 2 Cloudflare compatibility: bounded static-only /api/intel/registry and explicit 501 unsupported_service for analytical routes.",
+          "declaredAt": "2026-12-25"
         }
       ],
-      "afterSha256": "4cb3a38fb9f9b6d862673f6fce61fbd79909793324c9d966d92afd8dc4545568"
+      "afterSha256": "27cdc3fe8d4418422ca0ae4cb43b211b3d3aa4ebbedbb8c93e241be8fb92877b"
     },
     {
       "path": "bridge/AUTO_START.bat",

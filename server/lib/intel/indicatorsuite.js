@@ -348,6 +348,58 @@ export function volumeStudies(candles, volumeKind) {
 
 /* ---------------- full snapshot ---------------- */
 
+/* ---- aligned series for consumers that need history (charts, median ratios, parity) ---- */
+
+/** Aligned MACD series, sharing the reference EMA seeding with ../indicators.js macd(). */
+export function macdSeries(closes, fastPeriod = 12, slowPeriod = 26, signalPeriod = 9) {
+  if (!isInt(fastPeriod) || !isInt(slowPeriod) || !isInt(signalPeriod) || fastPeriod >= slowPeriod
+    || !Array.isArray(closes) || !closes.every(finite) || closes.length < slowPeriod + signalPeriod - 1) return null;
+  const fast = emaAligned(closes, fastPeriod), slow = emaAligned(closes, slowPeriod);
+  if (!fast || !slow) return null;
+  const line = closes.map((_, i) => (fast[i] != null && slow[i] != null ? fast[i] - slow[i] : null));
+  const seeded = line.filter((v) => v != null);
+  if (seeded.length < signalPeriod) return null;
+  const offset = line.length - seeded.length;
+  const sig = emaAligned(seeded, signalPeriod);
+  if (!sig) return null;
+  const signal = new Array(offset).fill(null).concat(sig);
+  const hist = line.map((v, i) => (v != null && signal[i] != null ? v - signal[i] : null));
+  return { line, signal, hist };
+}
+
+/** Aligned Bollinger series, using the same population stdev definition as bollingerBands(). */
+export function bollingerSeries(closes, period = 20, stdDevMult = 2) {
+  if (!isInt(period) || !finite(stdDevMult) || stdDevMult <= 0 || !Array.isArray(closes)
+    || !closes.every(finite) || closes.length < period) return null;
+  const mid = smaSeries(closes, period);
+  if (!mid) return null;
+  const upper = new Array(closes.length).fill(null), lower = new Array(closes.length).fill(null);
+  for (let i = period - 1; i < closes.length; i++) {
+    const m = mid[i];
+    let s = 0;
+    for (let j = i - period + 1; j <= i; j++) s += (closes[j] - m) ** 2;
+    const sd = Math.sqrt(s / period);
+    upper[i] = m + sd * stdDevMult;
+    lower[i] = m - sd * stdDevMult;
+  }
+  return { upper, mid, lower };
+}
+
+/** Aligned Wilder ATR series; its last value equals atr(candles, period). */
+export function atrSeries(candles, period = 14) {
+  if (!Array.isArray(candles) || !isInt(period) || candles.length < period + 1) return null;
+  if (!candles.every((c) => c && [c.high, c.low, c.close].every(finite) && c.high >= c.low)) return null;
+  const tr = candles.map((c, i) => (i === 0 ? c.high - c.low
+    : Math.max(c.high - c.low, Math.abs(c.high - candles[i - 1].close), Math.abs(c.low - candles[i - 1].close))));
+  const out = new Array(candles.length).fill(null);
+  let v = 0;
+  for (let i = 1; i <= period; i++) v += tr[i];
+  v /= period;
+  out[period] = v;
+  for (let i = period + 1; i < candles.length; i++) { v = (v * (period - 1) + tr[i]) / period; out[i] = v; }
+  return out;
+}
+
 /** Every family for one timeframe of closed candles. Missing families are null, never filled. */
 export function indicatorSnapshot(candles, { volumeKind = 'unavailable', periodsPerYear = 252 } = {}) {
   if (!validCandles(candles)) return { ok: false, reason: 'INVALID_CANDLES', bars: Array.isArray(candles) ? candles.length : 0 };

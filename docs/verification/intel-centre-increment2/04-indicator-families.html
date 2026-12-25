@@ -1,0 +1,109 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Intelligence Centre · 04-indicator-families</title><style>body{margin:0;background:#070A11;padding:16px;font-family:system-ui,sans-serif}
+.ic-root{--ic-bg:#0A0E16;--ic-bg2:#10151F;--ic-card:#141A26;--ic-bd:#1A2130;--ic-gold:#E0B45C;--ic-bull:#2ECC8F;--ic-bear:#F0616D;--ic-warn:#F0B45C;--ic-neu:#8B95A7;--ic-tx:#F4F6FA;--ic-tx2:#9AA4B5;
+  background:var(--ic-bg);color:var(--ic-tx);border:1px solid var(--ic-bd);border-radius:12px;padding:14px;font-size:13px;line-height:1.45;min-width:0}
+.ic-root *{box-sizing:border-box}
+.ic-head{display:grid;grid-template-columns:1fr auto;gap:10px 16px;align-items:start;margin-bottom:10px}
+.ic-title h2{margin:0;font-size:17px;letter-spacing:.12em;color:var(--ic-gold);font-weight:700}
+.ic-sub{display:block;color:var(--ic-tx2);font-size:11.5px;margin-top:2px}
+.ic-hctl{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;justify-content:flex-end}
+.ic-status{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:6px;margin:0}
+.ic-status>div{background:var(--ic-bg2);border:1px solid var(--ic-bd);border-radius:8px;padding:6px 8px;min-width:0}
+.ic-status dt{color:var(--ic-tx2);font-size:10.5px;text-transform:uppercase;letter-spacing:.06em}
+.ic-status dd{margin:2px 0 0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ic-tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--ic-bd);margin:4px 0 12px;padding-bottom:6px;scrollbar-width:thin}
+.ic-tab{background:transparent;border:1px solid transparent;color:var(--ic-tx2);padding:6px 10px;border-radius:7px;cursor:pointer;white-space:nowrap;font:inherit;font-size:12.5px}
+.ic-tab:hover{color:var(--ic-tx);background:var(--ic-bg2)}
+.ic-tab.on{color:var(--ic-gold);border-color:var(--ic-bd);background:var(--ic-card)}
+.ic-body{min-width:0}
+.ic-panel{background:var(--ic-card);border:1px solid var(--ic-bd);border-radius:10px;margin-bottom:10px;min-width:0}
+.ic-panel>summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 12px;font-weight:600}
+.ic-panel>summary::-webkit-details-marker{display:none}
+.ic-panel>summary::before{content:'▸';color:var(--ic-tx2);margin-right:6px;transition:transform .15s}
+.ic-panel[open]>summary::before{transform:rotate(90deg)}
+.ic-ptitle{flex:1}
+.ic-pbody{padding:0 12px 10px;min-width:0}
+.ic-pbody h5{margin:10px 0 4px;color:var(--ic-tx2);font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+.ic-badge{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.03em;border:1px solid currentColor;white-space:nowrap;line-height:1.5}
+.ic-badge{align-self:flex-start;justify-self:start;width:max-content;max-width:100%}
+.ic-bull,.ic-good{color:var(--ic-bull)}.ic-bear,.ic-bad{color:var(--ic-bear)}.ic-warn.ic-badge,.ic-badge.ic-warn{color:var(--ic-warn)}
+.ic-neutral{color:var(--ic-neu)}.ic-muted.ic-badge{color:var(--ic-tx2)}.ic-gold{color:var(--ic-gold)}
+.ic-t-bull{color:var(--ic-bull)}.ic-t-bear{color:var(--ic-bear)}.ic-t-warn{color:var(--ic-warn)}.ic-t-neutral{color:var(--ic-tx)}
+.ic-muted{color:var(--ic-tx2)}.ic-small{font-size:11.5px}.ic-mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.ic-btn{background:var(--ic-bg2);color:var(--ic-tx);border:1px solid var(--ic-bd);border-radius:7px;padding:6px 11px;cursor:pointer;font:inherit;font-size:12.5px;white-space:nowrap}
+.ic-btn:hover{border-color:var(--ic-gold)}
+.ic-btn.gold{background:var(--ic-gold);color:#141A26;border-color:var(--ic-gold);font-weight:700}
+.ic-btn:disabled{opacity:.55;cursor:default}
+.ic-link{background:none;border:0;color:var(--ic-gold);cursor:pointer;font:inherit;padding:0;text-align:left}
+.ic-link.on{text-decoration:underline}
+.ic-chip{background:var(--ic-bg2);border:1px solid var(--ic-bd);color:var(--ic-tx2);border-radius:999px;padding:3px 10px;font:inherit;font-size:12px;cursor:pointer}
+.ic-chip.on{color:var(--ic-gold);border-color:var(--ic-gold)}
+.ic-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;min-width:0}
+.ic-sep{width:1px;height:18px;background:var(--ic-bd)}
+.ic-field{display:flex;flex-direction:column;gap:3px;margin-bottom:8px}
+.ic-field>span{color:var(--ic-tx2);font-size:11px}
+.ic-check{display:flex;gap:6px;align-items:center;margin:4px 0}
+.ic-root select,.ic-root input[type=text],.ic-root input[type=search],.ic-root input[type=number]{background:var(--ic-bg2);color:var(--ic-tx);border:1px solid var(--ic-bd);border-radius:7px;padding:6px 8px;font:inherit;font-size:12.5px;max-width:100%}
+.ic-root input[type=text],.ic-root input[type=search]{flex:1;min-width:180px}
+.ic-root a{color:var(--ic-gold)}
+.ic-scroll{overflow-x:auto;max-width:100%}
+.ic-table{width:100%;border-collapse:collapse;font-size:12px}
+.ic-table th,.ic-table td{border-bottom:1px solid var(--ic-bd);padding:5px 7px;text-align:left;vertical-align:top}
+.ic-table thead th{color:var(--ic-tx2);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.04em;white-space:nowrap;background:var(--ic-bg2)}
+.ic-table tbody th{color:var(--ic-tx2);font-weight:600;white-space:nowrap}
+.ic-mtf td{white-space:nowrap}
+.ic-dim{opacity:.6}.ic-sel{background:rgba(224,180,92,.07)}.ic-changed td{color:var(--ic-warn)}.ic-stale{color:var(--ic-tx2)}
+.ic-items{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px}
+.ic-item{display:grid;grid-template-columns:96px 1fr;gap:2px 8px;align-items:start}
+.ic-kind{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--ic-tx2);padding-top:2px}
+.ic-k-fact .ic-kind{color:var(--ic-gold)}.ic-k-limitation .ic-kind{color:var(--ic-warn)}.ic-k-hypothesis .ic-kind{color:#B9A3F0}
+.ic-refs{grid-column:2;display:flex;flex-wrap:wrap;gap:4px 10px;color:var(--ic-tx2);font-size:10.5px}
+.ic-summary{display:grid;grid-template-columns:minmax(220px,1fr) 2fr;gap:12px;background:var(--ic-card);border:1px solid var(--ic-bd);border-radius:10px;padding:12px;margin-bottom:10px}
+.ic-class{display:flex;flex-direction:column;gap:6px;min-width:0}
+.ic-class>.ic-badge{font-size:14px;padding:4px 12px;align-self:flex-start;white-space:normal}
+.ic-why .ic-item{grid-template-columns:1fr}.ic-why .ic-kind{display:none}.ic-why .ic-refs{grid-column:1}
+.ic-kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:6px;margin:0}
+.ic-kv>div{background:var(--ic-bg2);border:1px solid var(--ic-bd);border-radius:8px;padding:6px 8px;min-width:0}
+.ic-kv dt{color:var(--ic-tx2);font-size:10.5px;text-transform:uppercase;letter-spacing:.05em}
+.ic-kv dd{margin:2px 0 0;font-weight:600;overflow-wrap:anywhere}
+.ic-q h4{margin:8px 0 4px;font-size:12.5px;color:var(--ic-gold)}
+.ic-mtfhead{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.ic-mtfhead>div{background:var(--ic-card);border:1px solid var(--ic-bd);border-radius:8px;padding:7px 10px;display:flex;flex-direction:column;gap:3px;min-width:120px;flex:1}
+.ic-share{display:flex;height:6px;border-radius:3px;overflow:hidden;background:var(--ic-bd);min-width:80px;width:100%}
+.ic-sb-bull{background:var(--ic-bull)}.ic-sb-bear{background:var(--ic-bear)}.ic-sb-neu{background:var(--ic-neu);opacity:.5}
+.ic-run{background:var(--ic-card);border:1px solid var(--ic-bd);border-radius:10px;padding:10px 12px;margin-bottom:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ic-run.ic-err{border-color:var(--ic-bear)}
+.ic-warn:not(.ic-badge){background:rgba(240,180,92,.08);border:1px solid rgba(240,180,92,.4);color:var(--ic-warn);border-radius:8px;padding:7px 10px;margin-bottom:10px;font-size:12px}
+.ic-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:10px;align-items:start}
+.ic-grid2>.ic-panel{margin-bottom:0}
+.ic-news{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}
+.ic-split{display:grid;grid-template-columns:240px 1fr;gap:12px;min-width:0}
+.ic-list ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.ic-list h4,.ic-report h3{margin:0 0 6px;font-size:13px}
+.ic-report{min-width:0}
+.ic-chat{display:flex;flex-direction:column;gap:10px;margin-bottom:10px;max-height:520px;overflow-y:auto}
+.ic-ask{align-self:flex-end;background:var(--ic-bg2);border:1px solid var(--ic-bd);border-radius:10px 10px 2px 10px;padding:6px 10px;max-width:80%}
+.ic-ans{background:var(--ic-card);border:1px solid var(--ic-bd);border-radius:10px 10px 10px 2px;padding:8px 10px;margin-top:6px}
+.ic-ans.ic-missing{border-color:rgba(240,180,92,.4)}
+.ic-qa{display:flex;flex-direction:column}
+.ic-notice{color:var(--ic-tx2);font-size:11px;margin:10px 0 0}
+.ic-pright{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end;font-weight:400;font-size:11px;color:var(--ic-tx2)}
+.ic-stamp{display:inline-flex;gap:4px;align-items:center;flex-wrap:wrap;color:var(--ic-tx2);font-size:11px}
+.ic-stamp b{color:var(--ic-tx);font-weight:600}
+.ic-viewtitle{margin:0 0 10px;font-size:14px;color:var(--ic-gold);letter-spacing:.04em}
+.ic-srcrow{margin:8px 0 0;justify-content:flex-end}
+@media (max-width:760px){
+  .ic-root{padding:10px}
+  .ic-head{grid-template-columns:1fr}
+  .ic-hctl{justify-content:flex-start}
+  .ic-summary{grid-template-columns:1fr}
+  .ic-split{grid-template-columns:1fr}
+  .ic-item{grid-template-columns:1fr}.ic-refs{grid-column:1}
+  .ic-grid2{grid-template-columns:1fr}
+  .ic-pright{justify-content:flex-start}
+  .ic-srcrow{justify-content:flex-start}
+}
+@media (min-width:761px) and (max-width:1100px){
+  .ic-status{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}
+  .ic-pright{flex-basis:100%;justify-content:flex-start}
+}
+</style></head><body><div class="ic-root"><header class="ic-head"><div class="ic-title"><h2>AI MARKET INTELLIGENCE</h2><span class="ic-sub">Institutional AI Market Analysis &amp; Intelligence Centre · engine intel-reasoning-v1</span></div><div class="ic-hctl"><label class="ic-field"><span>Instrument</span><select aria-label="Instrument"><optgroup label="Forex"><option value="EURUSD">EURUSD</option><option value="GBPUSD" disabled="">GBPUSD — no provider</option><option value="USDJPY" disabled="">USDJPY — no provider</option><option value="USDCHF" disabled="">USDCHF — no provider</option><option value="AUDUSD" disabled="">AUDUSD — no provider</option><option value="USDCAD" disabled="">USDCAD — no provider</option><option value="NZDUSD" disabled="">NZDUSD — no provider</option></optgroup><optgroup label="Metals"><option value="XAUUSD" disabled="">XAUUSD — no provider</option><option value="XAGUSD" disabled="">XAGUSD — no provider</option></optgroup><optgroup label="Indices"><option value="US500" disabled="">US500 — no provider</option><option value="NAS100" disabled="">NAS100 — no provider</option><option value="US30" disabled="">US30 — no provider</option><option value="GER40" disabled="">GER40 — no provider</option></optgroup><optgroup label="Commodities"><option value="USOIL" disabled="">USOIL — no provider</option><option value="UKOIL" disabled="">UKOIL — no provider</option></optgroup><optgroup label="Crypto"><option value="BTCUSD" disabled="">BTCUSD — no provider</option><option value="ETHUSD" disabled="">ETHUSD — no provider</option></optgroup></select></label><button type="button" class="ic-btn gold">Refresh analysis</button><button type="button" class="ic-btn" aria-label="Intelligence settings">Settings</button></div><dl class="ic-status"><div><dt>Asset class</dt><dd>Metals</dd></div><div><dt>Session</dt><dd>London / New York overlap</dd></div><div><dt>Market data</dt><dd><span class="ic-badge ic-good" title="last tick 2 s ago">STREAMING</span></dd></div><div><dt>AI engine</dt><dd><span class="ic-badge ic-muted" title="Deterministic rules engine in this browser; no language-model key configured — not used by this centre">IDLE</span></dd></div><div><dt>Last analysis</dt><dd title="">none yet</dd></div><div><dt>Last data update</dt><dd title="">N/A</dd></div><div><dt>Backend engine</dt><dd><span class="ic-badge ic-good" title="Runtime: local">SERVER ENGINE</span></dd></div><div><dt>Verified source time</dt><dd title="2026-11-18 14:07 UTC">2026-11-18 14:07 UTC</dd></div><div><dt>Deployed commit</dt><dd class="ic-mono" title="5ad19e41cff6b0aa607d1388e0f1d3b9c7a2e4f6">5ad19e41cff6</dd></div><div><dt>Refresh</dt><dd>every 5 min</dd></div></dl><div class="ic-row ic-srcrow"><span class="ic-stamp" title="2026-11-18 14:07 UTC">Latest verified data source: <b>2026-11-18 14:07 UTC</b> · <span class="ic-badge ic-good">FRESH</span><span class="ic-muted"> · received 0 s ago</span></span></div></header><nav class="ic-tabs" aria-label="Intelligence sections"><button type="button" class="ic-tab">Global overview</button><button type="button" class="ic-tab">Intelligence &amp; reasoning</button><button type="button" class="ic-tab">Multi-timeframe</button><button type="button" class="ic-tab on" aria-current="page">Technical</button><button type="button" class="ic-tab">Liquidity &amp; structure</button><button type="button" class="ic-tab">Fundamentals</button><button type="button" class="ic-tab">Sentiment</button><button type="button" class="ic-tab">Scenarios</button><button type="button" class="ic-tab">Compare</button><button type="button" class="ic-tab">Reports</button><button type="button" class="ic-tab">History</button><button type="button" class="ic-tab">Market registry</button><button type="button" class="ic-tab">Historical research</button><button type="button" class="ic-tab">Assistant</button><button type="button" class="ic-tab">System health</button><button type="button" class="ic-tab">Settings</button></nav><div class="ic-body" data-section="technical"><div class="ic-run ic-err" role="alert"><b>Analysis unavailable — XAUUSD.</b> No price or candle provider for XAUUSD is configured in this app (not in the instrument catalogue).<button type="button" class="ic-btn">Try again</button></div></div><p class="ic-notice">Educational market intelligence only — not a trade instruction, a signal to buy or sell, or a probability of profit. No order can be placed from this page.</p></div></body></html>
