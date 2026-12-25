@@ -63,7 +63,8 @@ test('authentication budgets cover attach plus login without replaying credentia
 
 test('a login gives its account to the attach, a bound bridge is asked first, and the bridge start has no account', () => {
   const login = bridge.slice(bridge.indexOf('def handle_login(msg):'), bridge.indexOf('def _app_safe(text):'));
-  const bound = login.indexOf('if _bound_to_another_account(login, server):');
+  /* IDENTITY_BOUND diagnostic (25 Dec): the same locked check, now returning its own evidence */
+  const bound = login.indexOf('check = _identity_check(login, server, "pre_attach", msg.get("request_id"))\n        if check["rejected"]:\n            return _identity_bound_reply(check)');
   const attach = login.indexOf('if not attach_terminal((login, password, server)):');
   const ownLogin = login.indexOf('ok = mt5.login(login, password=password, server=server, timeout=_MT5_LOGIN_TIMEOUT_MS)');
   assert.ok(bound > 0 && attach > bound, 'the bound account is checked before MetaTrader 5 can be given another one');
