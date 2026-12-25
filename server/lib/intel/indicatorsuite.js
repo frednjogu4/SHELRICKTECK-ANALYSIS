@@ -317,7 +317,11 @@ export function volumeStudies(candles, volumeKind) {
     for (let i = candles.length - 14; i < candles.length; i++) {
       const tp = (candles[i].high + candles[i].low + candles[i].close) / 3;
       const pp = (candles[i - 1].high + candles[i - 1].low + candles[i - 1].close) / 3;
-      if (tp > pp) pos += tp * vol[i]; else if (tp < pp) neg += tp * vol[i];
+      /* Typical prices are derived ((H+L+C)/3), so two that are equal in decimal arithmetic can differ by one
+         floating-point unit. A relative tolerance far below any price increment keeps such ties neutral, as the
+         definition (and TA-Lib) require; an exact comparison would book them as money flow. */
+      const tie = 1e-12 * Math.max(Math.abs(tp), Math.abs(pp));
+      if (tp - pp > tie) pos += tp * vol[i]; else if (pp - tp > tie) neg += tp * vol[i];
     }
     mfi = pos === 0 && neg === 0 ? 50 : neg === 0 ? 100 : 100 - 100 / (1 + pos / neg);
   }

@@ -20,10 +20,14 @@ test('GET /api/intel/* answers read-only; POST is not a route; token required; p
   const p = fakeProviders({ now: () => Date.now() });
   const original = globalThis.fetch;
   globalThis.fetch = async (input, init) => (String(input).includes('finance.yahoo.com') ? new Response('unavailable', { status: 503 }) : original(input, init));
-  const server = createApp({ store: createStore(join(root, 'store.json')), config: { ...configFromEnv({}), apiKey: '' },
-    feed: { symbols: {}, fetchCandles: async () => { throw new Error('unused'); }, fetchCandlesByCode: p.fetchCandlesByCode, fetchActiveSymbols: p.fetchActiveSymbols } }).listen(0, '127.0.0.1');
+  const savedMinutes = process.env.INTEL_SCANNER_MINUTES;
+  delete process.env.INTEL_SCANNER_MINUTES; /* the PC default: background scanning ON, started only by server/server.js */
+  const app = createApp({ store: createStore(join(root, 'store.json')), config: { ...configFromEnv({}), apiKey: '' },
+    feed: { symbols: {}, fetchCandles: async () => { throw new Error('unused'); }, fetchCandlesByCode: p.fetchCandlesByCode, fetchActiveSymbols: p.fetchActiveSymbols } });
+  assert.equal(typeof app.locals.marketIntelligence.startBackground, 'function', 'the entry point can start the PC scan');
+  const server = app.listen(0, '127.0.0.1');
   await new Promise((r) => server.once('listening', r));
-  t.after(async () => { globalThis.fetch = original; await new Promise((r) => server.close(r)); if (savedPath === undefined) delete process.env.INTEL_STORE_PATH; else process.env.INTEL_STORE_PATH = savedPath; rmSync(root, { recursive: true, force: true }); });
+  t.after(async () => { globalThis.fetch = original; await new Promise((r) => server.close(r)); if (savedPath === undefined) delete process.env.INTEL_STORE_PATH; else process.env.INTEL_STORE_PATH = savedPath; if (savedMinutes !== undefined) process.env.INTEL_SCANNER_MINUTES = savedMinutes; rmSync(root, { recursive: true, force: true }); });
   const base = `http://127.0.0.1:${server.address().port}`;
   const flags = (b) => { assert.equal(b.mode, 'ANALYSIS_ONLY'); assert.equal(b.executionAvailable, false); assert.equal(b.automaticEntries, false); assert.equal(b.automaticClosures, false); assert.equal(b.realExecution, false); };
 
@@ -40,6 +44,7 @@ test('GET /api/intel/* answers read-only; POST is not a route; token required; p
   flags(body);
   assert.ok(['BULLISH', 'BEARISH', 'NEUTRAL', 'WAIT', 'UNAVAILABLE'].includes(body.classification));
   assert.equal(body.matrix.length, 8); assert.equal(body.scoreIsProbability, false);
+  assert.equal(body.dataQuality.byTimeframe.length, 8); assert.ok(Array.isArray(body.dataQuality.crossTimeframe));
   assert.equal(body.registry.provider, 'deriv-public');
   assert.ok(Array.isArray(body.economicContext.events));
   assert.equal((await authenticatedFetch(base + '/api/intel/analyze?symbol=EUR/USD&tf=3H')).status, 400);
@@ -50,9 +55,11 @@ test('GET /api/intel/* answers read-only; POST is not a route; token required; p
   assert.equal(idx.classification, 'UNAVAILABLE'); assert.match(idx.timeframeNote, /only published on 1D/);
 
   const ov = await (await authenticatedFetch(base + '/api/intel/overview')).json();
-  flags(ov); assert.ok(ov.totalInstruments >= 10); assert.ok(ov.warnings.some((w) => /Background scanning is off/.test(w)));
+  flags(ov); assert.ok(ov.totalInstruments >= 10);
+  assert.equal(ov.scanner.enabled, true); assert.equal(ov.scanner.source, 'pc-default-on');
+  assert.ok(ov.warnings.some((w) => /starts one minute after the server starts/.test(w)), ov.warnings.join(' | '));
   const sc = await (await authenticatedFetch(base + '/api/intel/scanner')).json();
-  flags(sc); assert.equal(sc.background, false);
+  flags(sc); assert.equal(sc.background, false, 'no request starts background work');
   const hist = await (await authenticatedFetch(base + '/api/intel/history?symbol=EUR/USD')).json();
   flags(hist); assert.deepEqual(hist.history, []);
 

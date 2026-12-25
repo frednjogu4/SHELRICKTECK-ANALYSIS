@@ -21,8 +21,9 @@
  *    statistically calibrated (see intel/research.js for the measurement).
  * ================================================================ */
 
-import { indicatorSnapshot, closedOnly, validCandles } from './indicatorsuite.js';
+import { indicatorSnapshot } from './indicatorsuite.js';
 import { structureSnapshot } from './pricestructure.js';
+import { assessCandles, crossTimeframeCheck, DQ_RULES } from './dataquality.js';
 
 export const READ_ONLY_FLAGS = Object.freeze({
   mode: 'ANALYSIS_ONLY', executionAvailable: false, automaticEntries: false, automaticClosures: false, realExecution: false
@@ -138,24 +139,14 @@ export function familyVotes(ind, st) {
 
 /* ---------------- one timeframe ---------------- */
 
-export function dataQuality(candles, sec, nowMs, { marketOpen = true, rules = INTEL_RULES } = {}) {
-  if (!candles.length) return { score: 0, stale: true, marketClosed: !marketOpen, ageSec: null, gaps: 0, issues: ['NO_CLOSED_CANDLES'] };
-  const last = candles[candles.length - 1];
-  const ageSec = Math.max(0, nowMs / 1000 - (last.time + sec));
-  const stale = marketOpen && ageSec > rules.staleFactor * sec + rules.settleSec;
-  let gaps = 0;
-  for (let i = 1; i < candles.length; i++) if (candles[i].time - candles[i - 1].time > sec * 1.5) gaps++;
-  const gapShare = gaps / Math.max(1, candles.length - 1);
-  const historyShare = Math.min(1, candles.length / rules.candlesPerTimeframe);
-  const issues = [];
-  if (stale) issues.push('DATA_STALE');
-  if (!marketOpen) issues.push('MARKET_CLOSED');
-  if (candles.length < rules.candlesPerTimeframe) issues.push('SHORT_HISTORY');
-  /* Gaps are legitimate across session closes; only an unusually gappy series lowers quality. */
-  if (gapShare > 0.1) issues.push('GAPPY_SERIES');
-  const score = clamp((stale ? 0.3 : 1) * (0.6 + 0.4 * historyShare) * (gapShare > 0.1 ? 0.7 : 1), 0, 1);
-  return { score, stale, marketClosed: !marketOpen, ageSec: Math.round(ageSec), gaps, issues };
+/** Candle data quality of one timeframe (lib/intel/dataquality.js); kept as a named export for callers of v1. */
+export function dataQuality(candles, sec, nowMs, { marketOpen = true, category = 'unknown', alignment = 'utc', rules = INTEL_RULES } = {}) {
+  const { closed, ...q } = assessCandles(candles, { timeframeSec: sec, nowMs, category, marketOpen, alignment, requiredBars: rules.minBars, targetBars: rules.candlesPerTimeframe, staleFactor: rules.staleFactor, settleSec: rules.settleSec });
+  return { ...q, gaps: q.counts ? q.counts.gapEvents : 0, closedCandles: closed };
 }
+
+/* Providers whose daily candles open at an exchange session start, not on the UTC grid. */
+const SESSION_ALIGNED_PROVIDERS = new Set(['yahoo-public-daily']);
 
 /**
  * Read one timeframe. `frame` = { candles, source, fetchedAt, error? } as fetched.
@@ -163,18 +154,19 @@ export function dataQuality(candles, sec, nowMs, { marketOpen = true, rules = IN
  */
 export function readTimeframe(tfKey, frame, { nowMs, category, volumeKind = 'unavailable', marketOpen = true, rules = INTEL_RULES } = {}) {
   const sec = TF_SEC[tfKey];
-  const base = { timeframe: tfKey, source: frame && frame.source || null, fetchedAt: frame && frame.fetchedAt || null };
+  const base = { timeframe: tfKey, source: frame && frame.source || null, provider: frame && frame.provider || null, fetchedAt: frame && frame.fetchedAt || null };
   if (!frame || frame.error) return { ...base, status: 'UNAVAILABLE', reason: frame && frame.error ? 'PROVIDER_ERROR' : 'NOT_PROVIDED', detail: frame && frame.error || 'No candles were provided for this timeframe.' };
-  const closed = closedOnly(frame.candles || [], sec, nowMs);
-  if (!validCandles(closed)) return { ...base, status: 'UNAVAILABLE', reason: 'INVALID_OR_EMPTY_CANDLES', bars: closed.length };
-  if (closed.length < rules.minBars) return { ...base, status: 'UNAVAILABLE', reason: 'INSUFFICIENT_HISTORY', bars: closed.length, required: rules.minBars };
+  const alignment = SESSION_ALIGNED_PROVIDERS.has(frame.provider) ? 'none' : 'utc';
+  const { closedCandles: closed, ...quality } = dataQuality(frame.candles || [], sec, nowMs, { marketOpen, category, alignment, rules });
+  if (!quality.usable) {
+    return { ...base, status: 'UNAVAILABLE', reason: quality.reason, bars: quality.bars, ...(quality.reason === 'INSUFFICIENT_HISTORY' ? { required: rules.minBars } : {}), detail: (quality.checks.find((c) => c.id === quality.reason) || {}).detail || null, quality };
+  }
   const ind = indicatorSnapshot(closed, { volumeKind, periodsPerYear: periodsPerYear(category, sec) });
   const st = structureSnapshot(closed, { granularitySec: sec });
   const votes = familyVotes(ind, st);
-  const quality = dataQuality(closed, sec, nowMs, { marketOpen, rules });
   const dirScore = avg([votes.direction, votes.priceAction]);
   const momAbs = votes.momentum == null ? null : Math.abs(votes.momentum);
-  return {
+  const row = {
     ...base, status: 'OK', bars: closed.length, lastClosedTime: closed[closed.length - 1].time,
     direction: dirScore == null ? 'Unavailable' : dirScore >= 0.2 ? 'Bullish' : dirScore <= -0.2 ? 'Bearish' : 'Neutral',
     directionScore: round(dirScore),
@@ -187,6 +179,9 @@ export function readTimeframe(tfKey, frame, { nowMs, category, volumeKind = 'una
     indicators: ind,
     priceStructure: st
   };
+  Object.defineProperty(row, '__closed', { value: closed, enumerable: false });
+  Object.defineProperty(row, '__alignment', { value: alignment, enumerable: false });
+  return row;
 }
 
 /* ---------------- matrix conditions ---------------- */
@@ -235,6 +230,29 @@ function relevantNews(news, currencies, nowMs, rules) {
 }
 
 /**
+ * Compare each OK timeframe with the next larger one from the same provider (rebuilt from complete buckets).
+ * A pair that disagrees marks the larger timeframe DEGRADED; nothing is replaced or resampled.
+ */
+function crossTimeframeConsistency(rows) {
+  const ok = rows.filter((r) => r.status === 'OK' && r.__alignment === 'utc').sort((a, b) => TF_SEC[a.timeframe] - TF_SEC[b.timeframe]);
+  const out = [];
+  for (let i = 0; i + 1 < ok.length; i++) {
+    const lo = ok[i], hi = ok[i + 1];
+    if (lo.provider !== hi.provider || TF_SEC[hi.timeframe] % TF_SEC[lo.timeframe] !== 0) continue;
+    const res = crossTimeframeCheck(lo.__closed, hi.__closed, TF_SEC[lo.timeframe], TF_SEC[hi.timeframe]);
+    out.push({ lower: lo.timeframe, higher: hi.timeframe, ...res });
+    if (res.status === 'TIMEFRAMES_DISAGREE') {
+      const q = hi.quality;
+      q.checks.push({ id: 'TIMEFRAMES_DISAGREE', outcome: 'warn', count: res.mismatched, detail: `${res.mismatched} of ${res.compared} ${hi.timeframe} candles differ from the same provider's ${lo.timeframe} candles rebuilt into ${hi.timeframe} buckets (largest relative difference ${res.maxRelDiff}).` });
+      q.issues.push('TIMEFRAMES_DISAGREE');
+      q.score = round(q.score * 0.7, 3);
+      q.status = 'DEGRADED';
+    }
+  }
+  return out;
+}
+
+/**
  * Analyse one instrument.
  * @param {object} p
  * @param {{symbol:string, category:string, volumeKind?:string, marketOpen?:boolean}} p.instrument
@@ -248,6 +266,7 @@ export function analyzeInstrument({ instrument, frames, nowMs, analysisTimeframe
   if (!TF_SEC[analysisTimeframe]) throw new RangeError('unsupported analysis timeframe ' + analysisTimeframe);
   const { symbol, category = 'unknown', volumeKind = 'unavailable', marketOpen = true } = instrument;
   const rows = TF_ORDER.map((tf) => readTimeframe(tf, frames ? frames[tf] : null, { nowMs, category, volumeKind, marketOpen, rules }));
+  const crossTimeframe = crossTimeframeConsistency(rows);
   const matrix = alignmentMatrix(rows, rules);
   const primary = rows.find((r) => r.timeframe === analysisTimeframe);
   const record = {
@@ -256,7 +275,12 @@ export function analyzeInstrument({ instrument, frames, nowMs, analysisTimeframe
     symbol, category, analysisTimeframe, analysedAt: new Date(nowMs).toISOString(),
     rulesVersion: rules.version, weights: WEIGHTS, weightsStatus: 'Initial research weights; not validated as predictive.',
     scoreIsProbability: false, scoreMeaning: 'Evidence strength 0–100 from independent indicator families; not a probability of any outcome.',
-    matrix, timeframes: rows
+    matrix, timeframes: rows,
+    dataQuality: {
+      rulesVersion: DQ_RULES.version,
+      byTimeframe: rows.map((r) => ({ timeframe: r.timeframe, status: r.status === 'OK' ? r.quality.status : 'UNAVAILABLE', reason: r.status === 'OK' ? null : r.reason, score: r.quality ? r.quality.score : null, issues: r.quality ? r.quality.issues : [r.reason] })),
+      crossTimeframe
+    }
   };
   const unavailable = (reason, detail) => ({ ...record, classification: 'UNAVAILABLE', reasons: [reason], evidenceScore: null, confidence: null, coverage: 0, components: {}, explanation: [detail] });
   if (!primary || primary.status !== 'OK') {

@@ -15,13 +15,53 @@ export function series(sec, n, { drift = 0, seed = 7, nowMs = NOW, noise = 0.004
   return out;
 }
 
-/** Frames for every timeframe; `driftByTf` overrides the drift per timeframe key. */
-export function frames({ drift = 0, driftByTf = {}, n = 300, nowMs = NOW, seed = 7, wave = 0, omit = [] } = {}) {
+/** Frames for every timeframe; `driftByTf` overrides the drift per timeframe key.
+ *  By default each timeframe is drawn independently, so the timeframes do NOT add up to each other and the
+ *  engine's cross-timeframe check reports TIMEFRAMES_DISAGREE (tests that care say so). With `nested: true`
+ *  every timeframe is built bottom-up: wherever the next smaller timeframe has complete buckets, the larger
+ *  candles are those buckets aggregated exactly; only the older history beyond that is drawn. */
+export function frames({ drift = 0, driftByTf = {}, n = 300, nowMs = NOW, seed = 7, wave = 0, omit = [], nested = false } = {}) {
+  if (nested) return nestedFrames({ drift, driftByTf, n, nowMs, seed, wave, omit });
   const out = {};
   for (const t of TIMEFRAMES) {
     if (omit.includes(t.key)) continue;
     out[t.key] = { candles: series(t.sec, n, { drift: driftByTf[t.key] ?? drift, seed: seed + t.sec, nowMs, wave }), source: 'generated test candles', fetchedAt: nowMs };
   }
+  return out;
+}
+
+export function aggregate(lower, lowerSec, sec) {
+  const per = sec / lowerSec, out = [];
+  for (let i = 0; i < lower.length; i++) {
+    if (lower[i].time % sec !== 0) continue;
+    const part = lower.slice(i, i + per);
+    if (part.length < per || part[per - 1].time !== lower[i].time + sec - lowerSec) continue;
+    out.push({ time: lower[i].time, open: part[0].open, high: Math.max(...part.map((c) => c.high)), low: Math.min(...part.map((c) => c.low)), close: part[per - 1].close, volume: null });
+    i += per - 1;
+  }
+  return out;
+}
+
+function nestedFrames({ drift, driftByTf, n, nowMs, seed, wave, omit }) {
+  const tfs = [...TIMEFRAMES].sort((a, b) => a.sec - b.sec);
+  const built = {};
+  let prev = null;
+  for (const t of tfs) {
+    const opts = { drift: driftByTf[t.key] ?? drift, seed: seed + t.sec, wave };
+    let candles;
+    if (!prev) candles = series(t.sec, n, { ...opts, nowMs });
+    else {
+      const recent = aggregate(prev.candles, prev.sec, t.sec).slice(-n);
+      const m = n - recent.length;
+      const older = m > 0 ? series(t.sec, m, { ...opts, nowMs: recent[0].time * 1000 }) : [];
+      const k = older.length ? recent[0].open / older[older.length - 1].close : 1;
+      candles = [...older.map((c) => ({ ...c, open: c.open * k, high: c.high * k, low: c.low * k, close: c.close * k })), ...recent];
+    }
+    built[t.key] = { candles, source: 'generated test candles (nested)', fetchedAt: nowMs };
+    prev = { sec: t.sec, candles };
+  }
+  const out = {};
+  for (const t of TIMEFRAMES) if (!omit.includes(t.key)) out[t.key] = built[t.key];
   return out;
 }
 
