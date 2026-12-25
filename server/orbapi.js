@@ -12,6 +12,7 @@
 
 import { analyzeOrb, orbSummaryRow, ORB_DURATIONS } from './lib/orb/orb.js';
 import { analyzeSmcFlow } from './lib/smc/engine.js';
+import { analyzePlaybooks, PLAYBOOK_ENGINE_VERSION } from './lib/smc/playbooks.js';
 import { analyzeCombined, CLASSIFICATIONS } from './lib/orbsmc/combine.js';
 import { buildSignalCard, REQUIRED_FIELDS } from './lib/orbsmc/card.js';
 import { runOrbSmcBacktest, COST_DEFAULTS } from './lib/orbsmc/backtest.js';
@@ -139,6 +140,9 @@ export function mountOrbApi(app, { dataFeed, config = {}, releasePolicy = null, 
       durations: [...ORB_DURATIONS],
       classifications: [...CLASSIFICATIONS],
       sequenceStatuses: [...SEQUENCE_STATUSES],
+      playbookEngineVersion: PLAYBOOK_ENGINE_VERSION,
+      playbooks: ['structure-anchored-levels', 'ict-ote-reversal', 'ema-crossover-smc', 'cup-and-handle', 'mtf-ladder'],
+      playbookTimeframes: ['1D', '4H', '1H', '15M', '5M'],
       requiredCardFields: [...REQUIRED_FIELDS],
       defaults: {
         breakout: BREAKOUT_DEFAULTS, quality: QUALITY_DEFAULTS, bias: BIAS_DEFAULTS,
@@ -192,6 +196,46 @@ export function mountOrbApi(app, { dataFeed, config = {}, releasePolicy = null, 
       }));
       res.json(Object.assign({ symbol: p.symbol, category: p.category, source: p.source }, out, ANALYSIS_ONLY));
     } catch (e) { reject(req, res, 'smc', e); }
+  });
+
+  /* ---------------- SMC/ICT chart playbooks (5 setups) ----------------
+     Structure-anchored SL/TP, ICT→OTE reversal, 9/21 EMA crossover + SMC,
+     4H cup & handle (options A/B) and the Daily/4H→1H→15M→5M ladder.
+     Multi-timeframe fetch is best-effort per layer: a frame the feed does
+     not serve is reported missing in availableFrames, never fabricated.
+     The forming candle of every frame is dropped (closed candles only). */
+  const PLAYBOOK_FRAMES = { '1D': 86400, '4H': 14400, '1H': 3600, '15M': 900, '5M': 300 };
+  app.post(base + '/playbooks', rl, async (req, res) => {
+    if (!guard(req, res)) return;
+    try {
+      const symbol = resolveSymbolInput(req.body?.symbol);
+      if (!symbol || !/^[A-Z0-9][A-Z0-9/._ -]{1,23}$/i.test(String(symbol))) return fail(res, 400, 'invalid_symbol', 'e.g. XAUUSD or EUR/USD');
+      if (!dataFeed || typeof dataFeed.fetchCandles !== 'function') { const e = new Error('no_feed'); e.code = 'no_feed'; throw e; }
+      const category = categoryFor(req.body?.category, symbol);
+      const decimals = decimalsFor(symbol, category);
+      const nowSec = Math.floor(Date.now() / 1000);
+      const wanted = Array.isArray(req.body?.timeframes) && req.body.timeframes.length
+        ? req.body.timeframes.map((t) => String(t).toUpperCase()).filter((t) => PLAYBOOK_FRAMES[t])
+        : Object.keys(PLAYBOOK_FRAMES);
+      const frames = {};
+      await Promise.all([...new Set(wanted)].map(async (label) => {
+        const sec = PLAYBOOK_FRAMES[label];
+        try {
+          const rows = await dataFeed.fetchCandles(symbol, sec, label === '1D' ? 320 : 300);
+          if (!Array.isArray(rows)) return;
+          const closed = rows.filter((c) => c && Number.isFinite(Number(c.time)) && Number(c.time) + sec <= nowSec + 30);
+          if (closed.length >= 40) frames[label] = closed;
+        } catch { /* layer reported missing by the engine, never invented */ }
+      }));
+      if (!Object.keys(frames).length) { const e = new Error('insufficient_history'); e.code = 'insufficient_history'; throw e; }
+      const tfRaw = String(req.body?.timeframe || '15M').toUpperCase();
+      const out = analyzePlaybooks({
+        symbol, frames, timeframe: PLAYBOOK_FRAMES[tfRaw] ? tfRaw : '15M',
+        tickSize: tickFor(decimals),
+        config: req.body?.config && typeof req.body.config === 'object' ? req.body.config : {}
+      });
+      res.json(Object.assign({ symbol, category, source: 'feed-candles', playbookEngineVersion: PLAYBOOK_ENGINE_VERSION }, out, ANALYSIS_ONLY));
+    } catch (e) { reject(req, res, 'playbooks', e); }
   });
 
   /* ---------------- combined + universal signal card ---------------- */
