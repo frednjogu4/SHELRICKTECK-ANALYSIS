@@ -109,6 +109,7 @@ if (isMain) {
     setTimeout(()=>process.exit(exitCode),5000).unref();
     derivConn.stop();
     try{app.locals.marketIntelligence?.stop();}catch{/* scan history is already on disk */}
+    try{app.locals.sniperIntelligence?.close();}catch{/* audit journal retained */}
     try{stopPositionMonitor();}catch{/* automation monitor already stopped */}
     try{sniperWatch?.stop();simulationService?.close();await signalService?.close();paperService?.close();store.flush();}catch{/* preserve on-disk evidence */}
     httpServer.close(()=>process.exit(exitCode));
@@ -127,6 +128,7 @@ if (isMain) {
     sniperWatch?.start();
     /* Market Intelligence background scan: on by default on the PC, read-only (server/lib/intel/service.js). */
     app.locals.marketIntelligence?.startBackground();
+    app.locals.sniperIntelligence?.start();
     /* Owner-authorized PC LOCAL automation monitor (25 Dec 2026); never starts on hosted. */
     if (!hosted) {
       startPositionMonitor(async (symbol) => {

@@ -6,6 +6,11 @@ import {projectBuildIdentity} from '../server/lib/buildidentitymodel.js';
 import { RELEASE_POLICY } from '../server/lib/releasepolicy.js';
 import { buildRegistry, CATEGORIES } from '../server/lib/intel/registry.js';
 import { READ_ONLY_FLAGS } from '../server/lib/intel/engine.js';
+import { AGENTS, MODEL_ROLES, TIMEFRAMES } from '../server/lib/sniperintelligence/contract.js';
+import { runIndependentAgents } from '../server/lib/sniperintelligence/agents.js';
+import { backtestIntelligence } from '../server/lib/sniperintelligence/backtest.js';
+import { monitorConfig } from '../server/lib/sniperintelligence/monitor.js';
+import { SniperMonitor } from './sniper-monitor.js';
 /*
  * AURUM Cloudflare Worker — read-only signal API adapter.
  *
@@ -59,6 +64,13 @@ const API_ROUTES = new Map([
   ['/api/markets/deriv', ['GET']],
   /* Explicitly supported, bounded, static-only Market Intelligence view (no provider call, no DB, no timer). */
   ['/api/intel/registry', ['GET']],
+  ['/api/sniper/intelligence/status', ['GET']],
+  ['/api/sniper/intelligence/monitor', ['GET']],
+  ['/api/sniper/intelligence/graph', ['GET']],
+  ['/api/sniper/intelligence/analyze', ['POST']],
+  ['/api/sniper/intelligence/decisions', ['GET']],
+  ['/api/sniper/intelligence/performance', ['GET']],
+  ['/api/sniper/intelligence/backtest', ['POST']],
   ['/api/news/feed', ['GET']],
   ['/api/news/calendar', ['GET']],
   ['/api/news/intel/calendar', ['GET']],
@@ -538,7 +550,7 @@ function createReadOnlyWorker({
     const origin = request.headers.get('origin');
     if (origin && origin !== url.origin) return responseJson({ error: 'cross_origin_not_allowed' }, 403);
 
-    if (isBlockedApiPath(url.pathname) || /^\/api\/sniper\/loop\/(start|configure|target)\/?$/i.test(url.pathname)) {
+    if (isBlockedApiPath(url.pathname) || /^\/api\/sniper\/loop\/(start|configure|target)\/?$/i.test(url.pathname) || /^\/api\/sniper\/intelligence\/(execute|reconcile|decisions\/[^/]+\/approve|models\/verify)\/?$/i.test(url.pathname)) {
       return responseJson({ error: 'broker_execution_routes_disabled', detail: 'This Cloudflare Worker is analysis-only; broker/account/order routes are not implemented.' }, 403);
     }
 
@@ -573,7 +585,28 @@ function createReadOnlyWorker({
     }
 
     if (url.pathname === '/api/release-policy' && method === 'GET') return responseJson(RELEASE_POLICY);
+    if (url.pathname === '/api/sniper/intelligence/decisions' && method === 'GET') return responseJson({schema:'sniper-intelligence-decisions-v1',events:[],decisions:[],durable:false,note:'Cloudflare decisions are not persisted; use the PC-local server for the durable approval journal.'});
+    if (url.pathname === '/api/sniper/intelligence/performance' && method === 'GET') return responseJson({schema:'sniper-intelligence-performance-v1',orders:0,partial:0,rejected:0,reconciliation:0,profitabilityClaim:false,note:'Hosted runtime has no execution history; use the PC-local journal for operational counts.'});
+    if (url.pathname === '/api/sniper/intelligence/backtest' && method === 'POST') {const limited=await enforceRateLimit(env,request,'AURUM_SIGNAL_LIMITER','sniper-backtest');if(limited)return limited;const parsed=await readBody(request);if(parsed.rejected)return parsed.rejected;const body=parsed.body||{};if(!Array.isArray(body.candles)||body.candles.length>2000)return responseJson({error:'INVALID_CANDLE_ARRAY'},400);const r=backtestIntelligence(body);return responseJson(r,r.ok?200:400);}
 
+    if (url.pathname === '/api/sniper/intelligence/status' && method === 'GET') {let graph={schema:'sniper-signal-graph-v1',activeSources:0,activeRelationships:0,configuredSources:0,configuredRelationships:0,measured:true},monitor=null;if(env.SNIPER_MONITOR){try{const id=env.SNIPER_MONITOR.idFromName('sniper-intelligence'),stub=env.SNIPER_MONITOR.get(id),responses=await Promise.allSettled([stub.fetch(new Request(new URL('/graph',url.origin))),stub.fetch(new Request(new URL('/monitor',url.origin)))]);if(responses[0].status==='fulfilled'&&responses[0].value.ok)graph=await responses[0].value.json();if(responses[1].status==='fulfilled'&&responses[1].value.ok)monitor=await responses[1].value.json();}catch{graph={...graph,status:'UNAVAILABLE'};}}return responseJson({schema:'sniper-intelligence-status-v1',runtime:'cloudflare-readonly',mode:'ANALYSIS_ONLY',executionAvailable:false,agents:AGENTS,models:MODEL_ROLES.map(x=>({...x,configured:false,available:false,verified:false,reason:'HOSTED_MODELS_NOT_CONFIGURED'})),graph,monitor,monitorConfig:monitorConfig(env),notice:'Hosted runtime is read-only; the monitor is a Durable Object, not a dashboard timer. No live broker adapter is installed.'});}
+    if (url.pathname === '/api/sniper/intelligence/analyze' && method === 'POST') {
+      const limited=await enforceRateLimit(env,request,'AURUM_SIGNAL_LIMITER','sniper-intelligence');if(limited)return limited;
+      const parsed=await readBody(request);if(parsed.rejected)return parsed.rejected;const body=parsed.body||{};
+      const symbol=String(body.symbol||'').trim().toUpperCase().slice(0,48),tf=String(body.timeframe||'M15').toUpperCase();
+      if(!symbol||!TIMEFRAMES[tf])return responseJson({error:'INVALID_SYMBOL_OR_TIMEFRAME'},400);
+      if(body.candles&&(!Array.isArray(body.candles)||body.candles.length>2000))return responseJson({error:'INVALID_CANDLE_ARRAY'},400);
+      const code=DERIV_CODE_MAP[symbol],higher=({M1:'M5',M5:'M15',M15:'H1',M30:'H4',H1:'H4',H4:'D1',D1:'D1'})[tf]||'H1';
+      let candles=body.candles||[],htf=body.higherTimeframe||null,source=body.candles?'unverified supplied candles':'Deriv public candles';
+      if(!body.candles&&code){try{candles=await fetchCandlesByCode(code,TIMEFRAMES[tf],160,true,true);}catch{candles=[];}if(!htf&&higher!==tf){try{htf=await fetchCandlesByCode(code,TIMEFRAMES[higher],160,true,true);}catch{htf=null;}}}
+      const agents=await runIndependentAgents({symbol,timeframe:tf,granularitySec:TIMEFRAMES[tf],candles,higherTimeframe:htf,source,now:now(),stopped:false,category:INSTRUMENT_MAP[symbol]?.c||body.category||null,config:body.config||{},book:body.book||null,derivatives:body.derivatives||null,news:body.news||null,scout:body.scout||null});
+      const failed=Object.values(agents).some(a=>a.reason==='AGENT_FAILURE');return responseJson({id:crypto.randomUUID(),schema:'sniper-intelligence-decision-v1',runtime:'cloudflare-readonly',status:failed?'NO_TRADE':'WAIT',reason:failed?'AGENT_FAILURE':!candles.length?'MARKET_DATA_UNAVAILABLE':'HOSTED_MODELS_NOT_CONFIGURED',approved:false,executionAuthorized:false,proposal:agents['opportunity-strategy']?.proposal||null,agents,models:{A:{role:'A',status:'UNAVAILABLE',reason:'HOSTED_MODELS_NOT_CONFIGURED'},B:{role:'B',status:'UNAVAILABLE',reason:'HOSTED_MODELS_NOT_CONFIGURED'}},risk:agents['risk-supervisor']?.risk||null,events:[],at:now()});
+    }
+    if ((url.pathname === '/api/sniper/intelligence/monitor' || url.pathname === '/api/sniper/intelligence/graph') && method === 'GET') {
+      if (!env.SNIPER_MONITOR) return responseJson({schema:'sniper-monitor-v1',status:'UNAVAILABLE',rows:[],note:'Cloudflare Durable Object binding is not configured.'},503);
+      const id=env.SNIPER_MONITOR.idFromName('sniper-intelligence');const stub=env.SNIPER_MONITOR.get(id);
+      return stub.fetch(new Request(new URL(url.pathname.endsWith('/graph')?'/graph':'/monitor',url.origin),{method:'GET'}));
+    }
     if (url.pathname === '/api/intel/registry' && method === 'GET') {
       const limited = await enforceRateLimit(env, request, 'AURUM_MARKET_LIMITER', 'intel-registry');
       if (limited) return limited;
@@ -872,6 +905,7 @@ function createReadOnlyWorker({
   }
 
   return {
+    async scheduled(_controller,env){if(!env?.SNIPER_MONITOR)return;const id=env.SNIPER_MONITOR.idFromName('sniper-intelligence');const stub=env.SNIPER_MONITOR.get(id);await stub.fetch(new Request('https://sniper-monitor.internal/wake',{method:'POST'}));},
     async fetch(request, env, ctx) {
       const bindings = env || {};
       let path = '';
@@ -903,4 +937,4 @@ function createReadOnlyWorker({
 
 const worker = createReadOnlyWorker();
 export default worker;
-export { createReadOnlyWorker };
+export { createReadOnlyWorker, SniperMonitor };

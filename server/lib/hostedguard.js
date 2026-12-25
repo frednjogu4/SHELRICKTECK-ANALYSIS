@@ -16,7 +16,7 @@ export const HOSTED_ANALYSIS_POSTS = Object.freeze([
   '/api/setups/analyze', '/api/setups/backtest', '/api/backtest',
   '/api/orb/sessions', '/api/orb/analyze', '/api/orb/smc', '/api/orb/playbooks', '/api/orb/combined', '/api/orb/backtest',
   '/api/markets/deriv/candles', '/api/markets/deriv/tick', '/api/history/candles',
-  '/api/news/expectations'
+  '/api/news/expectations', '/api/sniper/intelligence/analyze', '/api/sniper/intelligence/backtest'
 ]);
 export const HOSTED_STOP_POSTS = Object.freeze(['/api/sniper/loop/stop', '/api/sniper/simulation/stop']);
 const ANALYSIS = new Set(HOSTED_ANALYSIS_POSTS), STOPS = new Set(HOSTED_STOP_POSTS);
