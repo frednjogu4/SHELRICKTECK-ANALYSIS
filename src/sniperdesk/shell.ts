@@ -12,6 +12,7 @@
  * Unknown values say what is missing. It has no order path and builds its DOM with textContent only.
  */
 import type { ScannerHandle, ScanSummary } from './scanner';
+import { mountWorkspace } from '../marketintelligence/mount.tsx';
 
 export const SHELL_TABS = ['overview', 'scanner', 'orders', 'desk', 'performance', 'system'] as const;
 export type ShellTab = (typeof SHELL_TABS)[number];
@@ -107,7 +108,13 @@ export function mountSniperShell(root: HTMLElement, deps: ShellDeps): ShellHandl
   const tablist = root.querySelector<HTMLElement>('[role="tablist"]');
   const setI = deps.setInterval ?? ((fn: () => void, ms: number) => globalThis.setInterval(fn, ms));
   const clearI = deps.clearInterval ?? ((id: unknown) => globalThis.clearInterval(id as ReturnType<typeof setInterval>));
-  let cur: ShellTab = 'overview', timer: unknown = null, disposed = false;
+  let cur: ShellTab = 'overview', timer: unknown = null, disposed = false, shown = false;
+  const overview = root.querySelector<HTMLElement>('[data-se-panel="overview"]');
+  let intelligence: ReturnType<typeof mountWorkspace> | null = null, host: HTMLElement | null = null;
+  if (overview && !overview.querySelector('[data-mi-sniper]')) {
+    host = root.ownerDocument.createElement('div'); host.setAttribute('data-mi-sniper', '1'); host.style.marginBottom = '14px'; overview.prepend(host);
+    intelligence = mountWorkspace(host, 'mi-sniper', false);
+  }
   try { const saved = deps.storage?.getItem(SHELL_TAB_KEY); if (isTab(saved)) cur = saved; } catch { /* storage unavailable */ }
 
   const summary = (): ScanSummary | null => { try { return deps.scanner()?.summary() ?? null; } catch { return null; } };
@@ -150,6 +157,7 @@ export function mountSniperShell(root: HTMLElement, deps: ShellDeps): ShellHandl
       if (on && focus) t.focus();
     }
     for (const p of panels) p.hidden = !(p.dataset.sePanel ?? '').split(/\s+/).includes(tab);
+    intelligence?.setActive(shown && tab === 'overview');
     setText(intro, SHELL_INTRO[tab]);
     try { deps.storage?.setItem(SHELL_TAB_KEY, tab); } catch { /* private mode */ }
     try { deps.onTab?.(tab); } catch { /* a module failing to start never breaks navigation */ }
@@ -189,13 +197,14 @@ export function mountSniperShell(root: HTMLElement, deps: ShellDeps): ShellHandl
   activate(cur);
 
   return {
-    show(): void { if (disposed) return; paint(); if (timer === null) timer = setI(paint, SHELL_TICK_MS); },
-    hide(): void { if (timer !== null) { clearI(timer); timer = null; } },
+    show(): void { if (disposed) return; shown = true; intelligence?.setActive(cur === 'overview'); paint(); if (timer === null) timer = setI(paint, SHELL_TICK_MS); },
+    hide(): void { shown = false; intelligence?.setActive(false); if (timer !== null) { clearI(timer); timer = null; } },
     activate,
     tab: () => cur,
     paint,
     dispose(): void {
       this.hide(); disposed = true;
+      intelligence?.dispose(); intelligence = null; host?.remove(); host = null;
       root.removeEventListener('click', onClick, true);
       tablist?.removeEventListener('keydown', onKey);
       root.classList.remove('se-ready');
