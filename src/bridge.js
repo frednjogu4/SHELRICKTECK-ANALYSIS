@@ -209,10 +209,19 @@ function responseError(m) {
   return error;
 }
 const MT5_AUTH_RESPONSE_MS = 20000;
+/* Mutating automation commands can legitimately take longer than a status read (bridge journal
+   lock, MT5 account re-checks). They get the same 30 s budget as sniper_ frames on both the WS
+   and HTTP transports; the desk waits 35 s, then refreshes the bridge snapshot rather than guessing. */
+const MUTATING_AUTOTRADE_TYPES = new Set(['autotrade_enable', 'autotrade_disable', 'autotrade_settings']);
+export function bridgeFrameTimeoutMs(type) {
+  if (type === 'login') return MT5_AUTH_RESPONSE_MS;
+  if (typeof type === 'string' && (type.startsWith('sniper_') || MUTATING_AUTOTRADE_TYPES.has(type))) return 30000;
+  return 8000;
+}
 function httpFrame(msg) {
   const id = 'r' + reqSeq++;
   return (async () => {
-    const ctl = (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? { signal: AbortSignal.timeout(msg.type === 'login' ? MT5_AUTH_RESPONSE_MS : msg.type?.startsWith('sniper_') ? 30000 : 8000) } : {};
+    const ctl = (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? { signal: AbortSignal.timeout(bridgeFrameTimeoutMs(msg.type)) } : {};
     const r = await fetch(httpBase + '/bridge', Object.assign({
       method: 'POST', cache: 'no-store', redirect: 'error',
       headers: { 'content-type': 'application/json', 'x-aurum-session': httpSid },
@@ -254,7 +263,7 @@ function frame(msg) {
     if(!['login','auth','ping','diagnostics','emergency_stop','autotrade_disable','sniper_auto_disarm','sniper_disarm','sniper_target_clear','manual_revoke'].includes(msg.type)&&!bridgeStatus().account){reject(Object.assign(new Error('Fresh Exness authentication and consent required.'),{code:'SESSION_AUTHENTICATION_REQUIRED'}));return;}
     if (!sock || sock.readyState !== 1) { if (httpBase) { httpFrame(msg).then(resolve, reject); return; } reject(Object.assign(new Error('bridge not connected'),{code:'BRIDGE_TRANSPORT_UNAVAILABLE'})); return; }
     const id = 'r' + reqSeq++;
-    pending.set(id, { resolve, reject, timer: setTimeout(() => { pending.delete(id); reject(Object.assign(new Error(msg.type==='login'?'MT5 authentication time-out; outcome unverified. Check the terminal before retrying.':'Bridge response timed out; outcome unverified.'),{code:msg.type==='login'?'AUTH_TIMEOUT':'BRIDGE_RESPONSE_TIMEOUT',step:msg.type==='login'?'login':'response'})); }, msg.type === 'login' ? MT5_AUTH_RESPONSE_MS : msg.type?.startsWith('sniper_') ? 30000 : 8000) });
+    pending.set(id, { resolve, reject, timer: setTimeout(() => { pending.delete(id); reject(Object.assign(new Error(msg.type==='login'?'MT5 authentication time-out; outcome unverified. Check the terminal before retrying.':'Bridge response timed out; outcome unverified.'),{code:msg.type==='login'?'AUTH_TIMEOUT':'BRIDGE_RESPONSE_TIMEOUT',step:msg.type==='login'?'login':'response'})); }, bridgeFrameTimeoutMs(msg.type)) });
     sock.send(JSON.stringify(Object.assign({ id }, msg)));
   });
 }

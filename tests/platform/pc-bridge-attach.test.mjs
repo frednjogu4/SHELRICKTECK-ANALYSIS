@@ -54,7 +54,11 @@ test('authentication budgets cover attach plus login without replaying credentia
   const loginWait=pythonNumber('_MT5_LOGIN_TIMEOUT_MS');
   const responseWait=Number(bridgeJs.match(/MT5_AUTH_RESPONSE_MS = (\d+)/)[1]);
   assert.ok(responseWait > attachWait+loginWait);
-  assert.match(bridgeJs, /msg.type === 'login' \? MT5_AUTH_RESPONSE_MS : msg.type\?\.startsWith\('sniper_'\) \? 30000 : 8000/);
+  // Auto DEMO diagnostic (25 Dec): the inline ternary moved into bridgeFrameTimeoutMs with the
+  // same budgets (login = MT5_AUTH_RESPONSE_MS, sniper_ = 30s, default 8s) plus mutating
+  // autotrade_* = 30s; both transports budget through the one helper.
+  assert.match(bridgeJs, /function bridgeFrameTimeoutMs\(type\) \{\s*if \(type === 'login'\) return MT5_AUTH_RESPONSE_MS;\s*if \(typeof type === 'string' && \(type\.startsWith\('sniper_'\) \|\| MUTATING_AUTOTRADE_TYPES\.has\(type\)\)\) return 30000;\s*return 8000;/);
+  assert.equal((bridgeJs.match(/bridgeFrameTimeoutMs\(msg\.type\)/g) ?? []).length, 2, 'WS timer and HTTP abort both budget through the helper');
   assert.match(bridgeJs, /!usedHttp && !loginSent && !error.bridgeResponse/);
   assert.match(bridgeJs, /loginSent = true;[\s\S]*?type:'login'/);
   assert.equal(pythonNumber('_START_ATTACH_WAIT_MS'),60000);
