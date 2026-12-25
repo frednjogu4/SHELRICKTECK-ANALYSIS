@@ -64,7 +64,7 @@ export function ExecutionStatus({ evidence, children }: { evidence: ExecutionEvi
   return <section id="mccHealth" className="mcc-execution" aria-labelledby="mccExecutionTitle" tabIndex={-1} data-market-execution="1" data-mode={e.permissions.mode}>
     <header className="mcc-execution-head">
       <div><div className="mcc-execution-kicker"><span />MARKET EXECUTION</div><h2 id="mccExecutionTitle">Market Command Centre</h2><p>System status and capability overview.</p></div>
-      <div className="mcc-execution-mode"><span>MAIN OPERATING MODE</span><strong className={'mcc-mode-pill state-' + e.permissions.modeValue.state.toLowerCase()} title={e.permissions.modeValue.detail}><Icon name="lock" />{e.permissions.mode}{e.permissions.modeValue.state === 'VERIFIED' ? <em className="mcc-mode-active">ACTIVE</em> : null}</strong></div>
+      <div className="mcc-execution-mode"><span>GLOBAL RELEASE POLICY</span><strong className={'mcc-mode-pill state-' + e.permissions.modeValue.state.toLowerCase()} title={e.permissions.modeValue.detail}><Icon name="lock" />{e.permissions.mode}{e.permissions.modeValue.state === 'VERIFIED' ? <em className="mcc-mode-active">ACTIVE</em> : null}</strong></div>
     </header>
     <div className={'mcc-summary tone-' + summaryTone} data-summary role="status">
       <span className="mcc-summary-dot" aria-hidden="true" />

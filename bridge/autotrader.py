@@ -521,6 +521,10 @@ class AutoTrader:
         stream.close()
 
     # ------------------------------------------------------------ controls
+    def _stopped(self):
+        callback = self.b.get('_emergency_stopped')
+        return bool(callback() if callable(callback) else self.b.get('_EMERGENCY_STOP'))
+
     def enable(self, msg, local_app):
         b = self.b
         env = str(msg.get('environment') or '').strip().lower()
@@ -542,7 +546,7 @@ class AutoTrader:
             if msg.get('confirm_phrase') != phrase:
                 return refuse('CONFIRM_PHRASE_REQUIRED', 'Type the exact confirmation phrase for '
                               + ('Sniper automation on the REAL account.' if sniper_real else 'the ' + env.upper() + ' account.'))
-            if b['_EMERGENCY_STOP']:
+            if self._stopped():
                 return refuse('EMERGENCY_STOP', 'The bridge emergency STOP is latched; it needs the independent owner recovery first.')
             if b.get('MT5_AUTH_TEST_MODE'):
                 return refuse('AUTH_TEST_EXECUTION_DISABLED', 'The bridge runs in authentication-test mode.')
@@ -674,7 +678,7 @@ class AutoTrader:
                     'journal': {'ok': self.journal_error is None, 'error': self.journal_error, 'events': self.seq,
                                 'path': self.journal.name},
                     'last_scan': copy.deepcopy(self.last_scan), 'last_tick': self.last_tick,
-                    'emergency_stop': bool(self.b['_EMERGENCY_STOP']),
+                    'emergency_stop': self._stopped(),
                     'sniper': {'settings': copy.deepcopy(self.sniper), 'applies_to': ['demo', 'sniper_real'],
                                'trades_today': self.trades_today(), 'last_symbol': self.last_symbol,
                                'take_profit_options': list(SNIPER_TAKE_PROFIT), 'next_market_options': list(SNIPER_NEXT_MARKET),
@@ -839,7 +843,7 @@ class AutoTrader:
             b, mt5 = self.b, self.b['mt5']
             now = self.now()
             self.last_tick = now
-            if b['_EMERGENCY_STOP']:
+            if self._stopped():
                 self.halt('EMERGENCY_STOP')
                 return
             env, binding = self.on['environment'], self.on['binding']
@@ -1011,10 +1015,12 @@ class AutoTrader:
             return  # too close to the broker stop level this tick; try again next tick
         request = {'action': mt5.TRADE_ACTION_SLTP, 'position': int(pos.ticket), 'symbol': info.name,
                    'sl': be, 'tp': float(pos.tp), 'magic': b['MAGIC']}
-        if b['_EMERGENCY_STOP']:
+        if self._stopped():
             return
         try:
             with b['_ORDER_LOCK']:
+                if self._stopped():
+                    return
                 result = mt5.order_send(request)
         except Exception:
             result = None
@@ -1044,11 +1050,14 @@ class AutoTrader:
             return
         self.log('FLIP_CLOSE_SENDING', trade_id=t['trade_id'], position=int(pos.ticket), signal=reading.get('signal'),
                  candle_close=reading.get('candle_close'), confidence=reading.get('confidence'))
-        if b['_EMERGENCY_STOP']:
+        if self._stopped():
             self.log('FLIP_CLOSE_REJECTED', trade_id=t['trade_id'], code='EMERGENCY_STOP')
             return
         try:
             with b['_ORDER_LOCK']:
+                if self._stopped():
+                    self.log('FLIP_CLOSE_REJECTED', trade_id=t['trade_id'], code='EMERGENCY_STOP')
+                    return
                 result = mt5.order_send(request)
         except Exception:
             result = None
@@ -1269,7 +1278,7 @@ class AutoTrader:
             return skip(issue)
         with b['_ORDER_LOCK']:
             # Final account-wide checks immediately before the single send.
-            if b['_EMERGENCY_STOP'] or not self.on:
+            if self._stopped() or not self.on:
                 return skip('EMERGENCY_STOP_OR_OFF')
             if b['_MT5_ORDER_UNCERTAIN']:
                 return skip('PREVIOUS_OUTCOME_UNKNOWN')
@@ -1291,6 +1300,8 @@ class AutoTrader:
                      net_rr=round(plan['net_rr'], 3), costs_usd=round(plan['costs'], 2), margin=round(float(margin), 2),
                      daily_room_usd=round(daily['room_usd'], 2),
                      **({'open_risk_usd': round(open_risk, 2), 'open_positions': len(fresh_positions), 'max_positions': cap} if cap > 1 else {}))
+            if self._stopped() or not self.on:
+                return skip('EMERGENCY_STOP_OR_OFF')
             try:
                 result = mt5.order_send(request)
             except Exception:

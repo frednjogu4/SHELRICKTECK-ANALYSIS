@@ -62,7 +62,8 @@ export interface CommandDeps {
   readonly headlineMarkets: (title: string) => readonly string[];
   readonly feed: () => FeedStatus;
   readonly broker: () => BrokerFacts;
-  readonly probe: (path: string) => Promise<ProbeResult>;
+  readonly probe: (path: string, options?: { method?: string; body?: unknown }) => Promise<ProbeResult>;
+  readonly operatingStop?: () => Promise<{ ok: boolean; code?: string; detail?: string }>;
   readonly hosted: () => boolean;
   readonly buildId: () => string | null;
   readonly expectedRuntime?: () => string;
@@ -183,6 +184,9 @@ export class CommandStore {
   /* ------------------------------------------------ external store API */
   subscribe = (fn: () => void): (() => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
   getSnapshot = (): CommandSnapshot => this.snapshot;
+  operatingStatus = (): Promise<ProbeResult> => this.runProbe('/api/operating-mode/status');
+  configureOperating = (main: boolean, revision: number): Promise<ProbeResult> => this.runProbe('/api/operating-mode', { method: 'POST', body: { revision, configuration: { main } } });
+  stopOperating = (): Promise<{ ok: boolean; code?: string; detail?: string }> => this.deps.operatingStop ? this.deps.operatingStop() : Promise.resolve({ ok: false, code: 'OPERATING_STOP_UNAVAILABLE' });
 
   refresh(): void {
     if (this.disposed) return;
@@ -239,8 +243,8 @@ export class CommandStore {
     this.refresh();
   }
 
-  private async runProbe(path: string): Promise<ProbeResult> {
-    try { return await this.deps.probe(path); } catch (e) { return { ok: false, status: 0, body: null, ms: 0, error: String((e as Error)?.message || e).slice(0, 120) }; }
+  private async runProbe(path: string, options?: { method?: string; body?: unknown }): Promise<ProbeResult> {
+    try { return await this.deps.probe(path, options); } catch (e) { return { ok: false, status: 0, body: null, ms: 0, error: String((e as Error)?.message || e).slice(0, 120) }; }
   }
   private async diagnostics(): Promise<void> {
     if (this.disposed || this.diagnosticsPending) return;

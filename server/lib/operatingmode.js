@@ -1,0 +1,211 @@
+import { openOperatingStore, createHostedOperatingStore, operatingStorePath, OPERATING_DEFAULTS } from './operatingstore.js';
+import { createOperatingBroker } from './operatingbroker.js';
+import { monitorSymbols } from './sniperintelligence/monitor.js';
+import { AGENTS } from './sniperintelligence/contract.js';
+
+const state = (status, detail = null, at = null) => ({ status, detail, at });
+const nowMs = v => typeof v === 'number' && Number.isFinite(v) ? (v < 1e11 ? v * 1000 : v) : null;
+const fresh = (at, now, max) => at !== null && at <= now + 1000 && now - at <= max;
+const service = fn => typeof fn === 'function' ? fn() : fn;
+const sameKey = (key, account) => !!key && key === account?.accountKey;
+
+export function createOperatingModeService({ env = process.env, hosted = false, store = null, broker = null, intelligence = null, marketIntelligence = null, signalService = null, watch = null, automationMonitor = null, killSwitch = () => false, clock = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, brokerIntervalMs = 10000, analysisIntervalMs = 60000 } = {}) {
+  let storage = store, storageError = null;
+  try { storage ||= hosted ? createHostedOperatingStore({ now: clock }) : openOperatingStore(operatingStorePath(env), { now: clock }); }
+  catch { storage = createHostedOperatingStore({ now: clock }); storageError = 'OPERATING_STORAGE_UNAVAILABLE'; }
+  const gateway = broker || (hosted ? null : createOperatingBroker({ env, clock }));
+  const runtime = new Map(); let started = false, halted = false, generation = 0, brokerTimer = null, analysisTimer = null, brokerBusy = false, brokerFailures = 0, analysisBusy = false, analysisCursor = 0;
+  let latestBroker = null, latestAnalysis = null, latestModel = [], accountBinding = null;
+  const symbols = monitorSymbols(env);
+  try { accountBinding = storage.getEvidence('mt5-account-binding'); } catch { /* configuration storage reports its own failure */ }
+  const config = () => storage.get();
+  const stopped = () => { try { const value = killSwitch(); return typeof value === 'boolean' ? value : null; } catch { return null; } };
+  function record(name, status, detail = null) { runtime.set(name, state(status, detail, clock())); }
+  function services() { return { intelligence: service(intelligence), market: service(marketIntelligence), signals: service(signalService), watch: service(watch), automation: service(automationMonitor) }; }
+  function serviceResult(name, result, currentGeneration = generation) {
+    if (currentGeneration !== generation || !started) return;
+    if (result?.started === false || result?.enabled === false) { record(name, 'UNAVAILABLE', result.reason || result.source || 'SERVICE_DISABLED'); return; }
+    if (result?.ok === false) { record(name, 'ERROR', result.code || result.reason || 'SERVICE_START_FAILED'); return; }
+    record(name, 'STARTED');
+  }
+  function setService(name, svc, method) {
+    if (!svc || typeof svc[method] !== 'function') { record(name, 'UNAVAILABLE', 'SERVICE_NOT_INSTALLED'); return; }
+    const currentGeneration = generation;
+    try { const result = svc[method](); if (result && typeof result.then === 'function') result.then(value => serviceResult(name, value, currentGeneration), () => { if (started && currentGeneration === generation) record(name, 'ERROR', 'SERVICE_START_FAILED'); }); else serviceResult(name, result, currentGeneration); }
+    catch { record(name, 'ERROR', 'SERVICE_START_FAILED'); }
+  }
+  function stopService(name, svc) {
+    if (!svc) return;
+    try { const method = typeof svc.stop === 'function' ? svc.stop : typeof svc.stopBackground === 'function' ? svc.stopBackground : null; if (method) method.call(svc); }
+    catch { record(name, 'ERROR', 'SERVICE_STOP_FAILED'); }
+  }
+  function scheduleBroker(delay) {
+    if (!started) return;
+    if (brokerTimer !== null) clearTimer(brokerTimer);
+    brokerTimer = setTimer(() => { brokerTimer = null; void probeBroker().finally(() => { if (started) scheduleBroker(brokerFailures ? Math.min(60000, brokerIntervalMs * 2 ** Math.min(brokerFailures - 1, 3)) : brokerIntervalMs); }); }, delay);
+    brokerTimer?.unref?.();
+  }
+  async function probeBroker() {
+    if (stopped() !== false) { if (started) halt(); return latestBroker; }
+    if (brokerBusy || !started || !config().main || !config().mt5Connection) return latestBroker;
+    if (!gateway || typeof gateway.account !== 'function' || (typeof gateway.configured === 'function' && !gateway.configured())) { latestBroker = { connected: false, verified: false, configured: false, code: hosted ? 'HOSTED_READ_ONLY' : 'MT5_GATEWAY_NOT_CONFIGURED', observedAt: clock() }; record('broker', 'UNAVAILABLE', latestBroker.code); return latestBroker; }
+    brokerBusy = true;
+    try {
+      const value = await gateway.account(accountBinding?.accountKey || null);
+      if (value?.verified === true && value?.connected === true && value.account?.trusted === true && value.account?.environment && value.account?.emergencyStopped !== true && nowMs(value.account.timestamp) !== null && fresh(nowMs(value.account.timestamp), clock(), 45000)) {
+        const key = value.account.accountKey;
+        if (accountBinding?.accountKey && !sameKey(key, accountBinding)) { latestBroker = { connected: false, verified: false, configured: true, code: 'MT5_ACCOUNT_CHANGED', observedAt: clock() }; brokerFailures++; record('broker', 'DISCONNECTED', latestBroker.code); }
+        else { latestBroker = value; brokerFailures = 0; record('broker', 'CONNECTED'); if (key && !sameKey(key, accountBinding)) { const next = { accountKey: key, environment: value.account.environment, server: value.account.server, currency: value.account.currency }; try { storage.putEvidence('mt5-account-binding', next); accountBinding = next; } catch { storageError = 'OPERATING_STORAGE_UNAVAILABLE'; } } }
+      } else { latestBroker = value?.account?.emergencyStopped === true ? { connected: false, verified: false, configured: true, code: 'EMERGENCY_STOP', observedAt: clock() } : value || { connected: false, verified: false, configured: true, code: 'MT5_ACCOUNT_UNVERIFIED', observedAt: clock() }; brokerFailures++; record('broker', 'DISCONNECTED', latestBroker.code || 'MT5_ACCOUNT_UNVERIFIED'); }
+    } catch { brokerFailures++; latestBroker = { connected: false, verified: false, configured: true, code: 'MT5_GATEWAY_UNAVAILABLE', observedAt: clock() }; record('broker', 'DISCONNECTED', latestBroker.code); }
+    finally { brokerBusy = false; }
+    return latestBroker;
+  }
+  async function analyzeOnce() {
+    if (stopped() !== false) { if (started) halt(); return null; }
+    if (analysisBusy || !started || !config().main || !config().marketAnalysis) return null;
+    const svc = services().intelligence;
+    if (!svc || typeof svc.analyze !== 'function') { record('analysis', 'UNAVAILABLE', 'INTELLIGENCE_NOT_INSTALLED'); return null; }
+    analysisBusy = true;
+    const symbol = symbols[analysisCursor % Math.max(symbols.length, 1)] || 'EUR/USD';
+    analysisCursor++;
+    try {
+      const result = await svc.analyze({ symbol, timeframe: 'M15', operatingFeatures: config() });
+      if (result?.status !== 200 || !result.body) throw Error('ANALYSIS_UNAVAILABLE');
+      const value = result.body, market = value.agents?.['market-structure'];
+      const good = value.dataVerified === true || (value.dataVerified !== false && market?.status === 'AVAILABLE');
+      latestAnalysis = { symbol, timeframe: 'M15', at: clock(), id: value.id || null, status: value.status || 'WAIT', reason: value.reason || null, dataVerified: good, proposal: value.proposal || null, agents: value.agents || {}, models: value.models || null };
+      record('analysis', good ? 'ACTIVE' : 'DEGRADED', good ? null : value.reason || 'ANALYSIS_DATA_UNAVAILABLE');
+      return latestAnalysis;
+    } catch { record('analysis', 'DEGRADED', 'ANALYSIS_UNAVAILABLE'); return null; }
+    finally { analysisBusy = false; }
+  }
+  function scheduleAnalysis(delay) {
+    if (!started) return;
+    if (analysisTimer !== null) clearTimer(analysisTimer);
+    analysisTimer = setTimer(() => { analysisTimer = null; void analyzeOnce().finally(() => { if (started) scheduleAnalysis(analysisIntervalMs); }); }, delay);
+    analysisTimer?.unref?.();
+  }
+  function start() {
+    if (started && config().main && stopped() === false) return { started: true };
+    if (started && stopped() !== false) halt();
+    generation++;
+    if (!config().main) { record('main', 'DISABLED'); return { started: false, reason: 'MAIN_OPERATING_MODE_DISABLED' }; }
+    if (stopped() !== false) { if (stopped() === true) halted = true; record('main', stopped() === true ? 'HALTED' : 'ERROR', stopped() === true ? 'EMERGENCY_STOP' : 'KILL_SWITCH_UNVERIFIED'); return { started: false, reason: stopped() === true ? 'EMERGENCY_STOP' : 'KILL_SWITCH_UNVERIFIED' }; }
+    started = true; halted = false; record('main', 'ENABLED');
+    const s = services(), cfg = config();
+    if (cfg.monitoring) { setService('monitor', s.intelligence, 'start'); setService('scanner', s.market, 'startBackground'); setService('signals', s.signals, 'start'); if (s.watch) setService('watch', s.watch, 'start'); }
+    if (cfg.marketAnalysis) { if (cfg.monitoring) record('intelligence', runtime.get('monitor')?.status === 'STARTED' ? 'STARTED' : 'STARTING', runtime.get('monitor')?.status === 'STARTED' ? null : runtime.get('monitor')?.detail || null); else if (s.intelligence && typeof s.intelligence.analyze === 'function') record('intelligence', 'STARTED'); else record('intelligence', 'UNAVAILABLE', 'INTELLIGENCE_NOT_INSTALLED'); }
+    if (cfg.monitoring && cfg.exit && s.automation) setService('automation', s.automation, 'start');
+    if (cfg.mt5Connection && !hosted) scheduleBroker(0);
+    if (cfg.marketAnalysis && !hosted) scheduleAnalysis(0);
+    return { started: true };
+  }
+  function stop() {
+    if (!started) return;
+    started = false; generation++;
+    if (brokerTimer !== null) clearTimer(brokerTimer); if (analysisTimer !== null) clearTimer(analysisTimer); brokerTimer = null; analysisTimer = null;
+    const s = services(); stopService('monitor', s.intelligence); stopService('scanner', s.market); stopService('signals', s.signals); stopService('watch', s.watch); stopService('automation', s.automation);
+    for (const name of ['main', 'monitor', 'intelligence', 'analysis', 'scanner', 'signals', 'watch', 'automation']) if (runtime.get(name)?.status === 'STARTED' || runtime.get(name)?.status === 'ACTIVE' || runtime.get(name)?.status === 'ENABLED') record(name, 'STOPPED');
+  }
+  function halt() { const was = started; stop(); if (was) halted = true; if (was) record('main', 'HALTED', 'EMERGENCY_STOP'); }
+  function resume() { if (halted && stopped() === false) { halted = false; return start(); } return null; }
+  function configure(patch, revision) {
+    if (hosted) return { ok: false, code: 'HOSTED_READ_ONLY' };
+    if (storageError) return { ok: false, code: storageError };
+    try { const next = storage.configure(patch, revision); if (stopped() !== false) { if (started) halt(); return { ok: true, configuration: next }; } if (started || generation > 0) { stop(); start(); } return { ok: true, configuration: next }; }
+    catch (e) { return { ok: false, code: e?.code || 'OPERATING_CONFIGURATION_UNAVAILABLE' }; }
+  }
+  function intelligenceEvidence() {
+    const svc = services().intelligence; let value = null;
+    try { value = typeof svc?.status === 'function' ? svc.status() : null; } catch { record('intelligence', 'ERROR', 'INTELLIGENCE_STATUS_UNAVAILABLE'); }
+    latestModel = Array.isArray(value?.models) ? value.models.map(m => ({ role: m.role, configured: m.configured === true, available: m.available === true, verified: m.verified === true, reason: m.reason || null, model: m.model || null, provider: m.provider || null })) : [];
+    return value || {};
+  }
+  function monitorEvidence(intel) {
+    if (stopped() === true) return state('HALTED', 'EMERGENCY_STOP');
+    if (!started) return state('STOPPED', 'MONITOR_NOT_STARTED');
+    const m = intel.monitor || (typeof services().intelligence?.monitor === 'function' ? services().intelligence.monitor() : null);
+    const running = intel.running === true || intel.started === true || runtime.get('monitor')?.status === 'STARTED';
+    const at = nowMs(m?.completedAt ?? m?.at);
+    const evidence = m?.status === 'RUNNING' && at !== null && fresh(at, clock(), Math.max(90000, (intel.monitorConfig?.intervalMs || 15000) * 3));
+    if (runtime.get('monitor')?.status === 'UNAVAILABLE') return state('UNAVAILABLE', runtime.get('monitor').detail || 'MONITOR_DISABLED');
+    if (runtime.get('monitor')?.status === 'ERROR') return state('ERROR', runtime.get('monitor').detail || 'MONITOR_START_FAILED');
+    if (hosted && (!intel.monitorConfig?.enabled || String(env.SNIPER_INTELLIGENCE_MONITOR || '').toLowerCase() !== 'true')) return state('UNAVAILABLE', 'HOSTED_BACKGROUND_MONITOR_DISABLED');
+    if (!running) return state(runtime.get('monitor')?.status === 'ERROR' ? 'ERROR' : 'STARTING', runtime.get('monitor')?.detail || 'MONITOR_NOT_STARTED');
+    if (!evidence) return state('STARTING', 'WAITING_FOR_MONITOR_EVIDENCE');
+    if (!Number.isFinite(m.fresh) || m.fresh < 1) return state('DEGRADED', 'NO_FRESH_MARKET_DATA', at);
+    return state('ACTIVE', null, at);
+  }
+  function aiEvidence(intel) {
+    if (stopped() === true) return state('HALTED', 'EMERGENCY_STOP');
+    if (hosted) return state('UNAVAILABLE', 'HOSTED_BACKGROUND_AI_DISABLED');
+    if (!started) return state('STOPPED', 'INTELLIGENCE_NOT_STARTED');
+    const models = Array.isArray(intel.models) ? intel.models : [];
+    const available = models.some(m => m.available === true || m.verified === true) || Object.values(latestAnalysis?.models || {}).some(m => m?.status === 'AVAILABLE');
+    const modelReason = models.length ? 'AI_MODELS_UNAVAILABLE' : 'AI_MODEL_EVIDENCE_UNAVAILABLE';
+    const good = latestAnalysis?.dataVerified === true && fresh(latestAnalysis.at, clock(), Math.max(analysisIntervalMs * 3, 180000));
+    if (good) return state(available ? 'ACTIVE' : 'DEGRADED', available ? null : modelReason, latestAnalysis.at);
+    const completed = intel.lastAnalysisAt && fresh(nowMs(intel.lastAnalysisAt), clock(), Math.max(analysisIntervalMs * 3, 180000));
+    if (completed && intel.lastAnalysisVerified === true) return state(available ? 'ACTIVE' : 'DEGRADED', available ? null : modelReason, nowMs(intel.lastAnalysisAt));
+    if (runtime.get('analysis')?.status === 'DEGRADED') return state('DEGRADED', runtime.get('analysis').detail || 'ANALYSIS_DATA_UNAVAILABLE', runtime.get('analysis').at);
+    if (runtime.get('intelligence')?.status === 'ERROR') return state('ERROR', runtime.get('intelligence').detail, runtime.get('intelligence').at);
+    return state('STARTING', 'WAITING_FOR_VERIFIED_ANALYSIS', runtime.get('intelligence')?.at || null);
+  }
+  function status() {
+    const kill = stopped();
+    if (kill === true && started) halt();
+    const cfg = config(), intel = intelligenceEvidence(), monitor = cfg.main && cfg.monitoring ? monitorEvidence(intel) : state('DISABLED'), ai = cfg.main && cfg.marketAnalysis ? aiEvidence(intel) : state('DISABLED');
+    const brokerAt = nowMs(latestBroker?.account?.timestamp);
+    const verified = kill === false && cfg.main && cfg.mt5Connection && latestBroker?.verified === true && latestBroker?.connected === true && latestBroker.account?.trusted === true && ['demo', 'real'].includes(latestBroker.account.environment) && fresh(brokerAt, clock(), 45000);
+    const brokerState = !cfg.main || !cfg.mt5Connection ? state('DISABLED') : kill === true ? state('HALTED', 'EMERGENCY_STOP') : verified ? state('CONNECTED', null, brokerAt) : state('DISCONNECTED', latestBroker?.code || (gateway && (!gateway.configured || gateway.configured()) ? 'WAITING_FOR_MT5_VERIFICATION' : 'MT5_GATEWAY_NOT_CONFIGURED'), latestBroker?.observedAt || null);
+    if (hosted) brokerState.detail = 'HOSTED_READ_ONLY';
+    const account = verified ? latestBroker.account.environment.toUpperCase() : 'UNVERIFIED';
+    const demoBlocked = !cfg.main || !cfg.demoExecution || hosted || storageError || !verified || account !== 'DEMO' || kill !== false || latestBroker?.account?.emergencyStopped === true || latestBroker?.account?.executionAvailable !== true || latestBroker?.account?.feeConfigured !== true || !cfg.risk || !cfg.size || !cfg.exit ? (kill === true ? 'EMERGENCY_STOP' : kill === null ? 'KILL_SWITCH_UNVERIFIED' : storageError ? storageError : !cfg.main ? 'MAIN_OPERATING_MODE_DISABLED' : !cfg.demoExecution ? 'DEMO_EXECUTION_DISABLED' : hosted ? 'HOSTED_READ_ONLY' : account === 'REAL' ? 'LIVE_EXECUTION_LOCKED' : !verified ? 'VERIFIED_DEMO_ACCOUNT_REQUIRED' : !cfg.risk || !cfg.size || !cfg.exit ? 'REQUIRED_SAFETY_FEATURE_DISABLED' : latestBroker?.account?.feeConfigured !== true ? 'FEE_UNCONFIGURED' : 'BROKER_EXECUTION_UNAVAILABLE') : null;
+    const agentStates = Object.fromEntries(AGENTS.map(a => [a.id, latestAnalysis?.agents?.[a.id] ? { status: latestAnalysis.agents[a.id].status, reason: latestAnalysis.agents[a.id].reason || null } : { status: cfg.main && cfg.marketAnalysis ? 'STARTING' : 'DISABLED', reason: null }]));
+    const featureState = key => key === 'liveExecution' ? state('LOCKED') : !cfg.main || !cfg[key] ? state('DISABLED') : key === 'mt5Connection' ? brokerState : key === 'marketAnalysis' || key === 'brain' ? ai : key === 'monitoring' ? monitor : key === 'demoExecution' ? state(demoBlocked ? 'BLOCKED' : 'ENABLED', demoBlocked) : state(started ? 'ENABLED' : 'STARTING');
+    const features = Object.fromEntries(Object.keys(OPERATING_DEFAULTS).map(key => [key, featureState(key)]));
+    const failures = [storageError && { service: 'configuration', code: storageError }, ['ERROR', 'DEGRADED'].includes(ai.status) && { service: 'ai', code: ai.detail }, ['ERROR', 'UNAVAILABLE', 'DEGRADED'].includes(monitor.status) && { service: 'monitor', code: monitor.detail }, brokerState.status === 'DISCONNECTED' && cfg.mt5Connection && cfg.main && !hosted && { service: 'mt5', code: brokerState.detail }, ...(cfg.main && cfg.marketAnalysis ? latestModel.filter(m => m.configured === false || m.available === false && m.verified === false).map(m => ({ service: 'model-' + m.role, code: m.reason || 'MODEL_UNAVAILABLE' })) : []), ...Object.entries(agentStates).filter(([, v]) => v.status === 'UNAVAILABLE').map(([name, v]) => ({ service: name, code: v.reason || 'AGENT_UNAVAILABLE' }))].filter(Boolean);
+    const health = storageError || ai.status === 'ERROR' || monitor.status === 'ERROR' || kill === null ? 'ERROR' : kill === true ? 'HALTED' : !cfg.main ? 'DEGRADED' : failures.length || (cfg.marketAnalysis && ai.status !== 'ACTIVE') || (cfg.monitoring && monitor.status !== 'ACTIVE') ? 'DEGRADED' : 'HEALTHY';
+    return { schema: 'aurum-operating-mode-v1', runtime: hosted ? 'hosted-readonly' : 'local', configuration: cfg, main: cfg.main ? 'ENABLED' : 'DISABLED', runtimeState: kill === true ? 'HALTED' : !cfg.main ? 'DISABLED' : started ? 'RUNNING' : 'STOPPED', aiIntelligence: ai, monitoring: monitor, mt5: brokerState, account, demoExecution: demoBlocked ? 'BLOCKED' : 'ENABLED', demoExecutionReason: demoBlocked, liveExecution: 'LOCKED', systemHealth: health, killSwitch: kill, models: latestModel, agents: agentStates, features, services: Object.fromEntries(runtime), failures, accountBinding: accountBinding ? { ...accountBinding } : null, latestAnalysis, storage: { kind: storage.kind, durable: storage.kind === 'sqlite' && !storageError, error: storageError }, recovery: { brokerBackoffMs: brokerFailures ? Math.min(60000, brokerIntervalMs * 2 ** Math.min(brokerFailures - 1, 3)) : brokerIntervalMs, failures: brokerFailures, generation }, at: clock() };
+  }
+  function executionGuard(mode) {
+    const m = String(mode || '').toUpperCase();
+    if (m === 'LIVE' || m === 'REAL') return 'LIVE_EXECUTION_LOCKED';
+    if (m !== 'DEMO') return 'DEMO_ACCOUNT_REQUIRED';
+    const s = status();
+    if (s.killSwitch === true) return 'EMERGENCY_STOP';
+    if (s.killSwitch !== false) return 'KILL_SWITCH_UNVERIFIED';
+    if (s.demoExecution !== 'ENABLED') return s.demoExecutionReason || 'VERIFIED_DEMO_ACCOUNT_REQUIRED';
+    return null;
+  }
+  async function account() {
+    if (!started || !config().main || !config().mt5Connection || stopped() !== false) return null;
+    const at = nowMs(latestBroker?.account?.timestamp);
+    if (latestBroker?.account?.trusted === true && latestBroker.account.accountKey && fresh(at, clock(), 45000)) return latestBroker.account;
+    return (await probeBroker())?.account || null;
+  }
+  async function rebind(confirmed) {
+    if (hosted) return { ok: false, code: 'HOSTED_READ_ONLY' };
+    if (confirmed !== true) return { ok: false, code: 'EXPLICIT_ACCOUNT_REBIND_REQUIRED' };
+    if (stopped() !== false) return { ok: false, code: stopped() === true ? 'EMERGENCY_STOP' : 'KILL_SWITCH_UNVERIFIED' };
+    if (storageError) return { ok: false, code: storageError };
+    if (!started || !config().main || !config().mt5Connection || !gateway?.account) return { ok: false, code: 'MT5_GATEWAY_NOT_CONFIGURED' };
+    let value;
+    try { value = await gateway.account(null); } catch { return { ok: false, code: 'MT5_GATEWAY_UNAVAILABLE' }; }
+    const a = value?.account, at = nowMs(a?.timestamp);
+    if (value?.verified !== true || value?.connected !== true || a?.trusted !== true || !/^[a-f0-9]{32}$/.test(a.accountKey || '') || !['demo', 'real'].includes(a.environment) || a.emergencyStopped === true || !fresh(at, clock(), 45000)) return { ok: false, code: value?.code || 'MT5_ACCOUNT_UNVERIFIED' };
+    const next = { accountKey: a.accountKey, environment: a.environment, server: a.server, currency: a.currency };
+    try { storage.putEvidence('mt5-account-binding', next); } catch { return { ok: false, code: 'OPERATING_STORAGE_UNAVAILABLE' }; }
+    accountBinding = next; latestBroker = value; brokerFailures = 0; record('broker', 'CONNECTED');
+    return { ok: true, status: status() };
+  }
+  async function market(symbol, mode = 'ANALYSIS') {
+    if (!gateway?.market || !started || !config().main || !config().mt5Connection) return null;
+    const a = await account();
+    if (!a || a.accountKey !== accountBinding?.accountKey || (String(mode).toUpperCase() === 'DEMO' && a.environment !== 'demo') || ['LIVE', 'REAL'].includes(String(mode).toUpperCase())) return null;
+    const value = await gateway.market(symbol, a.accountKey);
+    return value && value.accountKey === a.accountKey ? value : null;
+  }
+  return { start, stop, halt, resume, status, configure, executionGuard, account, market, probeBroker, analyzeOnce, rebind, close() { stop(); if (!store) storage.close?.(); } };
+}

@@ -58,6 +58,28 @@ test('release requires reviews and confirmation, clears both independent stops, 
   assert.deepEqual(f.calls.filter(c=>c[0]==='bridge').map(c=>c[1]),['status','stop_review','stop_release','status']);
   assert.equal(f.calls.some(c=>['execute','arm','order'].includes(c[1])),false);f.dom.window.close();
 });
+test('bridge-local confirmation advances explicit Node recovery without clearing the effective STOP early',async()=>{
+  let node=true, bridge=true; const sequence=[];
+  const f=fixture({
+    command:async stage=>{
+      sequence.push(stage);
+      if(stage==='status')return {...report(),stop_latched:node||bridge};
+      if(stage==='stop_review')return {review_id:'bridge-proof'};
+      if(stage==='stop_release'){bridge=false;return {bridge_released:true,node_stop_active:node,stop_latched:node};}
+      throw Error(stage);
+    },
+    api:async path=>{
+      sequence.push(path);
+      if(path==='/api/ctl/killswitch')return {enabled:node};
+      if(path.endsWith('review-release'))return {ok:true,reviewId:'node-proof'};
+      if(path.endsWith('/release')){assert.equal(bridge,false);node=false;return {ok:true,enabled:false};}
+      throw Error(path);
+    }
+  });
+  await f.panel.refresh();assert.equal(f.text('state'),'EMERGENCY STOP');f.click('release');await turns();
+  assert.equal(f.released,1);assert.equal(f.text('state'),'READ-ONLY');assert.match(f.text('result'),/STOP_RELEASED_NOT_ARMED/);
+  assert.ok(sequence.indexOf('stop_release')<sequence.indexOf('/api/ctl/killswitch/release'));f.dom.window.close();
+});
 test('cancelled recovery sends neither release; partial API recovery never claims complete success',async()=>{
   const f=fixture({confirm:async()=>false});f.setReport({stop_latched:true});await f.panel.refresh();f.click('release');await turns();
   assert.equal(f.calls.some(c=>c[1]==='stop_release'),false);assert.equal(f.released,0);f.dom.window.close();

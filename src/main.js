@@ -2635,14 +2635,15 @@ function commandBroker(){
   try{ st=systemStatus({hosted,transport:bridge.bridgeStatus().status,account:state.readOnlyIdentityPending?null:state.broker?.type==='mt5'?state.broker.account:null,snapshotFailed:state.mt5SnapshotFailed,market:feed.feedStatus(),lastTickAt:feed.lastTickAt()}); }catch(_e){ st=null; }
   return {hosted,transport:st?st.transport:'UNKNOWN',broker:st?st.broker:'UNKNOWN',mode:st?st.mode:null,snapshotAt:st?st.snapshotAt:null,execution:st?st.execution:'UNAVAILABLE',releaseCode:st?st.releaseCode:''};
 }
-async function commandProbe(path){
+async function commandProbe(path,options){
   const t0=(typeof performance!=='undefined'&&performance.now)?performance.now():Date.now();
   const ms=()=>((typeof performance!=='undefined'&&performance.now)?performance.now():Date.now())-t0;
   try{
     const signal=typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(8000):undefined;
-    const r=path==='/build.json'?await fetch(path,{cache:'no-store',...(signal?{signal}:{})}):await api(path,{timeoutMs:8000,cache:'no-store'});
+    const r=path==='/build.json'?await fetch(path,{cache:'no-store',...(signal?{signal}:{})}):await api(path,{timeoutMs:8000,cache:'no-store',...(options?.method?{method:options.method}:{}),...(options?.body!==undefined?{body:options.body}:{})});
     const body=await r.json().catch(()=>null);
-    return {ok:!!r.ok,status:r.status,body,ms:ms(),error:r.ok?'':(body&&(body.detail||body.error))?String(body.detail||body.error).slice(0,120):'HTTP '+r.status};
+    if(path==='/api/operating-mode/status'&&r.ok&&body?.killSwitch===true&&typeof sniperExecConfig!=='undefined'&&!sniperExecConfig.emergencyHalted)applyBrowserEmergencyStop();
+    return {ok:!!r.ok,status:r.status,body,ms:ms(),error:r.ok?'':(body&&(body.detail||body.error||body.code))?String(body.detail||body.error||body.code).slice(0,120):'HTTP '+r.status};
   }catch(e){ return {ok:false,status:0,body:null,ms:ms(),error:String((e&&e.message)||e).slice(0,120)}; }
 }
 function ensureCommandCentre(){
@@ -2680,6 +2681,7 @@ function ensureCommandCentre(){
       togglePin:sym=>{
         const I=INSTRUMENT_MAP[sym]; if(!I)return;
         if(state.watchlist.some(w=>w.id===sym))state.watchlist=state.watchlist.filter(w=>w.id!==sym);
+      operatingStop:()=>triggerEmergencyStopAll('Main operating mode'),
         else { state.watchlist.push({id:I.s,n:I.n,tv:I.tv,live:true}); toast('Pinned','Added to your Watchlist page — find it in the sidebar.','ok'); }
         saveWatchlist();
       },
@@ -3262,7 +3264,7 @@ function toggleAutoTrade(){
       try{
         autoTradePanel=mountAutoTradePanel(root,{
           command:(stage,payload)=>bridge.autotradeCommand(stage,payload),
-          stop:()=>bridge.emergencyStopBridge(),
+          stop:()=>triggerEmergencyStopAll('Exness automatic trading panel'),
           isLocalApp:()=>isLocalAppOrigin()&&!isCloudflareReadonlyMode(),
           connected:()=>bridge.bridgeStatus().account||null,
           confirm:text=>window.confirm(text)
@@ -7975,6 +7977,7 @@ function resumeAutoTrade(){
 }
 function atBrokerPath(){
   const dh=state.derivHealth;
+  if(sniperExecConfig.emergencyHalted)return;
   if(dh&&dh.authorized&&dh.tradingEnabled)return 'proxy';
   if(state.broker?.type==='deriv')return state.broker.mode==='pat_server'?'pat_server':'pat';
   if(state.broker?.type==='mt5')return 'mt5';
@@ -7988,10 +7991,11 @@ function atStatusUI(kind,text,title){
   el.className='badge '+(map[kind]||'gray');
   el.textContent=text;
   if(title!=null)el.title=title;
+  if(sniperExecConfig.emergencyHalted){kind='off';text='STOPPED · Emergency STOP active';title='Owner recovery required; automation is not armed.';}
 }
 function renderAutoTrade(){
   const c=atCfg();
-  $('#atChk').checked=!!c.on&&!!atTimer; /* armed intent persists; boot resume restarts the loop */
+  const checkbox=$('#atChk');if(checkbox)checkbox.checked=!!c.on&&!!atTimer&&!sniperExecConfig.emergencyHalted; /* armed intent persists; boot resume restarts the loop */
   $('#atConf').value=c.conf; $('#atConfVal').textContent=c.conf+'%';
   $('#atStake').value=c.stake; $('#atTarget').value=c.target;
   { const t=document.getElementById('atSynth'); if(t){ t.checked=!!c.atSynth; if(!t.__wired){ t.__wired=1; t.addEventListener('change',()=>{ c.atSynth=t.checked; save();
@@ -8043,6 +8047,7 @@ function enableAutoTrade(silent){
   if(!silent)notify('Sniper analysis armed','Read-only signal scanning is active. Exness is primary, fallbacks are labelled, and no entries will be placed.',{tag:'auto',kind:'ok'});
   if(atTimer)clearInterval(atTimer);
   atTimer=setInterval(autoTradeCycle,AT_INTERVAL);
+  if(sniperExecConfig.emergencyHalted){ if(!silent)toast('Emergency STOP active','Owner recovery is required before automation can resume.','err'); return; }
   renderSniperMonitorUi();
   autoTradeCycle();
 }
@@ -8051,7 +8056,7 @@ function disableAutoTrade(reason,text,keepArmed){
   if(atTimer){ clearInterval(atTimer); atTimer=null; }
   renderSniperMonitorUi();
   atStatusUI(reason==='off'?'off':reason, text||('stopped ('+(reason||'off')+')'));
-  if(reason==='off'){$('#atChk').checked=false;}
+  if(reason==='off'){const checkbox=$('#atChk');if(checkbox)checkbox.checked=false;}
 }
 let sniperScanCursor = 0;
 async function autoTradeCycle(){
@@ -8062,6 +8067,7 @@ async function autoTradeCycle(){
   try{
     if(Date.now()<atCooldownUntil){ atStatusUI('scan','cool-down after scan failures · still armed','retrying in '+Math.ceil((atCooldownUntil-Date.now())/1000)+'s'); atBusy=false; return; }
     if(sniperExecConfig.execEnabled && !automationSnapshotCheck().ok){
+  if(sniperExecConfig.emergencyHalted){if(atTimer)disableAutoTrade('off','Emergency STOP active; owner recovery required.');return;}
       atStatusUI('wait','Automation paused',automationSnapshotCheck().reason); return;
     }
     const breadth=(c.mode||'active')==='careful'?6:10;
@@ -8581,7 +8587,7 @@ queueMicrotask(()=>{
     refresh();
     btn.onclick=async()=>{
       try{
-        const r=await toggleApiStop({api,
+        const r=await toggleApiStop({api,bridge,browserPaused:()=>sniperExecConfig.emergencyHalted,
           confirm:()=>askConfirm('Release emergency STOP?','Confirm you inspected broker positions, pending orders and execution history. Releasing STOP does not arm trading.','Release Stop'),
           diagnosticsKey:()=>prompt('If configured, enter the diagnostics key (AURUM_DIAG_KEY). Leave empty if none is configured:')});
         if(r===null)return;
@@ -8599,6 +8605,8 @@ async function freshManualMt5Quote(sym) {
   for(let attempt=0;attempt<2;attempt++){
     const started=clock();
     const result=await bridge.quoteBridge([sym.replace('/','')]);
+        if(r?.ok===true&&r.enabled===true){applyBrowserEmergencyStop();void bridge.emergencyStopBridge().catch(()=>{});}
+        if(r?.ok===true&&r.enabled===false){const bridgeStop=await Promise.resolve().then(()=>bridge.supervisorCommand('status')).then(s=>s?.stop_latched!==false).catch(()=>true);if(!bridgeStop){sniperExecConfig.emergencyHalted=false;saveSniperExecConfig();syncSniperUiControls();}}
     const check=inspectMt5Quote(result,{symbol:sym,nowMs:Date.now(),roundTripMs:clock()-started});
     if(check.ok)return check.quote;
     if(!check.retryable||attempt===1)throw new Error(check.reason);
@@ -8951,7 +8959,7 @@ function paintSniperRuntimeStatus() {
   const check = automationSnapshotCheck();
   const paused = (sniperExecConfig.execEnabled || sniperExecConfig.autoProfitCloseEnabled) && !check.ok;
   const el = $('#sniperRuntimeStatus');
-  if (el) el.textContent = paused ? 'AUTOMATION PAUSED: ' + check.reason : sniperRuntimeStatus;
+  if (el) el.textContent = sniperExecConfig.emergencyHalted ? 'STOPPED · Emergency STOP active; owner recovery required.' : paused ? 'AUTOMATION PAUSED: ' + check.reason : sniperRuntimeStatus;
   const badge = $('#sniperSupBadge');
   if (!paused && badge && badge.textContent === 'PAUSED · BROKER DATA') { badge.className = 'badge gray'; badge.textContent = 'DATA RECOVERED · WAITING FOR SCAN'; }
   if (paused && badge) { badge.className = 'badge wait'; badge.textContent = 'PAUSED · BROKER DATA'; }
@@ -8964,6 +8972,7 @@ function isSniperExecutionArmedNow() {
   if (!ident.connected || !ident.authKey) return false;
   return sniperExecConfig.authorizedKey === ident.authKey;
 }
+  if (sniperExecConfig.emergencyHalted) { if(badge){badge.className='badge sell';badge.textContent='HALTED';} return; }
 
 /* Owner report 20 Dec 2026: the pill said only "Broker: Disconnected". It now says why, and a session that is
    still alive but between reads (MT5 terminal reconnecting, slow read) shows as re-verifying, not disconnected. */
@@ -9730,17 +9739,31 @@ function syncSniperUiControls() {
   updateAccountTopBar();
 }
 
-function triggerEmergencyStopAll(sourceLabel = 'UI Button') {
+function applyBrowserEmergencyStop() {
   sniperExecConfig.execEnabled = false;
   sniperExecConfig.autoProfitCloseEnabled = false;
   sniperExecConfig.emergencyHalted = true;
   saveSniperExecConfig();
   sniperRuntime.emergencyReset(state.user || 'operator');
   if (typeof disableAutoTrade === 'function') disableAutoTrade('off', 'EMERGENCY STOP ALL triggered');
-  recordPlatformAudit('EMERGENCY_STOP', 'STOP_ALL_AUTOMATION', { source: sourceLabel });
   syncSniperUiControls();
-  toast('EMERGENCY STOP ALL', 'All automated Sniper entries, monitoring loops, and auto-closures have been immediately halted.', 'err');
-  notify('EMERGENCY STOP ALL activated', 'All automated Sniper entries and auto-closures are disarmed.', { tag: 'emergency-stop', kind: 'err', status: 'INVALIDATED' });
+}
+
+function triggerEmergencyStopAll(sourceLabel = 'UI Button') {
+  applyBrowserEmergencyStop();
+  recordPlatformAudit('EMERGENCY_STOP', 'STOP_ALL_AUTOMATION', { source: sourceLabel });
+  toast('EMERGENCY STOP ALL', 'Local automation halted; checking durable STOP on this PC.', 'err');
+  notify('EMERGENCY STOP ALL requested', 'Automated entries and auto-closures are halted locally; checking durable backend STOP.', { tag: 'emergency-stop', kind: 'err', status: 'INVALIDATED' });
+  if(commandHosted())return Promise.resolve({ok:false,persisted:false,code:'HOSTED_READ_ONLY',detail:'Hosted copies are read-only; no broker STOP was sent.'});
+  const node=api('/api/ctl/killswitch',{method:'POST',body:{on:true},timeoutMs:8000}).then(async r=>{const j=await r.json().catch(()=>null);return r.ok&&j?.ok===true&&j.enabled===true;}).catch(()=>false);
+  const python=Promise.resolve().then(()=>bridge.emergencyStopBridge()).then(j=>j?.type==='emergency_stopped'&&j.persisted===true).catch(()=>false);
+  return Promise.allSettled([node,python]).then(results=>{
+    const nodePersisted=results[0].status==='fulfilled'&&results[0].value===true,bridgePersisted=results[1].status==='fulfilled'&&results[1].value===true;
+    const confirmed=nodePersisted||bridgePersisted;
+    const detail=confirmed?'Durable STOP confirmed; restart will not clear it.':'Backend STOP persistence unverified. Keep the PC services reachable and retry.';
+    toast(confirmed?'Durable STOP confirmed':'STOP persistence unverified',detail,confirmed?'ok':'err');
+    return {ok:confirmed,persisted:confirmed,nodePersisted,bridgePersisted,detail,...(confirmed?{}:{code:'STOP_PERSISTENCE_UNVERIFIED'})};
+  });
 }
 
 async function executeSupervisedSniperEntry(candidate) {
@@ -10092,18 +10115,18 @@ function initSniperAndProfitTargetEngine() {
       if (!ident.connected || !ident.authKey) {
         e.target.checked = false;
         toast('Connect a broker first', 'Connect and verify Deriv or Exness MT5 (DEMO or REAL) before arming Sniper execution.', 'err');
+    if(wantOn && sniperExecConfig.emergencyHalted){e.target.checked=false;toast('Emergency STOP active','Owner recovery is required before arming.','err');return;}
         return;
       }
       const readiness = automationSnapshotCheck();
       if (!readiness.ok) { e.target.checked = false; toast('Cannot arm Sniper', readiness.reason, 'warn'); paintSniperRuntimeStatus(); return; }
-      sniperExecConfig.emergencyHalted = false;
       sniperExecConfig.authorizedKey = ident.authKey;
       sniperExecConfig.authorizedBy = state.user || 'local-operator';
       sniperExecConfig.authorizedAt = new Date().toISOString();
       sniperExecConfig.execEnabled = true;
       readRulesFromInputs();
       // Start the Sniper scan timer automatically if not running
-      if (!atTimer && typeof enableAutoTrade === 'function') enableAutoTrade();
+      if (!atTimer && typeof enableAutoTrade === 'function' && !sniperExecConfig.emergencyHalted) enableAutoTrade();
       recordPlatformAudit('SNIPER_AUTH', 'ARMED_FOR_ACCOUNT', { broker: ident.brokerLabel, account: ident.accountId, environment: ident.environment });
       toast('Sniper armed for ' + ident.environment.toUpperCase(), `Authorized on ${ident.brokerLabel} (${ident.accountId}). AI Trade Supervisor active.`, 'ok');
     } else {
@@ -10133,7 +10156,7 @@ function initSniperAndProfitTargetEngine() {
       }
       sniperExecConfig.authorizedKey = ident.authKey;
     }
-    sniperExecConfig.emergencyHalted = false;
+    if(e.target.checked && sniperExecConfig.emergencyHalted){e.target.checked=false;toast('Emergency STOP active','Owner recovery is required before enabling auto-close.','err');return;}
     sniperExecConfig.autoProfitCloseEnabled = Boolean(e.target.checked);
     sniperExecConfig.netProfitTargetUsd = Math.max(0.25, Number($('#netProfitTargetInput')?.value || 3));
     saveSniperExecConfig();

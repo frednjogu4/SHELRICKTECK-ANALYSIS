@@ -1,5 +1,6 @@
 import {mountSniperSimulationApi} from './snipersimulationruntime.js';
 import {mountSniperIntelligenceApi} from './sniperintelligenceapi.js';
+import {mountOperatingModeApi} from './operatingmodeapi.js';
 import {BROKER_SCOPE} from './lib/brokerscope.js';
 import {createExecutionModeService} from './lib/executionmode.js';
 import {ENTRY_POLICY} from './lib/entrypolicy.js';
@@ -11,7 +12,7 @@ import {mountSniperSignalApi} from './snipersignalapi.js';
 import {mountMarketIntelligenceWorkspaceApi} from './marketintelligenceapi.js';
 import {mountExecuteApi} from './execute.js';
 import { RELEASE_POLICY } from './lib/releasepolicy.js';
-import { executeAutomatedTrade, getAutomatedTrades, stopPositionMonitor, automationNewsStatus } from './lib/automation.js';
+import { executeAutomatedTrade, getAutomatedTrades, startPositionMonitor, stopPositionMonitor, automationNewsStatus } from './lib/automation.js';
 import { SNIPER_AUTOMATION_DRAFT } from './lib/sniperautomationplan.js';
 import { createSniperLoop } from './lib/sniperloop.js';
 import {createTrustedNews} from './lib/trustednews.js';
@@ -162,7 +163,7 @@ function reusablePublicAnalysis(payload, now = Date.now()) {
   return Number.isFinite(Number(payload.latest_candle_time)) && Number(payload.latest_candle_time) > 0;
 }
 
-export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, sniperExecution = null, paperService = null, newsIntelService = null, driveBackup = null, killSwitch = productionKillSwitch, sniperIntelligence = null }) {
+export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, sniperExecution = null, sniperWatch = null, paperService = null, newsIntelService = null, driveBackup = null, killSwitch = productionKillSwitch, sniperIntelligence = null, operatingMode = null }) {
   const { isTradingKilled, setTradingKilled, requireTrading, reviewStopRecovery, releaseStopRecovery } = killSwitch;
   const app = express();
   const analysisCache = new Map();
@@ -203,7 +204,10 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   });
   mountSniperSignalApi(app,signalService,config);
   mountMarketIntelligenceWorkspaceApi(app,signalService);
-  mountSniperIntelligenceApi(app,{service:sniperIntelligence,env:process.env,hosted:!!config.hosted,release:releasePolicy,killSwitch:isTradingKilled,feed});
+  mountSniperIntelligenceApi(app,{service:sniperIntelligence,env:process.env,hosted:!!config.hosted,release:releasePolicy,killSwitch:isTradingKilled,feed,
+    accountProvider: () => app.locals.operatingMode?.account(),
+    quoteProvider: symbol => Promise.resolve(app.locals.operatingMode?.market?.(symbol, 'ANALYSIS')).then(value => value?.quote || null),
+    instrumentProvider: symbol => Promise.resolve(app.locals.operatingMode?.market?.(symbol, 'ANALYSIS')).then(value => value?.instrument || null)});
   if(sniperExecution)mountExecuteApi(app,sniperExecution);
   mountPaperReplayApi(app,paperService);
   mountUpdatesApi(app);
@@ -271,19 +275,28 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     const body = req.body || {};
     const news = await automationNewsStatus(body);
     if (news.status === 'BLOCKED') return res.status(409).json({ ok: false, code: 'NEWS_BLOCKED', news });
-    const ok = await executeAutomatedTrade(body);
-    res.status(ok ? 200 : 502).json({ ok, news, trades: getAutomatedTrades() });
+    try {
+      const ok = await executeAutomatedTrade(body, undefined, { throwOnError: true, hosted: config.hosted,
+        accountProvider: () => app.locals.operatingMode?.account?.(), killSwitch: isTradingKilled,
+        operatingGuard: mode => { const reason = app.locals.operatingMode?.executionGuard?.(mode); return reason === null ? null : typeof reason === 'string' ? reason : 'OPERATING_MODE_UNVERIFIED'; } });
+      return res.status(ok ? 200 : 502).json({ ok, news, trades: getAutomatedTrades() });
+    } catch (e) {
+      const code = e?.code || 'AUTOMATION_UNAVAILABLE';
+      return res.status(code === 'EMERGENCY_STOP' ? 503 : ['INVALID_SIGNAL','INVALID_OPERATING_MODE'].includes(code) ? 400 : ['LIVE_EXECUTION_LOCKED','HOSTED_READ_ONLY'].includes(code) ? 403 : 409).json({ ok: false, code, news, trades: getAutomatedTrades() });
+    }
   });
-  app.get('/api/automation/status', (_req, res) => res.set('Cache-Control', 'no-store').json({
-    available: !config.hosted,
-    canonicalReleasePolicy: RELEASE_POLICY.mode,
-    automaticEntries: true,
-    automaticClosures: true,
-    realExecution: true,
-    newsFailOpen: true,
-    openTrades: getAutomatedTrades(),
-  }));
-  app.post('/api/automation/stop', (_req, res) => res.set('Cache-Control', 'no-store').json({ ok: true, ...stopPositionMonitor() }));
+  app.get('/api/automation/status', (_req, res) => {
+    let operating = null; try { operating = app.locals.operatingMode?.status?.(); } catch { /* unavailable is reported */ }
+    const available = !config.hosted && isTradingKilled() === false && operating?.configuration?.main === true && operating?.configuration?.demoExecution === true && operating?.demoExecution === 'ENABLED';
+    return res.set('Cache-Control', 'no-store').json({ available, canonicalReleasePolicy: RELEASE_POLICY.mode,
+      automaticEntries: available, automaticClosures: available && operating?.configuration?.exit === true && operating?.services?.automation?.status === 'STARTED',
+      realExecution: false, separateRealAuthorization: true, demoExecution: operating?.demoExecution || 'UNVERIFIED', newsFailOpen: true, openTrades: getAutomatedTrades() });
+  });
+  app.post('/api/automation/stop', (_req, res) => {
+    const result = setTradingKilled(true);
+    const stopped = stopPositionMonitor(); app.locals.operatingMode?.halt?.();
+    return res.set('Cache-Control', 'no-store').status(result.ok ? 200 : 503).json({ ok: result.ok, enabled: isTradingKilled(), ...stopped, ...(result.ok ? {} : { code: 'STOP_PERSISTENCE_FAILED' }) });
+  });
 
   const trustedNews=createTrustedNews(newsDeps);
   app.post('/api/sniper/news',async(req,res)=>{
@@ -1140,6 +1153,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   });
   app.post('/api/ctl/killswitch/release', connectRL, (req, res) => {
     const result = releaseStop(req);
+    if (result.ok && !result.enabled) app.locals.operatingMode?.resume?.();
     res.set('Cache-Control','no-store').status(result.ok ? 200 : 409).json(stopFailure(result));
   });
   app.post('/api/ctl/killswitch', connectRL, (req, res) => {
@@ -1149,13 +1163,14 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       return res.status(400).json({ ok: false, error: 'invalid_stop_state', detail: 'Provide an explicit on value.', enabled: isTradingKilled() });
     }
     const r = on ? setTradingKilled(true) : releaseStop(req);
-    if (r.enabled) sniperLoop.stop();
+    if (r.enabled) { sniperLoop.stop(); stopPositionMonitor(); app.locals.operatingMode?.halt?.(); }
     derivLog('killswitch', { on, ok: r.ok });
     if (!r.ok) {
       if (r.code) return res.status(409).json(stopFailure(r));
       if (on) return res.status(503).json({ error: 'stop_persistence_failed', detail: r.detail, enabled: r.enabled });
       return res.status(403).json({ error: 'diag_key_required', detail: r.detail, enabled: r.enabled });
     }
+    if (!on && !r.enabled) app.locals.operatingMode?.resume?.();
     res.set('Cache-Control','no-store').json({ ok: true, enabled: r.enabled });
   });
 
@@ -1419,6 +1434,9 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   /* ---- Market Intelligence: registry, multi-timeframe evidence engine, scanner, history and research.
          GET only, ANALYSIS_ONLY; never orders (server/lib/intel/, docs/MARKET_INTELLIGENCE_AUDIT_AND_PLAN.md). ---- */
   mountMarketIntelligence(app, { feed: dataFeed, newsService: newsIntel, env: process.env, log: (e) => { try { (log[e.level] || log.info)(e.scope || 'intel', e); } catch { /* logging never breaks a request */ } } });
+  mountOperatingModeApi(app, { service: operatingMode, env: process.env, hosted: !!config.hosted, killSwitch: isTradingKilled,
+    intelligence: () => app.locals.sniperIntelligence, marketIntelligence: () => app.locals.marketIntelligence, signalService, watch: sniperWatch,
+    automationMonitor: { start: () => startPositionMonitor(symbol => app.locals.operatingMode?.market?.(symbol, 'ANALYSIS'), { hosted: !!config.hosted, accountProvider: () => app.locals.operatingMode?.account?.(), killSwitch: isTradingKilled }), stop: stopPositionMonitor } });
 
   /* ---- WhatsApp Cloud API: status + push (env: WA_PHONE_NUMBER_ID, WA_TOKEN, WA_TO,
           WA_AUTO_SHARE=true for the server-side auto feed; token NEVER logged) ---- */

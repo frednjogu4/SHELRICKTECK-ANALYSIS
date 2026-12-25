@@ -1,5 +1,8 @@
 import importlib.util
+import json
+import os
 import sys
+import tempfile
 import time
 import types
 import unittest
@@ -28,9 +31,18 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         spec.loader.exec_module(cls.bridge)
         cls.fake_mt5 = fake_mt5
         cls.original_resolve_symbol = cls.bridge.resolve_symbol
+        cls.stop_dir = tempfile.TemporaryDirectory(prefix='mt5-stop-tests-')
+        cls.bridge._STOP_FILE = str(Path(cls.stop_dir.name) / 'bridge.json')
+        cls.bridge._NODE_STOP_FILE = str(Path(cls.stop_dir.name) / 'node.json')
+        cls.bridge._EMERGENCY_STOP = False
+        cls.original_forced_stop = os.environ.get('AURUM_KILL_SWITCH')
+        os.environ.pop('AURUM_KILL_SWITCH', None)
 
     @classmethod
     def tearDownClass(cls):
+        cls.stop_dir.cleanup()
+        if cls.original_forced_stop is not None:
+            os.environ['AURUM_KILL_SWITCH'] = cls.original_forced_stop
         sys.path.remove(str(BRIDGE_DIR))
         for name, old in cls.original_modules.items():
             if old is None:
@@ -43,12 +55,17 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         b, m = self.bridge, self.fake_mt5
         b.resolve_symbol = type(self).original_resolve_symbol
         b._LOCKED_LOGIN, b._LOCKED_SERVER = 43210, "ExnessDemoServer"
+        b._BRIDGE_TOKEN = ''
+        b._LOCAL_API_TOKEN = ''
+        b._FEE_LAST_SYNCED = None
         b._MT5_PREVIEWS.clear()
         b._MT5_ORDER_REPLIES.clear()
         b._MT5_CLOSE_REPLIES.clear()
         b._MT5_ORDER_UNCERTAIN = False
         b.AUTOMATION_REPAIR_LOCK = True
         b._EMERGENCY_STOP = False
+        for path in (b._STOP_FILE, b._NODE_STOP_FILE):
+            Path(path).unlink(missing_ok=True)
         b._persist_emergency_stop = Mock(return_value=True)  # Never touch an installation latch in engine tests.
         b.QUALITY_FEE_PER_LOT = 0.0
         b.QUALITY_SLIPPAGE_POINTS = 0.0
@@ -104,6 +121,60 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         reply = self.bridge.handle_order(self.demo_request(direct=True, confirmed=True, intent_id="stopDemo123456789"))
         self.assertIn("EMERGENCY_STOP", reply["message"])
         self.fake_mt5.order_send.assert_not_called()
+
+    def test_operating_account_and_quote_require_fresh_matching_exness_identity(self):
+        b, m = self.bridge, self.fake_mt5
+        b.QUALITY_FEE_PER_LOT = 0.0
+        b._FEE_LAST_SYNCED = None
+        m.account_info.return_value.trade_expert = True
+        m.terminal_info.return_value.tradeapi_disabled = False
+        m.symbols_get.return_value = [types.SimpleNamespace(name='EURUSD')]
+        m.symbol_info.return_value.name = 'EURUSD'
+        account = b._operating_account()
+        self.assertTrue(account['verified'])
+        self.assertEqual(account['account']['environment'], 'demo')
+        self.assertEqual(account['account']['accountKey'], b._journal_account_key())
+        self.assertTrue(account['account']['feeConfigured'])
+        self.assertTrue(account['account']['executionAvailable'])
+        self.assertEqual(b._operating_account('a' * 32)['code'], 'MT5_ACCOUNT_CHANGED')
+        self.assertFalse(b._operating_account('a' * 32)['connected'])
+        b.QUALITY_FEE_PER_LOT = None
+        b._FEE_LAST_SYNCED = 0.0
+        self.assertFalse(b._operating_account()['account']['feeConfigured'])
+        b.QUALITY_FEE_PER_LOT = 0.0
+        quote = b._operating_market('EURUSD', account['account']['accountKey'])
+        self.assertTrue(quote['quote']['verified'])
+        self.assertEqual(quote['accountKey'], account['account']['accountKey'])
+        self.assertEqual(b._operating_market('EURUSD', 'a' * 32)['code'], 'MT5_ACCOUNT_CHANGED')
+        m.symbol_info_tick.return_value.time = int(time.time()) - 90
+        self.assertEqual(b._operating_market('EURUSD')['code'], 'MT5_QUOTE_STALE')
+        m.symbol_info_tick.return_value.time = int(time.time())
+        m.account_info.return_value.server = 'OtherBrokerServer'
+        self.assertEqual(b._operating_account()['code'], 'MT5_ACCOUNT_UNVERIFIED')
+
+    def test_stop_files_environment_and_http_binding_are_fail_closed(self):
+        b = self.bridge
+        Path(b._STOP_FILE).write_text(json.dumps({'schema': 'aurum-stop-v1', 'latched': True}), encoding='utf-8')
+        self.assertTrue(b._emergency_stopped())
+        self.assertEqual(b._emergency_stopped(), True)
+        self.assertEqual(b._operating_account()['code'], 'EMERGENCY_STOP')
+        self.assertEqual(b.HANDLERS['supervisor_status']({})['code'], 'SESSION_AUTHENTICATION_REQUIRED')
+        b._EMERGENCY_STOP = False
+        Path(b._STOP_FILE).unlink()
+        Path(b._NODE_STOP_FILE).write_text(json.dumps({'schema': 'aurum-stop-v1', 'latched': True}), encoding='utf-8')
+        self.assertTrue(b._emergency_stopped())
+        Path(b._NODE_STOP_FILE).unlink()
+        os.environ['AURUM_KILL_SWITCH'] = '1'
+        self.assertTrue(b._emergency_stopped())
+        os.environ.pop('AURUM_KILL_SWITCH')
+        b._BRIDGE_TOKEN = 'fixture-operating-token'
+        b._LOCAL_API_TOKEN = 'fixture-operating-token'
+        b._LOCKED_LOGIN, b._LOCKED_SERVER = 43210, 'ExnessDemoServer'
+        headers = {'method': 'GET', '__peer': ('127.0.0.1', 1), 'x-aurum-local-api-token': b._BRIDGE_TOKEN, 'x-aurum-account-binding': 'a' * 32}
+        status, _, data = b._http_answer('/operating/market?symbol=EURUSD', headers)
+        self.assertEqual(status, 409)
+        self.assertEqual(json.loads(data)['code'], 'MT5_ACCOUNT_CHANGED')
+        self.assertEqual(b._http_answer('/operating/account', {'method': 'GET', '__peer': ('127.0.0.1', 1)})[0], 403)
 
     def test_disconnected_terminal_cannot_relabel_cached_account_as_fresh(self):
         self.fake_mt5.terminal_info.return_value.connected = False

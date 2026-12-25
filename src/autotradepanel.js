@@ -208,7 +208,7 @@ export function mountAutoTradePanel(root, deps) {
     if (!deps.confirm('Latch the bridge emergency STOP?\n\nAll app execution (automation and manual) stays OFF until the independent owner recovery. Open positions keep their broker SL / TP.')) return;
     try {
       const reply = await deps.stop();
-      say(reply && reply.persisted ? 'Emergency STOP latched and saved by the bridge.' : 'STOP sent; persistence ' + (reply && reply.code ? reply.code : 'UNVERIFIED') + '.', reply && reply.persisted ? 'ok' : 'err');
+      say(reply && reply.persisted ? 'Emergency STOP latched and saved on this PC.' : 'STOP sent; persistence ' + (reply && reply.code ? reply.code : 'UNVERIFIED') + '.', reply && reply.persisted ? 'ok' : 'err');
     } catch (e) { say('STOP request UNVERIFIED: ' + String(e && e.message || e).slice(0, 200), 'err'); }
     await refresh();
   });

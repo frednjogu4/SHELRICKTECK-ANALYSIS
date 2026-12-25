@@ -93,6 +93,7 @@ export function createSniperSignalWorker({store,fetchHistory,catalog=SIGNAL_CATA
    }catch{epoch=null;reason='SIGNAL_STORAGE_OR_WORKER_FAILURE';}}},5000);heartbeat.unref?.();schedule(0);
   },
   wake(){if(timer!==null)clearTimeoutImpl(timer);timer=null;schedule(0);},
+  stop(){if(!launched)return;launched=false;if(timer!==null)clearTimeoutImpl(timer);timer=null;clearIntervalImpl(heartbeat);heartbeat=null;phase='OFF';if(epoch!==null){try{store.release(owner,epoch);}catch{}epoch=null;}},
   async close(){closed=true;launched=false;if(timer!==null)clearTimeoutImpl(timer);clearIntervalImpl(heartbeat);phase='OFF';
    // Revoke writes immediately. Outstanding provider reads may settle later, but current() rejects them.
    if(epoch!==null)store.release(owner,epoch);epoch=null;

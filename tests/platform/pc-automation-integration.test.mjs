@@ -27,6 +27,11 @@ import {
 } from '../../server/lib/automation.js';
 import { rangeLevels, GATE_RULES } from '../../server/lib/signalgates.js';
 
+const TOKEN = 'MOCK_AUTO_TOKEN_1';
+const KEY = 'a'.repeat(32);
+const account = (over = {}) => ({ trusted: true, accountKey: KEY, environment: 'demo', currency: 'USD', timestamp: Date.now(), executionAvailable: true, feeConfigured: true, ...over });
+const options = (over = {}) => ({ accountProvider: async () => account(), killSwitch: () => false, throwOnError: true, ...over });
+const quote = price => ({ accountKey: KEY, quote: { price, bid: price - .0001, ask: price + .0001, timestamp: Date.now(), verified: true } });
 const json = (res, body, status = 200) => {
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(JSON.stringify(body));
@@ -38,7 +43,9 @@ async function fakeBridge() {
     const chunks = [];
     for await (const c of req) chunks.push(c);
     const body = JSON.parse(Buffer.concat(chunks).toString() || '{}');
-    calls.push({ path: req.url, method: req.method, body });
+    calls.push({ path: req.url, method: req.method, body, token: req.headers['x-aurum-local-api-token'] });
+    if (req.headers['x-aurum-local-api-token'] !== TOKEN) return json(res, { status: 'error', code: 'BRIDGE_AUTH_REQUIRED' }, 403);
+    if (body.accountKey !== KEY) return json(res, { status: 'error', code: 'MT5_ACCOUNT_UNVERIFIED' }, 409);
     if (req.url === '/api/bridge/auto_execute' && req.method === 'POST') {
       const ticket = 900001 + calls.length;
       tickets.set(ticket, body);
@@ -58,11 +65,21 @@ async function fakeBridge() {
 
 test('bridge/auto_bridge.py implements auto_execute and close_position with real MT5 order_send semantics', () => {
   const script = `
-import sys, types, json
+import sys, types, json, os, time, hashlib, tempfile
+from pathlib import Path
+TOKEN = 'MOCK_AUTO_TOKEN_1'
+root = Path(tempfile.mkdtemp(prefix='auto-stop-'))
+os.environ['AURUM_BRIDGE_TOKEN'] = TOKEN
+os.environ['AURUM_BRIDGE_STOP_FILE'] = str(root / 'bridge.json')
+os.environ['AURUM_NODE_STOP_FILE'] = str(root / 'node.json')
+os.environ['AURUM_MT5_ROUND_TRIP_FEE_PER_LOT'] = '0'
+os.environ.pop('AURUM_KILL_SWITCH', None)
 flask = types.ModuleType('flask')
 routes = {}
 class Req:
     payload = {}
+    remote_addr = '127.0.0.1'
+    headers = {'x-aurum-local-api-token': TOKEN}
     def get_json(self, silent=False): return self.payload
 request = Req()
 class Flask:
@@ -80,41 +97,62 @@ mt5 = types.ModuleType('MetaTrader5')
 mt5.TRADE_ACTION_DEAL = 1; mt5.ORDER_TYPE_BUY = 0; mt5.ORDER_TYPE_SELL = 1
 mt5.ORDER_FILLING_FOK = 1; mt5.ORDER_FILLING_IOC = 2; mt5.ORDER_FILLING_RETURN = 3
 mt5.ORDER_TIME_GTC = 0; mt5.POSITION_TYPE_BUY = 0; mt5.POSITION_TYPE_SELL = 1
-mt5.TRADE_RETCODE_DONE = 10009
-class Tick: ask=1.0852; bid=1.0848
-class Info: filling_mode=1
-class Pos: symbol='EURUSD'; volume=0.01; type=0
+mt5.TRADE_RETCODE_DONE = 10009; mt5.ACCOUNT_TRADE_MODE_DEMO = 0; mt5.ACCOUNT_TRADE_MODE_REAL = 2; mt5.SYMBOL_TRADE_MODE_DISABLED = 0
+class Tick: ask=1.0852; bid=1.0848; time=time.time()
+class Info: filling_mode=1; volume_min=.01; volume_max=10; volume_step=.01; point=.0001; trade_mode=4
+class Pos: symbol='EURUSD'; volume=0.01; type=0; magic=234000
 class Result: retcode=10009; order=771234; price=1.0852; comment='Done'
+account = types.SimpleNamespace(login=12345,server='ExnessDemo',company='Exness Technologies Ltd',trade_mode=0,currency='USD',equity=10000,balance=10000,margin_free=10000,trade_allowed=True,trade_expert=True)
+terminal = types.SimpleNamespace(connected=True,trade_allowed=True,tradeapi_disabled=False)
+key = hashlib.sha256((str(account.login)+'|'+account.server+'|'+TOKEN).encode()).hexdigest()[:32]
 sent=[]
-def terminal_info(): return {'connected': True}
+def terminal_info(): return terminal
+def account_info(): return account
 def symbol_info_tick(s): return Tick()
 def symbol_info(s): return Info()
 def positions_get(ticket=None): return [Pos()] if ticket == 771234 else []
+def orders_get(): return []
+def history_deals_get(*args): return []
+def order_calc_profit(action,symbol,volume,entry,exit): return (exit-entry)*volume*100000*(1 if action==mt5.ORDER_TYPE_BUY else -1)
+def order_calc_margin(*args): return 10
+
 def order_send(req): sent.append(req); return Result()
-for k,v in list(globals().items()): pass
-mt5.terminal_info, mt5.symbol_info_tick, mt5.symbol_info = terminal_info, symbol_info_tick, symbol_info
-mt5.positions_get, mt5.order_send = positions_get, order_send
+mt5.terminal_info, mt5.account_info, mt5.symbol_info_tick, mt5.symbol_info = terminal_info, account_info, symbol_info_tick, symbol_info
+mt5.positions_get, mt5.orders_get, mt5.history_deals_get, mt5.order_calc_profit, mt5.order_calc_margin, mt5.order_send = positions_get, orders_get, history_deals_get, order_calc_profit, order_calc_margin, order_send
 sys.modules['MetaTrader5'] = mt5
 sys.path.insert(0, 'bridge')
 import auto_bridge
 # stub Flask returns plain dicts; mirror Flask's (json, status) tuple for error paths
 auto_bridge._error = lambda msg, status, code=None: (Resp({'status':'error','message':str(msg), **({'code':code} if code is not None else {})}), status)
 auto_bridge.set_mt5(mt5)
-request.payload = {'symbol':'EURUSD','action':'BUY','volume':0.01,'sl':1.08,'tp':1.09}
+entry = {'symbol':'EURUSD','action':'BUY','volume':0.01,'sl':1.08,'tp':1.09,'accountKey':key,'environment':'demo'}
+close = {'ticket':771234,'symbol':'EURUSD','accountKey':key,'environment':'demo'}
+for fn,payload in ((auto_bridge.auto_execute,entry),(auto_bridge.close_position,close)):
+    request.payload=payload; request.headers={}; out,code=get(fn()); assert code==403 and out['code']=='BRIDGE_AUTH_REQUIRED'
+    request.headers={'x-aurum-local-api-token':TOKEN}; request.payload={**payload,'accountKey':'b'*32}; out,code=get(fn()); assert code==409 and out.get('code')=='MT5_ACCOUNT_CHANGED', (fn.__name__,code,out)
+    request.payload=payload; (root/'node.json').write_text(json.dumps({'schema':'aurum-stop-v1','enabled':True})); out,code=get(fn()); assert code==503 and out['code']=='EMERGENCY_STOP'; (root/'node.json').unlink()
+    request.payload=payload; Tick.time=time.time()-60; out,code=get(fn()); assert code==409 and out['code']=='QUOTE_UNVERIFIED'; Tick.time=time.time()
+assert not sent
+request.payload = entry
 out, code = get(auto_bridge.auto_execute())
 assert code == 200 and out['status'] == 'success' and out['ticket'] == 771234
 assert sent[-1]['magic'] == 234000 and sent[-1]['comment'] == 'AURUM_AUTO'
 assert sent[-1]['type'] == mt5.ORDER_TYPE_BUY and sent[-1]['type_filling'] == mt5.ORDER_FILLING_FOK
-request.payload = {'ticket': 771234}
+request.payload = close
 out, code = get(auto_bridge.close_position())
 assert code == 200 and out['status'] == 'success'
 assert sent[-1]['comment'] == 'AURUM_AUTO_CLOSE' and sent[-1]['type'] == mt5.ORDER_TYPE_SELL
-request.payload = {'ticket': 999999}
+request.payload = {**close,'ticket':999999}
 out, code = get(auto_bridge.close_position())
 assert code == 404 and out['status'] == 'error'
-request.payload = {'symbol':'EURUSD','action':'HOLD','volume':0.01,'sl':1.08,'tp':1.09}
+request.payload = {**entry,'action':'HOLD'}
 out, code = get(auto_bridge.auto_execute())
 assert code == 400
+account.trade_mode = 2
+request.payload = {**entry,'environment':'real'}
+out, code = get(auto_bridge.auto_execute()); assert code==403 and out['code']=='LIVE_EXECUTION_LOCKED'
+request.payload = {**close,'environment':'real'}
+out, code = get(auto_bridge.close_position()); assert code==403 and out['code']=='LIVE_EXECUTION_LOCKED'
 print('BRIDGE_ROUTES_OK')
 `;
   const dir = mkdtempSync(join(tmpdir(), 'auto-bridge-'));
@@ -129,16 +167,18 @@ print('BRIDGE_ROUTES_OK')
 
 test('automation relay and monitor execute TP1 / SL closes through the bridge', async () => {
   const b = await fakeBridge();
-  setBridgeUrl(b.url);
+  setBridgeUrl(b.url, TOKEN);
   clearAutomatedTrades();
   try {
-    assert.equal(await executeAutomatedTrade({ symbol: 'EURUSD', direction: 'BUY', sl: 1.08, tp1: 1.09 }), true);
+    assert.equal(await executeAutomatedTrade({ symbol: 'EURUSD', direction: 'BUY', sl: 1.08, tp1: 1.09 }, undefined, options()), true);
     assert.equal(getAutomatedTrades().length, 1);
     assert.equal(b.calls[0].body.magic, undefined, 'magic is set on the Python bridge');
     assert.equal(b.calls[0].body.action, 'BUY');
+    assert.equal(b.calls[0].token, TOKEN);
+    assert.equal(b.calls[0].body.accountKey, KEY);
 
     let price = 1.086;
-    startPositionMonitor(async () => price);
+    startPositionMonitor(async () => quote(price), options());
     await new Promise(r => setTimeout(r, 5300));
     assert.equal(getAutomatedTrades().length, 1, 'no close before TP1');
 
@@ -147,7 +187,7 @@ test('automation relay and monitor execute TP1 / SL closes through the bridge', 
     assert.equal(getAutomatedTrades().length, 0, 'TP1 closes the tracked ticket');
     assert.ok(b.calls.some(c => c.path === '/api/bridge/close_position'));
 
-    assert.equal(await executeAutomatedTrade({ symbol: 'EURUSD', direction: 'SELL', sl: 1.09, tp1: 1.07 }), true);
+    assert.equal(await executeAutomatedTrade({ symbol: 'EURUSD', direction: 'SELL', sl: 1.09, tp1: 1.07 }, undefined, options()), true);
     price = 1.095;
     await new Promise(r => setTimeout(r, 5300));
     assert.equal(getAutomatedTrades().length, 0, 'SL backup closes the SELL ticket');
@@ -155,13 +195,27 @@ test('automation relay and monitor execute TP1 / SL closes through the bridge', 
   } finally { stopPositionMonitor(); clearAutomatedTrades(); await b.close(); }
 });
 
+test('automation entry fails closed before relay for STOP, identity, mode and unavailable fee', async () => {
+  const b = await fakeBridge(); setBridgeUrl(b.url, TOKEN); clearAutomatedTrades();
+  const signal = { symbol: 'EURUSD', direction: 'BUY', sl: 1.08, tp1: 1.09 };
+  try {
+    await assert.rejects(executeAutomatedTrade(signal, undefined, options({ killSwitch: () => true })), e => e.code === 'EMERGENCY_STOP');
+    await assert.rejects(executeAutomatedTrade({ ...signal, accountKey: 'b'.repeat(32) }, undefined, options()), e => e.code === 'MT5_ACCOUNT_CHANGED');
+    await assert.rejects(executeAutomatedTrade({ ...signal, environment: 'real' }, undefined, options()), e => e.code === 'LIVE_EXECUTION_LOCKED');
+    await assert.rejects(executeAutomatedTrade(signal, undefined, options({ accountProvider: async () => account({ feeConfigured: false }) })), e => e.code === 'FEE_UNCONFIGURED');
+    await assert.rejects(executeAutomatedTrade(signal, undefined, options({ accountProvider: async () => account({ timestamp: Date.now() - 60000 }) })), e => e.code === 'MT5_ACCOUNT_UNVERIFIED');
+    assert.equal(b.calls.length, 0);
+  } finally { clearAutomatedTrades(); await b.close(); }
+});
+
 test('PC Express routes relay automation while canonical policy, hosted and Worker stay read-only', async () => {
   const b = await fakeBridge();
-  setBridgeUrl(b.url);
+  setBridgeUrl(b.url, TOKEN);
   clearAutomatedTrades();
   const dir = mkdtempSync(join(tmpdir(), 'auto-app-'));
-  const config = { ...configFromEnv({}), localApiToken: 'MOCK_AUTO_TOKEN' };
-  const app = createApp({ store: createStore(join(dir, 'store.json')), config, feed: { symbols: {} } });
+  const config = { ...configFromEnv({}), localApiToken: TOKEN };
+  const operating = { started: false, start() { this.started = true; }, stop() { this.started = false; }, halt() { this.started = false; }, resume() { this.started = true; }, close() {}, status() { return { configuration: { main: true, demoExecution: true, exit: true }, demoExecution: 'ENABLED', services: { automation: { status: this.started ? 'STARTED' : 'STOPPED' } } }; }, account: async () => account(), executionGuard: () => null };
+  const app = createApp({ store: createStore(join(dir, 'store.json')), config, feed: { symbols: {} }, operatingMode: operating, killSwitch: { isTradingKilled: () => false, setTradingKilled: () => ({ ok: true, enabled: false }), requireTrading: (_req, _res, next) => next(), reviewStopRecovery: () => ({}), releaseStopRecovery: () => ({}) } });
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const base = 'http://127.0.0.1:' + server.address().port;
@@ -173,6 +227,10 @@ test('PC Express routes relay automation while canonical policy, hosted and Work
     const status = await fetch(base + '/api/automation/status', { headers: auth }).then(r => r.json());
     assert.equal(status.canonicalReleasePolicy, 'ANALYSIS_ONLY');
     assert.equal(status.automaticEntries, true);
+    assert.equal(status.automaticClosures, false);
+    app.locals.operatingMode.start();
+    const started = await fetch(base + '/api/automation/status', { headers: auth }).then(r => r.json());
+    assert.equal(started.automaticClosures, true);
     assert.equal(status.newsFailOpen, true);
 
     const blocked = await fetch(base + '/api/automation/execute', {
@@ -192,7 +250,7 @@ test('PC Express routes relay automation while canonical policy, hosted and Work
     assert.equal(b.calls.length, 1);
 
     /* Hosted copy refuses automation even if the local bridge exists. */
-    const hosted = createApp({ store: createStore(join(dir, 'hosted.json')), config: { ...config, hosted: true }, feed: { symbols: {} } });
+    const hosted = createApp({ store: createStore(join(dir, 'hosted.json')), config: { ...config, hosted: true }, feed: { symbols: {} }, operatingMode: operating });
     const hSrv = hosted.listen(0, '127.0.0.1');
     await once(hSrv, 'listening');
     try {

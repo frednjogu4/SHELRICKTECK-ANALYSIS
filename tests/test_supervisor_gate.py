@@ -46,7 +46,7 @@ class SupervisorGateTests(unittest.TestCase):
     def test_readiness_separates_release_stop_and_capabilities_on_fresh_boot(self):
         report = self.command('status')['data']
         self.assertEqual(report['connection'], 'CONNECTED'); self.assertEqual(report['state'], 'READ_ONLY')
-        self.assertFalse(report['stop_latched']); self.assertFalse(report['execution_authorized'])
+        self.assertFalse(report['stop_latched']); self.assertFalse(report['bridge_latched']); self.assertFalse(report['node_stop_active']); self.assertFalse(report['execution_authorized'])
         self.assertIn('RELEASE_EXECUTION_UNAVAILABLE', report['blockers'])
         self.assertIn('EXECUTION_CAPABILITIES_INCOMPLETE', report['blockers'])
         self.assertNotIn('EMERGENCY_STOP', report['blockers'])
@@ -109,7 +109,26 @@ class SupervisorGateTests(unittest.TestCase):
         from stopstate import read_stop
         self.assertFalse(read_stop(self.b._STOP_FILE)); self.assertIsNone(self.b._DEMO_SNIPER.arm)
         self.assertFalse(reply['data']['execution_authorized']); self.assertFalse(self.b.RELEASE_POLICY['executionAvailable'])
+        self.assertTrue(reply['data']['bridge_released']); self.assertFalse(reply['data']['node_stop_active'])
         self.assertFalse(self.command('stop_release',review_id=proof['review_id'],confirmed=True)['ok'])
+
+    def test_recovery_releases_bridge_first_without_clearing_independent_node_stop(self):
+        from stopstate import read_stop
+        self.b._persist_emergency_stop = lambda: self.b.persist_stop(self.b._STOP_FILE)
+        node = Path(self.b._NODE_STOP_FILE)
+        node.write_text(json.dumps({'schema': 'aurum-stop-v1', 'enabled': True}))
+        self.b.handle_emergency_stop({})
+        self.assertTrue(read_stop(self.b._STOP_FILE)); self.assertTrue(read_stop(node))
+        report = self.command('status')['data']; self.assertTrue(report['bridge_latched']); self.assertTrue(report['node_stop_active'])
+        proof = self.command('stop_review')['data']
+        reply = self.command('stop_release', review_id=proof['review_id'], confirmed=True)
+        self.assertTrue(reply['ok'], reply); self.assertTrue(reply['data']['bridge_released'])
+        self.assertTrue(reply['data']['node_stop_active']); self.assertTrue(reply['data']['stop_latched'])
+        self.assertEqual(reply['data']['code'], 'BRIDGE_STOP_RELEASED_NODE_STOP_ACTIVE')
+        self.assertFalse(read_stop(self.b._STOP_FILE)); self.assertTrue(read_stop(node)); self.assertTrue(self.b._emergency_stopped())
+        node.write_text(json.dumps({'schema': 'aurum-stop-v1', 'enabled': False}))
+        self.assertFalse(self.b._emergency_stopped())
+        self.assertFalse(self.command('status')['data']['execution_authorized'])
 
     def test_new_stop_during_confirmation_unknown_outcome_nonflat_or_failed_disk_cannot_clear(self):
         for mode in ['newstop','unconfirmed','unknown','nonflat','disk','busy','closed_session']:
