@@ -61,3 +61,88 @@ test('disposing a local panel during configuration readback never repaints the r
  }});
  try{await flush();root.querySelector('[data-signals="toggle"]').click();await flush();assert.equal(typeof resolveSave,'function');panel.dispose();root.textContent='WEB · BROWSER-ONLY SCANNING';resolveSave(Response.json({config:{...config,revision:2,enabled:false}}));await flush();assert.equal(root.textContent,'WEB · BROWSER-ONLY SCANNING');}finally{panel.dispose();dom.window.close();}
 });
+
+/* ------------------------------------------------ activation repair (acceptance 1–8) */
+const NOWP=1800000030000;
+const heldStream=()=>{let c;const stream=new ReadableStream({start(x){c=x;},cancel(){}});return {stream,send:(t,d,id)=>c.enqueue(encoder.encode(`${id?'id: '+id+'\n':''}event: ${t}\ndata: ${JSON.stringify(d)}\n\n`))};};
+const statusPayload=(over={})=>({phase:'WAITING',reason:null,cycle:3,inFlight:0,lastCycleCompletedAt:NOWP-5000,config:{...config,enabled:true},catalog:[{symbol:'EUR/USD',supported:true}],timeframes:{M1:60},jobs:[],...over});
+
+test('failed activation/deactivation shows the backend error and re-enables the toggle (never a fake RUNNING)',async()=>{
+ const dom=new JSDOM('<section></section>'),root=dom.window.document.querySelector('section');const held=heldStream();
+ const request=async(path,options={})=>{
+  if(options.method==='POST')return Response.json({error:'SIGNAL_CONFIGURATION_CONFLICT',mode:'SIGNALS_ONLY'},{status:409});
+  if(path.endsWith('/snapshot'))return Response.json({cursor:0,signals:[],active:[],config});
+  if(path.endsWith('/status'))return Response.json(statusPayload());
+  return held.stream;
+ };
+ const panel=mountSniperSignalPanel({root,request,now:()=>NOWP});
+ try{await flush();const toggle=root.querySelector('[data-signals="toggle"]');
+  assert.equal(toggle.dataset.state,'RUNNING');assert.match(toggle.textContent,/RUNNING — switch OFF/);
+  toggle.click();await flush();
+  assert.equal(toggle.disabled,false,'toggle re-enabled after failure');
+  assert.equal(toggle.dataset.state,'RUNNING','state still reflects the last verified backend status');
+  assert.match(root.querySelector('[data-signals="connection"]').textContent,/deactivation failed/);
+  assert.match(root.querySelector('[data-signals="connection"]').textContent,/SIGNAL_CONFIGURATION_CONFLICT/);
+  assert.match(root.querySelector('[data-signals="connection"]').textContent,/409/);
+ }finally{panel.dispose();dom.window.close();}
+});
+
+test('repeated clicks during a pending save send exactly one configuration request',async()=>{
+ const dom=new JSDOM('<section></section>'),root=dom.window.document.querySelector('section');const held=heldStream();let posts=0,resolveSave;
+ const request=async(path,options={})=>{
+  if(options.method==='POST'){posts++;return new Promise(r=>resolveSave=r);}
+  if(path.endsWith('/snapshot'))return Response.json({cursor:0,signals:[],active:[],config});
+  if(path.endsWith('/status'))return Response.json(statusPayload());
+  return held.stream;
+ };
+ const panel=mountSniperSignalPanel({root,request,now:()=>NOWP});
+ try{await flush();const toggle=root.querySelector('[data-signals="toggle"]');
+  toggle.click();toggle.click();toggle.click();await flush();
+  assert.equal(posts,1,'duplicate clicks are ignored while saving');assert.equal(toggle.disabled,true);assert.equal(toggle.dataset.state,'STOPPING');
+  resolveSave(Response.json({config:{...config,revision:2,enabled:false}}));await flush();
+  assert.equal(posts,1);assert.equal(toggle.disabled,false);assert.equal(toggle.dataset.state,'OFF');
+ }finally{panel.dispose();dom.window.close();}
+});
+
+test('REST status fallback drives the toggle when the SSE stream is unavailable',async()=>{
+ const dom=new JSDOM('<section></section>'),root=dom.window.document.querySelector('section');
+ const panel=mountSniperSignalPanel({root,now:()=>NOWP,request:async(path)=>{
+  if(path.endsWith('/status'))return Response.json(statusPayload());
+  return new Response('{}',{status:503});
+ }});
+ try{await flush();const toggle=root.querySelector('[data-signals="toggle"]');
+  assert.equal(toggle.disabled,false,'toggle usable from verified REST status');assert.equal(toggle.dataset.state,'RUNNING');assert.match(toggle.textContent,/RUNNING/);
+ }finally{panel.dispose();dom.window.close();}
+});
+
+test('a stale worker is reported as ERROR, never RUNNING',async()=>{
+ const dom=new JSDOM('<section></section>'),root=dom.window.document.querySelector('section');
+ const stale={...statusPayload(),lastCycleCompletedAt:NOWP-20*60000};
+ const panel=mountSniperSignalPanel({root,now:()=>NOWP,request:async(path)=>{
+  if(path.endsWith('/status'))return Response.json(stale);
+  return new Response('{}',{status:503});
+ }});
+ try{await flush();const toggle=root.querySelector('[data-signals="toggle"]');
+  assert.equal(toggle.dataset.state,'ERROR');assert.match(toggle.textContent,/ERROR/);assert.match(root.textContent,/Scanner state: ERROR/);
+ }finally{panel.dispose();dom.window.close();}
+});
+
+test('switching ON shows STARTING, then confirms RUNNING from the backend worker phase',async()=>{
+ const dom=new JSDOM('<section></section>'),root=dom.window.document.querySelector('section');const held=heldStream();let backendEnabled=false;const timers=[];
+ const cfg=()=>({revision:backendEnabled?2:1,enabled:backendEnabled,symbols:['EUR/USD'],timeframes:['M1'],intervalMs:30000});
+ const request=async(path,options={})=>{
+  if(options.method==='POST'){backendEnabled=true;return Response.json({config:cfg()});}
+  if(path.endsWith('/snapshot'))return Response.json({cursor:0,signals:[],active:[],config:cfg()});
+  if(path.endsWith('/status'))return Response.json({phase:backendEnabled?'WAITING':'OFF',reason:null,cycle:backendEnabled?1:0,inFlight:0,lastCycleCompletedAt:backendEnabled?NOWP-1000:null,config:cfg(),catalog:[{symbol:'EUR/USD',supported:true}],timeframes:{M1:60},jobs:[]});
+  return held.stream;
+ };
+ const panel=mountSniperSignalPanel({root,request,now:()=>NOWP,setTimeoutImpl:(fn,ms)=>{timers.push({fn,ms});return timers.length;},clearTimeoutImpl:()=>{}});
+ try{await flush();const toggle=root.querySelector('[data-signals="toggle"]');
+  assert.equal(toggle.dataset.state,'OFF');
+  toggle.click();await flush();
+  assert.equal(toggle.dataset.state,'STARTING','activation in progress, RUNNING not claimed before the worker cycles');
+  const confirm=timers.find(t=>t.ms===800);assert.ok(confirm,'confirmation poll scheduled');confirm.fn();await flush();
+  assert.equal(toggle.dataset.state,'RUNNING','backend phase confirms the worker is cycling');
+  assert.match(toggle.textContent,/RUNNING — switch OFF/);
+ }finally{panel.dispose();dom.window.close();}
+});

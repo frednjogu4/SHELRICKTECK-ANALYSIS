@@ -164,7 +164,7 @@ test('mounted dashboard renders verified values as text and uses only read-only 
     assert.ok(requests.length >= 3);
     for (const [, method, path] of requests) {
       assert.equal(method, 'GET');
-      assert.match(path, /^\/api\/(health|sniper\/signals\/(status|history\?limit=100.*))$/);
+      assert.match(path, /^\/api\/(health|sniper\/signals\/(status|snapshot|events\?.*|history\?limit=100.*))$/, 'panel mount may add read-only GETs; still no order path');
     }
     assert.equal(f.calls.filter(c => c[0] === 'scan').length, 1, 'one scan per refresh');
   } finally { f.controller.dispose(); f.dom.window.close(); }

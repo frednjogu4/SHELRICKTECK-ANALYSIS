@@ -19,7 +19,7 @@ export function validateSignalConfig(input,catalog=SIGNAL_CATALOG){
 export function createSniperSignalWorker({store,fetchHistory,catalog=SIGNAL_CATALOG,now=Date.now,
  timeoutMs=12000,setTimeoutImpl=setTimeout,clearTimeoutImpl=clearTimeout,setIntervalImpl=setInterval,clearIntervalImpl=clearInterval}={}) {
  const owner=randomUUID();let epoch=null,launched=false,closed=false,running=false,timer=null,heartbeat=null;
- let phase='OFF',reason=null,lastCycleCompletedAt=null,cycle=0,previousClock=now();const pending=new Set();
+ let phase='OFF',reason=null,lastCycleCompletedAt=null,cycle=0,previousClock=now(),wakeAtNext=false;const pending=new Set();
  // Counted since this process started (not persisted): repeat detections the store refused, and reads without usable data.
  const counters={startedAt:now(),duplicatesPrevented:0,unavailableReads:0,lastSignalCreatedAt:null};
  const status=()=>({mode:'SIGNALS_ONLY',executionEnabled:false,phase,reason,running,inFlight:pending.size,cycle,lastCycleCompletedAt,
@@ -30,7 +30,7 @@ export function createSniperSignalWorker({store,fetchHistory,catalog=SIGNAL_CATA
  async function read(symbol,timeframe){
   let deadline;
   const request=Promise.resolve().then(()=>fetchHistory(symbol,timeframe,260));pending.add(request);
-  request.finally(()=>{pending.delete(request);if(!running&&!closed)schedule(store.settings().intervalMs);}).catch(()=>{});
+  request.finally(()=>{pending.delete(request);if(!running&&!closed){const d=wakeAtNext?0:store.settings().intervalMs;wakeAtNext=false;schedule(d);}}).catch(()=>{});
   try{return await Promise.race([request,new Promise((_,reject)=>{deadline=setTimeoutImpl(()=>reject(Error('SIGNAL_READ_TIMEOUT')),timeoutMs);})]);}
   finally{if(deadline!==undefined)clearTimeoutImpl(deadline);}
  }
@@ -82,7 +82,7 @@ export function createSniperSignalWorker({store,fetchHistory,catalog=SIGNAL_CATA
   }catch(error){
    phase='PAUSED';reason=['SIGNAL_LEASE_LOST','SIGNAL_CONFIGURATION_CHANGED','INVALID_SIGNAL_CONFIGURATION','UNSUPPORTED_SIGNAL_SCOPE'].includes(error.message)?error.message:'SIGNAL_STORAGE_OR_WORKER_FAILURE';
    return false;
-  }finally{running=false;schedule(config?.intervalMs||30000);}
+  }finally{running=false;if(wakeAtNext){wakeAtNext=false;schedule(0);}else schedule(config?.intervalMs||30000);}
  }
  return {
   status,tick,
@@ -92,7 +92,7 @@ export function createSniperSignalWorker({store,fetchHistory,catalog=SIGNAL_CATA
     else {const config=store.settings();if(config.enabled)expire(config.revision);}
    }catch{epoch=null;reason='SIGNAL_STORAGE_OR_WORKER_FAILURE';}}},5000);heartbeat.unref?.();schedule(0);
   },
-  wake(){if(timer!==null)clearTimeoutImpl(timer);timer=null;schedule(0);},
+  wake(){if(timer!==null)clearTimeoutImpl(timer);timer=null;if(running||pending.size){wakeAtNext=true;return;}schedule(0);},
   async close(){closed=true;launched=false;if(timer!==null)clearTimeoutImpl(timer);clearIntervalImpl(heartbeat);phase='OFF';
    // Revoke writes immediately. Outstanding provider reads may settle later, but current() rejects them.
    if(epoch!==null)store.release(owner,epoch);epoch=null;

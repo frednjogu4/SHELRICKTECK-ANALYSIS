@@ -54,6 +54,17 @@ test('TP1 and then TP2 are reference observations, not broker fills',()=>{
  const first=advanceSniperSignal(s,[{time:s.candleCloseAt/1000,low:s.entry,high:s.tp1}],NOW+60000);assert.equal(first.status,'TP1_OBSERVED');
  const second=advanceSniperSignal({...s,...first},[{time:s.candleCloseAt/1000+60,low:s.entry,high:s.tp2}],NOW+120000);assert.equal(second.status,'TP2_OBSERVED');assert.match(second.reason,/NOT_A_FILL/);
 });
+test('activation: disabled config keeps worker OFF; enabling + wake() starts real cycles (no duplicate start)',async()=>{
+ const f=fixture({settings:{enabled:false,symbols:catalog.map(c=>c.symbol),timeframes:['M1'],intervalMs:10000}});
+ try{
+  assert.equal(await f.worker.tick(),false);assert.equal(f.worker.status().phase,'OFF');assert.equal(f.calls.length,0,'no reads while OFF');
+  const {revision,...cfg}=f.store.settings();const saved=f.store.configure({...cfg,enabled:true,intervalMs:10000},revision);f.worker.wake();
+  assert.equal(await f.worker.tick(),true,'first enabled cycle runs');
+  const st=f.worker.status();assert.equal(st.config.enabled,true);assert.ok(['WAITING','SCANNING'].includes(st.phase),'phase '+st.phase);assert.ok(Number.isFinite(st.lastCycleCompletedAt));
+  assert.ok(f.calls.length>0,'provider reads happened after activation');
+  f.worker.start();f.worker.start();assert.equal(await f.worker.tick(),true,'repeat start() calls do not break or duplicate the worker');
+ }finally{await f.close();}
+});
 test('worker scans every enabled pair, continues after signals, deduplicates and preserves simultaneous signals',async()=>{
  const f=fixture();try{
   assert.equal(await f.worker.tick(),true);assert.equal(f.calls.length,4);assert.equal(f.store.history().length,4);
