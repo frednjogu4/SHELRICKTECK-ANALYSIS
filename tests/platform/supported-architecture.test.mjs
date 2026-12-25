@@ -5,7 +5,7 @@ const read=p=>readFileSync(new URL('../../'+p,import.meta.url),'utf8');
 test('README begins with the exact canonical architecture contract',()=>{
  const architecture=read('SUPPORTED_ARCHITECTURE.md'),readme=read('README.md');
  assert.ok(readme.startsWith(architecture),'README operational instructions must be byte-identical to the supported architecture');
- for(const text of ['server/server.js','index.html','Cloudflare','under-evaluation','deprecated','UNAVAILABLE','npm ci','npm run api','npm run verify','main','arena/a3c9e72d-shelrickteck-analysis'])assert.ok(architecture.includes(text),text);
+ for(const text of ['server/server.js','index.html','Cloudflare','under-evaluation','deprecated','UNAVAILABLE','npm ci','npm run api','npm run verify','main','assigned branch'])assert.ok(architecture.includes(text),text);
 });
 test('current quick start does not recommend broker execution or credential setup',()=>{
  const readme=read('README.md'),current=readme.split('## Historical analysis reference')[0];

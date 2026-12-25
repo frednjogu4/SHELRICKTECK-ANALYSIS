@@ -21,8 +21,8 @@ const VERSION = 'aurum-local-dev';
 const VERSION_PREFIX = 'aurum-local-';
 const SHELL = ['/app', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/icon-maskable-512.png'];
 const SHELL_PATHS = new Set(['/', '/app', '/app/', '/index.html']);
-const BYPASS_PATHS = new Set(['/api', '/bridge', '/local-config', '/local-config/', '/build.json', '/update-check', '/sw.js', '/watch.html', '/ready', '/ready/', '/fresh', '/fresh/']);
-const bypass = (path) => path.startsWith('/api/') || BYPASS_PATHS.has(path);
+const BYPASS_PATHS = new Set(['/api', '/local-config', '/local-config/', '/update-check', '/watch.html', '/ready', '/ready/', '/fresh', '/fresh/']);
+const bypass = (url) => url.pathname.startsWith('/api/') || url.pathname === '/bridge' || url.pathname === '/build.json' || url.pathname === '/sw.js' || BYPASS_PATHS.has(url.pathname);
 const shellResponse = (r) => r && r.ok && /^(text\/html|application\/xhtml\+xml)(;|$)/i.test(String(r.headers?.get('content-type') || '').trim());
 
 self.addEventListener('install', (e) => {
@@ -48,7 +48,7 @@ self.addEventListener('activate', (e) => {
       // Also remove credential/utility entries left by an older worker under the same version.
       .then(() => caches.open(VERSION))
       .then((c) => c.keys().then((keys) => Promise.all(keys
-        .filter((k) => bypass(new URL(k.url).pathname))
+        .filter((k) => bypass(new URL(k.url)))
         .map((k) => c.delete(k)))))
       .catch(() => {})
       .then(() => self.clients.claim())
@@ -68,7 +68,8 @@ self.addEventListener('message', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   /* Never cache live API, bridge commands/configuration, the SW script itself, or release/update probes. */
-  if (bypass(url.pathname)) return;
+  if (url.pathname === '/watch.html') return;
+  if (bypass(url)) return;
   if (e.request.method !== 'GET') return;
   if (url.origin !== self.location.origin) return;
 

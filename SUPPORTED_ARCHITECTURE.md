@@ -1,8 +1,8 @@
 # Shelricktech — supported READ-ONLY market analysis application
 
-**Purpose:** educational public-market charts, indicators and analytical reference signals. No broker execution, live trading, order placement, account trading or profitability guarantees are supported. The release policy is `server/lib/release_policy.json`: `ANALYSIS_ONLY`, `executionAvailable: false`. Existing legacy code is not permission to use it.
+**Purpose:** educational public-market charts, indicators and analytical reference signals. No broker execution, live trading, order placement, account trading or profitability guarantees are supported by the generic read-only release. The release policy is `server/lib/release_policy.json`: `ANALYSIS_ONLY`, `executionAvailable: false`. Separate PC-local bridge paths are documented below; existing legacy code is not permission to use it.
 
-**Acceptance status: not production-verified.** **Draft-review only: the latest full default Node run has 59 failures. Do not merge or install this candidate as a verified release.** See `docs/verification/pr-preparation/RESULTS.md` for the completed run and failure index. This document selects the supported architecture; it does not certify that all remediation phases or remote deployment checks have passed. See `AUDIT_REPORT.md` for the phase ledger and actual evidence.
+**Acceptance status: not production-verified.** `docs/verification/pr-preparation/RESULTS.md` records a historical 59-failure Node run and its failure index; it is not a statement about the latest checks on this branch. Run `npm run verify` and the Python bridge tests for current evidence. Passing automated checks do not certify live broker or owner-PC acceptance. See `AUDIT_REPORT.md` for the phase ledger and historical evidence.
 
 ## Current owner-selected restoration
 
@@ -10,16 +10,16 @@ The owner requested the **30 November 2026 application baseline with current saf
 
 See [docs/ROLLBACK_NOVEMBER_30.md](docs/ROLLBACK_NOVEMBER_30.md) and its source manifest for exact restored/retained files, backup location, limitations and actual verification. No installed owner application or hosted deployment was changed. The restoration is **not production-verified**.
 
-## Pending execution-scope change
+## Execution scope and boundaries
 
-The owner subsequently requested confirmed-manual **Exness/MT5 DEMO and REAL** trading. That request is **not yet implemented or activated**: current execution gates remain closed. Initial preview/account/STOP-binding hardening is complete, but durable intent recovery, scoped capabilities, final permission/risk checks and owner-PC acceptance are still blockers. See [docs/MT5_MANUAL_EXECUTION_READINESS.md](docs/MT5_MANUAL_EXECUTION_READINESS.md). Deriv and autonomous trading are outside this request.
+The generic release remains `ANALYSIS_ONLY`. The bridge separately contains a PC-local, owner-confirmed Exness/MT5 DEMO and REAL manual path (`bridge/manual_execution_policy.json`) and an independently gated owner-enabled automation path (`bridge/autotrade_policy.json`, OFF on startup). These are not hosted or Deriv capabilities, and their presence does not certify live broker or owner-PC acceptance. The separate `manual_*` coordinator remains disabled pending native adapter/step-up and durable recovery; see [docs/MT5_MANUAL_EXECUTION_READINESS.md](docs/MT5_MANUAL_EXECUTION_READINESS.md).
 
 ## One application and entry point
 
 - **Canonical dashboard:** root `index.html` + `src/main.js`, built to `dist/index.html`. Open `/app`; `/` serves the same dashboard. Sniper Entry is a view within this dashboard, not another application.
 - **Canonical local server:** `server/server.js` (Express, default `127.0.0.1:4100`) serves **both** built dashboard and `/api` on one origin. Do not expose this single-operator local API as a public multi-user service.
 - **Supported hosted adapter:** `cloudflare/worker.js` with `wrangler.jsonc` serves the **same dashboard build** and an explicitly smaller analysis-only API. It is not a hosted copy of the full Express backend or local database.
-- **Release branch:** `main`, but only after acceptance and explicit merge approval. Current remediation must not change `main`. Arena fixes this session to `arena/a3c9e72d-shelrickteck-analysis`; the requested `repair/remediation-<date>` branch cannot be created or selected in this session. This constraint is recorded, not silently treated as fulfilled.
+- **Release branch:** `main`, but only after acceptance and explicit merge approval. Work on the assigned branch; do not switch branches or treat a passing build as permission to activate trading.
 
 ## Component status
 
@@ -29,7 +29,7 @@ The owner subsequently requested confirmed-manual **Exness/MT5 DEMO and REAL** t
 | Separate Worker `cloudflare/worker.js` | supported hosted subset | Same UI, public-data analysis only; no private continuous backend |
 | Static website proxy `server/websiteserver.js` | deprecated | Legacy two-process compatibility host, not the canonical startup path; retained for routing/process regression remediation |
 | V2 server `server/v2/server.js` and `public/v2/` | under-evaluation | Separate synthetic/research prototype, not the supported dashboard; preserve its event journals; no broker capability may be introduced |
-| Local bridge `bridge/mt5_bridge.py` and broker launchers | deprecated for this read-only application | Legacy broker-capable code retained for history/preservation and denial tests; do not start the bridge, connect a terminal or run trading launchers during remediation |
+| Local bridge `bridge/mt5_bridge.py` and broker launchers | separate PC-local capability; not part of hosted analysis | Broker-capable code is retained with independent local manual/automation policies; do not start the bridge, connect a terminal or run trading launchers during remediation |
 | `bridge/app.html` / `bridge/pwa/` | compatibility build copies | Still synchronized by postbuild for existing-package parity; synchronization is not installation, activation or broker authorization |
 | Double-click HTML, arbitrary static hosting, public Express hosting | under-evaluation | Not supported substitutes for the two documented environments; missing APIs must not be represented as available |
 
@@ -59,7 +59,7 @@ For local hosted-subset testing, use `npm run cf:dev` (Worker at `http://localho
 | Browser automatic scan / signal-driven overview | While visible in Sniper Entry; manual restart after stop | Browser-only: stops on tab hide/close or leaving Sniper Entry; no background cloud claim |
 | Continuous scanner + durable analytical history | Local Node + private SQLite while service runs/enabled | **UNAVAILABLE** — no cloud scheduler, shared signal database or access to the PC's history |
 | AI/six-role analysis and local synthetic replay | Optional/local, explicitly labelled and independently gated; not part of deterministic acceptance | **UNAVAILABLE** — controls must be disabled or omitted with an explanation |
-| MT5 bridge, broker connect, account trading, order placement/modification/closure | **UNAVAILABLE / unsupported** in this read-only application | **UNAVAILABLE**; blocked routes and no local-terminal access |
+| MT5 bridge, broker connect, account trading, order placement/modification/closure | **UNAVAILABLE / unsupported** in the generic read-only release; separate PC-local bridge policies are described above | **UNAVAILABLE**; blocked routes and no local-terminal access |
 | Authenticated account session / password management | No supported multi-user account service; existing local operator boundary needs Phase 5 audit | **UNAVAILABLE**; public analysis is not account authentication |
 | Broker credentials / private local history synchronization | Not needed for supported analysis; never upload private stores | **UNAVAILABLE**; no broker secrets or private history sent to this Worker |
 | Signal profitability / fills / guaranteed outcomes | **UNAVAILABLE**; reference levels are not orders or fills | **UNAVAILABLE**; no profitability guarantees |

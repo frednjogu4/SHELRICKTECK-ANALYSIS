@@ -56,7 +56,7 @@ test('static assets never use another release cache',async()=>{
  assert.equal((await w.request('/icons/icon-192.png',{mode:'cors'})).body,null);
 });
 test('API, release and financial control requests bypass caches and worker fetch',async()=>{
- const w=worker();for(const path of ['/api','/api/positions','/api/v2/execution/events','/bridge','/local-config','/local-config?probe=1','/build.json','/update-check','/sw.js','/watch.html','/ready','/fresh','/fresh/'])assert.equal((await w.request(path)).response,undefined,path);
+ const w=worker();for(const path of ['/api','/api/positions','/api/v2/execution/events','/bridge','/local-config','/local-config?probe=1','/build.json','/update-check','/sw.js','/sw.js?probe=1','/watch.html','/ready','/fresh','/fresh/'])assert.equal((await w.request(path)).response,undefined,path);
  assert.equal((await w.request('/app',{method:'POST'})).response,undefined);assert.equal(w.fetches,0);assert.equal(w.stores.size,0);
 });
 test('cache write failure cannot turn a valid online page into a failed navigation',async()=>{

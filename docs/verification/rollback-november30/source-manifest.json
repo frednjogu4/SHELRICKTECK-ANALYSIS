@@ -84,6 +84,30 @@
       "sourceSha256": "2adb2c57d0eb909f8f3507ad57640a7a9d813a2d1d37b42185cff304616d4d49",
       "adaptations": [
         {
+          "before": "import { initConnectivityNotices, registerServiceWorker, removeAiKeyHeaders } from './resilience.js';\nimport { candleHistory } from './derivhistory.js';\n",
+          "after": "import { initConnectivityNotices, registerServiceWorker, removeAiKeyHeaders } from './resilience.js';\nimport { toggleApiStop } from './stopcontrol.js';\nimport { safeHeadlineLink } from '../server/lib/news.js';\nimport { candleHistory } from './derivhistory.js';\n",
+          "reason": "Settings STOP recovery and safe Gold headline links; no execution is armed. Evidence: tests/platform/stopcontrol.test.mjs and tests/platform/page-markup-escape.test.mjs",
+          "declaredAt": "2026-12-25"
+        },
+        {
+          "before": "  if(!list.length){el.innerHTML='<div class=\"hint\">No Gold/USD-related headlines found in the available feed. This is not confirmation that no news exists.</div>';return;}\n  el.innerHTML=list.map(it=>'<div class=\"news-row\"><div class=\"grow\"><a class=\"headline\" href=\"'+escHtml(it.link||'#')+'\" target=\"_blank\" rel=\"noopener\">'+escHtml(it.title)+'</a><div class=\"src\">'+escHtml(it.source||'')+(it.published?' · '+escHtml(it.published):'')+'</div></div><span class=\"badge gray\">HEADLINE</span></div>').join('');\n}\n",
+          "after": "  if(!list.length){el.innerHTML='<div class=\"hint\">No Gold/USD-related headlines found in the available feed. This is not confirmation that no news exists.</div>';return;}\n  el.innerHTML=list.map(it=>'<div class=\"news-row\"><div class=\"grow\"><a class=\"headline\" href=\"'+escHtml(safeHref(it.link))+'\" target=\"_blank\" rel=\"noopener\">'+escHtml(it.title)+'</a><div class=\"src\">'+escHtml(it.source||'')+(it.published?' · '+escHtml(it.published):'')+'</div></div><span class=\"badge gray\">HEADLINE</span></div>').join('');\n}\n",
+          "reason": "Gold headline links use the shared absolute HTTP(S) validator. Evidence: tests/platform/page-markup-escape.test.mjs",
+          "declaredAt": "2026-12-25"
+        },
+        {
+          "before": "const NEWS_CHIPS=4;\nconst safeHref=(link)=>/^https?:\\/\\//i.test(String(link||''))?String(link):'#';\n/* What the price reading of one market says now, as a badge. kind: trade (Buy or Sell), wait, none. */\n",
+          "after": "const NEWS_CHIPS=4;\nconst safeHref=(link)=>safeHeadlineLink(link)||'#';\n/* What the price reading of one market says now, as a badge. kind: trade (Buy or Sell), wait, none. */\n",
+          "reason": "Reject unsafe headline URL schemes at the browser sink. Evidence: tests/platform/page-markup-escape.test.mjs",
+          "declaredAt": "2026-12-25"
+        },
+        {
+          "before": "      try{\n        const cur=!!(await (await api('/api/ctl/killswitch')).json()).enabled;\n        let diag='';\n        if(!cur){ const v=prompt('Re-enabling trading requires the diagnostics key (AURUM_DIAG_KEY set on the server). Paste it, or leave empty if none is configured:'); if(v===null)return; diag=(v||'').trim(); }\n        const r=await (await api('/api/ctl/killswitch',{method:'POST',body:{on:!cur},headers:diag?{'x-aurum-diag':diag}:{}})).json();\n        if(r&&r.ok===false||r?.error){ toast('Kill switch',r.detail||r.error||'refused','err'); }\n        else toast('Kill switch',r.enabled?'ALL new orders are now blocked server-side (closing positions stays allowed).':'Trading re-enabled.','ok');\n        paint(!!r.enabled);\n      }catch(e){ toast('Kill switch','Request failed: '+String(e.message||e),'err'); }\n",
+          "after": "      try{\n        const r=await toggleApiStop({api,\n          confirm:()=>askConfirm('Release emergency STOP?','Confirm you inspected broker positions, pending orders and execution history. Releasing STOP does not arm trading.','Release Stop'),\n          diagnosticsKey:()=>prompt('If configured, enter the diagnostics key (AURUM_DIAG_KEY). Leave empty if none is configured:')});\n        if(r===null)return;\n        if(r&&r.ok===false||r?.error){ toast('Kill switch',r.detail||r.error||'refused','err'); }\n        else toast('Kill switch',r.enabled?'ALL new orders are now blocked server-side (closing positions stays allowed).':'STOP released. Trading is not armed.','ok');\n        if(typeof r?.enabled==='boolean')paint(r.enabled);\n      }catch(e){ toast('Kill switch','Request failed: '+String(e.message||e),'err'); }\n",
+          "reason": "Settings STOP release requires fresh API review and explicit confirmation; cancelling never mutates. Evidence: tests/platform/stopcontrol.test.mjs",
+          "declaredAt": "2026-12-25"
+        },
+        {
           "declaredAt": "2026-12-24",
           "reason": "Master engineering directive, 24 Dec 2026: menu areas, Analysis History, System Health, escaped page markup, candle order check, hosted listener. Evidence: docs/FULL_SYSTEM_REMEDIATION_PLAN.md",
           "before": "import {buildAnalysis,SA_TIMEFRAMES,SA_CANDLE_COUNT} from './signalanalyzermodel.js';\n",
@@ -709,7 +733,20 @@
     {
       "path": "src/newsimpact.js",
       "sourceSha256": "b436cfb397356d46d7242bdb14da4571f75b5a8c84ce4d7656bacd46462feb44",
-      "adaptations": []
+      "adaptations": [
+        {
+          "before": "import { INSTRUMENTS } from '../server/lib/symbols.js';\n\n",
+          "after": "import { INSTRUMENTS } from '../server/lib/symbols.js';\nimport { decodeEntities } from '../server/lib/news.js';\nexport { decodeEntities };\n\n",
+          "reason": "Share the entity decoder with RSS URL validation; browser API unchanged. Evidence: tests/platform/news-impact.test.mjs",
+          "declaredAt": "2026-12-25"
+        },
+        {
+          "before": "  return INSTRUMENTS.map((instrument) => instrument.s).filter((symbol) => currenciesOf(symbol).includes(code));\n}\n\n/** '&amp;' -> '&', '&#x27;' -> \"'\": feeds escape their titles, and a name such as S&P must be readable. */\nexport function decodeEntities(text) {\n  const named = { amp: '&', lt: '<', gt: '>', quot: '\"', apos: \"'\", nbsp: ' ' };\n  return String(text == null ? '' : text).replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]{2,6});/gi, (whole, body) => {\n    const key = body.toLowerCase();\n    if (key[0] !== '#') return Object.prototype.hasOwnProperty.call(named, key) ? named[key] : whole;\n    const code = key[1] === 'x' ? parseInt(key.slice(2), 16) : parseInt(key.slice(1), 10);\n    return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;\n  });\n}\n",
+          "after": "  return INSTRUMENTS.map((instrument) => instrument.s).filter((symbol) => currenciesOf(symbol).includes(code));\n}\n",
+          "reason": "Move the existing decoder into the shared RSS module; browser behavior retained. Evidence: tests/platform/news-impact.test.mjs",
+          "declaredAt": "2026-12-25"
+        }
+      ]
     },
     {
       "path": "src/notificationsignals.js",
@@ -829,6 +866,12 @@
       "path": "index.html",
       "sourceSha256": "ab1205244eb78d05de5673329d5fdfe827fd4fdd7ae336010362688df96cc430",
       "adaptations": [
+        {
+          "before": "              <div class=\"set-row\">\n                <div><div class=\"t\">Kill switch — halt ALL new orders</div><div class=\"d\">Server-side: every buy/confirm route returns 503 while on. Closing positions stays allowed. Re-enabling asks for the diagnostics key if one is set.</div></div>\n                <div class=\"row\"><button class=\"btn\" id=\"killSwitchBtn\">Toggle</button><b class=\"tiny\" id=\"killSwitchState\">—</b></div>\n",
+          "after": "              <div class=\"set-row\">\n                <div><div class=\"t\">Kill switch — halt ALL new orders</div><div class=\"d\">Server-side: every buy/confirm route returns 503 while on. Closing positions stays allowed. Releasing STOP requires fresh confirmation and the diagnostics key if one is set; it does not arm trading.</div></div>\n                <div class=\"row\"><button class=\"btn\" id=\"killSwitchBtn\">Toggle</button><b class=\"tiny\" id=\"killSwitchState\">—</b></div>\n",
+          "reason": "Settings explains fresh STOP confirmation and that release does not arm trading. Evidence: tests/platform/stopcontrol.test.mjs",
+          "declaredAt": "2026-12-25"
+        },
         {
           "declaredAt": "2026-12-24",
           "reason": "Master engineering directive, 24 Dec 2026: menu areas, Analysis History, System Health, escaped page markup, candle order check, hosted listener. Evidence: docs/FULL_SYSTEM_REMEDIATION_PLAN.md",
@@ -1951,6 +1994,61 @@
   "untouchedNewerCode": "Newer unused source/research modules are retained, not activated or deleted. Backend, bridge, Worker, tests, updaters, CI and dependency/security configuration remain at the pre-rollback working-tree state unless explicitly documented.",
   "safetyAmendments": [
     {
+      "path": "cloudflare/news.js",
+      "baselineSha256": "4b812d847c05c40f472f39c61cde02b8d4dab1987b960149657607de2a409477",
+      "afterSha256": "c3966d24ba41dd4eb15fbee7013d415db50f1ea1e614e142c471a5f681b48bb4",
+      "reason": "Shared RSS/Worker headline URL validation rejects unsafe and relative schemes; hosted headlines remain read-only.",
+      "evidence": "tests/platform/worker-news.test.mjs; server/tests/news.test.mjs",
+      "changes": [
+        {
+          "before": " */\nimport { RSS_SOURCES, parseRss } from '../server/lib/news.js';\nimport { decodeEntities } from '../src/newsimpact.js';\n\n",
+          "after": " */\nimport { RSS_SOURCES, parseRss, decodeEntities, safeHeadlineLink } from '../server/lib/news.js';\n\n"
+        },
+        {
+          "before": "export function safeLink(value) {\n  try {\n    const url = new URL(String(value == null ? '' : value).trim());\n    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : '';\n  } catch (_) {\n    return '';\n  }\n}\n",
+          "after": "export function safeLink(value) {\n  return safeHeadlineLink(value);\n}\n"
+        },
+        {
+          "before": "  for (const item of parseRss(xml)) {\n    const link = safeLink(decodeEntities(item.link));\n    const title = decodeEntities(item.title).replace(/<[^>]*>/g, '').replace(/\\s+/g, ' ').trim().slice(0, 200);\n",
+          "after": "  for (const item of parseRss(xml)) {\n    const link = safeLink(item.link);\n    const title = decodeEntities(item.title).replace(/<[^>]*>/g, '').replace(/\\s+/g, ' ').trim().slice(0, 200);\n"
+        }
+      ]
+    },
+    {
+      "path": "server/lib/killswitch.js",
+      "baselineSha256": "3654cfe98f4cfa59ec39be5b375ed5a5d87a335752a912945c087733783c97c1",
+      "afterSha256": "3aa1a2c1f4830c9647a7063db2f3e812d752ea2f01c59a1734898d044120a305",
+      "reason": "Direct unkeyed reset cannot clear an active STOP; reviewed recovery remains fresh, same-operator and one-use.",
+      "evidence": "server/tests/stop-recovery.test.mjs",
+      "changes": [
+        {
+          "before": "/* Durable STOP is independent of release unavailability and connection state.\n * Explicit keyed recovery is retained; restarting never clears a saved STOP.\n */\n",
+          "after": "/* Durable STOP is independent of release unavailability and connection state.\n * HTTP recovery needs a fresh, same-operator review; the diagnostics key is\n * additionally required when configured. Restarting never clears a saved STOP.\n */\n"
+        },
+        {
+          "before": "      return {ok:false,enabled,code:'FRESH_STOP_RELEASE_CONFIRMATION_REQUIRED'};\n    return setTradingKilled(false,diagKey);\n  }\n  function setTradingKilled(on,diagKey) {\n    if (!on) {\n      const need=String(env.AURUM_DIAG_KEY||'');\n      if(need&&String(diagKey||'')!==need)return {ok:false,enabled,detail:'Re-enabling trading requires the diagnostics key (AURUM_DIAG_KEY). Disabling is always allowed.'};\n",
+          "after": "      return {ok:false,enabled,code:'FRESH_STOP_RELEASE_CONFIRMATION_REQUIRED'};\n    return applyTradingKilled(false,diagKey,true);\n  }\n  function setTradingKilled(on,diagKey) { return applyTradingKilled(on,diagKey,false); }\n  function applyTradingKilled(on,diagKey,reviewed) {\n    if (!on) {\n      const need=String(env.AURUM_DIAG_KEY||'');\n      if(!need&&enabled&&!reviewed)return {ok:false,enabled,code:'FRESH_STOP_RELEASE_CONFIRMATION_REQUIRED'};\n      if(need&&String(diagKey||'')!==need)return {ok:false,enabled,detail:'Re-enabling trading requires the diagnostics key (AURUM_DIAG_KEY). Disabling is always allowed.'};\n"
+        }
+      ]
+    },
+    {
+      "path": "server/lib/news.js",
+      "baselineSha256": "50bf3986eefd7f8503808abceef0545645df9e03bbf1baebca75cbedfc67909d",
+      "afterSha256": "527e93831bdf236f8a294fad132c276daf62ca99e6dc76d3d2262bdc36d2679b",
+      "reason": "Shared decoder and absolute HTTP(S) validation reject unsafe and encoded RSS links before they reach the dashboard or Worker.",
+      "evidence": "server/tests/news.test.mjs; tests/platform/worker-news.test.mjs",
+      "changes": [
+        {
+          "before": "\n/** Parse an RSS/XML string into {title, link, published} items. Never throws on odd items. */\nexport function parseRss(xml) {\n",
+          "after": "\n/** '&amp;' -> '&', '&#x27;' -> \"'\": shared by RSS links and browser headline text. */\nexport function decodeEntities(text) {\n  const named = { amp: '&', lt: '<', gt: '>', quot: '\"', apos: \"'\", nbsp: ' ' };\n  return String(text == null ? '' : text).replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]{2,6});/gi, (whole, body) => {\n    const key = body.toLowerCase();\n    if (key[0] !== '#') return Object.prototype.hasOwnProperty.call(named, key) ? named[key] : whole;\n    const code = key[1] === 'x' ? parseInt(key.slice(2), 16) : parseInt(key.slice(1), 10);\n    return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;\n  });\n}\n\n/** An absolute HTTP(S) headline URL, or '' for anything unsafe or malformed. */\nexport function safeHeadlineLink(value) {\n  if (typeof value !== 'string') return '';\n  try {\n    const url = new URL(value.trim());\n    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : '';\n  } catch { return ''; }\n}\n\n/** Parse an RSS/XML string into {title, link, published} items. Unsafe links are omitted. */\nexport function parseRss(xml) {\n"
+        },
+        {
+          "before": "    if (!link) { const m = raw.match(/href=\"([^\"]+)\"/i); if (m) link = m[1]; }\n    const published = stripTags((raw.match(/<pubDate[^>]*>([\\s\\S]*?)<\\/pubDate>/i) || [])[1]);\n",
+          "after": "    if (!link) { const m = raw.match(/href=\"([^\"]+)\"/i); if (m) link = m[1]; }\n    link = safeHeadlineLink(decodeEntities(link));\n    const published = stripTags((raw.match(/<pubDate[^>]*>([\\s\\S]*?)<\\/pubDate>/i) || [])[1]);\n"
+        }
+      ]
+    },
+    {
       "path": "bridge/mt5_bridge.py",
       "baselineSha256": "13132e80d0d473981764546811328e6099b7ef407fb6298e049bce3a5fb1a211",
       "afterSha256": "c173f4f7be7a53da3d4bab0d11245250899340c086a7eb8295f7c5925b9b40d1",
@@ -2248,10 +2346,34 @@
     {
       "path": "server/app.js",
       "baselineSha256": "5ceb8a5c31705ae74e9fb73da4fabafb00e19ad69e41c5405d25aa268bd6c54a",
-      "afterSha256": "0e32653c1dc446cd3beeb66a10ed5b29dcaa2c980dc41e18c102725d7ad3622f",
-      "reason": "Minimal Render HTTP binding, readiness and fatal-startup repair; original historical baseline preserved. Plus the read-only ORB/SMC research API mount declared 2026-12-22 (analysis only, no execution path; 11 lines added, 0 removed).",
-      "evidence": "docs/RENDER_PORT_TIMEOUT_REPORT.md",
+      "afterSha256": "cde13607ac8d98a577bd23bd1e8a597436f07b821a190112dceb41a9d33bca09",
+      "reason": "Minimal Render HTTP binding, readiness and fatal-startup repair; original historical baseline preserved. Read-only ORB/SMC research API mount (2026-12-22), plus fresh same-operator STOP recovery on both local API routes (2026-12-25); no execution path is enabled.",
+      "evidence": "docs/RENDER_PORT_TIMEOUT_REPORT.md; server/tests/stop-recovery.test.mjs",
       "changes": [
+        {
+          "before": "import { buildAsterCandleEvidence, buildAsterPlanEvidence } from './lib/asterevidence.js';\nimport { isTradingKilled, setTradingKilled, requireTrading, reviewStopRecovery, releaseStopRecovery } from './lib/killswitch.js';\nimport { runPipeline } from './lib/pipeline/index.js';\n",
+          "after": "import { buildAsterCandleEvidence, buildAsterPlanEvidence } from './lib/asterevidence.js';\nimport * as productionKillSwitch from './lib/killswitch.js';\nimport { runPipeline } from './lib/pipeline/index.js';\n",
+          "reason": "Inject the STOP implementation so HTTP recovery is testable without global state.",
+          "declaredAt": "2026-12-25"
+        },
+        {
+          "before": "\nexport function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, sniperExecution = null, paperService = null, newsIntelService = null, driveBackup = null }) {\n  const app = express();\n",
+          "after": "\nexport function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, sniperExecution = null, paperService = null, newsIntelService = null, driveBackup = null, killSwitch = productionKillSwitch }) {\n  const { isTradingKilled, setTradingKilled, requireTrading, reviewStopRecovery, releaseStopRecovery } = killSwitch;\n  const app = express();\n",
+          "reason": "Keep production STOP behavior as the default while allowing isolated authenticated API tests.",
+          "declaredAt": "2026-12-25"
+        },
+        {
+          "before": "\n  /* kill switch control (§16): disabling trading is always allowed;\n     RE-ENABLING requires the AURUM_DIAG_KEY when one is configured. */\n  app.get('/api/ctl/killswitch', connectRL, (_req, res) => {\n    res.json({ ok: true, enabled: isTradingKilled() });\n  });\n",
+          "after": "\n  /* kill switch control (§16): stopping is always allowed; release needs a fresh,\n     same-operator review and explicit confirmation, plus the diagnostics key if configured. */\n  const releaseStop = (req) => releaseStopRecovery({operator:userOf(req),reviewId:req.body?.reviewId,\n    confirmed:req.body?.confirmed,diagKey:req.headers['x-aurum-diag'] || req.body?.diag});\n  const stopFailure = (r) => r.code === 'FRESH_STOP_RELEASE_CONFIRMATION_REQUIRED'\n    ? { ...r, detail: 'Fresh STOP review and explicit confirmation are required.' }\n    : r;\n  app.get('/api/ctl/killswitch', connectRL, (_req, res) => {\n    res.set('Cache-Control','no-store').json({ ok: true, enabled: isTradingKilled() });\n  });\n",
+          "reason": "STOP state is not cached; both release routes share the reviewed recovery path.",
+          "declaredAt": "2026-12-25"
+        },
+        {
+          "before": "  app.post('/api/ctl/killswitch/release', connectRL, (req, res) => {\n    const result = releaseStopRecovery({operator:userOf(req),reviewId:req.body?.reviewId,\n      confirmed:req.body?.confirmed,diagKey:req.headers['x-aurum-diag'] || req.body?.diag});\n    res.set('Cache-Control','no-store').status(result.ok ? 200 : 409).json(result);\n  });\n  app.post('/api/ctl/killswitch', connectRL, (req, res) => {\n    const on = req.body?.on === true || req.body?.on === 'true' || req.body?.on === 1;\n    const r = setTradingKilled(on, req.headers['x-aurum-diag'] || req.body?.diag);\n    if (r.enabled) sniperLoop.stop();\n    derivLog('killswitch', { on, ok: r.ok });\n    if (!r.ok) return res.status(403).json({ error: 'diag_key_required', detail: r.detail, enabled: r.enabled });\n    res.json({ ok: true, enabled: r.enabled });\n  });\n",
+          "after": "  app.post('/api/ctl/killswitch/release', connectRL, (req, res) => {\n    const result = releaseStop(req);\n    res.set('Cache-Control','no-store').status(result.ok ? 200 : 409).json(stopFailure(result));\n  });\n  app.post('/api/ctl/killswitch', connectRL, (req, res) => {\n    const value = req.body?.on;\n    const on = value === true || value === 'true' || value === 1;\n    if (!on && value !== false && value !== 'false' && value !== 0) {\n      return res.status(400).json({ ok: false, error: 'invalid_stop_state', detail: 'Provide an explicit on value.', enabled: isTradingKilled() });\n    }\n    const r = on ? setTradingKilled(true) : releaseStop(req);\n    if (r.enabled) sniperLoop.stop();\n    derivLog('killswitch', { on, ok: r.ok });\n    if (!r.ok) {\n      if (r.code) return res.status(409).json(stopFailure(r));\n      if (on) return res.status(503).json({ error: 'stop_persistence_failed', detail: r.detail, enabled: r.enabled });\n      return res.status(403).json({ error: 'diag_key_required', detail: r.detail, enabled: r.enabled });\n    }\n    res.set('Cache-Control','no-store').json({ ok: true, enabled: r.enabled });\n  });\n",
+          "reason": "Legacy reset cannot bypass fresh proof; invalid state, wrong key and proof reuse fail closed.",
+          "declaredAt": "2026-12-25"
+        },
         {
           "before": "",
           "after": "import {RUNNING} from './lib/runtimeidentity.js';\n",
@@ -2405,6 +2527,10 @@
         {
           "baselineSha256": "5ceb8a5c31705ae74e9fb73da4fabafb00e19ad69e41c5405d25aa268bd6c54a",
           "afterSha256": "c4ee4f85c67cd4279ec46c33ad603ee0f2773efc52c7a428061117c33bca89f3"
+        },
+        {
+          "baselineSha256": "5ceb8a5c31705ae74e9fb73da4fabafb00e19ad69e41c5405d25aa268bd6c54a",
+          "afterSha256": "0e32653c1dc446cd3beeb66a10ed5b29dcaa2c980dc41e18c102725d7ad3622f"
         }
       ],
       "additionalEvidence": "docs/orb-smc/ORB_SMC_MODULE.md"
