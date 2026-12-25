@@ -13,6 +13,7 @@ import { SNIPER_AUTOMATION_DRAFT } from './lib/sniperautomationplan.js';
 import { createSniperLoop } from './lib/sniperloop.js';
 import {createTrustedNews} from './lib/trustednews.js';
 import {mountNewsIntelApi} from './newsintelapi.js';
+import { mountMarketIntelligence } from './lib/intel/routes.js';
 import { budgetedAiCall } from './lib/aibudget.js';
 import { localSecurity, localSecurityConfig } from './lib/localsecurity.js';
 /* ================================================================
@@ -1382,7 +1383,10 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
 
   /* ---- News & Economic Intelligence: the central calendar / news service (provider adapters, cache,
          retry with backoff, health). Read-only; the keyed provider's key never leaves the server. ---- */
-  mountNewsIntelApi(app, { service: newsIntelService, env: process.env, log, rateLimit });
+  const newsIntel = mountNewsIntelApi(app, { service: newsIntelService, env: process.env, log, rateLimit });
+  /* ---- Market Intelligence: registry, multi-timeframe evidence engine, scanner, history and research.
+         GET only, ANALYSIS_ONLY; never orders (server/lib/intel/, docs/MARKET_INTELLIGENCE_AUDIT_AND_PLAN.md). ---- */
+  mountMarketIntelligence(app, { feed: dataFeed, newsService: newsIntel, env: process.env, log: (e) => { try { (log[e.level] || log.info)(e.scope || 'intel', e); } catch { /* logging never breaks a request */ } } });
 
   /* ---- WhatsApp Cloud API: status + push (env: WA_PHONE_NUMBER_ID, WA_TOKEN, WA_TO,
           WA_AUTO_SHARE=true for the server-side auto feed; token NEVER logged) ---- */

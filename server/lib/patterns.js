@@ -96,10 +96,15 @@ export function confirmedClosedCandles(candles, granularitySec) {
     rows[index + 1].time >= candle.time + Number(granularitySec));
 }
 
+/**
+ * Pattern scale unit: the simple average of the last `len` true ranges (fewer while history is short), falling back
+ * to the latest candle's range. Not Wilder's smoothed ATR; it only sizes pattern tolerances and stop offsets.
+ * The window used to start one candle late and averaged len - 1 true ranges (docs/INDICATOR_CORRECTNESS_AND_DATA_QUALITY.md).
+ */
 export function atrOf(candles, len = 14) {
   const n = candles.length;
   if (n < 2) return 0;
-  const s = candles.slice(Math.max(1, n - len));
+  const s = candles.slice(Math.max(0, n - len - 1));
   let sum = 0;
   for (let i = 1; i < s.length; i++) {
     const tr = Math.max(

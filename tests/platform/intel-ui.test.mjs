@@ -1,7 +1,7 @@
 /*
  * AI Market Intelligence UI (src/intel/IntelCentre.tsx + mount.tsx) under jsdom,
  * bundled with esbuild as Vite does. Checks: it mounts into #intelCentreRoot,
- * runs a real (fixture) analysis, every one of the 14 sections renders without
+ * runs a real (fixture) analysis, every one of the 16 sections renders without
  * error, nothing reads LIVE / CONNECTED / ANALYSIS COMPLETE without a check,
  * no control uses order wording, sample sentiment is never invented, links are
  * sanitised, and the static wiring in index.html / main.js.
@@ -85,7 +85,7 @@ const wait = async (pred, n = 400) => { for (let i = 0; i < n && !pred(); i++) a
 const click = (el) => el.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
 const ORDER_WORDS = /\b(buy|sell|place|execute|submit|close position|modify|order)\b/i;
 
-test('mounts, analyses, renders all 14 sections, no fake states or order controls', async () => {
+test('mounts, analyses, renders all 16 sections, no fake states or order controls', async () => {
   const host = document.getElementById('intelCentreRoot');
   const ctl = M.mountIntelCentre(host, deps({ pinned: ['XAU/USD'] }));
   assert.ok(document.getElementById('ic-style'), 'palette CSS injected via a style element');
@@ -98,7 +98,7 @@ test('mounts, analyses, renders all 14 sections, no fake states or order control
   assert.match(host.textContent, /AI MARKET INTELLIGENCE/);
   const tabs = [...host.querySelectorAll('.ic-tab')];
   assert.equal(tabs.length, M.SECTIONS.length);
-  assert.equal(M.SECTIONS.length, 14);
+  assert.equal(M.SECTIONS.length, 16);
   for (let i = 0; i < M.SECTIONS.length; i++) {
     click(host.querySelectorAll('.ic-tab')[i]);
     await new Promise(r => setTimeout(r, 15));

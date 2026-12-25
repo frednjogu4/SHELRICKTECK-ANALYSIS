@@ -34,6 +34,10 @@ import { technicalAll } from './technical.ts';
 import type { AssetClass, HealthItem, IntelInstrument, Section } from './types.ts';
 import { INTEL_ENGINE_VERSION } from './types.ts';
 import { addable, buildUniverse, type CatalogueItem } from './universe.ts';
+import {
+  EMPTY_BACKEND, idle, loading, interpret, obj, str, parseBuildIdentity,
+  type BackendSnap, type JsonObj, type Loadable
+} from './backend.ts';
 
 export interface IntelDeps {
   readonly catalogue: readonly CatalogueItem[];
@@ -89,6 +93,7 @@ export interface IntelSnap {
   readonly hosted: boolean;
   readonly strategyNote: string | null;
   readonly strategyWeights: { readonly tf: Readonly<Record<Tf, number>>; readonly comp: Readonly<Record<string, number>>; readonly minCoverage: number };
+  readonly backend: BackendSnap;
 }
 
 const IDLE_RUN: RunState = { loading: false, error: null, validation: [], startedAt: null };
@@ -135,6 +140,9 @@ export class IntelStore {
   private timer: unknown = null;
   private started = false;
   private disposed = false;
+  private backend: BackendSnap = EMPTY_BACKEND;
+  private readonly backendFlights = new Map<string, Promise<void>>();
+  private backendProbed = false;
 
   private readonly deps: IntelDeps;
   constructor(deps: IntelDeps) {
@@ -165,7 +173,8 @@ export class IntelStore {
       fund: current?.fund ?? null, calendar: this.calendar, feedPayload: this.feedPayload, history: this.history, historyError: this.historyError, reports: this.reports,
       answers: this.answers, comparePair: this.comparePair, comparison: this.comparison, compareRun: this.compareRun, health: this.healthItems(now),
       session: dominantSession(sessionStates(now)), now, hosted: this.deps.hosted(), strategyNote: sm.note,
-      strategyWeights: { tf: sm.config.tfWeights, comp: sm.config.componentWeights, minCoverage: sm.config.minCoverage }
+      strategyWeights: { tf: sm.config.tfWeights, comp: sm.config.componentWeights, minCoverage: sm.config.minCoverage },
+      backend: this.backend
     };
   }
 
@@ -174,6 +183,7 @@ export class IntelStore {
     if (this.disposed) return;
     this.started = true;
     void this.probeApi();
+    void this.probeBackend();
     void this.ensureNews(false);
     if (!this.workups.has(this.selected) && !this.run.loading) void this.analyzeSelected(false);
     if (this.section === 'overview' || this.section === 'sentiment') this.loadCore(false);
@@ -191,18 +201,32 @@ export class IntelStore {
       if (!this.deps.hidden()) {
         void this.analyzeSelected(false);
         void this.ensureNews(false);
+        void this.refreshBackend();
         if (this.section === 'overview' || this.section === 'sentiment') this.loadCore(true);
       }
       this.schedule();
     }, this.settings.refreshSec * 1000);
   }
 
-  setSection(s: Section): void { this.section = s; if ((s === 'overview' || s === 'sentiment') && this.started) this.loadCore(false); if (s === 'health') void this.probeApi(); this.emit(); }
+  setSection(s: Section): void {
+    this.section = s;
+    if ((s === 'overview' || s === 'sentiment') && this.started) this.loadCore(false);
+    if (s === 'health') void this.probeApi();
+    if (s === 'research') this.loadBackendResearch();
+    if (s === 'registry' && this.started && this.backend.mode !== 'unavailable') void this.refreshBackend();
+    this.emit();
+  }
   select(id: string): void {
     if (!this.inst(id)) return;
     this.selected = id;
     this.emit();
     if (!this.workups.has(id)) void this.analyzeSelected(true);
+    if (this.backend.mode === 'server') {
+      void Promise.allSettled([
+        this.loadBackendSlot('analysis', this.analysisPath(), 60_000),
+        this.loadBackendSlot('history', this.historyPath(), 60_000)
+      ]);
+    }
   }
 
   /* ------------------------------------------------------------ fundamentals */
@@ -427,9 +451,163 @@ export class IntelStore {
   }
   togglePin(symbol: string): void { this.deps.togglePin(symbol); if (this.started) this.loadCore(false); this.emit(); }
   nav(target: 'news' | 'gold' | 'watch' | 'tv' | 'signals'): void { this.deps.nav(target, this.inst(this.selected)?.symbol ?? undefined); }
-  refreshAll(): void { void this.ensureNews(true); void this.analyzeSelected(true); if (this.section === 'overview' || this.section === 'sentiment') this.loadCore(true); }
+  refreshAll(): void { void this.ensureNews(true); void this.analyzeSelected(true); void this.refreshBackend(true); if (this.section === 'overview' || this.section === 'sentiment') this.loadCore(true); }
   priceOfAny = (symbol: string): { price: number | null; at: number } => this.deps.quote(symbol);
   priceOf = (symbol: string): number | null => { const q = this.quoteOf(symbol); return q.state === 'LIVE' ? q.price : null; };
+
+  /* ------------------------------------------------------------ verified backend (Increment 2) */
+  private patchBackend(patch: Partial<BackendSnap>): void {
+    const next = { ...this.backend, ...patch };
+    const times = [next.registry.sourceAt, next.overview.sourceAt, next.analysis.sourceAt, next.history.sourceAt,
+      next.research.sourceAt, next.scanner.sourceAt, next.build?.observedAt ?? null].filter((t): t is number => t !== null && t > 0);
+    this.backend = { ...next, lastSourceAt: times.length ? Math.max(...times) : null };
+    this.emit();
+  }
+  private slotOf(slot: string): Loadable<JsonObj> {
+    return this.backend[slot as 'registry' | 'overview' | 'analysis' | 'history' | 'research' | 'scanner'];
+  }
+  private updateSlot(slot: 'registry' | 'overview' | 'analysis' | 'history' | 'research' | 'scanner', value: Loadable<JsonObj>): void {
+    this.patchBackend({ [slot]: value });
+  }
+  private markUnsupported(path: string): void {
+    const name = path.split('?')[0] ?? path;
+    const list = this.backend.unsupportedRoutes.includes(name) ? this.backend.unsupportedRoutes : [...this.backend.unsupportedRoutes, name];
+    this.patchBackend({
+      unsupportedRoutes: list,
+      mode: this.backend.runtime === 'cloudflare-readonly' ? 'worker-static' : this.backend.mode === 'server' ? 'server' : 'unavailable'
+    });
+  }
+  private unsupportedSlot(detail: string): Loadable<JsonObj> {
+    return { state: 'UNSUPPORTED_SERVICE', body: null, error: detail, sourceAt: null, fetchedAt: this.deps.now(), stale: false };
+  }
+  private backendSymbol(): string {
+    const inst = this.inst(this.selected);
+    return inst?.symbol || inst?.id || this.selected;
+  }
+  private analysisPath(): string {
+    return '/api/intel/analyze?symbol=' + encodeURIComponent(this.backendSymbol()) + '&tf=' + encodeURIComponent(this.backend.timeframe);
+  }
+  private historyPath(): string {
+    return '/api/intel/history?symbol=' + encodeURIComponent(this.backendSymbol()) + '&tf=' + encodeURIComponent(this.backend.timeframe) + '&limit=100';
+  }
+  private registryPath(): string {
+    const p = new URLSearchParams();
+    if (this.backend.registryCategory) p.set('category', this.backend.registryCategory);
+    if (this.backend.registryAvailable) p.set('available', this.backend.registryAvailable);
+    const q = p.toString();
+    return '/api/intel/registry' + (q ? '?' + q : '');
+  }
+  private researchPath(): string {
+    const tf = ['1H', '4H', '1D'].includes(this.backend.timeframe) ? this.backend.timeframe : '1H';
+    return '/api/intel/research?symbol=' + encodeURIComponent(this.backendSymbol()) + '&tf=' + tf + '&horizon=' + this.backend.researchHorizon;
+  }
+  private async loadBackendSlot(
+    slot: 'registry' | 'overview' | 'analysis' | 'history' | 'research' | 'scanner',
+    path: string, maxAgeMs: number
+  ): Promise<void> {
+    const name = path.split('?')[0] ?? path;
+    if (this.backend.unsupportedRoutes.includes(name)) return;
+    const flight = this.backendFlights.get(path);
+    if (flight) return flight;
+    if (this.disposed) return;
+    this.updateSlot(slot, loading(this.slotOf(slot)));
+    const p = (async () => {
+      try {
+        const r = await this.deps.request(path);
+        const payload = await r.json().catch(() => null);
+        const out = interpret<JsonObj>(r.status, payload, { now: this.deps.now(), maxAgeMs });
+        this.updateSlot(slot, out.loadable);
+        if (out.unsupported) this.markUnsupported(path);
+      } catch (e) {
+        if (!this.disposed) this.updateSlot(slot, {
+          state: 'API_ERROR', body: null, error: msg(e), sourceAt: null, fetchedAt: this.deps.now(), stale: false
+        });
+      }
+    })().finally(() => { this.backendFlights.delete(path); });
+    this.backendFlights.set(path, p);
+    return p;
+  }
+
+  async probeBackend(): Promise<void> {
+    if (this.disposed) return;
+    this.backendProbed = true;
+    const now = this.deps.now();
+    const [stRes, bjRes] = await Promise.allSettled([
+      this.deps.request('/api/platform/status'), this.deps.request('/build.json')
+    ]);
+    const st = stRes.status === 'fulfilled' ? await stRes.value.json().catch(() => null) : null;
+    const bj = bjRes.status === 'fulfilled' ? await bjRes.value.json().catch(() => null) : null;
+    const identity = parseBuildIdentity(st, bj, now);
+    const runtime = str(obj(st)?.runtime) || null;
+    this.patchBackend({ build: identity, runtime });
+    await this.loadBackendSlot('overview', '/api/intel/overview', 60_000);
+    const ov = this.backend.overview;
+    if (ov.state === 'UNSUPPORTED_SERVICE') {
+      this.patchBackend({ mode: runtime === 'cloudflare-readonly' ? 'worker-static' : 'unavailable' });
+      if (runtime === 'cloudflare-readonly') {
+        await Promise.allSettled([
+          this.loadBackendSlot('registry', this.registryPath(), 15 * 60_000),
+          this.loadBackendSlot('analysis', this.analysisPath(), 0)
+        ]);
+        if (!this.backend.unsupportedRoutes.includes('/api/intel/analyze')) this.markUnsupported('/api/intel/analyze');
+        const detail = 'Market Intelligence analysis, overview, history, scanner and research are not supported in this Cloudflare Worker (ephemeral runtime; no persistent store or background jobs). Use the PC local server.';
+        for (const slot of ['history', 'research', 'scanner'] as const) this.updateSlot(slot, this.unsupportedSlot(detail));
+      }
+      return;
+    }
+    if (ov.state === 'API_ERROR' || ov.state === 'UNSUPPORTED_MARKET') {
+      this.patchBackend({ mode: 'unavailable' });
+      return;
+    }
+    this.patchBackend({ mode: 'server' });
+    await Promise.allSettled([
+      this.loadBackendSlot('registry', this.registryPath(), 5 * 60_000),
+      this.loadBackendSlot('scanner', '/api/intel/scanner', 60_000),
+      this.loadBackendSlot('analysis', this.analysisPath(), 60_000),
+      this.loadBackendSlot('history', this.historyPath(), 60_000)
+    ]);
+  }
+  async refreshBackend(force = false): Promise<void> {
+    if (this.disposed) return;
+    if (!this.backendProbed || force) { await this.probeBackend(); return; }
+    if (this.backend.mode !== 'server' && this.backend.mode !== 'worker-static') return;
+    const now = this.deps.now();
+    const [stRes, bjRes] = await Promise.allSettled([
+      this.deps.request('/api/platform/status'), this.deps.request('/build.json')
+    ]);
+    const st = stRes.status === 'fulfilled' ? await stRes.value.json().catch(() => null) : null;
+    const bj = bjRes.status === 'fulfilled' ? await bjRes.value.json().catch(() => null) : null;
+    const identity = parseBuildIdentity(st, bj, now);
+    if (identity) this.patchBackend({ build: identity });
+    const paths: readonly ['registry' | 'overview' | 'analysis' | 'history' | 'scanner', string, number][] = this.backend.mode === 'server'
+      ? [['overview', '/api/intel/overview', 60_000], ['registry', this.registryPath(), 5 * 60_000], ['scanner', '/api/intel/scanner', 60_000],
+        ['analysis', this.analysisPath(), 60_000], ['history', this.historyPath(), 60_000]]
+      : [['registry', this.registryPath(), 15 * 60_000]];
+    await Promise.allSettled(paths.map(([slot, path, ttl]) => this.loadBackendSlot(slot, path, ttl)));
+  }
+  setBackendTimeframe(tf: string): void {
+    if (!/^(1D|4H|2H|1H|30M|15M|5M|1M)$/.test(tf)) return;
+    this.patchBackend({ timeframe: tf });
+    if (this.backend.mode === 'server') {
+      void Promise.allSettled([this.loadBackendSlot('analysis', this.analysisPath(), 60_000), this.loadBackendSlot('history', this.historyPath(), 60_000)]);
+    }
+  }
+  setBackendRegistryFilter(category: string | null, available: 'true' | 'false' | null): void {
+    this.patchBackend({ registryCategory: category, registryAvailable: available });
+    void this.loadBackendSlot('registry', this.registryPath(), 5 * 60_000);
+  }
+  loadBackendResearch(): void {
+    if (this.backend.mode !== 'server') {
+      this.updateSlot('research', this.unsupportedSlot('Historical research runs on the PC backend only. It is not available in this runtime.'));
+      return;
+    }
+    void this.loadBackendSlot('research', this.researchPath(), 60 * 60_000);
+  }
+  setResearchHorizon(h: number): void {
+    const horizon = Math.max(1, Math.min(48, Math.round(Number(h) || 12)));
+    this.patchBackend({ researchHorizon: horizon, research: idle() });
+    this.loadBackendResearch();
+  }
 
   /* ------------------------------------------------------------ health */
   private async probeApi(): Promise<void> {

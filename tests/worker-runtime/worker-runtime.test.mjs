@@ -319,6 +319,59 @@ test('a streamed upload without Content-Length is cut off at the limit', async (
   assert.equal(answer.error, 'request_too_large');
 });
 
+test('Market Intelligence Worker compatibility: bounded static registry, explicit unsupported-service responses', async () => {
+  const readOnly = { mode: 'ANALYSIS_ONLY', executionAvailable: false, automaticEntries: false, automaticClosures: false, realExecution: false };
+  const regRes = await get('/api/intel/registry');
+  assert.equal(regRes.status, 200);
+  assertWorkerHeaders(regRes, 'intel registry');
+  const reg = await regRes.json();
+  for (const [k, v] of Object.entries(readOnly)) assert.equal(reg[k], v, 'read-only ' + k);
+  assert.equal(reg.schema, 'shelricktech-market-registry-v1');
+  assert.equal(reg.workers.supported, true);
+  assert.equal(reg.workers.mode, 'static-unverified');
+  assert.equal(reg.workers.database, false);
+  assert.equal(reg.workers.backgroundScan, false);
+  assert.ok(Array.isArray(reg.instruments) && reg.instruments.length > 20, 'bounded static catalogue returned');
+  assert.ok(reg.instruments.every((i) => i.verified === false), 'provider listing is never claimed as verified in the Worker');
+  assert.match(reg.generatedAt, /^\d{4}-\d{2}-\d{2}T/);
+
+  const filtered = await get('/api/intel/registry?category=forex&available=true');
+  assert.equal(filtered.status, 200);
+  const f = await filtered.json();
+  assert.ok(f.instruments.length > 0);
+  assert.ok(f.instruments.every((i) => i.category === 'forex' && i.available === true));
+  assert.equal((await get('/api/intel/registry?category=bogus')).status, 400);
+  assert.equal((await (await get('/api/intel/registry?category=bogus')).json()).error, 'category_invalid');
+  assert.equal((await (await get('/api/intel/registry?available=maybe')).json()).error, 'available_invalid');
+  const wrongMethod = await get('/api/intel/registry', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(wrongMethod.status, 405);
+  assert.match(wrongMethod.headers.get('allow') || '', /GET/);
+  await wrongMethod.arrayBuffer();
+
+  for (const route of ['/api/intel/analyze', '/api/intel/overview', '/api/intel/history', '/api/intel/research', '/api/intel/scanner']) {
+    for (const method of ['GET', 'POST']) {
+      const res = await get(route, method === 'POST'
+        ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"symbol":"EUR/USD"}' } : {});
+      assert.equal(res.status, 501, route + ' ' + method);
+      assertWorkerHeaders(res, route);
+      const body = await res.json();
+      assert.equal(body.error, 'unsupported_service', route + ' ' + method);
+      assert.equal(body.supported, false);
+      assert.equal(body.runtime, 'cloudflare-readonly');
+      for (const [k, v] of Object.entries(readOnly)) assert.equal(body[k], v, route + ' read-only ' + k);
+    }
+  }
+  /* Existing allow-list and blocked namespaces are preserved. */
+  for (const path of ['/api/health', '/api/release-policy', '/api/platform/status', '/api/signals/usage', '/api/signals/history']) {
+    const res = await get(path);
+    assert.equal(res.status, 200, path + ' remains allowed');
+    await res.arrayBuffer();
+  }
+  const blocked = await get('/api/deriv/accounts');
+  assert.equal(blocked.status, 403);
+  assert.equal((await blocked.json()).error, 'broker_execution_routes_disabled');
+});
+
 /* Keep this test last: it deliberately exhausts the signal rate limit. */
 test('the Cloudflare rate-limit binding answers 429 with Retry-After once the budget is used', async () => {
   let limited = null;

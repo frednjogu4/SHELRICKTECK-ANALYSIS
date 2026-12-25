@@ -16,7 +16,7 @@ All three viewports had no horizontal overflow. The overview button focused `#mc
 ## Evidence observed
 
 - Application/API: `VERIFIED` after valid same-origin `/api/health` and `/api/platform/status` responses; `/build.json` also returned 200.
-- Build identity: `VERIFIED`; the stamped page and manifest agreed on `bd87b37806978` and source SHA `d39ed617d48b`.
+- Build identity: `VERIFIED`; the stamped page and manifest agreed on `b1b529cf39e74` and source SHA `89385839433f`.
 - Deployment verification: `UNVERIFIED` because the local runtime supplied no full deployment SHA. A matching local build is not a remote deployment check.
 - Market data: `DEGRADED` while the external feed was intentionally unavailable; no market timestamp or provider was fabricated. Analysis: `UNVERIFIED`; broker integration: `UNAVAILABLE`.
 - Permissions: inspection and historical research `AVAILABLE`; broker execution, financial transactions and automated order placement `DISABLED` under `ANALYSIS_ONLY`.
@@ -25,11 +25,12 @@ All three viewports had no horizontal overflow. The overview button focused `#mc
 
 - `npm run typecheck` — passed.
 - `node --import ./scripts/test-network-guard.mjs --test tests/platform/market-execution-status.test.mjs tests/platform/command-centre-terminal.test.mjs tests/platform/command-centre.test.mjs tests/platform/exec-panel.test.mjs` — 49 passed, 0 failed.
-- `npm run build` — passed (isolated feature build `bd87b37806978`).
+- `npm run build` — passed (merged feature build `b1b529cf39e74`).
 - `npm run verify:dist` — 11 files verified.
 - `npm run verify:local` — 9 PC page files verified.
 - `python scripts/refresh_local_update_packages.py --check` — both local update ZIPs in sync.
 - `python -m unittest discover -s tests -p 'test_*.py'` — 516 tests, 2 skipped, 0 failures.
-- `node --import ./scripts/test-network-guard.mjs --test tests/platform/november30-rollback.test.mjs` — 3 passed, 0 failed.
-- The hosted-markets chart-resume case that timed out in an earlier full run passed on isolated rerun (1 passed, 0 failed).
-- `git diff --check` — passed.
+- `node --import ./scripts/test-network-guard.mjs --test tests/platform/november30-rollback.test.mjs` — 3 passed, 0 failed; the post-merge focused run including rollback passed 52/52.
+- `npm test` on the feature commit — 3,027 tests, 3,020 passed, 7 skipped, 0 failures. The hosted-markets chart-resume case that timed out in an earlier run also passed on isolated rerun.
+- GitHub CI on the feature commit — Node 22 and 24 build/test/dry-run, Python 3.11 and 3.13, and the Cloudflare Workers build all passed.
+- `git diff --check` — passed for the feature diff against `main`.

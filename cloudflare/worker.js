@@ -4,6 +4,8 @@ import {platformStatus} from '../server/lib/platformcontract.js';
 import {deploymentSha} from './deployment.js';
 import {projectBuildIdentity} from '../server/lib/buildidentitymodel.js';
 import { RELEASE_POLICY } from '../server/lib/releasepolicy.js';
+import { buildRegistry, CATEGORIES } from '../server/lib/intel/registry.js';
+import { READ_ONLY_FLAGS } from '../server/lib/intel/engine.js';
 /*
  * AURUM Cloudflare Worker — read-only signal API adapter.
  *
@@ -55,6 +57,8 @@ const API_ROUTES = new Map([
   ['/api/signals/usage', ['GET']],
   ['/api/signals/history', ['GET']],
   ['/api/markets/deriv', ['GET']],
+  /* Explicitly supported, bounded, static-only Market Intelligence view (no provider call, no DB, no timer). */
+  ['/api/intel/registry', ['GET']],
   ['/api/news/feed', ['GET']],
   ['/api/news/calendar', ['GET']],
   ['/api/news/intel/calendar', ['GET']],
@@ -538,6 +542,24 @@ function createReadOnlyWorker({
       return responseJson({ error: 'broker_execution_routes_disabled', detail: 'This Cloudflare Worker is analysis-only; broker/account/order routes are not implemented.' }, 403);
     }
 
+    /* Market Intelligence compatibility (Increment 2). The analytical service needs
+       8 timeframes × up to 300–1000 provider candles per instrument, an SQLite store and
+       a background scanner; an ephemeral Worker has a 50-subrequest cap, no durable
+       database and no scheduled jobs. Only the static, unverified market registry is
+       migrated; every other /api/intel/* route answers explicitly unsupported. */
+    if (url.pathname === '/api/intel' || url.pathname.startsWith('/api/intel/')) {
+      if (url.pathname !== '/api/intel/registry') {
+        if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...COMMON_HEADERS, allow: 'GET' } });
+        const limited = await enforceRateLimit(env, request, 'AURUM_MARKET_LIMITER', 'intel-unsupported');
+        if (limited) return limited;
+        return responseJson({
+          error: 'unsupported_service',
+          detail: 'This Market Intelligence analytical service is not available in the Cloudflare Worker (ephemeral runtime: no persistent store, no background jobs, provider candle limits). Use the PC local server.',
+          supported: false, runtime: 'cloudflare-readonly', path: url.pathname, ...READ_ONLY_FLAGS
+        }, 501);
+      }
+    }
+
     const allowedMethods = API_ROUTES.get(url.pathname);
     if (!allowedMethods) return responseJson({ error: 'cloudflare_route_not_migrated' }, 501);
     const allow = allowHeader(allowedMethods);
@@ -551,6 +573,30 @@ function createReadOnlyWorker({
     }
 
     if (url.pathname === '/api/release-policy' && method === 'GET') return responseJson(RELEASE_POLICY);
+
+    if (url.pathname === '/api/intel/registry' && method === 'GET') {
+      const limited = await enforceRateLimit(env, request, 'AURUM_MARKET_LIMITER', 'intel-registry');
+      if (limited) return limited;
+      const declared = Number(request.headers.get('content-length') || 0);
+      if (declared > MAX_JSON_BODY_BYTES) return responseJson({ error: 'payload_too_large', detail: 'Request exceeds the size limit.', ...READ_ONLY_FLAGS }, 413);
+      const cat = url.searchParams.get('category');
+      if (cat && !CATEGORIES.includes(cat)) return responseJson({ error: 'category_invalid', detail: 'Category must be one of ' + CATEGORIES.join(', ') + '.', ...READ_ONLY_FLAGS }, 400);
+      const av = url.searchParams.get('available');
+      if (av !== null && av !== 'true' && av !== 'false') return responseJson({ error: 'available_invalid', detail: 'available must be true or false.', ...READ_ONLY_FLAGS }, 400);
+      const reg = buildRegistry({ activeSymbols: null, activeSymbolsError: null, nowMs: now() });
+      let instruments = reg.instruments;
+      if (cat) instruments = instruments.filter((i) => i.category === cat);
+      if (av !== null) instruments = instruments.filter((i) => i.available === (av === 'true'));
+      return responseJson({
+        ...reg,
+        workers: {
+          supported: true, mode: 'static-unverified', database: false, backgroundScan: false,
+          providerStatus: 'ACTIVE_SYMBOLS_UNAVAILABLE',
+          note: 'Static instrument catalogue only: provider listing is UNVERIFIED in this ephemeral Worker; no live candles, no SQLite history, no background scan.'
+        },
+        instruments
+      });
+    }
 
     if (url.pathname === '/api/platform/status' && method === 'GET') {
       let release=null;

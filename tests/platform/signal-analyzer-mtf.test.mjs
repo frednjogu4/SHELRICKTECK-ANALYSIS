@@ -296,7 +296,8 @@ test('page and production wiring expose the engine on PC and website without res
   const end = main.indexOf('function paintSniperSizingHelp()', start);
   const wiring = main.slice(start, end);
   assert.match(wiring, /mtfCandles:/);
-  assert.match(wiring, /bridge\.bridgeHistory\(symbol\.replace\('\/', ''\), timeframe, count\)/);
+  assert.match(wiring, /bridge\.bridgeHistory\(brokerSym, timeframe, count\)/);
+  assert.match(wiring, /instrument: symbol, brokerSymbol:/);
   assert.match(wiring, /historyCandles\(symbol, granularity, count, \{acrossClosures:true\}\)/);
   assert.match(wiring, /!isCloudflareReadonlyMode\(\) && state\.broker\?\.type === 'mt5'/);
 });

@@ -106,6 +106,7 @@ if (isMain) {
     if(shuttingDown)return;shuttingDown=true;
     setTimeout(()=>process.exit(exitCode),5000).unref();
     derivConn.stop();
+    try{app.locals.marketIntelligence?.stop();}catch{/* scan history is already on disk */}
     try{sniperWatch?.stop();simulationService?.close();await signalService?.close();paperService?.close();store.flush();}catch{/* preserve on-disk evidence */}
     httpServer.close(()=>process.exit(exitCode));
   };
@@ -121,6 +122,8 @@ if (isMain) {
     derivConn.start();
     signalService?.start();
     sniperWatch?.start();
+    /* Market Intelligence background scan: on by default on the PC, read-only (server/lib/intel/service.js). */
+    app.locals.marketIntelligence?.startBackground();
     const eng = [config.apiKey && 'claude', config.openaiKey && 'chatgpt', config.perplexityKey && 'perplexity'].filter(Boolean);
     console.log(`[Shelricktech] listening on http://${listenHost}:${config.port}`);
     console.log(`[Shelricktech] feed=deriv-public engines=${eng.length ? eng.join('+') : 'none (technical mode)'} budget=$${config.dailyBudgetUsd}/day`);

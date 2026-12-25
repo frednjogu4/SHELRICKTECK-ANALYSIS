@@ -1,0 +1,8 @@
+You are an expert full-stack developer specializing in Node.js, Python (Flask), and MetaTrader 5 (MT5) algorithmic trading integrations. 
+
+I am working in the `frednjogu4/SHELRICKTECK-ANALYSIS` repository. By default, this system is strictly "ANALYSIS_ONLY" with manual trade confirmation. I need you to modify the codebase to enable **automated trade entries** and **app-side position management (closing)**, intended for use in a controlled DEMO environment first.
+
+Please execute the following 4 tasks precisely. Do not ask for clarification; implement the code directly.
+
+### TASK 1: Add Automation Endpoints to the Python MT5 Bridge
+Open `bridge/mt5_bridge.py`. Append the following two routes to the end of the file to allow the Node.js server to send automated orders and close positions directly, bypassing manual confirmation.

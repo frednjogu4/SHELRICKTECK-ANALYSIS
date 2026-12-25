@@ -11,7 +11,6 @@ let selectedSignalLease = null;
 import {systemStatus,paintSystemStatus} from './systemstatus.js';
 import {mountSniperDashboard} from './sniperdashboard.js';
 import {mountSignalAnalyzer} from './signalanalyzer.js';
-import {gateConfluence} from './signalgates.js';
 import {mountMarketScanner} from './scanner/mount.tsx';
 import {mountCommandCentre} from './command/mount.tsx';
 import {mountManualCentre} from './manual/mount.tsx';
@@ -50,6 +49,7 @@ import {currentSession as sniperAlertSession} from './news/time.ts';
 import {createSignalSubscription} from './snipersignalstream.js';
 import {playSignalChime} from './notify.js';
 import {buildAnalysis,historyRows,SA_TIMEFRAMES,SA_CANDLE_COUNT} from './signalanalyzermodel.js';
+import {buildMultiTimeframeAnalysis} from './signalanalyzermtfmodel.js';
 import {buildPreNewsAdvisories,selectPreNewsUpdates,preNewsText} from './prenews.js';
 import {captureViewLease} from './viewlease.js';
 import {initPlatformWorkspace} from './platformworkspace.js';
@@ -9412,43 +9412,49 @@ async function fetchMultiTimeframeCandles(sym) {
   if (!I) throw new Error(`Unknown instrument ${sym}`);
   if (state.broker?.type === 'mt5') {
     const mSym = sym.replace('/', '');
-    const [m1, m5, m15, m30, h1, h4, d1] = await Promise.all([
-      bridge.bridgeHistory(mSym, 'M1', 220).then((r) => r.candles || []).catch(() => []),
-      bridge.bridgeHistory(mSym, 'M5', 220).then((r) => r.candles || []).catch(() => []),
-      bridge.bridgeHistory(mSym, 'M15', 220).then((r) => r.candles || []).catch(() => []),
-      bridge.bridgeHistory(mSym, 'M30', 220).then((r) => r.candles || []).catch(() => []),
-      bridge.bridgeHistory(mSym, 'H1', 220).then((r) => r.candles || []).catch(() => []),
-      bridge.bridgeHistory(mSym, 'H4', 220).then((r) => r.candles || []).catch(() => []),
-      bridge.bridgeHistory(mSym, 'D1', 220).then((r) => r.candles || []).catch(() => []),
-    ]);
-    if (m1.length >= 30 || m5.length >= 30) {
-      return { source: 'Exness MT5 local terminal', series: { '1m': m1, '5m': m5, '15m': m15, '30m': m30, '1h': h1, '4h': h4, '1d': d1 } };
-    }
+    const defs = [['M1', 60], ['M5', 300], ['M15', 900], ['M30', 1800], ['H1', 3600], ['H4', 14400], ['D1', 86400]];
+    const settled = await Promise.allSettled(defs.map(async ([canonical, gran]) => {
+      const reply = await bridge.bridgeHistory(mSym, canonical, 220);
+      if (!reply || typeof reply !== 'object' || !String(reply.symbol || '').toUpperCase().startsWith(mSym.toUpperCase())) {
+        throw new Error('MT5 history answered for a different instrument than ' + sym + '.');
+      }
+      return { ...reply, instrument: sym, granularity: gran,
+        fetched_at: Number.isFinite(Number(reply.ts)) ? new Date(Number(reply.ts) * 1000).toISOString() : undefined };
+    }));
+    const histories = {}, errors = {};
+    settled.forEach((res, i) => {
+      if (res.status === 'fulfilled') histories[defs[i][0]] = res.value;
+      else errors[defs[i][0]] = String(res.reason?.message || res.reason || 'MT5 history unavailable');
+    });
+    return { source: 'Exness MT5 local terminal', histories, errors };
   }
   const dCode = (INSTRUMENT_MAP[sym] || {}).deriv;
   if (!dCode) throw new Error(`No intraday candle feed mapped for ${sym}; connect Exness MT5 for index/commodity candles.`);
-  const pull = async (gran) => {
+  const defs = [['M1', 60], ['M5', 300], ['M15', 900], ['M30', 1800], ['H1', 3600], ['H4', 14400], ['D1', 86400]];
+  /* Seven direct provider requests, each failure retained by timeframe: no fallback to an empty
+   * series, no resampling of a lower timeframe into a higher one. */
+  const settled = await Promise.allSettled(defs.map(async ([canonical, gran]) => {
     try {
       if (candleHistory && typeof candleHistory.fetchCandlesByCode === 'function') {
         const res = await candleHistory.fetchCandlesByCode(dCode, gran, 220);
-        if (Array.isArray(res) && res.length) return res;
-        if (Array.isArray(res?.candles) && res.candles.length) return res.candles;
+        if (Array.isArray(res) && res.length) return { source: 'Deriv public candles · analysed in this browser', instrument: sym, granularity: gran, candles: res };
+        if (Array.isArray(res?.candles) && res.candles.length) return { ...res, instrument: sym, granularity: gran };
       }
     } catch {}
     /* Fallback: the server-validated history endpoint every other view uses (the former market-candles URL had no server route). */
-    try {
-      const j = await historyCandles(sym, gran, 220, { acrossClosures: true, browser: false });
-      if (Array.isArray(j?.candles) && j.candles.length) return j.candles;
-    } catch {}
-    return [];
-  };
-  const [m1, m5, m15, m30, h1, h4, d1] = await Promise.all([
-    pull(60), pull(300), pull(900), pull(1800), pull(3600), pull(14400), pull(86400),
-  ]);
-  if (!m1.length && !m5.length && !m15.length && !h1.length) {
+    const j = await historyCandles(sym, gran, 220, { acrossClosures: true, browser: false });
+    if (!Array.isArray(j?.candles) || !j.candles.length) throw new Error('No candles returned for ' + canonical);
+    return { ...j, instrument: sym, granularity: gran };
+  }));
+  const histories = {}, errors = {};
+  settled.forEach((res, i) => {
+    if (res.status === 'fulfilled') histories[defs[i][0]] = res.value;
+    else errors[defs[i][0]] = String(res.reason?.message || res.reason || 'Candle feed unavailable');
+  });
+  if (Object.keys(histories).length === 0) {
     throw new Error(`Live candle feed unreachable for ${sym}. Connect Exness MT5 or verify internet access to Deriv public WebSocket.`);
   }
-  return { source: 'Deriv verified candle feed', series: { '1m': m1, '5m': m5, '15m': m15, '30m': m30, '1h': h1, '4h': h4, '1d': d1 } };
+  return { source: 'Deriv verified candle feed', histories, errors };
 }
 
 function initMtfConfluenceUi() {
@@ -9499,8 +9505,19 @@ function initSignalAnalyzer() {
     defaultSymbol: bySym[state.chart?.sym] ? state.chart.sym : 'EUR/USD',
     scan: symbols => Promise.resolve(scanSignalsPreferred(symbols)).then(rows => (Array.isArray(rows) ? rows : []).map(row => currentFallbackReading(row, Date.now()))),
     candles: (symbol, granularity, count) => historyCandles(symbol, granularity, count, {acrossClosures:true}),
-    mtfCandles: (symbol, timeframe, granularity, count) => {
-      if (!isCloudflareReadonlyMode() && state.broker?.type === 'mt5') return bridge.bridgeHistory(symbol.replace('/', ''), timeframe, count);
+    mtfCandles: async (symbol, timeframe, granularity, count) => {
+      if (!isCloudflareReadonlyMode() && state.broker?.type === 'mt5') {
+        const brokerSym = symbol.replace('/', '');
+        const reply = await bridge.bridgeHistory(brokerSym, timeframe, count);
+        if (reply && typeof reply === 'object' && reply.symbol && String(reply.symbol).toUpperCase().replace(/[^A-Z0-9]/g, '') !== brokerSym.toUpperCase().replace(/[^A-Z0-9]/g, '')
+          && !String(reply.symbol).toUpperCase().startsWith(brokerSym.toUpperCase())) {
+          throw new Error('MT5 history answered for a different instrument than ' + symbol + '.');
+        }
+        /* Map the verified broker symbol to the canonical instrument only after checking identity;
+           keep the broker symbol and provider timestamp for the analysis snapshot. */
+        return { ...reply, instrument: symbol, brokerSymbol: reply?.symbol || brokerSym, granularity,
+          fetched_at: Number.isFinite(Number(reply?.ts)) ? new Date(Number(reply.ts) * 1000).toISOString() : undefined };
+      }
       return historyCandles(symbol, granularity, count, {acrossClosures:true});
     },
     analyze: analyzeTimeframe,
@@ -10271,8 +10288,10 @@ async function refreshMarketIntelligenceView() {
   try {
     let cached = lastMtfConfluenceBySym[sym];
     if (!cached || Date.now() - cached.atMs > 60_000) {
-      const { source, series } = await fetchMultiTimeframeCandles(sym);
-      cached = { mtf: gateConfluence(computeMultiTimeframeConfluence(series)), source, atMs: Date.now() };
+      const { source, histories, errors } = await fetchMultiTimeframeCandles(sym);
+      /* One validated seven-timeframe contract shared with the Signal Analyzer: no silent
+         resampling from lower timeframes and no empty series substituted for a failed feed. */
+      cached = { mtf: buildMultiTimeframeAnalysis({ symbol: sym, histories, errors, nowMs: Date.now() }), source, atMs: Date.now() };
       lastMtfConfluenceBySym[sym] = cached;
     }
     const brief = buildMarketIntelligenceBrief({
