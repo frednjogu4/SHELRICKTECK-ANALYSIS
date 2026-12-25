@@ -2081,6 +2081,8 @@ $('#newsBriefBtn').onclick=fetchNewsBrief;
 state.mktScan = state.mktScan || {};      // symbol -> scan result
 let mktScanBusy = false;
 let mktScanAt = 0;
+let mktScanOkAt = 0;   /* last scan that returned at least one verified reading */
+let mktScanFailAt = 0; /* last hard-failed attempt (signal service unreachable/busy); a closed-market answer is not a hard failure */
 let mktScanStarted = 0;
 function marketCandleFresh(value,maxAgeMs){const n=Number(value),ms=n>1e12?n:n*1000,age=Date.now()-ms;return Number.isFinite(ms)&&ms>0&&age>=0&&age<=maxAgeMs;}
 function signalPriceFromQuote(q){
@@ -2143,21 +2145,25 @@ async function apiSignalScan(symbols){
     }
     return found;
   }
-  const waits=[],need=[];
+  const waits=[],need=[],chunkErrors=[];
   for(const symbol of symbols){
     const pending=pcScanInflight.get(symbol);
-    if(pending){waits.push(pending.then(m=>{if(m.has(symbol))found.set(symbol,m.get(symbol));}));continue;}
+    if(pending){waits.push(pending.then(m=>{if(m.has(symbol))found.set(symbol,m.get(symbol));},()=>{}));continue;}
     need.push(symbol);
   }
+  /* One chunk failing (busy service, slow answer) must not blank the chunks that succeeded: only when
+     every chunk failed is the scan a hard failure, and only then does this throw. */
+  let chunkTotal=0,chunkOk=0;
   for(let i=0;i<need.length;i+=14){
-    const chunk=need.slice(i,i+14);
+    const chunk=need.slice(i,i+14); chunkTotal++;
     const request=apiSignalScanRequest(chunk);
     chunk.forEach(symbol=>pcScanInflight.set(symbol,request));
     const done=()=>chunk.forEach(symbol=>{if(pcScanInflight.get(symbol)===request)pcScanInflight.delete(symbol);});
     request.then(done,done);
-    waits.push(request.then(m=>{for(const [symbol,row] of m)found.set(symbol,row);}));
+    waits.push(request.then(m=>{chunkOk++;for(const [symbol,row] of m)found.set(symbol,row);},e=>{chunkErrors.push(e);}));
   }
   await Promise.all(waits);
+  if(chunkTotal&&!chunkOk&&chunkErrors.length)throw chunkErrors[0];
   return found;
 }
 /* ---- Cloud viewer: who analyses what ----
@@ -2282,7 +2288,7 @@ async function localMarketsFallback(){
 }
 async function mktScanRefresh(force){
   if(mktScanBusy) return;
-  if(!force && Date.now()-mktScanAt < 90*1000) return;
+  if(!force && Date.now()-mktScanAt < (state.mktScanFailed?30000:90000)) return;
   mktScanBusy = true;
   mktScanStarted++;
   try{
@@ -2290,11 +2296,12 @@ async function mktScanRefresh(force){
     results.forEach(r=>{state.mktScan[r.symbol]=r;});
     state.mktScanFailed=!results.some(r=>!r.error);
     if(results.length){mktScanAt=Date.now();if(state.view!=='sniper')emitSignalAlerts(results);}
+    if(!state.mktScanFailed)mktScanOkAt=mktScanAt; /* soft outcome otherwise: the service answered, markets may be closed */
     if(state.view==='markets') renderMarkets(true);
     paintTechSurfaces();
     if(state.view==='news') paintNewsReadings();
     if(state.view==='sniper'){renderSniperMarketList();renderSniperSelectedDetail();renderSniperSignalAlerts(results,new Set());}
-  }catch(e){state.mktScanFailed=true;if(state.view==='markets')renderMarkets(true);}
+  }catch(e){state.mktScanFailed=true;mktScanFailAt=Date.now();if(state.view==='markets')renderMarkets(true);}
   finally{mktScanBusy=false;}
 }
 function scanLevelsHtml(I){
@@ -2504,8 +2511,9 @@ function scannerConnection(){
   const feedState=fs==='live'&&tickFresh?'CONNECTED':fs==='live'||fs==='connecting'||fs==='reconnecting'?'DEGRADED':fs==='idle'?'CHECKING':'DISCONNECTED';
   const feedDetail={live:tickFresh?'Live prices are arriving.':'Connected; waiting for fresh ticks.',connecting:'Connecting to the price feed…',reconnecting:'Price feed reconnecting…',stale:'No recent ticks from the price feed.',unavailable:'The price feed could not be opened'+(feedStatusDetail?' ('+feedStatusDetail.slice(0,120)+')':'')+'.',stopped:'Price feed stopped.',idle:'Price feed not started yet.'}[fs]||'';
   const scanned=Object.values(state.mktScan||{});
-  const backendState=state.mktScanFailed?'DISCONNECTED':!mktScanAt&&!scanned.length?'CHECKING':scanned.some(r=>r&&!r.error)?'CONNECTED':'DEGRADED';
-  const backendDetail=state.mktScanFailed?'The last scan returned no verified reading from any signal source.':backendState==='CHECKING'?'First scan in progress.':backendState==='CONNECTED'?(isCloudflareReadonlyMode()?'Shelricktech cloud signal service (read-only) and this browser':'Local Shelricktech signal service on this PC'):'The signal service answered, but no market had a verified reading.';
+  const scanHardFailed=mktScanFailAt>mktScanOkAt;
+  const backendState=scanHardFailed&&!mktScanOkAt?'DISCONNECTED':state.mktScanFailed?'DEGRADED':!mktScanAt&&!scanned.length?'CHECKING':scanned.some(r=>r&&!r.error)?'CONNECTED':'DEGRADED';
+  const backendDetail=scanHardFailed&&!mktScanOkAt?'The last scan attempt failed (service unavailable or busy) and no scan has returned a verified reading yet.':backendState==='CHECKING'?'First scan in progress.':backendState==='CONNECTED'?(isCloudflareReadonlyMode()?'Shelricktech cloud signal service (read-only) and this browser':'Local Shelricktech signal service on this PC'):scanHardFailed?'The latest scan attempt failed (service unavailable or busy); the previous verified scan is still on record.':'The signal service answered, but no market had a verified reading.';
   return {backend:{state:backendState,detail:backendDetail},feed:{state:feedState,detail:feedDetail,lastTickAt:last||0},mode:isCloudflareReadonlyMode()?'WEB':'PC',broker:state.broker?.type||''};
 }
 function scannerCalendar(sym,nowMs){
@@ -2541,7 +2549,7 @@ function ensureMarketScanner(){
       },
       reading:sym=>{const r=state.mktScan[sym];return r?currentFallbackReading(r,Date.now()):null;},
       signalCell:sym=>signalCellFor(bySym[sym]),
-      scanState:()=>({busy:mktScanBusy,lastAt:mktScanAt,failed:!!state.mktScanFailed}),
+      scanState:()=>({busy:mktScanBusy,lastAt:mktScanAt,failed:!!state.mktScanFailed,lastOkAt:mktScanOkAt,lastFailAt:mktScanFailAt}),
       scanNow:force=>{ if(force&&hostedScannerInstance)hostedScannerInstance.retryBrowser(); return mktScanRefresh(force); },
       canAnalyze:sym=>{const I=bySym[sym];return !!I&&(!!I.deriv||state.broker?.type==='mt5');},
       analyze:sharedAnalysis,
@@ -2647,7 +2655,7 @@ function ensureCommandCentre(){
       quote:commandQuote,
       reading:sym=>{const r=state.mktScan[sym];return r?currentFallbackReading(r,Date.now()):null;},
       signalCell:sym=>{const I=bySym[sym];return I?signalCellFor(I):null;},
-      scanState:()=>({busy:mktScanBusy,lastAt:mktScanAt,failed:!!state.mktScanFailed}),
+      scanState:()=>({busy:mktScanBusy,lastAt:mktScanAt,failed:!!state.mktScanFailed,lastOkAt:mktScanOkAt,lastFailAt:mktScanFailAt}),
       scanNow:force=>{ if(force&&hostedScannerInstance)hostedScannerInstance.retryBrowser(); return mktScanRefresh(force); },
       canAnalyze:sym=>{const I=bySym[sym];return !!I&&(!!I.deriv||state.broker?.type==='mt5');},
       analyze:sharedAnalysis,
@@ -3354,7 +3362,7 @@ function ensureWatchlistCentre(){
       quote:commandQuote,
       reading:sym=>{const r=state.mktScan[sym];return r?currentFallbackReading(r,Date.now()):null;},
       signalCell:sym=>{const I=bySym[sym];return I?signalCellFor(I):null;},
-      scanState:()=>({busy:mktScanBusy,lastAt:mktScanAt,failed:!!state.mktScanFailed}),
+      scanState:()=>({busy:mktScanBusy,lastAt:mktScanAt,failed:!!state.mktScanFailed,lastOkAt:mktScanOkAt,lastFailAt:mktScanFailAt}),
       canAnalyze:sym=>{const I=bySym[sym];return !!I&&(!!I.deriv||state.broker?.type==='mt5');},
       analyze:sharedAnalysis,
       dailyCandles:sym=>historyCandles(sym,SA_TIMEFRAMES.D1,SA_CANDLE_COUNT,{acrossClosures:true}).then(h=>({candles:Array.isArray(h&&h.candles)?h.candles:[],source:typeof h?.source==='string'&&h.source.trim()?h.source.trim().slice(0,80):'Provider candle history'})),
