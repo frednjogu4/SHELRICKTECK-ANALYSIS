@@ -7483,7 +7483,8 @@ const PLAYBOOK_NAMES={
   'cup-and-handle':'Cup & handle (4H)',
   'mtf-ladder':'Daily/4H→5M ladder',
   'macd-crossover-model':'MACD (12,26,9) + structure',
-  'multiple-confluences':'3+ confluences'
+  'multiple-confluences':'3+ confluences',
+  'fvg-execution-model':'FVG execution model'
 };
 function playbookLevelsText(p,px){
   const L=p.levels; if(!L)return '';
@@ -7493,6 +7494,7 @@ function playbookLevelsText(p,px){
   if(p.playbook==='cup-and-handle'&&L.neckline)return 'Neckline '+px(L.neckline.price)+' · cup low '+px(L.cupLow)+' · measured target '+px(L.measuredMoveTarget)+' · A: '+p.options.optionA.status.replace(/_/g,' ')+' · B: '+p.options.optionB.status.replace(/_/g,' ');
   if(p.playbook==='mtf-ladder')return p.stages.map(s=>s.timeframe+' '+s.status).join(' · ');
   if(p.playbook==='macd-crossover-model'){const mom='MACD '+L.macdLine+' vs signal '+L.signalLine+' · hist '+L.histogram+(L.histogramExpanding?' expanding':'');return L.entry!=null?('Cross '+px(L.entry)+' · SL '+px(L.stop)+' · TP '+(L.takeProfit!=null?px(L.takeProfit):'—')+' · RR 1:'+(L.rewardToRisk??'n/a')+' · '+mom):mom+' · '+L.momentum;}
+  if(p.playbook==='fvg-execution-model'&&L.entryZone)return (p.breakKind||'')+' · FVG '+px(L.entryZone.low)+'–'+px(L.entryZone.high)+' · entry '+px(L.entry)+' · SL '+px(L.stop)+' · TP '+(L.takeProfit!=null?px(L.takeProfit):'—')+' · RR 1:'+(L.rewardToRisk??'n/a')+(L.ltfMss?' · LTF MSS':' · LTF MSS pending');
   if(p.playbook==='multiple-confluences')return 'Confluences '+L.confluenceCount+'/'+L.requiredConfluences+' ('+(L.confluencesSatisfied||[]).join(', ')+')'+(L.entry!=null?' · entry '+px(L.entry)+' · SL '+px(L.stop)+' · TP '+(L.takeProfit!=null?px(L.takeProfit):'—')+' · RR 1:'+(L.rewardToRisk??'n/a'):'');
   return '';
 }

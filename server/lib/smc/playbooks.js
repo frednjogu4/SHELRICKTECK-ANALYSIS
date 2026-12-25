@@ -24,6 +24,9 @@
  *   7. multiple-confluences       Minimum-3-confluence stack: trendline
  *      third touch, support/demand zone, BOS/MSS structure, FVG, and an
  *      engulfing confirmation candle as the trigger.
+ *   8. fvg-execution-model        Identify structure → confirm BOS/CHoCH
+ *      → strong displacement → FVG → retracement into the zone → lower
+ *      timeframe MSS → entry from the FVG zone (50 % midpoint).
  *
  * Rules shared by every playbook:
  *   • Closed candles only; swings must be confirmed before they can be
@@ -41,9 +44,10 @@
 
 import { atr as atrFn, emaSeries as emaSeriesFn } from '../indicators.js';
 import { swingPoints } from './liquidity.js';
+import { detectDisplacement } from './displacement.js';
 import { confirmedPivots, swingStructure, structureBreaks, liquiditySweeps, fairValueGaps } from '../intel/pricestructure.js';
 
-export const PLAYBOOK_ENGINE_VERSION = 'smc-playbooks-v2';
+export const PLAYBOOK_ENGINE_VERSION = 'smc-playbooks-v3';
 
 export const PLAYBOOK_DEFAULTS = Object.freeze({
   swingSpan: 2,
@@ -60,7 +64,8 @@ export const PLAYBOOK_DEFAULTS = Object.freeze({
   macdCrossLookbackBars: 20,
   minConfluences: 3,
   confluenceLookbackBars: 180,
-  trendlineRecencyBars: 20
+  trendlineRecencyBars: 20,
+  fvgDisplacementWindowBars: 8
 });
 
 const round = (v, dp = 6) => (Number.isFinite(v) ? Number(v.toFixed(dp)) : null);
@@ -126,7 +131,9 @@ function bullishFvgs(tr, fromIdx, toIdx, a, minAtrFrac = 0.05) {
     out.push({
       index: i, formedAt: c3.time, lower: c1.high, upper: c3.low, midpoint: (c1.high + c3.low) / 2,
       size, status: filledAt !== null ? 'FULLY_MITIGATED' : touchedAt !== null ? 'PARTIALLY_MITIGATED' : 'UNMITIGATED',
-      filledPct: Number.isFinite(deepest) ? round(Math.max(0, Math.min(100, (c3.low - deepest) / size * 100)), 1) : 0
+      filledPct: Number.isFinite(deepest) ? round(Math.max(0, Math.min(100, (c3.low - deepest) / size * 100)), 1) : 0,
+      firstTouchTime: touchedAt, fullyMitigatedAt: filledAt,
+      retracedToMidpoint: Number.isFinite(deepest) ? deepest <= (c1.high + c3.low) / 2 : false
     });
   }
   return out;
@@ -1082,6 +1089,215 @@ export function analyzeMultipleConfluences(o = {}) {
 }
 export const analyzeConfluences = analyzeMultipleConfluences;
 
+
+/* ================================================================
+ * 8 · FVG Execution Model (chart 8)
+ *
+ *   Identify Market Structure → Confirm BOS / CHoCH → Spot Strong
+ *   Displacement → Identify Fair Value Gap → Wait for Price
+ *   Retracement → Confirm Lower Timeframe MSS → Entry from FVG Zone
+ *
+ * Written bullish-up and mirrored. The chain is searched most-recent
+ * first: a structure break (close through the last confirmed swing),
+ * classified BOS when the prevailing structure was already bullish and
+ * CHoCH when it flips a bearish/ranging structure; a detected strong
+ * displacement leg starting at that break; the (live) FVG inside the
+ * leg; a retracement that trades into the gap without a close through
+ * its far edge; and an MSS on the lower timeframe inside the
+ * retracement window. Entry is the FVG 50 % midpoint (consequent
+ * encroachment); the stop sits beyond the far edge of the gap, and TP
+ * at the prior major swing high/low. Without lower-timeframe candles
+ * the model can reach FORMING but never CONFIRMED — the LTF MSS stage
+ * is reported missing, not assumed. A liquidity sweep before the leg
+ * is reported as context when present (key concept), but the model
+ * steps do not require it, so it never gates the entry stage.
+ * ================================================================ */
+function prevailingTrendAt(tr, swings, atIndex) {
+  const known = swings.filter((w) => w.confirmedAt <= tr[atIndex].time);
+  const H = known.filter((w) => w.kind === 'HIGH'), L = known.filter((w) => w.kind === 'LOW');
+  if (H.length < 2 || L.length < 2) return { trend: 'undetermined', highs: null, lows: null };
+  const highs = H[H.length - 1].price > H[H.length - 2].price ? 'HH' : H[H.length - 1].price < H[H.length - 2].price ? 'LH' : 'EH';
+  const lows = L[L.length - 1].price > L[L.length - 2].price ? 'HL' : L[L.length - 1].price < L[L.length - 2].price ? 'LL' : 'EL';
+  const trend = highs === 'HH' && lows === 'HL' ? 'bullish' : highs === 'LH' && lows === 'LL' ? 'bearish' : 'ranging';
+  return { trend, highs, lows };
+}
+function findLtfMss(ltf, fromTime, toTime) {
+  if (!Array.isArray(ltf) || ltf.length < 20) return null;
+  const swings = swingPoints(ltf, 2);
+  const highs = swings.filter((w) => w.kind === 'HIGH'), lows = swings.filter((w) => w.kind === 'LOW');
+  let best = null;
+  for (let li = 1; li < lows.length; li++) {
+    const ll = lows[li];
+    if (!(ll.price < lows[li - 1].price)) continue;
+    const internal = lastBefore(highs, ll.index);
+    if (!internal) continue;
+    for (let j = ll.index + 1; j < ltf.length; j++) {
+      if (ltf[j].close > internal.price) {
+        if (ltf[j].time >= fromTime && ltf[j].time <= toTime) best = { index: j, time: ltf[j].time, level: internal.price, lowerLow: ll.price };
+        break;
+      }
+    }
+  }
+  return best;
+}
+function inferGranularity(tr) {
+  const gaps = [];
+  for (let i = 1; i < tr.length; i++) { const g = tr[i].time - tr[i - 1].time; if (g > 0) gaps.push(g); }
+  if (!gaps.length) return null;
+  gaps.sort((x, y) => x - y);
+  return gaps[Math.floor(gaps.length / 2)];
+}
+
+function fvgModelUp(o = {}) {
+  const cfg = cfgOf(o);
+  const { candles, ordered } = cleanSeries(o.candles);
+  const tr = candles;
+  const lowerClean = cleanSeries(o.lowerCandles);
+  const ltf = lowerClean.ordered && lowerClean.candles.length >= 20 ? lowerClean.candles : null;
+  const base = { engineVersion: PLAYBOOK_ENGINE_VERSION, playbook: 'fvg-execution-model', direction: 'BUY', analysisOnly: true, executionImplied: false, timeframe: o.timeframe || null, lowerTimeframe: o.lowerTimeframe || null };
+  if (!ordered) return { ...base, status: 'UNAVAILABLE', stages: [], levels: null, evidence: ['Candle times are not strictly increasing.'] };
+  if (tr.length < 60) return { ...base, status: 'UNAVAILABLE', stages: [], levels: null, evidence: [`FVG execution model needs at least 60 closed candles; ${tr.length} supplied.`] };
+
+  const a = atrOf(tr, o), buf = bufferOf(tr, o, cfg);
+  const n = tr.length, last = tr[n - 1];
+  const swings = swingPoints(tr, cfg.swingSpan);
+  const highs = swings.filter((w) => w.kind === 'HIGH'), lows = swings.filter((w) => w.kind === 'LOW');
+
+  /* candidate structure breaks, most recent first */
+  const breaks = [];
+  for (let i = 1; i < n; i++) {
+    const target = [...highs].reverse().find((w) => w.index < i && w.confirmedAt <= tr[i].time);
+    if (target && tr[i - 1].close <= target.price && tr[i].close > target.price) breaks.push({ index: i, level: target.price, swing: target });
+  }
+  let cand = null;
+  for (let bi = breaks.length - 1; bi >= 0 && !cand; bi--) {
+    const ev = breaks[bi];
+    const disp = detectDisplacement({ candles: tr, fromIndex: ev.index, untilIndex: Math.min(n - 1, ev.index + cfg.fvgDisplacementWindowBars), direction: 'BUY', atr: a });
+    if (!disp.detected) continue;
+    const gaps = bullishFvgs(tr, disp.leg.startIndex - 1, Math.min(n - 1, disp.leg.endIndex + 2), a);
+    if (!gaps.length) continue;
+    const byFormed = [...gaps].sort((x, y) => x.formedAt - y.formedAt);
+    const gap = byFormed.find((g) => g.status !== 'FULLY_MITIGATED') || byFormed[0];
+    cand = { ev, disp, gap };
+  }
+
+  const noneStages = (detail) => [
+    stage('MARKET_STRUCTURE', 'Market structure identified', false, null, detail),
+    stage('BOS_CHOCH', 'BOS / CHoCH confirmed', false, null, 'No qualifying structure break with displacement yet.'),
+    stage('DISPLACEMENT', 'Strong displacement', false, null, 'Blocked.'),
+    stage('FVG', 'Fair value gap identified', false, null, 'Blocked.'),
+    stage('RETRACEMENT', 'Price retracement into the FVG zone', false, null, 'Blocked.'),
+    stage('LTF_MSS', 'Lower timeframe MSS confirmation', false, null, 'Blocked.'),
+    stage('ENTRY_FROM_FVG', 'Entry from the FVG zone', false, null, 'Blocked.')
+  ];
+  if (!cand) {
+    return { ...base, status: 'NONE', stages: noneStages('No BOS/CHoCH + displacement + FVG chain in the supplied history.'), levels: null, breakKind: null, asOfSec: last.time, asOfIso: iso(last.time), evidence: ['FVG execution sequence has not started.'], nextRequiredCondition: 'Wait for a BOS/CHoCH close with a strong displacement leg that leaves a fair value gap.' };
+  }
+  const { ev, disp, gap } = cand;
+  const prev = prevailingTrendAt(tr, swings, ev.index);
+  const kind = prev.trend === 'bullish' ? 'BOS' : 'CHoCH';
+  const structureOk = prev.trend === 'bullish' || prev.trend === 'bearish';
+
+  /* optional liquidity context: sweep of a confirmed swing low before the leg */
+  let liquiditySweep = null;
+  for (let i = disp.leg.startIndex - 1; i >= Math.max(1, disp.leg.startIndex - 40); i--) {
+    const c = tr[i];
+    const pool = [...lows].reverse().find((w) => w.confirmedAt <= c.time && c.low < w.price && c.close > w.price);
+    if (pool) { liquiditySweep = { level: pool.price, extreme: c.low, time: c.time }; break; }
+  }
+
+  /* invalidation: a close through the far (lower) edge of the gap after it formed */
+  let invalidAt = null;
+  for (let i = gap.index + 1; i < n; i++) if (tr[i].close < gap.lower) { invalidAt = i; break; }
+  const retracementOk = gap.firstTouchTime !== null && invalidAt === null;
+  const ltfFrom = gap.firstTouchTime !== null ? gap.firstTouchTime : gap.formedAt;
+  const ltfMss = ltf ? findLtfMss(ltf, ltfFrom, last.time) : null;
+  const entryOk = retracementOk && !!ltfMss && gap.retracedToMidpoint && invalidAt === null;
+
+  const priorHighs = highs.filter((w) => w.index < disp.leg.startIndex);
+  let tpPrice = priorHighs.length ? Math.max(...priorHighs.map((w) => w.price)) : null;
+  if (tpPrice === null || !(tpPrice > gap.midpoint)) {
+    const after = highs.filter((w) => w.index > disp.leg.endIndex && w.price > gap.midpoint);
+    tpPrice = after.length ? Math.max(...after.map((w) => w.price)) : null;
+  }
+  const stop = gap.lower - buf;
+  const levels = {
+    entryZone: { low: round(gap.lower), high: round(gap.upper), midpoint: round(gap.midpoint) },
+    entry: round(gap.midpoint),
+    entryBasis: '50% FVG midpoint (consequent encroachment) — entry from the FVG zone',
+    stop: round(stop),
+    stopBasis: `Below the far (lower) edge of the FVG ${round(gap.lower)} by ${round(buf)}; a close through the far edge invalidates the gap`,
+    takeProfit: tpPrice !== null ? round(tpPrice) : null,
+    takeProfitBasis: tpPrice !== null ? `Prior major swing high ${round(tpPrice)} (resistance target)` : 'No swing high beyond the entry — TP left blank, not invented',
+    rewardToRisk: tpPrice !== null ? rrOf(gap.midpoint, stop, tpPrice) : null,
+    fvg: { lower: round(gap.lower), upper: round(gap.upper), midpoint: round(gap.midpoint), size: round(gap.size), status: gap.status, filledPct: gap.filledPct, formedAt: gap.formedAt },
+    displacement: { detected: true, startTime: disp.leg.startTime, endTime: disp.leg.endTime, extreme: disp.leg.extreme, netTravelAtr: disp.metrics.netTravelAtr },
+    breakLevel: round(ev.level),
+    liquiditySweep: liquiditySweep ? { level: round(liquiditySweep.level), extreme: round(liquiditySweep.extreme), time: liquiditySweep.time } : null,
+    ltfMss: ltfMss ? { time: ltfMss.time, level: round(ltfMss.level) } : null
+  };
+  const stages = [
+    stage('MARKET_STRUCTURE', 'Market structure identified', structureOk, tr[ev.index].time,
+      structureOk ? `Prevailing structure was ${prev.trend} (${prev.highs}/${prev.lows}) into the break.` : 'Structure into the break was ranging/undetermined — the BOS/CHoCH classification is weaker.'),
+    stage('BOS_CHOCH', 'BOS / CHoCH confirmed', true, tr[ev.index].time,
+      `${kind} close ${round(tr[ev.index].close)} through the confirmed swing high ${round(ev.level)}.`),
+    stage('DISPLACEMENT', 'Strong displacement', true, disp.leg.endTime, disp.evidence),
+    stage('FVG', 'Fair value gap identified', true, gap.formedAt,
+      `Bullish FVG ${round(gap.lower)}–${round(gap.upper)} inside the displacement leg (${gap.status.toLowerCase().replace(/_/g, ' ')}, ${gap.filledPct}% filled).`),
+    stage('RETRACEMENT', 'Price retracement into the FVG zone', retracementOk, gap.firstTouchTime,
+      retracementOk ? `Price retraced into the zone (first touch ${iso(gap.firstTouchTime)}; midpoint ${gap.retracedToMidpoint ? 'reached' : 'not yet reached'}).` : 'Waiting for price to retrace into the FVG zone.'),
+    stage('LTF_MSS', 'Lower timeframe MSS confirmation', !!ltfMss, ltfMss ? ltfMss.time : null,
+      ltfMss ? `LTF MSS close through ${round(ltfMss.level)} during the retracement window.` : ltf ? 'No LTF MSS inside the retracement window yet.' : 'Lower timeframe candles not supplied — LTF MSS cannot be confirmed (reported missing, not assumed).'),
+    stage('ENTRY_FROM_FVG', 'Entry from the FVG zone', entryOk, ltfMss ? ltfMss.time : null,
+      entryOk ? `Retracement + LTF MSS confirm entry from the zone; reference entry is the 50% midpoint ${round(gap.midpoint)}.` : 'Blocked: entry needs retracement into the zone plus LTF MSS confirmation.')
+  ];
+  let status = 'FORMING';
+  if (invalidAt !== null) status = 'INVALIDATED';
+  else if (structureOk && entryOk) status = (levels.rewardToRisk !== null && levels.rewardToRisk >= cfg.minRR) ? 'CONFIRMED' : 'REJECTED_RR';
+  return {
+    ...base, status, stages, levels, breakKind: kind, prevailingTrend: prev.trend,
+    asOfSec: last.time, asOfIso: iso(last.time), granularitySec: inferGranularity(tr),
+    evidence: [
+      `${kind} + displacement left a bullish FVG ${round(gap.lower)}–${round(gap.upper)}.`,
+      liquiditySweep ? `Context: sell-side liquidity at ${round(liquiditySweep.level)} was swept before the leg.` : 'No pre-leg liquidity sweep in the last 40 bars (context only — not required by the model steps).',
+      ltf ? `Lower timeframe: ${o.lowerTimeframe || 'supplied'} candles checked for MSS.` : 'Lower timeframe: not supplied.'
+    ],
+    nextRequiredCondition: status === 'CONFIRMED' || status === 'INVALIDATED' ? null
+      : status === 'REJECTED_RR' ? 'RR below the 1:' + cfg.minRR + ' floor — no plan is confirmed.'
+      : !structureOk ? 'Structure into the break is ranging; wait for a determined structure.'
+      : !retracementOk ? 'Wait for price to retrace into the FVG zone.'
+      : !ltfMss ? ltf ? 'Wait for LTF MSS confirmation inside the retracement.' : 'Supply lower timeframe candles to confirm the LTF MSS.'
+      : !gap.retracedToMidpoint ? 'Wait for the retracement to reach the FVG midpoint.'
+      : 'Wait for confirmation.'
+  };
+}
+export function analyzeFvgModel(o = {}) {
+  const s = o.direction === 'SELL' ? -1 : 1;
+  const { candles } = cleanSeries(o.candles);
+  const lower = o.lowerCandles ? cleanSeries(o.lowerCandles).candles : o.lowerCandles;
+  const r = fvgModelUp({ ...o, candles: flipSeries(candles, s), lowerCandles: lower ? flipSeries(lower, s) : lower });
+  if (s > 0) return r;
+  const L = r.levels || {};
+  return {
+    ...r, direction: 'SELL',
+    levels: L.entryZone ? {
+      ...L,
+      entryZone: unflipZone(L.entryZone.low, L.entryZone.high, s),
+      entry: unflip(L.entry, s), stop: unflip(L.stop, s), takeProfit: unflip(L.takeProfit, s), breakLevel: unflip(L.breakLevel, s),
+      stopBasis: 'Above the far (upper) edge of the FVG (mirrored); a close through the far edge invalidates the gap',
+      takeProfitBasis: L.takeProfit !== null && L.takeProfit !== undefined ? 'Prior major swing low (support target)' : L.takeProfitBasis,
+      fvg: { lower: unflip(L.fvg.upper, s), upper: unflip(L.fvg.lower, s), midpoint: unflip(L.fvg.midpoint, s), size: L.fvg.size, status: L.fvg.status, filledPct: L.fvg.filledPct, formedAt: L.fvg.formedAt },
+      displacement: { ...L.displacement, extreme: unflip(L.displacement.extreme, s) },
+      liquiditySweep: L.liquiditySweep ? { level: unflip(L.liquiditySweep.level, s), extreme: unflip(L.liquiditySweep.extreme, s), time: L.liquiditySweep.time } : null,
+      ltfMss: L.ltfMss ? { time: L.ltfMss.time, level: unflip(L.ltfMss.level, s) } : null
+    } : L,
+    prevailingTrend: r.prevailingTrend === 'bullish' ? 'bearish' : r.prevailingTrend === 'bearish' ? 'bullish' : r.prevailingTrend,
+    stages: (r.stages || []).map((st) => ({ ...st, label: st.label.replace(/Bullish/g, 'Bearish'), evidence: st.evidence ? st.evidence.replace(/Bullish/g, 'Bearish').replace(/bullish/g, 'bearish') : st.evidence })),
+    evidence: (r.evidence || []).map((e) => e.replace(/bullish/g, 'bearish').replace(/sell-side/g, 'buy-side'))
+  };
+}
+export const analyzeFvgExecutionModel = analyzeFvgModel;
+
 /* ================================================================
  * Orchestrator
  * ================================================================ */
@@ -1092,6 +1308,12 @@ export function analyzePlaybooks(o = {}) {
   const pick = (...keys) => { for (const k of keys) if (frames[k] && frames[k].length >= 40) return { tf: k, candles: frames[k] }; return null; };
   const primary = pick(primaryTf, '15M', '5M', '1H', '4H', '1D');
   const cupFrame = pick('4H', primaryTf, '1D', '1H');
+  /* lower timeframe for the FVG model's LTF-MSS confirmation: the largest
+   * supplied frame strictly below the primary timeframe */
+  const TF_SECONDS = { '1D': 86400, '4H': 14400, '1H': 3600, '15M': 900, '5M': 300, '1M': 60 };
+  const lowerFrame = primary ? Object.entries(frames)
+    .filter(([k, v]) => TF_SECONDS[k] !== undefined && TF_SECONDS[k] < TF_SECONDS[primary.tf] && Array.isArray(v) && v.length >= 40)
+    .sort((a, b) => TF_SECONDS[b[0]] - TF_SECONDS[a[0]])[0] : null;
   const asOf = {};
   for (const [k, v] of Object.entries(frames)) { const { candles } = cleanSeries(v); if (candles.length) asOf[k] = candles[candles.length - 1].time; }
 
@@ -1103,6 +1325,7 @@ export function analyzePlaybooks(o = {}) {
       playbooks.push(analyzeEmaCrossover({ candles: primary.candles, direction, timeframe: primary.tf, config: cfg, tickSize: o.tickSize }));
       playbooks.push(analyzeMacdModel({ candles: primary.candles, direction, timeframe: primary.tf, config: cfg, tickSize: o.tickSize }));
       playbooks.push(analyzeMultipleConfluences({ candles: primary.candles, direction, timeframe: primary.tf, config: cfg, tickSize: o.tickSize }));
+      playbooks.push(analyzeFvgModel({ candles: primary.candles, lowerCandles: lowerFrame ? lowerFrame[1] : null, direction, timeframe: primary.tf, lowerTimeframe: lowerFrame ? lowerFrame[0] : null, config: cfg, tickSize: o.tickSize }));
     }
   }
   if (cupFrame) playbooks.push(analyzeCupAndHandle({ candles: cupFrame.candles, timeframe: cupFrame.tf, config: cfg }));
