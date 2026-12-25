@@ -1,5 +1,5 @@
 /* ================================================================
- * SMC / ICT playbooks — the five chart setups, as deterministic,
+ * SMC / ICT playbooks — the chart setups, as deterministic,
  * closed-candle classifiers (ANALYSIS ONLY).
  *
  *   1. structure-anchored-levels  SL below the last higher low (BUY) /
@@ -18,6 +18,12 @@
  *   5. ict-ote-reversal           Trend expansion → buy/sell-side sweep
  *      (fake-out) → MSS → FVG → Optimal Trade Entry (61.8–79 % fib
  *      retrace of the displacement leg). Invalidation beyond the sweep.
+ *   6. macd-crossover-model       MACD (12,26,9) crossover + expanding
+ *      histogram, paired with price structure (support anchor below,
+ *      prior swing-high/low resistance target beyond the entry).
+ *   7. multiple-confluences       Minimum-3-confluence stack: trendline
+ *      third touch, support/demand zone, BOS/MSS structure, FVG, and an
+ *      engulfing confirmation candle as the trigger.
  *
  * Rules shared by every playbook:
  *   • Closed candles only; swings must be confirmed before they can be
@@ -33,11 +39,11 @@
  *     reference prices for study.
  * ================================================================ */
 
-import { atr as atrFn } from '../indicators.js';
+import { atr as atrFn, emaSeries as emaSeriesFn } from '../indicators.js';
 import { swingPoints } from './liquidity.js';
 import { confirmedPivots, swingStructure, structureBreaks, liquiditySweeps, fairValueGaps } from '../intel/pricestructure.js';
 
-export const PLAYBOOK_ENGINE_VERSION = 'smc-playbooks-v1';
+export const PLAYBOOK_ENGINE_VERSION = 'smc-playbooks-v2';
 
 export const PLAYBOOK_DEFAULTS = Object.freeze({
   swingSpan: 2,
@@ -49,7 +55,12 @@ export const PLAYBOOK_DEFAULTS = Object.freeze({
   emaSlow: 21,
   emaCrossLookbackBars: 60,
   cupLookbackBars: 220,
-  mtfBreakLookbackBars: 30
+  mtfBreakLookbackBars: 30,
+  macdFast: 12, macdSlow: 26, macdSignal: 9,
+  macdCrossLookbackBars: 20,
+  minConfluences: 3,
+  confluenceLookbackBars: 180,
+  trendlineRecencyBars: 20
 });
 
 const round = (v, dp = 6) => (Number.isFinite(v) ? Number(v.toFixed(dp)) : null);
@@ -765,6 +776,312 @@ export function analyzeMtfLadder(o = {}) {
   };
 }
 
+
+/* ================================================================
+ * 6 · MACD (12,26,9) crossover model + price structure (chart 6)
+ *
+ * Key rules from the chart: MACD above signal = bullish momentum, below
+ * = bearish; expanding histogram = stronger trend; the crossover is the
+ * entry reference only when paired with price structure. So a fresh
+ * crossover is CONFIRMED only with (a) MACD still on the trade side of
+ * the signal, (b) histogram expanding in magnitude, and (c) structural
+ * anchors: a swing support below (SL anchor) and the prior major swing
+ * high/low beyond the entry (TP anchor). Written bullish-up, mirrored.
+ * ================================================================ */
+/** Aligned MACD(12,26,9) series: { macd, signal, histogram } with nulls
+ *  before each series is seeded (signal needs slow+signal-1 closes). */
+export function macdSeries(closes, fast = 12, slow = 26, signalPeriod = 9) {
+  const n = closes.length;
+  const macd = new Array(n).fill(null), signal = new Array(n).fill(null), histogram = new Array(n).fill(null);
+  const fastE = alignedEma(closes, fast), slowE = alignedEma(closes, slow);
+  const lineIdx = [];
+  for (let i = 0; i < n; i++) if (fastE[i] != null && slowE[i] != null) { macd[i] = fastE[i] - slowE[i]; lineIdx.push(i); }
+  if (lineIdx.length >= signalPeriod) {
+    const line = lineIdx.map((i) => macd[i]);
+    const sig = emaSeriesFn(line, signalPeriod);
+    if (sig) sig.forEach((v, k) => { signal[lineIdx[signalPeriod - 1 + k]] = v; });
+  }
+  for (let i = 0; i < n; i++) if (macd[i] != null && signal[i] != null) histogram[i] = macd[i] - signal[i];
+  return { macd, signal, histogram };
+}
+
+function macdModelUp(o = {}) {
+  const cfg = cfgOf(o);
+  const { candles, ordered } = cleanSeries(o.candles);
+  const tr = candles;
+  const base = { engineVersion: PLAYBOOK_ENGINE_VERSION, playbook: 'macd-crossover-model', direction: 'BUY', analysisOnly: true, executionImplied: false, timeframe: o.timeframe || null };
+  if (!ordered) return { ...base, status: 'UNAVAILABLE', stages: [], levels: null, evidence: ['Candle times are not strictly increasing.'] };
+  if (tr.length < 60) return { ...base, status: 'UNAVAILABLE', stages: [], levels: null, evidence: [`MACD (12,26,9) + structure needs at least 60 closed candles; ${tr.length} supplied.`] };
+
+  const a = atrOf(tr, o), buf = bufferOf(tr, o, cfg);
+  const n = tr.length, last = tr[n - 1];
+  const { macd, signal, histogram } = macdSeries(tr.map((c) => c.close), cfg.macdFast, cfg.macdSlow, cfg.macdSignal);
+  const swings = swingPoints(tr, cfg.swingSpan);
+  const highs = swings.filter((w) => w.kind === 'HIGH'), lows = swings.filter((w) => w.kind === 'LOW');
+
+  let cross = -1;
+  for (let i = n - 1; i >= Math.max(1, n - cfg.macdCrossLookbackBars); i--) {
+    if (macd[i] != null && signal[i] != null && macd[i - 1] != null && signal[i - 1] != null && macd[i - 1] <= signal[i - 1] && macd[i] > signal[i]) { cross = i; break; }
+  }
+  const momentumOk = macd[n - 1] != null && signal[n - 1] != null && macd[n - 1] > signal[n - 1];
+  const histNow = histogram[n - 1], histPrev = histogram[n - 2], hist3 = histogram[Math.max(0, n - 4)];
+  const expanding = histNow != null && histPrev != null && hist3 != null && histNow > 0 &&
+    Math.abs(histNow) > Math.abs(histPrev) && Math.abs(histNow) >= Math.abs(hist3);
+
+  const support = cross >= 0 ? [...lows].reverse().find((w) => w.index <= cross && w.confirmedAt <= tr[cross].time) || null
+    : [...lows].reverse()[0] || null;
+  const resist = support ? highs.filter((w) => w.index < support.index) : [];
+  const tpPrice = resist.length ? Math.max(...resist.map((w) => w.price)) : null;
+  const entry = cross >= 0 ? tr[cross].close : null;
+  const stop = support ? support.price - buf : null;
+  const structureOk = !!(support && tpPrice !== null && entry !== null && tapOk(entry, stop, tpPrice));
+  function tapOk(e, s2, t) { return e > s2 && t > e; }
+
+  const levels = {
+    entry: entry !== null ? round(entry) : null,
+    entryBasis: cross >= 0 ? `MACD (${cfg.macdFast},${cfg.macdSlow},${cfg.macdSignal}) bullish crossover close` : 'No fresh crossover — no entry reference',
+    stop: stop !== null ? round(stop) : null,
+    stopBasis: support ? `Below the swing support ${round(support.price)} by ${round(buf)} (structure buffer)` : 'No confirmed swing support to anchor the stop',
+    takeProfit: tpPrice !== null ? round(tpPrice) : null,
+    takeProfitBasis: tpPrice !== null ? `Prior major swing high ${round(tpPrice)} (resistance/liquidity target)` : 'No prior swing high beyond the entry — TP left blank, not invented',
+    support: support ? round(support.price) : null,
+    macdLine: macd[n - 1] != null ? round(macd[n - 1]) : null,
+    signalLine: signal[n - 1] != null ? round(signal[n - 1]) : null,
+    histogram: histNow != null ? round(histNow) : null,
+    histogramExpanding: expanding,
+    momentum: momentumOk ? 'BULLISH' : macd[n - 1] != null ? 'BEARISH' : 'UNAVAILABLE',
+    crossAt: cross >= 0 ? tr[cross].time : null,
+    rewardToRisk: (entry !== null && stop !== null && tpPrice !== null) ? rrOf(entry, stop, tpPrice) : null
+  };
+  const stages = [
+    stage('CROSSOVER', `MACD (${cfg.macdFast},${cfg.macdSlow},${cfg.macdSignal}) bullish crossover`, cross >= 0, cross >= 0 ? tr[cross].time : null,
+      cross >= 0 ? `MACD line crossed above the signal line at ${round(tr[cross].close)} — the chart's buy reference.` : `No bullish crossover in the last ${cfg.macdCrossLookbackBars} bars.`),
+    stage('MOMENTUM', 'MACD above signal (bullish momentum)', momentumOk, last.time,
+      macd[n - 1] == null ? 'MACD series not seeded yet.' : momentumOk ? `MACD ${round(macd[n - 1])} is above signal ${round(signal[n - 1])}.` : `MACD ${round(macd[n - 1])} is below signal ${round(signal[n - 1])} — bearish momentum.`),
+    stage('HISTOGRAM_EXPANSION', 'Histogram expanding (stronger trend)', expanding, last.time,
+      histNow == null ? 'Histogram unavailable.' : expanding ? `Histogram ${round(histNow)} is expanding in magnitude (${round(histPrev)} → ${round(histNow)}).` : `Histogram ${round(histNow)} is not expanding yet — momentum is not strengthening.`),
+    stage('PRICE_STRUCTURE', 'Paired with price structure (support + resistance anchors)', structureOk, support ? tr[support.index].time : null,
+      structureOk ? `Support ${round(support.price)} below, prior swing-high resistance ${round(tpPrice)} beyond the entry.` : 'Structural anchors (swing support / prior resistance) are incomplete.')
+  ];
+  let status = 'NONE';
+  if (cross >= 0) status = 'FORMING';
+  if (entry !== null && stop !== null && tpPrice !== null && last.close < stop) status = 'INVALIDATED';
+  else if (cross >= 0 && !momentumOk) status = 'INVALIDATED';
+  else if (cross >= 0 && structureOk && momentumOk && expanding) {
+    status = (levels.rewardToRisk !== null && levels.rewardToRisk >= cfg.minRR) ? 'CONFIRMED' : 'REJECTED_RR';
+  }
+  return {
+    ...base, status, stages, levels, asOfSec: last.time, asOfIso: iso(last.time),
+    evidence: [
+      cross >= 0 ? 'Fresh bullish MACD crossover; confirmation needs expanding histogram plus structural SL/TP anchors.' : 'No fresh MACD crossover; the model stands aside (momentum state is still reported).',
+      `Momentum: ${levels.momentum}${levels.histogram !== null ? `, histogram ${levels.histogram}${expanding ? ' (expanding)' : ''}` : ''}.`
+    ],
+    nextRequiredCondition: status === 'CONFIRMED' ? null
+      : status === 'INVALIDATED' ? null
+      : cross < 0 ? 'Wait for a MACD crossover through the signal line.'
+      : !structureOk ? 'Wait for swing support + a prior resistance target to anchor SL/TP.'
+      : !momentumOk ? 'Momentum flipped back below the signal — setup invalidated.'
+      : !expanding ? 'Wait for the histogram to expand (stronger trend) before confirmation.'
+      : 'RR below the 1:' + cfg.minRR + ' floor — no plan is confirmed.'
+  };
+}
+export function analyzeMacdModel(o = {}) {
+  const s = o.direction === 'SELL' ? -1 : 1;
+  const { candles } = cleanSeries(o.candles);
+  const r = macdModelUp({ ...o, candles: flipSeries(candles, s) });
+  if (s > 0) return r;
+  const L = r.levels || {};
+  return {
+    ...r, direction: 'SELL',
+    levels: {
+      ...L,
+      entry: unflip(L.entry, s), stop: unflip(L.stop, s), takeProfit: unflip(L.takeProfit, s), support: unflip(L.support, s),
+      macdLine: unflip(L.macdLine, s), signalLine: unflip(L.signalLine, s), histogram: unflip(L.histogram, s),
+      entryBasis: 'MACD (12,26,9) bearish crossover close',
+      stopBasis: L.support !== null && L.support !== undefined ? 'Above the swing resistance (mirrored support anchor) by the structure buffer' : L.stopBasis,
+      takeProfitBasis: L.takeProfit !== null && L.takeProfit !== undefined ? 'Prior major swing low (support/liquidity target)' : L.takeProfitBasis,
+      momentum: L.momentum === 'BULLISH' ? 'BEARISH' : L.momentum === 'BEARISH' ? 'BULLISH' : L.momentum
+    },
+    evidence: (r.evidence || []).map((e) => e.replace(/bullish/g, 'bearish').replace(/Bullish/g, 'Bearish'))
+  };
+}
+export const analyzeMacdCrossover = analyzeMacdModel;
+
+/* ================================================================
+ * 7 · Multiple confluences — minimum 3 before entry (chart 7)
+ *
+ * Confluences counted (BUY form; SELL mirrors with a descending
+ * trendline / supply zone / bearish engulfing):
+ *   1. TRENDLINE_THIRD_TOUCH  ascending trendline through 3 rising
+ *      swing lows, third touch recent, no close breaks the line
+ *   2. SUPPORT_DEMAND_ZONE    engulfing bar reacts inside the most
+ *      recent swing-low demand zone
+ *   3. STRUCTURE_BOS_MSS      a BOS (or MSS) close in the lookback
+ *   4. FVG                    a live (unfilled) bullish fair value gap
+ *   5. ENGULFING_CONFIRMATION bullish engulfing within the last 6 bars
+ * CONFIRMED needs the engulfing trigger AND at least `minConfluences`
+ * (default 3) satisfied in total. The count is evidence strength for
+ * study — it is never presented as a win probability.
+ * ================================================================ */
+function isEngulfingUp(tr, i) {
+  if (i < 1) return false;
+  const p = tr[i - 1], c = tr[i];
+  return p.close < p.open && c.close > c.open && c.open <= p.close && c.close >= p.open;
+}
+function findStructureEvent(tr, swings, lookbackBars) {
+  const highs = swings.filter((w) => w.kind === 'HIGH'), lows = swings.filter((w) => w.kind === 'LOW');
+  const n = tr.length, from = Math.max(0, n - 1 - lookbackBars);
+  let best = null;
+  for (let i = Math.max(1, from); i < n; i++) {
+    const target = [...highs].reverse().find((w) => w.index < i && w.confirmedAt <= tr[i].time);
+    if (target && tr[i - 1].close <= target.price && tr[i].close > target.price) best = { kind: 'BOS', index: i, level: target.price };
+  }
+  for (let li = 1; li < lows.length; li++) {
+    const ll = lows[li];
+    if (!(ll.price < lows[li - 1].price)) continue;
+    const internal = lastBefore(highs, ll.index);
+    if (!internal) continue;
+    for (let j = Math.max(ll.index + 1, from); j < n; j++) {
+      if (tr[j].close > internal.price) {
+        if (!best || j >= best.index) best = { kind: 'MSS', index: j, level: internal.price };
+        break;
+      }
+    }
+  }
+  return best;
+}
+function findTrendlineUp(tr, lows, a, cfg) {
+  const n = tr.length;
+  const tol = a ? 0.35 * a : 0;
+  for (let e = lows.length - 1; e >= 2; e--) {
+    const l1 = lows[e - 2], l2 = lows[e - 1], l3 = lows[e];
+    if (!(l2.price > l1.price && l3.price > l2.price)) continue;
+    if (n - 1 - l3.index > cfg.trendlineRecencyBars) continue;
+    const span = l3.index - l1.index;
+    if (span < 4) continue;
+    const slope = (l3.price - l1.price) / span;
+    if (!(slope > 0)) continue;
+    const at = (idx) => l1.price + slope * (idx - l1.index);
+    if (Math.abs(l2.price - at(l2.index)) > tol) continue;
+    let held = true;
+    for (let j = l1.index; j <= l3.index; j++) if (tr[j].close < at(j) - tol) { held = false; break; }
+    if (!held) continue;
+    return { touches: [l1, l2, l3], slopePerBar: slope, valueAt: at };
+  }
+  return null;
+}
+
+function confluencesUp(o = {}) {
+  const cfg = cfgOf(o);
+  const { candles, ordered } = cleanSeries(o.candles);
+  const tr = candles;
+  const base = { engineVersion: PLAYBOOK_ENGINE_VERSION, playbook: 'multiple-confluences', direction: 'BUY', analysisOnly: true, executionImplied: false, timeframe: o.timeframe || null };
+  if (!ordered) return { ...base, status: 'UNAVAILABLE', stages: [], levels: null, evidence: ['Candle times are not strictly increasing.'] };
+  if (tr.length < 60) return { ...base, status: 'UNAVAILABLE', stages: [], levels: null, evidence: [`Confluence stack needs at least 60 closed candles; ${tr.length} supplied.`] };
+
+  const a = atrOf(tr, o), buf = bufferOf(tr, o, cfg);
+  const n = tr.length, last = tr[n - 1];
+  const swings = swingPoints(tr, cfg.swingSpan);
+  const highs = swings.filter((w) => w.kind === 'HIGH'), lows = swings.filter((w) => w.kind === 'LOW');
+  const tol = a ? 0.35 * a : Math.abs(last.close) * 1e-6;
+
+  const trendline = findTrendlineUp(tr, lows.slice(-12), a, cfg);
+  let engulfIdx = -1;
+  for (let i = n - 1; i >= Math.max(1, n - 6); i--) if (isEngulfingUp(tr, i)) { engulfIdx = i; break; }
+  const zoneSwing = engulfIdx >= 0 ? [...lows].reverse().find((w) => w.index < engulfIdx) || null : [...lows].reverse()[0] || null;
+  const zone = zoneSwing ? { low: zoneSwing.price, high: tr[zoneSwing.index].high } : null;
+  const zoneOk = !!(zone && engulfIdx >= 0 && (n - 1 - zoneSwing.index) <= 60 &&
+    tr[engulfIdx].low <= zone.high + tol && tr[engulfIdx].low >= zone.low - tol);
+  const structEvent = findStructureEvent(tr, swings, 120);
+  const structOk = !!(structEvent && (engulfIdx < 0 || structEvent.index <= engulfIdx + 1));
+  const gaps = bullishFvgs(tr, Math.max(0, n - 80), n - 1, a);
+  const gap = [...gaps].reverse().find((g) => g.status !== 'FULLY_MITIGATED') || null;
+  const engulfOk = engulfIdx >= 0;
+
+  const stages = [
+    stage('TRENDLINE_THIRD_TOUCH', 'Ascending trendline — third touch', !!trendline, trendline ? tr[trendline.touches[2].index].time : null,
+      trendline ? `Rising trendline through swing lows ${round(trendline.touches[0].price)}, ${round(trendline.touches[1].price)}, ${round(trendline.touches[2].price)}; third touch at ${iso(tr[trendline.touches[2].index].time)}, no close broke the line.` : 'No 3-touch rising trendline with a recent third touch.'),
+    stage('SUPPORT_DEMAND_ZONE', 'Support / demand zone reaction', zoneOk, zoneSwing ? tr[zoneSwing.index].time : null,
+      zoneOk ? `Demand zone ${round(zone.low)}–${round(zone.high)}; the engulfing bar reacted inside it.` : zone ? `Nearest demand zone ${round(zone.low)}–${round(zone.high)} is not yet being reacted to by an engulfing bar.` : 'No confirmed demand zone.'),
+    stage('STRUCTURE_BOS_MSS', 'Structure aligned (BOS / MSS)', structOk, structEvent ? tr[structEvent.index].time : null,
+      structOk ? `${structEvent.kind} close at ${round(tr[structEvent.index].close)} through ${round(structEvent.level)}.` : 'No BOS/MSS close in the lookback.'),
+    stage('FVG', 'Live fair value gap', !!gap, gap ? gap.formedAt : null,
+      gap ? `Bullish FVG ${round(gap.lower)}–${round(gap.upper)} (${gap.status.toLowerCase().replace(/_/g, ' ')}).` : 'No live FVG in the last 80 bars.'),
+    stage('ENGULFING_CONFIRMATION', 'Bullish engulfing confirming entry', engulfOk, engulfOk ? tr[engulfIdx].time : null,
+      engulfOk ? `Bullish engulfing closed at ${round(tr[engulfIdx].close)}.` : 'Waiting for a bullish engulfing confirmation candle.')
+  ];
+  const satisfied = stages.filter((s2) => s2.satisfied).map((s2) => s2.key);
+  const count = satisfied.length;
+
+  const entry = engulfOk ? tr[engulfIdx].close : null;
+  const anchorCandidates = [];
+  if (zone) anchorCandidates.push(zone.low);
+  if (trendline) anchorCandidates.push(trendline.valueAt(engulfOk ? engulfIdx : n - 1));
+  const anchorLow = anchorCandidates.length ? Math.min(...anchorCandidates) : (zoneSwing ? zoneSwing.price : null);
+  const stop = anchorLow !== null && Number.isFinite(anchorLow) ? anchorLow - buf : null;
+  const tpSwings = entry !== null ? highs.filter((w) => w.index <= (engulfOk ? engulfIdx : n - 1) && w.price > entry) : highs.filter((w) => w.price > last.close);
+  const tpPrice = tpSwings.length ? Math.max(...tpSwings.map((w) => w.price)) : null;
+  const levels = {
+    entry: entry !== null ? round(entry) : null,
+    entryBasis: engulfOk ? 'Bullish engulfing close (entry confirmation)' : 'No engulfing confirmation yet — no entry reference',
+    stop: stop !== null ? round(stop) : null,
+    stopBasis: anchorLow !== null && Number.isFinite(anchorLow) ? `Below the demand/trendline anchor ${round(anchorLow)} by ${round(buf)}` : 'No zone/trendline anchor for a stop',
+    takeProfit: tpPrice !== null ? round(tpPrice) : null,
+    takeProfitBasis: tpPrice !== null ? `Prior major swing high ${round(tpPrice)} (resistance target)` : 'No swing high beyond the entry — TP left blank',
+    confluenceCount: count,
+    requiredConfluences: cfg.minConfluences,
+    confluencesSatisfied: satisfied,
+    trendline: trendline ? {
+      touches: trendline.touches.map((w) => ({ index: w.index, time: w.time, price: round(w.price) })),
+      slopePerBar: round(trendline.slopePerBar), valueAtLast: round(trendline.valueAt(n - 1))
+    } : null,
+    demandZone: zone ? { low: round(zone.low), high: round(zone.high) } : null,
+    fvg: gap ? { lower: round(gap.lower), upper: round(gap.upper), midpoint: round(gap.midpoint), status: gap.status } : null,
+    engulfingAt: engulfOk ? tr[engulfIdx].time : null,
+    rewardToRisk: (entry !== null && stop !== null && tpPrice !== null) ? rrOf(entry, stop, tpPrice) : null
+  };
+
+  let status = 'NONE';
+  if (trendline || engulfOk || count >= 2) status = 'FORMING';
+  if (engulfOk && count >= cfg.minConfluences) status = 'CONFIRMED';
+  if (status === 'CONFIRMED' && levels.rewardToRisk !== null && levels.rewardToRisk < cfg.minRR) status = 'REJECTED_RR';
+  if (engulfOk && anchorLow !== null && Number.isFinite(anchorLow) && last.close < anchorLow) status = 'INVALIDATED';
+  return {
+    ...base, status, stages, levels, confluenceCount: count, requiredConfluences: cfg.minConfluences, asOfSec: last.time, asOfIso: iso(last.time),
+    evidence: [
+      `${count} of ${stages.length} confluences present (minimum ${cfg.minConfluences} required): ${satisfied.join(', ') || 'none'}.`,
+      'More alignment removes noise; it does not guarantee an outcome and is not a probability.'
+    ],
+    nextRequiredCondition: status === 'CONFIRMED' || status === 'INVALIDATED' ? null
+      : !engulfOk ? `Wait for the bullish engulfing confirmation (${count}/${cfg.minConfluences} confluences so far).`
+      : count < cfg.minConfluences ? `Need ${cfg.minConfluences - count} more confluence(s) before the trigger counts.`
+      : 'RR below the 1:' + cfg.minRR + ' floor to the swing-high target.'
+  };
+}
+export function analyzeMultipleConfluences(o = {}) {
+  const s = o.direction === 'SELL' ? -1 : 1;
+  const { candles } = cleanSeries(o.candles);
+  const r = confluencesUp({ ...o, candles: flipSeries(candles, s) });
+  if (s > 0) return r;
+  const L = r.levels || {};
+  return {
+    ...r, direction: 'SELL',
+    levels: {
+      ...L,
+      entry: unflip(L.entry, s), stop: unflip(L.stop, s), takeProfit: unflip(L.takeProfit, s),
+      entryBasis: 'Bearish engulfing close (entry confirmation)',
+      stopBasis: L.stop !== null && L.stop !== undefined ? 'Above the supply/trendline anchor (mirrored) by the structure buffer' : L.stopBasis,
+      takeProfitBasis: L.takeProfit !== null && L.takeProfit !== undefined ? 'Prior major swing low (support target)' : L.takeProfitBasis,
+      trendline: L.trendline ? { touches: L.trendline.touches.map((t) => ({ ...t, price: unflip(t.price, s) })), slopePerBar: unflip(L.trendline.slopePerBar, s), valueAtLast: unflip(L.trendline.valueAtLast, s) } : null,
+      demandZone: L.demandZone ? unflipZone(L.demandZone.low, L.demandZone.high, s) : null,
+      fvg: L.fvg ? { lower: unflip(L.fvg.upper, s), upper: unflip(L.fvg.lower, s), midpoint: unflip(L.fvg.midpoint, s), status: L.fvg.status } : null
+    },
+    stages: (r.stages || []).map((st) => ({ ...st, label: st.label.replace(/Ascending/g, 'Descending').replace(/Bullish/g, 'Bearish').replace(/bullish/g, 'bearish').replace(/demand/g, 'supply') })),
+    evidence: (r.evidence || []).map((e) => e.replace(/Bullish/g, 'Bearish').replace(/bullish/g, 'bearish'))
+  };
+}
+export const analyzeConfluences = analyzeMultipleConfluences;
+
 /* ================================================================
  * Orchestrator
  * ================================================================ */
@@ -784,6 +1101,8 @@ export function analyzePlaybooks(o = {}) {
       playbooks.push(analyzeStructureLevels({ candles: primary.candles, direction, timeframe: primary.tf, config: cfg, tickSize: o.tickSize }));
       playbooks.push(analyzeIctOte({ candles: primary.candles, direction, timeframe: primary.tf, config: cfg, tickSize: o.tickSize }));
       playbooks.push(analyzeEmaCrossover({ candles: primary.candles, direction, timeframe: primary.tf, config: cfg, tickSize: o.tickSize }));
+      playbooks.push(analyzeMacdModel({ candles: primary.candles, direction, timeframe: primary.tf, config: cfg, tickSize: o.tickSize }));
+      playbooks.push(analyzeMultipleConfluences({ candles: primary.candles, direction, timeframe: primary.tf, config: cfg, tickSize: o.tickSize }));
     }
   }
   if (cupFrame) playbooks.push(analyzeCupAndHandle({ candles: cupFrame.candles, timeframe: cupFrame.tf, config: cfg }));

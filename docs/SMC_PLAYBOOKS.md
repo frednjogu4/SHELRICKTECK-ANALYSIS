@@ -1,6 +1,6 @@
 # SMC / ICT chart playbooks
 
-`server/lib/smc/playbooks.js` (`smc-playbooks-v1`) turns the five reference
+`server/lib/smc/playbooks.js` (`smc-playbooks-v2`) turns the reference
 charts into deterministic, closed-candle classifiers. It is **analysis only**:
 no order path imports it, every response carries `analysisOnly: true` /
 `executionImplied: false`, and a missing structure produces a `null` level —
@@ -23,7 +23,7 @@ POST /api/orb/playbooks   { "symbol": "XAUUSD", "timeframe": "15M" }
   On the hosted Worker build the endpoint does not exist (smaller API
   subset) and the panel says so instead of showing stale tiles.
 
-## The five playbooks
+## The seven playbooks
 
 ### 1. `structure-anchored-levels` — “How to set SL & TP”
 
@@ -106,6 +106,49 @@ Charted as SELL after a bullish push; implemented in both directions:
 Invalidation is beyond the sweep extreme. Target is the next opposing
 liquidity pool beyond the sweep, or — labelled as such — a 61.8 % measured
 move when no pool exists.
+
+### 6. `macd-crossover-model` — MACD (12, 26, 9) trading model
+
+- **Crossover**: MACD line (12 EMA − 26 EMA) crosses the 9 EMA signal line
+  within the last 20 bars — the entry reference is that bar's close.
+- **Momentum**: MACD above signal = bullish momentum; below = bearish
+  (the SELL read mirrors every level and sign).
+- **Histogram expansion**: |histogram| must be expanding (last bar greater
+  than the previous bar and at least the bar 3 back) — the chart's
+  "stronger trend" rule. A crossover with a flat/shrinking histogram stays
+  `FORMING`.
+- **Price structure pairing**: SL anchors below the confirmed swing
+  support (BUY) and TP at the prior major swing high (resistance); SELL
+  mirrors. No anchors ⇒ no levels; RR below 1:2 ⇒ `REJECTED_RR`.
+
+### 7. `multiple-confluences` — minimum 3 confluences
+
+Five confluences are counted on closed candles (BUY form; SELL mirrors):
+
+1. **Trendline third touch** — ascending trendline through 3 rising swing
+   lows, no close breaking the line, third touch within the last 20 bars.
+2. **Support / demand zone** — the trigger bar reacts inside the most
+   recent swing-low demand zone.
+3. **Structure** — a BOS or MSS close in the lookback.
+4. **FVG** — a live (not fully mitigated) fair value gap.
+5. **Engulfing confirmation** — bullish engulfing within the last 6 bars;
+   this is the trigger and is required.
+
+`CONFIRMED` needs the engulfing trigger **and** at least 3 confluences in
+total. SL anchors below the demand/trendline low; TP at the prior major
+swing high; RR below 1:2 ⇒ `REJECTED_RR`. The count is reported as
+evidence strength for study — more alignment removes noise, but it is
+never presented as a win probability.
+
+## Reference charts not implemented as playbooks
+
+The VSA and order-flow charts need per-tick traded volume, delta and
+footprint data. The public Deriv candle frames this app consumes publish
+`volume: null` (see `server/lib/intel/frames.js`), so those playbooks
+would be fabricated precision and are deliberately not built. Candlestick
+and chart-pattern detection already lives in `server/lib/patterns.js`;
+the risk-management chart's rules are the platform's existing RR/risk
+policy (`server/lib/smc/plan.js` floors), not a separate classifier.
 
 ## Shared rules
 

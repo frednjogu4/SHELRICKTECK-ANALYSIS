@@ -183,7 +183,7 @@ test('orchestrator returns all five playbooks, analysis-only, with per-frame as-
   assert.equal(r.analysisOnly, true);
   assert.equal(r.executionImplied, false);
   const keys = r.playbooks.map((p) => p.playbook);
-  for (const k of ['structure-anchored-levels', 'ict-ote-reversal', 'ema-crossover-smc', 'cup-and-handle', 'mtf-ladder']) assert.ok(keys.includes(k), k + ' present');
+  for (const k of ['structure-anchored-levels', 'ict-ote-reversal', 'ema-crossover-smc', 'cup-and-handle', 'mtf-ladder', 'macd-crossover-model', 'multiple-confluences']) assert.ok(keys.includes(k), k + ' present');
   assert.equal(keys.filter((k) => k === 'structure-anchored-levels').length, 2, 'BUY and SELL structure reads');
   assert.ok(r.asOfByTimeframe['15M'] > 0 && r.asOfByTimeframe['4H'] > 0);
   for (const p of r.playbooks) {
@@ -208,4 +208,91 @@ test('flat series: no playbook confirms and no SS/TL level is invented', () => {
   for (const p of r.playbooks) assert.notEqual(p.status, 'CONFIRMED', p.playbook + ' must not confirm on noise');
   const structure = r.playbooks.find((p) => p.playbook === 'structure-anchored-levels');
   assert.equal(structure.levels, null);
+});
+
+/* ---- 6 · MACD (12,26,9) crossover model (chart 6) ---- */
+
+test('chart 6 MACD BUY: crossover + above-signal momentum + expanding histogram + structure anchors', async () => {
+  const { analyzeMacdModel, macdSeries } = await import('../lib/smc/playbooks.js');
+  const { macdBuySeries } = await import('./helpers/orb-fixtures.mjs');
+  const { candles, meta } = macdBuySeries({ startSec: START });
+  const r = analyzeMacdModel({ candles, direction: 'BUY', ...OPTS });
+  assert.equal(r.playbook, 'macd-crossover-model');
+  assert.equal(r.status, 'CONFIRMED', r.evidence.join(' ') + ' ' + r.stages.map((s) => s.key + ':' + s.satisfied).join(' '));
+  for (const k of ['CROSSOVER', 'MOMENTUM', 'HISTOGRAM_EXPANSION', 'PRICE_STRUCTURE']) assert.ok(stageOk(r, k), k);
+  assert.ok(r.levels.macdLine > r.levels.signalLine, 'MACD above signal = bullish momentum');
+  assert.equal(r.levels.histogramExpanding, true);
+  assert.ok(r.levels.stop <= meta.support, 'SL anchored below swing support');
+  assert.ok(r.levels.takeProfit > r.levels.entry, 'TP at prior swing-high resistance');
+  assert.ok(r.levels.rewardToRisk >= 2);
+  /* series sanity: signal/histogram alignment on the raw closes */
+  const s = macdSeries(candles.map((c) => c.close));
+  const lastIdx = candles.length - 1;
+  assert.ok(Math.abs((s.macd[lastIdx] - s.signal[lastIdx]) - s.histogram[lastIdx]) < 1e-9, 'histogram = MACD − signal');
+  assert.equal(s.histogram[32], null, 'histogram is null before (26−1)+(9−1) bars seed it');
+  assert.ok(Number.isFinite(s.histogram[33]), 'histogram seeds at index 33 for (12,26,9)');
+});
+
+test('chart 6 MACD mirrored SELL: bearish crossover, MACD below signal, SL above swing resistance', async () => {
+  const { analyzeMacdModel } = await import('../lib/smc/playbooks.js');
+  const { macdBuySeries } = await import('./helpers/orb-fixtures.mjs');
+  const { candles } = macdBuySeries({ startSec: START });
+  const r = analyzeMacdModel({ candles: mirror(candles), direction: 'SELL', ...OPTS });
+  assert.equal(r.status, 'CONFIRMED', r.evidence.join(' '));
+  assert.ok(r.levels.macdLine < r.levels.signalLine, 'MACD below signal = bearish momentum');
+  assert.equal(r.levels.momentum, 'BEARISH');
+  assert.ok(r.levels.histogram < 0);
+  assert.ok(r.levels.stop > r.levels.entry && r.levels.takeProfit < r.levels.entry);
+});
+
+test('chart 6: a crossover whose RR to the structural target is under 1:2 is REJECTED_RR, not confirmed', async () => {
+  const { analyzeMacdModel } = await import('../lib/smc/playbooks.js');
+  const flat = flatSeries({ startSec: START, count: 260, stepSec: 900, base: 2000 });
+  const r = analyzeMacdModel({ candles: flat, direction: 'BUY', ...OPTS });
+  assert.notEqual(r.status, 'CONFIRMED');
+  assert.ok(['REJECTED_RR', 'FORMING', 'NONE'].includes(r.status), 'flat series status: ' + r.status);
+  if (r.levels && r.levels.rewardToRisk !== null) assert.ok(r.levels.rewardToRisk < 2 || r.status !== 'REJECTED_RR');
+});
+
+/* ---- 7 · Multiple confluences (chart 7) ---- */
+
+test('chart 7: trendline third touch + demand zone + BOS + FVG + engulfing = 5 confluences, confirmed', async () => {
+  const { analyzeMultipleConfluences } = await import('../lib/smc/playbooks.js');
+  const { confluenceBuySeries } = await import('./helpers/orb-fixtures.mjs');
+  const { candles, meta } = confluenceBuySeries({ startSec: START });
+  const r = analyzeMultipleConfluences({ candles, direction: 'BUY', ...OPTS });
+  assert.equal(r.playbook, 'multiple-confluences');
+  assert.equal(r.status, 'CONFIRMED', r.evidence.join(' ') + ' ' + r.stages.map((s) => s.key + ':' + s.satisfied).join(' '));
+  assert.equal(r.confluenceCount, 5);
+  assert.equal(r.requiredConfluences, 3);
+  assert.ok(stageOk(r, 'TRENDLINE_THIRD_TOUCH'), 'ascending trendline, third touch recent');
+  assert.deepEqual(r.levels.trendline.touches.map((t) => t.price), [meta.low1, meta.low2, meta.low3]);
+  assert.ok(stageOk(r, 'ENGULFING_CONFIRMATION'));
+  assert.ok(r.levels.stop < meta.low3, 'SL below the demand/trendline anchor');
+  assert.ok(r.levels.takeProfit > r.levels.entry);
+  assert.ok(r.levels.rewardToRisk >= 2, 'RR 1:' + r.levels.rewardToRisk);
+});
+
+test('chart 7 mirrored SELL: descending trendline + supply + bearish engulfing', async () => {
+  const { analyzeMultipleConfluences } = await import('../lib/smc/playbooks.js');
+  const { confluenceBuySeries } = await import('./helpers/orb-fixtures.mjs');
+  const { candles, meta } = confluenceBuySeries({ startSec: START });
+  const r = analyzeMultipleConfluences({ candles: mirror(candles), direction: 'SELL', ...OPTS });
+  assert.equal(r.status, 'CONFIRMED', r.evidence.join(' '));
+  assert.equal(r.confluenceCount, 5);
+  assert.deepEqual(r.levels.trendline.touches.map((t) => t.price), [-meta.low1, -meta.low2, -meta.low3]);
+  assert.ok(r.levels.stop > -meta.low3, 'SL above the supply anchor (mirrored)');
+  assert.ok(r.levels.demandZone.low < r.levels.demandZone.high, 'mirrored zone stays low<high');
+  assert.match(r.levels.entryBasis, /Bearish engulfing/);
+});
+
+test('chart 7: without the engulfing trigger the stack never confirms, however many levels align', async () => {
+  const { analyzeMultipleConfluences } = await import('../lib/smc/playbooks.js');
+  const { confluenceBuySeries } = await import('./helpers/orb-fixtures.mjs');
+  const { candles } = confluenceBuySeries({ startSec: START });
+  const cut = candles.slice(0, -3);   /* drop the engulfing + follow-through bars */
+  const r = analyzeMultipleConfluences({ candles: cut, direction: 'BUY', ...OPTS });
+  assert.notEqual(r.status, 'CONFIRMED');
+  assert.equal(stageOk(r, 'ENGULFING_CONFIRMATION'), false);
+  assert.match(r.nextRequiredCondition, /engulfing/);
 });

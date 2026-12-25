@@ -7470,7 +7470,8 @@ function updateChartSmc(){
   updateChartPlaybooks(sym, reading.asOf);
 }
 /* Chart playbooks (server/lib/smc/playbooks.js via /api/orb/playbooks): the five
-   setups from the SMC/ICT reference charts. Read-only tiles like the checklist
+   setups from the SMC/ICT reference charts (incl. MACD model and the
+   minimum-3-confluences stack). Read-only tiles like the checklist
    above — structural reference levels only, no controls, nothing executable.
    Fetched at most once per completed M5 close for the selected market; on the
    hosted (subset) API the endpoint is absent and the tile says so honestly. */
@@ -7480,7 +7481,9 @@ const PLAYBOOK_NAMES={
   'ict-ote-reversal':'ICT reversal → OTE',
   'ema-crossover-smc':'9/21 EMA + SMC',
   'cup-and-handle':'Cup & handle (4H)',
-  'mtf-ladder':'Daily/4H→5M ladder'
+  'mtf-ladder':'Daily/4H→5M ladder',
+  'macd-crossover-model':'MACD (12,26,9) + structure',
+  'multiple-confluences':'3+ confluences'
 };
 function playbookLevelsText(p,px){
   const L=p.levels; if(!L)return '';
@@ -7489,6 +7492,8 @@ function playbookLevelsText(p,px){
   if(p.playbook==='ema-crossover-smc')return 'Entry '+px(L.entry)+' · SL '+px(L.stop)+' · TP '+(L.takeProfit!=null?px(L.takeProfit):'— (no structural target)')+' · RR 1:'+(L.rewardToRisk??'n/a');
   if(p.playbook==='cup-and-handle'&&L.neckline)return 'Neckline '+px(L.neckline.price)+' · cup low '+px(L.cupLow)+' · measured target '+px(L.measuredMoveTarget)+' · A: '+p.options.optionA.status.replace(/_/g,' ')+' · B: '+p.options.optionB.status.replace(/_/g,' ');
   if(p.playbook==='mtf-ladder')return p.stages.map(s=>s.timeframe+' '+s.status).join(' · ');
+  if(p.playbook==='macd-crossover-model'){const mom='MACD '+L.macdLine+' vs signal '+L.signalLine+' · hist '+L.histogram+(L.histogramExpanding?' expanding':'');return L.entry!=null?('Cross '+px(L.entry)+' · SL '+px(L.stop)+' · TP '+(L.takeProfit!=null?px(L.takeProfit):'—')+' · RR 1:'+(L.rewardToRisk??'n/a')+' · '+mom):mom+' · '+L.momentum;}
+  if(p.playbook==='multiple-confluences')return 'Confluences '+L.confluenceCount+'/'+L.requiredConfluences+' ('+(L.confluencesSatisfied||[]).join(', ')+')'+(L.entry!=null?' · entry '+px(L.entry)+' · SL '+px(L.stop)+' · TP '+(L.takeProfit!=null?px(L.takeProfit):'—')+' · RR 1:'+(L.rewardToRisk??'n/a'):'');
   return '';
 }
 function clearChartPlaybooks(){const el=$('#chartPlaybooks');if(el)el.innerHTML='';}
