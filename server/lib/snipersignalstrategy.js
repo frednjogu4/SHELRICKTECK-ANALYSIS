@@ -1,4 +1,5 @@
 import {analyzeTimeframe} from './analyzer.js';
+import {validateAnalysisSnapshot} from './analysiscontract.js';
 import {createHash} from 'node:crypto';
 
 export const SIGNAL_STRATEGY='closed-breakout-atr-v1';
@@ -34,17 +35,25 @@ export function detectConflicts(signals){
 export function validatedSignalCandles(symbol,timeframe,rows,nowMs=Date.now()) {
  const step=SIGNAL_TIMEFRAMES[timeframe],now=nowMs/1000;
  if(!step||!Array.isArray(rows)||rows.length<61||rows.length>1000)return failure('INSUFFICIENT_HISTORY');
- // Reuse the existing indicator engine's whole-series OHLC/numeric integrity check.
- const integrity=analyzeTimeframe(symbol,rows,timeframe);
- if(integrity.error)return failure('INVALID_CANDLES');
- if(rows.some(r=>!Number.isSafeInteger(Number(r.time))||Number(r.time)%step!==0||Number(r.time)>now))return failure('INVALID_TIMESTAMP');
+ // One shared, strict whole-series OHLC / ordering / timestamp contract (no dropped or sorted rows).
+ const checked=validateAnalysisSnapshot({symbol,timeframe,history:{candles:rows},nowMs,timeframes:SIGNAL_TIMEFRAMES,minClosed:60});
+ if(!checked.ok){
+  if(checked.code==='INVALID_CANDLES')return failure('INVALID_CANDLES');
+  if(checked.code==='STALE'||checked.code==='BAD_REQUEST')return failure(checked.code==='STALE'?'STALE_HISTORY':'INVALID_TIMESTAMP');
+  return failure('INSUFFICIENT_HISTORY');
+ }
+ /* Intraday frames are strictly step-aligned; H4/D1 tolerate a whole-hour broker GMT offset. */
+ if(rows.some(r=>{
+  const t=Number(r.time),residual=t%step,tol=step>=14400?3600:0;
+  return !Number.isSafeInteger(t)||t>now||(tol?Math.min(residual,step-residual)>tol:residual!==0);
+ }))return failure('INVALID_TIMESTAMP');
  const latest=Number(rows.at(-1).time);
  if(latest<Math.floor((now-15)/step)*step)return failure('STALE_HISTORY');
- const closed=rows.filter(r=>Number(r.time)+step<=now).map(r=>({time:Number(r.time),open:Number(r.open),high:Number(r.high),low:Number(r.low),close:Number(r.close)}));
+ const closed=checked.candles;
  if(closed.length<60)return failure('INSUFFICIENT_CLOSED_HISTORY');
  // Two consecutive newly closed bars are required following a session break.
  if(closed.at(-1).time-closed.at(-2).time!==step)return failure('SESSION_RESUMING');
- return {ok:true,closed,step,closeAt:(closed.at(-1).time+step)*1000,observedAt:nowMs};
+ return {ok:true,closed,step,closeAt:(closed.at(-1).time+step)*1000,observedAt:nowMs,snapshot:checked};
 }
 
 /** A separately versioned analytical setup. Does not modify canonical MTF/ASTER or risk policy.

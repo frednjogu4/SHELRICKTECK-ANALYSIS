@@ -23,12 +23,12 @@ export const SD_SIGNAL_STATUSES = Object.freeze(['WAIT', 'WATCH', 'ANALYSIS COMP
 export const SD_TABS = Object.freeze(['overview', 'scanner', 'orders', 'desk', 'performance', 'system']);
 export const SD_LEVEL_NOTICE = 'Informational reference levels only — not an order, not an instruction to trade. This dashboard cannot place, modify or close orders.';
 
-const SYMBOL_RE = /^[A-Z0-9][A-Z0-9/._ -]{1,23}$/;
 const num = value => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 const positive = value => { const n = num(value); return n !== null && n > 0 ? n : null; };
 const toMs = raw => { const n = num(raw); if (n === null || n <= 0) return null; const ms = n > 1e12 ? n : n * 1000; return ms <= 8.64e15 ? ms : null; };
 
-export function validSymbol(symbol) { return typeof symbol === 'string' && SYMBOL_RE.test(symbol); }
+import { validSymbol } from '../server/lib/analysiscontract.js';
+export { validSymbol };
 
 /** Decimal places that keep a price readable without implying extra precision. */
 export function priceDigits(value) {
@@ -86,8 +86,9 @@ export function marketAnalysis({ symbol, timeframe, history, analyze, nowMs }) {
   if (!gran) return unavailable('BAD_TIMEFRAME', 'Select a supported timeframe.');
   if (!history || typeof history !== 'object') return unavailable('NO_DATA', 'No candle history was returned.');
   const nowSec = Number(nowMs) / 1000;
-  const closed = closedCandles(history.candles, gran, nowSec);
+  const closed = closedCandles(history.candles, gran, nowSec, { symbol, timeframe, history, timeframes: SD_TIMEFRAMES });
   if (closed.error) return unavailable(closed.error, closed.detail);
+  const snap = closed.snapshot;
   const candles = closed.candles;
   let result;
   try { result = analyze(symbol, candles, timeframe); } catch { result = { error: 'Analysis failed.' }; }
@@ -95,8 +96,8 @@ export function marketAnalysis({ symbol, timeframe, history, analyze, nowMs }) {
   const ind = result.indicators || {};
   const last = candles[candles.length - 1];
   const lastCloseMs = last.time * 1000;
-  const closesAtMs = (last.time + gran) * 1000;
-  const stale = nowMs - closesAtMs > gran * 2000 + 60000;
+  const closesAtMs = snap.analysisTimeMs;
+  const stale = snap.stale;
   const atrValue = positive(ind.atr) ?? positive(atrIndicator(candles));
   const digits = priceDigits(last.close);
   const distinct = list => [...new Map((list || []).map(num).filter(v => v !== null && v > 0).map(v => [v.toFixed(digits), v])).values()].slice(0, 3);
@@ -112,6 +113,11 @@ export function marketAnalysis({ symbol, timeframe, history, analyze, nowMs }) {
     analysedAt: closesAtMs,
     candleOpenTime: lastCloseMs,
     candleCount: candles.length,
+    feedLive: snap.feedLive, fetchedAtMs: snap.fetchedAtMs, feedTimeMs: snap.feedTimeMs,
+    gaps: snap.gaps,
+    snapshot: { symbol, timeframe, granularitySec: gran, source: snap.source, fetchedAtMs: snap.fetchedAtMs,
+      feedTimeMs: snap.feedTimeMs, analysisTimeMs: closesAtMs, returnedCount: snap.returnedCount,
+      closedCount: snap.closedCount, gapCount: snap.gaps, feedLive: snap.feedLive, stale },
     stale,
     trend: ['UPTREND', 'DOWNTREND', 'CONSOLIDATION'].includes(result.trend) ? result.trend : 'UNAVAILABLE',
     direction: bias === 'BUY' ? 'BULLISH' : bias === 'SELL' ? 'BEARISH' : 'NEUTRAL',

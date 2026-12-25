@@ -383,7 +383,8 @@ export function mountSignalAnalyzer({
     text('sigData', `${e.dataState} · ${e.source}` + (e.analysedAt ? ` · closed candle ${formatEat(e.analysedAt, { seconds: false })}` : ''));
     tone('sigData', e.dataState === 'LIVE' ? 'good' : e.dataState === 'DELAYED' ? 'warn' : 'muted');
     const lines = s.status === 'DATA UNAVAILABLE' ? [s.statusDetail || s.detail || 'No verified analysis.'] : [s.statusDetail, ...(s.rationale || [])].filter(Boolean);
-    q('sigRationale')?.replaceChildren(...lines.slice(0, 6).map(line => el('li', '', line)));
+    /* Conflicts, gaps and staleness are shown alongside the readings, never folded into the confidence score. */
+    q('sigRationale')?.replaceChildren(...[...lines, ...(e.conflicts || [])].slice(0, 8).map(line => el('li', '', line)));
     text('sigNotice', SA_LEVEL_NOTICE + (s.source && s.source !== 'Unavailable' ? ' Validated scan source: ' + s.source + ' (' + (s.timeframe || 'MTF') + ').' : ''));
     paintScannerScore();
   }
@@ -443,9 +444,13 @@ export function mountSignalAnalyzer({
     const c = q('clock'); if (c) { c.textContent = formatEat(t); c.setAttribute('datetime', new Date(t).toISOString()); }
     const a = st.analysis;
     if (a && a.status !== 'UNAVAILABLE' && !a.stale && t - a.analysedAt > a.granularity * 2000 + 60000) {
-      /* Freshness is never claimed past two candle periods: the shown analysis becomes stale. */
-      a.stale = true; a.status = 'STALE'; st.signal = buildSignal(a, null, t); st.health.market = { state: 'WARNING', detail: 'Last closed candle is now stale · ' + a.source };
-      paintSignal(); paintHealth();
+      /* Freshness is never claimed past two candle periods: replace the analysis with an explicit
+       * STALE copy so the chart, evidence category, indicator rows and signal all withdraw together. */
+      const stale = { ...a, stale: true, status: 'STALE', evidenceCategory: 'STALE', snapshot: a.snapshot ? { ...a.snapshot, stale: true } : null };
+      st.analysis = stale; st.rows = indicatorRows(stale);
+      st.signal = buildSignal(stale, null, t);
+      st.health.market = { state: 'WARNING', detail: 'Last closed candle is now stale · ' + a.source };
+      paintCards(); paintChart(); paintIndicators(); paintSignal(); paintHealth();
     }
     if (a && a.status !== 'UNAVAILABLE') paintCards();
     if (!st.busy && !st.mtfBusy) text('refreshState', refreshLine());

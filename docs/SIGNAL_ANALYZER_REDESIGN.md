@@ -175,3 +175,12 @@ turns STALE when its age exceeds two candle periods plus 60 s.
 | Synthetic browser harness (desktop 1536, tablet 820, mobile 390) | **PASS**: no page errors; TF, instrument, View All and direction filter all work |
 | Offline browser harness (all APIs 503) | **PASS**: DATA UNAVAILABLE, no candles, no confidence, health shows errors |
 | Live market data in a real browser | **NOT RUN** in this sandbox (no Deriv/Exness access) |
+
+## 7. Integration refix (24 Dec 2026)
+
+The shared validated read-only analysis contract, seven-timeframe conflict reporting, indicator
+parity and full verification results of the 24 December integration refix are documented in
+[`SIGNAL_ANALYZER_REFIX.md`](SIGNAL_ANALYZER_REFIX.md). That refix introduced
+`server/lib/analysiscontract.js` and consolidated candle validation across the Signal Analyzer,
+Market Intelligence, ASTER evidence and the Sniper candle gate without changing the read-only or
+safety boundaries.

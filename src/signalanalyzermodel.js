@@ -11,28 +11,38 @@
  */
 import { emaSeries, atr as atrValue, fibonacciAndLevels as calcFibAndLevels, parabolicSAR } from '../server/lib/indicators.js';
 import { formatPrice } from './sniperdashboardmodel.js';
-import { closedCandles, signalAnalysis, outcomeLabel, volatilityState, validSymbol, priceDigits } from './sniperdashboardmodel.js';
+import { closedCandles, signalAnalysis, outcomeLabel, volatilityState, priceDigits } from './sniperdashboardmodel.js';
 import { evaluateSingleTimeframe } from '../server/lib/tfevaluation.js';
+import {
+  EXTENDED_ANALYSIS_TIMEFRAMES, ANALYSIS_TIMEFRAME_KEYS, EVIDENCE_CATEGORIES,
+  evidenceCategory, validateIndicatorOutputs, validSymbol
+} from '../server/lib/analysiscontract.js';
 
-export const SA_TIMEFRAMES = Object.freeze({ M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H2: 7200, H4: 14400, D1: 86400 });
+export const SA_TIMEFRAMES = EXTENDED_ANALYSIS_TIMEFRAMES;
 export const SA_DEFAULT_TIMEFRAME = 'H1';
 export const SA_CANDLE_COUNT = 400;          // EMA 200 needs 200 closes; the rest is chart + warm-up
 export const SA_CHART_POINTS = 120;
-/** Closed candles the signal-gate frame is evaluated on: the same window as the seven-timeframe view (SA_MTF_CANDLE_COUNT). */
+/**
+ * Closed-candle window for the Sniper desk's gate frames. This is intentionally 240 on every
+ * timeframe: the desk anchors gateRulesFor(tf).contextFrame on the selected timeframe, so EMA 200
+ * and ATR must be available there. The shared scan/MTF reading uses GATE_FRAME_CANDLES
+ * (110 / 110 / 240) with a fixed 15m context frame — a different, documented evidence contract,
+ * not interchangeable with this one. Both contracts are proven against their own tests.
+ */
 export const SA_GATE_FRAME_CANDLES = 240;
-const GATE_KEYS = Object.freeze({ M1: '1m', M5: '5m', M15: '15m', M30: '30m', H1: '1h', H2: '2h', H4: '4h', D1: '1d' });
+const GATE_KEYS = ANALYSIS_TIMEFRAME_KEYS;
 
 /**
- * The timeframe as the signal gates read it (server/lib/signalgates.js): the single-timeframe evaluator's
- * direction / score / close and the range, ATR and EMA 200 the gates need. Compact and JSON-safe; used
- * by the Sniper Entry desk so its gates read the same evaluation the Signal Analyzer does.
+ * The timeframe as the Sniper Entry desk's signal gates read it (server/lib/signalgates.js):
+ * direction / score / close plus the range, ATR and EMA 200 the gates need. Compact and JSON-safe.
  */
 export function gateFrameOf(candles, timeframe, stale = false) {
   const key = GATE_KEYS[timeframe] || String(timeframe || '');
-  const e = evaluateSingleTimeframe(Array.isArray(candles) ? candles.slice(-SA_GATE_FRAME_CANDLES) : [], key);
+  const window = SA_GATE_FRAME_CANDLES;
+  const e = evaluateSingleTimeframe(Array.isArray(candles) ? candles.slice(-window) : [], key);
   const fib = e.indicators && e.indicators.fib;
   return {
-    key, available: e.available === true, stale: !!stale, direction: e.direction, score: num(e.score),
+    key, window, available: e.available === true, stale: !!stale, direction: e.direction, score: num(e.score),
     close: e.available ? num(e.close) : null,
     indicators: e.available ? {
       fib: fib ? { swingHigh: num(fib.swingHigh), swingLow: num(fib.swingLow), structure: typeof fib.structure === 'string' ? fib.structure : null } : null,
@@ -231,29 +241,35 @@ export function stochValues(candles, period = 14, smooth = 3, signal = 3) {
  * `analyze` is server/lib/analyzer.js analyzeTimeframe (the app's existing engine).
  */
 export function buildAnalysis({ symbol, timeframe, history, analyze, nowMs }) {
-  const unavailable = (reason, detail, engine = 'NOT_RUN') => ({ status: 'UNAVAILABLE', reason, detail, symbol, timeframe, engine });
-  if (!validSymbol(symbol)) return unavailable('BAD_SYMBOL', 'Select a supported instrument.');
+  const unavailable = (reason, detail, engine = 'NOT_RUN', category = EVIDENCE_CATEGORIES.UNAVAILABLE) => ({
+    status: 'UNAVAILABLE', reason, detail, symbol, timeframe, engine,
+    evidenceCategory: category, snapshot: null, feedLive: false, stale: false, gaps: 0
+  });
+  if (!validSymbol(symbol)) return unavailable('BAD_SYMBOL', 'Select a supported instrument.', 'NOT_RUN', EVIDENCE_CATEGORIES.INVALID);
   const gran = SA_TIMEFRAMES[timeframe];
-  if (!gran) return unavailable('BAD_TIMEFRAME', 'Select a supported timeframe.');
+  if (!gran) return unavailable('BAD_TIMEFRAME', 'Select a supported timeframe.', 'NOT_RUN', EVIDENCE_CATEGORIES.INVALID);
   if (!history || typeof history !== 'object') return unavailable('NO_DATA', 'No candle history was returned.');
-  const closed = closedCandles(history.candles, gran, Number(nowMs) / 1000);
-  if (closed.error) return unavailable(closed.error, closed.detail);
+  const closed = closedCandles(history.candles, gran, Number(nowMs) / 1000, { symbol, timeframe, history, timeframes: SA_TIMEFRAMES });
+  if (closed.error) {
+    const cat = closed.category || (closed.error === 'INVALID_CANDLES' || closed.error === 'BAD_REQUEST' ? EVIDENCE_CATEGORIES.INVALID
+      : closed.error === 'NO_CLOSED_CANDLE' ? EVIDENCE_CATEGORIES.INSUFFICIENT : EVIDENCE_CATEGORIES.UNAVAILABLE);
+    return unavailable(closed.error, closed.detail, closed.error === 'INVALID_CANDLES' ? 'ERROR' : 'NOT_RUN', cat);
+  }
+  const snap = closed.snapshot;
   const candles = closed.candles;
   let result;
   try { result = analyze(symbol, candles, timeframe); } catch { result = { error: 'The analysis engine failed on this data.' }; }
-  if (!result || result.error) return unavailable('INSUFFICIENT_HISTORY', result?.error ? String(result.error).slice(0, 200) + ` (${candles.length} closed candles)` : 'Not enough closed candles for the indicators.', 'ERROR');
+  if (!result || result.error) return unavailable('INSUFFICIENT_HISTORY', result?.error ? String(result.error).slice(0, 200) + ` (${candles.length} closed candles)` : 'Not enough closed candles for the indicators.', 'ERROR', EVIDENCE_CATEGORIES.INSUFFICIENT);
   const ind = result.indicators || {};
+  const indicatorCheck = validateIndicatorOutputs({ ...ind, macd: ind.macd, bb: ind.bollinger || ind.bb }, ['ema20', 'ema50', 'rsi', 'atr']);
+  if (!indicatorCheck.ok) return unavailable('INVALID_INDICATORS', 'Invalid indicator outputs (' + indicatorCheck.invalid.join(', ') + '). Nothing was inferred.', 'ERROR', EVIDENCE_CATEGORIES.INVALID);
   const last = candles[candles.length - 1];
-  const closesAtMs = (last.time + gran) * 1000;
-  const ageMs = Math.max(0, nowMs - closesAtMs);
-  /* Stale = the feed has stopped, not "the market was closed". Owner report (21 Dec 2026): on Monday morning the
-   * newest finished D1/H4 candles are Friday's, so the old age-only rule marked them STALE all morning (D1 all day)
-   * and the Sniper desk's higher-timeframe gate turned every house signal into WAIT. As in the multi-timeframe
-   * model, a current raw candle (the one still forming) proves the provider is live; then the last closed candle
-   * is simply the latest finished one, however long the weekend was. A dead feed has no current candle: STALE. */
-  const newestRaw = Number(history.candles[history.candles.length - 1]?.time) * 1000;
-  const feedLive = Number.isFinite(newestRaw) && newestRaw <= nowMs + 30000 && nowMs - newestRaw <= gran * 1000 + 60000;
-  const stale = ageMs > gran * 2000 + 60000 && !feedLive;
+  /* Feed liveness and staleness come from the one shared contract snapshot: a current forming candle
+   * proves the provider is live across a weekend/holiday gap; a dead feed has no current candle. */
+  const closesAtMs = snap.analysisTimeMs;
+  const ageMs = snap.ageMs;
+  const feedLive = snap.feedLive;
+  const stale = snap.stale;
   const digits = priceDigits(last.close);
   const distinct = list => [...new Map((list || []).map(num).filter(v => v !== null && v > 0).map(v => [v.toFixed(digits), v])).values()].slice(0, 3);
   const support = distinct(result.levels?.support).filter(v => v <= last.close).sort((a, b) => b - a);
@@ -268,12 +284,22 @@ export function buildAnalysis({ symbol, timeframe, history, analyze, nowMs }) {
   const bias = ['BUY', 'SELL'].includes(result.signal) ? result.signal : 'WAIT';
   return {
     status: stale ? 'STALE' : 'AVAILABLE',
+    evidenceCategory: stale ? EVIDENCE_CATEGORIES.STALE : EVIDENCE_CATEGORIES.CONSISTENT,
     engine: 'OK',
     symbol, timeframe, granularity: gran,
-    source: typeof history.source === 'string' && history.source.trim() ? history.source.trim().slice(0, 80) : 'Provider candle history',
+    source: snap.source,
     price: positive(last.close), digits,
     feedLive, lastCandleOpen: last.time * 1000, analysedAt: closesAtMs, ageMs, stale,
     candleCount: candles.length,
+    fetchedAtMs: snap.fetchedAtMs, feedTimeMs: snap.feedTimeMs, sourceAgeMs: snap.sourceAgeMs,
+    gaps: snap.gaps, gapCount: snap.gaps,
+    snapshot: {
+      symbol, timeframe, granularitySec: gran, source: snap.source,
+      fetchedAtMs: snap.fetchedAtMs, feedTimeMs: snap.feedTimeMs, analysisTimeMs: closesAtMs,
+      windowStartSec: snap.windowStartSec, lastCloseAt: closesAtMs,
+      returnedCount: snap.returnedCount, closedCount: snap.closedCount, formingCount: snap.formingCount,
+      gapCount: snap.gaps, feedLive, stale, staleThresholdMs: snap.staleThresholdMs
+    },
     trend: ['UPTREND', 'DOWNTREND', 'CONSOLIDATION'].includes(result.trend) ? result.trend : 'UNAVAILABLE',
     direction: bias === 'BUY' ? 'BULLISH' : bias === 'SELL' ? 'BEARISH' : 'NEUTRAL',
     biasScore: num(result.biasScore),
@@ -375,6 +401,9 @@ export function buildSignal(analysis, reading, nowMs) {
   if (analysis.stale) {
     return { ...out, status: 'DATA UNAVAILABLE', confidence: null, statusDetail: 'The newest closed candle is stale (market closed or feed paused). No current signal is shown.', confirmation: 'Stale data — not confirmed' };
   }
+  if (analysis.symbol && reading?.symbol && reading.symbol !== analysis.symbol) {
+    return { ...out, status: 'DATA UNAVAILABLE', confidence: null, statusDetail: `The validated scan answered for ${reading.symbol}, not ${analysis.symbol}. No cross-instrument signal is claimed.`, confirmation: 'Instrument mismatch — not confirmed' };
+  }
   if (s.status === 'DATA UNAVAILABLE') return { ...out, confidence: null, confirmation: 'Validated scan unavailable — not confirmed' };
   const tfDir = analysis.direction;
   if (s.side === 'WAIT') return { ...out, confirmation: `${analysis.timeframe} reads ${tfDir.toLowerCase()}; the validated scan has no setup` };
@@ -422,7 +451,7 @@ export function assessment(analysis, signal, rows) {
 }
 
 /* ---------- evidence record ---------- */
-export const SA_CONFIDENCE_RULE = '15 base + 7 per valid timeframe + 5 × average bias strength (at most 25) + 20 when the multi-timeframe signal is confirmed; WAIT is capped at 45 and the total at 93. A quality score, not a probability.';
+export const SA_CONFIDENCE_RULE = 'The displayed confidence is the validated scan\'s own quality score (0–100; WAIT capped at 45 by server/lib/gateddecision.js), shown only when this timeframe is current and does not contradict the scan. It is a quality score, not a probability of profit or a calibrated win rate.';
 /** LIVE needs current candles AND a live quote (≤ 15 s); current candles alone are DELAYED; a stale series is HISTORICAL. */
 export function analysisDataState(analysis, quote = null) {
   if (!analysis || analysis.status === 'UNAVAILABLE') return 'UNAVAILABLE';
@@ -457,9 +486,19 @@ export function evidenceRecord(analysis, signal, rows, nowMs, quote = null) {
     invalidation.push(`A new 5-minute close no longer reads ${side} in the validated scan`);
     if (a) invalidation.push(`${a.timeframe} turns ${under ? 'bearish' : 'bullish'} on a closed candle`);
   }
+  const conflicts = [];
+  if (a?.stale || analysis?.status === 'STALE') conflicts.push('The newest provider candle is stale; no current direction is claimed.');
+  if (side !== 'WAIT' && contradicting.length) conflicts.push(`${side} scan contradicts ${a?.candleCount ?? 0} closed ${a?.timeframe} candles (${contradicting.slice(0, 3).join(', ')}).`);
+  if (a && a.gaps > 0) conflicts.push(`${a.gaps} session gap(s) in the candle history; no candles were invented to fill them.`);
+  const category = a
+    ? evidenceCategory({ stale: a.stale, conflicts, insufficient: a.status === 'INSUFFICIENT' })
+    : evidenceCategory({ unavailable: true });
   return {
     symbol: a?.symbol ?? signal?.symbol ?? null, timeframe: a?.timeframe ?? null,
     analysedAt: a?.analysedAt ?? null, evaluatedAt: num(nowMs), source: a?.source ?? 'Unavailable',
+    sourceTimeMs: a?.feedTimeMs ?? null, calculationTimeMs: a?.analysedAt ?? null,
+    fetchedAtMs: a?.fetchedAtMs ?? null, gaps: a?.gaps ?? 0,
+    evidenceCategory: category, conflicts,
     dataState: analysisDataState(analysis, quote), direction: side, analyticalStatus: signal?.status || 'DATA UNAVAILABLE',
     confidence: current ? num(signal.confidence) : null, confidenceClass: confidenceClass(current ? signal.confidence : null),
     confidenceRule: SA_CONFIDENCE_RULE, supporting, contradicting, bullish, bearish, invalidation

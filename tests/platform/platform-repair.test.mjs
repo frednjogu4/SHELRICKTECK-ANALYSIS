@@ -136,7 +136,7 @@ test('a signal explains itself: support, contradiction, invalidation, confidence
   assert.equal(e.direction, 'BUY'); assert.ok(e.supporting.length > 0);
   assert.equal(new Set([...e.supporting, ...e.contradicting]).size, e.supporting.length + e.contradicting.length);
   assert.ok(e.invalidation.some(x => /lower stop reference 1\.09/.test(x)));
-  assert.equal(e.confidence, 72); assert.match(e.confidenceRule, /15 base/); assert.equal(e.analysedAt, a.analysedAt); assert.equal(e.source, 'Deriv public candles');
+  assert.equal(e.confidence, 72); assert.match(e.confidenceRule, /validated scan's own quality score/); assert.equal(e.analysedAt, a.analysedAt); assert.equal(e.source, 'Deriv public candles');
   const wait = evidenceRecord(a, buildSignal(a, { ...reading, signal: 'WAIT' }, NOW), rows, NOW);
   assert.equal(wait.direction, 'WAIT'); assert.deepEqual([wait.supporting, wait.contradicting, wait.invalidation], [[], [], []]);
   const none = evidenceRecord(null, null, [], NOW);

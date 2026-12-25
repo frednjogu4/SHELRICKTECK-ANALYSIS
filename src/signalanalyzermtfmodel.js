@@ -13,18 +13,22 @@ import {
 } from './supervisor.js';
 import { gateConfluence } from './signalgates.js';
 import { GATE_FRAME_CANDLES } from '../server/lib/closedcandles.js';
+import { ANALYSIS_TIMEFRAMES, EVIDENCE_CATEGORIES, evidenceCategory } from '../server/lib/analysiscontract.js';
 import { closedCandles, validSymbol, priceDigits } from './sniperdashboardmodel.js';
 import { formatEat, formatPrice } from './signalanalyzermodel.js';
 
 export const SA_MTF_CANDLE_COUNT = 240;
 export const SA_MTF_SETTLE_MS = 30000;
 export const SA_MTF_KEYS = Object.freeze({ '1m': 'M1', '5m': 'M5', '15m': 'M15', '30m': 'M30', '1h': 'H1', '4h': 'H4', '1d': 'D1' });
+const SA_MTF_CANONICAL_TIMEFRAMES = Object.freeze(Object.fromEntries(
+  Object.values(SA_MTF_KEYS).map(canonical => [canonical, ANALYSIS_TIMEFRAMES[canonical]])
+));
 export const SA_MTF_FORMULA_NOTE = 'Weighted technical confluence (EMA 9/20/50/200, SMA 50/200, RSI 14, MACD, Bollinger, ATR, Fibonacci & HH/HL structure) normalized 0–100. Quality score — NOT a probability of profit.';
 
 const finite = value => value !== null && value !== '' && Number.isFinite(Number(value));
 const errorText = value => String(value?.message || value || 'Candle history could not be read').replace(/[\u0000-\u001f]/g, ' ').slice(0, 180);
 
-function unavailableFrame(tf, reason) {
+function unavailableFrame(tf, reason, category = EVIDENCE_CATEGORIES.UNAVAILABLE) {
   return {
     key: tf.key,
     canonical: SA_MTF_KEYS[tf.key],
@@ -34,6 +38,7 @@ function unavailableFrame(tf, reason) {
     weight: tf.weight,
     available: false,
     status: 'UNAVAILABLE',
+    evidenceCategory: category,
     validity: 'UNAVAILABLE',
     direction: 'WAIT',
     score: null,
@@ -56,6 +61,7 @@ export function emptyMultiTimeframe(symbol, detail, nowMs = null) {
   return {
     ok: false,
     status: 'UNAVAILABLE',
+    evidenceCategory: EVIDENCE_CATEGORIES.UNAVAILABLE,
     validity: 'UNAVAILABLE',
     symbol,
     generatedAt: finite(nowMs) ? Number(nowMs) : null,
@@ -94,26 +100,27 @@ export function buildMultiTimeframeAnalysis({ symbol, histories = {}, errors = {
   for (const tf of SUPPORTED_TIMEFRAMES) {
     const canonical = SA_MTF_KEYS[tf.key];
     const history = histories?.[canonical] ?? histories?.[tf.key];
-    const closed = closedCandles(history?.candles, tf.sec, at / 1000);
+    const closed = closedCandles(history?.candles, tf.sec, at / 1000, { symbol, timeframe: canonical, history, timeframes: SA_MTF_CANONICAL_TIMEFRAMES });
     if (closed.error) {
       const reason = errors?.[canonical] ? errorText(errors[canonical]) : closed.detail;
-      frames.push(unavailableFrame(tf, reason));
+      const category = errors?.[canonical] ? EVIDENCE_CATEGORIES.UNAVAILABLE : (closed.category || EVIDENCE_CATEGORIES.UNAVAILABLE);
+      frames.push(unavailableFrame(tf, reason, category));
       issues.push(`${tf.label}: ${reason}`);
       continue;
     }
 
+    const snap = closed.snapshot;
     const candles = closed.candles;
-    const last = candles[candles.length - 1];
-    const newest = history.candles[history.candles.length - 1];
     const evaluated = evaluateSingleTimeframe(candles, tf.label);
-    const lastCloseAt = (last.time + tf.sec) * 1000;
-    const feedTime = Number(newest.time) * 1000;
+    const lastCloseAt = snap.analysisTimeMs;
+    const feedTime = snap.feedTimeMs;
     const validUntilMs = feedTime + tf.sec * 1000 + SA_MTF_SETTLE_MS;
     /* The newest raw candle distinguishes a normal weekend/gap from a dead feed.
-     * Only finished candles enter the indicators; the raw timestamp proves freshness. */
-    const stale = at - feedTime > tf.sec * 1000 + SA_MTF_SETTLE_MS;
+     * Only finished candles enter the indicators; the raw timestamp proves freshness.
+     * Both staleness and source timestamps come from the shared contract snapshot. */
+    const stale = snap.stale;
     const available = evaluated.available === true;
-    const source = typeof history.source === 'string' && history.source.trim() ? history.source.trim().slice(0, 100) : 'Provider candle history';
+    const source = snap.source;
     if (source !== 'Unavailable') sources.add(source);
     const reason = !available ? evaluated.reason || 'Not enough closed candles.' : stale ? 'The newest provider candle is stale; the market may be closed or the feed paused.' : '';
     if (reason) issues.push(`${tf.label}: ${reason}`);
@@ -126,6 +133,8 @@ export function buildMultiTimeframeAnalysis({ symbol, histories = {}, errors = {
       sec: tf.sec,
       weight: tf.weight,
       status: !available ? 'UNAVAILABLE' : stale ? 'STALE' : 'AVAILABLE',
+      evidenceCategory: !available ? (evaluated.reason && /invalid|corrupt|out of order|duplicate/i.test(evaluated.reason) ? EVIDENCE_CATEGORIES.INVALID : EVIDENCE_CATEGORIES.INSUFFICIENT)
+        : stale ? EVIDENCE_CATEGORIES.STALE : EVIDENCE_CATEGORIES.CONSISTENT,
       validity: !available ? 'UNAVAILABLE' : stale ? 'STALE' : 'VALID',
       score: available ? evaluated.score : null,
       buyStrength: available ? evaluated.buyStrength : null,
@@ -137,7 +146,14 @@ export function buildMultiTimeframeAnalysis({ symbol, histories = {}, errors = {
       feedTime,
       validUntilMs,
       remainingMs: Math.max(0, validUntilMs - at),
-      source,
+      source, fetchedAtMs: snap.fetchedAtMs, analysisTimeMs: lastCloseAt,
+      gaps: snap.gaps, returnedCount: snap.returnedCount,
+      snapshot: {
+        symbol, canonical, timeframe: tf.label, granularitySec: tf.sec, source,
+        fetchedAtMs: snap.fetchedAtMs, feedTimeMs: feedTime, analysisTimeMs: lastCloseAt,
+        returnedCount: snap.returnedCount, closedCount: snap.closedCount,
+        formingCount: snap.formingCount, gapCount: snap.gaps, feedLive: snap.feedLive, stale
+      },
     };
     frames.push(frame);
     /* The gates read their frames on the window every surface uses (GATE_FRAME_CANDLES): the cards keep
@@ -163,10 +179,31 @@ export function buildMultiTimeframeAnalysis({ symbol, histories = {}, errors = {
    * evaluated on the same direct closed candles the cards show, each on its GATE_FRAME_CANDLES window. A failed gate turns the verdict into WAIT; the
    * engine's lean survives only as confluenceVerdict. */
   const gated = ok ? gateConfluence({ ...aggregate, frames: gateFrames }) : null;
+  const conflicts = [];
+  if (gated) conflicts.push(...(gated.conflicts || []));
+  if (ok) {
+    const against = frames.filter(f => f.available && !f.stale && ['BUY', 'SELL'].includes(f.direction) && f.direction !== gated.verdict);
+    if (['BUY', 'SELL'].includes(gated.verdict) && against.length) {
+      conflicts.push(`${gated.verdict} verdict is disagreed with by ${against.map(f => `${f.timeframe} ${f.direction} ${f.score}/100`).join(', ')}.`);
+    }
+    if (gated.verdict === 'WAIT' && ['BUY', 'SELL'].includes(gated.confluenceVerdict)) {
+      const failed = Object.values(gated.gates?.gates || {}).filter(g => !g.pass);
+      conflicts.push(`${gated.confluenceVerdict} lean withheld by gates: ${failed.map(g => `${g.gate} (${g.code})`).join(', ')}.`);
+    }
+  }
+  for (const frame of frames.filter(f => f.gaps > 0)) issues.push(`${frame.timeframe}: ${frame.gaps} session gap(s); no candles were invented.`);
+  if (sources.size > 1) issues.push(`Timeframes use ${sources.size} distinct source labels; check the per-frame Source rows before comparing scores.`);
+  const frameCategories = frames.map(f => f.evidenceCategory);
+  const category = frameCategories.includes(EVIDENCE_CATEGORIES.INVALID) ? EVIDENCE_CATEGORIES.INVALID
+    : frameCategories.includes(EVIDENCE_CATEGORIES.STALE) ? EVIDENCE_CATEGORIES.STALE
+    : frameCategories.includes(EVIDENCE_CATEGORIES.UNAVAILABLE) ? EVIDENCE_CATEGORIES.UNAVAILABLE
+    : frameCategories.includes(EVIDENCE_CATEGORIES.INSUFFICIENT) ? EVIDENCE_CATEGORIES.INSUFFICIENT
+    : evidenceCategory({ conflicts });
 
   return {
     ok,
     status: ok ? 'AVAILABLE' : freshCount ? 'PARTIAL' : 'UNAVAILABLE',
+    evidenceCategory: category,
     validity: ok ? 'VALID' : freshCount ? 'INCOMPLETE' : 'UNAVAILABLE',
     symbol,
     generatedAt: at,
@@ -184,9 +221,10 @@ export function buildMultiTimeframeAnalysis({ symbol, histories = {}, errors = {
     freshCount,
     complete,
     frames,
-    conflicts: ok ? gated.conflicts : [],
+    conflicts,
     issues,
-    detail: ok ? 'All seven direct timeframe feeds are current; every indicator uses verified closed candles.' : issues.join(' '),
+    detail: ok ? (conflicts.length ? conflicts.join(' ') + ' All seven direct timeframe feeds are current; every indicator uses verified closed candles.'
+      : 'All seven direct timeframe feeds are current; every indicator uses verified closed candles.') : issues.join(' '),
     source: sources.size ? [...sources].join(' · ') : 'Unavailable',
     validThrough,
     remainingMs: validThrough === null ? 0 : Math.max(0, validThrough - at),
@@ -242,6 +280,6 @@ export function mtfDetailRows(frame) {
     { label: 'Fibonacci retracement', value: fib ? `23.6% ${fmt(fib.fib236)} · 38.2% ${fmt(fib.fib382)} · 50% ${fmt(fib.fib500)} · 61.8% ${fmt(fib.fib618)} · 78.6% ${fmt(fib.fib786)}` : 'Unavailable' },
     { label: 'Swing & HH/HL structure', value: fib ? `High ${fmt(fib.swingHigh)} · Low ${fmt(fib.swingLow)} · ${String(fib.structure).replaceAll('_', ' ')}` : 'Unavailable' },
     { label: 'Closed candle / validity', value: `${formatEat(frame.lastCloseAt)} · ${frame.validity}${frame.validUntilMs ? ` · feed valid for ${formatMtfCountdown(frame.remainingMs)}` : ''}` },
-    { label: 'Source', value: `${frame.source} · ${frame.candleCount} validated closed candles` },
+    { label: 'Source', value: `${frame.source} · ${frame.candleCount} validated closed candles${frame.gaps ? ` · ${frame.gaps} session gap(s), none interpolated` : ''}` },
   ];
 }

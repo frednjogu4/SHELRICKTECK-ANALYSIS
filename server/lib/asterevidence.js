@@ -1,54 +1,36 @@
 /* ASTER candle evidence — deterministic, read-only evidence derived from closed OHLC bars.
  * This module never fabricates quote, spread, news, account, sizing or broker evidence.
+ * Indicator calculations reuse the shared library (server/lib/indicators.js) and candle
+ * validation reuses the shared analysis contract (server/lib/analysiscontract.js).
  */
+import { ema, rsi } from './indicators.js';
+import { validateCandleRow } from './analysiscontract.js';
+
 const PERIODS = Object.freeze({ m15: 900, h1: 3600, h4: 14400, d1: 86400 });
 const MAX_AGE_SEC = Object.freeze({ m15: 2700, h1: 10800, h4: 43200, d1: 259200 });
 
-const finite = (v) => Number.isFinite(Number(v));
-function validRows(rows) {
-  if (!Array.isArray(rows) || rows.length < 55) return false;
-  let previous = 0;
+const finite = (v) => typeof v === 'number' && Number.isFinite(v);
+function parseRows(rows) {
+  if (!Array.isArray(rows) || rows.length < 55) return null;
+  const out = [];
+  let previous = -Infinity;
   for (const c of rows) {
-    const t = Number(c?.time), o = Number(c?.open), h = Number(c?.high), l = Number(c?.low), cl = Number(c?.close);
-    if (![t, o, h, l, cl].every(Number.isFinite) || t <= previous || Math.min(o, h, l, cl) <= 0 ||
-      h < Math.max(o, cl, l) || l > Math.min(o, cl, h)) return false;
-    previous = t;
+    const checked = validateCandleRow(c);
+    if (!checked.ok || checked.candle.time <= previous) return null;
+    previous = checked.candle.time;
+    out.push(checked.candle);
   }
-  return true;
-}
-function ema(values, period) {
-  if (!Array.isArray(values) || values.length < period) return null;
-  const k = 2 / (period + 1);
-  let v = values.slice(0, period).reduce((a, b) => a + Number(b), 0) / period;
-  for (let i = period; i < values.length; i++) {
-    const current = Number(values[i]);
-    if (!Number.isFinite(current)) return null;
-    v = current * k + v * (1 - k);
-  }
-  return Number.isFinite(v) ? v : null;
-}
-function rsi(values, period = 14) {
-  if (values.length < period + 1) return null;
-  let gains = 0, losses = 0;
-  for (let i = 1; i <= period; i++) {
-    const d = values[i] - values[i - 1];
-    gains += Math.max(d, 0); losses += Math.max(-d, 0);
-  }
-  let ag = gains / period, al = losses / period;
-  for (let i = period + 1; i < values.length; i++) {
-    const d = values[i] - values[i - 1];
-    ag = (ag * (period - 1) + Math.max(d, 0)) / period;
-    al = (al * (period - 1) + Math.max(-d, 0)) / period;
-  }
-  if (ag === 0 && al === 0) return 50;
-  if (al === 0) return 100;
-  if (ag === 0) return 0;
-  return 100 - 100 / (1 + ag / al);
+  return out;
 }
 function analyzeFrame(rows, timeframe, nowSec) {
-  if (!validRows(rows)) return { valid: false, fresh: false, direction: null, indicatorsValid: false };
-  // The newest bar may still be forming. Never use it as closed evidence.
-  const closed = rows.slice(0, -1);
+  const validated = parseRows(rows);
+  if (!validated) return { valid: false, fresh: false, direction: null, indicatorsValid: false };
+  /* Only exclude a candle that is actually still forming at nowSec. When the caller has
+   * already supplied closed candles (closedCandleSets in server/app.js), the newest bar
+   * is legitimate closed evidence and must not be silently dropped. */
+  const lastRow = validated[validated.length - 1];
+  const closed = lastRow.time + PERIODS[timeframe] > nowSec ? validated.slice(0, -1) : validated;
+  if (closed.length < 55) return { valid: false, fresh: false, direction: null, indicatorsValid: false };
   const closes = closed.map((c) => Number(c.close));
   const last = closed[closed.length - 1];
   const e20 = ema(closes, 20), e50 = ema(closes, 50), strength = rsi(closes);
