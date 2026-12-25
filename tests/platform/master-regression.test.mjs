@@ -109,7 +109,8 @@ test('Regression 3: service worker deletes stale caches, bypasses HTTP cache on 
         if (!storeMap.has(name)) storeMap.set(name, new Map());
         const bucket = storeMap.get(name);
         return {
-          put: async (k, v) => { bucket.set(typeof k === 'string' ? k : k.url, v); }
+          put: async (k, v) => { bucket.set(typeof k === 'string' ? k : k.url, v); },
+          keys: async () => []
         };
       },
       keys: async () => [...storeMap.keys()],
@@ -136,7 +137,7 @@ test('Regression 3: service worker deletes stale caches, bypasses HTTP cache on 
       if (failUrl && urlStr.includes(failUrl)) {
         return { ok: false, status: 500, clone() { return this; } };
       }
-      return { ok: true, status: 200, body: `FRESH:${urlStr}`, clone() { return { ...this }; } };
+      return { ok: true, status: 200, headers: new Headers({ 'content-type': urlStr === '/app' ? 'text/html; charset=utf-8' : 'application/octet-stream' }), body: `FRESH:${urlStr}`, clone() { return { ...this }; } };
     };
 
     vm.runInNewContext(stampedSw, { self: selfObj, caches, fetch: fetchFn, URL });

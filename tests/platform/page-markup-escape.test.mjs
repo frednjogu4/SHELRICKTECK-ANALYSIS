@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
+import { safeHeadlineLink } from '../../server/lib/news.js';
 
 const main = readFileSync(new URL('../../src/main.js', import.meta.url), 'utf8');
 const line = main.split('\n').find((l) => l.startsWith('const escHtml = '));
@@ -23,6 +24,27 @@ test('escaped text cannot open a tag or leave a quoted attribute, single or doub
     assert.equal(document.querySelector('b').textContent, attack);
   }
   assert.equal(escHtml(null), ''); assert.equal(escHtml(0), '0');
+});
+
+test('Gold headlines render only HTTP(S) links and escape titles from untrusted API data', () => {
+  const dom = new JSDOM('<div id="goldHeadlines"></div>');
+  const { document } = dom.window;
+  const safeLine = main.split('\n').find((l) => l.startsWith('const safeHref='));
+  const matchLine = main.split('\n').find((l) => l.startsWith('const GOLD_NEWS_MATCH='));
+  const safeHref = vm.runInNewContext(safeLine.replace('const safeHref=', '(').replace(/;\s*$/, ')'), { safeHeadlineLink });
+  const GOLD_NEWS_MATCH = vm.runInNewContext(matchLine.replace('const GOLD_NEWS_MATCH=', '(').replace(/;\s*$/, ')'));
+  const context = { $: (s) => document.querySelector(s), escHtml, safeHref, GOLD_NEWS_MATCH, goldHeadlineError: '', goldHeadlineItems: [
+    { title: 'Gold unsafe', link: 'javascript:alert(1)' }, { title: 'Gold encoded', link: 'javascript&#58;alert(1)' },
+    { title: 'Gold data', link: 'data:text/html,hello' }, { title: 'Gold <script>title</script>', link: 'https://example.test/story?a=1&b=2' }
+  ] };
+  vm.runInNewContext(slice('function renderGoldHeadlines(){', 'async function refreshGoldNews('), context);
+  context.renderGoldHeadlines();
+  const anchors = [...document.querySelectorAll('#goldHeadlines a')];
+  assert.deepEqual(anchors.map((a) => a.getAttribute('href')), ['#', '#', '#', 'https://example.test/story?a=1&b=2']);
+  assert.equal(anchors[3].textContent, 'Gold <script>title</script>');
+  assert.equal(document.querySelector('script'), null);
+  assert.ok(anchors.every((a) => a.target === '_blank' && a.rel === 'noopener'));
+  dom.window.close();
 });
 
 test('positions, history, pending orders and automation cards escape every stored or broker value', () => {

@@ -3142,7 +3142,7 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
                 <div><div class="t">Security &amp; execution safeguards</div><div class="d">Existing controls remain unchanged; this overview only links to them.</div></div>
               </div>
               <div class="set-row">
-                <div><div class="t">Kill switch — halt ALL new orders</div><div class="d">Server-side: every buy/confirm route returns 503 while on. Closing positions stays allowed. Re-enabling asks for the diagnostics key if one is set.</div></div>
+                <div><div class="t">Kill switch — halt ALL new orders</div><div class="d">Server-side: every buy/confirm route returns 503 while on. Closing positions stays allowed. Releasing STOP requires fresh confirmation and the diagnostics key if one is set; it does not arm trading.</div></div>
                 <div class="row"><button class="btn" id="killSwitchBtn">Toggle</button><b class="tiny" id="killSwitchState">—</b></div>
               </div>
             </div>

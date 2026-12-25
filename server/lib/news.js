@@ -17,7 +17,27 @@ export const RSS_SOURCES = [
 const stripCdata = (s) => String(s || '').replace(/^<!\[CDATA\[/, '').replace(/\]\]>$/, '').trim();
 const stripTags = (s) => stripCdata(String(s || '')).replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
 
-/** Parse an RSS/XML string into {title, link, published} items. Never throws on odd items. */
+/** '&amp;' -> '&', '&#x27;' -> "'": shared by RSS links and browser headline text. */
+export function decodeEntities(text) {
+  const named = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+  return String(text == null ? '' : text).replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]{2,6});/gi, (whole, body) => {
+    const key = body.toLowerCase();
+    if (key[0] !== '#') return Object.prototype.hasOwnProperty.call(named, key) ? named[key] : whole;
+    const code = key[1] === 'x' ? parseInt(key.slice(2), 16) : parseInt(key.slice(1), 10);
+    return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+  });
+}
+
+/** An absolute HTTP(S) headline URL, or '' for anything unsafe or malformed. */
+export function safeHeadlineLink(value) {
+  if (typeof value !== 'string') return '';
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : '';
+  } catch { return ''; }
+}
+
+/** Parse an RSS/XML string into {title, link, published} items. Unsafe links are omitted. */
 export function parseRss(xml) {
   const out = [];
   const items = String(xml || '').split(/<item[\s>]/i).slice(1);
@@ -25,6 +45,7 @@ export function parseRss(xml) {
     const title = stripTags((raw.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1]);
     let link = stripTags((raw.match(/<link[^>]*>([\s\S]*?)<\/link>/i) || [])[1]);
     if (!link) { const m = raw.match(/href="([^"]+)"/i); if (m) link = m[1]; }
+    link = safeHeadlineLink(decodeEntities(link));
     const published = stripTags((raw.match(/<pubDate[^>]*>([\s\S]*?)<\/pubDate>/i) || [])[1]);
     const tp = published ? Date.parse(published) : NaN; /* RFC-822 in most feeds */
     if (title && link) out.push({ title: title.slice(0, 200), link, published, source: '', t: Number.isFinite(tp) ? tp : null });

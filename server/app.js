@@ -45,7 +45,7 @@ import { waSend, waStatus, waRateOk } from './lib/wa.js';
 import { evaluateRisk, bossVerdict } from './lib/riskgate.js';
 import { validateAsterSignal } from './lib/astergate.js';
 import { buildAsterCandleEvidence, buildAsterPlanEvidence } from './lib/asterevidence.js';
-import { isTradingKilled, setTradingKilled, requireTrading, reviewStopRecovery, releaseStopRecovery } from './lib/killswitch.js';
+import * as productionKillSwitch from './lib/killswitch.js';
 import { runPipeline } from './lib/pipeline/index.js';
 import { parseRss, biasFor, calendarTodayUtc, parseFfCalendar, calendarWeek, RSS_SOURCES } from './lib/news.js';
 import { dailyIndex, parseYahooChart, indexDailySignal } from './lib/indices.js';
@@ -158,7 +158,8 @@ function reusablePublicAnalysis(payload, now = Date.now()) {
   return Number.isFinite(Number(payload.latest_candle_time)) && Number(payload.latest_candle_time) > 0;
 }
 
-export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, sniperExecution = null, paperService = null, newsIntelService = null, driveBackup = null }) {
+export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, sniperExecution = null, paperService = null, newsIntelService = null, driveBackup = null, killSwitch = productionKillSwitch }) {
+  const { isTradingKilled, setTradingKilled, requireTrading, reviewStopRecovery, releaseStopRecovery } = killSwitch;
   const app = express();
   const analysisCache = new Map();
   app.set('trust proxy', false); /* behind the Railway LB: req.ip = real client so per-IP rate limits key correctly */
@@ -1091,26 +1092,38 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     });
   });
 
-  /* kill switch control (§16): disabling trading is always allowed;
-     RE-ENABLING requires the AURUM_DIAG_KEY when one is configured. */
+  /* kill switch control (§16): stopping is always allowed; release needs a fresh,
+     same-operator review and explicit confirmation, plus the diagnostics key if configured. */
+  const releaseStop = (req) => releaseStopRecovery({operator:userOf(req),reviewId:req.body?.reviewId,
+    confirmed:req.body?.confirmed,diagKey:req.headers['x-aurum-diag'] || req.body?.diag});
+  const stopFailure = (r) => r.code === 'FRESH_STOP_RELEASE_CONFIRMATION_REQUIRED'
+    ? { ...r, detail: 'Fresh STOP review and explicit confirmation are required.' }
+    : r;
   app.get('/api/ctl/killswitch', connectRL, (_req, res) => {
-    res.json({ ok: true, enabled: isTradingKilled() });
+    res.set('Cache-Control','no-store').json({ ok: true, enabled: isTradingKilled() });
   });
   app.post('/api/ctl/killswitch/review-release', connectRL, (req, res) => {
     res.set('Cache-Control','no-store').json(reviewStopRecovery(userOf(req)));
   });
   app.post('/api/ctl/killswitch/release', connectRL, (req, res) => {
-    const result = releaseStopRecovery({operator:userOf(req),reviewId:req.body?.reviewId,
-      confirmed:req.body?.confirmed,diagKey:req.headers['x-aurum-diag'] || req.body?.diag});
-    res.set('Cache-Control','no-store').status(result.ok ? 200 : 409).json(result);
+    const result = releaseStop(req);
+    res.set('Cache-Control','no-store').status(result.ok ? 200 : 409).json(stopFailure(result));
   });
   app.post('/api/ctl/killswitch', connectRL, (req, res) => {
-    const on = req.body?.on === true || req.body?.on === 'true' || req.body?.on === 1;
-    const r = setTradingKilled(on, req.headers['x-aurum-diag'] || req.body?.diag);
+    const value = req.body?.on;
+    const on = value === true || value === 'true' || value === 1;
+    if (!on && value !== false && value !== 'false' && value !== 0) {
+      return res.status(400).json({ ok: false, error: 'invalid_stop_state', detail: 'Provide an explicit on value.', enabled: isTradingKilled() });
+    }
+    const r = on ? setTradingKilled(true) : releaseStop(req);
     if (r.enabled) sniperLoop.stop();
     derivLog('killswitch', { on, ok: r.ok });
-    if (!r.ok) return res.status(403).json({ error: 'diag_key_required', detail: r.detail, enabled: r.enabled });
-    res.json({ ok: true, enabled: r.enabled });
+    if (!r.ok) {
+      if (r.code) return res.status(409).json(stopFailure(r));
+      if (on) return res.status(503).json({ error: 'stop_persistence_failed', detail: r.detail, enabled: r.enabled });
+      return res.status(403).json({ error: 'diag_key_required', detail: r.detail, enabled: r.enabled });
+    }
+    res.set('Cache-Control','no-store').json({ ok: true, enabled: r.enabled });
   });
 
   app.post('/api/risk/fill', (req, res) => {

@@ -120,6 +120,8 @@ import { derivWsAuthorize, derivWsProposal, derivWsBuy, derivWsSell } from './de
 import * as bridge from './bridge.js';
 import { cloudConfig, cloudSaveConfig, cloudClearConfig, cloudAuthStatus, cloudSignIn, cloudSignUp, cloudSignOut, cloudVerifyTables, cloudGetDoc, cloudPutDoc, saveAlert } from './cloud.js';
 import { initConnectivityNotices, registerServiceWorker, removeAiKeyHeaders } from './resilience.js';
+import { toggleApiStop } from './stopcontrol.js';
+import { safeHeadlineLink } from '../server/lib/news.js';
 import { candleHistory } from './derivhistory.js';
 import { createHostedScanner, signalState, summarizeReadings, withheldReading, feedTimeMs, ageText, currentFallbackReading } from './hostedscan.js';
 import { STATE_TIMEFRAMES, STATE_CANDLES, ADX_TREND, ADX_RANGE, VOL_WINDOW, timeframeState, summarizeStates, summaryText, feedFreshness, directionalBias, structureWords, eatMoment, TREND_WORDS, VOLATILITY_WORDS, UNAVAILABLE_WORDS, STATE_MEASURED_TEXT } from './marketstate.js';
@@ -6206,7 +6208,7 @@ function renderGoldHeadlines(){
   if(goldHeadlineError){el.innerHTML='<div class="empty"><b>Headline feed unavailable</b>'+escHtml(goldHeadlineError)+' No substitute headlines are shown.</div>';return;}
   const list=goldHeadlineItems.filter(it=>GOLD_NEWS_MATCH.test(String(it.title||''))).slice(0,6);
   if(!list.length){el.innerHTML='<div class="hint">No Gold/USD-related headlines found in the available feed. This is not confirmation that no news exists.</div>';return;}
-  el.innerHTML=list.map(it=>'<div class="news-row"><div class="grow"><a class="headline" href="'+escHtml(it.link||'#')+'" target="_blank" rel="noopener">'+escHtml(it.title)+'</a><div class="src">'+escHtml(it.source||'')+(it.published?' · '+escHtml(it.published):'')+'</div></div><span class="badge gray">HEADLINE</span></div>').join('');
+  el.innerHTML=list.map(it=>'<div class="news-row"><div class="grow"><a class="headline" href="'+escHtml(safeHref(it.link))+'" target="_blank" rel="noopener">'+escHtml(it.title)+'</a><div class="src">'+escHtml(it.source||'')+(it.published?' · '+escHtml(it.published):'')+'</div></div><span class="badge gray">HEADLINE</span></div>').join('');
 }
 async function refreshGoldNews(force){
   const ownsView=captureViewLease('view-gold');if(!ownsView())return;
@@ -6692,7 +6694,7 @@ let goldQuotePollAt=0;
    high-impact release is one in which no new trade is opened (src/newsimpact.js). */
 const NEWS_READING_NOTE='A Buy, Sell or Wait beside a live market is that market’s own 1m/5m/1h price reading; an index may show daily trend context only, not a validated trade setup or trade-confidence score. Neither is a forecast of what the news will do to the price: a headline does not tell the direction.';
 const NEWS_CHIPS=4;
-const safeHref=(link)=>/^https?:\/\//i.test(String(link||''))?String(link):'#';
+const safeHref=(link)=>safeHeadlineLink(link)||'#';
 /* What the price reading of one market says now, as a badge. kind: trade (Buy or Sell), wait, none. */
 function readingChip(sym){
   const r=state.mktScan[sym];
@@ -8478,13 +8480,13 @@ queueMicrotask(()=>{
     refresh();
     btn.onclick=async()=>{
       try{
-        const cur=!!(await (await api('/api/ctl/killswitch')).json()).enabled;
-        let diag='';
-        if(!cur){ const v=prompt('Re-enabling trading requires the diagnostics key (AURUM_DIAG_KEY set on the server). Paste it, or leave empty if none is configured:'); if(v===null)return; diag=(v||'').trim(); }
-        const r=await (await api('/api/ctl/killswitch',{method:'POST',body:{on:!cur},headers:diag?{'x-aurum-diag':diag}:{}})).json();
+        const r=await toggleApiStop({api,
+          confirm:()=>askConfirm('Release emergency STOP?','Confirm you inspected broker positions, pending orders and execution history. Releasing STOP does not arm trading.','Release Stop'),
+          diagnosticsKey:()=>prompt('If configured, enter the diagnostics key (AURUM_DIAG_KEY). Leave empty if none is configured:')});
+        if(r===null)return;
         if(r&&r.ok===false||r?.error){ toast('Kill switch',r.detail||r.error||'refused','err'); }
-        else toast('Kill switch',r.enabled?'ALL new orders are now blocked server-side (closing positions stays allowed).':'Trading re-enabled.','ok');
-        paint(!!r.enabled);
+        else toast('Kill switch',r.enabled?'ALL new orders are now blocked server-side (closing positions stays allowed).':'STOP released. Trading is not armed.','ok');
+        if(typeof r?.enabled==='boolean')paint(r.enabled);
       }catch(e){ toast('Kill switch','Request failed: '+String(e.message||e),'err'); }
     };
   }

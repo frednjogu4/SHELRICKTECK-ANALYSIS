@@ -1,5 +1,6 @@
 /* Durable STOP is independent of release unavailability and connection state.
- * Explicit keyed recovery is retained; restarting never clears a saved STOP.
+ * HTTP recovery needs a fresh, same-operator review; the diagnostics key is
+ * additionally required when configured. Restarting never clears a saved STOP.
  */
 import {existsSync,readFileSync,writeFileSync,renameSync,mkdirSync} from 'node:fs';
 import {dirname} from 'node:path';
@@ -30,11 +31,13 @@ export function createKillSwitch({ storage = null, env = process.env } = {}) {
     const proof = recoveries.get(reviewId); recoveries.delete(reviewId);
     if (confirmed !== true || !proof || proof.operator !== operator || proof.generation !== generation || now < proof.at || now-proof.at > 30_000)
       return {ok:false,enabled,code:'FRESH_STOP_RELEASE_CONFIRMATION_REQUIRED'};
-    return setTradingKilled(false,diagKey);
+    return applyTradingKilled(false,diagKey,true);
   }
-  function setTradingKilled(on,diagKey) {
+  function setTradingKilled(on,diagKey) { return applyTradingKilled(on,diagKey,false); }
+  function applyTradingKilled(on,diagKey,reviewed) {
     if (!on) {
       const need=String(env.AURUM_DIAG_KEY||'');
+      if(!need&&enabled&&!reviewed)return {ok:false,enabled,code:'FRESH_STOP_RELEASE_CONFIRMATION_REQUIRED'};
       if(need&&String(diagKey||'')!==need)return {ok:false,enabled,detail:'Re-enabling trading requires the diagnostics key (AURUM_DIAG_KEY). Disabling is always allowed.'};
     }
     // Latch memory before disk I/O. A failed write can never authorize trading.
