@@ -15,6 +15,13 @@ import {
   atr as referenceATR,
   fibonacciAndLevels as referenceFibAndLevels,
 } from './indicators.js';
+import {
+  ANALYSIS_TIMEFRAMES,
+  EXTENDED_ANALYSIS_TIMEFRAMES,
+  validateCandleRow,
+  validateAnalysisSnapshot,
+  validateIndicatorOutputs,
+} from './analysiscontract.js';
 
 const num = value => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 const positive = value => { const n = num(value); return n !== null && n > 0 ? n : null; };
@@ -60,28 +67,31 @@ export function calcFibAndLevels(candles, lookback = 60) {
 
 /** Evaluate a single timeframe's completed candles -> BUY/SELL/WAIT + 0..100 confluence scores. */
 export function evaluateSingleTimeframe(rawCandles, tfLabel = '5m') {
-  const valid = (Array.isArray(rawCandles) ? rawCandles : []).filter(
-    (c) => c && Number.isFinite(Number(c.close)) && Number.isFinite(Number(c.high)) && Number.isFinite(Number(c.low)) && Number(c.close) > 0
-  ).map((c) => ({
-    time: Number(c.time) > 1e12 ? Math.floor(Number(c.time) / 1000) : Math.floor(Number(c.time)),
-    open: Number(c.open),
-    high: Number(c.high),
-    low: Number(c.low),
-    close: Number(c.close),
-    volume: Number(c.volume || 0),
-  })).sort((a, b) => a.time - b.time);
-
-  if (valid.length < 30) {
-    return {
-      timeframe: tfLabel,
-      available: false,
-      direction: 'WAIT',
-      buyStrength: 0,
-      sellStrength: 0,
-      score: 0,
-      reason: `Insufficient completed candles (${valid.length}/30 minimum)`,
-    };
+  const invalidFrame = (reason) => ({
+    timeframe: tfLabel,
+    available: false,
+    direction: 'WAIT',
+    buyStrength: 0,
+    sellStrength: 0,
+    score: 0,
+    reason,
+  });
+  if (!Array.isArray(rawCandles) || !rawCandles.length) return invalidFrame('Insufficient completed candles (0/30 minimum)');
+  /* Strict whole-series validation: one corrupt, duplicated or out-of-order row rejects the frame,
+   * never dropped or sorted away. This keeps every surface reading the identical evidence. */
+  const valid = [];
+  let previous = -Infinity;
+  for (const row of rawCandles) {
+    const checked = validateCandleRow(row);
+    if (!checked.ok) return invalidFrame(checked.detail);
+    const c = checked.candle;
+    if (c.time <= previous) return invalidFrame(c.time === previous
+      ? 'Duplicate candle timestamps reject the series. Nothing was inferred.'
+      : 'Candle timestamps are out of order. Nothing was sorted.');
+    previous = c.time;
+    valid.push({ ...c, volume: Number(row?.volume || 0) });
   }
+  if (valid.length < 30) return invalidFrame(`Insufficient completed candles (${valid.length}/30 minimum)`);
 
   const closes = valid.map((c) => c.close);
   const last = valid[valid.length - 1];
@@ -97,6 +107,9 @@ export function evaluateSingleTimeframe(rawCandles, tfLabel = '5m') {
   const bb = calcBollinger(closes, 20, 2);
   const atr = calcATR(valid, 14);
   const fib = calcFibAndLevels(valid, Math.min(80, valid.length));
+  const indicatorCheck = validateIndicatorOutputs({ ema9, ema20, ema50, ema200, sma50, sma200, rsi, atr,
+    macd: macd ? { line: macd.macd, signal: macd.signal, histogram: macd.histogram } : null, bb });
+  if (!indicatorCheck.ok) return invalidFrame(`Invalid indicator outputs (${indicatorCheck.invalid.join(', ')}). Nothing was inferred.`);
 
   const vols = valid.slice(-21, -1).map((c) => c.volume).filter((v) => v > 0);
   const avgVol = vols.length ? vols.reduce((a, b) => a + b, 0) / vols.length : 0;
@@ -154,23 +167,22 @@ export function evaluateSingleTimeframe(rawCandles, tfLabel = '5m') {
 /**
  * Validate a provider candle series and keep only CLOSED candles.
  * One corrupt row rejects the whole series instead of being silently dropped.
+ * The shared analysis contract (server/lib/analysiscontract.js) supplies the exact
+ * same validation and snapshot metadata to every Signal Analyzer surface.
  */
-export function closedCandles(rows, granularitySec, nowSec) {
-  if (!Array.isArray(rows) || !rows.length) return { error: 'NO_CANDLES', detail: 'The provider returned no candles.' };
-  if (!positive(granularitySec) || !num(nowSec)) return { error: 'BAD_REQUEST', detail: 'Unsupported timeframe.' };
-  const out = [];
-  let previous = -Infinity;
-  for (const row of rows) {
-    const c = { time: Number(row?.time), open: Number(row?.open), high: Number(row?.high), low: Number(row?.low), close: Number(row?.close) };
-    if (![c.time, c.open, c.high, c.low, c.close].every(Number.isFinite) || c.time <= 0 ||
-        c.open <= 0 || c.close <= 0 || c.low <= 0 || c.high < Math.max(c.open, c.close) || c.low > Math.min(c.open, c.close))
-      return { error: 'INVALID_CANDLES', detail: 'The provider returned a candle with invalid prices. Nothing was inferred.' };
-    if (c.time <= previous) return { error: 'INVALID_CANDLES', detail: 'Candle timestamps are out of order. Nothing was inferred.' };
-    if (c.time > nowSec + 30) return { error: 'INVALID_CANDLES', detail: 'Candle timestamps are in the future. Nothing was inferred.' };
-    previous = c.time;
-    if (typeof row.volume === 'number' && Number.isFinite(row.volume)) c.volume = row.volume;
-    if (c.time + granularitySec <= nowSec) out.push(c);
-  }
-  if (!out.length) return { error: 'NO_CLOSED_CANDLE', detail: 'No closed candle is available yet.' };
-  return { candles: out };
+export function closedCandles(rows, granularitySec, nowSec, options = {}) {
+  if (!positive(granularitySec) || !num(nowSec)) return { error: 'BAD_REQUEST', category: 'INVALID', detail: 'Unsupported timeframe.' };
+  const envelope = options.history && typeof options.history === 'object' && !Array.isArray(options.history)
+    ? { ...options.history, candles: rows }
+    : { candles: rows };
+  const checked = validateAnalysisSnapshot({
+    symbol: options.symbol || 'UNKNOWN',
+    timeframe: options.timeframe || 'CUSTOM',
+    history: envelope,
+    nowMs: nowSec * 1000,
+    timeframes: options.timeframes || (options.timeframe ? EXTENDED_ANALYSIS_TIMEFRAMES : { CUSTOM: granularitySec }),
+    minClosed: 1,
+  });
+  if (!checked.ok) return { error: checked.code, category: checked.category, detail: checked.detail };
+  return { candles: checked.candles, snapshot: checked };
 }
