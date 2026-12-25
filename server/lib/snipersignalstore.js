@@ -75,6 +75,7 @@ export function createSniperSignalStore(path,{defaults,now=Date.now}={}) {
   });},
   open(symbol,timeframe){return db.prepare('SELECT payload FROM signals WHERE open=1').all().map(parse).filter(s=>(!symbol||s.symbol===symbol)&&(!timeframe||s.timeframe===timeframe));},
   history({before=Number.MAX_SAFE_INTEGER,limit=100}={}){return db.prepare('SELECT created_seq,payload FROM signals WHERE created_seq<? ORDER BY created_seq DESC LIMIT ?').all(before,limit).map(r=>({...parse(r),historyCursor:r.created_seq}));},
+  get(id){return parse(db.prepare('SELECT payload FROM signals WHERE id=?').get(id));},
   events(after,limit=100){return db.prepare('SELECT * FROM events WHERE seq>? ORDER BY seq LIMIT ?').all(after,limit).map(r=>({seq:r.seq,type:r.type,data:parse(r)}));},
   snapshot(){return transaction(()=>({mode:'SIGNALS_ONLY',executionEnabled:false,cursor:watermark(),config:settings(),signals:this.history(),active:this.open()}));},
   /** Every stored revision of one signal, oldest first: its immutable lifecycle as written. */

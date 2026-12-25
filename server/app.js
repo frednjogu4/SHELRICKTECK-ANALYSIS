@@ -7,6 +7,7 @@ import {readBuildIdentity} from './lib/buildidentity.js';
 import {RUNNING} from './lib/runtimeidentity.js';
 import {mountPaperReplayApi} from './paperreplayapi.js';
 import {mountSniperSignalApi} from './snipersignalapi.js';
+import {mountMarketIntelligenceWorkspaceApi} from './marketintelligenceapi.js';
 import {mountExecuteApi} from './execute.js';
 import { RELEASE_POLICY } from './lib/releasepolicy.js';
 import { executeAutomatedTrade, getAutomatedTrades, stopPositionMonitor, automationNewsStatus } from './lib/automation.js';
@@ -200,6 +201,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     next();
   });
   mountSniperSignalApi(app,signalService,config);
+  mountMarketIntelligenceWorkspaceApi(app,signalService);
   if(sniperExecution)mountExecuteApi(app,sniperExecution);
   mountPaperReplayApi(app,paperService);
   mountUpdatesApi(app);

@@ -13,6 +13,8 @@ import { ExecutionStatus } from './components/ExecutionStatus.tsx';
 import { Panel, Stamp } from './components/ui.tsx';
 import { fmtPct, fmtPrice } from './model.ts';
 import { eatClock } from './sessions.ts';
+import { Workspace } from '../marketintelligence/Workspace.tsx';
+import { sharedWorkspaceStore } from '../marketintelligence/store.ts';
 
 /* ------------------------------------------------------------ error boundary */
 
@@ -117,6 +119,7 @@ export function CommandApp({ store, now, headlineMarkets }: { store: CommandStor
           <details className="mcc-integrity-details"><summary>Component details &amp; provider provenance</summary><HealthSummary items={snap.health} /><details className="mcc-legacy-block"><summary>Provider status and data provenance</summary><Adopt id="ccProviderBlock" /></details></details>
         </ExecutionStatus>
       </PanelBoundary>
+      <PanelBoundary name="Market Intelligence workspace" onError={onError}><Workspace store={sharedWorkspaceStore()} prefix="mi-command" active={snap.visible} /></PanelBoundary>
       <PanelBoundary name="Overview" onError={onError}><Kpis ov={snap.overview} prev={snap.prevOverview} at={snap.now} loading={!anyAnalysis && snap.visible} onOpen={onKpi} /></PanelBoundary>
 
       <div className="mcc-grid-main">
