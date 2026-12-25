@@ -103,6 +103,14 @@ const CSS = `
 .sdk-card.sdk-exec{border-color:rgba(224,180,92,.45)}
 .sdk-kv[data-sdk-kv=account]{border-left:3px solid var(--gold)}
 .sdk-list table{min-width:480px}
+.sdk-lock{display:flex;gap:6px 10px;align-items:center;flex-wrap:wrap;border:1px solid var(--line);border-radius:9px;padding:8px 10px;margin:10px 0 0;font-size:11px;font-weight:800;letter-spacing:.05em}
+.sdk-lock[data-tone=demo]{border-color:rgba(46,204,143,.5);background:rgba(46,204,143,.09);color:var(--pos)}
+.sdk-lock[data-tone=real]{border-color:rgba(240,97,109,.5);background:rgba(240,97,109,.08);color:var(--neg)}
+.sdk-lock[data-tone=blocked]{border-color:rgba(224,180,92,.55);background:rgba(224,180,92,.08);color:var(--gold)}
+.sdk-lock-note{font-weight:500;letter-spacing:0;color:var(--mut);flex-basis:100%}
+.sdk-input{border:1px solid var(--line);border-left:3px solid var(--gold);border-radius:8px;padding:8px;margin:8px 0;background:var(--p2)}
+.sdk-input b{display:block;color:var(--gold);font-size:11px;letter-spacing:.08em}
+.sdk-input span{display:block;margin-top:3px}
 .sdk-card{background:var(--p1);border:1px solid var(--line);border-radius:10px;padding:10px;min-width:0}
 .sdk-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .sdk-seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
@@ -474,6 +482,18 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
   const dirCls = (d: string) => (d === 'BUY' ? 'buy' : d === 'SELL' ? 'sell' : 'wait');
   const kv = (k: string, v: string, attr = '') => '<div class="sdk-kv"' + attr + '><b>' + esc(k) + '</b><span>' + v + '</span></div>';
 
+  /* §5 display from the same verified signals execution already requires: a demo
+     snapshot (envOf) means the identity-locked demo account; a real snapshot is
+     shown honestly as REAL (gated paths unchanged); connected without a verified
+     account snapshot means no order can be sent — TRADING BLOCKED with the reason. */
+  function lockBanner(): string {
+    const env = envOf();
+    if (env === 'demo') return '<div class="sdk-lock" data-sdk="lock" data-tone="demo" role="status"><b>DEMO MODE ACTIVE</b><span>LIVE TRADING DISABLED</span><span>ACCOUNT VERIFIED</span><span class="sdk-lock-note">Exness MT5 demo account, identity-locked in the bridge. Nothing is sent until you review and confirm below.</span></div>';
+    if (env === 'real') return '<div class="sdk-lock" data-sdk="lock" data-tone="real" role="alert"><b>REAL ACCOUNT</b><span>MANUAL ORDERS NEED CONFIRMATION</span><span>AUTOMATIC REAL NEEDS ITS OWN TYPED PHRASE</span><span class="sdk-lock-note">Demo-only mode is not active on this account. Switch the terminal to the Exness demo account for DEMO MODE ACTIVE.</span></div>';
+    if (connected()) return '<div class="sdk-lock" data-sdk="lock" data-tone="blocked" role="alert"><b>TRADING BLOCKED</b><span>MT5 ACCOUNT IDENTITY NOT VERIFIED</span><span class="sdk-lock-note">No verified account snapshot yet — connect and verify the Exness account (Settings \u2192 Connections). Analysis continues; no order can be sent.</span></div>';
+    return '';
+  }
+
   function topBar(): string {
     const a = account(), now = deps.now();
     const env = a?.environment ?? null;
@@ -502,6 +522,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
       + kv('Stop loss', esc(fmt(s?.sl, d))) + kv('Take profit', esc(fmt(s?.tp, d))) + kv('R:R', s?.rr ? '1 : ' + esc(s.rr) : 'N/A')
       + kv('Confidence', s?.confidence !== null && s?.confidence !== undefined ? esc(s.confidence) + ' <span class="na">(not a win probability)</span>' : 'N/A') + kv('Age', esc(age) + (s ? (s.fresh ? ' <span class="ok">fresh</span>' : ' <span class="no">stale</span>') : ''))
       + '</div>'
+      + (s && (s.direction === 'BUY' || s.direction === 'SELL') ? '<div class="sdk-input" data-sdk="inputToSniper"><b>INPUT TO SNIPER</b><span>' + esc(s.brokerSymbol) + ' \u00b7 ' + esc(s.direction) + ' \u00b7 entry ' + esc(fmt(s.entry, d)) + ' \u00b7 SL ' + esc(fmt(s.sl, d)) + ' \u00b7 TP ' + esc(fmt(s.tp, d)) + ' \u00b7 source ' + esc(s.engineLabel) + ' \u00b7 account ' + esc(envOf() === 'demo' ? 'DEMO' : envOf() === 'real' ? 'REAL' : 'UNVERIFIED') + '</span><span class="sdk-note">Populated from the recommendation \u2014 review the Execution card, then Review order. Nothing is sent until you confirm, and a stale or changed signal is rechecked first.</span></div>' : '')
       + (s ? '<div class="sdk-note"><b>' + esc(s.engineLabel) + '</b> — the only engine that can trigger an order here. House reading: ' + esc(s.houseSignal) + '. ' + esc(s.invalidation) + '</div>'
         + (s.reasons.length ? '<div class="sdk-note">Why: ' + s.reasons.map(esc).join(' · ') + '</div>' : '') : '')
       + evidenceTable() + '</div>';
@@ -701,7 +722,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     if (keep && keep.sel.startsWith('[name=')) return; // never wipe a controls form the user is editing
     root.innerHTML = '<div class="sdk" data-sdk-root><div class="sdk-row" style="justify-content:space-between"><div><h2>Sniper desk</h2><div class="sdk-note">Universal multi-market discovery · house decision ' + esc(HOUSE_ENGINE) + ' · DEMO and REAL · every manual order needs its own confirmation · REAL auto needs its own typed phrase</div></div>'
       + '<span class="sdk-note">Statuses: ' + STATUSES.length + ' broker-verified stages</span></div>'
-      + topBar() + '<div class="sdk-grid">' + mainCard() + '<div class="sdk-rail">' + scannerCard() + executionCard() + '</div></div>' + monitoringCard() + '</div>';
+      + lockBanner() + topBar() + '<div class="sdk-grid">' + mainCard() + '<div class="sdk-rail">' + scannerCard() + executionCard() + '</div></div>' + monitoringCard() + '</div>';
     if (keep) { const el = root.querySelector(keep.sel) as HTMLInputElement | null; if (el) { el.focus(); el.value = keep.v; try { el.setSelectionRange(keep.pos, keep.pos); } catch { /* not a text field */ } } }
   }
 

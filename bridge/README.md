@@ -120,6 +120,29 @@ check, download and installation are on by default):
 - If the check cannot reach GitHub, the current version simply starts as
   usual; nothing is changed.
 
+## MT5 gateway scripts (Windows, SNIPER demo-first)
+
+The bridge in this folder is the MetaTrader5 gateway for the PC-local app
+(`http://127.0.0.1:8788/app`). PowerShell wrappers (loopback only, no
+credential handling; the bridge uses the MT5 terminal's own signed-in
+session):
+
+- `install.ps1` — prerequisite checks, then the proven `SETUP_AND_RUN.bat`
+  (requirements incl. the official `MetaTrader5` package, token, shortcuts).
+- `start-gateway.ps1` — delegates to `AUTO_START.bat` (verified update check,
+  MT5 if closed, local API, bridge, app page).
+- `stop-gateway.ps1` — stops only this package's bridge/API processes on
+  8788/8787/4100; never the MT5 terminal or any position.
+- `health-check.ps1` — read-only loopback checks (bridge ready, served
+  build, API health, terminal process, token-file existence).
+
+Account policy is DEMO-first: the Sniper desk shows
+`DEMO MODE ACTIVE · LIVE TRADING DISABLED · ACCOUNT VERIFIED` only for an
+identity-verified demo snapshot, warns on REAL accounts (manual orders need
+confirmation; automatic REAL needs its own typed phrase), and shows
+`TRADING BLOCKED` when no account is verified. Full spec mapping:
+`docs/SNIPER_MT5_DEMO_AUDIT.md`.
+
 ## Local API security update
 
 The Express API now authenticates sensitive routes as well as the bridge proxy.
