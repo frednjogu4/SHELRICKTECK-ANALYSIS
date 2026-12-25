@@ -38,6 +38,7 @@ export function mountMarketIntelligence(app, { service = null, feed = null, news
      so tests and on-demand use never start a schedule. */
   app.locals.marketIntelligence = Object.freeze({
     startBackground: (opts) => get().startBackground(opts),
+    status: () => get().scannerStatus(),
     stop: () => { if (svc) svc.stopBackground(); }
   });
   const send = (res, status, body) => res.status(status).set('cache-control', 'no-store').json({ ...body, ...READ_ONLY_FLAGS });

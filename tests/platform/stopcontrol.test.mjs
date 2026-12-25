@@ -57,3 +57,38 @@ test('unverified STOP state never sends a mutation and the dashboard uses this f
   assert.match(main, /toggleApiStop\(\{api/);
   assert.doesNotMatch(main, /body:\{on:!cur\}/);
 });
+
+test('Settings releases an independently persisted bridge STOP before Node, without claiming a partial release', async () => {
+  const f = fixture(), order = [];
+  const bridge = { supervisorCommand: async (stage, payload) => { order.push(stage); if (stage === 'status') return { stop_latched: true, bridge_latched: true }; if (stage === 'stop_review') return { review_id: 'bridge-proof' }; if (stage === 'stop_release') { assert.equal(payload.confirmed, true); assert.equal(payload.review_id, 'bridge-proof'); return { bridge_released: true, stop_latched: true, node_stop_active: true }; } throw Error(stage); } };
+  const api = async (path, options) => { if (path.endsWith('/release')) { order.push('node-release'); assert.equal(order[2], 'stop_release'); } return f.api(path, options); };
+  assert.deepEqual(await toggleApiStop({ ...f, api, bridge }), { ok: true, enabled: false });
+  assert.deepEqual(order, ['status', 'stop_review', 'stop_release', 'node-release']);
+  const partial = fixture();
+  const partialApi = async (path, options) => path.endsWith('/release') ? Response.json({ ok: false, enabled: true, code: 'DIAG_KEY_REQUIRED' }) : partial.api(path, options);
+  const result = await toggleApiStop({ ...partial, api: partialApi, bridge });
+  assert.equal(result.ok, false); assert.equal(result.enabled, true); assert.match(result.detail, /Bridge STOP released; Node STOP remains active/);
+});
+
+test('Settings skips bridge release when only Node is latched and never clears if bridge review fails', async () => {
+  const f = fixture(), calls = [];
+  const bridge = { supervisorCommand: async stage => { calls.push(stage); return { stop_latched: true, bridge_latched: false }; } };
+  assert.deepEqual(await toggleApiStop({ ...f, bridge }), { ok: true, enabled: false }); assert.deepEqual(calls, ['status']);
+  const g = fixture();
+  const failed = { supervisorCommand: async stage => { if (stage === 'status') return { stop_latched: true, bridge_latched: true }; throw Object.assign(Error('Account not flat'), { code: 'STOP_RECOVERY_REQUIRES_VERIFIED_FLAT_ACCOUNT' }); } };
+  const result = await toggleApiStop({ ...g, bridge: failed }); assert.equal(result.enabled, true); assert.equal(result.code, 'STOP_RECOVERY_REQUIRES_VERIFIED_FLAT_ACCOUNT'); assert.equal(g.calls.some(c => c.path?.endsWith('/release')), false);
+});
+
+test('Settings clears a browser-only pause only after explicit confirmation and Python evidence', async () => {
+  const f = fixture({ enabled: false });
+  const bridge = { supervisorCommand: async stage => { assert.equal(stage, 'status'); return { stop_latched: false, bridge_latched: false }; } };
+  assert.deepEqual(await toggleApiStop({ ...f, bridge, browserPaused: true }), { ok: true, enabled: false });
+  assert.deepEqual(f.calls, [{ path: '/api/ctl/killswitch' }, { confirm: true }]);
+  const g = fixture({ enabled: false, confirm: false });
+  assert.equal(await toggleApiStop({ ...g, bridge, browserPaused: true }), null);
+  assert.equal(g.calls.some(c => c.method === 'POST'), false);
+  const h = fixture({ enabled: false });
+  const unavailable = { supervisorCommand: async () => { throw Error('unreachable'); } };
+  const result = await toggleApiStop({ ...h, bridge: unavailable, browserPaused: true });
+  assert.equal(result.ok, false); assert.equal(result.code, 'BRIDGE_STOP_UNVERIFIED'); assert.equal(h.calls.some(c => c.method === 'POST'), false);
+});

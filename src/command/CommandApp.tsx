@@ -10,6 +10,7 @@ import { HOUSE_ENGINE_ID } from './engines.ts';
 import { BriefingPanel, Matrix, Opportunities, SentimentPanels } from './components/Intelligence.tsx';
 import { CalendarNews, HealthSummary, QuickNav, Risk, Sessions } from './components/Monitors.tsx';
 import { ExecutionStatus } from './components/ExecutionStatus.tsx';
+import { OperatingMode } from './components/OperatingMode.tsx';
 import { Panel, Stamp } from './components/ui.tsx';
 import { fmtPct, fmtPrice } from './model.ts';
 import { eatClock } from './sessions.ts';
@@ -114,6 +115,7 @@ export function CommandApp({ store, now, headlineMarkets }: { store: CommandStor
   return (
     <div className="mcc" data-command-ready="1">
       <PanelBoundary name="Header" onError={onError}><Header snap={snap} now={now} onRefresh={() => { void store.refreshNow(); }} onSettings={() => setSettings(true)} /></PanelBoundary>
+      <PanelBoundary name="Main operating mode" onError={onError}><OperatingMode request={store.operatingStatus} configure={store.configureOperating} stop={store.stopOperating} active={snap.visible && snap.lastCycleAt !== null && !snap.hosted} hosted={snap.hosted} /></PanelBoundary>
       <PanelBoundary name="System integrity & access controls" onError={onError}>
         <ExecutionStatus evidence={snap.execution}>
           <details className="mcc-integrity-details"><summary>Component details &amp; provider provenance</summary><HealthSummary items={snap.health} /><details className="mcc-legacy-block"><summary>Provider status and data provenance</summary><Adopt id="ccProviderBlock" /></details></details>

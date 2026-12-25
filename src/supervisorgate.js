@@ -70,7 +70,8 @@ export function mountSupervisorGate({ readOnly = false, root, context, command, 
     if(!await confirm('Release emergency STOP?', 'Confirm you inspected broker positions, pending orders and execution history. The bridge requires a verified flat account and no uncertain outcome. Release affects this bridge and local API only; it never arms or resumes trading. A new STOP invalidates this review.', 'Release Stop'))return;
     if(!live()||!context().connected||context().binding!==binding)throw new Error('ACCOUNT_CHANGED_DURING_CONFIRMATION');
     const bridgeResult=await command('stop_release',{review_id:bridgeProof.review_id,confirmed:true});
-    if(bridgeResult?.stop_latched!==false)throw new Error('BRIDGE_STOP_RELEASE_UNCONFIRMED');
+    if(bridgeResult?.bridge_released!==true && (bridgeResult?.bridge_released!==undefined || bridgeResult?.stop_latched!==false))throw new Error('BRIDGE_STOP_RELEASE_UNCONFIRMED');
+    // A bridge-local release may still report effective STOP while Node is latched.
     // Independent API STOP release can fail (e.g. diagnostics key policy). Never claim both clear on a partial result.
     const control=await api('/api/ctl/killswitch/release',{method:'POST',body:{reviewId:apiProof.reviewId,confirmed:true}});
     if(control?.ok!==true||control.enabled!==false)throw new Error('API_STOP_RELEASE_UNCONFIRMED: bridge may be clear; API remains blocked.');

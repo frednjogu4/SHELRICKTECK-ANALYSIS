@@ -340,7 +340,7 @@ def _account_environment(trade_mode):
 
 
 _NEED_AUTH = ("manual_status", "manual_grant", "manual_preview", "manual_submit", "manual_revoke", "management_preview", "management_submit", "management_history", "supervisor_status", "supervisor_review", "supervisor_signoff", "supervisor_stop_review", "supervisor_stop_release", "sniper_analysis", "sniper_arm", "sniper_disarm", "sniper_scan", "sniper_preview", "sniper_execute", "sniper_monitor", "sniper_target", "sniper_history", "sniper_target_clear", "emergency_stop", "autotrade_status", "autotrade_log", "autotrade_enable", "autotrade_disable", "autotrade_settings", "risk_limits", "order", "preview_order", "close", "positions", "pending_orders", "preview_pending", "place_pending", "cancel_pending", "deals_history", "orders_history", "account", "quote", "search", "symbols", "history", "fee_config")
-_BRIDGE_TOKEN_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bridge_token.txt")
+_BRIDGE_TOKEN_FILE = os.environ.get("AURUM_BRIDGE_TOKEN_FILE") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "bridge_token.txt")
 
 
 def _read_bridge_token_file(path=None):
@@ -762,7 +762,7 @@ def _auth_diagnostics(refresh_state=None):
     environment = _account_environment(getattr(ai, "trade_mode", None)) if ai else None
     auth = _AUTH_LAST if isinstance(_AUTH_LAST, dict) else {}
     state = readonly_diagnostic_state(auth=auth, permissions=permissions, environment=environment,
-                                      stopped=_EMERGENCY_STOP, release=RELEASE_POLICY)
+                                      stopped=_emergency_stopped(), release=RELEASE_POLICY)
     return {
         **{key: auth.get(key) for key in ("status", "step", "last_error_code", "last_success", "selected_server")},
         "package_available": True,
@@ -1204,6 +1204,103 @@ def _locked_identity_error():
     return None
 
 
+def _operating_account(expected_key=None):
+    """Backend-only, authenticated broker evidence. Never accepts a browser account assertion."""
+    global _LOCKED_LOGIN, _LOCKED_SERVER
+    if _emergency_stopped():
+        return {"connected": False, "verified": False, "code": "EMERGENCY_STOP"}
+    if _AUTH_REQUEST_LOCK.locked():
+        return {"connected": False, "verified": False, "code": "MT5_AUTHENTICATION_IN_PROGRESS"}
+    if _LOCKED_LOGIN is None and isinstance(expected_key, str) and re.fullmatch(r"[a-f0-9]{32}", expected_key):
+        with _LOGIN_LOCK:
+            try:
+                terminal, account = mt5.terminal_info(), mt5.account_info()
+            except Exception:
+                terminal, account = None, None
+            if (terminal is not None and getattr(terminal, "connected", None) is True and account is not None
+                    and type(getattr(account, "login", None)) is int and account.login > 0
+                    and isinstance(getattr(account, "server", None), str) and account.server.strip()
+                    and re.match(r"^exness\b", str(getattr(account, "company", "") or "").strip(), re.I)):
+                import hashlib
+                key = hashlib.sha256((str(account.login) + "|" + str(account.server) + "|" + _BRIDGE_TOKEN).encode()).hexdigest()[:32]
+                if secrets.compare_digest(key, expected_key):
+                    _LOCKED_LOGIN, _LOCKED_SERVER = account.login, account.server
+    identity_error = _locked_identity_error()
+    if identity_error:
+        return {"connected": False, "verified": False, "code": "MT5_ACCOUNT_NOT_AUTHENTICATED" if _LOCKED_LOGIN is None else "MT5_ACCOUNT_UNVERIFIED"}
+    if isinstance(expected_key, str) and re.fullmatch(r"[a-f0-9]{32}", expected_key) and not secrets.compare_digest(expected_key, _journal_account_key()):
+        return {"connected": False, "verified": False, "code": "MT5_ACCOUNT_CHANGED"}
+    try:
+        terminal, account = mt5.terminal_info(), mt5.account_info()
+        mode = _account_environment(getattr(account, "trade_mode", None))
+        if (not _account_matches_binding(account) or getattr(terminal, "connected", None) is not True or mode not in ("demo", "real")
+                or not re.match(r"^exness\b", str(getattr(account, "company", "") or "").strip(), re.I)):
+            return {"connected": False, "verified": False, "code": "MT5_ACCOUNT_UNVERIFIED"}
+        currency = str(getattr(account, "currency", "") or "")
+        if not re.fullmatch(r"[A-Z]{3}", currency):
+            return {"connected": False, "verified": False, "code": "MT5_ACCOUNT_CURRENCY_UNVERIFIED"}
+        daily = _mt5_daily_net()
+        fee = _sync_fee()
+        fee_configured = _finite_or_none(fee) is not None and fee >= 0
+        try:
+            pos = mt5.positions_get()
+        except Exception:
+            pos = None
+        try:
+            pending = mt5.orders_get() if hasattr(mt5, "orders_get") else None
+        except Exception:
+            pending = None
+        balance = _finite_or_none(getattr(account, "balance", None))
+        equity = _finite_or_none(getattr(account, "equity", None))
+        free = _finite_or_none(getattr(account, "margin_free", None))
+        now = time.time()
+        rows = [] if pos is None else [{"symbol": str(getattr(p, "symbol", "") or ""), "ticket": getattr(p, "ticket", None), "volume": _finite_or_none(getattr(p, "volume", None)), "side": "BUY" if getattr(p, "type", None) == getattr(mt5, "POSITION_TYPE_BUY", -1) else "SELL", "sl": _finite_or_none(getattr(p, "sl", None)), "tp": _finite_or_none(getattr(p, "tp", None))} for p in pos]
+        orders = [] if pending is None else [{"symbol": str(getattr(p, "symbol", "") or ""), "ticket": getattr(p, "ticket", None)} for p in pending]
+        return {"connected": True, "verified": True, "broker": "EXNESS", "terminalConnected": True, "account": {
+            "identityVerified": True, "accountKey": _journal_account_key(), "accountMasked": _mask_account(account.login), "server": str(account.server), "currency": currency, "environment": mode,
+            "timestamp": now, "equity": equity, "balance": balance, "freeMargin": free,
+            "dayStartEquity": balance - daily if balance is not None and daily is not None else None, "dailyLoss": max(0.0, -daily) if daily is not None else None,
+            "positions": len(rows) if pos is not None else None, "pendingOrders": len(orders) if pending is not None else None, "openPositions": rows if pos is not None else None, "pending": orders if pending is not None else None,
+            "executionAvailable": mode == "demo" and currency == "USD" and getattr(account, "trade_allowed", None) is True and getattr(account, "trade_expert", None) is True and getattr(terminal, "trade_allowed", None) is True and getattr(terminal, "tradeapi_disabled", None) is False and not _emergency_stopped(),
+            "feeConfigured": fee_configured, "emergencyStopped": bool(_emergency_stopped()), "liveExecution": "LOCKED"}}
+    except Exception:
+        return {"connected": False, "verified": False, "code": "MT5_ACCOUNT_EVIDENCE_UNAVAILABLE"}
+
+
+def _operating_market(symbol, expected_key=None):
+    evidence = _operating_account(expected_key)
+    if evidence.get("verified") is not True:
+        return evidence
+    symbol = re.sub(r"[^A-Za-z0-9]", "", str(symbol or "").upper())[:24]
+    if not symbol:
+        return {"connected": False, "verified": False, "code": "INVALID_SYMBOL"}
+    result = handle_quote({"symbols": [symbol]})
+    q = (result.get("quotes") or [None])[0]
+    if not q:
+        return {"connected": False, "verified": False, "code": "MT5_SYMBOL_UNAVAILABLE"}
+    bid, ask = _finite_or_none(q.get("bid")), _finite_or_none(q.get("ask"))
+    at = _finite_or_none(q.get("time_msc") or q.get("time"))
+    at_ms = at if at is not None and at > 1e11 else at * 1000 if at is not None else None
+    now_ms = time.time() * 1000
+    if at_ms is None or at_ms <= 0 or at_ms > now_ms + 1000 or now_ms - at_ms > 45000:
+        return {"connected": False, "verified": False, "code": "MT5_QUOTE_STALE"}
+    if bid is None or ask is None or bid <= 0 or ask <= 0 or ask < bid:
+        return {"connected": False, "verified": False, "code": "MT5_QUOTE_UNVERIFIED"}
+    account = evidence["account"]
+    contract = _finite_or_none(q.get("contract_size"))
+    tick_size = _finite_or_none(q.get("tick_size"))
+    tick_value = _finite_or_none(q.get("tick_value"))
+    ratio = tick_value / tick_size if tick_size and tick_size > 0 and tick_value is not None and tick_value > 0 else None
+    conversion = ratio / contract if ratio is not None and contract and contract > 0 else (1.0 if q.get("currency_profit") == account["currency"] else None)
+    fee = _finite_or_none(QUALITY_FEE_PER_LOT)
+    slip = _finite_or_none(QUALITY_SLIPPAGE_POINTS)
+    point = _finite_or_none(q.get("point"))
+    return {"connected": True, "verified": True, "broker": "EXNESS", "terminalConnected": True, "accountKey": account["accountKey"],
+            "quote": {"bid": bid, "ask": ask, "timestamp": at_ms, "verified": True, "roundTripCostPerUnit": fee if fee is not None and fee >= 0 else None,
+                      "slippagePerUnit": point * slip * ratio if point is not None and point > 0 and slip is not None and slip >= 0 and ratio is not None else None},
+            "instrument": {"brokerSymbol": q.get("symbol"), "contractSize": contract, "lotStep": _finite_or_none(q.get("volume_step")), "minUnits": _finite_or_none(q.get("volume_min")), "maxUnits": _finite_or_none(q.get("volume_max")), "conversionRate": conversion, "currency": account["currency"], "tickSize": point, "stopsLevel": _finite_or_none(q.get("trade_stops_level"))}}
+
+
 def handle_account(_msg):
     """Refresh broker-sourced account metrics without logging or returning the login id."""
     identity_error = _locked_identity_error()
@@ -1231,7 +1328,7 @@ def handle_account(_msg):
     return {
         "type": "account",
         "authentication": "verified",
-        "emergency_stopped": _EMERGENCY_STOP,
+        "emergency_stopped": _emergency_stopped(),
         "terminal_connected": True,
         "identity_verified": True,
         "account_masked": _mask_account(ai.login),
@@ -1277,11 +1374,17 @@ REAL_EXECUTION_DISABLED = True  # Code policy: read-only REAL accounts during in
 AUTOTRADE_POLICY = load_autotrade_policy()
 
 
-_STOP_FILE = os.path.join(os.path.dirname(__file__), "emergency_stop.json")
+_STOP_FILE = os.environ.get("AURUM_BRIDGE_STOP_FILE") or os.path.join(os.path.dirname(__file__), "emergency_stop.json")
+_NODE_STOP_FILE = os.environ.get("AURUM_NODE_STOP_FILE") or os.path.join(os.path.dirname(os.path.dirname(__file__)), "server", "data", "emergency-stop.json")
 _EMERGENCY_STOP = read_stop(_STOP_FILE)
 _STOP_GENERATION = 0
 _STOP_STATE_LOCK = threading.RLock()
 _STOP_RECOVERY = {}
+
+
+def _emergency_stopped():
+    return bool(_EMERGENCY_STOP or os.environ.get("AURUM_KILL_SWITCH") == "1" or read_stop(_STOP_FILE) or read_stop(_NODE_STOP_FILE))
+
 
 def _persist_emergency_stop():
     return persist_stop(_STOP_FILE)
@@ -1318,7 +1421,7 @@ def _mt5_manual_account_gate(expected_environment=None, local_manual=False, auto
     local_manual = local_manual is True and LOCAL_MANUAL_POLICY["enabled"] is True
     automation = (automation is True and AUTOTRADE_POLICY.get("enabled") is True
                   and expected_environment in AUTOTRADE_POLICY["environments"])
-    if _EMERGENCY_STOP:
+    if _emergency_stopped():
         return None, "EMERGENCY_STOP: bridge execution is latched OFF; no frontend request can clear it."
     if not MT5_MANUAL_ORDER_EXECUTION_ENABLED and not local_manual and not automation and not (expected_environment == "demo" and _demo_auto_scope()):
         return None, "Exness manual order execution is turned off in this bridge."
@@ -1937,7 +2040,7 @@ def handle_order(msg):
                 "type_filling": fillings_for(info)[0],
             }
             # A single send only. Ambiguous transport outcomes are not retried by this bridge.
-            if _EMERGENCY_STOP:
+            if _emergency_stopped():
                 return {**err("EMERGENCY_STOP: no broker request sent."), "code": "EMERGENCY_STOP"}
             if str(msg.get("intent_id") or "").startswith(("snp_", "snc_")) and not _DEMO_SNIPER.context_allowed(msg, close=str(msg.get("intent_id")).startswith("snc_")):
                 return {**err("Backend DEMO authorization or news expired before send."), "code": "NEWS_OR_AUTHORIZATION_EXPIRED"}
@@ -2117,7 +2220,7 @@ def handle_close(msg):
                 "type_time": mt5.ORDER_TIME_GTC,
                 "type_filling": fillings_for(info)[0],
             }
-            if _EMERGENCY_STOP:
+            if _emergency_stopped():
                 return {**err("EMERGENCY_STOP: no broker request sent."), "code": "EMERGENCY_STOP"}
             if str(msg.get("intent_id") or "").startswith(("snp_", "snc_")) and not _DEMO_SNIPER.context_allowed(msg, close=str(msg.get("intent_id")).startswith("snc_")):
                 return {**err("Backend DEMO authorization or news expired before send."), "code": "NEWS_OR_AUTHORIZATION_EXPIRED"}
@@ -2570,7 +2673,7 @@ def handle_place_pending(msg):
                 req.update(type_time=getattr(mt5, "ORDER_TIME_SPECIFIED", 2), expiration=expiration)
             else:
                 req.update(type_time=getattr(mt5, "ORDER_TIME_GTC", 0))
-            if _EMERGENCY_STOP:
+            if _emergency_stopped():
                 return {**err("EMERGENCY_STOP: no broker request sent."), "code": "EMERGENCY_STOP"}
             if local_manual and (preview.get("account_binding") is None or preview["account_binding"] != _manual_preview_binding(environment)):
                 return {**err("Preview account identity, mode or STOP generation changed before send; no order sent."), "code": "PREVIEW_BINDING_CHANGED"}
@@ -2645,7 +2748,7 @@ def handle_cancel_pending(msg):
             "action": getattr(mt5, "TRADE_ACTION_REMOVE", 8),
             "order": ticket,
         }
-        if _EMERGENCY_STOP:
+        if _emergency_stopped():
             return {**err("EMERGENCY_STOP: no broker request sent."), "code": "EMERGENCY_STOP"}
         result = mt5.order_send(req)
         ok_codes = tuple(c for c in (getattr(mt5, "TRADE_RETCODE_DONE", 10009), getattr(mt5, "TRADE_RETCODE_PLACED", 10008)) if c is not None)
@@ -2940,7 +3043,7 @@ def _supervisor_context():
             'local_manual_execution': local_manual_capability(),
             # Not implemented end-to-end: pending modifications/SLTP/partial-close + live loop adapter.
             # Neither an operator click nor a successful order_check can enable missing capabilities.
-            'capabilities_verified': False, 'stopped': _EMERGENCY_STOP, 'stop_generation': _STOP_GENERATION}
+            'capabilities_verified': False, 'stopped': _emergency_stopped(), 'stop_generation': _STOP_GENERATION}
 
 
 def _supervisor_validate(msg):
@@ -3010,7 +3113,7 @@ def handle_supervisor(msg):
         if session not in _DEMO_SNIPER.sessions:
             raise ReviewRejected('PERSISTENT_AUTHENTICATED_SOCKET_REQUIRED')
         if stage == 'status':
-            return {'type': 'supervisor_result', 'ok': True, 'data': _SUPERVISOR.report()}
+            return {'type': 'supervisor_result', 'ok': True, 'data': {**_SUPERVISOR.report(), 'bridge_latched': bool(_EMERGENCY_STOP or read_stop(_STOP_FILE)), 'node_stop_active': read_stop(_NODE_STOP_FILE)}}
         if stage == 'review':
             return {'type': 'supervisor_result', 'ok': True, 'data': _SUPERVISOR.review(msg, session)}
         if stage == 'signoff':
@@ -3025,7 +3128,7 @@ def handle_supervisor(msg):
                 _STOP_RECOVERY.clear()  # Only the latest deliberate operator review is valid.
                 token = secrets.token_urlsafe(32)
                 _STOP_RECOVERY[token] = {'session': session, 'context': c, 'at': time.time()}
-                return {'type': 'supervisor_result', 'ok': True, 'data': {'review_id': token, 'expires_at': time.time()+30, 'stop_latched': _EMERGENCY_STOP}}
+                return {'type': 'supervisor_result', 'ok': True, 'data': {'review_id': token, 'expires_at': time.time()+30, 'stop_latched': _emergency_stopped()}}
             proof = _STOP_RECOVERY.pop(str(msg.get('review_id', '')), None)
             if msg.get('confirmed') is not True or not proof or proof['session'] != session or not 0 <= time.time()-proof['at'] <= 30:
                 raise ReviewRejected('FRESH_STOP_RELEASE_CONFIRMATION_REQUIRED')
@@ -3035,6 +3138,11 @@ def handle_supervisor(msg):
             if not _ORDER_LOCK.acquire(blocking=False):
                 raise ReviewRejected('ORDER_OPERATION_IN_PROGRESS')
             try:
+                if os.environ.get('AURUM_KILL_SWITCH') == '1':
+                    raise ReviewRejected('ENVIRONMENT_STOP_ACTIVE')
+                # The independently persisted Node STOP remains effective. Release only
+                # this bridge latch here; the supervisor UI then explicitly releases Node.
+                # Rejecting this order would deadlock when the global button persisted both.
                 if _supervisor_context() != c:
                     raise ReviewRejected('STOP_RECOVERY_CONTEXT_CHANGED')
                 _DEMO_SNIPER.revoke()
@@ -3045,7 +3153,8 @@ def handle_supervisor(msg):
                 _EMERGENCY_STOP = False
             finally:
                 _ORDER_LOCK.release()
-        return {'type': 'supervisor_result', 'ok': True, 'data': {'stop_latched': False, 'execution_authorized': False, 'code': 'STOP_RELEASED_NOT_ARMED'}}
+        node_stopped = read_stop(_NODE_STOP_FILE)
+        return {'type': 'supervisor_result', 'ok': True, 'data': {'stop_latched': _emergency_stopped(), 'bridge_released': True, 'node_stop_active': node_stopped, 'execution_authorized': False, 'code': 'STOP_RELEASED_NOT_ARMED' if not node_stopped else 'BRIDGE_STOP_RELEASED_NODE_STOP_ACTIVE'}}
     except ReviewRejected as error:
         return {'type': 'supervisor_result', 'ok': False, 'code': str(error)}
     except Exception:
@@ -3963,12 +4072,33 @@ def _update_check(force=False):
 def _http_answer(path, hdrs):
     """Non-websocket HTTP: local app, /api proxy, or the UP text."""
     origin = hdrs.get("Origin") or hdrs.get("origin")
-    common = [("Vary", "Origin"), ("Access-Control-Allow-Headers", "content-type,x-aurum-local-api-token,x-aurum-session"), ("Access-Control-Allow-Methods", "GET, POST, OPTIONS")]
+    common = [("Vary", "Origin"), ("Access-Control-Allow-Headers", "content-type,x-aurum-local-api-token,x-aurum-account-binding,x-aurum-session"), ("Access-Control-Allow-Methods", "GET, POST, OPTIONS")]
     if origin and not _origin_allowed(origin):
         return 403, [("Content-Type", "application/json")], b'{"error":"untrusted_origin"}'
     if origin:
         common.append(("Access-Control-Allow-Origin", origin))
     clean_path = (path or "/").split("?", 1)[0]
+    if clean_path in ("/operating/account", "/operating/market"):
+        peer = hdrs.get("__peer") or ("",)
+        peer = peer[0] if isinstance(peer, (tuple, list)) and peer else peer
+        if not _strict_loopback(peer) or not _token_ok({"token": hdrs.get("x-aurum-local-api-token")}, remote=False):
+            return 403, common + [("Content-Type", "application/json; charset=utf-8"), ("Cache-Control", "no-store")], b'{"error":"operating_gateway_auth_required"}'
+        if (hdrs.get("method") or "GET").upper() != "GET":
+            return 405, common + [("Content-Type", "application/json")], b'{"error":"method_not_allowed"}'
+        supplied_key = hdrs.get("x-aurum-account-binding")
+        if supplied_key and (not isinstance(supplied_key, str) or not re.fullmatch(r"[a-f0-9]{32}", supplied_key)):
+            return 400, common + [("Content-Type", "application/json")], b'{"error":"MT5_ACCOUNT_KEY_INVALID"}'
+        if clean_path == "/operating/account":
+            data = _operating_account(hdrs.get("x-aurum-account-binding"))
+        else:
+            from urllib.parse import parse_qs, urlsplit
+            symbol = parse_qs(urlsplit(path).query).get("symbol", [""])[0]
+            expected_key = hdrs.get("x-aurum-account-binding")
+            data = _operating_market(symbol, expected_key)
+            if expected_key and data.get("accountKey") and not secrets.compare_digest(str(expected_key), str(data["accountKey"])):
+                data = {"connected": False, "verified": False, "code": "MT5_ACCOUNT_CHANGED"}
+        status = 409 if data.get("code") == "MT5_ACCOUNT_CHANGED" else 503 if data.get("code") in ("EMERGENCY_STOP", "MT5_QUOTE_STALE") else 200
+        return status, common + [("Content-Type", "application/json; charset=utf-8"), ("Cache-Control", "no-store")], json.dumps({"schema": "aurum-operating-broker-v1", **data}).encode()
     if clean_path.rstrip("/") == "/bridge" and (hdrs.get("method") or "GET").upper() == "POST":
         reply = _http_bridge_command(hdrs.get("__body"), hdrs.get("__peer"), hdrs.get("__sid") or "", hdrs.get("Origin"))
         return 200, common + [("Content-Type", "application/json; charset=utf-8")], json.dumps(reply).encode()
@@ -4078,6 +4208,7 @@ async def _bridge_http(*args):
                                                  "Origin": req.headers.get("Origin"),
                                                  "content-type": req.headers.get("Content-Type"),
                                                  "x-aurum-local-api-token": req.headers.get("X-Aurum-Local-Api-Token") or "",
+                                                 "x-aurum-account-binding": req.headers.get("X-Aurum-Account-Binding") or "",
                                                  "x-deriv-pat": req.headers.get("X-Deriv-Pat") or "",
                                                  "x-aurum-user": req.headers.get("X-Aurum-User") or "",
                                                  "x-aurum-diag-key": req.headers.get("X-Aurum-Diag-Key") or "",
@@ -4318,8 +4449,15 @@ def _start_http_app(port=8788):
                     self._ws()
                     return
                 path = (self.path or "/").split("?", 1)[0]
-                if (path.startswith('/api/') or path in ('/bridge','/local-config')) and not local_request_allowed(self.client_address[0]):
+                if (path.startswith('/api/') or path in ('/bridge','/local-config','/operating/account','/operating/market')) and not local_request_allowed(self.client_address[0]):
                     self._send(429, 'application/json', b'{"error":"local_rate_limited"}', [('Retry-After','60')])
+                    return
+                if path in ('/operating/account', '/operating/market'):
+                    headers = {"method": self.command, "Origin": origin, "__peer": self.client_address,
+                               "x-aurum-local-api-token": self.headers.get("X-Aurum-Local-Api-Token") or "",
+                               "x-aurum-account-binding": self.headers.get("X-Aurum-Account-Binding") or ""}
+                    status, extra, data = _http_answer(self.path, headers)
+                    self._send(status, "application/json; charset=utf-8", data, extra)
                     return
                 if path == "/ready" and (self.command or "GET").upper() == "GET":
                     self._send(200, "text/plain; charset=utf-8", b"AURUM local app bridge ready", [("Cache-Control", "no-store")])

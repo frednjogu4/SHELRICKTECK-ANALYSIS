@@ -13,8 +13,7 @@ import { existsSync } from 'fs';
 import { createStore } from './lib/store.js';
 import {listenAddress} from './lib/listenaddress.js';
 import { createApp, configFromEnv } from './app.js';
-import { fetchTickByCode, DERIV_SYMBOLS } from './lib/derivfeed.js';
-import { startPositionMonitor, stopPositionMonitor } from './lib/automation.js';
+import { stopPositionMonitor } from './lib/automation.js';
 import { createDerivConn } from './lib/derivconn.js';
 import { attachDerivWs } from './derivproxy.js';
 import { waAutoFeed } from './lib/wa.js';
@@ -71,7 +70,7 @@ if (isMain) {
   try { sniperWatch=createSniperWatchForPc({root:join(dirname(fileURLToPath(import.meta.url)),'..'),isStopped:isTradingKilled}); }
   catch { log.error('sniper.watch',{event:'service_unavailable',notice:'Market scan and paper account unavailable; journals retained.'}); }
   config.sniperSocket=Boolean(sniperWatch);
-  const app = createApp({ store, config, derivConn, signalService, paperService, simulationService, sniperExecution: sniperWatch?.execution || null });
+  const app = createApp({ store, config, derivConn, signalService, paperService, simulationService, sniperExecution: sniperWatch?.execution || null, sniperWatch });
 
   /* single-port production hosting: serve the built PWA from the API
      process (Render/Railway/etc). /api and the Deriv WS stay as-is. */
@@ -108,6 +107,7 @@ if (isMain) {
     if(shuttingDown)return;shuttingDown=true;
     setTimeout(()=>process.exit(exitCode),5000).unref();
     derivConn.stop();
+    try{app.locals.operatingMode?.close();}catch{/* durable operating settings retained */}
     try{app.locals.marketIntelligence?.stop();}catch{/* scan history is already on disk */}
     try{app.locals.sniperIntelligence?.close();}catch{/* audit journal retained */}
     try{stopPositionMonitor();}catch{/* automation monitor already stopped */}
@@ -124,20 +124,8 @@ if (isMain) {
   httpServer.listen(config.port, listenHost, () => {
     // Optional background work must not delay or compete with the public listener.
     derivConn.start();
-    signalService?.start();
-    sniperWatch?.start();
-    /* Market Intelligence background scan: on by default on the PC, read-only (server/lib/intel/service.js). */
-    app.locals.marketIntelligence?.startBackground();
-    app.locals.sniperIntelligence?.start();
-    /* Owner-authorized PC LOCAL automation monitor (25 Dec 2026); never starts on hosted. */
-    if (!hosted) {
-      startPositionMonitor(async (symbol) => {
-        const code = DERIV_SYMBOLS[String(symbol || '').toUpperCase()];
-        if (!code) return null;
-        try { const tick = await fetchTickByCode(code); return tick?.quote ?? null; }
-        catch { return null; }
-      });
-    }
+    /* Operating configuration is durable and starts safe backend services independently of any dashboard. */
+    try { app.locals.operatingMode?.start(); } catch { log.error('operating.mode',{event:'startup_failed',notice:'Individual safe services are started independently.'}); }
     const eng = [config.apiKey && 'claude', config.openaiKey && 'chatgpt', config.perplexityKey && 'perplexity'].filter(Boolean);
     console.log(`[Shelricktech] listening on http://${listenHost}:${config.port}`);
     console.log(`[Shelricktech] feed=deriv-public engines=${eng.length ? eng.join('+') : 'none (technical mode)'} budget=$${config.dailyBudgetUsd}/day`);

@@ -8,11 +8,14 @@ from pathlib import Path
 def read_stop(path):
     path = Path(path)
     try:
-        if not path.exists():
-            return False
         # Any existing but malformed/unknown state is latched, never silently OFF.
         row = json.loads(path.read_text(encoding='utf-8'))
-        return not (isinstance(row, dict) and row.get('schema') == 'aurum-stop-v1' and row.get('latched') is False)
+        if not isinstance(row, dict) or row.get('schema') != 'aurum-stop-v1':
+            return True
+        values = [row[k] for k in ('latched', 'enabled') if k in row]
+        return not values or any(type(value) is not bool for value in values) or any(value is True for value in values)
+    except FileNotFoundError:
+        return False
     except Exception:
         return True
 

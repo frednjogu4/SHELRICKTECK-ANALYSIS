@@ -14,5 +14,5 @@ export function createSniperSignalRuntime({env=process.env,root=process.cwd()}={
  const worker=createSniperSignalWorker({store,fetchHistory:async(symbol,timeframe,count)=>({
   candles:await feed.fetchCandles(symbol,({M1:60,M5:300,M15:900,H1:3600,H4:14400,D1:86400})[timeframe],count,0,{acrossClosures:true}),
   source:'Deriv public candles'})});
- return {store,worker,start:()=>worker.start(),async close(){await worker.close();store.close();}};
+ return {store,worker,status:()=>worker.status(),start:()=>worker.start(),stop:()=>worker.stop(),async close(){await worker.close();store.close();}};
 }

@@ -245,6 +245,42 @@ i.mcc-cell{width:12px;height:12px;cursor:default;vertical-align:-2px;margin-righ
 .mcc-dialog header{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
 .mcc-dialog h2{font-size:15px;margin:0}
 
+/* Main operating evidence (separate from the generic release policy) */
+.mcc-operating{background:var(--mcc-bg2);border:1px solid rgba(224,180,92,.4);border-radius:12px;padding:16px;min-width:0;scroll-margin-top:88px}
+.mcc-op-head{display:flex;justify-content:space-between;gap:16px;align-items:center;margin-bottom:14px}
+.mcc-op-kicker{display:flex;gap:6px;align-items:center;color:var(--mcc-gold);font-size:10px;font-weight:700;letter-spacing:.13em}
+.mcc-op-kicker i{width:6px;height:6px;border-radius:50%;background:var(--mcc-gold)}
+.mcc-op-head h2{font-size:22px;letter-spacing:-.02em;margin-top:3px}
+.mcc-op-head p{color:var(--mcc-mute);margin:4px 0 0;font-size:12px}
+.mcc-op-head p strong{color:var(--mcc-gold)}
+.mcc-op-head-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.mcc-op-main{color:var(--mcc-gold)!important;border-color:rgba(224,180,92,.45)}
+.mcc-op-stop{color:var(--mcc-bear)!important;border-color:rgba(240,97,109,.45)}
+.mcc-op-stop:hover{border-color:var(--mcc-bear)}
+.mcc-op-badge{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--mcc-line);border-radius:4px;padding:3px 6px;font-size:9px;font-weight:700;letter-spacing:.04em;white-space:nowrap;color:var(--mcc-mute);line-height:1.15}
+.mcc-op-badge.tone-good{color:var(--mcc-bull);border-color:rgba(46,204,143,.35);background:rgba(46,204,143,.08)}
+.mcc-op-badge.tone-bad{color:var(--mcc-bear);border-color:rgba(240,97,109,.4);background:rgba(240,97,109,.08)}
+.mcc-op-badge.tone-warn{color:var(--mcc-gold);border-color:rgba(224,180,92,.35);background:rgba(224,180,92,.07)}
+.mcc-op-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.mcc-op-state{min-width:0;border:1px solid var(--mcc-line);border-radius:7px;padding:8px 9px;background:var(--mcc-card)}
+.mcc-op-state>div{display:flex;gap:5px;align-items:center;justify-content:space-between;min-width:0}
+.mcc-op-state>div>span:first-child{font-size:11px;color:var(--mcc-text);font-weight:600}
+.mcc-op-state small,.mcc-op-features small,.mcc-op-models small{display:block;color:var(--mcc-mute);font-size:9px;line-height:1.3;margin-top:3px;overflow-wrap:anywhere}
+.mcc-op-details{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:15px;margin-top:13px}
+.mcc-op-details h3{font-size:11px;margin-bottom:6px;text-transform:uppercase;letter-spacing:.07em}
+.mcc-op-features{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px}
+.mcc-op-features>div,.mcc-op-models>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 5px;align-items:center;padding:3px 0;border-bottom:1px solid var(--mcc-line);font-size:11px;min-width:0}
+.mcc-op-features small,.mcc-op-models small{grid-column:1/-1;margin:0}
+.mcc-op-models>div{grid-template-columns:minmax(0,1fr) auto}
+.mcc-op-note{color:var(--mcc-mute);font-size:10px;margin:3px 0}
+.mcc-op-error{margin:0 0 10px;padding:7px 9px;border:1px solid rgba(240,97,109,.4);border-radius:6px;background:rgba(240,97,109,.08);color:var(--mcc-bear);font-size:11px}
+.mcc-op-failures{list-style:none;padding:0;margin:6px 0 0;color:var(--mcc-bear);font-size:10px}
+.mcc-op-failures li{margin:3px 0;overflow-wrap:anywhere}
+.mcc-op-footer{display:flex;gap:6px 14px;flex-wrap:wrap;border-top:1px solid var(--mcc-line);margin-top:11px;padding-top:7px;color:var(--mcc-mute);font-size:10px}
+@media (max-width:1199px){.mcc-op-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:720px){.mcc-operating{padding:12px}.mcc-op-details{grid-template-columns:1fr}.mcc-op-head h2{font-size:20px}}
+@media (max-width:420px){.mcc-operating{padding:10px}.mcc-op-head{gap:8px;align-items:flex-start}.mcc-op-head h2{font-size:18px}.mcc-op-grid,.mcc-op-features{grid-template-columns:1fr}}
+
 /* Market Execution / status and integrity (inline; no trading controls) */
 .mcc-execution{background:var(--mcc-bg2);border:1px solid var(--mcc-line);border-radius:12px;padding:16px;min-width:0;scroll-margin-top:88px}
 .mcc-execution:focus{outline:2px solid var(--mcc-gold);outline-offset:2px}

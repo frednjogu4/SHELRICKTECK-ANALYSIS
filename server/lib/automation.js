@@ -4,16 +4,20 @@
  * Relays automated entries to the PC-local Flask bridge (bridge/auto_bridge.py)
  * and polls open automated tickets every 5 seconds for TP1 / SL backup closes.
  *
- * SECURITY NOTICE: this module has NO per-order confirmation and NO DEMO/REAL
- * environment gate; it sends the signal's symbol, direction, volume, SL and TP
- * straight to the connected MT5 terminal. It must only be instantiated on the
- * owner's PC runtime, never on Render or the Cloudflare Worker.
+ * PC-local only. The relay independently verifies broker identity, mode, account
+ * key, fresh quote and durable STOP before entry or closure. Generic release stays
+ * closed; REAL is a separate owner-authorized path requiring its exact phrase.
  */
 import { isHostedRuntime } from './hostedguard.js';
+import { isTradingKilled } from './killswitch.js';
+import { readBridgeTokenFile } from './localsecurity.js';
+import { brokerGatewayUrl, createOperatingBroker } from './operatingbroker.js';
+import autoPolicy from '../../bridge/autotrade_policy.json' with { type: 'json' };
 
 export const AUTOMATION_MAGIC = 234000;
 export const MONITOR_INTERVAL_MS = 5000;
-export const DEFAULT_BRIDGE_URL = process.env.AURUM_BRIDGE_HOST || 'http://127.0.0.1:8787';
+export const DEFAULT_BRIDGE_URL = 'http://127.0.0.1:' + (process.env.AURUM_AUTO_BRIDGE_PORT || '8789');
+export const REAL_AUTOMATION_PHRASE = 'ENABLE REAL AUTO TRADING';
 
 /**
  * Owner-authorized fail-open news gate (Qwen bundle: `checkCalendar(symbol, time) || 'CLEAR'`).
@@ -48,128 +52,127 @@ export function automationNewsStatus({ symbol, events, time = Date.now(), newsSt
   }
 }
 
-/** In-memory store for tracking open automated trades (Replace with SQLite/JSON in production). */
 let activeAutomatedTrades = [];
 let monitorTimer = null;
-let bridgeUrl = DEFAULT_BRIDGE_URL;
+let bridgeUrl = process.env.AURUM_AUTO_BRIDGE_URL ? brokerGatewayUrl(process.env.AURUM_AUTO_BRIDGE_URL) : DEFAULT_BRIDGE_URL;
+let bridgeToken = null;
+const closing = new Set();
+const token = () => String(bridgeToken || process.env.AURUM_BRIDGE_TOKEN || readBridgeTokenFile(process.env.AURUM_BRIDGE_TOKEN_FILE) || '').trim();
+const broker = () => createOperatingBroker({ env: process.env });
+const fresh = value => { const at = typeof value === 'number' && Number.isFinite(value) ? (value < 1e11 ? value * 1000 : value) : null; return at !== null && at > 0 && at <= Date.now() + 1000 && Date.now() - at <= 45000; };
+const code = (value, message) => Object.assign(new Error(message || value), { code: value });
 
-/** Override the bridge origin (used by local tests; production defaults to loopback). */
-export function setBridgeUrl(url) {
-  bridgeUrl = String(url || DEFAULT_BRIDGE_URL).replace(/\/+$/, '');
+/** Override a loopback relay origin (used by local tests; production never redirects). */
+export function setBridgeUrl(url, suppliedToken = null) {
+  const parsed = brokerGatewayUrl(url || DEFAULT_BRIDGE_URL);
+  if (!parsed) throw code('AUTOMATION_BRIDGE_URL_INVALID');
+  bridgeUrl = parsed; bridgeToken = suppliedToken;
 }
 
 export function getAutomatedTrades() {
-  return activeAutomatedTrades.slice();
+  return activeAutomatedTrades.map(({ confirmationPhrase: _phrase, ...trade }) => ({ ...trade }));
 }
 
-export function clearAutomatedTrades() {
-  activeAutomatedTrades = [];
-}
+export function clearAutomatedTrades() { activeAutomatedTrades = []; closing.clear(); }
 
 async function bridgePost(path, payload) {
+  if (!bridgeUrl) throw code('AUTOMATION_BRIDGE_URL_INVALID');
+  const secret = token();
+  if (!secret) throw code('BRIDGE_AUTH_REQUIRED');
   const res = await fetch(bridgeUrl + path, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(8000),
+    method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json', 'x-aurum-local-api-token': secret },
+    body: JSON.stringify(payload), signal: AbortSignal.timeout(8000),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok || data.status !== 'success') {
-    const err = new Error(data.message || `Bridge HTTP ${res.status}`);
-    err.code = data.code || 'BRIDGE_ERROR';
-    throw err;
-  }
+  if (!res.ok || data.status !== 'success') throw code(data.code || 'BRIDGE_ERROR', data.message || `Bridge HTTP ${res.status}`);
   return data;
+}
+
+async function verifiedAccount(options = {}, expectedKey = null, requestedMode = null, entry = false) {
+  const stopped = options.killSwitch || isTradingKilled;
+  if (stopped() !== false) throw code(stopped() === true ? 'EMERGENCY_STOP' : 'KILL_SWITCH_UNVERIFIED');
+  const provider = options.accountProvider || (async () => (await broker().account())?.account || null);
+  const a = await provider();
+  if (!a || a.trusted !== true || typeof a.accountKey !== 'string' || !/^[a-f0-9]{32}$/.test(a.accountKey) || !['demo', 'real'].includes(a.environment) || a.currency !== 'USD' || !fresh(a.timestamp ?? a.at) || a.emergencyStopped === true) throw code('MT5_ACCOUNT_UNVERIFIED');
+  if (expectedKey && expectedKey !== a.accountKey) throw code('MT5_ACCOUNT_CHANGED');
+  if (requestedMode && requestedMode !== a.environment) throw code('MT5_MODE_MISMATCH');
+  if (entry && a.executionAvailable !== true && a.environment === 'demo') throw code('BROKER_EXECUTION_UNAVAILABLE');
+  if (entry && a.feeConfigured !== true && a.environment === 'demo') throw code('FEE_UNCONFIGURED');
+  if (stopped() !== false) throw code(stopped() === true ? 'EMERGENCY_STOP' : 'KILL_SWITCH_UNVERIFIED');
+  return a;
+}
+
+function quotePrice(value) {
+  if (typeof value === 'number') return null;
+  const q = value?.quote || value;
+  if (!q || q.verified !== true || !fresh(q.timestamp ?? q.at) || typeof q.price !== 'number' || !Number.isFinite(q.price) || q.price <= 0) return null;
+  if (q.bid != null && q.ask != null && (!Number.isFinite(q.bid) || !Number.isFinite(q.ask) || q.bid <= 0 || q.ask < q.bid)) return null;
+  return q.price;
 }
 
 /**
  * Place one automated entry. `signal` carries { symbol, direction: 'BUY'|'SELL',
- * sl, tp1, tp2?, volume? }. Fixed example volume 0.01 unless supplied; replace
- * with the owner's risk-based lot-size logic before relying on it for sizing.
+ * sl, tp1, tp2?, volume? }. The default volume is 0.01; the Python relay
+ * independently verifies broker risk, cost, margin and exposure before sending.
  */
-export async function executeAutomatedTrade(signal, volumeArg) {
-  if (isHostedRuntime(process.env)) {
-    throw Object.assign(new Error('Automation is PC-local only; hosted runtime is read-only.'), { code: 'HOSTED_READ_ONLY' });
-  }
+export async function executeAutomatedTrade(signal, volumeArg, options = {}) {
+  if (isHostedRuntime(process.env) || options.hosted) throw code('HOSTED_READ_ONLY');
   try {
-    const symbol = signal && signal.symbol;
-    const direction = String(signal && signal.direction || '').toUpperCase();
-    if (!symbol || (direction !== 'BUY' && direction !== 'SELL')) {
-      throw Object.assign(new Error('A valid symbol and BUY/SELL direction are required.'), { code: 'INVALID_SIGNAL' });
-    }
-    const volume = Number.isFinite(Number(volumeArg ?? signal.volume)) && Number(volumeArg ?? signal.volume) > 0
-      ? Number(volumeArg ?? signal.volume) : 0.01;
-    console.log(`[Automation] Sending auto-execution for ${symbol}...`);
-
-    const response = await bridgePost('/api/bridge/auto_execute', {
-      symbol,
-      action: direction,
-      volume,
-      sl: signal.sl,
-      tp: signal.tp1,
-    });
-
-    const trade = {
-      ticket: response.ticket,
-      symbol,
-      direction,
-      entry: response.price,
-      tp1: signal.tp1,
-      tp2: signal.tp2,
-      sl: signal.sl,
-      tp1Handled: false,
-    };
-    activeAutomatedTrades.push(trade);
-    console.log(`[Automation] Trade opened successfully. Ticket: ${trade.ticket}`);
+    const symbol = typeof signal?.symbol === 'string' ? signal.symbol.trim().toUpperCase() : '';
+    const direction = String(signal?.direction || '').toUpperCase();
+    if (!/^[A-Z0-9][A-Z0-9/._-]{0,31}$/.test(symbol) || !['BUY', 'SELL'].includes(direction)) throw code('INVALID_SIGNAL');
+    const volume = Number(volumeArg ?? signal.volume ?? 0.01);
+    const sl = Number(signal.sl), tp = Number(signal.tp1);
+    if (!Number.isFinite(volume) || volume <= 0 || !Number.isFinite(sl) || sl <= 0 || !Number.isFinite(tp) || tp <= 0 || (direction === 'BUY' && !(sl < tp)) || (direction === 'SELL' && !(tp < sl))) throw code('INVALID_SIGNAL');
+    const requested = signal.environment ? String(signal.environment).toLowerCase() : 'demo';
+    if (!['demo', 'real'].includes(requested)) throw code('INVALID_OPERATING_MODE');
+    if (requested === 'real' && (autoPolicy.enabled !== true || !autoPolicy.environments.includes('real') || autoPolicy.confirmPhrases?.real !== REAL_AUTOMATION_PHRASE || signal.confirmationPhrase !== REAL_AUTOMATION_PHRASE)) throw code('LIVE_EXECUTION_LOCKED');
+    const a = await verifiedAccount(options, signal.accountKey || null, requested, true);
+    if (requested === 'demo' && options.operatingGuard) { const reason = options.operatingGuard('DEMO'); if (reason) throw code(reason); }
+    if (requested === 'real' && signal.confirmationPhrase !== REAL_AUTOMATION_PHRASE) throw code('LIVE_EXECUTION_LOCKED');
+    await verifiedAccount(options, a.accountKey, requested, true);
+    const response = await bridgePost('/api/bridge/auto_execute', { symbol, action: direction, volume, sl, tp,
+      accountKey: a.accountKey, environment: a.environment, ...(requested === 'real' ? { confirmationPhrase: signal.confirmationPhrase } : {}) });
+    if (!Number.isInteger(response.ticket) || response.ticket <= 0 || !Number.isFinite(response.price) || response.price <= 0) throw code('BROKER_ACK_UNVERIFIED');
+    if (activeAutomatedTrades.some(t => t.ticket === response.ticket)) throw code('DUPLICATE_ORDER');
+    activeAutomatedTrades.push({ ticket: response.ticket, symbol, direction, entry: response.price, tp1: tp, tp2: signal.tp2, sl, tp1Handled: false,
+      accountKey: a.accountKey, environment: a.environment, ...(requested === 'real' ? { confirmationPhrase: signal.confirmationPhrase } : {}) });
     return true;
   } catch (error) {
-    console.error('[Automation] Execution failed:', error.message);
+    if (options.throwOnError) throw error;
+    console.error('[Automation] Execution refused:', error?.code || 'AUTOMATION_UNAVAILABLE');
     return false;
   }
 }
 
 /** Start the 5-second background monitor that closes TP1 / SL hits via the bridge. */
-export function startPositionMonitor(getCurrentPriceFn) {
-  if (isHostedRuntime(process.env)) {
-    return { started: false, reason: 'HOSTED_READ_ONLY' };
-  }
+export function startPositionMonitor(getCurrentPriceFn, options = {}) {
+  if (isHostedRuntime(process.env) || options.hosted) return { started: false, reason: 'HOSTED_READ_ONLY' };
+  if ((options.killSwitch || isTradingKilled)() !== false) return { started: false, reason: 'EMERGENCY_STOP' };
   if (monitorTimer) return { started: true, already: true };
-  if (typeof getCurrentPriceFn !== 'function') {
-    throw new TypeError('startPositionMonitor requires a getCurrentPriceFn(symbol) function');
-  }
-  console.log('[Automation] Starting background position monitor (checking every 5s)...');
+  if (typeof getCurrentPriceFn !== 'function') throw new TypeError('startPositionMonitor requires a verified broker quote function');
   monitorTimer = setInterval(async () => {
     if (activeAutomatedTrades.length === 0) return;
-
     for (const trade of activeAutomatedTrades.slice()) {
+      if (closing.has(trade.ticket)) continue;
       try {
-        const currentPrice = await getCurrentPriceFn(trade.symbol);
-        if (!currentPrice || !Number.isFinite(Number(currentPrice))) continue;
-        const price = Number(currentPrice);
-
-        // Logic 1: Take Profit 1 (Close 50% or move SL to breakeven)
-        if (!trade.tp1Handled) {
-          const isTp1Hit = (trade.direction === 'BUY' && price >= trade.tp1) ||
-                           (trade.direction === 'SELL' && price <= trade.tp1);
-          if (isTp1Hit) {
-            console.log(`[Automation] TP1 hit for ticket ${trade.ticket}. Closing position.`);
-            await bridgePost('/api/bridge/close_position', { ticket: trade.ticket });
-            activeAutomatedTrades = activeAutomatedTrades.filter(t => t.ticket !== trade.ticket);
-            continue;
-          }
-        }
-
-        // Logic 2: Hard Stop Loss (App-side backup to MT5 server-side SL)
-        const isSlHit = (trade.direction === 'BUY' && price <= trade.sl) ||
-                        (trade.direction === 'SELL' && price >= trade.sl);
-        if (isSlHit) {
-          console.log(`[Automation] SL hit for ticket ${trade.ticket}. Emergency close.`);
-          await bridgePost('/api/bridge/close_position', { ticket: trade.ticket });
-          activeAutomatedTrades = activeAutomatedTrades.filter(t => t.ticket !== trade.ticket);
-        }
+        const stopped = options.killSwitch || isTradingKilled;
+        if (stopped() !== false) { if (stopped() === true) stopPositionMonitor(); continue; }
+        const a = await verifiedAccount(options, trade.accountKey, trade.environment);
+        const raw = await getCurrentPriceFn(trade.symbol);
+        const price = quotePrice(raw);
+        if (price === null || (raw?.accountKey || raw?.quote?.accountKey) !== a.accountKey) continue;
+        const hitTp = !trade.tp1Handled && ((trade.direction === 'BUY' && price >= trade.tp1) || (trade.direction === 'SELL' && price <= trade.tp1));
+        const hitSl = (trade.direction === 'BUY' && price <= trade.sl) || (trade.direction === 'SELL' && price >= trade.sl);
+        if (!hitTp && !hitSl) continue;
+        closing.add(trade.ticket);
+        await verifiedAccount(options, trade.accountKey, trade.environment);
+        await bridgePost('/api/bridge/close_position', { ticket: trade.ticket, symbol: trade.symbol, accountKey: a.accountKey, environment: trade.environment,
+          ...(trade.environment === 'real' ? { confirmationPhrase: trade.confirmationPhrase } : {}) });
+        activeAutomatedTrades = activeAutomatedTrades.filter(t => t.ticket !== trade.ticket);
       } catch (error) {
-        console.error(`[Automation] Monitor error for ticket ${trade.ticket}:`, error.message);
-      }
+        console.error(`[Automation] Monitor refused ticket ${trade.ticket}:`, error?.code || 'AUTOMATION_UNAVAILABLE');
+      } finally { closing.delete(trade.ticket); }
     }
   }, MONITOR_INTERVAL_MS);
   if (monitorTimer && typeof monitorTimer.unref === 'function') monitorTimer.unref();
