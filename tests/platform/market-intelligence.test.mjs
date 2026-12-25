@@ -174,6 +174,7 @@ test('two rendered workspaces share the exact selection and target while keeping
     assert.equal(first.querySelectorAll('button').length, 4, 'history link and clear selection only');
     assert.doesNotMatch(first.textContent, /Place order|Close position|Modify order|Breakeven/);
     assert.equal(document.querySelectorAll('#market-intelligence-workspace-style').length, 1);
+    assert.match(document.querySelector('#market-intelligence-workspace-style').textContent, /scroll-margin-top:100px/);
   } finally { M.flushSync(() => { a.unmount(); b.unmount(); }); first.remove(); second.remove(); store.dispose(); }
 });
 

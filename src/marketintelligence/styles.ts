@@ -11,6 +11,7 @@ export const WORKSPACE_CSS = String.raw`
 @media(max-width:1050px){.mi-grid{grid-template-columns:1fr}.mi-head h2{font-size:21px}.mi{padding:14px}}
 @media(max-width:650px){.mi{padding:10px;gap:10px}.mi-head{flex-direction:column;gap:8px}.mi-head-actions{justify-content:flex-start}.mi-filters{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.mi-analysis-filter{grid-column:1/-1}.mi-panel{padding:9px}.mi-levels{grid-template-columns:repeat(2,minmax(0,1fr))}.mi-row{grid-template-columns:minmax(85px,.75fr) minmax(0,1.25fr)}.mi-target-head{align-items:flex-start}.mi-target-state{grid-template-columns:repeat(2,minmax(0,1fr))}.mi-target-state>div:last-child{grid-column:1/-1}.mi-table{min-width:680px}}
 @media(max-width:650px){.mi-btn{min-height:40px}.mi select,.mi input{min-height:40px}.mi-target input{min-height:38px}}
+.mi,[data-mi-sniper]{scroll-margin-top:100px}
 @media(prefers-reduced-motion:reduce){.mi *{scroll-behavior:auto!important}}
 `;
 
