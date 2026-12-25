@@ -16,7 +16,7 @@
 import { accountFrom } from '../manual/adapters.ts';
 import type { Flow, ExecRecord, Position } from '../manual/types.ts';
 import {
-  EVIDENCE_TFS, HOUSE_ENGINE, STATUSES, TRADE_MODE_TEXT, autoStatus, buildSignal, evidenceFrom, houseReadingFrom, manualStatus, marginCheck,
+  EVIDENCE_TFS, HOUSE_ENGINE, QUOTE_FRESH_MS, STATUSES, TRADE_MODE_TEXT, autoStatus, buildSignal, evidenceFrom, houseReadingFrom, manualStatus, marginCheck,
   matchBrokerSymbols, preOrderChecks, quoteState, rankRows, specFrom, spreadPoints, timelineFromEvents
 } from './engine.ts';
 import type { BrokerSpec, DeskAccount, DeskSignal, DeskStatus, EvidenceTf, PreOrder, ScanRow, TfEvidence } from './engine.ts';
@@ -160,7 +160,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     signal: null as DeskSignal | null,
     pre: null as PreOrder | null,
     marginLine: null as { ok: boolean | null; detail: string } | null,
-    auto: null as Obj | null, autoEvents: [] as unknown[], autoError: '',
+    auto: null as Obj | null, autoEvents: [] as unknown[], autoError: '', autoNotice: '',
     fee: null as Obj | null, feeError: '', feeDraft: '',
     recent: [] as DeskSignal[],
     log: [] as LogRow[],
@@ -392,48 +392,53 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
   }
   async function saveFee(): Promise<void> {
     if (!deps.feeConfig || st.busy) return;
-    if (!canAuto()) { setStatus('BLOCKED', 'The trading cost can be saved only in the PC-local app with a verified Exness account.', '', 'AUTO'); return; }
+    if (!canAuto()) { const text = 'The trading cost can be saved only in the PC-local app with a verified Exness account. Nothing was sent.'; setStatus('BLOCKED', text, '', 'AUTO'); st.autoNotice = text; render(); return; }
     const raw = (root.querySelector('[data-sdk="feeValue"]') as HTMLInputElement | null)?.value ?? st.feeDraft;
     const value = Number(String(raw).trim());
-    if (String(raw).trim() === '' || !Number.isFinite(value) || value < 0 || value > 100) { setStatus('BLOCKED', 'Enter the round-trip cost per 1.00 lot (0 to 100, account currency) first.', '', 'AUTO'); render(); return; }
+    if (String(raw).trim() === '' || !Number.isFinite(value) || value < 0 || value > 100) { const text = 'Enter the round-trip cost per 1.00 lot (0 to 100, account currency) first.'; setStatus('BLOCKED', text, '', 'AUTO'); st.autoNotice = text; render(); return; }
     const shown = String(Math.round(value * 100) / 100);
     const phrase = 'SET FEE ' + shown;
     const typed = deps.prompt('Save ' + shown + ' as the round-trip trading cost per 1.00 lot for ' + (account()?.accountMasked ?? 'this account') + '.'
       + (value === 0 ? ' 0 means the broker charges NO commission on this account; enter 0 only if you verified that.' : '')
       + ' The bridge uses it to check that every protected entry is worth its costs.\n\nType exactly: ' + phrase);
     if (typed === null) return;
-    if (typed.trim().toUpperCase() !== phrase) { setStatus('BLOCKED', 'The confirmation did not match, so the trading cost was not saved. Type exactly: ' + phrase + '.', '', 'AUTO'); render(); return; }
+    if (typed.trim().toUpperCase() !== phrase) { const text = 'The confirmation did not match, so the trading cost was not saved. Type exactly: ' + phrase + '.'; setStatus('BLOCKED', text, '', 'AUTO'); st.autoNotice = text; render(); return; }
     st.busy = 'fee';
     try {
       const r = await withTimeout(deps.feeConfig({ set: { value, confirm_phrase: phrase } }));
       const bad = replyError(r);
       if (isObj(r) && r.type === 'fee_config') st.fee = r;
-      if (bad) setStatus('BLOCKED', 'Trading cost not saved: ' + bad, '', 'AUTO');
-      else { st.feeDraft = ''; setStatus('IDLE', 'Trading cost saved for this account: ' + shown + ' per lot. You can now enable automatic execution.', '', 'AUTO'); }
+      if (bad) { const text = 'Trading cost not saved: ' + bad; setStatus('BLOCKED', text, '', 'AUTO'); st.autoNotice = text; }
+      else { st.feeDraft = ''; st.autoNotice = ''; setStatus('IDLE', 'Trading cost saved for this account: ' + shown + ' per lot. You can now enable automatic execution.', '', 'AUTO'); }
       try { deps.audit('SNIPER_FEE_SET', { ok: !bad, value }); } catch { /* best effort */ }
-    } catch (e) { setStatus('EXECUTION FAILED', 'Saving the trading cost: ' + errText(e) + ' — state unverified; refresh.', '', 'AUTO'); }
+    } catch (e) { const text = 'Saving the trading cost: ' + errText(e) + ' — state unverified; press Refresh.'; setStatus('EXECUTION FAILED', text, '', 'AUTO'); st.autoNotice = text; }
     finally { st.busy = ''; render(); }
   }
   async function autoCmd(stage: string, payload: Obj, label: string): Promise<void> {
     if (st.busy) return;
     st.busy = 'auto';
+    st.autoNotice = '';
     try {
-      const r = await withTimeout(deps.autotrade(stage, payload));
+      // Mutating bridge commands get a longer budget than status reads: the bridge may hold the
+      // journal lock and re-check the MT5 account before answering. The bridge frame itself allows
+      // the same order of time (30 s), so the desk does not give up while the bridge is still working.
+      const r = await withTimeout(deps.autotrade(stage, payload), 35_000);
       const bad = replyError(r);
-      if (bad) { setStatus('BLOCKED', label + ' refused: ' + bad, '', 'AUTO'); if (/FEE_UNCONFIGURED/.test(bad)) await loadFee(); }
-      else { st.auto = r as Obj; setStatus('IDLE', label + ': done.', '', 'AUTO'); }
+      if (bad) { const text = label + ' refused: ' + bad; setStatus('BLOCKED', text, '', 'AUTO'); st.autoNotice = text; if (/FEE_UNCONFIGURED/.test(bad)) await loadFee(); }
+      else { st.auto = r as Obj; st.autoNotice = ''; setStatus('IDLE', label + ': done.', '', 'AUTO'); }
       try { deps.audit('SNIPER_AUTO_' + stage.toUpperCase(), { ok: !bad, label }); } catch { /* best effort */ }
-    } catch (e) { setStatus('EXECUTION FAILED', label + ': ' + errText(e) + ' — state unverified; refresh.', '', 'AUTO'); }
+    } catch (e) { const text = label + ': ' + errText(e) + ' — outcome unverified; the status below was just refreshed from the bridge.'; setStatus('EXECUTION FAILED', text, '', 'AUTO'); st.autoNotice = text; }
     finally { st.busy = ''; await loadAuto(); render(); }
   }
   async function enableAuto(): Promise<void> {
+    if (st.busy) return;
     const a = account();
     const env = envOf();
-    if (!canAuto() || !a || !env) { setStatus('BLOCKED', 'Needs the PC-local app with a verified Exness DEMO or REAL account.'); return; }
+    if (!canAuto() || !a || !env) { const text = 'Needs the PC-local app with a verified Exness DEMO or REAL account. Nothing was sent.'; setStatus('BLOCKED', text, '', 'AUTO'); st.autoNotice = text; render(); return; }
     const phrases = isObj(st.auto) && isObj(st.auto.automation) && isObj(st.auto.automation.confirm_phrases) ? st.auto.automation.confirm_phrases : {};
     const key = env === 'real' ? 'sniper_real' : 'demo';
     const phrase = typeof phrases[key] === 'string' ? phrases[key] as string : '';
-    if (!phrase) { setStatus('BLOCKED', 'The bridge did not report the ' + (env === 'real' ? 'Sniper REAL' : 'DEMO') + ' confirmation phrase; update the local bridge or refresh the automation status.'); return; }
+    if (!phrase) { const text = 'The bridge did not report the ' + (env === 'real' ? 'Sniper REAL' : 'DEMO') + ' confirmation phrase; update the local bridge or press Refresh. Nothing was sent.'; setStatus('BLOCKED', text, '', 'AUTO'); st.autoNotice = text; render(); return; }
     const lim = limits();
     if (env === 'real' && !deps.confirm('REAL MONEY. Switch ON automatic Sniper execution on the REAL account ' + (a.accountMasked ?? '') + '?\n\nThe bridge will open market orders by itself, with broker SL/TP, at most ' + lim.riskPct + '% risk each, a ' + lim.dailyLossPct + '% daily loss stop and ' + positionsText(lim.autoPositions) + '. It stays ON until you switch it OFF, press STOP, or the bridge restarts. Losses are real.')) return;
     const typed = deps.prompt('Automatic ' + env.toUpperCase() + ' execution on ' + (a.accountMasked ?? 'this ' + env.toUpperCase() + ' account') + '. The bridge sends market orders with broker SL/TP, at most ' + lim.riskPct + '% risk each, ' + positionsText(lim.autoPositions) + '.' + (env === 'real' ? ' REAL MONEY.' : '') + '\n\nType exactly: ' + phrase);
@@ -442,7 +447,8 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     // with a plain explanation instead of a bridge refusal code; the bridge still checks the phrase itself.
     const entered = typed.trim();
     if (entered !== phrase) {
-      setStatus('BLOCKED', 'The confirmation did not match, so automatic ' + env.toUpperCase() + ' execution stays OFF. Type exactly: ' + phrase + (entered && entered.toUpperCase() === phrase ? ' (in capital letters)' : '') + '.', '', 'AUTO');
+      const text = 'The confirmation did not match, so automatic ' + env.toUpperCase() + ' execution stays OFF. Type exactly: ' + phrase + (entered && entered.toUpperCase() === phrase ? ' (in capital letters)' : '') + '.';
+      setStatus('BLOCKED', text, '', 'AUTO'); st.autoNotice = text;
       render(); return;
     }
     await autoCmd('enable', { environment: env, confirmed: true, acknowledge_risk: true, confirm_phrase: entered, origin: 'sniper' }, 'Enable automatic ' + env.toUpperCase() + ' execution');
@@ -624,6 +630,72 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
       + flow;
   }
 
+  /* Five separate backend-verified facts (Auto DEMO diagnostic, owner screenshot: DEMO connected
+     while automation was OFF and the Enable click appeared to do nothing). Account connectivity,
+     the bridge scanner thread, market data, signal generation and execution availability are
+     different things and are never merged into one label: RUNNING / ACTIVE appear only when the
+     bridge snapshot itself confirms automation on; everything else says NOT RUNNING / INACTIVE /
+     UNAVAILABLE with the reason. Bridge timestamps (last_tick, last_scan.at) are epoch seconds. */
+  function autoDims(a: Obj): string {
+    const now = deps.now();
+    const acct = account();
+    const env = envOf();
+    const bridgeMs = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? (v > 1e11 ? v : v * 1000) : null);
+    const on = a.on === true;
+    const state = String(a.state ?? '?');
+    const lastScan = isObj(a.last_scan) ? a.last_scan : null;
+    const scanAt = lastScan ? bridgeMs(lastScan.at) : null;
+    const scanAge = scanAt !== null ? now - scanAt : null;
+    const scanErr = lastScan && typeof lastScan.error === 'string' ? lastScan.error : '';
+    const lastScanTxt = scanAge !== null ? ' · last scan ' + ago(Math.max(0, scanAge)) : '';
+    const acctRow = acct && env
+      ? '<span class="ok">CONNECTED</span> ' + env.toUpperCase() + (acct.accountMasked ? ' · ' + esc(acct.accountMasked) : '') + (acct.at ? ' · verified ' + ago(Math.max(0, now - acct.at)) : '')
+      : connected() ? '<span class="na">CONNECTED — account identity UNVERIFIED</span>'
+      : '<span class="na">NOT CONNECTED</span>';
+    const threadRow = !on
+      ? '<span class="na">NOT RUNNING</span> — automation is OFF in the bridge' + (state !== 'OFF' && state !== '?' ? ' (bridge state ' + esc(state) + ')' : '')
+      : state === 'PAUSED' ? '<span class="ok">RUNNING — PAUSED</span> by owner setting; no new scans' + lastScanTxt
+      : state === 'BLOCKED' || state === 'HALTED_DAILY' ? '<span class="no">RUNNING — ' + esc(state) + '</span> ' + esc(String(a.reason ?? ''))
+      : '<span class="ok">RUNNING</span> (bridge-confirmed ON' + (a.environment ? ' for ' + esc(String(a.environment).toUpperCase()) : '') + ')' + (scanAge !== null ? lastScanTxt : ' · waiting for the first closed 5-minute candle');
+    const tickAt = bridgeMs(a.last_tick);
+    let dataRow: string;
+    if (tickAt !== null) {
+      const ageMs = Math.max(0, now - tickAt);
+      const qs = ageMs < QUOTE_FRESH_MS ? 'LIVE' : ageMs < 5 * 60_000 ? 'DELAYED' : 'STALE';
+      dataRow = '<span class="' + (qs === 'LIVE' ? 'ok' : 'no') + '">' + qs + '</span> · bridge tick ' + ago(ageMs);
+    } else if (st.spec) {
+      const qs = quoteState(st.spec, now);
+      dataRow = '<span class="' + (qs === 'LIVE' ? 'ok' : qs === 'UNAVAILABLE' ? 'na' : 'no') + '">' + qs + '</span> · selected-market quote' + (st.spec.tickAt ? ' ' + ago(Math.max(0, now - st.spec.tickAt)) : '');
+    } else dataRow = '<span class="na">UNAVAILABLE</span> · no bridge tick reported and no market selected';
+    const sigRow = !on
+      ? '<span class="na">INACTIVE</span> — no bridge scans while automation is OFF'
+      : scanErr ? '<span class="no">ACTIVE — LAST SCAN FAILED</span> (' + esc(scanErr) + '); the bridge retries on the next candle'
+      : scanAge !== null && scanAge > 10 * 60_000 ? '<span class="no">ACTIVE — NO SCAN FOR ' + ago(scanAge) + '</span>; check that the local bridge is running'
+      : '<span class="ok">ACTIVE</span>' + (scanAge !== null ? lastScanTxt + (typeof lastScan?.markets === 'number' ? ' · ' + esc(lastScan.markets) + ' markets' : '') : ' · waiting for the first closed 5-minute candle');
+    const execRow = !deps.localApp() || deps.hosted()
+      ? '<span class="na">UNAVAILABLE</span> — execution exists only in the PC-local app (this page analyses only)'
+      : !connected() ? '<span class="na">UNAVAILABLE</span> — bridge not connected'
+      : !env ? '<span class="na">UNAVAILABLE</span> — account identity not verified yet'
+      : feeMissing() ? '<span class="no">BLOCKED</span> — trading cost not set (set it below; the bridge never assumes zero)'
+      : on ? '<span class="ok">AVAILABLE — ON</span> for ' + esc(String(a.environment ?? env).toUpperCase())
+      : '<span class="ok">AVAILABLE — OFF</span> (not enabled; enabling needs the typed confirmation phrase)';
+    return '<div class="sdk-sig" data-sdk="autoDims">'
+      + kv('Broker account', acctRow)
+      + kv('Bridge scanner', threadRow)
+      + kv('Market data', dataRow)
+      + kv('Signal generation', sigRow)
+      + kv('Execution', execRow)
+      + '</div>';
+  }
+  function autoBlockReason(on: boolean): string {
+    if (on || st.busy) return '';
+    const reasons: string[] = [];
+    if (!deps.localApp() || deps.hosted()) reasons.push('execution needs the PC-local app');
+    if (!connected()) reasons.push('the bridge is not connected');
+    else if (!envOf()) reasons.push('the Exness account identity is not verified yet');
+    if (feeMissing()) reasons.push('set the trading cost below first');
+    return reasons.length ? '<div class="sdk-note no" data-sdk="autoBlock" role="status">Enable is blocked: ' + esc(reasons.join('; ')) + '. Automation stays OFF.</div>' : '';
+  }
   function autoPane(): string {
     const snap = st.auto, a = isObj(snap) && isObj(snap.automation) ? snap.automation : null;
     const sn = a && isObj(a.sniper) ? a.sniper : null, set = sn && isObj(sn.settings) ? sn.settings : null, ceil = sn && isObj(sn.ceilings) ? sn.ceilings : null;
@@ -638,17 +710,19 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     const sessions = Array.isArray(set?.sessions) ? set.sessions as string[] : [];
     const num = (v: unknown) => (typeof v === 'number' ? String(v) : '');
     if (!a) return '<div class="sdk-note">Automation status: ' + esc(st.autoError || 'loading…') + '</div><button type="button" class="sdk-btn" data-sdk-act="autoRefresh">Refresh</button>';
-    return '<div class="sdk-sig">' + kv('Auto state', '<span class="sdk-status" data-tone="' + tone(as.status) + '">' + esc(String(a.state ?? '?')) + '</span>') + kv('Account', env ? esc(env.toUpperCase()) + (origin ? ' · ' + esc(origin) : '') : acct ? esc(acct.toUpperCase()) + ' (connected)' : '—')
+    return autoDims(a) + '<div class="sdk-sig">' + kv('Auto state', '<span class="sdk-status" data-tone="' + tone(as.status) + '">' + esc(String(a.state ?? '?')) + '</span>') + kv('Automation account', env ? esc(env.toUpperCase()) + (origin ? ' · ' + esc(origin) : '') : '<span class="na">none — automation OFF</span>')
       + kv('Status', esc(as.status)) + kv('Trades today (' + E + ')', esc(num(sn?.trades_today) || '0') + (set?.max_trades_per_day ? ' / ' + esc(set.max_trades_per_day) : '')) + kv('Positions', esc(positionsKv())) + kv('Orders', 'MARKET · broker SL/TP') + '</div>'
       + '<div class="sdk-note">' + esc(as.detail) + '</div>'
       + feeBlock()
       + (sniperRealOn ? '<div class="sdk-warn" data-sdk="sniperRealOn"><b>Sniper AUTO is ON for the REAL account — real money.</b> The bridge opens orders by itself: at most ' + esc(limits().riskPct) + '% risk each, ' + esc(limits().dailyLossPct) + '% daily loss stop, ' + esc(positionsText(limits().autoPositions)) + ', broker SL/TP. Switch it OFF here or press EMERGENCY STOP; a bridge restart leaves it OFF.</div>'
         : realOn ? '<div class="sdk-warn"><b>The separate Exness automation module is ON for a REAL account.</b> It was enabled outside the Sniper desk (owner authorisation of 16 Dec). Switch it OFF here, in the automation panel, or with EMERGENCY STOP.</div>' : '')
+      + (st.autoNotice ? '<div class="sdk-warn" data-sdk="autoNotice" role="alert">' + esc(st.autoNotice) + '</div>' : '')
       + '<div class="sdk-row" style="margin:8px 0">'
       + (on ? '<button type="button" class="sdk-btn sdk-stop" data-sdk-act="autoOff">Switch automation OFF</button>' : '<button type="button" class="sdk-btn sdk-go" data-sdk-act="autoOn"' + (canAuto() && !st.busy && !feeMissing() ? '' : ' disabled') + (feeMissing() ? ' title="Set the trading cost below first"' : '') + '>Enable automatic ' + E + ' execution</button>')
       + '<button type="button" class="sdk-btn" data-sdk-act="pause"' + (set ? '' : ' disabled') + '>' + (set?.paused ? 'Resume scanning' : 'Pause scanning') + '</button>'
       + '<button type="button" class="sdk-btn" data-sdk-act="noNew"' + (set ? '' : ' disabled') + '>' + (set?.no_new_entries ? 'Allow new entries' : 'Stop new entries') + '</button>'
       + '<button type="button" class="sdk-btn" data-sdk-act="autoRefresh">Refresh</button></div>'
+      + autoBlockReason(on)
       + '<form data-sdk="controls" onsubmit="return false"><h3>' + E + ' controls (can only tighten the policy; leave risk / daily loss empty to use your limits from Settings → Risk limits)</h3><div class="sdk-sig">'
       + '<label class="sdk-kv"><b>Max risk / position %</b><input name="risk_pct" type="number" step="0.01" min="0.01" max="' + esc(num(ceil?.risk_pct) || '0.25') + '" value="' + esc(num(set?.risk_pct)) + '" placeholder="' + esc(num(ceil?.risk_pct) || '0.25') + '" title="Empty = your limit (' + esc(num(ceil?.risk_pct) || '0.25') + '%)"></label>'
       + '<label class="sdk-kv"><b>Max daily ' + E + ' loss %</b><input name="daily_loss_pct" type="number" step="0.05" min="0.05" max="' + esc(num(ceil?.daily_loss_pct) || '1') + '" value="' + esc(num(set?.daily_loss_pct)) + '" placeholder="' + esc(num(ceil?.daily_loss_pct) || '1') + '" title="Empty = your limit (' + esc(num(ceil?.daily_loss_pct) || '1') + '%)"></label>'
