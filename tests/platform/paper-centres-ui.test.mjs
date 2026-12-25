@@ -1,6 +1,7 @@
 /*
- * The paper Manual Trading Centre (src/manualcentre) and the Settings &
- * Automation Centre (src/settingscentre), mounted under jsdom and bundled with
+ * The paper centre module (src/manualcentre — retained but no longer mounted in the
+ * Manual Trading Centre view, which is now the MT5 broker workstation by default) and
+ * the Settings & Automation Centre (src/settingscentre), mounted under jsdom and bundled with
  * esbuild as Vite does. Checks: the Manual Centre keeps its chart workspace
  * apart from the Chart Desk (namespaced storage), opens on the configured
  * defaults, refuses timeframes outside D1–M1, toggles overlays; the screens
@@ -237,19 +238,20 @@ test('Settings & Automation Centre: emergency stop needs a confirmation, halts p
 });
 
 /* ---------------------------------------------------------------- wiring and isolation */
-test('wiring: paper roots in index.html, main.js mounts both centres, MT5 workstation kept behind a button, no broker path in the new modules', () => {
+test('wiring: broker workstation is the Manual Trading Centre default (no paper root in the trade view), paper hub stays simulation-only with no broker path', () => {
   const html = read('index.html'), main = read('src/main.js');
   const doc = new JSDOM(html).window.document;
-  assert.ok(doc.querySelector('#view-trade #paperCentreRoot'));
-  assert.ok(doc.getElementById('manualCentreRoot').hasAttribute('hidden'), 'the existing MT5 workstation is not shown by default');
-  assert.ok(doc.getElementById('mt5WorkstationToggle'));
+  assert.equal(doc.querySelector('#view-trade #paperCentreRoot'), null, 'the paper workstation is no longer mounted in the Manual Trading Centre view');
+  assert.ok(doc.getElementById('manualCentreRoot'), 'the MT5 broker workstation is the Manual Trading Centre');
+  assert.ok(!doc.getElementById('manualCentreRoot').hasAttribute('hidden'), 'the broker workstation (verified DEMO or REAL account) is shown by default');
+  assert.equal(doc.getElementById('mt5WorkstationToggle'), null, 'no toggle hides the broker workstation behind the paper view');
   assert.ok(doc.querySelector('#view-settings #settingsAutomationCentre #settingsCentreRoot'));
   assert.ok(doc.querySelector('#settingsSubnav [data-set-jump="settingsAutomationCentre"].active'));
   assert.match(main, /import \{createPaperHub\} from '\.\/paper\/hub\.ts';/);
-  assert.match(main, /import \{mountPaperCentre\} from '\.\/manualcentre\/mount\.tsx';/);
+  assert.doesNotMatch(main, /mountPaperCentre/, 'main.js no longer mounts the paper centre');
   assert.match(main, /import \{mountSettingsCentre\} from '\.\/settingscentre\/mount\.tsx';/);
-  assert.match(main, /if\(paperCentre&&view!=='trade'\)paperCentre\.stop\(\);/);
-  assert.match(main, /if\(paperCentre\)paperCentre\.onTick\(\);/);
+  assert.doesNotMatch(main, /ensurePaperCentre|paperCentre\.onTick/, 'no paper centre lifecycle remains in main.js');
+  assert.match(main, /let paperHub=null, settingsCentre=null, mt5WorkstationOpen=true;/, 'the broker workstation starts open as the Manual Trading Centre');
   for (const d of ['paper', 'manualcentre', 'settingscentre']) {
     for (const f of readdirSync(join(root, 'src', d))) {
       const s = read(`src/${d}/${f}`);

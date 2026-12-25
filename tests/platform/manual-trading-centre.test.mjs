@@ -386,7 +386,15 @@ test('an unclear send outcome is UNKNOWN, never retried, and the book is re-read
 
 test('wiring: page root, legacy fallback, release-policy selectors and the v2 local controls', () => {
   const html = read('index.html');
-  assert.match(html, /<div id="manualCentreRoot"[^>]*><\/div>\s*<div id="tradeLegacy">/);
+  /* The Manual Trading Centre IS the MT5 broker workstation: visible by default (its mode is the
+     verified DEMO or REAL account), first in #view-trade, and no paper workstation root remains. */
+  const tradeHtml = html.slice(html.indexOf('id="view-trade"'), html.indexOf('id="tradeLegacy"'));
+  assert.match(tradeHtml, /id="manualCentreRoot"/, 'broker workstation root in the trade view');
+  assert.doesNotMatch(tradeHtml, /id="manualCentreRoot"[^>]*hidden/, 'broker workstation shown by default, not behind a toggle');
+  assert.doesNotMatch(tradeHtml, /paperCentreRoot|PAPER TRADING MODE/, 'no paper trading mode on the Manual Trading Centre page');
+  assert.ok(tradeHtml.indexOf('id="manualCentreRoot"') < tradeHtml.indexOf('id="autoTradeRoot"'), 'broker workstation comes before the automatic-trading panel');
+  assert.doesNotMatch(read('src/main.js'), /ensurePaperCentre|mountPaperCentre/, 'main.js no longer mounts a paper centre on the trade page');
+  assert.match(read('src/main.js'), /let paperHub=null, settingsCentre=null, mt5WorkstationOpen=true;/, 'broker workstation starts open as the Manual Trading Centre');
   const main = read('src/main.js');
   assert.match(main, /import \{mountManualCentre\} from '\.\/manual\/mount\.tsx';/);
   assert.match(main, /management:\(stage,payload\)=>bridge\.localManagementCommand\(stage,payload\)/);

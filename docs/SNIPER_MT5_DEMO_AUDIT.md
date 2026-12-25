@@ -166,6 +166,10 @@ sandbox (no Windows/MT5/account). The mocked pipeline is covered by the Python s
   data state — plus the new §5 lock banner (**Added**) and populated INPUT TO SNIPER block (**Added**).
 - Market Command Centre shows broker/account facts read-only; portfolio views show the broker book,
   positions, orders and analytics from reconciled MT5 state.
+- The Manual Trading Centre page is the broker workstation (`src/manual`): its account bar shows
+  the verified mode — **DEMO** or **REAL** (or NO ACCOUNT with execution blocked until one is
+  verified). It no longer mounts the paper-simulation workstation; paper records/automation remain
+  only behind the Settings & Automation Centre.
 
 ## 11. Testing (§15) — what ran, what didn't
 

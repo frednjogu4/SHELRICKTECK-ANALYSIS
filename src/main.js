@@ -31,7 +31,6 @@ import {mountStrengthMatrix} from './strategy/matrixmount.tsx';
 import {mountChartDesk} from './chartdesk/mount.tsx';
 import {techCardOf, techRank, techMatches, techSummary} from './proscalper/technical.ts';
 import {createPaperHub} from './paper/hub.ts';
-import {mountPaperCentre} from './manualcentre/mount.tsx';
 import {mountSettingsCentre} from './settingscentre/mount.tsx';
 import {mountSystemUpdates} from './updates/mount.tsx';
 import {mountIntelCentre} from './intel/mount.tsx';
@@ -672,7 +671,6 @@ function goto(view,opts){
   if(marketScanner&&view!=='markets')marketScanner.stop();
   if(commandCentre&&view!=='overview'&&view!=='health')commandCentre.stop();
   if(manualCentre&&view!=='trade')manualCentre.stop();
-  if(paperCentre&&view!=='trade')paperCentre.stop();
   refreshSettingsCentre();
   if(sniperHost&&view!=='watch')sniperHost.hide();
   if(watchCentre&&view!=='watch')watchCentre.stop();
@@ -688,7 +686,7 @@ function goto(view,opts){
   if(view==='news')refreshNewsIntel();
   if(view==='markets'){ mktScanRefresh(); }
   if(view==='tv')setTimeout(()=>{ const d=ensureChartDesk(); if(d&&state.view==='tv'){ ensureWatchlistCentre(); if(sniperAlertsUsed)ensureSniperAlerts(); d.start(); } },30);
-  if(view==='trade'){ refreshManualCentre(); if(!manualCentre&&!paperCentre){ if(chartDisplayMode==='tv')setTimeout(()=>tv.mountChart($('#tvChart'),state.chart.sym),40);else refreshChartSignalPlot(true); refreshChartOutlook(true); if(typeof refreshTicketSupervisorBanner==='function')refreshTicketSupervisorBanner(); } }
+  if(view==='trade'){ refreshManualCentre(); if(!manualCentre){ if(chartDisplayMode==='tv')setTimeout(()=>tv.mountChart($('#tvChart'),state.chart.sym),40);else refreshChartSignalPlot(true); refreshChartOutlook(true); if(typeof refreshTicketSupervisorBanner==='function')refreshTicketSupervisorBanner(); } }
   if(view==='positions'){ if(typeof renderUnifiedOpenPositions==='function')renderUnifiedOpenPositions(); }
   if(view==='pending'){ if(typeof refreshAndRenderPendingOrders==='function')refreshAndRenderPendingOrders(); }
   if(view==='history'){ if(typeof renderUnifiedTradeHistory==='function')renderUnifiedTradeHistory(); }
@@ -2701,9 +2699,11 @@ function ensureCommandCentre(){
 }
 /* Paper trading (src/paper): one hub per page holds the Settings & Automation Centre config, the
    hash-chained PAPER ledger and the PAPER automation. Simulation only: it reads candle history and the
-   page's price stream and has no broker, bridge-trade or order function. The paper Manual Trading
-   Centre (src/manualcentre) and the Settings & Automation Centre (src/settingscentre) are views onto it. */
-let paperHub=null, paperCentre=null, settingsCentre=null, mt5WorkstationOpen=false, paperSyncedSym=null;
+   page's price stream and has no broker, bridge-trade or order function. The Settings & Automation
+   Centre (src/settingscentre) is a view onto it. The Manual Trading Centre page itself is the MT5
+   broker workstation (src/manual): its account mode is the verified DEMO or REAL snapshot (or
+   NO ACCOUNT / execution blocked until one is verified), never a paper simulation. */
+let paperHub=null, settingsCentre=null, mt5WorkstationOpen=true;
 function ensurePaperHub(){
   if(paperHub)return paperHub;
   let storage=null; try{ storage=window.localStorage; }catch(_e){ storage=null; }
@@ -2736,44 +2736,6 @@ function paperHubWanted(){
     return !!(cfg&&((cfg.automation&&cfg.automation.enabled)||(cfg.scanner&&cfg.scanner.enabled)));
   }catch(_e){ return false; }
 }
-function ensurePaperCentre(){
-  if(paperCentre)return paperCentre;
-  const root=document.getElementById('paperCentreRoot'); const hub=ensurePaperHub();
-  if(!root||!hub)return null;
-  let storage=null; try{ storage=window.localStorage; }catch(_e){ storage=null; }
-  const nav=Object.assign((target,symbol)=>{
-    const sym=symbol&&bySym[symbol]?symbol:null;
-    if(target==='signals'){ goto('signals'); if(sym)initSignalAnalyzer()?.select(sym); return; }
-    if(target==='sniper'||target==='news'||target==='watch'){ goto(target); return; }
-  },{settings:()=>{ goto('settings'); document.querySelector('#settingsSubnav [data-set-jump="settingsAutomationCentre"]')?.click(); }});
-  try{
-    paperCentre=mountPaperCentre(root,{
-      hub, catalogue:INSTR,
-      app:(sym,granularity,count)=>historyCandles(sym,granularity,count,{acrossClosures:true}),
-      mt5:(symbol,tf,count)=>bridge.bridgeHistory(symbol,tf,count),
-      mt5Ready:chartDeskMt5Ready,
-      quote:sym=>{ const q=commandQuote(sym); return {price:q.price,at:q.at}; },
-      feed:()=>({status:String(feed.feedStatus()||'idle'),lastTickAt:Number(feed.lastTickAt())||0}),
-      watchlist:chartDeskWatchlist, alerts:chartDeskAlerts,
-      calendar:()=>({entries:calendarEntries(),source:String(state.calSource||''),error:String(state.calError||'')}),
-      storage,
-      visible:()=>state.view==='trade'&&!document.hidden,
-      now:()=>Date.now(),
-      setInterval:(fn,ms)=>setInterval(fn,ms), clearInterval:id=>clearInterval(id),
-      setTimeout:(fn,ms)=>setTimeout(fn,ms), clearTimeout:id=>clearTimeout(id),
-      nav
-    });
-    paperSyncedSym=state.chart&&state.chart.sym||null; /* later chart-symbol changes from other screens follow into the paper centre */
-    window.addEventListener('pagehide',()=>{ paperCentre?.dispose(); paperCentre=null; },{once:true});
-  }catch(e){
-    console.error('Paper Manual Trading Centre failed to start',e);
-    const note=document.createElement('div'); note.className='empty'; note.setAttribute('role','alert');
-    note.innerHTML='<b>Manual Trading Centre failed to start</b>'+escHtml(String(e&&e.message||e).slice(0,160));
-    root.appendChild(note);
-    paperCentre=null;
-  }
-  return paperCentre;
-}
 function ensureSettingsCentre(){
   if(settingsCentre)return settingsCentre;
   const root=document.getElementById('settingsCentreRoot'); const hub=ensurePaperHub();
@@ -2783,7 +2745,7 @@ function ensureSettingsCentre(){
       hub, now:()=>Date.now(),
       setTimeout:(fn,ms)=>setTimeout(fn,ms), setInterval:(fn,ms)=>setInterval(fn,ms), clearInterval:id=>clearInterval(id),
       nav:{
-        manual:sym=>{ goto('trade'); const pc=ensurePaperCentre(); if(pc&&sym)pc.select(sym); },
+        manual:sym=>{ goto('trade'); const mc=ensureManualCentre(); if(mc&&sym)mc.select(String(sym).replace('/','')); },
         security:()=>goto('security'),
         connections:()=>document.querySelector('#settingsSubnav [data-set-jump="settingsConnections"]')?.click()
       }
@@ -2910,7 +2872,7 @@ function ensureControlCentre(){
       park:()=>view.querySelector('.split > .grid'),
       confirm:t=>window.confirm(t),
       nav:{
-        manual:sym=>{ goto('trade'); const pc=ensurePaperCentre(); if(pc&&sym)pc.select(sym); },
+        manual:sym=>{ goto('trade'); const mc=ensureManualCentre(); if(mc&&sym)mc.select(String(sym).replace('/','')); },
         security:()=>goto('security'),
         connections:()=>controlCentre?.open('marketData')
       }
@@ -2924,13 +2886,13 @@ function ensureControlCentre(){
   }
   return controlCentre;
 }
-/* The existing MT5 bridge workstation (src/manual) is kept unchanged behind an explicit button. */
+/* The MT5 bridge workstation (src/manual) IS the Manual Trading Centre: open by default, its mode is the verified DEMO or REAL account (or NO ACCOUNT / execution blocked until one is verified). */
 function toggleMt5Workstation(){
   mt5WorkstationOpen=!mt5WorkstationOpen;
   const root=document.getElementById('manualCentreRoot'), btn=document.getElementById('mt5WorkstationToggle');
   if(root)root.hidden=!mt5WorkstationOpen;
   if(btn){ btn.setAttribute('aria-expanded',String(mt5WorkstationOpen)); btn.textContent=mt5WorkstationOpen?'Hide the MT5 bridge workstation':'Show the MT5 bridge workstation (existing screen, local app)'; }
-  if(!mt5WorkstationOpen&&manualCentre){ manualCentre.dispose(); manualCentre=null; const lg=document.getElementById('tradeLegacy'); if(lg&&paperCentre)lg.hidden=true; }
+  if(!mt5WorkstationOpen&&manualCentre){ manualCentre.dispose(); manualCentre=null; }
   refreshManualCentre();
 }
 document.getElementById('mt5WorkstationToggle')?.addEventListener('click',toggleMt5Workstation);
@@ -3239,11 +3201,11 @@ function syncPortfolio(view){
   else if(portfolioCentre)portfolioCentre.stop();
 }
 function refreshManualCentre(){
-  const pc=ensurePaperCentre();
-  if(pc&&state.view==='trade'&&state.chart&&state.chart.sym&&state.chart.sym!==paperSyncedSym){ paperSyncedSym=state.chart.sym; pc.select(state.chart.sym); }
-  if(pc){ if(state.view==='trade'&&enteredWorkspace){ ensurePaperHub()?.start(); pc.start(); } else pc.stop(); pc.refresh(); }
-  if(!mt5WorkstationOpen)return pc;
-  const mc=ensureManualCentre(); if(!mc)return pc;
+  /* The Manual Trading Centre is the MT5 broker workstation: DEMO or REAL from the verified
+     account snapshot (NO ACCOUNT / execution blocked until one is verified). No paper simulation
+     is mounted on this page. */
+  if(!mt5WorkstationOpen)return manualCentre;
+  const mc=ensureManualCentre(); if(!mc)return null;
   if(state.view==='trade'&&enteredWorkspace)mc.start(); else mc.stop();
   mc.refresh();
   return mc;
@@ -3413,7 +3375,7 @@ function ensureWatchlistCentre(){
           toast('Signal Analyzer','The Market State view reads Deriv candles only; '+t.display+' opens in the Signal Analyzer.','info');
         },
         /* Prepare only: the Manual Trading Centre opens with the instrument selected. Nothing is sent. */
-        manual:t=>{ const sym=watchTarget(t); if(!sym)return; const pc=ensurePaperCentre(); if(!pc||!pc.select(sym))setChartSymbol(sym); goto('trade'); },
+        manual:t=>{ const sym=watchTarget(t); if(!sym)return; setChartSymbol(sym); goto('trade'); const mc=ensureManualCentre(); if(mc)mc.select(sym.replace('/','')); },
         sniper:t=>{ const sym=watchTarget(t); goto('sniper'); if(sym){ sniperSelectedSymbol=sym; try{ renderSniperSelectedDetail(); }catch(_e){} } },
         gold:()=>goto('gold'),
         command:()=>goto('overview'),
@@ -3448,7 +3410,6 @@ function refreshWatchCentre(){
 const watchAlertsStored=(()=>{try{const d=JSON.parse(window.localStorage.getItem('shelricktech-watchlist-v2')||'null');return !!(d&&Array.isArray(d.alerts)&&d.alerts.some(a=>a&&a.active!==false));}catch(_e){return false;}})();
 function watchTick(){
   if(chartDesk)chartDesk.onTick();
-  if(paperCentre)paperCentre.onTick();
   if(watchCentre){ watchCentre.onTick(); return; }
   if(watchAlertsStored){ const wc=ensureWatchlistCentre(); if(wc){ wc.stop(); wc.onTick(); } }
 }
