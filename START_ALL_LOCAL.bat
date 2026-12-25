@@ -47,6 +47,8 @@ if exist "%~dp0scripts\auto-local-update.mjs" (
   )
   echo.
 )
+rem Keep the background update task installed (it checks while this app is closed).
+if exist "%~dp0scripts\INSTALL_AUTO_UPDATES.ps1" powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "if(-not (Get-ScheduledTask -TaskName 'Shelricktech-Safe-Updates-*' -ErrorAction SilentlyContinue)){ & '%~dp0scripts\INSTALL_AUTO_UPDATES.ps1' }" >nul 2>&1
 
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command ^
   "$ErrorActionPreference='Continue'; $root=$env:AURUM_ROOT.TrimEnd('\'); Set-Location -LiteralPath $root; $logDir=Join-Path $root 'logs'; New-Item -ItemType Directory -Force -Path $logDir | Out-Null; $log=Join-Path $logDir ('local-startup-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log'); Start-Transcript -Path $log -Force | Out-Null; Write-Host ('Startup log: ' + $log); Write-Host 'Running the complete setup and launch sequence...'; & cmd.exe /c 'call bridge\SETUP_AND_RUN.bat'; $rc=$LASTEXITCODE; Stop-Transcript | Out-Null; if ($null -eq $rc) { $rc=0 }; exit $rc"
