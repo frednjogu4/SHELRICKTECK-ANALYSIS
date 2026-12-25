@@ -148,3 +148,24 @@ Settings (selected chart market and timeframe, indicators and filters; the searc
 3. Test: `npm test`
 4. **PC app.** Install the refreshed `FREDRICK_AURUM_LOCAL_UPDATE.zip`, then open http://127.0.0.1:8788/app → Command Centre.
 5. **Render.** Unchanged (`npm ci && npm run build`).
+
+## Repair pass (2026-12-25)
+
+Full evidence: `docs/MARKET_COMMAND_CENTRE_REPAIR_AUDIT.md`. Summary:
+
+- The integrity panel heading is now **SYSTEM INTEGRITY & ACCESS CONTROLS** (was
+  "MARKET EXECUTION"); Database health is reported on the panel itself, with its own
+  last-successful-check time, from the same timed `/api/sniper/signals/status` probe
+  the System Health page uses.
+- The watchlist carries an explicit per-market **Data** status — LIVE, STALE,
+  UNAVAILABLE, UNSUPPORTED, PROVIDER_ERROR or LOADING — derived only from observed
+  facts (provider presence on this surface, core timeframe analyses, live tick).
+  Hover shows the source, tick age and last H1 close behind it.
+- **H2** is a selectable chart timeframe (7200 s) alongside M1–D1 and W1, wherever
+  the provider serves it; the selected chart timeframe is queued ahead of background
+  analyses each cycle.
+- Top Opportunities now also reject readings timestamped in the future.
+- Chart Desk ATR uses the canonical Wilder seed (first value at index 14); both
+  indicator implementations are parity-tested against `server/lib/indicators.js`.
+- The legacy additive renderer (`src/commandcentre.js`) is no longer invoked by the
+  app; the React centre is the single Market Command Centre renderer.

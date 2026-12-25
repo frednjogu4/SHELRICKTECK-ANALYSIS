@@ -115,8 +115,12 @@ export type RowSignal = 'BUY' | 'SELL' | 'WAIT' | 'STALE' | 'NO DATA' | 'SCANNIN
 
 export interface SignalCellLike { readonly kind: string; readonly text: string; readonly title: string }
 
+export type DataStatus = 'LIVE' | 'STALE' | 'UNAVAILABLE' | 'UNSUPPORTED' | 'PROVIDER_ERROR' | 'LOADING';
+
 export interface WatchRow {
   readonly inst: WatchInstrument;
+  readonly dataStatus: DataStatus;
+  readonly dataDetail: string;
   readonly quote: LiveQuote;
   readonly quoteFresh: boolean;
   readonly spread: number | null;
@@ -150,6 +154,8 @@ export function rowSignal(inst: WatchInstrument, cell: SignalCellLike | null): {
 
 export interface RowInput {
   readonly inst: WatchInstrument;
+  /** False when this surface has no candle provider for the market (e.g. an index CFD on the web). */
+  readonly supported?: boolean;
   readonly quote: LiveQuote;
   readonly tfs: Partial<Record<EngineTf, TfAnalysis | null>>;
   readonly reading: Reading | null;
@@ -157,6 +163,33 @@ export interface RowInput {
   readonly favourite: boolean;
   readonly loading: boolean;
   readonly now: number;
+}
+
+/**
+ * Explicit per-instrument data status (§2 of the audit): every market states
+ * whether its data is LIVE, STALE, UNAVAILABLE, UNSUPPORTED, PROVIDER_ERROR
+ * or LOADING, derived only from observed facts (provider presence on this
+ * surface, the core timeframe analyses, and the live tick). A failed provider
+ * read (an UNAVAILABLE analysis) is PROVIDER_ERROR, never a silent blank.
+ */
+export function dataStatusOf(i: RowInput, quoteFresh: boolean): { status: DataStatus; detail: string } {
+  if (!i.inst.symbol) return { status: 'UNSUPPORTED', detail: i.inst.unavailableReason };
+  const core = CORE_TIMEFRAMES.map(tf => i.tfs[tf] ?? null);
+  const usableCore = core.some(a => usable(a));
+  const failed = core.find(a => !!a && a.status === 'UNAVAILABLE');
+  const src = i.quote.sourceLabel || i.quote.source || '';
+  const tickPart = i.quote.at > 0 ? 'tick ' + ageText(i.now - i.quote.at) + ' old' : 'no live tick';
+  const h1Bars = usable(i.tfs.H1) && Array.isArray(i.tfs.H1.chart) ? i.tfs.H1.chart : [];
+  const lastClose = h1Bars.length ? (h1Bars[h1Bars.length - 1] as ChartBar).t : null;
+  const closePart = lastClose ? 'last H1 close ' + eatClock(lastClose, true) + ' EAT' : '';
+  const withSrc = (base: string) => [src || null, base, closePart || null].filter(Boolean).join(' · ');
+  if (usableCore) return quoteFresh
+    ? { status: 'LIVE', detail: withSrc(tickPart) }
+    : { status: 'STALE', detail: withSrc('no fresh tick') };
+  if (failed) return { status: 'PROVIDER_ERROR', detail: String(failed.detail || 'Provider returned no verified candles').slice(0, 160) };
+  if (i.supported === false) return { status: 'UNSUPPORTED', detail: 'No candle provider for this market on this surface.' };
+  if (i.loading || quoteFresh) return { status: 'LOADING', detail: withSrc('reading provider candles') };
+  return { status: 'UNAVAILABLE', detail: withSrc('no verified data yet') };
 }
 
 export function buildRow(i: RowInput): WatchRow {
@@ -168,8 +201,9 @@ export function buildRow(i: RowInput): WatchRow {
   const v = volClass(volSrc);
   const rsiSrc = usable(h1) ? h1 : null;
   const sig = rowSignal(i.inst, i.cell);
+  const ds = dataStatusOf(i, quoteFresh);
   return {
-    inst: i.inst, quote: i.quote, quoteFresh, spread,
+    inst: i.inst, dataStatus: ds.status, dataDetail: ds.detail, quote: i.quote, quoteFresh, spread,
     daily: dailyFigures(h1, i.quote.price, i.quote.at, i.now),
     tfs: i.tfs, trend: mt.trend, trendDetail: mt.detail,
     rsi: rsiSrc && fin(rsiSrc.rsi) ? rsiSrc.rsi : null,
@@ -324,7 +358,9 @@ export function opportunities(inputs: readonly OpportunityInput[], now: number):
     const rr = Math.abs(t1 - e) / Math.abs(e - sl);
     if (!(rr >= MIN_REWARD_RISK)) { reject('reward-to-risk ' + rr.toFixed(2) + ' below ' + MIN_REWARD_RISK.toFixed(1)); continue; }
     const at = r.generatedAt ?? r.candleAt;
-    if (at === null || now - at > OPPORTUNITY_MAX_AGE_MS) { reject('reading older than 15 minutes'); continue; }
+    if (at === null) { reject('no generation timestamp'); continue; }
+    if (at > now) { reject('reading timestamped in the future'); continue; }
+    if (now - at > OPPORTUNITY_MAX_AGE_MS) { reject('reading older than 15 minutes'); continue; }
     if (expiresAt !== null && expiresAt <= now) { reject('signal lease expired'); continue; }
     if (newsAside) { reject('inside a high-impact news window'); continue; }
     /* Entry zone: the engine's entry ± 10% of the stop distance (a reference band, not an order). */
