@@ -43,7 +43,8 @@ test('AI levels violating direction or minimum 1.5 RR fall back to deterministic
   assert.equal(decision.signal, 'BUY');
   for (const field of ['entry', 'stop_loss', 'tp1', 'tp2']) assert.equal(decision[field], baseline[field], field);
   assert.ok(decision.atr_target_ratio >= 1.5);
-  assert.equal(decision.rrr, 1.71, 'rrr is the structural reward:risk the gates measured');
+  /* Owner option 2 (25 Dec 2026): trend-aligned BUY uses a measured-move target. */
+  assert.equal(decision.rrr, 4.14, 'rrr is the structural reward:risk the gates measured');
 });
 
 test('AI levels with valid direction and RR are accepted and RR is recomputed', () => {
@@ -52,7 +53,7 @@ test('AI levels with valid direction and RR are accepted and RR is recomputed', 
   }, det());
   assert.equal(decision.signal, 'BUY');
   assert.equal(decision.atr_target_ratio, 1.5, 'the plan\'s TP1 / stop ratio is recomputed');
-  assert.equal(decision.rrr, 1.71, 'rrr stays the structural reward:risk');
+  assert.equal(decision.rrr, 4.14, 'rrr stays the structural reward:risk');
 });
 
 test('a BUY the signal gates block stays WAIT whatever the AI says', () => {

@@ -9,6 +9,7 @@ import {mountPaperReplayApi} from './paperreplayapi.js';
 import {mountSniperSignalApi} from './snipersignalapi.js';
 import {mountExecuteApi} from './execute.js';
 import { RELEASE_POLICY } from './lib/releasepolicy.js';
+import { executeAutomatedTrade, getAutomatedTrades, stopPositionMonitor, automationNewsStatus } from './lib/automation.js';
 import { SNIPER_AUTOMATION_DRAFT } from './lib/sniperautomationplan.js';
 import { createSniperLoop } from './lib/sniperloop.js';
 import {createTrustedNews} from './lib/trustednews.js';
@@ -252,6 +253,33 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   app.post('/api/sniper/loop/stop', (_req, res) => {
     res.set('Cache-Control', 'no-store').json({ ok: true, data: sniperLoop.stop() });
   });
+
+  /* Owner-authorized 25 Dec 2026 PC-local automation relay (bridge/auto_bridge.py). Additive:
+     canonical RELEASE_POLICY stays ANALYSIS_ONLY for hosted/browser; these routes are reachable
+     only from the PC loopback and are refused on hosted by hostedguard.js. */
+  const automationRL = rateLimit({ max: 20, name: 'automation' });
+  app.post('/api/automation/execute', automationRL, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (config.hosted) return res.status(403).json({ ok: false, code: 'HOSTED_READ_ONLY' });
+    if (!/^(127\.|::1$|::ffff:127\.)/.test(String(req.socket?.remoteAddress || '')))
+      return res.status(403).json({ ok: false, code: 'PC_LOCAL_ONLY' });
+    if (isTradingKilled()) return res.status(503).json({ ok: false, code: 'EMERGENCY_STOP' });
+    const body = req.body || {};
+    const news = await automationNewsStatus(body);
+    if (news.status === 'BLOCKED') return res.status(409).json({ ok: false, code: 'NEWS_BLOCKED', news });
+    const ok = await executeAutomatedTrade(body);
+    res.status(ok ? 200 : 502).json({ ok, news, trades: getAutomatedTrades() });
+  });
+  app.get('/api/automation/status', (_req, res) => res.set('Cache-Control', 'no-store').json({
+    available: !config.hosted,
+    canonicalReleasePolicy: RELEASE_POLICY.mode,
+    automaticEntries: true,
+    automaticClosures: true,
+    realExecution: true,
+    newsFailOpen: true,
+    openTrades: getAutomatedTrades(),
+  }));
+  app.post('/api/automation/stop', (_req, res) => res.set('Cache-Control', 'no-store').json({ ok: true, ...stopPositionMonitor() }));
 
   const trustedNews=createTrustedNews(newsDeps);
   app.post('/api/sniper/news',async(req,res)=>{

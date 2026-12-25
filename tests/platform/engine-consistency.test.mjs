@@ -166,10 +166,15 @@ test('the gated shapes publish the same BUY / SELL on the Analyzer, the browser,
 });
 
 test('the 21 Dec audit series: the scan no longer publishes what the Analyzer withholds', () => {
+  /* Owner decision 25 Dec 2026 (option 2, docs/ALL_MARKETS_SIGNAL_CHECK.md): trending structures
+     now use a measured-move target. Known consequence on `chop`: the Analyzer's directional lean
+     passes the relaxed RR gate (BUY) while the scan's own confluence abstains (WAIT). Every other
+     historical audit series stays WAIT on both surfaces. */
   for (const name of Object.keys(AUDIT)) {
     const { analyzer, server } = surfaces(AUDIT[name]);
-    assert.equal(analyzer.verdict, 'WAIT', name);
-    assert.equal(server.signal, 'WAIT', name + ' (was BUY / SELL 71 before Phase 1)');
+    assert.equal(analyzer.verdict, name === 'chop' ? 'BUY' : 'WAIT', name + ' analyzer');
+    assert.equal(server.signal, 'WAIT', name + ' scan');
+    if (name !== 'chop') assert.equal(analyzer.verdict, server.signal, name + ' agreement');
   }
 });
 

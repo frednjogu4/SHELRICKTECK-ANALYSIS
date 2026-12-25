@@ -126,16 +126,22 @@ test('extension gate: SELL blocked > 1.5×ATR below EMA200, BUY blocked > 1.5×A
 
 /* ---------------- gate 4: reward:risk ---------------- */
 test('reward:risk gate: RR < 1.5 is rejected and no ticket or checklist can pass', () => {
-  const levels = rangeLevels({ direction: 'SELL', price: 3630, fib: { swingHigh: HIGH, swingLow: LOW }, atr: 4 });
-  assert.equal(levels.stop, HIGH + 4); assert.equal(levels.target, LOW);
+  const levels = rangeLevels({ direction: 'SELL', price: 3630, fib: { swingHigh: HIGH, swingLow: LOW, structure: 'RANGING' }, atr: 4 });
+  assert.equal(levels.stop, HIGH + 4); assert.equal(levels.target, LOW); assert.equal(levels.basis, 'range-opposite-edge');
   assert.equal(levels.rr, 0.77);
   const gate = rewardRiskGate({ direction: 'SELL', levels });
   assert.equal(gate.pass, false); assert.equal(gate.code, 'RR_BELOW_MIN');
-  /* A trending SELL that passes every other gate is still WAIT on RR alone. */
-  const lowRR = evaluateSignalGates({ direction: 'SELL', frames: frames({ structure: 'BEARISH_LH_LL', price: 3630, ema200: 3631 }) });
-  assert.equal(lowRR.verdict, 'WAIT'); assert.deepEqual(lowRR.reasons, ['RR 0.77 < 1.5']);
+  /* A trend-aligned SELL whose measured-move RR is still below 1.5 is WAIT on RR alone. */
+  const lowRR = evaluateSignalGates({ direction: 'SELL', frames: frames({ structure: 'BEARISH_LH_LL', price: 3615, ema200: 3616 }) });
+  assert.equal(lowRR.verdict, 'WAIT'); assert.deepEqual(lowRR.reasons, ['RR 0.99 < 1.5']);
   const ticket = buildReviewTicket({ symbol: 'XAU/USD', gated: lowRR, balance: 10000, riskPct: 0.25 });
   assert.equal(ticket.ok, false);
+  /* Owner option 2 (25 Dec 2026): trend-aligned SELL on BEARISH_LH_LL uses a measured-move target. */
+  const trendLevels = rangeLevels({ direction: 'SELL', price: 3630, fib: { swingHigh: HIGH, swingLow: LOW, structure: 'BEARISH_LH_LL' }, atr: 4 });
+  assert.equal(trendLevels.basis, 'trend-measured-move');
+  assert.equal(trendLevels.target, LOW - (HIGH - LOW));
+  assert.equal(trendLevels.stop, HIGH + 4);
+  assert.ok(trendLevels.rr > 1.5);
   /* Even a hand-built ticket with RR < 1.5 can never satisfy the checklist. */
   const forged = { ok: true, rr: 1.4, direction: 'SELL' };
   assert.equal(checklistResult(forged, { a: true, b: true, c: true, d: true }).ok, false);

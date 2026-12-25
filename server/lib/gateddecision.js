@@ -24,7 +24,7 @@ import { GATE_CONTEXT_KEY, GATE_CONTEXT_SEC, GATE_FRAME_CANDLES } from './closed
 /** WAIT readings never carry a higher model score than this (the localDecision cap). */
 export const WAIT_CONFIDENCE_CAP = 45;
 export const GATE_ENGINE = 'signal-gates-v1';
-export const RR_BASIS = 'structural: 15m range, stop beyond the extreme + 1×ATR, target at the opposite side';
+export const RR_BASIS = 'structural: stop beyond the 15m extreme + 1×ATR; target at the opposite side (RANGING) or a measured move of the previous swing (trend-aligned BUY on BULLISH_HH_HL / SELL on BEARISH_LH_LL, owner option 2, 25 Dec 2026)';
 
 /* Gate frame key → [candle-set key, candle width in seconds]. */
 const FRAME_SOURCES = Object.freeze({ '1m': ['m1', 60], '5m': ['m5', 300], '15m': [GATE_CONTEXT_KEY, GATE_CONTEXT_SEC] });

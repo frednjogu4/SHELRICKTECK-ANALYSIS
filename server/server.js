@@ -13,6 +13,8 @@ import { existsSync } from 'fs';
 import { createStore } from './lib/store.js';
 import {listenAddress} from './lib/listenaddress.js';
 import { createApp, configFromEnv } from './app.js';
+import { fetchTickByCode, DERIV_SYMBOLS } from './lib/derivfeed.js';
+import { startPositionMonitor, stopPositionMonitor } from './lib/automation.js';
 import { createDerivConn } from './lib/derivconn.js';
 import { attachDerivWs } from './derivproxy.js';
 import { waAutoFeed } from './lib/wa.js';
@@ -107,6 +109,7 @@ if (isMain) {
     setTimeout(()=>process.exit(exitCode),5000).unref();
     derivConn.stop();
     try{app.locals.marketIntelligence?.stop();}catch{/* scan history is already on disk */}
+    try{stopPositionMonitor();}catch{/* automation monitor already stopped */}
     try{sniperWatch?.stop();simulationService?.close();await signalService?.close();paperService?.close();store.flush();}catch{/* preserve on-disk evidence */}
     httpServer.close(()=>process.exit(exitCode));
   };
@@ -124,6 +127,15 @@ if (isMain) {
     sniperWatch?.start();
     /* Market Intelligence background scan: on by default on the PC, read-only (server/lib/intel/service.js). */
     app.locals.marketIntelligence?.startBackground();
+    /* Owner-authorized PC LOCAL automation monitor (25 Dec 2026); never starts on hosted. */
+    if (!hosted) {
+      startPositionMonitor(async (symbol) => {
+        const code = DERIV_SYMBOLS[String(symbol || '').toUpperCase()];
+        if (!code) return null;
+        try { const tick = await fetchTickByCode(code); return tick?.quote ?? null; }
+        catch { return null; }
+      });
+    }
     const eng = [config.apiKey && 'claude', config.openaiKey && 'chatgpt', config.perplexityKey && 'perplexity'].filter(Boolean);
     console.log(`[Shelricktech] listening on http://${listenHost}:${config.port}`);
     console.log(`[Shelricktech] feed=deriv-public engines=${eng.length ? eng.join('+') : 'none (technical mode)'} budget=$${config.dailyBudgetUsd}/day`);

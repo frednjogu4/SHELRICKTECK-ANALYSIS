@@ -74,10 +74,12 @@ every market shows WAIT. **This rule was approved in #147 and is not changed her
 Any of options 2–3 changes when BUY/SELL can appear on every surface, and on the PC's DEMO/Sniper AUTO, which trade
 the same gated reading. They need the owner's explicit decision first.
 
-**Owner decision (2026-12-25): option 1, keep as is.** The #147 gates (minimum reward:risk 1.5 with the range target
-and the far-extreme stop, 2-of-3 trend confirmation, the over-extension check) stay unchanged on every surface and on
-DEMO/Sniper AUTO. WAIT on most markets is therefore the expected, fail-closed result, not a defect. Options 2 and 3
-are not implemented; changing this needs a new explicit owner decision.
+**Owner decision (2026-12-25): option 2, trend target.** Later on 25 Dec 2026 the owner authorized option 2
+(`docs/PC_AUTOMATION_INCREMENT3_REPORT.md`): trend-aligned BUY on `BULLISH_HH_HL` and SELL on `BEARISH_LH_LL`
+use a measured-move target from the previous swing while the far-extreme + 1×ATR stop, the 2-of-3 trend
+confirmation and the over-extension check stay unchanged. RANGING markets keep the range-edge target and
+structure gate. Option 3 is not implemented. Known consequence: on the `chop` audit series the Signal Analyzer
+now publishes BUY while the scan confluence abstains (WAIT).
 
 ### Smaller notes
 
