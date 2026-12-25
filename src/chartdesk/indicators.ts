@@ -107,7 +107,9 @@ function rma(v: readonly number[], n: number, from = 0): Line {
 export function trueRange(b: readonly Bar[]): number[] {
   return b.map((x, i) => (i === 0 ? x.h - x.l : Math.max(x.h - x.l, Math.abs(x.h - (b[i - 1] as Bar).c), Math.abs(x.l - (b[i - 1] as Bar).c))));
 }
-export function atr(b: readonly Bar[], n: number): Line { return rma(trueRange(b), n); }
+/* Canonical alignment (server/lib/indicators.js): the first true range needs a previous close,
+ * so the seed is the mean of TR[1..n] and the first ATR value sits at index n — never at n−1. */
+export function atr(b: readonly Bar[], n: number): Line { return rma(trueRange(b), n, 1); }
 export function rsi(c: readonly number[], n: number): Line {
   const out: Line = new Array(c.length).fill(null);
   if (c.length <= n) return out;

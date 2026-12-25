@@ -136,7 +136,6 @@ import { emaSeries, findLevels } from '../server/lib/indicators.js';
 import { splitBestPick, dailyBarText, sharedDailyBarText, contextOnlyDailyReading } from './bestpick.js';
 import { headlineConcerns, eventConcerns, eventTime, currenciesOf, marketsForCurrency, eatClock, eatDay, eatDayBounds, eatStamp, standAside, exposureFor, exposureForCurrency, releaseMeasuredText, trendWords, STAND_ASIDE } from './newsimpact.js';
 import { buildScheduledNewsAlerts } from './schedulednews.js';
-import { initCommandCentre } from './commandcentre.js';
 import { buildExposureReconcile, renderExposureReconcile } from './exposurereconcile.js';
 import { computeMultiTimeframeConfluence, stampSignalEnvelope, getSignalValidityState, evaluateTradeSupervisor, buildMarketIntelligenceBrief, evaluateSingleTimeframe, resampleCandles } from './supervisor.js';
 import { JOURNAL_KEY, confirmedEntry, appendEntry, reconcileEntries, journalStats, journalCsv } from './executionjournal.js';
@@ -147,9 +146,9 @@ import { createQuoteStore, quoteFreshness, quoteTitle } from './quotes.js';
 import { mountExecPanel } from './execpanel/panel.ts';
 import { pushNotificationItem, listNotifications, unreadNotificationCount, markNotificationRead, markAllNotificationsRead, updateNotificationStatusBySignal, clearResolvedNotifications, subscribeNotifications } from './notify.js';
 
-/* The new unified Overview has its own structure; the legacy initializer safely no-ops without its old KPI anchor. */
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => initCommandCentre(), { once: true });
-else initCommandCentre();
+/* The legacy additive Command Centre (src/commandcentre.js) is NOT invoked here: its guard already
+ * refused to mount beside #commandTitle on every load, and the React Market Command Centre
+ * (src/command) is the single renderer for #view-overview. The module stays for its unit tests. */
 
 const $  = (s,r)=> (r||document).querySelector(s);
 const $$ = (s,r)=> Array.from((r||document).querySelectorAll(s));

@@ -114,7 +114,7 @@ export function CommandApp({ store, now, headlineMarkets }: { store: CommandStor
   return (
     <div className="mcc" data-command-ready="1">
       <PanelBoundary name="Header" onError={onError}><Header snap={snap} now={now} onRefresh={() => { void store.refreshNow(); }} onSettings={() => setSettings(true)} /></PanelBoundary>
-      <PanelBoundary name="Market execution status" onError={onError}>
+      <PanelBoundary name="System integrity & access controls" onError={onError}>
         <ExecutionStatus evidence={snap.execution}>
           <details className="mcc-integrity-details"><summary>Component details &amp; provider provenance</summary><HealthSummary items={snap.health} /><details className="mcc-legacy-block"><summary>Provider status and data provenance</summary><Adopt id="ccProviderBlock" /></details></details>
         </ExecutionStatus>

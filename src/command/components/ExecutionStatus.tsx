@@ -63,7 +63,7 @@ export function ExecutionStatus({ evidence, children }: { evidence: ExecutionEvi
       : 'READ-ONLY mode is active and enforced by the release policy; execution stays disabled.';
   return <section id="mccHealth" className="mcc-execution" aria-labelledby="mccExecutionTitle" tabIndex={-1} data-market-execution="1" data-mode={e.permissions.mode}>
     <header className="mcc-execution-head">
-      <div><div className="mcc-execution-kicker"><span />MARKET EXECUTION</div><h2 id="mccExecutionTitle">Market Command Centre</h2><p>System status and capability overview.</p></div>
+      <div><div className="mcc-execution-kicker"><span />SYSTEM INTEGRITY &amp; ACCESS CONTROLS</div><h2 id="mccExecutionTitle">Market Command Centre</h2><p>System status and capability overview.</p></div>
       <div className="mcc-execution-mode"><span>MAIN OPERATING MODE</span><strong className={'mcc-mode-pill state-' + e.permissions.modeValue.state.toLowerCase()} title={e.permissions.modeValue.detail}><Icon name="lock" />{e.permissions.mode}{e.permissions.modeValue.state === 'VERIFIED' ? <em className="mcc-mode-active">ACTIVE</em> : null}</strong></div>
     </header>
     <div className={'mcc-summary tone-' + summaryTone} data-summary role="status">
@@ -74,7 +74,7 @@ export function ExecutionStatus({ evidence, children }: { evidence: ExecutionEvi
     <div className="mcc-integrity-grid" role="group" aria-label="System capability cards" aria-live="polite">
       <Card icon="market" title="Market data" value={e.market.overall} field="market"><Row label="Provider availability" value={e.market.provider} field="provider" /><Row label="Data freshness" value={e.market.freshness} field="freshness" /></Card>
       <Card icon="engine" title="Analysis engine" value={e.analysis.overall} field="analysis"><Row label="Market scan" value={e.analysis.scan} field="scan" /><div className="mcc-integrity-row"><dt>Last scan</dt><dd><Time at={e.analysis.lastScan} field="last-scan" /></dd></div></Card>
-      <Card icon="health" title="Application health" value={e.application.overall} field="application"><Row label="Frontend" value={e.application.frontend} field="frontend" /><Row label="Broker integration" value={e.application.broker} field="broker" /></Card>
+      <Card icon="health" title="Application health" value={e.application.overall} field="application"><Row label="Frontend" value={e.application.frontend} field="frontend" /><Row label="Database" value={e.application.database} field="database" /><Row label="Broker integration" value={e.application.broker} field="broker" /></Card>
       <Card icon="deployment" title="Deployment integrity" value={e.deployment.overall} field="deployment"><Row label="Build identity" value={e.deployment.identity} field="identity" /><Row label="Deployment verification" value={e.deployment.verification} field="verification" /></Card>
     </div>
     <section className="mcc-integrity-permissions" aria-labelledby="mccIntegrityPermissions">
@@ -85,6 +85,7 @@ export function ExecutionStatus({ evidence, children }: { evidence: ExecutionEvi
       <h3 id="mccIntegrityDiagnostics">Diagnostics</h3>
       <dl>
         <div><dt>Last successful health check</dt><dd><Time at={e.application.lastHealth} field="last-health" /></dd></div>
+        <div><dt>Last successful database check</dt><dd><Time at={e.application.lastDatabase} field="last-database" /></dd></div>
         <div><dt>Last market-data update</dt><dd><Time at={e.market.lastUpdate} field="last-market" /></dd></div>
         <div><dt>Last successful scan</dt><dd><Time at={e.analysis.lastOk} field="last-scan-ok" /></dd></div>
         <div><dt>Active provider</dt><dd data-integrity="active-provider" title="Last observed provider; data freshness is shown separately." className={e.market.activeProvider ? '' : 'mcc-integrity-unknown'}>{e.market.activeProvider ?? 'UNVERIFIED'}</dd></div>
