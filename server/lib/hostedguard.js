@@ -14,7 +14,7 @@ export const HOSTED_ANALYSIS_POSTS = Object.freeze([
   '/api/signals/analyze', '/api/signals/scan', '/api/pipeline/analyze',
   '/api/patterns/analyze', '/api/patterns/study',
   '/api/setups/analyze', '/api/setups/backtest', '/api/backtest',
-  '/api/orb/sessions', '/api/orb/analyze', '/api/orb/smc', '/api/orb/combined', '/api/orb/backtest',
+  '/api/orb/sessions', '/api/orb/analyze', '/api/orb/smc', '/api/orb/playbooks', '/api/orb/combined', '/api/orb/backtest',
   '/api/markets/deriv/candles', '/api/markets/deriv/tick', '/api/history/candles',
   '/api/news/expectations'
 ]);

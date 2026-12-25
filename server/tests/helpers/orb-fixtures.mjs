@@ -352,3 +352,132 @@ export function regimeShiftSeries({ startSec, stepSec = 300, base = 1.08, blocks
   }
   return bars;
 }
+
+/* ================================================================
+ * Playbook fixtures (smc-playbooks-v1) — synthetic scripts for the
+ * five chart playbooks in server/lib/smc/playbooks.js.
+ * ================================================================ */
+function pathBuilder(startSec, stepSec = 900) {
+  const bars = [];
+  let t = startSec, prev = null;
+  const at = (close, { hi = null, lo = null, w = 0.25 } = {}) => {
+    const open = prev == null ? close : prev;
+    bars.push({ time: t, open: round(open), high: round(hi == null ? Math.max(open, close) + w : hi), low: round(lo == null ? Math.min(open, close) - w : lo), close: round(close), volume: 100 });
+    t += stepSec; prev = close;
+  };
+  const run = (to, steps, w = 0.25) => { const from = prev; for (let i = 1; i <= steps; i++) at(from + (to - from) * i / steps, { w }); };
+  const pad = (around, n = 25) => { at(around); for (let i = 0; i < n; i++) at(around + (i % 2 ? 0.12 : -0.12), { w: 0.08 }); };
+  return { bars, at, run, pad, last: () => prev };
+}
+
+/** BUY structure chain: HH 110 → LL 98 → MSS above 104.2 → HL 103.2 → BOS above 107.2. */
+export function structureBuySeries({ startSec, stepSec = 900 }) {
+  const b = pathBuilder(startSec, stepSec);
+  b.pad(108.5, 25);
+  b.at(108.5);
+  b.at(109, { hi: 110, lo: 108.6 });
+  b.at(108.2, { w: 0.4 }); b.at(108.6, { w: 0.3 });
+  b.run(102, 4, 0.3);
+  b.at(101, { lo: 100 });
+  b.at(102.3, { w: 0.3 }); b.at(103.4, { w: 0.3 });
+  b.at(103.9, { hi: 104.2 });
+  b.at(103, { w: 0.3 }); b.at(101.8, { w: 0.3 }); b.at(100.6);
+  b.at(99.6, { lo: 98, hi: 100.2 });
+  b.at(100.6, { w: 0.3 }); b.at(101.9, { w: 0.3 });
+  b.at(105.6, { hi: 106.1, lo: 104.9 });           /* MSS close above 104.2 */
+  b.at(106.6, { hi: 107.2, lo: 106.2 });
+  b.at(105.8, { w: 0.35 }); b.at(105.2, { w: 0.3 });
+  b.at(104.2, { lo: 103.2, hi: 105 });             /* HL 103.2 */
+  b.at(104.9, { w: 0.3 }); b.at(105.7, { w: 0.3 });
+  b.at(108, { hi: 108.4, lo: 107.6 });             /* BOS close above 107.2 */
+  b.at(108.6);
+  return { candles: b.bars, meta: { hh: 110, ll: 98, hl: 103.2 } };
+}
+
+/** BUY ICT reversal: HH/HL expansion → SSL sweep 102.3 → MSS above 107.3 → leg to 110 → OTE rejection. */
+export function ictBullReversalSeries({ startSec, stepSec = 900 }) {
+  const b = pathBuilder(startSec, stepSec);
+  b.pad(100.5, 40);
+  b.at(100.5);
+  b.at(99.9, { lo: 99.4 });                        /* swing low 99.4 */
+  b.at(101.2); b.at(102.6);
+  b.at(104.6, { hi: 105.1 });                      /* swing high 105.1 */
+  b.at(103.8, { w: 0.3 }); b.at(103.1, { w: 0.3 });
+  b.at(101.6, { lo: 101.2 });                      /* HL 101.2 */
+  b.at(102.7); b.at(103.9);
+  b.at(106.8, { hi: 107.3 });                      /* HH 107.3 */
+  b.at(106, { w: 0.3 }); b.at(105.4, { w: 0.3 });
+  b.at(103.2, { lo: 102.8 });                      /* HL #2 = the pool, 102.8 */
+  b.at(103.9, { w: 0.3 }); b.at(104.1, { w: 0.3 });
+  b.at(104.5, { lo: 102.3, hi: 105 });             /* sweep: wick 102.3, close back above */
+  b.at(106.5, { w: 0.4 });
+  b.at(108.2, { hi: 108.7, lo: 107.9 });           /* MSS close above 107.3 */
+  b.at(109.5, { hi: 110, lo: 109.1 });             /* leg top 110 */
+  b.at(109.8, { w: 0.3 });
+  b.at(106, { w: 0.4 });
+  b.at(104.8, { lo: 104.4, hi: 106.2 });           /* into the OTE zone */
+  b.at(105.8, { lo: 105, hi: 106 });               /* rejection close above the zone */
+  return { candles: b.bars, meta: { pool: 102.8, sweepExtreme: 102.3, legTop: 110, internalHigh: 107.3 } };
+}
+
+/** BUY EMA-cross chain: long decline from 140 (9<21) → demand sweep at 111.9 → rally BOS + golden cross → deep FVG retest rejection. */
+export function emaCrossBuySeries({ startSec, stepSec = 900 }) {
+  const b = pathBuilder(startSec, stepSec);
+  b.pad(140, 40);
+  b.at(140);
+  b.run(112.6, 40, 0.3);                           /* steep decline, 9 EMA below 21 EMA */
+  b.at(112.6, { lo: 112.3 });                      /* demand pool 112.3 */
+  b.at(113.4, { w: 0.3 }); b.at(114.1, { w: 0.3 });
+  b.at(114.7, { hi: 115 });                        /* internal swing high 115 */
+  b.at(114.2, { w: 0.3 }); b.at(113.5, { w: 0.3 });
+  b.at(113.8, { lo: 111.9 });                      /* sweep: wick 111.9, close back above 112.3 */
+  b.at(114.8, { hi: 115.1, lo: 113.9 });
+  b.at(116.8, { hi: 117.1, lo: 115.9 });           /* BOS close above 115 */
+  b.at(118.6, { w: 0.5 });
+  b.at(120.4, { w: 0.5 });                         /* golden cross zone */
+  b.at(122.2, { w: 0.5 });
+  b.at(120.5, { w: 0.5 });
+  b.at(118.8, { w: 0.4 });
+  b.at(117.2, { w: 0.4 });
+  b.at(115.9, { lo: 115.4 });
+  b.at(116.7, { lo: 115.5, hi: 117 });             /* FVG retest rejection close */
+  return { candles: b.bars, meta: { pool: 112.3, sweepExtreme: 111.9, internalHigh: 115 } };
+}
+
+/** Cup & handle: rounded base 80 under a ~100.5 neckline + contracting handle. Variant via `append`. */
+export function cupHandleSeries({ startSec, stepSec = 14400, append = 'forming' }) {
+  const b = pathBuilder(startSec, stepSec);
+  const total = 130, bottomAt = 65;
+  for (let i = 0; i < total; i++) {
+    const ph = i / total;
+    const base = 90 - 10 * Math.cos((ph - 0.5) * Math.PI * 1.9);
+    const close = i === 5 ? 100.1 : base;
+    const hi = i === 5 ? 100.5 : close + 0.35;
+    const lo = i === bottomAt ? 79.6 : close - 0.35;
+    b.at(i === bottomAt ? 80.2 : close, { hi, lo: i === bottomAt ? 79.6 : lo });
+  }
+  /* right rim touch */
+  b.at(100.2, { hi: 100.6, lo: 99.4 });
+  /* handle: 12 contracting bars drifting down 98.6 → 96.8 */
+  for (let i = 0; i < 12; i++) {
+    const c = 98.6 - i * 0.16;
+    b.at(c, { hi: c + 0.55 - i * 0.02, lo: c - 0.55 + i * 0.02 });
+  }
+  if (append === 'breakout') { b.at(101.3, { hi: 101.7, lo: 100.2 }); b.at(101.6, { hi: 102, lo: 100.7 }); }
+  if (append === 'rejection') { b.at(96.2, { hi: 100.4, lo: 95.9 }); b.at(95.8, { hi: 96.6, lo: 95.5 }); }
+  return { candles: b.bars, meta: { cupLow: 79.6, necklineApprox: 100.5 } };
+}
+
+/** Rising staircase for HTF direction layers. */
+export function risingStairSeries({ startSec, stepSec = 3600, bars = 120, from = 100 }) {
+  const b = pathBuilder(startSec, stepSec);
+  let px = from;
+  b.at(px);
+  for (let i = 1; i < bars; i++) {
+    px += 0.55 + Math.sin(i / 4) * 0.5;
+    if (i % 9 === 4) b.at(px, { hi: px + 1.2, lo: px - 0.5 });
+    else if (i % 9 === 7) b.at(px, { lo: px - 1.1, hi: px + 0.5 });
+    else b.at(px, { w: 0.3 });
+  }
+  return { candles: b.bars };
+}

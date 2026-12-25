@@ -3574,7 +3574,7 @@ function syncMarketStateCentre(view){
    answer the panel says so and shows nothing else. */
 let orbIntel=null, orbIntelFailed=false;
 function orbIntelPost(path,body){
-  if(!/^\/api\/orb\/(config|sessions|analyze|smc|combined|backtest)$/.test(String(path||'')))return Promise.reject(new Error('orb endpoint not allowed by the panel'));
+  if(!/^\/api\/orb\/(config|sessions|analyze|smc|playbooks|combined|backtest)$/.test(String(path||'')))return Promise.reject(new Error('orb endpoint not allowed by the panel'));
   return api(path,{method:'POST',body,headers:keyHeaders(),timeoutMs:45000}).then(async(res)=>{
     const json=await Promise.resolve(res&&typeof res.json==='function'?res.json():res).catch(()=>null);
     if(res&&res.ok===false)throw new Error((json&&json.error)||('analysis service returned '+res.status));
@@ -7438,11 +7438,11 @@ function updateChartSmc(){
   if(!DERIV_CODE_MAP[sym]){
     biasEl.innerHTML='<span class="badge gray">WAIT</span><span>H1/H4 bias unavailable for '+escHtml(sym||'this market')+'.</span>';
     summary.textContent='SMC checklist is available only where intraday Deriv candle history is available.';
-    grid.innerHTML=''; return;
+    grid.innerHTML=''; clearChartPlaybooks(); return;
   }
   if(msView.sym!==sym){
     biasEl.innerHTML='<span class="badge gray">WAIT</span><span>Loading '+escHtml(sym)+' trend readings…</span>';
-    summary.textContent='Waiting for the selected chart market.'; grid.innerHTML=''; return;
+    summary.textContent='Waiting for the selected chart market.'; grid.innerHTML=''; clearChartPlaybooks(); return;
   }
   const raw=msView.candles.m5||[], finished=raw.length>1?raw.slice(0,-1):[];
   const h1=msView.readings.h1||null,h4=msView.readings.h4||null;
@@ -7455,7 +7455,7 @@ function updateChartSmc(){
   const htAsOf=(tf,r)=>r&&r.ok?tf+' state as of '+eatMoment(r.asOf,msNowSec())+' EAT':'No '+tf+' state';
   biasEl.innerHTML='<span class="badge '+biasClass+'">H1/H4 '+reading.bias.direction+'</span><span>'+escHtml(reading.bias.reason)+'</span><span class="faint">'+escHtml(htAsOf('H1',h1))+' · '+escHtml(htAsOf('H4',h4))+'</span>';
   if(!reading.available){
-    summary.textContent=reading.reason; grid.innerHTML=''; return;
+    summary.textContent=reading.reason; grid.innerHTML=''; clearChartPlaybooks(); return;
   }
   const confluenceClass=reading.confluence.status==='ALIGNED'?'buy':'gray';
   summary.innerHTML='<span class="badge '+confluenceClass+'">'+(reading.confluence.status==='ALIGNED'?'3/3 CHECKLISTS ALIGN':'WAIT · '+reading.confluence.count+'/3 confirmed')+'</span> '+escHtml(reading.confluence.text)
@@ -7467,6 +7467,70 @@ function updateChartSmc(){
     const when=setup.time?' · event bar opened '+eatMoment(setup.time,msNowSec())+' EAT':'';
     return '<article class="chart-smc-tile" data-smc-setup="'+escHtml(setup.key)+'" data-smc-status="'+escHtml(setup.status)+'"><b>'+escHtml(rule?rule.name:setup.key)+' <span class="badge '+(statusClass[setup.status]||'gray')+'">'+escHtml(statusLabel[setup.status]||setup.status)+(setup.direction?' · '+escHtml(setup.direction):'')+'</span></b><div class="chart-smc-detail">'+escHtml(setup.detail)+when+'</div></article>';
   }).join('');
+  updateChartPlaybooks(sym, reading.asOf);
+}
+/* Chart playbooks (server/lib/smc/playbooks.js via /api/orb/playbooks): the five
+   setups from the SMC/ICT reference charts. Read-only tiles like the checklist
+   above — structural reference levels only, no controls, nothing executable.
+   Fetched at most once per completed M5 close for the selected market; on the
+   hosted (subset) API the endpoint is absent and the tile says so honestly. */
+let playbookCache={key:'',busy:false,result:null,failed:false};
+const PLAYBOOK_NAMES={
+  'structure-anchored-levels':'Structural SL/TP',
+  'ict-ote-reversal':'ICT reversal → OTE',
+  'ema-crossover-smc':'9/21 EMA + SMC',
+  'cup-and-handle':'Cup & handle (4H)',
+  'mtf-ladder':'Daily/4H→5M ladder'
+};
+function playbookLevelsText(p,px){
+  const L=p.levels; if(!L)return '';
+  if(p.playbook==='structure-anchored-levels')return 'Pullback '+px(L.entryPullback)+' · breakout '+px(L.entryBreakout)+' · SL '+px(L.stop)+' ('+L.stopBasis+') · TP '+px(L.takeProfit)+' · RR 1:'+(L.rewardToRiskPullback??'n/a');
+  if(p.playbook==='ict-ote-reversal'&&L.entryZone)return 'OTE '+px(L.entryZone.low)+'–'+px(L.entryZone.high)+' · stop '+px(L.stop)+' · target '+px(L.takeProfit)+' · RR 1:'+(L.rewardToRisk??'n/a');
+  if(p.playbook==='ema-crossover-smc')return 'Entry '+px(L.entry)+' · SL '+px(L.stop)+' · TP '+(L.takeProfit!=null?px(L.takeProfit):'— (no structural target)')+' · RR 1:'+(L.rewardToRisk??'n/a');
+  if(p.playbook==='cup-and-handle'&&L.neckline)return 'Neckline '+px(L.neckline.price)+' · cup low '+px(L.cupLow)+' · measured target '+px(L.measuredMoveTarget)+' · A: '+p.options.optionA.status.replace(/_/g,' ')+' · B: '+p.options.optionB.status.replace(/_/g,' ');
+  if(p.playbook==='mtf-ladder')return p.stages.map(s=>s.timeframe+' '+s.status).join(' · ');
+  return '';
+}
+function clearChartPlaybooks(){const el=$('#chartPlaybooks');if(el)el.innerHTML='';}
+function renderChartPlaybooks(sym,result){
+  const grid=$('#chartPlaybooks'); if(!grid)return;
+  if(!result||!Array.isArray(result.playbooks)){grid.innerHTML='';return;}
+  const dec=bySym[sym]&&bySym[sym].d!=null?bySym[sym].d:2;
+  const px=v=>v!=null?fmtPx(v,dec):'—';
+  const good=s=>['CONFIRMED','ALIGNED','OPTION_A_BREAKOUT_HELD'].includes(s);
+  const warn=s=>typeof s==='string'&&(/FORMING|WAITING|REJECTION|RETEST/.test(s));
+  grid.innerHTML=result.playbooks.map(p=>{
+    const cls=good(p.status)?'buy':warn(p.status)?'ms-warn':'gray';
+    const name=(PLAYBOOK_NAMES[p.playbook]||p.playbook)+(p.direction&&p.playbook!=='mtf-ladder'&&p.playbook!=='cup-and-handle'?' · '+p.direction:'');
+    const when=p.asOfSec?' · as of '+eatMoment(p.asOfSec,msNowSec())+' EAT':'';
+    const levels=playbookLevelsText(p,px);
+    const detail=p.nextRequiredCondition||(p.evidence&&p.evidence[0])||'';
+    return '<article class="chart-smc-tile" data-playbook="'+escHtml(p.playbook)+'" data-playbook-status="'+escHtml(p.status)+'"><b>'+escHtml(name)+' <span class="badge '+cls+'">'+escHtml(String(p.status).replace(/_/g,' '))+'</span></b>'
+      +(levels?'<div class="chart-smc-detail">'+escHtml(levels)+'</div>':'')
+      +'<div class="chart-smc-detail">'+escHtml(detail)+when+'</div></article>';
+  }).join('');
+}
+function updateChartPlaybooks(sym,asOfSec){
+  const grid=$('#chartPlaybooks'); if(!grid||!sym)return;
+  const key=sym+'|'+(asOfSec||0);
+  if(playbookCache.key===key){
+    if(playbookCache.result)renderChartPlaybooks(sym,playbookCache.result);
+    else if(playbookCache.failed)grid.innerHTML='<div class="empty" style="grid-column:1/-1">Playbook service unavailable on this build (the hosted API serves a smaller subset); the checklist above is unaffected.</div>';
+    return;
+  }
+  if(playbookCache.busy)return;
+  playbookCache={key,busy:true,result:null,failed:false};
+  grid.innerHTML='<div class="empty" style="grid-column:1/-1">Loading chart playbooks for '+escHtml(sym)+'…</div>';
+  orbIntelPost('/api/orb/playbooks',{symbol:sym}).then(res=>{
+    playbookCache.busy=false;
+    if(playbookCache.key!==key)return;
+    playbookCache.result=res; renderChartPlaybooks(sym,res);
+  }).catch(()=>{
+    playbookCache.busy=false;
+    if(playbookCache.key!==key)return;
+    playbookCache.failed=true;
+    grid.innerHTML='<div class="empty" style="grid-column:1/-1">Playbook service unavailable on this build (the hosted API serves a smaller subset); the checklist above is unaffected.</div>';
+  });
 }
 function chartMsTile(tf,r,ctx){
   const title='<div class="chart-ms-tile-head"><b>'+tf.label+' · '+tf.name+'</b>';
