@@ -17,7 +17,7 @@
  *    WebSocket data and authentication traffic must not be stored. Browser storage
  *    (localStorage, sessionStorage, IndexedDB) is never cleared.
  */
-const VERSION = 'aurum-local-baabb94957706';
+const VERSION = 'aurum-local-bbeae8f7338af';
 const VERSION_PREFIX = 'aurum-local-';
 const SHELL = ['/app', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/icon-maskable-512.png'];
 const SHELL_PATHS = new Set(['/', '/app', '/app/', '/index.html']);
