@@ -119,12 +119,16 @@ test('Wrangler previews declare isolated preview rate-limit namespaces for every
   }
 });
 
-test('the config holds no secrets, variables, custom domains or stateful bindings', () => {
-  for (const key of ['vars', 'secrets', 'routes', 'route', 'kv_namespaces', 'd1_databases', 'r2_buckets', 'durable_objects', 'services', 'queues', 'triggers', 'env']) {
+test('the config holds no secrets, variables, custom domains or unapproved stateful bindings', () => {
+  for (const key of ['vars', 'secrets', 'routes', 'route', 'kv_namespaces', 'd1_databases', 'r2_buckets', 'services', 'queues', 'env']) {
     assert.equal(wrangler[key], undefined,
-      `"${key}" was added to wrangler.jsonc. The staging Worker is designed to run with no secrets, no storage and only its workers.dev address; ` +
-      'review README.md ("Cloudflare configuration") and the client-side read-only gating before changing that.');
+      `"${key}" was added to wrangler.jsonc. The staging Worker is designed to run with no secrets, no broker storage and only its workers.dev address; ` +
+      'review README.md and the client-side read-only gating before changing that.');
   }
+  assert.deepEqual(wrangler.durable_objects, {bindings:[{name:'SNIPER_MONITOR',class_name:'SniperMonitor'}]});
+  assert.deepEqual(wrangler.migrations, [{tag:'v1',new_sqlite_classes:['SniperMonitor']}]);
+  assert.deepEqual(wrangler.triggers, {crons:['* * * * *']});
+  assert.match(workerSource, /env\.SNIPER_MONITOR/);
   assert.equal(wrangler.workers_dev, true);
   assert.doesNotMatch(read('wrangler.jsonc'), /(api[_-]?key|token|secret|password)\s*"?\s*:/i);
 });

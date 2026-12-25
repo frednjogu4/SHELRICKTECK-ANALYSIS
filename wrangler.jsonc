@@ -5,6 +5,9 @@
   "compatibility_date": "2026-09-28",
   "workers_dev": true,
   "preview_urls": true,
+  "triggers": { "crons": ["* * * * *"] },
+  "durable_objects": { "bindings": [{ "name": "SNIPER_MONITOR", "class_name": "SniperMonitor" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SniperMonitor"] }],
   // Not a compiler step: this only checks that dist/ is a complete UI build
   // (npm run build) and makes `wrangler dev` / `wrangler deploy` stop if it is not.
   "build": {

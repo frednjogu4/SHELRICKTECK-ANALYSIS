@@ -1,4 +1,5 @@
 import {mountSniperSimulationApi} from './snipersimulationruntime.js';
+import {mountSniperIntelligenceApi} from './sniperintelligenceapi.js';
 import {BROKER_SCOPE} from './lib/brokerscope.js';
 import {createExecutionModeService} from './lib/executionmode.js';
 import {ENTRY_POLICY} from './lib/entrypolicy.js';
@@ -161,7 +162,7 @@ function reusablePublicAnalysis(payload, now = Date.now()) {
   return Number.isFinite(Number(payload.latest_candle_time)) && Number(payload.latest_candle_time) > 0;
 }
 
-export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, sniperExecution = null, paperService = null, newsIntelService = null, driveBackup = null, killSwitch = productionKillSwitch }) {
+export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, sniperExecution = null, paperService = null, newsIntelService = null, driveBackup = null, killSwitch = productionKillSwitch, sniperIntelligence = null }) {
   const { isTradingKilled, setTradingKilled, requireTrading, reviewStopRecovery, releaseStopRecovery } = killSwitch;
   const app = express();
   const analysisCache = new Map();
@@ -202,6 +203,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   });
   mountSniperSignalApi(app,signalService,config);
   mountMarketIntelligenceWorkspaceApi(app,signalService);
+  mountSniperIntelligenceApi(app,{service:sniperIntelligence,env:process.env,hosted:!!config.hosted,release:releasePolicy,killSwitch:isTradingKilled,feed});
   if(sniperExecution)mountExecuteApi(app,sniperExecution);
   mountPaperReplayApi(app,paperService);
   mountUpdatesApi(app);

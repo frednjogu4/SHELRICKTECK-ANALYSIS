@@ -206,15 +206,17 @@ test('empty, stale and unavailable states are explicit and never fabricated', ()
 test('Sniper shell mounts once in Overview, activates only when shown there and disposes its React host', async () => {
   M.resetWorkspaceStore();
   const old = globalThis.fetch; const calls = []; globalThis.fetch = async path => { calls.push(path); return new Response(JSON.stringify({ signals: [] }), { status: 200, headers: { 'content-type': 'application/json' } }); };
+  const historyCalls = () => calls.filter(path => path === '/api/sniper/signals/history?limit=100');
+  const phaseCalls = () => calls.filter(path => path.startsWith('/api/sniper/intelligence/'));
   const host = document.createElement('div'); host.innerHTML = '<div role="tablist"><button role="tab" data-se-tab="overview">Overview</button><button role="tab" data-se-tab="scanner">Scanner</button></div><div data-se-panel="overview"><p id="original">Original overview</p></div><div data-se-panel="scanner"><p>Scanner</p></div>';
   document.body.append(host);
   const shell = M.mountSniperShell(host, { scanner: () => null, storage: null, setInterval: () => 1, clearInterval: () => {} });
   try {
-    assert.equal(host.querySelectorAll('[data-mi-sniper]').length, 1); assert.equal(host.querySelector('[data-se-panel="overview"]').firstElementChild.dataset.miSniper, '1'); assert.ok(host.querySelector('#original'));
+    assert.equal(host.querySelectorAll('[data-mi-sniper]').length, 1); assert.equal(host.querySelector('[data-se-panel="overview"]').firstElementChild.dataset.miSniper, '1'); assert.ok(host.querySelector('#original')); assert.equal(host.querySelectorAll('[data-sniper-intelligence]').length, 1);
     await settle(); assert.equal(calls.length, 0, 'mounting a hidden shell does not request service data');
-    shell.show(); await settle(); assert.equal(calls.length, 1); assert.equal(calls[0], '/api/sniper/signals/history?limit=100');
+    shell.show(); await settle(); assert.equal(historyCalls().length, 1); assert.equal(historyCalls()[0], '/api/sniper/signals/history?limit=100'); assert.deepEqual(phaseCalls().sort(), ['/api/sniper/intelligence/decisions?limit=20','/api/sniper/intelligence/monitor','/api/sniper/intelligence/status']);
     shell.activate('scanner'); assert.equal(host.querySelector('[data-se-panel="overview"]').hidden, true); assert.equal(host.querySelector('[data-mi-sniper]').textContent.includes('Market Intelligence workspace'), true);
-    shell.activate('overview'); await settle(); assert.equal(calls.length, 2); shell.hide(); await settle(); assert.equal(calls.length, 2);
+    shell.activate('overview'); await settle(); assert.equal(historyCalls().length, 2); assert.equal(phaseCalls().length, 6); shell.hide(); await settle(); assert.equal(historyCalls().length, 2); assert.equal(phaseCalls().length, 6);
   } finally { shell.dispose(); host.remove(); M.resetWorkspaceStore(); globalThis.fetch = old; }
-  assert.equal(host.querySelector('[data-mi-sniper]'), null); assert.ok(host.querySelector('#original'));
+  assert.equal(host.querySelector('[data-mi-sniper]'), null); assert.equal(host.querySelector('[data-sniper-intelligence]'), null); assert.ok(host.querySelector('#original'));
 });
