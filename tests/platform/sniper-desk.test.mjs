@@ -723,3 +723,44 @@ test('M3 the REAL hand-off previews in REAL only and always needs the explicit c
     assert.equal(demo.calls.preview.length, 0);
   } finally { demo.store.dispose(); }
 });
+
+/* §5/§8 display: demo-lock banner keyed to the verified snapshot; INPUT TO SNIPER populated from the recommendation. */
+test('D6 demo lock banner: DEMO verified on demo, REAL warned on real, BLOCKED without verified account; INPUT TO SNIPER populated', async () => {
+  const demo = deskWorld();
+  try {
+    demo.desk.show(); await settle();
+    const lock = demo.q('[data-sdk="lock"]');
+    assert.ok(lock, 'lock banner present on a verified demo account');
+    assert.equal(lock.dataset.tone, 'demo');
+    assert.match(lock.textContent, /DEMO MODE ACTIVE/);
+    assert.match(lock.textContent, /LIVE TRADING DISABLED/);
+    assert.match(lock.textContent, /ACCOUNT VERIFIED/);
+    click(demo.act('discover')); await settle(30);
+    const inp = demo.q('[data-sdk="inputToSniper"]');
+    assert.ok(inp, 'INPUT TO SNIPER populated after discovery');
+    assert.match(inp.textContent, /INPUT TO SNIPER/);
+    assert.match(inp.textContent, /XAUUSDm · BUY/);
+    assert.match(inp.textContent, /account DEMO/);
+    assert.match(inp.textContent, /Nothing is sent until you confirm/);
+  } finally { demo.desk.dispose(); }
+  const real = deskWorld();
+  try {
+    real.world.account = { ...real.world.account, environment: 'real' };
+    real.desk.show(); await settle();
+    const lock = real.q('[data-sdk="lock"]');
+    assert.equal(lock.dataset.tone, 'real');
+    assert.match(lock.textContent, /REAL ACCOUNT/);
+    assert.ok(lock.textContent.startsWith('REAL ACCOUNT'), 'banner leads with REAL ACCOUNT, never a demo claim');
+    assert.doesNotMatch(lock.textContent, /LIVE TRADING DISABLED/, 'the demo-lock claim must never show on a real account');
+  } finally { real.desk.dispose(); }
+  const none = deskWorld();
+  try {
+    none.world.account = null;
+    none.desk.show(); await settle();
+    const lock = none.q('[data-sdk="lock"]');
+    assert.ok(lock, 'blocked banner when the bridge is connected but no account is verified');
+    assert.equal(lock.dataset.tone, 'blocked');
+    assert.match(lock.textContent, /TRADING BLOCKED/);
+    assert.match(lock.textContent, /NOT VERIFIED/);
+  } finally { none.desk.dispose(); }
+});
