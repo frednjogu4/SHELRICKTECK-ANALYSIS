@@ -1,0 +1,162 @@
+SHELRICKTECK-ANALYSIS — COMPLETE SIGNAL ANALYZER INTEGRATION REFIX
+
+Repository:
+https://github.com/frednjogu4/SHELRICKTECK-ANALYSIS
+
+TASK
+Conduct a repository-wide technical audit and repair of the Signal Analyzer and its integration with the platform's other analysis modules. Diagnose root causes before changing code. Do not make superficial UI-only fixes.
+
+1. AUDIT THE MODULES
+
+Inspect these files and their dependencies:
+- src/signalanalyzer.js
+- src/signalanalyzermtfmodel.js
+- src/supervisor.js
+- src/signalgates.js
+- src/marketstate.js
+- server/lib/analyzer.js
+- server/lib/tfevaluation.js
+- server/lib/indicators.js
+- server/lib/asterevidence.js
+- server/lib/snipersignalstrategy.js
+- Relevant API routes, data providers, frontend components, and tests.
+
+Search the whole repository for all consumers and producers of Signal Analyzer data. Build a dependency map and identify duplicated or incompatible logic.
+
+2. DATA INTEGRITY
+
+Establish and validate a consistent, read-only analysis data contract. Validate:
+- Instrument/symbol identity and timeframe identity.
+- Candle timestamps, ordering, duplicates, and completeness.
+- OHLC consistency and numerical validity.
+- Closed versus still-forming candles.
+- Missing data, stale feeds, provider failures, and source timestamps.
+- Indicator inputs and outputs.
+
+Modules comparing evidence must use compatible, traceable market-data snapshots. Never fabricate candles, silently substitute missing values, or present stale data as current.
+
+3. INDICATOR CONSISTENCY
+
+Audit the existing implementations of:
+- EMA 9, 20, 50, 200
+- SMA 50, 200
+- RSI 14
+- MACD
+- Bollinger Bands
+- ATR
+- Fibonacci calculations
+- Price-structure and market-state measurements
+
+Verify input alignment, initialization, lookback periods, precision, and output validation. Reuse shared indicator functions where their contracts are equivalent. Do not consolidate implementations with different evidence or candle-alignment contracts without proving equivalence.
+
+4. MULTI-TIMEFRAME VALIDATION
+
+Audit all supported timeframes:
+M1, M5, M15, M30, H1, H4, D1.
+
+Validate each timeframe independently. Clearly report missing, stale, invalid, incomplete, or unavailable data. Never silently substitute one timeframe for another or construct higher-timeframe data from incomplete inputs.
+
+5. EVIDENCE AND CONFLICT REPORTING
+
+The analyzer must distinguish:
+- Consistent evidence
+- Conflicting evidence
+- Insufficient evidence
+- Stale evidence
+- Invalid evidence
+- Unavailable evidence
+
+Show the source of disagreements. Do not conceal conflicts behind a single aggregate score. Do not describe indicator agreement as a guaranteed outcome or as a calibrated probability of profit.
+
+Keep this system educational and read-only. Do not generate actionable trade instructions, authorize broker actions, or connect analysis results to order execution.
+
+6. FRONTEND AND DASHBOARD
+
+Audit and repair:
+- Market and timeframe selection
+- Data refresh and loading states
+- Chart and indicator synchronization
+- Analysis summaries and historical records
+- Missing/stale-data warnings
+- API error and recovery handling
+- Desktop and mobile responsiveness
+
+The interface must display the actual validated server response. Prevent old results from appearing current after a symbol change, refresh, or provider failure.
+
+7. AUTOMATED TESTS
+
+Create or update unit, integration, and regression tests for:
+- Valid data
+- Missing, duplicated, incomplete, and out-of-order candles
+- Invalid OHLC values
+- Stale data and provider outages
+- Invalid indicator outputs
+- Conflicting timeframe evidence
+- Missing timeframe feeds
+- Market switching and repeated refreshes
+- API failures and recovery
+- Frontend/server contract compatibility
+- Existing regression cases
+
+Run the complete test suite. Report passed, failed, and skipped tests separately. Do not hide or waive existing failures without documented justification.
+
+8. SECURITY AND PRODUCTION PROTECTION
+
+- Preserve the existing architecture unless a change is justified and documented.
+- Preserve production databases, historical records, and user data.
+- Never reset, truncate, or delete production data.
+- Do not expose secrets, API keys, or credentials.
+- Do not hardcode credentials.
+- Preserve authentication, authorization, and existing safety controls.
+- Preserve read-only safeguards.
+- Do not enable broker order placement, modification, or automated execution.
+- Do not bypass existing safety gates.
+
+9. IMPLEMENTATION WORKFLOW
+
+Phase A — Audit:
+Inspect the repository, map dependencies, reproduce defects, identify root causes, and document findings before implementation.
+
+Phase B — Repair:
+Fix verified data-validation, calculation, synchronization, API-contract, and UI defects. Keep changes focused and maintainable.
+
+Phase C — Verify:
+Run relevant focused tests and then the full test suite. Verify that read-only restrictions and production-data protections remain intact.
+
+Phase D — Document:
+Update technical documentation with root causes, files changed, fixes, contract changes, test results, and remaining limitations.
+
+Phase E — GitHub delivery:
+Create a dedicated feature branch. Commit logically grouped changes. Open a pull request with a clear summary and test evidence. Do not merge or deploy without explicit authorization.
+
+10. ACCEPTANCE CRITERIA
+
+The work is complete only when:
+- All relevant modules use validated, compatible data contracts.
+- Indicator implementations pass regression tests.
+- All seven supported timeframes handle missing and stale data safely.
+- Conflicting evidence is visible and explained.
+- Dashboard results match validated server responses.
+- Market switching and refresh do not display stale results.
+- API and frontend failures are handled safely.
+- Production data remains unchanged.
+- Read-only protections remain enforced.
+- Full test results and remaining limitations are documented.
+- A reviewable pull request is available.
+
+11. FINAL REPORT
+
+Provide:
+1. Audit findings and root causes.
+2. Files changed and purpose of each change.
+3. Fixes completed and outstanding issues.
+4. Tests passed, failed, and skipped.
+5. Security and data-integrity verification.
+6. Pull request URL.
+7. Deployment-readiness assessment.
+
+IMPORTANT:
+Do not claim a defect is fixed unless the code change and verification demonstrate it. Do not deploy automatically. If a test cannot run, explain why and identify the evidence still needed.
+
+EXPECTED OUTCOME:
+A reliable, maintainable, fully tested, read-only Signal Analyzer with validated data, transparent evidence reporting, and dependable integration across SHELRICKTECK-ANALYSIS.
