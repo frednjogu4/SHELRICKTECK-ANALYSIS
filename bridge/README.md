@@ -98,6 +98,28 @@ metrics or a small sample as strategy validation. Test DEMO first; no profit
 is promised, and this change does not establish why previous trades lost.
 
 
+## Automatic updates (PC-local app)
+
+Updates are automatic when enabled in **Settings → System updates** (automatic
+check, download and installation are on by default):
+
+- The local API checks GitHub `main` on your schedule, downloads and verifies
+  a CI-passed release, and stages it while the app is running.
+- At every app start — including the Windows sign-in Startup shortcut
+  (`AUTO_START.bat`) and `START_ALL_LOCAL.bat` — a verified launch check
+  installs a staged or newer release before any service starts, then restarts
+  the launcher so the new version is what runs. Files are never replaced under
+  a running service, MT5 is never restarted, and a failed install rolls back
+  to the previous build (full history in Settings → System updates).
+- A per-user scheduled task (`Shelricktech-Safe-Updates-*`) keeps checks
+  running while the app is closed; the launchers install it automatically if
+  it is missing. Remove it any time with
+  `scripts\INSTALL_AUTO_UPDATES.ps1 -Uninstall`.
+- An already-open page notices the new served build and refreshes by itself
+  when it is safe (never mid-edit or mid-order).
+- If the check cannot reach GitHub, the current version simply starts as
+  usual; nothing is changed.
+
 ## Local API security update
 
 The Express API now authenticates sensitive routes as well as the bridge proxy.

@@ -7,6 +7,26 @@ if not exist "%~dp0python_runtime.txt" exit /b 1
 set /p PY_EXE=<"%~dp0python_runtime.txt"
 if not exist "%PY_EXE%" exit /b 1
 set /p AURUM_BRIDGE_TOKEN=<"%~dp0bridge_token.txt"
+rem Automatic verified update before any service starts (Settings - System updates).
+rem Same launch check as START_ALL_LOCAL.bat: installs only a CI-passed, verified
+rem release while local services are stopped. Exit code 10 means files changed, so
+rem this launcher restarts itself fresh and the updated version starts. When the
+rem check cannot run (offline, no Node), startup continues with the current version.
+if not exist "%~dp0..\scripts\auto-local-update.mjs" goto updates_done
+where node >nul 2>&1
+if not errorlevel 1 goto updates_have_node
+if exist "%ProgramFiles%\nodejs\node.exe" set "PATH=%ProgramFiles%\nodejs;%PATH%"
+where node >nul 2>&1 || goto updates_done
+:updates_have_node
+node "%~dp0..\scripts\auto-local-update.mjs" --target "%~dp0.." --mode launch
+if errorlevel 10 goto updates_restart
+goto updates_done
+:updates_restart
+start "Shelricktech local app" /min "%ComSpec%" /c call "%~f0"
+exit /b 0
+:updates_done
+rem Keep the background update task installed (it checks while this app is closed).
+if exist "%~dp0..\scripts\INSTALL_AUTO_UPDATES.ps1" powershell -NoProfile -ExecutionPolicy Bypass -Command "if(-not (Get-ScheduledTask -TaskName 'Shelricktech-Safe-Updates-*' -ErrorAction SilentlyContinue)){ & '%~dp0..\scripts\INSTALL_AUTO_UPDATES.ps1' }" >nul 2>&1
 if exist "%~dp0..\LOCAL_HOST_ONLY.txt" if not exist "%~dp0..\server\server.js" exit /b 1
 if exist "%~dp0..\server\server.js" (
   set "AURUM_LOCAL_API_TOKEN=%AURUM_BRIDGE_TOKEN%"
