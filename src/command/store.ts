@@ -27,6 +27,7 @@ import { sessionStates, type SessionState } from './sessions.ts';
 import { buildHealth, EMPTY_PROBE, recordProbe, type ProbeRecord, type AnalysisFacts } from './health.ts';
 import { barsFromCandles, weeklyFromDaily, withAtr } from './indicators.ts';
 import { validReading } from '../scanner/model.ts';
+import { apiHealthy, executionStatus, manifestHealthy, platformHealthy, type ExecutionEvidence, type MarketAnalysisEvidence } from './executionstatus.ts';
 
 export const SETTINGS_KEY = 'shelricktech-command-centre-v1';
 export const CYCLE_MS = 60_000;
@@ -64,6 +65,7 @@ export interface CommandDeps {
   readonly probe: (path: string) => Promise<ProbeResult>;
   readonly hosted: () => boolean;
   readonly buildId: () => string | null;
+  readonly expectedRuntime?: () => string;
   readonly pinned: (symbol: string) => boolean;
   readonly togglePin: (symbol: string) => void;
   readonly openSignalAnalyzer: (symbol: string) => void;
@@ -108,6 +110,7 @@ export interface CommandSnapshot {
   readonly news: NewsFacts;
   readonly newsWanted: boolean;
   readonly health: readonly HealthItem[];
+  readonly execution: ExecutionEvidence;
   readonly feed: FeedStatus;
   readonly broker: BrokerFacts;
   readonly scan: ScanFacts;
@@ -146,11 +149,17 @@ export class CommandStore {
   private disposed = false;
   private started = false;
   private cycleTimer: unknown = null;
+  private integrityTimer: unknown = null;
   private nextCycleAt: number | null = null;
   private lastCycleAt: number | null = null;
   private api: ProbeRecord = EMPTY_PROBE;
+  private platform: ProbeRecord = EMPTY_PROBE;
+  private manifest: ProbeRecord = EMPTY_PROBE;
   private sniper: ProbeRecord = EMPTY_PROBE;
-  private analysisFacts: { lastOkAt: number | null; ok: number; failed: number; lastError: string; source: string } = { lastOkAt: null, ok: 0, failed: 0, lastError: '', source: '' };
+  private diagnosticsPending = false;
+  private sniperPending = false;
+  private lastDeploymentVerification: number | null = null;
+  private analysisFacts: MarketAnalysisEvidence = { lastOkAt: null, ok: 0, failed: 0, lastError: '', source: '', lastDataAt: null, lastDataSource: '', lastDataStale: false, lastFreshAt: null, lastFreshSource: '', lastEngineError: '', engineErrors: 0, lastFailureAt: null, lastFailureKind: '' };
   private frontendErrors: string[] = [];
   private prevOverview: Overview | null = null;
   private cycleOverview: Overview | null = null;
@@ -193,11 +202,13 @@ export class CommandStore {
     const delay = this.started ? 0 : START_DELAY_MS;
     this.nextCycleAt = this.deps.now() + delay;
     this.cycleTimer = this.deps.setTimeout(() => { this.cycleTimer = null; this.cycle(); }, delay);
+    this.integrityTimer = this.deps.setTimeout(() => this.integrityCycle(), 8_000);
     this.refresh();
   }
   stop(): void {
     this.visible = false;
     this.clearCycle();
+    this.clearIntegrity();
     this.nextCycleAt = null;
     this.queue.length = 0;
     this.refresh();
@@ -206,6 +217,7 @@ export class CommandStore {
     this.disposed = true;
     this.visible = false;
     this.clearCycle();
+    this.clearIntegrity();
     this.listeners.clear();
     this.queue.length = 0;
   }
@@ -227,15 +239,37 @@ export class CommandStore {
     this.refresh();
   }
 
-  private async probes(): Promise<void> {
+  private async runProbe(path: string): Promise<ProbeResult> {
+    try { return await this.deps.probe(path); } catch (e) { return { ok: false, status: 0, body: null, ms: 0, error: String((e as Error)?.message || e).slice(0, 120) }; }
+  }
+  private async diagnostics(): Promise<void> {
+    if (this.disposed || this.diagnosticsPending) return;
+    this.diagnosticsPending = true;
     const now = () => this.deps.now();
-    const run = async (path: string): Promise<ProbeResult> => {
-      try { return await this.deps.probe(path); } catch (e) { return { ok: false, status: 0, body: null, ms: 0, error: String((e as Error)?.message || e).slice(0, 120) }; }
-    };
-    const jobs: Promise<void>[] = [run('/api/health').then(r => { this.api = recordProbe(this.api, r, now()); })];
-    if (!this.deps.hosted()) jobs.push(run('/api/sniper/signals/status').then(r => { this.sniper = recordProbe(this.sniper, r, now()); }));
-    await Promise.all(jobs);
-    if (!this.disposed) this.refresh();
+    try {
+      await Promise.all([
+        this.runProbe('/api/health').then(r => { if (!this.disposed) this.api = recordProbe(this.api, r, now(), v => v.ok && apiHealthy(v.body)); }),
+        this.runProbe('/api/platform/status').then(r => { if (!this.disposed) this.platform = recordProbe(this.platform, r, now(), v => v.ok && platformHealthy(v.body, this.deps.expectedRuntime?.(), now())); }),
+        this.runProbe('/build.json').then(r => { if (!this.disposed) this.manifest = recordProbe(this.manifest, r, now(), v => v.ok && manifestHealthy(v.body)); })
+      ]);
+      if (!this.disposed) {
+        if (this.evidence().deployment.verification.state === 'VERIFIED') this.lastDeploymentVerification = now();
+        this.refresh();
+      }
+    } finally { this.diagnosticsPending = false; }
+  }
+  private async probeSniper(): Promise<void> {
+    if (this.deps.hosted() || this.disposed || this.sniperPending) return;
+    this.sniperPending = true;
+    try { const r = await this.runProbe('/api/sniper/signals/status'); if (!this.disposed) { this.sniper = recordProbe(this.sniper, r, this.deps.now()); this.refresh(); } }
+    finally { this.sniperPending = false; }
+  }
+  private probes(): void { void this.diagnostics(); void this.probeSniper(); }
+  private integrityCycle(): void {
+    this.integrityTimer = null;
+    if (this.disposed || !this.visible) return;
+    void this.diagnostics();
+    this.integrityTimer = this.deps.setTimeout(() => this.integrityCycle(), 10_000);
   }
 
   /* ------------------------------------------------ user actions */
@@ -301,6 +335,12 @@ export class CommandStore {
   }
 
   /* ------------------------------------------------ internals */
+  private evidence(rows?: readonly WatchRow[]): ExecutionEvidence {
+    const runtime = this.deps.expectedRuntime?.();
+    return executionStatus({ now: this.deps.now(), hosted: this.deps.hosted(), ...(runtime ? { expectedRuntime: runtime } : {}), pageBuildId: this.deps.buildId(), api: this.api, platform: this.platform, manifest: this.manifest,
+      feed: this.deps.feed(), quotes: rows ? rows.map(r => r.quote) : this.watch.flatMap(w => w.symbol ? [this.deps.quote(w.symbol)] : []), analyses: this.analysisFacts,
+      scan: this.deps.scanState(), broker: this.deps.broker(), frontendErrors: this.frontendErrors, lastDeploymentVerification: this.lastDeploymentVerification });
+  }
   private build(): CommandSnapshot {
     const now = this.deps.now();
     const cal = this.deps.calendar();
@@ -345,7 +385,7 @@ export class CommandStore {
     });
     return {
       version: ++this.version, now, watch: this.watch, rows, filters: this.filters, overview: ov, prevOverview: this.prevOverview,
-      opps, risk, brief, sessions, calendar: cal, news: this.deps.news(), newsWanted: this.newsWanted, health, feed, broker, scan,
+      opps, risk, brief, sessions, calendar: cal, news: this.deps.news(), newsWanted: this.newsWanted, health, execution: this.evidence(rows), feed, broker, scan,
       chart: this.chartState(), indicators: this.indicators, matrixSymbols: this.matrixSymbols(), matrixFocus: this.matrixFocus,
       analysesPending: this.inFlight + this.queue.length, nextCycleAt: this.visible ? this.nextCycleAt : null, lastCycleAt: this.lastCycleAt,
       visible: this.visible, hosted
@@ -426,19 +466,33 @@ export class CommandStore {
           const now = this.deps.now();
           const ok = !!value && typeof value === 'object' && value.symbol === job.symbol && value.timeframe === job.tf;
           const failed = !ok || value.status === 'UNAVAILABLE';
+          const engineError = ok && (value as TfAnalysis & { engine?: string }).engine === 'ERROR' && !/insufficient data|not enough closed candles|invalid candle integrity|no candles|no closed candle/i.test(String(value.detail || ''));
           this.cache.set(key, { at: now, expires: failed ? now + FAILED_TTL_MS : analysisExpiry(job.tf, now), value: ok ? value : null, pending: false, failed });
-          if (failed) { this.analysisFacts.failed++; this.analysisFacts.lastError = job.symbol + ' ' + job.tf + ': ' + String((ok && value.detail) || 'no analysis').slice(0, 140); }
-          else { this.analysisFacts.ok++; this.analysisFacts.lastOkAt = now; this.analysisFacts.source = String(value.source || '').slice(0, 80); }
+          if (failed) {
+            this.analysisFacts.failed++; this.analysisFacts.lastError = job.symbol + ' ' + job.tf + ': ' + String((ok && value.detail) || 'no analysis').slice(0, 140);
+            this.analysisFacts.lastFailureAt = now; this.analysisFacts.lastFailureKind = engineError ? 'ENGINE' : 'UPSTREAM';
+            if (engineError) { this.analysisFacts.engineErrors = (this.analysisFacts.engineErrors ?? 0) + 1; this.analysisFacts.lastEngineError = this.analysisFacts.lastError; }
+          } else {
+            this.analysisFacts.ok++; this.analysisFacts.lastOkAt = now; this.analysisFacts.source = String(value.source || '').slice(0, 80);
+            this.analysisFacts.lastEngineError = ''; this.analysisFacts.engineErrors = 0; this.analysisFacts.lastFailureAt = null; this.analysisFacts.lastFailureKind = '';
+            const candleAt = Array.isArray(value.chart) && value.chart.length ? value.chart[value.chart.length - 1]?.t : null;
+            if (candleAt !== null && candleAt !== undefined && Number.isFinite(candleAt) && candleAt > 0 && candleAt <= now) {
+              this.analysisFacts.lastDataAt = now; this.analysisFacts.lastDataSource = this.analysisFacts.source; this.analysisFacts.lastDataStale = value.status === 'STALE';
+              if (value.status === 'AVAILABLE') { this.analysisFacts.lastFreshAt = now; this.analysisFacts.lastFreshSource = this.analysisFacts.source; }
+            }
+          }
         },
         (e: unknown) => {
           const now = this.deps.now();
           this.cache.set(key, { at: now, expires: now + FAILED_TTL_MS, value: { status: 'UNAVAILABLE', symbol: job.symbol, timeframe: job.tf, detail: 'Candle history could not be read.' }, pending: false, failed: true });
           this.analysisFacts.failed++; this.analysisFacts.lastError = job.symbol + ' ' + job.tf + ': ' + String((e as Error)?.message || e).slice(0, 140);
+          this.analysisFacts.lastFailureAt = now; this.analysisFacts.lastFailureKind = 'UPSTREAM';
         }
       ).finally(() => { this.inFlight--; if (!this.disposed) { this.refresh(); this.pump(); } });
     }
   }
   private clearCycle(): void { if (this.cycleTimer !== null) { this.deps.clearTimeout(this.cycleTimer); this.cycleTimer = null; } }
+  private clearIntegrity(): void { if (this.integrityTimer !== null) { this.deps.clearTimeout(this.integrityTimer); this.integrityTimer = null; } }
 
   private readSettings(): { filters: WatchFilters; symbol: string; tf: ChartTf; indicators: ChartIndicators } {
     let raw: Record<string, unknown> = {};

@@ -535,7 +535,7 @@ async function ensureLoopbackBridgeToken(){
 }
 const localBridgeHydration=hydrateLoopbackBridgeToken();
 if(location.port==='8788' && ['127.0.0.1','localhost','[::1]'].includes(location.hostname))setLocalSessionReady(localBridgeHydration);
-function api(path,{method='GET',body,headers={},timeoutMs=0,signal}={}){
+function api(path,{method='GET',body,headers={},timeoutMs=0,signal,cache}={}){
   if(typeof fetch!=='function')return Promise.reject(new Error('fetch unavailable'));
   const request=()=>{
     const sig=(timeoutMs&&typeof AbortSignal!=='undefined'&&AbortSignal.timeout)?AbortSignal.timeout(timeoutMs):undefined;
@@ -546,7 +546,7 @@ function api(path,{method='GET',body,headers={},timeoutMs=0,signal}={}){
       const proxyToken=localApiProxyToken();
       if(proxyToken)reqHeaders['x-aurum-local-api-token']=proxyToken;
     }
-    return localFetch(path,{method,headers:reqHeaders,body:body?JSON.stringify(body):undefined,signal:sig||signal});
+    return localFetch(path,{method,headers:reqHeaders,body:body?JSON.stringify(body):undefined,signal:sig||signal,...(cache?{cache}:{})});
   };
   if(/^\/api\/deriv(?:\/|$)/.test(String(path||''))){
     return isCloudflareHostedApp().then((hosted)=>{
@@ -2615,8 +2615,14 @@ function commandQuote(sym){
   const q=quotes.get(sym);
   return {price:q.price,bid:q.bid,ask:q.ask,at:q.at||0,source:q.source,sourceLabel:q.sourceLabel,freshness:q.freshness};
 }
+function commandHosted(){ return isCloudflareReadonlyMode()||!!document.querySelector('meta[name="shelrickteck-cloud"]'); }
+function commandRuntime(){
+  if(document.querySelector('meta[name="shelrickteck-cloud"]'))return 'render-readonly';
+  if(isCloudflareReadonlyMode())return 'cloudflare-readonly';
+  return ['localhost','127.0.0.1','[::1]'].includes(location.hostname)?'local':'';
+}
 function commandBroker(){
-  const hosted=isCloudflareReadonlyMode();
+  const hosted=commandHosted();
   let st=null;
   try{ st=systemStatus({hosted,transport:bridge.bridgeStatus().status,account:state.readOnlyIdentityPending?null:state.broker?.type==='mt5'?state.broker.account:null,snapshotFailed:state.mt5SnapshotFailed,market:feed.feedStatus(),lastTickAt:feed.lastTickAt()}); }catch(_e){ st=null; }
   return {hosted,transport:st?st.transport:'UNKNOWN',broker:st?st.broker:'UNKNOWN',mode:st?st.mode:null,snapshotAt:st?st.snapshotAt:null,execution:st?st.execution:'UNAVAILABLE',releaseCode:st?st.releaseCode:''};
@@ -2625,7 +2631,8 @@ async function commandProbe(path){
   const t0=(typeof performance!=='undefined'&&performance.now)?performance.now():Date.now();
   const ms=()=>((typeof performance!=='undefined'&&performance.now)?performance.now():Date.now())-t0;
   try{
-    const r=await api(path,{timeoutMs:8000});
+    const signal=typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(8000):undefined;
+    const r=path==='/build.json'?await fetch(path,{cache:'no-store',...(signal?{signal}:{})}):await api(path,{timeoutMs:8000,cache:'no-store'});
     const body=await r.json().catch(()=>null);
     return {ok:!!r.ok,status:r.status,body,ms:ms(),error:r.ok?'':(body&&(body.detail||body.error))?String(body.detail||body.error).slice(0,120):'HTTP '+r.status};
   }catch(e){ return {ok:false,status:0,body:null,ms:ms(),error:String((e&&e.message)||e).slice(0,120)}; }
@@ -2658,8 +2665,9 @@ function ensureCommandCentre(){
       feed:()=>({status:feed.feedStatus(),detail:feedStatusDetail||'',lastTickAt:feed.lastTickAt()||0}),
       broker:commandBroker,
       probe:commandProbe,
-      hosted:()=>isCloudflareReadonlyMode(),
+      hosted:commandHosted,
       buildId:pageBuildId,
+      expectedRuntime:commandRuntime,
       pinned:sym=>state.watchlist.some(w=>w.id===sym),
       togglePin:sym=>{
         const I=INSTRUMENT_MAP[sym]; if(!I)return;
@@ -3114,12 +3122,25 @@ function syncRiskLimits(view){
 function execContextSymbol(view){ return view==='gold'?'XAU/USD':(state.chart&&state.chart.sym)||null; }
 function syncExecButton(view){
   const b=document.getElementById('topExecBtn');
-  if(b)b.hidden=!EXEC_PANEL_VIEWS.has(view);
+  if(b){
+    b.hidden=!EXEC_PANEL_VIEWS.has(view);
+    b.textContent=view==='overview'?'Market execution status':'Market execution';
+    b.setAttribute('aria-label',view==='overview'?'Open market execution status':'Open market execution');
+    b.title=view==='overview'?'Read-only market execution status and system integrity':'Market execution: direction, lot size, Buy / Sell with SL and TP from the analysis';
+    if(view==='overview')b.setAttribute('aria-controls','mccHealth');else b.removeAttribute('aria-controls');
+  }
   if(!EXEC_PANEL_VIEWS.has(view)&&execPanel&&execPanel.isOpen())execPanel.close();
+  if(view==='overview'&&execPanel&&execPanel.isOpen())execPanel.close();
 }
 document.getElementById('topExecBtn')?.addEventListener('click',()=>{
   const view=state.view;
   if(!EXEC_PANEL_VIEWS.has(view))return;
+  if(view==='overview'){
+    ensureCommandCentre();
+    const panel=document.getElementById('mccHealth');
+    if(panel){panel.scrollIntoView?.({behavior:'smooth',block:'start'});panel.focus?.({preventScroll:true});}
+    return;
+  }
   ensureExecPanel()?.open(execContextSymbol(view),(VIEW_META[view]||[view])[0]);
 });
 /* Sniper Entry workspace (23 Nov 2026 redesign): one page, six tabs. The shell only toggles static panels and shows a
@@ -7691,6 +7712,7 @@ let booted=false;
 function boot(){
   try{ controlRuntime?.start(); }catch(_e){}
   enteredWorkspace=true; /* cloud viewer: from here on this browser may read Deriv candles (see hostedSignalBatch) */
+  syncExecButton(state.view||'overview');
   applyBrand();
   setTimeout(()=>{ if(atCfg().on)resumeAutoTrade(); },6000); /* armed survives reloads/deploys */
   setTimeout(()=>{ if(paperHubWanted())ensurePaperHub()?.start(); },7000); /* PAPER automation and monitoring resume after reloads (simulation only) */
