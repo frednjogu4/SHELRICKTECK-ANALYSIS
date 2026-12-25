@@ -967,6 +967,7 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
   #anyMarketPick label{flex-wrap:wrap;width:100%}
   #anyMarketPick select{flex:1 1 100%;min-width:0 !important;max-width:100%}
 }
+  #view-trade .mp-legacy-bar{display:flex;justify-content:flex-end;margin:10px 0 6px}
 @media(max-width:960px){
   .card,.kpi,.bot-card{box-shadow:0 1px 0 rgba(255,255,255,.018) inset,0 5px 16px rgba(0,0,0,.08)}
   .sidebar{box-shadow:12px 0 36px rgba(0,0,0,.22)}
@@ -1540,11 +1541,9 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
         <div class="view-head">
           <div><h1>Manual Trading Centre</h1><p class="sub">Switch between the interactive TradingView chart and a Shelricktech M5 chart using the signal’s own verified candle source. TradingView times follow your device clock; market &amp; pending limit/stop orders validate live direction, spread, margin and minimum lot rules before execution.</p></div>
         </div>
-        <div id="paperCentreRoot" class="mp-root" aria-label="Manual Trading Centre — paper trading workstation (simulation only)"></div>
+        <div id="manualCentreRoot" class="mtc-root" aria-label="Manual Trading Centre — MT5 broker workstation (verified DEMO or REAL account)"></div>
         <div class="mp-legacy-bar"><button type="button" class="btn ghost sm" id="autoTradeToggle" aria-expanded="false" aria-controls="autoTradeRoot">Show Exness MT5 automatic trading (local app, live broker)</button></div>
         <section id="autoTradeRoot" aria-label="Exness MT5 automatic trading (live broker, DEMO or REAL)" hidden></section>
-        <div class="mp-legacy-bar"><button type="button" class="btn ghost sm" id="mt5WorkstationToggle" aria-expanded="false" aria-controls="manualCentreRoot">Show the MT5 bridge workstation (existing screen, local app)</button></div>
-        <div id="manualCentreRoot" class="mtc-root" aria-label="MT5 bridge workstation (existing)" hidden></div>
         <div id="tradeLegacy">
         <div class="split">
           <div class="chart-shell">
