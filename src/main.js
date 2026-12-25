@@ -10693,6 +10693,8 @@ platformWorkspace=initPlatformWorkspace(); // Read-only platform diagnostics acr
 mountMt5IdentityInspector({
   root:document.getElementById('mt5IdentityInspector'),
   inspect:bridge.inspectBridgeIdentity,
+  getConnectEvidence:bridge.lastConnectEvidence,
+  pageBuildId:document.querySelector('meta[name="aurum-build"]')?.content||'',
   getUrl:()=>(($('#mt5Url')||{}).value||bridge.localBridgeWs()),
   getToken:async()=>{
     /* On the PC loopback page, wait for the existing same-origin bootstrap.
