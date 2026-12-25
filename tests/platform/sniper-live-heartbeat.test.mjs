@@ -133,6 +133,12 @@ test('L2 STRONG / BUY / SELL / WAIT / INVALIDATED / EXPIRED come from measurable
   assert.equal(M.signalCategory(decision({ fresh: false }), { now: NOW, quote: q }).category, 'EXPIRED');
   assert.equal(M.signalCategory(decision(), { now: NOW + 15 * 60_000, quote: q }).category, 'EXPIRED');
   assert.equal(M.signalCategory(decision({ direction: 'WAIT', reasons: ['No valid setup.'] }), { now: NOW, quote: q }).category, 'WAIT');
+  // Missing essential data is its own outcome: not WAIT (data exists, no setup) and not EXPIRED (no signal ever existed).
+  const unav = M.signalCategory(decision({ direction: 'WAIT', essentialMissing: 'M15 data unavailable: no candles returned.', dataQuality: 'INSUFFICIENT', reasons: ['M15 data unavailable: no candles returned.'], fresh: false, entry: null, sl: null, tp: null }), { now: NOW, quote: q });
+  assert.equal(unav.category, 'UNAVAILABLE', 'essential data missing -> DATA UNAVAILABLE');
+  assert.equal(unav.side, null); assert.equal(unav.executable, false);
+  assert.match(unav.rejectReasons[0], /M15 data unavailable/);
+  assert.equal(M.signalCategory(null, { now: NOW, quote: q }).category, 'UNAVAILABLE', 'no analysis returned -> DATA UNAVAILABLE, not WAIT');
 });
 
 test('L3 duplicate setups are prevented and independent instruments rank by quality', () => {

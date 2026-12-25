@@ -31,7 +31,6 @@ import {mountStrengthMatrix} from './strategy/matrixmount.tsx';
 import {mountChartDesk} from './chartdesk/mount.tsx';
 import {techCardOf, techRank, techMatches, techSummary} from './proscalper/technical.ts';
 import {createPaperHub} from './paper/hub.ts';
-import {mountPaperCentre} from './manualcentre/mount.tsx';
 import {mountSettingsCentre} from './settingscentre/mount.tsx';
 import {mountSystemUpdates} from './updates/mount.tsx';
 import {mountIntelCentre} from './intel/mount.tsx';
@@ -137,7 +136,6 @@ import { emaSeries, findLevels } from '../server/lib/indicators.js';
 import { splitBestPick, dailyBarText, sharedDailyBarText, contextOnlyDailyReading } from './bestpick.js';
 import { headlineConcerns, eventConcerns, eventTime, currenciesOf, marketsForCurrency, eatClock, eatDay, eatDayBounds, eatStamp, standAside, exposureFor, exposureForCurrency, releaseMeasuredText, trendWords, STAND_ASIDE } from './newsimpact.js';
 import { buildScheduledNewsAlerts } from './schedulednews.js';
-import { initCommandCentre } from './commandcentre.js';
 import { buildExposureReconcile, renderExposureReconcile } from './exposurereconcile.js';
 import { computeMultiTimeframeConfluence, stampSignalEnvelope, getSignalValidityState, evaluateTradeSupervisor, buildMarketIntelligenceBrief, evaluateSingleTimeframe, resampleCandles } from './supervisor.js';
 import { JOURNAL_KEY, confirmedEntry, appendEntry, reconcileEntries, journalStats, journalCsv } from './executionjournal.js';
@@ -148,9 +146,9 @@ import { createQuoteStore, quoteFreshness, quoteTitle } from './quotes.js';
 import { mountExecPanel } from './execpanel/panel.ts';
 import { pushNotificationItem, listNotifications, unreadNotificationCount, markNotificationRead, markAllNotificationsRead, updateNotificationStatusBySignal, clearResolvedNotifications, subscribeNotifications } from './notify.js';
 
-/* The new unified Overview has its own structure; the legacy initializer safely no-ops without its old KPI anchor. */
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => initCommandCentre(), { once: true });
-else initCommandCentre();
+/* The legacy additive Command Centre (src/commandcentre.js) is NOT invoked here: its guard already
+ * refused to mount beside #commandTitle on every load, and the React Market Command Centre
+ * (src/command) is the single renderer for #view-overview. The module stays for its unit tests. */
 
 const $  = (s,r)=> (r||document).querySelector(s);
 const $$ = (s,r)=> Array.from((r||document).querySelectorAll(s));
@@ -672,7 +670,6 @@ function goto(view,opts){
   if(marketScanner&&view!=='markets')marketScanner.stop();
   if(commandCentre&&view!=='overview'&&view!=='health')commandCentre.stop();
   if(manualCentre&&view!=='trade')manualCentre.stop();
-  if(paperCentre&&view!=='trade')paperCentre.stop();
   refreshSettingsCentre();
   if(sniperHost&&view!=='watch')sniperHost.hide();
   if(watchCentre&&view!=='watch')watchCentre.stop();
@@ -688,7 +685,7 @@ function goto(view,opts){
   if(view==='news')refreshNewsIntel();
   if(view==='markets'){ mktScanRefresh(); }
   if(view==='tv')setTimeout(()=>{ const d=ensureChartDesk(); if(d&&state.view==='tv'){ ensureWatchlistCentre(); if(sniperAlertsUsed)ensureSniperAlerts(); d.start(); } },30);
-  if(view==='trade'){ refreshManualCentre(); if(!manualCentre&&!paperCentre){ if(chartDisplayMode==='tv')setTimeout(()=>tv.mountChart($('#tvChart'),state.chart.sym),40);else refreshChartSignalPlot(true); refreshChartOutlook(true); if(typeof refreshTicketSupervisorBanner==='function')refreshTicketSupervisorBanner(); } }
+  if(view==='trade'){ refreshManualCentre(); if(!manualCentre){ if(chartDisplayMode==='tv')setTimeout(()=>tv.mountChart($('#tvChart'),state.chart.sym),40);else refreshChartSignalPlot(true); refreshChartOutlook(true); if(typeof refreshTicketSupervisorBanner==='function')refreshTicketSupervisorBanner(); } }
   if(view==='positions'){ if(typeof renderUnifiedOpenPositions==='function')renderUnifiedOpenPositions(); }
   if(view==='pending'){ if(typeof refreshAndRenderPendingOrders==='function')refreshAndRenderPendingOrders(); }
   if(view==='history'){ if(typeof renderUnifiedTradeHistory==='function')renderUnifiedTradeHistory(); }
@@ -2674,6 +2671,7 @@ function ensureCommandCentre(){
       feed:()=>({status:feed.feedStatus(),detail:feedStatusDetail||'',lastTickAt:feed.lastTickAt()||0}),
       broker:commandBroker,
       probe:commandProbe,
+      operatingStop:()=>triggerEmergencyStopAll('Main operating mode'),
       hosted:commandHosted,
       buildId:pageBuildId,
       expectedRuntime:commandRuntime,
@@ -2681,7 +2679,6 @@ function ensureCommandCentre(){
       togglePin:sym=>{
         const I=INSTRUMENT_MAP[sym]; if(!I)return;
         if(state.watchlist.some(w=>w.id===sym))state.watchlist=state.watchlist.filter(w=>w.id!==sym);
-      operatingStop:()=>triggerEmergencyStopAll('Main operating mode'),
         else { state.watchlist.push({id:I.s,n:I.n,tv:I.tv,live:true}); toast('Pinned','Added to your Watchlist page — find it in the sidebar.','ok'); }
         saveWatchlist();
       },
@@ -2703,9 +2700,11 @@ function ensureCommandCentre(){
 }
 /* Paper trading (src/paper): one hub per page holds the Settings & Automation Centre config, the
    hash-chained PAPER ledger and the PAPER automation. Simulation only: it reads candle history and the
-   page's price stream and has no broker, bridge-trade or order function. The paper Manual Trading
-   Centre (src/manualcentre) and the Settings & Automation Centre (src/settingscentre) are views onto it. */
-let paperHub=null, paperCentre=null, settingsCentre=null, mt5WorkstationOpen=false, paperSyncedSym=null;
+   page's price stream and has no broker, bridge-trade or order function. The Settings & Automation
+   Centre (src/settingscentre) is a view onto it. The Manual Trading Centre page itself is the MT5
+   broker workstation (src/manual): its account mode is the verified DEMO or REAL snapshot (or
+   NO ACCOUNT / execution blocked until one is verified), never a paper simulation. */
+let paperHub=null, settingsCentre=null, mt5WorkstationOpen=true;
 function ensurePaperHub(){
   if(paperHub)return paperHub;
   let storage=null; try{ storage=window.localStorage; }catch(_e){ storage=null; }
@@ -2738,44 +2737,6 @@ function paperHubWanted(){
     return !!(cfg&&((cfg.automation&&cfg.automation.enabled)||(cfg.scanner&&cfg.scanner.enabled)));
   }catch(_e){ return false; }
 }
-function ensurePaperCentre(){
-  if(paperCentre)return paperCentre;
-  const root=document.getElementById('paperCentreRoot'); const hub=ensurePaperHub();
-  if(!root||!hub)return null;
-  let storage=null; try{ storage=window.localStorage; }catch(_e){ storage=null; }
-  const nav=Object.assign((target,symbol)=>{
-    const sym=symbol&&bySym[symbol]?symbol:null;
-    if(target==='signals'){ goto('signals'); if(sym)initSignalAnalyzer()?.select(sym); return; }
-    if(target==='sniper'||target==='news'||target==='watch'){ goto(target); return; }
-  },{settings:()=>{ goto('settings'); document.querySelector('#settingsSubnav [data-set-jump="settingsAutomationCentre"]')?.click(); }});
-  try{
-    paperCentre=mountPaperCentre(root,{
-      hub, catalogue:INSTR,
-      app:(sym,granularity,count)=>historyCandles(sym,granularity,count,{acrossClosures:true}),
-      mt5:(symbol,tf,count)=>bridge.bridgeHistory(symbol,tf,count),
-      mt5Ready:chartDeskMt5Ready,
-      quote:sym=>{ const q=commandQuote(sym); return {price:q.price,at:q.at}; },
-      feed:()=>({status:String(feed.feedStatus()||'idle'),lastTickAt:Number(feed.lastTickAt())||0}),
-      watchlist:chartDeskWatchlist, alerts:chartDeskAlerts,
-      calendar:()=>({entries:calendarEntries(),source:String(state.calSource||''),error:String(state.calError||'')}),
-      storage,
-      visible:()=>state.view==='trade'&&!document.hidden,
-      now:()=>Date.now(),
-      setInterval:(fn,ms)=>setInterval(fn,ms), clearInterval:id=>clearInterval(id),
-      setTimeout:(fn,ms)=>setTimeout(fn,ms), clearTimeout:id=>clearTimeout(id),
-      nav
-    });
-    paperSyncedSym=state.chart&&state.chart.sym||null; /* later chart-symbol changes from other screens follow into the paper centre */
-    window.addEventListener('pagehide',()=>{ paperCentre?.dispose(); paperCentre=null; },{once:true});
-  }catch(e){
-    console.error('Paper Manual Trading Centre failed to start',e);
-    const note=document.createElement('div'); note.className='empty'; note.setAttribute('role','alert');
-    note.innerHTML='<b>Manual Trading Centre failed to start</b>'+escHtml(String(e&&e.message||e).slice(0,160));
-    root.appendChild(note);
-    paperCentre=null;
-  }
-  return paperCentre;
-}
 function ensureSettingsCentre(){
   if(settingsCentre)return settingsCentre;
   const root=document.getElementById('settingsCentreRoot'); const hub=ensurePaperHub();
@@ -2785,7 +2746,7 @@ function ensureSettingsCentre(){
       hub, now:()=>Date.now(),
       setTimeout:(fn,ms)=>setTimeout(fn,ms), setInterval:(fn,ms)=>setInterval(fn,ms), clearInterval:id=>clearInterval(id),
       nav:{
-        manual:sym=>{ goto('trade'); const pc=ensurePaperCentre(); if(pc&&sym)pc.select(sym); },
+        manual:sym=>{ goto('trade'); const mc=ensureManualCentre(); if(mc&&sym)mc.select(String(sym).replace('/','')); },
         security:()=>goto('security'),
         connections:()=>document.querySelector('#settingsSubnav [data-set-jump="settingsConnections"]')?.click()
       }
@@ -2912,7 +2873,7 @@ function ensureControlCentre(){
       park:()=>view.querySelector('.split > .grid'),
       confirm:t=>window.confirm(t),
       nav:{
-        manual:sym=>{ goto('trade'); const pc=ensurePaperCentre(); if(pc&&sym)pc.select(sym); },
+        manual:sym=>{ goto('trade'); const mc=ensureManualCentre(); if(mc&&sym)mc.select(String(sym).replace('/','')); },
         security:()=>goto('security'),
         connections:()=>controlCentre?.open('marketData')
       }
@@ -2926,13 +2887,13 @@ function ensureControlCentre(){
   }
   return controlCentre;
 }
-/* The existing MT5 bridge workstation (src/manual) is kept unchanged behind an explicit button. */
+/* The MT5 bridge workstation (src/manual) IS the Manual Trading Centre: open by default, its mode is the verified DEMO or REAL account (or NO ACCOUNT / execution blocked until one is verified). */
 function toggleMt5Workstation(){
   mt5WorkstationOpen=!mt5WorkstationOpen;
   const root=document.getElementById('manualCentreRoot'), btn=document.getElementById('mt5WorkstationToggle');
   if(root)root.hidden=!mt5WorkstationOpen;
   if(btn){ btn.setAttribute('aria-expanded',String(mt5WorkstationOpen)); btn.textContent=mt5WorkstationOpen?'Hide the MT5 bridge workstation':'Show the MT5 bridge workstation (existing screen, local app)'; }
-  if(!mt5WorkstationOpen&&manualCentre){ manualCentre.dispose(); manualCentre=null; const lg=document.getElementById('tradeLegacy'); if(lg&&paperCentre)lg.hidden=true; }
+  if(!mt5WorkstationOpen&&manualCentre){ manualCentre.dispose(); manualCentre=null; }
   refreshManualCentre();
 }
 document.getElementById('mt5WorkstationToggle')?.addEventListener('click',toggleMt5Workstation);
@@ -3241,11 +3202,11 @@ function syncPortfolio(view){
   else if(portfolioCentre)portfolioCentre.stop();
 }
 function refreshManualCentre(){
-  const pc=ensurePaperCentre();
-  if(pc&&state.view==='trade'&&state.chart&&state.chart.sym&&state.chart.sym!==paperSyncedSym){ paperSyncedSym=state.chart.sym; pc.select(state.chart.sym); }
-  if(pc){ if(state.view==='trade'&&enteredWorkspace){ ensurePaperHub()?.start(); pc.start(); } else pc.stop(); pc.refresh(); }
-  if(!mt5WorkstationOpen)return pc;
-  const mc=ensureManualCentre(); if(!mc)return pc;
+  /* The Manual Trading Centre is the MT5 broker workstation: DEMO or REAL from the verified
+     account snapshot (NO ACCOUNT / execution blocked until one is verified). No paper simulation
+     is mounted on this page. */
+  if(!mt5WorkstationOpen)return manualCentre;
+  const mc=ensureManualCentre(); if(!mc)return null;
   if(state.view==='trade'&&enteredWorkspace)mc.start(); else mc.stop();
   mc.refresh();
   return mc;
@@ -3415,7 +3376,7 @@ function ensureWatchlistCentre(){
           toast('Signal Analyzer','The Market State view reads Deriv candles only; '+t.display+' opens in the Signal Analyzer.','info');
         },
         /* Prepare only: the Manual Trading Centre opens with the instrument selected. Nothing is sent. */
-        manual:t=>{ const sym=watchTarget(t); if(!sym)return; const pc=ensurePaperCentre(); if(!pc||!pc.select(sym))setChartSymbol(sym); goto('trade'); },
+        manual:t=>{ const sym=watchTarget(t); if(!sym)return; setChartSymbol(sym); goto('trade'); const mc=ensureManualCentre(); if(mc)mc.select(sym.replace('/','')); },
         sniper:t=>{ const sym=watchTarget(t); goto('sniper'); if(sym){ sniperSelectedSymbol=sym; try{ renderSniperSelectedDetail(); }catch(_e){} } },
         gold:()=>goto('gold'),
         command:()=>goto('overview'),
@@ -3450,7 +3411,6 @@ function refreshWatchCentre(){
 const watchAlertsStored=(()=>{try{const d=JSON.parse(window.localStorage.getItem('shelricktech-watchlist-v2')||'null');return !!(d&&Array.isArray(d.alerts)&&d.alerts.some(a=>a&&a.active!==false));}catch(_e){return false;}})();
 function watchTick(){
   if(chartDesk)chartDesk.onTick();
-  if(paperCentre)paperCentre.onTick();
   if(watchCentre){ watchCentre.onTick(); return; }
   if(watchAlertsStored){ const wc=ensureWatchlistCentre(); if(wc){ wc.stop(); wc.onTick(); } }
 }
@@ -7970,6 +7930,7 @@ let atCooldownUntil=0;
   const c=state.settings.autotrade||{};
   if(c.conf===60){ c.conf=70; try{ toast('Sniper bar raised','Confidence minimum moved 60% \u2192 70% (60% had almost no edge after payouts \u2014 change it back in Automation if you disagree).','ok'); }catch(e){} } }
 function resumeAutoTrade(){
+  if(sniperExecConfig.emergencyHalted)return;
   const c=atCfg();
   if(!c.on||atTimer)return;
   enableAutoTrade(true);
@@ -7977,13 +7938,13 @@ function resumeAutoTrade(){
 }
 function atBrokerPath(){
   const dh=state.derivHealth;
-  if(sniperExecConfig.emergencyHalted)return;
   if(dh&&dh.authorized&&dh.tradingEnabled)return 'proxy';
   if(state.broker?.type==='deriv')return state.broker.mode==='pat_server'?'pat_server':'pat';
   if(state.broker?.type==='mt5')return 'mt5';
   return null;
 }
 function atStatusUI(kind,text,title){
+  if(sniperExecConfig.emergencyHalted){kind='off';text='STOPPED · Emergency STOP active';title='Owner recovery required; automation is not armed.';}
   sniperRuntimeStatus = text + (title ? ' — ' + title : '');
   paintSniperRuntimeStatus();
   const el=$('#atStatus'); if(!el)return;
@@ -7991,7 +7952,6 @@ function atStatusUI(kind,text,title){
   el.className='badge '+(map[kind]||'gray');
   el.textContent=text;
   if(title!=null)el.title=title;
-  if(sniperExecConfig.emergencyHalted){kind='off';text='STOPPED · Emergency STOP active';title='Owner recovery required; automation is not armed.';}
 }
 function renderAutoTrade(){
   const c=atCfg();
@@ -8040,6 +8000,7 @@ function atCheckProfit(){
   atStatusUI(atTimer?'armed':'off','running · session P&L '+fmtMoney(r,true),atSession.entries+' entries so far · until you stop it');
 }
 function enableAutoTrade(silent){
+  if(sniperExecConfig.emergencyHalted){ if(!silent)toast('Emergency STOP active','Owner recovery is required before automation can resume.','err'); return; }
   const c=atCfg(); c.on=true; save();
   if(!atSession)atSession={startedAt:Date.now(),entries:0};
   atFails=0;
@@ -8047,7 +8008,6 @@ function enableAutoTrade(silent){
   if(!silent)notify('Sniper analysis armed','Read-only signal scanning is active. Exness is primary, fallbacks are labelled, and no entries will be placed.',{tag:'auto',kind:'ok'});
   if(atTimer)clearInterval(atTimer);
   atTimer=setInterval(autoTradeCycle,AT_INTERVAL);
-  if(sniperExecConfig.emergencyHalted){ if(!silent)toast('Emergency STOP active','Owner recovery is required before automation can resume.','err'); return; }
   renderSniperMonitorUi();
   autoTradeCycle();
 }
@@ -8060,6 +8020,7 @@ function disableAutoTrade(reason,text,keepArmed){
 }
 let sniperScanCursor = 0;
 async function autoTradeCycle(){
+  if(sniperExecConfig.emergencyHalted){if(atTimer)disableAutoTrade('off','Emergency STOP active; owner recovery required.');return;}
   if(!atTimer||atBusy||!atSession)return;
   const c=atCfg();
   const mode=c.mode||'active';
@@ -8067,7 +8028,6 @@ async function autoTradeCycle(){
   try{
     if(Date.now()<atCooldownUntil){ atStatusUI('scan','cool-down after scan failures · still armed','retrying in '+Math.ceil((atCooldownUntil-Date.now())/1000)+'s'); atBusy=false; return; }
     if(sniperExecConfig.execEnabled && !automationSnapshotCheck().ok){
-  if(sniperExecConfig.emergencyHalted){if(atTimer)disableAutoTrade('off','Emergency STOP active; owner recovery required.');return;}
       atStatusUI('wait','Automation paused',automationSnapshotCheck().reason); return;
     }
     const breadth=(c.mode||'active')==='careful'?6:10;
@@ -8594,6 +8554,8 @@ queueMicrotask(()=>{
         if(r&&r.ok===false||r?.error){ toast('Kill switch',r.detail||r.error||'refused','err'); }
         else toast('Kill switch',r.enabled?'ALL new orders are now blocked server-side (closing positions stays allowed).':'STOP released. Trading is not armed.','ok');
         if(typeof r?.enabled==='boolean')paint(r.enabled);
+        if(r?.ok===true&&r.enabled===true){applyBrowserEmergencyStop();void bridge.emergencyStopBridge().catch(()=>{});}
+        if(r?.ok===true&&r.enabled===false){const bridgeStop=await Promise.resolve().then(()=>bridge.supervisorCommand('status')).then(s=>s?.stop_latched!==false).catch(()=>true);if(!bridgeStop){sniperExecConfig.emergencyHalted=false;saveSniperExecConfig();syncSniperUiControls();}}
       }catch(e){ toast('Kill switch','Request failed: '+String(e.message||e),'err'); }
     };
   }
@@ -8605,8 +8567,6 @@ async function freshManualMt5Quote(sym) {
   for(let attempt=0;attempt<2;attempt++){
     const started=clock();
     const result=await bridge.quoteBridge([sym.replace('/','')]);
-        if(r?.ok===true&&r.enabled===true){applyBrowserEmergencyStop();void bridge.emergencyStopBridge().catch(()=>{});}
-        if(r?.ok===true&&r.enabled===false){const bridgeStop=await Promise.resolve().then(()=>bridge.supervisorCommand('status')).then(s=>s?.stop_latched!==false).catch(()=>true);if(!bridgeStop){sniperExecConfig.emergencyHalted=false;saveSniperExecConfig();syncSniperUiControls();}}
     const check=inspectMt5Quote(result,{symbol:sym,nowMs:Date.now(),roundTripMs:clock()-started});
     if(check.ok)return check.quote;
     if(!check.retryable||attempt===1)throw new Error(check.reason);
@@ -8961,6 +8921,7 @@ function paintSniperRuntimeStatus() {
   const el = $('#sniperRuntimeStatus');
   if (el) el.textContent = sniperExecConfig.emergencyHalted ? 'STOPPED · Emergency STOP active; owner recovery required.' : paused ? 'AUTOMATION PAUSED: ' + check.reason : sniperRuntimeStatus;
   const badge = $('#sniperSupBadge');
+  if (sniperExecConfig.emergencyHalted) { if(badge){badge.className='badge sell';badge.textContent='HALTED';} return; }
   if (!paused && badge && badge.textContent === 'PAUSED · BROKER DATA') { badge.className = 'badge gray'; badge.textContent = 'DATA RECOVERED · WAITING FOR SCAN'; }
   if (paused && badge) { badge.className = 'badge wait'; badge.textContent = 'PAUSED · BROKER DATA'; }
 }
@@ -8972,7 +8933,6 @@ function isSniperExecutionArmedNow() {
   if (!ident.connected || !ident.authKey) return false;
   return sniperExecConfig.authorizedKey === ident.authKey;
 }
-  if (sniperExecConfig.emergencyHalted) { if(badge){badge.className='badge sell';badge.textContent='HALTED';} return; }
 
 /* Owner report 20 Dec 2026: the pill said only "Broker: Disconnected". It now says why, and a session that is
    still alive but between reads (MT5 terminal reconnecting, slow read) shows as re-verifying, not disconnected. */
@@ -10104,6 +10064,7 @@ function initSniperAndProfitTargetEngine() {
 
   $('#sniperExecToggle')?.addEventListener('change', (e) => {
     const wantOn = e.target.checked;
+    if(wantOn && sniperExecConfig.emergencyHalted){e.target.checked=false;toast('Emergency STOP active','Owner recovery is required before arming.','err');return;}
     if(wantOn && AUTOMATION_REPAIR_LOCK){e.target.checked=false;sniperExecConfig.execEnabled=false;saveSniperExecConfig();toast('Repair safety lock','Automated entries are disabled pending owner acceptance.','warn');return;}
     const ident = getActiveBrokerIdentity();
     if (wantOn) {
@@ -10115,7 +10076,6 @@ function initSniperAndProfitTargetEngine() {
       if (!ident.connected || !ident.authKey) {
         e.target.checked = false;
         toast('Connect a broker first', 'Connect and verify Deriv or Exness MT5 (DEMO or REAL) before arming Sniper execution.', 'err');
-    if(wantOn && sniperExecConfig.emergencyHalted){e.target.checked=false;toast('Emergency STOP active','Owner recovery is required before arming.','err');return;}
         return;
       }
       const readiness = automationSnapshotCheck();
@@ -10145,6 +10105,7 @@ function initSniperAndProfitTargetEngine() {
     toast('New Sniper entries','Broker SL and TP are always retained. Automatic closure is disabled during repair.','ok');
   });
   $('#autoProfitCloseChk')?.addEventListener('change', (e) => {
+    if(e.target.checked && sniperExecConfig.emergencyHalted){e.target.checked=false;toast('Emergency STOP active','Owner recovery is required before enabling auto-close.','err');return;}
     if(e.target.checked && AUTOMATION_REPAIR_LOCK){e.target.checked=false;sniperExecConfig.autoProfitCloseEnabled=false;saveSniperExecConfig();toast('Repair safety lock','Automatic closures are disabled. Existing broker SL/TP and manual exits are unchanged.','warn');return;}
     if (e.target.checked) {
       const ident = getActiveBrokerIdentity();
@@ -10156,7 +10117,6 @@ function initSniperAndProfitTargetEngine() {
       }
       sniperExecConfig.authorizedKey = ident.authKey;
     }
-    if(e.target.checked && sniperExecConfig.emergencyHalted){e.target.checked=false;toast('Emergency STOP active','Owner recovery is required before enabling auto-close.','err');return;}
     sniperExecConfig.autoProfitCloseEnabled = Boolean(e.target.checked);
     sniperExecConfig.netProfitTargetUsd = Math.max(0.25, Number($('#netProfitTargetInput')?.value || 3));
     saveSniperExecConfig();
@@ -10756,6 +10716,8 @@ platformWorkspace=initPlatformWorkspace(); // Read-only platform diagnostics acr
 mountMt5IdentityInspector({
   root:document.getElementById('mt5IdentityInspector'),
   inspect:bridge.inspectBridgeIdentity,
+  getConnectEvidence:bridge.lastConnectEvidence,
+  pageBuildId:document.querySelector('meta[name="aurum-build"]')?.content||'',
   getUrl:()=>(($('#mt5Url')||{}).value||bridge.localBridgeWs()),
   getToken:async()=>{
     /* On the PC loopback page, wait for the existing same-origin bootstrap.

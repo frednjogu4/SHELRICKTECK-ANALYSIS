@@ -8,7 +8,7 @@ export const SIGNAL_MODE='SIGNALS_ONLY';
 // Permanent, user-visible disclaimer; an alert is information, never an order.
 export const INFORMATIONAL_LABEL='INFORMATIONAL SIGNAL — NOT AN ORDER OR TRADE AUTHORIZATION.';
 // Lifecycle statuses an alert may carry (addendum section A).
-export const SIGNAL_STATUSES=Object.freeze(['ACTIVE','EXPIRED','INVALIDATED','CONFLICTED']);
+export const SIGNAL_STATUSES=Object.freeze(['ACTIVE','TP1_OBSERVED','TP2_OBSERVED','EXPIRED','INVALIDATED','CONFLICTED','AMBIGUOUS','UNVERIFIABLE']);
 const failure=code=>({ok:false,code});
 
 // Stable identity independent of volatile timestamps/quotes. Mirrors the store's

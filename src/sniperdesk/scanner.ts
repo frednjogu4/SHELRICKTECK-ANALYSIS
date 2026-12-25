@@ -261,6 +261,9 @@ interface Result {
 interface QueueItem { key: string; display: string; status: 'QUEUED' | 'PREVIEW' | 'REVIEW' | 'SUBMITTING' | 'ACCEPTED' | 'REJECTED' | 'CANCELLED'; detail: string }
 
 const CONCURRENCY = 3;
+/** Essential (selected) timeframe budget; context timeframes get a shorter one so a slow
+ *  provider cannot stall a market slot for 25 s over non-essential evidence. */
+const ANALYSIS_TIMEOUT_MS = 25_000, CONTEXT_TIMEOUT_MS = 12_000;
 const AUTO_MIN_MS = 60_000, AUTO_RETRY_MS = 5 * 60_000;
 const QUOTE_TIMEOUT_MS = 6_000, INCREMENTAL_MIN_MS = 15_000;
 
@@ -367,6 +370,7 @@ export function mountSniperScanner(root: HTMLElement, deps: ScannerDeps): Scanne
       else if (v.category === 'WAIT') counts.wait++;
       else if (v.category === 'INVALIDATED') counts.invalidated++;
       else if (v.category === 'EXPIRED') counts.expired++;
+      else if (v.category === 'UNAVAILABLE') counts.unavailable++;
       else counts.unavailable++;
     }
     const quotes: Record<string, LiveQuote> = {};
@@ -467,10 +471,19 @@ export function mountSniperScanner(root: HTMLElement, deps: ScannerDeps): Scanne
       const cached = hb.quotes.get(display);
       const usableQuote = cached && cached.bid !== null && cached.ask !== null && cached.at !== null && cached.freshness === 'LIVE'
         ? { bid: cached.bid, ask: cached.ask, at: cached.at } : null;
-      const [evidence, quote] = await Promise.all([
-        Promise.all(planTfs(tf).map(t => withTimeout(deps.analyze(m.symbol, t), 25_000).then(x => { if (t === tf) selected = x; return evidenceFrom(t as EvidenceTf, x); }, (e: unknown) => evidenceFrom(t as EvidenceTf, { status: 'UNAVAILABLE', detail: errText(e) })))),
-        Promise.resolve(usableQuote ?? await quoteFor(m.symbol))
-      ]);
+      const quotePromise: Promise<{ bid: number | null; ask: number | null; at: number | null } | null> =
+        Promise.resolve(usableQuote ?? await quoteFor(m.symbol));
+      /* Selected timeframe first: if it is unavailable/stale, decide() reports DATA UNAVAILABLE
+         from that alone, so the context requests are skipped entirely instead of spending up to
+         four provider calls (and up to 25 s) per market on evidence that cannot be used. */
+      let selEvidence: TfEvidence;
+      try { selected = await withTimeout(deps.analyze(m.symbol, tf), ANALYSIS_TIMEOUT_MS); selEvidence = evidenceFrom(tf as EvidenceTf, selected); }
+      catch (e) { selEvidence = evidenceFrom(tf as EvidenceTf, { status: 'UNAVAILABLE', detail: errText(e) }); }
+      const essentialBad = selEvidence.status !== 'AVAILABLE';
+      const evidence: TfEvidence[] = essentialBad ? [selEvidence] : [selEvidence, ...(await Promise.all(
+        planTfs(tf).filter(t => t !== tf).map(t => withTimeout(deps.analyze(m.symbol, t), CONTEXT_TIMEOUT_MS)
+          .then(x => evidenceFrom(t as EvidenceTf, x), (e: unknown) => evidenceFrom(t as EvidenceTf, { status: 'UNAVAILABLE', detail: errText(e) })))))];
+      const quote = await quotePromise;
       if (runId !== st.runId) return; // superseded (stopped or restarted)
       r.stage = 'Data received'; r.evidence = evidence; r.analysis = selected;
       const d = decide({ symbol: m.symbol, tf, evidence, quote, minRR: prefs.minRR, now: deps.now() });
@@ -505,6 +518,7 @@ export function mountSniperScanner(root: HTMLElement, deps: ScannerDeps): Scanne
     if (!auto) st.stopped = false;
     if (!prefs.selected.length) { st.message = 'Select at least one market (section A).'; render(); return; }
     const runId = ++st.runId;
+    resume.splice(0).forEach(f => f()); // release workers paused by a superseded run so none leak
     st.running = true; st.paused = false; st.startedAt = deps.now(); st.finishedAt = null; st.message = '';
     const list = [...prefs.selected];
     for (const d of list) {
@@ -722,7 +736,7 @@ export function mountSniperScanner(root: HTMLElement, deps: ScannerDeps): Scanne
   /** One signal card: a one-line summary, and the full evidence when it is open. */
   function card(row: SignalRow): string {
     const d = row.decision, open = st.focus === row.display, side = row.side ?? '', fresh = signalFreshness(row), id = 'ssc-body-' + row.display.replace(/[^A-Za-z0-9]/g, '');
-    const label = side || (row.state === 'SCANNING' ? '…' : row.state === 'STALE' ? 'OLD' : '—');
+    const label = side || (row.state === 'SCANNING' ? '…' : row.state === 'STALE' ? 'OLD' : row.state === 'UNAVAILABLE' ? 'NO DATA' : '—');
     return '<li class="ssc-sig" data-ssc-row="' + esc(row.display) + '" data-side="' + side + '" data-focus="' + open + '"><div class="ssc-sig-head">'
       + (row.state === 'ACTIVE' ? '<input type="checkbox" data-ssc-pick="' + esc(row.display) + '"' + (st.picked.has(row.display) ? ' checked' : '') + ' aria-label="Select ' + esc(row.display) + ' for a DEMO order">' : '')
       + '<button type="button" class="ssc-sig-btn" data-ssc-focus="' + esc(row.display) + '" aria-expanded="' + open + '" aria-controls="' + id + '">'
@@ -736,7 +750,9 @@ export function mountSniperScanner(root: HTMLElement, deps: ScannerDeps): Scanne
   function body(row: SignalRow, d: SniperDecision | null): string {
     if (!d) return '<section class="wide"><div class="ssc-info">' + esc(row.reason) + '</div></section>';
     const lad = ladderOf(row.display), tfs = TERMINAL_TFS, evTf = tfs.includes(st.evidenceTf) ? st.evidenceTf : tfs.includes(d.tf) ? d.tf : 'M15';
-    const raw = st.ladders.get(row.display)?.analyses[evTf] ?? (evTf === d.tf ? st.results.get(row.display)?.analysis ?? null : null), ind = indicatorEvidence(raw);
+    // The signal's own timeframe shows the analysis stored WITH the signal (signal-time
+    // snapshot), never a later refetch silently substituted for the original values.
+    const raw = evTf === d.tf ? (st.results.get(row.display)?.analysis ?? st.ladders.get(row.display)?.analyses[evTf] ?? null) : (st.ladders.get(row.display)?.analyses[evTf] ?? null), ind = indicatorEvidence(raw);
     const active = row.state === 'ACTIVE', why = row.state === 'STALE' ? [row.reason] : d.reasons;
     const top = active
       ? '<section class="wide"><h4>Levels</h4><div class="ssc-lv" data-ssc="levels"><div><span>Entry (' + (d.entrySource === 'BROKER_QUOTE' ? 'broker quote' : 'last close') + ')</span><b>' + fmt(d.entry) + '</b></div><div><span>Stop loss</span><b class="no">' + fmt(d.sl) + '</b></div><div><span>Take profit</span><b class="ok">' + fmt(d.tp) + '</b></div><div><span>Reward to risk</span><b>' + (d.rr ?? 0).toFixed(2) + ' : 1</b></div></div>'
@@ -836,11 +852,11 @@ export function mountSniperScanner(root: HTMLElement, deps: ScannerDeps): Scanne
       const grp = (title: string, g: readonly { key: string; total: number; correct: number; incorrect: number; accuracy: number | null }[]) => g.length
         ? '<div><h4>' + title + '</h4><table><thead><tr><th></th><th>Target</th><th>Stop</th><th>Hit rate</th></tr></thead><tbody>' + g.slice(0, 8).map(x => '<tr><td>' + esc(x.key) + '</td><td class="ok">' + x.correct + '</td><td class="no">' + x.incorrect + '</td><td>' + (x.accuracy !== null ? x.accuracy + '%' : '—') + '</td></tr>').join('') + '</tbody></table></div>' : '';
       return '<h3>How scanner signals turned out</h3><div data-ssc="perf"><div class="ssc-stats">'
-        + tile('Hit rate of resolved signals', p.accuracy !== null ? p.accuracy + '%' : 'unavailable') + tile('Reached target', String(p.correct)) + tile('Reached stop', String(p.incorrect)) + tile('Still open', String(p.open)) + tile('No result in 48 candles', String(p.unresolved)) + tile('Average result', val(p.avgRR, ' R')) + '</div>'
+        + tile('Hit rate of resolved signals', p.accuracy !== null ? p.accuracy + '%' : 'unavailable') + tile('Reached target', String(p.correct)) + tile('Reached stop', String(p.incorrect)) + tile('Still open', String(p.open)) + tile('No result in 48 candles', String(p.unresolved)) + tile('Ambiguous (stop + target in one candle)', String(p.ambiguous)) + tile('Average result', val(p.avgRR, ' R')) + '</div>'
         + '<div class="' + (resolved < MIN_SAMPLE ? 'ssc-info' : 'ssc-mut') + '">' + (resolved ? resolved + ' resolved signal' + (resolved === 1 ? '' : 's') + (resolved < MIN_SAMPLE ? ': too few to judge the method. ' + MIN_SAMPLE + ' or more is a fair start.' : '.') : 'No signal has been resolved yet. Results appear after later candles reach a target or stop.')
         + ' Recorded in this browser: ' + p.buy + ' BUY, ' + p.sell + ' SELL, ' + p.wait + ' WAIT.' + (p.avgMae !== null && p.avgMfe !== null ? ' Average move against ' + p.avgMae + ' R, in favour ' + p.avgMfe + ' R.' : '') + '</div>'
         + '<div class="ssc-perf">' + grp('By market', p.byInstrument) + grp('By timeframe', p.byTimeframe) + grp('By model', p.byModel) + '</div></div>'
-        + '<div class="ssc-mut" style="margin-top:10px">Judged from later closed candles of the same market and timeframe, not from filled trades. A candle that touches both stop and target counts as a stop.</div>';
+        + '<div class="ssc-mut" style="margin-top:10px">Judged from later closed candles of the same market and timeframe, not from filled trades. A candle that touches both stop and target is recorded as AMBIGUOUS (the order inside the candle cannot be known from OHLC) and is excluded from the hit rate.</div>';
     }
   };
   const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return s.length % 2 ? s[(s.length - 1) / 2] as number : ((s[s.length / 2 - 1] as number) + (s[s.length / 2] as number)) / 2; };

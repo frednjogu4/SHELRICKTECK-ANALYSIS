@@ -175,6 +175,12 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         self.assertEqual(status, 409)
         self.assertEqual(json.loads(data)['code'], 'MT5_ACCOUNT_CHANGED')
         self.assertEqual(b._http_answer('/operating/account', {'method': 'GET', '__peer': ('127.0.0.1', 1)})[0], 403)
+        status, _, data = b._http_answer('/operating/account', {**headers, 'x-aurum-account-binding': b._journal_account_key()})
+        self.assertEqual(status, 200)
+        self.assertTrue(json.loads(data)['verified'])
+        status, _, data = b._http_answer('/', {'method': 'GET', '__peer': ('127.0.0.1', 1)})
+        self.assertEqual(status, 200)
+        self.assertIn(b'AURUM bridge is UP', data)
 
     def test_disconnected_terminal_cannot_relabel_cached_account_as_fresh(self):
         self.fake_mt5.terminal_info.return_value.connected = False

@@ -606,7 +606,11 @@ test('D11 automation labels and placeholders fit (owner screenshot 20 Dec: trunc
     assert.doesNotMatch(css, /\.sdk-kv span\{[^}]*text-overflow:ellipsis/);
     for (const i of el.querySelectorAll('[data-sdk="controls"] input[placeholder]')) assert.ok(i.placeholder.length <= 8, i.name + ': ' + i.placeholder);
     assert.equal(el.querySelector('[name="risk_pct"]').title, 'Empty = your limit (0.25%)');
-    assert.match(el.textContent, /AccountDEMO \(connected\)/);
+    // Auto DEMO diagnostic (25 Dec): the automation account is shown separately from the connected
+    // broker account. The old pin asserted the conflated "Account DEMO (connected)" fallback, which
+    // displayed the connected account's environment while automation was OFF.
+    assert.match(el.textContent, /Automation accountnone — automation OFF/);
+    assert.match(el.textContent, /Broker accountCONNECTED DEMO/);
   } finally { desk.dispose(); }
 });
 
@@ -722,4 +726,152 @@ test('M3 the REAL hand-off previews in REAL only and always needs the explicit c
     assert.equal(await demo.store.stageSignal({ symbol: 'XAU/USD', side: 'BUY', sl: 2628, tp: 2670, riskPct: 0.25 }, 'real'), 'ACCOUNT_MODE_MISMATCH');
     assert.equal(demo.calls.preview.length, 0);
   } finally { demo.store.dispose(); }
+});
+
+/* §5/§8 display: demo-lock banner keyed to the verified snapshot; INPUT TO SNIPER populated from the recommendation. */
+test('D6 demo lock banner: DEMO verified on demo, REAL warned on real, BLOCKED without verified account; INPUT TO SNIPER populated', async () => {
+  const demo = deskWorld();
+  try {
+    demo.desk.show(); await settle();
+    const lock = demo.q('[data-sdk="lock"]');
+    assert.ok(lock, 'lock banner present on a verified demo account');
+    assert.equal(lock.dataset.tone, 'demo');
+    assert.match(lock.textContent, /DEMO MODE ACTIVE/);
+    assert.match(lock.textContent, /LIVE TRADING DISABLED/);
+    assert.match(lock.textContent, /ACCOUNT VERIFIED/);
+    click(demo.act('discover')); await settle(30);
+    const inp = demo.q('[data-sdk="inputToSniper"]');
+    assert.ok(inp, 'INPUT TO SNIPER populated after discovery');
+    assert.match(inp.textContent, /INPUT TO SNIPER/);
+    assert.match(inp.textContent, /XAUUSDm · BUY/);
+    assert.match(inp.textContent, /account DEMO/);
+    assert.match(inp.textContent, /Nothing is sent until you confirm/);
+  } finally { demo.desk.dispose(); }
+  const real = deskWorld();
+  try {
+    real.world.account = { ...real.world.account, environment: 'real' };
+    real.desk.show(); await settle();
+    const lock = real.q('[data-sdk="lock"]');
+    assert.equal(lock.dataset.tone, 'real');
+    assert.match(lock.textContent, /REAL ACCOUNT/);
+    assert.ok(lock.textContent.startsWith('REAL ACCOUNT'), 'banner leads with REAL ACCOUNT, never a demo claim');
+    assert.doesNotMatch(lock.textContent, /LIVE TRADING DISABLED/, 'the demo-lock claim must never show on a real account');
+  } finally { real.desk.dispose(); }
+  const none = deskWorld();
+  try {
+    none.world.account = null;
+    none.desk.show(); await settle();
+    const lock = none.q('[data-sdk="lock"]');
+    assert.ok(lock, 'blocked banner when the bridge is connected but no account is verified');
+    assert.equal(lock.dataset.tone, 'blocked');
+    assert.match(lock.textContent, /TRADING BLOCKED/);
+    assert.match(lock.textContent, /NOT VERIFIED/);
+  } finally { none.desk.dispose(); }
+});
+
+/* -------------------------------------------------- Auto DEMO diagnostic (25 Dec 2026)
+ * Owner screenshot: Account "DEMO (connected)", Auto state OFF, Status IDLE, and the Enable
+ * click apparently doing nothing. Root causes fixed: (1) the pane merged the connected account
+ * with the automation account; (2) a disabled Enable said why only in a title tooltip;
+ * (3) refusals landed only in the Signal card. The pane now separates five backend-verified
+ * facts and echoes every refusal in the pane itself. RUNNING/ACTIVE require bridge confirmation. */
+test('AD1 OFF state: five separate facts — account connected, scanner NOT RUNNING, signals INACTIVE', async () => {
+  const { desk, el, q } = deskWorld();
+  try {
+    desk.show(); await settle();
+    click(el.querySelector('[data-sdk-mode="AUTO"]')); await settle(10);
+    const dims = q('[data-sdk="autoDims"]');
+    assert.ok(dims, 'the five-fact block is shown');
+    assert.match(dims.textContent, /Broker accountCONNECTED DEMO/);
+    assert.match(dims.textContent, /Bridge scannerNOT RUNNING — automation is OFF in the bridge/);
+    assert.match(dims.textContent, /Signal generationINACTIVE — no bridge scans while automation is OFF/);
+    assert.match(dims.textContent, /ExecutionAVAILABLE — OFF/);
+    assert.doesNotMatch(dims.textContent, /RUNNING \(bridge-confirmed/, 'RUNNING only with bridge confirmation');
+    assert.match(el.textContent, /Automation accountnone — automation OFF/, 'the automation account is not presented as the connected account');
+    assert.doesNotMatch(el.textContent, /DEMO \(connected\)/);
+  } finally { desk.dispose(); }
+});
+
+test('AD2 Enable blocked by the missing trading cost says so in the pane, not only in a tooltip', async () => {
+  const { world, deps, desk, el, q, act } = deskWorld();
+  deps.feeConfig = async () => ({ type: 'fee_config', ok: true, code: 'STATUS', configured: false, fee_per_lot: null, source: 'not set', currency: 'USD', observed: { positions: 0, median: null, max: null }, recent_changes: [] });
+  try {
+    desk.show(); await settle();
+    click(el.querySelector('[data-sdk-mode="AUTO"]')); await settle(10);
+    assert.equal(act('autoOn').disabled, true, 'Enable waits for the cost');
+    const block = q('[data-sdk="autoBlock"]');
+    assert.ok(block, 'the disabled state carries a visible reason');
+    assert.match(block.textContent, /Enable is blocked: set the trading cost below first\. Automation stays OFF\./);
+    assert.match(q('[data-sdk="autoDims"]').textContent, /ExecutionBLOCKED — trading cost not set/);
+    assert.equal(world.autoCalls.filter(c => c[0] === 'enable').length, 0, 'nothing was sent');
+  } finally { desk.dispose(); }
+});
+
+test('AD3 a bridge refusal of Enable is echoed in the pane with its code (no silent failure)', async () => {
+  const { world, deps, desk, el, q, act } = deskWorld();
+  const calls = [];
+  deps.autotrade = async (stage, payload) => {
+    calls.push([stage, payload]);
+    if (stage === 'enable') return { type: 'error', ok: false, code: 'FEE_UNCONFIGURED', message: 'Set the round-trip trading cost for this account first' };
+    return world.auto;
+  };
+  try {
+    desk.show(); await settle();
+    click(el.querySelector('[data-sdk-mode="AUTO"]')); await settle(10);
+    click(act('autoOn')); await settle(30);
+    assert.equal(calls.filter(c => c[0] === 'enable').length, 1, 'exactly one enable request');
+    const notice = q('[data-sdk="autoNotice"]');
+    assert.ok(notice, 'the refusal is shown in the AUTO pane');
+    assert.match(notice.textContent, /refused: Set the round-trip trading cost for this account first \(FEE_UNCONFIGURED\)/);
+    assert.match(q('[data-sdk="statusDetail"]').textContent, /refused/);
+    assert.match(q('[data-sdk="autoDims"]').textContent, /Bridge scannerNOT RUNNING/, 'still OFF after the refusal');
+  } finally { desk.dispose(); }
+});
+
+test('AD4 double-clicking Enable sends exactly one bridge request', async () => {
+  const { world, deps, desk, el, act } = deskWorld();
+  const calls = [];
+  deps.autotrade = async (stage, payload) => {
+    calls.push([stage, payload]);
+    if (stage === 'enable') { await new Promise(r => setTimeout(r, 25)); return { ...world.auto, automation: { ...world.auto.automation, on: true, state: 'ON', environment: payload.environment, origin: 'sniper' } }; }
+    return world.auto;
+  };
+  try {
+    desk.show(); await settle();
+    click(el.querySelector('[data-sdk-mode="AUTO"]')); await settle(10);
+    click(act('autoOn'));
+    click(act('autoOn'));
+    await settle(60);
+    assert.equal(calls.filter(c => c[0] === 'enable').length, 1, 'duplicate activation prevented');
+  } finally { desk.dispose(); }
+});
+
+test('AD5 ON snapshot: RUNNING/ACTIVE only on bridge confirmation; stale tick and stale scan are named; Refresh restores', async () => {
+  const { world, desk, el, q, act } = deskWorld();
+  const withAuto = over => ({ ...world.auto, automation: { ...world.auto.automation, ...over } });
+  world.auto = withAuto({ on: true, state: 'ON', environment: 'demo', origin: 'sniper', reason: 'Automation is ON; waiting for the next finished 5-minute candle.', last_tick: sec(NOW) - 5, last_scan: { close: sec(NOW) - 300, at: sec(NOW) - 240, markets: 12, results: [] } });
+  try {
+    desk.show(); await settle();
+    click(el.querySelector('[data-sdk-mode="AUTO"]')); await settle(10);
+    let dims = q('[data-sdk="autoDims"]');
+    assert.match(dims.textContent, /Bridge scannerRUNNING \(bridge-confirmed ON for DEMO\) · last scan/);
+    assert.match(dims.textContent, /Market dataLIVE · bridge tick/);
+    assert.match(dims.textContent, /Signal generationACTIVE · last scan .* · 12 markets/);
+    assert.match(dims.textContent, /ExecutionAVAILABLE — ON for DEMO/);
+    // Delayed tick, then a long scan gap: both must be visible, never relabelled as healthy.
+    world.auto = withAuto({ on: true, state: 'ON', environment: 'demo', origin: 'sniper', last_tick: sec(NOW) - 120, last_scan: { close: sec(NOW) - 3600, at: sec(NOW) - 1800, markets: 12, results: [] } });
+    click(act('autoRefresh')); await settle(30);
+    dims = q('[data-sdk="autoDims"]');
+    assert.match(dims.textContent, /Market dataDELAYED · bridge tick/);
+    assert.match(dims.textContent, /Signal generationACTIVE — NO SCAN FOR/);
+    world.auto = withAuto({ on: true, state: 'ON', environment: 'demo', origin: 'sniper', last_tick: sec(NOW) - 1800, last_scan: { close: sec(NOW) - 3600, at: sec(NOW) - 1800, markets: 12, results: [] } });
+    click(act('autoRefresh')); await settle(30);
+    assert.match(q('[data-sdk="autoDims"]').textContent, /Market dataSTALE · bridge tick/);
+    // Refresh restores the actual backend state in the other direction too (bridge switched OFF).
+    world.auto = withAuto({ on: false, state: 'OFF', environment: null, origin: null, reason: 'Automation is switched OFF.' });
+    click(act('autoRefresh')); await settle(30);
+    dims = q('[data-sdk="autoDims"]');
+    assert.match(dims.textContent, /Bridge scannerNOT RUNNING/);
+    assert.match(el.textContent, /Automation accountnone — automation OFF/);
+  } finally { desk.dispose(); }
 });

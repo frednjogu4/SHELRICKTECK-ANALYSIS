@@ -341,7 +341,7 @@ export class CommandStore {
   /* ------------------------------------------------ internals */
   private evidence(rows?: readonly WatchRow[]): ExecutionEvidence {
     const runtime = this.deps.expectedRuntime?.();
-    return executionStatus({ now: this.deps.now(), hosted: this.deps.hosted(), ...(runtime ? { expectedRuntime: runtime } : {}), pageBuildId: this.deps.buildId(), api: this.api, platform: this.platform, manifest: this.manifest,
+    return executionStatus({ now: this.deps.now(), hosted: this.deps.hosted(), ...(runtime ? { expectedRuntime: runtime } : {}), pageBuildId: this.deps.buildId(), api: this.api, platform: this.platform, manifest: this.manifest, database: this.sniper,
       feed: this.deps.feed(), quotes: rows ? rows.map(r => r.quote) : this.watch.flatMap(w => w.symbol ? [this.deps.quote(w.symbol)] : []), analyses: this.analysisFacts,
       scan: this.deps.scanState(), broker: this.deps.broker(), frontendErrors: this.frontendErrors, lastDeploymentVerification: this.lastDeploymentVerification });
   }
@@ -357,7 +357,7 @@ export class CommandStore {
       for (const tf of MATRIX_TIMEFRAMES) tfs[tf] = this.analysis(sym, tf);
       const loading = this.visible && this.deps.canAnalyze(sym) && CORE_TIMEFRAMES.some(tf => { const e = this.cache.get(`${sym}|${tf}`); return !e || (e.pending && !e.value); });
       const raw = this.deps.reading(sym);
-      return buildRow({ inst, quote: this.deps.quote(sym), tfs, reading: validReading(raw, sym), cell: raw ? this.deps.signalCell(sym) : null, favourite: this.deps.pinned(sym), loading, now });
+      return buildRow({ inst, supported: this.deps.canAnalyze(sym), quote: this.deps.quote(sym), tfs, reading: validReading(raw, sym), cell: raw ? this.deps.signalCell(sym) : null, favourite: this.deps.pinned(sym), loading, now });
     });
     const asideFor = (sym: string): boolean => {
       const inst = this.watch.find(w => w.symbol === sym);
@@ -443,7 +443,7 @@ export class CommandStore {
     /* Timeframe analyses follow the first scan, so the scan settles which feed this page can use. */
     const s = this.deps.scanState();
     if (!s.lastAt && !s.failed) return;
-    if (this.chartTf === 'W1') this.loadWeekly(this.chartSymbol); else this.want(this.chartSymbol, this.chartTf, false);
+    if (this.chartTf === 'W1') this.loadWeekly(this.chartSymbol); else this.want(this.chartSymbol, this.chartTf, true); /* the visible, selected chart goes first */
     for (const sym of this.matrixSymbols()) for (const tf of MATRIX_TIMEFRAMES) this.want(sym, tf, false);
     for (const tf of CORE_TIMEFRAMES) for (const w of this.watch) if (w.symbol) this.want(w.symbol, tf, false);
     if (this.matrixFocus) for (const tf of MATRIX_TIMEFRAMES) this.want(this.matrixFocus, tf, true);

@@ -580,8 +580,157 @@ _BOUND_ELSEWHERE = ("This bridge is already bound to a different Exness account/
 
 def _bound_to_another_account(login, server):
     """True when this bridge has verified one account and a login names another account or server."""
+    return _identity_check(login, server, "check")["rejected"]
+
+
+# IDENTITY_BOUND same-request evidence (owner report 25 Dec 2026: LIVE refused while the inspection looked
+# identical). The decision and every field below come from ONE read of the binding, under the lock, in the
+# request that is refused; nothing is recomputed afterwards. Masked identities and character counts only.
+_IDENTITY_REJECTION_LAST = {}
+_REQUEST_ID_RE = re.compile(r"[A-Za-z0-9_-]{6,64}")
+
+
+def _request_id(msg):
+    """The app's id for this Connect, echoed back so a later inspection can name the same request."""
+    value = msg.get("request_id") if isinstance(msg, dict) else None
+    return value if isinstance(value, str) and _REQUEST_ID_RE.fullmatch(value) else "bridge-" + secrets.token_hex(6)
+
+
+def _server_text_profile(text):
+    """Character facts only: hidden or non-ASCII characters make equal-looking servers differ."""
+    import unicodedata
+    value = str(text or "")
+    return {"length": len(value),
+            "non_ascii": sum(1 for c in value if ord(c) > 126),
+            "hidden": sum(1 for c in value if c != " " and unicodedata.category(c) in ("Cc", "Cf", "Zs", "Zl", "Zp")),
+            "spaces": value.count(" ")}
+
+
+def _server_visible(text):
+    """Printable form of a server name: every non-printable-ASCII character is shown as an escape."""
+    return "".join(c if 32 <= ord(c) <= 126 else "\\u%04x" % ord(c) for c in str(text or "")[:128])
+
+
+def _identity_check(login, server, site, request_id=None):
+    """One locked read of the process binding against one requested identity; never changes the binding."""
     with _LOGIN_LOCK:  # re-entrant: handle_login() asks again while it holds the lock
-        return _LOCKED_LOGIN is not None and (_LOCKED_LOGIN != login or (_LOCKED_SERVER or "").casefold() != server.casefold())
+        bound = _LOCKED_LOGIN is not None
+        bound_server = _LOCKED_SERVER or ""
+        account_matches = bound and _LOCKED_LOGIN == login
+        server_matches = bound and bound_server.casefold() == server.casefold()
+        bound_mask = _mask_account(_LOCKED_LOGIN) if bound else None
+        return {
+            "site": site,
+            "bound": bound,
+            "rejected": bool(bound and not (account_matches and server_matches)),
+            "account_masked": bound_mask,
+            "server": bound_server if bound else None,
+            "requested_account_masked": _mask_account(login),
+            "requested_server_visible": _server_visible(server),
+            "requested_account_matches": account_matches if bound else None,
+            "requested_server_matches": server_matches if bound else None,
+            "server_exact_match": (bound_server == server) if bound else None,
+            "same_last4_different_account": bool(bound and not account_matches and bound_mask == _mask_account(login)),
+            "requested_server_profile": _server_text_profile(server),
+            "bound_server_profile": _server_text_profile(bound_server) if bound else None,
+            "request_id": request_id,
+            "pid": os.getpid(),
+            "checked_at": int(time.time()),
+            "scope": "Bridge process lifetime; browser disconnect does not release identity",
+        }
+
+
+def _identity_bound_reply(check):
+    """Refuse with the evidence of this exact check. Never retries, rebinds, restarts or logs in."""
+    reasons = []
+    if check["requested_account_matches"] is False:
+        reasons.append("the account number differs" + (" (same last four digits)" if check["same_last4_different_account"] else ""))
+    if check["requested_server_matches"] is False:
+        profile = check["requested_server_profile"]
+        reasons.append("the server differs" + (" (the entered server contains hidden or non-standard characters)"
+                                              if profile["hidden"] or profile["non_ascii"] else ""))
+    _IDENTITY_REJECTION_LAST.clear()
+    _IDENTITY_REJECTION_LAST.update(check)
+    log.warning("IDENTITY_BOUND refused at %s: account match %s, server match %s (exact %s), entered server hidden %d "
+                "non-ASCII %d, pid %d, request %s; binding unchanged",
+                check["site"], check["requested_account_matches"], check["requested_server_matches"],
+                check["server_exact_match"], check["requested_server_profile"]["hidden"],
+                check["requested_server_profile"]["non_ascii"], check["pid"], check["request_id"])
+    return {**err(_BOUND_ELSEWHERE + " This check: " + ("; ".join(reasons) or "identity differs") + "."),
+            "code": "IDENTITY_BOUND", "step": "verification", "identity_check": dict(check)}
+
+
+def _file_fingerprint(path):
+    try:
+        import hashlib
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()[:16]
+    except OSError:
+        return None
+
+
+_BRIDGE_SOURCE_AT_START = _file_fingerprint(os.path.abspath(__file__))
+
+
+def _path_label(path):
+    """Stable short label for a local path: tells two installations apart without revealing the path."""
+    if not path:
+        return None
+    import hashlib
+    return hashlib.sha256(("aurum-path|" + os.path.normcase(os.path.normpath(str(path)))).encode("utf-8")).hexdigest()[:12]
+
+
+def _process_identity():
+    """Which bridge process answered: PID, start time, running build and source, masked install/terminal labels."""
+    running = globals().get("_RUNNING") or {}
+    reader = globals().get("_read_build_manifest")
+    disk_build = (reader() or {}).get("id") if reader else None
+    disk_source = _file_fingerprint(os.path.abspath(__file__))
+    reasons = []
+    if running.get("runningId") and disk_build and running.get("runningId") != disk_build:
+        reasons.append("APP_BUILD_REPLACED_ON_DISK")
+    if _BRIDGE_SOURCE_AT_START and disk_source and disk_source != _BRIDGE_SOURCE_AT_START:
+        reasons.append("BRIDGE_SOURCE_REPLACED_ON_DISK")
+    configured = globals().get("_CONFIGURED_MT5_PATH", "")
+    import ntpath  # terminal_path.txt always names a Windows path
+    return {
+        "pid": os.getpid(),
+        "started_at": running.get("startedAt"),
+        "bridge_bundle": BRIDGE_BUNDLE,
+        "running_build_id": running.get("runningId"),
+        "disk_build_id": disk_build,
+        "source_fingerprint": _BRIDGE_SOURCE_AT_START,
+        "disk_source_fingerprint": disk_source,
+        "stale": bool(reasons),
+        "stale_reasons": reasons,
+        "install_label": _path_label(os.path.dirname(os.path.abspath(__file__))),
+        "terminal_label": _terminal_label(configured),
+        "terminal_path_label": _path_label(ntpath.dirname(configured)) if configured else None,  # folder, as INSPECT_BRIDGES
+        "ports": [PORT, 8788],
+    }
+
+
+def _terminal_identity():
+    """Masked snapshot of the attached terminal and the account it last authenticated (no new MT5 call)."""
+    term, ai = _AUTH_SNAPSHOT.get("terminal"), _AUTH_SNAPSHOT.get("account")
+    configured = globals().get("_CONFIGURED_MT5_PATH", "")
+    actual = getattr(term, "path", "") if term is not None else ""
+    matches = None
+    if configured and actual:
+        import ntpath
+        matches = (ntpath.normcase(ntpath.normpath(ntpath.dirname(configured)))
+                   == ntpath.normcase(ntpath.normpath(str(actual))))
+    login = getattr(ai, "login", None) if ai is not None else None
+    return {
+        "terminal_snapshot": term is not None,
+        "terminal_connected": bool(getattr(term, "connected", False)) if term is not None else None,
+        "attached_terminal_path_label": _path_label(actual) if actual else None,
+        "attached_matches_configured": matches,
+        "account_snapshot_masked": _mask_account(login) if type(login) is int and login > 0 else None,
+        "account_snapshot_server": str(getattr(ai, "server", "") or "").strip() or None if ai is not None else None,
+        "account_snapshot_environment": _account_environment(getattr(ai, "trade_mode", None)) if ai is not None else None,
+        "account_snapshot_matches_binding": _account_matches_binding(ai) if ai is not None else None,
+    }
 
 
 def _binding_diagnostics(requested_login=None, requested_server=None):
@@ -633,6 +782,9 @@ def _auth_diagnostics(refresh_state=None):
         "execution_enabled_meaning": "Bridge capability only, not permission or authorization",
         "permissions": permissions,
         "binding": _binding_diagnostics(),
+        "process": _process_identity(),
+        "terminal_identity": _terminal_identity(),
+        "last_identity_rejection": dict(_IDENTITY_REJECTION_LAST) or None,
         "execution_support": {
             "native_submission": "DISABLED_RELEASE_POLICY",
             "sniper_journal": "UNVERIFIABLE" if getattr(globals().get("_DEMO_SNIPER"), "journal_error", None) else "NO_READ_ERROR_OBSERVED",
@@ -697,6 +849,7 @@ def handle_login(msg):
     if not _ORDER_LOCK.acquire(blocking=False):
         _AUTH_REQUEST_LOCK.release()
         return {**err("A broker execution is in progress; authentication cannot race an order."), "code":"AUTH_BUSY", "step":"login"}
+    request_id = _request_id(msg)
     if "_DEMO_SNIPER" in globals():
         _DEMO_SNIPER.revoke()
     if "_ORDER_MANAGEMENT" in globals():
@@ -709,7 +862,7 @@ def handle_login(msg):
             _AUTH_SNAPSHOT.update(terminal=None, account=None)
             _PERMISSION_SNAPSHOT = {}
             _PERMISSION_REFRESH_STATE = "UNKNOWN"
-            reply = _handle_login(msg)
+            reply = _handle_login({**msg, "request_id": request_id})
             if reply.get("type") == "error" and "step" not in reply:
                 failure = _ATTACH_FAILURE or {}
                 reply.update(step="initialize", mt5_code=failure.get("code"),
@@ -739,9 +892,12 @@ def handle_login(msg):
             reply["trade_allowed"] = flags_on  # Legacy aggregate, NOT application authorization.
             reply["trade_allowed_meaning"] = "MT5_PERMISSION_FLAGS_ONLY_NOT_APP_AUTHORIZATION"
             reply["execution_enabled"] = False
+        check = reply.pop("identity_check", None)
         reply["diagnostics"] = _auth_diagnostics()
-        if reply.get("code") == "IDENTITY_BOUND":
-            reply["diagnostics"]["binding"] = _binding_diagnostics(int(msg["login"]), str(msg["server"]).strip())
+        reply["request_id"] = request_id
+        if reply.get("code") == "IDENTITY_BOUND" and isinstance(check, dict):
+            # The evidence of the check that refused THIS request, not a second read made afterwards.
+            reply["diagnostics"]["binding"] = check
         return reply
     finally:
         _ORDER_LOCK.release()
@@ -767,6 +923,12 @@ def _handle_login(msg):
         return {**err("MT5 password required; an investor/read-only password permits viewing only, while manual order sending requires MT5 trade permission."), "code": "PASSWORD_REQUIRED", "step": "validation"}
     if not server or len(server) > 128 or any(ord(c) < 32 for c in server):
         return {**err("Exact Exness MT5 server is required; get it from the Exness Personal Area and enter it locally."), "code": "SERVER_REQUIRED", "step": "validation"}
+    if any(not 32 <= ord(c) <= 126 for c in server):
+        # A copied server can carry invisible or look-alike characters (zero-width space, non-breaking hyphen)
+        # that look identical but never equal MetaTrader 5's server name. Say so instead of IDENTITY_BOUND.
+        return {**err("The server name contains hidden or non-standard characters (often from copy-paste): "
+                      + _server_visible(server) + ". Retype it by hand exactly as MetaTrader 5 shows it."),
+                "code": "SERVER_INVALID_CHARACTERS", "step": "validation", "server_profile": _server_text_profile(server)}
     expected = msg.get("environment")
     if expected is not None and expected not in ("real", "demo"):
         return {**err("Select REAL or DEMO explicitly."), "code": "INVALID_MODE", "step": "validation"}
@@ -784,8 +946,9 @@ def _handle_login(msg):
     if term is None:
         # The attach may give MetaTrader 5 the account of this login. A bridge that is bound to
         # another account says so first, before MetaTrader 5 is asked to log in to this one.
-        if _bound_to_another_account(login, server):
-            return {**err(_BOUND_ELSEWHERE), "code": "IDENTITY_BOUND", "step": "verification"}
+        check = _identity_check(login, server, "pre_attach", msg.get("request_id"))
+        if check["rejected"]:
+            return _identity_bound_reply(check)
         if not attach_terminal((login, password, server)):
             busy = _attach_busy_message()
             if busy or _ATTACH_FAILURE is not None:
@@ -807,8 +970,9 @@ def _handle_login(msg):
     if not term.trade_allowed:
         log.info("terminal reports read-only trade permissions; compatible with this verification build")
     with _LOGIN_LOCK:
-        if _bound_to_another_account(login, server):
-            return {**err(_BOUND_ELSEWHERE), "code": "IDENTITY_BOUND", "step": "verification"}
+        check = _identity_check(login, server, "pre_login", msg.get("request_id"))
+        if check["rejected"]:
+            return _identity_bound_reply(check)
         _AUTH_LAST["step"] = "login"
         ok = mt5.login(login, password=password, server=server, timeout=_MT5_LOGIN_TIMEOUT_MS)
         if not ok:
@@ -3934,7 +4098,7 @@ def _http_answer(path, hdrs):
             if expected_key and data.get("accountKey") and not secrets.compare_digest(str(expected_key), str(data["accountKey"])):
                 data = {"connected": False, "verified": False, "code": "MT5_ACCOUNT_CHANGED"}
         status = 409 if data.get("code") == "MT5_ACCOUNT_CHANGED" else 503 if data.get("code") in ("EMERGENCY_STOP", "MT5_QUOTE_STALE") else 200
-    return status, common + [("Content-Type", "application/json; charset=utf-8"), ("Cache-Control", "no-store")], json.dumps({"schema": "aurum-operating-broker-v1", **data}).encode()
+        return status, common + [("Content-Type", "application/json; charset=utf-8"), ("Cache-Control", "no-store")], json.dumps({"schema": "aurum-operating-broker-v1", **data}).encode()
     if clean_path.rstrip("/") == "/bridge" and (hdrs.get("method") or "GET").upper() == "POST":
         reply = _http_bridge_command(hdrs.get("__body"), hdrs.get("__peer"), hdrs.get("__sid") or "", hdrs.get("Origin"))
         return 200, common + [("Content-Type", "application/json; charset=utf-8")], json.dumps(reply).encode()

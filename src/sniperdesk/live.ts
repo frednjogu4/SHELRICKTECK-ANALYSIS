@@ -30,7 +30,7 @@ export const STRONG_SUPPORT = 4;
 export type QuoteFreshness = 'LIVE' | 'DELAYED' | 'STALE' | 'UNAVAILABLE';
 export type ConnectionHealth = 'CONNECTED' | 'DEGRADED' | 'CONNECTION_LOST' | 'UNKNOWN';
 export type SignalCategory =
-  | 'STRONG_BUY' | 'BUY' | 'STRONG_SELL' | 'SELL' | 'WAIT' | 'INVALIDATED' | 'EXPIRED';
+  | 'STRONG_BUY' | 'BUY' | 'STRONG_SELL' | 'SELL' | 'WAIT' | 'INVALIDATED' | 'EXPIRED' | 'UNAVAILABLE';
 export type SignalSide = 'BUY' | 'SELL' | 'WAIT' | null;
 
 export interface LiveQuote {
@@ -196,7 +196,7 @@ export function quoteBatchFrom(reply: unknown, displays: readonly string[], now:
 export function signalCategory(decision: SniperDecision | null, cfg: CategoryConfig): CategoryResult {
   const now = cfg.now, q = cfg.quote;
   const reject: string[] = [];
-  if (!decision) return { category: 'WAIT', side: 'WAIT', executable: false, reasons: [], rejectReasons: ['No analysis yet.'] };
+  if (!decision) return { category: 'UNAVAILABLE', side: null, executable: false, reasons: [], rejectReasons: ['No analysis was returned for this market.'] };
   const strongConfidence = cfg.strongConfidence ?? STRONG_CONFIDENCE;
   const strongSupport = cfg.strongSupport ?? STRONG_SUPPORT;
   const minRR = cfg.minRR ?? 2;
@@ -209,6 +209,13 @@ export function signalCategory(decision: SniperDecision | null, cfg: CategoryCon
       const stopNote = 'Live ' + decision.direction + ' price ' + price + ' reached the stop level ' + decision.sl + ' (price observation, not a broker fill).';
       return { category: 'INVALIDATED', side: null, executable: false, reasons, rejectReasons: [stopNote] };
     }
+  }
+  // Missing/stale essential data is DATA UNAVAILABLE, never WAIT and never EXPIRED: no
+  // signal was generated, so there is nothing to wait on or to expire. (decide() marks
+  // every such reading with essentialMissing and direction WAIT internally.)
+  if (decision.essentialMissing !== null) {
+    return { category: 'UNAVAILABLE', side: null, executable: false, reasons,
+      rejectReasons: [...new Set([decision.essentialMissing, ...decision.reasons])] };
   }
   const expired = decision.fresh === false || (decision.expiresAt !== null && now > decision.expiresAt);
   if (expired) {
@@ -262,7 +269,7 @@ export function dedupeSignals(views: readonly SignalView[]): SignalView[] {
   return [...seen.values()];
 }
 
-const CATEGORY_ORDER: readonly SignalCategory[] = ['STRONG_BUY', 'BUY', 'STRONG_SELL', 'SELL', 'WAIT', 'INVALIDATED', 'EXPIRED'];
+const CATEGORY_ORDER: readonly SignalCategory[] = ['STRONG_BUY', 'BUY', 'STRONG_SELL', 'SELL', 'WAIT', 'INVALIDATED', 'EXPIRED', 'UNAVAILABLE'];
 export const categoryRank = (c: SignalCategory): number => {
   const i = CATEGORY_ORDER.indexOf(c);
   return i < 0 ? CATEGORY_ORDER.length : i;

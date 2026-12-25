@@ -188,8 +188,8 @@ test('session hours follow each city\'s local clock, so DST moves them in EAT', 
 const wl = C.buildWatchlist(INSTRUMENTS);
 const inst = d => wl.find(i => i.display === d);
 const quote = (price, at = NOW - 5000) => ({ price, bid: null, ask: null, at });
-function row(display, { tfs = {}, reading = null, cell = null, price = 1.1, at } = {}) {
-  return C.buildRow({ inst: inst(display), quote: quote(price, at), tfs, reading, cell, favourite: false, loading: false, now: NOW });
+function row(display, { tfs = {}, reading = null, cell = null, price = 1.1, at, loading = false, supported } = {}) {
+  return C.buildRow({ inst: inst(display), supported, quote: quote(price, at), tfs, reading, cell, favourite: false, loading, now: NOW });
 }
 const fake = (trend, direction, over = {}) => ({ status: 'AVAILABLE', symbol: 'X', timeframe: 'H1', trend, direction, biasScore: direction === 'BULLISH' ? 4 : direction === 'BEARISH' ? -4 : 0, rsi: 60, macd: { line: 0, signal: 0, histogram: direction === 'BEARISH' ? -0.1 : 0.1 }, atr: 0.001, price: 1.1, volatility: { label: 'NORMAL', ratio: 1 }, chart: [], ...over });
 
@@ -211,6 +211,23 @@ test('matrix cell: analyzer trend vs engine vote; opposition is a conflict (ambe
   assert.equal(C.matrixCell(null, true), 'LOADING');
   assert.equal(C.matrixCell(null), 'UNAVAILABLE');
   assert.equal(C.alignment(['BULLISH', 'BULLISH', 'BEARISH', 'UNAVAILABLE']).label, '2/3 bullish');
+});
+
+test('per-instrument data status: LIVE / STALE / UNAVAILABLE / UNSUPPORTED / PROVIDER_ERROR / LOADING from observed facts only', () => {
+  const avail = { H1: fake('UPTREND', 'BULLISH') };
+  assert.equal(row('EURUSD', { tfs: avail }).dataStatus, 'LIVE', 'fresh tick + usable analysis');
+  assert.equal(row('EURUSD', { tfs: avail, at: NOW - 10 * 60000 }).dataStatus, 'STALE', 'usable analysis but no fresh tick');
+  assert.equal(row('EURUSD', {}).dataStatus, 'LOADING', 'fresh tick but analyses not read yet is still loading');
+  assert.equal(row('EURUSD', { at: NOW - 10 * 60000 }).dataStatus, 'UNAVAILABLE', 'no fresh tick, no analysis, not loading');
+  assert.match(row('EURUSD', { at: NOW - 10 * 60000 }).dataDetail, /no verified data/);
+  assert.equal(row('EURUSD', { loading: true }).dataStatus, 'LOADING');
+  const failed = { H1: { status: 'UNAVAILABLE', symbol: 'EUR/USD', timeframe: 'H1', detail: 'Deriv candles HTTP 503' } };
+  const pe = row('EURUSD', { tfs: failed });
+  assert.equal(pe.dataStatus, 'PROVIDER_ERROR', 'a failed provider read is named, never blank');
+  assert.match(pe.dataDetail, /503/);
+  assert.equal(row('USOIL', {}).dataStatus, 'UNSUPPORTED', 'no provider in the catalogue');
+  assert.equal(row('US30', { supported: false }).dataStatus, 'UNSUPPORTED', 'no provider on this surface');
+  assert.equal(row('EURUSD', { tfs: avail, supported: false }).dataStatus, 'LIVE', 'observed data wins over the surface flag');
 });
 
 test('daily change is measured from the previous UTC daily close (H1 candles), not from page load', () => {
@@ -240,6 +257,7 @@ test('opportunities: only a current, complete, correctly-placed reading with RR 
     [{ reading: goodReading({ stop_loss: 1.101 }), cell: buyCell }, {}, /wrong side/],
     [{ reading: goodReading({ tp1: 1.101 }), cell: buyCell }, {}, /reward-to-risk/],
     [{ reading: goodReading({ ts: NOW - 20 * 60000 }), cell: buyCell }, {}, /older than 15 minutes/],
+    [{ reading: goodReading({ ts: NOW + 5 * 60000 }), cell: buyCell }, {}, /future/],
     [{ reading: goodReading(), cell: buyCell }, { expiresAt: NOW - 1 }, /lease expired/],
     [{ reading: goodReading(), cell: buyCell }, { newsAside: true }, /news window/],
     [{ reading: goodReading({ tp1: undefined }), cell: buyCell }, {}, /incomplete/]

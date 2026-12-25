@@ -2,6 +2,7 @@ import {BROKER_SCOPE} from '../server/lib/brokerscope.js';
 import {verifyExnessSnapshot} from './exnessaccount.js';
 import { RELEASE_POLICY, MUTATING_BRIDGE_COMMANDS, assertExecutionAvailable } from './releasepolicy.js';
 import { LOCAL_MANUAL_BRIDGE_COMMANDS, LOCAL_MANUAL_MANAGEMENT_ACTIONS, localManualAvailable, setLocalManualCapability } from './localmanual.js';
+import { sanitizeProcessIdentity, sanitizeIdentityCheck } from './mt5processidentity.js';
 /* ================================================================
  * Shelricktech — Exness (MT5) bridge client.
  * Talks to the LOCAL bridge process the user runs next to MetaTrader
@@ -198,6 +199,15 @@ let httpSid = null;
 let httpToken = '';
 let diagnosticToken = ''; // In-memory only; cleared on disconnect/failure.
 function httpUrlFrom(wsUrl) { return String(wsUrl || '').replace(/^ws/i, 'http').replace(/\/$/, ''); }
+/* IDENTITY_BOUND diagnostic: which bridge process answered the last Connect (masked, in memory only). */
+let lastConnect = null;
+export function lastConnectEvidence(){ return lastConnect ? { ...lastConnect } : null; }
+function recordConnect(requestId, reply, outcome){
+  const d = reply && typeof reply.diagnostics === 'object' && reply.diagnostics ? reply.diagnostics : {};
+  lastConnect = { requestId, outcome, code: typeof reply?.code === 'string' ? reply.code.slice(0, 64) : null,
+    process: sanitizeProcessIdentity(d.process), identityCheck: outcome === 'IDENTITY_BOUND' ? sanitizeIdentityCheck(d.binding) : null, at: Date.now() };
+}
+function newRequestId(){ const bytes=crypto.getRandomValues(new Uint8Array(8));return 'connect-'+Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join(''); }
 function newSid() { const bytes=crypto.getRandomValues(new Uint8Array(24));return 's'+Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join(''); }
 function responseError(m) {
   const error = new Error(m.message || 'bridge error');
@@ -209,10 +219,19 @@ function responseError(m) {
   return error;
 }
 const MT5_AUTH_RESPONSE_MS = 20000;
+/* Mutating automation commands can legitimately take longer than a status read (bridge journal
+   lock, MT5 account re-checks). They get the same 30 s budget as sniper_ frames on both the WS
+   and HTTP transports; the desk waits 35 s, then refreshes the bridge snapshot rather than guessing. */
+const MUTATING_AUTOTRADE_TYPES = new Set(['autotrade_enable', 'autotrade_disable', 'autotrade_settings']);
+export function bridgeFrameTimeoutMs(type) {
+  if (type === 'login') return MT5_AUTH_RESPONSE_MS;
+  if (typeof type === 'string' && (type.startsWith('sniper_') || MUTATING_AUTOTRADE_TYPES.has(type))) return 30000;
+  return 8000;
+}
 function httpFrame(msg) {
   const id = 'r' + reqSeq++;
   return (async () => {
-    const ctl = (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? { signal: AbortSignal.timeout(msg.type === 'login' ? MT5_AUTH_RESPONSE_MS : msg.type?.startsWith('sniper_') ? 30000 : 8000) } : {};
+    const ctl = (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? { signal: AbortSignal.timeout(bridgeFrameTimeoutMs(msg.type)) } : {};
     const r = await fetch(httpBase + '/bridge', Object.assign({
       method: 'POST', cache: 'no-store', redirect: 'error',
       headers: { 'content-type': 'application/json', 'x-aurum-session': httpSid },
@@ -254,7 +273,7 @@ function frame(msg) {
     if(!['login','auth','ping','diagnostics','emergency_stop','autotrade_disable','sniper_auto_disarm','sniper_disarm','sniper_target_clear','manual_revoke'].includes(msg.type)&&!bridgeStatus().account){reject(Object.assign(new Error('Fresh Exness authentication and consent required.'),{code:'SESSION_AUTHENTICATION_REQUIRED'}));return;}
     if (!sock || sock.readyState !== 1) { if (httpBase) { httpFrame(msg).then(resolve, reject); return; } reject(Object.assign(new Error('bridge not connected'),{code:'BRIDGE_TRANSPORT_UNAVAILABLE'})); return; }
     const id = 'r' + reqSeq++;
-    pending.set(id, { resolve, reject, timer: setTimeout(() => { pending.delete(id); reject(Object.assign(new Error(msg.type==='login'?'MT5 authentication time-out; outcome unverified. Check the terminal before retrying.':'Bridge response timed out; outcome unverified.'),{code:msg.type==='login'?'AUTH_TIMEOUT':'BRIDGE_RESPONSE_TIMEOUT',step:msg.type==='login'?'login':'response'})); }, msg.type === 'login' ? MT5_AUTH_RESPONSE_MS : msg.type?.startsWith('sniper_') ? 30000 : 8000) });
+    pending.set(id, { resolve, reject, timer: setTimeout(() => { pending.delete(id); reject(Object.assign(new Error(msg.type==='login'?'MT5 authentication time-out; outcome unverified. Check the terminal before retrying.':'Bridge response timed out; outcome unverified.'),{code:msg.type==='login'?'AUTH_TIMEOUT':'BRIDGE_RESPONSE_TIMEOUT',step:msg.type==='login'?'login':'response'})); }, bridgeFrameTimeoutMs(msg.type)) });
     sock.send(JSON.stringify(Object.assign({ id }, msg)));
   });
 }
@@ -313,8 +332,11 @@ export function connectBridge(url, input) {
         if (creds.token) await frame({type:'auth', token:creds.token}).catch(error=>{if(error.bridgeResponse&&!error.code)error.code='BRIDGE_TOKEN_REJECTED';throw error;});
         if (generation !== connectGeneration || settled) throw new Error('Connection attempt cancelled.');
         loginSent = true;
+        const requestId = newRequestId();
         const res = await frame({type:'login', login:String(creds.login), password:creds.password,
-          server:creds.server, environment:creds.environment, session_consent:creds.sessionConsent, token:creds.token || ''});
+          server:creds.server, environment:creds.environment, session_consent:creds.sessionConsent, token:creds.token || '', request_id:requestId})
+          .catch(error=>{error.requestId=requestId;recordConnect(requestId,{code:error.code,diagnostics:error.diagnostics},error.code==='IDENTITY_BOUND'?'IDENTITY_BOUND':'ERROR');throw error;});
+        recordConnect(requestId,res,res?.type==='logged'?'LOGGED':'ERROR');
         if (generation !== connectGeneration || settled) throw new Error('Connection attempt cancelled.');
         if (!res || res.type !== 'logged') throw responseError(res || {message:'MT5 did not confirm authentication.'});
         if (creds.environment && res.environment !== creds.environment)
@@ -681,7 +703,9 @@ export function inspectBridgeIdentity(url, token, { timeoutMs = 5000 } = {}) {
           account_masked: typeof b.account_masked === 'string' && /^[•*x]{3,}\d{0,4}$/.test(b.account_masked) ? b.account_masked : null,
           server: typeof b.server === 'string' ? b.server.replace(/[\r\n\x00-\x1f]/g, ' ').slice(0, 128) : null,
         } : null;
-        finish(null, { type: 'diagnostics', diagnostics: { binding } }); return;
+        const d = reply.diagnostics;
+        finish(null, { type: 'diagnostics', diagnostics: { binding, process: sanitizeProcessIdentity(d.process),
+          last_identity_rejection: sanitizeIdentityCheck(d.last_identity_rejection) } }); return;
       }
       finish('BRIDGE_PROTOCOL_ERROR');
     };

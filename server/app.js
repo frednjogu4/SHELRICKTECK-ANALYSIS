@@ -320,7 +320,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     const symbol = resolveSymbolInput(req.body?.symbol);
     if (!symbol) return res.status(400).json({ error: 'invalid_symbol', hint: 'e.g. EURUSD or EUR/USD' });
     const granularity = parseGranularity(req.body?.granularity ?? 300);
-    if (!granularity) return res.status(400).json({ error: 'invalid_granularity', allowed: [60, 180, 300, 900, 1800, 3600, 14400, 86400] });
+    if (!granularity) return res.status(400).json({ error: 'invalid_granularity', allowed: [60, 180, 300, 900, 1800, 3600, 7200, 14400, 86400] });
     const bars = parseIntInRange(req.body?.bars, 40, 240, 120);
     try {
       /* Request one look-ahead bar so the requested response count remains
@@ -372,7 +372,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       const symbol = resolveSymbolInput(req.body?.symbol);
       if (!symbol) return res.status(400).json({ error: 'invalid_symbol', hint: 'e.g. EURUSD or EUR/USD' });
       const granularity = parseGranularity(req.body?.granularity ?? 300);
-      if (!granularity) return res.status(400).json({ error: 'invalid_granularity', allowed: [60, 180, 300, 900, 1800, 3600, 14400, 86400] });
+      if (!granularity) return res.status(400).json({ error: 'invalid_granularity', allowed: [60, 180, 300, 900, 1800, 3600, 7200, 14400, 86400] });
       const bars = parseIntInRange(req.body?.bars, 100, 1500, 500);
       try {
         const candles = await dataFeed.fetchCandles(symbol, granularity, bars);
@@ -407,7 +407,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     const symbol = resolveSymbolInput(req.body?.symbol);
     if (!symbol) return res.status(400).json({ error: 'invalid_symbol', hint: 'e.g. EURUSD or EUR/USD' });
     const granularity = parseGranularity(req.body?.granularity ?? 300);
-    if (!granularity) return res.status(400).json({ error: 'invalid_granularity', allowed: [60, 180, 300, 900, 1800, 3600, 14400, 86400] });
+    if (!granularity) return res.status(400).json({ error: 'invalid_granularity', allowed: [60, 180, 300, 900, 1800, 3600, 7200, 14400, 86400] });
     const sessionStartUTC = Math.max(0, Math.min(23, parseIntInRange(req.body?.sessionStartUTC ?? DEFAULT_SETUP_CONFIG.orb.sessionStartUTC, 0, 23, DEFAULT_SETUP_CONFIG.orb.sessionStartUTC)));
     const category = setupsCategory(req.body?.category, symbol);
     (async () => {
@@ -421,7 +421,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     const symbol = resolveSymbolInput(req.body?.symbol);
     if (!symbol) return res.status(400).json({ error: 'invalid_symbol', hint: 'e.g. EURUSD or EUR/USD' });
     const granularity = parseGranularity(req.body?.granularity ?? 300);
-    if (!granularity) return res.status(400).json({ error: 'invalid_granularity', allowed: [60, 180, 300, 900, 1800, 3600, 14400, 86400] });
+    if (!granularity) return res.status(400).json({ error: 'invalid_granularity', allowed: [60, 180, 300, 900, 1800, 3600, 7200, 14400, 86400] });
     const bars = parseIntInRange(req.body?.bars, 150, 1500, 800);
     const scoring = req.body?.scoring === 'r' ? 'r' : 'binary';
     const category = setupsCategory(req.body?.category, symbol);
@@ -704,12 +704,22 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   /* The TCP peer, not a forwarded header: only a process on this computer (the PC bridge) counts as local. */
   const loopbackPeer = (req) => /^(127\.|::1$|::ffff:127\.)/.test(String(req.socket?.remoteAddress || ''));
   app.post('/api/signals/scan', (req, res, next) => (loopbackPeer(req) ? scanLocalRL : scanRemoteRL)(req, res, next), async (req, res) => {
+    const supplied = Array.isArray(req.body?.symbols) ? req.body.symbols.length : 0;
     const wanted = Array.isArray(req.body?.symbols) ? req.body.symbols.slice(0, 14) : [];
     if (!wanted.length) return res.status(400).json({ error: 'symbols_required' });
+    /* Bounded concurrency: at most 4 symbols fetch provider candles at once, so one slow
+       provider cannot fan out into 14x4 simultaneous upstream requests. Order is preserved. */
+    const SCAN_CONCURRENCY = 4;
+    let scanActive = 0; const scanWaiters = [];
+    const scanSlot = async (fn) => {
+      if (scanActive >= SCAN_CONCURRENCY) await new Promise(r => scanWaiters.push(r));
+      scanActive++;
+      try { return await fn(); } finally { scanActive--; scanWaiters.shift()?.(); }
+    };
     const out = await Promise.all(wanted.map(async (rawSym) => {
       const symbol = String(rawSym || '').toUpperCase().trim();
-      if (!SYM_RE.test(symbol)) return null;
-      try {
+      if (!SYM_RE.test(symbol)) return { symbol: symbol.slice(0, 40), error: 'INVALID_SYMBOL', detail: 'Symbol is not in a supported format.' };
+      return scanSlot(async () => { try {
         /* Stock indices (US and GER40): Deriv does not carry them (probe-verified) — daily
            candles from Yahoo's public endpoint, one-timeframe technical read,
            labelled 'technical-daily'. Analysis-only: no order levels invented. */
@@ -798,8 +808,9 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       } catch (e) {
         return { symbol, error: 'FEED_ERROR', detail: 'Provider request failed; sensitive details suppressed.' };
       }
+      });
     }));
-    res.json({ results: out.filter(Boolean), feed: 'deriv-public', ts: Date.now() });
+    res.json({ results: out, feed: 'deriv-public', ts: Date.now(), ...(supplied > wanted.length ? { omitted: supplied - wanted.length } : {}) });
   });
 
   /* ---- Exness MT5 automation: the gold-card TECHNICAL SIGNAL on MT5 closed candles ----
@@ -1456,7 +1467,9 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   });
 
   app.get('/api/signals/history', (req, res) => {
-    const limit = Math.min(Number(req.query.limit || 20), 100);
+    const rawLimit = req.query.limit;
+    const limit = rawLimit === undefined ? 20 : (/^\d+$/.test(String(rawLimit)) ? Number(rawLimit) : NaN);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) return res.status(400).json({ error: 'invalid_limit' });
     const rows = store.listSignals({ user: userOf(req), limit });
     res.json({
       signals: rows.map((r) => ({
