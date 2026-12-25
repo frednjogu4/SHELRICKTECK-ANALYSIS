@@ -6,8 +6,7 @@
  * source could not be read. Nothing is derived from a headline here: no
  * direction, no market call, no summary.
  */
-import { RSS_SOURCES, parseRss } from '../server/lib/news.js';
-import { decodeEntities } from '../src/newsimpact.js';
+import { RSS_SOURCES, parseRss, decodeEntities, safeHeadlineLink } from '../server/lib/news.js';
 
 /** The same three public feeds the PC server reads. */
 export const HEADLINE_SOURCES = RSS_SOURCES;
@@ -29,19 +28,14 @@ export const NEWS_NOTE = 'Headlines as published by the sources named. No direct
 
 /** An http(s) address a headline may link to, or '' for anything else (javascript:, data:, a relative path). */
 export function safeLink(value) {
-  try {
-    const url = new URL(String(value == null ? '' : value).trim());
-    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : '';
-  } catch (_) {
-    return '';
-  }
+  return safeHeadlineLink(value);
 }
 
 /** The headlines of one source: readable title, checked link, the source's name and its own publication time. */
 export function headlinesFrom(sourceName, xml, limit = HEADLINES_PER_SOURCE) {
   const out = [];
   for (const item of parseRss(xml)) {
-    const link = safeLink(decodeEntities(item.link));
+    const link = safeLink(item.link);
     const title = decodeEntities(item.title).replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, 200);
     if (!link || !title) continue;
     out.push({ title, link, source: String(sourceName), published: String(item.published || '').slice(0, 64), t: Number.isFinite(item.t) ? item.t : null });

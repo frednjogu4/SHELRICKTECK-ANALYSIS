@@ -11,6 +11,8 @@
  * reading, never from the wording of a headline.
  */
 import { INSTRUMENTS } from '../server/lib/symbols.js';
+import { decodeEntities } from '../server/lib/news.js';
+export { decodeEntities };
 
 const BY_SYMBOL = Object.fromEntries(INSTRUMENTS.map((instrument) => [instrument.s, instrument]));
 const listed = (symbols) => INSTRUMENTS.map((instrument) => instrument.s).filter((symbol) => symbols.includes(symbol));
@@ -34,17 +36,6 @@ export function marketsForCurrency(currency) {
   const code = String(currency || '').toUpperCase();
   if (!CURRENCIES.includes(code)) return [];
   return INSTRUMENTS.map((instrument) => instrument.s).filter((symbol) => currenciesOf(symbol).includes(code));
-}
-
-/** '&amp;' -> '&', '&#x27;' -> "'": feeds escape their titles, and a name such as S&P must be readable. */
-export function decodeEntities(text) {
-  const named = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-  return String(text == null ? '' : text).replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]{2,6});/gi, (whole, body) => {
-    const key = body.toLowerCase();
-    if (key[0] !== '#') return Object.prototype.hasOwnProperty.call(named, key) ? named[key] : whole;
-    const code = key[1] === 'x' ? parseInt(key.slice(2), 16) : parseInt(key.slice(1), 10);
-    return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
-  });
 }
 
 const US_INDICES = ['US30', 'NAS100', 'US100', 'SPX500'];

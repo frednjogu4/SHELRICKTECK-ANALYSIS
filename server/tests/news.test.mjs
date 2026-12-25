@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseRss, biasFor, calendarTodayUtc, parseFfCalendar } from '../lib/news.js';
+import { parseRss, safeHeadlineLink, biasFor, calendarTodayUtc, parseFfCalendar } from '../lib/news.js';
 
 test('parseRss extracts title/link, strips CDATA and tags', () => {
   const xml = `<?xml version="1.0"?><rss><channel>
@@ -14,6 +14,20 @@ test('parseRss extracts title/link, strips CDATA and tags', () => {
   assert.equal(rows.length, 2);
   assert.equal(rows[0].title, 'Fed signals hawkish pause');
   assert.equal(rows[0].link, 'https://x.com/a');
+});
+
+test('RSS drops unsafe and relative links, including encoded schemes, and normalizes valid links', () => {
+  const xml = `<rss><channel>
+    <item><title>Gold unsafe</title><link>javascript:alert(1)</link></item>
+    <item><title>Gold encoded</title><link>javascript&#58;alert(1)</link></item>
+    <item><title>Gold data</title><link>data:text/html,hello</link></item>
+    <item><title>Gold relative</title><link>/story</link></item>
+    <item><title>Gold atom</title><link href="https://example.test/story?a=1&amp;b=2" /></item>
+    <item><title>Gold encoded web</title><link>https&#58;//example.test/encoded</link></item>
+  </channel></rss>`;
+  assert.deepEqual(parseRss(xml).map((row) => row.link), ['https://example.test/story?a=1&b=2', 'https://example.test/encoded']);
+  for (const bad of ['javascript:alert(1)', 'data:text/html,x', 'ftp://example.test/a', '/relative', '', null, {}, 'https://']) assert.equal(safeHeadlineLink(bad), '', String(bad));
+  assert.equal(safeHeadlineLink(' https://example.test/a b '), 'https://example.test/a%20b');
 });
 
 test('biasFor: hawkish Fed -> USD up -> BUY USD/JPY; dovish ECB -> SELL EUR/USD; labelled heuristic', () => {
