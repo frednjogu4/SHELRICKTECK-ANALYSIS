@@ -2254,7 +2254,7 @@
     {
       "path": "server/server.js",
       "baselineSha256": "eb77b6160dea5b86f9d27cf120f61eec9d0792e3e084b3b5f60dd420d52f80b6",
-      "afterSha256": "af2fbd87fc1a0bb481985659e7aec97e7c0991088c4a1044065ae870e43f21b9",
+      "afterSha256": "ddc171890772dd152835c1c7980b6a9fe2d712055d78c85f8a861db7c2d0150a",
       "reason": "Minimal Render HTTP binding, readiness and fatal-startup repair; original historical baseline preserved.",
       "evidence": "docs/RENDER_PORT_TIMEOUT_REPORT.md",
       "changes": [
@@ -2309,6 +2309,18 @@
         {
           "before": "",
           "after": "listenAddress} from './lib/listenaddress.js';\nimport {"
+        },
+        {
+          "before": "",
+          "after": "    /* Market Intelligence background scan: on by default on the PC, read-only (server/lib/intel/service.js). */\n    app.locals.marketIntelligence?.startBackground();\n",
+          "reason": "Market Intelligence background scan, on by default on the PC as the owner chose on 2026-12-25; read-only, never orders. Evidence: docs/INDICATOR_CORRECTNESS_AND_DATA_QUALITY.md",
+          "declaredAt": "2026-12-25"
+        },
+        {
+          "before": "",
+          "after": "    try{app.locals.marketIntelligence?.stop();}catch{/* scan history is already on disk */}\n",
+          "reason": "Market Intelligence background scan, on by default on the PC as the owner chose on 2026-12-25; read-only, never orders. Evidence: docs/INDICATOR_CORRECTNESS_AND_DATA_QUALITY.md",
+          "declaredAt": "2026-12-25"
         }
       ],
       "previousPins": [
@@ -2839,6 +2851,21 @@
           "after": "powershell -NoProfile -Command \"$ports=@(8787,8788);foreach($pt in $ports){$cs=Get-NetTCPConnection -LocalPort $pt -State Listen -ErrorAction SilentlyContinue;if($cs){foreach($id in ($cs|Select-Object -ExpandProperty OwningProcess -Unique)){if($id -gt 0){$p=Get-CimInstance Win32_Process -Filter ('ProcessId='+$id) -ErrorAction SilentlyContinue;if($p -and $p.CommandLine -match 'mt5_bridge\\.py'){Stop-Process -Id $id -Force -ErrorAction SilentlyContinue}}}}};$until=(Get-Date).AddSeconds(10);while((Get-Date) -lt $until){if(-not (Get-NetTCPConnection -LocalPort $ports -State Listen -ErrorAction SilentlyContinue)){exit 0};Start-Sleep -Milliseconds 300};exit 1\" >nul 2>&1\r\nif errorlevel 1 exit /b 1\r\n",
           "reason": "Stops only this application's own bridge (previously every program on 8787/8788 except MetaTrader 5), waits until the ports are free, and reuses a running bridge only when it was started from the build on disk. Evidence: docs/LOCAL_AUTOMATIC_UPDATES.md",
           "declaredAt": "2026-12-24"
+        }
+      ]
+    },
+    {
+      "path": "server/lib/patterns.js",
+      "baselineSha256": "2803ed3e666327ff4e7e4378a2d06e49557a4a8423acb3c7da1bf4ea070c15e3",
+      "afterSha256": "423343bcd78d2c851dd06876f7d3d78e084529ee21710f790444a00b67fd8a44",
+      "reason": "Indicator correctness (owner priority, 2026-12-25): atrOf() averaged len - 1 true ranges because its window started one candle late; it now averages exactly len (checked against TA-Lib SMA(TRANGE, 14)). Pattern scale unit only; no execution path.",
+      "evidence": "docs/INDICATOR_CORRECTNESS_AND_DATA_QUALITY.md; tests/platform/indicator-reference-extended.test.mjs",
+      "changes": [
+        {
+          "before": "export function atrOf(candles, len = 14) {\n  const n = candles.length;\n  if (n < 2) return 0;\n  const s = candles.slice(Math.max(1, n - len));\n",
+          "after": "/**\n * Pattern scale unit: the simple average of the last `len` true ranges (fewer while history is short), falling back\n * to the latest candle's range. Not Wilder's smoothed ATR; it only sizes pattern tolerances and stop offsets.\n * The window used to start one candle late and averaged len - 1 true ranges (docs/INDICATOR_CORRECTNESS_AND_DATA_QUALITY.md).\n */\nexport function atrOf(candles, len = 14) {\n  const n = candles.length;\n  if (n < 2) return 0;\n  const s = candles.slice(Math.max(0, n - len - 1));\n",
+          "reason": "Average exactly len true ranges (was len - 1).",
+          "declaredAt": "2026-12-25"
         }
       ]
     }

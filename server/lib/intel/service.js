@@ -23,13 +23,25 @@ import { researchReport } from './research.js';
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 export const DEFAULT_STORE_PATH = join(REPO_ROOT, 'server', 'data', 'intel.sqlite');
 
-export function scannerConfigFromEnv(env = process.env) {
-  const minutes = Number(env.INTEL_SCANNER_MINUTES);
+/**
+ * Background-scanner settings. On the PC (a local process) scanning is ON by default every 15 minutes, as the owner
+ * chose on 2026-12-25; INTEL_SCANNER_MINUTES=0 (or off/false) turns it off. A hosted copy (Render/Railway) never
+ * scans unless an interval is set explicitly: it may sleep between requests, so a background schedule would be a
+ * false promise there. Anything else that is not a number keeps scanning off and is reported.
+ */
+export function scannerConfigFromEnv(env = process.env, { hosted = false } = {}) {
+  const raw = env.INTEL_SCANNER_MINUTES == null ? '' : String(env.INTEL_SCANNER_MINUTES).trim().toLowerCase();
   const conc = Number(env.INTEL_SCANNER_CONCURRENCY);
   const tf = String(env.INTEL_ANALYSIS_TIMEFRAME || '1H').toUpperCase();
+  let enabled, minutes = 15, source, note = null;
+  if (raw === '') { enabled = !hosted; source = hosted ? 'hosted-default-off' : 'pc-default-on'; }
+  else if (['0', 'off', 'false', 'no'].includes(raw)) { enabled = false; source = 'turned-off'; }
+  else if (Number.isFinite(Number(raw)) && Number(raw) > 0) { enabled = true; minutes = Math.max(5, Number(raw)); source = 'configured'; if (Number(raw) < 5) note = 'INTEL_SCANNER_MINUTES below 5 is raised to 5.'; }
+  else { enabled = false; source = 'invalid-setting'; note = 'INTEL_SCANNER_MINUTES is not a number of minutes; background scanning stays off.'; }
   return {
-    enabled: Number.isFinite(minutes) && minutes > 0,
-    intervalMs: Math.max(5, Number.isFinite(minutes) && minutes > 0 ? minutes : 15) * 60000,
+    enabled, source, note,
+    intervalMs: minutes * 60000,
+    startDelayMs: 60000, /* first scan one minute after start-up, so it never competes with the server starting */
     concurrency: Number.isInteger(conc) && conc >= 1 && conc <= 6 ? conc : 2,
     analysisTimeframe: TF_SEC[tf] ? tf : '1H'
   };
@@ -52,7 +64,8 @@ export function createIntelService({
   let store = injectedStore, scanner = null, registryCache = null, newsCache = null;
   const inflight = new Map(), resultCache = new Map();
   const frames = createFrameFetcher({ fetchCandlesByCode, fetchImpl, clock, log });
-  const cfg = scannerConfigFromEnv(env);
+  const cfg = scannerConfigFromEnv(env, { hosted: environment !== 'local-process' });
+  let startTimer = null;
 
   const getStore = () => {
     if (store) return store;
@@ -144,7 +157,9 @@ export function createIntelService({
     if (reg.providers[0].status !== 'ACTIVE_SYMBOLS_RETRIEVED') warnings.push(reg.providers[0].error);
     const stale = latest.filter((r) => (r.reasons || []).includes('DATA_STALE')).map((r) => r.symbol);
     if (stale.length) warnings.push('Stale data: ' + stale.join(', ') + '.');
-    if (!s.lastSuccessfulScan) warnings.push(cfg.enabled ? 'No completed scan yet.' : 'Background scanning is off (set INTEL_SCANNER_MINUTES to enable). Rows below come from on-demand analyses only.');
+    const offWhy = cfg.source === 'hosted-default-off' ? 'Background scanning is off on a hosted server (it can sleep between requests); set INTEL_SCANNER_MINUTES to enable.'
+      : cfg.source === 'invalid-setting' ? cfg.note : 'Background scanning is turned off (INTEL_SCANNER_MINUTES=0).';
+    if (!s.lastSuccessfulScan) warnings.push(cfg.enabled ? (s.background ? 'No completed scan yet.' : 'Background scanning starts one minute after the server starts.') : offWhy + ' Rows below come from on-demand analyses only.');
     return {
       ...READ_ONLY_FLAGS,
       totalInstruments: reg.instruments.length,
@@ -154,7 +169,7 @@ export function createIntelService({
       lastSuccessfulUpdate: s.lastSuccessfulScan ? s.lastSuccessfulScan.finishedAt : null,
       conditions: counts,
       warnings,
-      scanner: { enabled: cfg.enabled, background: s.background, intervalMinutes: cfg.intervalMs / 60000, environment: s.environment, note: s.environmentNote },
+      scanner: { enabled: cfg.enabled, source: cfg.source, settingNote: cfg.note, background: s.background, intervalMinutes: cfg.intervalMs / 60000, environment: s.environment, note: s.environmentNote },
       table: latest.map((r) => {
         const rec = r.record || {};
         const prim = (rec.matrix || []).find((m) => m.timeframe === r.timeframe) || {};
@@ -197,8 +212,14 @@ export function createIntelService({
     loadRegistry, analyze, overview, research,
     history: (symbol, opts) => getStore().history(symbol, opts),
     scannerStatus: () => getScanner().status(),
-    startBackground() { if (cfg.enabled) getScanner().start(); return cfg.enabled; },
-    stopBackground() { if (scanner) scanner.stop(); },
-    close() { if (scanner) scanner.stop(); if (store && store.close) store.close(); }
+    /** Start the schedule (called once by server/server.js at start-up; requests never start background work). */
+    startBackground({ delayMs = cfg.startDelayMs } = {}) {
+      if (!cfg.enabled || startTimer || (scanner && scanner.running)) return { enabled: cfg.enabled, source: cfg.source };
+      const go = () => { startTimer = null; getScanner().start(); log({ level: 'info', scope: 'intel.scanner', event: 'background_started', source: cfg.source, intervalMinutes: cfg.intervalMs / 60000 }); };
+      if (delayMs > 0) { startTimer = setTimeout(go, delayMs); startTimer.unref?.(); } else go();
+      return { enabled: true, source: cfg.source, startsInMs: Math.max(0, delayMs) };
+    },
+    stopBackground() { if (startTimer) { clearTimeout(startTimer); startTimer = null; } if (scanner) scanner.stop(); },
+    close() { if (startTimer) { clearTimeout(startTimer); startTimer = null; } if (scanner) scanner.stop(); if (store && store.close) store.close(); }
   };
 }

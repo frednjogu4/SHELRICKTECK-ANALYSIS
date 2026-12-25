@@ -31,10 +31,15 @@ export function mountMarketIntelligence(app, { service = null, feed = null, news
         fetchActiveSymbols: (feed && feed.fetchActiveSymbols) || derivFetchActiveSymbols,
         newsService, env, log, storePath: env.INTEL_STORE_PATH || DEFAULT_STORE_PATH, environment: isHostedRuntime(env) ? 'hosted-process' : 'local-process'
       });
-      svc.startBackground();
     }
     return svc;
   };
+  /* Background scanning is started once by the process entry point (server/server.js), never by a request,
+     so tests and on-demand use never start a schedule. */
+  app.locals.marketIntelligence = Object.freeze({
+    startBackground: (opts) => get().startBackground(opts),
+    stop: () => { if (svc) svc.stopBackground(); }
+  });
   const send = (res, status, body) => res.status(status).set('cache-control', 'no-store').json({ ...body, ...READ_ONLY_FLAGS });
   const wrap = (fn) => async (req, res) => {
     try { const { status, body } = await fn(req); send(res, status, body); }

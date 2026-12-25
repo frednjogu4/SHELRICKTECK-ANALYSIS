@@ -212,7 +212,7 @@ Run on this branch after the changes (2026-12-25):
 | Suite | Result |
 | --- | --- |
 | Node, whole suite (`node scripts/run-node-tests.mjs`) | **3 044 tests: 3 037 pass, 7 skipped (the same 7 as before this PR), 0 fail** |
-| New Market Intelligence tests (included above) | 37: indicators 10, engine 11, registry/store/scanner 11, research 4, API 1 |
+| New Market Intelligence tests (included above) | 36: indicators 10, engine 11, registry/store/scanner 10, research 4, API 1 (corrected in Increment 2; this row first said 37) |
 | Python (`tests/`, unittest) | 516 OK, 2 skipped |
 | Smoke (`tests/smoke.mjs`) | 387 PASS, ALL GOOD |
 | Rollback manifest (`tests/platform/november30-rollback`) | 3/3, with the declared `server/app.js` amendment |
