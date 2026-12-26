@@ -395,6 +395,115 @@ class AutoTraderTests(unittest.TestCase):
         self.assertNotIn('autotrade_enable', self.b._MUTATING_COMMANDS)
         self.m.order_send.assert_not_called()
 
+    # ---------------------------------------------------------------- MEGA PRO phase 1: consecutive losses + setup record
+    def closed_trade(self, net, status='BROKER_DEALS', event='CLOSED'):
+        """Journal one finished automatic trade on the bound account (the rows the bridge itself writes)."""
+        import secrets
+        tid = secrets.token_hex(4)
+        binding = self.at.on['binding']
+        self.at.log('ORDER_SENDING', trade_id=tid, candidate_id='c-' + tid, symbol='US30', mt5_symbol='US30Cash', side='BUY',
+                    lots=0.1, sl=98.5, tp=104.0, comment='AURUM-AT-DEMO-' + tid, environment='demo', binding=binding)
+        self.at.log('ORDER_FILLED', trade_id=tid, position=1, fill_price=100.0, lots=0.1)
+        self.at.log(event, trade_id=tid, net_usd=net, net_status=status)
+
+    def test_consecutive_loss_policy_can_only_tighten(self):
+        from autotrader import load_policy, CANONICAL_MAX_CONSECUTIVE_LOSSES
+        self.assertEqual((load_policy()['maxConsecutiveLosses'], CANONICAL_MAX_CONSECUTIVE_LOSSES), (3, 3))
+        raw = json.loads(Path(self.b.__file__).with_name('autotrade_policy.json').read_text())
+        path = Path(self.tmp.name) / 'policy.json'
+        for bad in (4, 0, -1, 2.5, True, '3', None):
+            path.write_text(json.dumps({**raw, 'maxConsecutiveLosses': bad}))
+            with self.assertRaises(ValueError, msg=bad):
+                load_policy(path)
+        path.write_text(json.dumps({**raw, 'maxConsecutiveLosses': 2}))
+        self.assertEqual(load_policy(path)['maxConsecutiveLosses'], 2)
+        path.write_text(json.dumps({k: v for k, v in raw.items() if k != 'maxConsecutiveLosses'}))
+        at = self.AutoTrader(self.b.__dict__, journal=Path(self.tmp.name) / 'j2.jsonl', policy=load_policy(path), start_thread=False)
+        self.assertEqual(at.max_consecutive_losses(), 3)  # an absent key means the canonical 3, never unlimited
+
+    def test_three_consecutive_losses_halt_new_entries_until_utc_midnight(self):
+        self.assertTrue(self.enable()['ok'])
+        self.closed_trade(-2.0)
+        self.closed_trade(-1.5, event='FLIP_CLOSED')
+        self.assertEqual(self.at.loss_streak()['count'], 2)
+        self.closed_trade(-0.4)
+        self.next_close()
+        self.m.order_send.assert_not_called()
+        auto = self.at.snapshot()['automation']
+        self.assertEqual(auto['state'], 'HALTED_LOSS_STREAK')
+        self.assertEqual(auto['limits']['max_consecutive_losses'], 3)
+        self.assertTrue(auto['loss_streak']['halted'])
+        self.assertEqual(self.events().count('LOSS_STREAK_HALT'), 1)
+        self.next_close()  # same UTC day: still halted, logged once
+        self.m.order_send.assert_not_called()
+        self.assertEqual(self.events().count('LOSS_STREAK_HALT'), 1)
+        # A restart replays the halt from the journal (the bridge never forgets it).
+        self.at.disable()
+        again = self.make()
+        self.assertTrue(again.loss_streak(self.at.last_binding)['halted'])
+        self.at = again
+        self.assertTrue(self.enable()['ok'])
+        self.next_close()
+        self.m.order_send.assert_not_called()
+        # Next UTC day: entries resume with a fresh count; risk per trade is unchanged (never raised to recover).
+        self.T = (self.T // 86400 + 1) * 86400 + 330
+        self.reading = self.signal('BUY')
+        self.at.tick()
+        self.assertEqual(self.m.order_send.call_count, 1)
+        self.assertEqual(self.m.order_send.call_args.args[0]['volume'], 1.66)
+        self.assertEqual(self.at.loss_streak()['count'], 0)
+
+    def test_a_win_resets_the_streak_and_an_unverified_close_counts_as_a_loss(self):
+        self.assertTrue(self.enable()['ok'])
+        self.closed_trade(-2.0)
+        self.closed_trade(-2.0)
+        self.closed_trade(3.0)
+        self.assertEqual(self.at.loss_streak()['count'], 0)
+        self.closed_trade(0.0)  # exactly flat: neither a loss nor a win
+        self.assertEqual(self.at.loss_streak()['count'], 0)
+        self.closed_trade(None, status='UNVERIFIED')
+        self.closed_trade(5.0, status='UNVERIFIED')  # a figure MT5 deals did not prove is not a win
+        self.closed_trade(-1.0)
+        self.next_close()
+        self.m.order_send.assert_not_called()
+        self.assertEqual(self.at.snapshot()['automation']['state'], 'HALTED_LOSS_STREAK')
+
+    def test_a_real_broker_side_loss_counts_toward_the_streak(self):
+        self.assertTrue(self.enable()['ok'])
+        self.next_close()
+        self.m.positions_get.return_value = []
+        self.m.history_deals_get = Mock(return_value=[types.SimpleNamespace(entry=1, profit=-2.4, commission=-0.1, swap=0.0, fee=0.0)])
+        self.T += 10
+        self.at.tick()
+        self.assertEqual(self.at.loss_streak()['count'], 1)
+
+    def test_every_evaluated_setup_is_reported_with_its_fields_or_rejection(self):
+        self.assertTrue(self.enable()['ok'])
+        self.reading = self.signal('BUY', atr_m5=1.2)
+        self.next_close()
+        setups = self.at.snapshot()['automation']['setups']
+        self.assertEqual(len(setups), 1)
+        s = setups[0]
+        self.assertEqual((s['outcome'], s['ok'], s['rejection']), ('ORDER_SENT', True, None))
+        self.assertEqual((s['symbol'], s['side'], s['entry'], s['sl'], s['tp1'], s['tp2'], s['tp']), ('US30', 'BUY', 100.0, 98.5, 103.38, 104.0, 104.0))
+        self.assertEqual((s['lots'], s['atr'], s['atr_timeframe'], s['confidence_is_probability']), (1.66, 1.2, 'M5', False))
+        for k in ('rr_gross', 'net_rr', 'spread_points', 'costs_usd', 'max_loss_usd', 'risk_pct', 'margin', 'expires_at', 'min_net_rr'):
+            self.assertIsNotNone(s[k], k)
+        self.assertLessEqual(s['risk_pct'], 0.25)
+        self.assertEqual(s['expires_at'], s['candle_close'] + 600)
+        self.assertTrue(s['reasons'])
+        # A rejected plan keeps the verified figures and names the rejection.
+        self.m.positions_get.return_value = []
+        self.at.trades = {}
+        self.m.order_calc_margin = Mock(return_value=99999.0)
+        self.reading = self.signal('BUY', candle_close=(self.T // 300) * 300 + 300)
+        self.next_close()
+        s = self.at.snapshot()['automation']['setups'][-1]
+        self.assertEqual((s['outcome'], s['ok'], s['rejection']['code']), ('MARGIN', False, 'MARGIN'))
+        self.assertIn('free margin', s['rejection']['reason'])
+        self.assertIsNotNone(s['max_loss_usd'])
+        self.assertIsNone(s['atr'])  # not supplied -> shown as unavailable, never estimated
+
 
 if __name__ == '__main__':
     unittest.main()
