@@ -37,8 +37,6 @@ export function Header({ snap, now, onRefresh, onSettings }: { snap: CommandSnap
   const mt5 = find(snap.health, 'mt5');
   const brokerState = ex && ex.state === 'OPERATIONAL' ? ex : mt5 && mt5.state === 'OPERATIONAL' ? mt5 : ex;
   const brokerText = !brokerState ? '—' : snap.hosted ? 'PC app only' : brokerState.state === 'OPERATIONAL' ? (ex?.state === 'OPERATIONAL' ? 'Exness verified' : 'Bridge open, account unverified') : HEALTH_LABEL[brokerState.state];
-  const t = snap.now;
-  const nextIn = snap.nextCycleAt !== null ? Math.max(0, snap.nextCycleAt - t) : null;
   const open = snap.sessions.filter(s => s.status === 'OPEN').map(s => s.def.label);
   return (
     <header className="mcc-header">
@@ -53,9 +51,6 @@ export function Header({ snap, now, onRefresh, onSettings }: { snap: CommandSnap
           title={'Live quotes in the last minute from ' + ov.liveQuotes + ' of ' + ov.publicFeeds + ' public feeds. Price stream: ' + snap.feed.status + (snap.feed.detail ? ' (' + snap.feed.detail + ')' : '')} />
         <Chip label="AI engine" value={ai ? HEALTH_LABEL[ai.state] : '—'} tone={ai ? HEALTH_TONE[ai.state] : 'muted'} title={ai?.detail} />
         <Chip label="Broker" value={brokerText} tone={brokerState ? (snap.hosted ? 'muted' : HEALTH_TONE[brokerState.state]) : 'muted'} title={(ex?.detail ?? '') + (mt5 ? ' · MT5 bridge: ' + mt5.detail : '')} />
-        <Chip label="Last update" value={ov.latestTick ? eatClock(ov.latestTick, true) : '—'} tone={ov.latestTick && t - ov.latestTick < 60_000 ? 'good' : 'muted'} title="Newest live tick across the watchlist (EAT)" />
-        <Chip label="Next cycle" value={nextIn === null ? 'Paused' : nextIn < 1000 ? 'Running…' : Math.ceil(nextIn / 1000) + ' s'} tone="muted"
-          title={'Analysis cycle every 60 s while this page is open' + (snap.analysesPending ? ' · ' + snap.analysesPending + ' analyses queued' : '')} />
         <Chip label="Session" value={open.length ? open.join(' + ') : (snap.sessions.some(s => s.status === 'HOLIDAY') ? 'Market holiday' : snap.sessions.some(s => s.status === 'WEEKEND') ? 'FX weekend' : 'Between sessions')} tone={open.length ? 'gold' : 'muted'}
           title={snap.sessions.map(s => s.def.label + ': ' + s.status.toLowerCase() + (s.countdownMs !== null ? ' (' + (s.status === 'OPEN' ? 'closes in ' : 'opens in ') + countdown(s.countdownMs) + ')' : '')).join(' · ')} />
       </div>
