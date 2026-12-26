@@ -56,6 +56,8 @@ import {groupOf,crumbOf,subnavOf,hashOf,viewFromHash,parseCollapsed,NAV_GROUPS,D
 import {mountAnalysisHistory} from './analysishistory/mount.tsx';
 import {initHybridMonitor} from './hybridmonitor.js';
 import { formatMt5ConnectionError } from './mt5connectionerror.js';
+import { redact, safeText } from '../server/lib/bridgediagnostics.js';
+function safeConsoleError(label){if(typeof console!=='undefined'&&console.error)console.error(label,'[EXCEPTION_SUPPRESSED]');}
 import { mountMt5IdentityInspector } from './mt5identityinspector.js';
 import { RELEASE_POLICY, installReadOnlyControls, assertExecutionAvailable } from './releasepolicy.js';
 installReadOnlyControls(document);
@@ -1154,7 +1156,8 @@ async function connectMt5(url,login,password,server,token,sessionOptions={}){
   if(!(await httpsLocalGuard(url))) throw new Error('Stopped on purpose: press Connect in the LOCAL trading app (the tab that just opened — http://127.0.0.1:8788/app). That path always works.');
   const health=await bridge.healthBridge(url,token);
   authUi.bridge=health;
-  if(!health.ok){ toast('Bridge not available',health.message,'err'); throw Object.assign(new Error(health.message),{code:health.state==='protocol'?'BRIDGE_PROTOCOL_ERROR':'BRIDGE_UNREACHABLE'}); }
+  if(health.ok){const node=$('#mt5LastHealth');if(node)node.textContent='Last successful bridge health check: '+new Date(health.checked_at||Date.now()).toLocaleString();}
+  if(!health.ok){ toast('Bridge not available',safeText(health.message),'err'); throw Object.assign(new Error(safeText(health.message)),{code:health.state==='protocol'?'BRIDGE_PROTOCOL_ERROR':'BRIDGE_UNREACHABLE',diagnostic:health.diagnostic,diagnostic_id:health.diagnostic?.diagnostic_id}); }
   let account;
   try {account=await bridge.connectBridge(health.url||url,{login,password,server:server||'',token,environment:selectedMode,sessionConsent:BROKER_SCOPE.sessionConsent,transport:health.transport||''});}
   finally {document.querySelectorAll('[data-mt5-session-consent]').forEach(node=>node.checked=false);['exnessPass','mt5Pass'].forEach(id=>{const node=document.getElementById(id);if(node)node.value='';});}
@@ -1165,7 +1168,7 @@ async function connectMt5(url,login,password,server,token,sessionOptions={}){
     ?'Exness '+String(account.environment).toUpperCase()+' account verified for this session. Sign-in never sends orders; each order needs its own confirmation. Deriv order submission stays disabled in this release.'
     :'MT5 account authenticated successfully. '+String(account.environment||'').toUpperCase();
   const last=$('#mt5LastSuccess');if(last)last.textContent='Last successful connection: '+new Date().toLocaleString();
-  const diagnostics=$('#mt5AuthDiagnostics');if(diagnostics)diagnostics.textContent=JSON.stringify(account.diagnostics||{},null,2);
+  const diagnostics=$('#mt5AuthDiagnostics');if(diagnostics)diagnostics.textContent=JSON.stringify(redact(account.diagnostics||{},[],{omitSecrets:true}),null,2);
   mt5PermissionReport=account.diagnostics?.permissions||null;
   mt5PermissionRefreshFailed=false;
   mt5SnapshotEpoch++;
@@ -1441,6 +1444,7 @@ async function authProbeBridge(opts={}){
   if(authProbeInFlight)return authProbeInFlight;
   authProbeInFlight=(async()=>{
     try{authUi.bridge=await bridge.healthBridge(bridge.localBridgeWs());}catch(e){authUi.bridge={ok:false,state:'unreachable'};}
+    if(authUi.bridge.ok){const node=$('#mt5LastHealth');if(node)node.textContent='Last successful bridge health check: '+new Date(authUi.bridge.checked_at||Date.now()).toLocaleString();}
     if(!opts.quiet)authAudit.add('BRIDGE_CHECK',{result:authUi.bridge.ok?'online':'offline'});
   })();
   try{await authProbeInFlight;}finally{authProbeInFlight=null;}
@@ -1574,7 +1578,7 @@ $('#derivForm').onsubmit=async e=>{
             const sess=await patConnect(appId,pat);
             await patAfterConnect(sess,appId,pat);
             err.style.display='none';
-          }catch(ex2){ err.textContent=String(ex2.message||ex2); err.style.display='block'; }
+          }catch(ex2){ err.textContent=safeText(ex2?.message||'Provider request failed; details suppressed.'); err.style.display='block'; }
 finally{ btn.disabled=false; btn.textContent=connectDerivButtonLabel(); }
         };
 authUi.derivBusy=false; btn.disabled=false; btn.removeAttribute('aria-busy'); btn.textContent=connectDerivButtonLabel(); authPaint();
@@ -1591,7 +1595,7 @@ authUi.derivBusy=false; btn.disabled=false; btn.removeAttribute('aria-busy'); bt
     authAfterDerivVerified();
     notify('Deriv account verified','Read-only account information. Deriv order submission is disabled in this release.','ok');
   }catch(ex){
-    authUi.derivErr=String(ex.message||ex);
+    authUi.derivErr=safeText(ex?.message||'Provider request failed; details suppressed.');
     authAudit.add('DERIV_VERIFY_FAILED',{detail:authUi.derivErr});
     authShowError(authUi.derivErr,'Check the App ID and the token (Classic token with Read scope), and that this computer is online. Nothing was stored.');
   }finally{ authUi.derivBusy=false; btn.disabled=false; btn.removeAttribute('aria-busy'); btn.textContent=connectDerivButtonLabel(); authPaint(); }
@@ -1601,6 +1605,9 @@ function paintMt5ConnectionFailure(error){
   const err=$('#authErr');if(err){err.textContent=display.text;err.style.whiteSpace='pre-line';err.style.display='block';}
   /* The full explanation is kept under "Connection details"; the sign-in card itself shows what failed and the next step. */
   const result=$('#mt5AuthResult');if(result)result.textContent=display.text;
+  const last=document.getElementById('mt5LastError');if(last)last.textContent='Last bridge error: '+display.message;
+  const reference=document.getElementById('mt5DiagnosticReference');if(reference)reference.textContent=display.diagnostic_id?'Diagnostic reference: '+display.diagnostic_id:'No diagnostic reference';
+  const diagnostics=document.getElementById('mt5AuthDiagnostics');if(diagnostics)diagnostics.textContent=JSON.stringify(display.diagnostics||{},null,2);
   const local=['localhost','127.0.0.1','[::1]'].includes(location.hostname);
   document.getElementById('openLocalMode')?.classList.toggle('hidden',local);
   return display;
@@ -1613,7 +1620,8 @@ $('#mt5AuthHealth')?.addEventListener('click',async()=>{
   button.disabled=true;result.textContent='Checking local trading transport only. No credentials or login sent…';
   try{
     const health=await bridge.healthBridge(bridge.localBridgeWs());
-    result.textContent=(health.ok?health.transport==='http'?'HTTP bridge responds; WebSocket is unverified. Protected DEMO Sniper needs WebSocket.':'Trading socket health pong received. This is NOT MT5 account authentication or execution authorization.':formatMt5ConnectionError({message:health.message,code:health.state==='protocol'?'BRIDGE_PROTOCOL_ERROR':'BRIDGE_UNREACHABLE'},{hostname:location.hostname,protocol:location.protocol}).text);
+    if(health.ok){const last=document.getElementById('mt5LastHealth');if(last)last.textContent='Last successful bridge health check: '+new Date(health.checked_at||Date.now()).toLocaleString();}
+    result.textContent=(health.ok?health.transport==='http'?'HTTP bridge responds; WebSocket is unverified. Protected DEMO Sniper needs WebSocket.':'Trading socket health pong received. This is NOT MT5 account authentication or execution authorization.':formatMt5ConnectionError({message:health.message,code:health.state==='protocol'?'BRIDGE_PROTOCOL_ERROR':'BRIDGE_UNREACHABLE',diagnostic:health.diagnostic},{hostname:location.hostname,protocol:location.protocol}).text);
   }catch(error){result.textContent=formatMt5ConnectionError(error,{hostname:location.hostname,protocol:location.protocol}).text;}
   finally{button.disabled=false;}
 });
@@ -1636,12 +1644,10 @@ $('#exnessForm').onsubmit=async e=>{
     authAfterExnessVerified(connectedAccount);
     if(!connectedAccount.diagnostics?.auth_test_mode)notify(connectedAccount?.environment==='demo'?'Exness DEMO account verified':connectedAccount?.environment==='real'?'Exness REAL account verified':'Exness account mode unverified','Account, mode and permissions verified. Connecting authorizes no trade: every order needs its own confirmation.','ok');
   }catch(ex){
-    const m=String(ex.message||ex);
-    authUi.exnessErr=m;
-    const result=$('#mt5AuthResult');if(result)result.textContent=m;
-    const diagnostics=$('#mt5AuthDiagnostics');if(diagnostics)diagnostics.textContent=JSON.stringify(ex.diagnostics||{},null,2);
-    if(/BRIDGE_UNREACHABLE|BRIDGE_TRANSPORT_UNAVAILABLE/.test(String(ex.code||''))||/unreachable|not reachable|Bridge not/i.test(m))authUi.bridge={ok:false,state:'unreachable'};
     const display=paintMt5ConnectionFailure(ex);
+    const m=display.message;
+    authUi.exnessErr=m;
+    if(/BRIDGE_UNREACHABLE|BRIDGE_TRANSPORT_UNAVAILABLE|BRIDGE_OFFLINE/.test(String(ex.code||''))||/unreachable|not reachable|Bridge not/i.test(m))authUi.bridge={ok:false,state:'unreachable'};
     authShowError(display.text.split('\n\n').slice(0,2).join('\n'),exnessRecovery(ex));
     authAudit.add('EXNESS_VERIFY_FAILED',{code:ex.code||'',mode:authUi.mode.toUpperCase()});
   }finally{
@@ -1665,9 +1671,9 @@ $('#exnessForm').onsubmit=async e=>{
   const token=g('mt5Token');
   const login=g('mt5Login'), password=String(($('#mt5Pass')||{}).value||''), server=g('mt5Server');
   try{
-    const steps=await bridge.diagnoseBridge(url, token, (login&&password)?{login,password,server,environment:g('mt5AccountMode')}:null);
-    box.innerHTML=steps.map(s=>'<div class="tiny" style="margin:4px 0;line-height:1.5"><b style="color:'+(s.ok===true?'#3ecf8e':s.ok===false?'#ff6b6b':'#999')+'">'+(s.ok===true?'✓':s.ok===false?'✗':'ℹ')+'</b> <b>'+escHtml(s.name)+'</b> — <span class="faint">'+escHtml(s.detail)+'</span></div>').join('')+'<div class="tiny faint" style="margin-top:6px">Send back the first ✗ line (or a screenshot) — every red line has a known fix.</div>';
-  }catch(e){ box.innerHTML='<div class="tiny">'+escHtml(String(e.message||e))+'</div>'; }
+    const steps=await bridge.diagnoseBridge(url, token, (login&&password)?{login,password,server,environment:g('mt5AccountMode'),sessionConsent:$('#mt5SessionConsent')?.checked===true?BROKER_SCOPE.sessionConsent:''}:null);
+    box.innerHTML=steps.map(s=>'<div class="tiny" style="margin:4px 0;line-height:1.5"><b style="color:'+(s.ok===true?'#3ecf8e':s.ok===false?'#ff6b6b':'#999')+'">'+(s.ok===true?'✓':s.ok===false?'✗':'ℹ')+'</b> <b>'+escHtml(s.name)+'</b> — <span class="faint">'+escHtml(s.detail)+'</span>'+(s.diagnostic?.diagnostic_id?' <span class="faint">Diagnostic reference: '+escHtml(s.diagnostic.diagnostic_id)+'</span>':'')+'</div>').join('')+'<div class="tiny faint" style="margin-top:6px">Share only the diagnostic reference or redacted first ✗ line; never send tokens, passwords or unredacted accounts.</div>';
+  }catch(e){ box.innerHTML='<div class="tiny">'+escHtml(safeText(e?.message||'Bridge diagnostic unavailable.'))+'</div>'; }
 }); }
 $('#guestBtn').onclick=()=>{
   if(state.broker?.type==='mt5')mt5SnapshotEpoch++;
@@ -2725,7 +2731,7 @@ function ensurePaperHub(){
     });
     window.addEventListener('storage',e=>{ try{ paperHub?.onStorage(e.key); }catch(_e){} });
     window.addEventListener('pagehide',()=>{ paperHub?.stop(); },{once:true});
-  }catch(e){ console.error('Paper hub failed to start',e); paperHub=null; }
+  }catch(e){ safeConsoleError('Paper hub failed to start',e); paperHub=null; }
   return paperHub;
 }
 /* Start the hub at sign-in only when paper records or paper automation already exist in this browser. */
@@ -2753,9 +2759,9 @@ function ensureSettingsCentre(){
     });
     window.addEventListener('pagehide',()=>{ settingsCentre?.dispose(); settingsCentre=null; },{once:true});
   }catch(e){
-    console.error('Settings & Automation Centre failed to start',e);
+    safeConsoleError('Settings & Automation Centre failed to start',e);
     const note=document.createElement('div'); note.className='empty'; note.setAttribute('role','alert');
-    note.innerHTML='<b>Settings &amp; Automation Centre failed to start</b>'+escHtml(String(e&&e.message||e).slice(0,160));
+    note.innerHTML='<b>Settings &amp; Automation Centre failed to start</b>'+escHtml(safeText(e?.message||e).slice(0,160));
     root.appendChild(note);
     settingsCentre=null;
   }
@@ -2783,9 +2789,9 @@ function ensureSystemUpdates(){
     });
     window.addEventListener('pagehide',()=>{ systemUpdates?.dispose(); systemUpdates=null; },{once:true});
   }catch(e){
-    console.error('System updates panel failed to start',e);
+    safeConsoleError('System updates panel failed to start',e);
     const note=document.createElement('div'); note.className='empty'; note.setAttribute('role','alert');
-    note.textContent='System updates panel failed to start: '+String(e&&e.message||e).slice(0,160);
+    note.textContent='System updates panel failed to start: '+safeText(e?.message||e).slice(0,160);
     root.appendChild(note); systemUpdates=null;
   }
   return systemUpdates;
@@ -2829,10 +2835,10 @@ try{
   });
   controlRuntime.apply();
   setNotificationPolicy(meta=>controlRuntime.policy(meta));
-  window.addEventListener('error',e=>{ try{ controlRuntime.noteError(String(e&&e.message||'Script error')); }catch(_e){} });
-  window.addEventListener('unhandledrejection',e=>{ try{ const r=e&&e.reason; controlRuntime.noteError('Unhandled promise rejection: '+String(r&&r.message||r||'unknown')); }catch(_e){} });
+  window.addEventListener('error',e=>{ try{ controlRuntime.noteError(safeText(e?.message||'Script error')); }catch(_e){} });
+  window.addEventListener('unhandledrejection',e=>{ try{ const r=e?.reason; controlRuntime.noteError('Unhandled promise rejection: '+safeText(r?.message||r||'unknown')); }catch(_e){} });
   window.addEventListener('beforeunload',e=>{ if(controlCentre&&controlCentre.dirty()){ e.preventDefault(); e.returnValue=''; } });
-}catch(e){ console.error('Control runtime failed to start',e); controlRuntime=null; }
+}catch(e){ safeConsoleError('Control runtime failed to start',e); controlRuntime=null; }
 function ccCredentials(){
   const k=getKeys(), cloud=cloudConfig();
   return [
@@ -2882,7 +2888,7 @@ function ensureControlCentre(){
     document.getElementById('settingsSubnav')?.addEventListener('click',e=>{ const b=e.target.closest('[data-set-jump]'); if(b&&controlCentre)controlCentre.openLegacy(b.dataset.setJump); });
     window.addEventListener('pagehide',()=>{ controlCentre?.dispose(); controlCentre=null; },{once:true});
   }catch(e){
-    console.error('Settings & Control Centre failed to start; the previous settings layout is shown',e);
+    safeConsoleError('Settings & Control Centre failed to start; the previous settings layout is shown',e);
     view.classList.remove('cc-mode'); controlCentre=null;
   }
   return controlCentre;
@@ -2907,9 +2913,9 @@ function ensureManualCentre(){
   try{
     manualCentre=mountManualCentre(root,manualDeps(),ensureSharedManualStore());
   }catch(e){
-    console.error('Manual Trading Centre failed to start',e);
+    safeConsoleError('Manual Trading Centre failed to start',e);
     const note=document.createElement('div'); note.className='empty'; note.setAttribute('role','alert');
-    note.innerHTML='<b>Manual Trading Centre failed to start</b>'+escHtml(String(e&&e.message||e).slice(0,160))+' The classic ticket below is still available.';
+    note.innerHTML='<b>Manual Trading Centre failed to start</b>'+escHtml(safeText(e?.message||e).slice(0,160))+' The classic ticket below is still available.';
     root.appendChild(note);
     manualCentre=null;
   }
@@ -3002,7 +3008,7 @@ function ensureSniperScanner(){
     });
     window.addEventListener('pagehide',()=>{sniperScanner?.dispose();sniperScanner=null;},{once:true});
   }catch(e){
-    console.error('Sniper scanner failed to start',e);
+    safeConsoleError('Sniper scanner failed to start',e);
     root.textContent='The Sniper Entry scanner could not start. No order can be sent from it; the desk below is unaffected.';
     sniperScanner=null;
   }
@@ -3041,7 +3047,7 @@ function ensureSniperDesk(){
     });
     window.addEventListener('pagehide',()=>{sniperDesk?.dispose();sniperDesk=null;},{once:true});
   }catch(e){
-    console.error('Sniper desk failed to start',e);
+    safeConsoleError('Sniper desk failed to start',e);
     root.textContent='The Sniper desk could not start. No order can be sent from it; the analysis dashboard below is unaffected.';
     sniperDesk=null;
   }
@@ -3066,7 +3072,7 @@ function ensureExecPanel(){
       storage:(()=>{try{return window.localStorage;}catch(_e){return null;}})()
     });
     window.addEventListener('pagehide',()=>{execPanel?.dispose();execPanel=null;},{once:true});
-  }catch(e){ console.error('Market execution panel failed to start; no order can be sent from it',e); execPanel=null; }
+  }catch(e){ safeConsoleError('Market execution panel failed to start; no order can be sent from it',e); execPanel=null; }
   return execPanel;
 }
 /* Owner-set risk limits (owner decision 18 Dec 2026): risk per trade 0.1-5 %, daily loss stop 1-80 %, one
@@ -3086,7 +3092,7 @@ function syncRiskLimits(view){
         confirm:text=>window.confirm(text),
         audit:(action,detail)=>{ if(typeof recordPlatformAudit==='function')recordPlatformAudit('RISK_LIMITS',action,detail); }
       });
-    }catch(e){ console.error('Risk limits card failed to start',e); root.textContent='Risk limits are UNVERIFIED here; the bridge still enforces them.'; return; }
+    }catch(e){ safeConsoleError('Risk limits card failed to start',e); root.textContent='Risk limits are UNVERIFIED here; the bridge still enforces them.'; return; }
   }
   void riskLimitsPanel.refresh();
 }
@@ -3123,7 +3129,7 @@ function syncSniperDesk(view){
 function ensureSharedManualStore(){
   if(sharedManualStore)return sharedManualStore;
   try{ sharedManualStore=createManualStore(manualDeps()); }
-  catch(e){ console.error('Execution store failed to start; management actions stay unavailable',e); sharedManualStore=null; }
+  catch(e){ safeConsoleError('Execution store failed to start; management actions stay unavailable',e); sharedManualStore=null; }
   return sharedManualStore;
 }
 /* The shared broker book: one account service, one broker sync (refreshMt5Snapshot), one set of
@@ -3148,7 +3154,7 @@ function ensurePortfolioBook(){
       setInterval:(fn,ms)=>setInterval(fn,ms),
       clearInterval:id=>clearInterval(id)
     });
-  }catch(e){ console.error('Trading & Portfolio book failed to start',e); portfolioBook=null; }
+  }catch(e){ safeConsoleError('Trading & Portfolio book failed to start',e); portfolioBook=null; }
   return portfolioBook;
 }
 /* Every broker integration with its real state (Account Management). Nothing is combined. */
@@ -3191,7 +3197,7 @@ function ensurePortfolioCentre(){
     });
     window.addEventListener('pagehide',()=>{ portfolioCentre?.dispose(); portfolioCentre=null; },{once:true});
   }catch(e){
-    console.error('Trading & Portfolio failed to start; the classic panels stay available',e);
+    safeConsoleError('Trading & Portfolio failed to start; the classic panels stay available',e);
     portfolioCentre=null;
     document.querySelectorAll('details[data-pf-legacy]').forEach(d=>{ d.open=true; });
   }
@@ -3230,7 +3236,7 @@ function toggleAutoTrade(){
           connected:()=>bridge.bridgeStatus().account||null,
           confirm:text=>window.confirm(text)
         });
-      }catch(e){console.error('Automation panel failed to start',e);root.textContent='The automation panel could not start; automation state is UNVERIFIED here. Use MT5 directly.';return;}
+      }catch(e){safeConsoleError('Automation panel failed to start',e);root.textContent='The automation panel could not start; automation state is UNVERIFIED here. Use MT5 directly.';return;}
     }
     autoTradePanel.start();
   }else if(autoTradePanel){autoTradePanel.stop();}
@@ -3302,7 +3308,7 @@ function ensureSniperHost(){
       openConnections:()=>goto('settings')
     });
     window.addEventListener('pagehide',()=>{sniperHost?.dispose();sniperHost=null;},{once:true});
-  }catch(e){ console.error('Sniper Entry dashboard failed to start; the Watchlist stays available',e); sniperHost=null; }
+  }catch(e){ safeConsoleError('Sniper Entry dashboard failed to start; the Watchlist stays available',e); sniperHost=null; }
   return sniperHost;
 }
 let watchCentre=null;
@@ -3392,10 +3398,10 @@ function ensureWatchlistCentre(){
     });
     window.addEventListener('pagehide',()=>{watchCentre?.dispose();watchCentre=null;},{once:true});
   }catch(e){
-    console.error('Watchlist failed to start',e);
+    safeConsoleError('Watchlist failed to start',e);
     const legacy=document.getElementById('watchLegacy'); if(legacy)legacy.hidden=false;
     const note=document.createElement('div'); note.className='empty'; note.setAttribute('role','alert');
-    note.innerHTML='<b>Watchlist terminal failed to start</b>'+escHtml(String(e&&e.message||e).slice(0,160))+' The previous Watchlist below is still available.';
+    note.innerHTML='<b>Watchlist terminal failed to start</b>'+escHtml(safeText(e?.message||e).slice(0,160))+' The previous Watchlist below is still available.';
     root.appendChild(note);
     watchCentre=null;
   }
@@ -3454,10 +3460,10 @@ function ensureNewsIntel(){
     });
     window.addEventListener('pagehide',()=>{newsIntel?.dispose();newsIntel=null;},{once:true});
   }catch(e){
-    console.error('News module failed to start',e);
+    safeConsoleError('News module failed to start',e);
     const legacy=document.getElementById('newsLegacy'); if(legacy)legacy.hidden=false;
     const note=document.createElement('div'); note.className='empty'; note.setAttribute('role','alert');
-    note.innerHTML='<b>News module failed to start</b>'+escHtml(String(e&&e.message||e).slice(0,160))+' The previous News view below is still available.';
+    note.innerHTML='<b>News module failed to start</b>'+escHtml(safeText(e?.message||e).slice(0,160))+' The previous News view below is still available.';
     root.appendChild(note);
     newsIntel=null;
   }
@@ -5575,8 +5581,8 @@ $$('.conn-btn').forEach(btn=>btn.onclick=async()=>{
     }
     connUI(); updateSessionInfo(); updateTradeHeader(); updateKpis();
   }catch(e){
-    if(k==='mt5'){const result=$('#mt5AuthResult');if(result)result.textContent=String(e.message||e);const diag=$('#mt5AuthDiagnostics');if(diag)diag.textContent=JSON.stringify(e.diagnostics||{},null,2);}
-    toast('Connection failed',String(e.message||e),'err');
+    if(k==='mt5'){const display=formatMt5ConnectionError(e,{hostname:location.hostname,protocol:location.protocol});const result=$('#mt5AuthResult');if(result)result.textContent=display.text;const diag=$('#mt5AuthDiagnostics');if(diag)diag.textContent=JSON.stringify(display.diagnostics||{},null,2);}
+    toast('Connection failed',safeText(e?.message||'Connection failed.'),'err');
     connUI();
   }finally{ if(k==='mt5'){$('#mt5Pass').value='';document.querySelectorAll('[data-mt5-session-consent]').forEach(n=>n.checked=false);}btn.disabled=false; btn.textContent=old; }
 });
@@ -10607,7 +10613,7 @@ try {
     } catch {}
   }, 2000);
 } catch (initErr) {
-  console.error('Institutional controller init error:', initErr);
+  safeConsoleError('Institutional controller init error:', initErr);
 }
 
 

@@ -503,7 +503,7 @@ export function detectPatterns(candles, opts = {}) {
   const out = [];
   const want = (k) => !keys || keys.includes(k);
   const push = (fn) => {
-    try { const d = fn(); if (d && d.confidence >= 40) out.push(d); } catch (e) { if (process.env.PAT_DEBUG) console.error('DET_FAIL', e && e.message, e && e.stack && e.stack.split('\n')[1]); }
+    try { const d = fn(); if (d && d.confidence >= 40) out.push(d); } catch { if (process.env.PAT_DEBUG) console.error('DET_FAIL [EXCEPTION_SUPPRESSED]'); }
   };
 
   if (want('double_bot')) push(() => detDouble(candles, P, A, true));

@@ -138,7 +138,7 @@ export function mountTerminalView({ root, scanner = () => null, now = Date.now, 
   let failed = false;
   function paint() {
     try { const h = handle(); paintMarket(h); paintSize(h); }
-    catch (e) { if (!failed) { failed = true; console.error('Sniper Entry market view failed to paint', e); } put('headline', 'The market view could not be drawn'); }
+    catch (e) { if (!failed) { failed = true; console.error('Sniper Entry market view failed to paint [EXCEPTION_SUPPRESSED]'); } put('headline', 'The market view could not be drawn'); }
   }
   const rule = q('rule'); if (rule) rule.textContent = RANK_RULE;
   return {

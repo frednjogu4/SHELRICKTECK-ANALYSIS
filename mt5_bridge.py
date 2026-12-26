@@ -12,9 +12,24 @@ from datetime import datetime
 from simulator import TradingSimulator
 import yfinance as yf
 import requests
+from bridge.securediagnostics import configure_logger, environment_secrets, provider_message, redact, register_secrets, safe_text
 
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+logger = configure_logger('aurum.legacy_bridge')
+
+
+def native_error(value):
+    if isinstance(value, (tuple, list)) and value:
+        code = value[0] if type(value[0]) is int and -999999 <= value[0] <= 999999 else None
+        return {'code': code, 'message': provider_message(value[1] if len(value) > 1 else '')}
+    return {'code': None, 'message': 'Provider details suppressed.'}
+
+
+def broker_comment(value):
+    return provider_message(value)
+
+
+def safe_message_id(value):
+    return value if type(value) is int and 0 <= value < 1000000 else value if isinstance(value, str) and 1 <= len(value) <= 80 and __import__('re').fullmatch(r'[A-Za-z0-9_.:-]+', value) and not (value.isdigit() and len(value) >= 6) and not __import__('re').search(r'(?i)(token|password|secret|authorization|credential)', value) else None
 
 class MT5Bridge:
     def __init__(self, host='localhost', port=8765):
@@ -43,7 +58,7 @@ class MT5Bridge:
             logger.warning("app_settings.json not found.")
             self.twilio_config = {}
         except Exception as e:
-            logger.error(f"Error loading Twilio config: {e}")
+            logger.error("Error loading Twilio config: %s", safe_text(str(e), environment_secrets()))
             self.twilio_config = {}
     
     def update_position_monitoring(self):
@@ -64,18 +79,18 @@ class MT5Bridge:
                 self.monitored_positions[ticket] = position
                 
         except Exception as e:
-            logger.error(f"Error updating position monitoring: {e}")
+            logger.error("Error updating position monitoring: %s", safe_text(str(e), environment_secrets()))
         
     def connect_mt5(self, login=None, password=None, server=None):
         """Connect to MetaTrader 5"""
         if not mt5.initialize():
-            logger.error(f"MT5 initialization failed: {mt5.last_error()}")
+            logger.error("MT5 initialization failed: %s", native_error(mt5.last_error()))
             return False
         
         if login and password and server:
             authorized = mt5.login(login, password, server)
             if not authorized:
-                logger.error(f"MT5 login failed: {mt5.last_error()}")
+                logger.error("MT5 login failed: %s", native_error(mt5.last_error()))
                 mt5.shutdown()
                 return False
         
@@ -95,7 +110,7 @@ class MT5Bridge:
         # REAL MODE: Return actual account info
         account_info = mt5.account_info()
         if account_info is None:
-            return {"error": mt5.last_error()}
+            return {"error": native_error(mt5.last_error())}
         
         return {
             "balance": account_info.balance,
@@ -257,7 +272,7 @@ class MT5Bridge:
                 "take_profit": order.tp,
                 "time_setup": order.time_setup,
                 "time_expiration": order.time_expiration,
-                "comment": order.comment
+                "comment": broker_comment(order.comment)
             })
         
         return result
@@ -281,10 +296,10 @@ class MT5Bridge:
             logger.error("Order cancellation returned None")
             return {"success": False, "error": "Order cancellation failed - MT5 returned None"}
         
-        logger.info(f"Order cancellation result: retcode={result.retcode}, comment={result.comment}")
+        logger.info(f"Order cancellation result: retcode={result.retcode}, comment={broker_comment(result.comment)}")
         
         if result.retcode != mt5.TRADE_RETCODE_DONE:
-            error_msg = f"Order cancellation failed: {result.comment} (retcode: {result.retcode})"
+            error_msg = f"Order cancellation failed: {broker_comment(result.comment)} (retcode: {result.retcode})"
             logger.error(error_msg)
             return {"success": False, "error": error_msg}
         
@@ -343,10 +358,10 @@ class MT5Bridge:
             logger.error("Order modification returned None")
             return {"success": False, "error": "Order modification failed - MT5 returned None"}
         
-        logger.info(f"Order modification result: retcode={result.retcode}, comment={result.comment}")
+        logger.info(f"Order modification result: retcode={result.retcode}, comment={broker_comment(result.comment)}")
         
         if result.retcode != mt5.TRADE_RETCODE_DONE:
-            error_msg = f"Order modification failed: {result.comment} (retcode: {result.retcode})"
+            error_msg = f"Order modification failed: {broker_comment(result.comment)} (retcode: {result.retcode})"
             logger.error(error_msg)
             return {"success": False, "error": error_msg}
         
@@ -380,7 +395,7 @@ class MT5Bridge:
             
             # Open simulated position
             result = self.simulator.open_position(symbol, order_type, volume, open_price, sl, tp)
-            logger.info(f"[SIMULATOR] Order executed: {result}")
+            logger.info("[SIMULATOR] Order executed (result details suppressed)")
             return result
         
         # REAL MODE: Execute actual trade
@@ -443,18 +458,18 @@ class MT5Bridge:
             if tp_float > 0:
                 request["tp"] = tp_float
             
-            logger.info(f"Sending limit order request: {request}")
+            logger.info("Sending limit order request (order fields suppressed)")
             result = mt5.order_send(request)
             
             if result is None:
                 logger.error("Limit order send returned None - Check MT5 connection and trading permissions")
                 return {"success": False, "error": "Limit order send failed - MT5 returned None. Check connection and parameters."}
             
-            logger.info(f"Limit order result: retcode={result.retcode}, comment={result.comment}")
+            logger.info(f"Limit order result: retcode={result.retcode}, comment={broker_comment(result.comment)}")
             
             # Check if order was successful
             if result.retcode != mt5.TRADE_RETCODE_DONE:
-                error_msg = f"Limit order failed: {result.comment} (retcode: {result.retcode})"
+                error_msg = f"Limit order failed: {broker_comment(result.comment)} (retcode: {result.retcode})"
                 logger.error(error_msg)
                 return {"success": False, "error": error_msg}
             
@@ -493,18 +508,18 @@ class MT5Bridge:
         if tp_float > 0:
             request["tp"] = tp_float
         
-        logger.info(f"Sending order request: {request}")
+        logger.info("Sending order request (order fields suppressed)")
         result = mt5.order_send(request)
         
         if result is None:
             logger.error("Order send returned None - Check MT5 connection and trading permissions")
             return {"success": False, "error": "Order send failed - MT5 returned None. Check connection and parameters."}
         
-        logger.info(f"Order result: retcode={result.retcode}, comment={result.comment}")
+        logger.info(f"Order result: retcode={result.retcode}, comment={broker_comment(result.comment)}")
         
         # Check if order was successful (matching price_UI.py)
         if result.retcode != mt5.TRADE_RETCODE_DONE:
-            error_msg = f"Order failed: {result.comment} (retcode: {result.retcode})"
+            error_msg = f"Order failed: {broker_comment(result.comment)} (retcode: {result.retcode})"
             logger.error(error_msg)
             return {"success": False, "error": error_msg}
         
@@ -604,7 +619,7 @@ class MT5Bridge:
             return {"success": False, "error": "Order send failed - MT5 returned None. Check connection and parameters."}
         
         if result.retcode != mt5.TRADE_RETCODE_DONE:
-            return {"success": False, "error": f"Close failed: {result.comment}"}
+            return {"success": False, "error": f"Close failed: {broker_comment(result.comment)}"}
         
         return {"success": True, "message": "Position closed"}
     
@@ -648,7 +663,7 @@ class MT5Bridge:
             return {"success": False, "error": "Order send failed - MT5 returned None. Check connection and parameters."}
         
         if result.retcode != mt5.TRADE_RETCODE_DONE:
-            return {"success": False, "error": f"Modify failed: {result.comment} (retcode: {result.retcode})"}
+            return {"success": False, "error": f"Modify failed: {broker_comment(result.comment)} (retcode: {result.retcode})"}
         
         return {"success": True, "message": "Position modified"}
     
@@ -710,8 +725,8 @@ class MT5Bridge:
             return {"success": True, "message": "Twilio configuration updated"}
             
         except Exception as e:
-            logger.error(f"Error updating Twilio config: {e}")
-            return {"success": False, "error": str(e)}
+            logger.error("Error updating Twilio config: %s", safe_text(str(e), environment_secrets()))
+            return {"success": False, "error": "Twilio configuration failed; details suppressed."}
     
     def load_simulator_mode(self):
         """Load simulator mode from settings file"""
@@ -729,7 +744,7 @@ class MT5Bridge:
             logger.warning("app_settings.json not found. Using default simulator mode (DISABLED).")
             self.simulator_mode = False
         except Exception as e:
-            logger.error(f"Error loading simulator mode from settings: {e}")
+            logger.error("Error loading simulator mode from settings: %s", safe_text(str(e), environment_secrets()))
             self.simulator_mode = False
     
     def save_simulator_mode(self, enabled):
@@ -751,7 +766,7 @@ class MT5Bridge:
             
             logger.info(f"Simulator mode saved to settings: {'ENABLED' if enabled else 'DISABLED'}")
         except Exception as e:
-            logger.error(f"Error saving simulator mode to settings: {e}")
+            logger.error("Error saving simulator mode to settings: %s", safe_text(str(e), environment_secrets()))
     
     def toggle_simulator_mode(self, enabled):
         """Toggle simulator mode on/off"""
@@ -945,8 +960,8 @@ class MT5Bridge:
             }
             
         except Exception as e:
-            logger.error(f"Error getting historical data: {e}")
-            return {"error": str(e)}
+            logger.error("Error getting historical data: %s", safe_text(str(e), environment_secrets()))
+            return {"error": "Market-data request failed; details suppressed."}
     
     def get_percentage_change(self, symbol, timeframe='M1'):
         """Calculate percentage change between current and previous bar"""
@@ -994,8 +1009,8 @@ class MT5Bridge:
             }
             
         except Exception as e:
-            logger.error(f"Error calculating percentage change: {e}")
-            return {"error": str(e)}
+            logger.error("Error calculating percentage change: %s", safe_text(str(e), environment_secrets()))
+            return {"error": "Market-data request failed; details suppressed."}
     
     def get_closed_positions(self, days_back=7):
         """Get closed positions (deal history) for the specified number of days"""
@@ -1068,7 +1083,7 @@ class MT5Bridge:
                     "profit": round(total_profit, 2),
                     "swap": sum(deal.swap for deal in deals_list),
                     "commission": sum(deal.commission for deal in deals_list),
-                    "comment": close_deal.comment or "",
+                    "comment": broker_comment(close_deal.comment or ""),
                     "duration_minutes": round((close_deal.time - open_deal.time) / 60, 1)
                 }
                 
@@ -1080,8 +1095,8 @@ class MT5Bridge:
             return closed_positions
             
         except Exception as e:
-            logger.error(f"Error getting closed positions: {e}")
-            return {"error": str(e)}
+            logger.error("Error getting closed positions: %s", safe_text(str(e), environment_secrets()))
+            return {"error": "Account-data request failed; details suppressed."}
     
     def get_yfinance_data(self, symbol, data_type='price', period='1d', interval='1m'):
         """Get data from yFinance for the specified symbol"""
@@ -1164,8 +1179,8 @@ class MT5Bridge:
                 return {"error": f"Unsupported data type: {data_type}"}
                 
         except Exception as e:
-            logger.error(f"Error fetching yFinance data for {symbol}: {e}")
-            return {"error": str(e)}
+            logger.error("Error fetching yFinance data: %s", safe_text(str(e), environment_secrets()))
+            return {"error": "Market-data request failed; details suppressed."}
     
     def convert_symbol_to_alpha_vantage(self, mt5_symbol):
         """
@@ -1241,6 +1256,7 @@ class MT5Bridge:
     def get_alpha_vantage_data(self, symbol, function='GLOBAL_QUOTE', api_key='', interval='1min', outputsize='compact', 
                                series_type='close', time_period=14, fastperiod=12, slowperiod=26, signalperiod=9):
         """Get data from Alpha Vantage API for the specified symbol"""
+        register_secrets(api_key)
         try:
             # Convert MetaTrader symbol to Alpha Vantage format
             av_symbol = self.convert_symbol_to_alpha_vantage(symbol)
@@ -1433,16 +1449,17 @@ class MT5Bridge:
                 }
                 
         except requests.exceptions.RequestException as e:
-            logger.error(f"Error fetching Alpha Vantage data for {symbol}: {e}")
-            return {"error": f"API request failed: {str(e)}"}
+            logger.error("Error fetching Alpha Vantage data: %s", safe_text(str(e), environment_secrets()))
+            return {"error": "API request failed; provider details suppressed."}
         except Exception as e:
-            logger.error(f"Error fetching Alpha Vantage data for {symbol}: {e}")
-            return {"error": str(e)}
+            logger.error("Error fetching Alpha Vantage data: %s", safe_text(str(e), environment_secrets()))
+            return {"error": "Market-data request failed; details suppressed."}
     
     def call_llm(self, model='gpt-3.5-turbo', prompt='Hello', max_tokens=150, temperature=0.7, api_key='', base_url='https://api.openai.com/v1'):
         """Call LLM API (OpenAI compatible) with the given prompt"""
+        register_secrets(api_key)
         try:
-            logger.info(f"Calling LLM with model: {model}, base_url: {base_url}, prompt length: {len(prompt)}")
+            logger.info("Calling LLM (model and endpoint details suppressed), prompt length: %s", len(prompt))
             
             if not api_key:
                 return {"error": "API key is required for LLM calls"}
@@ -1473,7 +1490,7 @@ class MT5Bridge:
                 result = response.json()
                 if 'choices' in result and len(result['choices']) > 0:
                     llm_response = result['choices'][0]['message']['content']
-                    logger.info(f"LLM response received: {llm_response[:100]}...")
+                    logger.info("LLM response received (content suppressed)")
                     
                     return {
                         "success": True,
@@ -1485,13 +1502,13 @@ class MT5Bridge:
                 else:
                     return {"error": "No response from LLM"}
             else:
-                error_msg = f"API request failed with status {response.status_code}: {response.text}"
+                error_msg = f"API request failed with status {response.status_code}; provider details suppressed."
                 logger.error(error_msg)
                 return {"error": error_msg}
                 
         except Exception as e:
-            logger.error(f"Error calling LLM: {e}")
-            return {"error": str(e)}
+            logger.error("Error calling LLM: %s", safe_text(str(e), environment_secrets()))
+            return {"error": "Provider request failed; details suppressed."}
     
     def execute_node_strategy(self, node_graph):
         """Execute a node-based trading strategy"""
@@ -1526,15 +1543,16 @@ class MT5Bridge:
             }
             
         except Exception as e:
-            logger.error(f"Error executing node strategy: {e}")
-            return {"error": str(e)}
+            logger.error("Error executing node strategy: %s", safe_text(str(e), environment_secrets()))
+            return {"error": "Strategy request failed; details suppressed."}
     
     def firecrawl_scrape(self, url='', scrape_type='scrape', api_key='', base_url='https://api.firecrawl.dev/v0', 
                         include_raw_html=False, only_main_content=False, max_pages=1, 
                         wait_for='networkidle', timeout=30000, extractor_schema=None):
         """Scrape web content using Firecrawl API"""
+        register_secrets(api_key)
         try:
-            logger.info(f"Firecrawling URL: {url}, type: {scrape_type}")
+            logger.info("Firecrawl request started (URL suppressed), type: %s", 'crawl' if scrape_type == 'crawl' else 'scrape')
             
             if not api_key:
                 return {"error": "Firecrawl API key is required"}
@@ -1593,12 +1611,12 @@ class MT5Bridge:
             else:
                 return {"error": f"Invalid scrape_type: {scrape_type}. Must be 'scrape' or 'crawl'"}
             
-            logger.info(f"Sending request to Firecrawl API: {endpoint}")
+            logger.info("Sending request to Firecrawl API (endpoint suppressed)")
             response = requests.post(endpoint, json=payload, headers=headers, timeout=60)
             
             if response.status_code == 200:
                 result = response.json()
-                logger.info(f"Firecrawl request successful for {url}")
+                logger.info("Firecrawl request successful (URL suppressed)")
                 
                 # Extract relevant data from response
                 if scrape_type == 'scrape':
@@ -1628,7 +1646,7 @@ class MT5Bridge:
                 return scraped_data
                 
             else:
-                error_msg = f"Firecrawl API error: {response.status_code} - {response.text}"
+                error_msg = f"Firecrawl API error: {response.status_code}; provider details suppressed."
                 logger.error(error_msg)
                 return {"error": error_msg}
                 
@@ -1638,19 +1656,19 @@ class MT5Bridge:
             return {"error": error_msg}
             
         except requests.exceptions.RequestException as e:
-            error_msg = f"Firecrawl request failed: {str(e)}"
+            error_msg = "Firecrawl request failed; provider details suppressed."
             logger.error(error_msg)
             return {"error": error_msg}
             
         except Exception as e:
-            error_msg = f"Error in Firecrawl scraping: {str(e)}"
+            error_msg = "Firecrawl scraping failed; provider details suppressed."
             logger.error(error_msg)
             return {"error": error_msg}
     
     def execute_python_script(self, script='', input_data='', input_var_name='input_data'):
         """Execute custom Python script and return the result as a string"""
         try:
-            logger.info(f"Executing Python script with input variable: {input_var_name}")
+            logger.info("Executing Python script (input variable name suppressed)")
             
             if not script or not script.strip():
                 return {"error": "Python script is required"}
@@ -1712,22 +1730,23 @@ class MT5Bridge:
             }
             
         except SyntaxError as e:
-            error_msg = f"Python syntax error: {str(e)}"
+            error_msg = "Python syntax error; script details suppressed."
             logger.error(error_msg)
             return {"error": error_msg}
             
         except NameError as e:
-            error_msg = f"Python name error: {str(e)}"
+            error_msg = "Python name error; script details suppressed."
             logger.error(error_msg)
             return {"error": error_msg}
             
         except Exception as e:
-            error_msg = f"Error executing Python script: {str(e)}"
+            error_msg = "Python script execution failed; script details suppressed."
             logger.error(error_msg)
             return {"error": error_msg}
     
     def get_sentiment_analysis(self, symbol='BTC', days_back=7, max_results=30, newsapi_key=''):
         """Sentiment analysis is now handled in JavaScript - this method is deprecated"""
+        register_secrets(newsapi_key)
         logger.warning("Sentiment analysis is now handled in JavaScript. This Python method is deprecated.")
         return {
             "error": "Sentiment analysis is now handled in JavaScript. Please use the JavaScript implementation."
@@ -1870,8 +1889,8 @@ class MT5Bridge:
             return result
             
         except Exception as e:
-            logger.error(f"Error generating RSI graph for {symbol}: {e}")
-            return {"error": str(e)}
+            logger.error("Error generating RSI graph: %s", safe_text(str(e), environment_secrets()))
+            return {"error": "Market-data request failed; details suppressed."}
     
     async def handle_message(self, websocket, message):
         """Handle incoming WebSocket messages from Electron"""
@@ -1880,7 +1899,7 @@ class MT5Bridge:
             action = data.get('action')
             message_id = data.get('messageId')
             
-            response = {"action": action, "messageId": message_id}
+            response = {"action": action if isinstance(action, str) and __import__('re').fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,63}', action) and not __import__('re').search(r'(?i)(token|password|secret)', action) else 'invalid', "messageId": safe_message_id(message_id)}
             
             if action == 'connect':
                 login = data.get('login')
@@ -2090,19 +2109,20 @@ class MT5Bridge:
                 response['data'] = result
             
             else:
-                response['error'] = f"Unknown action: {action}"
+                response['error'] = 'Unknown action; details suppressed.'
             
-            await websocket.send(json.dumps(response))
+            await websocket.send(json.dumps(redact(response, environment_secrets(), omit_secrets=True)))
             
         except Exception as e:
-            logger.error(f"Error handling message: {e}")
-            await websocket.send(json.dumps({"error": str(e), "messageId": data.get('messageId') if 'data' in locals() else None}))
+            logger.error("Error handling message: %s", safe_text(str(e), environment_secrets()))
+            message_id = safe_message_id(data.get('messageId')) if 'data' in locals() and isinstance(data, dict) else None
+            await websocket.send(json.dumps({"error": "Bridge request failed; details suppressed.", "messageId": message_id}))
     
     async def start_server(self):
         """Start WebSocket server with position monitoring"""
         async def handler(websocket):
             self.websocket = websocket
-            logger.info(f"Client connected from {websocket.remote_address}")
+            logger.info("Client connected (address suppressed)")
             
             try:
                 async for message in websocket:
@@ -2120,7 +2140,7 @@ class MT5Bridge:
                         self.update_position_monitoring()
                     await asyncio.sleep(5)  # Check every 5 seconds
                 except Exception as e:
-                    logger.error(f"Error in position monitoring: {e}")
+                    logger.error("Error in position monitoring: %s", safe_text(str(e), environment_secrets()))
                     await asyncio.sleep(10)  # Wait longer on error
         
         # Start both server and position monitoring

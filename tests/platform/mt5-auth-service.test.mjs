@@ -10,7 +10,7 @@ function verifiedLogged(environment='real',account='••••0993',server='Ex
     session:{contract:BROKER_SCOPE.sessionContract,consent:'CONSENTED_READ_ONLY',ref:'mock-session-ref',environment,currency:'USD',started_at:t-1,verified_at:t,expires_at:t+899}};
 }
 let seq=0;
-async function harness(run, reply) {
+async function harness(run, reply, httpReply) {
   const original={WebSocket:globalThis.WebSocket,fetch:globalThis.fetch};
   const sent=[], http=[];
   class WS {
@@ -21,7 +21,7 @@ async function harness(run, reply) {
     close(){this.readyState=3;queueMicrotask(()=>this.onclose?.());}
   }
   globalThis.WebSocket=WS;
-  globalThis.fetch=async (...args)=>{http.push(args);throw new Error('Unexpected HTTP replay');};
+  globalThis.fetch=async (...args)=>{http.push(args);if(httpReply)return httpReply(...args);throw new Error('Unexpected HTTP replay');};
   const bridge=await import('../../src/bridge.js?auth-service='+seq++);
   try{await run(bridge,sent,http);}finally{bridge.disconnectBridge();Object.assign(globalThis,original);}
 }
@@ -105,6 +105,19 @@ test('permission refresh sends diagnostics only on the existing authenticated tr
     assert.equal(sent[0].login,undefined);
     assert.equal(http.length,0);
   },m=>m.type==='auth'?{type:'auth_ok'}:m.type==='diagnostics'?{type:'diagnostics',diagnostics:{permissions:{freshness:'CURRENT'}}}:verifiedLogged());
+});
+
+test('successful permission diagnostics redact nested account data and omit secrets on WebSocket and HTTP',async()=>{
+  const secret='synthetic-diagnostic-password', reference='diag-'+'a'.repeat(24);
+  const fixture={type:'diagnostics',diagnostics:{permissions:{freshness:'CURRENT',account:1234567890,server:'Exness-Exact',nested:{password:secret,token:'synthetic-diagnostic-token',stack:'private stack'}},binding:{account_masked:'1234567890'},status:creds.token},diagnostic:{code:'AUTHORIZATION_FAILED',diagnostic_id:reference,description:creds.token,evidence:{login:'1234567890',password:secret}},diagnostic_id:reference,password:secret,token:'synthetic-diagnostic-token'};
+  const check=result=>{
+    assert.equal(result.type,'diagnostics');assert.equal(result.diagnostics.permissions.freshness,'CURRENT');assert.equal(result.diagnostics.permissions.account,'••••7890');assert.equal(result.diagnostics.permissions.server,'Exness-Exact');assert.equal(result.diagnostics.binding.account_masked,'••••7890');assert.equal(result.diagnostics.status,'[REDACTED]');assert.equal(result.diagnostics.permissions.nested.password,undefined);assert.equal(result.diagnostics.permissions.nested.token,undefined);assert.equal(result.diagnostics.permissions.nested.stack,undefined);assert.equal(result.diagnostic.diagnostic_id,reference);assert.equal(result.diagnostic.evidence.login,'••••7890');assert.equal(result.diagnostic.evidence.password,'[REDACTED]');assert.equal(result.password,undefined);assert.equal(result.token,undefined);assert.doesNotMatch(JSON.stringify(result),/1234567890|synthetic-diagnostic|private stack/);
+  };
+  await harness(async(b)=>{await b.connectBridge('ws://127.0.0.1:8788',{...creds,password:secret});check(await b.bridgeDiagnostics());},m=>m.type==='auth'?{type:'auth_ok'}:m.type==='diagnostics'?fixture:verifiedLogged());
+  await harness(async(b,sent,http)=>{
+    await b.connectBridge('ws://127.0.0.1:8788',{...creds,transport:'http',password:secret});
+    check(await b.bridgeDiagnostics());assert.equal(sent.length,0);assert.deepEqual(http.slice(0,3).map(x=>JSON.parse(x[1].body).type),['auth','login','diagnostics']);assert.ok(http.every(x=>x[1].headers['content-type']==='application/json'));
+  },()=>null,(_url,options)=>{const m=JSON.parse(options.body);return Promise.resolve({json:async()=>({id:m.id,...(m.type==='auth'?{type:'auth_ok'}:m.type==='diagnostics'?fixture:verifiedLogged())})});});
 });
 
 test('health requires a pong, not merely a correlated reply; never sends login credentials',async()=>{

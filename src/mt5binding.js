@@ -1,11 +1,12 @@
 /* Read-only recovery guidance. No credentials, storage, restart or switch actions. */
+import { safeServer } from '../server/lib/bridgediagnostics.js';
 export function formatMt5Binding(binding, {mismatch=false}={}) {
   const b=binding;
   if(!b||typeof b.bound!=='boolean')return 'Bridge identity: UNKNOWN. No account switch authorized.';
   if(!b.bound)return 'Bridge identity: not bound to a verified account in this snapshot. Explicit authentication is still required.';
   // Reject a full/unmasked id even if an older/malformed bridge supplies one.
   const masked=typeof b.account_masked==='string'&&/^[•*x]{3,}\d{0,4}$/.test(b.account_masked)?b.account_masked:'UNKNOWN';
-  const server=typeof b.server==='string'?b.server.replace(/[\r\n\x00-\x1f]/g,' ').slice(0,128):'UNKNOWN';
+  const server=safeServer(b.server)||'UNKNOWN';
   const lines=['Bridge bound identity (local snapshot): '+masked+' · server '+server];
   if(mismatch){
     lines.push('Requested account matches: '+(typeof b.requested_account_matches==='boolean'?(b.requested_account_matches?'YES':'NO'):'UNKNOWN'));

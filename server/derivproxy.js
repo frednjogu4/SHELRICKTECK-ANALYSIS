@@ -24,6 +24,7 @@ import { requestAuthorized } from './lib/localsecurity.js';
 import express from 'express';
 import { WebSocketServer } from 'ws';
 import { log, friendlyDerivError } from './lib/log.js';
+import { providerMessage } from './lib/bridgediagnostics.js';
 import { rateLimit, parseGranularity, parseIntInRange, parseAmount, DURATION_UNITS } from './lib/limits.js';
 import { DERIV_CODE_MAP, resolveSymbolInput } from './lib/symbols.js';
 import { derivRequest } from './lib/derivfeed.js';
@@ -90,14 +91,14 @@ export function createDerivRouter({ conn, config }) {
         const rows = await conn.fetchCandles(code, granularity, count);
         return res.json({ symbol, source: 'deriv-auth', granularity, count: rows.length, candles: rows });
       }
-    } catch (e) { log.warn('deriv.proxy', { event: 'auth_candles_failed', message: String(e.message).slice(0, 120) }); }
+    } catch (e) { log.warn('deriv.proxy', { event: 'auth_candles_failed', message: providerMessage(e?.message) }); }
     /* public fallback: same data, no token — never fake */
     try {
       const rows = await derivRequest({ ticks_history: code, count, end: 'latest', style: 'candles', granularity }, 12000);
       const candles = (rows || []).map((c) => ({ time: c.epoch, open: +c.open, high: +c.high, low: +c.low, close: +c.close, volume: +(c.volume || 0) }));
       res.json({ symbol, source: 'deriv-public', granularity, count: candles.length, candles });
     } catch (e) {
-      res.status(502).json({ error: 'deriv_unavailable', detail: String(e.message || e).slice(0, 140) });
+      res.status(502).json({ error: 'deriv_unavailable', detail: providerMessage(e?.message||'Provider unavailable') });
     }
   });
 
@@ -150,7 +151,7 @@ export function createDerivRouter({ conn, config }) {
         requires_confirm: true
       });
     } catch (e) {
-      res.status(400).json({ error: 'proposal_failed', message: e.message });
+      res.status(400).json({ error: 'proposal_failed', message: providerMessage(e?.message) });
     }
   });
 
@@ -178,7 +179,7 @@ export function createDerivRouter({ conn, config }) {
         environment: h.environment, demo: h.environment === 'demo'
       });
     } catch (e) {
-      res.status(400).json({ error: 'buy_failed', message: e.message });
+      res.status(400).json({ error: 'buy_failed', message: providerMessage(e?.message) });
     }
   });
 
@@ -192,7 +193,7 @@ export function createDerivRouter({ conn, config }) {
       ledger.openContracts.delete(String(contractId));
       res.json({ ok: true, result: { contract_id: contractId, sold_for: msg.sell?.price, sold_at: Date.now(), tracked: known } });
     } catch (e) {
-      res.status(400).json({ error: 'close_failed', message: e.message });
+      res.status(400).json({ error: 'close_failed', message: providerMessage(e?.message) });
     }
   });
 

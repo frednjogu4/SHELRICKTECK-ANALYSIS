@@ -12,10 +12,9 @@ if not defined DERIV_TRADING_ENABLED set "DERIV_TRADING_ENABLED=false"
 if not defined DERIV_ALLOW_BROWSER_EXEC set "DERIV_ALLOW_BROWSER_EXEC=false"
 if not exist logs mkdir logs
 set "API_LOG=%~dp0logs\local-api.log"
-echo [%date% %time%] Starting local API on %HOST%:%PORT% (ENVIRONMENT=%ENVIRONMENT%, DERIV_TRADING_ENABLED=%DERIV_TRADING_ENABLED%) >> "%API_LOG%"
-node server\server.js >> "%API_LOG%" 2>&1
+echo Starting local API on loopback (logs are redacted).
+node scripts\secure-api-log.mjs --log "%API_LOG%" -- node server\server.js
 set "API_EXIT=%ERRORLEVEL%"
-echo [%date% %time%] Local API exited with code %API_EXIT%. >> "%API_LOG%"
 echo.
 echo AURUM Local API stopped with exit code %API_EXIT%.
 echo Details were saved to logs\local-api.log.

@@ -19,6 +19,7 @@
  *     presence of a Trade scope on a token is reported as a scope, not as an enabled feature.
  */
 import { BROKER_SCOPE } from '../server/lib/brokerscope.js';
+import { safeText, redact } from '../server/lib/bridgediagnostics.js';
 
 export const CONSENT_SECONDS = 240;
 export const CONSENT_TITLE = 'EXNESS ACCOUNT VERIFICATION AUTHORIZATION';
@@ -41,7 +42,7 @@ export function formatCountdown(ms) {
 }
 
 /** Mask anything that looks like an account number or token; drop credential-like keys. */
-const SECRET_KEY = /pass|token|secret|pat\b|^pat$|credential|authorization/i;
+const SECRET_KEY = /pass|token|secret|pat\b|^pat$|credential|authorization|session(?:[_-]?(?:id|key|ref))?$|^_?sid$|broker[_-]?auth|^headers?$/i;
 export function maskIdentifier(value) {
   const s = String(value ?? '');
   if (!s) return '';
@@ -50,11 +51,8 @@ export function maskIdentifier(value) {
 }
 function sanitise(value) {
   if (value == null) return '';
-  return String(value)
-    .replace(/pat_[A-Za-z0-9_-]+/g, 'pat_•••')
-    .replace(/\b(?:CR|VRTC|MF|MLT|VRW|ROT)?\d{5,}\b/g, m => maskIdentifier(m))
-    .replace(/[\r\n\x00-\x1f]/g, ' ')
-    .slice(0, 200);
+  if(typeof value==='object')return JSON.stringify(redact(value,[],{omitSecrets:true})).slice(0,200);
+  return safeText(value).replace(/\b(?:CR|VRTC|MF|MLT|VRW|ROT)?\d{5,}\b/g, m => maskIdentifier(m)).slice(0,200);
 }
 
 /** Session-only audit log for the connection screen. */
@@ -65,7 +63,8 @@ export function createAuditLog({ now = () => Date.now(), max = 100 } = {}) {
       const clean = {};
       for (const [key, value] of Object.entries(fields || {})) {
         if (SECRET_KEY.test(key)) continue; // credentials never enter the log
-        clean[key] = sanitise(value);
+        const identifier=/^(?:account(?:[_-]?(?:id|number|no|login))?|login(?:[_-]?(?:id|number))?|mt5[_-]?account|accountid|loginid)$/i.test(key);
+        clean[key] = identifier && typeof value==='string' && /^\d{5,20}$/.test(value) ? maskIdentifier(value) : sanitise(value);
       }
       const row = Object.freeze({ at: now(), event: sanitise(event), ...clean });
       rows = [row, ...rows].slice(0, max);
@@ -279,8 +278,8 @@ export function continueGate({ broker, mode, exness = null, deriv = null }) {
 
 /** Plain recovery steps for the common Exness failures (codes from the bridge / bridge.js). */
 export function exnessRecovery(error) {
-  const code = String(error?.code || '');
-  const text = String(error?.message || error || '');
+  const code = typeof error?.code==='string'&&/^[A-Za-z][A-Za-z0-9_]{1,63}$/.test(error.code)?error.code:'';
+  const text = safeText(error?.message || (typeof error==='string'?error:''));
   const BY_CODE = {
     AUTHORIZATION_FAILED: 'Check the account number and the MT5 trading password (the investor password is view-only), then verify again.',
     INVALID_LOGIN: 'The account number contains digits only; copy it from the Exness Personal Area.',

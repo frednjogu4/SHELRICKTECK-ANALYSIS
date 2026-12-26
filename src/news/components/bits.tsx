@@ -5,6 +5,7 @@ import { VERIFICATION_HELP, VERIFICATION_LABEL } from '../types.ts';
 import type { NewsSnapshot } from '../store.ts';
 import { safeLink, surprise } from '../model.ts';
 import { clock, dateText, providerTime, relative, zoneShort } from '../time.ts';
+import { safeText } from '../../../server/lib/bridgediagnostics.js';
 
 export const IMPACT_TEXT: Readonly<Record<Impact, string>> = { High: 'High', Medium: 'Medium', Low: 'Low', Holiday: 'Holiday' };
 export function ImpactLabel({ impact }: { impact: Impact }) {
@@ -84,8 +85,8 @@ export const toggle = <T,>(list: readonly T[], v: T): T[] => (list.includes(v) ?
 /** One section failing to render never takes down the page. */
 export class Boundary extends Component<{ name: string; children: ReactNode }, { error: string | null }> {
   override state: { error: string | null } = { error: null };
-  static getDerivedStateFromError(e: unknown) { return { error: String((e as Error)?.message || e).slice(0, 200) }; }
-  override componentDidCatch(e: unknown, info: ErrorInfo) { console.error('News module section failed: ' + this.props.name, e, info.componentStack); }
+  static getDerivedStateFromError(e: unknown) { return { error: safeText((e as Error)?.message || e).slice(0, 200) }; }
+  override componentDidCatch(_e: unknown, _info: ErrorInfo) { console.error('News module section failed: ' + this.props.name + ' [EXCEPTION_SUPPRESSED]'); }
   override render() {
     if (this.state.error) return <div className="mcc-empty" role="alert"><b>{this.props.name} could not be shown</b><span>{this.state.error}</span><button type="button" className="mcc-btn sm" onClick={() => this.setState({ error: null })}>Try again</button></div>;
     return this.props.children;

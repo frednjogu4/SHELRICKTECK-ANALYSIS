@@ -1,4 +1,5 @@
 """In-memory read-only Exness session consent; never credentials or persistent data."""
+import hashlib
 import re
 import secrets
 import threading
@@ -93,7 +94,9 @@ class AccountSessions:
                 raise SessionRejected('SESSION_IDENTITY_CHANGED')
             if row.get('persistent'):
                 row['expires_at'] = now + LOCAL_SESSION_IDLE_SECONDS  # slides while the PC-local app is in use
-            return {'contract': CONTRACT, 'consent': 'CONSENTED_READ_ONLY', 'ref': row['ref'],
+            # The public reference is a non-authenticating generation fingerprint, not the internal session ID.
+            public_ref = hashlib.sha256(('aurum-public-session-ref|' + row['ref']).encode()).hexdigest()[:24]
+            return {'contract': CONTRACT, 'consent': 'CONSENTED_READ_ONLY', 'ref': public_ref,
                     'started_at': row['started_at'], 'expires_at': row['expires_at'],
                     'verified_at': now, 'environment': fingerprint[4], 'currency': fingerprint[3],
                     'persistent': bool(row.get('persistent')),

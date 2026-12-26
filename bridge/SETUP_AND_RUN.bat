@@ -9,7 +9,7 @@ echo  Starts MT5 only if it is closed; an open terminal is never stopped.
 echo  LEAVE THIS WINDOW OPEN during local read-only verification.
 echo ============================================================
 echo.
-echo [0/4] Folder: %CD%
+echo [0/4] Folder: bridge (local package; absolute path not shown)
 if not exist requirements.txt (
   echo [X] requirements.txt is MISSING here.
   echo     You are probably running from INSIDE the zip.

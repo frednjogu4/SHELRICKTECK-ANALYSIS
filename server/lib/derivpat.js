@@ -1,5 +1,6 @@
 import {assertDerivConnectivity} from './brokerscope.js';
 import { log } from './log.js';
+import { safeText, providerMessage } from './bridgediagnostics.js';
 /* ================================================================
  * AURUM — Deriv NEW-API PAT sessions (server-side only).
  *
@@ -157,8 +158,9 @@ export function createPatModule(deps = {}) {
     });
     const body = await r.json().catch(() => ({}));
     if (!r.ok) {
-      const msg = (body && (body.message || body.detail || body.error)) || ('Deriv REST ' + r.status);
-      throw Object.assign(new Error(String(msg)), { code: r.status === 401 ? 'bad_pat' : 'rest_error' });
+      const raw = (body && (body.message || body.detail || body.error));
+      const msg = typeof raw === 'string' ? providerMessage(raw) : ('Deriv REST ' + r.status);
+      throw Object.assign(new Error(msg), { code: r.status === 401 ? 'bad_pat' : 'rest_error' });
     }
     return body;
   }
@@ -189,7 +191,7 @@ export function createPatModule(deps = {}) {
         sockets.set(sid, { accountId, ws, url: wsUrl, expiresAt: Date.now() + 90000, iv, gen: connGen });
         resolve(ws);
       });
-      ws.on('error', (e) => { clearTimeout(t); reject(new Error('Deriv socket error: ' + String(e.message || e).slice(0, 120))); });
+      ws.on('error', (e) => { clearTimeout(t); reject(new Error('Deriv socket error: ' + providerMessage(e?.message))); });
       ws.on('close', () => {
         const cur = sockets.get(sid);
         if (cur && cur.ws === ws) { if (cur.iv) clearInterval(cur.iv); sockets.delete(sid); }
@@ -211,8 +213,9 @@ export function createPatModule(deps = {}) {
         let m; try { m = JSON.parse(raw.toString()); } catch (e) { return; }
         if (m.error && m.echo_req) {
           cleanup();
-          const err = new Error(String(m.error.message || 'Deriv error') + (m.error.code ? ' [' + m.error.code + ']' : ''));
-          err.code = m.error.code; /* precise branching (InvalidContractProposal, TradingDurationNotAllowed, …) */
+          const code=typeof m.error.code==='string'&&/^[A-Za-z][A-Za-z0-9_]{1,63}$/.test(m.error.code)&&!/(TOKEN|SECRET|PASSWORD|KEY)/i.test(m.error.code)?m.error.code:null;
+          const err = new Error(providerMessage(typeof m.error.message==='string'?m.error.message:code||'Deriv error') + (code ? ' [' + code + ']' : ''));
+          if(code)err.code=code; /* precise branching (InvalidContractProposal, TradingDurationNotAllowed, …) */
           return reject(err);
         }
         if (m[key] !== undefined && m[key] !== null) { cleanup(); return resolve(m); }
@@ -259,7 +262,7 @@ export function createPatModule(deps = {}) {
       if (!r.ok) {
         const raw = body && (body.message || body.detail || body.error);
         let msg = 'Deriv rejected the PAT (REST ' + r.status + ')';
-        if (raw) msg += ': ' + (typeof raw === 'string' ? raw : JSON.stringify(raw));
+        if (typeof raw === 'string') msg += ': ' + providerMessage(raw);
         if (r.status === 401) {
           msg += ' — checklist: token active? read-only account scopes supported? App-ID copied EXACTLY from your Deriv application? (a Classic token will always 401 here — it must be a new-API PAT)';
           /* shape booleans only — no token material, ever */
@@ -279,7 +282,7 @@ export function createPatModule(deps = {}) {
         : Array.isArray(body) ? body : [];
       const norm = normalizeAccounts(list);
       if (!norm.length) {
-        const keys = body && typeof body === 'object' ? Object.keys(body).join(', ') : typeof body;
+        const keys = body && typeof body === 'object' ? Object.keys(body).filter(k=>/^[A-Za-z_]{1,32}$/.test(k)&&!/(token|secret|password|account|auth|key)/i.test(k)).slice(0,8).join(', ') : 'unavailable';
         throw new Error('Authenticated OK, but Deriv returned no Options trading accounts (response keys: ' + keys + '). If your Deriv account has never created an Options account, open app.deriv.com once and create one (a free demo Options account is fine), then reconnect.');
       }
       const demo = norm.find((a) => /demo|virtual/i.test(a.account_type));
@@ -381,7 +384,7 @@ export function createPatModule(deps = {}) {
         + (offered ? ' Deriv lists for this symbol: ' + offered + ' \u2014 pick that in the ticket.' : ' Newer demo accounts can have a limited contract lineup.')
         + ' Try another symbol (forex 15m+ or synthetics work best) or a 1-day duration.');
       e.code = 'no_duration_offered';
-      throw (lastErr && /duration/i.test(String(lastErr.message)) ? new Error(String(lastErr.message) + ' — ' + e.message) : e);
+      throw (lastErr && /duration/i.test(String(lastErr.message)) ? new Error(safeText(lastErr.message) + ' — ' + e.message) : e);
     },
 
     /* ---- buy at quoted price ---- */

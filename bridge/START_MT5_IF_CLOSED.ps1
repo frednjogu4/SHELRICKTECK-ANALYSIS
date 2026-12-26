@@ -1,6 +1,17 @@
 param([string]$PathFile = (Join-Path $PSScriptRoot 'terminal_path.txt'), [switch]$NoPrompt)
 $ErrorActionPreference = 'Stop'
 
+function Get-SafeTerminalLabel([string]$Path) {
+  if ([string]::IsNullOrWhiteSpace($Path)) { return '[not selected]' }
+  $folder = Split-Path -Parent $Path
+  $leaf = if ($folder) { Split-Path -Leaf $folder } else { '' }
+  $bytes = [System.Text.Encoding]::UTF8.GetBytes(('aurum-path|' + $folder.ToLowerInvariant()))
+  $hash = [System.Security.Cryptography.SHA256]::Create()
+  try { $label = ([BitConverter]::ToString($hash.ComputeHash($bytes)) -replace '-', '').ToLowerInvariant().Substring(0,12) } finally { $hash.Dispose() }
+  if ($leaf -match '^(?i:Exness|MetaTrader[ _-]?[45]|MetaTrader[ _-]?[45][ _-]Exness|Exness[ _-]MT[45]|Exness[ _-]MetaTrader[ _-]?[45]|MetaTrader[ _-]?[45][ _-]EXNESS|Exness[A-Za-z]{0,6}[ _-]+MT[45][ _-]+Terminal|Old Folder)$') { return $leaf + ' [' + $label + ']' }
+  return 'installation [' + $label + ']'
+}
+
 function Save-TerminalPath([string]$Path) {
   if ([string]::IsNullOrWhiteSpace($Path)) {
     Remove-Item -LiteralPath $PathFile -ErrorAction SilentlyContinue
@@ -73,7 +84,7 @@ if ($running.Count -gt 0) {
   }
   if (!$selectedRunningPath -and $runningPaths.Count -gt 1 -and !$NoPrompt) {
     Write-Host '[!] Several MT5 installations are already running. Choose the Exness terminal; none will be closed.' -ForegroundColor Yellow
-    for ($i = 0; $i -lt $runningPaths.Count; $i++) { Write-Host (('  {0}. {1}' -f ($i + 1), $runningPaths[$i])) }
+    for ($i = 0; $i -lt $runningPaths.Count; $i++) { Write-Host (('  {0}. {1}' -f ($i + 1), (Get-SafeTerminalLabel $runningPaths[$i]))) }
     $answer = Read-Host 'Enter the number of the Exness terminal, or press Enter to skip'
     $number = 0
     if ([int]::TryParse($answer, [ref]$number) -and $number -ge 1 -and $number -le $runningPaths.Count) {
@@ -83,7 +94,7 @@ if ($running.Count -gt 0) {
 
   if ($selectedRunningPath) {
     Save-TerminalPath $selectedRunningPath
-    Write-Host ('MT5 is already running; leaving it untouched and saving its path: ' + $selectedRunningPath) -ForegroundColor Green
+    Write-Host ('MT5 is already running; leaving it untouched and saving its path: [private local configuration] ' + (Get-SafeTerminalLabel $selectedRunningPath)) -ForegroundColor Green
   } elseif ($runningPaths.Count -gt 1) {
     if (!$savedPath -or !($runningPaths | Where-Object { $_ -ieq $savedPath })) { Save-TerminalPath '' }
     Write-Host '[!] Several MT5 terminals are running and none was selected. The bridge may not attach to the Exness terminal.' -ForegroundColor Yellow
@@ -91,7 +102,7 @@ if ($running.Count -gt 0) {
   } else {
     Write-Host '[!] MT5 is running, but Windows did not reveal its executable path.' -ForegroundColor Yellow
     if ($savedPath -and (Test-Path -LiteralPath $savedPath -PathType Leaf)) {
-      Write-Host ('    Keeping the previously saved terminal path: ' + $savedPath) -ForegroundColor Yellow
+      Write-Host ('    Keeping the previously saved terminal configuration: ' + (Get-SafeTerminalLabel $savedPath)) -ForegroundColor Yellow
     } else {
       Save-TerminalPath ''
       Write-Host '    Set AURUM_MT5_PATH in bridge\SETUP_AND_RUN.bat to the Exness terminal64.exe, then rerun setup.' -ForegroundColor Yellow
@@ -191,7 +202,7 @@ if ($pool.Count -gt 0) {
 if (!$selected -and $pool.Count -gt 1 -and !$NoPrompt) {
   $choices = @($pool | Sort-Object Priority | Select-Object -ExpandProperty Path -Unique)
   Write-Host '[!] Several MT5 installations were found. Choose the Exness terminal path; nothing will be closed.' -ForegroundColor Yellow
-  for ($i = 0; $i -lt $choices.Count; $i++) { Write-Host (('  {0}. {1}' -f ($i + 1), $choices[$i])) }
+  for ($i = 0; $i -lt $choices.Count; $i++) { Write-Host (('  {0}. {1}' -f ($i + 1), (Get-SafeTerminalLabel $choices[$i]))) }
   try {
     $answer = Read-Host 'Enter the number to start, or press Enter to skip'
     $number = 0
@@ -211,7 +222,7 @@ if (!$selected) {
   exit 0
 }
 
-Write-Host ('MT5 is closed; starting: ' + $selected) -ForegroundColor Cyan
+Write-Host ('MT5 is closed; starting selected local installation: ' + (Get-SafeTerminalLabel $selected)) -ForegroundColor Cyan
 try {
   $mt5Dir = Split-Path -Parent $selected
   $process = Start-Process -FilePath $selected -WorkingDirectory $mt5Dir -WindowStyle Normal -PassThru
@@ -229,7 +240,7 @@ try {
   Write-Host 'MT5 launch requested. Existing MT5 instances are never closed or restarted.' -ForegroundColor Green
   exit 0
 } catch {
-  Write-Host ('[!] MT5 could not be started: ' + $_.Exception.Message) -ForegroundColor Yellow
+  Write-Host '[!] MT5 could not be started; local process details suppressed. Check the selected installation manually.' -ForegroundColor Yellow
   Write-Host '    The local app and bridge will continue; open Exness MT5 manually if needed.' -ForegroundColor Yellow
   exit 0
 }
