@@ -3034,10 +3034,38 @@
   {
    "path": "bridge/mt5_bridge.py",
    "baselineSha256": "3128e0b0dadb384f28c90ec8c7fe056034b87a7ba939366c3fbbf776976733f3",
-   "afterSha256": "59b4f9aa81213ae51a77d6b62dce52801f115ac19b942fee06830f11fb330522",
+   "afterSha256": "dc9b02a9a240a67bfe66e8c39b423f36a6fdc41dcaa47266cf1b726b663aa863",
    "reason": "Owner subsequently requested confirmed Exness MT5 DEMO/REAL trading. This amendment hardens preview account/STOP binding and rejects one-click/override at external dispatch; it does NOT enable execution. Durable journal and owner-PC acceptance remain blockers.",
-   "evidence": "docs/verification/mt5-manual-preparation/after.txt; extended 2026-12-25 (master audit): delta 59b4f9aa..59b4f9aa re-declared as leading changes [b2b1bef Merge main and reconcile operating mode with upstream repairs; 66fae44 Enable durable local operating mode and fail-closed STOP]; baseline unchanged",
+   "evidence": "docs/verification/mt5-manual-preparation/after.txt; extended 2026-12-25 (master audit): delta 59b4f9aa..59b4f9aa re-declared as leading changes [b2b1bef Merge main and reconcile operating mode with upstream repairs; 66fae44 Enable durable local operating mode and fail-closed STOP]; baseline unchanged; extended 2026-12-25 (master audit \u00a78): unique per-process bridge instance ID declared as leading changes [unique per-process instance ID: module constant, _RUNNING/process-identity field, three pong replies, startup banner; uncommitted working-tree edit on top of after-blob b2b1befb7a98]; baseline unchanged",
    "changes": [
+    {
+     "before": "\n_BRIDGE_SOURCE_AT_START = _file_fingerprint(os.path.abspath(__file__))\n\n\n",
+     "after": "\n_BRIDGE_SOURCE_AT_START = _file_fingerprint(os.path.abspath(__file__))\n_INSTANCE_ID = secrets.token_hex(8)  # unique per bridge process: tells two bridges on one PC apart in diagnostics/logs (master audit \u00a78)\n\n\n"
+    },
+    {
+     "before": "    return {\n        \"pid\": os.getpid(),\n        \"started_at\": running.get(\"startedAt\"),\n        \"bridge_bundle\": BRIDGE_BUNDLE,\n",
+     "after": "    return {\n        \"pid\": os.getpid(),\n        \"instance_id\": _INSTANCE_ID,\n        \"started_at\": running.get(\"startedAt\"),\n        \"bridge_bundle\": BRIDGE_BUNDLE,\n"
+    },
+    {
+     "before": "            kind = msg.get(\"type\")\n            if kind == \"ping\":  # health check from the web app\n                await ws.send(json.dumps({\"id\": mid, \"type\": \"pong\", \"t\": msg.get(\"t\"), \"bridge\": BRIDGE_BUNDLE}))\n                continue\n            if kind == \"auth\":  # 20g: the web app pre-checks the bridge token before login\n",
+     "after": "            kind = msg.get(\"type\")\n            if kind == \"ping\":  # health check from the web app\n                await ws.send(json.dumps({\"id\": mid, \"type\": \"pong\", \"t\": msg.get(\"t\"), \"bridge\": BRIDGE_BUNDLE, \"instance\": _INSTANCE_ID}))\n                continue\n            if kind == \"auth\":  # 20g: the web app pre-checks the bridge token before login\n"
+    },
+    {
+     "before": "    ip = _lan_ip()\n    lines = [\n        \"AURUM bridge is UP (bundle %s) -- websocket endpoint: ws://%s:8787\" % (BRIDGE_BUNDLE, ip),\n        \"On THIS PC open:   http://127.0.0.1:8788/app\",\n        \"On a PHONE/tablet (same wifi):  http://%s:8788/app\" % ip,\n",
+     "after": "    ip = _lan_ip()\n    lines = [\n        \"AURUM bridge is UP (bundle %s, instance %s, pid %d) -- websocket endpoint: ws://%s:8787\" % (BRIDGE_BUNDLE, _INSTANCE_ID, os.getpid(), ip),\n        \"On THIS PC open:   http://127.0.0.1:8788/app\",\n        \"On a PHONE/tablet (same wifi):  http://%s:8788/app\" % ip,\n"
+    },
+    {
+     "before": "    \"restartNonce\": _read_restart_nonce(),\n    \"pid\": os.getpid(),\n    \"startedAt\": time.strftime(\"%Y-%m-%dT%H:%M:%SZ\", time.gmtime()),\n}\n",
+     "after": "    \"restartNonce\": _read_restart_nonce(),\n    \"pid\": os.getpid(),\n    \"instanceId\": _INSTANCE_ID,\n    \"startedAt\": time.strftime(\"%Y-%m-%dT%H:%M:%SZ\", time.gmtime()),\n}\n"
+    },
+    {
+     "before": "    st[\"t\"] = _t.time()\n    if kind == \"ping\":\n        return {\"id\": mid, \"type\": \"pong\", \"t\": msg.get(\"t\"), \"bridge\": BRIDGE_BUNDLE}\n    if kind == \"auth\":\n        return ({\"id\": mid, \"type\": \"auth_ok\"} if _token_ok(msg, remote)\n",
+     "after": "    st[\"t\"] = _t.time()\n    if kind == \"ping\":\n        return {\"id\": mid, \"type\": \"pong\", \"t\": msg.get(\"t\"), \"bridge\": BRIDGE_BUNDLE, \"instance\": _INSTANCE_ID}\n    if kind == \"auth\":\n        return ({\"id\": mid, \"type\": \"auth_ok\"} if _token_ok(msg, remote)\n"
+    },
+    {
+     "before": "                kind = msg.get(\"type\")\n                if kind == \"ping\":  # health check\n                    self._ws_send({\"id\": mid, \"type\": \"pong\", \"t\": msg.get(\"t\"), \"bridge\": BRIDGE_BUNDLE})\n                    continue\n                if kind == \"auth\":  # 20g: token pre-check (same contract as the 8787 socket)\n",
+     "after": "                kind = msg.get(\"type\")\n                if kind == \"ping\":  # health check\n                    self._ws_send({\"id\": mid, \"type\": \"pong\", \"t\": msg.get(\"t\"), \"bridge\": BRIDGE_BUNDLE, \"instance\": _INSTANCE_ID})\n                    continue\n                if kind == \"auth\":  # 20g: token pre-check (same contract as the 8787 socket)\n"
+    },
     {
      "before": "\n_NEED_AUTH = (\"manual_status\", \"manual_grant\", \"manual_preview\", \"manual_submit\", \"manual_revoke\", \"management_preview\", \"management_submit\", \"management_history\", \"supervisor_status\", \"supervisor_review\", \"supervisor_signoff\", \"supervisor_stop_review\", \"supervisor_stop_release\", \"sniper_analysis\", \"sniper_arm\", \"sniper_disarm\", \"sniper_scan\", \"sniper_preview\", \"sniper_execute\", \"sniper_monitor\", \"sniper_target\", \"sniper_history\", \"sniper_target_clear\", \"emergency_stop\", \"autotrade_status\", \"autotrade_log\", \"autotrade_enable\", \"autotrade_disable\", \"autotrade_settings\", \"risk_limits\", \"order\", \"preview_order\", \"close\", \"positions\", \"pending_orders\", \"preview_pending\", \"place_pending\", \"cancel_pending\", \"deals_history\", \"orders_history\", \"account\", \"quote\", \"search\", \"symbols\", \"history\", \"fee_config\")\n_BRIDGE_TOKEN_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), \"bridge_token.txt\")\n\n\n",
      "after": "\n_NEED_AUTH = (\"manual_status\", \"manual_grant\", \"manual_preview\", \"manual_submit\", \"manual_revoke\", \"management_preview\", \"management_submit\", \"management_history\", \"supervisor_status\", \"supervisor_review\", \"supervisor_signoff\", \"supervisor_stop_review\", \"supervisor_stop_release\", \"sniper_analysis\", \"sniper_arm\", \"sniper_disarm\", \"sniper_scan\", \"sniper_preview\", \"sniper_execute\", \"sniper_monitor\", \"sniper_target\", \"sniper_history\", \"sniper_target_clear\", \"emergency_stop\", \"autotrade_status\", \"autotrade_log\", \"autotrade_enable\", \"autotrade_disable\", \"autotrade_settings\", \"risk_limits\", \"order\", \"preview_order\", \"close\", \"positions\", \"pending_orders\", \"preview_pending\", \"place_pending\", \"cancel_pending\", \"deals_history\", \"orders_history\", \"account\", \"quote\", \"search\", \"symbols\", \"history\", \"fee_config\")\n_BRIDGE_TOKEN_FILE = os.environ.get(\"AURUM_BRIDGE_TOKEN_FILE\") or os.path.join(os.path.dirname(os.path.abspath(__file__)), \"bridge_token.txt\")\n\n\n"

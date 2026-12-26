@@ -670,6 +670,7 @@ def _file_fingerprint(path):
 
 
 _BRIDGE_SOURCE_AT_START = _file_fingerprint(os.path.abspath(__file__))
+_INSTANCE_ID = secrets.token_hex(8)  # unique per bridge process: tells two bridges on one PC apart in diagnostics/logs (master audit §8)
 
 
 def _path_label(path):
@@ -695,6 +696,7 @@ def _process_identity():
     import ntpath  # terminal_path.txt always names a Windows path
     return {
         "pid": os.getpid(),
+        "instance_id": _INSTANCE_ID,
         "started_at": running.get("startedAt"),
         "bridge_bundle": BRIDGE_BUNDLE,
         "running_build_id": running.get("runningId"),
@@ -3513,7 +3515,7 @@ async def handler(ws, path=None):
             mid = msg.get("id")
             kind = msg.get("type")
             if kind == "ping":  # health check from the web app
-                await ws.send(json.dumps({"id": mid, "type": "pong", "t": msg.get("t"), "bridge": BRIDGE_BUNDLE}))
+                await ws.send(json.dumps({"id": mid, "type": "pong", "t": msg.get("t"), "bridge": BRIDGE_BUNDLE, "instance": _INSTANCE_ID}))
                 continue
             if kind == "auth":  # 20g: the web app pre-checks the bridge token before login
                 if _token_ok(msg, is_remote):
@@ -3763,7 +3765,7 @@ def _lan_ip():
 def _up_txt():
     ip = _lan_ip()
     lines = [
-        "AURUM bridge is UP (bundle %s) -- websocket endpoint: ws://%s:8787" % (BRIDGE_BUNDLE, ip),
+        "AURUM bridge is UP (bundle %s, instance %s, pid %d) -- websocket endpoint: ws://%s:8787" % (BRIDGE_BUNDLE, _INSTANCE_ID, os.getpid(), ip),
         "On THIS PC open:   http://127.0.0.1:8788/app",
         "On a PHONE/tablet (same wifi):  http://%s:8788/app" % ip,
         "   - or the https app with Bridge URL ws://%s:8787" % ip,
@@ -3931,6 +3933,7 @@ _RUNNING = {
     "runningId": (_read_build_manifest() or {}).get("id"),
     "restartNonce": _read_restart_nonce(),
     "pid": os.getpid(),
+    "instanceId": _INSTANCE_ID,
     "startedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
 }
 _NO_CACHE = [("Cache-Control", "no-cache, no-store, must-revalidate"), ("Pragma", "no-cache"), ("Expires", "0")]
@@ -4147,7 +4150,7 @@ def _http_bridge_command(body, peer, sid="", origin=None):
             _HTTP_SESSIONS.pop(k, None)
     st["t"] = _t.time()
     if kind == "ping":
-        return {"id": mid, "type": "pong", "t": msg.get("t"), "bridge": BRIDGE_BUNDLE}
+        return {"id": mid, "type": "pong", "t": msg.get("t"), "bridge": BRIDGE_BUNDLE, "instance": _INSTANCE_ID}
     if kind == "auth":
         return ({"id": mid, "type": "auth_ok"} if _token_ok(msg, remote)
                 else {**err("bridge token rejected - copy the local secret from bridge_token.txt into the Bridge token field on your device"), "id": mid})
@@ -4360,7 +4363,7 @@ def _start_http_app(port=8788):
                 mid = msg.get("id")
                 kind = msg.get("type")
                 if kind == "ping":  # health check
-                    self._ws_send({"id": mid, "type": "pong", "t": msg.get("t"), "bridge": BRIDGE_BUNDLE})
+                    self._ws_send({"id": mid, "type": "pong", "t": msg.get("t"), "bridge": BRIDGE_BUNDLE, "instance": _INSTANCE_ID})
                     continue
                 if kind == "auth":  # 20g: token pre-check (same contract as the 8787 socket)
                     if _token_ok(msg, not _ip_is_local((getattr(self, "client_address", ("",)) or ("",))[0])):
