@@ -152,6 +152,16 @@ test('hosted / non-local views are read-only; a damaged journal blocks edits', a
   for (const i of m.host.querySelectorAll('input, button')) assert.equal(i.disabled, true);
 });
 
+test('a missing limits journal is reported distinctly (REAL_LIMITS_FILE_MISSING), edits stay available locally', async () => {
+  const m = mount({ replies: [reply({ integrity: 'REAL_LIMITS_FILE_MISSING' })] });
+  await m.panel.refresh();
+  assert.match(m.host.textContent, /No risk-limit journal exists on this PC yet \(bridge\/owner_risk_limits\.jsonl is missing\)/);
+  assert.match(m.host.textContent, /no owner-set limits are in force/);
+  assert.equal(m.host.querySelector('[data-rl="journalMissing"]') !== null, true);
+  /* Missing journal is the normal pre-setup state, not damage: local edits remain enabled. */
+  for (const i of m.host.querySelectorAll('input, button')) assert.equal(i.disabled, false);
+});
+
 test('static wiring: DOM APIs only, mounted in Settings → Risk, PC-only command', () => {
   const src = read('src/risklimitspanel.js');
   assert.doesNotMatch(src, /innerHTML|insertAdjacentHTML|outerHTML|\beval\(|new Function/);
