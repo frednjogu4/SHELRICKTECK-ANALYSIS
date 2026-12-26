@@ -3966,7 +3966,8 @@
     "a769e963e91b6e06eaeaaddcf9a286bcc6d5c9c5a3282067410e8dd51f179a38",
     "a437adfa5cab49c3d5957d3559345bf0825d818cd6f8a3d7be2952174041059a",
     "06b23d6b28d331a7d9e9eca32d6fa8be9351a696a4ab69f0fe4b8b301494bf89",
-    "e459ee1f7630585ad7cedd0cc1507df3203eda85afc8b226290c5df4f3204612"
+    "e459ee1f7630585ad7cedd0cc1507df3203eda85afc8b226290c5df4f3204612",
+    "ed4e84126e006e9d1b16a8604ce346cb7c252ad0c1257f280a094f1bcf4f7798"
    ]
   },
   {
@@ -4110,7 +4111,10 @@
   },
   {
    "path": "server/lib/news.js",
-   "sha256": "50bf3986eefd7f8503808abceef0545645df9e03bbf1baebca75cbedfc67909d"
+   "sha256": "50bf3986eefd7f8503808abceef0545645df9e03bbf1baebca75cbedfc67909d",
+   "previousSha256s": [
+    "527e93831bdf236f8a294fad132c276daf62ca99e6dc76d3d2262bdc36d2679b"
+   ]
   },
   {
    "path": "server/lib/news_policy.json",
@@ -4461,10 +4465,16 @@
   {
    "path": "server/lib/news.js",
    "baselineSha256": "50bf3986eefd7f8503808abceef0545645df9e03bbf1baebca75cbedfc67909d",
-   "afterSha256": "527e93831bdf236f8a294fad132c276daf62ca99e6dc76d3d2262bdc36d2679b",
+   "afterSha256": "a7c8e2698cf3f82ced903043a9d5fab6f51af1dbcf6ec3d5e4c6a0235fef1094",
    "reason": "Shared decoder and absolute HTTP(S) validation reject unsafe and encoded RSS links before they reach the dashboard or Worker.",
-   "evidence": "server/tests/news.test.mjs; tests/platform/worker-news.test.mjs",
+   "evidence": "server/tests/news.test.mjs; tests/platform/worker-news.test.mjs; extended 2026-12-26 (port of PR #193): delta 527e9383..a7c8e269 declared as leading changes [phase-2 port]; baseline unchanged",
    "changes": [
+    {
+     "before": "}\n\n/** Normalize the public ForexFactory weekly-calendar JSON (faireconomy.media,\n *  the feed behind FF's own calendar widgets) to one UTC date. */\n",
+     "after": "}\n\n/** High-impact events of the ForexFactory weekly feed with FULL timestamps (epoch ms) for the automation\n *  news gate (server/lib/automation.js). parseFfCalendar keeps only HH:MM for display, which a time-window\n *  check cannot use. Rows without a parseable date are kept with tsMs = null so the gate can fail closed. */\nexport function automationEventsFromFf(rows) {\n  const out = [];\n  for (const r of (Array.isArray(rows) ? rows : [])) {\n    if (!r || !r.title) continue;\n    const imp = String(r.impact || '').toLowerCase();\n    if (!imp.includes('high')) continue;\n    const t = Date.parse(String(r.date || ''));\n    out.push({ title: String(r.title).slice(0, 120), currency: String(r.country || '').toUpperCase().slice(0, 8), impact: 'High', tsMs: Number.isFinite(t) ? t : null });\n    if (out.length >= 400) break;\n  }\n  return out;\n}\n\n/** Normalize the public ForexFactory weekly-calendar JSON (faireconomy.media,\n *  the feed behind FF's own calendar widgets) to one UTC date. */\n",
+     "reason": "Re-declared 2026-12-26 (port of PR #193 phase 2 onto current main): delta on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
     {
      "before": "\n/** Parse an RSS/XML string into {title, link, published} items. Never throws on odd items. */\nexport function parseRss(xml) {\n",
      "after": "\n/** '&amp;' -> '&', '&#x27;' -> \"'\": shared by RSS links and browser headline text. */\nexport function decodeEntities(text) {\n  const named = { amp: '&', lt: '<', gt: '>', quot: '\"', apos: \"'\", nbsp: ' ' };\n  return String(text == null ? '' : text).replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]{2,6});/gi, (whole, body) => {\n    const key = body.toLowerCase();\n    if (key[0] !== '#') return Object.prototype.hasOwnProperty.call(named, key) ? named[key] : whole;\n    const code = key[1] === 'x' ? parseInt(key.slice(2), 16) : parseInt(key.slice(1), 10);\n    return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;\n  });\n}\n\n/** An absolute HTTP(S) headline URL, or '' for anything unsafe or malformed. */\nexport function safeHeadlineLink(value) {\n  if (typeof value !== 'string') return '';\n  try {\n    const url = new URL(value.trim());\n    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : '';\n  } catch { return ''; }\n}\n\n/** Parse an RSS/XML string into {title, link, published} items. Unsafe links are omitted. */\nexport function parseRss(xml) {\n"
@@ -5440,10 +5450,52 @@
   {
    "path": "server/app.js",
    "baselineSha256": "5ceb8a5c31705ae74e9fb73da4fabafb00e19ad69e41c5405d25aa268bd6c54a",
-   "afterSha256": "ed4e84126e006e9d1b16a8604ce346cb7c252ad0c1257f280a094f1bcf4f7798",
+   "afterSha256": "da53618be40802b35b481464fe4d84b8bd1d806e6c3cca10645ee5c6d636dcae",
    "reason": "Minimal Render HTTP binding, readiness and fatal-startup repair; original historical baseline preserved. Read-only ORB/SMC research API mount (2026-12-22), plus fresh same-operator STOP recovery on both local API routes (2026-12-25); no execution path is enabled. Read-only Market Intelligence API mount (2026-12-25): GET routes only, ANALYSIS_ONLY; no execution path is enabled.",
-   "evidence": "docs/RENDER_PORT_TIMEOUT_REPORT.md; server/tests/stop-recovery.test.mjs; extended 2026-12-25 (master audit): delta a437adfa..a437adfa re-declared as leading changes [b2b1bef Merge main and reconcile operating mode with upstream repairs; 66fae44 Enable durable local operating mode and fail-closed STOP; f7b557e Merge pull request #184 from frednjogu4/arena/fa737bc2-shelrickteck-analysis; 594ee76 fix(market-command-centre): audit repair — data s]; baseline unchanged; extended 2026-12-26 (ledger repair): delta a437adfa..06b23d6b re-declared against PR #191 drift (d1ad05b); baseline unchanged; extended 2026-12-26 (ledger repair): delta 06b23d6b..e459ee1f declared as leading changes [PR #192 server/app.js gate wiring]; baseline unchanged; extended 2026-12-26 (CI restore): delta e459ee1f..ed4e8412 declared as leading changes [PR #195 drift]; baseline unchanged",
+   "evidence": "docs/RENDER_PORT_TIMEOUT_REPORT.md; server/tests/stop-recovery.test.mjs; extended 2026-12-25 (master audit): delta a437adfa..a437adfa re-declared as leading changes [b2b1bef Merge main and reconcile operating mode with upstream repairs; 66fae44 Enable durable local operating mode and fail-closed STOP; f7b557e Merge pull request #184 from frednjogu4/arena/fa737bc2-shelrickteck-analysis; 594ee76 fix(market-command-centre): audit repair — data s]; baseline unchanged; extended 2026-12-26 (ledger repair): delta a437adfa..06b23d6b re-declared against PR #191 drift (d1ad05b); baseline unchanged; extended 2026-12-26 (ledger repair): delta 06b23d6b..e459ee1f declared as leading changes [PR #192 server/app.js gate wiring]; baseline unchanged; extended 2026-12-26 (CI restore): delta e459ee1f..ed4e8412 declared as leading changes [PR #195 drift]; baseline unchanged; extended 2026-12-26 (port of PR #193): delta ed4e8412..da53618b declared as leading changes [phase-2 port]; baseline unchanged",
    "changes": [
+    {
+     "before": "    if (!autotradeCaller(req)) return res.status(403).json({ error: 'autotrade_local_bridge_only' });\n    res.json({ engine: AUTOTRADE_ENGINE, markets: INSTRUMENTS.map((i) => ({ symbol: i.s, category: i.c })) });\n  });\n  app.post('/api/autotrade/signal', (req, res) => {\n",
+     "after": "    if (!autotradeCaller(req)) return res.status(403).json({ error: 'autotrade_local_bridge_only' });\n    res.json({ engine: AUTOTRADE_ENGINE, markets: INSTRUMENTS.map((i) => ({ symbol: i.s, category: i.c })) });\n  });\n  /* News gate for the bridge automation (bridge/autotrader.py `_enter`): the same fail-closed check, on the\n     server's calendar. Read-only; it never sends, sizes or authorises an order. */\n  app.post('/api/autotrade/news', async (req, res) => {\n    res.set('Cache-Control', 'no-store');\n    if (!autotradeCaller(req)) return res.status(403).json({ error: 'autotrade_local_bridge_only' });\n    const symbol = String(req.body?.symbol || '').trim().slice(0, 24);\n    if (!/^[A-Za-z0-9/._-]{2,24}$/.test(symbol)) return res.status(400).json({ error: 'invalid_symbol' });\n    res.json({ engine: 'automation-news-fail-closed-v1', news: await automationNews(symbol), ts: Date.now() });\n  });\n  app.post('/api/autotrade/signal', (req, res) => {\n",
+     "reason": "Re-declared 2026-12-26 (port of PR #193 phase 2 onto current main): delta on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "    return res.set('Cache-Control', 'no-store').json({ available, canonicalReleasePolicy: RELEASE_POLICY.mode,\n      automaticEntries: available, automaticClosures: available && operating?.configuration?.exit === true && operating?.services?.automation?.status === 'STARTED',\n      realExecution: false, separateRealAuthorization: true, demoExecution: operating?.demoExecution || 'UNVERIFIED', newsFailOpen: true, openTrades: getAutomatedTrades() });\n  });\n  app.post('/api/automation/stop', (_req, res) => {\n    const result = setTradingKilled(true);\n",
+     "after": "    return res.set('Cache-Control', 'no-store').json({ available, canonicalReleasePolicy: RELEASE_POLICY.mode,\n      automaticEntries: available, automaticClosures: available && operating?.configuration?.exit === true && operating?.services?.automation?.status === 'STARTED',\n      realExecution: false, separateRealAuthorization: true, demoExecution: operating?.demoExecution || 'UNVERIFIED', newsFailOpen: false, newsFailClosed: true, openTrades: getAutomatedTrades() });\n  });\n  /* MEGA PRO phase 2: the one risk policy (static policy facts; no account data, no order path). */\n  app.get('/api/risk-policy', (_req, res) => res.set('Cache-Control', 'no-store').json({ ...riskPolicyView(), limitsValues: RISK_POLICY }));\n  app.post('/api/automation/stop', (_req, res) => {\n    const result = setTradingKilled(true);\n",
+     "reason": "Re-declared 2026-12-26 (port of PR #193 phase 2 onto current main): delta on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "    if (isTradingKilled()) return res.status(503).json({ ok: false, code: 'EMERGENCY_STOP' });\n    const body = req.body || {};\n    const news = await automationNewsStatus(body);\n    if (news.status === 'BLOCKED') return res.status(409).json({ ok: false, code: 'NEWS_BLOCKED', news });\n    try {\n",
+     "after": "    if (isTradingKilled()) return res.status(503).json({ ok: false, code: 'EMERGENCY_STOP' });\n    const body = req.body || {};\n    const news = await automationNews(body.symbol, body.newsStatus);\n    if (news.status === 'BLOCKED') return res.status(409).json({ ok: false, code: 'NEWS_BLOCKED', news });\n    try {\n",
+     "reason": "Re-declared 2026-12-26 (port of PR #193 phase 2 onto current main): delta on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "     only from the PC loopback and are refused on hosted by hostedguard.js. */\n  const automationRL = rateLimit({ max: 20, name: 'automation' });\n  app.post('/api/automation/execute', automationRL, async (req, res) => {\n    res.set('Cache-Control', 'no-store');\n",
+     "after": "     only from the PC loopback and are refused on hosted by hostedguard.js. */\n  const automationRL = rateLimit({ max: 20, name: 'automation' });\n  /* Server-side calendar for the FAIL-CLOSED automation news gate (owner decision 26 Dec 2026). The caller\n     never supplies the events. Unreachable feed -> the last copy (rejected once older than 12 h) -> none,\n     and none means BLOCKED. Tests inject `automationCalendar`. */\n  let autoCal = null;\n  const loadAutomationCalendar = typeof automationCalendar === 'function' ? automationCalendar : async () => {\n    if (autoCal && Date.now() - autoCal.at < 600000) return autoCal;\n    try {\n      const r = await fetch('https://nfs.faireconomy.media/ff_calendar_thisweek.json', { signal: AbortSignal.timeout(8000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; aurum-calendar)' } });\n      if (!r.ok) throw new Error('HTTP ' + r.status);\n      const raw = await r.json();\n      if (!Array.isArray(raw)) throw new Error('calendar shape');\n      autoCal = { at: Date.now(), events: automationEventsFromFf(raw), source: 'ForexFactory public weekly calendar' };\n    } catch { /* keep the previous copy; automationNewsStatus rejects it once it is too old */ }\n    return autoCal;\n  };\n  const automationNews = async (symbol, newsStatus) => {\n    let cal = null;\n    try { cal = await loadAutomationCalendar(); } catch { cal = null; }\n    return automationNewsStatus({ symbol, newsStatus, events: Array.isArray(cal?.events) ? cal.events : undefined, calendarAt: cal ? cal.at : null });\n  };\n  app.post('/api/automation/execute', automationRL, async (req, res) => {\n    res.set('Cache-Control', 'no-store');\n",
+     "reason": "Re-declared 2026-12-26 (port of PR #193 phase 2 onto current main): delta on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "}\n\nexport function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, sniperExecution = null, sniperWatch = null, paperService = null, newsIntelService = null, driveBackup = null, killSwitch = productionKillSwitch, sniperIntelligence = null, operatingMode = null }) {\n  const { isTradingKilled, setTradingKilled, requireTrading, reviewStopRecovery, releaseStopRecovery } = killSwitch;\n  const app = express();\n",
+     "after": "}\n\nexport function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, sniperExecution = null, sniperWatch = null, paperService = null, newsIntelService = null, driveBackup = null, killSwitch = productionKillSwitch, sniperIntelligence = null, operatingMode = null, automationCalendar = null }) {\n  const { isTradingKilled, setTradingKilled, requireTrading, reviewStopRecovery, releaseStopRecovery } = killSwitch;\n  const app = express();\n",
+     "reason": "Re-declared 2026-12-26 (port of PR #193 phase 2 onto current main): delta on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "import * as productionKillSwitch from './lib/killswitch.js';\nimport { runPipeline } from './lib/pipeline/index.js';\nimport { parseRss, biasFor, calendarTodayUtc, parseFfCalendar, calendarWeek, RSS_SOURCES } from './lib/news.js';\nimport { dailyBarInfo, dailyIndex, dailyIndexMaStrategy, parseYahooChart, indexDailySignal } from './lib/indices.js';\nimport { sma, rsi } from './lib/indicators.js';\n",
+     "after": "import * as productionKillSwitch from './lib/killswitch.js';\nimport { runPipeline } from './lib/pipeline/index.js';\nimport { parseRss, biasFor, calendarTodayUtc, parseFfCalendar, calendarWeek, RSS_SOURCES, automationEventsFromFf } from './lib/news.js';\nimport { dailyBarInfo, dailyIndex, dailyIndexMaStrategy, parseYahooChart, indexDailySignal } from './lib/indices.js';\nimport { sma, rsi } from './lib/indicators.js';\n",
+     "reason": "Re-declared 2026-12-26 (port of PR #193 phase 2 onto current main): delta on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "import {mountExecuteApi} from './execute.js';\nimport { RELEASE_POLICY } from './lib/releasepolicy.js';\nimport { executeAutomatedTrade, getAutomatedTrades, startPositionMonitor, stopPositionMonitor, automationNewsStatus } from './lib/automation.js';\nimport { SNIPER_AUTOMATION_DRAFT } from './lib/sniperautomationplan.js';\n",
+     "after": "import {mountExecuteApi} from './execute.js';\nimport { RELEASE_POLICY } from './lib/releasepolicy.js';\nimport { riskPolicyView, RISK_POLICY } from './lib/riskpolicy.js';\nimport { executeAutomatedTrade, getAutomatedTrades, startPositionMonitor, stopPositionMonitor, automationNewsStatus } from './lib/automation.js';\nimport { SNIPER_AUTOMATION_DRAFT } from './lib/sniperautomationplan.js';\n",
+     "reason": "Re-declared 2026-12-26 (port of PR #193 phase 2 onto current main): delta on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
     {
      "before": "      });\n      pipeline.charts.dataSource = dataSource;\n      res.json({ ok: true, pipeline, data_source: dataSource, candle_close: closed.close, candle_current: closed.current });\n    } catch (e) {\n      res.status(502).json({ error: 'pipeline_failed', detail: 'Provider request failed; sensitive details suppressed.' });\n",
      "after": "      });\n      pipeline.charts.dataSource = dataSource;\n      res.json({ ok: true, pipeline, data_source: dataSource, candle_close: closed.close, candle_current: closed.current,\n        maStrategy: det.maStrategy, maStrategyTimeframe: det.maStrategyTimeframe, maStrategies: det.maStrategies });\n    } catch (e) {\n      res.status(502).json({ error: 'pipeline_failed', detail: 'Provider request failed; sensitive details suppressed.' });\n",
@@ -7246,6 +7298,28 @@
     }
    ],
    "retiredChanges": []
+  },
+  {
+   "path": "server/v2/config.js",
+   "baselineSha256": "3504cd42dab111dd82674b8e7a7ca79c9ee1bcb715a1704b07c7ff2b56e68206",
+   "afterSha256": "c7e72c727504bb0a65474b5ea71508716339d04851abde6a7919f284e5289f01",
+   "reason": "Post-pin drift ported from PR #193 (MEGA PRO phase 2) declared 2026-12-26 so the November-30 rollback stays byte-honest; baseline unchanged.",
+   "evidence": "Declared 2026-12-26 (port of PR #193): line diff from the pinned baseline to current (phase-2 port); reverse-applies to the unchanged baseline sha256.",
+   "changes": [
+    {
+     "before": "import raw from './config.json' with {type:'json'};\nconst freeze=o=>{for(const v of Object.values(o))if(v&&typeof v==='object')freeze(v);return Object.freeze(o);};\n// File configuration cannot loosen protected release limits or enable REAL.\n",
+     "after": "import raw from './config.json' with {type:'json'};\nimport {RISK_POLICY} from '../lib/riskpolicy.js';\nconst freeze=o=>{for(const v of Object.values(o))if(v&&typeof v==='object')freeze(v);return Object.freeze(o);};\n// File configuration cannot loosen protected release limits or enable REAL.\n",
+     "reason": "Declared 2026-12-26 (port of PR #193): line diff baseline->current for phase-2 risk-policy clamp.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": " if(c.mode!=='SIMULATION'||c.realLocked!==true)throw Error('REAL_LOCKED');\n if(!(c.risk.riskPerTradePercent>0&&c.risk.riskPerTradePercent<=0.25&&c.risk.dailyLossPercent>0&&c.risk.dailyLossPercent<=1&&c.risk.maxPositions===1))throw Error('PROTECTED_RISK');\n if(c.signal.minimumConfirmations<3||c.signal.minimumConfidence<7||c.signal.tp1R<2||c.signal.tp2R<c.signal.tp1R)throw Error('SIGNAL_POLICY');\n if(c.execution.maximumSafeRetries<0||c.execution.maximumSafeRetries>3||c.execution.maximumSessionOrders!==1||c.execution.authorizationSeconds>60)throw Error('EXECUTION_POLICY');\n",
+     "after": " if(c.mode!=='SIMULATION'||c.realLocked!==true)throw Error('REAL_LOCKED');\n if(!(c.risk.riskPerTradePercent>0&&c.risk.riskPerTradePercent<=0.25&&c.risk.dailyLossPercent>0&&c.risk.dailyLossPercent<=1&&c.risk.maxPositions===1))throw Error('PROTECTED_RISK');\n // One risk policy (phase 2): the simulation can never be looser than the PC bridge's execution policy.\n if(c.risk.riskPerTradePercent>RISK_POLICY.maxRiskPct||c.risk.dailyLossPercent>RISK_POLICY.maxDailyLossPct||c.risk.maxPositions>RISK_POLICY.maxPositions||c.risk.consecutiveLossLimit>RISK_POLICY.maxConsecutiveLosses)throw Error('PROTECTED_RISK');\n if(c.signal.minimumConfirmations<3||c.signal.minimumConfidence<7||c.signal.tp1R<2||c.signal.tp2R<c.signal.tp1R)throw Error('SIGNAL_POLICY');\n if(c.execution.maximumSafeRetries<0||c.execution.maximumSafeRetries>3||c.execution.maximumSessionOrders!==1||c.execution.authorizationSeconds>60)throw Error('EXECUTION_POLICY');\n",
+     "reason": "Declared 2026-12-26 (port of PR #193): line diff baseline->current for phase-2 risk-policy clamp.",
+     "declaredAt": "2026-12-26"
+    }
+   ],
+   "retiredChanges": []
   }
  ],
  "repins": [
@@ -7973,6 +8047,19 @@
     "server/lib/analyzer.js",
     "server/lib/pipeline/charts.js",
     "server/lib/proscalper.js"
+   ],
+   "retiredPatches": "0"
+  },
+  {
+   "repinnedAt": "2026-12-26",
+   "mainCommit": "1134453",
+   "approvedBy": "Owner task (26 Dec 2026): merge PR #193 by porting it onto current main (its branch conflicts; port preserves both commits)",
+   "reason": "Declares the MEGA PRO phase-2 port (PR #193 commits 15f59a4 + 36d5c1c replayed onto 1134453) across server/app.js, server/lib/news.js, server/v2/config.js, plus the re-declared union in tests/test_analysis_release.py (both sides had fixed the same #191 contract; superset of assertions kept). Baselines (sourceSha256 / sha256) unchanged; every delta simulation-verified byte for byte.",
+   "restored": [],
+   "retainedSafety": [
+    "server/app.js",
+    "server/lib/news.js",
+    "server/v2/config.js"
    ],
    "retiredPatches": "0"
   }

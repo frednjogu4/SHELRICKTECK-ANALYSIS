@@ -367,7 +367,8 @@ class SniperDemoTests(unittest.TestCase):
         self.m.order_send = Mock(side_effect=send)
         self.m.positions_get = Mock(side_effect=lambda *a, **k: list(self.book))
         at = self.AutoTrader(self.b.__dict__, journal=self.journal, clock=lambda: self.T,
-                             signal_source=lambda symbol, sets: dict(self.reading), universe_source=lambda: list(names), start_thread=False)
+                             signal_source=lambda symbol, sets: dict(self.reading), universe_source=lambda: list(names), start_thread=False,
+                             news_source=lambda symbol: dict(self.news))
         self.at.disable()
         self.at = at
         return at

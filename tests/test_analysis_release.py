@@ -118,6 +118,10 @@ class AnalysisReleaseTests(unittest.TestCase):
             # External wire contract (PR #191): canonical code + legacy_code alias.
             self.assertEqual(result['code'],'AUTHENTICATION_FAILED')
             self.assertEqual(result['legacy_code'],'BRIDGE_TOKEN_REJECTED')
+            self.assertNotIn(self.b._BRIDGE_TOKEN,json.dumps(result))
+            result=command({'id':'missing-token','type':'diagnostics'})
+            self.assertIsNone(result['id'])
+            self.assertEqual(result['legacy_code'],'BRIDGE_TOKEN_REJECTED')
             result=command({'id':'with-auth','type':'diagnostics','token':self.b._BRIDGE_TOKEN})
             self.assertEqual(result['id'],'with-auth')
             self.assertEqual(result['type'],'diagnostics')

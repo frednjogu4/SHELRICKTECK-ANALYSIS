@@ -95,6 +95,8 @@ REJECTION_TEXT = {
     'NO_NEW_ENTRIES': 'Sniper control: no new entries.',
     'MAX_TRADES_PER_DAY': 'Sniper control: maximum trades per day reached.',
     'CONSECUTIVE_LOSS_LIMIT': 'Consecutive-loss limit reached; no new entries until 00:00 UTC.',
+    'NEWS_BLOCKED': 'A high-impact release for this market is within 15 minutes.',
+    'NEWS_UNVERIFIED': 'The economic calendar could not be verified (fail-closed): no entry.',
 }
 COMMENT_PREFIX = 'AURUM-AT-'
 # Rows of M15 sent as the signal gates' context (server/lib/closedcandles.js GATE_CONTEXT_CANDLES).
@@ -288,7 +290,7 @@ def evaluate_plan(*, side, bid, ask, entry, sl, tp, equity, loss, reward, spread
 
 class AutoTrader:
     def __init__(self, bridge, journal=None, policy=None, clock=time.time, signal_source=None,
-                 universe_source=None, start_thread=True):
+                 universe_source=None, start_thread=True, news_source=None):
         self.b = bridge
         self.now = clock
         self.policy = policy or load_policy()
@@ -296,6 +298,7 @@ class AutoTrader:
         self.journal = Path(journal or os.environ.get('AURUM_AUTOTRADE_JOURNAL', Path(__file__).with_name('autotrade_journal.jsonl')))
         self.signal_source = signal_source or self._server_signal
         self.universe_source = universe_source or self._server_universe
+        self.news_source = news_source or self._server_news
         self.start_thread = start_thread
         self.thread = None
         self.on = None
@@ -838,6 +841,27 @@ class AutoTrader:
             raise RuntimeError('SIGNAL_UNIVERSE_UNAVAILABLE')
         return [str(m['symbol']) for m in reply['markets'] if isinstance(m, dict) and isinstance(m.get('symbol'), str)][:64]
 
+    def _server_news(self, symbol):
+        """Fail-closed news gate on the local server's calendar (server/app.js /api/autotrade/news)."""
+        try:
+            status, _ct, data = self.b['_proxy_api']('POST', '/api/autotrade/news', json.dumps({'symbol': symbol}).encode(), 'application/json')
+            reply = json.loads(data) if status == 200 else None
+        except Exception:
+            reply = None
+        news = reply.get('news') if isinstance(reply, dict) else None
+        if not isinstance(news, dict) or news.get('status') not in ('CLEAR', 'BLOCKED'):
+            return {'status': 'BLOCKED', 'basis': 'news-service-unavailable-fail-closed', 'code': 'NEWS_SERVICE_UNAVAILABLE'}
+        return news
+
+    def news(self, symbol):
+        try:
+            v = self.news_source(symbol)
+        except Exception:
+            v = None
+        if not isinstance(v, dict) or v.get('status') not in ('CLEAR', 'BLOCKED'):
+            return {'status': 'BLOCKED', 'basis': 'news-unverified-fail-closed', 'code': 'NEWS_SERVICE_UNAVAILABLE'}
+        return v
+
     def _server_signal(self, symbol, candle_sets):
         body = json.dumps({'symbol': symbol, 'candleSets': candle_sets}).encode()
         status, _ct, data = self.b['_proxy_api']('POST', '/api/autotrade/signal', body, 'application/json')
@@ -1342,6 +1366,13 @@ class AutoTrader:
         if not (0 < bid <= ask) or not point > 0:
             return skip('QUOTE_INVALID')
         setup.update(bid=bid, ask=ask, spread_points=round((ask - bid) / point, 1))
+        # Fail-closed news gate (owner decision 26 Dec 2026): a relevant high-impact release within 15 minutes,
+        # or a calendar that cannot be verified, means no entry. Every automation mode.
+        news = self.news(symbol)
+        setup['news'] = {k: news.get(k) for k in ('status', 'basis', 'code', 'event') if news.get(k) is not None}
+        if news.get('status') != 'CLEAR':
+            code = 'NEWS_BLOCKED' if news.get('basis') == 'calendar-verified' else 'NEWS_UNVERIFIED'
+            return skip(code, news_basis=str(news.get('basis') or '')[:60], **({'news_event': str(news['event'])[:80]} if news.get('event') else {}))
         if self._demo() and self.sniper['max_spread_points'] is not None and (ask - bid) / point > self.sniper['max_spread_points'] + 1e-9:
             return skip('SPREAD_ABOVE_LIMIT', spread_points=round((ask - bid) / point, 1), max_spread_points=self.sniper['max_spread_points'])
         entry = ask if side == 'BUY' else bid
