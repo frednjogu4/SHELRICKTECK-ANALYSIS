@@ -1,39 +1,20 @@
-/* ================================================================
- * AURUM — structured JSON logger with secret redaction.
- * Every line: {ts, level, scope, ...fields}. NEVER logs tokens:
- * anything matching pat_/sk-/pplx-/Bearer is redacted before output.
- * ================================================================ */
+/* Structured JSON logs. The same redaction boundary is used by diagnostics and the browser. */
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { redact as sharedRedact, environmentSecrets, correlation, runtimeSecretValues } from './bridgediagnostics.js';
+import { writeDiagnostic } from './diagnosticstore.js';
 
-const SECRET_RE = /\b(pat_[A-Za-z0-9_-]+|sk-[A-Za-z0-9_-]+|pplx-[A-Za-z0-9_-]+|cfat_[A-Za-z0-9_-]+|gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|AKIA[A-Z0-9]{16}|Bearer\s+[A-Za-z0-9._-]+)/g;
-const SENSITIVE_KEY = /token|password|secret|api_?key|authorization|cookie|x-ai-|^pat$|credential|passphrase|private.?key|access.?key/i;
-export function redact(value) {
-  const active=new WeakSet();let nodes=0;
-  function visit(v,depth=0){
-    if(++nodes>1000||depth>8)return '[TRUNCATED]';
-    if(v==null)return v;
-    if(typeof v==='string')return v.slice(0,4096).replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*/g,'[REDACTED]').replace(SECRET_RE,'[REDACTED]');
-    if(typeof v==='number')return Number.isFinite(v)?v:null;
-    if(typeof v==='boolean')return v;
-    if(typeof v!=='object')return '[UNSUPPORTED]';
-    if(active.has(v))return '[CIRCULAR]';active.add(v);
-    try{
-      if(Array.isArray(v))return v.slice(0,100).map(item=>visit(item,depth+1));
-      const out={},descriptors=Object.getOwnPropertyDescriptors(v);
-      for(const [k,d] of Object.entries(descriptors).filter(([,d])=>d.enumerable).slice(0,100)){
-        // Never invoke accessors, and never assign __proto__ through its setter.
-        const safe=SENSITIVE_KEY.test(k)?'[REDACTED]':Object.hasOwn(d,'value')?visit(d.value,depth+1):'[UNAVAILABLE]';
-        const key=k.slice(0,128).replace(SECRET_RE,'[REDACTED]');
-        Object.defineProperty(out,key,{value:safe,enumerable:true,configurable:true,writable:true});
-      }
-      return out;
-    }catch{return '[UNAVAILABLE]';}finally{active.delete(v);}
-  }
-  return visit(value);
-}
+const requestContext = new AsyncLocalStorage();
+export function withDiagnosticContext(id, callback) { return requestContext.run({ diagnostic_id:correlation(id) }, callback); }
+export function currentDiagnosticId() { return requestContext.getStore()?.diagnostic_id || null; }
+export function redact(value) { return sharedRedact(value,[...environmentSecrets(process.env),...runtimeSecretValues()]); }
 function emit(level, scope, fields) {
-  const safe=redact(fields||{});
-  const line=JSON.stringify({...safe,ts:new Date().toISOString(),level,scope:redact(scope)});
+  const safe=redact(fields||{}), context=currentDiagnosticId();
+  const clean=safe&&typeof safe==='object'&&!Array.isArray(safe)?safe:{};
+  const record={...clean,ts:new Date().toISOString(),level,scope:redact(scope)};
+  if(context)record.diagnostic_id=context;
+  const line=JSON.stringify(record);
   if(level==='error')console.error(line);else console.log(line);
+  writeDiagnostic(record);
 }
 
 export const log = {
@@ -60,5 +41,6 @@ export function friendlyDerivError(code, message) {
   if (code && FRIENDLY[code]) return FRIENDLY[code];
   if (message && FRIENDLY[message]) return FRIENDLY[message];
   if (code && /rate/i.test(String(code))) return FRIENDLY.RateLimit;
-  return 'Deriv request failed' + (code ? ` (${code})` : '') + '.';
+  const safeCode=typeof code==='string'&&/^[A-Z][A-Z0-9_]{2,47}$/.test(code)&&!/(TOKEN|SECRET|PASSWORD|KEY)/.test(code)?code:null;
+  return 'Deriv request failed' + (safeCode ? ` (${safeCode})` : '') + '.';
 }

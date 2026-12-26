@@ -140,7 +140,7 @@ export async function executeAutomatedTrade(signal, volumeArg, options = {}) {
     return true;
   } catch (error) {
     if (options.throwOnError) throw error;
-    console.error('[Automation] Execution refused:', error?.code || 'AUTOMATION_UNAVAILABLE');
+    console.error('[Automation] Execution refused:', typeof error?.code==='string'&&/^[A-Z][A-Z0-9_]{2,47}$/.test(error.code)&&!/(TOKEN|SECRET|PASSWORD|KEY)/.test(error.code)?error.code:'AUTOMATION_UNAVAILABLE');
     return false;
   }
 }
@@ -171,7 +171,7 @@ export function startPositionMonitor(getCurrentPriceFn, options = {}) {
           ...(trade.environment === 'real' ? { confirmationPhrase: trade.confirmationPhrase } : {}) });
         activeAutomatedTrades = activeAutomatedTrades.filter(t => t.ticket !== trade.ticket);
       } catch (error) {
-        console.error(`[Automation] Monitor refused ticket ${trade.ticket}:`, error?.code || 'AUTOMATION_UNAVAILABLE');
+        console.error(`[Automation] Monitor refused ticket ${trade.ticket}:`, typeof error?.code==='string'&&/^[A-Z][A-Z0-9_]{2,47}$/.test(error.code)&&!/(TOKEN|SECRET|PASSWORD|KEY)/.test(error.code)?error.code:'AUTOMATION_UNAVAILABLE');
       } finally { closing.delete(trade.ticket); }
     }
   }, MONITOR_INTERVAL_MS);

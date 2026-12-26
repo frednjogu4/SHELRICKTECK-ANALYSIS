@@ -1068,6 +1068,11 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
           </div>
           <div class="ac-result" id="mt5AuthResult" role="status">Not authenticated</div>
           <div id="mt5LastSuccess" class="hint">No successful connection in this page session</div>
+          <div class="ac-inline"><button class="btn ghost sm" type="button" id="mt5AuthHealth">Check bridge health (no login)</button></div>
+          <div id="mt5AuthHealthResult" class="hint" role="status">Bridge health has not been checked in this page session.</div>
+          <div id="mt5LastHealth" class="hint">No successful bridge health check in this page session</div>
+          <div id="mt5LastError" class="hint" role="status">No bridge error in this page session</div>
+          <div id="mt5DiagnosticReference" class="hint" role="status">No diagnostic reference</div>
           <p class="auth-note">MT5 passwords are not saved in browser storage or logs; enter the password each time.</p>
           <details class="ac-more"><summary>Bridge token and identity check</summary>
         <section id="mt5IdentityInspector" aria-label="Read-only MT5 identity inspection">

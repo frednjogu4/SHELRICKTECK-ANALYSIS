@@ -3,6 +3,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { log } from './log.js';
+import { registerSecrets } from './bridgediagnostics.js';
 
 /* Owner request (20 Dec 2026): the installation token lives inside the system. When the launcher did not export
    it, use the bridge's bridge_token.txt (same file the bridge reads/creates), so the PC page and API agree. */
@@ -19,7 +20,9 @@ export function localSecurityConfig(env = process.env) {
   for (const value of String(env.CORS_ORIGIN || '').split(',')) {
     try { const u = new URL(value.trim()); if (/^https?:$/.test(u.protocol) && u.origin === value.trim()) origins.push(u.origin); } catch { /* never allow wildcard/null */ }
   }
-  return { localApiToken: env.AURUM_LOCAL_API_TOKEN || env.AURUM_BRIDGE_TOKEN || readBridgeTokenFile(env.AURUM_BRIDGE_TOKEN_FILE || BRIDGE_TOKEN_FILE) || randomBytes(32).toString('hex'), trustedOrigins: origins, operatorId: 'local' };
+  const localApiToken=env.AURUM_LOCAL_API_TOKEN || env.AURUM_BRIDGE_TOKEN || readBridgeTokenFile(env.AURUM_BRIDGE_TOKEN_FILE || BRIDGE_TOKEN_FILE) || randomBytes(32).toString('hex');
+  if(env===process.env)registerSecrets(localApiToken);
+  return { localApiToken, trustedOrigins: origins, operatorId: 'local' };
 }
 function equal(a, b) {
   const aa = Buffer.from(String(a || '')), bb = Buffer.from(String(b || ''));
@@ -60,7 +63,8 @@ export function localSecurity(config) {
     if (!originAllowed(req, config)) return deny('untrusted_origin');
     const origin = req.get('origin');
     if (origin) { res.set('Access-Control-Allow-Origin', origin); res.vary('Origin'); }
-    res.set('Access-Control-Allow-Headers', 'content-type,if-match,last-event-id,x-aurum-local-api-token,x-ai-claude,x-ai-openai,x-ai-perplexity,x-deriv-pat,x-deriv-appid,x-sniper-admin-authorization');
+    res.set('Access-Control-Allow-Headers', 'content-type,if-match,last-event-id,x-diagnostic-id,x-aurum-local-api-token,x-ai-claude,x-ai-openai,x-ai-perplexity,x-deriv-pat,x-deriv-appid,x-sniper-admin-authorization');
+    res.set('Access-Control-Expose-Headers', 'X-Diagnostic-ID');
     res.set('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     if (req.path === '/api/local-session' && req.method === 'POST') {

@@ -398,7 +398,7 @@ export function mountSniperDashboard({
         desktopPermission: shellDeps.desktopPermission
       });
     }
-    catch (e) { console.error('Sniper Entry workspace tabs failed to start; every section stays visible', e); shell = null; }
+    catch (e) { console.error('Sniper Entry workspace tabs failed to start; every section stays visible [EXCEPTION_SUPPRESSED]'); shell = null; }
     return shell;
   }
   const terminal = mountTerminalView({ root, scanner: () => shellDeps.scanner?.() ?? null, now, openTab: tab => shell?.activate?.(tab), openWorkstation });

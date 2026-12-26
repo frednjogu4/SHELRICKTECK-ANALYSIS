@@ -39,7 +39,8 @@ import { localSecurity, localSecurityConfig } from './lib/localsecurity.js';
 import express from 'express';
 import crypto from 'crypto';
 import WebSocket from 'ws';
-import { log } from './lib/log.js';
+import { log, withDiagnosticContext } from './lib/log.js';
+import { correlation, diagnostic } from './lib/bridgediagnostics.js';
 import { runDeterministicAnalysis, votesSummary, waitReason } from './lib/analyzer.js';
 import { localDecision } from './lib/localdecision.js';
 import { closedCandleSets } from './lib/closedcandles.js';
@@ -176,6 +177,12 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     .then((rows) => (Array.isArray(rows) && rows.length ? rows : null), () => null);
   const marketFeed = feed || { fetchCandlesByCode: derivFetchCandlesByCode, fetchActiveSymbols: derivFetchActiveSymbols, fetchTickByCode: derivFetchTickByCode };
 
+
+  app.use((req,res,next)=>{
+    const reference=correlation(req.get('x-diagnostic-id'));
+    req.diagnosticId=reference;res.set('X-Diagnostic-ID',reference);
+    return withDiagnosticContext(reference,next);
+  });
 
   /* ---- security headers (audit finding: none were present) ---- */
   app.use((req, res, next) => {
@@ -620,7 +627,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
           ruleBasedSetups: { expected: 4, evaluated: 0, results: [] },
           chartPatterns: { expected: PATTERN_KEYS.length, evaluated: 0, results: [] },
           totalInventoryEntries: 4 + PATTERN_KEYS.length,
-          error: String(strategyError.message || strategyError).slice(0, 120)
+          error: 'Strategy validation failed; details suppressed.'
         };
       }
       const rawDirection = String(payload.signal || '').toUpperCase();
@@ -1060,7 +1067,8 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       derivLog('session_ok', { app_id: maskSecret(appId), accounts: sess.accounts.length, primary: String(sess.primary.account_id).slice(0, 3) + '…' });
       res.json({ ok: true, sid: sess.sid, accounts: sess.accounts, primary: sess.primary, environment: sess.environment, limits: derivLimits(), user: u });
     } catch (e) {
-      derivLog('session_fail', { app_id: maskSecret(appId), code: e.code || 'unknown' });
+      const safeCode=typeof e?.code==='string'&&/^[A-Za-z][A-Za-z0-9_]{1,63}$/.test(e.code)&&!/(TOKEN|SECRET|PASSWORD|KEY)/i.test(e.code)?e.code:'unknown';
+      derivLog('session_fail', { app_id: maskSecret(appId), code: safeCode });
       res.status(e.code === 'bad_pat' ? 401 : 502).json({ error: 'pat_session_failed', detail: e.code==='bad_pat'?'Deriv rejected authentication: Invalid token or missing authorization. Verify the token and scopes locally.':'Broker/provider request failed; details suppressed.' });
     }
   });
@@ -1488,7 +1496,11 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   app.use((error, req, res, next) => {
     if (res.headersSent) return next(error);
     const status = error?.type === 'entity.too.large' ? 413 : error instanceof SyntaxError ? 400 : 500;
-    res.status(status).json({error: status===400?'invalid_json':status===413?'request_too_large':'internal_error'});
+    const reference = req.diagnosticId || correlation();
+    const code = status === 400 || status === 413 ? 'INVALID_CONFIGURATION' : 'UNKNOWN_BRIDGE_ERROR';
+    const detail = diagnostic(code, 'backend', reference);
+    log.error('app.request_failed', { diagnostic: detail, status });
+    res.status(status).json({error: status===400?'invalid_json':status===413?'request_too_large':'internal_error', diagnostic: detail, diagnostic_code: code, diagnostic_id: reference});
   });
   app.locals.derivConn = derivConn;
   return app;

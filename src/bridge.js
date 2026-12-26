@@ -3,6 +3,7 @@ import {verifyExnessSnapshot} from './exnessaccount.js';
 import { RELEASE_POLICY, MUTATING_BRIDGE_COMMANDS, assertExecutionAvailable } from './releasepolicy.js';
 import { LOCAL_MANUAL_BRIDGE_COMMANDS, LOCAL_MANUAL_MANAGEMENT_ACTIONS, localManualAvailable, setLocalManualCapability } from './localmanual.js';
 import { sanitizeProcessIdentity, sanitizeIdentityCheck } from './mt5processidentity.js';
+import { redact, safeText, sanitizeDiagnostic, canonicalCode, diagnostic, safeServer } from '../server/lib/bridgediagnostics.js';
 /* ================================================================
  * Shelricktech — Exness (MT5) bridge client.
  * Talks to the LOCAL bridge process the user runs next to MetaTrader
@@ -72,8 +73,8 @@ export function normalizeBridgeUrl(value) {
   } catch (e) { /* leave validation to assertBridgeSafety */ }
   return raw;
 }
-function assertBridgeSafety(url, token) {
-  let u; try { u = new URL(url); } catch (e) { throw new Error('Bridge URL is not valid: ' + url); }
+function assertBridgeSafety(url, token, requireToken=true) {
+  let u; try { u = new URL(url); } catch (e) { throw new Error('Bridge URL is not valid; enter a local WebSocket URL without credentials.'); }
   if (u.username || u.password || u.search || u.hash) throw new Error('Bridge URL must not contain credentials, query strings or fragments.');
   if (u.protocol !== 'ws:' && u.protocol !== 'wss:') {
     throw new Error('Bridge URL must use WebSocket: ws://127.0.0.1:8787 on this PC (not http://).');
@@ -82,7 +83,7 @@ function assertBridgeSafety(url, token) {
     throw new Error('Refusing unencrypted bridge to a public host (' + u.host + '). Use wss:// with TLS, or run the bridge on your home network (ws://<PC-IP>:8787 — the bridge window prints the address).');
   }
   if (!isLocalHost(url)) throw new Error('MT5 credentials may only be sent to your private/local bridge, never a public host.');
-  if (!isLoopback(url) && !token) {
+  if (requireToken && !isLoopback(url) && !token) {
     throw new Error('A bridge on another device (' + u.host + ') requires a shared bridge token — SETUP_AND_RUN.bat stores it locally in bridge_token.txt; copy it into the Bridge token field on that device.');
   }
 }
@@ -113,8 +114,9 @@ export function localBridgeWs(){
   }catch(e){}
   return 'ws://127.0.0.1:8787';
 }
-function unreachableMsg(url, how) {
-  return 'No validated bridge response at '+url+' ('+how+'). '+
+function publicUrl(value){try{const u=new URL(value);if(u.username||u.password||u.search||u.hash)return '[private bridge]';return u.origin;}catch{return '[private bridge]';}}
+function unreachableMsg(url, how, token) {
+  return 'No validated bridge response at '+publicUrl(url)+' ('+safeText(how,[token])+'). '+
     'Check the intended Shelricktech bridge console and port 8788; start START_ALL_LOCAL.bat from the matching installation. '+
     'A served page does not prove the trading socket is healthy, and this does not establish whether MT5 is online. '+
     'Browser local-network permission, an incorrect address, another process or mixed-content restrictions are possible causes, not proven. '+
@@ -125,18 +127,18 @@ function unreachableMsg(url, how) {
 function healthOnce(url, token) {
   return new Promise((resolve) => {
     let ws;
-    try { ws = new WebSocket(url); } catch (e) { resolve({ ok: false, state: 'unreachable', message: unreachableMsg(url, e.message || 'invalid URL') }); return; }
+    try { ws = new WebSocket(url); } catch (e) { resolve({ ok: false, state: 'unreachable', message: unreachableMsg(url, e.message || 'invalid URL', token) }); return; }
     const done = (r) => { clearTimeout(t); try { ws.close(); } catch (e) {} resolve(r); };
-    const t = setTimeout(() => done({ ok: false, state: 'unreachable', message: unreachableMsg(url, 'no answer in 4s') }), 4000);
+    const t = setTimeout(() => done({ ok: false, state: 'unreachable', message: unreachableMsg(url, 'no answer in 4s', token) }), 4000);
     ws.onopen = () => { try { ws.send(JSON.stringify({ id: 'h1', type: 'ping' })); } catch (e) {} };
     ws.onmessage = (ev) => {
       let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
       if (m && m.id === 'h1') {
-        if (m.type !== 'pong') done({ ok: false, state: 'protocol', message: 'Local service did not return a valid bridge health pong. ' + (m.type === 'error' ? (m.message || '') : '') });
-        else done({ ok: true, state: 'running', message: 'Bridge running at ' + url + '.' });
+        if (m.type !== 'pong') done({ ok: false, state: 'protocol', message: 'Local service did not return a valid bridge health pong. ' + (m.type === 'error' ? safeText(m.message||'',[token]) : '') });
+        else done({ ok: true, state: 'running', checked_at: new Date().toISOString(), message: 'Bridge running at ' + publicUrl(url) + '.' });
       }
     };
-    ws.onclose = () => { clearTimeout(t); resolve({ ok: false, state: 'unreachable', message: unreachableMsg(url, 'connection closed before a reply') }); };
+    ws.onclose = () => { clearTimeout(t); resolve({ ok: false, state: 'unreachable', message: unreachableMsg(url, 'connection closed before a reply', token) }); };
     ws.onerror = () => {};
   });
 }
@@ -145,6 +147,7 @@ function healthOnce(url, token) {
     that actually answered so connect uses the same one. */
 export function healthBridge(url, token) {
   url = normalizeBridgeUrl(url);
+  try { assertBridgeSafety(url,token,false); } catch(error) { return Promise.resolve({ok:false,state:'protocol',message:safeText(error?.message,[token]),diagnostic:diagnostic('INVALID_CONFIGURATION','browser')}); }
   let sameOrigin = '';
   try { sameOrigin = sameOriginBridgeWs(location.href); } catch (e) {}
   const cands = [...new Set([sameOrigin, url].filter(Boolean))];
@@ -161,10 +164,11 @@ export function healthBridge(url, token) {
       last = r;if(r.state==='protocol')protocolFailure={...r,url:cand};
     }
     if (await httpHealthProbe(url)) {
-      return { ok: true, state: 'running', transport: 'http', url,
-        message: 'Bridge answering over plain HTTP at ' + httpUrlFrom(url) + ' — the WebSocket health check did not succeed; its cause is unverified. Account commands can use HTTP, but protected DEMO Sniper requires an authenticated persistent WebSocket.' };
+      return { ok: true, state: 'running', transport: 'http', url, checked_at: new Date().toISOString(),
+        message: 'Bridge answering over plain HTTP at ' + publicUrl(httpUrlFrom(url)) + ' — the WebSocket health check did not succeed; its cause is unverified. Account commands can use HTTP, but protected DEMO Sniper requires an authenticated persistent WebSocket.' };
     }
-    return protocolFailure || Object.assign(last || { ok: false, state: 'unreachable', message: 'Bridge not reachable.' }, { url });
+    const failure=protocolFailure||Object.assign(last||{ok:false,state:'unreachable',message:'Bridge not reachable.'},{url});
+    return {...failure,diagnostic:diagnostic(failure.state==='protocol'?'INVALID_CONFIGURATION':'BRIDGE_OFFLINE','browser')};
   })();
 }
 
@@ -198,23 +202,44 @@ let httpBase = null;
 let httpSid = null;
 let httpToken = '';
 let diagnosticToken = ''; // In-memory only; cleared on disconnect/failure.
+let diagnosticPassword = ''; // Login attempt only; never persisted or retained after completion.
 function httpUrlFrom(wsUrl) { return String(wsUrl || '').replace(/^ws/i, 'http').replace(/\/$/, ''); }
 /* IDENTITY_BOUND diagnostic: which bridge process answered the last Connect (masked, in memory only). */
 let lastConnect = null;
 export function lastConnectEvidence(){ return lastConnect ? { ...lastConnect } : null; }
 function recordConnect(requestId, reply, outcome){
-  const d = reply && typeof reply.diagnostics === 'object' && reply.diagnostics ? reply.diagnostics : {};
-  lastConnect = { requestId, outcome, code: typeof reply?.code === 'string' ? reply.code.slice(0, 64) : null,
+  const d = reply && typeof reply.diagnostics === 'object' && reply.diagnostics ? publicDiagnostics(reply.diagnostics) : {};
+  lastConnect = { requestId, outcome, code: safeCode(reply?.code),
     process: sanitizeProcessIdentity(d.process), identityCheck: outcome === 'IDENTITY_BOUND' ? sanitizeIdentityCheck(d.binding) : null, at: Date.now() };
 }
 function newRequestId(){ const bytes=crypto.getRandomValues(new Uint8Array(8));return 'connect-'+Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join(''); }
 function newSid() { const bytes=crypto.getRandomValues(new Uint8Array(24));return 's'+Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join(''); }
+function safeCode(value){const known=['AUTHORIZATION_FAILED','BRIDGE_TOKEN_REJECTED','BRIDGE_TOKEN_REQUIRED','PASSWORD_REQUIRED','SESSION_AUTHENTICATION_REQUIRED','SESSION_CONSENT_REQUIRED','BRIDGE_AUTH_REQUIRED'];return typeof value==='string'&&/^[A-Za-z][A-Za-z0-9_]{1,63}$/.test(value)&&!(/^[a-f0-9]{24,64}$/i.test(value)||value.length>=24&&/\d/.test(value)&&!/_/.test(value))&&(known.includes(value)||!/(PASSWORD|TOKEN|SECRET|AUTHORIZATION|CREDENTIAL)/i.test(value))?value:null;}
+function publicDiagnostics(value){return value&&typeof value==='object'&&!Array.isArray(value)?redact(value,[diagnosticToken,diagnosticPassword],{omitSecrets:true}):null;}
+function publicDiagnosticFrame(value){
+  if(!value||typeof value!=='object'||Array.isArray(value))return value;
+  const out={type:value.type==='diagnostics'?'diagnostics':null};
+  if(typeof value.id==='string'&&/^[A-Za-z0-9_.:-]{1,80}$/.test(value.id)&&!/(password|token|secret|authorization|cookie|credential)/i.test(value.id))out.id=value.id;
+  else if(Number.isInteger(value.id)&&value.id>=0&&value.id<1000000)out.id=value.id;
+  if(value.diagnostics&&typeof value.diagnostics==='object'&&!Array.isArray(value.diagnostics))out.diagnostics=publicDiagnostics(value.diagnostics);
+  if(value.diagnostic&&typeof value.diagnostic==='object'&&!Array.isArray(value.diagnostic))out.diagnostic=sanitizeDiagnostic(value.diagnostic,value.diagnostic_code||value.code||'UNKNOWN_BRIDGE_ERROR','mt5-bridge',[diagnosticToken,diagnosticPassword]);
+  const ref=typeof value.diagnostic_id==='string'?value.diagnostic_id:null;
+  if(ref&&/^diag-(?:[a-f0-9]{24}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.test(ref))out.diagnostic_id=ref;
+  if(typeof value.diagnostic_code==='string'&&(value.diagnostic_code==='UNKNOWN_BRIDGE_ERROR'||canonicalCode(value.diagnostic_code)!=='UNKNOWN_BRIDGE_ERROR'))out.diagnostic_code=canonicalCode(value.diagnostic_code);
+  return out;
+}
+function publicAccount(value){const clean=publicDiagnostics(value);if(clean&&value?.session&&typeof value.session==='object'){const s=value.session;const ref=typeof s.ref==='string'&&(/^[a-f0-9]{24}$/.test(s.ref)||/^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+$/.test(s.ref)&&! /^(?:sk|pat|pplx|cfat|gh[pousr]|xox)[_-]/i.test(s.ref))&&![diagnosticToken,diagnosticPassword].some(v=>v&&s.ref.includes(v))?s.ref:null;clean.session={contract:s.contract,consent:s.consent,ref,environment:s.environment,currency:s.currency,started_at:s.started_at,verified_at:s.verified_at,expires_at:s.expires_at,persistent:s.persistent,ends_on:typeof s.ends_on==='string'?safeText(s.ends_on):null};}return clean;}
 function responseError(m) {
-  const error = new Error(m.message || 'bridge error');
+  const raw=m&&typeof m==='object'?m:{};
+  const error = new Error(safeText(raw.message||'bridge error',[diagnosticToken,diagnosticPassword]));
   error.bridgeResponse = true;
-  error.code = m.code || null;
-  error.diagnostics = m.diagnostics || null;
-  error.step = m.step || null;
+  const legacy=safeCode(raw.legacy_code), code=safeCode(raw.code);
+  error.code=legacy||code||null;
+  if(legacy)error.legacy_code=legacy;
+  error.diagnostics=publicDiagnostics(raw.diagnostics);
+  error.step=typeof raw.step==='string'?safeText(raw.step).slice(0,64):null;
+  const suppliedRef=typeof raw.diagnostic_id==='string'?raw.diagnostic_id:null;
+  error.diagnostic=raw.diagnostic?sanitizeDiagnostic({...raw.diagnostic,diagnostic_id:raw.diagnostic.diagnostic_id||suppliedRef},code||legacy||'UNKNOWN_BRIDGE_ERROR','mt5-bridge',[diagnosticToken,diagnosticPassword]):diagnostic(raw.diagnostic_code||code||legacy||'UNKNOWN_BRIDGE_ERROR','mt5-bridge',suppliedRef);error.diagnostic_id=error.diagnostic?.diagnostic_id;error.diagnostic_code=error.diagnostic?.code;
   if(/^SESSION_|^ACCOUNT_IDENTITY_/.test(error.code||''))disconnectBridge('Session invalid. Authenticate explicitly again.');
   return error;
 }
@@ -299,12 +324,15 @@ export function connectBridge(url, input) {
         throw new Error('MT5 password and exact broker server are required.');
     } catch (e) { creds = null; setStatus('error', e.message); reject(e); return; }
     diagnosticToken = creds.token || '';
+    diagnosticPassword = creds.password;
     setStatus('connecting');
     let usedHttp = false, loginSent = false, settled = false, t = null;
     const finishError = (error) => {
       if (settled) return;
-      if (generation !== connectGeneration) {settled=true;clearTimeout(t);creds=null;reject(error);return;}
+      if(!error.diagnostic){error.diagnostic=diagnostic(error.code||'UNKNOWN_BRIDGE_ERROR','browser');error.diagnostic_id=error.diagnostic.diagnostic_id;error.diagnostic_code=error.diagnostic.code;}
+      if (generation !== connectGeneration) {settled=true;clearTimeout(t);creds=null;diagnosticPassword='';reject(error);return;}
       settled = true;
+      diagnosticPassword='';
       clearTimeout(t);
       creds = null;
       httpBase = null; httpSid = null;httpToken='';diagnosticToken='';
@@ -342,9 +370,9 @@ export function connectBridge(url, input) {
         if (creds.environment && res.environment !== creds.environment)
           throw responseError({code:'MODE_MISMATCH',step:'verification',message:'Authenticated account mode does not match the selected REAL/DEMO mode.'});
         const verified=verifyExnessSnapshot(res,{expectedMode:creds.environment});
-        account={...verified,login:verified.account,equity:res.equity,leverage:res.leverage || null,tradeMode:verified.trade_mode,readOnly:true,diagnostics:res.diagnostics||null};
+        account={...publicAccount(verified),login:verified.account,equity:res.equity,leverage:res.leverage || null,tradeMode:verified.trade_mode,readOnly:true,diagnostics:publicDiagnostics(res.diagnostics)};
         setLocalManualCapability(res.local_manual_execution);
-        settled = true; clearTimeout(t); creds = null;
+        settled = true; clearTimeout(t); creds = null; diagnosticPassword='';
         setStatus('connected'); resolve(account);
       } catch (e) { fail(e instanceof Error ? e : new Error('MT5 authentication failed.')); }
     };
@@ -377,7 +405,7 @@ export function connectBridge(url, input) {
 export function disconnectBridge(reason) {
   // Best-effort HTTP revocation; never retain/reuse this transport's SID.
   if(httpBase&&httpSid)httpFrame({type:'disconnect',token:httpToken}).catch(()=>{});
-  diagnosticToken = '';
+  diagnosticToken = ''; diagnosticPassword = '';
   connectGeneration++;
   pending.forEach((p) => { clearTimeout(p.timer); p.reject(new Error(reason || 'disconnected')); });
   pending.clear();
@@ -477,7 +505,7 @@ export async function bridgeAccount() {
   if(!previous)throw Object.assign(new Error('Fresh Exness authentication required.'),{code:'SESSION_AUTHENTICATION_REQUIRED'});
   try {
     const snapshot=await frame({type:'account'});
-    account=verifyExnessSnapshot(snapshot,{previous,expectedMode:previous.environment});
+    account=publicAccount(verifyExnessSnapshot(snapshot,{previous,expectedMode:previous.environment}));
     setLocalManualCapability(snapshot.local_manual_execution);
     return account;
   } catch(error) {
@@ -500,15 +528,15 @@ export async function diagnoseBridge(url, token, creds) {
   url = normalizeBridgeUrl(url);
   try { url = sameOriginBridgeWs(location.href) || url; } catch (e) {}
   const steps = [];
-  try { assertBridgeSafety(url, token); } catch(e) {return [{name:'Bridge destination safety',ok:false,detail:e.message}];}
-  const add = (name, ok, detail) => { steps.push({ name, ok: ok === true ? true : ok === false ? false : null, detail }); };
+  try { assertBridgeSafety(url, token); } catch(e) {return [{name:'Bridge destination safety',ok:false,detail:safeText(e.message,[token,creds?.password])}];}
+  const add = (name, ok, detail, diagnosticValue=null) => { const clean=safeText(detail,[token,creds?.password]);steps.push({ name, ok: ok === true ? true : ok === false ? false : null, detail: clean, ...(diagnosticValue?{diagnostic:diagnosticValue}:{} ) }); };
   let pageHttps = false;
   try { pageHttps = location.protocol === 'https:'; } catch (e) {}
   const loopback = isLoopback(url);
   add('Environment', !(pageHttps && loopback),
     pageHttps && loopback
       ? 'This page is HTTPS but the bridge is on this PC — browsers block that combination by design. Fix: run the app from http://127.0.0.1:8788/app (the desktop icon). Nothing else is broken.'
-      : 'page ' + (typeof location !== 'undefined' ? location.origin : '?') + ' \u2192 bridge ' + url);
+      : 'page ' + (typeof location !== 'undefined' ? publicUrl(location.origin) : '?') + ' \u2192 bridge ' + publicUrl(url));
   const httpBase = url.replace(/^ws/i, 'http').replace(/\/$/, '');
   try {
     const ctl = (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? { signal: AbortSignal.timeout(3000) } : {};
@@ -526,14 +554,14 @@ export async function diagnoseBridge(url, token, creds) {
       let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
       if (!m || m.id !== msg.id) return;
       clearTimeout(t); try { ws.close(); } catch (e) {}
-      resolve(m.type === 'error' ? { ok: false, message: m.message } : { ok: true, message: m.type, m });
+      resolve(m.type === 'error' ? { ok: false, message: safeText(m.message||'Bridge rejected the diagnostic.',[token,creds?.password]), diagnostic: sanitizeDiagnostic(m.diagnostic||{code:m.diagnostic_code||m.code,diagnostic_id:m.diagnostic_id},m.code,'mt5-bridge',[token,creds?.password]) } : { ok: true, message: m.type, m });
     };
     ws.onclose = () => { clearTimeout(t); resolve({ ok: false, message: 'connection closed before a reply \u2014 the bridge window log says why (incoming ws upgrade / rejecting origin)' }); };
     ws.onerror = () => {};
   });
   const r3 = await probe({ id: 'd3', type: 'ping' }, 4000);
   add('Trading socket', r3.ok, r3.ok
-    ? 'socket answered \u00b7 bridge ' + (r3.m && r3.m.bridge ? r3.m.bridge : 'version unknown \u2014 re-extract the latest FREDRICK_EXNESS_BRIDGE.zip')
+    ? 'socket answered \u00b7 bridge ' + (r3.m && typeof r3.m.bridge==='string'&&/^[A-Za-z0-9_.-]{1,64}$/.test(r3.m.bridge)&&!/(token|secret|password)/i.test(r3.m.bridge) ? r3.m.bridge : 'version unknown \u2014 re-extract the latest FREDRICK_EXNESS_BRIDGE.zip')
     : r3.message);
   let httpOk = false;
   try {
@@ -546,25 +574,25 @@ export async function diagnoseBridge(url, token, creds) {
     httpOk = !!(m && m.type === 'pong');
     add('Bridge commands over HTTP', httpOk, httpOk
       ? 'HTTP transport works \u2014 if the socket step failed, a VPN/proxy/antivirus is intercepting websockets; commands ride HTTP automatically'
-      : 'unexpected reply: ' + String(JSON.stringify(m)).slice(0, 80));
+      : 'unexpected reply; no bridge health pong was returned.');
   } catch (e) {
     add('Bridge commands over HTTP', false, String(e.message || e) + ' \u2014 nothing answered on the bridge port; the black window must be running');
   }
   if (r3.ok || httpOk) {
     if (token) {
       const r4 = await probe({ id: 'd4', type: 'auth', token }, 6000);
-      add('Bridge token', r4.ok, r4.ok ? 'token accepted' : (r4.message || 'rejected') + ' \u2014 copy the local secret from bridge_token.txt');
+      add('Bridge token', r4.ok, r4.ok ? 'token accepted' : (r4.message || 'rejected') + ' \u2014 copy the local secret from bridge_token.txt',r4.diagnostic);
       if (!r4.ok) { add('MT5 login', null, 'blocked until the token is accepted'); return steps; }
     } else {
       add('Bridge token', null, 'not filled \u2014 read it from the local bridge_token.txt file');
     }
-    if (creds && creds.login && creds.password) {
-      const r5 = await probe({ id: 'd5', type: 'login', login: creds.login, password: creds.password, server: creds.server || '', environment: creds.environment, token: token || '' }, MT5_AUTH_RESPONSE_MS);
+    if (creds && creds.login && creds.password && creds.sessionConsent===BROKER_SCOPE.sessionConsent && ['real','demo'].includes(creds.environment)) {
+      const r5 = await probe({ id: 'd5', type: 'login', login: creds.login, password: creds.password, server: creds.server || '', environment: creds.environment, session_consent:creds.sessionConsent, token: token || '' }, MT5_AUTH_RESPONSE_MS);
       add('MT5 login', r5.ok, r5.ok
         ? ('logged in \u00b7 ' + (r5.m && r5.m.balance != null ? ('balance ' + r5.m.balance + ' ' + (r5.m.currency || '')) : 'account ready'))
-        : ((r5.message || 'rejected') + ' \u2014 enter the exact Exness server from the Personal Area; use the trading password for manual REAL/DEMO orders (investor/read-only is view-only)'));
+        : ((r5.message || 'rejected') + ' \u2014 enter the exact Exness server from the Personal Area; use the trading password for manual REAL/DEMO orders (investor/read-only is view-only)'),r5.diagnostic);
     } else {
-      add('MT5 login', null, 'fill account, MT5 password, and exact server first, then run the test again');
+      add('MT5 login', null, 'Select REAL/DEMO and explicitly consent before testing login; account, MT5 password and exact server are required. No credentials were sent.');
     }
   } else {
     add('Bridge token', null, 'blocked until the trading socket answers');
@@ -574,7 +602,7 @@ export async function diagnoseBridge(url, token, creds) {
 }
 
 /** Read-only: uses the existing authenticated transport; no login or order retry. */
-export function bridgeDiagnostics() { return frame({ type: 'diagnostics', token: diagnosticToken }); }
+export function bridgeDiagnostics() { return frame({ type: 'diagnostics', token: diagnosticToken }).then(publicDiagnosticFrame); }
 
 /** Authenticated local DEMO coordinator. Never retries, heals auth or falls back after submission. */
 export async function sniperCommand(stage, payload={}) {
@@ -701,7 +729,7 @@ export function inspectBridgeIdentity(url, token, { timeoutMs = 5000 } = {}) {
           bound: typeof b.bound === 'boolean' ? b.bound : null,
           busy: b.busy === true,
           account_masked: typeof b.account_masked === 'string' && /^[•*x]{3,}\d{0,4}$/.test(b.account_masked) ? b.account_masked : null,
-          server: typeof b.server === 'string' ? b.server.replace(/[\r\n\x00-\x1f]/g, ' ').slice(0, 128) : null,
+          server: safeServer(b.server),
         } : null;
         const d = reply.diagnostics;
         finish(null, { type: 'diagnostics', diagnostics: { binding, process: sanitizeProcessIdentity(d.process),

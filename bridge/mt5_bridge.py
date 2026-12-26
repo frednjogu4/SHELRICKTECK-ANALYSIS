@@ -52,6 +52,8 @@ from trusted_news import verify_attestation, NewsBlocked
 
 from permissionstatus import permission_snapshot, permission_report
 from diagnosticstate import readonly_diagnostic_state
+from securediagnostics import (CODES, DiagnosticHistory, canonical_code, configure_logger, correlation, diagnostic,
+                               environment_secrets, mask_account, provider_message, redact, register_secrets, safe_server, safe_text)
 from stopstate import read_stop, persist_stop, release_stop
 from supervisorgate import SupervisorGate, ReviewRejected, append_audit, number
 from ordermanagement import DemoOrderManagement
@@ -310,18 +312,78 @@ try:
 except ImportError:
     sys.exit("websockets package missing. Run: pip install websockets")
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-log = logging.getLogger("aurum-bridge")
+log = configure_logger("aurum-bridge", file=(os.path.join(os.environ.get('AURUM_DIAGNOSTIC_LOG_DIR') or os.path.join(os.path.dirname(__file__), 'logs'), 'bridge-' + str(os.getpid()) + '.jsonl')
+    if os.environ.get('AURUM_DIAGNOSTIC_LOG_DISABLED') != '1' and (os.environ.get('AURUM_DIAGNOSTIC_LOG_DIR') or __name__ == '__main__') else None))
+_DIAGNOSTIC_HISTORY = DiagnosticHistory()
 
 
 # ----------------------------------------------------------------- helpers
 def err(message):
-    return {"type": "error", "message": str(message)}
+    return {"type": "error", "message": safe_text(message, environment_secrets())}
 
 
 def _mask_account(value):
-    text = str(value or "")
-    return "••••" + text[-4:] if len(text) > 4 else "••••"
+    return mask_account(value)
+
+
+def _diagnostic_reply(reply, code=None, reference=None, *, component='mt5-bridge', external=False):
+    """Attach safe metadata; external connection replies use the canonical vocabulary, with a legacy alias."""
+    if not isinstance(reply, dict) or reply.get('type') != 'error':
+        return reply
+    raw = code or reply.get('code')
+    if not isinstance(raw, str):
+        raw = 'UNKNOWN_BRIDGE_ERROR'
+    canonical = canonical_code(raw)
+    existing = reply.get('diagnostic') if isinstance(reply.get('diagnostic'), dict) else {}
+    ref = existing.get('diagnostic_id') or reference
+    diag = diagnostic(canonical, component, ref)
+    if existing.get('description'):
+        diag['description'] = safe_text(existing['description'])
+    if existing.get('evidence'):
+        diag['evidence'] = redact(existing['evidence'])
+    reply = dict(reply)
+    reply['diagnostic'] = _DIAGNOSTIC_HISTORY.add(diag)
+    reply['diagnostic_code'] = canonical
+    reply['diagnostic_id'] = diag['diagnostic_id']
+    if not existing:
+        log.warning('bridge diagnostic %s', canonical, extra={'diagnostic': diag, 'correlation_id': diag['diagnostic_id']})
+    if raw != canonical:
+        reply['legacy_code'] = raw
+    if external and raw not in ('SESSION_CONSENT_REQUIRED', 'SESSION_AUTHENTICATION_REQUIRED', 'SESSION_IDENTITY_CHANGED', 'SESSION_EXPIRED'):
+        reply['code'] = canonical
+    elif raw != 'UNKNOWN_BRIDGE_ERROR' or 'code' in reply:
+        reply['code'] = raw
+    if 'message' in reply:
+        reply['message'] = safe_text(reply['message'], environment_secrets())
+    return reply
+
+
+def _frame_id(value):
+    if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 1000000:
+        return value
+    if isinstance(value, str) and 1 <= len(value) <= 80 and re.fullmatch(r'[A-Za-z0-9_.:-]+', value) and not (value.isdigit() and len(value) >= 6) and not re.search(r'(?i)(password|token|secret|authorization|cookie|credential)', value):
+        return value
+    return None
+
+
+def _ping_timestamp(value):
+    return value if type(value) in (int, float) and math.isfinite(value) and 0 <= value <= 9999999999999 else None
+
+
+def _wire_reply(reply, kind=None, reference=None):
+    if not isinstance(reply, dict):
+        return _diagnostic_reply({**err('Invalid bridge response; details suppressed.'), 'code': 'INVALID_CONFIGURATION'}, reference=reference, external=True)
+    if isinstance(reply.get('diagnostics'), dict):
+        reply = {**reply, 'diagnostics': redact(reply['diagnostics'], environment_secrets(), omit_secrets=True)}
+    if reply.get('type') == 'error' and kind in ('login', 'diagnostics', 'auth', 'ping', None):
+        return _diagnostic_reply(reply, reference=reference, external=True)
+    if reply.get('type') == 'error' or reply.get('ok') is False:
+        if reply.get('type') == 'error':
+            reply = _diagnostic_reply(reply, reference=reference)
+        for key in ('message', 'detail'):
+            if key in reply:
+                reply = {**reply, key: safe_text(reply[key], environment_secrets())}
+    return reply
 
 
 def _account_environment(trade_mode):
@@ -377,12 +439,14 @@ def _ensure_bridge_token(path=None):
         _BRIDGE_TOKEN = token
         if not os.environ.get("AURUM_LOCAL_API_TOKEN", "").strip():
             _LOCAL_API_TOKEN = token
+        register_secrets(_BRIDGE_TOKEN, _LOCAL_API_TOKEN)
     return _BRIDGE_TOKEN
 
 
 _BRIDGE_TOKEN = os.environ.get("AURUM_BRIDGE_TOKEN", "").strip() or _read_bridge_token_file()
 _LOCAL_API_AUTH = os.environ.get("AURUM_LOCAL_API_AUTH", "").strip() == "1"
 _LOCAL_API_TOKEN = (os.environ.get("AURUM_LOCAL_API_TOKEN", "") or _BRIDGE_TOKEN).strip()
+register_secrets(_BRIDGE_TOKEN, _LOCAL_API_TOKEN)
 if _LOCAL_API_AUTH and not _LOCAL_API_TOKEN:
     sys.exit("Local API auth is required but its local token is missing. Re-run SETUP_AND_RUN_LOCAL.bat.")
 BRIDGE_BUNDLE = "23-manual-foundation-readonly"  # Exness MT5-local adapter build
@@ -574,8 +638,8 @@ _ATTACH_REPEAT_QUIET_S = 3.0
 _ATTACH_STATE = {"wait_ms": _LOGIN_ATTACH_WAIT_MS, "since": 0.0, "limit_s": 0.0}
 
 
-_BOUND_ELSEWHERE = ("This bridge is already bound to a different Exness account/server. PC and phone must use the same "
-                    "account and exact server; restart the bridge only when safely disconnected to change identity.")
+_BOUND_ELSEWHERE = ("Identity verification failed: this bridge is already bound to a different Exness account/server. PC and phone must use the same "
+                    "account and exact server; restart the bridge only when safely disconnected to change identity. No automatic rebind or restart is performed.")
 
 
 def _bound_to_another_account(login, server):
@@ -593,7 +657,9 @@ _REQUEST_ID_RE = re.compile(r"[A-Za-z0-9_-]{6,64}")
 def _request_id(msg):
     """The app's id for this Connect, echoed back so a later inspection can name the same request."""
     value = msg.get("request_id") if isinstance(msg, dict) else None
-    return value if isinstance(value, str) and _REQUEST_ID_RE.fullmatch(value) else "bridge-" + secrets.token_hex(6)
+    if isinstance(value, str) and _REQUEST_ID_RE.fullmatch(value) and not value.isdigit() and not re.search(r'(?i)(password|token|secret|authorization|cookie|credential)', value):
+        return value
+    return "bridge-" + secrets.token_hex(6)
 
 
 def _server_text_profile(text):
@@ -624,9 +690,9 @@ def _identity_check(login, server, site, request_id=None):
             "bound": bound,
             "rejected": bool(bound and not (account_matches and server_matches)),
             "account_masked": bound_mask,
-            "server": bound_server if bound else None,
+            "server": safe_server(bound_server) if bound else None,
             "requested_account_masked": _mask_account(login),
-            "requested_server_visible": _server_visible(server),
+            "requested_server_visible": safe_server(_server_visible(server), visible=True),
             "requested_account_matches": account_matches if bound else None,
             "requested_server_matches": server_matches if bound else None,
             "server_exact_match": (bound_server == server) if bound else None,
@@ -651,13 +717,18 @@ def _identity_bound_reply(check):
                                               if profile["hidden"] or profile["non_ascii"] else ""))
     _IDENTITY_REJECTION_LAST.clear()
     _IDENTITY_REJECTION_LAST.update(check)
+    message = _BOUND_ELSEWHERE + " This check: " + ("; ".join(reasons) or "identity differs") + "."
+    evidence = {key: check.get(key) for key in ('account_masked', 'requested_account_masked', 'requested_account_matches', 'requested_server_matches', 'same_last4_different_account')}
+    diag = diagnostic('IDENTITY_BOUND', description=message, evidence=evidence)
+    _DIAGNOSTIC_HISTORY.add(diag)
     log.warning("IDENTITY_BOUND refused at %s: account match %s, server match %s (exact %s), entered server hidden %d "
                 "non-ASCII %d, pid %d, request %s; binding unchanged",
                 check["site"], check["requested_account_matches"], check["requested_server_matches"],
                 check["server_exact_match"], check["requested_server_profile"]["hidden"],
-                check["requested_server_profile"]["non_ascii"], check["pid"], check["request_id"])
-    return {**err(_BOUND_ELSEWHERE + " This check: " + ("; ".join(reasons) or "identity differs") + "."),
-            "code": "IDENTITY_BOUND", "step": "verification", "identity_check": dict(check)}
+                check["requested_server_profile"]["non_ascii"], check["pid"], check["request_id"],
+                extra={'diagnostic': diag, 'correlation_id': diag['diagnostic_id']})
+    return {**err(message), "code": "IDENTITY_BOUND", "step": "verification", "identity_check": dict(check),
+            "diagnostic": diag, "diagnostic_code": diag['code'], "diagnostic_id": diag['diagnostic_id']}
 
 
 def _file_fingerprint(path):
@@ -727,7 +798,7 @@ def _terminal_identity():
         "attached_terminal_path_label": _path_label(actual) if actual else None,
         "attached_matches_configured": matches,
         "account_snapshot_masked": _mask_account(login) if type(login) is int and login > 0 else None,
-        "account_snapshot_server": str(getattr(ai, "server", "") or "").strip() or None if ai is not None else None,
+        "account_snapshot_server": safe_server(str(getattr(ai, "server", "") or "").strip()) if ai is not None else None,
         "account_snapshot_environment": _account_environment(getattr(ai, "trade_mode", None)) if ai is not None else None,
         "account_snapshot_matches_binding": _account_matches_binding(ai) if ai is not None else None,
     }
@@ -742,7 +813,7 @@ def _binding_diagnostics(requested_login=None, requested_server=None):
         return {
             "bound": bound,
             "account_masked": _mask_account(_LOCKED_LOGIN) if bound else None,
-            "server": _LOCKED_SERVER if bound else None,
+            "server": safe_server(_LOCKED_SERVER) if bound else None,
             "requested_account_matches": (_LOCKED_LOGIN == requested_login)
                 if bound and requested_login is not None else None,
             "requested_server_matches": (str(_LOCKED_SERVER or "").casefold() == requested_server.casefold())
@@ -775,7 +846,7 @@ def _auth_diagnostics(refresh_state=None):
         "environment": state["environment"],
         "runtime_state": state,
         "initialization_evidence": dict(_INITIALIZATION_EVIDENCE),
-        "server": _LOCKED_SERVER,
+        "server": safe_server(_LOCKED_SERVER),
         "auth_test_mode": MT5_AUTH_TEST_MODE,
         "execution_enabled": False,
         "release_policy": RELEASE_POLICY,
@@ -785,6 +856,8 @@ def _auth_diagnostics(refresh_state=None):
         "process": _process_identity(),
         "terminal_identity": _terminal_identity(),
         "last_identity_rejection": dict(_IDENTITY_REJECTION_LAST) or None,
+        "diagnostic_history": _DIAGNOSTIC_HISTORY.snapshot(),
+        "last_diagnostic": next(iter(_DIAGNOSTIC_HISTORY.snapshot()), None),
         "execution_support": {
             "native_submission": "DISABLED_RELEASE_POLICY",
             "sniper_journal": "UNVERIFIABLE" if getattr(globals().get("_DEMO_SNIPER"), "journal_error", None) else "NO_READ_ERROR_OBSERVED",
@@ -844,11 +917,11 @@ def handle_login(msg):
     global _PERMISSION_SNAPSHOT, _PERMISSION_REFRESH_STATE
     # HTTP threads and both WS listeners must never race a terminal account switch.
     if not _AUTH_REQUEST_LOCK.acquire(blocking=False):
-        return {**err(_attach_busy_message() or "An MT5 authentication request is already in progress; wait before reconnecting."),
-                "code": "AUTH_BUSY", "step": "login"}
+        return _diagnostic_reply({**err(_attach_busy_message() or "An MT5 authentication request is already in progress; wait before reconnecting."),
+                "code": "AUTH_BUSY", "step": "login"})
     if not _ORDER_LOCK.acquire(blocking=False):
         _AUTH_REQUEST_LOCK.release()
-        return {**err("A broker execution is in progress; authentication cannot race an order."), "code":"AUTH_BUSY", "step":"login"}
+        return _diagnostic_reply({**err("A broker execution is in progress; authentication cannot race an order."), "code":"AUTH_BUSY", "step":"login"})
     request_id = _request_id(msg)
     if "_DEMO_SNIPER" in globals():
         _DEMO_SNIPER.revoke()
@@ -893,6 +966,8 @@ def handle_login(msg):
             reply["trade_allowed_meaning"] = "MT5_PERMISSION_FLAGS_ONLY_NOT_APP_AUTHORIZATION"
             reply["execution_enabled"] = False
         check = reply.pop("identity_check", None)
+        if reply.get("type") == "error":
+            reply = _diagnostic_reply(reply)
         reply["diagnostics"] = _auth_diagnostics()
         reply["request_id"] = request_id
         if reply.get("code") == "IDENTITY_BOUND" and isinstance(check, dict):
@@ -1026,7 +1101,7 @@ def _handle_login(msg):
         "margin_free": ai.margin_free,
         "currency": ai.currency,
         "account": _mask_account(ai.login),
-        "server": ai.server,
+        "server": safe_server(ai.server),
         "leverage": ai.leverage,
         "demo": _account_environment(getattr(ai, "trade_mode", None)) == "demo",
         "environment": _account_environment(getattr(ai, "trade_mode", None)),
@@ -1060,7 +1135,11 @@ def _terminal_label(path):
     if not path:
         return "the default MetaTrader 5 of this PC (no location is saved)"
     parts = [part for part in re.split(r"[\\/]+", str(path)) if part]
-    return '"' + "\\".join(parts[-2:]) + '"'
+    leaf = parts[-2] if len(parts) >= 2 else ''
+    if re.fullmatch(r'(?i)(?:Exness|MetaTrader[ _-]?[45]|MetaTrader[ _-]?[45][ _-]Exness|Exness[ _-]MT[45]|Exness[ _-]MetaTrader[ _-]?[45]|MetaTrader[ _-]?[45][ _-]EXNESS|Exness[A-Za-z]{0,6}[ _-]+MT[45][ _-]+Terminal|Old Folder)', leaf):
+        return '"' + leaf + '\\' + (parts[-1] if re.fullmatch(r'(?i)terminal(?:64)?\.exe', parts[-1]) else '[terminal executable]') + '"'
+    import ntpath
+    return 'installation [' + (_path_label(ntpath.dirname(str(path))) or 'unknown') + ']'
 
 
 def _attach_busy_message():
@@ -1257,7 +1336,7 @@ def _operating_account(expected_key=None):
         rows = [] if pos is None else [{"symbol": str(getattr(p, "symbol", "") or ""), "ticket": getattr(p, "ticket", None), "volume": _finite_or_none(getattr(p, "volume", None)), "side": "BUY" if getattr(p, "type", None) == getattr(mt5, "POSITION_TYPE_BUY", -1) else "SELL", "sl": _finite_or_none(getattr(p, "sl", None)), "tp": _finite_or_none(getattr(p, "tp", None))} for p in pos]
         orders = [] if pending is None else [{"symbol": str(getattr(p, "symbol", "") or ""), "ticket": getattr(p, "ticket", None)} for p in pending]
         return {"connected": True, "verified": True, "broker": "EXNESS", "terminalConnected": True, "account": {
-            "identityVerified": True, "accountKey": _journal_account_key(), "accountMasked": _mask_account(account.login), "server": str(account.server), "currency": currency, "environment": mode,
+            "identityVerified": True, "accountKey": _journal_account_key(), "accountMasked": _mask_account(account.login), "server": safe_server(str(account.server)), "currency": currency, "environment": mode,
             "timestamp": now, "equity": equity, "balance": balance, "freeMargin": free,
             "dayStartEquity": balance - daily if balance is not None and daily is not None else None, "dailyLoss": max(0.0, -daily) if daily is not None else None,
             "positions": len(rows) if pos is not None else None, "pendingOrders": len(orders) if pending is not None else None, "openPositions": rows if pos is not None else None, "pending": orders if pending is not None else None,
@@ -1332,7 +1411,7 @@ def handle_account(_msg):
         "terminal_connected": True,
         "identity_verified": True,
         "account_masked": _mask_account(ai.login),
-        "server": str(ai.server),
+        "server": safe_server(str(ai.server)),
         "verified_at": int(time.time()),
         "sniper_arming_supported": False,
         "release_policy": RELEASE_POLICY,
@@ -3485,13 +3564,13 @@ async def handler(ws, path=None):
     remote = getattr(ws, "remote_address", None)
     is_remote = bool(remote) and not _ip_is_local(remote[0])
     if is_remote:
-        log.info("remote client connected (%s) - bridge token required", remote)
-    log.info("client connected (%s)", remote)
+        log.info("remote client connected (address suppressed) - bridge token required")
+    log.info("client connected (address suppressed)")
     _req = getattr(ws, "request", None)
     _hdrs = getattr(_req, "headers", None) or getattr(ws, "request_headers", None)
     _origin = _hdrs.get("Origin") if _hdrs else None
     if _origin and not _origin_allowed(_origin):
-        log.warning("rejecting cross-origin ws upgrade (Origin %s)", _origin)
+        log.warning("rejecting cross-origin ws upgrade (origin suppressed)")
         try:
             await ws.close(code=1008, reason="cross-origin websocket not allowed")
         except TypeError:
@@ -3506,26 +3585,32 @@ async def handler(ws, path=None):
             try:
                 msg = json.loads(raw)
             except (ValueError, TypeError):
-                await ws.send(json.dumps({**err("invalid JSON")}))
+                await ws.send(json.dumps(_wire_reply({**err("invalid JSON"), 'code': 'INVALID_CONFIGURATION'}, 'diagnostics')))
+                continue
+            if not isinstance(msg, dict):
+                await ws.send(json.dumps(_wire_reply({**err('A bridge command must be an object.'), 'code': 'INVALID_CONFIGURATION'}, 'diagnostics')))
                 continue
             msg["_session"] = sniper_session
             msg["_local_app"] = _local_app_context(remote, _origin)
-            mid = msg.get("id")
+            mid = _frame_id(msg.get("id"))
             kind = msg.get("type")
+            if not isinstance(kind, str) or len(kind) > 64 or not re.fullmatch(r'[A-Za-z0-9_]+', kind):
+                await ws.send(json.dumps(_wire_reply({**err('Invalid bridge command type.'), 'code': 'INVALID_CONFIGURATION', 'id': mid}, 'diagnostics')))
+                continue
             if kind == "ping":  # health check from the web app
-                await ws.send(json.dumps({"id": mid, "type": "pong", "t": msg.get("t"), "bridge": BRIDGE_BUNDLE}))
+                await ws.send(json.dumps({"id": mid, "type": "pong", "t": _ping_timestamp(msg.get("t")), "bridge": BRIDGE_BUNDLE}))
                 continue
             if kind == "auth":  # 20g: the web app pre-checks the bridge token before login
                 if _token_ok(msg, is_remote):
                     await ws.send(json.dumps({"id": mid, "type": "auth_ok"}))
                 else:
-                    await ws.send(json.dumps({**err("bridge token rejected - copy the local secret from bridge_token.txt into the Bridge token field on your device"), "id": mid}))
+                    await ws.send(json.dumps(_wire_reply({**err("bridge token rejected - copy the local secret from bridge_token.txt into the Bridge token field on your device"), "code": "BRIDGE_TOKEN_REJECTED", "id": mid}, kind)))
                 continue
             if kind == "login":
                 _DEMO_SNIPER.revoke()
                 authed = False
             if kind in ("login", "diagnostics") and not _token_ok(msg, is_remote):
-                reply = {**err("bridge token rejected - use the same local secret from bridge_token.txt (or the AURUM_BRIDGE_TOKEN environment setting) in the Bridge token field")}
+                reply = {**err("bridge token rejected - use the same local secret from bridge_token.txt (or the AURUM_BRIDGE_TOKEN environment setting) in the Bridge token field"), "code": "BRIDGE_TOKEN_REJECTED"}
             elif kind in _NEED_AUTH and not authed:
                 reply = {"type": "error", "code": "auth_required",
                          "message": "login required on this connection first - send type=login with the account number and TRADER password before " + str(kind)}
@@ -3533,12 +3618,12 @@ async def handler(ws, path=None):
             else:
                 fn = HANDLERS.get(kind)
                 if fn is None:
-                    reply = {**err(f"unknown request type: {kind!r}")}
+                    reply = {**err("Unknown bridge command; details suppressed."), "code": "INVALID_CONFIGURATION"}
                 else:
                     if kind.startswith(("sniper_", "management_", "autotrade_")):
                         async def run_sniper_async(command=dict(msg), handler_fn=fn, command_id=mid):
                             answer=await asyncio.to_thread(handler_fn, command)
-                            await ws.send(json.dumps({**answer,"id":command_id}))
+                            await ws.send(json.dumps(_wire_reply({**answer,"id":command_id}, command.get('type'))))
                         asyncio.create_task(run_sniper_async())
                         continue
                     try:
@@ -3548,9 +3633,9 @@ async def handler(ws, path=None):
                             if not authed:
                                 login_fails += 1
                                 if login_fails >= 5:
-                                    reply = {**err("too many failed logins on this connection - closing")}
+                                    reply = {**err("too many failed logins on this connection - closing"), "code": "AUTHENTICATION_FAILED"}
                                     try:
-                                        await ws.send(json.dumps({**reply, "id": mid}))
+                                        await ws.send(json.dumps(_wire_reply({**reply, "id": mid}, kind)))
                                     except Exception:
                                         pass
                                     await ws.close(code=1008, reason="too many failed logins")
@@ -3561,7 +3646,7 @@ async def handler(ws, path=None):
                         log.error("bridge handler failed; connector exception details suppressed")
                         reply = {**err("Internal bridge error; inspect terminal configuration locally.")}
             reply["id"] = mid
-            await ws.send(json.dumps(reply))
+            await ws.send(json.dumps(_wire_reply(reply, kind)))
     except websockets.exceptions.ConnectionClosed:
         pass
     finally:
@@ -3672,7 +3757,9 @@ def _without_account(text, account):
             said = said.replace(password, "[password]")
         if login:
             said = said.replace(login, "[account number]")
-    return said
+        if len(account) > 2 and account[2] and said == account[2]:
+            return safe_server(said) or "[REDACTED]"
+    return safe_text(said, environment_secrets())
 
 
 def _attach_terminal_once(wait_ms, account=None, account_follows=False):
@@ -3690,7 +3777,7 @@ def _attach_terminal_once(wait_ms, account=None, account_follows=False):
         log.warning("AURUM_MT5_PATH is not set; using the MetaTrader5 default terminal. Verify the connected server is Exness before login.")
     for p in CANDIDATE_PATHS:
         if p and not os.path.isfile(p):
-            last = "Configured AURUM_MT5_PATH does not exist: " + p
+            last = "Configured AURUM_MT5_PATH does not exist: " + _terminal_label(p)
             log.error(last)
             failure = {"kind": "missing", "path": p, "code": None, "text": "", "limit_s": limit_s}
             continue
@@ -3703,7 +3790,7 @@ def _attach_terminal_once(wait_ms, account=None, account_follows=False):
             continue
         if ok:
             if p:
-                log.info("attached to terminal: %s", p)
+                log.info("attached to terminal: %s", _terminal_label(p))
             if with_account:
                 log.info("attached with the account entered in the app: MetaTrader 5 has logged in to it")
             _INITIALIZATION_EVIDENCE.update(result=True, at=time.time(), code=None)
@@ -3713,7 +3800,7 @@ def _attach_terminal_once(wait_ms, account=None, account_follows=False):
         text = _without_account(text, account)
         last = str((code, text))
         failure = {"kind": "mt5", "path": p, "code": code, "text": text, "limit_s": limit_s, "with_account": with_account}
-        log.warning("initialize(%s%s) failed: %s", p or "default terminal",
+        log.warning("initialize(%s%s) failed: %s", _terminal_label(p),
                     ", with the account entered in the app" if with_account else "", last)
         try:
             mt5.shutdown()
@@ -4128,9 +4215,13 @@ def _http_bridge_command(body, peer, sid="", origin=None):
     try:
         msg = json.loads(body or b"{}")
     except Exception:
-        return {"type": "error", "message": "invalid JSON"}
-    mid = msg.get("id")
+        return _wire_reply({**err("invalid JSON"), "code": "INVALID_CONFIGURATION"}, 'diagnostics')
+    if not isinstance(msg, dict):
+        return _wire_reply({**err("A bridge command must be an object."), "code": "INVALID_CONFIGURATION"}, 'diagnostics')
+    mid = _frame_id(msg.get("id"))
     kind = msg.get("type")
+    if not isinstance(kind, str) or len(kind) > 64 or not re.fullmatch(r'[A-Za-z0-9_]+', kind):
+        return _wire_reply({**err('Invalid bridge command type.'), 'code': 'INVALID_CONFIGURATION', 'id': mid}, 'diagnostics')
     remote = not _ip_is_local((peer or ("",))[0])
     sid = str(sid or msg.get("_sid") or "")[:64] or "anon"
     if sid not in _HTTP_SESSIONS and len(_HTTP_SESSIONS) >= 512:
@@ -4147,13 +4238,13 @@ def _http_bridge_command(body, peer, sid="", origin=None):
             _HTTP_SESSIONS.pop(k, None)
     st["t"] = _t.time()
     if kind == "ping":
-        return {"id": mid, "type": "pong", "t": msg.get("t"), "bridge": BRIDGE_BUNDLE}
+        return {"id": mid, "type": "pong", "t": _ping_timestamp(msg.get("t")), "bridge": BRIDGE_BUNDLE}
     if kind == "auth":
         return ({"id": mid, "type": "auth_ok"} if _token_ok(msg, remote)
-                else {**err("bridge token rejected - copy the local secret from bridge_token.txt into the Bridge token field on your device"), "id": mid})
+                else _wire_reply({**err("bridge token rejected - copy the local secret from bridge_token.txt into the Bridge token field on your device"), "code": "BRIDGE_TOKEN_REJECTED", "id": mid}, kind))
     if kind == "disconnect":
         if not _token_ok(msg, remote):
-            return {"id":mid,"type":"error","code":"BRIDGE_TOKEN_REJECTED","message":"Bridge authentication required."}
+            return _wire_reply({"id":mid,"type":"error","code":"BRIDGE_TOKEN_REJECTED","message":"Bridge authentication required."}, kind)
         _ACCOUNT_SESSIONS.revoke(msg["_session"])
         _revoke_manual(msg["_session"])
         _HTTP_SESSIONS.pop(sid, None)
@@ -4163,17 +4254,17 @@ def _http_bridge_command(body, peer, sid="", origin=None):
         if st.get("fails", 0) >= 5:
             return {**err("Too many failed logins in this HTTP session; reconnect explicitly."), "id": mid}
     if (kind in ("login", "diagnostics") or kind in _NEED_AUTH) and not _token_ok(msg, remote):
-        return {**err("bridge token rejected - copy the local secret from bridge_token.txt into the Bridge token field on your device"), "id": mid}
+        return _wire_reply({**err("bridge token rejected - copy the local secret from bridge_token.txt into the Bridge token field on your device"), "code": "BRIDGE_TOKEN_REJECTED", "id": mid}, kind)
     if kind in _NEED_AUTH and not st.get("authed"):
-        return {"id": mid, "type": "error", "code": "auth_required",
-                "message": "login required first - send type=login before " + str(kind)}
+        return _wire_reply({"id": mid, "type": "error", "code": "auth_required",
+                            "message": "login required first - send type=login before " + str(kind)}, kind)
     if isinstance(kind, str) and kind.startswith(("sniper_", "supervisor_", "management_")):
         return {"type":"sniper_result", "ok":False, "id":mid, "request_id":secrets.token_hex(16),
                 "stage":kind.removeprefix("sniper_"), "status":"REJECTED", "code":"PERSISTENT_AUTHENTICATED_SOCKET_REQUIRED",
                 "detail":"DEMO Sniper requires the persistent local WebSocket so disconnect revokes authorization. HTTP fallback is read-only for Sniper."}
     fn = HANDLERS.get(kind)
     if fn is None:
-        reply = {**err("unknown request type: %r" % (kind,))}
+        reply = {**err("Unknown bridge command; details suppressed."), "code": "INVALID_CONFIGURATION"}
     else:
         try:
             reply = fn(msg)
@@ -4181,10 +4272,10 @@ def _http_bridge_command(body, peer, sid="", origin=None):
                 st["authed"] = reply.get("type") == "logged"
                 if not st["authed"]:
                     st["fails"] = st.get("fails", 0) + 1
-        except Exception as e:
-            reply = {**err("Internal bridge error; inspect terminal configuration locally.")}
+        except Exception:
+            reply = {**err("Internal bridge error; inspect terminal configuration locally."), "code": "UNKNOWN_BRIDGE_ERROR"}
     reply["id"] = mid
-    return reply
+    return _wire_reply(reply, kind)
 
 async def _bridge_http(*args):
     """Answer plain HTTP (browser tab test / PNA preflights / local app / api proxy).
@@ -4220,8 +4311,7 @@ async def _bridge_http(*args):
                 return Response(st, "OK" if st < 400 else "ERR", Headers(hdrs), data)
             return conn.respond(st, data.decode("utf-8", "replace"), Headers(hdrs))
         try:  # 20g handshake audit: every WS attempt shows in the window, even half-finished ones
-            log.info("incoming ws upgrade from %s origin=%s",
-                     getattr(conn, "remote_address", "?"), req.headers.get("Origin") or "-")
+            log.info("incoming ws upgrade (address and origin suppressed)")
         except Exception:
             pass
         return None  # websocket handshake -> proceed
@@ -4231,7 +4321,7 @@ async def _bridge_http(*args):
         st, hdrs, data = _http_answer(path, {"method": "GET", "content-type": request_headers.get("Content-Type"), "__body": None})
         return st, hdrs, data
     try:
-        log.info("incoming ws upgrade (legacy api) origin=%s", request_headers.get("Origin") or "-")
+        log.info("incoming ws upgrade (legacy api; origin suppressed)")
     except Exception:
         pass
     return None
@@ -4355,18 +4445,24 @@ def _start_http_app(port=8788):
                 try:
                     msg = json.loads(payload.decode("utf-8"))
                 except Exception:
-                    self._ws_send({"type": "error", "message": "invalid JSON"})
+                    self._ws_send(_wire_reply({"type": "error", "message": "invalid JSON", "code": "INVALID_CONFIGURATION"}, 'diagnostics'))
                     continue
-                mid = msg.get("id")
+                if not isinstance(msg, dict):
+                    self._ws_send(_wire_reply({"type": "error", "message": "A bridge command must be an object.", "code": "INVALID_CONFIGURATION"}, 'diagnostics'))
+                    continue
+                mid = _frame_id(msg.get("id"))
                 kind = msg.get("type")
+                if not isinstance(kind, str) or len(kind) > 64 or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', kind):
+                    self._ws_send(_wire_reply({"type": "error", "message": "Invalid bridge command type.", "code": "INVALID_CONFIGURATION", "id": mid}, 'diagnostics'))
+                    continue
                 if kind == "ping":  # health check
-                    self._ws_send({"id": mid, "type": "pong", "t": msg.get("t"), "bridge": BRIDGE_BUNDLE})
+                    self._ws_send({"id": mid, "type": "pong", "t": _ping_timestamp(msg.get("t")), "bridge": BRIDGE_BUNDLE})
                     continue
                 if kind == "auth":  # 20g: token pre-check (same contract as the 8787 socket)
                     if _token_ok(msg, not _ip_is_local((getattr(self, "client_address", ("",)) or ("",))[0])):
                         self._ws_send({"id": mid, "type": "auth_ok"})
                     else:
-                        self._ws_send({**err("bridge token rejected - copy the local secret from bridge_token.txt into the Bridge token field on your device"), "id": mid})
+                        self._ws_send(_wire_reply({**err("bridge token rejected - copy the local secret from bridge_token.txt into the Bridge token field on your device"), "code": "BRIDGE_TOKEN_REJECTED", "id": mid}, kind))
                     continue
                 msg["_session"] = self._sniper_session
                 msg["_local_app"] = _local_app_context(getattr(self, "client_address", None), self.headers.get("Origin"))
@@ -4376,13 +4472,13 @@ def _start_http_app(port=8788):
                 if kind in ("login", "diagnostics") and not _token_ok(msg, not _ip_is_local((getattr(self, "client_address", ("",)) or ("",))[0])):
                     self._login_fails = getattr(self, "_login_fails", 0) + 1
                     if self._login_fails >= 5:
-                        self._ws_send({**err("too many failed logins on this connection - closing")})
+                        self._ws_send(_wire_reply({**err("too many failed logins on this connection - closing"), "code": "AUTHENTICATION_FAILED"}, kind))
                         return
-                    self._ws_send({**err("bridge token rejected - use the same local secret from bridge_token.txt (or the AURUM_BRIDGE_TOKEN environment setting) in the Bridge token field"), "code":"BRIDGE_TOKEN_REJECTED", "id":mid})
+                    self._ws_send(_wire_reply({**err("bridge token rejected - use the same local secret from bridge_token.txt (or the AURUM_BRIDGE_TOKEN environment setting) in the Bridge token field"), "code":"BRIDGE_TOKEN_REJECTED", "id":mid}, kind))
                     continue
                 if kind in _NEED_AUTH and not getattr(self, "_authed", False):
-                    self._ws_send({"type": "error", "code": "auth_required",
-                                   "message": "login required on this connection first - send type=login with the account number and TRADER password before " + str(kind), "id":mid})
+                    self._ws_send(_wire_reply({"type": "error", "code": "auth_required",
+                                   "message": "login required on this connection first - send type=login with the account number and TRADER password before " + str(kind), "id":mid}, kind))
                     log.warning("unauthenticated %s rejected on 8788 (drive-by protection)", kind)
                     continue
                 fn = HANDLERS.get(kind)
@@ -4390,11 +4486,11 @@ def _start_http_app(port=8788):
                     def run_sniper(command=dict(msg), handler_fn=fn, command_id=mid):
                         answer=handler_fn(command)
                         answer["id"]=command_id
-                        self._ws_send(answer)
+                        self._ws_send(_wire_reply(answer, command.get('type')))
                     threading.Thread(target=run_sniper, daemon=True).start()
                     continue
                 if fn is None:
-                    reply = {**err("unknown request type: %r" % (kind,))}
+                    reply = {**err("Unknown bridge command; details suppressed."), "code": "INVALID_CONFIGURATION"}
                 else:
                     try:
                         reply = fn(msg)
@@ -4403,7 +4499,7 @@ def _start_http_app(port=8788):
                             if not self._authed:
                                 self._login_fails = getattr(self, "_login_fails", 0) + 1
                                 if self._login_fails >= 5:
-                                    self._ws_send({**err("too many failed logins on this connection - closing")})
+                                    self._ws_send(_wire_reply({**err("too many failed logins on this connection - closing"), "code": "AUTHENTICATION_FAILED"}, kind))
                                     return
                         if reply.get("type") == "error":
                             log.warning("%s -> error: %s", kind, reply.get("message"))
@@ -4411,7 +4507,7 @@ def _start_http_app(port=8788):
                         log.error("bridge handler failed; connector exception details suppressed")
                         reply = {**err("Internal bridge error; inspect terminal configuration locally.")}
                 reply["id"] = mid
-                self._ws_send(reply)
+                self._ws_send(_wire_reply(reply, kind))
         def _do(self):
             try:
                 origin = self.headers.get("Origin")
@@ -4625,13 +4721,13 @@ def _start_http_app(port=8788):
             _rid = json.loads(_rev.decode()).get("id") if _st == 200 else None
         except Exception:
             _rid = None
-        log.info("app release: %s (app.html %s)", _rid or "unknown", _APP_FILE)
+        log.info("app release: %s (app.html in the local package)", _rid or "unknown")
         return srv
     except OSError as e:
         if "10048" in str(e) or getattr(e, "errno", None) == 98:
             log.error("Port %d busy -- an older bridge is still running. Close other black bridge windows and re-run.", port)
         else:
-            log.error("local app server failed: %s", e)
+            log.error("local app server failed; process details suppressed")
         return None
 
 async def _self_test():
@@ -4673,7 +4769,7 @@ async def main():
         try:
             acc = mt5.account_info()
             if acc is not None:
-                log.info("MT5 account ending %s @ %s (currency %s)", _mask_account(acc.login)[-4:], acc.server, acc.currency)
+                log.info("MT5 account ending %s @ %s (currency %s)", _mask_account(acc.login)[-4:], safe_server(acc.server), acc.currency)
                 if not acc.trade_allowed:
                     log.info("MT5 reports read-only account permissions; this verification build is read-only either way.")
         except Exception:

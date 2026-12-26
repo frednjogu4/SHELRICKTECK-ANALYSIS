@@ -33,9 +33,9 @@ from pathlib import Path
 from flask import Flask, jsonify, request
 from ownerfees import OwnerFees, account_key as owner_fee_key
 from stopstate import read_stop
+from securediagnostics import canonical_code, configure_logger, correlation, diagnostic, environment_secrets, safe_text
 
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger("aurum.auto_bridge")
+logger = configure_logger('aurum.auto_bridge', file=(os.path.join(os.environ.get('AURUM_DIAGNOSTIC_LOG_DIR') or os.path.join(os.path.dirname(__file__), 'logs'), 'auto-bridge-' + str(os.getpid()) + '.jsonl') if __name__ == '__main__' and os.environ.get('AURUM_DIAGNOSTIC_LOG_DISABLED') != '1' else None))
 
 app = Flask(__name__)
 MAGIC_NUMBER = 234000
@@ -60,9 +60,13 @@ def set_mt5(module):
 
 
 def _error(message, status, code=None):
-    body = {"status": "error", "message": str(message)}
+    canonical = canonical_code(code or 'UNKNOWN_BRIDGE_ERROR')
+    diag = diagnostic(canonical, 'auto-bridge')
+    body = {"status": "error", "message": safe_text(message, environment_secrets()), "diagnostic": diag,
+            "diagnostic_code": canonical, "diagnostic_id": diag['diagnostic_id']}
     if code is not None:
         body["code"] = code
+    logger.warning('automation diagnostic %s', canonical, extra={'diagnostic': diag, 'correlation_id': diag['diagnostic_id']})
     return jsonify(body), status
 
 
@@ -260,7 +264,7 @@ def auto_execute():
     except (TypeError, ValueError):
         return _error("Invalid order payload", 400, "INVALID_ORDER")
     except Exception:
-        logger.exception("auto_execute failed")
+        logger.error('auto_execute failed', extra={'diagnostic': diagnostic('UNKNOWN_BRIDGE_ERROR', 'auto-bridge')})
         return _error("Broker request failed; details suppressed", 500, "AUTO_EXECUTE_FAILED")
 
 
@@ -311,7 +315,7 @@ def close_position():
     except (TypeError, ValueError):
         return _error("Invalid ticket", 400, "INVALID_TICKET")
     except Exception:
-        logger.exception("close_position failed")
+        logger.error('close_position failed', extra={'diagnostic': diagnostic('UNKNOWN_BRIDGE_ERROR', 'auto-bridge')})
         return _error("Broker close failed; details suppressed", 500, "CLOSE_POSITION_FAILED")
 
 

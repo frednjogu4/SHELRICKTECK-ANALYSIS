@@ -1,12 +1,13 @@
 /* Read-only MT5 bridge process identity and IDENTITY_BOUND evidence (owner report 25 Dec 2026).
  * Presentation and comparison only: no login, restart, rebind, identity clearing or retry.
  * Accepts masked identities only; anything that looks like a full account number is dropped. */
+import { safeServer, safeText } from '../server/lib/bridgediagnostics.js';
 const HEX=/^[0-9a-f]{6,64}$/;
 const MASK=/^[•*x]{3,}\d{0,4}$/;
-const clean=(value,max=128)=>typeof value==='string'?value.replace(/[\r\n\x00-\x1f]/g,' ').slice(0,max):null;
+const clean=(value,max=128)=>typeof value==='string'?safeText(value).slice(0,max):null;
 const bool=value=>typeof value==='boolean'?value:null;
 const int=value=>Number.isSafeInteger(value)&&value>=0?value:null;
-const id=value=>typeof value==='string'&&/^[A-Za-z0-9_.:-]{1,80}$/.test(value)?value:null;
+const id=value=>typeof value==='string'&&/^[A-Za-z0-9_.:-]{1,80}$/.test(value)&&!/(password|token|secret|authorization|cookie|credential)/i.test(value)&&!/^\d{6,}$/.test(value)?value:null;
 
 export function sanitizeProcessIdentity(p){
   if(!p||typeof p!=='object'||Array.isArray(p))return null;
@@ -29,7 +30,7 @@ export function sanitizeIdentityCheck(c){
     site:id(c.site),bound:c.bound,rejected:bool(c.rejected),
     account_masked:typeof c.account_masked==='string'&&MASK.test(c.account_masked)?c.account_masked:null,
     requested_account_masked:typeof c.requested_account_masked==='string'&&MASK.test(c.requested_account_masked)?c.requested_account_masked:null,
-    server:clean(c.server),requested_server_visible:clean(c.requested_server_visible,800),
+    server:safeServer(c.server),requested_server_visible:safeServer(c.requested_server_visible,true),
     requested_account_matches:bool(c.requested_account_matches),requested_server_matches:bool(c.requested_server_matches),
     server_exact_match:bool(c.server_exact_match),same_last4_different_account:bool(c.same_last4_different_account),
     requested_server_profile:profile(c.requested_server_profile),
