@@ -9,6 +9,7 @@ import type { Bar, TfId } from './types.ts';
 import type { SmcResult } from './smc.ts';
 import { atr, ema, rsi } from './indicators.ts';
 import { fmt, iso } from '../strategy/structure.ts';
+import { maStrategy, maStrategyText } from '../../server/lib/mastrategy.js';
 
 export interface IntelLine { readonly tone: 'bull' | 'bear' | 'neutral' | 'warn'; readonly topic: string; readonly text: string }
 export interface IntelNews { readonly title: string; readonly currency: string; readonly impact: string; readonly at: number }
@@ -29,8 +30,10 @@ export function chartIntel(tf: TfId, closed: readonly Bar[], smc: SmcResult | nu
   const caveats: string[] = [];
   let bull = 0, bear = 0, read = 0;
   const add = (tone: IntelLine['tone'], topic: string, text: string) => { lines.push({ tone, topic, text }); if (tone === 'bull') { bull++; read++; } else if (tone === 'bear') { bear++; read++; } else if (tone === 'neutral') read++; };
-  if (closed.length < 30) return { ok: false, lines: [], bias: { bull: 0, bear: 0, read: 0, label: 'N/A' }, caveats: [`Only ${closed.length} closed ${tf} candles — not enough for a reading.`], method: INTEL_METHOD };
   const c = closed.map(b => b.c);
+  const strategy = maStrategy(c, { stale: opts.stale || opts.status === 'STALE', invalid: opts.status === 'INVALID' });
+  if (closed.length < 30) return { ok: false, lines: [{ tone: 'neutral', topic: 'EMA 20/50 strategy', text: maStrategyText(strategy) + ' · ' + strategy.detail }], bias: { bull: 0, bear: 0, read: 0, label: 'N/A' }, caveats: [`Only ${closed.length} closed ${tf} candles — not enough for a reading.`], method: INTEL_METHOD };
+  lines.push({ tone: strategy.available ? (strategy.direction === 'BUY' ? 'bull' : strategy.direction === 'SELL' ? 'bear' : 'neutral') : 'neutral', topic: 'EMA 20/50 strategy', text: maStrategyText(strategy) + ' · ' + strategy.detail });
   const close = c[c.length - 1] as number;
   const e20 = lastOf(ema(c, 20)), e50 = lastOf(ema(c, 50)), e200 = lastOf(ema(c, 200));
   if (e20 !== null && e50 !== null && e200 !== null) {

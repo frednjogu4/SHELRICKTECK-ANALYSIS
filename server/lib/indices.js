@@ -9,6 +9,8 @@
  * and it is labelled as such everywhere it is shown.
  * ================================================================ */
 
+import { maStrategy } from './mastrategy.js';
+
 export const INDEX_MAP = {
   NAS100: { yahoo: '^NDX', n: 'NASDAQ 100 Index' },
   US30:   { yahoo: '^DJI', n: 'Dow Jones Industrial Average' },
@@ -53,6 +55,32 @@ export function parseYahooChart(json) {
 }
 
 const last = (a) => a[a.length - 1];
+
+/** Provider-session evidence for whether the newest daily bar is final. Unknown is never assumed closed.
+ * Yahoo's regular session is the current or next exchange session. Bars from earlier UTC days are final;
+ * same-day bars are final only after the session end. New York, Frankfurt and London do not cross UTC midnight.
+ * An unusable newest source timestamp never implies a date from an older parsed candle. */
+export function dailyBarInfo(json, candles, readAtMs) {
+  const sourceTimes = json?.chart?.result?.[0]?.timestamp;
+  const sourceNewestTime = Array.isArray(sourceTimes) && sourceTimes.length ? Number(sourceTimes[sourceTimes.length - 1]) : 0;
+  if (!Number.isFinite(sourceNewestTime) || sourceNewestTime <= 0) return { time: 0, final: null };
+  const newest = candles[candles.length - 1];
+  const time = Number(newest && newest.time) > 0 ? Number(newest.time) : 0;
+  const regular = json?.chart?.result?.[0]?.meta?.currentTradingPeriod?.regular;
+  const start = Number(regular?.start), end = Number(regular?.end);
+  if (!time || !(end > start)) return { time, final: null };
+  const utcDay = seconds => Math.floor(seconds / 86400), readAt = readAtMs / 1000;
+  if (utcDay(time) < utcDay(start)) return { time, final: true };
+  if (utcDay(time) > utcDay(start)) return { time, final: null };
+  return { time, final: readAt >= end ? true : readAt >= start ? false : null };
+}
+
+/** Supplemental strategy only: omit the newest daily bar unless its close is proven by the provider. */
+export function dailyIndexMaStrategy(candles, final) {
+  if (!Array.isArray(candles)) return maStrategy([], { invalid: true });
+  const closed = final === true ? candles : candles.slice(0, -1);
+  return maStrategy(closed.map(c => c?.close), { invalid: closed.some(c => !c || !Number.isFinite(c.close) || c.close <= 0) });
+}
 
 /** Deterministic daily context read. Needs >= 60 valid, ordered daily bars. */
 export function indexDailySignal(candles, ind) {

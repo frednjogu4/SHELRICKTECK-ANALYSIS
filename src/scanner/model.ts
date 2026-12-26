@@ -7,6 +7,7 @@ import type {
 } from './types.ts';
 import { TIMEFRAMES, ASSET_CLASSES } from './types.ts';
 import { ANALYSIS_MIN_RR } from '../../server/lib/rrpolicy.js';
+import { readMaStrategy, staleMaStrategy, type MaStrategy } from '../../server/lib/mastrategy.js';
 import { setupScore, type SetupClass, type SetupScore } from './setupscore.ts';
 
 /* ---------------------------------------------------------------- universe */
@@ -62,11 +63,26 @@ export function validReading(raw: EngineReading | null | undefined, symbol: stri
   const model = str(raw.model, 40), dataState = str(raw.data_state, 20), mtf = str(raw.mtf_signal, 40);
   const dailyOnly = model === 'technical-daily' || dataState === 'daily' || mtf === 'DAILY_CONTEXT_ONLY';
   const ok = !error && (sig === 'BUY' || sig === 'SELL' || sig === 'WAIT');
+  const strategyOf = (value: unknown): MaStrategy | null => {
+    const strategy = readMaStrategy(value);
+    if (!strategy) return null;
+    if (error === 'STALE_DATA' || dataState === 'stale') return staleMaStrategy(strategy);
+    return error || dataState === 'unavailable' || dataState === 'no-data' ? null : strategy;
+  };
+  const top = strategyOf(raw.maStrategy), topTf = str(raw.maStrategyTimeframe, 8).toUpperCase() as Timeframe;
+  const map = raw.maStrategies && typeof raw.maStrategies === 'object' ? raw.maStrategies as Record<string, unknown> : {};
+  const strategies: Partial<Record<Timeframe, MaStrategy>> = {};
+  for (const tf of TIMEFRAMES) {
+    const strategy = strategyOf(map[tf] ?? map[tf.toLowerCase()]) ?? (tf === topTf ? top : null);
+    if (strategy) strategies[tf] = strategy;
+  }
   return {
     symbol, ok, side: ok ? side : 'WAIT', bias,
     confidence: conf !== null && conf >= 0 && conf <= 100 ? conf : null,
     entry: pos(raw.entry), stopLoss: pos(raw.stop_loss), tp1: pos(raw.tp1), tp2: pos(raw.tp2), tp3: pos(raw.tp3),
     votes: str(raw.votes), mtfSignal: mtf, waitReason: str(raw.wait_reason, 40), waitDetail: str(raw.wait_detail),
+    ...(top && TIMEFRAMES.includes(topTf) ? { maStrategy: top, maStrategyTimeframe: topTf } : {}),
+    ...(Object.keys(strategies).length ? { maStrategies: strategies } : {}),
     dailyOnly, dataState, source: str(raw.data_source, 160) || str(raw.source, 160), engineTf: str(raw.tf, 40),
     error, detail: str(raw.detail), generatedAt: ms(raw.ts), candleAt: ms(raw.latest_candle_time)
   };

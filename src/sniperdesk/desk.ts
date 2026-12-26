@@ -20,6 +20,7 @@ import {
   matchBrokerSymbols, preOrderChecks, quoteState, rankRows, specFrom, spreadPoints, timelineFromEvents
 } from './engine.ts';
 import type { BrokerSpec, DeskAccount, DeskSignal, DeskStatus, EvidenceTf, PreOrder, ScanRow, TfEvidence } from './engine.ts';
+import { maStrategyText } from '../../server/lib/mastrategy.js';
 import { buildTradeSetup, lossStreakText, setupFromBackend, type TradeSetup } from './tradesetup.ts';
 
 type Obj = Record<string, unknown>;
@@ -542,9 +543,9 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     const rows = s.evidence.map(e => '<tr data-sel="' + (e.tf === st.tf) + '"><td>' + e.tf + '</td><td>' + (e.status === 'AVAILABLE' ? '<span class="ok">OK</span>' : '<span class="na">' + esc(e.status) + '</span>') + '</td>'
       + '<td>' + esc(e.trend || '—') + '</td><td class="' + (e.direction === 'BULLISH' ? 'buy' : e.direction === 'BEARISH' ? 'sell' : 'wait') + '">' + esc(e.direction ?? '—') + '</td>'
       + '<td>' + esc(e.structure || '—') + '</td><td>' + esc(fmt(e.rsi, 1)) + '</td><td>' + esc(fmt(e.macdHist, d)) + '</td><td>' + esc(fmt(e.atr, d)) + '</td>'
-      + '<td>' + esc(fmt(e.ema20, d)) + ' / ' + esc(fmt(e.ema50, d)) + '</td><td>' + esc(fmt(e.bbLower, d)) + ' – ' + esc(fmt(e.bbUpper, d)) + '</td><td>' + esc(e.volatility || '—') + '</td>'
+      + '<td>' + esc(fmt(e.ema20, d)) + ' / ' + esc(fmt(e.ema50, d)) + '</td><td>' + esc(maStrategyText(e.maStrategy)) + '</td><td>' + esc(fmt(e.bbLower, d)) + ' – ' + esc(fmt(e.bbUpper, d)) + '</td><td>' + esc(e.volatility || '—') + '</td>'
       + '<td>' + esc(fmt(e.support, d)) + ' / ' + esc(fmt(e.resistance, d)) + '</td></tr>').join('');
-    return '<details open style="margin-top:8px"><summary>Evidence by timeframe (focus ' + st.tf + ')</summary><div style="overflow:auto"><table><thead><tr><th>TF</th><th>Data</th><th>Trend</th><th>Bias</th><th>Structure</th><th>RSI</th><th>MACD h</th><th>ATR</th><th>EMA20/50</th><th>Bollinger</th><th>Vol</th><th>S / R</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+    return '<details open style="margin-top:8px"><summary>Evidence by timeframe (focus ' + st.tf + ')</summary><div style="overflow:auto"><table><thead><tr><th>TF</th><th>Data</th><th>Trend</th><th>Bias</th><th>Structure</th><th>RSI</th><th>MACD h</th><th>ATR</th><th>EMA20/50</th><th>EMA 20/50 strategy</th><th>Bollinger</th><th>Vol</th><th>S / R</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
       + '<div class="sdk-note">BOS/CHoCH and liquidity are read in Chart Desk; news risk in News Intelligence. They inform, they never trigger orders.</div></details>';
   }
 

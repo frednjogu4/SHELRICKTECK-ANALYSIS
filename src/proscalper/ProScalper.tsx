@@ -5,6 +5,7 @@
  * modify or close an order; hypothetical levels are labelled as such.
  */
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { maStrategyText } from '../marketstate/analysis.ts';
 import type { MsTf } from '../marketstate/types.ts';
 import { MS_TFS } from '../marketstate/types.ts';
 import {
@@ -136,6 +137,7 @@ function BoardRow({ e, now, onOpen }: { e: BoardEntry; now: number; onOpen: (sym
 function TechCardView({ e, t, now, onOpen }: { e: BoardEntry; t: TechCard | null; now: number; onOpen: (symbol: string) => void }) {
   const tone = !t ? 'muted' : t.tone === 'buy' ? 'bull' : t.tone === 'sell' ? 'bear' : t.tone === 'wait' ? 'neutral' : 'muted';
   const sig = t?.signal ?? '—', conf = t?.confidence ?? null, r = e.reading;
+  const strategy = maStrategyText(t?.maStrategy);
   return (
     <article className={'ps2-tcard t-' + tone + (e.selected ? ' sel' : '')} onClick={() => onOpen(e.symbol)}>
       <header><button type="button" className="ps2-link" onClick={ev => { ev.stopPropagation(); onOpen(e.symbol); }} aria-label={`Open ${e.symbol} analysis`}>{e.symbol}</button><small>{e.name}</small><span className="ps2-grow" /><span className={'ps2-tbadge t-' + tone}>{t?.badge ?? 'N/A'}</span></header>
@@ -144,6 +146,7 @@ function TechCardView({ e, t, now, onOpen }: { e: BoardEntry; t: TechCard | null
       <div className="ps2-tconf"><span>CONFIDENCE</span><b className="mono">{conf === null ? '—' : conf + '%'}</b></div>
       <div className="ps2-tbar"><i className={'t-' + tone} style={{ width: (conf ?? 0) + '%' }} /></div>
       <p className="ps2-treason">{t ? (t.note || t.reason) : 'The app provides no technical scan here.'}</p>
+      {strategy !== 'N/A' && <p className="ps2-small" data-strategy="ema20-50">EMA 20/50 strategy{t?.maStrategyTimeframe ? ` (${t.maStrategyTimeframe})` : ''}: <b>{strategy}</b></p>}
       <footer>
         <span>Pro Scalper {TF_LABEL[e.tf]}: <b className={'t-' + r.tone}>{r.kind}</b>{e.confidence !== null ? ` · ${e.confidence}` : ''}{r.side && !r.confirmed ? ' (not confirmed)' : ''}</span>
         <span>{px(e.price, e.digits)} · {t?.updatedAt ? 'checked ' + ago(t.updatedAt, now) : 'not read yet'}</span>
@@ -269,7 +272,7 @@ function Matrix({ rows, digits, now, signalTf }: { rows: readonly TfRow[]; digit
     <Card id="matrix" title="Timeframe matrix" cls="ps2-wide" right={<span className="ps2-small">Each timeframe uses its own closed candles · 2H built from closed 1H</span>}>
       <div className="ps2-scroll">
         <table className="ps2-table matrix">
-          <thead><tr><th>TF</th><th>Data</th><th>Direction</th><th>Strength</th><th>EMA alignment</th><th>RSI</th><th>MACD</th><th>PSAR</th><th>ATR</th><th>Structure</th><th>Liquidity</th><th>Momentum</th><th>Volatility</th><th>Quality</th></tr></thead>
+          <thead><tr><th>TF</th><th>Data</th><th>Direction</th><th>Strength</th><th>EMA alignment</th><th>EMA 20/50 strategy</th><th>RSI</th><th>MACD</th><th>PSAR</th><th>ATR</th><th>Structure</th><th>Liquidity</th><th>Momentum</th><th>Volatility</th><th>Quality</th></tr></thead>
           <tbody>
             {rows.map(x => (
               <tr key={x.tf} className={x.tf === signalTf ? 'sel' : undefined}>
@@ -278,6 +281,7 @@ function Matrix({ rows, digits, now, signalTf }: { rows: readonly TfRow[]; digit
                 <td className={'t-' + dirTone(x.dir)}>{x.usable ? x.trend : 'UNAVAILABLE'}</td>
                 <td className="mono">{x.strength ?? 'N/A'}</td>
                 <td className={'t-' + dirTone(x.emaAlign.startsWith('BULL') ? 'BULLISH' : x.emaAlign.startsWith('BEAR') ? 'BEARISH' : x.emaAlign)}>{x.emaAlign}</td>
+                <td title={x.maStrategy?.detail}>{maStrategyText(x.maStrategy)}</td>
                 <td className="mono">{num(x.rsi, 1)}</td>
                 <td>{x.macd}</td>
                 <td className={'t-' + dirTone(x.psar.state)}>{x.psar.state}{x.psar.flipAgo !== null ? <small> flip {x.psar.flipAgo}</small> : null}</td>
@@ -359,6 +363,7 @@ function IndicatorsTab({ core, st, digits, now }: { core: PsCore; st: PsSettings
   return (
     <div className="ps2-grid three">
       <div className="ps2-wide ps2-row"><TfPicker tf={tf} set={setTf} label="Indicator timeframe" /><span className="ps2-small">{TF_LABEL[tf]} · {pack.n} closed candles · newest {candleTime(pack.lastT, now)} · shared indicator library</span></div>
+      <p className="ps2-small ps2-wide" data-strategy="ema20-50">EMA 20/50 strategy: <b>{maStrategyText(a.maStrategy)}</b> · {a.maStrategy?.detail || 'Supplemental only; existing scores and gates are unchanged.'}</p>
       <Card id="ema200" title={`EMA ${e2.period} filter · ${TF_LABEL[tf]}`} right={<Badge tone={dirTone(e2.cls)}>{e2.cls}</Badge>}>
         <dl className="ps2-kvs">
           <KV k={`EMA ${e2.period}`} v={px(e2.value, digits)} />
@@ -506,7 +511,7 @@ function HistoryTab({ snap, store, digits }: { snap: PsSnapshot; store: PsStore;
         </div>
         {!list.length ? <p className="ps2-empty">{snap.history.length ? 'No entry matches the search.' : 'No signal recorded yet. Entries are added when the reading changes (BUY / SELL, and the WAIT that ends them).'}</p> :
           <div className="ps2-scroll"><table className="ps2-table">
-            <thead><tr><th><span className="sr">Compare</span></th><th>Recorded</th><th>Instrument</th><th>TF</th><th>Direction</th><th>Confidence</th><th>Condition</th><th>Agreement</th><th>HTF</th><th>Quality</th><th>Explanation</th></tr></thead>
+            <thead><tr><th><span className="sr">Compare</span></th><th>Recorded</th><th>Instrument</th><th>TF</th><th>Direction</th><th>Confidence</th><th>EMA 20/50 strategy</th><th>Condition</th><th>Agreement</th><th>HTF</th><th>Quality</th><th>Explanation</th></tr></thead>
             <tbody>{list.slice(0, 200).map(h => (
               <tr key={h.id} className={sel.includes(h.id) ? 'sel' : undefined}>
                 <td><input type="checkbox" checked={sel.includes(h.id)} onChange={() => pick(h.id)} aria-label={`Select ${h.symbol} ${h.direction} for comparison`} /></td>
@@ -514,6 +519,7 @@ function HistoryTab({ snap, store, digits }: { snap: PsSnapshot; store: PsStore;
                 <td>{h.symbol}</td><td>{TF_LABEL[h.tf]}</td>
                 <td className={'t-' + dirClass(h.direction)}><b>{h.direction}</b>{h.lean && h.direction === 'WAIT' ? <small> leans {h.lean}</small> : null}</td>
                 <td className="mono">{h.confidence ?? 'N/A'}<small className="t-muted"> {h.band ?? ''}</small></td>
+                <td className="ps2-small" title={h.maStrategy?.detail}>{h.maStrategy ? maStrategyText(h.maStrategy) : 'Not recorded'}</td>
                 <td className="ps2-small">{h.condition}</td><td className="ps2-small">{h.agreement}</td><td className="ps2-small">{h.htf}</td><td>{h.quality}</td>
                 <td className="ps2-small">{h.explanation[0] ?? ''}</td>
               </tr>))}</tbody>
@@ -524,8 +530,8 @@ function HistoryTab({ snap, store, digits }: { snap: PsSnapshot; store: PsStore;
       <Card id="legacy" title="Classic Pro Scalper records" cls="ps2-wide" right={<Badge tone="muted">Read only</Badge>}>
         <p className="ps2-small">The classic view (one switch away) keeps its own browser records: {snap.legacy.audit.length} analysis events, {snap.legacy.paperOpen} open / {snap.legacy.paperSettled} settled paper setups. They are shown here unchanged and are never rewritten or deleted by this centre.</p>
         {snap.legacy.audit.length > 0 && <details><summary>Show classic analysis events</summary>
-          <table className="ps2-table compact"><thead><tr><th>Recorded</th><th>Instrument</th><th>TF</th><th>Signal</th><th>Confidence</th><th>Note</th></tr></thead>
-            <tbody>{snap.legacy.audit.slice(0, 50).map((x, i) => <tr key={i}><td className="ps2-small">{x.at}</td><td>{x.symbol}</td><td>{x.tf}</td><td>{x.signal}</td><td className="mono">{x.confidence ?? 'N/A'}</td><td className="ps2-small">{x.note}</td></tr>)}</tbody></table>
+          <table className="ps2-table compact"><thead><tr><th>Recorded</th><th>Instrument</th><th>TF</th><th>Signal</th><th>Confidence</th><th>EMA 20/50 strategy</th><th>Note</th></tr></thead>
+            <tbody>{snap.legacy.audit.slice(0, 50).map((x, i) => <tr key={i}><td className="ps2-small">{x.at}</td><td>{x.symbol}</td><td>{x.tf}</td><td>{x.signal}</td><td className="mono">{x.confidence ?? 'N/A'}</td><td className="ps2-small" title={x.maStrategy?.detail}>{x.maStrategy ? maStrategyText(x.maStrategy) : 'Not recorded'}</td><td className="ps2-small">{x.note}</td></tr>)}</tbody></table>
         </details>}
       </Card>
     </div>
@@ -543,6 +549,7 @@ function Compare({ a, b, digits, now }: { a: HistEntry; b: HistEntry; digits: nu
           {row('Instrument / TF', `${a.symbol} ${TF_LABEL[a.tf]}`, `${b.symbol} ${TF_LABEL[b.tf]}`)}
           {row('Direction', a.direction, b.direction)}
           {row('Confidence', `${a.confidence ?? 'N/A'} ${a.band ?? ''}`, `${b.confidence ?? 'N/A'} ${b.band ?? ''}`)}
+          {row('EMA 20/50 strategy', a.maStrategy ? maStrategyText(a.maStrategy) : 'Not recorded', b.maStrategy ? maStrategyText(b.maStrategy) : 'Not recorded')}
           {row('Close', px(a.close, digits), px(b.close, digits))}
           {row('Condition', a.condition, b.condition)}
           {row('Agreement', a.agreement, b.agreement)}

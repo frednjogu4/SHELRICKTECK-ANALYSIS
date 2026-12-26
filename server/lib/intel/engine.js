@@ -22,6 +22,7 @@
  * ================================================================ */
 
 import { indicatorSnapshot } from './indicatorsuite.js';
+import { maStrategy } from '../mastrategy.js';
 import { structureSnapshot } from './pricestructure.js';
 import { assessCandles, crossTimeframeCheck, DQ_RULES } from './dataquality.js';
 
@@ -155,13 +156,15 @@ const SESSION_ALIGNED_PROVIDERS = new Set(['yahoo-public-daily']);
 export function readTimeframe(tfKey, frame, { nowMs, category, volumeKind = 'unavailable', marketOpen = true, rules = INTEL_RULES } = {}) {
   const sec = TF_SEC[tfKey];
   const base = { timeframe: tfKey, source: frame && frame.source || null, provider: frame && frame.provider || null, fetchedAt: frame && frame.fetchedAt || null };
-  if (!frame || frame.error) return { ...base, status: 'UNAVAILABLE', reason: frame && frame.error ? 'PROVIDER_ERROR' : 'NOT_PROVIDED', detail: frame && frame.error || 'No candles were provided for this timeframe.' };
+  if (!frame || frame.error) return { ...base, status: 'UNAVAILABLE', reason: frame && frame.error ? 'PROVIDER_ERROR' : 'NOT_PROVIDED', detail: frame && frame.error || 'No candles were provided for this timeframe.', maStrategy: maStrategy([]) };
   const alignment = SESSION_ALIGNED_PROVIDERS.has(frame.provider) ? 'none' : 'utc';
   const { closedCandles: closed, ...quality } = dataQuality(frame.candles || [], sec, nowMs, { marketOpen, category, alignment, rules });
   if (!quality.usable) {
-    return { ...base, status: 'UNAVAILABLE', reason: quality.reason, bars: quality.bars, ...(quality.reason === 'INSUFFICIENT_HISTORY' ? { required: rules.minBars } : {}), detail: (quality.checks.find((c) => c.id === quality.reason) || {}).detail || null, quality };
+    const invalid = quality.reason !== 'INSUFFICIENT_HISTORY' && quality.reason !== 'NO_CANDLES' && quality.reason !== 'NO_CLOSED_CANDLES';
+    const strategy = maStrategy(closed.map(c => c.close), { stale: quality.stale, invalid });
+    return { ...base, status: 'UNAVAILABLE', reason: quality.reason, bars: quality.bars, ...(quality.reason === 'INSUFFICIENT_HISTORY' ? { required: rules.minBars } : {}), detail: (quality.checks.find((c) => c.id === quality.reason) || {}).detail || null, quality, maStrategy: strategy };
   }
-  const ind = indicatorSnapshot(closed, { volumeKind, periodsPerYear: periodsPerYear(category, sec) });
+  const ind = indicatorSnapshot(closed, { volumeKind, periodsPerYear: periodsPerYear(category, sec), stale: quality.stale });
   const st = structureSnapshot(closed, { granularitySec: sec });
   const votes = familyVotes(ind, st);
   const dirScore = avg([votes.direction, votes.priceAction]);
@@ -177,6 +180,7 @@ export function readTimeframe(tfKey, frame, { nowMs, category, volumeKind = 'una
     votes: Object.fromEntries(Object.entries(votes).map(([k, v]) => [k, typeof v === 'number' ? round(v) : v])),
     quality,
     indicators: ind,
+    maStrategy: ind.maStrategy,
     priceStructure: st
   };
   Object.defineProperty(row, '__closed', { value: closed, enumerable: false });
@@ -198,14 +202,14 @@ function htfBias(rows, rules) {
 export function alignmentMatrix(rows, rules = INTEL_RULES) {
   const bias = htfBias(rows, rules);
   return rows.map((r) => {
-    if (r.status !== 'OK') return { timeframe: r.timeframe, direction: 'Unavailable', momentum: 'Unavailable', condition: 'Unavailable', reason: r.reason };
+    if (r.status !== 'OK') return { timeframe: r.timeframe, direction: 'Unavailable', momentum: 'Unavailable', condition: 'Unavailable', reason: r.reason, maStrategy: r.maStrategy };
     const d = sgn(r.directionScore >= 0.2 ? 1 : r.directionScore <= -0.2 ? -1 : 0);
     const mo = r.momentumScore == null ? 0 : r.momentumScore >= 0.2 ? 1 : r.momentumScore <= -0.2 ? -1 : 0;
     const tr = r.votes.trendStrength == null ? 0 : sgn(r.votes.trendStrength);
     let condition = 'Mixed';
     if (d !== 0 && bias != null && Math.abs(bias) >= 0.2 && sgn(bias) === -d) condition = 'Conflicting';
     else if (d !== 0 && mo === d && tr === d) condition = 'Confirmed';
-    return { timeframe: r.timeframe, direction: r.direction, momentum: r.momentum, condition, structure: r.structure, volatility: r.volatility, stale: r.quality.stale };
+    return { timeframe: r.timeframe, direction: r.direction, momentum: r.momentum, condition, structure: r.structure, volatility: r.volatility, stale: r.quality.stale, maStrategy: r.maStrategy };
   });
 }
 

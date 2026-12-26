@@ -135,6 +135,7 @@ import { renderGoldCandlestickChart } from './goldchart.js';
 import { analyzeShortOutlook, renderShortOutlook } from './shortoutlook.js';
 import { renderAnnotatedCandlestickChart } from './annotatedchart.js';
 import { emaSeries, findLevels } from '../server/lib/indicators.js';
+import { maStrategy, maStrategyText } from '../server/lib/mastrategy.js';
 import { splitBestPick, dailyBarText, sharedDailyBarText, contextOnlyDailyReading } from './bestpick.js';
 import { headlineConcerns, eventConcerns, eventTime, currenciesOf, marketsForCurrency, eatClock, eatDay, eatDayBounds, eatStamp, standAside, exposureFor, exposureForCurrency, releaseMeasuredText, trendWords, STAND_ASIDE } from './newsimpact.js';
 import { buildScheduledNewsAlerts } from './schedulednews.js';
@@ -2109,7 +2110,7 @@ async function exnessSignalFor(I,includeCandles=false){
   /* Finished candles only, as of the last 5-minute close (closedcandles.js). The freshness checks below are about
      the feed, so they keep looking at the newest candles it returned. */
   const closed=closedCandleSets(sets);
-  const det=runDeterministicAnalysis(I.s,closed.sets),short=['m1','m5','h1'].find(k=>det.analyses[k].error);
+  const det=runDeterministicAnalysis(I.s,closed.sets,{current:closed.current}),short=['m1','m5','h1'].find(k=>det.analyses[k].error);
   if(short){const a=det.analyses[short];throw new Error('Exness '+a.timeframe+' history: '+(a.have||0)+'/'+(a.required||50)+' verified candles.');}
   if(!closed.current)throw new Error(RESUMED_NOTE('Exness '+I.s));
   const newest={m1:sets.m1.at(-1),m5:sets.m5.at(-1),h1:sets.h1.at(-1)};
@@ -2117,7 +2118,7 @@ async function exnessSignalFor(I,includeCandles=false){
   const stale=['m1','m5','h1'].find(k=>!newest[k]||!marketCandleFresh(newest[k].time,limits[k]));
   if(stale)throw new Error('Exness latest '+({m1:'M1',m5:'M5',h1:'H1'}[stale])+' candle is stale.');
   const dec=localDecision(det),wr=dec.signal==='WAIT'?waitReason(det,{maxAgeSec:3*3600+300},dec):null;
-  return {symbol:I.s,price,signal:dec.signal,bias:dec.bias,confidence:dec.confidence,entry:dec.entry,stop_loss:dec.stop_loss,tp1:dec.tp1,tp2:dec.tp2,rrr:dec.rrr,atr_target_ratio:dec.atr_target_ratio,gates:dec.gates,mtf_signal:det.mtfSignal,data_ok:true,votes:votesSummary(det.analyses),wait_reason:wr&&wr.code,wait_detail:wr&&wr.detail,tf:'MTF 1m/5m/1h',model:'technical-exness',source:'Exness MT5 local candles',data_source:'Exness MT5 local candles · '+String(q.symbol||I.s),latest_candle_time:newest.m1.time,candle_close:closed.close,ts:Date.now(),fallback:false,...(includeCandles?{candle_sets:sets}: {})};
+  return {symbol:I.s,price,signal:dec.signal,bias:dec.bias,confidence:dec.confidence,entry:dec.entry,stop_loss:dec.stop_loss,tp1:dec.tp1,tp2:dec.tp2,rrr:dec.rrr,atr_target_ratio:dec.atr_target_ratio,gates:dec.gates,mtf_signal:det.mtfSignal,maStrategy:det.maStrategy,maStrategyTimeframe:det.maStrategyTimeframe,maStrategies:det.maStrategies,data_ok:true,votes:votesSummary(det.analyses),wait_reason:wr&&wr.code,wait_detail:wr&&wr.detail,tf:'MTF 1m/5m/1h',model:'technical-exness',source:'Exness MT5 local candles',data_source:'Exness MT5 local candles · '+String(q.symbol||I.s),latest_candle_time:newest.m1.time,candle_close:closed.close,ts:Date.now(),fallback:false,...(includeCandles?{candle_sets:sets}: {})};
 }
 function fallbackSourceFor(r){
   if(r&&r.source)return String(r.source);
@@ -2390,6 +2391,7 @@ function techCardHtml(t,{big=false,click=true}={}){
   const confHtml=conf==null?'<b class="mono score-unavailable" title="This reading carries no score">—</b>':'<b class="mono"'+(r?liveData(r,'conf'):'')+'>'+conf+'%</b>';
   const bar='<div class="conf-bar"><i'+(r?liveData(r,'bar'):'')+' style="width:'+(conf==null?0:conf)+'%"></i></div>';
   const closeAt=c.candleClose?timeHM(c.candleClose*1000):'';
+  const strategy=maStrategyText(c.maStrategy);
   return '<div class="card tech-card tone-'+c.tone+(big?' big':'')+'"'+(click?' data-tech-open="'+escHtml(c.symbol)+'" role="button" tabindex="0" aria-label="'+escHtml(c.symbol+' technical signal '+c.signal+(conf==null?'':', confidence '+conf+'%')+'. Open')+'"':'')+'>'
     +'<div class="row between"><span class="tech-sym"><b>'+escHtml(c.symbol)+'</b> <span class="faint tiny">'+escHtml(c.name)+'</span></span><span class="badge '+TECH_BADGE[c.tone]+'">'+escHtml(c.badge)+'</span></div>'
     +'<div class="faint tiny" style="margin-top:8px">TECHNICAL SIGNAL</div>'
@@ -2397,6 +2399,7 @@ function techCardHtml(t,{big=false,click=true}={}){
     +'<div class="row between" style="margin-top:6px"><span class="faint tiny">CONFIDENCE</span>'+confHtml+'</div>'+bar
     +(c.note?'<div class="tiny faint tech-note"'+(r?liveData(r,'note',true):'')+'>'+escHtml(c.note)+'</div>':'')
     +'<div class="tiny tech-reason">'+escHtml(c.reason)+'</div>'
+    +(strategy!=='N/A'?'<div class="tiny faint" data-strategy="ema20-50">EMA 20/50 strategy'+(c.maStrategyTimeframe?' ('+escHtml(c.maStrategyTimeframe)+')':'')+': <b>'+escHtml(strategy)+'</b></div>':'')
     +'<div class="tiny faint tech-votes">'+escHtml(c.votes)+'</div>'
     +'<div class="tiny faint">'+(closeAt?'Reading of the '+closeAt+' candle close · ':'')+'checked '+techWhen(c.updatedAt)+'</div>'
     +'</div>';
@@ -6401,6 +6404,7 @@ function renderGoldAnalysis(){
   $('#goldSignal').textContent=d.signal||'WAIT';$('#goldSignal').className=d.signal==='BUY'?'up':d.signal==='SELL'?'down':'faint';
   paintExposureReconcile();
   $('#goldVotes').textContent='Analysis timeframe: M1 / M5 / H1 · '+(d.mtf_signal||'no confirmation')+' · '+(d.data_source||'');
+  const strategy=$('#goldStrategy');if(strategy){strategy.textContent='EMA 20/50 strategy'+(d.maStrategyTimeframe?' ('+d.maStrategyTimeframe+')':'')+': '+maStrategyText(d.maStrategy);strategy.title=d.maStrategy?.detail||'Supplemental only; existing signals and gates are unchanged.';}
   $('#goldSignalUpdated').textContent=(closeText(d)?'Reading of the '+closeText(d)+' candle close · checked ':'Last analysis: ')+(d.updatedAt?new Date(d.updatedAt).toLocaleString():'—')+(closeText(d)?' · the next reading comes with the next 5-minute close; no fixed expiry.':' · review after next M5 candle; no fixed expiry.');
   $('#goldEntry').textContent=goldFmtLevel(d.entry,dig);$('#goldSL').textContent=goldFmtLevel(d.stop_loss,dig);$('#goldTP1').textContent=goldFmtLevel(d.tp1,dig);$('#goldTP2').textContent=goldFmtLevel(d.tp2,dig);
   const votes=String(d.votes||'');const buy=(votes.match(/\bBUY\b/g)||[]).length,sell=(votes.match(/\bSELL\b/g)||[]).length,wait=(votes.match(/\bWAIT\b/g)||[]).length;
@@ -6524,12 +6528,12 @@ async function goldDerivFallback(reason){
   }catch(serverError){
     const [m1,m5,h1,m15]=await Promise.all([feed.fetchPublicCandles(GOLD_SYMBOL,60,120),feed.fetchPublicCandles(GOLD_SYMBOL,300,120),feed.fetchPublicCandles(GOLD_SYMBOL,3600,120),
       candleHistory.fetchCandles(GOLD_SYMBOL,GATE_CONTEXT_SEC,GATE_CONTEXT_CANDLES,{acrossClosures:true}).catch(()=>null)]); /* gate context; missing = gates fail closed */
-    const closed=closedCandleSets(Array.isArray(m15)?{m1,m5,h1,m15}:{m1,m5,h1}),det=runDeterministicAnalysis(GOLD_SYMBOL,closed.sets);
+    const closed=closedCandleSets(Array.isArray(m15)?{m1,m5,h1,m15}:{m1,m5,h1}),det=runDeterministicAnalysis(GOLD_SYMBOL,closed.sets,{current:closed.current});
     const short=['m1','m5','h1'].find(k=>det.analyses[k].error);
     if(short){const a=det.analyses[short];throw new Error('Deriv '+a.timeframe+' history has '+(a.have||0)+' verified candles; at least '+(a.required||50)+' are needed.');}
     const lastCandle=m1[m1.length-1];if(!lastCandle||!goldFreshTimestamp(lastCandle.time))throw new Error('Deriv Gold M1 candles are stale; no live signal will be shown.');
     if(!closed.current)throw new Error(RESUMED_NOTE('Deriv Gold'));
-    return Object.assign({},localDecision(det),{symbol:GOLD_SYMBOL,mtf_signal:det.mtfSignal,votes:votesSummary(det.analyses),data_ok:true,data_source:label,fallback:true,fallback_reason:reason,latest_candle_time:lastCandle.time,candle_close:closed.close,strength:marketStrength(closed.sets,{currentPresent:!!closed.current}),meta:{mode:'technical',reason:'labelled_deriv_fallback'}});
+    return Object.assign({},localDecision(det),{symbol:GOLD_SYMBOL,mtf_signal:det.mtfSignal,maStrategy:det.maStrategy,maStrategyTimeframe:det.maStrategyTimeframe,maStrategies:det.maStrategies,votes:votesSummary(det.analyses),data_ok:true,data_source:label,fallback:true,fallback_reason:reason,latest_candle_time:lastCandle.time,candle_close:closed.close,strength:marketStrength(closed.sets,{currentPresent:!!closed.current}),meta:{mode:'technical',reason:'labelled_deriv_fallback'}});
   }
 }
 async function runGoldAnalysis(){
@@ -6553,13 +6557,13 @@ async function runGoldAnalysis(){
       if(m15&&Array.isArray(m15.candles))sets.m15=m15.candles;
       if(!sets.m1||!sets.m5||!sets.h1)throw new Error('Exness MT5 did not return all required Gold timeframes.');
       const closed=closedCandleSets(sets);
-      const det=runDeterministicAnalysis(GOLD_SYMBOL,closed.sets),decision=localDecision(det),q=qReply&&qReply.quotes&&qReply.quotes[0],price=goldQuotePrice(q),lastCandle=sets.m1[sets.m1.length-1];
+      const det=runDeterministicAnalysis(GOLD_SYMBOL,closed.sets,{current:closed.current}),decision=localDecision(det),q=qReply&&qReply.quotes&&qReply.quotes[0],price=goldQuotePrice(q),lastCandle=sets.m1[sets.m1.length-1];
       if(!q||!Number(q.time)||!(price>0)||!goldFreshTimestamp(q.time))throw new Error('No fresh Exness Gold tick; live signal is paused rather than reused.');
       if(!lastCandle||!goldFreshTimestamp(lastCandle.time))throw new Error('Exness Gold M1 candles are stale; refresh when current history returns.');
       /* Not current: just resumed after a pause, or (no close at all) a history without a finished 5-minute candle. */
       if(!closed.current)throw new Error(closed.close>0?RESUMED_NOTE('Exness Gold'):'Exness Gold history gives no finished 5-minute candle to read at yet.');
       goldMt5Quote={symbol:String(q.symbol||''),price,time:Number(q.time),digits:q.digits,trade_mode:q.trade_mode};
-      d=Object.assign({},decision,{price:det.analyses.m1&&det.analyses.m1.currentPrice,mtf_signal:det.mtfSignal,votes:votesSummary(det.analyses),data_ok:det.ok,data_source:'Exness MT5 local candles',latest_candle_time:lastCandle.time,candle_close:closed.close,strength:marketStrength(closed.sets,{currentPresent:!!closed.current}),meta:{mode:'technical',reason:'local_read_only'}});
+      d=Object.assign({},decision,{price:det.analyses.m1&&det.analyses.m1.currentPrice,mtf_signal:det.mtfSignal,maStrategy:det.maStrategy,maStrategyTimeframe:det.maStrategyTimeframe,maStrategies:det.maStrategies,votes:votesSummary(det.analyses),data_ok:det.ok,data_source:'Exness MT5 local candles',latest_candle_time:lastCandle.time,candle_close:closed.close,strength:marketStrength(closed.sets,{currentPresent:!!closed.current}),meta:{mode:'technical',reason:'local_read_only'}});
       }catch(exnessError){if(!ownsView())return;goldMt5Quote=null;d=await goldDerivFallback('Exness MT5 unavailable: '+String(exnessError&&exnessError.message||exnessError).slice(0,100));}
     }else{
       d=await goldDerivFallback(goldFallbackReason());
@@ -6576,6 +6580,7 @@ async function runGoldAnalysis(){
     if(status)status.textContent='ANALYSIS UNAVAILABLE';
     const r=$('#goldRationale');if(r)r.textContent=goldAnalysisError+' No old signal is being presented as current.';
     const v=$('#goldVotes');if(v)v.textContent='No current verified timeframe votes.';
+    const strategy=$('#goldStrategy');if(strategy){strategy.textContent='EMA 20/50 strategy: N/A';strategy.title='No current verified candle evidence.';}
     const p=$('#goldPressure');if(p)p.textContent='Buyer/seller pressure unavailable without fresh timeframe data.';
     renderGoldStrengthUnavailable(goldAnalysisError||'Analysis unavailable.');
     const risks=$('#goldRisks');if(risks)risks.innerHTML='';
@@ -6668,6 +6673,7 @@ function renderGold(){
     const sig=$('#goldSignal');if(sig){sig.textContent='—';sig.className='faint';}
     ['goldEntry','goldSL','goldTP1','goldTP2'].forEach(id=>{const el=$('#'+id);if(el)el.textContent='—';});
     const votes=$('#goldVotes');if(votes)votes.textContent='Fetching fresh M1 / M5 / H1 data from the selected source.';
+    const strategy=$('#goldStrategy');if(strategy){strategy.textContent='EMA 20/50 strategy: N/A';strategy.title='Waiting for fresh verified candle evidence.';}
     renderGoldStrengthUnavailable('Analysis source changed; waiting for fresh verified candles.');
     const rationale=$('#goldRationale');if(rationale)rationale.textContent='Source changed explicitly; waiting for fresh verified candles.';
     const status=$('#goldFeedStatus');if(status)status.textContent='SOURCE CHANGED · refreshing';
@@ -7210,7 +7216,7 @@ function msApplyTick(sym,q){
     /* Do not fabricate an OHLC bar when history has not yet returned this period's candle. */
     if(current.time!==start)continue;
     current.high=Math.max(current.high,price); current.low=Math.min(current.low,price); current.close=price;
-    const reading=timeframeState(candles,tf,{includeForming:true,asOfSec:sec});
+    const reading=timeframeState(candles,tf,{includeForming:true,asOfSec:sec,nowSec:msNowSec()});
     if(reading.ok)msView.readings[tf.key]=reading;
   }
   if(state.view==='state'||state.view==='trade')msRender();
@@ -7233,7 +7239,7 @@ async function msLoad({force=false}={}){
       const p=await historyCandles(sym,tf.seconds,STATE_CANDLES,{acrossClosures:true});
       if(run!==msView.run||!ownsView())return;
       msView.candles[tf.key]=p.candles.map(c=>({...c}));
-      msView.readings[tf.key]=timeframeState(msView.candles[tf.key],tf);
+      msView.readings[tf.key]=timeframeState(msView.candles[tf.key],tf,{nowSec:msNowSec()});
       msView.sources[tf.key]=p.source;
       msView.readAt[tf.key]=Date.now();
       delete msView.failed[tf.key];
@@ -7244,7 +7250,7 @@ async function msLoad({force=false}={}){
       const detail=/rate.?limit|too many requests/i.test(said)?'too many candle requests within one minute; it is read again after the next 5-minute close':said;
       /* A state already on screen stays what it was at its close; its card says that the new look failed. */
       if(msView.readings[tf.key]&&msView.readings[tf.key].ok)msView.failed[tf.key]=detail;
-      else msView.readings[tf.key]={ok:false,timeframe:tf.key,label:tf.label,name:tf.name,seconds:tf.seconds,reason:'FEED',detail};
+      else msView.readings[tf.key]={ok:false,timeframe:tf.key,label:tf.label,name:tf.name,seconds:tf.seconds,reason:'FEED',detail,maStrategy:maStrategy([])};
     }
   };
   /* A series is read again when a candle of its timeframe may have finished since: the time that has
@@ -7533,7 +7539,7 @@ function chartMsTile(tf,r,ctx){
   return '<article class="chart-ms-tile" data-chart-ms-tf="'+tf.key+'" data-chart-ms-live="'+(live?'true':'false')+'">'+title+expand+(live?'<span class="badge buy">LIVE</span>':'<span class="badge gray">'+(r.forming?'Provisional':'Closed')+'</span>')+'</div>'
     +msSketch(tf,r,ctx.px,'-chart')
     +'<div class="chart-ms-state"><span class="badge '+trendBadge[0]+'">'+trendBadge[1]+'</span><span class="badge '+structBadge[0]+'">'+escHtml(structBadge[1])+'</span><span class="badge '+volClass+'">'+VOLATILITY_WORDS[v.state]+'</span></div>'
-    +'<div class="chart-ms-asof">'+asOf+' · close '+ctx.px(r.price)+'</div></article>';
+    +'<div class="chart-ms-asof">'+asOf+' · close '+ctx.px(r.price)+' · EMA 20/50 strategy: '+escHtml(maStrategyText(r.maStrategy))+'</div></article>';
 }
 function msCard(tf,r,ctx){
   const open=(stateName,extra)=>'<article class="card ms-card" data-ms-tf="'+tf.key+'" data-ms-state="'+stateName+'"'+(extra||'')+' aria-label="'+tf.name+'">';
@@ -7542,7 +7548,7 @@ function msCard(tf,r,ctx){
   if(!r.ok){
     const why=UNAVAILABLE_WORDS[r.reason]||UNAVAILABLE_WORDS.FEED;
     const more=r.reason==='NOT_ENOUGH_CANDLES'?' '+r.have+' of the '+r.need+' needed.':r.detail?' ('+r.detail+')':'';
-    return open('unavailable')+'<div class="ms-card-head">'+title+'</div><div class="empty"><b>No state</b>'+escHtml(why+more)+' Nothing is estimated.</div></article>';
+    return open('unavailable')+'<div class="ms-card-head">'+title+'</div><div class="empty"><b>No state</b>'+escHtml(why+more)+' Nothing is estimated. EMA 20/50 strategy: '+escHtml(maStrategyText(r.maStrategy))+'.</div></article>';
   }
   const t=r.trend, s=r.structure, v=r.volatility, px=ctx.px, when=ctx.when;
   const source=msView.sources[tf.key]==='deriv-public'?'Deriv public candles, read through the Shelricktech API':'Deriv public candles, read by this browser';
@@ -7557,6 +7563,7 @@ function msCard(tf,r,ctx){
   const strength=t.adx>=ADX_TREND?ADX_TREND+' or more':t.adx<ADX_RANGE?'below '+ADX_RANGE:'between '+ADX_RANGE+' and '+ADX_TREND;
   const trend='<div class="ms-row"><dt>Trend</dt><dd><span class="badge '+trendBadge[0]+'">'+trendBadge[1]+TREND_WORDS[t.state]+'</span><span class="ms-held">'+held+'</span>'
     +'<div class="ms-evidence">EMA 20 <b>'+px(t.ema20)+'</b> · EMA 50 <b>'+px(t.ema50)+'</b> · EMA 200 <b>'+px(t.ema200)+'</b> · close <b>'+px(r.price)+'</b>: '+order+'. ADX 14 <b>'+t.adx.toFixed(1)+'</b>: '+strength+'.</div></dd></div>';
+  const strategy='<div class="ms-row"><dt>EMA 20/50 strategy</dt><dd><b>'+escHtml(maStrategyText(r.maStrategy))+'</b><div class="ms-evidence">'+escHtml(r.maStrategy?.detail||'Supplemental only; 50 closed candles required.')+'</div></dd></div>';
   /* structure */
   const structBadge=s.state==='UP'?['ms-up','▲ ']:s.state==='DOWN'?['ms-down','▼ ']:['ms-flat',''];
   const swing=(point)=>'<b>'+px(point.price)+'</b> ('+when(point.time)+')';
@@ -7573,7 +7580,7 @@ function msCard(tf,r,ctx){
       :'ATR 14 <b>'+px(v.atr)+'</b> ('+v.atrPct.toFixed(2)+'% of the price): higher than in <b>'+Math.round(v.rank)+'%</b> of the '+VOL_WINDOW+' candles before it'+(v.ratio?', '+v.ratio.toFixed(1)+' times their middle value':'')+(v.change?', '+v.change:'')+'.')+'</div></dd></div>';
   return open('ok',' data-ms-trend="'+t.state+'" data-ms-structure="'+s.state+'" data-ms-volatility="'+v.state+'"')+head+msSketch(tf,r,px)
     +'<div class="ms-key"><span><i class="e50"></i>EMA 50</span><span><i class="e200"></i>EMA 200</span>'+(msView.liveFresh&&tickInPeriod?'<span><i class="live"></i>Live price</span>':'')+'<span>HH, HL, LH, LL: a swing against the one before it</span></div>'
-    +'<dl class="ms-rows">'+trend+structure+volatility+'</dl><div class="ms-asof" style="margin-top:8px">'+source+'</div></article>';
+    +'<dl class="ms-rows">'+trend+strategy+structure+volatility+'</dl><div class="ms-asof" style="margin-top:8px">'+source+'</div></article>';
 }
 /* The candles of one timeframe as high-low bars, with EMA 50 and EMA 200 and the swings the structure was read from. */
 function msSketch(tf,r,formatPrice=(value)=>String(value),idSuffix=''){
@@ -7704,6 +7711,7 @@ function renderProScalper(){
     const mtf=r.evidence?.timeframeSignals?Object.entries(r.evidence.timeframeSignals).map(([k,v])=>`${k} ${v}`).join(' / '):'MTF unavailable';
     $('#psSummary').textContent=`${r.symbol} · ${r.timeframe} · entry reference ${r.entryReference==null?'—':fmtPx(r.entryReference,5)} · invalidation ${r.invalidation==null?'—':fmtPx(r.invalidation,5)} · confidence ${r.confidence}% · ${mtf} · execution disabled`;
     $('#psRejects').textContent=r.rejectionReasons?.length?'Withheld: '+r.rejectionReasons.join(' '):'No validation rejection. Technical signal only; not authorization to trade.';
+    const strategyEl=$('#psStrategy'); if(strategyEl){ strategyEl.textContent='EMA 20/50 strategy: '+maStrategyText(r.maStrategy); strategyEl.title=r.maStrategy?.detail||'Supplemental only; existing signals and gates are unchanged.'; }
     $('#psForecast').innerHTML=r.forecast?['up','sideways','down'].map(k=>`<div class="row between" style="padding:7px 0;border-bottom:1px solid var(--border-soft)"><span>${k==='up'?'Up':k==='down'?'Down':'Sideways'}</span><b>${(r.forecast[k]*100).toFixed(1)}%</b></div>`).join(''):'Unavailable until validation passes.';
     const i=r.indicators;
     $('#psIndicators').innerHTML=i?`<div class="grid c2"><div>EMA 200 <b>${fmtPx(i.ema200,5)}</b></div><div>Parabolic SAR <b>${fmtPx(i.parabolicSar,5)}</b></div><div>MACD histogram <b>${fmtPx(i.macd.histogram,5)}</b></div><div>RSI 14 <b>${fmtPx(i.rsi,1)}</b></div><div>ADX 14 <b>${fmtPx(i.adx.adx,1)} · +DI ${fmtPx(i.adx.plusDI,1)} / −DI ${fmtPx(i.adx.minusDI,1)}</b></div><div>ATR 14 <b>${fmtPx(i.atr,5)}</b></div><div>Bollinger bands <b>${fmtPx(i.bollinger.lower,5)} / ${fmtPx(i.bollinger.mid,5)} / ${fmtPx(i.bollinger.upper,5)}</b></div><div>Volume ratio <b>${fmtPx(i.volume.ratio,2)}×</b> <span class="faint">${escHtml(i.volume.source)}</span></div></div>`:'Indicator values withheld: input validation failed.';
@@ -7722,7 +7730,7 @@ function renderProScalper(){
       const paperRows=psPaperAdvance(sym,tf,primary);
       $('#psAudit').textContent=paperRows.length?`Paper log: ${paperRows.filter(x=>x.status==='open').length} open · ${paperRows.filter(x=>x.status==='settled').length} settled. Hypothetical only; no money or orders.`:'No paper setups recorded.';
       const result=analyzeProScalper({symbol:sym,timeframe:tf,candles:primary,confirmations});
-      psRecord({symbol:sym,timeframe:tf,signal:result.signal,confidence:result.confidence,rejectionReasons:result.rejectionReasons,forecast:result.forecast});
+      psRecord({symbol:sym,timeframe:tf,signal:result.signal,confidence:result.confidence,rejectionReasons:result.rejectionReasons,forecast:result.forecast,maStrategy:result.maStrategy});
       paintResult(result,primary);
     }catch(err){
       const result={symbol:sym,timeframe:tf,signal:'WAIT',confidence:0,rejectionReasons:[String(err.message||err)],dataFreshness:'unavailable',forecast:null};

@@ -13,6 +13,7 @@
 
 import { HOUSE_ENGINE_ID, houseLabel } from '../command/engines.ts';
 import type { GateFrame } from '../../server/lib/signalgates.js';
+import { readMaStrategy, type MaStrategy } from '../../server/lib/mastrategy.js';
 
 export const HOUSE_ENGINE = HOUSE_ENGINE_ID;
 export const HOUSE_LABEL = houseLabel();
@@ -139,6 +140,7 @@ export interface TfEvidence {
   readonly ema20: number | null;
   readonly ema50: number | null;
   readonly ema200: number | null;
+  readonly maStrategy?: MaStrategy | null;
   readonly bbUpper: number | null;
   readonly bbLower: number | null;
   readonly volatility: string;
@@ -194,11 +196,13 @@ function gateFrameFrom(raw: unknown, stale: boolean): GateFrame | null {
 /** Normalise one shared timeframe analysis (src/scanner/types.ts TfAnalysis shape) into evidence. */
 export function evidenceFrom(tf: EvidenceTf, raw: unknown): TfEvidence {
   const blank = (status: TfEvidence['status'], detail: string): TfEvidence => ({ tf, status, direction: null, trend: '', structure: '', rsi: null, macdHist: null, atr: null,
-    ema20: null, ema50: null, ema200: null, bbUpper: null, bbLower: null, volatility: '', support: null, resistance: null, detail });
+    ema20: null, ema50: null, ema200: null, maStrategy: null, bbUpper: null, bbLower: null, volatility: '', support: null, resistance: null, detail });
   if (!SERVED_TFS.includes(tf)) return blank('NOT SERVED', 'No real 3-hour candles are served by this feed; H3 is never synthesised.');
   if (!isObj(raw)) return blank('UNAVAILABLE', 'No analysis.');
   const status = raw.status === 'AVAILABLE' || raw.status === 'STALE' ? raw.status : 'UNAVAILABLE';
-  if (status === 'UNAVAILABLE') return blank('UNAVAILABLE', str(raw.detail ?? raw.reason, 160) || 'Analysis unavailable.');
+  const ind = isObj(raw.indicators) ? raw.indicators : {};
+  const strategy = readMaStrategy(raw.maStrategy) ?? readMaStrategy(ind.maStrategy);
+  if (status === 'UNAVAILABLE') return { ...blank('UNAVAILABLE', str(raw.detail ?? raw.reason, 160) || 'Analysis unavailable.'), maStrategy: strategy };
   const d = raw.direction === 'BULLISH' || raw.direction === 'BEARISH' || raw.direction === 'NEUTRAL' ? raw.direction : null;
   const macd = isObj(raw.macd) ? raw.macd : {}, bb = isObj(raw.bb) ? raw.bb : {}, vol = isObj(raw.volatility) ? raw.volatility : {};
   const sup = Array.isArray(raw.support) ? fin(raw.support[0]) : null, res = Array.isArray(raw.resistance) ? fin(raw.resistance[0]) : null;
@@ -210,7 +214,7 @@ export function evidenceFrom(tf: EvidenceTf, raw: unknown): TfEvidence {
   const chart = Array.isArray(raw.chart) ? raw.chart.map(chartBar).filter((b): b is ChartBar => b !== null) : [];
   const gran = pos(raw.granularity);
   return { tf, status, direction: d, trend: str(raw.trend, 24), structure: str(raw.structure, 40), rsi: fin(raw.rsi), macdHist: fin(macd.histogram), atr: fin(raw.atr),
-    ema20: fin(raw.ema20), ema50: fin(raw.ema50), ema200: fin(raw.ema200), bbUpper: fin(bb.upper), bbLower: fin(bb.lower), volatility: str(vol.label, 16),
+    ema20: fin(raw.ema20), ema50: fin(raw.ema50), ema200: fin(raw.ema200), maStrategy: strategy, bbUpper: fin(bb.upper), bbLower: fin(bb.lower), volatility: str(vol.label, 16),
     support: sup, resistance: res, detail: str(raw.detail, 160),
     price: pos(raw.price), macdLine: fin(macd.line), macdSignal: fin(macd.signal), bbMid: fin(bb.mid), adx, stoch,
     supports: nums(raw.support), resistances: nums(raw.resistance), chart,

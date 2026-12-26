@@ -449,6 +449,9 @@ test('the mounted Command Centre renders every section from the deps, and its ne
     opp.querySelector('.mcc-btn.primary').click();
     assert.equal(f.calls.opened, 'EUR/USD');
     assert.ok(qa('#mccMatrix .mcc-cell.bull, #mccMatrix .mcc-cell.bear, #mccMatrix .mcc-cell.neutral, #mccMatrix .mcc-cell.conflict').length >= 6, 'matrix cells are drawn');
+    q('#mccMatrix .mcc-link')?.click();
+    await settle();
+    assert.match(q('#mccMatrix').textContent, /EMA 20\/50 strategy/);
     assert.match(q('[data-risk-class]').textContent, /RISK|CONDITIONS/);
     assert.ok(q('#mccChart svg'), 'the chart is drawn');
     assert.ok(q('#mccChart svg [data-level="BUY entry"]') || q('#mccChart').textContent.includes('XAUUSD'), 'entry levels follow the selected market');

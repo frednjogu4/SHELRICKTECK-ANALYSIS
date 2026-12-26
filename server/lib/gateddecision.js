@@ -18,6 +18,7 @@
  * renamed, as `atr_target_ratio`.
  */
 import { evaluateSingleTimeframe } from './tfevaluation.js';
+import { staleMaStrategy } from './mastrategy.js';
 import { evaluateSignalGates, GATE_RULES } from './signalgates.js';
 import { GATE_CONTEXT_KEY, GATE_CONTEXT_SEC, GATE_FRAME_CANDLES } from './closedcandles.js';
 
@@ -49,7 +50,7 @@ export function gateFramesFromSets(sets) {
     const evaluated = evaluateSingleTimeframe(candles, key);
     const end = endOf(candles, sec);
     const stale = evaluated.available === true && (!(reference > 0) || reference - end > STALE_WIDTHS * sec);
-    frames[key] = Object.assign({}, evaluated, { key, stale });
+    frames[key] = Object.assign({}, evaluated, { key, stale, maStrategy: stale ? staleMaStrategy(evaluated.maStrategy) : evaluated.maStrategy });
   }
   return frames;
 }

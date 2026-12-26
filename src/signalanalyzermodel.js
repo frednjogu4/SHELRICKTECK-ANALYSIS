@@ -13,6 +13,7 @@ import { emaSeries, atr as atrValue, fibonacciAndLevels as calcFibAndLevels, par
 import { formatPrice } from './sniperdashboardmodel.js';
 import { closedCandles, signalAnalysis, outcomeLabel, volatilityState, priceDigits } from './sniperdashboardmodel.js';
 import { evaluateSingleTimeframe } from '../server/lib/tfevaluation.js';
+import { maStrategy, maStrategyText, readMaStrategy } from '../server/lib/mastrategy.js';
 import {
   EXTENDED_ANALYSIS_TIMEFRAMES, ANALYSIS_TIMEFRAME_KEYS, EVIDENCE_CATEGORIES,
   evidenceCategory, validateIndicatorOutputs, validSymbol
@@ -43,6 +44,7 @@ export function gateFrameOf(candles, timeframe, stale = false) {
   const fib = e.indicators && e.indicators.fib;
   return {
     key, window, available: e.available === true, stale: !!stale, direction: e.direction, score: num(e.score),
+    maStrategy: stale && e.maStrategy?.available ? maStrategy(candles.slice(-window).map(c => c.close), { stale: true }) : e.maStrategy,
     close: e.available ? num(e.close) : null,
     indicators: e.available ? {
       fib: fib ? { swingHigh: num(fib.swingHigh), swingLow: num(fib.swingLow), structure: typeof fib.structure === 'string' ? fib.structure : null } : null,
@@ -241,9 +243,9 @@ export function stochValues(candles, period = 14, smooth = 3, signal = 3) {
  * `analyze` is server/lib/analyzer.js analyzeTimeframe (the app's existing engine).
  */
 export function buildAnalysis({ symbol, timeframe, history, analyze, nowMs }) {
-  const unavailable = (reason, detail, engine = 'NOT_RUN', category = EVIDENCE_CATEGORIES.UNAVAILABLE) => ({
+  const unavailable = (reason, detail, engine = 'NOT_RUN', category = EVIDENCE_CATEGORIES.UNAVAILABLE, strategy = maStrategy([], { invalid: category === EVIDENCE_CATEGORIES.INVALID })) => ({
     status: 'UNAVAILABLE', reason, detail, symbol, timeframe, engine,
-    evidenceCategory: category, snapshot: null, feedLive: false, stale: false, gaps: 0
+    evidenceCategory: category, snapshot: null, feedLive: false, stale: false, gaps: 0, maStrategy: strategy
   });
   if (!validSymbol(symbol)) return unavailable('BAD_SYMBOL', 'Select a supported instrument.', 'NOT_RUN', EVIDENCE_CATEGORIES.INVALID);
   const gran = SA_TIMEFRAMES[timeframe];
@@ -259,7 +261,7 @@ export function buildAnalysis({ symbol, timeframe, history, analyze, nowMs }) {
   const candles = closed.candles;
   let result;
   try { result = analyze(symbol, candles, timeframe); } catch { result = { error: 'The analysis engine failed on this data.' }; }
-  if (!result || result.error) return unavailable('INSUFFICIENT_HISTORY', result?.error ? String(result.error).slice(0, 200) + ` (${candles.length} closed candles)` : 'Not enough closed candles for the indicators.', 'ERROR', EVIDENCE_CATEGORIES.INSUFFICIENT);
+  if (!result || result.error) return unavailable('INSUFFICIENT_HISTORY', result?.error ? String(result.error).slice(0, 200) + ` (${candles.length} closed candles)` : 'Not enough closed candles for the indicators.', 'ERROR', EVIDENCE_CATEGORIES.INSUFFICIENT, maStrategy(candles.map(c => c.close), { stale: snap.stale }));
   const ind = result.indicators || {};
   const indicatorCheck = validateIndicatorOutputs({ ...ind, macd: ind.macd, bb: ind.bollinger || ind.bb }, ['ema20', 'ema50', 'rsi', 'atr']);
   if (!indicatorCheck.ok) return unavailable('INVALID_INDICATORS', 'Invalid indicator outputs (' + indicatorCheck.invalid.join(', ') + '). Nothing was inferred.', 'ERROR', EVIDENCE_CATEGORIES.INVALID);
@@ -303,6 +305,7 @@ export function buildAnalysis({ symbol, timeframe, history, analyze, nowMs }) {
     trend: ['UPTREND', 'DOWNTREND', 'CONSOLIDATION'].includes(result.trend) ? result.trend : 'UNAVAILABLE',
     direction: bias === 'BUY' ? 'BULLISH' : bias === 'SELL' ? 'BEARISH' : 'NEUTRAL',
     biasScore: num(result.biasScore),
+    maStrategy: maStrategy(candles.map(c => c.close), { stale }),
     ema9: positive(ind.ema9) ?? positive(ser.ema9[lastIdx]),
     ema20: positive(ind.ema20), ema50: positive(ind.ema50), ema200: positive(ind.ema200),
     sma50: positive(ind.sma50) ?? positive(ser.sma50[lastIdx]),
@@ -354,6 +357,10 @@ export function indicatorRows(a) {
   rows.push({ key: 'ema9', name: 'EMA 9', value: fmt(a.ema9), badge: vsPrice(a.ema9) });
   rows.push({ key: 'ema20', name: 'EMA 20', value: fmt(a.ema20), badge: vsPrice(a.ema20) });
   rows.push({ key: 'ema50', name: 'EMA 50', value: fmt(a.ema50), badge: vsPrice(a.ema50) });
+  const strategy = readMaStrategy(a.maStrategy);
+  rows.push({ key: 'maStrategy', name: 'EMA 20/50 strategy', value: maStrategyText(strategy),
+    detail: strategy?.detail || 'Supplemental only; 50 closed candles are required.',
+    badge: !strategy?.available ? badge('Unavailable', 'muted') : strategy.direction === 'BUY' ? badge('BUY (+1)', 'good') : strategy.direction === 'SELL' ? badge('SELL (−1)', 'bad') : badge('HOLD (0)', 'muted') });
   rows.push({ key: 'ema200', name: 'EMA 200', value: a.ema200 === null ? `Unavailable (needs 200 closed candles, have ${a.candleCount})` : fmt(a.ema200), badge: vsPrice(a.ema200) });
   rows.push({ key: 'sma50', name: 'SMA 50', value: fmt(a.sma50), badge: vsPrice(a.sma50) });
   rows.push({ key: 'sma200', name: 'SMA 200', value: a.sma200 === null ? `Unavailable (needs 200 closed candles, have ${a.candleCount})` : fmt(a.sma200), badge: vsPrice(a.sma200) });
@@ -470,6 +477,7 @@ export function evidenceRecord(analysis, signal, rows, nowMs, quote = null) {
   const supporting = [], contradicting = [], bullish = [], bearish = [];
   if (a) {
     for (const r of Array.isArray(rows) ? rows : []) {
+      if (r.key === 'maStrategy') continue; // supplemental evidence must not affect the existing signal explanation or conflicts
       if (r.badge.tone === 'good') bullish.push(`${r.name} ${r.badge.label.toLowerCase()}`);
       else if (r.badge.tone === 'bad') bearish.push(`${r.name} ${r.badge.label.toLowerCase()}`);
     }
@@ -516,7 +524,7 @@ export function deviceRecord(analysis, signal) {
     id: `device:${analysis.symbol}:${analysis.timeframe}:${analysis.analysedAt}`,
     at: analysis.analysedAt, symbol: analysis.symbol, timeframe: analysis.timeframe,
     direction: analysis.direction, status: SA_STATUSES.includes(signal?.status) ? signal.status : 'DATA UNAVAILABLE',
-    stale: Boolean(analysis.stale)
+    stale: Boolean(analysis.stale), maStrategy: readMaStrategy(analysis.maStrategy)
   };
 }
 
@@ -527,13 +535,13 @@ export function historyRows({ serviceRows = [], deviceRows = [] } = {}, { symbol
     const atRaw = num(row?.candleCloseAt); const at = atRaw === null ? null : atRaw > 1e12 ? atRaw : atRaw * 1000;
     if (!row || typeof row.id !== 'string' || !validSymbol(row.symbol) || !['BUY', 'SELL'].includes(row.side) || !at || typeof row.timeframe !== 'string') { rejected++; continue; }
     out.push({ id: 'service:' + row.id, at, symbol: row.symbol, timeframe: normTf(row.timeframe), direction: row.side === 'BUY' ? 'BULLISH' : 'BEARISH',
-      status: 'ANALYSIS COMPLETE', validation: outcomeLabel(row.status), origin: 'Signal service' });
+      status: 'ANALYSIS COMPLETE', validation: outcomeLabel(row.status), origin: 'Signal service', maStrategy: readMaStrategy(row.maStrategy) ?? readMaStrategy(row.indicators?.maStrategy) ?? readMaStrategy(row.evidence?.maStrategy) ?? readMaStrategy(row.evidence?.readings?.maStrategy) });
   }
   for (const row of Array.isArray(deviceRows) ? deviceRows : []) {
     const at = num(row?.at);
     if (!row || typeof row.id !== 'string' || !validSymbol(row.symbol) || !SA_TIMEFRAMES[row.timeframe] || !at || !['BULLISH', 'BEARISH', 'NEUTRAL'].includes(row.direction) || !SA_STATUSES.includes(row.status)) { rejected++; continue; }
     out.push({ id: row.id, at, symbol: row.symbol, timeframe: row.timeframe, direction: row.direction, status: row.status,
-      validation: [row.stale ? 'Not validated — stale data at analysis time' : 'Not validated (analysis record)', 'muted'], origin: 'This device' });
+      validation: [row.stale ? 'Not validated — stale data at analysis time' : 'Not validated (analysis record)', 'muted'], origin: 'This device', maStrategy: readMaStrategy(row.maStrategy) });
   }
   const unique = [...new Map(out.map(r => [r.id, r])).values()].sort((a, b) => b.at - a.at || a.id.localeCompare(b.id));
   const rows = unique.filter(r => (!symbol || r.symbol === symbol) && (!timeframe || r.timeframe === timeframe) && (!direction || r.direction === direction));

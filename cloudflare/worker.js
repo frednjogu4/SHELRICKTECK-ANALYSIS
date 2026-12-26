@@ -31,7 +31,7 @@ import { closedCandleSets } from '../src/closedcandles.js';
    from here: the Workers runtime accepts only handlers as named exports of this entry module. */
 import { GATE_CONTEXT_SEC, GATE_CONTEXT_CANDLES, SCAN_MAX_SYMBOLS } from '../src/closedcandles.js';
 import { marketStrength } from '../server/lib/strength.js';
-import { indexDailySignal, parseYahooChart } from '../server/lib/indices.js';
+import { dailyBarInfo, dailyIndexMaStrategy, indexDailySignal, parseYahooChart } from '../server/lib/indices.js';
 import { rsi, sma } from '../server/lib/indicators.js';
 import { parseFfCalendar } from '../server/lib/news.js';
 import { createNewsIntelService } from '../server/lib/newsintel.js';
@@ -229,43 +229,6 @@ function publicSymbol(code, row = {}) {
   };
 }
 
-/**
- * What the newest daily bar of a Yahoo chart answer is: `time` is its epoch
- * second (0 when there is none) and `final` says whether it is a close.
- *
- *   true   the bar's session had ended when the series was read
- *   false  the bar was still forming: its session was open at that moment
- *   null   Yahoo's answer does not allow either statement
- *
- * Yahoo's `meta.currentTradingPeriod.regular` is the session the exchange is
- * in, or the next one it will open. A bar from an earlier day than that
- * session is a close. A bar of the session's own day is a close once the
- * session has ended and is forming while it is open. Bars are compared with
- * the session by UTC day: the index sessions read here (New York, Frankfurt,
- * London) do not cross midnight UTC, and the comparison then holds whether
- * Yahoo stamps a bar with the session's open or with its latest trade.
- */
-function dailyBarInfo(json, candles, readAtMs) {
-  const sourceTimes = json?.chart?.result?.[0]?.timestamp;
-  const sourceNewestTime = Array.isArray(sourceTimes) && sourceTimes.length ? Number(sourceTimes[sourceTimes.length - 1]) : 0;
-  /* If Yahoo's newest source slot has no usable timestamp, don't imply a date
-     by falling back to an older parsed candle. */
-  if (!Number.isFinite(sourceNewestTime) || sourceNewestTime <= 0) return { time: 0, final: null };
-  const newest = candles[candles.length - 1];
-  const time = Number(newest && newest.time) > 0 ? Number(newest.time) : 0;
-  const regular = json?.chart?.result?.[0]?.meta?.currentTradingPeriod?.regular;
-  const start = Number(regular?.start);
-  const end = Number(regular?.end);
-  /* A missing or unusable session: `end > start` is false for anything that is not two
-     ordered numbers, and a start of 0 is a day long before any bar (answered below). */
-  if (!time || !(end > start)) return { time, final: null };
-  const utcDay = (seconds) => Math.floor(seconds / 86400);
-  const readAt = readAtMs / 1000;
-  if (utcDay(time) < utcDay(start)) return { time, final: true };
-  if (utcDay(time) > utcDay(start)) return { time, final: null };
-  return { time, final: readAt >= end ? true : readAt >= start ? false : null };
-}
-
 function freshCandles(candles, minimum = 50) {
   if (candles.length < minimum) throw new Error('Deriv returned fewer than ' + minimum + ' usable candles');
   return candles;
@@ -430,9 +393,11 @@ function createReadOnlyWorker({
         const { candles, bar } = await fetchYahooIndex(symbol);
         const sig = indexDailySignal(candles, { sma, rsi });
         if (!sig.ok) throw new Error('Insufficient daily history');
+        const strategy = dailyIndexMaStrategy(candles, bar.final);
         const source = 'Yahoo Finance public daily data';
         return {
           symbol, price: sig.price, mtf_signal: 'DAILY_CONTEXT_ONLY', data_ok: true,
+          maStrategy: strategy, maStrategyTimeframe: 'D1', maStrategies: { d1: strategy },
           signal: 'WAIT', context_signal: sig.context_signal, bias: sig.bias,
           analysis_status: sig.analysis_status, tradeable: false, votes: sig.votes,
           wait_reason: sig.wait_reason, wait_detail: sig.wait_detail,
@@ -452,7 +417,7 @@ function createReadOnlyWorker({
       ]);
       /* Finished candles only, as of the last 5-minute close: the same reading this browser makes (src/closedcandles.js). */
       const closed = closedCandleSets(m15 ? { m1, m5, h1, m15 } : { m1, m5, h1 });
-      const det = runDeterministicAnalysis(symbol, closed.sets);
+      const det = runDeterministicAnalysis(symbol, closed.sets, { current: closed.current });
       const decision = localDecision(det);
       const wr = decision.signal === 'WAIT' ? waitReason(det, { maxAgeSec: 3 * 3600 + 300 }, decision) : null;
       const source = 'Deriv public candles';
@@ -460,6 +425,7 @@ function createReadOnlyWorker({
       return {
         symbol, price: det.analyses.m1?.currentPrice ?? null,
         mtf_signal: det.mtfSignal, data_ok: det.ok,
+        maStrategy: det.maStrategy, maStrategyTimeframe: det.maStrategyTimeframe, maStrategies: det.maStrategies,
         signal: decision.signal, bias: decision.bias,
         votes: votesSummary(det.analyses), wait_reason: wr?.code || null, wait_detail: wr?.detail || null,
         confidence: decision.confidence,
@@ -699,7 +665,7 @@ function createReadOnlyWorker({
           fetchGateContext(symbol)
         ]);
         const closed = closedCandleSets(m15 ? { m1, m5, h1, m15 } : { m1, m5, h1 });
-        const det = runDeterministicAnalysis(symbol, closed.sets);
+        const det = runDeterministicAnalysis(symbol, closed.sets, { current: closed.current });
         const decision = localDecision(det);
         const wr = decision.signal === 'WAIT' ? waitReason(det, { maxAgeSec: 3 * 3600 + 300 }, decision) : null;
         const latest = m1[m1.length - 1];
@@ -707,6 +673,7 @@ function createReadOnlyWorker({
         return responseJson({
           ...decision, symbol, timeframe: 'MTF', price: det.analyses.m1?.currentPrice ?? null,
           mtf_signal: det.mtfSignal, votes: votesSummary(det.analyses),
+          maStrategy: det.maStrategy, maStrategyTimeframe: det.maStrategyTimeframe, maStrategies: det.maStrategies,
           wait_reason: wr?.code || null, wait_detail: wr?.detail || null,
           data_ok: det.ok, sentiment_score: 50, sentiment_source: 'derived',
           news: { available: false, reason: 'technical_only' }, data_source: source,

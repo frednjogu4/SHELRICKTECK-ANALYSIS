@@ -125,6 +125,8 @@ test('analyze returns the full decision contract (technical, no keys, live stub 
   assert.equal(d.candle_close, STUB_CLOSE);
   assert.equal(d.candle_current, true);
   assert.equal(d.latest_candle_time, STUB_CLOSE + 120);
+  assert.equal(d.maStrategyTimeframe, 'M5'); assert.deepEqual(d.maStrategy, d.maStrategies.m5);
+  assert.deepEqual(Object.keys(d.maStrategies), ['m1', 'm5', 'h1', 'm15']);
   assert.equal(d.aster.evidenceSource, 'closed OHLC candles; quote/news/account evidence not supplied');
   /* ASTER judges the published direction: a reading the signal gates withheld (WAIT) aligns with no D1 trend. */
   assert.equal(d.aster.checks.find(c => c.name === 'd1Trend').status, ['BUY', 'SELL'].includes(d.signal) ? 'PASSED' : 'FAILED');
@@ -225,6 +227,8 @@ test('pipeline runs on Exness candles supplied by the read-only local bridge', a
   assert.equal(d.candle_current,true);
   assert.equal(d.pipeline.charts.votes,reading.votes);
   assert.equal(d.pipeline.charts.mtfSignal,reading.mtf_signal);
+  assert.deepEqual(d.maStrategy,reading.maStrategy); assert.equal(d.maStrategyTimeframe,'M5');
+  assert.deepEqual(d.maStrategies,reading.maStrategies);
 });
 
 test('analyze fails honestly when the live feed is down (502, no simulation)', async () => {
@@ -271,6 +275,7 @@ test('scan: technical-only results on live candles, no AI cost', async () => {
     assert.equal(s.candle_close, STUB_CLOSE);
     assert.equal(s.candle_current, true);
     assert.equal(s.latest_candle_time, STUB_CLOSE + 120);
+    assert.equal(s.maStrategyTimeframe, 'M5'); assert.deepEqual(s.maStrategy, s.maStrategies.m5);
   }
   const bad = await post('/api/signals/scan', { symbols: [] });
   assert.equal(bad.status, 400);
@@ -340,6 +345,8 @@ test('scan and analyze: the candle that is still forming does not change the rea
     assert.deepEqual(pick(scanAfter), pick(scanBefore));
     assert.deepEqual(pick(goldAfter), pick(goldBefore));
     assert.deepEqual(pick(fullAfter), pick(fullBefore));
+    assert.deepEqual(scanAfter.maStrategy,scanBefore.maStrategy); assert.deepEqual(fullAfter.maStrategy,fullBefore.maStrategy);
+    assert.deepEqual(rolesAfter.maStrategy,rolesBefore.maStrategy);
     /* the six-role panel under a reading is made from the same finished candles */
     const roles = (answer) => ({ close: answer.candle_close, current: answer.candle_current, votes: answer.pipeline.charts.votes, mtf: answer.pipeline.charts.mtfSignal, score: answer.pipeline.scout.score, direction: answer.pipeline.scout.direction, verdict: answer.pipeline.boss.verdict });
     assert.deepEqual(roles(rolesAfter), roles(rolesBefore));

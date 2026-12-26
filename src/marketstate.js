@@ -43,6 +43,7 @@
  * ================================================================ */
 
 import { emaSeries } from '../server/lib/indicators.js';
+import { maStrategy } from '../server/lib/mastrategy.js';
 import { wilder } from '../server/lib/indicators.ext.js';
 import { eatClock, eatDay } from './newsimpact.js';
 
@@ -328,7 +329,7 @@ export function volatilityOf(atr, closes) {
 }
 
 function unavailable(timeframe, reason, extra = {}) {
-  return { ok: false, timeframe: timeframe.key, label: timeframe.label, name: timeframe.name, seconds: timeframe.seconds, reason, ...extra };
+  return { ok: false, timeframe: timeframe.key, label: timeframe.label, name: timeframe.name, seconds: timeframe.seconds, reason, maStrategy: maStrategy([], { invalid: reason === 'OUT_OF_ORDER' }), ...extra };
 }
 
 /**
@@ -345,13 +346,16 @@ export function timeframeState(raw, timeframe, options = {}) {
   const includeForming = options.includeForming === true;
   const asOfSec = Number(options.asOfSec);
   const { candles: clean, dropped, ordered } = cleanCandles(raw);
-  if (!clean.length) return unavailable(timeframe, 'NO_CANDLES', { dropped });
+  if (!clean.length) return unavailable(timeframe, 'NO_CANDLES', { dropped, maStrategy: maStrategy([], { invalid: dropped > 0 }) });
   if (!ordered) return unavailable(timeframe, 'OUT_OF_ORDER', { dropped });
   /* By default the newest candle may still be forming, so it is excluded. The live Market state view
      opts in after updating that candle from an incoming quote, and marks the result provisional. */
   const candles = includeForming ? clean : clean.slice(0, -1);
+  const nowSec = Number(options.nowSec);
+  const stale = options.stale === true || (nowSec > 0 && nowSec - clean[clean.length - 1].time >= CURRENT_WIDTHS * timeframe.seconds);
+  const strategy = maStrategy(clean.slice(0, -1).map(c => c.close), { stale });
   const newestStart = clean[clean.length - 1].time;
-  if (candles.length < settings.minFinished) return unavailable(timeframe, 'NOT_ENOUGH_CANDLES', { have: candles.length, need: settings.minFinished, newestStart, dropped });
+  if (candles.length < settings.minFinished) return unavailable(timeframe, 'NOT_ENOUGH_CANDLES', { have: candles.length, need: settings.minFinished, newestStart, dropped, maStrategy: strategy });
 
   const last = candles.length - 1;
   const closes = candles.map((candle) => candle.close);
@@ -360,7 +364,7 @@ export function timeframeState(raw, timeframe, options = {}) {
   const figuresAt = (i) => ({ close: closes[i], ema20: ema20[i], ema50: ema50[i], ema200: ema200[i], adx: dmi.adx[i] });
   const state = trendStateOf(figuresAt(last), settings);
   /* Only with a lowered `minFinished`: EMA 200 does not exist before 200 closes. */
-  if (state === null) return unavailable(timeframe, 'NOT_ENOUGH_CANDLES', { have: candles.length, need: Math.max(settings.minFinished, 200), newestStart, dropped });
+  if (state === null) return unavailable(timeframe, 'NOT_ENOUGH_CANDLES', { have: candles.length, need: Math.max(settings.minFinished, 200), newestStart, dropped, maStrategy: strategy });
 
   /* For how many candles the trend state has been the present one, counted back from the last. */
   let first = last;
@@ -382,6 +386,7 @@ export function timeframeState(raw, timeframe, options = {}) {
     asOf: includeForming && asOfSec > 0 ? asOfSec : candles[last].time + timeframe.seconds,
     newestStart,
     candles: candles.length,
+    maStrategy: strategy,
     finishedCandles: includeForming ? Math.max(0, candles.length - 1) : candles.length,
     forming: includeForming,
     dropped,

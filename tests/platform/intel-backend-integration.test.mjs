@@ -172,6 +172,7 @@ test('all 16 sections render verified backend values, timestamps and deployed co
   assert.match(txt, /A · Moving averages/);
   assert.match(txt, /E · Volume/);
   assert.match(txt, /Weighted components and calculation basis/);
+  assert.match(txt, /EMA 20\/50 strategy/);
 
   txt = await go(host, 'registry');
   assert.match(txt, /Market registry/i);

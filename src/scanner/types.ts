@@ -8,6 +8,8 @@
  * These types describe what the scanner receives and what it derives.
  */
 
+import type { MaStrategy } from '../../server/lib/mastrategy.js';
+
 export type AssetClass = 'Forex' | 'Metals' | 'Indices' | 'Commodities' | 'Crypto';
 export const ASSET_CLASSES: readonly AssetClass[] = ['Forex', 'Metals', 'Indices', 'Commodities', 'Crypto'];
 
@@ -54,6 +56,9 @@ export interface EngineReading {
   readonly rrr?: unknown;
   readonly votes?: unknown;
   readonly mtf_signal?: unknown;
+  readonly maStrategy?: unknown;
+  readonly maStrategyTimeframe?: unknown;
+  readonly maStrategies?: unknown;
   readonly wait_reason?: unknown;
   readonly wait_detail?: unknown;
   readonly data_ok?: unknown;
@@ -82,6 +87,9 @@ export interface Reading {
   readonly tp3: number | null;
   readonly votes: string;
   readonly mtfSignal: string;
+  readonly maStrategy?: MaStrategy;
+  readonly maStrategyTimeframe?: Timeframe;
+  readonly maStrategies?: Partial<Record<Timeframe, MaStrategy>>;
   readonly waitReason: string;
   readonly waitDetail: string;
   readonly dailyOnly: boolean;
@@ -117,6 +125,7 @@ export interface TfAnalysis {
   readonly trend?: string;
   readonly direction?: Direction;
   readonly biasScore?: number | null;
+  readonly maStrategy?: MaStrategy | null;
   readonly ema20?: number | null;
   readonly ema50?: number | null;
   readonly ema200?: number | null;

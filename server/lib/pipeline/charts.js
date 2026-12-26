@@ -21,6 +21,7 @@ export function technicalEvidence({ det, now = Date.now() } = {}) {
         rsi: a.indicators.rsi ?? null, macd: a.indicators.macd ?? null,
         ema: a.indicators.ema ?? null, atr: a.indicators.atr ?? null,
       } : null,
+      maStrategy: a.maStrategy ?? a.indicators?.maStrategy ?? det.maStrategies?.[k] ?? null,
       candleTs: a.candleTs ?? a.ts ?? null,
       forming: a.forming ?? null,
     };
@@ -32,6 +33,9 @@ export function technicalEvidence({ det, now = Date.now() } = {}) {
     dataAgeSec: Number.isFinite(ageSec) ? ageSec : null,
     stale: Number.isFinite(ageSec) ? ageSec > (3 * 3600 + 300) : null,
     mtfSignal: det.mtfSignal || null,
+    maStrategy: det.maStrategy ?? det.maStrategies?.m5 ?? det.analyses.m5?.maStrategy ?? null,
+    maStrategyTimeframe: det.maStrategyTimeframe ?? (det.maStrategy || det.maStrategies?.m5 || det.analyses.m5?.maStrategy ? 'M5' : null),
+    maStrategies: det.maStrategies ?? null,
     votes: votesSummary(det.analyses),
     timeframes,
     repainting: false,                        /* deterministic, closed-candle math only */

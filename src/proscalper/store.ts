@@ -12,7 +12,7 @@
  *
  * Analysis only: the dependencies contain no order, bridge or broker function.
  */
-import { analyzeTf, type LiqLevel, type TfAnalysis } from '../marketstate/analysis.ts';
+import { analyzeTf, readMaStrategy, type LiqLevel, type MaStrategy, type TfAnalysis } from '../marketstate/analysis.ts';
 import { DEFAULT_THRESHOLDS, loadPrefs as loadMsPrefs, type MsThresholds } from '../marketstate/config.ts';
 import { contextLevels, dailyRange, dataStatus, quoteRead, sessionLevels, sessionsRead, type QuoteRead } from '../marketstate/context.ts';
 import { MsLoader } from '../marketstate/data.ts';
@@ -94,6 +94,7 @@ export interface HistEntry {
   readonly lean: 'BUY' | 'SELL' | null;
   readonly confidence: number | null;
   readonly band: string | null;
+  readonly maStrategy?: MaStrategy;
   readonly candleT: number | null;
   readonly close: number | null;
   /** Market condition of the signal timeframe (shared regime label). */
@@ -108,7 +109,7 @@ export interface HistEntry {
   readonly settings: string;
 }
 
-export interface LegacyEntry { readonly at: string; readonly symbol: string; readonly tf: string; readonly signal: string; readonly confidence: number | null; readonly note: string }
+export interface LegacyEntry { readonly at: string; readonly symbol: string; readonly tf: string; readonly signal: string; readonly confidence: number | null; readonly note: string; readonly maStrategy?: MaStrategy }
 
 interface Doc { schema: string; settings: PsSettings; history: HistEntry[] }
 
@@ -178,7 +179,10 @@ export function readDoc(raw: string | null): { doc: Doc; problem: string | null;
   const d = o as Partial<Doc>;
   if (!d || typeof d !== 'object' || d.schema !== PS_SCHEMA) return { doc: empty, problem: 'in an unknown format', reset: [] };
   const { settings, reset } = sanitizeSettings(d.settings);
-  const history = (Array.isArray(d.history) ? d.history : []).filter((h): h is HistEntry => !!h && typeof h.id === 'string' && typeof h.at === 'number' && typeof h.symbol === 'string' && DIRS.includes(h.direction) && Array.isArray(h.explanation) && Array.isArray(h.factors)).slice(0, settings.history.max);
+  const history = (Array.isArray(d.history) ? d.history : []).filter((h): h is HistEntry => !!h && typeof h.id === 'string' && typeof h.at === 'number' && typeof h.symbol === 'string' && DIRS.includes(h.direction) && Array.isArray(h.explanation) && Array.isArray(h.factors)).slice(0, settings.history.max).map(h => {
+    const strategy = readMaStrategy(h.maStrategy), { maStrategy: _strategy, ...rest } = h;
+    return strategy ? { ...rest, maStrategy: strategy } : rest;
+  });
   return { doc: { schema: PS_SCHEMA, settings, history }, problem: null, reset };
 }
 
@@ -188,6 +192,7 @@ export function readLegacy(storage: Pick<Storage, 'getItem'> | null): PsSnapshot
   const audit = rows(LEGACY_AUDIT_KEY).filter((r): r is Record<string, unknown> => !!r && typeof r === 'object' && typeof (r as Record<string, unknown>).signal === 'string').slice(0, 100).map(r => ({
     at: cleanText(r.recordedAt, 40), symbol: cleanText(r.symbol, 24), tf: cleanText(r.timeframe, 8), signal: cleanText(r.signal, 12),
     confidence: typeof r.confidence === 'number' && Number.isFinite(r.confidence) ? r.confidence : null,
+    ...(readMaStrategy(r.maStrategy) ? { maStrategy: readMaStrategy(r.maStrategy)! } : {}),
     note: Array.isArray(r.rejectionReasons) ? cleanText(r.rejectionReasons.join(' '), 200) : ''
   }));
   const paper = rows(LEGACY_PAPER_KEY) as { status?: unknown }[];
@@ -453,10 +458,11 @@ export class PsStore {
     if (last && last.direction === s.direction) return;
     if (!actionable && !st.history.recordWait && !(last && (last.direction === 'BUY' || last.direction === 'SELL'))) return;
     const agree = s.factors.filter(f => f.stance === 'AGREES').length, evald = s.factors.filter(f => f.available && f.stance !== 'QUALITY').length;
-    const t = r.targets;
+    const t = r.targets, strategy = readMaStrategy(this.core?.analyses[s.tf].maStrategy);
     const e: HistEntry = {
       id: newId(this.deps.now()), at: this.deps.now(), symbol: s.symbol, tf: s.tf, direction: s.direction, lean: s.lean, confidence: s.confidence, band: s.band,
       candleT: s.candleT, close: s.close, condition: this.core?.analyses[s.tf].regime.id ?? 'UNKNOWN', agreement: `${agree} of ${evald} directional factors agree`, htf: s.htfAlignment,
+      ...(strategy ? { maStrategy: strategy } : {}),
       explanation: s.why.slice(0, 8).map(x => cleanText(x, 300)), quality: s.quality,
       factors: s.factors.map(f => ({ id: f.id, value: f.value === null ? null : Math.round(f.value * 1000) / 1000, points: f.points })),
       levels: t.available && t.entryRef !== null && t.invalidation !== null && t.targets[0] && t.targets[1] ? { entry: t.entryRef, invalidation: t.invalidation, t1: t.targets[0].price, t2: t.targets[1].price } : null,
