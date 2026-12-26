@@ -2673,7 +2673,10 @@
   },
   {
    "path": "server/lib/news.js",
-   "sha256": "50bf3986eefd7f8503808abceef0545645df9e03bbf1baebca75cbedfc67909d"
+   "sha256": "d6e92fc565b5a5667b28ff605cad2da52e4b26747d3b0930214f772947b1eff6",
+   "previousSha256s": [
+    "50bf3986eefd7f8503808abceef0545645df9e03bbf1baebca75cbedfc67909d"
+   ]
   },
   {
    "path": "server/lib/news_policy.json",
@@ -2832,7 +2835,10 @@
   },
   {
    "path": "server/v2/config.js",
-   "sha256": "3504cd42dab111dd82674b8e7a7ca79c9ee1bcb715a1704b07c7ff2b56e68206"
+   "sha256": "c7e72c727504bb0a65474b5ea71508716339d04851abde6a7919f284e5289f01",
+   "previousSha256s": [
+    "3504cd42dab111dd82674b8e7a7ca79c9ee1bcb715a1704b07c7ff2b56e68206"
+   ]
   },
   {
    "path": "server/v2/config.json",
@@ -3016,8 +3022,8 @@
   },
   {
    "path": "server/lib/news.js",
-   "baselineSha256": "50bf3986eefd7f8503808abceef0545645df9e03bbf1baebca75cbedfc67909d",
-   "afterSha256": "527e93831bdf236f8a294fad132c276daf62ca99e6dc76d3d2262bdc36d2679b",
+   "baselineSha256": "d6e92fc565b5a5667b28ff605cad2da52e4b26747d3b0930214f772947b1eff6",
+   "afterSha256": "a7c8e2698cf3f82ced903043a9d5fab6f51af1dbcf6ec3d5e4c6a0235fef1094",
    "reason": "Shared decoder and absolute HTTP(S) validation reject unsafe and encoded RSS links before they reach the dashboard or Worker.",
    "evidence": "server/tests/news.test.mjs; tests/platform/worker-news.test.mjs",
    "changes": [
@@ -3028,6 +3034,12 @@
     {
      "before": "    if (!link) { const m = raw.match(/href=\"([^\"]+)\"/i); if (m) link = m[1]; }\n    const published = stripTags((raw.match(/<pubDate[^>]*>([\\s\\S]*?)<\\/pubDate>/i) || [])[1]);\n",
      "after": "    if (!link) { const m = raw.match(/href=\"([^\"]+)\"/i); if (m) link = m[1]; }\n    link = safeHeadlineLink(decodeEntities(link));\n    const published = stripTags((raw.match(/<pubDate[^>]*>([\\s\\S]*?)<\\/pubDate>/i) || [])[1]);\n"
+    }
+   ],
+   "previousPins": [
+    {
+     "baselineSha256": "50bf3986eefd7f8503808abceef0545645df9e03bbf1baebca75cbedfc67909d",
+     "afterSha256": "527e93831bdf236f8a294fad132c276daf62ca99e6dc76d3d2262bdc36d2679b"
     }
    ]
   },
@@ -4966,6 +4978,18 @@
     "bridge/mt5_bridge.py",
     "src/bridge.js",
     "src/mt5connectionerror.js"
+   ],
+   "retiredPatches": 0
+  },
+  {
+   "repinnedAt": "2026-12-26",
+   "mainCommit": "10d70c0",
+   "approvedBy": "Owner decision (26 Dec 2026): \"yes to all\" - MEGA PRO phase 2 (one risk policy, fail-closed automation news check)",
+   "reason": "MEGA PRO phase 2: server/v2/config.js also validates its risk group against the one risk policy (server/lib/riskpolicy.js, read from the bridge policy files), so the simulation can never be looser than the PC bridge; server/lib/news.js gains automationEventsFromFf (full-timestamp high-impact events) for the fail-closed automation news gate. Additive and stricter only; no limit, lock, STOP or release policy is loosened. Hashes re-pinned; earlier pins kept on each entry.",
+   "restored": [],
+   "retainedSafety": [
+    "server/lib/news.js",
+    "server/v2/config.js"
    ],
    "retiredPatches": 0
   }

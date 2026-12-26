@@ -125,7 +125,7 @@ below is mapped to the modules that exist today and given a status:
 - **Finding surfaced by the panel.** The desk's manual sizing (`preOrderChecks`) sizes on the loss to the
   stop only, so the maximum loss *including costs* can be slightly above the risk cap. The panel marks
   that row red and lists it as a rejection reason. The bridge preview and submit re-check the plan
-  independently. Fixing desk sizing to include costs is listed for phase 2.
+  independently. Desk sizing now includes costs (phase 2).
 
 ### Tests
 
@@ -142,13 +142,42 @@ below is mapped to the modules that exist today and given a status:
   - bridge setups;
   - desk wiring and module purity.
 
+## Phase 2 — risk consolidation (delivered; owner "yes to all", 26 Dec 2026)
+
+- **One risk policy (`server/lib/riskpolicy.js`).** `RISK_POLICY` takes the tightest value from
+  `bridge/entry_policy.json` and `bridge/autotrade_policy.json`: 0.25 % risk per trade, 1 % daily loss,
+  1 position, 3 consecutive losses, net R:R ≥ 2, spread ≤ 20 % of the stop, margin ≤ 80 % of free margin,
+  20 points of slippage. It uses JSON imports only, so the Worker can bundle it too.
+  - `sniperintelligence/risk.js` clamps its config to the policy. Ceilings use min() and the R:R floor
+    uses max(). Its stricter default of 2 consecutive losses is kept.
+  - `server/v2/config.js` refuses a risk group looser than the policy (`PROTECTED_RISK`).
+  - The bridge remains the only execution authority. The owner limits in the PC-local app (0.1–5 %,
+    raising needs a typed phrase) are unchanged.
+- **Cost-inclusive desk sizing (`src/sniperdesk/engine.ts`).** `preOrderChecks` now sizes on the loss to
+  the stop **plus** spread and commission per lot, so the maximum loss including costs stays inside the
+  risk cap. If the commission is unknown, the volume check says so. A size below the broker minimum is
+  still refused and never rounded up. The phase 1 red flag on the trade setup panel stays as a safety net.
+- **Fail-closed automation news check.**
+  - Covers `server/lib/automation.js` and `server/app.js` (`/api/automation/execute`), plus the new
+    `POST /api/autotrade/news`, which the bridge automation in `bridge/autotrader.py` uses.
+  - Automation is blocked by a high-impact release for one of the market's currencies within 15 minutes
+    either side.
+  - It is also blocked when the calendar is missing, unreadable or older than 12 hours, or when a
+    relevant event's time cannot be read.
+  - The calendar is the server's own copy. A caller can report BLOCKED but can never clear the check.
+  - The Sniper DEMO path (`_sniper_news`, signed attestation) was already fail-closed.
+- **One read-only view.** Settings & Automation Centre → **Risk limits** lists every limit and where it
+  is enforced. `GET /api/risk-policy` (PC app) returns the same view.
+- **Tests:**
+  - `tests/platform/one-risk-policy.test.mjs` (5 tests).
+  - E5b in `sniper-desk.test.mjs`.
+  - Fail-closed cases in `pc-automation-integration.test.mjs`.
+  - The Risk-limits section in `paper-centres-ui.test.mjs`.
+  - 2 news-gate tests in `tests/test_autotrader.py`.
+
 ## Later phases (one PR each, in this order)
 
-1. **Phase 2: Risk consolidation.**
-   - Desk sizing includes costs.
-   - The JS advisory engines (`sniperintelligence/risk.js`, `server/v2/risk.js`) read `autotrade_policy.json`.
-   - The automation news check becomes fail-closed, if the owner agrees.
-   - A single policy view in Settings.
+1. ~~Phase 2: Risk consolidation~~ — delivered above.
 2. **Phase 3: Scanner (PR 2).** A 5-minute backend scan with SSE push, stale detection and a shared
    provider rate budget.
 3. **Phase 4: Performance.** Reconciled-only records, separated into SIM / DEMO / REAL, with a measured hit

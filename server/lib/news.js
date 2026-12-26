@@ -88,6 +88,22 @@ export function biasFor(title) {
   return { ccy, tone, pair, dir, engine: 'heuristic' };
 }
 
+/** High-impact events of the ForexFactory weekly feed with FULL timestamps (epoch ms) for the automation
+ *  news gate (server/lib/automation.js). parseFfCalendar keeps only HH:MM for display, which a time-window
+ *  check cannot use. Rows without a parseable date are kept with tsMs = null so the gate can fail closed. */
+export function automationEventsFromFf(rows) {
+  const out = [];
+  for (const r of (Array.isArray(rows) ? rows : [])) {
+    if (!r || !r.title) continue;
+    const imp = String(r.impact || '').toLowerCase();
+    if (!imp.includes('high')) continue;
+    const t = Date.parse(String(r.date || ''));
+    out.push({ title: String(r.title).slice(0, 120), currency: String(r.country || '').toUpperCase().slice(0, 8), impact: 'High', tsMs: Number.isFinite(t) ? t : null });
+    if (out.length >= 400) break;
+  }
+  return out;
+}
+
 /** Normalize the public ForexFactory weekly-calendar JSON (faireconomy.media,
  *  the feed behind FF's own calendar widgets) to one UTC date. */
 export function parseFfCalendar(rows, dayUtc) {

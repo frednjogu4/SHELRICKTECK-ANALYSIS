@@ -377,6 +377,9 @@ export interface PreOrder {
   readonly lots: number | null;
   readonly riskAmount: number | null;
   readonly lossPerLot: number | null;
+  /** Spread + commission per 1.00 lot used in sizing (phase 2); commission is 0 here when it is unknown (see costNote). */
+  readonly costPerLot?: number | null;
+  readonly costNote?: string;
 }
 
 /** Round a volume DOWN to the broker step (never up — extra free margin never upsizes). */
@@ -391,7 +394,7 @@ export function floorToStep(v: number, step: number): number {
  * submit re-check everything again (margin via order_calc_margin, protection, freshness); this
  * step only decides whether asking for a preview is allowed and shows the exact reason if not.
  */
-export function preOrderChecks(input: { signal: DeskSignal; account: DeskAccount | null; spec: BrokerSpec | null; limits: DeskLimits; now: number; localApp: boolean; hosted: boolean }): PreOrder {
+export function preOrderChecks(input: { signal: DeskSignal; account: DeskAccount | null; spec: BrokerSpec | null; limits: DeskLimits; now: number; localApp: boolean; hosted: boolean; feePerLot?: number | null }): PreOrder {
   const { signal: s, account: a, spec: sp, limits, now } = input;
   const checks: Check[] = [];
   const add = (id: string, label: string, ok: boolean | null, detail: string) => { checks.push({ id, label, ok, detail }); };
@@ -422,15 +425,22 @@ export function preOrderChecks(input: { signal: DeskSignal; account: DeskAccount
   add('protection', 'SL/TP valid', protOk, protDetail);
   // Sizing: risk-based, floored to the step; refuses below the broker minimum.
   let lots: number | null = null, risk: number | null = null, lossPerLot: number | null = null, volOk: boolean | null = null, volDetail = 'Needs equity, stop and tick value.';
+  let costPerLot: number | null = null, costNote = '';
   const tv = sp?.tickValueLoss ?? sp?.tickValue ?? null;
   if (s.direction !== 'WAIT' && s.sl !== null && a?.equity && sp && tv && sp.tickSize && sp.volumeMin && sp.volumeMax && sp.volumeStep && sp.bid !== null && sp.ask !== null) {
     const px = s.direction === 'BUY' ? sp.ask : sp.bid;
     lossPerLot = (Math.abs(px - s.sl) / sp.tickSize) * tv;
     risk = (a.equity * Math.min(limits.riskPct, 5)) / 100; // owner-set limit (≤ 5 %), already resolved by the desk
-    const raw = lossPerLot > 0 ? Math.min(risk / lossPerLot, sp.volumeMax) : 0;
+    /* Phase 2 (26 Dec 2026): the planned loss includes costs, as in the bridge (planned loss = loss to the stop
+       + spread + commission), so the maximum loss including costs stays inside the risk cap. */
+    const fee = typeof input.feePerLot === 'number' && Number.isFinite(input.feePerLot) && input.feePerLot >= 0 ? input.feePerLot : null;
+    costPerLot = Math.round((Math.round(((sp.ask - sp.bid) / sp.tickSize) * 1e6) / 1e6 * tv + (fee ?? 0)) * 1e8) / 1e8; // ticks rounded: float noise only
+    costNote = fee === null ? 'spread included; commission unknown (set the trading cost), so it is not included' : 'spread + commission included';
+    const perLot = lossPerLot + costPerLot;
+    const raw = perLot > 0 ? Math.min(risk / perLot, sp.volumeMax) : 0;
     const v = floorToStep(raw, sp.volumeStep);
-    if (v < sp.volumeMin - 1e-12) { volOk = false; volDetail = 'Risk ' + risk.toFixed(2) + ' allows ' + raw.toFixed(4) + ' lots, below the broker minimum ' + sp.volumeMin + '. Not rounded up.'; }
-    else { lots = v; volOk = true; volDetail = v + ' lots (min ' + sp.volumeMin + ' · max ' + sp.volumeMax + ' · step ' + sp.volumeStep + ')'; }
+    if (v < sp.volumeMin - 1e-12) { volOk = false; volDetail = 'Risk ' + risk.toFixed(2) + ' (incl. costs) allows ' + raw.toFixed(4) + ' lots, below the broker minimum ' + sp.volumeMin + '. Not rounded up.'; }
+    else { lots = v; volOk = true; volDetail = v + ' lots (min ' + sp.volumeMin + ' · max ' + sp.volumeMax + ' · step ' + sp.volumeStep + ') · ' + costNote; }
   }
   add('volume', 'Volume valid', volOk, volDetail);
   add('margin', 'Free margin', a?.freeMargin === null || a?.freeMargin === undefined ? null : a.freeMargin > 0, a?.freeMargin === null || a?.freeMargin === undefined ? 'Unknown' : a.freeMargin.toFixed(2) + ' ' + (a.currency ?? '') + ' free · required margin is computed by the broker preview (order_calc_margin)');
@@ -439,7 +449,7 @@ export function preOrderChecks(input: { signal: DeskSignal; account: DeskAccount
     complete: 'ANALYSIS_INCOMPLETE', instrument: 'INSTRUMENT_NOT_TRADABLE', quote: 'QUOTE_STALE', market: 'MARKET_CLOSED', spread: 'SPREAD_ABOVE_LIMIT', protection: 'SLTP_INVALID', volume: 'VOLUME_INVALID',
     margin: 'MARGIN_INSUFFICIENT', positions: 'POSITION_LIMIT' };
   const bad = checks.find(c => c.ok !== true);
-  return { ok: !bad, code: bad ? CODES[bad.id] ?? 'CHECK_FAILED' : 'READY', message: bad ? bad.label + ': ' + bad.detail : 'All local checks passed. The broker preview re-checks margin and protection.', checks, lots, riskAmount: risk, lossPerLot };
+  return { ok: !bad, code: bad ? CODES[bad.id] ?? 'CHECK_FAILED' : 'READY', message: bad ? bad.label + ': ' + bad.detail : 'All local checks passed. The broker preview re-checks margin and protection.', checks, lots, riskAmount: risk, lossPerLot, costPerLot, costNote };
 }
 
 /** After the broker preview: margin must fit inside FREE margin (never balance). */

@@ -5,7 +5,7 @@
  *   1. bridge/auto_bridge.py Flask entry/close endpoints (stubbed MT5 + Flask)
  *   2. server/lib/automation.js relay + 5s TP1/SL position monitor
  *   3. server/app.js PC-loopback /api/automation/* wiring and hosted refusal
- *   4. fail-open automation news gate + #147 option 2 trend measured-move target
+ *   4. fail-closed automation news gate (owner decision 26 Dec 2026, MEGA PRO phase 2) + #147 option 2 trend measured-move target
  *
  * Canonical RELEASE_POLICY stays ANALYSIS_ONLY; hosted and Cloudflare stay read-only.
  */
@@ -215,7 +215,8 @@ test('PC Express routes relay automation while canonical policy, hosted and Work
   const dir = mkdtempSync(join(tmpdir(), 'auto-app-'));
   const config = { ...configFromEnv({}), localApiToken: TOKEN };
   const operating = { started: false, start() { this.started = true; }, stop() { this.started = false; }, halt() { this.started = false; }, resume() { this.started = true; }, close() {}, status() { return { configuration: { main: true, demoExecution: true, exit: true }, demoExecution: 'ENABLED', services: { automation: { status: this.started ? 'STARTED' : 'STOPPED' } } }; }, account: async () => account(), executionGuard: () => null };
-  const app = createApp({ store: createStore(join(dir, 'store.json')), config, feed: { symbols: {} }, operatingMode: operating, killSwitch: { isTradingKilled: () => false, setTradingKilled: () => ({ ok: true, enabled: false }), requireTrading: (_req, _res, next) => next(), reviewStopRecovery: () => ({}), releaseStopRecovery: () => ({}) } });
+  let calendar = null; // server calendar injected for the fail-closed news gate; null = unreadable
+  const app = createApp({ store: createStore(join(dir, 'store.json')), config, feed: { symbols: {} }, operatingMode: operating, automationCalendar: async () => calendar, killSwitch: { isTradingKilled: () => false, setTradingKilled: () => ({ ok: true, enabled: false }), requireTrading: (_req, _res, next) => next(), reviewStopRecovery: () => ({}), releaseStopRecovery: () => ({}) } });
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const base = 'http://127.0.0.1:' + server.address().port;
@@ -231,7 +232,8 @@ test('PC Express routes relay automation while canonical policy, hosted and Work
     app.locals.operatingMode.start();
     const started = await fetch(base + '/api/automation/status', { headers: auth }).then(r => r.json());
     assert.equal(started.automaticClosures, true);
-    assert.equal(status.newsFailOpen, true);
+    assert.equal(status.newsFailOpen, false);
+    assert.equal(status.newsFailClosed, true);
 
     const blocked = await fetch(base + '/api/automation/execute', {
       method: 'POST', headers: { 'content-type': 'application/json', ...auth },
@@ -241,13 +243,46 @@ test('PC Express routes relay automation while canonical policy, hosted and Work
     assert.equal((await blocked.json()).code, 'NEWS_BLOCKED');
     assert.equal(b.calls.length, 0);
 
+    /* Fail-closed: no readable calendar means no automated order. */
+    const unread = await fetch(base + '/api/automation/execute', {
+      method: 'POST', headers: { 'content-type': 'application/json', ...auth },
+      body: JSON.stringify({ symbol: 'EURUSD', direction: 'BUY', sl: 1.08, tp1: 1.09 }),
+    });
+    assert.equal(unread.status, 409);
+    const unreadBody = await unread.json();
+    assert.equal(unreadBody.code, 'NEWS_BLOCKED');
+    assert.equal(unreadBody.news.basis, 'calendar-unavailable-fail-closed');
+    assert.equal(b.calls.length, 0);
+    /* A caller cannot clear the gate by sending its own (empty) event list. */
+    const forged = await fetch(base + '/api/automation/execute', {
+      method: 'POST', headers: { 'content-type': 'application/json', ...auth },
+      body: JSON.stringify({ symbol: 'EURUSD', direction: 'BUY', sl: 1.08, tp1: 1.09, events: [], newsStatus: 'CLEAR' }),
+    });
+    assert.equal(forged.status, 409);
+    assert.equal(b.calls.length, 0);
+
+    calendar = { at: Date.now(), events: [] };
     const ok = await fetch(base + '/api/automation/execute', {
       method: 'POST', headers: { 'content-type': 'application/json', ...auth },
       body: JSON.stringify({ symbol: 'EURUSD', direction: 'BUY', sl: 1.08, tp1: 1.09 }),
     });
     assert.equal(ok.status, 200);
-    assert.equal((await ok.json()).news.basis, 'calendar-unavailable-fail-open');
+    assert.equal((await ok.json()).news.basis, 'calendar-verified');
     assert.equal(b.calls.length, 1);
+
+    /* The bridge automation (bridge/autotrader.py) asks the same gate. */
+    const near = { at: Date.now(), events: [{ title: 'US CPI', currency: 'USD', impact: 'High', tsMs: Date.now() + 5 * 60_000 }] };
+    calendar = near;
+    const gate = await fetch(base + '/api/autotrade/news', { method: 'POST', headers: { 'content-type': 'application/json', ...auth }, body: JSON.stringify({ symbol: 'XAUUSD' }) }).then(r => r.json());
+    assert.equal(gate.news.status, 'BLOCKED');
+    assert.equal(gate.news.event, 'US CPI');
+    calendar = null;
+    const gate2 = await fetch(base + '/api/autotrade/news', { method: 'POST', headers: { 'content-type': 'application/json', ...auth }, body: JSON.stringify({ symbol: 'XAUUSD' }) }).then(r => r.json());
+    assert.equal(gate2.news.status, 'BLOCKED');
+    assert.equal(gate2.news.basis, 'calendar-unavailable-fail-closed');
+    calendar = { at: Date.now() - 13 * 3600_000, events: [] };
+    const gate3 = await fetch(base + '/api/autotrade/news', { method: 'POST', headers: { 'content-type': 'application/json', ...auth }, body: JSON.stringify({ symbol: 'XAUUSD' }) }).then(r => r.json());
+    assert.equal(gate3.news.basis, 'calendar-stale-fail-closed');
 
     /* Hosted copy refuses automation even if the local bridge exists. */
     const hosted = createApp({ store: createStore(join(dir, 'hosted.json')), config: { ...config, hosted: true }, feed: { symbols: {} }, operatingMode: operating });
@@ -273,14 +308,23 @@ test('PC Express routes relay automation while canonical policy, hosted and Work
   }
 });
 
-test('automation news check is fail-open on missing calendar and blocks explicit restrictions', () => {
-  assert.equal(automationNewsStatus({ symbol: 'EURUSD' }).basis, 'calendar-unavailable-fail-open');
-  assert.equal(automationNewsStatus({ symbol: 'EURUSD' }).status, 'CLEAR');
-  assert.equal(automationNewsStatus({ newsStatus: 'BLOCKED' }).status, 'BLOCKED');
+test('automation news check is FAIL-CLOSED: missing, stale or unreadable calendar blocks; relevant releases block', () => {
+  assert.equal(automationNewsStatus({ symbol: 'EURUSD' }).basis, 'calendar-unavailable-fail-closed');
+  assert.equal(automationNewsStatus({ symbol: 'EURUSD' }).status, 'BLOCKED');
+  assert.equal(automationNewsStatus({ symbol: 'EURUSD', events: 'garbage' }).status, 'BLOCKED');
+  assert.equal(automationNewsStatus({ newsStatus: 'BLOCKED', events: [] }).status, 'BLOCKED');
   const t = Date.UTC(2026, 11, 25, 14, 0);
   const events = [{ title: 'US CPI', currency: 'USD', impact: 'High', tsMs: t }];
   assert.equal(automationNewsStatus({ symbol: 'EURUSD', events, time: t }).status, 'BLOCKED');
+  assert.equal(automationNewsStatus({ symbol: 'EURUSD', events, time: t - 14 * 60_000 }).status, 'BLOCKED');
   assert.equal(automationNewsStatus({ symbol: 'EURUSD', events, time: t + 3600_000 }).status, 'CLEAR');
+  assert.equal(automationNewsStatus({ symbol: 'EURJPY', events, time: t }).status, 'CLEAR', 'a USD release does not block EURJPY');
+  assert.equal(automationNewsStatus({ symbol: 'XAUUSDm', events, time: t }).status, 'BLOCKED');
+  assert.equal(automationNewsStatus({ symbol: 'MYSTERY', events, time: t }).status, 'BLOCKED', 'unknown market: every high-impact release counts');
+  assert.equal(automationNewsStatus({ symbol: 'EURUSD', events: [{ title: 'FOMC', currency: 'USD', impact: 'High', tsMs: null }], time: t }).basis, 'event-time-unverified-fail-closed');
+  assert.equal(automationNewsStatus({ symbol: 'EURUSD', events: [], time: t, calendarAt: t - 13 * 3600_000 }).basis, 'calendar-stale-fail-closed');
+  assert.equal(automationNewsStatus({ symbol: 'EURUSD', events: [], time: t, calendarAt: t - 60_000 }).status, 'CLEAR');
+  assert.equal(automationNewsStatus({ symbol: 'EURUSD', events: [{ title: 'Holiday', currency: 'USD', impact: 'Low', tsMs: t }], time: t }).status, 'CLEAR');
 });
 
 test('#147 option 2: trend-aligned measured-move target; RANGING keeps the range edge', () => {
