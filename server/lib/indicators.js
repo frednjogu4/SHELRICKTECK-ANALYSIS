@@ -103,29 +103,34 @@ export function bollingerBands(closes, period = 20, stdDevMult = 2) {
   };
 }
 
-/** Wilder ATR. Seed with the first N true ranges, then apply Wilder smoothing. */
+/** Wilder ATR — documented convention, aligned with src/chartdesk/indicators.ts atr():
+ * TR[0] is the first candle's high-low (no previous close exists); seed = mean of the first
+ * `period` true ranges; then Wilder smoothing. Returns the last value, or null when fewer
+ * than `period` candles exist or any candle is invalid. */
 export function atr(candles, period = 14) {
-  if (!Array.isArray(candles) || !Number.isInteger(period) || period <= 0 || candles.length < period + 1) return null;
-  if (!Array.from(candles).every(c => c && [c.high, c.low, c.close].every(Number.isFinite)
-      && c.high >= c.low)) return null;
-  let value = 0;
-  for (let i = 1; i <= period; i++) {
-    const h = Number(candles[i]?.high);
-    const l = Number(candles[i]?.low);
-    const pc = Number(candles[i - 1]?.close);
-    if (![h, l, pc].every(Number.isFinite) || h < l) return null;
-    value += Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));
+  if (!Array.isArray(candles) || !Number.isInteger(period) || period <= 0 || candles.length < period) return null;
+  const bar = i => {
+    const c = candles[i];
+    if (!c) return null;
+    const h = Number(c.high), l = Number(c.low), cl = Number(c.close);
+    return [h, l, cl].every(Number.isFinite) && h >= l ? { h, l, cl } : null;
+  };
+  const tr = i => {
+    const b = bar(i);
+    if (!b) return null;
+    if (i === 0) return b.h - b.l;
+    const p = bar(i - 1);
+    return p ? Math.max(b.h - b.l, Math.abs(b.h - p.cl), Math.abs(b.l - p.cl)) : null;
+  };
+  let seed = null;
+  for (let i = 0; i < candles.length; i++) {
+    const t = tr(i);
+    if (t === null) return null;
+    if (i < period) seed = (seed ?? 0) + t;
+    if (i === period - 1) seed /= period;
+    else if (i >= period) seed = ((seed * (period - 1)) + t) / period;
   }
-  value /= period;
-  for (let i = period + 1; i < candles.length; i++) {
-    const h = Number(candles[i]?.high);
-    const l = Number(candles[i]?.low);
-    const pc = Number(candles[i - 1]?.close);
-    if (![h, l, pc].every(Number.isFinite) || h < l) return null;
-    const tr = Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));
-    value = ((value * (period - 1)) + tr) / period;
-  }
-  return value;
+  return seed;
 }
 
 /** Fibonacci retracements and swing structure from one validated closed-candle series. */

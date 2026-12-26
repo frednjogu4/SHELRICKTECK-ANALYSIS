@@ -110,13 +110,16 @@ test('the series are the chart definitions: EMA as in indicators.js, ADX as in i
   assert.equal(dmi.adx[26], null, 'ADX 14 needs 28 candles');
   assert.equal(typeof dmi.adx[27], 'number');
   /* Wilder: the plain average of the first 14 true ranges, then each new one enters with weight 1/14. */
-  const ranges = finished.slice(1).map((candle, i) => Math.max(candle.high - candle.low, Math.abs(candle.high - finished[i].close), Math.abs(candle.low - finished[i].close)));
+  /* Wilder (documented convention, master audit 2026-12-25): TR[0] = first candle's range;
+     seed = mean of first 14 true ranges (value at candle 13), then each new TR enters 1/14.
+     Same convention as server/lib/indicators.js atr() and src/chartdesk/indicators.ts atr(). */
+  const ranges = finished.map((candle, i) => i === 0 ? candle.high - candle.low : Math.max(candle.high - candle.low, Math.abs(candle.high - finished[i - 1].close), Math.abs(candle.low - finished[i - 1].close)));
   let value = ranges.slice(0, 14).reduce((a, b) => a + b, 0) / 14;
   for (const range of ranges.slice(14)) value = (value * 13 + range) / 14;
   const atr = atrSeries(finished);
   near(atr[last], value, 'ATR 14');
-  assert.equal(atr[13], null, 'ATR 14 needs 15 candles');
-  assert.equal(typeof atr[14], 'number');
+  assert.equal(atr[12], null, 'ATR 14 needs 14 candles');
+  assert.equal(typeof atr[13], 'number');
 });
 
 /* ---------------------------------------------------------------- finished candles only */
