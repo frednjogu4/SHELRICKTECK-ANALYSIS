@@ -3,7 +3,7 @@ import {validateAnalysisSnapshot} from './analysiscontract.js';
 import {createHash} from 'node:crypto';
 
 export const SIGNAL_STRATEGY='closed-breakout-atr-v1';
-export const SIGNAL_TIMEFRAMES=Object.freeze({M1:60,M5:300,M15:900,H1:3600,H4:14400,D1:86400});
+export const SIGNAL_TIMEFRAMES=Object.freeze({M1:60,M5:300,M15:900,M30:1800,H1:3600,H4:14400,D1:86400});
 export const SIGNAL_MODE='SIGNALS_ONLY';
 // Permanent, user-visible disclaimer; an alert is information, never an order.
 export const INFORMATIONAL_LABEL='INFORMATIONAL SIGNAL — NOT AN ORDER OR TRADE AUTHORIZATION.';
@@ -31,12 +31,14 @@ export function detectConflicts(signals){
   return signals.map(s=>conflicted.has(s.id||s.signal_id)?{...s,status:'CONFLICTED',reason:'CONFLICTING_ACTIVE_SIGNAL'}:s);
 }
 
-/** Strict whole-series validation; never repairs, sorts, fills gaps or invents OHLC. */
-export function validatedSignalCandles(symbol,timeframe,rows,nowMs=Date.now()) {
- const step=SIGNAL_TIMEFRAMES[timeframe],now=nowMs/1000;
+/** Strict whole-series validation; never repairs, sorts, fills gaps or invents OHLC.
+ * `frames` optionally widens the accepted timeframe map (the MEGA PRO trend lane
+ * adds M30); the default keeps every existing caller byte-identical. */
+export function validatedSignalCandles(symbol,timeframe,rows,nowMs=Date.now(),frames=SIGNAL_TIMEFRAMES) {
+ const step=frames[timeframe],now=nowMs/1000;
  if(!step||!Array.isArray(rows)||rows.length<61||rows.length>1000)return failure('INSUFFICIENT_HISTORY');
  // One shared, strict whole-series OHLC / ordering / timestamp contract (no dropped or sorted rows).
- const checked=validateAnalysisSnapshot({symbol,timeframe,history:{candles:rows},nowMs,timeframes:SIGNAL_TIMEFRAMES,minClosed:60});
+ const checked=validateAnalysisSnapshot({symbol,timeframe,history:{candles:rows},nowMs,timeframes:frames,minClosed:60});
  if(!checked.ok){
   if(checked.code==='INVALID_CANDLES')return failure('INVALID_CANDLES');
   if(checked.code==='STALE'||checked.code==='BAD_REQUEST')return failure(checked.code==='STALE'?'STALE_HISTORY':'INVALID_TIMESTAMP');

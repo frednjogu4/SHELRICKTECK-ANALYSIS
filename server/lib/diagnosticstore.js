@@ -5,7 +5,14 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { redact, environmentSecrets, runtimeSecretValues } from './bridgediagnostics.js';
 
-export const DEFAULT_DIAGNOSTIC_DIR = fileURLToPath(new URL('../data/diagnostics', import.meta.url));
+/* Guarded: this module is also bundled into the Cloudflare worker, where
+   import.meta.url is not a file URL and an unguarded top-level new URL()
+   throws at startup. Null simply disables the default diagnostic store. */
+function defaultDiagnosticDir(){
+  try{return fileURLToPath(new URL('../data/diagnostics', import.meta.url));}
+  catch{return null;}
+}
+export const DEFAULT_DIAGNOSTIC_DIR = defaultDiagnosticDir();
 let ownerSid;
 export function protectDiagnosticPath(path,directory=false) {
   if(process.platform!=='win32'){chmodSync(path,directory?0o700:0o600);return;}

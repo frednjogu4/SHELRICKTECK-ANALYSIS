@@ -241,6 +241,26 @@ export function houseReadingFrom(raw: unknown, receivedAt: number): HouseReading
     votes: str(raw.votes, 160), reason: error ? (str(raw.detail, 200) || error) : str(raw.wait_detail ?? raw.wait_reason ?? raw.reason ?? raw.detail, 200), at, error };
 }
 
+/**
+ * MEGA PRO trend-engine reading for the selected timeframe (server/lib/trendcore.js,
+ * ma-crossover-trend-v1). Computed from CLOSED candles only; shown as evidence,
+ * never scored into the desk direction (the four models already read the same
+ * closes — scoring it would double-count them, the same rule as the house S1).
+ */
+export interface TrendRead {
+  readonly state: 'BUY' | 'SELL' | 'HOLD' | 'WAITING_FOR_CONFIRMATION';
+  readonly strength: number | null;
+  readonly fastEma: number | null;
+  readonly slowEma: number | null;
+  readonly crossoverKind: 'UP' | 'DOWN' | null;
+  readonly crossoverAgeBars: number | null;
+  readonly code: string;
+  readonly plan: { readonly entry: number; readonly stopLoss: number; readonly tp1: number; readonly tp2: number; readonly rr: number } | null;
+  readonly mtfAgreeing: readonly string[];
+  readonly mtfOpposing: readonly string[];
+  readonly note: string;
+}
+
 export interface DeskSignal {
   readonly symbol: string;
   readonly brokerSymbol: string;
@@ -277,6 +297,8 @@ export interface DeskSignal {
   readonly structureText?: string | null;
   readonly entrySource?: 'BROKER_QUOTE' | 'LAST_CLOSE' | null;
   readonly minRR?: number;
+  /* MEGA PRO MA-crossover trend reading on the selected timeframe (decision.ts). Absent on house-only signals. */
+  readonly trend?: TrendRead | null;
   /** Separate targets for the trade setup panel (tp is the one traded). Absent on older readings. */
   readonly tp1?: number | null;
   readonly tp2?: number | null;
