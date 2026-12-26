@@ -20,6 +20,7 @@ import {
   matchBrokerSymbols, preOrderChecks, quoteState, rankRows, specFrom, spreadPoints, timelineFromEvents
 } from './engine.ts';
 import type { BrokerSpec, DeskAccount, DeskSignal, DeskStatus, EvidenceTf, PreOrder, ScanRow, TfEvidence } from './engine.ts';
+import { buildTradeSetup, lossStreakText, setupFromBackend, type TradeSetup } from './tradesetup.ts';
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -159,7 +160,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     spec: null as BrokerSpec | null,
     signal: null as DeskSignal | null,
     pre: null as PreOrder | null,
-    marginLine: null as { ok: boolean | null; detail: string } | null,
+    marginLine: null as { ok: boolean | null; detail: string; value?: number | null } | null,
     auto: null as Obj | null, autoEvents: [] as unknown[], autoError: '', autoNotice: '',
     fee: null as Obj | null, feeError: '', feeDraft: '',
     recent: [] as DeskSignal[],
@@ -348,7 +349,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
       const f = m.getSnapshot().flow;
       if (!f || f.stage !== 'review') { setStatus('ORDER REJECTED', 'Preview refused: ' + (f?.message || 'no preview'), st.sel.broker, 'MANUAL'); return; }
       const mc = marginCheck(f.brokerMargin, account()?.freeMargin ?? null);
-      st.marginLine = { ok: mc.ok, detail: mc.detail };
+      st.marginLine = { ok: mc.ok, detail: mc.detail, value: typeof f.brokerMargin === 'number' && Number.isFinite(f.brokerMargin) ? f.brokerMargin : null };
       if (mc.ok !== true) { m.closeFlow(); setStatus('BLOCKED', 'MARGIN_INSUFFICIENT — ' + mc.detail); return; }
       setStatus(env === 'real' ? 'READY FOR REAL EXECUTION' : 'READY FOR DEMO EXECUTION', 'Broker preview passed. Review the exact ' + env.toUpperCase() + ' order below; nothing is sent until you confirm.', st.sel.broker, 'MANUAL');
       setStatus('WAITING FOR CONFIRMATION', 'Confirm within 30 seconds or the preview expires.', st.sel.broker, 'MANUAL');
@@ -655,7 +656,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     const threadRow = !on
       ? '<span class="na">NOT RUNNING</span> — automation is OFF in the bridge' + (state !== 'OFF' && state !== '?' ? ' (bridge state ' + esc(state) + ')' : '')
       : state === 'PAUSED' ? '<span class="ok">RUNNING — PAUSED</span> by owner setting; no new scans' + lastScanTxt
-      : state === 'BLOCKED' || state === 'HALTED_DAILY' ? '<span class="no">RUNNING — ' + esc(state) + '</span> ' + esc(String(a.reason ?? ''))
+      : state === 'BLOCKED' || state === 'HALTED_DAILY' || state === 'HALTED_LOSS_STREAK' ? '<span class="no">RUNNING — ' + esc(state) + '</span> ' + esc(String(a.reason ?? ''))
       : '<span class="ok">RUNNING</span> (bridge-confirmed ON' + (a.environment ? ' for ' + esc(String(a.environment).toUpperCase()) : '') + ')' + (scanAge !== null ? lastScanTxt : ' · waiting for the first closed 5-minute candle');
     const tickAt = bridgeMs(a.last_tick);
     let dataRow: string;
@@ -713,6 +714,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     return autoDims(a) + '<div class="sdk-sig">' + kv('Auto state', '<span class="sdk-status" data-tone="' + tone(as.status) + '">' + esc(String(a.state ?? '?')) + '</span>') + kv('Automation account', env ? esc(env.toUpperCase()) + (origin ? ' · ' + esc(origin) : '') : '<span class="na">none — automation OFF</span>')
       + kv('Status', esc(as.status)) + kv('Trades today (' + E + ')', esc(num(sn?.trades_today) || '0') + (set?.max_trades_per_day ? ' / ' + esc(set.max_trades_per_day) : '')) + kv('Positions', esc(positionsKv())) + kv('Orders', 'MARKET · broker SL/TP') + '</div>'
       + '<div class="sdk-note">' + esc(as.detail) + '</div>'
+      + backendSetupsHtml(a)
       + feeBlock()
       + (sniperRealOn ? '<div class="sdk-warn" data-sdk="sniperRealOn"><b>Sniper AUTO is ON for the REAL account — real money.</b> The bridge opens orders by itself: at most ' + esc(limits().riskPct) + '% risk each, ' + esc(limits().dailyLossPct) + '% daily loss stop, ' + esc(positionsText(limits().autoPositions)) + ', broker SL/TP. Switch it OFF here or press EMERGENCY STOP; a bridge restart leaves it OFF.</div>'
         : realOn ? '<div class="sdk-warn"><b>The separate Exness automation module is ON for a REAL account.</b> It was enabled outside the Sniper desk (owner authorisation of 16 Dec). Switch it OFF here, in the automation panel, or with EMERGENCY STOP.</div>' : '')
@@ -762,6 +764,41 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
       + '</div>';
   }
 
+  /* Trade setup panel (MEGA PRO phase 1, 26 Dec 2026): every field of the selected setup and why it is or is not
+     executable. Figures come only from the signal, the broker spec, the local checks and the broker preview
+     (src/sniperdesk/tradesetup.ts); unavailable ones say so. It never sends anything. */
+  function setupRowsHtml(t: TradeSetup): string {
+    const cls = (tone: string) => (tone === 'ok' ? 'ok' : tone === 'bad' ? 'no' : tone === 'na' ? 'na' : '');
+    return '<table data-sdk="setupRows"><tbody>' + t.rows.map(r => '<tr data-setup-key="' + esc(r.key) + '"><td class="na">' + esc(r.label) + '</td><td class="' + cls(r.tone) + '">' + esc(r.text) + '</td></tr>').join('') + '</tbody></table>'
+      + (t.reasons.length ? '<div class="sdk-note" data-sdk="setupReasons"><b>Reasons:</b> ' + t.reasons.map(esc).join(' · ') + '</div>' : '')
+      + (t.rejections.length ? '<div class="sdk-note no" data-sdk="setupRejections"><b>Rejection reasons:</b><ul style="margin:4px 0 0 16px;padding:0">' + t.rejections.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div>' : '');
+  }
+  function setupCard(): string {
+    const fee = isObj(st.fee) && typeof st.fee.fee_per_lot === 'number' && Number.isFinite(st.fee.fee_per_lot) ? st.fee.fee_per_lot : null;
+    const t = buildTradeSetup({ signal: st.signal, pre: st.pre, spec: st.spec, account: account(), feePerLot: fee, previewMargin: st.marginLine?.value ?? null,
+      digits: digitsOf(st.sel?.symbol ?? null, st.spec), now: deps.now() });
+    const head = '<div class="sdk-row" style="justify-content:space-between"><h3>Trade setup</h3>'
+      + (t ? '<span class="sdk-status" data-sdk="setupState" data-tone="' + (t.ready ? 'ok' : t.side === 'WAIT' ? 'idle' : 'bad') + '">' + (t.ready ? 'SETUP VALID' : t.side === 'WAIT' ? 'WAIT' : 'NOT EXECUTABLE') + '</span>' : '') + '</div>';
+    return '<div class="sdk-card" data-sdk="setup">' + head
+      + (t ? '<div class="sdk-note">' + esc(t.symbol) + ' · ' + esc(t.side) + ' · the bridge re-checks every figure (net R:R after costs, spread/stop, margin, risk cap, consecutive losses) before any send.</div>' + setupRowsHtml(t)
+        : '<div class="sdk-note">Select or discover a market to see its entry, stop, targets, costs, size, maximum loss and rejection reasons.</div>')
+      + '</div>';
+  }
+  function backendSetupsHtml(a: Obj): string {
+    const acct = account();
+    const list = Array.isArray(a.setups) ? (a.setups as unknown[]).slice(-3).reverse() : null;
+    const streak = lossStreakText(a.loss_streak);
+    const streakRow = '<div class="sdk-note" data-sdk="lossStreak"><b>Consecutive-loss gate:</b> <span class="' + (streak.tone === 'bad' ? 'no' : streak.tone === 'ok' ? 'ok' : 'na') + '">' + esc(streak.text) + '</span></div>';
+    if (!list) return streakRow + '<div class="sdk-note na">The bridge does not report evaluated setups; update the local bridge.</div>';
+    if (!list.length) return streakRow + '<div class="sdk-note">No setup evaluated by the bridge since it started.</div>';
+    return streakRow + '<div data-sdk="backendSetups">' + list.map(raw => {
+      const t = setupFromBackend(raw, deps.now(), null, acct?.currency ?? null);
+      if (!t) return '';
+      const when = t.at ? new Date(t.at).toISOString().slice(11, 19) + 'Z' : '—';
+      return '<div class="sdk-card" style="margin-top:6px;background:#141a26"><div class="sdk-row" style="justify-content:space-between"><b>' + esc(t.symbol) + ' · ' + esc(t.side) + ' · ' + esc(when) + '</b><span class="' + (t.ready ? 'ok' : 'no') + '">' + (t.ready ? 'SENT' : 'REJECTED') + '</span></div>' + setupRowsHtml(t) + '</div>';
+    }).join('') + '</div>';
+  }
+
   function monitoringCard(): string {
     const m = deps.manual?.getSnapshot() ?? null;
     const pos = m?.positions.items ?? [];
@@ -796,7 +833,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
     if (keep && keep.sel.startsWith('[name=')) return; // never wipe a controls form the user is editing
     root.innerHTML = '<div class="sdk" data-sdk-root><div class="sdk-row" style="justify-content:space-between"><div><h2>Sniper desk</h2><div class="sdk-note">Universal multi-market discovery · house decision ' + esc(HOUSE_ENGINE) + ' · DEMO and REAL · every manual order needs its own confirmation · REAL auto needs its own typed phrase</div></div>'
       + '<span class="sdk-note">Statuses: ' + STATUSES.length + ' broker-verified stages</span></div>'
-      + lockBanner() + topBar() + '<div class="sdk-grid">' + mainCard() + '<div class="sdk-rail">' + scannerCard() + executionCard() + '</div></div>' + monitoringCard() + '</div>';
+      + lockBanner() + topBar() + '<div class="sdk-grid">' + mainCard() + '<div class="sdk-rail">' + scannerCard() + executionCard() + '</div></div>' + setupCard() + monitoringCard() + '</div>';
     if (keep) { const el = root.querySelector(keep.sel) as HTMLInputElement | null; if (el) { el.focus(); el.value = keep.v; try { el.setSelectionRange(keep.pos, keep.pos); } catch { /* not a text field */ } } }
   }
 

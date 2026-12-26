@@ -549,7 +549,7 @@ export function toDeskSignal(d: SniperDecision, brokerSymbol: string, evidence: 
   return {
     symbol: d.symbol, brokerSymbol, engine: d.engine, engineLabel: SNIPER_ENGINE_LABEL, direction: d.direction, houseSignal: d.house?.signal ?? 'WAIT',
     entryLow: d.entry !== null && band !== null ? d.entry - band : null, entryHigh: d.entry !== null && band !== null ? d.entry + band : null,
-    entry: d.entry, sl: d.sl, tp: d.tp, rr: d.rr, confidence: d.confidence, evidence,
+    entry: d.entry, sl: d.sl, tp: d.tp, tp1: d.tp, tp2: d.tp2, rr: d.rr, confidence: d.confidence, evidence,
     reasons: d.direction === 'WAIT' ? [...d.reasons, ...d.limitations.slice(0, 2)] : d.limitations.length ? d.limitations.map(l => 'Limitation: ' + l) : ['Validated on ' + d.tf + '.'],
     invalidation: d.direction === 'BUY' ? 'A trade through ' + fmt(d.sl) + ' (stop) invalidates the BUY; a new ' + d.tf + ' close against it withdraws it.'
       : d.direction === 'SELL' ? 'A trade through ' + fmt(d.sl) + ' (stop) invalidates the SELL; a new ' + d.tf + ' close against it withdraws it.' : 'No directional signal.',
