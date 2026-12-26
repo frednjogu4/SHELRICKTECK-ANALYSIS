@@ -6,12 +6,12 @@
  * and requires the same numbers along the whole series, so the copies can
  * never drift into conflicting readings of the same market.
  *
- * Measured, documented exception: the Chart Desk ATR uses the common charting
- * seed (the first bar's high-low counts as a true range, so it starts one bar
- * earlier). It converges on the reference: ~1% apart after 30 bars, ~0.1%
- * after 60, < 0.01% after 120, < 1e-7 after 220 and identical (1e-9) from
- * ~255 bars. The test
- * pins that bound so the warm-up difference can never grow unnoticed.
+ * ATR convention (master audit, 2026-12-25): every copy seeds TR[0] = the first
+ * bar's high-low, seed = mean of the first 14 true ranges, first value at bar 13
+ * (documented in server/lib/indicators.js and src/chartdesk/indicators.ts). The
+ * copies are therefore identical along the whole series, with no warm-up
+ * exception. (TA-Lib seeds from bar 1 instead; that bounded difference against
+ * TA-Lib itself is pinned in indicator-talib-reference.test.mjs.)
  *
  * The candles are a deterministic synthetic fixture used only for this
  * comparison; nothing here is market data.
@@ -109,13 +109,7 @@ for (const [label, bars] of [['seed 7', fixture(400, 7)], ['seed 99', fixture(26
   test(`ATR 14 agrees across implementations (${label})`, () => {
     const ref = M.C.atrSeries(bars, 14);
     sameSeries('market state atr', ref, M.msAtrSeries(bars, 14));
-    /* Chart Desk: charting seed, bounded warm-up difference (see header) */
-    const desk = M.D.atr(bars, 14);
-    const rel = (i) => Math.abs(desk[i] - ref[i]) / ref[i];
-    assert.ok(rel(59) < 0.005, 'chartdesk atr within 0.5% after 60 bars: ' + rel(59));
-    assert.ok(rel(119) < 0.0001, 'chartdesk atr within 0.01% after 120 bars: ' + rel(119));
-    for (let i = 220; i < bars.length; i++) assert.ok(rel(i) < 1e-7, 'chartdesk atr within 1e-7 from 220 bars, bar ' + i);
-    for (let i = 255; i < bars.length; i++) assert.ok(rel(i) < 1e-9, 'chartdesk atr identical (1e-9) from ~255 bars, bar ' + i);
+    sameSeries('chartdesk atr', ref, M.D.atr(bars, 14));
     assert.ok(Math.abs(M.S.atr(bars, 14) - last(ref)) < 1e-9, 'server atr');
     assert.ok(Math.abs(M.calcATR(bars, 14) - last(ref)) < 1e-9, 'supervisor atr');
   });

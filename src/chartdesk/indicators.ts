@@ -107,9 +107,12 @@ function rma(v: readonly number[], n: number, from = 0): Line {
 export function trueRange(b: readonly Bar[]): number[] {
   return b.map((x, i) => (i === 0 ? x.h - x.l : Math.max(x.h - x.l, Math.abs(x.h - (b[i - 1] as Bar).c), Math.abs(x.l - (b[i - 1] as Bar).c))));
 }
-/* Canonical alignment (server/lib/indicators.js): the first true range needs a previous close,
- * so the seed is the mean of TR[1..n] and the first ATR value sits at index n — never at n−1. */
-export function atr(b: readonly Bar[], n: number): Line { return rma(trueRange(b), n, 1); }
+/* Canonical alignment (server/lib/indicators.js): TR[0] is the first candle's high-low (there is
+ * no previous close), the seed is the mean of TR[0..n-1] and the first ATR value sits at index
+ * n-1 — the documented Wilder convention (TradingView ta.atr), verified against independent
+ * hand/reference calculations in tests/platform/proscalper-engine.test.mjs. ADX below keeps its
+ * own bar-1 anchoring for TR/+DM/-DM smoothing: directional movement has no bar-0 value. */
+export function atr(b: readonly Bar[], n: number): Line { return rma(trueRange(b), n, 0); }
 export function rsi(c: readonly number[], n: number): Line {
   const out: Line = new Array(c.length).fill(null);
   if (c.length <= n) return out;

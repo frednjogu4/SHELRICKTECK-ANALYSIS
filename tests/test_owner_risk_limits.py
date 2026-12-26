@@ -23,8 +23,16 @@ class OwnerRiskLimitTests(unittest.TestCase):
     def test_not_set_until_the_owner_sets_it(self):
         self.assertEqual(self.lim.current(), {'risk_pct': None, 'daily_loss_pct': None})
         snap = self.lim.snapshot()
-        self.assertEqual((snap['integrity'], snap['ranges']), ('NOT_SET', {'risk_pct': [0.1, 5.0], 'daily_loss_pct': [1.0, 80.0]}))
+        # The journal file does not exist in this fixture: reported distinctly as
+        # REAL_LIMITS_FILE_MISSING (master audit §8), while values remain "not set".
+        self.assertEqual((snap['integrity'], snap['ranges']), ('REAL_LIMITS_FILE_MISSING', {'risk_pct': [0.1, 5.0], 'daily_loss_pct': [1.0, 80.0]}))
         self.assertFalse(self.path.exists(), 'reading never creates the journal')
+
+    def test_present_but_empty_journal_is_not_set_not_missing(self):
+        self.path.write_text('', encoding='utf-8')
+        reloaded = OwnerRiskLimits(self.path, clock=lambda: self.t[0])
+        self.assertEqual(reloaded.snapshot()['integrity'], 'NOT_SET')
+        self.assertEqual(reloaded.current(), {'risk_pct': None, 'daily_loss_pct': None})
 
     def test_phrases(self):
         self.assertEqual(confirm_phrase('daily_loss_pct', 20), 'SET DAILY LOSS 20%')

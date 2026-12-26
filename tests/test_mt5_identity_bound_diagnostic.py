@@ -163,6 +163,13 @@ class IdentityBoundDiagnosticTests(unittest.TestCase):
     def test_stale_bridge_build_is_detectable(self):
         fresh = self.bridge._process_identity()
         self.assertFalse(fresh['stale'], fresh)
+        # Unique per-process instance ID (master audit §8): stable within this process,
+        # and the same value the health pong and startup banner report.
+        self.assertRegex(fresh['instance_id'], r'^[0-9a-f]{16}$')
+        self.assertEqual(fresh['instance_id'], self.bridge._INSTANCE_ID)
+        self.assertEqual(self.bridge._process_identity()['instance_id'], fresh['instance_id'])
+        self.assertEqual(self.bridge._RUNNING['instanceId'], fresh['instance_id'])
+        self.assertIn(('"instance": _INSTANCE_ID'), open(self.bridge.__file__, encoding='utf-8').read())
         self.assertRegex(fresh['install_label'], r'^[0-9a-f]{12}$')
         self.assertRegex(fresh['source_fingerprint'], r'^[0-9a-f]{16}$')
         running = dict(self.bridge._RUNNING, runningId='build-old')

@@ -66,6 +66,7 @@ export function mountRiskLimitsPanel(root, deps) {
     const d = root.ownerDocument;
     const local = deps.isLocalApp();
     const bad = !!snap && snap.integrity === 'JOURNAL_INVALID_DEFAULTS_USED';
+    const missing = !!snap && snap.integrity === 'REAL_LIMITS_FILE_MISSING';
     const editable = local && !!snap && !bad && !busy;
     const hist = Array.isArray(snap?.history) ? snap.history.slice(-5).reverse() : [];
     const rows = Object.entries(FIELDS).map(([k, f]) => el(d, 'div', { class: 'set-row', 'data-rl-row': k }, [
@@ -88,6 +89,7 @@ export function mountRiskLimitsPanel(root, deps) {
         + 'The 0.10-lot cap per manual order stays fixed.' }),
       snap ? null : el(d, 'div', { class: 'd', 'data-rl': 'unverified', text: 'Limits are UNVERIFIED until the local bridge answers.' }),
       bad ? el(d, 'div', { class: 'd t-bad', 'data-rl': 'integrity', text: 'The risk-limit journal failed its integrity check, so the strictest defaults (0.25% / 1%) apply everywhere. Restore or remove bridge/owner_risk_limits.jsonl to change them.' }) : null,
+      missing ? el(d, 'div', { class: 'd', 'data-rl': 'journalMissing', text: 'No risk-limit journal exists on this PC yet (bridge/owner_risk_limits.jsonl is missing), so no owner-set limits are in force: the per-path defaults shown below apply, and any raise needs the typed confirmation. The journal is created the first time a limit is set in the PC app.' }) : null,
       ...rows,
       local ? null : el(d, 'div', { class: 'd', 'data-rl': 'pcOnly', text: 'Changing limits works only in the PC app (http://127.0.0.1:8788/app). This view is read-only.' }),
       el(d, 'div', { class: 'd t-' + tone, 'data-rl': 'msg', role: 'status', text: msg }),

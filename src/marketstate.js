@@ -124,9 +124,12 @@ export function emaAligned(values, period) {
   return out;
 }
 
-/* True range of every candle from the second on (the first has no close before it). */
-function trueRanges(candles) {
+/* True ranges. By default from the second candle on (the first has no close before it) — the
+ * anchoring adxSeries shares with server/lib/indicators.ext.js adx(). With includeFirst the
+ * first candle's own high-low range leads, which is the ATR convention below. */
+function trueRanges(candles, includeFirst = false) {
   const out = [];
+  if (includeFirst && candles.length) out.push(candles[0].high - candles[0].low);
   for (let i = 1; i < candles.length; i++) {
     const high = candles[i].high, low = candles[i].low, before = candles[i - 1].close;
     out.push(Math.max(high - low, Math.abs(high - before), Math.abs(low - before)));
@@ -134,11 +137,13 @@ function trueRanges(candles) {
   return out;
 }
 
-/** ATR with Wilder's smoothing, one entry per candle; null for the first `period` candles. */
+/** ATR with Wilder's smoothing, one entry per candle; first value at candle `period - 1` (mean of
+ * the first `period` true ranges, the first being the first candle's range) — same convention as
+ * server/lib/indicators.js atr() and src/chartdesk/indicators.ts atr(). */
 export function atrSeries(candles, period = ATR_PERIOD) {
   const out = new Array(candles.length).fill(null);
-  const smoothed = wilder(trueRanges(candles), period);
-  if (smoothed) for (let i = 0; i < smoothed.length; i++) out[i + period] = smoothed[i];
+  const smoothed = wilder(trueRanges(candles, true), period);
+  if (smoothed) for (let i = 0; i < smoothed.length; i++) out[i + period - 1] = smoothed[i];
   return out;
 }
 

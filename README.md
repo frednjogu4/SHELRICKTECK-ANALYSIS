@@ -50,7 +50,7 @@ No broker credentials or AI keys are required for deterministic public-data anal
 
 For local hosted-subset testing, use `npm run cf:dev` (Worker at `http://localhost:8790`). `npm run dev` is a Vite development convenience, not the release server. Set a non-conflicting port before starting a development server beside an existing installation; never terminate another installation to run tests.
 
-The five SMC/ICT chart playbooks (structure-anchored SL/TP, ICT→OTE reversal, 9/21 EMA crossover + SMC, cup & handle with Option A/B, and the Daily/4H→5M ladder) are served analysis-only by `POST /api/orb/playbooks` from `server/lib/smc/playbooks.js` and shown under the chart SMC checklist; see [docs/SMC_PLAYBOOKS.md](docs/SMC_PLAYBOOKS.md). The hosted Worker subset does not serve this endpoint.
+The eight SMC/ICT chart playbooks (structure-anchored SL/TP, ICT→OTE reversal, 9/21 EMA crossover + SMC, cup & handle with Option A/B, and the Daily/4H→5M ladder) are served analysis-only by `POST /api/orb/playbooks` from `server/lib/smc/playbooks.js` and shown under the chart SMC checklist; see [docs/SMC_PLAYBOOKS.md](docs/SMC_PLAYBOOKS.md). The hosted Worker subset does not serve this endpoint.
 
 ## Environment feature matrix
 
@@ -103,7 +103,6 @@ Only after offline acceptance and valid owner-side authentication, explicitly ap
 No database migration is authorized or required for the architecture decision. Existing JSON stores, SQLite services, V2 journals, credentials and logs must remain intact. Phase 5 must document/test backups and restoration before any migration is considered.
 
 `docs/archive/README.before-remediation.md` preserves the previous README as **historical, superseded material**, including unsupported broker-execution claims. It is not a runbook. `CLOUDFLARE_WORKER_MIGRATION.md` is historical migration context, subordinate to this contract. Other older setup/bridge/V2 guides describe legacy components; they do not override the component statuses or authorize trading. No legacy module is deleted by this decision.
-
 
 ## Historical analysis reference — not current acceptance evidence
 

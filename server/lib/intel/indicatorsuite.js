@@ -385,18 +385,20 @@ export function bollingerSeries(closes, period = 20, stdDevMult = 2) {
   return { upper, mid, lower };
 }
 
-/** Aligned Wilder ATR series; its last value equals atr(candles, period). */
+/** Wilder ATR series, documented convention (TR[0] = first candle's range; seed = mean of the
+ * first `period` true ranges at index period − 1); its last value equals atr(candles, period)
+ * from ../indicators.js. */
 export function atrSeries(candles, period = 14) {
-  if (!Array.isArray(candles) || !isInt(period) || candles.length < period + 1) return null;
+  if (!Array.isArray(candles) || !isInt(period) || candles.length < period) return null;
   if (!candles.every((c) => c && [c.high, c.low, c.close].every(finite) && c.high >= c.low)) return null;
   const tr = candles.map((c, i) => (i === 0 ? c.high - c.low
     : Math.max(c.high - c.low, Math.abs(c.high - candles[i - 1].close), Math.abs(c.low - candles[i - 1].close))));
   const out = new Array(candles.length).fill(null);
   let v = 0;
-  for (let i = 1; i <= period; i++) v += tr[i];
+  for (let i = 0; i < period; i++) v += tr[i];
   v /= period;
-  out[period] = v;
-  for (let i = period + 1; i < candles.length; i++) { v = (v * (period - 1) + tr[i]) / period; out[i] = v; }
+  out[period - 1] = v;
+  for (let i = period; i < candles.length; i++) { v = (v * (period - 1) + tr[i]) / period; out[i] = v; }
   return out;
 }
 

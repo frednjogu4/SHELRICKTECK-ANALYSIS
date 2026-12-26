@@ -16,8 +16,10 @@ export function wilderRSI(xs,n=14) {
   return down===0?(up===0?50:100):100-100/(1+up/down);
 }
 export function wilderATR(rows,n=14) {
-  if(!Number.isInteger(n)||n<=0||!Array.isArray(rows)||rows.length<n+1||rows.some(r=>!r||![r.high,r.low,r.close].every(Number.isFinite)||r.high<r.low))return null;
-  const tr=rows.slice(1).map((r,i)=>Math.max(r.high-r.low,Math.abs(r.high-rows[i].close),Math.abs(r.low-rows[i].close)));
+  /* Documented Wilder convention, aligned with ../indicators.js atr(): TR[0] is the first
+     candle's high-low; seed = mean of the first n true ranges (null below n candles). */
+  if(!Number.isInteger(n)||n<=0||!Array.isArray(rows)||rows.length<n||rows.some(r=>!r||![r.high,r.low,r.close].every(Number.isFinite)||r.high<r.low))return null;
+  const tr=rows.map((r,i)=>i===0?r.high-r.low:Math.max(r.high-r.low,Math.abs(r.high-rows[i-1].close),Math.abs(r.low-rows[i-1].close)));
   let a=tr.slice(0,n).reduce((x,y)=>x+y,0)/n;
   for(const t of tr.slice(n))a=(a*(n-1)+t)/n;
   return a;

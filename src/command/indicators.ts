@@ -73,19 +73,23 @@ export function bollingerSeries(closes: readonly number[], period = 20, mult = 2
   return { upper, mid, lower };
 }
 
-/** Wilder ATR aligned to the bars (null until `period` true ranges exist). */
+/** Wilder ATR aligned to the bars. Documented convention (aligned with server/lib/indicators.js
+ * atr()): TR[0] is the first bar's high-low; seed = mean of the first `period` true ranges, first
+ * value at bar period − 1; then Wilder smoothing. */
 export function atrSeries(bars: readonly { h: number; l: number; c: number }[], period = 14): (number | null)[] {
   const out: (number | null)[] = new Array<number | null>(bars.length).fill(null);
-  if (bars.length < period + 1) return out;
+  if (bars.length < period) return out;
   const tr = (i: number): number => {
-    const b = bars[i] as { h: number; l: number; c: number }, p = (bars[i - 1] as { c: number }).c;
+    const b = bars[i] as { h: number; l: number; c: number };
+    if (i === 0) return b.h - b.l;
+    const p = (bars[i - 1] as { c: number }).c;
     return Math.max(b.h - b.l, Math.abs(b.h - p), Math.abs(b.l - p));
   };
   let value = 0;
-  for (let i = 1; i <= period; i++) value += tr(i);
+  for (let i = 0; i < period; i++) value += tr(i);
   value /= period;
-  out[period] = value;
-  for (let i = period + 1; i < bars.length; i++) { value = (value * (period - 1) + tr(i)) / period; out[i] = value; }
+  out[period - 1] = value;
+  for (let i = period; i < bars.length; i++) { value = (value * (period - 1) + tr(i)) / period; out[i] = value; }
   return out;
 }
 
