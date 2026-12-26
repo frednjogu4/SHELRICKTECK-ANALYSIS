@@ -126,5 +126,7 @@ test('INSPECT_BRIDGES is read-only and prints masked labels only', async () => {
     assert.doesNotMatch(code, forbidden, String(forbidden));
   assert.match(code, /'aurum-path\|'/); assert.match(code, /Get-NetTCPConnection -LocalPort \$port -State Listen/);
   assert.match(code, /8788, 8787, 4100/); assert.match(code, /terminal64\.exe/);
+  /* Correlates the port owner with the exact bridge process: build.json instanceId (master audit §8). */
+  assert.match(code, /\$b\.instanceId/);
   assert.match(bat, /INSPECT_BRIDGES\.ps1/); assert.doesNotMatch(bat, /taskkill|start "|del /i);
 });
