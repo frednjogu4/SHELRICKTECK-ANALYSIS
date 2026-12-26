@@ -19,8 +19,10 @@ Safeguards:
   Once set, the value applies to all of them;
 * the raise / lower decision for a value that is not set yet is made against the STRICTEST default
   (0.25% risk, 1% daily), so anything above it needs the typed phrase;
-* a missing journal means "not set"; an unreadable, edited or out-of-range journal gives the
-  strictest defaults (0.25% / 1%) to every path, never a wider limit, and blocks changes.
+* a missing journal means "not set" and is reported distinctly as ``REAL_LIMITS_FILE_MISSING``
+  (a present-but-empty journal reports ``NOT_SET`` instead); an unreadable, edited or
+  out-of-range journal gives the strictest defaults (0.25% / 1%) to every path, never a wider
+  limit, and blocks changes. Reading never creates the file; the first successful set does.
 
 Pure Python; no terminal, orders or credentials.
 """
@@ -89,7 +91,10 @@ class OwnerRiskLimits:
             self.values, self.prev, self.seq, self.updated_at, self.history = dict(UNSET), '', 0, None, []
             try:
                 if not self.path.exists():
-                    self.integrity = 'NOT_SET'
+                    # Distinct diagnostics state (master audit §8): the limits journal file is
+                    # absent on this PC. Values stay "not set" (per-path reviewed defaults,
+                    # strictest defaults as the raise baseline); nothing is created by reading.
+                    self.integrity = 'REAL_LIMITS_FILE_MISSING'
                     return
                 raw = self.path.read_bytes()
                 if len(raw) > MAX_JOURNAL_BYTES:

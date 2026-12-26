@@ -147,7 +147,7 @@ export function readingsOf(pack: Pack, P: Periods, th: { overbought: number; ove
     add({ key: 'roc', group: 'Momentum', label: `ROC ${P.roc} (%)`, current: c, previous: p, direction: slope(c, p), interpretation: c === null ? unavailable(P.roc + 1) : `${c >= 0 ? '+' : ''}${c.toFixed(3)}% over ${P.roc} candles.`, tone: c === null ? 'muted' : c > 0 ? 'bull' : c < 0 ? 'bear' : 'neutral', fmt: 3, needs: P.roc + 1 }); }
 
   { const c = atrV, p = backOf(L.atr, 1);
-    add({ key: 'atr', group: 'Volatility', label: `ATR ${P.atr}`, current: c, previous: p, direction: slope(c, p), interpretation: c === null || close === null ? unavailable(P.atr + 1) : `${((c / close) * 100).toFixed(3)}% of price per candle; ${slope(c, p) === 'RISING' ? 'expanding' : slope(c, p) === 'FALLING' ? 'contracting' : 'unchanged'}.`, tone: 'neutral', fmt: 'price', needs: P.atr + 1 }); }
+    add({ key: 'atr', group: 'Volatility', label: `ATR ${P.atr}`, current: c, previous: p, direction: slope(c, p), interpretation: c === null || close === null ? unavailable(P.atr) : `${((c / close) * 100).toFixed(3)}% of price per candle; ${slope(c, p) === 'RISING' ? 'expanding' : slope(c, p) === 'FALLING' ? 'contracting' : 'unchanged'}.`, tone: 'neutral', fmt: 'price', needs: P.atr }); }
   { const u = lastOf(L.bbUpper), lo = lastOf(L.bbLower), m = lastOf(L.bbMid), pu = backOf(L.bbUpper, 1), pl = backOf(L.bbLower, 1);
     const w = u !== null && lo !== null && m ? ((u - lo) / m) * 100 : null, pw = pu !== null && pl !== null && backOf(L.bbMid, 1) ? ((pu - pl) / (backOf(L.bbMid, 1) as number)) * 100 : null;
     const pb = u !== null && lo !== null && close !== null && u > lo ? (close - lo) / (u - lo) : null;

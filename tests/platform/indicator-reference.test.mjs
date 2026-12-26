@@ -60,13 +60,21 @@ test('RSI 14 is the Wilder RSI a chart shows; the former simple-average RSI read
 });
 
 test('ATR 14 is the Wilder average of the true ranges; the former plain average used the last 14 only', () => {
-  near(atr(CANDLES), 1.581492, 'Wilder ATR, independent calculation');
+  /* Documented convention (master audit 2026-12-25): TR[0] is the first candle's
+     high-low; the seed is the mean of the first 14 true ranges. The value this
+     test pinned until then, 1.581492, seeded from bar 1 (TR[1..14]) instead; it is
+     kept beside the current value below, as with the RSI figures. */
+  near(atr(CANDLES), 1.581478, 'Wilder ATR, independent calculation');
   /* The same value from the recurrence written out. */
-  const ranges = CANDLES.slice(1).map((c, i) => Math.max(c.high - c.low, Math.abs(c.high - CANDLES[i].close), Math.abs(c.low - CANDLES[i].close)));
+  const ranges = CANDLES.map((c, i) => i === 0 ? c.high - c.low : Math.max(c.high - c.low, Math.abs(c.high - CANDLES[i - 1].close), Math.abs(c.low - CANDLES[i - 1].close)));
   let expected = ranges.slice(0, 14).reduce((sum, value) => sum + value, 0) / 14;
   for (const value of ranges.slice(14)) expected = (expected * 13 + value) / 14;
   near(atr(CANDLES), expected, 'Wilder ATR, written out');
-  near(atr(CANDLES.slice(-15)), 1.587898, 'with 15 candles only the first average exists: the value pinned until 13 November 2026');
+  /* The former bar-1 seed, recomputed (the fixtures in the TA-Lib tests use it). */
+  let former = ranges.slice(1, 15).reduce((sum, value) => sum + value, 0) / 14;
+  for (const value of ranges.slice(15)) former = (former * 13 + value) / 14;
+  near(former, 1.581492, 'the value this test pinned until 25 December 2026 (bar-1 seed)');
+  near(atr(CANDLES.slice(-15)), 1.563252, 'with 15 candles only the first average exists');
   assert.notEqual(atr(CANDLES), atr(CANDLES.slice(-15)), 'candles before the last 14 count');
   assert.ok(Math.abs(atr(CANDLES.slice(-READING_CANDLES)) - atr(CANDLES)) < 0.001);
 });

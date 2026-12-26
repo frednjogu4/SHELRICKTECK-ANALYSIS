@@ -67,7 +67,7 @@ Write-Host ''
 Write-Host '[3] Running bridge build (http://127.0.0.1:8788/build.json)'
 try {
   $b = (Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:8788/build.json' -Headers @{ 'Cache-Control' = 'no-cache' } -TimeoutSec 3).Content | ConvertFrom-Json
-  Write-Host ('    page build {0}  running build {1}  bridge PID {2}  started {3}  restartRequired {4}' -f $b.id, $b.runningId, $b.pid, $b.startedAt, $b.restartRequired)
+  Write-Host ('    page build {0}  running build {1}  bridge PID {2}  instance {3}  started {4}  restartRequired {5}' -f $b.id, $b.runningId, $b.pid, $b.instanceId, $b.startedAt, $b.restartRequired)
   if ($owners.ContainsKey(8788) -and $b.pid -and $owners[8788] -ne $b.pid) { Write-Host '    WARNING: build.json PID differs from the 8788 port owner.' -ForegroundColor Yellow }
   if ($b.restartRequired) { Write-Host '    STALE: this bridge was started from an older build than the files now on disk.' -ForegroundColor Yellow }
 } catch { Write-Host '    not reachable (no bridge on 8788 or it is starting)' }

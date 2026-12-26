@@ -251,7 +251,7 @@ test('indicator parity with the canonical engines: EMA / SMA / RSI / MACD / ATR 
   assert.ok(near(macd.macd.at(-1), sm.line), 'MACD line');
   assert.ok(near(macd.signal.at(-1), sm.signal), 'MACD signal');
   const atrLine = line1('ATR');
-  assert.equal(atrLine.findIndex(v => v !== null), 14, 'ATR first value at index 14 (seed needs a previous close; TR[0] is never used)');
+  assert.equal(atrLine.findIndex(v => v !== null), 13, 'ATR first value at index 13 (documented convention: TR[0] = first candle range, seed = mean of first 14 TRs)');
   assert.ok(near(atrLine.at(-1), SI.atr(rs, 14)), 'ATR 14 equals the canonical Wilder ATR');
   assert.ok(near(line1('STOCH', {}, 'k').at(-1), suiteStochastic(rs, 14, 3, 3).k), 'Stochastic %K equals the intel suite');
   assert.ok(near(line1('MOM', { period: 10 }).at(-1), closes.at(-1) - closes.at(-11)), 'Momentum 10');

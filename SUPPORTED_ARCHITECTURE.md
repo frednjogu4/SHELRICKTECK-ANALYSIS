@@ -50,6 +50,8 @@ No broker credentials or AI keys are required for deterministic public-data anal
 
 For local hosted-subset testing, use `npm run cf:dev` (Worker at `http://localhost:8790`). `npm run dev` is a Vite development convenience, not the release server. Set a non-conflicting port before starting a development server beside an existing installation; never terminate another installation to run tests.
 
+The eight SMC/ICT chart playbooks (structure-anchored SL/TP, ICT→OTE reversal, 9/21 EMA crossover + SMC, cup & handle with Option A/B, and the Daily/4H→5M ladder) are served analysis-only by `POST /api/orb/playbooks` from `server/lib/smc/playbooks.js` and shown under the chart SMC checklist; see [docs/SMC_PLAYBOOKS.md](docs/SMC_PLAYBOOKS.md). The hosted Worker subset does not serve this endpoint.
+
 ## Environment feature matrix
 
 | Capability | Local Express dashboard | Cloudflare Worker dashboard |
@@ -57,14 +59,14 @@ For local hosted-subset testing, use `npm run cf:dev` (Worker at `http://localho
 | Public prices/candles, source labels and timestamps | Available only when providers actually respond | Available only when providers actually respond; browser or read-only Worker analysis paths |
 | Deterministic candle analysis, market overview and chart controls | Supported; missing/stale evidence is withheld | Supported subset; daily index context must not masquerade as intraday evidence |
 | Browser automatic scan / signal-driven overview | While visible in Sniper Entry; manual restart after stop | Browser-only: stops on tab hide/close or leaving Sniper Entry; no background cloud claim |
-| Continuous scanner + durable analytical history | Local Node + private SQLite while service runs/enabled | **UNAVAILABLE** — no cloud scheduler, shared signal database or access to the PC's history |
-| AI/six-role analysis and local synthetic replay | Optional/local, explicitly labelled and independently gated; not part of deterministic acceptance | **UNAVAILABLE** — controls must be disabled or omitted with an explanation |
+| Continuous scanner + durable analytical history | Local Node + private SQLite while service runs/enabled | **UNAVAILABLE** for the existing scanner/history — no shared signal database or access to the PC's history; the separate Phase 14–16 public monitor uses a scheduled Durable Object snapshot only |
+| AI/six-role analysis and local synthetic replay | Optional/local, explicitly labelled and independently gated; not part of deterministic acceptance | Phase 14–16 deterministic agents and caller-supplied historical replay only; external model review, approval and execution remain **UNAVAILABLE** |
 | MT5 bridge, broker connect, account trading, order placement/modification/closure | **UNAVAILABLE / unsupported** in the generic read-only release; separate PC-local bridge policies are described above | **UNAVAILABLE**; blocked routes and no local-terminal access |
 | Authenticated account session / password management | No supported multi-user account service; existing local operator boundary needs Phase 5 audit | **UNAVAILABLE**; public analysis is not account authentication |
 | Broker credentials / private local history synchronization | Not needed for supported analysis; never upload private stores | **UNAVAILABLE**; no broker secrets or private history sent to this Worker |
 | Signal profitability / fills / guaranteed outcomes | **UNAVAILABLE**; reference levels are not orders or fills | **UNAVAILABLE**; no profitability guarantees |
 
-Capabilities are not identical just because build IDs match. Current known gaps include incomplete legacy-control gating, static routing mismatch, local session lifecycle review, and deployment/live-provider acceptance. These are remediation items, not certified features. Prior owner choices retain continuous scanning locally rather than building a shared cloud service.
+Capabilities are not identical just because build IDs match. Current known gaps include incomplete legacy-control gating, static routing mismatch, local session lifecycle review, and deployment/live-provider acceptance. These are remediation items, not certified features. Prior owner choices retain continuous scanning locally rather than building a shared cloud service; the separate public Sniper intelligence monitor does not change that boundary. See [docs/SNIPER_INTELLIGENCE.md](docs/SNIPER_INTELLIGENCE.md) for Phase 14–16 configuration, evidence and safety boundaries.
 
 ## Single canonical release checklist
 

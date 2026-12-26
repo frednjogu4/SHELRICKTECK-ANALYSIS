@@ -147,9 +147,14 @@ test('RSI uses Wilder smoothing across changes, not a last-N simple average', ()
 });
 
 test('ATR uses Wilder smoothing across true ranges', () => {
+  /* Documented convention (master audit 2026-12-25): TR[0] = first candle's range (2), then
+     TR = 2,4,6,8,10 (prev close 100). Seed = (2+2+4)/3 = 8/3; Wilder: (8/3·2+6)/3 = 34/9;
+     (34/9·2+8)/3 = 140/27; (140/27·2+10)/3 = 550/81. */
   const ranges = [2, 4, 6, 8, 10];
   const candles = [{ close: 100, high: 101, low: 99 }].concat(ranges.map((range) => ({
     open: 100, close: 100, high: 100 + range / 2, low: 100 - range / 2
   })));
-  assert.ok(Math.abs(atr(candles, 3) - (62 / 9)) < 1e-8);
+  assert.ok(Math.abs(atr(candles, 3) - (550 / 81)) < 1e-8);
+  assert.equal(atr(candles.slice(0, 2), 3), null, 'fewer candles than the period → null');
+  assert.ok(Math.abs(atr(candles.slice(0, 3), 3) - (8 / 3)) < 1e-8, 'exactly period candles → the seed value, never null');
 });

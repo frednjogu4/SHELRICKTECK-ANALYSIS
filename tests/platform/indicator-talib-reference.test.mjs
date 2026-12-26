@@ -42,21 +42,21 @@ const IMPL = {
   ema20: { server: (r) => compact(S.emaSeries(closesOf(r), 20), r.length), v2: (r) => M.v2.emaSeries(closesOf(r), 20) ?? r.map(() => null), command: (r) => C.emaSeries(closesOf(r), 20), desk: (r) => D.ema(closesOf(r), 20), state: (r) => M.state.emaAligned(closesOf(r), 20) },
   ema200: { server: (r) => compact(S.emaSeries(closesOf(r), 200), r.length), command: (r) => C.emaSeries(closesOf(r), 200), desk: (r) => D.ema(closesOf(r), 200) },
   rsi14: { server: (r) => byPrefix((x) => S.rsi(closesOf(x), 14), r), v2: (r) => byPrefix((x) => M.v2.wilderRSI(closesOf(x), 14), r), command: (r) => C.rsiSeries(closesOf(r), 14), desk: (r) => D.rsi(closesOf(r), 14), analyzer: (r) => A.rsiSeries(closesOf(r), 14), confluence: (r) => M.confluence.rsiSeries(closesOf(r), 14) },
-  atr14: { server: (r) => byPrefix((x) => S.atr(x, 14), r), v2: (r) => byPrefix((x) => M.v2.wilderATR(x, 14), r), command: (r) => C.atrSeries(r, 14), state: (r) => M.state.atrSeries(r, 14) },
   bbUpper: { server: (r) => byPrefix((x) => S.bollingerBands(closesOf(x), 20, 2)?.upper, r), command: (r) => C.bollingerSeries(closesOf(r), 20, 2).upper, desk: (r) => D.bollinger(closesOf(r), 20, 2).upper, analyzer: (r) => A.bollingerSeries(closesOf(r), 20, 2).upper },
   bbLower: { server: (r) => byPrefix((x) => S.bollingerBands(closesOf(x), 20, 2)?.lower, r), command: (r) => C.bollingerSeries(closesOf(r), 20, 2).lower, desk: (r) => D.bollinger(closesOf(r), 20, 2).lower, analyzer: (r) => A.bollingerSeries(closesOf(r), 20, 2).lower },
   stochK: { analyzer: (r) => byPrefix((x) => A.stochValues(x)?.k, r), desk: (r) => D.stochastic(r, 14, 3, 3).k },
   stochD: { analyzer: (r) => byPrefix((x) => A.stochValues(x)?.d, r), desk: (r) => D.stochastic(r, 14, 3, 3).d }
 };
 /* TA-Lib starts these a little differently (it sums 13 values instead of 14 for the first DI, starts both MACD averages
-   on the same candle, and the Chart Desk ATR counts the first bar). The difference fades; from candle 300 on it is gone. */
+   on the same candle, and its ATR seeds from bar 1 while every app copy seeds TR[0] = the first candle's range — the
+   documented convention, master audit 2026-12-25). The difference fades; spot-checked at candles 299/349/399 below. */
 const CONVERGING = {
   macd: { server: (r) => byPrefix((x) => S.macd(closesOf(x))?.line, r), command: (r) => C.macdSeries(closesOf(r)).line, desk: (r) => D.macd(closesOf(r), 12, 26, 9).line, analyzer: (r) => A.macdSeries(closesOf(r)).line },
   macdSignal: { server: (r) => byPrefix((x) => S.macd(closesOf(x))?.signal, r), command: (r) => C.macdSeries(closesOf(r)).signal, desk: (r) => D.macd(closesOf(r), 12, 26, 9).signal, analyzer: (r) => A.macdSeries(closesOf(r)).signal },
   macdHist: { server: (r) => byPrefix((x) => S.macd(closesOf(x))?.histogram, r), command: (r) => C.macdSeries(closesOf(r)).histogram, desk: (r) => D.macd(closesOf(r), 12, 26, 9).hist, analyzer: (r) => A.macdSeries(closesOf(r)).histogram },
   adx14: { server: (r) => byPrefix((x) => M.ext.adx(x, 14)?.adx, r), desk: (r) => D.adx(r, 14).adx, analyzer: (r) => byPrefix((x) => A.adxValues(x, 14)?.adx, r), state: (r) => M.state.adxSeries(r, 14).adx },
   plusDI: { server: (r) => byPrefix((x) => M.ext.adx(x, 14)?.plusDI, r), desk: (r) => D.adx(r, 14).plus, analyzer: (r) => byPrefix((x) => A.adxValues(x, 14)?.plusDI, r), state: (r) => M.state.adxSeries(r, 14).plusDI },
-  atr14: { desk: (r) => D.atr(r, 14) }
+  atr14: { server: (r) => byPrefix((x) => S.atr(x, 14), r), v2: (r) => byPrefix((x) => M.v2.wilderATR(x, 14), r), command: (r) => C.atrSeries(r, 14), state: (r) => M.state.atrSeries(r, 14), desk: (r) => D.atr(r, 14) }
 };
 const has = (v) => typeof v === 'number' && Number.isFinite(v);
 
@@ -95,7 +95,7 @@ test('no look-ahead and no repainting: later candles never change an earlier val
 test('a market that does not move is neutral everywhere: RSI 50, no range, bands on the price', () => {
   const flat = Array.from({ length: 260 }, (_, i) => ({ ...candles[0], time: candles[0].time + i * 300, open: 1.1, high: 1.1, low: 1.1, close: 1.1, o: 1.1, h: 1.1, l: 1.1, c: 1.1 }));
   for (const [who, run] of Object.entries(IMPL.rsi14)) assert.equal(run(flat)[259], 50, 'RSI (' + who + ') of a flat market');
-  for (const [who, run] of Object.entries({ ...IMPL.atr14, desk: CONVERGING.atr14.desk })) assert.equal(run(flat)[259], 0, 'ATR (' + who + ') of a flat market');
+  for (const [who, run] of Object.entries(CONVERGING.atr14)) assert.equal(run(flat)[259], 0, 'ATR (' + who + ') of a flat market');
   for (const [who, run] of Object.entries(IMPL.bbUpper)) assert.ok(Math.abs(run(flat)[259] - 1.1) < 1e-9, 'Bollinger (' + who + ')');
   for (const [who, run] of Object.entries(CONVERGING.adx14)) { const v = run(flat)[259]; assert.ok(v === null || v === 0, 'ADX (' + who + ') of a flat market is ' + v); }
 });
