@@ -32,6 +32,8 @@ export interface TechReading {
   readonly tp1?: number | string | null;
   readonly tp2?: number | string | null;
   readonly mtf_signal?: string;
+  readonly maStrategy?: unknown;
+  readonly maStrategyTimeframe?: string;
   readonly votes?: string;
   readonly wait_reason?: string;
   readonly wait_detail?: string;
@@ -82,6 +84,8 @@ export interface TechCard {
   readonly lean: 'up' | 'down' | null;
   /** "M1 / M5 / H1 · <mtf> · <source>" */
   readonly votes: string;
+  readonly maStrategy?: unknown;
+  readonly maStrategyTimeframe?: string;
   readonly reason: string;
   readonly note: string;
   readonly source: string;
@@ -104,7 +108,9 @@ const WAIT_SHORT: Readonly<Record<string, string>> = {
 
 export function techCardOf(inp: TechInput): TechCard {
   const r = inp.reading;
-  const base = { symbol: inp.symbol, name: inp.name, category: inp.category, digits: inp.digits };
+  const tf = typeof r?.maStrategyTimeframe === 'string' ? r.maStrategyTimeframe.toUpperCase() : '';
+  const strategy = r?.maStrategy && !r.error ? { maStrategy: r.maStrategy, ...(['M1', 'M5', 'M15', 'H1', 'D1'].includes(tf) ? { maStrategyTimeframe: tf } : {}) } : {};
+  const base = { symbol: inp.symbol, name: inp.name, category: inp.category, digits: inp.digits, ...strategy };
   const empty = (state: TechState, badge: string, reason: string, source = ''): TechCard => ({
     ...base, state, signal: '—', badge, tone: 'muted', confidence: null, confidenceLive: false, lean: null,
     votes: 'M1 / M5 / H1 · no reading', reason, note: '', source, updatedAt: null, candleClose: null, levels: null

@@ -242,6 +242,8 @@ test('jsdom render: the whole centre, timeframe selection updates the chart and 
   assert.ok(['BULLISH', 'BEARISH', 'RANGING', 'VOLATILE', 'TRANSITIONAL'].includes(badge.dataset.msState));
   assert.ok(host.querySelector('.ms2-nocanvas'), 'jsdom has no canvas: the chart says so instead of drawing nothing');
   assert.ok(text.includes('Chart · XAU/USD · 1H'));
+  assert.match(text, /EMA 20\/50 strategy/);
+  assert.match(host.querySelector('#ms2-trend').textContent, /BUY \(\+1\)|SELL \(−1\)|HOLD \(0\)/);
 
   /* select 15M in the matrix */
   rowsEl[4].querySelector('.ms2-tfbtn').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));

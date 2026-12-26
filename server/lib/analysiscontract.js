@@ -225,7 +225,7 @@ export function validateIndicatorOutputs(indicators, required = []) {
   const invalid = [];
   for (const key of required) if (!isNum(indicators[key])) invalid.push(key);
   for (const [key, value] of Object.entries(indicators)) {
-    if (key === 'macd' || key === 'bb' || key === 'bollinger' || key === 'fib') continue;
+    if (key === 'macd' || key === 'bb' || key === 'bollinger' || key === 'fib' || key === 'maStrategy') continue;
     if (value !== null && value !== undefined && !isNum(value)) invalid.push(key);
   }
   if (isNum(indicators.rsi) && (indicators.rsi < 0 || indicators.rsi > 100)) invalid.push('rsi_range');

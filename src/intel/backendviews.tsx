@@ -12,6 +12,7 @@ import {
 } from './backend.ts';
 import type { IntelStore } from './store.ts';
 import { isoUtc, ago } from './types.ts';
+import { maStrategyText, readMaStrategy } from '../../server/lib/mastrategy.js';
 
 type Tone = 'bull' | 'bear' | 'neutral' | 'warn' | 'muted' | 'gold' | 'good' | 'bad';
 const Badge = ({ tone, children, title }: { tone: Tone; children: ReactNode; title?: string | undefined }) => <span className={`ic-badge ic-${tone}`} title={title}>{children}</span>;
@@ -142,10 +143,11 @@ export function EightTimeframeMatrix({ backend, now }: { backend: BackendSnap; n
     {matrix.length ? <>
       <p className="ic-small ic-muted">Each row is computed independently from that timeframe's own closed candles. HTF bias: 1D 0.5, 4H 0.3, 2H 0.2.</p>
       <div className="ic-scroll"><table className="ic-table ic-mtf">
-        <thead><tr><th>TF</th><th>Direction</th><th>Momentum</th><th>Condition</th><th>Structure</th><th>Volatility</th><th>Stale</th><th>Bars</th><th>Last closed candle</th><th>Reason</th></tr></thead>
+        <thead><tr><th>TF</th><th>Direction</th><th>Momentum</th><th>Condition</th><th>Structure</th><th>Volatility</th><th>EMA 20/50 strategy</th><th>Stale</th><th>Bars</th><th>Last closed candle</th><th>Reason</th></tr></thead>
         <tbody>{matrix.map((r, i) => {
           const raw = rows.find((x) => str(x.timeframe) === str(r.timeframe));
           const closed = num(raw?.lastClosedTime);
+          const strategy = readMaStrategy(raw?.maStrategy) ?? readMaStrategy(obj(raw?.indicators)?.maStrategy) ?? readMaStrategy(r.maStrategy);
           return <tr key={i} className={str(r.condition) === 'Unavailable' ? 'ic-dim' : ''}>
             <th>{str(r.timeframe) || 'N/A'}</th>
             <td>{str(r.direction) || 'N/A'}</td>
@@ -153,6 +155,7 @@ export function EightTimeframeMatrix({ backend, now }: { backend: BackendSnap; n
             <td><Badge tone={str(r.condition) === 'Confirmed' ? 'good' : str(r.condition) === 'Conflicting' ? 'warn' : 'neutral'}>{str(r.condition) || 'N/A'}</Badge></td>
             <td>{str(r.structure) || 'N/A'}</td>
             <td>{str(r.volatility) || 'N/A'}</td>
+            <td title={strategy?.detail}>{maStrategyText(strategy)}</td>
             <td>{bool(r.stale) ? <Badge tone="warn">STALE</Badge> : raw ? 'No' : 'N/A'}</td>
             <td>{num(raw?.bars) ?? 'N/A'}</td>
             <td className="ic-small">{closed ? isoUtc(closed * 1000) : 'N/A'}</td>
@@ -188,6 +191,7 @@ export function IndicatorFamilyPanel({ backend, now }: { backend: BackendSnap; n
     <LoadState load={l} what="indicator-family evidence" />
     {active && ind ? <>
       <p className="ic-small ic-muted">{str(active.timeframe)} · {num(ind.bars) ?? 'N/A'} closed candles · one vote per family so correlated oscillators are never counted as independent confirmations. Source: {str(active.source) || 'N/A'}.</p>
+      <p className="ic-small" data-strategy="ema20-50">EMA 20/50 strategy: <b>{maStrategyText(active.maStrategy ?? ind.maStrategy)}</b> · {readMaStrategy(active.maStrategy ?? ind.maStrategy)?.detail || 'Supplemental only; existing scores and gates are unchanged.'}</p>
       <div className="ic-scroll"><table className="ic-table"><thead><tr><th>Family</th><th>Values (null = unavailable, never padded)</th><th>Family vote</th></tr></thead>
         <tbody>{Object.entries(FAMILY_LABEL).map(([k, label]) => {
           const fam = obj(ind[k]);
@@ -206,7 +210,7 @@ export function IndicatorFamilyPanel({ backend, now }: { backend: BackendSnap; n
           return <tr key={key}><th>{COMPONENT_LABEL[key] || key}</th>
             <td>{str(c.weight)}%</td><td>{fnum(val, 3)}</td><td>{str(c.state) || 'missing'}</td><td>{str(c.stance) || '—'}</td><td className="ic-small ic-muted">{str(c.basis)}</td></tr>;
         })}</tbody></table></div>
-    </> : <p className="ic-muted">No indicator-family snapshot in the verified response yet.</p>}
+    </> : <p className="ic-muted">No indicator-family snapshot in the verified response yet.{active ? ' EMA 20/50 strategy: ' + maStrategyText(active.maStrategy ?? obj(active.indicators)?.maStrategy) + '.' : ''}</p>}
   </Panel>;
 }
 

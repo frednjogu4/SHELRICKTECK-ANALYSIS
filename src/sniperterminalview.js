@@ -7,6 +7,7 @@
  */
 import { TF_LABEL, RANK_RULE, marketSummary, signalFreshness, terminalAccessMode } from './sniperterminalmodel.js';
 import { formatAge, formatPrice, priceDigits } from './sniperdashboardmodel.js';
+import { maStrategyText } from '../server/lib/mastrategy.js';
 
 const TOP = 6;
 const hhmm = ms => new Date(ms).toISOString().slice(11, 16) + ' UTC';
@@ -87,13 +88,13 @@ export function mountTerminalView({ root, scanner = () => null, now = Date.now, 
     if (!row?.decision) { put('ladderTitle', 'Timeframe agreement'); put('ladderWords', row ? row.reason : 'Pick a market from the list.'); if (st.ladderKey) { box.replaceChildren(); st.ladderKey = ''; } return; }
     const lad = h.ladder(row.display);
     put('ladderTitle', row.display + ' across timeframes'); put('ladderWords', lad.words);
-    const key = row.display + JSON.stringify(lad.steps.map(s => [s.tf, s.status, s.bias, s.trend, s.rsi]));
+    const key = row.display + JSON.stringify(lad.steps.map(s => [s.tf, s.status, s.bias, s.trend, s.rsi, s.maStrategy?.direction, s.maStrategy?.available, s.maStrategy?.reason]));
     if (key === st.ladderKey) return;
     st.ladderKey = key;
     box.replaceChildren(...lad.steps.map(s => {
       const li = el('li'); li.dataset.bias = s.bias ?? ''; li.title = s.detail;
       li.append(el('b', '', s.label), el('em', '', s.bias === 'UP' ? '▲ Up' : s.bias === 'DOWN' ? '▼ Down' : s.bias === 'FLAT' ? 'Neutral' : s.status === 'PENDING' ? 'Loading…' : s.status === 'STALE' ? 'Old candle' : 'No data'),
-        el('span', '', s.bias ? [s.trend.toLowerCase(), s.rsi === null ? '' : 'RSI ' + s.rsi.toFixed(0)].filter(Boolean).join(' · ') : s.detail));
+        el('span', '', [s.bias ? s.trend.toLowerCase() : s.detail, s.bias && s.rsi !== null ? 'RSI ' + s.rsi.toFixed(0) : '', s.maStrategy ? 'EMA 20/50 ' + maStrategyText(s.maStrategy) : ''].filter(Boolean).join(' · ')));
       return li;
     }));
   }

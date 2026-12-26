@@ -88,6 +88,7 @@ test('page: top bar, signal, confidence contributors, timeframe matrix, hypothet
   for (const name of ['Indicators', 'Structure', 'Signal history', 'Settings', 'Method', 'Dashboard']) { await tab(name); assert.ok($('.ps2-body').textContent.length > 100, name); }
   await tab('Indicators');
   assert.match($('.ps2-body').textContent, /EMA 200/); assert.match($('.ps2-body').textContent, /MACD/); assert.match($('.ps2-body').textContent, /SAR/);
+  assert.match($('[data-strategy="ema20-50"]').textContent, /EMA 20\/50 strategy: (BUY \(\+1\)|SELL \(−1\)|HOLD \(0\))/);
   await tab('Structure');
   assert.match($('.ps2-body').textContent, /estimate/i, 'buying / selling pressure is labelled a candle-based estimate');
   await tab('Dashboard');
@@ -112,6 +113,7 @@ test('history: one entry per change, searchable, compare, confirmed delete; pers
   assert.equal(e.direction, 'BUY'); assert.equal(e.symbol, 'XAU/USD'); assert.equal(e.tf, 'M5');
   assert.ok(e.confidence >= 0 && e.explanation.length > 0 && e.quality && e.agreement && e.engine === M.PS_ENGINE);
   assert.ok(e.levels && e.levels.invalidation < e.levels.entry, 'the hypothetical levels are kept with the record');
+  assert.equal(e.maStrategy.type, 'EMA'); assert.equal(e.maStrategy.fastPeriod, 20); assert.equal(e.maStrategy.slowPeriod, 50);
   c.dispose();
   /* restart: a new store on the same storage */
   const w2 = world({ storage, mirror: true });
@@ -121,7 +123,9 @@ test('history: one entry per change, searchable, compare, confirmed delete; pers
   const h2 = c2.store.getSnapshot().history;
   assert.equal(h2.length, 2, 'the change to SELL is a new record');
   assert.equal(h2[0].direction, 'SELL');
+  assert.deepEqual(h2[1].maStrategy, e.maStrategy);
   await tab('Signal history');
+  assert.match($('.ps2-body').textContent, /EMA 20\/50 strategy/);
   setInput($('input[type=search]'), 'SELL'); await settle(20);
   const rows = $$('.ps2-body tbody tr').filter((r) => /SELL|BUY/.test(r.textContent));
   assert.ok(rows.length >= 1 && rows.every((r) => !/\bBUY\b/.test(r.querySelector('td:nth-child(3)')?.textContent ?? '')), 'search filters');
@@ -219,6 +223,7 @@ test('app wiring: centre on the Pro Scalper page, classic one switch away, fallb
   assert.match(html, /id="psCentreHost"[\s\S]{0,600}data-ps-mode="centre"[\s\S]{0,300}data-ps-mode="classic"[\s\S]{0,300}id="psCentreRoot"/);
   assert.ok(html.indexOf('id="psCentreHost"') < html.indexOf('id="view-proscalper"'));
   assert.match(html, /#view-proscalper\.ps-off\{display:none\}/);
+  assert.match(html, /id="psStrategy"/); assert.match(main, /strategyEl\.textContent='EMA 20\/50 strategy/);
   for (const id of ['psSymbol', 'psAnalyze', 'psBacktest', 'psSignal']) assert.ok(html.includes(`id="${id}"`), `classic ${id} kept`);
   const block = main.slice(main.indexOf('/* Pro Scalper (src/proscalper)'), main.indexOf('/* Calculator Lab (src/calclab)'));
   assert.ok(block.length > 500);

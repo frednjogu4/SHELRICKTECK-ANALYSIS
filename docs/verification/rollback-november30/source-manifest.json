@@ -71,7 +71,20 @@
   {
    "path": "src/hostedscan.js",
    "sourceSha256": "cf0be62a042193cefed1fb594812cc4ee07fae315453369845f1e5323d10aa57",
-   "adaptations": [],
+   "adaptations": [
+    {
+     "before": "  const det = runDeterministicAnalysis(symbol, closed.sets);\n",
+     "after": "  const det = runDeterministicAnalysis(symbol, closed.sets, { current: closed.current });\n",
+     "reason": "Supplemental closed-candle EMA 20/50 evidence follows the same freshness as the browser reading; existing signals and gates are unchanged. Evidence: tests/platform/engine-consistency.test.mjs",
+     "declaredAt": "2026-12-25"
+    },
+    {
+     "before": "",
+     "after": "    maStrategy: det.maStrategy, maStrategyTimeframe: det.maStrategyTimeframe, maStrategies: det.maStrategies,\n",
+     "reason": "The browser technical reading exposes fixed EMA 20/50 strategy and exact timeframe evidence without changing signals or execution. Evidence: tests/platform/engine-consistency.test.mjs",
+     "declaredAt": "2026-12-25"
+    }
+   ],
    "previousSourceSha256s": [
     "8997901cc9489af3fd6eee9e239715d2a73b0df7d4eba4fb160ad30b569efcbb",
     "46148250ff768c27ef0665e7a3c6b3bee01ae137562d277d5f8c76d14a94cd7a",

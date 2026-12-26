@@ -19,6 +19,7 @@ import {
   mtfDetailRows, formatMtfCountdown
 } from './signalanalyzermtfmodel.js';
 import { actionabilityLabel } from './signalgates.js';
+import { maStrategyText, staleMaStrategy } from '../server/lib/mastrategy.js';
 import { mountSignalReviewPanel } from './signalreviewpanel.js';
 
 const STORE_KEY = 'shelricktech-signal-analyzer-v1';
@@ -262,7 +263,7 @@ export function mountSignalAnalyzer({
     const placeholders = Object.entries(SA_MTF_KEYS).map(([key, canonical]) => ({ key, canonical, timeframe: key === '1d' ? '1D' : key, available: false, validity: st.mtfBusy ? 'LOADING' : 'WAITING' }));
     const shownFrames = frames.length === 7 ? frames : placeholders;
     const grid = q('mtfGrid');
-    const gridKey = JSON.stringify([st.symbol, st.mtfBusy, model?.generatedAt || null, shownFrames.map(frame => [frame.key, frame.available, frame.stale, frame.validity, frameIsCurrent(frame), frame.score, frame.reason, frame.source])]);
+    const gridKey = JSON.stringify([st.symbol, st.mtfBusy, model?.generatedAt || null, shownFrames.map(frame => [frame.key, frame.available, frame.stale, frame.validity, frameIsCurrent(frame), frame.score, frame.reason, frame.source, frame.maStrategy?.direction, frame.maStrategy?.reason])]);
     if (grid && gridKey !== st.mtfGridKey) {
       st.mtfGridKey = gridKey;
       grid.replaceChildren(...shownFrames.map(frame => {
@@ -282,7 +283,8 @@ export function mountSignalAnalyzer({
       const chip = el('span', 'sa-chip sa-mtf-frame-direction', frame.available ? `${direction}${currentFrame ? '' : ' · STALE'}` : (frame.validity || 'UNAVAILABLE'));
       chip.dataset.tone = tone;
       const rsi = frame.indicators?.rsi;
-      const meta = el('span', 'sa-mtf-frame-meta', frame.available ? `RSI ${Number.isFinite(rsi) ? rsi.toFixed(0) : '—'} · ATR ${frame.volatilityRegime || '—'} · ${frame.candleCount} closed` : 'No verified closed-candle analysis');
+      const strategy = frame.available && !currentFrame ? staleMaStrategy(frame.maStrategy) : frame.maStrategy;
+      const meta = el('span', 'sa-mtf-frame-meta', frame.available ? `RSI ${Number.isFinite(rsi) ? rsi.toFixed(0) : '—'} · ATR ${frame.volatilityRegime || '—'} · ${frame.candleCount} closed · EMA 20/50 ${maStrategyText(strategy)}` : 'No verified closed-candle analysis' + (strategy ? ' · EMA 20/50 ' + maStrategyText(strategy) : ''));
       button.append(top, score, chip, meta);
       return button;
       }));
@@ -314,7 +316,7 @@ export function mountSignalAnalyzer({
 
     const selected = frames.find(frame => frame.key === st.mtfSelected) || frames[0];
     text('mtfDetailTitle', selected ? `${selected.timeframe || selected.label} · full indicator detail` : 'Timeframe indicator detail');
-    const detail = selected ? { ...selected, remainingMs: selected.validUntilMs ? Math.max(0, selected.validUntilMs - at) : 0, validity: selected.available && selected.validUntilMs && at > selected.validUntilMs ? 'STALE' : selected.validity } : null;
+    const detail = selected ? { ...selected, remainingMs: selected.validUntilMs ? Math.max(0, selected.validUntilMs - at) : 0, validity: selected.available && selected.validUntilMs && at > selected.validUntilMs ? 'STALE' : selected.validity, maStrategy: selected.available && !frameIsCurrent(selected) ? staleMaStrategy(selected.maStrategy) : selected.maStrategy } : null;
     const rows = detail ? mtfDetailRows(detail) : [{ label: 'Indicators', value: st.mtfBusy ? 'Loading verified closed candles…' : 'Run the seven-timeframe evaluation to inspect every requested indicator.' }];
     const list = q('mtfDetails');
     if (list) list.replaceChildren(...rows.map(row => {
@@ -348,7 +350,7 @@ export function mountSignalAnalyzer({
       tr.append(name, value, b); return tr;
     }));
     const empty = q('indEmpty');
-    if (empty) { empty.hidden = st.rows.length > 0; empty.textContent = st.analysis?.status === 'UNAVAILABLE' ? 'Indicators unavailable: ' + st.analysis.detail : st.busy ? 'Calculating indicators…' : 'Indicators appear after a successful analysis.'; }
+    if (empty) { empty.hidden = st.rows.length > 0; empty.textContent = st.analysis?.status === 'UNAVAILABLE' ? 'Indicators unavailable: ' + st.analysis.detail + (st.analysis.maStrategy ? ' EMA 20/50 strategy: ' + maStrategyText(st.analysis.maStrategy) + '.' : '') : st.busy ? 'Calculating indicators…' : 'Indicators appear after a successful analysis.'; }
   }
 
   function paintSignal() {
@@ -426,7 +428,7 @@ export function mountSignalAnalyzer({
       const statusTd = el('td'); const chip = el('span', 'sa-chip', r.status); chip.dataset.tone = { 'ANALYSIS COMPLETE': 'good', WATCH: 'warn', WAIT: 'muted', 'DATA UNAVAILABLE': 'bad' }[r.status] || 'muted'; statusTd.append(chip);
       const valTd = el('td', 'sa-val', r.validation[0]); valTd.dataset.tone = { good: 'good', bad: 'bad', active: 'gold' }[r.validation[1]] || 'muted';
       const when = el('td', 'sa-when', formatEat(r.at, { seconds: false }).replace(' EAT', '').slice(5)); when.title = r.origin;
-      tr.append(when, el('td', '', r.symbol), el('td', dir[1], dir[0]), el('td', '', r.timeframe), statusTd, valTd);
+      tr.append(when, el('td', '', r.symbol), el('td', dir[1], dir[0]), el('td', '', r.timeframe), statusTd, el('td', '', r.maStrategy ? maStrategyText(r.maStrategy) : 'Not recorded'), valTd);
       return tr;
     }));
     const all = q('historyAll'); if (all) { all.setAttribute('aria-pressed', String(st.showAll)); all.textContent = st.showAll ? 'Show recent' : 'View All'; all.disabled = view.rows.length <= SA_HISTORY_PAGE && !st.showAll; }
@@ -446,7 +448,7 @@ export function mountSignalAnalyzer({
     if (a && a.status !== 'UNAVAILABLE' && !a.stale && t - a.analysedAt > a.granularity * 2000 + 60000) {
       /* Freshness is never claimed past two candle periods: replace the analysis with an explicit
        * STALE copy so the chart, evidence category, indicator rows and signal all withdraw together. */
-      const stale = { ...a, stale: true, status: 'STALE', evidenceCategory: 'STALE', snapshot: a.snapshot ? { ...a.snapshot, stale: true } : null };
+      const stale = { ...a, stale: true, status: 'STALE', evidenceCategory: 'STALE', snapshot: a.snapshot ? { ...a.snapshot, stale: true } : null, maStrategy: staleMaStrategy(a.maStrategy), gateFrame: a.gateFrame ? { ...a.gateFrame, maStrategy: staleMaStrategy(a.gateFrame.maStrategy) } : a.gateFrame };
       st.analysis = stale; st.rows = indicatorRows(stale);
       st.signal = buildSignal(stale, null, t);
       st.health.market = { state: 'WARNING', detail: 'Last closed candle is now stale · ' + a.source };

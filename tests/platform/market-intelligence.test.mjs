@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { JSDOM } from 'jsdom';
+import { maStrategy } from '../../server/lib/mastrategy.js';
 
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const dir = await mkdtemp(join(tmpdir(), 'market-intelligence-'));
@@ -50,6 +51,18 @@ function inputValue(el, value) {
 }
 
 // Model: exact source fields, no repairs and explicit provenance/freshness.
+test('EMA strategy is source-backed in historical projections and visible in both previews', () => {
+  const strategy = maStrategy(Array.from({ length: 60 }, (_, i) => 100 + i));
+  assert.deepEqual(M.serviceRecord(service({ evidence: { readings: { maStrategy: strategy } } })).maStrategy, strategy);
+  assert.deepEqual(M.localRecord('scanner', scan({ maStrategy: strategy })).maStrategy, strategy);
+  assert.equal(M.localRecord('scanner', scan()).maStrategy, null);
+  assert.equal(M.serviceRecord(service({ maStrategy: { direction: 'BUY' } })).maStrategy, null);
+  const store = fixtureStore({ storage: storage({ 'shelricktech-market-scanner-history-v1': [scan({ maStrategy: strategy })] }) });
+  store.select('scanner:scan-1');
+  const doc = staticPage(store), values = [...doc.querySelectorAll('.mi-details dt')].filter(e => e.textContent === 'EMA 20/50 strategy').map(e => e.nextElementSibling.textContent);
+  assert.deepEqual(values, ['BUY (+1)', 'BUY (+1)']); store.dispose();
+});
+
 test('catalogue and canonical timeframe aliases are exact; no oil provider is inferred', () => {
   assert.deepEqual(M.MARKETS.map(m => m.display), ['EURUSD','GBPUSD','USDJPY','GBPJPY','AUDUSD','USDCAD','USDCHF','NZDUSD','XAUUSD','XAGUSD','US30','NAS100','US500','GER40','UK100','USOIL','UKOIL','BTCUSD','ETHUSD']);
   assert.deepEqual(Object.keys(M.TIMEFRAMES), ['M1','M5','M15','M30','H1','H2','H4','D1']);

@@ -26,6 +26,7 @@
 import { sma, emaSeries, ema, rsi, macd, bollingerBands, atr } from '../indicators.js';
 import { wilder, adx, sessionVwap } from '../indicators.ext.js';
 import { parabolicSAR } from '../../v2/technical.js';
+import { maStrategy } from '../mastrategy.js';
 
 export const VOLUME_KINDS = Object.freeze(['exchange', 'tick', 'unavailable']);
 
@@ -403,8 +404,8 @@ export function atrSeries(candles, period = 14) {
 }
 
 /** Every family for one timeframe of closed candles. Missing families are null, never filled. */
-export function indicatorSnapshot(candles, { volumeKind = 'unavailable', periodsPerYear = 252 } = {}) {
-  if (!validCandles(candles)) return { ok: false, reason: 'INVALID_CANDLES', bars: Array.isArray(candles) ? candles.length : 0 };
+export function indicatorSnapshot(candles, { volumeKind = 'unavailable', periodsPerYear = 252, stale = false } = {}) {
+  if (!validCandles(candles)) return { ok: false, reason: 'INVALID_CANDLES', bars: Array.isArray(candles) ? candles.length : 0, maStrategy: maStrategy([], { invalid: !Array.isArray(candles) || candles.length > 0 }) };
   const cl = closes(candles);
   const m = macd(cl, 12, 26, 9);
   const adxR = adx(candles, 14);
@@ -414,6 +415,7 @@ export function indicatorSnapshot(candles, { volumeKind = 'unavailable', periods
     bars: candles.length,
     lastTime: candles[candles.length - 1].time,
     price: cl[cl.length - 1],
+    maStrategy: maStrategy(cl, { stale }),
     movingAverages: movingAverages(candles),
     momentum: {
       rsi14: rsi(cl, 14),

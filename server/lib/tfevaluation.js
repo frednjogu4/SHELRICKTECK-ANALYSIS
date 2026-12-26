@@ -15,6 +15,7 @@ import {
   atr as referenceATR,
   fibonacciAndLevels as referenceFibAndLevels,
 } from './indicators.js';
+import { maStrategy } from './mastrategy.js';
 import {
   ANALYSIS_TIMEFRAMES,
   EXTENDED_ANALYSIS_TIMEFRAMES,
@@ -67,7 +68,7 @@ export function calcFibAndLevels(candles, lookback = 60) {
 
 /** Evaluate a single timeframe's completed candles -> BUY/SELL/WAIT + 0..100 confluence scores. */
 export function evaluateSingleTimeframe(rawCandles, tfLabel = '5m') {
-  const invalidFrame = (reason) => ({
+  const invalidFrame = (reason, strategy = maStrategy([], { invalid: !/^Insufficient/.test(reason) })) => ({
     timeframe: tfLabel,
     available: false,
     direction: 'WAIT',
@@ -75,6 +76,7 @@ export function evaluateSingleTimeframe(rawCandles, tfLabel = '5m') {
     sellStrength: 0,
     score: 0,
     reason,
+    maStrategy: strategy,
   });
   if (!Array.isArray(rawCandles) || !rawCandles.length) return invalidFrame('Insufficient completed candles (0/30 minimum)');
   /* Strict whole-series validation: one corrupt, duplicated or out-of-order row rejects the frame,
@@ -91,9 +93,10 @@ export function evaluateSingleTimeframe(rawCandles, tfLabel = '5m') {
     previous = c.time;
     valid.push({ ...c, volume: Number(row?.volume || 0) });
   }
-  if (valid.length < 30) return invalidFrame(`Insufficient completed candles (${valid.length}/30 minimum)`);
+  if (valid.length < 30) return invalidFrame(`Insufficient completed candles (${valid.length}/30 minimum)`, maStrategy(valid.map(c => c.close)));
 
   const closes = valid.map((c) => c.close);
+  const strategy = maStrategy(closes);
   const last = valid[valid.length - 1];
   const prev = valid[valid.length - 2];
   const ema9 = calcEMA(closes, 9);
@@ -157,9 +160,10 @@ export function evaluateSingleTimeframe(rawCandles, tfLabel = '5m') {
     score,
     lead,
     volatilityRegime,
+    maStrategy: strategy,
     indicators: {
       ema9, ema20, ema50, ema200, sma50, sma200,
-      rsi, macd, bb, atr, fib, volRatio,
+      rsi, macd, bb, atr, fib, volRatio, maStrategy: strategy,
     },
   };
 }

@@ -1965,7 +1965,7 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
               </div>
               <div class="sa-tablewrap">
                 <table class="sa-table sa-histtable"><caption class="sa-vh">Recent analyses — assessments, not transactions</caption>
-                  <thead><tr><th scope="col">Time (EAT)</th><th scope="col">Instrument</th><th scope="col">Direction</th><th scope="col">TF</th><th scope="col">Status</th><th scope="col">Validation</th></tr></thead>
+                  <thead><tr><th scope="col">Time (EAT)</th><th scope="col">Instrument</th><th scope="col">Direction</th><th scope="col">TF</th><th scope="col">Status</th><th scope="col">EMA 20/50 strategy</th><th scope="col">Validation</th></tr></thead>
                   <tbody data-sa="historyRows"></tbody>
                 </table>
               </div>
@@ -2054,7 +2054,7 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
           <div class="card"><div class="row between"><div><div class="tiny faint">DETERMINISTIC TECHNICAL READ</div><h2 id="psSignal" style="margin:8px 0">WAIT</h2></div><span class="badge gray" id="psFresh">NOT RUN</span></div><div id="psSummary" class="tiny faint">Choose a supported market and request current candle history.</div><div id="psRejects" class="tiny" style="margin-top:10px"></div></div>
           <div class="card"><div class="tiny faint">NEXT-CANDLE SCENARIOS · NOT GUARANTEED</div><div id="psForecast" style="margin:12px 0">—</div><div class="tiny faint">Evidence-weighted heuristic only. No result is a promise of direction or profit.</div></div>
         </div>
-        <div class="grid c2" style="margin-top:14px"><div class="card"><div class="card-head"><div><h3>Indicator evidence</h3><div class="sub">EMA 200 · PSAR · MACD · RSI · ADX · ATR · Bollinger · volume</div></div></div><div id="psIndicators" class="tiny faint">No verified reading.</div></div><div class="card"><div class="card-head"><div><h3>Levels &amp; paper log</h3><div class="sub">Analytical references only; no simulated or broker execution.</div></div></div><div id="psLevels" class="tiny faint">No levels until data passes validation.</div><div id="psAudit" class="tiny faint" style="margin-top:12px">No analysis event recorded.</div></div></div>
+        <div class="grid c2" style="margin-top:14px"><div class="card"><div class="card-head"><div><h3>Indicator evidence</h3><div class="sub">EMA 200 · PSAR · MACD · RSI · ADX · ATR · Bollinger · volume</div></div></div><div id="psIndicators" class="tiny faint">No verified reading.</div><div id="psStrategy" class="tiny faint" style="margin-top:8px" data-strategy="ema20-50">EMA 20/50 strategy: N/A</div></div><div class="card"><div class="card-head"><div><h3>Levels &amp; paper log</h3><div class="sub">Analytical references only; no simulated or broker execution.</div></div></div><div id="psLevels" class="tiny faint">No levels until data passes validation.</div><div id="psAudit" class="tiny faint" style="margin-top:12px">No analysis event recorded.</div></div></div>
       </section>
 
       <!-- ======= GOLD / USD MONITOR ======= -->
@@ -2106,6 +2106,7 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
               <div class="tiny faint" id="goldMeasured" style="margin:0 0 8px;line-height:1.45"></div>
               <div class="tiny" id="goldAside" style="margin:0 0 8px;line-height:1.45"></div>
               <div class="tiny faint" id="goldVotes">No verified timeframe votes yet.</div>
+              <div class="tiny faint" id="goldStrategy" data-strategy="ema20-50">EMA 20/50 strategy: N/A</div>
               <div class="tiny faint" id="goldSignalUpdated" style="margin-top:6px">Last analysis: —</div>
             </div>
             <div class="card" style="background:var(--surface-2)">

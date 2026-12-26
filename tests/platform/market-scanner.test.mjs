@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { JSDOM } from 'jsdom';
 import { build } from 'esbuild';
+import { maStrategy } from '../../server/lib/mastrategy.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -153,6 +154,22 @@ test('engine readings are validated, never filled in', () => {
   const odd = S.validReading({ symbol: 'EUR/USD', signal: 'MAYBE', entry: -1, stop_loss: 'x' }, 'EUR/USD');
   assert.equal(odd.ok, false); assert.equal(odd.side, 'WAIT'); assert.equal(odd.entry, null); assert.equal(odd.stopLoss, null);
   assert.equal(S.validReading({ symbol: 'EUR/USD', signal: 'BUY', confidence: 140 }, 'EUR/USD').confidence, null);
+});
+
+test('scanner preserves source-backed per-timeframe strategy and records only the matching timeframe', () => {
+  const strategy = maStrategy(Array.from({ length: 60 }, (_, i) => 1 + i / 100));
+  const r = reading({ maStrategy: strategy, maStrategyTimeframe: 'M5', maStrategies: { m5: strategy, h1: strategy, m15: { direction: 'SELL' } } });
+  assert.deepEqual(r.maStrategy, strategy); assert.equal(r.maStrategyTimeframe, 'M5'); assert.deepEqual(r.maStrategies, { M5: strategy, H1: strategy });
+  const record = S.recordSetups([], [obs(r)], NOW).records[0];
+  assert.deepEqual(record.maStrategy, strategy);
+  assert.equal(S.recordSetups([], [{ ...obs(r), timeframe: 'M15' }], NOW).records[0].maStrategy, undefined);
+  assert.equal(S.validReading({ signal: 'WAIT', maStrategy: { direction: 'BUY' } }, 'EUR/USD').maStrategy, undefined);
+  const stale = S.validReading({ signal: 'WAIT', error: 'STALE_DATA', maStrategy: strategy, maStrategyTimeframe: 'M5', maStrategies: { m5: strategy } }, 'EUR/USD');
+  assert.equal(stale.maStrategy.reason, 'STALE_DATA'); assert.equal(stale.maStrategies.M5.direction, 'HOLD');
+  assert.equal(S.validReading({ signal: 'WAIT', error: 'FEED_ERROR', maStrategy: strategy, maStrategyTimeframe: 'M5' }, 'EUR/USD').maStrategy, undefined);
+  const storage = value => ({ getItem: () => JSON.stringify(value) });
+  assert.deepEqual(S.loadHistory(storage([record]))[0].maStrategy, strategy);
+  assert.equal(S.loadHistory(storage([{ ...record, maStrategy: { direction: 'BUY' } }]))[0].maStrategy, undefined);
 });
 
 test('the universe is the 12 agreed markets, and a market missing from the catalogue is left out', () => {
@@ -307,7 +324,9 @@ const tick = () => new Promise(r => setTimeout(r, 20));
 
 test('mounted: the 12 markets, real values only, no order controls, and the analysis panel', async () => {
   const host = document.createElement('div'); document.body.appendChild(host);
-  const { d } = deps();
+  const { d } = deps(), strategy = maStrategy(Array.from({ length: 60 }, (_, i) => 1 + i / 100));
+  const rawReading = d.reading;
+  d.reading = s => s === 'EUR/USD' ? { ...rawReading(s), maStrategy: strategy, maStrategyTimeframe: 'M5', maStrategies: { m5: strategy, h1: strategy } } : rawReading(s);
   const ctl = S.mountMarketScanner(host, d);
   try {
     ctl.start(); await tick(); ctl.refresh(); await tick();
@@ -327,6 +346,7 @@ test('mounted: the 12 markets, real values only, no order controls, and the anal
     /* History records the setup with its final score, the one the table shows, not a score taken before the analyses arrived. */
     const hist = [...host.querySelectorAll('#msxHistoryBody tr')].find(tr => /EURUSD/.test(text(tr)));
     assert.ok(hist, 'the EUR/USD BUY setup is recorded');
+    assert.match(text(hist.querySelector('[data-label="EMA 20/50 strategy"]')), /BUY \(\+1\)/);
     const tableScore = text(host.querySelector('#mktBody td[data-msig="EUR/USD"]').closest('tr').querySelector('td[data-label="Confidence"]')).match(/\d+/)[0];
     assert.match(text(hist), new RegExp(tableScore + '\\s*(STRONG|VALID|WEAK)'), text(hist));
 
@@ -334,6 +354,9 @@ test('mounted: the 12 markets, real values only, no order controls, and the anal
     const panel = host.ownerDocument.getElementById('msxPanel');
     assert.ok(panel, 'View Analysis opens the intelligence panel');
     assert.match(text(panel), /Trend/); assert.match(text(panel), /Momentum/); assert.match(text(panel), /Volatility/); assert.match(text(panel), /Price action/); assert.match(text(panel), /Multi-timeframe/);
+    assert.match(text(panel), /EMA 20\/50 strategy/);
+    assert.match(text(panel.querySelector('[data-mtf="M5"]')), /BUY \(\+1\)/);
+    assert.match(text(panel.querySelector('[data-mtf="H1"]')), /BUY \(\+1\)/);
     const preview = panel.querySelector('#msxPreview');
     assert.match(text(preview), /Entry/); assert.match(text(preview), /TP3\s*Not provided by the engine/);
     assert.match(text(preview), /not an order/);

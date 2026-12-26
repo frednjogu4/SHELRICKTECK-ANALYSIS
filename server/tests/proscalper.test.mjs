@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { analyzeProScalper, attachDerivTickVolume, backtestProScalper, deriveProScalperTimeframe, parabolicSar } from '../lib/proscalper.js';
+import { maStrategy } from '../lib/mastrategy.js';
 
 function bars({count=260, tf=60, now=Date.now(), slope=0.12, volume=100}={}) {
   const end=Math.floor(now/1000/tf)*tf-tf;
@@ -21,6 +22,22 @@ test('Pro Scalper emits evidence and strictly analytical output on validated inp
   assert.ok(result.forecast && Math.abs(result.forecast.up+result.forecast.down+result.forecast.sideways-1)<1e-10);
   assert.match(result.forecast.method,/not statistically calibrated/);
   assert.ok(result.support.length && result.resistance.length);
+});
+
+test('classic supplemental strategy stays independent, uses closed candles and withholds invalid or stale direction',()=>{
+  const now=Date.now(), candles=bars({now});
+  const result=analyzeProScalper({symbol:'T',timeframe:'1m',candles,confirmations:confirms,now});
+  assert.deepEqual(result.maStrategy, maStrategy(candles.map(c=>c.close)));
+  assert.equal(result.maStrategy.direction,'BUY');
+  const short=analyzeProScalper({symbol:'T',timeframe:'1m',candles:candles.slice(-60),now});
+  assert.equal(short.signal,'WAIT'); assert.equal(short.maStrategy.direction,'BUY'); assert.equal(short.maStrategy.candleCount,60);
+  const forming=[...candles,{...candles.at(-1),time:Math.floor(now/1000/60)*60,close:9000,high:9001,low:8999,open:9000}];
+  const partial=analyzeProScalper({symbol:'T',timeframe:'1m',candles:forming,now});
+  assert.equal(partial.signal,'WAIT'); assert.deepEqual(partial.maStrategy,result.maStrategy);
+  const stale=analyzeProScalper({symbol:'T',timeframe:'1m',candles:bars({now:now-1_000_000}),now});
+  assert.equal(stale.maStrategy.reason,'STALE_DATA'); assert.equal(stale.maStrategy.direction,'HOLD');
+  const invalid=analyzeProScalper({symbol:'T',timeframe:'1m',candles:[{...candles[0],close:NaN},...candles.slice(1)],now});
+  assert.equal(invalid.maStrategy.reason,'INVALID_CLOSES'); assert.equal(invalid.maStrategy.direction,'HOLD');
 });
 
 test('short histories report the received closed-bar count instead of implying a reading',()=>{

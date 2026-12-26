@@ -15,6 +15,7 @@ import { AXIS_W, drawSub, fmtPrice, layoutOf, visibleRange, fitViewport, observe
 import { DESK_APP_BUDGET, APP_CAP, MT5_CAP } from './data.ts';
 import { LIQ_LABEL } from '../strategy/types.ts';
 import { fmt, iso } from '../strategy/structure.ts';
+import { maStrategyText } from '../../server/lib/mastrategy.js';
 
 const pct = (v: number | null, d = 2) => (v === null ? 'N/A' : `${v >= 0 ? '+' : ''}${v.toFixed(d)}%`);
 const ago = (ms: number, now: number) => { const s = Math.max(0, Math.round((now - ms) / 1000)); return s < 90 ? `${s} s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`; };
@@ -149,7 +150,7 @@ function Mtf({ snap, store }: { snap: DeskSnap; store: DeskStore }) {
           <Kv k="Coverage" v={`${m.view.overall.coverage} %`} />
           <Kv k="Posture" v={m.view.posture.classification} />
           <table className="cd-table">
-            <thead><tr><th>TF</th><th>Dir</th><th>Str.</th><th>Trend</th><th>Last break</th><th>Conf.</th></tr></thead>
+            <thead><tr><th>TF</th><th>Dir</th><th>Str.</th><th>Trend</th><th>Last break</th><th>Conf.</th><th>EMA 20/50 strategy</th></tr></thead>
             <tbody>{m.view.rows.map(r => (
               <tr key={r.tf} title={r.note}>
                 <td><b>{r.tf}</b></td>
@@ -158,6 +159,7 @@ function Mtf({ snap, store }: { snap: DeskSnap; store: DeskStore }) {
                 <td>{r.trend}</td>
                 <td>{r.lastBreak ? r.lastBreak.text : 'N/A'}</td>
                 <td>{r.confirmation}</td>
+                <td title={r.maStrategy?.detail}>{maStrategyText(r.maStrategy)}</td>
               </tr>
             ))}</tbody>
           </table>

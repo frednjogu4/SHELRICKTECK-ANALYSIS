@@ -6,6 +6,8 @@
  * no part of this module can place, modify or close one.
  */
 
+import type { MaStrategy } from '../command/indicators.ts';
+
 export type Tf = 'D1' | 'H4' | 'H3' | 'H1' | 'M15' | 'M5' | 'M1';
 export const TFS: readonly Tf[] = ['D1', 'H4', 'H3', 'H1', 'M15', 'M5', 'M1'];
 export const TF_SEC: Readonly<Record<Tf, number>> = { D1: 86400, H4: 14400, H3: 10800, H1: 3600, M15: 900, M5: 300, M1: 60 };
@@ -207,6 +209,7 @@ export interface TfAnalysis {
   readonly quality: DataQuality;
   readonly derived: Derivation | null;
   readonly indicators: Indicators;
+  readonly maStrategy?: MaStrategy;
   readonly trend: TrendState;
   readonly swings: readonly Swing[];
   readonly events: readonly StructureEvent[];

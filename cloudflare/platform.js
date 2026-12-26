@@ -1,4 +1,6 @@
-import {redact} from '../server/lib/log.js';
+import {redact as sharedRedact, environmentSecrets} from '../server/lib/bridgediagnostics.js';
+/* The Worker uses the same redaction without importing Node's filesystem-backed logger. */
+const redact = value => sharedRedact(value, environmentSecrets(globalThis.process?.env));
 /*
  * AURUM Cloudflare Worker — generic HTTP / platform helpers.
  *

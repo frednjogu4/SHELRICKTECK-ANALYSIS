@@ -4,6 +4,7 @@ import { ageText, alignment, fmtPrice, matrixCell } from '../model.ts';
 import type { EngineTf, MatrixCell, TfAnalysis } from '../types.ts';
 import { MATRIX_TIMEFRAMES } from '../types.ts';
 import { countdown, eatClock } from '../sessions.ts';
+import { maStrategyText } from '../../../server/lib/mastrategy.js';
 import { Badge, cellLabel, cellTone, Empty, Skeleton, type Tone } from './ui.tsx';
 
 /* ------------------------------------------------------------ briefing */
@@ -197,18 +198,19 @@ export function Matrix({ symbols, rows, analysis, state, focus, onFocus, onChart
           <header><b>{f.inst.display}</b> — timeframe detail <button type="button" className="mcc-link" onClick={() => onChart(f.inst.symbol as string)}>Show on chart</button><button type="button" className="mcc-link" onClick={() => onFocus(null)} aria-label="Close detail">✕</button></header>
           <div className="mcc-table-wrap">
             <table className="mcc-dtable">
-              <thead><tr><th>TF</th><th>Trend</th><th>Engine vote</th><th>Bias</th><th>RSI</th><th>MACD hist</th><th>ATR</th><th>Last candle</th></tr></thead>
+              <thead><tr><th>TF</th><th>Trend</th><th>Engine vote</th><th>Bias</th><th>RSI</th><th>MACD hist</th><th>ATR</th><th>EMA 20/50 strategy</th><th>Last candle</th></tr></thead>
               <tbody>
                 {MATRIX_TIMEFRAMES.map(tf => {
                   const a = analysis(f.inst.symbol as string, tf);
                   const st = state(f.inst.symbol as string, tf);
-                  if (!a || a.status === 'UNAVAILABLE') return <tr key={tf}><th>{tf}</th><td colSpan={7} className="mcc-mute">{st === 'loading' || st === 'idle' ? 'Loading…' : a?.detail ?? 'No analysis available.'}</td></tr>;
+                  if (!a || a.status === 'UNAVAILABLE') return <tr key={tf}><th>{tf}</th><td colSpan={6} className="mcc-mute">{st === 'loading' || st === 'idle' ? 'Loading…' : a?.detail ?? 'No analysis available.'}</td><td title={a?.maStrategy?.detail}>{maStrategyText(a?.maStrategy)}</td><td className="mcc-mute">—</td></tr>;
                   return (
                     <tr key={tf}>
                       <th>{tf}</th><td>{a.trend ?? '—'}</td><td>{a.direction === 'BULLISH' ? 'BUY' : a.direction === 'BEARISH' ? 'SELL' : 'WAIT'}</td>
                       <td>{typeof a.biasScore === 'number' ? a.biasScore : '—'}</td><td>{typeof a.rsi === 'number' ? a.rsi.toFixed(1) : '—'}</td>
                       <td>{a.macd && typeof a.macd.histogram === 'number' ? a.macd.histogram.toFixed(f.inst.digits + 1) : '—'}</td>
                       <td>{fmtPrice(a.atr ?? null, f.inst.digits)}</td>
+                      <td title={a.maStrategy?.detail}>{maStrategyText(a.maStrategy)}</td>
                       <td>{typeof a.analysedAt === 'number' ? eatClock(a.analysedAt) + ' EAT' : '—'}{a.status === 'STALE' ? ' (stale)' : ''}</td>
                     </tr>
                   );

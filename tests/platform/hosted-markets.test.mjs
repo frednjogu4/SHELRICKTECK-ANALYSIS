@@ -960,8 +960,9 @@ test('order ticket and Signal Analyzer use the browser reading: no "levels unava
     await app.waitFor(() => sa('chartSymbol').textContent === 'USD/JPY' && /^Data source: Deriv public feed, read by this browser · \d+ validated closed H1 candles/.test(sa('chartSource').textContent), 'the USD/JPY analysis');
     assert.ok(sa('chart').querySelectorAll('[data-candle]').length > 0, 'candles drawn from the browser feed');
     assert.ok(['WAIT', 'WATCH', 'ANALYSIS COMPLETE'].includes(sa('cardStatus').textContent), sa('cardStatus').textContent);
-    assert.equal(sa('indRows').querySelectorAll('tr').length, 12);
+    assert.equal(sa('indRows').querySelectorAll('tr').length, 13);
     assert.match(sa('indRows').textContent, /Parabolic SAR/);
+    assert.match(sa('indRows').textContent, /EMA 20\/50 strategy/);
     await app.waitFor(() => sa('mtfGrid').querySelectorAll('button[data-mtf-tf]').length === 7 && /7\/7 feeds valid · VALID/.test(sa('mtfValidity').textContent), 'all seven browser-fed timeframe cards');
     assert.deepEqual([...sa('mtfGrid').querySelectorAll('button[data-mtf-tf]')].map(button => button.dataset.mtfTf), ['1m', '5m', '15m', '30m', '1h', '4h', '1d']);
     assert.match(sa('mtfQuality').textContent, /^Confluence \d+\/100 — Actionability: (ACTIONABLE|BLOCKED \(reasons: .+\))/);
@@ -2750,6 +2751,7 @@ function stateView(app) {
       trend: card.dataset.msTrend || '', structure: card.dataset.msStructure || '', volatility: card.dataset.msVolatility || '',
       asOf: card.querySelector('.ms-asof') ? card.querySelector('.ms-asof').textContent : '',
       rows: [...card.querySelectorAll('.ms-row dt')].map((el) => el.textContent),
+      strategy: card.querySelector('.ms-row:nth-child(2) b')?.textContent || '',
       badges: [...card.querySelectorAll('.ms-row .badge')].map((el) => el.textContent),
       sketch: card.querySelector('svg.ms-sketch'),
       text: card.textContent
@@ -2786,8 +2788,9 @@ test('Market state on the website: four timeframes of one market, read by this b
       /* The newest candle may still be forming: the state is as of the close before it. */
       const close = Math.floor(now / timeframe.seconds) * timeframe.seconds;
       assert.equal(card.asOf, 'as of ' + eatMoment(close, now) + ' EAT \u00b7 ' + (STATE_CANDLES - 1) + ' finished candles', timeframe.label);
-      assert.deepEqual(card.rows, ['Trend', 'Structure', 'Volatility'], timeframe.label);
-      assert.equal(card.badges.length, 3, timeframe.label + ': one state per line');
+      assert.deepEqual(card.rows, ['Trend', 'EMA 20/50 strategy', 'Structure', 'Volatility'], timeframe.label);
+      assert.equal(card.badges.length, 3, timeframe.label + ': the three existing state badges');
+      assert.match(card.strategy, /^(BUY \(\+1\)|SELL \(−1\)|HOLD \(0\))$/);
       assert.match(card.trend, /^(UP|DOWN|RANGE|UNCLEAR)$/);
       assert.match(card.structure, /^(UP|DOWN|WIDENING|NARROWING|MIXED|UNKNOWN)$/);
       assert.match(card.volatility, /^(QUIET|NORMAL|HIGH|EXTREME)$/);
@@ -2981,7 +2984,7 @@ test('Market state: a timeframe that cannot be read has no state, and nothing is
     const view = stateView(app), h4 = view.cards[0];
     assert.equal(h4.timeframe, 'h4');
     assert.equal(h4.state, 'unavailable');
-    assert.match(h4.text, /^H44 hoursNo stateThe candles could not be read\. \(.+\) Nothing is estimated\.$/);
+    assert.match(h4.text, /^H44 hoursNo stateThe candles could not be read\. \(.+\) Nothing is estimated\. EMA 20\/50 strategy: HOLD \(0\) · unavailable\.$/);
     assert.equal(h4.sketch, null);
     assert.deepEqual(h4.badges, []);
     assert.deepEqual(view.cards.slice(1).map((card) => card.state), ['ok', 'ok', 'ok']);
@@ -3277,7 +3280,7 @@ test('Market state in the PC app: a fourth full look within one minute is refuse
     assert.deepEqual(historyCalls(app).slice(12).map((request) => request.status), [429, 429, 429, 429]);
     const refused = stateView(app);
     assert.deepEqual(refused.cards.map((card) => card.state), ['unavailable', 'unavailable', 'unavailable', 'unavailable']);
-    for (const card of refused.cards) assert.ok(card.text.endsWith('No stateThe candles could not be read. (too many candle requests within one minute; it is read again after the next 5-minute close) Nothing is estimated.'), card.text);
+    for (const card of refused.cards) assert.ok(card.text.endsWith('No stateThe candles could not be read. (too many candle requests within one minute; it is read again after the next 5-minute close) Nothing is estimated. EMA 20/50 strategy: HOLD (0) · unavailable.'), card.text);
     assert.equal(refused.summary, others[2] + ' \u00b7 No summary: H4, H1, M15 and M5 have no state.');
     assert.equal(refused.feed, 'No candles');
     assert.deepEqual(app.problems.filter((line) => !/Failed to load resource|429/.test(line)), []);

@@ -94,7 +94,7 @@ export function isDerivBacked(symbol) {
  */
 export function buildDerivReading(symbol, sets, nowMs = Date.now()) {
   const closed = closedCandleSets(sets);
-  const det = runDeterministicAnalysis(symbol, closed.sets);
+  const det = runDeterministicAnalysis(symbol, closed.sets, { current: closed.current });
   const decision = localDecision(det);
   const wr = decision.signal === 'WAIT' ? waitReason(det, { maxAgeSec: 3 * 3600 + 300 }, decision) : null;
   const latest = sets.m1[sets.m1.length - 1];
@@ -103,6 +103,7 @@ export function buildDerivReading(symbol, sets, nowMs = Date.now()) {
     symbol,
     price: det.analyses.m1?.currentPrice ?? null,
     mtf_signal: det.mtfSignal,
+    maStrategy: det.maStrategy, maStrategyTimeframe: det.maStrategyTimeframe, maStrategies: det.maStrategies,
     data_ok: det.ok,
     votes: votesSummary(det.analyses),
     wait_reason: wr?.code || null,

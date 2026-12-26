@@ -1,6 +1,7 @@
 /* Pro Scalper: deterministic, analysis-only technical assessment. */
 import { ema, rsi, macd, atr, bollingerBands, findLevels } from './indicators.js';
 import { adx } from './indicators.ext.js';
+import { maStrategy } from './mastrategy.js';
 
 export const PROSCALPER_VERSION = '1.0.0';
 const MIN_BARS = 220;
@@ -95,9 +96,26 @@ function candleForecast(features) {
   return { up: up / total, down: down / total, sideways: flat / total, method: 'indicator-confluence heuristic; not statistically calibrated' };
 }
 
+function supplementalStrategy(candles, timeframe, now) {
+  const frame = FRAME_MS[timeframe];
+  if (!frame || !Array.isArray(candles) || !finite(now)) return maStrategy([], { invalid: true });
+  let previous = -Infinity, invalid = false;
+  for (const c of candles) {
+    const time = Number(c?.time), open = Number(c?.open), high = Number(c?.high), low = Number(c?.low), close = Number(c?.close);
+    const stamp = time < 1e12 ? time * 1000 : time;
+    if (!c || ![time, open, high, low, close].every(finite) || time <= 0 || stamp <= previous || low <= 0 || high < Math.max(open, close, low) || low > Math.min(open, close, high)) { invalid = true; break; }
+    previous = stamp;
+  }
+  if (invalid || (previous > now)) return maStrategy([], { invalid: true });
+  const closed = candles.filter(c => { const t = Number(c.time); return (t < 1e12 ? t * 1000 : t) + frame <= now; });
+  const last = closed.at(-1), t = last ? Number(last.time) : 0, stamp = t < 1e12 ? t * 1000 : t;
+  return maStrategy(closed.map(c => Number(c.close)), { stale: !!last && now - (stamp + frame) > frame * 3 });
+}
+
 export function analyzeProScalper({ symbol, timeframe = '1m', candles, confirmations = {}, now = Date.now() }) {
+  const strategy = supplementalStrategy(candles, timeframe, now);
   const rejects = validateCandles(candles, timeframe, now);
-  if (rejects.length) return { version: PROSCALPER_VERSION, symbol, timeframe, signal: 'WAIT', confidence: 0, rejectionReasons: rejects, forecast: null, dataFreshness: 'unverified', execution: 'disabled' };
+  if (rejects.length) return { version: PROSCALPER_VERSION, symbol, timeframe, signal: 'WAIT', confidence: 0, rejectionReasons: rejects, forecast: null, dataFreshness: 'unverified', execution: 'disabled', maStrategy: strategy };
   const rows = candles.map(c => ({...c, time: Number(c.time), open:Number(c.open), high:Number(c.high), low:Number(c.low), close:Number(c.close), volume:Number(c.volume)}));
   const closes = rows.map(c => c.close), last = rows.at(-1), e200 = ema(closes, 200), m = macd(closes), r = rsi(closes), a = adx(rows), volatility = atr(rows), bb = bollingerBands(closes), sar = parabolicSar(rows), levels = findLevels(rows, 50);
   const rejects2 = [];
@@ -125,7 +143,7 @@ export function analyzeProScalper({ symbol, timeframe = '1m', candles, confirmat
   const confidence = signal === 'WAIT' ? 0 : Math.round(Math.min(85, 45 + agreement * 7 + (a.adx >= 25 ? 5 : 0) + (volumeRatio >= 1.2 ? 4 : 0)));
   const forecastBlocked = rejects2.some(reason => reason !== 'Two valid higher-timeframe confirmations are required.');
   const age = Math.max(0, now - (last.time < 1e12 ? last.time * 1000 : last.time));
-  return { version:PROSCALPER_VERSION, symbol, timeframe, signal, confidence, execution:'disabled', entryReference: signal === 'WAIT' ? null : last.close, invalidation, support:levels.support, resistance:levels.resistance,
+  return { version:PROSCALPER_VERSION, symbol, timeframe, signal, confidence, execution:'disabled', entryReference: signal === 'WAIT' ? null : last.close, invalidation, support:levels.support, resistance:levels.resistance, maStrategy: strategy,
     indicators:{ema200:e200, parabolicSar:sar, macd:m, rsi:r, adx:a, atr:volatility, bollinger:bb, volume:{last:last.volume, average:avgVol, ratio:volumeRatio, source:coverageIssue?'unavailable':last.volumeSource || 'MT5 tick volume'}},
     evidence:{trend:up?'above EMA 200':'below EMA 200', score, timeframeSignals:Object.fromEntries(Object.entries(confirmations).map(([k,v])=>[k,v?.signal||'unavailable']))},
     forecast:forecastBlocked ? null : {...candleForecast({score}), scope:'primary-timeframe scenarios; directional signal still requires multi-timeframe confirmation'}, dataFreshness:{status:'fresh', ageMs:age, lastCandleTime:last.time}, rejectionReasons:rejects2 };

@@ -16,6 +16,7 @@ import { GATE_FRAME_CANDLES } from '../server/lib/closedcandles.js';
 import { ANALYSIS_TIMEFRAMES, EVIDENCE_CATEGORIES, evidenceCategory } from '../server/lib/analysiscontract.js';
 import { closedCandles, validSymbol, priceDigits } from './sniperdashboardmodel.js';
 import { formatEat, formatPrice } from './signalanalyzermodel.js';
+import { maStrategy, maStrategyText, staleMaStrategy } from '../server/lib/mastrategy.js';
 
 export const SA_MTF_CANDLE_COUNT = 240;
 export const SA_MTF_SETTLE_MS = 30000;
@@ -46,6 +47,7 @@ function unavailableFrame(tf, reason, category = EVIDENCE_CATEGORIES.UNAVAILABLE
     sellStrength: null,
     candleCount: 0,
     indicators: null,
+    maStrategy: maStrategy([], { invalid: category === EVIDENCE_CATEGORIES.INVALID }),
     reason,
     stale: false,
     lastCloseAt: null,
@@ -124,6 +126,7 @@ export function buildMultiTimeframeAnalysis({ symbol, histories = {}, errors = {
     if (source !== 'Unavailable') sources.add(source);
     const reason = !available ? evaluated.reason || 'Not enough closed candles.' : stale ? 'The newest provider candle is stale; the market may be closed or the feed paused.' : '';
     if (reason) issues.push(`${tf.label}: ${reason}`);
+    const strategy = maStrategy(candles.map(c => c.close), { stale });
 
     const frame = {
       ...evaluated,
@@ -140,6 +143,8 @@ export function buildMultiTimeframeAnalysis({ symbol, histories = {}, errors = {
       buyStrength: available ? evaluated.buyStrength : null,
       sellStrength: available ? evaluated.sellStrength : null,
       candleCount: candles.length,
+      indicators: evaluated.indicators ? { ...evaluated.indicators, maStrategy: strategy } : evaluated.indicators,
+      maStrategy: strategy,
       stale,
       reason,
       lastCloseAt,
@@ -162,7 +167,9 @@ export function buildMultiTimeframeAnalysis({ symbol, histories = {}, errors = {
     const window = GATE_FRAME_CANDLES[tf.key];
     if (window && candles.length > window) {
       const windowed = evaluateSingleTimeframe(candles.slice(-window), tf.label);
-      gateFrames.push({ ...frame, ...windowed, key: tf.key, label: tf.label, stale, score: windowed.available === true ? windowed.score : null, candleCount: window });
+      const gateStrategy = stale ? staleMaStrategy(windowed.maStrategy) : windowed.maStrategy;
+      gateFrames.push({ ...frame, ...windowed, key: tf.key, label: tf.label, stale, score: windowed.available === true ? windowed.score : null, candleCount: window,
+        indicators: windowed.indicators ? { ...windowed.indicators, maStrategy: gateStrategy } : windowed.indicators, maStrategy: gateStrategy });
     } else {
       gateFrames.push(frame);
     }
@@ -262,7 +269,7 @@ export function formatMtfCountdown(ms) {
 
 /** Full requested indicator set for the timeframe card selected in the panel. */
 export function mtfDetailRows(frame) {
-  if (!frame?.available || !frame.indicators) return [{ label: 'Indicators', value: frame?.reason || 'Unavailable' }];
+  if (!frame?.available || !frame.indicators) return [{ label: 'Indicators', value: frame?.reason || 'Unavailable' }, { label: 'EMA 20/50 strategy', value: maStrategyText(frame?.maStrategy) }];
   const ind = frame.indicators;
   const digits = priceDigits(frame.close);
   const fmt = (value, places = digits) => formatPrice(Number.isFinite(value) ? value : null, places);
@@ -272,6 +279,7 @@ export function mtfDetailRows(frame) {
   return [
     { label: 'Last closed price', value: fmt(frame.close) },
     { label: 'EMA 9 / 20 / 50 / 200', value: [ind.ema9, ind.ema20, ind.ema50, ind.ema200].map(value => fmt(value)).join(' · ') },
+    { label: 'EMA 20/50 strategy', value: maStrategyText(frame.maStrategy) + (frame.maStrategy?.detail ? ' · ' + frame.maStrategy.detail : '') },
     { label: 'SMA 50 / 200', value: `${fmt(ind.sma50)} · ${fmt(ind.sma200)}` },
     { label: 'RSI (14)', value: Number.isFinite(ind.rsi) ? ind.rsi.toFixed(1) : 'Unavailable' },
     { label: 'MACD (12, 26, 9)', value: macd ? `Line ${fmt(macd.macd, Math.min(digits + 1, 6))} · Signal ${fmt(macd.signal, Math.min(digits + 1, 6))} · Hist ${fmt(macd.histogram, Math.min(digits + 1, 6))}` : 'Unavailable' },

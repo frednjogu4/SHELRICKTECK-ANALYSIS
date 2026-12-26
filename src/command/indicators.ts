@@ -9,6 +9,7 @@
  * series equal the engine's on the same candles.
  */
 import type { ChartBar, RawCandle } from './types.ts';
+export { maStrategy, maStrategyText, type MaStrategy } from '../../server/lib/mastrategy.js';
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 

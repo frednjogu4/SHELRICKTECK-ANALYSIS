@@ -54,7 +54,7 @@ import { buildAsterCandleEvidence, buildAsterPlanEvidence } from './lib/asterevi
 import * as productionKillSwitch from './lib/killswitch.js';
 import { runPipeline } from './lib/pipeline/index.js';
 import { parseRss, biasFor, calendarTodayUtc, parseFfCalendar, calendarWeek, RSS_SOURCES } from './lib/news.js';
-import { dailyIndex, parseYahooChart, indexDailySignal } from './lib/indices.js';
+import { dailyBarInfo, dailyIndex, dailyIndexMaStrategy, parseYahooChart, indexDailySignal } from './lib/indices.js';
 import { sma, rsi } from './lib/indicators.js';
 import { fetchCandles as derivFetchCandles, fetchCandlesByCode as derivFetchCandlesByCode, fetchActiveSymbols as derivFetchActiveSymbols, fetchTickByCode as derivFetchTickByCode, DERIV_SYMBOLS } from './lib/derivfeed.js';
 import { createDerivRouter, attachDerivWs } from './derivproxy.js';
@@ -550,7 +550,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       /* Just resumed after a pause: no reading (see resumedAnswer above). 409: the request is in
          order, the market is not in a state to be read yet. */
       if (isResumed(closed)) return res.status(409).json(resumedAnswer(symbol, dataSource, latestCandleTime, closed));
-      const det = runDeterministicAnalysis(symbol, closed.sets);
+      const det = runDeterministicAnalysis(symbol, closed.sets, { current: closed.current });
       const price = det.analyses.m1?.currentPrice ?? null;
       const sentiment = det.sentiment || { score: 50, bias: 'neutral', source: 'derived' };
 
@@ -576,6 +576,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
         timeframe: 'MTF',
         price,
         mtf_signal: det.mtfSignal,
+        maStrategy: det.maStrategy, maStrategyTimeframe: det.maStrategyTimeframe, maStrategies: det.maStrategies,
         votes: votesSummary(det.analyses),
         wait_reason: wr ? wr.code : null,
         wait_detail: wr ? wr.detail : null,
@@ -736,13 +737,16 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
           if (!rows || Date.now() - rows.at > 900000) {
             const r = await fetch('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(index.yahoo) + '?interval=1d&range=1y', { signal: AbortSignal.timeout(9000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; aurum-indices)' } });
             if (!r.ok) throw new Error('index feed HTTP ' + r.status);
-            rows = { at: Date.now(), candles: parseYahooChart(await r.json()) };
+            const json = await r.json(), candles = parseYahooChart(json), at = Date.now();
+            rows = { at, candles, bar: dailyBarInfo(json, candles, at) };
             idxCache.set(symbol, rows);
           }
           const sig = indexDailySignal(rows.candles, { sma, rsi });
           if (!sig.ok) throw new Error('insufficient history for ' + symbol);
+          const strategy = dailyIndexMaStrategy(rows.candles, rows.bar?.final);
           return {
             symbol, price: sig.price, mtf_signal: 'DAILY_CONTEXT_ONLY', data_ok: true,
+            maStrategy: strategy, maStrategyTimeframe: 'D1', maStrategies: { d1: strategy },
             signal: 'WAIT', context_signal: sig.context_signal, bias: sig.bias,
             analysis_status: sig.analysis_status, tradeable: false, votes: sig.votes,
             wait_reason: sig.wait_reason, wait_detail: sig.wait_detail,
@@ -762,7 +766,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
         const latestCandleTime = Number(m1?.[m1.length - 1]?.time || 0);
         /* Just resumed after a pause: a row without a reading (see resumedAnswer above). */
         if (isResumed(closed)) return Object.assign(resumedAnswer(symbol, 'Deriv public candles', latestCandleTime, closed), { ts: Date.now() });
-        const det = runDeterministicAnalysis(symbol, closed.sets);
+        const det = runDeterministicAnalysis(symbol, closed.sets, { current: closed.current });
         const dec = localDecision(det);
         const scanDirection = String(dec.signal || '').toUpperCase();
         const scanAster = validateAsterSignal({
@@ -792,6 +796,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
         const wr = dec.signal === 'WAIT' ? waitReason(det, { maxAgeSec: 3 * 3600 + 300 }, dec) : null;
         return {
           symbol, price, mtf_signal: det.mtfSignal, data_ok: det.ok,
+          maStrategy: det.maStrategy, maStrategyTimeframe: det.maStrategyTimeframe, maStrategies: det.maStrategies,
           /* Preserve the canonical deterministic reading for PC/browser/Worker parity.
              ASTER independently controls whether it may be published or acted on. */
           signal: dec.signal,
@@ -848,7 +853,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       return res.status(409).json({ error: 'no_current_closed_candle', symbol, candle_close: closed.close || null });
     /* Gated like every other reading (lib/gateddecision.js): the bridge sends M15 as the gate context, and
        a BUY / SELL the gates do not pass is WAIT here, so DEMO AUTO never trades it. Levels are unchanged. */
-    const det = runDeterministicAnalysis(symbol, closed.sets);
+    const det = runDeterministicAnalysis(symbol, closed.sets, { current: closed.current });
     const dec = localDecision(det);
     const pos = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null);
     res.json({
@@ -858,6 +863,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       atr_target_ratio: dec.atr_target_ratio ?? null, gates: dec.gates,
       wait_reason: (waitReason(det, {}, dec) || {}).code || null,
       mtf_signal: det.mtfSignal, votes: votesSummary(det.analyses), data_ok: det.ok === true,
+      maStrategy: det.maStrategy, maStrategyTimeframe: det.maStrategyTimeframe, maStrategies: det.maStrategies,
       data_source: 'Exness MT5 local candles', candle_close: closed.close, candle_current: true, ts: Date.now()
     });
   });
@@ -935,7 +941,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       const closed = closedCandleSets(candleSets);
       /* Just resumed after a pause: the six roles are not asked to judge the market as it was before it. */
       if (isResumed(closed)) return res.status(409).json(resumedAnswer(symbol, dataSource, Number(candleSets.m1?.[candleSets.m1.length - 1]?.time || 0), closed));
-      const det = runDeterministicAnalysis(symbol, closed.sets);
+      const det = runDeterministicAnalysis(symbol, closed.sets, { current: closed.current });
       const dec = localDecision(det);
       const pipeline = runPipeline({
         symbol, det, dec,
@@ -946,7 +952,8 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
         riskInput: { killSwitch: isTradingKilled() },
       });
       pipeline.charts.dataSource = dataSource;
-      res.json({ ok: true, pipeline, data_source: dataSource, candle_close: closed.close, candle_current: closed.current });
+      res.json({ ok: true, pipeline, data_source: dataSource, candle_close: closed.close, candle_current: closed.current,
+        maStrategy: det.maStrategy, maStrategyTimeframe: det.maStrategyTimeframe, maStrategies: det.maStrategies });
     } catch (e) {
       res.status(502).json({ error: 'pipeline_failed', detail: 'Provider request failed; sensitive details suppressed.' });
     }
