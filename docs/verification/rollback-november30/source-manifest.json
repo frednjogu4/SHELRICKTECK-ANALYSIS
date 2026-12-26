@@ -3770,7 +3770,8 @@
     "047ed265be1af62a46ff6f54e430c0454c0231fad0559557c39ef93d6dbf57da",
     "68f468a4f995912f22ada43bd46f067b8410b36872dacca631186947f895a6dc",
     "a769e963e91b6e06eaeaaddcf9a286bcc6d5c9c5a3282067410e8dd51f179a38",
-    "a437adfa5cab49c3d5957d3559345bf0825d818cd6f8a3d7be2952174041059a"
+    "a437adfa5cab49c3d5957d3559345bf0825d818cd6f8a3d7be2952174041059a",
+    "06b23d6b28d331a7d9e9eca32d6fa8be9351a696a4ab69f0fe4b8b301494bf89"
    ]
   },
   {
@@ -5240,10 +5241,16 @@
   {
    "path": "server/app.js",
    "baselineSha256": "5ceb8a5c31705ae74e9fb73da4fabafb00e19ad69e41c5405d25aa268bd6c54a",
-   "afterSha256": "06b23d6b28d331a7d9e9eca32d6fa8be9351a696a4ab69f0fe4b8b301494bf89",
+   "afterSha256": "e459ee1f7630585ad7cedd0cc1507df3203eda85afc8b226290c5df4f3204612",
    "reason": "Minimal Render HTTP binding, readiness and fatal-startup repair; original historical baseline preserved. Read-only ORB/SMC research API mount (2026-12-22), plus fresh same-operator STOP recovery on both local API routes (2026-12-25); no execution path is enabled. Read-only Market Intelligence API mount (2026-12-25): GET routes only, ANALYSIS_ONLY; no execution path is enabled.",
-   "evidence": "docs/RENDER_PORT_TIMEOUT_REPORT.md; server/tests/stop-recovery.test.mjs; extended 2026-12-25 (master audit): delta a437adfa..a437adfa re-declared as leading changes [b2b1bef Merge main and reconcile operating mode with upstream repairs; 66fae44 Enable durable local operating mode and fail-closed STOP; f7b557e Merge pull request #184 from frednjogu4/arena/fa737bc2-shelrickteck-analysis; 594ee76 fix(market-command-centre): audit repair — data s]; baseline unchanged; extended 2026-12-26 (ledger repair): delta a437adfa..06b23d6b re-declared against PR #191 drift (d1ad05b); baseline unchanged",
+   "evidence": "docs/RENDER_PORT_TIMEOUT_REPORT.md; server/tests/stop-recovery.test.mjs; extended 2026-12-25 (master audit): delta a437adfa..a437adfa re-declared as leading changes [b2b1bef Merge main and reconcile operating mode with upstream repairs; 66fae44 Enable durable local operating mode and fail-closed STOP; f7b557e Merge pull request #184 from frednjogu4/arena/fa737bc2-shelrickteck-analysis; 594ee76 fix(market-command-centre): audit repair — data s]; baseline unchanged; extended 2026-12-26 (ledger repair): delta a437adfa..06b23d6b re-declared against PR #191 drift (d1ad05b); baseline unchanged; extended 2026-12-26 (ledger repair): delta 06b23d6b..e459ee1f declared as leading changes [PR #192 server/app.js gate wiring]; baseline unchanged",
    "changes": [
+    {
+     "before": "      entry: pos(dec.entry), stop_loss: pos(dec.stop_loss), tp1: pos(dec.tp1), tp2: pos(dec.tp2), rrr: dec.rrr ?? null,\n      atr_target_ratio: dec.atr_target_ratio ?? null, gates: dec.gates,\n      wait_reason: (waitReason(det, {}, dec) || {}).code || null,\n      mtf_signal: det.mtfSignal, votes: votesSummary(det.analyses), data_ok: det.ok === true,\n",
+     "after": "      entry: pos(dec.entry), stop_loss: pos(dec.stop_loss), tp1: pos(dec.tp1), tp2: pos(dec.tp2), rrr: dec.rrr ?? null,\n      atr_target_ratio: dec.atr_target_ratio ?? null, gates: dec.gates,\n      /* M5 ATR (the house timeframe) for the trade-setup panel; null when the analysis did not produce one. */\n      atr_m5: pos(det.analyses?.m5?.indicators?.atr),\n      wait_reason: (waitReason(det, {}, dec) || {}).code || null,\n      mtf_signal: det.mtfSignal, votes: votesSummary(det.analyses), data_ok: det.ok === true,\n",
+     "reason": "Re-declared 2026-12-26 (ledger repair): delta for PR #192 consecutive-loss gate wiring in server/app.js (merged via 10d70c0); reverse-applies first to the previously declared state, then the earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
     {
      "before": "import {mountSniperSimulationApi} from './snipersimulationruntime.js';\nimport {BROKER_SCOPE} from './lib/brokerscope.js';\nimport {createExecutionModeService} from './lib/executionmode.js';\n",
      "after": "import {mountSniperSimulationApi} from './snipersimulationruntime.js';\nimport {mountSniperIntelligenceApi} from './sniperintelligenceapi.js';\nimport {mountOperatingModeApi} from './operatingmodeapi.js';\nimport {BROKER_SCOPE} from './lib/brokerscope.js';\nimport {createExecutionModeService} from './lib/executionmode.js';\n",
