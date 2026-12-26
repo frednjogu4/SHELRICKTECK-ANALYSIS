@@ -71,6 +71,8 @@ test('the PC\'s server folder is complete on its own: nothing under server/ need
 
 test('the standalone server and Python bridge agree on the separate owner-authorized automation policy', () => {
   assert.deepEqual(JSON.parse(text('server', 'lib', 'autotrade_policy.json')), JSON.parse(text('bridge', 'autotrade_policy.json')));
+  /* MEGA PRO phase 2: the one risk policy (server/lib/riskpolicy.js) reads the server copy of the entry policy. */
+  assert.equal(text('server', 'lib', 'entry_policy.json'), text('bridge', 'entry_policy.json'));
 });
 
 test('every package the PC\'s server imports is installed by "npm ci --omit=dev"', () => {

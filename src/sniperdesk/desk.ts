@@ -300,7 +300,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
       const sig = buildSignal({ symbol: st.sel.symbol ?? brokerName, brokerSymbol: brokerName, reading, evidence: ev, now: deps.now(), digits: digitsOf(st.sel.symbol, st.spec) });
       st.signal = sig;
       st.recent = [sig, ...st.recent.filter(x => !(x.brokerSymbol === sig.brokerSymbol && x.at === sig.at))].slice(0, 30);
-      st.pre = preOrderChecks({ signal: sig, account: account(), spec: st.spec, limits: limits(), now: deps.now(), localApp: deps.localApp(), hosted: deps.hosted() });
+      st.pre = preOrderChecks({ signal: sig, account: account(), spec: st.spec, limits: limits(), now: deps.now(), localApp: deps.localApp(), hosted: deps.hosted(), feePerLot: feePerLot() });
       if (sig.direction === 'WAIT') setStatus('NO SIGNAL', 'WAIT — ' + (sig.reasons[0] ?? 'no directional signal.'), brokerName);
       else setStatus('SIGNAL DETECTED', sig.direction + ' ' + brokerName + ' · ' + HOUSE_ENGINE + (st.pre.ok ? ' · local checks passed' : ' · ' + st.pre.code), brokerName);
     } catch (e) { st.spec = null; setStatus('EXECUTION FAILED', 'Analysis failed: ' + errText(e), broker); }
@@ -740,6 +740,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
       + '<div class="sdk-note">Auto ' + E + ' runs inside the bridge: on every closed 5-minute candle it scans, takes only a fresh house BUY/SELL, re-checks quote age, spread, stop distance, broker margin against free margin and exposure under the order lock, sends a market order with broker SL/TP (one per free position slot, one per market), and records the broker retcode. An unknown outcome is never retried.</div>';
   }
 
+  function feePerLot(): number | null { return isObj(st.fee) && typeof st.fee.fee_per_lot === 'number' && Number.isFinite(st.fee.fee_per_lot) ? st.fee.fee_per_lot : null; }
   function feeMissing(): boolean { return isObj(st.fee) && st.fee.configured === false; }
   function feeBlock(): string {
     if (!deps.feeConfig) return '';
@@ -774,7 +775,7 @@ export function mountSniperDesk(root: HTMLElement, deps: DeskDeps): DeskHandle {
       + (t.rejections.length ? '<div class="sdk-note no" data-sdk="setupRejections"><b>Rejection reasons:</b><ul style="margin:4px 0 0 16px;padding:0">' + t.rejections.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div>' : '');
   }
   function setupCard(): string {
-    const fee = isObj(st.fee) && typeof st.fee.fee_per_lot === 'number' && Number.isFinite(st.fee.fee_per_lot) ? st.fee.fee_per_lot : null;
+    const fee = feePerLot();
     const t = buildTradeSetup({ signal: st.signal, pre: st.pre, spec: st.spec, account: account(), feePerLot: fee, previewMargin: st.marginLine?.value ?? null,
       digits: digitsOf(st.sel?.symbol ?? null, st.spec), now: deps.now() });
     const head = '<div class="sdk-row" style="justify-content:space-between"><h3>Trade setup</h3>'

@@ -19,36 +19,55 @@ export const MONITOR_INTERVAL_MS = 5000;
 export const DEFAULT_BRIDGE_URL = 'http://127.0.0.1:' + (process.env.AURUM_AUTO_BRIDGE_PORT || '8789');
 export const REAL_AUTOMATION_PHRASE = 'ENABLE REAL AUTO TRADING';
 
+/** Currencies whose high-impact releases affect a symbol. null = unknown -> every high-impact release counts. */
+const NEWS_INSTRUMENTS = { XAUUSD: ['USD'], XAGUSD: ['USD'], US30: ['USD'], US30CASH: ['USD'], NAS100: ['USD'], USTEC: ['USD'], US100: ['USD'],
+  SPX500: ['USD'], US500: ['USD'], GER40: ['EUR'], DE40: ['EUR'], UK100: ['GBP'], JP225: ['JPY'], BTCUSD: ['USD'], ETHUSD: ['USD'] };
+const NEWS_CCYS = new Set(['USD', 'EUR', 'GBP', 'JPY', 'CAD', 'CHF', 'AUD', 'NZD', 'CNY']);
+export function newsCurrencies(symbol) {
+  const raw = String(symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (NEWS_INSTRUMENTS[raw]) return NEWS_INSTRUMENTS[raw];
+  const base = raw.replace(/(CASH|M|C)$/, '');   // broker suffixes: XAUUSDm, US30Cash
+  if (NEWS_INSTRUMENTS[base]) return NEWS_INSTRUMENTS[base];
+  const pair = raw.slice(0, 6);
+  if (pair.length === 6 && NEWS_CCYS.has(pair.slice(0, 3)) && NEWS_CCYS.has(pair.slice(3))) return [pair.slice(0, 3), pair.slice(3)];
+  return null;
+}
+
+export const NEWS_WINDOW_MS = 15 * 60_000;
+export const NEWS_CALENDAR_MAX_AGE_MS = 12 * 3600_000;
+
 /**
- * Owner-authorized fail-open news gate (Qwen bundle: `checkCalendar(symbol, time) || 'CLEAR'`).
- * An absent or unreadable calendar reports CLEAR, accepting the risk of trading through
- * high-impact news. An explicitly reported restriction still returns BLOCKED.
+ * Automation news gate — FAIL-CLOSED (owner decision 26 Dec 2026, MEGA PRO phase 2; replaces the
+ * fail-open gate of 25 Dec). A high-impact release for one of the symbol's currencies within 15 minutes
+ * either side BLOCKS. So does a calendar that is missing, unreadable or older than 12 hours, and a
+ * relevant high-impact event whose time cannot be read. A caller can report BLOCKED but can never
+ * clear the check: `events` must be the SERVER's calendar (server/app.js automationCalendar()).
  */
-export function automationNewsStatus({ symbol, events, time = Date.now(), newsStatus } = {}) {
-  if (newsStatus) {
-    const status = String(newsStatus).toUpperCase();
-    return { status: status === 'BLOCKED' ? 'BLOCKED' : 'CLEAR', basis: 'caller-reported', symbol: symbol || null };
-  }
-  if (!Array.isArray(events)) {
-    return { status: 'CLEAR', basis: 'calendar-unavailable-fail-open', symbol: symbol || null };
-  }
+export function automationNewsStatus({ symbol, events, time = Date.now(), newsStatus, calendarAt = null } = {}) {
+  const sym = symbol || null;
+  const blocked = (basis, extra = {}) => ({ status: 'BLOCKED', basis, symbol: sym, failClosed: true, ...extra });
+  if (newsStatus && String(newsStatus).toUpperCase() === 'BLOCKED') return blocked('caller-reported');
+  if (!Array.isArray(events)) return blocked('calendar-unavailable-fail-closed', { code: 'NEWS_CALENDAR_UNAVAILABLE' });
   try {
     const nowMs = Number(time) || Date.now();
-    const sym = String(symbol || '').toUpperCase();
+    if (calendarAt !== null && !(Number.isFinite(Number(calendarAt)) && nowMs - Number(calendarAt) <= NEWS_CALENDAR_MAX_AGE_MS))
+      return blocked('calendar-stale-fail-closed', { code: 'NEWS_CALENDAR_STALE' });
+    const ccys = newsCurrencies(symbol);
     for (const ev of events) {
       const impact = String(ev?.impact || ev?.importance || '').toLowerCase();
       if (!impact.includes('high') && impact !== '3') continue;
+      const ccy = String(ev.currency || ev.country || '').toUpperCase();
+      const relevant = ccys === null || !ccy || ccys.includes(ccy);
+      if (!relevant) continue;
       const raw = ev.tsMs ?? ev.t ?? ev.timestamp ?? null;
       const evMs = typeof raw === 'number' ? (raw < 1e11 ? raw * 1000 : raw) : Date.parse(String(ev.time || ev.date || raw || ''));
-      if (!Number.isFinite(evMs) || Math.abs(nowMs - evMs) > 15 * 60_000) continue;
-      const ccy = String(ev.currency || ev.country || '').toUpperCase();
-      if (!ccy || ccy === 'USD' || sym.includes(ccy)) {
-        return { status: 'BLOCKED', basis: 'calendar-verified', symbol: symbol || null, event: ev.title || ev.event || 'High-impact release' };
-      }
+      if (!Number.isFinite(evMs)) return blocked('event-time-unverified-fail-closed', { code: 'NEWS_EVENT_TIME_UNVERIFIED', event: ev.title || ev.event || 'High-impact release' });
+      if (Math.abs(nowMs - evMs) <= NEWS_WINDOW_MS)
+        return blocked('calendar-verified', { code: 'NEWS_BLOCKED', event: ev.title || ev.event || 'High-impact release', currency: ccy || null, at: evMs });
     }
-    return { status: 'CLEAR', basis: 'calendar-verified', symbol: symbol || null };
+    return { status: 'CLEAR', basis: 'calendar-verified', symbol: sym, failClosed: true, currencies: ccys };
   } catch {
-    return { status: 'CLEAR', basis: 'calendar-unavailable-fail-open', symbol: symbol || null };
+    return blocked('calendar-unreadable-fail-closed', { code: 'NEWS_CALENDAR_UNAVAILABLE' });
   }
 }
 
