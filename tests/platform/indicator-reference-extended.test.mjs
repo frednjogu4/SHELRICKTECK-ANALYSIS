@@ -67,8 +67,10 @@ const CASES = [
   ['CMF 20', 'cmf20', { intel: byPrefix((x) => (x.length >= 21 ? I.volumeStudies(x, 'exchange').cmf : null)) }, { startsAt: 20, why: 'as MFI' }],
   ['Donchian upper 20', 'donchianUpper20', { intel: byPrefix((x) => I.donchian(x, 20)?.upper) }],
   ['Donchian lower 20', 'donchianLower20', { intel: byPrefix((x) => I.donchian(x, 20)?.lower) }],
-  ['Keltner upper (EMA20 ± 2 ATR10)', 'keltnerUpper', { intel: byPrefix((x) => I.keltner(x)?.upper) }],
-  ['Keltner lower', 'keltnerLower', { intel: byPrefix((x) => I.keltner(x)?.lower) }],
+  ['Keltner upper (EMA20 ± 2 ATR10)', 'keltnerUpper', { intel: byPrefix((x) => I.keltner(x)?.upper) },
+    { exactFrom: 128, why: 'app ATR seeds with the first candle range (documented convention, one implementation across server/chartdesk); TA-Lib seeds from bar 1; identical (1e-9) from candle 128' }],
+  ['Keltner lower', 'keltnerLower', { intel: byPrefix((x) => I.keltner(x)?.lower) },
+    { exactFrom: 128, why: 'as Keltner upper' }],
   ['Ichimoku conversion 9', 'tenkan9', { desk: (r) => M.desk.ichimoku(r, 9, 26, 52).tenkan, intel: byPrefix((x) => I.ichimoku(x)?.tenkan) }, { startsAt: 77, why: 'the intel snapshot publishes Ichimoku only once the cloud (52 + 26 candles) exists' }],
   ['Ichimoku base 26', 'kijun26', { desk: (r) => M.desk.ichimoku(r, 9, 26, 52).kijun, intel: byPrefix((x) => I.ichimoku(x)?.kijun) }, { startsAt: 77, why: 'as above' }],
   ['Ichimoku span A (unshifted)', 'spanA', { desk: (r) => M.desk.ichimoku(r, 9, 26, 52).spanA.slice(26) }],
@@ -81,7 +83,8 @@ const CASES = [
   ['Standard deviation 20 (population)', 'stddev20', { calclab: (r) => M.calc.stdev(cl(r), 20) }],
   ['Standard deviation 20 (sample)', 'stddevSample20', { calclab: (r) => M.calc.stdev(cl(r), 20, true) }],
   ['Simple-average true range 14 (pattern scale)', 'trAvg14', { patterns: byPrefix((x) => (x.length > 14 ? M.patterns.atrOf(x, 14) : null)) }],
-  ['ATR 14 (Wilder)', 'atr14', { orb: byPrefix((x) => M.orbq.currentAtr(x, 14)), tfevaluation: byPrefix((x) => M.tfe.calcATR(x, 14)) }],
+  ['ATR 14 (Wilder)', 'atr14', { orb: byPrefix((x) => M.orbq.currentAtr(x, 14)), tfevaluation: byPrefix((x) => M.tfe.calcATR(x, 14)) },
+    { exactFrom: 172, earlyBy: 1, why: 'app ATR publishes at candle 13 (seed includes the first candle range, documented convention); TA-Lib publishes at 14; identical (1e-9) from candle 172' }],
   ['RSI 14 (Wilder)', 'rsi14', { intel: (r) => I.rsiSeries(cl(r), 14), tfevaluation: byPrefix((x) => M.tfe.calcRSI(cl(x), 14)) }],
   ['Bollinger upper 20/2', 'bbUpper', { tfevaluation: byPrefix((x) => M.tfe.calcBollinger(cl(x), 20, 2)?.upper) }],
   ['EMA 9', 'ema9', { intel: byPrefix((x) => I.movingAverages(x).ema[9]) }],
@@ -97,7 +100,7 @@ const CASES = [
   ['Supertrend direction', 'supertrendDir', { intel: byPrefix((x) => { const s = I.supertrend(x, 10, 3); return s ? (s.direction === 'UP' ? 1 : -1) : null; }) },
     { exactFrom: 23, startsAt: 11, why: 'as above' }],
   ['Keltner upper (Chart Desk)', 'keltnerUpper', { desk: (r) => M.desk.keltner(r, 20, 10, 2).upper },
-    { exactFrom: 128, why: 'the Chart Desk ATR counts the first candle\'s high-low as a true range (documented in indicator-parity.test.mjs); 1e-8 apart at candle 106, within 1e-9 from candle 128' }],
+    { exactFrom: 128, why: 'as Keltner upper (intel): app ATR seeds with the first candle range; TA-Lib seeds from bar 1; identical (1e-9) from candle 128' }],
   ['MACD line (tfevaluation)', 'macd', { tfevaluation: byPrefix((x) => M.tfe.calcMACD(cl(x))?.macd) },
     { exactFrom: 123, why: 'TA-Lib starts the fast EMA on the slow EMA\'s first candle; the app seeds each EMA on its own (documented in indicator-talib-reference.test.mjs)' }]
 ];
@@ -110,7 +113,7 @@ for (const [label, key, impls, opt = {}] of CASES) for (const [who, run] of Obje
     assert.equal(got.length >= candles.length, true, 'one value per candle');
     const refStart = firstIndex(want), start = Math.max(refStart, opt.startsAt ?? refStart);
     /* nothing before enough history exists */
-    for (let i = 0; i < refStart; i++) assert.equal(num(got[i]), null, `${label} (${who}) has a value at candle ${i}, before the reference starts at ${refStart}`);
+    for (let i = 0; i < refStart - (opt.earlyBy ?? 0); i++) assert.equal(num(got[i]), null, `${label} (${who}) has a value at candle ${i}, before the reference starts at ${refStart}`);
     /* present from the documented start */
     assert.notEqual(num(got[start]), null, `${label} (${who}) should publish from candle ${start}`);
     const from = Math.max(start, opt.exactFrom ?? start);
