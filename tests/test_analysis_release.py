@@ -111,11 +111,18 @@ class AnalysisReleaseTests(unittest.TestCase):
                 if size==127:
                     size=struct.unpack('>Q',exact(8))[0]
                 return json.loads(exact(size))
+            # #191 (secure diagnostics): external replies use the canonical code, keeping the old code as
+            # legacy_code, and a frame id that looks like a secret ("token", "password", ...) is never echoed.
+            result=command({'id':'diag-no-auth','type':'diagnostics'})
+            self.assertEqual(result['id'],'diag-no-auth')
+            self.assertEqual(result['code'],'AUTHENTICATION_FAILED')
+            self.assertEqual(result['legacy_code'],'BRIDGE_TOKEN_REJECTED')
+            self.assertNotIn(self.b._BRIDGE_TOKEN,json.dumps(result))
             result=command({'id':'missing-token','type':'diagnostics'})
-            self.assertEqual(result['id'],'missing-token')
-            self.assertEqual(result['code'],'BRIDGE_TOKEN_REJECTED')
-            result=command({'id':'with-token','type':'diagnostics','token':self.b._BRIDGE_TOKEN})
-            self.assertEqual(result['id'],'with-token')
+            self.assertIsNone(result['id'])
+            self.assertEqual(result['legacy_code'],'BRIDGE_TOKEN_REJECTED')
+            result=command({'id':'diag-with-auth','type':'diagnostics','token':self.b._BRIDGE_TOKEN})
+            self.assertEqual(result['id'],'diag-with-auth')
             self.assertEqual(result['type'],'diagnostics')
             # Read-only diagnostics is allowed before login but is not authorization.
             self.assertFalse(result['diagnostics']['permissions']['entry_authorized'])
