@@ -97,6 +97,132 @@
    "sourceSha256": "2adb2c57d0eb909f8f3507ad57640a7a9d813a2d1d37b42185cff304616d4d49",
    "adaptations": [
     {
+     "before": "      $('#psAudit').textContent=paperRows.length?`Paper log: ${paperRows.filter(x=>x.status==='open').length} open · ${paperRows.filter(x=>x.status==='settled').length} settled. Hypothetical only; no money or orders.`:'No paper setups recorded.';\n      const result=analyzeProScalper({symbol:sym,timeframe:tf,candles:primary,confirmations});\n      psRecord({symbol:sym,timeframe:tf,signal:result.signal,confidence:result.confidence,rejectionReasons:result.rejectionReasons,forecast:result.forecast});\n      paintResult(result,primary);\n    }catch(err){\n",
+     "after": "      $('#psAudit').textContent=paperRows.length?`Paper log: ${paperRows.filter(x=>x.status==='open').length} open · ${paperRows.filter(x=>x.status==='settled').length} settled. Hypothetical only; no money or orders.`:'No paper setups recorded.';\n      const result=analyzeProScalper({symbol:sym,timeframe:tf,candles:primary,confirmations});\n      psRecord({symbol:sym,timeframe:tf,signal:result.signal,confidence:result.confidence,rejectionReasons:result.rejectionReasons,forecast:result.forecast,maStrategy:result.maStrategy});\n      paintResult(result,primary);\n    }catch(err){\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "    $('#psSummary').textContent=`${r.symbol} · ${r.timeframe} · entry reference ${r.entryReference==null?'—':fmtPx(r.entryReference,5)} · invalidation ${r.invalidation==null?'—':fmtPx(r.invalidation,5)} · confidence ${r.confidence}% · ${mtf} · execution disabled`;\n    $('#psRejects').textContent=r.rejectionReasons?.length?'Withheld: '+r.rejectionReasons.join(' '):'No validation rejection. Technical signal only; not authorization to trade.';\n    $('#psForecast').innerHTML=r.forecast?['up','sideways','down'].map(k=>`<div class=\"row between\" style=\"padding:7px 0;border-bottom:1px solid var(--border-soft)\"><span>${k==='up'?'Up':k==='down'?'Down':'Sideways'}</span><b>${(r.forecast[k]*100).toFixed(1)}%</b></div>`).join(''):'Unavailable until validation passes.';\n    const i=r.indicators;\n",
+     "after": "    $('#psSummary').textContent=`${r.symbol} · ${r.timeframe} · entry reference ${r.entryReference==null?'—':fmtPx(r.entryReference,5)} · invalidation ${r.invalidation==null?'—':fmtPx(r.invalidation,5)} · confidence ${r.confidence}% · ${mtf} · execution disabled`;\n    $('#psRejects').textContent=r.rejectionReasons?.length?'Withheld: '+r.rejectionReasons.join(' '):'No validation rejection. Technical signal only; not authorization to trade.';\n    const strategyEl=$('#psStrategy'); if(strategyEl){ strategyEl.textContent='EMA 20/50 strategy: '+maStrategyText(r.maStrategy); strategyEl.title=r.maStrategy?.detail||'Supplemental only; existing signals and gates are unchanged.'; }\n    $('#psForecast').innerHTML=r.forecast?['up','sideways','down'].map(k=>`<div class=\"row between\" style=\"padding:7px 0;border-bottom:1px solid var(--border-soft)\"><span>${k==='up'?'Up':k==='down'?'Down':'Sideways'}</span><b>${(r.forecast[k]*100).toFixed(1)}%</b></div>`).join(''):'Unavailable until validation passes.';\n    const i=r.indicators;\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "  return open('ok',' data-ms-trend=\"'+t.state+'\" data-ms-structure=\"'+s.state+'\" data-ms-volatility=\"'+v.state+'\"')+head+msSketch(tf,r,px)\n    +'<div class=\"ms-key\"><span><i class=\"e50\"></i>EMA 50</span><span><i class=\"e200\"></i>EMA 200</span>'+(msView.liveFresh&&tickInPeriod?'<span><i class=\"live\"></i>Live price</span>':'')+'<span>HH, HL, LH, LL: a swing against the one before it</span></div>'\n    +'<dl class=\"ms-rows\">'+trend+structure+volatility+'</dl><div class=\"ms-asof\" style=\"margin-top:8px\">'+source+'</div></article>';\n}\n/* The candles of one timeframe as high-low bars, with EMA 50 and EMA 200 and the swings the structure was read from. */\n",
+     "after": "  return open('ok',' data-ms-trend=\"'+t.state+'\" data-ms-structure=\"'+s.state+'\" data-ms-volatility=\"'+v.state+'\"')+head+msSketch(tf,r,px)\n    +'<div class=\"ms-key\"><span><i class=\"e50\"></i>EMA 50</span><span><i class=\"e200\"></i>EMA 200</span>'+(msView.liveFresh&&tickInPeriod?'<span><i class=\"live\"></i>Live price</span>':'')+'<span>HH, HL, LH, LL: a swing against the one before it</span></div>'\n    +'<dl class=\"ms-rows\">'+trend+strategy+structure+volatility+'</dl><div class=\"ms-asof\" style=\"margin-top:8px\">'+source+'</div></article>';\n}\n/* The candles of one timeframe as high-low bars, with EMA 50 and EMA 200 and the swings the structure was read from. */\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "  const trend='<div class=\"ms-row\"><dt>Trend</dt><dd><span class=\"badge '+trendBadge[0]+'\">'+trendBadge[1]+TREND_WORDS[t.state]+'</span><span class=\"ms-held\">'+held+'</span>'\n    +'<div class=\"ms-evidence\">EMA 20 <b>'+px(t.ema20)+'</b> · EMA 50 <b>'+px(t.ema50)+'</b> · EMA 200 <b>'+px(t.ema200)+'</b> · close <b>'+px(r.price)+'</b>: '+order+'. ADX 14 <b>'+t.adx.toFixed(1)+'</b>: '+strength+'.</div></dd></div>';\n  /* structure */\n  const structBadge=s.state==='UP'?['ms-up','▲ ']:s.state==='DOWN'?['ms-down','▼ ']:['ms-flat',''];\n",
+     "after": "  const trend='<div class=\"ms-row\"><dt>Trend</dt><dd><span class=\"badge '+trendBadge[0]+'\">'+trendBadge[1]+TREND_WORDS[t.state]+'</span><span class=\"ms-held\">'+held+'</span>'\n    +'<div class=\"ms-evidence\">EMA 20 <b>'+px(t.ema20)+'</b> · EMA 50 <b>'+px(t.ema50)+'</b> · EMA 200 <b>'+px(t.ema200)+'</b> · close <b>'+px(r.price)+'</b>: '+order+'. ADX 14 <b>'+t.adx.toFixed(1)+'</b>: '+strength+'.</div></dd></div>';\n  const strategy='<div class=\"ms-row\"><dt>EMA 20/50 strategy</dt><dd><b>'+escHtml(maStrategyText(r.maStrategy))+'</b><div class=\"ms-evidence\">'+escHtml(r.maStrategy?.detail||'Supplemental only; 50 closed candles required.')+'</div></dd></div>';\n  /* structure */\n  const structBadge=s.state==='UP'?['ms-up','▲ ']:s.state==='DOWN'?['ms-down','▼ ']:['ms-flat',''];\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "    const why=UNAVAILABLE_WORDS[r.reason]||UNAVAILABLE_WORDS.FEED;\n    const more=r.reason==='NOT_ENOUGH_CANDLES'?' '+r.have+' of the '+r.need+' needed.':r.detail?' ('+r.detail+')':'';\n    return open('unavailable')+'<div class=\"ms-card-head\">'+title+'</div><div class=\"empty\"><b>No state</b>'+escHtml(why+more)+' Nothing is estimated.</div></article>';\n  }\n  const t=r.trend, s=r.structure, v=r.volatility, px=ctx.px, when=ctx.when;\n",
+     "after": "    const why=UNAVAILABLE_WORDS[r.reason]||UNAVAILABLE_WORDS.FEED;\n    const more=r.reason==='NOT_ENOUGH_CANDLES'?' '+r.have+' of the '+r.need+' needed.':r.detail?' ('+r.detail+')':'';\n    return open('unavailable')+'<div class=\"ms-card-head\">'+title+'</div><div class=\"empty\"><b>No state</b>'+escHtml(why+more)+' Nothing is estimated. EMA 20/50 strategy: '+escHtml(maStrategyText(r.maStrategy))+'.</div></article>';\n  }\n  const t=r.trend, s=r.structure, v=r.volatility, px=ctx.px, when=ctx.when;\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "    +msSketch(tf,r,ctx.px,'-chart')\n    +'<div class=\"chart-ms-state\"><span class=\"badge '+trendBadge[0]+'\">'+trendBadge[1]+'</span><span class=\"badge '+structBadge[0]+'\">'+escHtml(structBadge[1])+'</span><span class=\"badge '+volClass+'\">'+VOLATILITY_WORDS[v.state]+'</span></div>'\n    +'<div class=\"chart-ms-asof\">'+asOf+' · close '+ctx.px(r.price)+'</div></article>';\n}\nfunction msCard(tf,r,ctx){\n",
+     "after": "    +msSketch(tf,r,ctx.px,'-chart')\n    +'<div class=\"chart-ms-state\"><span class=\"badge '+trendBadge[0]+'\">'+trendBadge[1]+'</span><span class=\"badge '+structBadge[0]+'\">'+escHtml(structBadge[1])+'</span><span class=\"badge '+volClass+'\">'+VOLATILITY_WORDS[v.state]+'</span></div>'\n    +'<div class=\"chart-ms-asof\">'+asOf+' · close '+ctx.px(r.price)+' · EMA 20/50 strategy: '+escHtml(maStrategyText(r.maStrategy))+'</div></article>';\n}\nfunction msCard(tf,r,ctx){\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "      /* A state already on screen stays what it was at its close; its card says that the new look failed. */\n      if(msView.readings[tf.key]&&msView.readings[tf.key].ok)msView.failed[tf.key]=detail;\n      else msView.readings[tf.key]={ok:false,timeframe:tf.key,label:tf.label,name:tf.name,seconds:tf.seconds,reason:'FEED',detail};\n    }\n  };\n",
+     "after": "      /* A state already on screen stays what it was at its close; its card says that the new look failed. */\n      if(msView.readings[tf.key]&&msView.readings[tf.key].ok)msView.failed[tf.key]=detail;\n      else msView.readings[tf.key]={ok:false,timeframe:tf.key,label:tf.label,name:tf.name,seconds:tf.seconds,reason:'FEED',detail,maStrategy:maStrategy([])};\n    }\n  };\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "      if(run!==msView.run||!ownsView())return;\n      msView.candles[tf.key]=p.candles.map(c=>({...c}));\n      msView.readings[tf.key]=timeframeState(msView.candles[tf.key],tf);\n      msView.sources[tf.key]=p.source;\n      msView.readAt[tf.key]=Date.now();\n",
+     "after": "      if(run!==msView.run||!ownsView())return;\n      msView.candles[tf.key]=p.candles.map(c=>({...c}));\n      msView.readings[tf.key]=timeframeState(msView.candles[tf.key],tf,{nowSec:msNowSec()});\n      msView.sources[tf.key]=p.source;\n      msView.readAt[tf.key]=Date.now();\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "    if(current.time!==start)continue;\n    current.high=Math.max(current.high,price); current.low=Math.min(current.low,price); current.close=price;\n    const reading=timeframeState(candles,tf,{includeForming:true,asOfSec:sec});\n    if(reading.ok)msView.readings[tf.key]=reading;\n  }\n",
+     "after": "    if(current.time!==start)continue;\n    current.high=Math.max(current.high,price); current.low=Math.min(current.low,price); current.close=price;\n    const reading=timeframeState(candles,tf,{includeForming:true,asOfSec:sec,nowSec:msNowSec()});\n    if(reading.ok)msView.readings[tf.key]=reading;\n  }\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "    ['goldEntry','goldSL','goldTP1','goldTP2'].forEach(id=>{const el=$('#'+id);if(el)el.textContent='—';});\n    const votes=$('#goldVotes');if(votes)votes.textContent='Fetching fresh M1 / M5 / H1 data from the selected source.';\n    renderGoldStrengthUnavailable('Analysis source changed; waiting for fresh verified candles.');\n    const rationale=$('#goldRationale');if(rationale)rationale.textContent='Source changed explicitly; waiting for fresh verified candles.';\n",
+     "after": "    ['goldEntry','goldSL','goldTP1','goldTP2'].forEach(id=>{const el=$('#'+id);if(el)el.textContent='—';});\n    const votes=$('#goldVotes');if(votes)votes.textContent='Fetching fresh M1 / M5 / H1 data from the selected source.';\n    const strategy=$('#goldStrategy');if(strategy){strategy.textContent='EMA 20/50 strategy: N/A';strategy.title='Waiting for fresh verified candle evidence.';}\n    renderGoldStrengthUnavailable('Analysis source changed; waiting for fresh verified candles.');\n    const rationale=$('#goldRationale');if(rationale)rationale.textContent='Source changed explicitly; waiting for fresh verified candles.';\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "    const r=$('#goldRationale');if(r)r.textContent=goldAnalysisError+' No old signal is being presented as current.';\n    const v=$('#goldVotes');if(v)v.textContent='No current verified timeframe votes.';\n    const p=$('#goldPressure');if(p)p.textContent='Buyer/seller pressure unavailable without fresh timeframe data.';\n    renderGoldStrengthUnavailable(goldAnalysisError||'Analysis unavailable.');\n",
+     "after": "    const r=$('#goldRationale');if(r)r.textContent=goldAnalysisError+' No old signal is being presented as current.';\n    const v=$('#goldVotes');if(v)v.textContent='No current verified timeframe votes.';\n    const strategy=$('#goldStrategy');if(strategy){strategy.textContent='EMA 20/50 strategy: N/A';strategy.title='No current verified candle evidence.';}\n    const p=$('#goldPressure');if(p)p.textContent='Buyer/seller pressure unavailable without fresh timeframe data.';\n    renderGoldStrengthUnavailable(goldAnalysisError||'Analysis unavailable.');\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "      if(!closed.current)throw new Error(closed.close>0?RESUMED_NOTE('Exness Gold'):'Exness Gold history gives no finished 5-minute candle to read at yet.');\n      goldMt5Quote={symbol:String(q.symbol||''),price,time:Number(q.time),digits:q.digits,trade_mode:q.trade_mode};\n      d=Object.assign({},decision,{price:det.analyses.m1&&det.analyses.m1.currentPrice,mtf_signal:det.mtfSignal,votes:votesSummary(det.analyses),data_ok:det.ok,data_source:'Exness MT5 local candles',latest_candle_time:lastCandle.time,candle_close:closed.close,strength:marketStrength(closed.sets,{currentPresent:!!closed.current}),meta:{mode:'technical',reason:'local_read_only'}});\n      }catch(exnessError){if(!ownsView())return;goldMt5Quote=null;d=await goldDerivFallback('Exness MT5 unavailable: '+String(exnessError&&exnessError.message||exnessError).slice(0,100));}\n    }else{\n",
+     "after": "      if(!closed.current)throw new Error(closed.close>0?RESUMED_NOTE('Exness Gold'):'Exness Gold history gives no finished 5-minute candle to read at yet.');\n      goldMt5Quote={symbol:String(q.symbol||''),price,time:Number(q.time),digits:q.digits,trade_mode:q.trade_mode};\n      d=Object.assign({},decision,{price:det.analyses.m1&&det.analyses.m1.currentPrice,mtf_signal:det.mtfSignal,maStrategy:det.maStrategy,maStrategyTimeframe:det.maStrategyTimeframe,maStrategies:det.maStrategies,votes:votesSummary(det.analyses),data_ok:det.ok,data_source:'Exness MT5 local candles',latest_candle_time:lastCandle.time,candle_close:closed.close,strength:marketStrength(closed.sets,{currentPresent:!!closed.current}),meta:{mode:'technical',reason:'local_read_only'}});\n      }catch(exnessError){if(!ownsView())return;goldMt5Quote=null;d=await goldDerivFallback('Exness MT5 unavailable: '+String(exnessError&&exnessError.message||exnessError).slice(0,100));}\n    }else{\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "      if(!sets.m1||!sets.m5||!sets.h1)throw new Error('Exness MT5 did not return all required Gold timeframes.');\n      const closed=closedCandleSets(sets);\n      const det=runDeterministicAnalysis(GOLD_SYMBOL,closed.sets),decision=localDecision(det),q=qReply&&qReply.quotes&&qReply.quotes[0],price=goldQuotePrice(q),lastCandle=sets.m1[sets.m1.length-1];\n      if(!q||!Number(q.time)||!(price>0)||!goldFreshTimestamp(q.time))throw new Error('No fresh Exness Gold tick; live signal is paused rather than reused.');\n      if(!lastCandle||!goldFreshTimestamp(lastCandle.time))throw new Error('Exness Gold M1 candles are stale; refresh when current history returns.');\n",
+     "after": "      if(!sets.m1||!sets.m5||!sets.h1)throw new Error('Exness MT5 did not return all required Gold timeframes.');\n      const closed=closedCandleSets(sets);\n      const det=runDeterministicAnalysis(GOLD_SYMBOL,closed.sets,{current:closed.current}),decision=localDecision(det),q=qReply&&qReply.quotes&&qReply.quotes[0],price=goldQuotePrice(q),lastCandle=sets.m1[sets.m1.length-1];\n      if(!q||!Number(q.time)||!(price>0)||!goldFreshTimestamp(q.time))throw new Error('No fresh Exness Gold tick; live signal is paused rather than reused.');\n      if(!lastCandle||!goldFreshTimestamp(lastCandle.time))throw new Error('Exness Gold M1 candles are stale; refresh when current history returns.');\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "    const lastCandle=m1[m1.length-1];if(!lastCandle||!goldFreshTimestamp(lastCandle.time))throw new Error('Deriv Gold M1 candles are stale; no live signal will be shown.');\n    if(!closed.current)throw new Error(RESUMED_NOTE('Deriv Gold'));\n    return Object.assign({},localDecision(det),{symbol:GOLD_SYMBOL,mtf_signal:det.mtfSignal,votes:votesSummary(det.analyses),data_ok:true,data_source:label,fallback:true,fallback_reason:reason,latest_candle_time:lastCandle.time,candle_close:closed.close,strength:marketStrength(closed.sets,{currentPresent:!!closed.current}),meta:{mode:'technical',reason:'labelled_deriv_fallback'}});\n  }\n}\n",
+     "after": "    const lastCandle=m1[m1.length-1];if(!lastCandle||!goldFreshTimestamp(lastCandle.time))throw new Error('Deriv Gold M1 candles are stale; no live signal will be shown.');\n    if(!closed.current)throw new Error(RESUMED_NOTE('Deriv Gold'));\n    return Object.assign({},localDecision(det),{symbol:GOLD_SYMBOL,mtf_signal:det.mtfSignal,maStrategy:det.maStrategy,maStrategyTimeframe:det.maStrategyTimeframe,maStrategies:det.maStrategies,votes:votesSummary(det.analyses),data_ok:true,data_source:label,fallback:true,fallback_reason:reason,latest_candle_time:lastCandle.time,candle_close:closed.close,strength:marketStrength(closed.sets,{currentPresent:!!closed.current}),meta:{mode:'technical',reason:'labelled_deriv_fallback'}});\n  }\n}\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "    const [m1,m5,h1,m15]=await Promise.all([feed.fetchPublicCandles(GOLD_SYMBOL,60,120),feed.fetchPublicCandles(GOLD_SYMBOL,300,120),feed.fetchPublicCandles(GOLD_SYMBOL,3600,120),\n      candleHistory.fetchCandles(GOLD_SYMBOL,GATE_CONTEXT_SEC,GATE_CONTEXT_CANDLES,{acrossClosures:true}).catch(()=>null)]); /* gate context; missing = gates fail closed */\n    const closed=closedCandleSets(Array.isArray(m15)?{m1,m5,h1,m15}:{m1,m5,h1}),det=runDeterministicAnalysis(GOLD_SYMBOL,closed.sets);\n    const short=['m1','m5','h1'].find(k=>det.analyses[k].error);\n    if(short){const a=det.analyses[short];throw new Error('Deriv '+a.timeframe+' history has '+(a.have||0)+' verified candles; at least '+(a.required||50)+' are needed.');}\n",
+     "after": "    const [m1,m5,h1,m15]=await Promise.all([feed.fetchPublicCandles(GOLD_SYMBOL,60,120),feed.fetchPublicCandles(GOLD_SYMBOL,300,120),feed.fetchPublicCandles(GOLD_SYMBOL,3600,120),\n      candleHistory.fetchCandles(GOLD_SYMBOL,GATE_CONTEXT_SEC,GATE_CONTEXT_CANDLES,{acrossClosures:true}).catch(()=>null)]); /* gate context; missing = gates fail closed */\n    const closed=closedCandleSets(Array.isArray(m15)?{m1,m5,h1,m15}:{m1,m5,h1}),det=runDeterministicAnalysis(GOLD_SYMBOL,closed.sets,{current:closed.current});\n    const short=['m1','m5','h1'].find(k=>det.analyses[k].error);\n    if(short){const a=det.analyses[short];throw new Error('Deriv '+a.timeframe+' history has '+(a.have||0)+' verified candles; at least '+(a.required||50)+' are needed.');}\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "  paintExposureReconcile();\n  $('#goldVotes').textContent='Analysis timeframe: M1 / M5 / H1 · '+(d.mtf_signal||'no confirmation')+' · '+(d.data_source||'');\n  $('#goldSignalUpdated').textContent=(closeText(d)?'Reading of the '+closeText(d)+' candle close · checked ':'Last analysis: ')+(d.updatedAt?new Date(d.updatedAt).toLocaleString():'—')+(closeText(d)?' · the next reading comes with the next 5-minute close; no fixed expiry.':' · review after next M5 candle; no fixed expiry.');\n  $('#goldEntry').textContent=goldFmtLevel(d.entry,dig);$('#goldSL').textContent=goldFmtLevel(d.stop_loss,dig);$('#goldTP1').textContent=goldFmtLevel(d.tp1,dig);$('#goldTP2').textContent=goldFmtLevel(d.tp2,dig);\n",
+     "after": "  paintExposureReconcile();\n  $('#goldVotes').textContent='Analysis timeframe: M1 / M5 / H1 · '+(d.mtf_signal||'no confirmation')+' · '+(d.data_source||'');\n  const strategy=$('#goldStrategy');if(strategy){strategy.textContent='EMA 20/50 strategy'+(d.maStrategyTimeframe?' ('+d.maStrategyTimeframe+')':'')+': '+maStrategyText(d.maStrategy);strategy.title=d.maStrategy?.detail||'Supplemental only; existing signals and gates are unchanged.';}\n  $('#goldSignalUpdated').textContent=(closeText(d)?'Reading of the '+closeText(d)+' candle close · checked ':'Last analysis: ')+(d.updatedAt?new Date(d.updatedAt).toLocaleString():'—')+(closeText(d)?' · the next reading comes with the next 5-minute close; no fixed expiry.':' · review after next M5 candle; no fixed expiry.');\n  $('#goldEntry').textContent=goldFmtLevel(d.entry,dig);$('#goldSL').textContent=goldFmtLevel(d.stop_loss,dig);$('#goldTP1').textContent=goldFmtLevel(d.tp1,dig);$('#goldTP2').textContent=goldFmtLevel(d.tp2,dig);\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "    +(c.note?'<div class=\"tiny faint tech-note\"'+(r?liveData(r,'note',true):'')+'>'+escHtml(c.note)+'</div>':'')\n    +'<div class=\"tiny tech-reason\">'+escHtml(c.reason)+'</div>'\n    +'<div class=\"tiny faint tech-votes\">'+escHtml(c.votes)+'</div>'\n    +'<div class=\"tiny faint\">'+(closeAt?'Reading of the '+closeAt+' candle close · ':'')+'checked '+techWhen(c.updatedAt)+'</div>'\n",
+     "after": "    +(c.note?'<div class=\"tiny faint tech-note\"'+(r?liveData(r,'note',true):'')+'>'+escHtml(c.note)+'</div>':'')\n    +'<div class=\"tiny tech-reason\">'+escHtml(c.reason)+'</div>'\n    +(strategy!=='N/A'?'<div class=\"tiny faint\" data-strategy=\"ema20-50\">EMA 20/50 strategy'+(c.maStrategyTimeframe?' ('+escHtml(c.maStrategyTimeframe)+')':'')+': <b>'+escHtml(strategy)+'</b></div>':'')\n    +'<div class=\"tiny faint tech-votes\">'+escHtml(c.votes)+'</div>'\n    +'<div class=\"tiny faint\">'+(closeAt?'Reading of the '+closeAt+' candle close · ':'')+'checked '+techWhen(c.updatedAt)+'</div>'\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "  const bar='<div class=\"conf-bar\"><i'+(r?liveData(r,'bar'):'')+' style=\"width:'+(conf==null?0:conf)+'%\"></i></div>';\n  const closeAt=c.candleClose?timeHM(c.candleClose*1000):'';\n  return '<div class=\"card tech-card tone-'+c.tone+(big?' big':'')+'\"'+(click?' data-tech-open=\"'+escHtml(c.symbol)+'\" role=\"button\" tabindex=\"0\" aria-label=\"'+escHtml(c.symbol+' technical signal '+c.signal+(conf==null?'':', confidence '+conf+'%')+'. Open')+'\"':'')+'>'\n    +'<div class=\"row between\"><span class=\"tech-sym\"><b>'+escHtml(c.symbol)+'</b> <span class=\"faint tiny\">'+escHtml(c.name)+'</span></span><span class=\"badge '+TECH_BADGE[c.tone]+'\">'+escHtml(c.badge)+'</span></div>'\n",
+     "after": "  const bar='<div class=\"conf-bar\"><i'+(r?liveData(r,'bar'):'')+' style=\"width:'+(conf==null?0:conf)+'%\"></i></div>';\n  const closeAt=c.candleClose?timeHM(c.candleClose*1000):'';\n  const strategy=maStrategyText(c.maStrategy);\n  return '<div class=\"card tech-card tone-'+c.tone+(big?' big':'')+'\"'+(click?' data-tech-open=\"'+escHtml(c.symbol)+'\" role=\"button\" tabindex=\"0\" aria-label=\"'+escHtml(c.symbol+' technical signal '+c.signal+(conf==null?'':', confidence '+conf+'%')+'. Open')+'\"':'')+'>'\n    +'<div class=\"row between\"><span class=\"tech-sym\"><b>'+escHtml(c.symbol)+'</b> <span class=\"faint tiny\">'+escHtml(c.name)+'</span></span><span class=\"badge '+TECH_BADGE[c.tone]+'\">'+escHtml(c.badge)+'</span></div>'\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "  if(stale)throw new Error('Exness latest '+({m1:'M1',m5:'M5',h1:'H1'}[stale])+' candle is stale.');\n  const dec=localDecision(det),wr=dec.signal==='WAIT'?waitReason(det,{maxAgeSec:3*3600+300},dec):null;\n  return {symbol:I.s,price,signal:dec.signal,bias:dec.bias,confidence:dec.confidence,entry:dec.entry,stop_loss:dec.stop_loss,tp1:dec.tp1,tp2:dec.tp2,rrr:dec.rrr,atr_target_ratio:dec.atr_target_ratio,gates:dec.gates,mtf_signal:det.mtfSignal,data_ok:true,votes:votesSummary(det.analyses),wait_reason:wr&&wr.code,wait_detail:wr&&wr.detail,tf:'MTF 1m/5m/1h',model:'technical-exness',source:'Exness MT5 local candles',data_source:'Exness MT5 local candles · '+String(q.symbol||I.s),latest_candle_time:newest.m1.time,candle_close:closed.close,ts:Date.now(),fallback:false,...(includeCandles?{candle_sets:sets}: {})};\n}\nfunction fallbackSourceFor(r){\n",
+     "after": "  if(stale)throw new Error('Exness latest '+({m1:'M1',m5:'M5',h1:'H1'}[stale])+' candle is stale.');\n  const dec=localDecision(det),wr=dec.signal==='WAIT'?waitReason(det,{maxAgeSec:3*3600+300},dec):null;\n  return {symbol:I.s,price,signal:dec.signal,bias:dec.bias,confidence:dec.confidence,entry:dec.entry,stop_loss:dec.stop_loss,tp1:dec.tp1,tp2:dec.tp2,rrr:dec.rrr,atr_target_ratio:dec.atr_target_ratio,gates:dec.gates,mtf_signal:det.mtfSignal,maStrategy:det.maStrategy,maStrategyTimeframe:det.maStrategyTimeframe,maStrategies:det.maStrategies,data_ok:true,votes:votesSummary(det.analyses),wait_reason:wr&&wr.code,wait_detail:wr&&wr.detail,tf:'MTF 1m/5m/1h',model:'technical-exness',source:'Exness MT5 local candles',data_source:'Exness MT5 local candles · '+String(q.symbol||I.s),latest_candle_time:newest.m1.time,candle_close:closed.close,ts:Date.now(),fallback:false,...(includeCandles?{candle_sets:sets}: {})};\n}\nfunction fallbackSourceFor(r){\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "     the feed, so they keep looking at the newest candles it returned. */\n  const closed=closedCandleSets(sets);\n  const det=runDeterministicAnalysis(I.s,closed.sets),short=['m1','m5','h1'].find(k=>det.analyses[k].error);\n  if(short){const a=det.analyses[short];throw new Error('Exness '+a.timeframe+' history: '+(a.have||0)+'/'+(a.required||50)+' verified candles.');}\n  if(!closed.current)throw new Error(RESUMED_NOTE('Exness '+I.s));\n",
+     "after": "     the feed, so they keep looking at the newest candles it returned. */\n  const closed=closedCandleSets(sets);\n  const det=runDeterministicAnalysis(I.s,closed.sets,{current:closed.current}),short=['m1','m5','h1'].find(k=>det.analyses[k].error);\n  if(short){const a=det.analyses[short];throw new Error('Exness '+a.timeframe+' history: '+(a.have||0)+'/'+(a.required||50)+' verified candles.');}\n  if(!closed.current)throw new Error(RESUMED_NOTE('Exness '+I.s));\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "import { renderAnnotatedCandlestickChart } from './annotatedchart.js';\nimport { emaSeries, findLevels } from '../server/lib/indicators.js';\nimport { splitBestPick, dailyBarText, sharedDailyBarText, contextOnlyDailyReading } from './bestpick.js';\nimport { headlineConcerns, eventConcerns, eventTime, currenciesOf, marketsForCurrency, eatClock, eatDay, eatDayBounds, eatStamp, standAside, exposureFor, exposureForCurrency, releaseMeasuredText, trendWords, STAND_ASIDE } from './newsimpact.js';\n",
+     "after": "import { renderAnnotatedCandlestickChart } from './annotatedchart.js';\nimport { emaSeries, findLevels } from '../server/lib/indicators.js';\nimport { maStrategy, maStrategyText } from '../server/lib/mastrategy.js';\nimport { splitBestPick, dailyBarText, sharedDailyBarText, contextOnlyDailyReading } from './bestpick.js';\nimport { headlineConcerns, eventConcerns, eventTime, currenciesOf, marketsForCurrency, eatClock, eatDay, eatDayBounds, eatStamp, standAside, exposureFor, exposureForCurrency, releaseMeasuredText, trendWords, STAND_ASIDE } from './newsimpact.js';\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
+    {
      "before": "import {mountSniperDashboard} from './sniperdashboard.js';\nimport {mountSignalAnalyzer} from './signalanalyzer.js';\nimport {gateConfluence} from './signalgates.js';\nimport {mountMarketScanner} from './scanner/mount.tsx';\nimport {mountCommandCentre} from './command/mount.tsx';\n",
      "after": "import {mountSniperDashboard} from './sniperdashboard.js';\nimport {mountSignalAnalyzer} from './signalanalyzer.js';\nimport {mountMarketScanner} from './scanner/mount.tsx';\nimport {mountCommandCentre} from './command/mount.tsx';\n",
      "reason": "Re-declared 2026-12-26 (ledger repair): generated by line diff against the pinned source (sha256 2adb2c57d0eb); reverse-applies to the unchanged pinned sourceSha256; superseded adaptations preserved in retiredAdaptations.",
@@ -2385,6 +2511,42 @@
    "sourceSha256": "068be1ae277ddb2026f104a14551c36cfef95097bf312eb4fbfb171015e01403",
    "adaptations": [
     {
+     "before": "    newestStart,\n    candles: candles.length,\n    finishedCandles: includeForming ? Math.max(0, candles.length - 1) : candles.length,\n    forming: includeForming,\n",
+     "after": "    newestStart,\n    candles: candles.length,\n    maStrategy: strategy,\n    finishedCandles: includeForming ? Math.max(0, candles.length - 1) : candles.length,\n    forming: includeForming,\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "  const state = trendStateOf(figuresAt(last), settings);\n  /* Only with a lowered `minFinished`: EMA 200 does not exist before 200 closes. */\n  if (state === null) return unavailable(timeframe, 'NOT_ENOUGH_CANDLES', { have: candles.length, need: Math.max(settings.minFinished, 200), newestStart, dropped });\n\n  /* For how many candles the trend state has been the present one, counted back from the last. */\n",
+     "after": "  const state = trendStateOf(figuresAt(last), settings);\n  /* Only with a lowered `minFinished`: EMA 200 does not exist before 200 closes. */\n  if (state === null) return unavailable(timeframe, 'NOT_ENOUGH_CANDLES', { have: candles.length, need: Math.max(settings.minFinished, 200), newestStart, dropped, maStrategy: strategy });\n\n  /* For how many candles the trend state has been the present one, counted back from the last. */\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "     opts in after updating that candle from an incoming quote, and marks the result provisional. */\n  const candles = includeForming ? clean : clean.slice(0, -1);\n  const newestStart = clean[clean.length - 1].time;\n  if (candles.length < settings.minFinished) return unavailable(timeframe, 'NOT_ENOUGH_CANDLES', { have: candles.length, need: settings.minFinished, newestStart, dropped });\n\n  const last = candles.length - 1;\n",
+     "after": "     opts in after updating that candle from an incoming quote, and marks the result provisional. */\n  const candles = includeForming ? clean : clean.slice(0, -1);\n  const nowSec = Number(options.nowSec);\n  const stale = options.stale === true || (nowSec > 0 && nowSec - clean[clean.length - 1].time >= CURRENT_WIDTHS * timeframe.seconds);\n  const strategy = maStrategy(clean.slice(0, -1).map(c => c.close), { stale });\n  const newestStart = clean[clean.length - 1].time;\n  if (candles.length < settings.minFinished) return unavailable(timeframe, 'NOT_ENOUGH_CANDLES', { have: candles.length, need: settings.minFinished, newestStart, dropped, maStrategy: strategy });\n\n  const last = candles.length - 1;\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "  const asOfSec = Number(options.asOfSec);\n  const { candles: clean, dropped, ordered } = cleanCandles(raw);\n  if (!clean.length) return unavailable(timeframe, 'NO_CANDLES', { dropped });\n  if (!ordered) return unavailable(timeframe, 'OUT_OF_ORDER', { dropped });\n  /* By default the newest candle may still be forming, so it is excluded. The live Market state view\n",
+     "after": "  const asOfSec = Number(options.asOfSec);\n  const { candles: clean, dropped, ordered } = cleanCandles(raw);\n  if (!clean.length) return unavailable(timeframe, 'NO_CANDLES', { dropped, maStrategy: maStrategy([], { invalid: dropped > 0 }) });\n  if (!ordered) return unavailable(timeframe, 'OUT_OF_ORDER', { dropped });\n  /* By default the newest candle may still be forming, so it is excluded. The live Market state view\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "\nfunction unavailable(timeframe, reason, extra = {}) {\n  return { ok: false, timeframe: timeframe.key, label: timeframe.label, name: timeframe.name, seconds: timeframe.seconds, reason, ...extra };\n}\n\n",
+     "after": "\nfunction unavailable(timeframe, reason, extra = {}) {\n  return { ok: false, timeframe: timeframe.key, label: timeframe.label, name: timeframe.name, seconds: timeframe.seconds, reason, maStrategy: maStrategy([], { invalid: reason === 'OUT_OF_ORDER' }), ...extra };\n}\n\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "\nimport { emaSeries } from '../server/lib/indicators.js';\nimport { wilder } from '../server/lib/indicators.ext.js';\nimport { eatClock, eatDay } from './newsimpact.js';\n",
+     "after": "\nimport { emaSeries } from '../server/lib/indicators.js';\nimport { maStrategy } from '../server/lib/mastrategy.js';\nimport { wilder } from '../server/lib/indicators.ext.js';\nimport { eatClock, eatDay } from './newsimpact.js';\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
+    {
      "before": "}\n\n/* True range of every candle from the second on (the first has no close before it). */\nfunction trueRanges(candles) {\n  const out = [];\n  for (let i = 1; i < candles.length; i++) {\n    const high = candles[i].high, low = candles[i].low, before = candles[i - 1].close;\n",
      "after": "}\n\n/* True ranges. By default from the second candle on (the first has no close before it) — the\n * anchoring adxSeries shares with server/lib/indicators.ext.js adx(). With includeFirst the\n * first candle's own high-low range leads, which is the ATR convention below. */\nfunction trueRanges(candles, includeFirst = false) {\n  const out = [];\n  if (includeFirst && candles.length) out.push(candles[0].high - candles[0].low);\n  for (let i = 1; i < candles.length; i++) {\n    const high = candles[i].high, low = candles[i].low, before = candles[i - 1].close;\n",
      "reason": "Re-declared 2026-12-25 (master audit): Wilder ATR convention alignment (TR[0] seed) legitimately superseded earlier adaptations; generated by line diff against the pinned content (anchor blob 26f40a6b29dd, prefix 0). Reverse-applies to the unchanged pinned sourceSha256; superseded adaptations preserved in retiredAdaptations.",
@@ -2555,6 +2717,24 @@
    "path": "index.html",
    "sourceSha256": "ab1205244eb78d05de5673329d5fdfe827fd4fdd7ae336010362688df96cc430",
    "adaptations": [
+    {
+     "before": "              <div class=\"tiny\" id=\"goldAside\" style=\"margin:0 0 8px;line-height:1.45\"></div>\n              <div class=\"tiny faint\" id=\"goldVotes\">No verified timeframe votes yet.</div>\n              <div class=\"tiny faint\" id=\"goldSignalUpdated\" style=\"margin-top:6px\">Last analysis: —</div>\n            </div>\n",
+     "after": "              <div class=\"tiny\" id=\"goldAside\" style=\"margin:0 0 8px;line-height:1.45\"></div>\n              <div class=\"tiny faint\" id=\"goldVotes\">No verified timeframe votes yet.</div>\n              <div class=\"tiny faint\" id=\"goldStrategy\" data-strategy=\"ema20-50\">EMA 20/50 strategy: N/A</div>\n              <div class=\"tiny faint\" id=\"goldSignalUpdated\" style=\"margin-top:6px\">Last analysis: —</div>\n            </div>\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "          <div class=\"card\"><div class=\"tiny faint\">NEXT-CANDLE SCENARIOS · NOT GUARANTEED</div><div id=\"psForecast\" style=\"margin:12px 0\">—</div><div class=\"tiny faint\">Evidence-weighted heuristic only. No result is a promise of direction or profit.</div></div>\n        </div>\n        <div class=\"grid c2\" style=\"margin-top:14px\"><div class=\"card\"><div class=\"card-head\"><div><h3>Indicator evidence</h3><div class=\"sub\">EMA 200 · PSAR · MACD · RSI · ADX · ATR · Bollinger · volume</div></div></div><div id=\"psIndicators\" class=\"tiny faint\">No verified reading.</div></div><div class=\"card\"><div class=\"card-head\"><div><h3>Levels &amp; paper log</h3><div class=\"sub\">Analytical references only; no simulated or broker execution.</div></div></div><div id=\"psLevels\" class=\"tiny faint\">No levels until data passes validation.</div><div id=\"psAudit\" class=\"tiny faint\" style=\"margin-top:12px\">No analysis event recorded.</div></div></div>\n      </section>\n\n",
+     "after": "          <div class=\"card\"><div class=\"tiny faint\">NEXT-CANDLE SCENARIOS · NOT GUARANTEED</div><div id=\"psForecast\" style=\"margin:12px 0\">—</div><div class=\"tiny faint\">Evidence-weighted heuristic only. No result is a promise of direction or profit.</div></div>\n        </div>\n        <div class=\"grid c2\" style=\"margin-top:14px\"><div class=\"card\"><div class=\"card-head\"><div><h3>Indicator evidence</h3><div class=\"sub\">EMA 200 · PSAR · MACD · RSI · ADX · ATR · Bollinger · volume</div></div></div><div id=\"psIndicators\" class=\"tiny faint\">No verified reading.</div><div id=\"psStrategy\" class=\"tiny faint\" style=\"margin-top:8px\" data-strategy=\"ema20-50\">EMA 20/50 strategy: N/A</div></div><div class=\"card\"><div class=\"card-head\"><div><h3>Levels &amp; paper log</h3><div class=\"sub\">Analytical references only; no simulated or broker execution.</div></div></div><div id=\"psLevels\" class=\"tiny faint\">No levels until data passes validation.</div><div id=\"psAudit\" class=\"tiny faint\" style=\"margin-top:12px\">No analysis event recorded.</div></div></div>\n      </section>\n\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "              <div class=\"sa-tablewrap\">\n                <table class=\"sa-table sa-histtable\"><caption class=\"sa-vh\">Recent analyses — assessments, not transactions</caption>\n                  <thead><tr><th scope=\"col\">Time (EAT)</th><th scope=\"col\">Instrument</th><th scope=\"col\">Direction</th><th scope=\"col\">TF</th><th scope=\"col\">Status</th><th scope=\"col\">Validation</th></tr></thead>\n                  <tbody data-sa=\"historyRows\"></tbody>\n                </table>\n",
+     "after": "              <div class=\"sa-tablewrap\">\n                <table class=\"sa-table sa-histtable\"><caption class=\"sa-vh\">Recent analyses — assessments, not transactions</caption>\n                  <thead><tr><th scope=\"col\">Time (EAT)</th><th scope=\"col\">Instrument</th><th scope=\"col\">Direction</th><th scope=\"col\">TF</th><th scope=\"col\">Status</th><th scope=\"col\">EMA 20/50 strategy</th><th scope=\"col\">Validation</th></tr></thead>\n                  <tbody data-sa=\"historyRows\"></tbody>\n                </table>\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier adaptations to the unchanged pinned sourceSha256.",
+     "declaredAt": "2026-12-26"
+    },
     {
      "before": "<meta name=\"color-scheme\" content=\"dark light\">\n<title>Shelricktech — Trading Workspace</title>\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; script-src 'self' 'unsafe-inline' https://s3.tradingview.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co wss://api.derivws.com; frame-src https://www.tradingview.com https://s.tradingview.com; font-src 'self' data:; object-src 'none'; base-uri 'self'\">\n<link rel=\"manifest\" href=\"/manifest.webmanifest\">\n<meta name=\"theme-color\" content=\"#0a0e16\">\n",
      "after": "<meta name=\"color-scheme\" content=\"dark light\">\n<title>Shelricktech — Trading Workspace</title>\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; script-src 'self' 'unsafe-inline' https://s3.tradingview.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co wss://api.derivws.com; frame-src 'self' https://www.tradingview.com https://s.tradingview.com; font-src 'self' data:; object-src 'none'; base-uri 'self'\">\n<link rel=\"manifest\" href=\"/manifest.webmanifest\">\n<meta name=\"theme-color\" content=\"#0a0e16\">\n",
@@ -3768,7 +3948,8 @@
     "4d543fbc96e4cda10d4a7fc5f96c373e45db67572748ccd18258b77ac0fc1891",
     "b0ead9b25fba9fa016c7033e6b2388b4239fc06db419a207c3b21f46b627279b",
     "02db24ee0fd20aa121431a1ff9f181892736b0f56f32f30f2652d41859519d3b",
-    "53047af3829274e798ffd450e8ecbaa4b7ebd595532532b96ebc56f370e0b2f0"
+    "53047af3829274e798ffd450e8ecbaa4b7ebd595532532b96ebc56f370e0b2f0",
+    "fbc84a585cbe81b88388bab3fbc42462d40cc884db167d5291256ad3ad71cd9b"
    ]
   },
   {
@@ -3784,7 +3965,8 @@
     "68f468a4f995912f22ada43bd46f067b8410b36872dacca631186947f895a6dc",
     "a769e963e91b6e06eaeaaddcf9a286bcc6d5c9c5a3282067410e8dd51f179a38",
     "a437adfa5cab49c3d5957d3559345bf0825d818cd6f8a3d7be2952174041059a",
-    "06b23d6b28d331a7d9e9eca32d6fa8be9351a696a4ab69f0fe4b8b301494bf89"
+    "06b23d6b28d331a7d9e9eca32d6fa8be9351a696a4ab69f0fe4b8b301494bf89",
+    "e459ee1f7630585ad7cedd0cc1507df3203eda85afc8b226290c5df4f3204612"
    ]
   },
   {
@@ -3887,7 +4069,10 @@
   },
   {
    "path": "server/lib/indices.js",
-   "sha256": "a57a2cb5d7dbac040a7a15d8465502c644a9f7316ab67c7aba5330d667d5da8d"
+   "sha256": "a57a2cb5d7dbac040a7a15d8465502c644a9f7316ab67c7aba5330d667d5da8d",
+   "previousSha256s": [
+    "448bac3bf406c69fe1f877baaf982c9fec5d44c96eba28972d2b881a3cba5ff2"
+   ]
   },
   {
    "path": "server/lib/killswitch.js",
@@ -4022,7 +4207,8 @@
    "previousSha256s": [
     "0c271219b81943278db251d106333820fc0705fefcee84671d343a044ebe57f3",
     "f484e4bff6b59476514c643267540b11f2f3725c4a456a8a0dea8c525b95b331",
-    "5b4c630456bf5843f31239842bb32236f974e094ce2c6ca52fd0828b20cf9e1f"
+    "5b4c630456bf5843f31239842bb32236f974e094ce2c6ca52fd0828b20cf9e1f",
+    "cd5b6173d80851f80ddf14818a5f33ec1809ae0cf21de0574aeba281419d1c5f"
    ]
   },
   {
@@ -5254,10 +5440,76 @@
   {
    "path": "server/app.js",
    "baselineSha256": "5ceb8a5c31705ae74e9fb73da4fabafb00e19ad69e41c5405d25aa268bd6c54a",
-   "afterSha256": "e459ee1f7630585ad7cedd0cc1507df3203eda85afc8b226290c5df4f3204612",
+   "afterSha256": "ed4e84126e006e9d1b16a8604ce346cb7c252ad0c1257f280a094f1bcf4f7798",
    "reason": "Minimal Render HTTP binding, readiness and fatal-startup repair; original historical baseline preserved. Read-only ORB/SMC research API mount (2026-12-22), plus fresh same-operator STOP recovery on both local API routes (2026-12-25); no execution path is enabled. Read-only Market Intelligence API mount (2026-12-25): GET routes only, ANALYSIS_ONLY; no execution path is enabled.",
-   "evidence": "docs/RENDER_PORT_TIMEOUT_REPORT.md; server/tests/stop-recovery.test.mjs; extended 2026-12-25 (master audit): delta a437adfa..a437adfa re-declared as leading changes [b2b1bef Merge main and reconcile operating mode with upstream repairs; 66fae44 Enable durable local operating mode and fail-closed STOP; f7b557e Merge pull request #184 from frednjogu4/arena/fa737bc2-shelrickteck-analysis; 594ee76 fix(market-command-centre): audit repair — data s]; baseline unchanged; extended 2026-12-26 (ledger repair): delta a437adfa..06b23d6b re-declared against PR #191 drift (d1ad05b); baseline unchanged; extended 2026-12-26 (ledger repair): delta 06b23d6b..e459ee1f declared as leading changes [PR #192 server/app.js gate wiring]; baseline unchanged",
+   "evidence": "docs/RENDER_PORT_TIMEOUT_REPORT.md; server/tests/stop-recovery.test.mjs; extended 2026-12-25 (master audit): delta a437adfa..a437adfa re-declared as leading changes [b2b1bef Merge main and reconcile operating mode with upstream repairs; 66fae44 Enable durable local operating mode and fail-closed STOP; f7b557e Merge pull request #184 from frednjogu4/arena/fa737bc2-shelrickteck-analysis; 594ee76 fix(market-command-centre): audit repair — data s]; baseline unchanged; extended 2026-12-26 (ledger repair): delta a437adfa..06b23d6b re-declared against PR #191 drift (d1ad05b); baseline unchanged; extended 2026-12-26 (ledger repair): delta 06b23d6b..e459ee1f declared as leading changes [PR #192 server/app.js gate wiring]; baseline unchanged; extended 2026-12-26 (CI restore): delta e459ee1f..ed4e8412 declared as leading changes [PR #195 drift]; baseline unchanged",
    "changes": [
+    {
+     "before": "      });\n      pipeline.charts.dataSource = dataSource;\n      res.json({ ok: true, pipeline, data_source: dataSource, candle_close: closed.close, candle_current: closed.current });\n    } catch (e) {\n      res.status(502).json({ error: 'pipeline_failed', detail: 'Provider request failed; sensitive details suppressed.' });\n",
+     "after": "      });\n      pipeline.charts.dataSource = dataSource;\n      res.json({ ok: true, pipeline, data_source: dataSource, candle_close: closed.close, candle_current: closed.current,\n        maStrategy: det.maStrategy, maStrategyTimeframe: det.maStrategyTimeframe, maStrategies: det.maStrategies });\n    } catch (e) {\n      res.status(502).json({ error: 'pipeline_failed', detail: 'Provider request failed; sensitive details suppressed.' });\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "      /* Just resumed after a pause: the six roles are not asked to judge the market as it was before it. */\n      if (isResumed(closed)) return res.status(409).json(resumedAnswer(symbol, dataSource, Number(candleSets.m1?.[candleSets.m1.length - 1]?.time || 0), closed));\n      const det = runDeterministicAnalysis(symbol, closed.sets);\n      const dec = localDecision(det);\n      const pipeline = runPipeline({\n",
+     "after": "      /* Just resumed after a pause: the six roles are not asked to judge the market as it was before it. */\n      if (isResumed(closed)) return res.status(409).json(resumedAnswer(symbol, dataSource, Number(candleSets.m1?.[candleSets.m1.length - 1]?.time || 0), closed));\n      const det = runDeterministicAnalysis(symbol, closed.sets, { current: closed.current });\n      const dec = localDecision(det);\n      const pipeline = runPipeline({\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "      wait_reason: (waitReason(det, {}, dec) || {}).code || null,\n      mtf_signal: det.mtfSignal, votes: votesSummary(det.analyses), data_ok: det.ok === true,\n      data_source: 'Exness MT5 local candles', candle_close: closed.close, candle_current: true, ts: Date.now()\n    });\n",
+     "after": "      wait_reason: (waitReason(det, {}, dec) || {}).code || null,\n      mtf_signal: det.mtfSignal, votes: votesSummary(det.analyses), data_ok: det.ok === true,\n      maStrategy: det.maStrategy, maStrategyTimeframe: det.maStrategyTimeframe, maStrategies: det.maStrategies,\n      data_source: 'Exness MT5 local candles', candle_close: closed.close, candle_current: true, ts: Date.now()\n    });\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "    /* Gated like every other reading (lib/gateddecision.js): the bridge sends M15 as the gate context, and\n       a BUY / SELL the gates do not pass is WAIT here, so DEMO AUTO never trades it. Levels are unchanged. */\n    const det = runDeterministicAnalysis(symbol, closed.sets);\n    const dec = localDecision(det);\n    const pos = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null);\n",
+     "after": "    /* Gated like every other reading (lib/gateddecision.js): the bridge sends M15 as the gate context, and\n       a BUY / SELL the gates do not pass is WAIT here, so DEMO AUTO never trades it. Levels are unchanged. */\n    const det = runDeterministicAnalysis(symbol, closed.sets, { current: closed.current });\n    const dec = localDecision(det);\n    const pos = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null);\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "        return {\n          symbol, price, mtf_signal: det.mtfSignal, data_ok: det.ok,\n          /* Preserve the canonical deterministic reading for PC/browser/Worker parity.\n             ASTER independently controls whether it may be published or acted on. */\n",
+     "after": "        return {\n          symbol, price, mtf_signal: det.mtfSignal, data_ok: det.ok,\n          maStrategy: det.maStrategy, maStrategyTimeframe: det.maStrategyTimeframe, maStrategies: det.maStrategies,\n          /* Preserve the canonical deterministic reading for PC/browser/Worker parity.\n             ASTER independently controls whether it may be published or acted on. */\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "        /* Just resumed after a pause: a row without a reading (see resumedAnswer above). */\n        if (isResumed(closed)) return Object.assign(resumedAnswer(symbol, 'Deriv public candles', latestCandleTime, closed), { ts: Date.now() });\n        const det = runDeterministicAnalysis(symbol, closed.sets);\n        const dec = localDecision(det);\n        const scanDirection = String(dec.signal || '').toUpperCase();\n",
+     "after": "        /* Just resumed after a pause: a row without a reading (see resumedAnswer above). */\n        if (isResumed(closed)) return Object.assign(resumedAnswer(symbol, 'Deriv public candles', latestCandleTime, closed), { ts: Date.now() });\n        const det = runDeterministicAnalysis(symbol, closed.sets, { current: closed.current });\n        const dec = localDecision(det);\n        const scanDirection = String(dec.signal || '').toUpperCase();\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "          const sig = indexDailySignal(rows.candles, { sma, rsi });\n          if (!sig.ok) throw new Error('insufficient history for ' + symbol);\n          return {\n            symbol, price: sig.price, mtf_signal: 'DAILY_CONTEXT_ONLY', data_ok: true,\n            signal: 'WAIT', context_signal: sig.context_signal, bias: sig.bias,\n            analysis_status: sig.analysis_status, tradeable: false, votes: sig.votes,\n",
+     "after": "          const sig = indexDailySignal(rows.candles, { sma, rsi });\n          if (!sig.ok) throw new Error('insufficient history for ' + symbol);\n          const strategy = dailyIndexMaStrategy(rows.candles, rows.bar?.final);\n          return {\n            symbol, price: sig.price, mtf_signal: 'DAILY_CONTEXT_ONLY', data_ok: true,\n            maStrategy: strategy, maStrategyTimeframe: 'D1', maStrategies: { d1: strategy },\n            signal: 'WAIT', context_signal: sig.context_signal, bias: sig.bias,\n            analysis_status: sig.analysis_status, tradeable: false, votes: sig.votes,\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "            const r = await fetch('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(index.yahoo) + '?interval=1d&range=1y', { signal: AbortSignal.timeout(9000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; aurum-indices)' } });\n            if (!r.ok) throw new Error('index feed HTTP ' + r.status);\n            rows = { at: Date.now(), candles: parseYahooChart(await r.json()) };\n            idxCache.set(symbol, rows);\n          }\n",
+     "after": "            const r = await fetch('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(index.yahoo) + '?interval=1d&range=1y', { signal: AbortSignal.timeout(9000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; aurum-indices)' } });\n            if (!r.ok) throw new Error('index feed HTTP ' + r.status);\n            const json = await r.json(), candles = parseYahooChart(json), at = Date.now();\n            rows = { at, candles, bar: dailyBarInfo(json, candles, at) };\n            idxCache.set(symbol, rows);\n          }\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "        price,\n        mtf_signal: det.mtfSignal,\n        votes: votesSummary(det.analyses),\n        wait_reason: wr ? wr.code : null,\n",
+     "after": "        price,\n        mtf_signal: det.mtfSignal,\n        maStrategy: det.maStrategy, maStrategyTimeframe: det.maStrategyTimeframe, maStrategies: det.maStrategies,\n        votes: votesSummary(det.analyses),\n        wait_reason: wr ? wr.code : null,\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "         order, the market is not in a state to be read yet. */\n      if (isResumed(closed)) return res.status(409).json(resumedAnswer(symbol, dataSource, latestCandleTime, closed));\n      const det = runDeterministicAnalysis(symbol, closed.sets);\n      const price = det.analyses.m1?.currentPrice ?? null;\n      const sentiment = det.sentiment || { score: 50, bias: 'neutral', source: 'derived' };\n",
+     "after": "         order, the market is not in a state to be read yet. */\n      if (isResumed(closed)) return res.status(409).json(resumedAnswer(symbol, dataSource, latestCandleTime, closed));\n      const det = runDeterministicAnalysis(symbol, closed.sets, { current: closed.current });\n      const price = det.analyses.m1?.currentPrice ?? null;\n      const sentiment = det.sentiment || { score: 50, bias: 'neutral', source: 'derived' };\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "import { runPipeline } from './lib/pipeline/index.js';\nimport { parseRss, biasFor, calendarTodayUtc, parseFfCalendar, calendarWeek, RSS_SOURCES } from './lib/news.js';\nimport { dailyIndex, parseYahooChart, indexDailySignal } from './lib/indices.js';\nimport { sma, rsi } from './lib/indicators.js';\nimport { fetchCandles as derivFetchCandles, fetchCandlesByCode as derivFetchCandlesByCode, fetchActiveSymbols as derivFetchActiveSymbols, fetchTickByCode as derivFetchTickByCode, DERIV_SYMBOLS } from './lib/derivfeed.js';\n",
+     "after": "import { runPipeline } from './lib/pipeline/index.js';\nimport { parseRss, biasFor, calendarTodayUtc, parseFfCalendar, calendarWeek, RSS_SOURCES } from './lib/news.js';\nimport { dailyBarInfo, dailyIndex, dailyIndexMaStrategy, parseYahooChart, indexDailySignal } from './lib/indices.js';\nimport { sma, rsi } from './lib/indicators.js';\nimport { fetchCandles as derivFetchCandles, fetchCandlesByCode as derivFetchCandlesByCode, fetchActiveSymbols as derivFetchActiveSymbols, fetchTickByCode as derivFetchTickByCode, DERIV_SYMBOLS } from './lib/derivfeed.js';\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
     {
      "before": "      entry: pos(dec.entry), stop_loss: pos(dec.stop_loss), tp1: pos(dec.tp1), tp2: pos(dec.tp2), rrr: dec.rrr ?? null,\n      atr_target_ratio: dec.atr_target_ratio ?? null, gates: dec.gates,\n      wait_reason: (waitReason(det, {}, dec) || {}).code || null,\n      mtf_signal: det.mtfSignal, votes: votesSummary(det.analyses), data_ok: det.ok === true,\n",
      "after": "      entry: pos(dec.entry), stop_loss: pos(dec.stop_loss), tp1: pos(dec.tp1), tp2: pos(dec.tp2), rrr: dec.rrr ?? null,\n      atr_target_ratio: dec.atr_target_ratio ?? null, gates: dec.gates,\n      /* M5 ATR (the house timeframe) for the trade-setup panel; null when the analysis did not produce one. */\n      atr_m5: pos(det.analyses?.m5?.indicators?.atr),\n      wait_reason: (waitReason(det, {}, dec) || {}).code || null,\n      mtf_signal: det.mtfSignal, votes: votesSummary(det.analyses), data_ok: det.ok === true,\n",
@@ -5836,9 +6088,9 @@
   {
    "path": "server/lib/indices.js",
    "baselineSha256": "a57a2cb5d7dbac040a7a15d8465502c644a9f7316ab67c7aba5330d667d5da8d",
-   "afterSha256": "448bac3bf406c69fe1f877baaf982c9fec5d44c96eba28972d2b881a3cba5ff2",
+   "afterSha256": "85a739673da911d9ade17aa431432033542c8f7b2ef0efabf4fcdec0299bbfd2",
    "reason": "GER40 daily public source, context only. US100 (alias of NAS100) and UK100 daily public sources, context only (25 Dec 2026).",
-   "evidence": "docs/PLATFORM_REPAIR_2026-12-23.md",
+   "evidence": "docs/PLATFORM_REPAIR_2026-12-23.md; extended 2026-12-26 (CI restore): delta 448bac3b..85a73967 declared as leading changes [PR #195 drift]; baseline unchanged",
    "previousPins": [
     {
      "baselineSha256": "a57a2cb5d7dbac040a7a15d8465502c644a9f7316ab67c7aba5330d667d5da8d",
@@ -5846,6 +6098,18 @@
     }
    ],
    "changes": [
+    {
+     "before": "\nconst last = (a) => a[a.length - 1];\n\n/** Deterministic daily context read. Needs >= 60 valid, ordered daily bars. */\n",
+     "after": "\nconst last = (a) => a[a.length - 1];\n\n/** Provider-session evidence for whether the newest daily bar is final. Unknown is never assumed closed.\n * Yahoo's regular session is the current or next exchange session. Bars from earlier UTC days are final;\n * same-day bars are final only after the session end. New York, Frankfurt and London do not cross UTC midnight.\n * An unusable newest source timestamp never implies a date from an older parsed candle. */\nexport function dailyBarInfo(json, candles, readAtMs) {\n  const sourceTimes = json?.chart?.result?.[0]?.timestamp;\n  const sourceNewestTime = Array.isArray(sourceTimes) && sourceTimes.length ? Number(sourceTimes[sourceTimes.length - 1]) : 0;\n  if (!Number.isFinite(sourceNewestTime) || sourceNewestTime <= 0) return { time: 0, final: null };\n  const newest = candles[candles.length - 1];\n  const time = Number(newest && newest.time) > 0 ? Number(newest.time) : 0;\n  const regular = json?.chart?.result?.[0]?.meta?.currentTradingPeriod?.regular;\n  const start = Number(regular?.start), end = Number(regular?.end);\n  if (!time || !(end > start)) return { time, final: null };\n  const utcDay = seconds => Math.floor(seconds / 86400), readAt = readAtMs / 1000;\n  if (utcDay(time) < utcDay(start)) return { time, final: true };\n  if (utcDay(time) > utcDay(start)) return { time, final: null };\n  return { time, final: readAt >= end ? true : readAt >= start ? false : null };\n}\n\n/** Supplemental strategy only: omit the newest daily bar unless its close is proven by the provider. */\nexport function dailyIndexMaStrategy(candles, final) {\n  if (!Array.isArray(candles)) return maStrategy([], { invalid: true });\n  const closed = final === true ? candles : candles.slice(0, -1);\n  return maStrategy(closed.map(c => c?.close), { invalid: closed.some(c => !c || !Number.isFinite(c.close) || c.close <= 0) });\n}\n\n/** Deterministic daily context read. Needs >= 60 valid, ordered daily bars. */\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": " * and it is labelled as such everywhere it is shown.\n * ================================================================ */\n\nexport const INDEX_MAP = {\n",
+     "after": " * and it is labelled as such everywhere it is shown.\n * ================================================================ */\n\nimport { maStrategy } from './mastrategy.js';\n\nexport const INDEX_MAP = {\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
     {
      "before": "\n/** Other indices with the same public daily source (same codes as the hosted Worker). */\nexport const EUROPE_INDEX_MAP = {\n  GER40: { yahoo: '^GDAXI', n: 'Germany 40 (DAX) Index' }\n};\n\n/** The daily source for an index symbol, or null. */\nexport const dailyIndex = (symbol) => (Object.hasOwn(INDEX_MAP, symbol) ? INDEX_MAP[symbol] : Object.hasOwn(EUROPE_INDEX_MAP, symbol) ? EUROPE_INDEX_MAP[symbol] : null);\n",
      "after": "\n/** Other indices with the same public daily source (same codes as the hosted Worker). */\nexport const EUROPE_INDEX_MAP = {\n  GER40: { yahoo: '^GDAXI', n: 'Germany 40 (DAX) Index' },\n  UK100: { yahoo: '^FTSE', n: 'UK 100 (FTSE) Index' }\n};\n\n/** Built-in symbols that are another name for an index above (same codes as the hosted Worker's INDEX_YAHOO).\n *  US100 is the Nasdaq-100 CFD: without this the PC scan asked Deriv for it, which has no such market, and the\n *  row came back FEED_ERROR on every scan while the website read it. */\nexport const INDEX_ALIASES = { US100: 'NAS100' };\n\n/** The daily source for an index symbol, or null. */\nexport const dailyIndex = (symbol) => {\n  const key = Object.hasOwn(INDEX_ALIASES, symbol) ? INDEX_ALIASES[symbol] : symbol;\n  return Object.hasOwn(INDEX_MAP, key) ? INDEX_MAP[key] : Object.hasOwn(EUROPE_INDEX_MAP, key) ? EUROPE_INDEX_MAP[key] : null;\n};\n",
@@ -5899,10 +6163,22 @@
   {
    "path": "server/lib/snipersignalstrategy.js",
    "baselineSha256": "80f4bd4dae68a0de450340f2c94736dadc8c294a44a33138ce2157ce7197ba92",
-   "afterSha256": "cd5b6173d80851f80ddf14818a5f33ec1809ae0cf21de0574aeba281419d1c5f",
+   "afterSha256": "0256b2f9baee0ec7b0e459350bcb0dd543629d2f22def4457e5b677657225cc2",
    "reason": "An open signal is withdrawn when a confirmed opposite setup forms later (information only).",
-   "evidence": "docs/PLATFORM_REPAIR_2026-12-23.md; extended 2026-12-25 (master audit): delta 5b4c6304..5b4c6304 re-declared as leading changes [42e5361 fix(sniper-entry): repair direction contract, scan efficiency and API bounds]; baseline unchanged; extended 2026-12-26 (MEGA PRO trend lane): delta 5b4c6304..cd5b6173 declared as leading changes [MEGA PRO trend lane: M30 becomes a first-class signal timeframe and validatedSignalCandles accepts an optional frames map (default keeps every existing caller byte-identical).]; baseline unchanged",
+   "evidence": "docs/PLATFORM_REPAIR_2026-12-23.md; extended 2026-12-25 (master audit): delta 5b4c6304..5b4c6304 re-declared as leading changes [42e5361 fix(sniper-entry): repair direction contract, scan efficiency and API bounds]; baseline unchanged; extended 2026-12-26 (MEGA PRO trend lane): delta 5b4c6304..cd5b6173 declared as leading changes [MEGA PRO trend lane: M30 becomes a first-class signal timeframe and validatedSignalCandles accepts an optional frames map (default keeps every existing caller byte-identical).]; baseline unchanged; extended 2026-12-26 (CI restore): delta cd5b6173..0256b2f9 declared as leading changes [PR #195 drift]; baseline unchanged",
    "changes": [
+    {
+     "before": "  rsi:n(i.rsi),macd:i.macd?{line:n(i.macd.line),signal:n(i.macd.signal),histogram:n(i.macd.histogram)}:null,\n  bollinger:i.bb?{upper:n(i.bb.upper),mid:n(i.bb.mid),lower:n(i.bb.lower)}:null,\n  ema20:n(i.ema20),ema50:n(i.ema50),ema200:n(i.ema200),atr:n(i.atr),\n  breakout:{previousHigh:n(previous.high),previousLow:n(previous.low),close:n(last.close),open:n(last.open)},\n  swing:{high:n(Math.max(...window.map(c=>c.high))),low:n(Math.min(...window.map(c=>c.low))),bars:window.length},\n",
+     "after": "  rsi:n(i.rsi),macd:i.macd?{line:n(i.macd.line),signal:n(i.macd.signal),histogram:n(i.macd.histogram)}:null,\n  bollinger:i.bb?{upper:n(i.bb.upper),mid:n(i.bb.mid),lower:n(i.bb.lower)}:null,\n  ema20:n(i.ema20),ema50:n(i.ema50),ema200:n(i.ema200),atr:n(i.atr),maStrategy:a.maStrategy,\n  breakout:{previousHigh:n(previous.high),previousLow:n(previous.low),close:n(last.close),open:n(last.open)},\n  swing:{high:n(Math.max(...window.map(c=>c.high))),low:n(Math.min(...window.map(c=>c.low))),bars:window.length},\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "  confidence:null,\n  rationale:`Closed-bar breakout with EMA/MACD/RSI confluence; swing/ATR stop; model-projected ${((tp1-entry)*dir/risk).toFixed(2)}R and 3R targets.`,\n  indicators:{atr:rAtr,trend:a.trend,biasScore:a.biasScore},\n  market_data_source:source,source,mode:SIGNAL_MODE,executionEligible:false,\n  informational_label:INFORMATIONAL_LABEL,status:'ACTIVE',lastEvaluatedAt:closeAt,candleCloseAt:closeAt,\n",
+     "after": "  confidence:null,\n  rationale:`Closed-bar breakout with EMA/MACD/RSI confluence; swing/ATR stop; model-projected ${((tp1-entry)*dir/risk).toFixed(2)}R and 3R targets.`,\n  indicators:{atr:rAtr,trend:a.trend,biasScore:a.biasScore,maStrategy:a.maStrategy},\n  maStrategy:a.maStrategy,\n  market_data_source:source,source,mode:SIGNAL_MODE,executionEligible:false,\n  informational_label:INFORMATIONAL_LABEL,status:'ACTIVE',lastEvaluatedAt:closeAt,candleCloseAt:closeAt,\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
     {
      "before": "}\n\n/** Strict whole-series validation; never repairs, sorts, fills gaps or invents OHLC. */\nexport function validatedSignalCandles(symbol,timeframe,rows,nowMs=Date.now()) {\n const step=SIGNAL_TIMEFRAMES[timeframe],now=nowMs/1000;\n if(!step||!Array.isArray(rows)||rows.length<61||rows.length>1000)return failure('INSUFFICIENT_HISTORY');\n // One shared, strict whole-series OHLC / ordering / timestamp contract (no dropped or sorted rows).\n const checked=validateAnalysisSnapshot({symbol,timeframe,history:{candles:rows},nowMs,timeframes:SIGNAL_TIMEFRAMES,minClosed:60});\n if(!checked.ok){\n  if(checked.code==='INVALID_CANDLES')return failure('INVALID_CANDLES');\n",
      "after": "}\n\n/** Strict whole-series validation; never repairs, sorts, fills gaps or invents OHLC.\n * `frames` optionally widens the accepted timeframe map (the MEGA PRO trend lane\n * adds M30); the default keeps every existing caller byte-identical. */\nexport function validatedSignalCandles(symbol,timeframe,rows,nowMs=Date.now(),frames=SIGNAL_TIMEFRAMES) {\n const step=frames[timeframe],now=nowMs/1000;\n if(!step||!Array.isArray(rows)||rows.length<61||rows.length>1000)return failure('INSUFFICIENT_HISTORY');\n // One shared, strict whole-series OHLC / ordering / timestamp contract (no dropped or sorted rows).\n const checked=validateAnalysisSnapshot({symbol,timeframe,history:{candles:rows},nowMs,timeframes:frames,minClosed:60});\n if(!checked.ok){\n  if(checked.code==='INVALID_CANDLES')return failure('INVALID_CANDLES');\n",
@@ -6112,8 +6388,56 @@
    "path": "cloudflare/worker.js",
    "baselineSha256": "a3f3ab2895ccee1494c08938fa6bfe9bfcdf7b451a98b19d1b45e1a735c8173f",
    "reason": "Master engineering directive, 24 Dec 2026: menu areas, Analysis History, System Health, escaped page markup, candle order check, hosted listener. Evidence: docs/FULL_SYSTEM_REMEDIATION_PLAN.md Increment 2: bounded static-only Market Intelligence registry and explicit unsupported-service responses in the Worker.",
-   "evidence": "docs/FULL_SYSTEM_REMEDIATION_PLAN.md; extended 2026-12-25 (master audit): delta fbc84a58..fbc84a58 re-declared as leading changes [8fcb566 Implement Phase 14–16 Sniper intelligence]; baseline unchanged",
+   "evidence": "docs/FULL_SYSTEM_REMEDIATION_PLAN.md; extended 2026-12-25 (master audit): delta fbc84a58..fbc84a58 re-declared as leading changes [8fcb566 Implement Phase 14–16 Sniper intelligence]; baseline unchanged; extended 2026-12-26 (CI restore): delta fbc84a58..a5c4175c declared as leading changes [PR #195 drift]; baseline unchanged",
    "changes": [
+    {
+     "before": "          ...decision, symbol, timeframe: 'MTF', price: det.analyses.m1?.currentPrice ?? null,\n          mtf_signal: det.mtfSignal, votes: votesSummary(det.analyses),\n          wait_reason: wr?.code || null, wait_detail: wr?.detail || null,\n          data_ok: det.ok, sentiment_score: 50, sentiment_source: 'derived',\n",
+     "after": "          ...decision, symbol, timeframe: 'MTF', price: det.analyses.m1?.currentPrice ?? null,\n          mtf_signal: det.mtfSignal, votes: votesSummary(det.analyses),\n          maStrategy: det.maStrategy, maStrategyTimeframe: det.maStrategyTimeframe, maStrategies: det.maStrategies,\n          wait_reason: wr?.code || null, wait_detail: wr?.detail || null,\n          data_ok: det.ok, sentiment_score: 50, sentiment_source: 'derived',\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "        ]);\n        const closed = closedCandleSets(m15 ? { m1, m5, h1, m15 } : { m1, m5, h1 });\n        const det = runDeterministicAnalysis(symbol, closed.sets);\n        const decision = localDecision(det);\n        const wr = decision.signal === 'WAIT' ? waitReason(det, { maxAgeSec: 3 * 3600 + 300 }, decision) : null;\n",
+     "after": "        ]);\n        const closed = closedCandleSets(m15 ? { m1, m5, h1, m15 } : { m1, m5, h1 });\n        const det = runDeterministicAnalysis(symbol, closed.sets, { current: closed.current });\n        const decision = localDecision(det);\n        const wr = decision.signal === 'WAIT' ? waitReason(det, { maxAgeSec: 3 * 3600 + 300 }, decision) : null;\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "        symbol, price: det.analyses.m1?.currentPrice ?? null,\n        mtf_signal: det.mtfSignal, data_ok: det.ok,\n        signal: decision.signal, bias: decision.bias,\n        votes: votesSummary(det.analyses), wait_reason: wr?.code || null, wait_detail: wr?.detail || null,\n",
+     "after": "        symbol, price: det.analyses.m1?.currentPrice ?? null,\n        mtf_signal: det.mtfSignal, data_ok: det.ok,\n        maStrategy: det.maStrategy, maStrategyTimeframe: det.maStrategyTimeframe, maStrategies: det.maStrategies,\n        signal: decision.signal, bias: decision.bias,\n        votes: votesSummary(det.analyses), wait_reason: wr?.code || null, wait_detail: wr?.detail || null,\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "      /* Finished candles only, as of the last 5-minute close: the same reading this browser makes (src/closedcandles.js). */\n      const closed = closedCandleSets(m15 ? { m1, m5, h1, m15 } : { m1, m5, h1 });\n      const det = runDeterministicAnalysis(symbol, closed.sets);\n      const decision = localDecision(det);\n      const wr = decision.signal === 'WAIT' ? waitReason(det, { maxAgeSec: 3 * 3600 + 300 }, decision) : null;\n",
+     "after": "      /* Finished candles only, as of the last 5-minute close: the same reading this browser makes (src/closedcandles.js). */\n      const closed = closedCandleSets(m15 ? { m1, m5, h1, m15 } : { m1, m5, h1 });\n      const det = runDeterministicAnalysis(symbol, closed.sets, { current: closed.current });\n      const decision = localDecision(det);\n      const wr = decision.signal === 'WAIT' ? waitReason(det, { maxAgeSec: 3 * 3600 + 300 }, decision) : null;\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "        return {\n          symbol, price: sig.price, mtf_signal: 'DAILY_CONTEXT_ONLY', data_ok: true,\n          signal: 'WAIT', context_signal: sig.context_signal, bias: sig.bias,\n          analysis_status: sig.analysis_status, tradeable: false, votes: sig.votes,\n",
+     "after": "        return {\n          symbol, price: sig.price, mtf_signal: 'DAILY_CONTEXT_ONLY', data_ok: true,\n          maStrategy: strategy, maStrategyTimeframe: 'D1', maStrategies: { d1: strategy },\n          signal: 'WAIT', context_signal: sig.context_signal, bias: sig.bias,\n          analysis_status: sig.analysis_status, tradeable: false, votes: sig.votes,\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "        const sig = indexDailySignal(candles, { sma, rsi });\n        if (!sig.ok) throw new Error('Insufficient daily history');\n        const source = 'Yahoo Finance public daily data';\n        return {\n",
+     "after": "        const sig = indexDailySignal(candles, { sma, rsi });\n        if (!sig.ok) throw new Error('Insufficient daily history');\n        const strategy = dailyIndexMaStrategy(candles, bar.final);\n        const source = 'Yahoo Finance public daily data';\n        return {\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "}\n\n/**\n * What the newest daily bar of a Yahoo chart answer is: `time` is its epoch\n * second (0 when there is none) and `final` says whether it is a close.\n *\n *   true   the bar's session had ended when the series was read\n *   false  the bar was still forming: its session was open at that moment\n *   null   Yahoo's answer does not allow either statement\n *\n * Yahoo's `meta.currentTradingPeriod.regular` is the session the exchange is\n * in, or the next one it will open. A bar from an earlier day than that\n * session is a close. A bar of the session's own day is a close once the\n * session has ended and is forming while it is open. Bars are compared with\n * the session by UTC day: the index sessions read here (New York, Frankfurt,\n * London) do not cross midnight UTC, and the comparison then holds whether\n * Yahoo stamps a bar with the session's open or with its latest trade.\n */\nfunction dailyBarInfo(json, candles, readAtMs) {\n  const sourceTimes = json?.chart?.result?.[0]?.timestamp;\n  const sourceNewestTime = Array.isArray(sourceTimes) && sourceTimes.length ? Number(sourceTimes[sourceTimes.length - 1]) : 0;\n  /* If Yahoo's newest source slot has no usable timestamp, don't imply a date\n     by falling back to an older parsed candle. */\n  if (!Number.isFinite(sourceNewestTime) || sourceNewestTime <= 0) return { time: 0, final: null };\n  const newest = candles[candles.length - 1];\n  const time = Number(newest && newest.time) > 0 ? Number(newest.time) : 0;\n  const regular = json?.chart?.result?.[0]?.meta?.currentTradingPeriod?.regular;\n  const start = Number(regular?.start);\n  const end = Number(regular?.end);\n  /* A missing or unusable session: `end > start` is false for anything that is not two\n     ordered numbers, and a start of 0 is a day long before any bar (answered below). */\n  if (!time || !(end > start)) return { time, final: null };\n  const utcDay = (seconds) => Math.floor(seconds / 86400);\n  const readAt = readAtMs / 1000;\n  if (utcDay(time) < utcDay(start)) return { time, final: true };\n  if (utcDay(time) > utcDay(start)) return { time, final: null };\n  return { time, final: readAt >= end ? true : readAt >= start ? false : null };\n}\n\nfunction freshCandles(candles, minimum = 50) {\n  if (candles.length < minimum) throw new Error('Deriv returned fewer than ' + minimum + ' usable candles');\n",
+     "after": "}\n\nfunction freshCandles(candles, minimum = 50) {\n  if (candles.length < minimum) throw new Error('Deriv returned fewer than ' + minimum + ' usable candles');\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "import { GATE_CONTEXT_SEC, GATE_CONTEXT_CANDLES, SCAN_MAX_SYMBOLS } from '../src/closedcandles.js';\nimport { marketStrength } from '../server/lib/strength.js';\nimport { indexDailySignal, parseYahooChart } from '../server/lib/indices.js';\nimport { rsi, sma } from '../server/lib/indicators.js';\nimport { parseFfCalendar } from '../server/lib/news.js';\n",
+     "after": "import { GATE_CONTEXT_SEC, GATE_CONTEXT_CANDLES, SCAN_MAX_SYMBOLS } from '../src/closedcandles.js';\nimport { marketStrength } from '../server/lib/strength.js';\nimport { dailyBarInfo, dailyIndexMaStrategy, indexDailySignal, parseYahooChart } from '../server/lib/indices.js';\nimport { rsi, sma } from '../server/lib/indicators.js';\nimport { parseFfCalendar } from '../server/lib/news.js';\n",
+     "reason": "Re-declared 2026-12-26 (CI restore): delta for PR #195 drift (6d84cfa) on top of the previously declared state; reverse-applies first, then earlier declared changes to the unchanged baseline.",
+     "declaredAt": "2026-12-26"
+    },
     {
      "before": "import { buildRegistry, CATEGORIES } from '../server/lib/intel/registry.js';\nimport { READ_ONLY_FLAGS } from '../server/lib/intel/engine.js';\n/*\n * AURUM Cloudflare Worker — read-only signal API adapter.\n",
      "after": "import { buildRegistry, CATEGORIES } from '../server/lib/intel/registry.js';\nimport { READ_ONLY_FLAGS } from '../server/lib/intel/engine.js';\nimport { AGENTS, MODEL_ROLES, TIMEFRAMES } from '../server/lib/sniperintelligence/contract.js';\nimport { runIndependentAgents } from '../server/lib/sniperintelligence/agents.js';\nimport { backtestIntelligence } from '../server/lib/sniperintelligence/backtest.js';\nimport { monitorConfig } from '../server/lib/sniperintelligence/monitor.js';\nimport { SniperMonitor } from './sniper-monitor.js';\n/*\n * AURUM Cloudflare Worker — read-only signal API adapter.\n"
@@ -6175,7 +6499,7 @@
      "declaredAt": "2026-12-25"
     }
    ],
-   "afterSha256": "fbc84a585cbe81b88388bab3fbc42462d40cc884db167d5291256ad3ad71cd9b"
+   "afterSha256": "a5c4175c69cf737fc9e96a03795f09131383499fea7fb1b1b01a5de4fe0f52ea"
   },
   {
    "path": "bridge/AUTO_START.bat",
@@ -6782,6 +7106,142 @@
      "before": "      : 'Check the terminal and local bridge diagnostics before explicitly reconnecting. This error alone does not establish whether the bridge or MT5 failed.';\n  }\n  const evidence=code==='IDENTITY_BOUND'\n    ? [formatIdentityCheck(error?.diagnostics?.binding)+(error?.requestId?'\\nApp request id: '+String(error.requestId).replace(/[^A-Za-z0-9_-]/g,'').slice(0,64):''),\n       formatProcessIdentity(error?.diagnostics?.process,{pageBuildId:typeof document!=='undefined'?document.querySelector?.('meta[name=\"aurum-build\"]')?.content||'':''})]\n    : [];\n  return {category,code,step,text:[title+(code?' ['+code+']':''),message,help,...evidence,'Authentication alone never sends or authorizes an order; every order needs its own explicit confirmation.'].join('\\n\\n')};\n}\n",
      "after": "      : 'Check the terminal and local bridge diagnostics before explicitly reconnecting. This error alone does not establish whether the bridge or MT5 failed.';\n  }\n  const requestId=typeof error?.requestId==='string'&&/^[A-Za-z0-9_-]{6,64}$/.test(error.requestId)&&!/^[0-9]{6,}$/.test(error.requestId)&&!/^[a-f0-9]{24,64}$/i.test(error.requestId)?error.requestId:null;\n  const evidence=code==='IDENTITY_BOUND'\n    ? [formatIdentityCheck(diagnostics?.binding)+(requestId?'\\nApp request id: '+requestId:''),\n       formatProcessIdentity(diagnostics?.process,{pageBuildId:typeof document!=='undefined'?document.querySelector?.('meta[name=\"aurum-build\"]')?.content||'':''})]\n    : [];\n  const reference=detail?.diagnostic_id||error?.diagnostic_id;\n  const ref=typeof reference==='string'&&/^diag-(?:[a-f0-9]{24}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.test(reference)?reference:null;\n  const lines=[title+(code?' ['+code+']':''),message,help,...evidence];\n  if(ref)lines.push('Diagnostic reference: '+ref+(detail?' · '+detail.component+' · '+detail.timestamp:''));\n  if(detail&&recovery&&recovery!==help)lines.push('Recovery: '+recovery);\n  lines.push('Authentication alone never sends or authorizes an order; every order needs its own explicit confirmation.');\n  return {category,code,step,message,diagnostics,diagnostic:detail,diagnostic_code:canonical,diagnostic_id:ref,recovery,text:lines.join('\\n\\n')};\n}\n",
      "reason": "Re-declared 2026-12-26 (ledger repair): generated by line diff baseline->current for PR #191 drift (d1ad05b); reverse-applies to the unchanged pinned baseline; superseded changes preserved in retiredChanges.",
+     "declaredAt": "2026-12-26"
+    }
+   ],
+   "retiredChanges": []
+  },
+  {
+   "path": "cloudflare/platform.js",
+   "baselineSha256": "42813866098beaaa4c8cd22c94926b164a661b5216ce0cf8f75766ba9f8a9c75",
+   "afterSha256": "30ab0ff5369d4f328689b4b6fc96291895731a5c477a43fdd67fd61767880553",
+   "reason": "Post-pin drift landed by PR #195 (6d84cfa) declared 2026-12-26 so the November-30 rollback stays byte-honest; baseline unchanged. Includes the streamed-body 413 hardening (read-error -> 413, guarded cancel).",
+   "evidence": "Declared 2026-12-26 (CI restore): line diff from the pinned baseline to current main (PR #195 drift); reverse-applies to the unchanged baseline sha256.",
+   "changes": [
+    {
+     "before": "import {redact} from '../server/lib/log.js';\n/*\n * AURUM Cloudflare Worker — generic HTTP / platform helpers.\n",
+     "after": "import {redact as sharedRedact, environmentSecrets} from '../server/lib/bridgediagnostics.js';\n/* The Worker uses the same redaction without importing Node's filesystem-backed logger. */\nconst redact = value => sharedRedact(value, environmentSecrets(globalThis.process?.env));\n/*\n * AURUM Cloudflare Worker — generic HTTP / platform helpers.\n",
+     "reason": "Declared 2026-12-26 (CI restore): line diff baseline->current for PR #195 drift (6d84cfa).",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "  let total = 0;\n  for (;;) {\n    const { done, value } = await reader.read();\n    if (done) break;\n    total += value.byteLength;\n",
+     "after": "  let total = 0;\n  for (;;) {\n    let step;\n    try {\n      step = await reader.read();\n    } catch (_) {\n      /* The runtime aborted the request stream mid-upload (observed in local\n         dev under load: the read rejects instead of yielding the chunk that\n         crosses the limit). The upload was not fully received, so refuse it\n         as too large rather than leaking a 500 from the catch-all handler. */\n      throw new HttpError(413, 'request_too_large', 'The request body exceeds ' + maxBytes + ' bytes.');\n    }\n    const { done, value } = step;\n    if (done) break;\n    total += value.byteLength;\n",
+     "reason": "Declared 2026-12-26 (CI restore): line diff baseline->current for PR #195 drift (6d84cfa).",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "    total += value.byteLength;\n    if (total > maxBytes) {\n      /* Stop reading. A cancel failure only means the stream is already gone,\n         which is the state we want, so it is not an error worth surfacing. */\n      await reader.cancel().catch(() => undefined);\n      throw new HttpError(413, 'request_too_large', 'The request body exceeds ' + maxBytes + ' bytes.');\n    }\n",
+     "after": "    total += value.byteLength;\n    if (total > maxBytes) {\n      /* Stop reading. A cancel failure (sync or async) only means the stream\n         is already gone, which is the state we want, so it is not an error\n         worth surfacing. */\n      try { await reader.cancel(); } catch { /* already gone */ }\n      throw new HttpError(413, 'request_too_large', 'The request body exceeds ' + maxBytes + ' bytes.');\n    }\n",
+     "reason": "Declared 2026-12-26 (CI restore): line diff baseline->current for PR #195 drift (6d84cfa).",
+     "declaredAt": "2026-12-26"
+    }
+   ],
+   "retiredChanges": []
+  },
+  {
+   "path": "server/lib/analyzer.js",
+   "baselineSha256": "0d7f85c9e5a08ca602ccd56471cb26bb43964d5d49a5c89f8638a4c3cc3bb8a5",
+   "afterSha256": "d1de2af348a2b4053256d5aa9e0958eacf89bb87ff545f99a039b630291e0b41",
+   "reason": "Post-pin drift landed by PR #195 (6d84cfa) declared 2026-12-26 so the November-30 rollback stays byte-honest; baseline unchanged.",
+   "evidence": "Declared 2026-12-26 (CI restore): line diff from the pinned baseline to current main (PR #195 drift); reverse-applies to the unchanged baseline sha256.",
+   "changes": [
+    {
+     "before": "import { rsi, macd, bollingerBands, ema, sma, atr, findLevels } from './indicators.js';\nimport { gateFramesFromSets, gateWaitReason } from './gateddecision.js';\n\nexport const MIN_CANDLES = 50;\n",
+     "after": "import { rsi, macd, bollingerBands, ema, sma, atr, findLevels } from './indicators.js';\nimport { gateFramesFromSets, gateWaitReason } from './gateddecision.js';\nimport { maStrategy, staleMaStrategy } from './mastrategy.js';\n\nexport const MIN_CANDLES = 50;\n",
+     "reason": "Declared 2026-12-26 (CI restore): line diff baseline->current for PR #195 drift (6d84cfa).",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "      required: MIN_CANDLES,\n      have: Array.isArray(candles) ? candles.length : 0,\n      signal: null\n    };\n",
+     "after": "      required: MIN_CANDLES,\n      have: Array.isArray(candles) ? candles.length : 0,\n      maStrategy: maStrategy(Array.isArray(candles) ? candles.filter(c => c && Number.isFinite(c.close)).map(c => c.close) : [], { invalid: !Array.isArray(candles) || (Array.isArray(candles) && candles.some(c => !c || !Number.isFinite(c.close))) }),\n      signal: null\n    };\n",
+     "reason": "Declared 2026-12-26 (CI restore): line diff baseline->current for PR #195 drift (6d84cfa).",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "  }\n  const integrityError = candleIntegrityError(candles);\n  if (integrityError) return { error: integrityError, symbol, timeframe, required: MIN_CANDLES, have: candles.length, signal: null };\n  candles = candles.map(c => ({...c, time:Number(c.time), open:Number(c.open), high:Number(c.high),\n    low:Number(c.low), close:Number(c.close)}));\n",
+     "after": "  }\n  const integrityError = candleIntegrityError(candles);\n  if (integrityError) return { error: integrityError, symbol, timeframe, required: MIN_CANDLES, have: candles.length, signal: null, maStrategy: maStrategy([], { invalid: true }) };\n  candles = candles.map(c => ({...c, time:Number(c.time), open:Number(c.open), high:Number(c.high),\n    low:Number(c.low), close:Number(c.close)}));\n",
+     "reason": "Declared 2026-12-26 (CI restore): line diff baseline->current for PR #195 drift (6d84cfa).",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "    indicators.rsi < 0 || indicators.rsi > 100 || indicators.atr < 0 ||\n    bb.upper < bb.mid || bb.mid < bb.lower)\n    return { error: 'Invalid indicator output (EMA, RSI, MACD, ATR, or Bollinger Bands).', symbol, timeframe, required: MIN_CANDLES, have: candles.length, signal: null };\n  const levels = findLevels(candles, 50);\n  const fib = fibRetracement(candles);\n",
+     "after": "    indicators.rsi < 0 || indicators.rsi > 100 || indicators.atr < 0 ||\n    bb.upper < bb.mid || bb.mid < bb.lower)\n    return { error: 'Invalid indicator output (EMA, RSI, MACD, ATR, or Bollinger Bands).', symbol, timeframe, required: MIN_CANDLES, have: candles.length, signal: null, maStrategy: maStrategy([], { invalid: true }) };\n  const levels = findLevels(candles, 50);\n  const fib = fibRetracement(candles);\n",
+     "reason": "Declared 2026-12-26 (CI restore): line diff baseline->current for PR #195 drift (6d84cfa).",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "  const trend = identifyTrend(closes);\n  const bias = detectSignalBias({ price, indicators, trend });\n  return {\n    symbol,\n",
+     "after": "  const trend = identifyTrend(closes);\n  const bias = detectSignalBias({ price, indicators, trend });\n  const strategy = maStrategy(closes);\n  return {\n    symbol,\n",
+     "reason": "Declared 2026-12-26 (CI restore): line diff baseline->current for PR #195 drift (6d84cfa).",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "    timeframe,\n    currentPrice: price,\n    indicators,\n    levels,\n    fib,\n",
+     "after": "    timeframe,\n    currentPrice: price,\n    indicators: { ...indicators, maStrategy: strategy },\n    maStrategy: strategy,\n    levels,\n    fib,\n",
+     "reason": "Declared 2026-12-26 (CI restore): line diff baseline->current for PR #195 drift (6d84cfa).",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": " * sentiment + the LLM call on top.\n */\nexport function runDeterministicAnalysis(symbol, candleSets) {\n  const analyses = {\n    m1: analyzeTimeframe(symbol, candleSets.m1, '1m'),\n",
+     "after": " * sentiment + the LLM call on top.\n */\nexport function runDeterministicAnalysis(symbol, candleSets, { current = true } = {}) {\n  const analyses = {\n    m1: analyzeTimeframe(symbol, candleSets.m1, '1m'),\n",
+     "reason": "Declared 2026-12-26 (CI restore): line diff baseline->current for PR #195 drift (6d84cfa).",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "     evaluated once here so every decision made from this analysis is gated on the same candles\n     (server/lib/gateddecision.js applyGates, called by localDecision). */\n  return { symbol, analyses, mtfSignal, ok: anyValid && mtfSignal !== 'NO_CONFIRMATION', gateFrames: gateFramesFromSets(candleSets) };\n}\n\n",
+     "after": "     evaluated once here so every decision made from this analysis is gated on the same candles\n     (server/lib/gateddecision.js applyGates, called by localDecision). */\n  const gateFrames = gateFramesFromSets(candleSets);\n  if (current === false) {\n    for (const a of Object.values(analyses)) {\n      a.maStrategy = staleMaStrategy(a.maStrategy);\n      if (a.indicators) a.indicators.maStrategy = a.maStrategy;\n    }\n    for (const frame of Object.values(gateFrames)) {\n      frame.maStrategy = staleMaStrategy(frame.maStrategy);\n      if (frame.indicators) frame.indicators.maStrategy = frame.maStrategy;\n    }\n  }\n  const maStrategies = { m1: analyses.m1.maStrategy, m5: analyses.m5.maStrategy, h1: analyses.h1.maStrategy, m15: gateFrames['15m'].maStrategy };\n  return { symbol, analyses, mtfSignal, ok: anyValid && mtfSignal !== 'NO_CONFIRMATION', gateFrames,\n    maStrategy: maStrategies.m5, maStrategyTimeframe: 'M5', maStrategies };\n}\n\n",
+     "reason": "Declared 2026-12-26 (CI restore): line diff baseline->current for PR #195 drift (6d84cfa).",
+     "declaredAt": "2026-12-26"
+    }
+   ],
+   "retiredChanges": []
+  },
+  {
+   "path": "server/lib/pipeline/charts.js",
+   "baselineSha256": "873d2eca4a612cee1a58c60a75f3e934f15226756b257254cc76d8a875b9342d",
+   "afterSha256": "25fbbf0c1c7a6b842e742deb801b0d7ccb19eca13aadde7822957e4454eb524c",
+   "reason": "Post-pin drift landed by PR #195 (6d84cfa) declared 2026-12-26 so the November-30 rollback stays byte-honest; baseline unchanged.",
+   "evidence": "Declared 2026-12-26 (CI restore): line diff from the pinned baseline to current main (PR #195 drift); reverse-applies to the unchanged baseline sha256.",
+   "changes": [
+    {
+     "before": "        ema: a.indicators.ema ?? null, atr: a.indicators.atr ?? null,\n      } : null,\n      candleTs: a.candleTs ?? a.ts ?? null,\n      forming: a.forming ?? null,\n",
+     "after": "        ema: a.indicators.ema ?? null, atr: a.indicators.atr ?? null,\n      } : null,\n      maStrategy: a.maStrategy ?? a.indicators?.maStrategy ?? det.maStrategies?.[k] ?? null,\n      candleTs: a.candleTs ?? a.ts ?? null,\n      forming: a.forming ?? null,\n",
+     "reason": "Declared 2026-12-26 (CI restore): line diff baseline->current for PR #195 drift (6d84cfa).",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "    stale: Number.isFinite(ageSec) ? ageSec > (3 * 3600 + 300) : null,\n    mtfSignal: det.mtfSignal || null,\n    votes: votesSummary(det.analyses),\n    timeframes,\n",
+     "after": "    stale: Number.isFinite(ageSec) ? ageSec > (3 * 3600 + 300) : null,\n    mtfSignal: det.mtfSignal || null,\n    maStrategy: det.maStrategy ?? det.maStrategies?.m5 ?? det.analyses.m5?.maStrategy ?? null,\n    maStrategyTimeframe: det.maStrategyTimeframe ?? (det.maStrategy || det.maStrategies?.m5 || det.analyses.m5?.maStrategy ? 'M5' : null),\n    maStrategies: det.maStrategies ?? null,\n    votes: votesSummary(det.analyses),\n    timeframes,\n",
+     "reason": "Declared 2026-12-26 (CI restore): line diff baseline->current for PR #195 drift (6d84cfa).",
+     "declaredAt": "2026-12-26"
+    }
+   ],
+   "retiredChanges": []
+  },
+  {
+   "path": "server/lib/proscalper.js",
+   "baselineSha256": "840aacb27345f91ff403a594d57c488fdbed2cc329bfa228633e23f431af8782",
+   "afterSha256": "47541e89b95a66830a4ca8b83f1411edf6f981736d986c30a08172668cdf1f8c",
+   "reason": "Post-pin drift landed by PR #195 (6d84cfa) declared 2026-12-26 so the November-30 rollback stays byte-honest; baseline unchanged.",
+   "evidence": "Declared 2026-12-26 (CI restore): line diff from the pinned baseline to current main (PR #195 drift); reverse-applies to the unchanged baseline sha256.",
+   "changes": [
+    {
+     "before": "import { ema, rsi, macd, atr, bollingerBands, findLevels } from './indicators.js';\nimport { adx } from './indicators.ext.js';\n\nexport const PROSCALPER_VERSION = '1.0.0';\n",
+     "after": "import { ema, rsi, macd, atr, bollingerBands, findLevels } from './indicators.js';\nimport { adx } from './indicators.ext.js';\nimport { maStrategy } from './mastrategy.js';\n\nexport const PROSCALPER_VERSION = '1.0.0';\n",
+     "reason": "Declared 2026-12-26 (CI restore): line diff baseline->current for PR #195 drift (6d84cfa).",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "}\n\nexport function analyzeProScalper({ symbol, timeframe = '1m', candles, confirmations = {}, now = Date.now() }) {\n  const rejects = validateCandles(candles, timeframe, now);\n  if (rejects.length) return { version: PROSCALPER_VERSION, symbol, timeframe, signal: 'WAIT', confidence: 0, rejectionReasons: rejects, forecast: null, dataFreshness: 'unverified', execution: 'disabled' };\n  const rows = candles.map(c => ({...c, time: Number(c.time), open:Number(c.open), high:Number(c.high), low:Number(c.low), close:Number(c.close), volume:Number(c.volume)}));\n  const closes = rows.map(c => c.close), last = rows.at(-1), e200 = ema(closes, 200), m = macd(closes), r = rsi(closes), a = adx(rows), volatility = atr(rows), bb = bollingerBands(closes), sar = parabolicSar(rows), levels = findLevels(rows, 50);\n",
+     "after": "}\n\nfunction supplementalStrategy(candles, timeframe, now) {\n  const frame = FRAME_MS[timeframe];\n  if (!frame || !Array.isArray(candles) || !finite(now)) return maStrategy([], { invalid: true });\n  let previous = -Infinity, invalid = false;\n  for (const c of candles) {\n    const time = Number(c?.time), open = Number(c?.open), high = Number(c?.high), low = Number(c?.low), close = Number(c?.close);\n    const stamp = time < 1e12 ? time * 1000 : time;\n    if (!c || ![time, open, high, low, close].every(finite) || time <= 0 || stamp <= previous || low <= 0 || high < Math.max(open, close, low) || low > Math.min(open, close, high)) { invalid = true; break; }\n    previous = stamp;\n  }\n  if (invalid || (previous > now)) return maStrategy([], { invalid: true });\n  const closed = candles.filter(c => { const t = Number(c.time); return (t < 1e12 ? t * 1000 : t) + frame <= now; });\n  const last = closed.at(-1), t = last ? Number(last.time) : 0, stamp = t < 1e12 ? t * 1000 : t;\n  return maStrategy(closed.map(c => Number(c.close)), { stale: !!last && now - (stamp + frame) > frame * 3 });\n}\n\nexport function analyzeProScalper({ symbol, timeframe = '1m', candles, confirmations = {}, now = Date.now() }) {\n  const strategy = supplementalStrategy(candles, timeframe, now);\n  const rejects = validateCandles(candles, timeframe, now);\n  if (rejects.length) return { version: PROSCALPER_VERSION, symbol, timeframe, signal: 'WAIT', confidence: 0, rejectionReasons: rejects, forecast: null, dataFreshness: 'unverified', execution: 'disabled', maStrategy: strategy };\n  const rows = candles.map(c => ({...c, time: Number(c.time), open:Number(c.open), high:Number(c.high), low:Number(c.low), close:Number(c.close), volume:Number(c.volume)}));\n  const closes = rows.map(c => c.close), last = rows.at(-1), e200 = ema(closes, 200), m = macd(closes), r = rsi(closes), a = adx(rows), volatility = atr(rows), bb = bollingerBands(closes), sar = parabolicSar(rows), levels = findLevels(rows, 50);\n",
+     "reason": "Declared 2026-12-26 (CI restore): line diff baseline->current for PR #195 drift (6d84cfa).",
+     "declaredAt": "2026-12-26"
+    },
+    {
+     "before": "  const forecastBlocked = rejects2.some(reason => reason !== 'Two valid higher-timeframe confirmations are required.');\n  const age = Math.max(0, now - (last.time < 1e12 ? last.time * 1000 : last.time));\n  return { version:PROSCALPER_VERSION, symbol, timeframe, signal, confidence, execution:'disabled', entryReference: signal === 'WAIT' ? null : last.close, invalidation, support:levels.support, resistance:levels.resistance,\n    indicators:{ema200:e200, parabolicSar:sar, macd:m, rsi:r, adx:a, atr:volatility, bollinger:bb, volume:{last:last.volume, average:avgVol, ratio:volumeRatio, source:coverageIssue?'unavailable':last.volumeSource || 'MT5 tick volume'}},\n    evidence:{trend:up?'above EMA 200':'below EMA 200', score, timeframeSignals:Object.fromEntries(Object.entries(confirmations).map(([k,v])=>[k,v?.signal||'unavailable']))},\n",
+     "after": "  const forecastBlocked = rejects2.some(reason => reason !== 'Two valid higher-timeframe confirmations are required.');\n  const age = Math.max(0, now - (last.time < 1e12 ? last.time * 1000 : last.time));\n  return { version:PROSCALPER_VERSION, symbol, timeframe, signal, confidence, execution:'disabled', entryReference: signal === 'WAIT' ? null : last.close, invalidation, support:levels.support, resistance:levels.resistance, maStrategy: strategy,\n    indicators:{ema200:e200, parabolicSar:sar, macd:m, rsi:r, adx:a, atr:volatility, bollinger:bb, volume:{last:last.volume, average:avgVol, ratio:volumeRatio, source:coverageIssue?'unavailable':last.volumeSource || 'MT5 tick volume'}},\n    evidence:{trend:up?'above EMA 200':'below EMA 200', score, timeframeSignals:Object.fromEntries(Object.entries(confirmations).map(([k,v])=>[k,v?.signal||'unavailable']))},\n",
+     "reason": "Declared 2026-12-26 (CI restore): line diff baseline->current for PR #195 drift (6d84cfa).",
      "declaredAt": "2026-12-26"
     }
    ],
@@ -7493,6 +7953,28 @@
     "server/lib/snipersignalworker.js"
    ],
    "retiredPatches": "233"
+  },
+  {
+   "repinnedAt": "2026-12-26",
+   "mainCommit": "6d84cfa",
+   "approvedBy": "Owner task (26 Dec 2026): fix failing CI across Node and Python workflows",
+   "reason": "Re-declares PR #195 drift (6d84cfa, EMA 20/50 strategy evidence) across 11 rollback-ledger files that merged without a ledger amendment and left main CI red, plus the streamed-body 413 hardening in cloudflare/platform.js. Baselines (sourceSha256 / sha256) unchanged; every delta simulation-verified byte for byte.",
+   "restored": [
+    "src/main.js",
+    "src/marketstate.js",
+    "index.html"
+   ],
+   "retainedSafety": [
+    "cloudflare/worker.js",
+    "server/app.js",
+    "server/lib/indices.js",
+    "server/lib/snipersignalstrategy.js",
+    "cloudflare/platform.js",
+    "server/lib/analyzer.js",
+    "server/lib/pipeline/charts.js",
+    "server/lib/proscalper.js"
+   ],
+   "retiredPatches": "0"
   }
  ]
 }
