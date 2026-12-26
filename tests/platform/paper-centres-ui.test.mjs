@@ -179,7 +179,7 @@ test('Manual Trading Centre: a scenario is a paper record from a verified quote,
 });
 
 /* ---------------------------------------------------------------- Settings & Automation Centre */
-test('Settings & Automation Centre: all 15 sections open, no order wording, status shows real states', async () => {
+test('Settings & Automation Centre: all 16 sections open, no order wording, status shows real states', async () => {
   const e = env();
   const host = document.getElementById('settingsCentreRoot');
   const sc = M.mountSettingsCentre(host, { hub: e.hub, now: () => NOW * 1000, setTimeout: (f, ms) => setTimeout(f, Math.min(ms, 5)), setInterval: () => 1, clearInterval: () => {}, nav: { manual: s => e.navs.push(['manual', s]), security: () => e.navs.push(['security']), connections: () => e.navs.push(['connections']) } });
@@ -188,8 +188,8 @@ test('Settings & Automation Centre: all 15 sections open, no order wording, stat
     assert.match(host.textContent, /SETTINGS & AUTOMATION CENTRE/);
     assert.match(host.textContent, /PAPER TRADING MODE/);
     const navBtns = [...host.querySelectorAll('.sc-nav button')];
-    assert.equal(navBtns.length, 15);
-    assert.equal(M.SC_SECTIONS.length, 15);
+    assert.equal(navBtns.length, 16);
+    assert.equal(M.SC_SECTIONS.length, 16);
     for (const [id, label] of M.SC_SECTIONS) {
       click(byText(host, '.sc-nav button', new RegExp('^' + label.replace(/[/]/g, '\\/'))));
       await settle(5);
@@ -198,6 +198,18 @@ test('Settings & Automation Centre: all 15 sections open, no order wording, stat
       for (const b of host.querySelectorAll('button')) assert.doesNotMatch(b.textContent, FORBIDDEN_LABEL, label + ' button: ' + b.textContent);
       assert.equal(host.querySelectorAll('[data-mtc-exec]').length, 0);
     }
+    /* MEGA PRO phase 2: one read-only view of the bridge risk policy (no inputs, no network). */
+    sc.open('riskLimits'); await settle(5);
+    const risk = host.querySelector('[data-risk-policy]');
+    assert.ok(risk, 'risk policy table present');
+    const val = id => risk.querySelector(`[data-limit="${id}"] b`)?.textContent;
+    assert.equal(val('risk_per_trade'), '0.25%');
+    assert.equal(val('daily_loss'), '1%');
+    assert.equal(val('positions'), '1');
+    assert.equal(val('consecutive_losses'), '3');
+    assert.equal(val('net_rr'), '1 : 2');
+    assert.equal(val('news'), 'Fail-closed');
+    assert.equal(host.querySelectorAll('.sc-content input, .sc-content select').length, 0, 'the policy view is read-only');
     /* scanner idle and feed idle: nothing claims connected or live */
     assert.doesNotMatch(host.querySelector('.sc-head').textContent, /\bCONNECTED\b/);
   } finally { sc.dispose(); e.dispose(); }

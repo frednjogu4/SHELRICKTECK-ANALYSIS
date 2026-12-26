@@ -1,5 +1,6 @@
 import { DEFAULT_RISK, finite, positive, nonnegative, timestamp, direction } from './contract.js';
 import { orderBook } from './market.js';
+import { clampToRiskPolicy } from '../riskpolicy.js';
 
 const fail=(code,checks=[],extra={})=>({ok:false,executionAuthorized:false,reason:code,checks,...extra});
 const check=(name,ok,detail)=>({name,status:ok?'PASSED':'FAILED',detail});
@@ -12,7 +13,8 @@ export function riskConfig(input={}) {
   cfg.maxQuoteAgeMs=Math.max(1,Math.min(cfg.maxQuoteAgeMs,DEFAULT_RISK.maxQuoteAgeMs));cfg.maxProposalAgeMs=Math.max(1,Math.min(cfg.maxProposalAgeMs,DEFAULT_RISK.maxProposalAgeMs));
   cfg.maxOrderNotional=Math.min(cfg.maxOrderNotional,DEFAULT_RISK.maxOrderNotional);cfg.maxSpreadStopRatio=Math.min(cfg.maxSpreadStopRatio,DEFAULT_RISK.maxSpreadStopRatio);cfg.maxSlippageR=Math.min(cfg.maxSlippageR,DEFAULT_RISK.maxSlippageR);cfg.maxConsecutiveLosses=Math.max(1,Math.min(Math.floor(cfg.maxConsecutiveLosses),DEFAULT_RISK.maxConsecutiveLosses));
   cfg.maxSignalAgeMs=Math.min(cfg.maxSignalAgeMs,DEFAULT_RISK.maxSignalAgeMs);cfg.maxDailyOrders=Math.max(0,Math.min(Math.floor(cfg.maxDailyOrders),DEFAULT_RISK.maxDailyOrders));
-  return cfg;
+  // Advisory engine: never looser than the execution authority's policy (server/lib/riskpolicy.js).
+  return clampToRiskPolicy(cfg);
 }
 
 export function proposalValid(p) {

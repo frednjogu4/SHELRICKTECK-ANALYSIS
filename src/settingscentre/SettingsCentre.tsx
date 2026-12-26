@@ -18,6 +18,9 @@ import { SIGNAL_METHOD } from '../paper/signals.ts';
 import { PAPER_NOTICE } from '../paper/types.ts';
 import { ago, download, fin, PaperBadge, Pill, px, stateTone, when } from '../paper/ui.tsx';
 import { SC_SECTIONS, type ScSection, type ScSnap, type ScStore } from './store.ts';
+/* MEGA PRO phase 2: the ONE risk policy, read at build time from the bridge policy files (JSON only;
+   no network, no bridge or order code). Read-only here: it is changed only in the PC-local app. */
+import { riskPolicyView } from '../../server/lib/riskpolicy.js';
 
 export interface ScNav { manual(symbol: string | null): void; security(): void; connections(): void }
 
@@ -71,6 +74,7 @@ export function PaperSection({ snap, store, nav }: { snap: ScSnap; store: ScStor
     case 'notifications': return <Notifications snap={snap} store={store} />;
     case 'monitoring': return <Monitoring snap={snap} store={store} nav={nav} />;
     case 'security': return <Security snap={snap} nav={nav} />;
+    case 'riskLimits': return <RiskLimits />;
     case 'history': return <AutoHistory snap={snap} store={store} />;
     case 'backup': return <Backup snap={snap} store={store} />;
   }
@@ -479,6 +483,25 @@ function Security({ snap, nav }: { snap: ScSnap; nav: ScNav }) {
         <button type="button" className="pp-btn sm" onClick={() => nav.security()}>Open Security &amp; audit</button>
         <button type="button" className="pp-btn sm" onClick={() => nav.connections()}>Open Connections &amp; tools</button>
       </div>
+    </Card>
+  );
+}
+type RiskLimitRow = { id: string; label: string; value: number | null; unit: string; note: string };
+export function RiskLimits() {
+  const v = riskPolicyView() as { authority: string; source: string; limits: RiskLimitRow[]; advisoryEngines: string[]; realAutomation: string };
+  const fmt = (r: RiskLimitRow) => r.value === null ? 'Fail-closed' : r.unit === ': 1' ? '1 : ' + r.value : r.value + (r.unit ? (r.unit.startsWith('%') ? '' : ' ') + r.unit : '');
+  return (
+    <Card title="Risk limits — one policy" right={<Pill t="good">READ-ONLY</Pill>}>
+      <p className="pp-note">Enforced by the {v.authority} on every automatic order (DEMO and REAL). Every other risk engine in the app reads these same values and can never be looser. Owner limits are changed only in the PC-local app.</p>
+      <table className="pp-table" data-risk-policy="">
+        <thead><tr><th>Limit</th><th>Value</th><th>Notes</th></tr></thead>
+        <tbody>{v.limits.map(r => <tr key={r.id} data-limit={r.id}><td>{r.label}</td><td><b>{fmt(r)}</b></td><td>{r.note}</td></tr>)}</tbody>
+      </table>
+      <dl className="pp-kv" style={{ marginTop: 8 }}>
+        <dt>REAL automation</dt><dd>{v.realAutomation}</dd>
+        <dt>Source</dt><dd>{v.source}</dd>
+        <dt>Engines that read it</dt><dd>{v.advisoryEngines.join(' · ')}</dd>
+      </dl>
     </Card>
   );
 }
