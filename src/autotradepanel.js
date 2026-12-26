@@ -24,7 +24,7 @@ const CSS = `
 .at-kv{border:1px solid var(--line,#2a3140);border-radius:8px;padding:8px}
 .at-kv b{display:block;font-size:11px;opacity:.7;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
 .at-kv span{font-size:14px;font-weight:650;word-break:break-word}
-.at-state-ON{color:#38d39f}.at-state-OFF{opacity:.8}.at-state-STOPPED,.at-state-BLOCKED{color:#ff6b6b}.at-state-HALTED_DAILY{color:#ffb020}
+.at-state-ON{color:#38d39f}.at-state-OFF{opacity:.8}.at-state-STOPPED,.at-state-BLOCKED{color:#ff6b6b}.at-state-HALTED_DAILY,.at-state-HALTED_LOSS_STREAK{color:#ffb020}
 .at-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
 .at-controls input[type=text]{min-width:260px}
 .at-table{width:100%;border-collapse:collapse;font-size:12px;margin-top:6px}

@@ -277,6 +277,9 @@ export interface DeskSignal {
   readonly structureText?: string | null;
   readonly entrySource?: 'BROKER_QUOTE' | 'LAST_CLOSE' | null;
   readonly minRR?: number;
+  /** Separate targets for the trade setup panel (tp is the one traded). Absent on older readings. */
+  readonly tp1?: number | null;
+  readonly tp2?: number | null;
 }
 
 /** One indicator model's result (decision.ts). Confidence-style strengths are model scores, not probabilities. */
@@ -334,6 +337,7 @@ export function buildSignal(input: { symbol: string; brokerSymbol: string; readi
     symbol: input.symbol, brokerSymbol: input.brokerSymbol, engine: r.engine, engineLabel: HOUSE_LABEL, direction: dir, houseSignal: r.signal,
     entryLow: dir !== 'WAIT' && entry !== null && band !== null ? entry - band : null, entryHigh: dir !== 'WAIT' && entry !== null && band !== null ? entry + band : null,
     entry: dir !== 'WAIT' ? entry : null, sl: dir !== 'WAIT' ? sl : null, tp: dir !== 'WAIT' ? tp : null, rr: dir !== 'WAIT' ? rr : null,
+    tp1: dir !== 'WAIT' ? r.tp1 : null, tp2: dir !== 'WAIT' ? r.tp2 : null,
     confidence: r.confidence, evidence, reasons,
     invalidation: dir === 'BUY' ? 'A trade through ' + fmt(sl) + ' (stop) invalidates the BUY; a new house WAIT/SELL withdraws it.'
       : dir === 'SELL' ? 'A trade through ' + fmt(sl) + ' (stop) invalidates the SELL; a new house WAIT/BUY withdraws it.' : 'No directional signal.',
@@ -487,7 +491,8 @@ export function timelineFromEvents(events: unknown): TimelineRow[] {
     } else if (ev === 'ORDER_REJECTED') row('ORDER REJECTED', 'Broker retcode ' + String(e.retcode ?? '?') + (str(e.broker_comment, 80) ? ' · ' + str(e.broker_comment, 80) : ''));
     else if (ev === 'ORDER_UNKNOWN') row('EXECUTION FAILED', 'Outcome unknown (retcode ' + String(e.retcode ?? 'none') + '); never retried. Check MT5.');
     else if (ev === 'RECONCILED') row(e.outcome === 'OPEN' ? 'POSITION OPENED' : e.outcome === 'NOT_FILLED' ? 'EXECUTION FAILED' : 'IDLE', 'Reconciled from MT5: ' + str(e.outcome, 24).replace(/_/g, ' ').toLowerCase());
-    else if (ev === 'CLOSED' || ev === 'FLIP_CLOSED') row('IDLE', 'Position closed' + (fin(e.profit) !== null ? ' · P/L ' + fin(e.profit) : ''));
+    else if (ev === 'CLOSED' || ev === 'FLIP_CLOSED') row('IDLE', 'Position closed' + (fin(e.net_usd) !== null ? ' · net ' + fin(e.net_usd) + ' (MT5 deals)' : fin(e.profit) !== null ? ' · P/L ' + fin(e.profit) : ' · net unverified'));
+    else if (ev === 'LOSS_STREAK_HALT') row('BLOCKED', (fin(e.losses) ?? '?') + ' consecutive losses · no new automatic entries until 00:00 UTC');
     else if (ev) row('IDLE', ev.replace(/_/g, ' ').toLowerCase());
   }
   return out;
@@ -500,7 +505,7 @@ export function autoStatus(snap: unknown): { status: DeskStatus; detail: string 
   const st = str(a.state, 20);
   if (!a.on) return { status: 'IDLE', detail: str(a.reason, 200) || 'Automatic DEMO execution is OFF.' };
   if (st === 'PAUSED') return { status: 'IDLE', detail: str(a.reason, 200) };
-  if (st === 'BLOCKED' || st === 'HALTED_DAILY') return { status: 'BLOCKED', detail: str(a.reason, 200) };
+  if (st === 'BLOCKED' || st === 'HALTED_DAILY' || st === 'HALTED_LOSS_STREAK') return { status: 'BLOCKED', detail: str(a.reason, 200) };
   if (isObj(a.unresolved_order)) return { status: 'ORDER SUBMITTED', detail: 'Waiting for / reconciling the broker outcome.' };
   const open: Record<string, unknown>[] = Array.isArray(a.open_trades) ? a.open_trades.filter(isObj) : isObj(a.open_trade) ? [a.open_trade] : [];
   const cap = typeof a.limits === 'object' && a.limits !== null && Number.isInteger((a.limits as Record<string, unknown>).max_positions_account_wide) ? (a.limits as Record<string, unknown>).max_positions_account_wide as number : 1;

@@ -8,6 +8,7 @@
   "maxRiskPct": 0.25,
   "maxDailyLossPct": 1.0,
   "maxAccountExposure": 1,
+  "maxConsecutiveLosses": 3,
   "exits": ["broker_sl_tp", "opposite_signal_close", "break_even_at_tp1"],
   "maxFreeMarginFraction": 0.8,
   "maxSlippagePoints": 20,
