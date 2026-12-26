@@ -18,7 +18,8 @@ import { analyzeSmc, type SmcResult } from './smc.ts';
 import { chartIntel, type Intel, type IntelNews } from './intel.ts';
 import * as W from './workspace.ts';
 import * as D from './drawings.ts';
-import type { Marker, Viewport } from './render.ts';
+import type { Marker, PriceLevel, Viewport } from './render.ts';
+import { trendViewFor } from './trendview.ts';
 import { buildMatrix, type MatrixView } from '../strategy/matrix.ts';
 import { matrixConfig } from '../strategy/matrix.ts';
 import type { RawCache } from '../strategy/store.ts';
@@ -76,6 +77,8 @@ export interface PaneView {
   readonly smc: SmcResult | null;
   readonly compare: { readonly label: string; readonly closes: readonly (number | null)[]; readonly status: string; readonly feed: string; readonly note: string } | null;
   readonly markers: readonly Marker[];
+  /** MEGA PRO trend plan levels (entry / SL / TP) for the latest confirmed closed-candle setup; [] otherwise. */
+  readonly trendLevels: readonly PriceLevel[];
   readonly drawings: readonly Drawing[];
   readonly drawingKey: string;
   readonly quote: QuoteInfo;
@@ -83,7 +86,7 @@ export interface PaneView {
   readonly canLoadMore: boolean;
 }
 
-export interface MarkerDetail { readonly pane: number; readonly kind: 'alert' | 'news'; readonly title: string; readonly rows: readonly [string, string][]; readonly link: 'sniper' | 'news' }
+export interface MarkerDetail { readonly pane: number; readonly kind: Marker['kind']; readonly title: string; readonly rows: readonly [string, string][]; readonly link: 'sniper' | 'news' }
 export interface MtfState { readonly symbol: string; readonly status: 'IDLE' | 'LOADING' | 'READY' | 'ERROR' | 'UNAVAILABLE'; readonly view: MatrixView | null; readonly error: string | null; readonly at: number | null }
 
 export interface DeskSnap {
@@ -438,6 +441,11 @@ export class DeskStore {
         pane: i, kind: 'alert', title: str(a.title, 140), link: 'sniper',
         rows: [['Status', str(a.status, 30)], ['Kind', str(a.kind, 30)], ['Timeframe', str(a.timeframe, 30)], ['Direction (as reported)', a.direction ? str(a.direction, 12) : 'N/A'], ['Created', new Date(a.createdAt).toISOString().replace('T', ' ').slice(0, 16) + ' UTC'], ['Engine', str(a.sourceEngine, 60)], ['Explanation', str(a.explanation, 400)], ...(a.demo ? [['Data', 'DEMO record — not live'] as [string, string]] : [])]
       };
+    } else if (m.kind === 'buy' || m.kind === 'sell' || m.kind === 'crossUp' || m.kind === 'crossDown') {
+      this.detail = {
+        pane: i, kind: m.kind, title: m.label, link: 'sniper',
+        rows: [['Reading', m.kind === 'buy' ? 'BUY arrow — MA trend confirmed on this timeframe' : m.kind === 'sell' ? 'SELL arrow — MA trend confirmed on this timeframe' : m.kind === 'crossUp' ? 'Bullish EMA crossover (fast EMA crossed above slow EMA)' : 'Bearish EMA crossover (fast EMA crossed below slow EMA)'], ['Time', new Date(m.t * 1000).toISOString().replace('T', ' ').slice(0, 16) + ' UTC'], ['Scope', 'This timeframe only — higher-timeframe confirmation is applied in the Sniper Desk and the signal worker'], ['Engine', 'ma-crossover-trend-v1 — closed candles only; confirmed markers never move after the candle closes']]
+      };
     } else {
       const e = this.newsFor(this.inst((this.ws().panes[i] as PaneCfg).symbol)).find(n => 'n-' + n.at + '-' + n.title === m.id);
       if (!e) return;
@@ -462,7 +470,7 @@ export class DeskStore {
     }
     return out.sort((a, b) => a.at - b.at).slice(0, 80);
   }
-  private markersFor(inst: DeskInstrument | null, bars: readonly Bar[]): Marker[] {
+  private markersFor(inst: DeskInstrument | null, bars: readonly Bar[], extra: readonly Marker[] = []): Marker[] {
     if (!inst || !bars.length) return [];
     const out: Marker[] = [];
     const first = (bars[0] as Bar).t, nowSec = Math.floor(this.deps.now() / 1000);
@@ -481,6 +489,7 @@ export class DeskStore {
       if (t < first) continue;
       out.push({ id: 'n-' + n.at + '-' + n.title, t, kind: 'news', color: /high/i.test(n.impact) ? '#F0616D' : /med/i.test(n.impact) ? '#E0B45C' : '#8B95A7', label: `${n.currency} ${n.title}`, future: t > nowSec });
     }
+    for (const m of extra) out.push(m);
     return out;
   }
 
@@ -550,9 +559,11 @@ export class DeskStore {
         compare = { label: cfg.compare, closes: series.bars.map(b => byT.get(b.t) ?? null), status: cv.status, feed: cv.feed, note: '' };
       } else compare = { label: cfg.compare, closes: [], status: cv.status, feed: cv.feed, note: cv.error || cv.note || cs.reason };
     }
+    const trend = trendViewFor(cfg.symbol, cfg.tf, series.closed, this.deps.now());
     return {
       index: i, cfg, inst, series, sourceReason: src.reason, display, overlays, subs, smc, compare,
-      markers: this.markersFor(inst, series.bars), drawings: this.drawings.byKey[key] ?? [], drawingKey: key,
+      markers: this.markersFor(inst, series.bars, trend.markers), drawings: this.drawings.byKey[key] ?? [], drawingKey: key,
+      trendLevels: trend.levels,
       quote: this.quoteOf(inst, series), marketOpen: marketOpen(inst, this.deps.now()),
       canLoadMore: series.status !== 'UNAVAILABLE' && PAGE_TIERS.some(t => t > rt.n)
     };

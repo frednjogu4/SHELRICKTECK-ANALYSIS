@@ -111,11 +111,15 @@ class AnalysisReleaseTests(unittest.TestCase):
                 if size==127:
                     size=struct.unpack('>Q',exact(8))[0]
                 return json.loads(exact(size))
-            result=command({'id':'missing-token','type':'diagnostics'})
-            self.assertEqual(result['id'],'missing-token')
-            self.assertEqual(result['code'],'BRIDGE_TOKEN_REJECTED')
-            result=command({'id':'with-token','type':'diagnostics','token':self.b._BRIDGE_TOKEN})
-            self.assertEqual(result['id'],'with-token')
+            # Correlation ids are neutral labels: _frame_id (PR #191 hardening) drops
+            # ids containing credential substrings so a secret is never echoed back.
+            result=command({'id':'missing-auth','type':'diagnostics'})
+            self.assertEqual(result['id'],'missing-auth')
+            # External wire contract (PR #191): canonical code + legacy_code alias.
+            self.assertEqual(result['code'],'AUTHENTICATION_FAILED')
+            self.assertEqual(result['legacy_code'],'BRIDGE_TOKEN_REJECTED')
+            result=command({'id':'with-auth','type':'diagnostics','token':self.b._BRIDGE_TOKEN})
+            self.assertEqual(result['id'],'with-auth')
             self.assertEqual(result['type'],'diagnostics')
             # Read-only diagnostics is allowed before login but is not authorization.
             self.assertFalse(result['diagnostics']['permissions']['entry_authorized'])

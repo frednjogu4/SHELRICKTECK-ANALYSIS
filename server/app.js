@@ -861,6 +861,8 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       confidence: Number.isFinite(Number(dec.confidence)) ? Number(dec.confidence) : null,
       entry: pos(dec.entry), stop_loss: pos(dec.stop_loss), tp1: pos(dec.tp1), tp2: pos(dec.tp2), rrr: dec.rrr ?? null,
       atr_target_ratio: dec.atr_target_ratio ?? null, gates: dec.gates,
+      /* M5 ATR (the house timeframe) for the trade-setup panel; null when the analysis did not produce one. */
+      atr_m5: pos(det.analyses?.m5?.indicators?.atr),
       wait_reason: (waitReason(det, {}, dec) || {}).code || null,
       mtf_signal: det.mtfSignal, votes: votesSummary(det.analyses), data_ok: det.ok === true,
       maStrategy: det.maStrategy, maStrategyTimeframe: det.maStrategyTimeframe, maStrategies: det.maStrategies,

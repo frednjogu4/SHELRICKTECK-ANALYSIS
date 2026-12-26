@@ -58,7 +58,44 @@ EVENTS = frozenset((
     'ENABLED', 'DISABLED', 'AUTO_DISABLED', 'STOPPED', 'BLOCKED', 'RESUMED', 'SCAN',
     'DAILY_LIMIT_HALT', 'ORDER_SENDING', 'ORDER_FILLED', 'ORDER_REJECTED', 'ORDER_UNKNOWN',
     'RECONCILED', 'BREAK_EVEN_MOVED', 'BREAK_EVEN_FAILED', 'FLIP_CLOSE_SENDING', 'FLIP_CLOSED',
-    'FLIP_CLOSE_REJECTED', 'FLIP_CLOSE_UNKNOWN', 'CLOSED', 'SKIPPED', 'SETTINGS'))
+    'FLIP_CLOSE_REJECTED', 'FLIP_CLOSE_UNKNOWN', 'CLOSED', 'SKIPPED', 'SETTINGS', 'LOSS_STREAK_HALT'))
+# Consecutive-loss gate (MEGA PRO phase 1, 26 Dec 2026): after this many losing automatic closes in a row on one
+# account binding, no new automatic entry until 00:00 UTC. The policy may set a LOWER value (maxConsecutiveLosses,
+# 1..3), never a higher one. A close whose net result MT5 deals cannot prove counts as a loss (fail closed).
+CANONICAL_MAX_CONSECUTIVE_LOSSES = 3
+# Last evaluated trade setups kept for the status reply (memory only; the journal keeps the durable record).
+SETUP_HISTORY = 12
+SETUP_EXPIRY_SECONDS = 600   # a reading is accepted while its candle_close >= scan close - 300 (see _scan_and_enter)
+REJECTION_TEXT = {
+    'BROKER_STATE_UNAVAILABLE': 'MT5 did not return the symbol specification or a quote.',
+    'NOT_FULLY_TRADABLE': 'The broker does not allow full trading on this symbol now.',
+    'STALE_QUOTE': 'The broker quote is too old (market may be closed).',
+    'QUOTE_INVALID': 'The broker quote is invalid (bid/ask/point).',
+    'SPREAD_ABOVE_LIMIT': 'Spread is above the Sniper control limit.',
+    'LATE_ENTRY': 'Price has moved too far from the signal entry (late entry).',
+    'PROTECTION_INVALID_AT_MARKET': 'Stop or target is already on the wrong side of the market.',
+    'STOPS_TOO_CLOSE': 'Stop or target is inside the broker minimum stop distance plus spread.',
+    'EXPOSURE_UNVERIFIED': 'Open positions / pending orders could not be verified.',
+    'MARKET_ALREADY_HELD': 'A position is already open on this market.',
+    'EXPOSURE_LIMIT': 'The open-position limit is reached.',
+    'OPEN_POSITION_RISK_UNVERIFIED': 'Risk to the open positions could not be verified.',
+    'DAILY_ROOM_USED_BY_OPEN_POSITIONS': 'Open positions already use the remaining daily-loss room.',
+    'RISK_BELOW_BROKER_MIN_VOLUME': 'The allowed risk is below the broker minimum volume; never rounded up.',
+    'SIZING_INPUTS_UNVERIFIED': 'Position-size inputs could not be verified.',
+    'RISK_CALCULATION_UNAVAILABLE': 'MT5 could not compute loss, reward, costs or margin.',
+    'RISK_CAP': 'Planned loss including costs is above the per-trade risk cap.',
+    'NET_RR': 'Net reward:risk after costs is below the minimum.',
+    'WIDE_SPREAD': 'Spread is too large relative to the stop distance.',
+    'INVALID_PROTECTION': 'Stop / target are invalid for the side.',
+    'UNKNOWN_COSTS': 'Trading costs are unknown.',
+    'MARGIN': 'Required margin is above the allowed share of free margin.',
+    'FILLING_UNVERIFIED': 'The broker filling mode could not be verified.',
+    'EMERGENCY_STOP_OR_OFF': 'Emergency STOP latched or automation switched OFF before sending.',
+    'PREVIOUS_OUTCOME_UNKNOWN': 'A previous order outcome is unknown; never retried.',
+    'NO_NEW_ENTRIES': 'Sniper control: no new entries.',
+    'MAX_TRADES_PER_DAY': 'Sniper control: maximum trades per day reached.',
+    'CONSECUTIVE_LOSS_LIMIT': 'Consecutive-loss limit reached; no new entries until 00:00 UTC.',
+}
 COMMENT_PREFIX = 'AURUM-AT-'
 # Rows of M15 sent as the signal gates' context (server/lib/closedcandles.js GATE_CONTEXT_CANDLES).
 GATE_CONTEXT_CANDLES = 240
@@ -175,6 +212,9 @@ def load_policy(path=POLICY_PATH):
           and isinstance(raw.get('confirmPhrases'), dict)
           and all(isinstance(raw['confirmPhrases'].get(e), str) and len(raw['confirmPhrases'][e]) >= 12
                   for e in raw['environments'])
+          and ('maxConsecutiveLosses' not in raw
+               or (isinstance(raw['maxConsecutiveLosses'], int) and not isinstance(raw['maxConsecutiveLosses'], bool)
+                   and 1 <= raw['maxConsecutiveLosses'] <= CANONICAL_MAX_CONSECUTIVE_LOSSES))
           and ('sniper_real' not in raw['confirmPhrases']
                or (isinstance(raw['confirmPhrases']['sniper_real'], str) and len(raw['confirmPhrases']['sniper_real']) >= 12
                    and len(set(raw['confirmPhrases'].values())) == len(raw['confirmPhrases']))))
@@ -279,6 +319,9 @@ class AutoTrader:
         self.sniper = default_sniper_settings(self.policy)
         self.day_sends = {}
         self.last_symbol = None
+        self.streaks = {}            # account binding -> {'count': losing closes in a row, 'halt_day': UTC day or None}
+        self.last_binding = None
+        self.setups = collections.deque(maxlen=SETUP_HISTORY)
         try:
             self.load()
         except Exception:
@@ -311,6 +354,7 @@ class AutoTrader:
             raise ValueError('JOURNAL_TORN_OR_FULL')
         seq, prev, trades, pending, used, events = 0, '', {}, None, set(), collections.deque(maxlen=300)
         sniper, day_sends, last_symbol = default_sniper_settings(self.policy), {}, None
+        streaks, last_binding = {}, None
         for line in data.decode('utf-8').splitlines():
             row = json.loads(line, parse_constant=lambda _: (_ for _ in ()).throw(ValueError('nonfinite')))
             if (not isinstance(row, dict) or row.get('schema') != JOURNAL_SCHEMA or row.get('seq') != seq + 1
@@ -320,6 +364,8 @@ class AutoTrader:
             if row.get('hash') != hashlib.sha256(json.dumps(body, sort_keys=True, allow_nan=False).encode()).hexdigest():
                 raise ValueError('JOURNAL_HASH_MISMATCH')
             seq, prev = row['seq'], row['hash']
+            streaks = self._apply_streak(row, trades, pending, streaks)
+            last_binding = row.get('binding') if isinstance(row.get('binding'), str) and row.get('binding') else last_binding
             trades, pending = self._apply(row, trades, pending, used)
             sniper = self._apply_sniper(row, sniper, day_sends)
             if row['event'] == 'ORDER_SENDING':
@@ -328,6 +374,7 @@ class AutoTrader:
         self.seq, self.prev, self.trades, self.pending, self.used = seq, prev, trades, pending, used
         self.sniper, self.day_sends = sniper, day_sends
         self.last_symbol = last_symbol
+        self.streaks, self.last_binding = streaks, last_binding
         self.events, self._journal_bytes = events, data
 
     def _apply_sniper(self, row, sniper, day_sends):
@@ -422,6 +469,71 @@ class AutoTrader:
             return reply()
 
     @staticmethod
+    def _apply_streak(row, trades, pending, streaks):
+        """Replay one journal row onto the consecutive-loss counters (per account binding). Never mutates inputs.
+
+        A losing close (net < 0) adds one; a winning close (net > 0) resets to 0; net exactly 0 changes nothing.
+        A close whose net result is not proven by MT5 deals (net_status UNVERIFIED, or an order that filled and
+        closed before it was seen) counts as a loss: fail closed. LOSS_STREAK_HALT records the halt day and
+        restarts the count, so the halt lasts until 00:00 UTC and only later closes start a new streak."""
+        event, tid = row['event'], row.get('trade_id')
+        binding, loss = None, None
+        if event in ('CLOSED', 'FLIP_CLOSED') and tid in (trades or {}):
+            binding = trades[tid].get('binding')
+            net = row.get('net_usd')
+            if not _finite(net) or row.get('net_status') != 'BROKER_DEALS':
+                loss = True
+            elif net < 0:
+                loss = True
+            elif net > 0:
+                loss = False
+        elif event == 'RECONCILED' and row.get('outcome') == 'FILLED_AND_CLOSED' and pending and pending.get('trade_id') == tid:
+            binding, loss = pending.get('binding'), True
+        elif event == 'LOSS_STREAK_HALT' and isinstance(row.get('binding'), str):
+            out = dict(streaks or {})
+            out[row['binding']] = {'count': 0, 'halt_day': row.get('day')}
+            return out
+        if not isinstance(binding, str) or not binding or loss is None:
+            return streaks
+        out = dict(streaks or {})
+        prior = out.get(binding) or {'count': 0, 'halt_day': None}
+        out[binding] = {'count': int(prior.get('count', 0)) + 1 if loss else 0, 'halt_day': prior.get('halt_day')}
+        return out
+
+    def max_consecutive_losses(self):
+        v = self.policy.get('maxConsecutiveLosses', CANONICAL_MAX_CONSECUTIVE_LOSSES)
+        ok = isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= CANONICAL_MAX_CONSECUTIVE_LOSSES
+        return v if ok else CANONICAL_MAX_CONSECUTIVE_LOSSES
+
+    def loss_streak(self, binding=None):
+        binding = binding or (self.on or {}).get('binding') or self.last_binding
+        st = (self.streaks or {}).get(binding) or {'count': 0, 'halt_day': None}
+        today = utc_day(self.now())
+        return {'count': int(st.get('count', 0)), 'max': self.max_consecutive_losses(),
+                'halted_day': st.get('halt_day') if st.get('halt_day') == today else None,
+                'halted': st.get('halt_day') == today, 'unverified_close_counts_as_loss': True,
+                'resets': 'at 00:00 UTC after a halt, or after a winning close'}
+
+    def _loss_streak_gate(self, binding, today):
+        """True while new entries are halted by the consecutive-loss limit. Logs the halt once per day."""
+        st = (self.streaks or {}).get(binding) or {'count': 0, 'halt_day': None}
+        if st.get('halt_day') == today:
+            return True
+        if int(st.get('count', 0)) >= self.max_consecutive_losses():
+            self.log('LOSS_STREAK_HALT', day=today, binding=binding, losses=int(st.get('count', 0)),
+                     max_consecutive_losses=self.max_consecutive_losses())
+            return True
+        return False
+
+    def _record_setup(self, setup, outcome):
+        row = dict(setup)
+        row['outcome'] = outcome
+        row['ok'] = outcome in ('READY', 'ORDER_FILLED', 'ORDER_SENT')
+        row['rejection'] = None if row['ok'] else {'code': outcome, 'reason': REJECTION_TEXT.get(outcome, outcome.replace('_', ' ').capitalize() + '.')}
+        self.setups.append(row)
+        return row
+
+    @staticmethod
     def _apply(row, trades, pending, used):
         """Replay one journal row onto (open trades by trade_id, the in-flight order). Never mutates its inputs."""
         event = row['event']
@@ -480,6 +592,9 @@ class AutoTrader:
                 raise RuntimeError(self.journal_error)
             self._journal_bytes += payload
             self.seq, self.prev = row['seq'], row['hash']
+            self.streaks = self._apply_streak(row, self.trades, self.pending, self.streaks)
+            if isinstance(row.get('binding'), str) and row.get('binding'):
+                self.last_binding = row['binding']
             self.trades, self.pending = self._apply(row, self.trades, self.pending, self.used)
             self.sniper = self._apply_sniper(row, self.sniper, self.day_sends)
             if event == 'ORDER_SENDING':
@@ -672,7 +787,10 @@ class AutoTrader:
                     'environments_allowed': list(self.policy['environments']),
                     'confirm_phrases': dict(self.policy['confirmPhrases']),
                     'limits': {'max_risk_pct': owner['risk_pct'], 'max_daily_loss_pct': owner['daily_loss_pct'], 'source': owner['source'],
-                               'max_positions_account_wide': self.max_positions(), 'exits': list(self.policy['exits'])},
+                               'max_positions_account_wide': self.max_positions(), 'exits': list(self.policy['exits']),
+                               'max_consecutive_losses': self.max_consecutive_losses()},
+                    'loss_streak': self.loss_streak(),
+                    'setups': copy.deepcopy(list(self.setups)),
                     'halted_day': self.halt_day, 'open_trade': trade, 'open_trades': open_trades,
                     'unresolved_order': copy.deepcopy(self.pending),
                     'journal': {'ok': self.journal_error is None, 'error': self.journal_error, 'events': self.seq,
@@ -892,6 +1010,16 @@ class AutoTrader:
                 self._manage(account, positions, new_close, close, t)
             if self._daily_loss_stop_enforced() and self.halt_day == today:
                 self.state, self.reason = 'HALTED_DAILY', 'Daily loss limit (%g%%) reached; no new entries until 00:00 UTC.' % self.daily_loss_pct()
+                if new_close:
+                    self.last_close = close
+                return
+            try:
+                streak_halt = self._loss_streak_gate(binding, today)
+            except RuntimeError:
+                return  # journal write failed: log() already switched automation OFF
+            if streak_halt:
+                self.state, self.reason = 'HALTED_LOSS_STREAK', ('%d consecutive losing automatic trades; no new entries until 00:00 UTC. '
+                                                                 'Open positions keep their broker SL/TP and are still managed.' % self.max_consecutive_losses())
                 if new_close:
                     self.last_close = close
                 return
@@ -1148,10 +1276,12 @@ class AutoTrader:
                 continue
             chosen = chosen or symbol
             if self._demo() and self.sniper['no_new_entries']:
+                self._record_setup({'at': round(float(self.now()), 3), 'candidate_id': cid, 'symbol': symbol, 'side': r['signal']}, 'NO_NEW_ENTRIES')
                 self.log('SKIPPED', symbol=symbol, side=r['signal'], candidate_id=cid, code='NO_NEW_ENTRIES')
                 outcome = 'SKIPPED_NO_NEW_ENTRIES'
                 break
             if self._demo() and self.sniper['max_trades_per_day'] is not None and self.trades_today() >= self.sniper['max_trades_per_day']:
+                self._record_setup({'at': round(float(self.now()), 3), 'candidate_id': cid, 'symbol': symbol, 'side': r['signal']}, 'MAX_TRADES_PER_DAY')
                 self.log('SKIPPED', symbol=symbol, side=r['signal'], candidate_id=cid, code='MAX_TRADES_PER_DAY')
                 outcome = 'SKIPPED_MAX_TRADES_PER_DAY'
                 break
@@ -1173,9 +1303,30 @@ class AutoTrader:
     def _enter(self, account, daily, r, symbol, name, cid):
         b, mt5 = self.b, self.b['mt5']
         side = r['signal']
+        # Trade setup record (MEGA PRO phase 1): every field the setup panel shows, filled as it is verified.
+        # None = not (yet) verified; nothing is estimated. The broker figures come from MT5 order_calc_*.
+        cc = int(r['candle_close']) if _finite(r.get('candle_close')) else None
+        setup = {'at': round(float(self.now()), 3), 'candidate_id': cid, 'symbol': symbol, 'mt5_symbol': name, 'side': side,
+                 'environment': (self.on or {}).get('environment'), 'engine': r.get('engine') or self.policy['signalEngine'],
+                 'confidence': r.get('confidence'), 'confidence_is_probability': False,
+                 'signal_entry': r.get('entry'), 'entry': None, 'sl': r.get('stop_loss'), 'tp1': r.get('tp1'),
+                 'tp2': r.get('tp2') if _finite(r.get('tp2')) else None, 'tp': None, 'rr_gross': None, 'net_rr': None,
+                 'min_net_rr': None, 'bid': None, 'ask': None, 'spread_points': None, 'spread_stop_ratio': None,
+                 'max_spread_stop_ratio': None, 'atr': r.get('atr_m5') if _finite(r.get('atr_m5')) else None,
+                 'atr_timeframe': 'M5' if _finite(r.get('atr_m5')) else None,
+                 'costs_usd': None, 'spread_cost_usd': None, 'slippage_cost_usd': None, 'fees_usd': None,
+                 'lots': None, 'max_loss_usd': None, 'risk_pct': None, 'risk_cap_usd': None, 'margin': None,
+                 'margin_free': None, 'max_margin_fraction': self.policy['maxFreeMarginFraction'],
+                 'candle_close': cc, 'expires_at': cc + SETUP_EXPIRY_SECONDS if cc is not None else None,
+                 'reasons': [x for x in [('Votes: ' + str(r['votes'])[:160]) if r.get('votes') else None,
+                                         ('Confidence ' + str(r['confidence']) + '/100 (model score, not a probability)') if r.get('confidence') is not None else None,
+                                         ('Signal gates passed: ' + str((r.get('gates') or {}).get('verdict'))) if isinstance(r.get('gates'), dict) and r['gates'].get('actionable') else None] if x]}
         def skip(code, **extra):
+            self._record_setup(setup, code)
             self.log('SKIPPED', symbol=symbol, side=side, candidate_id=cid, code=code, **extra)
             return 'SKIPPED_' + code
+        if self.on and self._loss_streak_gate(self.on['binding'], utc_day(self.now())):
+            return skip('CONSECUTIVE_LOSS_LIMIT')
         try:
             info, tick = mt5.symbol_info(name), mt5.symbol_info_tick(name)
         except Exception:
@@ -1190,6 +1341,7 @@ class AutoTrader:
         bid, ask, point = float(tick.bid), float(tick.ask), float(info.point)
         if not (0 < bid <= ask) or not point > 0:
             return skip('QUOTE_INVALID')
+        setup.update(bid=bid, ask=ask, spread_points=round((ask - bid) / point, 1))
         if self._demo() and self.sniper['max_spread_points'] is not None and (ask - bid) / point > self.sniper['max_spread_points'] + 1e-9:
             return skip('SPREAD_ABOVE_LIMIT', spread_points=round((ask - bid) / point, 1), max_spread_points=self.sniper['max_spread_points'])
         entry = ask if side == 'BUY' else bid
@@ -1199,6 +1351,10 @@ class AutoTrader:
         use_tp2 = not (self._demo() and self.sniper['take_profit'] == 'TP1')
         tp = round_to_tick(r['tp2'], info) if use_tp2 and _finite(r.get('tp2')) and r['tp2'] > 0 else tp1
         policy = b['POLICY']
+        setup.update(entry=entry, sl=sl, tp1=tp1, tp=tp, min_net_rr=float(policy['minNetRR']),
+                     max_spread_stop_ratio=float(policy['maxSpreadStopRatio']))
+        if abs(entry - sl) > 0:
+            setup.update(rr_gross=round(abs(tp - entry) / abs(entry - sl), 2), spread_stop_ratio=round((ask - bid) / abs(entry - sl), 3))
         if abs(entry - float(r['entry'])) > abs(float(r['entry']) - float(r['stop_loss'])) * policy['maxEntryDriftR']:
             return skip('LATE_ENTRY', entry=entry, signal_entry=r['entry'])
         if (entry - sl) * direction <= 0 or (tp - entry) * direction <= 0:
@@ -1259,6 +1415,17 @@ class AutoTrader:
                                  min_net_rr=float(policy['minNetRR']), max_spread_stop_ratio=float(policy['maxSpreadStopRatio']))
         except (TypeError, ValueError, AttributeError, OverflowError, ZeroDivisionError):
             return skip('RISK_CALCULATION_UNAVAILABLE')
+        setup.update(lots=lots, risk_cap_usd=round(risk_cap, 2), margin=round(float(margin), 2) if _finite(float(margin)) else None,
+                     margin_free=float(account.margin_free), spread_cost_usd=round(abs(float(spread)), 2),
+                     slippage_cost_usd=round(abs(float(slip)), 2), fees_usd=round(fee_lot * lots, 2))
+        try:  # the same MT5 figures evaluate_plan used: planned loss = loss to the stop + every cost reserve
+            costs = abs(float(spread)) + abs(float(slip)) + fee_lot * lots
+            planned = abs(float(loss)) + costs
+            setup.update(costs_usd=round(costs, 2), max_loss_usd=round(planned, 2),
+                         risk_pct=round(planned / equity * 100, 4) if equity > 0 else None,
+                         net_rr=round((float(reward) - costs) / planned, 3) if planned > 0 else None)
+        except (TypeError, ValueError, OverflowError, ZeroDivisionError):
+            pass
         if not plan['ok']:
             return skip(plan['code'], lots=lots)
         if not _finite(float(margin)) or float(margin) < 0 or float(margin) > float(account.margin_free) * self.policy['maxFreeMarginFraction']:
@@ -1302,6 +1469,7 @@ class AutoTrader:
                      **({'open_risk_usd': round(open_risk, 2), 'open_positions': len(fresh_positions), 'max_positions': cap} if cap > 1 else {}))
             if self._stopped() or not self.on:
                 return skip('EMERGENCY_STOP_OR_OFF')
+            self._record_setup(setup, 'ORDER_SENT')
             try:
                 result = mt5.order_send(request)
             except Exception:

@@ -19,7 +19,8 @@ import { DRAW_POINTS, FIB_CHANNEL, FIB_EXTEND, FIB_FAN, FIB_RETRACE, distSeg } f
 
 export interface Viewport { barW: number; right: number; auto: boolean; pLo: number; pHi: number }
 export interface Rect { x: number; y: number; w: number; h: number }
-export interface Marker { readonly id: string; readonly t: number; readonly kind: 'alert' | 'news'; readonly color: string; readonly label: string; readonly future: boolean }
+export type MarkerKind = 'alert' | 'news' | 'buy' | 'sell' | 'crossUp' | 'crossDown';
+export interface Marker { readonly id: string; readonly t: number; readonly kind: MarkerKind; readonly color: string; readonly label: string; readonly future: boolean; /** Anchor price for buy/sell arrows (bar low / bar high); absent for bottom-lane markers. */ readonly price?: number | undefined }
 
 export interface Scene {
   readonly w: number;
@@ -672,7 +673,10 @@ export function markerRects(s: Scene, vp: Viewport): { m: Marker; x: number; y: 
     if (x < L.plot.x || x > L.plot.x + L.plot.w) continue;
     const bucket = Math.round(x / 10);
     const lane = lanes.get(bucket) ?? 0; lanes.set(bucket, lane + 1);
-    out.push({ m, x, y: L.plot.y + L.plot.h - 10 - lane * 14 - (m.kind === 'news' ? 0 : 0), r: 6 });
+    const anchored = (m.kind === 'buy' || m.kind === 'sell') && typeof m.price === 'number' && Number.isFinite(m.price);
+    const yRaw = anchored ? M.Y(m.price as number) + (m.kind === 'buy' ? 12 : -12) : L.plot.y + L.plot.h - 10 - lane * 14;
+    const y = Math.min(Math.max(yRaw, L.plot.y + 8), L.plot.y + L.plot.h - 8);
+    out.push({ m, x, y, r: 6 });
   }
   return out;
 }
@@ -683,10 +687,14 @@ function drawMarkers(ctx: CanvasRenderingContext2D, s: Scene, M: Mapper): void {
     ctx.fillStyle = r.m.color; ctx.strokeStyle = PALETTE.bg; ctx.lineWidth = 1.5;
     ctx.beginPath();
     if (r.m.kind === 'news') { ctx.moveTo(r.x, r.y - r.r); ctx.lineTo(r.x + r.r, r.y); ctx.lineTo(r.x, r.y + r.r); ctx.lineTo(r.x - r.r, r.y); ctx.closePath(); }
+    else if (r.m.kind === 'buy') { ctx.moveTo(r.x, r.y - r.r); ctx.lineTo(r.x - r.r, r.y + r.r); ctx.lineTo(r.x + r.r, r.y + r.r); ctx.closePath(); }
+    else if (r.m.kind === 'sell') { ctx.moveTo(r.x, r.y + r.r); ctx.lineTo(r.x - r.r, r.y - r.r); ctx.lineTo(r.x + r.r, r.y - r.r); ctx.closePath(); }
+    else if (r.m.kind === 'crossUp') { const q = r.r - 2; ctx.moveTo(r.x, r.y - q); ctx.lineTo(r.x - q, r.y + q); ctx.lineTo(r.x + q, r.y + q); ctx.closePath(); }
+    else if (r.m.kind === 'crossDown') { const q = r.r - 2; ctx.moveTo(r.x, r.y + q); ctx.lineTo(r.x - q, r.y - q); ctx.lineTo(r.x + q, r.y - q); ctx.closePath(); }
     else ctx.arc(r.x, r.y, r.r - 1, 0, Math.PI * 2);
     ctx.globalAlpha = r.m.future ? 0.55 : 1; ctx.fill(); ctx.stroke(); ctx.globalAlpha = 1;
-    ctx.fillStyle = PALETTE.bg; ctx.font = '700 8px Inter, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(r.m.kind === 'news' ? 'N' : 'A', r.x, r.y + 0.5);
+    const letter = r.m.kind === 'news' ? 'N' : r.m.kind === 'buy' ? 'B' : r.m.kind === 'sell' ? 'S' : r.m.kind === 'alert' ? 'A' : null;
+    if (letter !== null) { ctx.fillStyle = PALETTE.bg; ctx.font = '700 8px Inter, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(letter, r.x, r.y + 0.5); }
   }
 }
 function markerRectsFromMapper(s: Scene, M: Mapper): { m: Marker; x: number; y: number; r: number }[] {
@@ -697,7 +705,10 @@ function markerRectsFromMapper(s: Scene, M: Mapper): { m: Marker; x: number; y: 
     if (x < M.plot.x || x > M.plot.x + M.plot.w) continue;
     const bucket = Math.round(x / 10);
     const lane = lanes.get(bucket) ?? 0; lanes.set(bucket, lane + 1);
-    out.push({ m, x, y: M.plot.y + M.plot.h - 10 - lane * 14, r: 6 });
+    const anchored = (m.kind === 'buy' || m.kind === 'sell') && typeof m.price === 'number' && Number.isFinite(m.price);
+    const yRaw = anchored ? M.Y(m.price as number) + (m.kind === 'buy' ? 12 : -12) : M.plot.y + M.plot.h - 10 - lane * 14;
+    const y = Math.min(Math.max(yRaw, M.plot.y + 8), M.plot.y + M.plot.h - 8);
+    out.push({ m, x, y, r: 6 });
   }
   return out;
 }

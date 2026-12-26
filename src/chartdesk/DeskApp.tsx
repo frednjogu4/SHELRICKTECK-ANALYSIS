@@ -239,7 +239,7 @@ export function DeskApp({ store, referenceMount }: DeskAppProps) {
           ) : null}
           {p.drawings.some(x => x.hidden) ? <div className="cd-hidden-list">Hidden: {p.drawings.filter(x => x.hidden).map(x => <button key={x.id} type="button" className="cd-chip btn" onClick={() => store.patchDrawing(ws.active, x.id, { hidden: false })}>{DRAW_LABEL[x.kind]} ↺</button>)}</div> : null}
           <div className={`cd-grid g-${ws.grid}`}>
-            {snap.panes.slice(0, count).map(pv => <ChartPane key={`${pv.index}-${pv.cfg.mode}`} store={store} pane={pv} active={pv.index === ws.active} tool={pv.index === ws.active ? snap.tool : null} selectedId={snap.selected?.pane === pv.index ? snap.selected.id : null} single={count === 1} referenceMount={referenceMount} />)}
+            {snap.panes.slice(0, count).map(pv => <ChartPane key={`${pv.index}-${pv.cfg.mode}`} store={store} pane={pv} active={pv.index === ws.active} tool={pv.index === ws.active ? snap.tool : null} selectedId={snap.selected?.pane === pv.index ? snap.selected.id : null} single={count === 1} referenceMount={referenceMount} levels={pv.trendLevels} />)}
           </div>
           {ui.bottom ? <><div className="cd-resize-h" onPointerDown={startResize('bottom')} role="separator" aria-orientation="horizontal" aria-label="Resize bottom panel" /><div style={{ height: ui.bottomH }} className="cd-bottom-wrap"><BottomPanel snap={snap} store={store} /></div></> : null}
         </main>
@@ -278,8 +278,8 @@ export function DeskApp({ store, referenceMount }: DeskAppProps) {
       {snap.detail ? (
         <Modal title={snap.detail.title} onClose={() => store.closeDetail()}>
           <div className="cd-detail">{snap.detail.rows.map(([k, v]) => <div key={k} className="cd-kv"><span>{k}</span><b>{v}</b></div>)}</div>
-          <p className="cd-note">{snap.detail.kind === 'alert' ? 'From the Sniper Alert Centre ledger. Informational only — the marker cannot place or change anything.' : 'From the app economic calendar.'}</p>
-          <button type="button" className="cd-btn sm" onClick={() => { const l = snap.detail?.link; store.closeDetail(); if (l) store.nav(l); }}>{snap.detail.kind === 'alert' ? 'Open Sniper Alert Centre ↗' : 'Open News Calendar ↗'}</button>
+          <p className="cd-note">{snap.detail.kind === 'alert' ? 'From the Sniper Alert Centre ledger. Informational only — the marker cannot place or change anything.' : snap.detail.kind === 'news' ? 'From the app economic calendar.' : 'From the MEGA PRO MA-crossover trend engine on closed candles. Informational only — the marker cannot place or change anything.'}</p>
+          <button type="button" className="cd-btn sm" onClick={() => { const l = snap.detail?.link; store.closeDetail(); if (l) store.nav(l); }}>{snap.detail.kind === 'alert' ? 'Open Sniper Alert Centre ↗' : snap.detail.kind === 'news' ? 'Open News Calendar ↗' : 'Open Sniper Desk ↗'}</button>
         </Modal>
       ) : null}
       {snap.flash ? <div className={`cd-flash ${snap.flash.tone}`} role="status">{snap.flash.text}</div> : null}

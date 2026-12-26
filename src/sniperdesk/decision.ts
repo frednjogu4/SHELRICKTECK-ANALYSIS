@@ -21,6 +21,10 @@
  *     reading): a BUY / SELL must also pass structure (no mid-range trade in a RANGING market), alignment,
  *     extension (≤ 1.5×ATR from EMA 200) and structural reward:risk (≥ 1.5), anchored on the selected
  *     timeframe. A failed gate → WAIT with the gate's reason. Missing gate data fails closed.
+ *   - MEGA PRO trend engine (server/lib/trendcore.js, ma-crossover-trend-v1): an EMA-crossover reading
+ *     on the selected timeframe's closed candles with structure / RSI / MACD / ADX / multi-timeframe
+ *     confirmation. Like S1 it is shown as supporting/conflicting evidence, never scored, and it
+ *     never changes the direction the gates above produce.
  *   - Confidence is a model score (0-100), not a probability.
  *
  * The house decision S1 (gold-card-technical-mtf-v1) is listed as supporting / conflicting evidence but
@@ -29,8 +33,9 @@
 import { detectBreaks, findSwings } from '../strategy/structure.ts';
 import { GATE_RULES, evaluateSignalGates, type GateFrame, type GateRules } from '../../server/lib/signalgates.js';
 import { ANALYSIS_MAX_MIN_RR, ANALYSIS_MIN_RR } from '../../server/lib/rrpolicy.js';
+import { evaluateTrendDecision, TREND_STRATEGY, TREND_TIMEFRAME_SECONDS } from '../../server/lib/trendcore.js';
 import type { Candle, Tf } from '../strategy/types.ts';
-import type { ChartBar, Decision, DeskSignal, EvidenceTf, HouseReading, ModelLine, TfEvidence } from './engine.ts';
+import type { ChartBar, Decision, DeskSignal, EvidenceTf, HouseReading, ModelLine, TfEvidence, TrendRead } from './engine.ts';
 
 export const SNIPER_ENGINE = 'sniper-tf-models-v1';
 export const SNIPER_ENGINE_LABEL = 'Sniper Entry engine · selected timeframe · 4 indicator models + structure';
@@ -145,6 +150,8 @@ export interface SniperDecision {
   readonly house: { readonly signal: Decision; readonly confidence: number | null; readonly note: string } | null;
   /** The shared signal gates for the direction the models found (null when they found none). */
   readonly gates: SniperGates | null;
+  /** MEGA PRO MA-crossover trend reading (closed candles); evidence only, never scored. */
+  readonly trend: TrendRead | null;
 }
 
 /* ------------------------------------------------------------------ four indicator models */
@@ -325,6 +332,39 @@ export interface DecideInput {
   readonly now: number;
 }
 
+/**
+ * The MEGA PRO trend reading on the selected timeframe: the shared pure core
+ * (server/lib/trendcore.js) over CLOSED candles only. Higher-timeframe evidence
+ * that is available and strictly higher is supplied for confirmation; anything
+ * missing simply is not supplied (the core reports it, never invents it).
+ * Returns null only when the timeframe has no trend-core mapping (e.g. H2) or
+ * fewer than two bars exist; every other outcome is a TrendRead, including HOLD.
+ */
+function trendReadFor(tf: SelectableTf, chart: readonly ChartBar[], byTf: ReadonlyMap<EvidenceTf, TfEvidence>, now: number, spread: number | null): TrendRead | null {
+  const step = TREND_TIMEFRAME_SECONDS[tf];
+  if (step === undefined || chart.length < 2) return null;
+  const toCandles = (bars: readonly ChartBar[]) => bars.map(b => ({ time: Math.floor(b.t / 1000), open: b.o, high: b.h, low: b.l, close: b.c }));
+  const htf: { timeframe: string; candles: ReturnType<typeof toCandles> }[] = [];
+  for (const e of byTf.values()) {
+    const hs = TREND_TIMEFRAME_SECONDS[e.tf];
+    if (hs === undefined || hs <= step || e.status !== 'AVAILABLE' || !e.chart || e.chart.length < 2) continue;
+    htf.push({ timeframe: e.tf, candles: toCandles(e.chart) });
+  }
+  try {
+    const d = evaluateTrendDecision({ timeframe: tf, candles: toCandles(chart), nowMs: now, htf, spread });
+    return {
+      state: d.state, strength: d.strength,
+      fastEma: d.indicators ? d.indicators.fastEma : null, slowEma: d.indicators ? d.indicators.slowEma : null,
+      crossoverKind: d.crossover ? d.crossover.kind : null,
+      crossoverAgeBars: d.crossover ? d.crossover.ageBars : null,
+      code: d.code,
+      plan: d.plan ? { entry: d.plan.entry, stopLoss: d.plan.stopLoss, tp1: d.plan.tp1, tp2: d.plan.tp2, rr: d.plan.rr } : null,
+      mtfAgreeing: d.mtf ? d.mtf.agreeing : [], mtfOpposing: d.mtf ? d.mtf.opposing : [],
+      note: d.reasons.length ? d.reasons.map(r => r.detail).join(' ') : d.code,
+    };
+  } catch { return null; }
+}
+
 export function decide(input: DecideInput): SniperDecision {
   const { tf, now } = input;
   const minRR = fin(input.minRR) ? clamp(input.minRR, MIN_RR_RANGE[0], MIN_RR_RANGE[1]) : DEFAULT_MIN_RR;
@@ -340,6 +380,9 @@ export function decide(input: DecideInput): SniperDecision {
   const gran = sel?.granularity ?? null;
   const at = sel?.closedAt ?? (lastBar && gran ? lastBar.t + gran * 1000 : null);
   const expiresAt = at !== null && gran ? at + gran * 1000 + 60_000 : null;
+  const q = input.quote ?? null;
+  const qFresh = !!q && q.at !== null && now - q.at <= QUOTE_FRESH_MS && fin(q.bid) && fin(q.ask) && (q.bid as number) > 0 && (q.ask as number) >= (q.bid as number);
+  const trend = trendReadFor(tf, chart, byTf, now, qFresh ? (q as { ask: number }).ask - (q as { bid: number }).bid : null);
 
   // 1. Essential data: the selected timeframe itself.
   let essentialMissing: string | null = null;
@@ -347,7 +390,7 @@ export function decide(input: DecideInput): SniperDecision {
   else if (sel.status === 'STALE') essentialMissing = tf + ' data is stale (the feed has stopped); new order approval is blocked until fresh data arrives.';
   else if (chart.length < MIN_BARS || price === null) essentialMissing = tf + ' has ' + chart.length + ' closed candles; at least ' + MIN_BARS + ' are needed for the four models and structure.';
   if (essentialMissing) {
-    return { ...base, direction: 'WAIT', score: 0, confidence: 0, dataQuality: sel?.status === 'STALE' ? 'STALE' : 'INSUFFICIENT', essentialMissing, models: [], structure: null,
+    return { ...base, direction: 'WAIT', score: 0, confidence: 0, dataQuality: sel?.status === 'STALE' ? 'STALE' : 'INSUFFICIENT', essentialMissing, models: [], structure: null, trend,
       context: contextRows(input.tf, byTf, 'NEUTRAL'), supporting, conflicting, limitations, reasons: [essentialMissing], entry: null, entrySource: null, sl: null, tp: null, tp2: null, rr: null,
       atr: sel?.atr ?? null, price, at, expiresAt, fresh: false };
   }
@@ -393,6 +436,13 @@ export function decide(input: DecideInput): SniperDecision {
     if ((h.signal === 'BUY') === (lean === 'BULLISH') && lean !== 'NEUTRAL') supporting.push(house.note + ' (shown, not scored).');
     else if (lean !== 'NEUTRAL') conflicting.push(house.note + ' (against; shown, not scored).');
   } else if (house && h?.error) limitations.push(house.note);
+  if (trend) {
+    const tNote = 'Trend engine (' + TREND_STRATEGY + ', closed ' + tf + ' candles): ' + trend.note;
+    if (trend.state === 'BUY' || trend.state === 'SELL') {
+      if (lean !== 'NEUTRAL' && (trend.state === 'BUY') !== (lean === 'BULLISH')) conflicting.push(tNote + ' Shown, not scored.');
+      else supporting.push(tNote + ' Shown, not scored.');
+    } else limitations.push(tNote + ' Shown, not scored; the desk decision below is unchanged.');
+  }
 
   // 4. Direction.
   let direction: Decision = score >= DIRECTION_THRESHOLD ? 'BUY' : score <= -DIRECTION_THRESHOLD ? 'SELL' : 'WAIT';
@@ -438,8 +488,6 @@ export function decide(input: DecideInput): SniperDecision {
 
   // 5. Levels: entry, structure stop, minimum-R:R target.
   const atr = e.atr;
-  const q = input.quote ?? null;
-  const qFresh = !!q && q.at !== null && now - q.at <= QUOTE_FRESH_MS && fin(q.bid) && fin(q.ask) && (q.bid as number) > 0 && (q.ask as number) >= (q.bid as number);
   let entry: number | null = null, entrySource: SniperDecision['entrySource'] = null, sl: number | null = null, tp: number | null = null, tp2: number | null = null, rr: number | null = null;
   if (direction !== 'WAIT') {
     const buy = direction === 'BUY';
@@ -477,7 +525,7 @@ export function decide(input: DecideInput): SniperDecision {
   const agreeBonus = supporting.length >= 4 ? 4 : 0;
   const confidence = Math.round(clamp(Math.abs(score) + agreeBonus - penalty, 0, 100));
   const missingPlan = context.some(r => r.status !== 'AVAILABLE');
-  return { ...base, gates, direction, score: Math.round(score), confidence, dataQuality: missingPlan ? 'PARTIAL' : 'FULL', essentialMissing: null, models, structure, context,
+  return { ...base, gates, direction, score: Math.round(score), confidence, dataQuality: missingPlan ? 'PARTIAL' : 'FULL', essentialMissing: null, models, structure, trend, context,
     supporting, conflicting, limitations, reasons: direction === 'WAIT' ? reasons : [], entry, entrySource, sl, tp, tp2, rr, atr: fin(atr) ? atr : null, price, at, expiresAt, fresh };
 }
 
@@ -501,13 +549,13 @@ export function toDeskSignal(d: SniperDecision, brokerSymbol: string, evidence: 
   return {
     symbol: d.symbol, brokerSymbol, engine: d.engine, engineLabel: SNIPER_ENGINE_LABEL, direction: d.direction, houseSignal: d.house?.signal ?? 'WAIT',
     entryLow: d.entry !== null && band !== null ? d.entry - band : null, entryHigh: d.entry !== null && band !== null ? d.entry + band : null,
-    entry: d.entry, sl: d.sl, tp: d.tp, rr: d.rr, confidence: d.confidence, evidence,
+    entry: d.entry, sl: d.sl, tp: d.tp, tp1: d.tp, tp2: d.tp2, rr: d.rr, confidence: d.confidence, evidence,
     reasons: d.direction === 'WAIT' ? [...d.reasons, ...d.limitations.slice(0, 2)] : d.limitations.length ? d.limitations.map(l => 'Limitation: ' + l) : ['Validated on ' + d.tf + '.'],
     invalidation: d.direction === 'BUY' ? 'A trade through ' + fmt(d.sl) + ' (stop) invalidates the BUY; a new ' + d.tf + ' close against it withdraws it.'
       : d.direction === 'SELL' ? 'A trade through ' + fmt(d.sl) + ' (stop) invalidates the SELL; a new ' + d.tf + ' close against it withdraws it.' : 'No directional signal.',
     at: d.at, ageMs: d.at !== null ? Math.max(0, now - d.at) : null, fresh: d.fresh, complete: d.essentialMissing === null,
     tf: d.tf, expiresAt: d.expiresAt, dataQuality: d.dataQuality, score: d.score, models: d.models, supporting: d.supporting, conflicting: d.conflicting, limitations: d.limitations,
     context: d.context.map(r => ({ tf: r.tf, role: ROLE_TEXT[r.role], status: r.status, vote: r.vote, agrees: r.agrees, detail: r.detail })),
-    structureText: d.structure ? d.structure.detail + (d.structure.sweep ? ' · ' + d.structure.sweep : '') : null, entrySource: d.entrySource, minRR: d.minRR
+    structureText: d.structure ? d.structure.detail + (d.structure.sweep ? ' · ' + d.structure.sweep : '') : null, entrySource: d.entrySource, minRR: d.minRR, trend: d.trend
   };
 }
