@@ -98,7 +98,7 @@ export function CommandApp({ store, now, headlineMarkets }: { store: CommandStor
     store.selectChart(s);
     if (typeof document !== 'undefined') document.getElementById('mccChart')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   }, [store]);
-  const scrollTo = (id: string) => { if (typeof document !== 'undefined') document.getElementById(id)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }); };
+  const scrollTo = (id: string) => { if (typeof document !== 'undefined') { const target = document.getElementById(id); const disclosure = target?.closest('details'); if (disclosure) disclosure.open = true; target?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }); } };
   const onKpi = (id: string) => {
     if (id === 'bull') { store.setFilters({ trend: 'BULLISH', vol: 'ALL', category: 'ALL' }); scrollTo('mccWatch'); }
     else if (id === 'bear') { store.setFilters({ trend: 'BEARISH', vol: 'ALL', category: 'ALL' }); scrollTo('mccWatch'); }
@@ -115,13 +115,6 @@ export function CommandApp({ store, now, headlineMarkets }: { store: CommandStor
   return (
     <div className="mcc" data-command-ready="1">
       <PanelBoundary name="Header" onError={onError}><Header snap={snap} now={now} onRefresh={() => { void store.refreshNow(); }} onSettings={() => setSettings(true)} /></PanelBoundary>
-      <PanelBoundary name="Main operating mode" onError={onError}><OperatingMode request={store.operatingStatus} configure={store.configureOperating} stop={store.stopOperating} active={snap.visible && snap.lastCycleAt !== null && !snap.hosted} hosted={snap.hosted} /></PanelBoundary>
-      <PanelBoundary name="System integrity & access controls" onError={onError}>
-        <ExecutionStatus evidence={snap.execution}>
-          <details className="mcc-integrity-details"><summary>Component details &amp; provider provenance</summary><HealthSummary items={snap.health} /><details className="mcc-legacy-block"><summary>Provider status and data provenance</summary><Adopt id="ccProviderBlock" /></details></details>
-        </ExecutionStatus>
-      </PanelBoundary>
-      <PanelBoundary name="Market Intelligence workspace" onError={onError}><Workspace store={sharedWorkspaceStore()} prefix="mi-command" active={snap.visible} /></PanelBoundary>
       <PanelBoundary name="Overview" onError={onError}><Kpis ov={snap.overview} prev={snap.prevOverview} at={snap.now} loading={!anyAnalysis && snap.visible} onOpen={onKpi} /></PanelBoundary>
 
       <div className="mcc-grid-main">
@@ -161,38 +154,58 @@ export function CommandApp({ store, now, headlineMarkets }: { store: CommandStor
         </Panel>
       </div>
 
-      <Panel id="mccSentiment" title="Market Sentiment" sub="Calculated technical sentiment — not positioning or order-flow data">
-        <PanelBoundary name="Sentiment" onError={onError}><SentimentPanels list={sentiments} /></PanelBoundary>
-      </Panel>
-
-      <div className="mcc-grid-2">
-        <Panel id="mccMatrix" title="Multi-Timeframe Matrix" sub="Analyzer trend vs engine vote, per timeframe">
-          <PanelBoundary name="Matrix" onError={onError}><Matrix symbols={snap.matrixSymbols} rows={snap.rows} analysis={(s, tf) => store.analysis(s, tf)} state={(s, tf) => store.analysisState(s, tf)} focus={snap.matrixFocus} onFocus={s => store.focusMatrix(s)} onChart={toChart} /></PanelBoundary>
-        </Panel>
-        <Panel id="mccRisk" title="Risk Monitor" sub="Documented, rule-based classification">
-          <PanelBoundary name="Risk" onError={onError}><Risk r={snap.risk} /></PanelBoundary>
-        </Panel>
-      </div>
-
-      <div className="mcc-grid-2">
-        <Panel id="mccCalendar" title="Economic Calendar & News" sub="Times in East Africa Time">
-          <PanelBoundary name="Calendar" onError={onError}><CalendarNews cal={snap.calendar} news={snap.news} newsWanted={snap.newsWanted} onWantNews={wantNews} watch={snap.watch} now={snap.now} headlineMarkets={headlineMarkets} onLoad={() => { void store.refreshNow(); }} /></PanelBoundary>
-        </Panel>
-        <Panel id="mccSessions" title="Session Monitor" sub="Sydney · Tokyo · London · New York">
-          <PanelBoundary name="Sessions" onError={onError}><Sessions states={snap.sessions} rows={snap.rows} now={snap.now} /></PanelBoundary>
-        </Panel>
-      </div>
-
+      <details className="mcc-accordion">
+        <summary><span><b>Market breadth &amp; multi-timeframe analysis</b><small>Sentiment distribution and timeframe alignment</small></span><span className="mcc-accordion-hint">Research</span></summary>
+        <div className="mcc-accordion-content">
+          <div className="mcc-grid-2">
+            <Panel id="mccSentiment" title="Market Sentiment" sub="Technical breadth across the monitored universe">
+              <PanelBoundary name="Sentiment" onError={onError}><SentimentPanels list={sentiments} /></PanelBoundary>
+            </Panel>
+            <Panel id="mccMatrix" title="Multi-Timeframe Matrix" sub="Trend and engine alignment by timeframe">
+              <PanelBoundary name="Matrix" onError={onError}><Matrix symbols={snap.matrixSymbols} rows={snap.rows} analysis={(s, tf) => store.analysis(s, tf)} state={(s, tf) => store.analysisState(s, tf)} focus={snap.matrixFocus} onFocus={s => store.focusMatrix(s)} onChart={toChart} /></PanelBoundary>
+            </Panel>
+          </div>
+        </div>
+      </details>
+      <details className="mcc-accordion">
+        <summary><span><b>Risk, calendar &amp; trading sessions</b><small>Market conditions, scheduled events and session context</small></span><span className="mcc-accordion-hint">Context</span></summary>
+        <div className="mcc-accordion-content">
+          <div className="mcc-grid-2">
+            <Panel id="mccRisk" title="Risk Monitor" sub="Rule-based market-condition classification">
+              <PanelBoundary name="Risk" onError={onError}><Risk r={snap.risk} /></PanelBoundary>
+            </Panel>
+            <Panel id="mccCalendar" title="Economic Calendar &amp; News" sub="Times in East Africa Time">
+              <PanelBoundary name="Calendar" onError={onError}><CalendarNews cal={snap.calendar} news={snap.news} newsWanted={snap.newsWanted} onWantNews={wantNews} watch={snap.watch} now={snap.now} headlineMarkets={headlineMarkets} onLoad={() => { void store.refreshNow(); }} /></PanelBoundary>
+            </Panel>
+          </div>
+          <Panel id="mccSessions" title="Session Monitor" sub="Sydney · Tokyo · London · New York">
+            <PanelBoundary name="Sessions" onError={onError}><Sessions states={snap.sessions} rows={snap.rows} now={snap.now} /></PanelBoundary>
+          </Panel>
+        </div>
+      </details>
       {/* Account figures exist in the PC app only; the website keeps the block mounted but does not show it. */}
+
       <div hidden={snap.hosted}>
         <Panel id="mccPortfolio" title="Portfolio" sub="Broker figures only — not connected means not shown">
           <Adopt id="ccPortfolioBlock" />
         </Panel>
       </div>
 
-      <Panel id="mccNav" title="Quick Navigation" sub="Specialist workspaces">
-        <QuickNav hosted={snap.hosted} />
-      </Panel>
+      <details className="mcc-accordion mcc-system-accordion">
+        <summary><span><b>System health, runtime &amp; specialist workspaces</b><small>Connection evidence, release policy, local controls and advanced tools</small></span><span className="mcc-accordion-hint">Advanced</span></summary>
+        <div className="mcc-accordion-content mcc-system-content">
+          <PanelBoundary name="Main operating mode" onError={onError}><OperatingMode request={store.operatingStatus} configure={store.configureOperating} stop={store.stopOperating} active={snap.visible && snap.lastCycleAt !== null && !snap.hosted} hosted={snap.hosted} /></PanelBoundary>
+          <PanelBoundary name="System integrity & access controls" onError={onError}>
+            <ExecutionStatus evidence={snap.execution}>
+              <details className="mcc-integrity-details"><summary>Component details &amp; provider provenance</summary><HealthSummary items={snap.health} /><details className="mcc-legacy-block"><summary>Provider status and data provenance</summary><Adopt id="ccProviderBlock" /></details></details>
+            </ExecutionStatus>
+          </PanelBoundary>
+          <PanelBoundary name="Market Intelligence workspace" onError={onError}><Workspace store={sharedWorkspaceStore()} prefix="mi-command" active={snap.visible} /></PanelBoundary>
+          <Panel id="mccNav" title="Specialist Workspaces" sub="Focused tools and supporting workspaces">
+            <QuickNav hosted={snap.hosted} />
+          </Panel>
+        </div>
+      </details>
       {settings ? <SettingsDialog store={store} onClose={() => setSettings(false)} /> : null}
     </div>
   );
