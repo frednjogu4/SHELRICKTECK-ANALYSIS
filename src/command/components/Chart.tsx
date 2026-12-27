@@ -16,7 +16,7 @@ import { fmtPrice } from '../model.ts';
 import { eatClock, eatDate } from '../sessions.ts';
 import { Empty, Skeleton } from './ui.tsx';
 
-const C = { bull: '#2ECC8F', bear: '#F0616D', grid: '#1A2130', text: '#8B95A7', gold: '#E0B45C', e20: '#E0B45C', e50: '#5BA8F5', e200: '#B58CF0', bb: '#5F6B80', live: '#FFFFFF' };
+const C = { bull: '#2ECC8F', bear: '#F0616D', grid: '#1A2130', text: '#8B95A7', gold: '#E0B45C', e9: '#4DA3FF', e21: '#F4F6FA', e20: '#E0B45C', e50: '#5BA8F5', e200: '#B58CF0', bb: '#5F6B80', live: '#FFFFFF' };
 const MIN_VISIBLE = 20;
 
 export interface ChartLevels { readonly entry: number | null; readonly stopLoss: number | null; readonly tp1: number | null; readonly tp2: number | null; readonly tp3: number | null; readonly side: 'BUY' | 'SELL' }
@@ -49,6 +49,7 @@ function useWidth(): [React.RefObject<HTMLDivElement | null>, number] {
 }
 
 const TOGGLES: readonly { key: keyof ChartIndicators; label: string }[] = [
+  { key: 'ema9', label: 'EMA 9 (fast)' }, { key: 'ema21', label: 'EMA 21 (slow)' },
   { key: 'ema20', label: 'EMA 20' }, { key: 'ema50', label: 'EMA 50' }, { key: 'ema200', label: 'EMA 200' }, { key: 'bb', label: 'Bollinger' },
   { key: 'levels', label: 'S/R' }, { key: 'trendline', label: 'Trendline' }, { key: 'signal', label: 'Entry/SL/TP' },
   { key: 'volume', label: 'Volume' }, { key: 'rsi', label: 'RSI' }, { key: 'macd', label: 'MACD' }, { key: 'atr', label: 'ATR' }
@@ -235,6 +236,8 @@ export function Chart({ chart, digits, indicators, levels, livePrice, liveAt, on
         {indicators.ema200 ? <path d={priceLine('ema200')} fill="none" stroke={C.e200} strokeWidth="1.3" /> : null}
         {indicators.ema50 ? <path d={priceLine('ema50')} fill="none" stroke={C.e50} strokeWidth="1.3" /> : null}
         {indicators.ema20 ? <path d={priceLine('ema20')} fill="none" stroke={C.e20} strokeWidth="1.3" /> : null}
+        {indicators.ema21 ? <path d={priceLine('ema21')} fill="none" stroke={C.e21} strokeWidth="1.2" /> : null}
+        {indicators.ema9 ? <path d={priceLine('ema9')} fill="none" stroke={C.e9} strokeWidth="1.4" /> : null}
         {tl && tl.seg ? (() => {
           const s = tl.seg; const slope = (s.p2 - s.p1) / (s.i2 - s.i1); const pe = s.p1 + slope * (vis.length - 1 - s.i1);
           return <line data-trendline={tl.dir} x1={xAt(s.i1)} y1={yAt(s.p1)} x2={xAt(vis.length - 1)} y2={yAt(pe)} stroke={tl.dir === 'up' ? C.bull : C.bear} strokeWidth="1.2" strokeDasharray="5 3" />;
@@ -282,6 +285,8 @@ export function Chart({ chart, digits, indicators, levels, livePrice, liveAt, on
           <span>{hb ? timeLabel(hb.t) + ' EAT' : 'Last closed'}</span>
           <span>O <b>{fmtPrice(shown.o, digits)}</b></span><span>H <b>{fmtPrice(shown.h, digits)}</b></span>
           <span>L <b>{fmtPrice(shown.l, digits)}</b></span><span>C <b className={shown.c >= shown.o ? 'up' : 'down'}>{fmtPrice(shown.c, digits)}</b></span>
+          {indicators.ema9 ? <span style={{ color: C.e9 }}>EMA9 {fmtPrice(shown.ema9 ?? null, digits)}</span> : null}
+          {indicators.ema21 ? <span style={{ color: C.e21 }}>EMA21 {fmtPrice(shown.ema21 ?? null, digits)}</span> : null}
           {indicators.ema20 ? <span className="k-e20">EMA20 {fmtPrice(shown.ema20 ?? null, digits)}</span> : null}
           {indicators.ema50 ? <span className="k-e50">EMA50 {fmtPrice(shown.ema50 ?? null, digits)}</span> : null}
           {indicators.ema200 ? <span className="k-e200">EMA200 {fmtPrice(shown.ema200 ?? null, digits)}</span> : null}

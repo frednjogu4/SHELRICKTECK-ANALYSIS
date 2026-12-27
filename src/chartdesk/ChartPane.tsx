@@ -143,7 +143,7 @@ export function ChartPane({ store, pane, active, tool, selectedId, single, refer
       drawings: pane.drawings, selected: selectedId, markers: pane.markers, watermark: `${pane.cfg.symbol} · ${TF[pane.cfg.tf].short}`, message: msg,
       lastPrice: last ? last.c : null, lastPriceLive: ser.liveTick,
       compare: pane.compare && pane.compare.closes.length ? { label: pane.compare.label, closes: pane.compare.closes as (number | null)[] } : null,
-      levels
+      levels, maFast: pane.maFast, maSlow: pane.maSlow
     };
     let vp = getVp();
     if (!vp || store.viewportKey(i) !== vpKey) {

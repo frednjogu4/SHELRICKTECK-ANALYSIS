@@ -97,7 +97,9 @@ export function atrSeries(bars: readonly { h: number; l: number; c: number }[], 
 /** Attach Wilder ATR(14) to chart bars that do not carry it. */
 export function withAtr(bars: readonly ChartBar[]): ChartBar[] {
   const a = atrSeries(bars);
-  return bars.map((b, i) => ({ ...b, atr: a[i] ?? null }));
+  const closes = bars.map(b => b.c);
+  const e9 = emaSeries(closes, 9), e21 = emaSeries(closes, 21);
+  return bars.map((b, i) => ({ ...b, atr: a[i] ?? null, ema9: e9[i] ?? null, ema21: e21[i] ?? null }));
 }
 
 /**
@@ -128,7 +130,7 @@ export function weeklyFromDaily(daily: readonly RawCandle[], nowSec: number): Ra
 /** Chart bars with every indicator from raw candles (used for W1). */
 export function barsFromCandles(candles: readonly RawCandle[], points = 120): ChartBar[] {
   const closes = candles.map(c => c.close);
-  const e20 = emaSeries(closes, 20), e50 = emaSeries(closes, 50), e200 = emaSeries(closes, 200);
+  const e9 = emaSeries(closes, 9), e21 = emaSeries(closes, 21), e20 = emaSeries(closes, 20), e50 = emaSeries(closes, 50), e200 = emaSeries(closes, 200);
   const bb = bollingerSeries(closes), r = rsiSeries(closes), m = macdSeries(closes);
   const full = candles.map(c => ({ h: c.high, l: c.low, c: c.close }));
   const a = atrSeries(full);
@@ -138,6 +140,7 @@ export function barsFromCandles(candles: readonly RawCandle[], points = 120): Ch
     const c = candles[i] as RawCandle;
     out.push({
       t: c.time * 1000, o: c.open, h: c.high, l: c.low, c: c.close, v: finite(c.volume) ? c.volume : null,
+      ema9: e9[i] ?? null, ema21: e21[i] ?? null,
       ema20: e20[i] ?? null, ema50: e50[i] ?? null, ema200: e200[i] ?? null,
       bbUpper: bb.upper[i] ?? null, bbMid: bb.mid[i] ?? null, bbLower: bb.lower[i] ?? null,
       rsi: r[i] ?? null, macd: m.line[i] ?? null, macdSignal: m.signal[i] ?? null, macdHist: m.histogram[i] ?? null, atr: a[i] ?? null
