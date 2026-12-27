@@ -634,10 +634,22 @@ function Start-AurumServices([string]$rootDir, [string]$mode) {
     }
   }
   if ($canAutoStart) {
-    # Not -Wait: Windows PowerShell would also wait for the bridge this starts, which never ends by itself.
-    $p = Start-Process -FilePath $autoStartBat -WorkingDirectory (Join-Path $rootDir 'bridge') -PassThru -WindowStyle Normal
-    $null = $p.Handle   # keeps the exit code readable
-    $script:launcher = $p
+    # Keep the exact candidate release installed while its restarted services are verified.
+    # AUTO_START normally checks for a newer release first; suppress that check for this child process.
+    $previousSkipAutoUpdate = $env:AURUM_SKIP_AUTO_UPDATE
+    try {
+      $env:AURUM_SKIP_AUTO_UPDATE = '1'
+      # Not -Wait: Windows PowerShell would also wait for the bridge this starts, which never ends by itself.
+      $p = Start-Process -FilePath $autoStartBat -WorkingDirectory (Join-Path $rootDir 'bridge') -PassThru -WindowStyle Normal
+      $null = $p.Handle   # keeps the exit code readable
+      $script:launcher = $p
+    } finally {
+      if ($null -eq $previousSkipAutoUpdate) {
+        Remove-Item Env:AURUM_SKIP_AUTO_UPDATE -ErrorAction SilentlyContinue
+      } else {
+        $env:AURUM_SKIP_AUTO_UPDATE = $previousSkipAutoUpdate
+      }
+    }
     if ($p.WaitForExit(300000)) {
       if ($p.ExitCode -eq 0) { return }
       Write-UpdateLog "      The quick start ended with code $($p.ExitCode); running the complete setup instead..."
