@@ -15,7 +15,6 @@ export function Kpis({ ov, prev, at, loading, onOpen }: { ov: Overview; prev: Ov
     { id: 'bull', label: 'Bullish markets', value: loading ? '…' : String(ov.bullish), pct: pct(ov.bullish, ov.trendKnown) + ' of ' + ov.trendKnown + ' read', delta: d('bullish'), tone: 'good', note: 'D1/H4/H1 trend majority', action: 'Filter bullish markets' },
     { id: 'bear', label: 'Bearish markets', value: loading ? '…' : String(ov.bearish), pct: pct(ov.bearish, ov.trendKnown) + ' of ' + ov.trendKnown + ' read', delta: d('bearish'), tone: 'bad', note: 'D1/H4/H1 trend majority', action: 'Filter bearish markets' },
     { id: 'vol', label: 'High volatility', value: loading ? '…' : String(ov.highVol), pct: pct(ov.highVol, ov.volKnown) + ' of ' + ov.volKnown + ' read', delta: d('highVol'), tone: ov.highVol ? 'warn' : 'muted', note: 'H1 ATR ≥ 1.3× median range', action: 'Filter high-volatility markets' },
-    { id: 'data', label: 'Market data status', value: ov.dataStatus === 'LIVE' ? 'LIVE' : ov.dataStatus === 'DEGRADED' ? 'DEGRADED' : ov.dataStatus === 'DOWN' ? 'DOWN' : 'CHECKING', pct: ov.liveQuotes + ' / ' + ov.publicFeeds + ' public feeds ticking', delta: null, tone: ov.dataStatus === 'LIVE' ? 'good' : ov.dataStatus === 'DOWN' ? 'bad' : ov.dataStatus === 'DEGRADED' ? 'warn' : 'muted', note: ov.latestTick ? 'Last tick ' + eatClock(ov.latestTick, true) + ' EAT' : 'No tick yet', action: 'Open system health' }
   ];
   return (
     <div className="mcc-kpis" role="list" aria-label="Global market overview">
