@@ -80,6 +80,19 @@ export const UNIVERSAL_DEFAULTS = Object.freeze({
   freshness: Object.freeze({ maxAgeTfMultiple: 2 }),
 });
 
+/* Plain-data clone (config values are only numbers/booleans/arrays/objects).
+ * Deliberately NOT structuredClone: this module is bundled into the browser
+ * panel, where jsdom/browser contexts may not expose that global. */
+function clonePlain(v) {
+  if (Array.isArray(v)) return v.map(clonePlain);
+  if (v && typeof v === 'object') {
+    const o = {};
+    for (const [k, val] of Object.entries(v)) o[k] = clonePlain(val);
+    return o;
+  }
+  return v;
+}
+
 const fin = (v) => typeof v === 'number' && Number.isFinite(v);
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 const r6 = (v) => (fin(v) ? Math.round(v * 1e6) / 1e6 : null);
@@ -87,9 +100,9 @@ const r6 = (v) => (fin(v) ? Math.round(v * 1e6) / 1e6 : null);
 function badConfig(msg) { throw new TypeError(`INVALID_UNIVERSAL_CONFIG: ${msg}`); }
 
 function mergeSection(name, def, input, path) {
-  if (input === undefined) return structuredClone(def);
+  if (input === undefined) return clonePlain(def);
   if (!input || typeof input !== 'object' || Array.isArray(input)) badConfig(`${path} must be an object`);
-  const out = structuredClone(def);
+  const out = clonePlain(def);
   for (const [k, v] of Object.entries(input)) {
     if (!(k in def)) badConfig(`unknown ${path}.${k}`);
     if (v && typeof v === 'object' && !Array.isArray(v) && def[k] && typeof def[k] === 'object') out[k] = mergeSection(`${path}.${k}`, def[k], v, `${path}.${k}`);
@@ -104,7 +117,7 @@ export function validateUniversalConfig(input = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) badConfig('input must be an object');
   const allowed = new Set(['emaFast', 'emaSlow', 'emaTrend', 'slopeBars', 'atrPeriod', 'adxPeriod', 'rsiPeriod', 'donchianLookback', 'rangeLookback', 'volMedianLookback', 'thresholds', 'strategies', 'risk', 'costs', 'auto', 'freshness']);
   for (const k of Object.keys(input)) if (!allowed.has(k)) badConfig(`unknown key ${k}`);
-  const cfg = { ...structuredClone(d) };
+  const cfg = { ...clonePlain(d) };
   for (const k of ['emaFast', 'emaSlow', 'emaTrend', 'slopeBars', 'atrPeriod', 'adxPeriod', 'rsiPeriod', 'donchianLookback', 'rangeLookback', 'volMedianLookback']) {
     if (input[k] !== undefined) cfg[k] = input[k];
   }
@@ -113,7 +126,7 @@ export function validateUniversalConfig(input = {}) {
   cfg.costs = mergeSection('costs', d.costs, input.costs, 'costs');
   cfg.auto = mergeSection('auto', d.auto, input.auto, 'auto');
   cfg.freshness = mergeSection('freshness', d.freshness, input.freshness, 'freshness');
-  cfg.strategies = structuredClone(d.strategies);
+  cfg.strategies = clonePlain(d.strategies);
   if (input.strategies !== undefined) {
     if (!input.strategies || typeof input.strategies !== 'object') badConfig('strategies must be an object');
     for (const [name, sub] of Object.entries(input.strategies)) {
