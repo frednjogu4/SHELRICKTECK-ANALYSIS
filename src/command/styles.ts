@@ -370,8 +370,6 @@ i.mcc-cell{width:12px;height:12px;cursor:default;vertical-align:-2px;margin-righ
   .mcc-panel-head{flex-wrap:wrap}.mcc-panel-titles{flex:1 1 100%;min-width:0}
   .mcc-header{grid-template-columns:1fr}.mcc-chips{grid-template-columns:repeat(2,minmax(0,1fr))}.mcc-title h1{font-size:17px}.mcc-panel-body{padding:10px}}
 @media (max-width:420px){.mcc-senti-grid{grid-template-columns:1fr}.mcc-table .c-rsi{display:none}.mcc-kpi-value{font-size:20px}}
-`;
-
 
 /* Professional MCC hierarchy: compact overview, chart-first workspace, progressive disclosure. */
 .mcc{gap:14px;padding:16px;max-width:100%;background:var(--mcc-bg)}
@@ -451,3 +449,4 @@ i.mcc-cell{width:12px;height:12px;cursor:default;vertical-align:-2px;margin-righ
   .mcc-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
   .mcc-accordion-hint{display:none}
 }
+`;
