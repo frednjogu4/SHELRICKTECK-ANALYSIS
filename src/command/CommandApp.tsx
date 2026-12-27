@@ -7,6 +7,7 @@ import { Kpis } from './components/Kpis.tsx';
 import { Watchlist } from './components/Watchlist.tsx';
 import { Chart, levelsFrom } from './components/Chart.tsx';
 import { MaCrossoverPanel } from './components/MaCrossoverPanel.tsx';
+import { UniversalMarketPanel } from './components/UniversalMarketPanel.tsx';
 import { HOUSE_ENGINE_ID } from './engines.ts';
 import { BriefingPanel, Matrix, Opportunities, SentimentPanels } from './components/Intelligence.tsx';
 import { CalendarNews, HealthSummary, QuickNav, Risk, Sessions } from './components/Monitors.tsx';
@@ -152,6 +153,12 @@ export function CommandApp({ store, now, headlineMarkets }: { store: CommandStor
       <Panel id="mccMaCrossover" title="MA Crossover Monitor" sub={<span>EMA 9/21 simulated history · sideways &amp; false-signal aware · analysis only</span>}>
         <PanelBoundary name="MA Crossover Monitor" onError={onError}>
           <MaCrossoverPanel chart={snap.chart} digits={d} />
+        </PanelBoundary>
+      </Panel>
+
+      <Panel id="mccUniversal" title="Universal Market Intelligence" sub={<span>Regime-first multi-strategy matrix · BUY/SELL scores 0–100 · execution locked · analysis only</span>}>
+        <PanelBoundary name="Universal Market Intelligence" onError={onError}>
+          <UniversalMarketPanel chart={snap.chart} digits={d} />
         </PanelBoundary>
       </Panel>
 
