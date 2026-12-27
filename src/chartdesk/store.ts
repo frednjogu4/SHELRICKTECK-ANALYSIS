@@ -20,6 +20,7 @@ import * as W from './workspace.ts';
 import * as D from './drawings.ts';
 import type { Marker, PriceLevel, Viewport } from './render.ts';
 import { trendViewFor } from './trendview.ts';
+import { maViewFor } from './mawview.ts';
 import { buildMatrix, type MatrixView } from '../strategy/matrix.ts';
 import { matrixConfig } from '../strategy/matrix.ts';
 import type { RawCache } from '../strategy/store.ts';
@@ -79,6 +80,9 @@ export interface PaneView {
   readonly markers: readonly Marker[];
   /** MEGA PRO trend plan levels (entry / SL / TP) for the latest confirmed closed-candle setup; [] otherwise. */
   readonly trendLevels: readonly PriceLevel[];
+  /** MA-crossover monitor lines (blue fast / white slow EMA 9/21 by default), aligned to closed bars; [] when unavailable. */
+  readonly maFast: readonly (number | null)[];
+  readonly maSlow: readonly (number | null)[];
   readonly drawings: readonly Drawing[];
   readonly drawingKey: string;
   readonly quote: QuoteInfo;
@@ -560,10 +564,11 @@ export class DeskStore {
       } else compare = { label: cfg.compare, closes: [], status: cv.status, feed: cv.feed, note: cv.error || cv.note || cs.reason };
     }
     const trend = trendViewFor(cfg.symbol, cfg.tf, series.closed, this.deps.now());
+    const maView = maViewFor(cfg.symbol, cfg.tf, series.closed, series.formingIndex >= 0 ? series.bars[series.formingIndex] as Bar : null, this.deps.now());
     return {
       index: i, cfg, inst, series, sourceReason: src.reason, display, overlays, subs, smc, compare,
-      markers: this.markersFor(inst, series.bars, trend.markers), drawings: this.drawings.byKey[key] ?? [], drawingKey: key,
-      trendLevels: trend.levels,
+      markers: this.markersFor(inst, series.bars, [...trend.markers, ...maView.markers]), drawings: this.drawings.byKey[key] ?? [], drawingKey: key,
+      trendLevels: trend.levels, maFast: maView.fast, maSlow: maView.slow,
       quote: this.quoteOf(inst, series), marketOpen: marketOpen(inst, this.deps.now()),
       canLoadMore: series.status !== 'UNAVAILABLE' && PAGE_TIERS.some(t => t > rt.n)
     };

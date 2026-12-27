@@ -63,6 +63,7 @@ export interface RawCandle { readonly time: number; readonly open: number; reado
 /** One chart bar with its indicator values (null until enough history exists). */
 export interface ChartBar extends ChartPoint {
   readonly v?: number | null;
+  readonly ema9?: number | null; readonly ema21?: number | null;
   readonly ema20?: number | null; readonly ema50?: number | null; readonly ema200?: number | null;
   readonly bbUpper?: number | null; readonly bbMid?: number | null; readonly bbLower?: number | null;
   readonly rsi?: number | null; readonly macd?: number | null; readonly macdSignal?: number | null; readonly macdHist?: number | null;

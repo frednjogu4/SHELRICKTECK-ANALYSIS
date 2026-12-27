@@ -6,6 +6,7 @@ import { Header } from './components/Header.tsx';
 import { Kpis } from './components/Kpis.tsx';
 import { Watchlist } from './components/Watchlist.tsx';
 import { Chart, levelsFrom } from './components/Chart.tsx';
+import { MaCrossoverPanel } from './components/MaCrossoverPanel.tsx';
 import { HOUSE_ENGINE_ID } from './engines.ts';
 import { BriefingPanel, Matrix, Opportunities, SentimentPanels } from './components/Intelligence.tsx';
 import { CalendarNews, HealthSummary, QuickNav, Risk, Sessions } from './components/Monitors.tsx';
@@ -147,6 +148,12 @@ export function CommandApp({ store, now, headlineMarkets }: { store: CommandStor
           </PanelBoundary>
         </Panel>
       </div>
+
+      <Panel id="mccMaCrossover" title="MA Crossover Monitor" sub={<span>EMA 9/21 simulated history · sideways &amp; false-signal aware · analysis only</span>}>
+        <PanelBoundary name="MA Crossover Monitor" onError={onError}>
+          <MaCrossoverPanel chart={snap.chart} digits={d} />
+        </PanelBoundary>
+      </Panel>
 
       <div className="mcc-grid-2">
         <Panel id="mccBrief" title="AI Market Intelligence" sub={<Stamp at={scanned && anyAnalysis ? snap.brief.at : null} prefix="Generated" />} className="area-brief">
