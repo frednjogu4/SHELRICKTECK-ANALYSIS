@@ -1,4 +1,5 @@
 import raw from './config.json' with {type:'json'};
+import {RISK_POLICY} from '../lib/riskpolicy.js';
 const freeze=o=>{for(const v of Object.values(o))if(v&&typeof v==='object')freeze(v);return Object.freeze(o);};
 // File configuration cannot loosen protected release limits or enable REAL.
 export function validateConfig(c){
@@ -22,6 +23,8 @@ export function validateConfig(c){
  if(c.risk.consecutiveLossLimit>3||c.signal.emaFast!==50||c.signal.emaSlow!==200||c.signal.rsiPeriod!==14||c.signal.atrPeriod!==14)throw Error('INDICATOR_POLICY');
  if(c.mode!=='SIMULATION'||c.realLocked!==true)throw Error('REAL_LOCKED');
  if(!(c.risk.riskPerTradePercent>0&&c.risk.riskPerTradePercent<=0.25&&c.risk.dailyLossPercent>0&&c.risk.dailyLossPercent<=1&&c.risk.maxPositions===1))throw Error('PROTECTED_RISK');
+ // One risk policy (phase 2): the simulation can never be looser than the PC bridge's execution policy.
+ if(c.risk.riskPerTradePercent>RISK_POLICY.maxRiskPct||c.risk.dailyLossPercent>RISK_POLICY.maxDailyLossPct||c.risk.maxPositions>RISK_POLICY.maxPositions||c.risk.consecutiveLossLimit>RISK_POLICY.maxConsecutiveLosses)throw Error('PROTECTED_RISK');
  if(c.signal.minimumConfirmations<3||c.signal.minimumConfidence<7||c.signal.tp1R<2||c.signal.tp2R<c.signal.tp1R)throw Error('SIGNAL_POLICY');
  if(c.execution.maximumSafeRetries<0||c.execution.maximumSafeRetries>3||c.execution.maximumSessionOrders!==1||c.execution.authorizationSeconds>60)throw Error('EXECUTION_POLICY');
  if(c.acceptance.minimumDemoDays<7)throw Error('DEMO_GATE');

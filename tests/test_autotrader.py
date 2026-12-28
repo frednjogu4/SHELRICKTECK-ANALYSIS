@@ -45,6 +45,8 @@ class AutoTraderTests(unittest.TestCase):
         self.history.start()
         self.addCleanup(self.history.stop)
         self.reading = self.signal('BUY')
+        # Fail-closed news gate (phase 2): the server's verdict for the market; CLEAR unless a test says otherwise.
+        self.news = {'status': 'CLEAR', 'basis': 'calendar-verified'}
         self.at = self.make()
         self.addCleanup(lambda: self.at.disable())
 
@@ -62,7 +64,8 @@ class AutoTraderTests(unittest.TestCase):
     def make(self):
         return self.AutoTrader(self.b.__dict__, journal=self.journal, clock=lambda: self.T,
                                signal_source=lambda symbol, sets: dict(self.reading),
-                               universe_source=lambda: ['US30'], start_thread=False)
+                               universe_source=lambda: ['US30'], start_thread=False,
+                               news_source=lambda symbol: dict(self.news))
 
     def enable(self, env='demo', at=None, **extra):
         at = at or self.at
@@ -503,6 +506,36 @@ class AutoTraderTests(unittest.TestCase):
         self.assertIn('free margin', s['rejection']['reason'])
         self.assertIsNotNone(s['max_loss_usd'])
         self.assertIsNone(s['atr'])  # not supplied -> shown as unavailable, never estimated
+
+    # ---------------------------------------------------------------- phase 2: fail-closed news gate
+    def skipped_codes(self):
+        return [json.loads(l).get('code') for l in self.journal.read_text().splitlines() if '"SKIPPED"' in l]
+
+    def test_a_high_impact_release_blocks_the_entry(self):
+        self.assertTrue(self.enable()['ok'])
+        self.news = {'status': 'BLOCKED', 'basis': 'calendar-verified', 'code': 'NEWS_BLOCKED', 'event': 'US CPI'}
+        self.next_close()
+        self.m.order_send.assert_not_called()
+        self.assertIn('NEWS_BLOCKED', self.skipped_codes())
+        s = self.at.snapshot()['automation']['setups'][-1]
+        self.assertEqual((s['outcome'], s['news']['event']), ('NEWS_BLOCKED', 'US CPI'))
+
+    def test_an_unverifiable_calendar_blocks_the_entry(self):
+        self.assertTrue(self.enable()['ok'])
+        for bad in ({'status': 'BLOCKED', 'basis': 'calendar-unavailable-fail-closed'}, {'status': 'MAYBE'}, None):
+            self.news = bad
+            self.reading = self.signal('BUY', candle_close=(self.T // 300) * 300 + 300)
+            self.next_close()
+        self.m.order_send.assert_not_called()
+        self.assertEqual(self.skipped_codes().count('NEWS_UNVERIFIED'), 3)
+        # The production source fails closed when the local server cannot answer.
+        self.b._proxy_api = Mock(side_effect=OSError('down'))
+        at = self.AutoTrader(self.b.__dict__, journal=Path(self.tmp.name) / 'j3.jsonl', start_thread=False)
+        self.assertEqual(at.news('US30')['status'], 'BLOCKED')
+        self.b._proxy_api = Mock(return_value=(200, 'application/json', json.dumps({'news': {'status': 'CLEAR', 'basis': 'calendar-verified'}}).encode()))
+        self.assertEqual(at.news('US30')['status'], 'CLEAR')
+        self.b._proxy_api = Mock(return_value=(503, 'application/json', b'{}'))
+        self.assertEqual(at.news('US30')['status'], 'BLOCKED')
 
 
 if __name__ == '__main__':

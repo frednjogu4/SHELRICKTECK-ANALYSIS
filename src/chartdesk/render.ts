@@ -47,6 +47,9 @@ export interface Scene {
   readonly compare: { readonly label: string; readonly closes: Line } | null;
   /** Labelled horizontal price levels supplied by the host screen (e.g. paper scenario entry / stop / target). Display only. */
   readonly levels?: readonly PriceLevel[] | undefined;
+  /** MA-crossover monitor lines aligned to closed bars (fast blue, slow white); absent/empty when unavailable. */
+  readonly maFast?: readonly (number | null)[] | undefined;
+  readonly maSlow?: readonly (number | null)[] | undefined;
 }
 export interface PriceLevel { readonly price: number; readonly label: string; readonly color: string; readonly dash?: boolean | undefined }
 
@@ -441,6 +444,10 @@ function drawOverlays(ctx: CanvasRenderingContext2D, s: Scene, M: Mapper, vp: Vi
       default: break;
     }
   }
+  /* MA-crossover monitor: white slow line under the blue fast line. The lines
+     are aligned to closed bars; the still-forming bar has no value yet. */
+  if (s.maSlow && s.maSlow.length) { ctx.lineWidth = 1.2; ctx.strokeStyle = '#F4F6FA'; polyline(ctx, s.maSlow as Line, i0, i1, M.X, M.Y); }
+  if (s.maFast && s.maFast.length) { ctx.lineWidth = 1.4; ctx.strokeStyle = '#4DA3FF'; polyline(ctx, s.maFast as Line, i0, i1, M.X, M.Y); }
 }
 
 function drawIchimokuCloud(ctx: CanvasRenderingContext2D, s: Scene, M: Mapper, i0: number, i1: number): void {

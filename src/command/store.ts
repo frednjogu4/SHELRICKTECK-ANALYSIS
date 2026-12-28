@@ -79,11 +79,12 @@ export interface CommandDeps {
 interface CacheEntry { at: number; expires: number; value: TfAnalysis | null; pending: boolean; failed: boolean }
 
 export interface ChartIndicators {
+  readonly ema9: boolean; readonly ema21: boolean;
   readonly ema20: boolean; readonly ema50: boolean; readonly ema200: boolean; readonly bb: boolean;
   readonly levels: boolean; readonly trendline: boolean; readonly signal: boolean;
   readonly rsi: boolean; readonly macd: boolean; readonly atr: boolean; readonly volume: boolean;
 }
-export const DEFAULT_INDICATORS: ChartIndicators = { ema20: true, ema50: true, ema200: true, bb: false, levels: true, trendline: true, signal: true, rsi: true, macd: true, atr: false, volume: true };
+export const DEFAULT_INDICATORS: ChartIndicators = { ema9: true, ema21: true, ema20: true, ema50: true, ema200: true, bb: false, levels: true, trendline: true, signal: true, rsi: true, macd: true, atr: false, volume: true };
 
 export interface ChartState {
   readonly symbol: string;

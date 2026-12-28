@@ -65,13 +65,24 @@ export async function readBodyText(request, maxBytes = MAX_JSON_BODY_BYTES) {
   const chunks = [];
   let total = 0;
   for (;;) {
-    const { done, value } = await reader.read();
+    let step;
+    try {
+      step = await reader.read();
+    } catch (_) {
+      /* The runtime aborted the request stream mid-upload (observed in local
+         dev under load: the read rejects instead of yielding the chunk that
+         crosses the limit). The upload was not fully received, so refuse it
+         as too large rather than leaking a 500 from the catch-all handler. */
+      throw new HttpError(413, 'request_too_large', 'The request body exceeds ' + maxBytes + ' bytes.');
+    }
+    const { done, value } = step;
     if (done) break;
     total += value.byteLength;
     if (total > maxBytes) {
-      /* Stop reading. A cancel failure only means the stream is already gone,
-         which is the state we want, so it is not an error worth surfacing. */
-      await reader.cancel().catch(() => undefined);
+      /* Stop reading. A cancel failure (sync or async) only means the stream
+         is already gone, which is the state we want, so it is not an error
+         worth surfacing. */
+      try { await reader.cancel(); } catch { /* already gone */ }
       throw new HttpError(413, 'request_too_large', 'The request body exceeds ' + maxBytes + ' bytes.');
     }
     chunks.push(value);

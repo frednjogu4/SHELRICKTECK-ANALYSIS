@@ -10,7 +10,7 @@ import type { Snapshot } from '../paper/ledger.ts';
 export const SC_SECTIONS = [
   ['general', 'General'], ['marketData', 'Market data'], ['scanner', 'Scanner'], ['mtf', 'MTF signals'], ['indicators', 'Indicators'],
   ['confidence', 'Confidence'], ['strategy', 'Strategy'], ['automation', 'Paper automation'], ['sltp', 'Stop loss / take profit'], ['targets', 'Profit targets'],
-  ['notifications', 'Notifications'], ['monitoring', 'Monitoring'], ['security', 'Security'], ['history', 'Automation history'], ['backup', 'Backup / restore']
+  ['notifications', 'Notifications'], ['monitoring', 'Monitoring'], ['security', 'Security'], ['riskLimits', 'Risk limits'], ['history', 'Automation history'], ['backup', 'Backup / restore']
 ] as const;
 export type ScSection = typeof SC_SECTIONS[number][0];
 

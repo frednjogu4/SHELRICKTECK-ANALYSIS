@@ -13,7 +13,8 @@ import {mountSniperSignalApi} from './snipersignalapi.js';
 import {mountMarketIntelligenceWorkspaceApi} from './marketintelligenceapi.js';
 import {mountExecuteApi} from './execute.js';
 import { RELEASE_POLICY } from './lib/releasepolicy.js';
-import { getAutomatedTrades, startPositionMonitor, stopPositionMonitor } from './lib/automation.js';
+import { riskPolicyView, RISK_POLICY } from './lib/riskpolicy.js';
+import { executeAutomatedTrade, getAutomatedTrades, startPositionMonitor, stopPositionMonitor, automationNewsStatus } from './lib/automation.js';
 import { SNIPER_AUTOMATION_DRAFT } from './lib/sniperautomationplan.js';
 import { createSniperLoop } from './lib/sniperloop.js';
 import {createTrustedNews} from './lib/trustednews.js';
@@ -56,7 +57,7 @@ import { validateAsterSignal } from './lib/astergate.js';
 import { buildAsterCandleEvidence, buildAsterPlanEvidence } from './lib/asterevidence.js';
 import * as productionKillSwitch from './lib/killswitch.js';
 import { runPipeline } from './lib/pipeline/index.js';
-import { parseRss, biasFor, calendarTodayUtc, parseFfCalendar, calendarWeek, RSS_SOURCES } from './lib/news.js';
+import { parseRss, biasFor, calendarTodayUtc, parseFfCalendar, calendarWeek, RSS_SOURCES, automationEventsFromFf } from './lib/news.js';
 import { dailyBarInfo, dailyIndex, dailyIndexMaStrategy, parseYahooChart, indexDailySignal } from './lib/indices.js';
 import { sma, rsi } from './lib/indicators.js';
 import { fetchCandles as derivFetchCandles, fetchCandlesByCode as derivFetchCandlesByCode, fetchActiveSymbols as derivFetchActiveSymbols, fetchTickByCode as derivFetchTickByCode, DERIV_SYMBOLS } from './lib/derivfeed.js';
@@ -169,7 +170,7 @@ function reusablePublicAnalysis(payload, now = Date.now()) {
   return Number.isFinite(Number(payload.latest_candle_time)) && Number(payload.latest_candle_time) > 0;
 }
 
-export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, sniperExecution = null, sniperWatch = null, paperService = null, newsIntelService = null, driveBackup = null, killSwitch = productionKillSwitch, sniperIntelligence = null, operatingMode = null, chartgpt = {} }) {
+export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, sniperExecution = null, sniperWatch = null, paperService = null, newsIntelService = null, driveBackup = null, killSwitch = productionKillSwitch, sniperIntelligence = null, operatingMode = null, chartgpt = {}, automationCalendar = null }) {
   const { isTradingKilled, setTradingKilled, requireTrading, reviewStopRecovery, releaseStopRecovery } = killSwitch;
   const app = express();
   const analysisCache = new Map();
@@ -287,17 +288,54 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
      canonical RELEASE_POLICY stays ANALYSIS_ONLY for hosted/browser; these routes are reachable
      only from the PC loopback and are refused on hosted by hostedguard.js. */
   const automationRL = rateLimit({ max: 20, name: 'automation' });
-  app.post('/api/automation/execute', automationRL, (_req, res) => {
+  /* Server-side calendar for the FAIL-CLOSED automation news gate (owner decision 26 Dec 2026). The caller
+     never supplies the events. Unreachable feed -> the last copy (rejected once older than 12 h) -> none,
+     and none means BLOCKED. Tests inject `automationCalendar`. */
+  let autoCal = null;
+  const loadAutomationCalendar = typeof automationCalendar === 'function' ? automationCalendar : async () => {
+    if (autoCal && Date.now() - autoCal.at < 600000) return autoCal;
+    try {
+      const r = await fetch('https://nfs.faireconomy.media/ff_calendar_thisweek.json', { signal: AbortSignal.timeout(8000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; aurum-calendar)' } });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const raw = await r.json();
+      if (!Array.isArray(raw)) throw new Error('calendar shape');
+      autoCal = { at: Date.now(), events: automationEventsFromFf(raw), source: 'ForexFactory public weekly calendar' };
+    } catch { /* keep the previous copy; automationNewsStatus rejects it once it is too old */ }
+    return autoCal;
+  };
+  const automationNews = async (symbol, newsStatus) => {
+    let cal = null;
+    try { cal = await loadAutomationCalendar(); } catch { cal = null; }
+    return automationNewsStatus({ symbol, newsStatus, events: Array.isArray(cal?.events) ? cal.events : undefined, calendarAt: cal ? cal.at : null });
+  };
+  app.post('/api/automation/execute', automationRL, async (req, res) => {
     res.set('Cache-Control', 'no-store');
-    return res.status(403).json({ ok: false, code: config.hosted ? 'HOSTED_READ_ONLY' : 'EXECUTION_DISABLED', mode: 'SIGNALS_ONLY', detail: 'Real and demo broker transactions are disabled.' });
+    if (config.hosted) return res.status(403).json({ ok: false, code: 'HOSTED_READ_ONLY' });
+    if (!/^(127\.|::1$|::ffff:127\.)/.test(String(req.socket?.remoteAddress || '')))
+      return res.status(403).json({ ok: false, code: 'PC_LOCAL_ONLY' });
+    if (isTradingKilled()) return res.status(503).json({ ok: false, code: 'EMERGENCY_STOP' });
+    const body = req.body || {};
+    const news = await automationNews(body.symbol, body.newsStatus);
+    if (news.status === 'BLOCKED') return res.status(409).json({ ok: false, code: 'NEWS_BLOCKED', news });
+    try {
+      const ok = await executeAutomatedTrade(body, undefined, { throwOnError: true, hosted: config.hosted,
+        accountProvider: () => app.locals.operatingMode?.account?.(), killSwitch: isTradingKilled,
+        operatingGuard: mode => { const reason = app.locals.operatingMode?.executionGuard?.(mode); return reason === null ? null : typeof reason === 'string' ? reason : 'OPERATING_MODE_UNVERIFIED'; } });
+      return res.status(ok ? 200 : 502).json({ ok, news, trades: getAutomatedTrades() });
+    } catch (e) {
+      const code = e?.code || 'AUTOMATION_UNAVAILABLE';
+      return res.status(code === 'EMERGENCY_STOP' ? 503 : ['INVALID_SIGNAL','INVALID_OPERATING_MODE'].includes(code) ? 400 : ['LIVE_EXECUTION_LOCKED','HOSTED_READ_ONLY'].includes(code) ? 403 : 409).json({ ok: false, code, news, trades: getAutomatedTrades() });
+    }
   });
   app.get('/api/automation/status', (_req, res) => {
     let operating = null; try { operating = app.locals.operatingMode?.status?.(); } catch { /* unavailable is reported */ }
-    const available = false;
-    return res.set('Cache-Control', 'no-store').json({ available, mode: 'SIGNALS_ONLY', code: 'EXECUTION_DISABLED', canonicalReleasePolicy: RELEASE_POLICY.mode,
-      automaticEntries: false, automaticClosures: false,
-      realExecution: false, separateRealAuthorization: true, demoExecution: 'BLOCKED', newsFailOpen: true, openTrades: getAutomatedTrades(), operating: operating?.runtime || null });
+    const available = !config.hosted && isTradingKilled() === false && operating?.configuration?.main === true && operating?.configuration?.demoExecution === true && operating?.demoExecution === 'ENABLED';
+    return res.set('Cache-Control', 'no-store').json({ available, canonicalReleasePolicy: RELEASE_POLICY.mode,
+      automaticEntries: available, automaticClosures: available && operating?.configuration?.exit === true && operating?.services?.automation?.status === 'STARTED',
+      realExecution: false, separateRealAuthorization: true, demoExecution: operating?.demoExecution || 'UNVERIFIED', newsFailOpen: false, newsFailClosed: true, openTrades: getAutomatedTrades() });
   });
+  /* MEGA PRO phase 2: the one risk policy (static policy facts; no account data, no order path). */
+  app.get('/api/risk-policy', (_req, res) => res.set('Cache-Control', 'no-store').json({ ...riskPolicyView(), limitsValues: RISK_POLICY }));
   app.post('/api/automation/stop', (_req, res) => {
     const result = setTradingKilled(true);
     const stopped = stopPositionMonitor(); app.locals.operatingMode?.halt?.();
@@ -839,6 +877,15 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     res.set('Cache-Control', 'no-store');
     if (!autotradeCaller(req)) return res.status(403).json({ error: 'autotrade_local_bridge_only' });
     res.json({ engine: AUTOTRADE_ENGINE, markets: INSTRUMENTS.map((i) => ({ symbol: i.s, category: i.c })) });
+  });
+  /* News gate for the bridge automation (bridge/autotrader.py `_enter`): the same fail-closed check, on the
+     server's calendar. Read-only; it never sends, sizes or authorises an order. */
+  app.post('/api/autotrade/news', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!autotradeCaller(req)) return res.status(403).json({ error: 'autotrade_local_bridge_only' });
+    const symbol = String(req.body?.symbol || '').trim().slice(0, 24);
+    if (!/^[A-Za-z0-9/._-]{2,24}$/.test(symbol)) return res.status(400).json({ error: 'invalid_symbol' });
+    res.json({ engine: 'automation-news-fail-closed-v1', news: await automationNews(symbol), ts: Date.now() });
   });
   app.post('/api/autotrade/signal', (req, res) => {
     res.set('Cache-Control', 'no-store');

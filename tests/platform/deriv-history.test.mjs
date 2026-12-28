@@ -455,7 +455,7 @@ test('bars are validated by the same rule as the Cloudflare Worker', async () =>
   const good = derivCandleRows({ count: 40, base: 1.2 });
   const raw = [
     ...good,
-    { epoch: nowSec(), open: '1.2', high: '1.3', low: '1.1', close: '1.25' },   /* numbers as text: accepted */
+    { epoch: good[good.length - 1].epoch + 60, open: '1.2', high: '1.3', low: '1.1', close: '1.25' },   /* numbers as text: accepted; strictly after the fixture's last bar, never a repeated timestamp */
     { epoch: nowSec(), open: 1, high: 0.5, low: 0.4, close: 0.9 },             /* high below open */
     { epoch: nowSec(), open: 1, high: 2, low: 1.5, close: 1.2 },               /* low above open */
     { epoch: nowSec(), open: -1, high: 2, low: -2, close: 1 },                 /* not positive */

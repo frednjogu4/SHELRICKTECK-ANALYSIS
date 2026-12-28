@@ -117,6 +117,26 @@ test('E5 pre-order checks pass for a fresh DEMO BUY and size from risk only', ()
   assert.equal(rich.lots, p.lots, 'extra free margin never increases the volume');
 });
 
+test('E5b MEGA PRO phase 2: sizing includes spread and commission, so the maximum loss incl. costs stays inside the cap', () => {
+  const s = sig('BUY');
+  const noFee = checks(s);
+  // spread 0.2 = 20 ticks × 1 = 20 USD/lot; per lot incl. costs = 1220 + 20 = 1240 → 25 / 1240 = 0.0201… → 0.02
+  assert.equal(noFee.costPerLot, 20);
+  assert.match(noFee.costNote, /commission unknown/);
+  const fee = checks(s, ACCOUNT(), M.specFrom(QUOTE()), LIMITS, { feePerLot: 30 });
+  // + 30 USD/lot commission = 1270 per lot → 25 / 1270 = 0.0196… → 0.01 (stop-only sizing would have given 0.02)
+  assert.equal(fee.costPerLot, 50);
+  assert.equal(fee.lots, 0.01);
+  assert.ok(fee.lots * (fee.lossPerLot + fee.costPerLot) <= fee.riskAmount + 1e-9, 'max loss incl. costs ≤ risk cap');
+  assert.match(fee.checks.find(c => c.id === 'volume').detail, /spread \+ commission included/);
+  // A cost that leaves less than the broker minimum blocks; it is never rounded up.
+  const tight = checks(s, ACCOUNT({ equity: 5000, balance: 5000 }), M.specFrom(QUOTE()), LIMITS, { feePerLot: 30 });
+  assert.equal(tight.lots, null);
+  assert.match(tight.checks.find(c => c.id === 'volume').detail, /incl\. costs.*below the broker minimum/);
+  // A nonsensical fee is ignored (never reduces the planned loss).
+  assert.equal(checks(s, ACCOUNT(), M.specFrom(QUOTE()), LIMITS, { feePerLot: -5 }).costPerLot, 20);
+});
+
 test('E6 every rejection names its exact reason', () => {
   const s = sig('BUY');
   assert.equal(checks(s, ACCOUNT({ environment: 'contest' })).code, 'ACCOUNT_MODE_UNVERIFIED');
