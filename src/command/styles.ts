@@ -268,6 +268,8 @@ i.mcc-cell{width:12px;height:12px;cursor:default;vertical-align:-2px;margin-righ
 .mcc-op-state small,.mcc-op-features small,.mcc-op-models small{display:block;color:var(--mcc-mute);font-size:9px;line-height:1.3;margin-top:3px;overflow-wrap:anywhere}
 .mcc-op-details{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:15px;margin-top:13px}
 .mcc-op-details h3{font-size:11px;margin-bottom:6px;text-transform:uppercase;letter-spacing:.07em}
+.mcc-op-diagnostic{margin:4px 0}.mcc-op-diagnostic small{display:block;color:var(--mcc-mute);font-size:9px;line-height:1.3;margin:2px 0;overflow-wrap:anywhere}
+.mcc-op-binding{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;color:var(--mcc-mute);font-size:11px}.mcc-op-binding label{display:flex;align-items:center;gap:6px}
 .mcc-op-features{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px}
 .mcc-op-features>div,.mcc-op-models>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 5px;align-items:center;padding:3px 0;border-bottom:1px solid var(--mcc-line);font-size:11px;min-width:0}
 .mcc-op-features small,.mcc-op-models small{grid-column:1/-1;margin:0}

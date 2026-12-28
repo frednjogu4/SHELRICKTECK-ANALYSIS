@@ -6,4 +6,4 @@ export function intelligenceCandles({startSec=1766012400,stepSec=900,mirror=fals
   if(mirror)return candles.map(c=>({time:c.time,open:r(220-c.open),high:r(220-c.low),low:r(220-c.high),close:r(220-c.close),volume:c.volume}));
   return candles;
 }
-export function intelligenceInput(over={}) {const candles=intelligenceCandles();return {symbol:'TEST',timeframe:'M15',granularitySec:900,candles,higherTimeframe:{direction:'BUY',range:{low:90,high:140}},now:(candles.at(-1).time+900)*1000,config:{targetMode:'objective',targetR:5},...over};}
+export function intelligenceInput(over={}) {const candles=intelligenceCandles();return {symbol:'TEST',timeframe:'M15',granularitySec:900,candles,verified:true,source:'fixture verified candles',higherTimeframe:{direction:'BUY',range:{low:90,high:140}},now:(candles.at(-1).time+900)*1000,config:{targetMode:'objective',targetR:5},...over};}

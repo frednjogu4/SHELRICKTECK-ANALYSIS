@@ -233,7 +233,7 @@ before(async () => {
    origin with { status, body }: an object is sent as JSON, a string as plain
    text. It stands in for the PC bridge's app server, which is not the API, so
    it answers even when `offlineApi` is set. */
-async function bootHostedApp({ origin = HOSTED_ORIGIN, hash = '', canvasStub = false, offlineApi = false, localConfig = null, savedSession = null, historyReply = null, newsReply = null } = {}) {
+async function bootHostedApp({ origin = HOSTED_ORIGIN, hash = '', canvasStub = false, offlineApi = false, localConfig = null, savedSession = null, historyReply = null, newsReply = null, healthReply = null } = {}) {
   const worker = createReadOnlyWorker({
     requestImpl: async () => { throw new Error('stub provider is offline'); },
     fetchImpl: async () => { throw new Error('stub provider is offline'); },
@@ -300,6 +300,9 @@ async function bootHostedApp({ origin = HOSTED_ORIGIN, hash = '', canvasStub = f
         }
         // Deliberately allow this reply to complete even after close, to prove
         // the application (not a mock withholding responses) owns disposal.
+        if(healthReply && url.origin===origin && url.pathname==='/api/health'){
+          const response=await healthReply();record.status=response.status;return response;
+        }
         if(newsReply && url.origin===origin && url.pathname==='/api/news/feed')return newsReply();
         if(historyReply && url.origin===origin && url.pathname==='/api/history/candles')return historyReply();
         if (offlineApi || url.origin !== origin) throw new TypeError('network is disabled in tests');
@@ -385,10 +388,52 @@ test('hosted mode: AI keys saved on the device are never sent to the Cloudflare 
     }
 
     /* The unavailable route is reported to the user instead of failing silently. */
-    await app.waitFor(() => /unavailable/i.test(app.doc.querySelector('#newsAiBody').textContent), 'visible error state');
+    await app.waitFor(() => /AI news briefs are unavailable on this hosted copy/.test(app.doc.querySelector('#newsAiBody').textContent), 'visible error state');
     assert.deepEqual(app.problems, []);
   } finally {
     await app.close();
+  }
+});
+
+test('hosted Node: news never sends device keys, and the public-host API strips keys from other analysis requests', async () => {
+  const app = await bootHostedApp({ origin:'https://audit.onrender.com', healthReply:()=>new Response(JSON.stringify({runtime:'render-readonly'}),{headers:{'content-type':'application/json'}}) });
+  try {
+    await app.waitFor(() => app.window.__aurumAppStarted === true, 'application start marker');
+    app.click(app.doc.querySelector('#guestBtn'));
+    await app.waitFor(() => app.doc.querySelector('#appShell').classList.contains('ready'), 'app shell');
+    app.click(app.doc.querySelector('.nav-item[data-view="news"]'));
+    await app.waitFor(() => /AI news briefs are unavailable on this hosted copy/.test(app.doc.querySelector('#newsAiBody').textContent), 'hosted notice');
+    app.click(app.doc.querySelector('#newsBriefBtn'));
+    app.doc.querySelector('#aiClaudeKey').value=TEST_KEYS.claude;
+    app.doc.querySelector('#aiOpenaiKey').value=TEST_KEYS.openai;
+    app.doc.querySelector('#aiPerpKey').value=TEST_KEYS.perplexity;
+    app.click(app.doc.querySelector('#aiKeysSave'));
+    await app.doc.querySelector('#newsBriefBtn').onclick();
+    assert.equal(app.requests.some(r=>r.path==='/api/news/expectations'),false,'hosted Node is never asked to use AI');
+    assert.match(app.doc.querySelector('#newsAiBody').textContent,/public news feed is keyless/);
+    app.click(app.doc.querySelector('.nav-item[data-view="backtest"]'));
+    await app.waitFor(() => app.requests.some(r=>r.path==='/api/orb/combined'), 'other analysis route');
+    const orb=app.requests.find(r=>r.path==='/api/orb/combined');
+    assert.deepEqual(Object.keys(orb.headers).filter(n=>n.startsWith('x-ai-')),[]);
+    assert.deepEqual(app.problems,[]);
+  } finally { await app.close(); }
+});
+
+test('a custom hosted domain is detected from health and never sends AI news keys; an unknown remote fails closed', async () => {
+  for (const [runtime,expected] of [['render-readonly',/unavailable on this hosted copy/],['',/could not verify a PC-local API/]]) {
+    const app=await bootHostedApp({origin:'https://public.example.test',healthReply:()=>runtime?new Response(JSON.stringify({runtime}),{headers:{'content-type':'application/json'}}):new Response('{}',{status:503})});
+    try {
+      await app.waitFor(()=>app.window.__aurumAppStarted===true,'application start marker');
+      await app.waitFor(()=>expected.test(app.doc.querySelector('#newsAiBody').textContent),'custom hosted notice');
+      app.click(app.doc.querySelector('#guestBtn'));
+      await app.waitFor(()=>app.doc.querySelector('#appShell').classList.contains('ready'),'app shell');
+      app.doc.querySelector('#aiClaudeKey').value=TEST_KEYS.claude;
+      app.click(app.doc.querySelector('#aiKeysSave'));
+      await app.doc.querySelector('#newsBriefBtn').onclick();
+      assert.equal(app.requests.some(r=>r.path==='/api/news/expectations'),false);
+      assert.deepEqual(app.requests.flatMap(r=>Object.keys(r.headers)).filter(n=>n.startsWith('x-ai-')),[]);
+      assert.deepEqual(app.problems,[]);
+    } finally { await app.close(); }
   }
 });
 
@@ -882,7 +927,7 @@ test('hosted mode: every page sits in its section, with breadcrumb, sub-navigati
     /* the website's menu leaves the PC account section out; the platform areas stay */
     assert.equal(doc.querySelector('#mainNav [data-nav-group="pc"]').hidden, true, 'no PC account section in the website menu');
     assert.equal(doc.querySelector('#mobPortfolioBtn').hidden, true);
-    assert.equal(doc.querySelectorAll('#mainNav .nav-group:not([hidden]) .nav-item').length, 15);
+    assert.equal(doc.querySelectorAll('#mainNav .nav-group:not([hidden]) .nav-item').length, 16);
     assert.deepEqual(app.problems, []);
   } finally {
     await app.close();

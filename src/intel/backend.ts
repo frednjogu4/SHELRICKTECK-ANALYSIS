@@ -10,7 +10,7 @@
  */
 export type IntelState =
   | 'IDLE' | 'LOADING' | 'AVAILABLE' | 'UNAVAILABLE'
-  | 'STALE' | 'PROVIDER_ERROR' | 'UNSUPPORTED_MARKET'
+  | 'STALE' | 'INVALID_DATA' | 'PROVIDER_ERROR' | 'UNSUPPORTED_MARKET'
   | 'UNSUPPORTED_SERVICE' | 'API_ERROR';
 export type Freshness = 'FRESH' | 'STALE' | 'UNKNOWN';
 
@@ -139,12 +139,15 @@ export function interpret<T>(status: number, payload: unknown, opts: InterpretOp
   }
   const reasons = arr(o.reasons).map(str);
   const frames = arr(o.timeframes).map(obj).filter((x): x is JsonObj => !!x);
-  const hasProviderError = reasons.includes('PROVIDER_ERROR') || frames.some((f) => str(f.reason) === 'PROVIDER_ERROR');
-  const staleFlag = bool(o.stale) || reasons.includes('DATA_STALE')
+  const primaryTf = str(o.analysisTimeframe) || str(o.timeframe);
+  const hasProviderError = reasons.includes('PROVIDER_ERROR') || reasons.includes('PROVIDER_TIMEOUT') || frames.some((f) => (!primaryTf || str(f.timeframe) === primaryTf || str(f.canonicalTimeframe) === primaryTf) && ['PROVIDER_ERROR', 'PROVIDER_TIMEOUT'].includes(str(f.reason)));
+  const staleFlag = bool(o.stale) || str(o.signalClassification) === 'STALE' || reasons.includes('DATA_STALE')
     || (opts.maxAgeMs > 0 && freshnessOf(at, opts.now, opts.maxAgeMs) === 'STALE');
+  const invalid = str(o.signalClassification) === 'INVALID_DATA' || str(o.classification) === 'INVALID_DATA';
   const unavailable = str(o.classification) === 'UNAVAILABLE' || reasons.includes('LOW_COVERAGE');
-  const state: IntelState = hasProviderError ? 'PROVIDER_ERROR' : unavailable ? 'UNAVAILABLE' : staleFlag ? 'STALE' : 'AVAILABLE';
-  const msg = unavailable ? (arr(o.reasons).map(str)[0] || arr(o.explanation).map(str)[0] || 'No verified data for this market.')
+  const state: IntelState = invalid ? 'INVALID_DATA' : hasProviderError ? 'PROVIDER_ERROR' : unavailable ? 'UNAVAILABLE' : staleFlag ? 'STALE' : 'AVAILABLE';
+  const msg = invalid ? (arr(o.reasons).map(str)[0] || 'The provider returned invalid candle data; nothing was inferred.')
+    : unavailable ? (arr(o.reasons).map(str)[0] || arr(o.explanation).map(str)[0] || 'No verified data for this market.')
     : hasProviderError ? 'The provider did not return usable data; sensitive details suppressed.'
       : staleFlag ? 'The newest verified data source is older than the freshness limit.' : '';
   return { loadable: { ...base, state, error: msg, stale: staleFlag } };
@@ -180,6 +183,6 @@ export function parseBuildIdentity(statusPayload: unknown, buildJson: unknown, o
 
 export const STATE_LABEL: Readonly<Record<IntelState, string>> = {
   IDLE: 'Not loaded', LOADING: 'Loading', AVAILABLE: 'Verified', UNAVAILABLE: 'Unavailable',
-  STALE: 'Stale data', PROVIDER_ERROR: 'Provider error', UNSUPPORTED_MARKET: 'Unsupported market',
+  STALE: 'Stale data', INVALID_DATA: 'Invalid data', PROVIDER_ERROR: 'Provider error', UNSUPPORTED_MARKET: 'Unsupported market',
   UNSUPPORTED_SERVICE: 'Unsupported service', API_ERROR: 'API error'
 };

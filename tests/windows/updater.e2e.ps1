@@ -114,6 +114,18 @@ try {
   Check 'the old build runs before the first update' ($started -eq 0 -and (Json 'http://127.0.0.1:8788/build.json').id -eq $old.Id) "code=$started"
   $loose = Join-Path $work 'Downloads'; New-Item -ItemType Directory $loose | Out-Null
   Copy-Item (Join-Path $Repo 'UPDATE_LOCAL_APP.bat') $loose; $loose = Join-Path $loose 'UPDATE_LOCAL_APP.bat'
+  $staleSibling = Join-Path (Split-Path -Parent $loose) 'bridge\UPDATE_LOCAL_APP.ps1'
+  New-Item -ItemType Directory -Force (Split-Path -Parent $staleSibling) | Out-Null
+  [IO.File]::WriteAllText($staleSibling, "throw 'STALE ADJACENT POWERSHELL MUST NOT RUN'")
+
+  Say '== 0. The standalone BAT ignores stale siblings, shows help and reuses a running app without updating'
+  $pidBefore = Owner 8788
+  $r = Update $published $loose '--help'
+  Check 'help comes from the downloaded BAT itself' ($r.Code -eq 0 -and $r.Text -match 'one Windows file' -and $r.Text -notmatch 'STALE ADJACENT' -and (Owner 8788) -eq $pidBefore) $r.Text
+  $r = Update $published $loose '--start-only'
+  Check 'start-only reuses the running build without stopping it or downloading' ($r.Code -eq 0 -and $r.Text -match 'already running' -and $r.Text -notmatch 'Downloading' -and (Owner 8788) -eq $pidBefore) $r.Text
+  $r = Update $published $loose '--start-only --dry-run'
+  Check 'conflicting start/update modes are refused without stopping anything' ($r.Code -ne 0 -and $r.Text -match 'cannot be combined' -and (Owner 8788) -eq $pidBefore) $r.Text
 
   Say '== 1. A release that cannot start, over the old build b0591f6738952: automatic rollback'
   $before = Hash 'bridge\mt5_bridge.py'; $t = Get-Date

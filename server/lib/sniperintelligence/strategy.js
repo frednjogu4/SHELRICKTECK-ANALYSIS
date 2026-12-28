@@ -1,4 +1,5 @@
-import { strategyConfig, direction, finite, positive, timestamp, hashText } from './contract.js';
+import { strategyConfig, direction, finite, positive, timestamp, hashText, DEFAULT_RISK } from './contract.js';
+import { canonicalTimeframe, candleFreshness } from '../signalcontract.js';
 import { normalizeCandles, swings, trendFromSwings, trendFromCandles, higherTrend, atrAt, median, volumeAt } from './market.js';
 
 const rules = Object.freeze({
@@ -114,8 +115,8 @@ export function entryConfirmation(candles,gap,cfg,fromIndex,toIndex=candles.leng
 }
 
 export function evaluateSmartMoney(input={}) {
-  const cfg=strategyConfig(input.config);const symbol=String(input.symbol||'').trim().slice(0,48),timeframe=String(input.timeframe||'M15');
-  const normalized=normalizeCandles(input.candles,{granularitySec:input.granularitySec,now:input.now??Date.now(),allowCurrent:input.allowCurrent===true});
+  const cfg=strategyConfig(input.config);const symbol=String(input.symbol||'').trim().slice(0,48),timeframe=canonicalTimeframe(input.timeframe||'M15')||String(input.timeframe||'M15');
+  const normalized=normalizeCandles(input.candles,{granularitySec:input.granularitySec,timeframe,symbol:input.symbol||null,now:input.now??Date.now(),allowCurrent:input.allowCurrent===true,source:input.source,verified:input.verified===true,volumeUnavailable:input.volumeUnavailable===true||typeof input.source==='string'&&input.source.toLowerCase().includes('deriv public'),fetchedAt:input.fetchedAt??null});
   const c=normalized.candles, end=c.length-1, nowSec=timestamp(input.now??Date.now())/1000;
   const base={schema:'sniper-smc-v1',symbol,timeframe,available:false,status:'WAIT',reason:'INSUFFICIENT_CANDLES',rules,asOf:c.at(-1)?.time??null,patterns:[],setups:[],dataFreshness:null};
   if(!cfg.enabled)return {...base,reason:'STRATEGY_DISABLED'};
@@ -123,11 +124,14 @@ export function evaluateSmartMoney(input={}) {
   if(c.length<30)return base;
   const last=c[end],atr=atrAt(c,end);if(!positive(atr))return {...base,reason:'ATR_UNAVAILABLE'};
   if(atr/last.close<cfg.minAtrRatio)return {...base,reason:'MINIMUM_VOLATILITY_NOT_MET'};
-  const htfRows=Array.isArray(input.higherTimeframe)?normalizeCandles(input.higherTimeframe,{now:input.now??Date.now()}).candles:[];
-  const htf=htfRows.length?{...trendFromCandles(htfRows,cfg.swingSpan),range:{high:Math.max(...htfRows.slice(-20).map(x=>x.high)),low:Math.min(...htfRows.slice(-20).map(x=>x.low)),bars:Math.min(20,htfRows.length)}}:{direction:higherTrend(input.higherTimeframe),label:higherTrend(input.higherTimeframe)?'PROVIDED':'UNKNOWN',range:input.higherTimeframe?.range||null};
+  const higherFrame=({M1:'M5',M5:'M15',M15:'H1',M30:'H4',H1:'H4',H2:'H4',H4:'D1',D1:'D1'})[timeframe]||null;
+  const higherData=Array.isArray(input.higherTimeframe)?normalizeCandles(input.higherTimeframe,{timeframe:higherFrame,symbol:input.symbol||null,now:input.now??Date.now(),source:input.source,verified:input.verified===true,volumeUnavailable:input.volumeUnavailable===true||typeof input.source==='string'&&input.source.toLowerCase().includes('deriv public')}):null;
+  const htfRows=higherData?.candles||[];
+  const htf=Array.isArray(input.higherTimeframe)?{...(htfRows.length?trendFromCandles(htfRows,cfg.swingSpan):{direction:null,label:'UNKNOWN'}),range:htfRows.length?{high:Math.max(...htfRows.slice(-20).map(x=>x.high)),low:Math.min(...htfRows.slice(-20).map(x=>x.low)),bars:Math.min(20,htfRows.length)}:null,rejected:higherData?.rejected||null}:{direction:higherTrend(input.higherTimeframe),label:higherTrend(input.higherTimeframe)?'PROVIDED':'UNKNOWN',range:input.higherTimeframe?.range||null};
   if(!htf.range||!positive(htf.range.high)||!positive(htf.range.low)||htf.range.high<=htf.range.low)htf.range=null;
   const allSwings=swings(c,cfg.swingSpan),structure=trendFromSwings(allSwings),freshness=nowSec-last.time-normalized.spacing;
-  const dataFreshness={timestamp:timestamp(last.time)+normalized.spacing*1000,candleTime:last.time,source:String(input.source||'unverified'),ageSeconds:Math.max(0,freshness),status:freshness<=cfg.maxQuoteAgeMs/1000?'FRESH':'STALE',note:'Closed candle age, not broker quote freshness.'};
+  const candleState=candleFreshness({timeframe,lastClosedTime:last.time,nowMs:timestamp(input.now??Date.now())});
+  const dataFreshness={timestamp:timestamp(last.time)+normalized.spacing*1000,candleTime:last.time,source:String(input.source||'unverified'),ageSeconds:Math.max(0,freshness),thresholdSeconds:candleState.thresholdMs===null?null:candleState.thresholdMs/1000,status:candleState.status,note:'Closed candle age, not broker quote freshness; threshold is timeframe-aware.'};
   const out={...base,available:true,reason:null,asOf:last.time,structure:{...structure,swings:allSwings},higherTimeframe:htf,range:{high:Math.max(...c.slice(-20).map(x=>x.high)),low:Math.min(...c.slice(-20).map(x=>x.low)),bars:Math.min(20,c.length)},dataFreshness,atr};
   for(const d of ['BUY','SELL']) {
     const setup={direction:d,status:'WAIT',reason:'NO_CONFIRMED_SWEEP',evidence:[],sweep:null,choch:null,displacement:null,fvg:null,retracement:null,entryConfirmation:null,proposal:null};
@@ -165,6 +169,7 @@ export function evaluateSmartMoney(input={}) {
     const rr=Math.abs(target-entry)/risk;
     if(rr<cfg.minRR){setup.status='NO_TRADE';setup.reason='REWARD_BELOW_MINIMUM';setup.rewardToRisk=rr;out.setups.push(setup);continue;}
     if(rr>cfg.maxTargetR){setup.status='NO_TRADE';setup.reason='TARGET_UNREALISTIC';setup.rewardToRisk=rr;out.setups.push(setup);continue;}
+    if(htf.rejected){setup.reason=htf.rejected;out.setups.push(setup);continue;}
     if(!htf.direction){setup.reason='HIGHER_TIMEFRAME_UNVERIFIED';out.setups.push(setup);continue;}
     if(!htf.range){setup.reason='HIGHER_TIMEFRAME_RANGE_UNVERIFIED';out.setups.push(setup);continue;}
     const id=`smc-${hashText(`${symbol}|${timeframe}|${d}|${sweep.time}|${choch.time}|${gap.formedAt}`)}`;

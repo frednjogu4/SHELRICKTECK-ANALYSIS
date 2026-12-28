@@ -374,6 +374,88 @@ class PcPageTests(unittest.TestCase):
             upstream.shutdown()
             upstream.server_close()
 
+    def test_chartgpt_proxy_forwards_only_valid_retry_after_and_keeps_head_and_body_limits(self):
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        import threading
+
+        seen = []
+        class UpstreamStub(BaseHTTPRequestHandler):
+            def _reply(self):
+                seen.append((self.command, self.path))
+                if self.path.startswith('/api/chartgpt/chat'):
+                    status, retry = 429, '12'
+                elif self.path.startswith('/api/chartgpt/diagnostics'):
+                    status, retry = 503, 'unsafe\r\nX-Injected: yes'
+                elif self.path.startswith('/api/deriv/'):
+                    status, retry = 429, '8'
+                else:
+                    status, retry = 200, None
+                try:
+                    self.send_response(status)
+                    self.send_header('Content-Type', 'application/json')
+                    if retry is not None:
+                        self.send_header('Retry-After', retry)
+                    self.send_header('Content-Length', '2')
+                    self.end_headers()
+                    if self.command != 'HEAD':
+                        self.wfile.write(b'{}')
+                except (ValueError, OSError):
+                    pass
+            do_GET = _reply
+            do_HEAD = _reply
+            do_POST = _reply
+            def log_message(self, *args):
+                pass
+
+        upstream = HTTPServer(('127.0.0.1', 0), UpstreamStub)
+        threading.Thread(target=upstream.serve_forever, daemon=True).start()
+        old_upstream, old_token = self.bridge.UPSTREAM, self.bridge._LOCAL_API_TOKEN
+        self.bridge.UPSTREAM = f'http://127.0.0.1:{upstream.server_address[1]}'
+        self.bridge._LOCAL_API_TOKEN = 'mock-chartgpt-token'
+        try:
+            def request(method, path, body=None):
+                conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=10)
+                try:
+                    conn.request(method, path, body=body, headers={'Host':'127.0.0.1:8788','X-Aurum-Local-Api-Token':'mock-chartgpt-token','Content-Type':'application/json'})
+                    r = conn.getresponse()
+                    return r.status, dict((k.lower(), v) for k, v in r.getheaders()), r.read()
+                finally:
+                    conn.close()
+            status, headers, _ = request('POST', '/api/chartgpt/chat', b'{}')
+            self.assertEqual((status, headers.get('retry-after')), (429, '12'))
+            status, headers, _ = request('GET', '/api/chartgpt/diagnostics')
+            self.assertEqual(status, 503)
+            self.assertNotIn('retry-after', headers)
+            self.assertNotIn('x-injected', headers)
+            status, headers, _ = request('GET', '/api/deriv/health')
+            self.assertEqual(status, 429)
+            self.assertNotIn('retry-after', headers)
+            status, _, body = request('HEAD', '/api/chartgpt/health')
+            self.assertEqual((status, body), (200, b''))
+            before = len(seen)
+            status, _, body = request('POST', '/api/chartgpt/chat', b'a' * 65537)
+            self.assertEqual(status, 413)
+            self.assertIn(b'request_too_large', body)
+            self.assertEqual(len(seen), before)
+        finally:
+            self.bridge.UPSTREAM, self.bridge._LOCAL_API_TOKEN = old_upstream, old_token
+            upstream.shutdown()
+            upstream.server_close()
+
+    def test_chartgpt_proxy_timeouts_leave_headroom_for_paid_calls(self):
+        from unittest.mock import patch
+        class Response:
+            status = 200
+            headers = {'Content-Type': 'application/json'}
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return b'{}'
+        with patch('urllib.request.build_opener') as build:
+            build.return_value.open.return_value = Response()
+            for path, expected in [('/api/chartgpt/chat?x=1', 35), ('/api/chartgpt/health', 35), ('/api/chartgpt/diagnostics', 15), ('/api/health', 15)]:
+                self.bridge._proxy_api('GET', path, None, None)
+                self.assertEqual(build.return_value.open.call_args.kwargs['timeout'], expected)
+
     def test_cross_origin_opaque_and_rebinding_requests_have_no_cors_grant(self):
         for origin in ('https://evil.example', 'null', 'http://127.0.0.1:9999'):
             status, headers, _ = self.get('/local-config', {'Origin':origin})

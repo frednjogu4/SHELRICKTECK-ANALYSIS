@@ -23,6 +23,7 @@ import { join } from 'node:path';
 import { createCandleClient, normalizeCandles, normalizeTicks, isFeedFailure, ttlFor, sameCandle, CandleError, GRANULARITIES } from '../../src/derivhistory.js';
 import { DERIV_PUBLIC_URL } from '../../src/marketdata.js';
 import { createReadOnlyWorker } from '../../cloudflare/worker.js';
+import { strictCandleSeries } from '../../server/lib/signalcontract.js';
 import { createCandleFetcher } from '../../server/lib/derivfeed.js';
 import { createApp, configFromEnv, authenticatedFetch as fetch } from '../../server/tests/helpers/authenticated-api.mjs';
 import { createStore } from '../../server/lib/store.js';
@@ -85,6 +86,13 @@ for (const instrument of DERIV_INSTRUMENTS) {
     } finally { client.close(); }
   });
 }
+
+test('shared strict candle boundary preserves absent versus explicitly zero volume and rejects a corrupt whole series', () => {
+  const rows=derivCandleRows({count:3,granularity:60,end:FIXTURE_END});
+  assert.equal(strictCandleSeries(rows.map(r=>({...r,time:r.epoch}))).volume,'unavailable');assert.equal(normalizeCandles(rows,{preserveVolume:true})[0].volume,null);assert.equal(normalizeCandles(rows)[0].volume,0);assert.equal(normalizeCandles(rows)[0].volumeAvailable,false);
+  const zeros=rows.map(r=>({...r,volume:0}));assert.equal(strictCandleSeries(zeros.map(r=>({...r,time:r.epoch}))).volume,'zero');assert.equal(normalizeCandles(zeros)[0].volumeAvailable,true);
+  assert.equal(strictCandleSeries(zeros.map((r,i)=>({...r,time:r.epoch,volume:i===1?2:0}))).volume,'provided');assert.deepEqual(normalizeCandles([...rows,rows.at(-1)]),[]);assert.deepEqual(normalizeCandles(rows.map((r,i)=>i===1?{...r,volume:-1}:r)),[]);
+});
 
 test('public quote-tick history is normalized and requested read-only for volume proxies', async () => {
   const { FakeSocket, sockets } = fakeSocketClass({
@@ -460,13 +468,16 @@ test('bars are validated by the same rule as the Cloudflare Worker', async () =>
   const response = await worker.fetch(new Request('https://aurum-test.workers.dev/api/history/candles', {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sym: 'EUR/USD', granularity: 60, count: 400 })
   }), { AURUM_SIGNAL_LIMITER: allow, AURUM_MARKET_LIMITER: allow });
-  assert.equal(response.status, 200);
-  const fromWorker = (await response.json()).candles;
-  const fromBrowser = normalizeCandles(raw);
-  assert.equal(fromBrowser.length, 41, 'forty fixture bars plus the one written as text');
-  assert.deepEqual(fromBrowser, fromWorker);
+  assert.equal(response.status, 502, 'a corrupt row rejects the whole Worker series instead of silently dropping it');
+  assert.equal((await response.json()).candles, undefined);
+  assert.deepEqual(normalizeCandles(raw), [], 'browser rejects the same corrupt series');
   assert.deepEqual(normalizeCandles(null), []);
   assert.deepEqual(normalizeCandles('candles'), []);
+  const valid = [...good, { epoch: good.at(-1).epoch + 60, open: '1.2', high: '1.3', low: '1.1', close: '1.25' }];
+  const validWorker = createReadOnlyWorker({ requestImpl: async () => ({ candles: valid }), fetchImpl: async () => { throw new Error('not used'); }, log: () => {} });
+  const validResponse = await validWorker.fetch(new Request('https://aurum-test.workers.dev/api/history/candles', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sym: 'EUR/USD', granularity: 60, count: 400 }) }), { AURUM_SIGNAL_LIMITER: allow, AURUM_MARKET_LIMITER: allow });
+  assert.equal(validResponse.status, 200);
+  assert.deepEqual(normalizeCandles(valid), (await validResponse.json()).candles, 'valid numeric strings are still accepted identically');
 });
 
 test('a series with a repeated or out-of-order candle is refused whole, by the browser and by the Worker', async () => {

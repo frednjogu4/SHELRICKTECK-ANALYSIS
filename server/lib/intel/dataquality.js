@@ -111,7 +111,7 @@ export function assessCandles(candles, { timeframeSec, nowMs, category = 'unknow
   if (!Array.isArray(candles) || !candles.length) { add('NO_CANDLES', 'fail', 0, 'The provider returned no candles.'); return done({ score: 0, bars: 0, closed: [], stale: true, ageSec: null }); }
 
   /* 1. structural integrity (any fault -> UNUSABLE) */
-  const badFields = [], nonPositive = [], ohlc = [], dupes = [], conflicting = [], disorder = [], future = [];
+  const badFields = [], nonPositive = [], ohlc = [], dupes = [], conflicting = [], disorder = [], future = [], volumes = [];
   const seen = new Map();
   for (let i = 0; i < candles.length; i++) {
     const c = candles[i];
@@ -124,6 +124,7 @@ export function assessCandles(candles, { timeframeSec, nowMs, category = 'unknow
     } else seen.set(c.time, c);
     if (i > 0 && candles[i - 1] && finite(candles[i - 1].time) && c.time < candles[i - 1].time) disorder.push(c.time);
     if (c.time > nowSec + 1) future.push(c.time);
+    if (c.volume !== undefined && c.volume !== null && c.volume !== '' && (!finite(c.volume) || c.volume < 0)) volumes.push(c.time);
   }
   if (badFields.length) add('MISSING_OR_NON_FINITE_FIELDS', 'fail', badFields.length, 'Candles with a missing or non-numeric time, open, high, low or close.');
   if (nonPositive.length) add('NON_POSITIVE_PRICE', 'fail', nonPositive.length, 'Prices at or below zero.', nonPositive);
@@ -132,11 +133,13 @@ export function assessCandles(candles, { timeframeSec, nowMs, category = 'unknow
   if (dupes.length) add('DUPLICATE_TIMES', 'fail', dupes.length, 'The same candle appears more than once.', dupes);
   if (disorder.length) add('OUT_OF_ORDER', 'fail', disorder.length, 'Opening times go backwards.', disorder);
   if (future.length) add('FUTURE_CANDLE', 'fail', future.length, 'A candle opens after the current time (provider or clock fault).', future);
+  if (volumes.length) add('INVALID_VOLUME', 'fail', volumes.length, 'A supplied volume must be finite and non-negative.', volumes);
   if (checks.some((c) => c.outcome === 'fail')) return done({ score: 0, bars: candles.length, closed: [], stale: true, ageSec: null });
 
   /* 2. completed candles only (the forming candle is dropped and reported, never analysed) */
   const closed = candles.filter((c) => c.time + sec <= nowSec);
   const forming = candles.length - closed.length;
+  if (forming > 1) { add('MULTIPLE_FORMING_CANDLES', 'fail', forming, 'More than one candle is still forming; the provider series is invalid.'); return done({ score: 0, bars: candles.length, closed: [], stale: true, ageSec: null }); }
   if (forming) add('FORMING_CANDLE_EXCLUDED', 'info', forming, 'The candle still forming is excluded from every calculation.');
   if (!closed.length) { add('NO_CLOSED_CANDLES', 'fail', 0, 'No completed candle yet.'); return done({ score: 0, bars: 0, closed: [], stale: true, ageSec: null }); }
 

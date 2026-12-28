@@ -17,6 +17,7 @@
 import { createIntelService, DEFAULT_STORE_PATH } from './service.js';
 import { CATEGORIES } from './registry.js';
 import { READ_ONLY_FLAGS } from './engine.js';
+import { apiTimeframe } from '../signalcontract.js';
 import { fetchCandlesByCode as derivFetchCandlesByCode, fetchActiveSymbols as derivFetchActiveSymbols } from '../derivfeed.js';
 import { isHostedRuntime } from '../hostedguard.js';
 
@@ -39,6 +40,7 @@ export function mountMarketIntelligence(app, { service = null, feed = null, news
   app.locals.marketIntelligence = Object.freeze({
     startBackground: (opts) => get().startBackground(opts),
     status: () => get().scannerStatus(),
+    peekStatus: () => svc ? (typeof svc.peekScannerStatus === 'function' ? svc.peekScannerStatus() : svc.scannerStatus()) : null,
     stop: () => { if (svc) svc.stopBackground(); }
   });
   const send = (res, status, body) => res.status(status).set('cache-control', 'no-store').json({ ...body, ...READ_ONLY_FLAGS });
@@ -62,13 +64,14 @@ export function mountMarketIntelligence(app, { service = null, feed = null, news
   app.get('/api/intel/analyze', wrap(async (req) => {
     const symbol = symbolOf(req);
     if (!symbol) return { status: 400, body: { error: 'symbol_required' } };
-    return get().analyze(symbol, { timeframe: req.query.tf || '1H' });
+    return get().analyze(symbol, { timeframe: req.query.tf || '1H', classificationMode: req.query.contract === 'canonical' ? 'canonical' : 'legacy' });
   }));
   app.get('/api/intel/history', wrap(async (req) => {
     const symbol = symbolOf(req);
     if (!symbol) return { status: 400, body: { error: 'symbol_required' } };
     const limit = Math.max(1, Math.min(500, Number(req.query.limit) || 100));
-    const tf = req.query.tf ? String(req.query.tf).toUpperCase() : null;
+    const tf = req.query.tf ? apiTimeframe(req.query.tf) : null;
+    if (req.query.tf && !tf) return { status: 400, body: { error: 'timeframe_invalid' } };
     return { status: 200, body: { symbol, timeframe: tf, history: get().history(symbol, { timeframe: tf, limit }) } };
   }));
   app.get('/api/intel/scanner', wrap(async () => ({ status: 200, body: get().scannerStatus() })));

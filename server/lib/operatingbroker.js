@@ -1,10 +1,14 @@
 import { readBridgeTokenFile } from './localsecurity.js';
 import { timestamp } from './sniperintelligence/contract.js';
+import { safeCode } from './sniperintelligence/health.js';
+import { maskAccount, safeServer } from './bridgediagnostics.js';
 
 const finite = n => typeof n === 'number' && Number.isFinite(n);
 const pos = n => finite(n) && n > 0;
 const norm = s => String(s || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
 const known = new Set(['EURUSD', 'GBPUSD', 'USDJPY', 'GBPJPY', 'AUDUSD', 'USDCAD', 'USDCHF', 'NZDUSD', 'XAUUSD', 'XAGUSD', 'US30', 'NAS100', 'US500', 'SPX500', 'GER40', 'UK100', 'USOIL', 'UKOIL', 'BTCUSD', 'ETHUSD']);
+const processEvidence = p => p && typeof p === 'object' ? { pid: Number.isSafeInteger(p.pid) ? p.pid : null, instanceId: typeof (p.instanceId ?? p.instance_id) === 'string' && /^[A-Za-z0-9_.:-]{1,80}$/.test(p.instanceId ?? p.instance_id) ? p.instanceId ?? p.instance_id : null, startedAt: typeof (p.startedAt ?? p.started_at) === 'string' && /^\d{4}-\d{2}-\d{2}T.*Z$/.test(p.startedAt ?? p.started_at) ? p.startedAt ?? p.started_at : null } : null;
+const heartbeatEvidence = value => { const v = typeof value === 'object' ? value?.timestamp ?? value?.at : value; return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:?\d{2})$/.test(v) ? v : null; };
 
 /** Only explicitly loopback HTTP(S) is allowed. Never send credentials through a public host or redirect. */
 export function brokerGatewayUrl(value = 'http://127.0.0.1:8788') {
@@ -35,15 +39,15 @@ export function createOperatingBroker({ env = process.env, fetchImpl = globalThi
     } catch { return { connected: false, verified: false, code: 'MT5_GATEWAY_UNAVAILABLE' }; }
   }
   function accountEvidence(data) {
-    const a = data?.account, at = timestamp(a?.timestamp ?? a?.verifiedAt ?? a?.at);
+    const a = data?.account, at = timestamp(a?.timestamp ?? a?.verifiedAt ?? a?.at), server = safeServer(a?.server);
     const recent = at !== null && at <= clock() + 1000 && clock() - at <= 45000;
     const verified = data?.connected === true && data?.verified === true && data?.broker === 'EXNESS' && data?.terminalConnected === true && a?.identityVerified === true
       && ['demo', 'real'].includes(a?.environment) && typeof a?.accountKey === 'string' && /^[a-f0-9]{32}$/.test(a.accountKey)
-      && typeof a?.server === 'string' && !!a.server.trim() && typeof a?.currency === 'string' && /^[A-Z]{3}$/.test(a.currency) && recent;
+      && server && server !== '[REDACTED]' && typeof a?.currency === 'string' && /^[A-Z]{3}$/.test(a.currency) && recent;
     const environment = verified ? a.environment : null;
     const value = { connected: verified, verified, configured: configured(), environment, account: verified ? {
-      accountMasked: typeof a.accountMasked === 'string' ? a.accountMasked : null, accountKey: a.accountKey, server: a.server, currency: a.currency,
-      environment, mode: environment.toUpperCase(), broker: 'EXNESS', timestamp: at, trusted: true, equity: finite(a.equity) ? a.equity : null,
+      accountMasked: typeof a.accountMasked === 'string' && /^[•*x]{3,}[A-Za-z0-9]{0,4}$/.test(a.accountMasked) ? a.accountMasked : typeof a.login === 'number' || typeof a.login === 'string' ? maskAccount(a.login) : null, accountKey: a.accountKey, server, currency: a.currency,
+      environment, mode: environment.toUpperCase(), broker: 'EXNESS', timestamp: at, trusted: true, identityVerified: true, equity: finite(a.equity) ? a.equity : null,
       balance: finite(a.balance) ? a.balance : null, freeMargin: finite(a.freeMargin) ? a.freeMargin : null,
       dayStartEquity: finite(a.dayStartEquity) ? a.dayStartEquity : null, dailyLoss: finite(a.dailyLoss) ? a.dailyLoss : null,
       openPositions: Array.isArray(a.openPositions) ? a.openPositions : null, pending: Array.isArray(a.pending) ? a.pending : null,
@@ -51,7 +55,7 @@ export function createOperatingBroker({ env = process.env, fetchImpl = globalThi
       dailyOrders: finite(a.dailyOrders) ? a.dailyOrders : null, consecutiveLosses: finite(a.consecutiveLosses) ? a.consecutiveLosses : null,
       exposureNotional: finite(a.exposureNotional) ? a.exposureNotional : null, symbolExposure: a.symbolExposure || {},
       executionAvailable: a.executionAvailable === true, feeConfigured: a.feeConfigured === true, emergencyStopped: a.emergencyStopped === true,
-    } : null, code: verified ? null : data?.code || 'MT5_ACCOUNT_UNVERIFIED', observedAt: clock() };
+    } : null, code: verified ? null : safeCode(data?.code, 'MT5_ACCOUNT_UNVERIFIED'), observedAt: clock(), terminalConnected: typeof data?.terminalConnected === 'boolean' ? data.terminalConnected : null, heartbeat: heartbeatEvidence(data?.heartbeat ?? data?.heartbeatAt), process: processEvidence(data?.process ?? data?.bridgeProcess) };
     if (value.account && (!pos(value.account.equity) || !pos(value.account.freeMargin) || value.account.currency !== 'USD')) value.account.executionAvailable = false;
     return value;
   }

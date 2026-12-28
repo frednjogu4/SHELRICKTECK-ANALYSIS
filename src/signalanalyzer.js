@@ -144,16 +144,17 @@ export function mountSignalAnalyzer({
     st.health.engine = analysis.engine === 'OK' ? { state: 'OPERATIONAL', detail: `Analyzed ${analysis.candleCount} closed ${timeframe} candles` }
       : analysis.engine === 'ERROR' ? { state: 'ERROR', detail: analysis.detail }
       : { state: 'WARNING', detail: 'Not run: no valid candles to analyze' };
-    st.health.market = analysis.status === 'UNAVAILABLE' ? { state: 'UNAVAILABLE', detail: analysis.detail }
+    st.health.market = analysis.status === 'INVALID_DATA' ? { state: 'ERROR', detail: analysis.detail }
+      : analysis.status === 'UNAVAILABLE' ? { state: 'UNAVAILABLE', detail: analysis.detail }
       : analysis.stale ? { state: 'WARNING', detail: 'Connected, but the last closed candle is stale (market closed or feed paused) · ' + analysis.source }
       : { state: 'CONNECTED', detail: 'Fresh closed candles · ' + analysis.source };
-    const sameKey = st.analysis && st.analysis.symbol === symbol && st.analysis.timeframe === timeframe && st.analysis.status !== 'UNAVAILABLE';
+    const sameKey = st.analysis && st.analysis.symbol === symbol && st.analysis.timeframe === timeframe && st.analysis.status !== 'UNAVAILABLE' && st.analysis.status !== 'INVALID_DATA';
     if (analysis.status === 'UNAVAILABLE' && sameKey) {
       /* Only valid data replaces what is shown; the previous analysis stays, its age keeps counting. */
       st.refreshError = 'Latest refresh failed: ' + analysis.detail + ' Showing the previous analysis.';
     } else {
-      st.analysis = analysis; st.signal = signal; st.rows = indicatorRows(analysis); st.refreshError = analysis.status === 'UNAVAILABLE' ? analysis.detail : '';
-      if (analysis.status !== 'UNAVAILABLE') {
+      st.analysis = analysis; st.signal = signal; st.rows = indicatorRows(analysis); st.refreshError = analysis.status === 'UNAVAILABLE' || analysis.status === 'INVALID_DATA' ? analysis.detail : '';
+      if (analysis.status !== 'UNAVAILABLE' && analysis.status !== 'INVALID_DATA') {
         st.lastRefresh = at;
         const rec = deviceRecord(analysis, signal);
         if (rec) { st.deviceRows = [rec, ...st.deviceRows.filter(r => r?.id !== rec.id)].slice(0, SA_DEVICE_HISTORY_MAX); persistHistory(); }
@@ -340,7 +341,7 @@ export function mountSignalAnalyzer({
   }
 
   function paintIndicators() {
-    text('indTf', st.analysis && st.analysis.status !== 'UNAVAILABLE' ? `${st.analysis.symbol} · ${st.analysis.timeframe} · closed candles` : '—');
+    text('indTf', st.analysis && st.analysis.status !== 'UNAVAILABLE' && st.analysis.status !== 'INVALID_DATA' ? `${st.analysis.symbol} · ${st.analysis.timeframe} · closed candles` : '—');
     const body = q('indRows');
     if (body) body.replaceChildren(...st.rows.map(r => {
       const tr = doc.createElement('tr'); tr.dataset.ind = r.key;
@@ -350,11 +351,11 @@ export function mountSignalAnalyzer({
       tr.append(name, value, b); return tr;
     }));
     const empty = q('indEmpty');
-    if (empty) { empty.hidden = st.rows.length > 0; empty.textContent = st.analysis?.status === 'UNAVAILABLE' ? 'Indicators unavailable: ' + st.analysis.detail + (st.analysis.maStrategy ? ' EMA 20/50 strategy: ' + maStrategyText(st.analysis.maStrategy) + '.' : '') : st.busy ? 'Calculating indicators…' : 'Indicators appear after a successful analysis.'; }
+    if (empty) { empty.hidden = st.rows.length > 0; empty.textContent = st.analysis?.status === 'UNAVAILABLE' || st.analysis?.status === 'INVALID_DATA' ? 'Indicators unavailable: ' + st.analysis.detail + (st.analysis.maStrategy ? ' EMA 20/50 strategy: ' + maStrategyText(st.analysis.maStrategy) + '.' : '') : st.busy ? 'Calculating indicators…' : 'Indicators appear after a successful analysis.'; }
   }
 
   function paintSignal() {
-    const s = st.signal, a = st.analysis && st.analysis.status !== 'UNAVAILABLE' ? st.analysis : null;
+    const s = st.signal, a = st.analysis && st.analysis.status !== 'UNAVAILABLE' && st.analysis.status !== 'INVALID_DATA' ? st.analysis : null;
     const banner = q('sigBanner');
     if (!s) {
       text('sigBanner', st.busy ? 'Analyzing…' : 'Waiting for analysis…'); tone('sigBanner', 'muted');
@@ -445,7 +446,7 @@ export function mountSignalAnalyzer({
     const t = now();
     const c = q('clock'); if (c) { c.textContent = formatEat(t); c.setAttribute('datetime', new Date(t).toISOString()); }
     const a = st.analysis;
-    if (a && a.status !== 'UNAVAILABLE' && !a.stale && t - a.analysedAt > a.granularity * 2000 + 60000) {
+    if (a && a.status !== 'UNAVAILABLE' && a.status !== 'INVALID_DATA' && !a.stale && t - a.analysedAt > a.granularity * 2000 + 60000) {
       /* Freshness is never claimed past two candle periods: replace the analysis with an explicit
        * STALE copy so the chart, evidence category, indicator rows and signal all withdraw together. */
       const stale = { ...a, stale: true, status: 'STALE', evidenceCategory: 'STALE', snapshot: a.snapshot ? { ...a.snapshot, stale: true } : null, maStrategy: staleMaStrategy(a.maStrategy), gateFrame: a.gateFrame ? { ...a.gateFrame, maStrategy: staleMaStrategy(a.gateFrame.maStrategy) } : a.gateFrame };
@@ -454,7 +455,7 @@ export function mountSignalAnalyzer({
       st.health.market = { state: 'WARNING', detail: 'Last closed candle is now stale · ' + a.source };
       paintCards(); paintChart(); paintIndicators(); paintSignal(); paintHealth();
     }
-    if (a && a.status !== 'UNAVAILABLE') paintCards();
+    if (a && a.status !== 'UNAVAILABLE' && a.status !== 'INVALID_DATA') paintCards();
     if (!st.busy && !st.mtfBusy) text('refreshState', refreshLine());
     paintMtf();
   }
@@ -492,7 +493,7 @@ export function mountSignalAnalyzer({
     text('chartSymbol', st.symbol || '—'); text('chartTimeframe', st.timeframe);
     if (!svg) return;
     if (!a) { if (card) card.dataset.state = 'LOADING'; clearChart(); chartMessage(st.running || st.busy ? 'Loading verified closed candles…' : 'Open the Signal Analyzer to load the chart.'); text('chartSource', 'Data source: —'); text('readout', ''); return; }
-    if (a.status === 'UNAVAILABLE') { if (card) card.dataset.state = 'UNAVAILABLE'; clearChart(); chartMessage('Chart unavailable — ' + a.detail); text('chartSource', 'Data source: unavailable · no candles are drawn without verified data'); text('readout', ''); return; }
+    if (a.status === 'UNAVAILABLE' || a.status === 'INVALID_DATA') { if (card) card.dataset.state = a.status; clearChart(); chartMessage('Chart unavailable — ' + a.detail); text('chartSource', 'Data source: unavailable · no candles are drawn without verified data'); text('readout', ''); return; }
     const wrap = q('chartWrap');
     const W = Math.max(320, Math.round(wrap?.clientWidth || 900));
     const pts = W < 600 ? a.chart.slice(-60) : a.chart; // narrow screens: fewer, readable candles

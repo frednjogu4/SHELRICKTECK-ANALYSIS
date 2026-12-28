@@ -19,6 +19,7 @@ import { createFrameFetcher } from './frames.js';
 import { createIntelScanner } from './scanner.js';
 import { openIntelStore, createMemoryIntelStore } from './store.js';
 import { researchReport } from './research.js';
+import { canonicalTimeframe, apiTimeframe } from '../signalcontract.js';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 export const DEFAULT_STORE_PATH = join(REPO_ROOT, 'server', 'data', 'intel.sqlite');
@@ -32,7 +33,7 @@ export const DEFAULT_STORE_PATH = join(REPO_ROOT, 'server', 'data', 'intel.sqlit
 export function scannerConfigFromEnv(env = process.env, { hosted = false } = {}) {
   const raw = env.INTEL_SCANNER_MINUTES == null ? '' : String(env.INTEL_SCANNER_MINUTES).trim().toLowerCase();
   const conc = Number(env.INTEL_SCANNER_CONCURRENCY);
-  const tf = String(env.INTEL_ANALYSIS_TIMEFRAME || '1H').toUpperCase();
+  const tf = apiTimeframe(env.INTEL_ANALYSIS_TIMEFRAME || '1H') || '1H';
   let enabled, minutes = 15, source, note = null;
   if (raw === '') { enabled = !hosted; source = hosted ? 'hosted-default-off' : 'pc-default-on'; }
   else if (['0', 'off', 'false', 'no'].includes(raw)) { enabled = false; source = 'turned-off'; }
@@ -61,7 +62,7 @@ export function createIntelService({
   env = process.env, clock = () => Date.now(), log = () => {}, storePath = DEFAULT_STORE_PATH, store: injectedStore = null,
   environment = 'local-process'
 } = {}) {
-  let store = injectedStore, scanner = null, registryCache = null, newsCache = null;
+  let store = injectedStore, scanner = null, registryCache = null, newsCache = null, registryPending = null, newsPending = null;
   const inflight = new Map(), resultCache = new Map();
   const frames = createFrameFetcher({ fetchCandlesByCode, fetchImpl, clock, log });
   const cfg = scannerConfigFromEnv(env, { hosted: environment !== 'local-process' });
@@ -74,27 +75,35 @@ export function createIntelService({
     return store;
   };
 
-  async function loadRegistry({ force = false } = {}) {
-    if (!force && registryCache && clock() - registryCache.at < 5 * 60000) return registryCache.value;
-    let activeSymbols = null, activeSymbolsError = null;
-    try { activeSymbols = await fetchActiveSymbols(); }
-    catch (e) { activeSymbolsError = 'Deriv active-symbol list could not be read; built-in instruments are shown as UNVERIFIED.'; log({ level: 'warn', scope: 'intel.registry', event: 'active_symbols_failed', message: String(e && e.message || e).slice(0, 120) }); }
-    const value = buildRegistry({ activeSymbols, activeSymbolsError, nowMs: clock() });
-    registryCache = { at: clock(), value };
-    return value;
+  function loadRegistry({ force = false } = {}) {
+    if (!force && registryCache && clock() - registryCache.at < 5 * 60000) return Promise.resolve(registryCache.value);
+    if (registryPending) return registryPending;
+    registryPending = (async () => {
+      let activeSymbols = null, activeSymbolsError = null;
+      try { activeSymbols = await fetchActiveSymbols(); }
+      catch (e) { activeSymbolsError = 'Deriv active-symbol list could not be read; built-in instruments are shown as UNVERIFIED.'; log({ level: 'warn', scope: 'intel.registry', event: 'active_symbols_failed', message: String(e && e.message || e).slice(0, 120) }); }
+      const value = buildRegistry({ activeSymbols, activeSymbolsError, nowMs: clock() });
+      registryCache = { at: clock(), value };
+      return value;
+    })().finally(() => { registryPending = null; });
+    return registryPending;
   }
 
-  async function news() {
-    if (newsCache && clock() - newsCache.at < 10 * 60000) return newsCache.value;
-    let value = { events: [], status: 'UNAVAILABLE', provider: null, stale: null };
-    try {
-      if (newsService && typeof newsService.calendar === 'function') {
-        const r = await newsService.calendar({});
-        if (r && r.status === 200) value = { events: eventsFromNewsBody(r.body), status: r.body.stale ? 'STALE' : 'OK', provider: r.body.provider || null, stale: !!r.body.stale, fetchedAt: r.body.fetched_at || null };
-      }
-    } catch { /* economic context missing is reported, never invented */ }
-    newsCache = { at: clock(), value };
-    return value;
+  function news() {
+    if (newsCache && clock() - newsCache.at < 10 * 60000) return Promise.resolve(newsCache.value);
+    if (newsPending) return newsPending;
+    newsPending = (async () => {
+      let value = { events: [], status: 'UNAVAILABLE', provider: null, stale: null };
+      try {
+        if (newsService && typeof newsService.calendar === 'function') {
+          const r = await newsService.calendar({});
+          if (r && r.status === 200) value = { events: eventsFromNewsBody(r.body), status: r.body.stale ? 'STALE' : 'OK', provider: r.body.provider || null, stale: !!r.body.stale, fetchedAt: r.body.fetched_at || null };
+        }
+      } catch { /* economic context missing is reported, never invented */ }
+      newsCache = { at: clock(), value };
+      return value;
+    })().finally(() => { newsPending = null; });
+    return newsPending;
   }
 
   function economicContext(symbol, category, newsValue, nowMs) {
@@ -104,13 +113,13 @@ export function createIntelService({
     return { status: newsValue.status, provider: newsValue.provider, currencies: ccys, timezoneNote: 'Times are UTC (ISO 8601); the dashboard shows Africa/Nairobi.', events: events.map((e) => ({ ...e, time: new Date(e.time).toISOString() })) };
   }
 
-  async function analyze(symbol, { timeframe = '1H' } = {}) {
-    const tf = String(timeframe || '1H').toUpperCase();
-    if (!TF_SEC[tf]) return { status: 400, body: { error: 'timeframe_invalid', detail: 'Timeframe must be one of ' + TF_ORDER.join(', ') + '.' } };
+  async function analyze(symbol, { timeframe = '1H', classificationMode = 'legacy' } = {}) {
+    const tf = apiTimeframe(timeframe || '1H');
+    if (!tf) return { status: 400, body: { error: 'timeframe_invalid', detail: 'Timeframe must be one of ' + TF_ORDER.join(', ') + ' (aliases H1, M5, etc. are accepted).' } };
     const reg = await loadRegistry();
     const inst = filterRegistry(reg, { symbols: [symbol] })[0];
     if (!inst) return { status: 404, body: { error: 'instrument_unknown', detail: 'Not in the market registry.' } };
-    const key = inst.id + '|' + tf;
+    const key = inst.id + '|' + tf + '|' + (classificationMode === 'canonical' ? 'canonical' : 'legacy');
     const hit = resultCache.get(key);
     if (hit && clock() - hit.at < 30000) return { status: 200, body: hit.body };
     if (inflight.has(key)) return inflight.get(key);
@@ -123,10 +132,11 @@ export function createIntelService({
       }
       const analysisTf = inst.timeframes.includes(tf) ? tf : inst.timeframes[0];
       const fr = await frames.fetchFrames(inst, TF_ORDER.filter((x) => inst.timeframes.includes(x)));
-      const result = analyzeInstrument({ instrument: { symbol: inst.id, category: inst.category, volumeKind: inst.volumeKind, marketOpen: inst.marketOpen !== false }, frames: fr, nowMs, analysisTimeframe: analysisTf, news: newsValue.events });
+      const result = analyzeInstrument({ instrument: { symbol: inst.id, category: inst.category, volumeKind: inst.volumeKind, marketOpen: inst.marketOpen !== false }, frames: fr, nowMs, analysisTimeframe: analysisTf, news: newsValue.events, classificationMode });
       const body = {
         ...result,
         requestedTimeframe: tf,
+        canonicalTimeframe: canonicalTimeframe(tf),
         timeframeNote: analysisTf !== tf ? `${inst.id} is only published on ${inst.timeframes.join(', ')} by its provider; analysed on ${analysisTf}.` : null,
         registry: { id: inst.id, category: inst.category, subcategory: inst.subcategory, provider: inst.providers[0] && inst.providers[0].provider, verified: inst.verified, volumeKind: inst.volumeKind, marketOpen: inst.marketOpen },
         economicContext: economicContext(inst.id, inst.category, newsValue, nowMs)
@@ -151,12 +161,14 @@ export function createIntelService({
     const reg = await loadRegistry();
     const s = getScanner().status();
     const latest = getStore().latestRecords();
-    const counts = {};
-    for (const r of latest) counts[r.classification] = (counts[r.classification] || 0) + 1;
+    const counts = {}, signalCounts = {};
+    for (const r of latest) { counts[r.classification] = (counts[r.classification] || 0) + 1; const cls = r.signalClassification || r.classification; signalCounts[cls] = (signalCounts[cls] || 0) + 1; }
+    const latestScan = s.recentScans[0] || null;
     const warnings = [];
     if (reg.providers[0].status !== 'ACTIVE_SYMBOLS_RETRIEVED') warnings.push(reg.providers[0].error);
-    const stale = latest.filter((r) => (r.reasons || []).includes('DATA_STALE')).map((r) => r.symbol);
+    const stale = latest.filter((r) => r.signalClassification === 'STALE' || (r.reasons || []).includes('DATA_STALE')).map((r) => r.symbol);
     if (stale.length) warnings.push('Stale data: ' + stale.join(', ') + '.');
+    if (latestScan?.status === 'FAILED' || latestScan?.status === 'ABANDONED') warnings.push('Latest scan ' + latestScan.status.toLowerCase() + (latestScan.stats?.reason ? ': ' + latestScan.stats.reason : '') + '.');
     const offWhy = cfg.source === 'hosted-default-off' ? 'Background scanning is off on a hosted server (it can sleep between requests); set INTEL_SCANNER_MINUTES to enable.'
       : cfg.source === 'invalid-setting' ? cfg.note : 'Background scanning is turned off (INTEL_SCANNER_MINUTES=0).';
     if (!s.lastSuccessfulScan) warnings.push(cfg.enabled ? (s.background ? 'No completed scan yet.' : 'Background scanning starts one minute after the server starts.') : offWhy + ' Rows below come from on-demand analyses only.');
@@ -164,16 +176,16 @@ export function createIntelService({
       ...READ_ONLY_FLAGS,
       totalInstruments: reg.instruments.length,
       availableInstruments: reg.instruments.filter((i) => i.available).length,
-      analysedInstruments: latest.filter((r) => r.classification !== 'UNAVAILABLE').length,
+      analysedInstruments: latest.filter((r) => r.classification !== 'UNAVAILABLE' && r.signalClassification !== 'INVALID_DATA').length,
       providers: reg.providers.map((p) => ({ id: p.id, name: p.name, status: p.status, error: p.error, breaker: s.providers[p.id] || null })),
       lastSuccessfulUpdate: s.lastSuccessfulScan ? s.lastSuccessfulScan.finishedAt : null,
-      conditions: counts,
+      conditions: counts, signalClassifications: signalCounts,
       warnings,
-      scanner: { enabled: cfg.enabled, source: cfg.source, settingNote: cfg.note, background: s.background, intervalMinutes: cfg.intervalMs / 60000, environment: s.environment, note: s.environmentNote },
+      scanner: { enabled: cfg.enabled, source: cfg.source, settingNote: cfg.note, background: s.background, scanning: s.scanning, intervalMinutes: cfg.intervalMs / 60000, environment: s.environment, note: s.environmentNote, lastAttemptAt: s.lastAttemptAt, nextScanAt: s.nextScanAt, lastScanStatus: latestScan?.status || null, diagnostics: latestScan?.stats || null, frameStats: frames.stats() },
       table: latest.map((r) => {
         const rec = r.record || {};
         const prim = (rec.matrix || []).find((m) => m.timeframe === r.timeframe) || {};
-        return { symbol: r.symbol, category: rec.category, timeframe: r.timeframe, direction: r.classification, trend: prim.structure || null, momentum: prim.momentum || null, volatility: prim.volatility || null, confidence: r.confidence, status: (r.reasons || []).join(', ') || 'OK', analysedAt: new Date(r.analysedAt).toISOString() };
+        return { symbol: r.symbol, category: rec.category, timeframe: r.timeframe, direction: r.classification, signalClassification: r.signalClassification, trend: prim.structure || null, momentum: prim.momentum || null, volatility: prim.volatility || null, confidence: r.confidence, status: (r.reasons || []).join(', ') || 'OK', dataStatus: prim.status || (r.signalClassification === 'STALE' ? 'STALE' : null), reasons: r.reasons || [], analysedAt: new Date(r.analysedAt).toISOString() };
       })
     };
   }
@@ -181,7 +193,7 @@ export function createIntelService({
   const researchCache = new Map();
   let researchBusy = false;
   async function research(symbol, { timeframe = '1H', horizonBars = 12 } = {}) {
-    const tf = String(timeframe).toUpperCase();
+    const tf = apiTimeframe(timeframe);
     if (!['1H', '4H', '1D'].includes(tf)) return { status: 400, body: { error: 'timeframe_invalid', detail: 'Research runs on 1H, 4H or 1D.' } };
     const h = Math.max(1, Math.min(48, Number(horizonBars) || 12));
     const reg = await loadRegistry();
@@ -210,8 +222,10 @@ export function createIntelService({
   return {
     config: cfg,
     loadRegistry, analyze, overview, research,
+    frameStats: () => frames.stats(),
     history: (symbol, opts) => getStore().history(symbol, opts),
-    scannerStatus: () => getScanner().status(),
+    scannerStatus: () => ({ ...getScanner().status(), enabled: cfg.enabled, source: cfg.source, frameStats: frames.stats() }),
+    peekScannerStatus: () => scanner ? { ...scanner.status(), enabled: cfg.enabled, source: cfg.source, frameStats: frames.stats() } : { enabled: cfg.enabled, source: cfg.source, background: false, scanning: false, recentScans: [], lastAttemptAt: null, lastSuccessfulScan: null, frameStats: frames.stats() },
     /** Start the schedule (called once by server/server.js at start-up; requests never start background work). */
     startBackground({ delayMs = cfg.startDelayMs } = {}) {
       if (!cfg.enabled || startTimer || (scanner && scanner.running)) return { enabled: cfg.enabled, source: cfg.source };

@@ -16,6 +16,7 @@
 
 import { mkdirSync, chmodSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { invalidCandleReason } from '../signalcontract.js';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS intel_scans (
@@ -31,13 +32,16 @@ CREATE INDEX IF NOT EXISTS intel_results_symbol ON intel_results(symbol, analyse
 CREATE TABLE IF NOT EXISTS intel_outcomes (
   result_id INTEGER PRIMARY KEY, horizon_bars INTEGER NOT NULL, horizon_sec INTEGER NOT NULL,
   exit_time INTEGER NOT NULL, exit_close REAL NOT NULL, return_pct REAL NOT NULL, evaluated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS intel_outcome_diagnostics (
+  result_id INTEGER PRIMARY KEY, diagnostics_json TEXT NOT NULL);
 `;
 
 const summary = (row) => row && ({
   id: row.id, scanId: row.scan_id, symbol: row.symbol, timeframe: row.timeframe, classification: row.classification,
+  signalClassification: (() => { const reasons = JSON.parse(row.reasons_json || '[]'); if (reasons.some(invalidCandleReason)) return 'INVALID_DATA'; if (reasons.includes('DATA_STALE')) return 'STALE'; try { return JSON.parse(row.record_json || '{}').signalClassification || ({ BULLISH: 'BUY', BEARISH: 'SELL', NEUTRAL: 'WAIT' }[row.classification] || row.classification); } catch { return row.classification; } })(),
   evidenceScore: row.evidence_score, confidence: row.confidence, coverage: row.coverage, reasons: JSON.parse(row.reasons_json || '[]'),
   analysedAt: row.analysed_at, lastClosedTime: row.last_closed_time, price: row.price, previousClassification: row.previous_classification,
-  outcome: row.return_pct == null ? null : { horizonBars: row.horizon_bars, exitTime: row.exit_time, exitClose: row.exit_close, returnPct: row.return_pct }
+  outcome: row.return_pct == null ? null : { horizonBars: row.horizon_bars, exitTime: row.exit_time, exitClose: row.exit_close, returnPct: row.return_pct, ...(() => { try { return JSON.parse(row.diagnostics_json || '{}'); } catch { return {}; } })() }
 });
 
 function resultRow(scanId, r, previous) {
@@ -48,7 +52,7 @@ function resultRow(scanId, r, previous) {
     reasons_json: JSON.stringify(r.reasons || []), analysed_at: Date.parse(r.analysedAt), last_closed_time: primary && primary.lastClosedTime || null,
     price: primary && primary.indicators ? primary.indicators.price : null, previous_classification: previous || null,
     /* The stored record drops the bulky per-timeframe indicator dumps; the matrix, components and explanation stay. */
-    record_json: JSON.stringify({ ...r, timeframes: (r.timeframes || []).map((t) => ({ timeframe: t.timeframe, status: t.status, reason: t.reason, bars: t.bars, lastClosedTime: t.lastClosedTime, source: t.source, quality: t.quality })) })
+    record_json: JSON.stringify({ ...r, timeframes: (r.timeframes || []).map((t) => ({ timeframe: t.timeframe, status: t.status, signalClassification: t.signalClassification, reason: t.reason, bars: t.bars, lastClosedTime: t.lastClosedTime, source: t.source, quality: t.quality })) })
   };
 }
 
@@ -86,15 +90,15 @@ export function openIntelStore(path) {
     },
     history(symbol, { timeframe = null, limit = 100 } = {}) {
       const rows = timeframe
-        ? q('SELECT r.*, o.horizon_bars, o.exit_time, o.exit_close, o.return_pct FROM intel_results r LEFT JOIN intel_outcomes o ON o.result_id=r.id WHERE r.symbol=? AND r.timeframe=? ORDER BY r.analysed_at DESC, r.id DESC LIMIT ?').all(symbol, timeframe, limit)
-        : q('SELECT r.*, o.horizon_bars, o.exit_time, o.exit_close, o.return_pct FROM intel_results r LEFT JOIN intel_outcomes o ON o.result_id=r.id WHERE r.symbol=? ORDER BY r.analysed_at DESC, r.id DESC LIMIT ?').all(symbol, limit);
+        ? q('SELECT r.*, o.horizon_bars, o.exit_time, o.exit_close, o.return_pct, d.diagnostics_json FROM intel_results r LEFT JOIN intel_outcomes o ON o.result_id=r.id LEFT JOIN intel_outcome_diagnostics d ON d.result_id=r.id WHERE r.symbol=? AND r.timeframe=? ORDER BY r.analysed_at DESC, r.id DESC LIMIT ?').all(symbol, timeframe, limit)
+        : q('SELECT r.*, o.horizon_bars, o.exit_time, o.exit_close, o.return_pct, d.diagnostics_json FROM intel_results r LEFT JOIN intel_outcomes o ON o.result_id=r.id LEFT JOIN intel_outcome_diagnostics d ON d.result_id=r.id WHERE r.symbol=? ORDER BY r.analysed_at DESC, r.id DESC LIMIT ?').all(symbol, limit);
       return rows.map(summary);
     },
     pendingOutcomes(symbol, timeframe, beforeLastClosed) {
-      return q('SELECT r.id, r.last_closed_time, r.price FROM intel_results r LEFT JOIN intel_outcomes o ON o.result_id=r.id WHERE o.result_id IS NULL AND r.symbol=? AND r.timeframe=? AND r.last_closed_time IS NOT NULL AND r.price IS NOT NULL AND r.last_closed_time < ?')
-        .all(symbol, timeframe, beforeLastClosed).map((r) => ({ id: r.id, lastClosedTime: r.last_closed_time, price: r.price }));
+      return q('SELECT r.id, r.last_closed_time, r.price, r.classification FROM intel_results r LEFT JOIN intel_outcomes o ON o.result_id=r.id WHERE o.result_id IS NULL AND r.symbol=? AND r.timeframe=? AND r.last_closed_time IS NOT NULL AND r.price IS NOT NULL AND r.last_closed_time < ?')
+        .all(symbol, timeframe, beforeLastClosed).map((r) => ({ id: r.id, lastClosedTime: r.last_closed_time, price: r.price, classification: r.classification }));
     },
-    recordOutcome(o) { q('INSERT OR IGNORE INTO intel_outcomes(result_id,horizon_bars,horizon_sec,exit_time,exit_close,return_pct,evaluated_at) VALUES(?,?,?,?,?,?,?)').run(o.resultId, o.horizonBars, o.horizonSec, o.exitTime, o.exitClose, o.returnPct, o.evaluatedAt); },
+    recordOutcome(o) { const inserted=q('INSERT OR IGNORE INTO intel_outcomes(result_id,horizon_bars,horizon_sec,exit_time,exit_close,return_pct,evaluated_at) VALUES(?,?,?,?,?,?,?)').run(o.resultId, o.horizonBars, o.horizonSec, o.exitTime, o.exitClose, o.returnPct, o.evaluatedAt); if(Number(inserted.changes)===1&&o.diagnostics)q('INSERT OR IGNORE INTO intel_outcome_diagnostics(result_id,diagnostics_json) VALUES(?,?)').run(o.resultId,JSON.stringify(o.diagnostics)); },
     close() { db.close(); }
   };
 }
@@ -102,7 +106,7 @@ export function openIntelStore(path) {
 export function createMemoryIntelStore() {
   const scans = [], results = [], outcomes = new Map();
   let nextId = 1;
-  const withOutcome = (r) => { const o = outcomes.get(r.id); return summary({ ...r, ...(o ? { horizon_bars: o.horizonBars, exit_time: o.exitTime, exit_close: o.exitClose, return_pct: o.returnPct } : {}) }); };
+  const withOutcome = (r) => { const o = outcomes.get(r.id); return summary({ ...r, ...(o ? { horizon_bars: o.horizonBars, exit_time: o.exitTime, exit_close: o.exitClose, return_pct: o.returnPct, diagnostics_json: o.diagnostics ? JSON.stringify(o.diagnostics) : null } : {}) }); };
   return {
     kind: 'memory',
     recoverAbandoned(nowMs) { let n = 0; for (const s of scans) if (s.status === 'RUNNING') { s.status = 'ABANDONED'; s.finishedAt = nowMs; n++; } return n; },
@@ -127,7 +131,7 @@ export function createMemoryIntelStore() {
     },
     pendingOutcomes(symbol, timeframe, beforeLastClosed) {
       return results.filter((r) => r.symbol === symbol && r.timeframe === timeframe && !outcomes.has(r.id) && r.last_closed_time != null && r.price != null && r.last_closed_time < beforeLastClosed)
-        .map((r) => ({ id: r.id, lastClosedTime: r.last_closed_time, price: r.price }));
+        .map((r) => ({ id: r.id, lastClosedTime: r.last_closed_time, price: r.price, classification: r.classification }));
     },
     recordOutcome(o) { if (!outcomes.has(o.resultId)) outcomes.set(o.resultId, o); },
     close() {}

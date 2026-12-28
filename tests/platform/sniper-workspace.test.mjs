@@ -241,7 +241,9 @@ test('W6 static: every card once, tab order, per-tab CSS, palette, wiring; the s
   const main = read('src/main.js');
   assert.match(main, /import \{mountSniperShell\} from '\.\/sniperdesk\/shell\.ts';/);
   // The controller owns the shell (mountSniperDashboard mounts, shows, hides and disposes it); main.js only injects it.
-  assert.match(main, /if\(view==='automation'\)\{ ensureSniperScanner\(\)\?\.show\(\); ensureSniperDesk\(\)\?\.show\(\); \}/);
+  assert.match(main, /const command=ensureSniperCommand\(\);[\s\S]{0,120}if\(command\)\{ command\.start\(\); return; \}/);
+  assert.doesNotMatch(main, /ensureSniperScanner\(\)\?\.show\(\)/, 'automation must not fall back to the legacy broker scanner');
+  assert.doesNotMatch(main, /ensureSniperDesk\(\)\?\.show\(\)/, 'automation must not fall back to the legacy broker desk');
   assert.match(main, /mountShell: mountSniperShell,/);
   assert.doesNotMatch(main, /ensureSniperShell/);
   assert.match(main, /scanner:\(\)=>sniperScanner,/);

@@ -23,10 +23,11 @@
  *    volume study. Deriv candles carry no volume (lib/candlevalidation.js).
  * ================================================================ */
 
-import { sma, emaSeries, ema, rsi, macd, bollingerBands, atr } from '../indicators.js';
+import { sma, ema, rsi, macd, bollingerBands, atr } from '../indicators.js';
 import { wilder, adx, sessionVwap } from '../indicators.ext.js';
 import { parabolicSAR } from '../../v2/technical.js';
 import { maStrategy } from '../mastrategy.js';
+import { smaAligned as sharedSma, emaAligned as sharedEma, rsiAligned as sharedRsi, macdAligned as sharedMacd, bollingerAligned as sharedBollinger, atrAligned as sharedAtr, stochasticAligned as sharedStochastic } from '../indicatorseries.js';
 
 export const VOLUME_KINDS = Object.freeze(['exchange', 'tick', 'unavailable']);
 
@@ -62,21 +63,13 @@ export function closedOnly(candles, granularitySec, nowMs) {
 /** SMA aligned to the input: out[i] is the SMA ending at i, null during warm-up. */
 export function smaSeries(values, period) {
   if (!isInt(period) || !Array.isArray(values) || !values.every(finite)) return null;
-  const out = new Array(values.length).fill(null);
-  let sum = 0;
-  for (let i = 0; i < values.length; i++) {
-    sum += values[i];
-    if (i >= period) sum -= values[i - period];
-    if (i >= period - 1) out[i] = sum / period;
-  }
-  return out;
+  return sharedSma(values, period);
 }
 
 /** EMA aligned to the input (seeded with the SMA of the first `period` values, as ../indicators.js). */
 export function emaAligned(values, period) {
-  const s = emaSeries(values, period);
-  if (!s) return null;
-  return new Array(period - 1).fill(null).concat(s);
+  if (!isInt(period) || !Array.isArray(values) || values.length < period || !Array.from(values).every(finite)) return null;
+  return sharedEma(values, period);
 }
 
 export function movingAverages(candles) {
@@ -115,34 +108,16 @@ export function movingAverages(candles) {
 /** Full Stochastic: %K = SMA(rawK, smoothK), %D = SMA(%K, d). */
 export function stochastic(candles, kPeriod = 14, smoothK = 3, dPeriod = 3) {
   if (!isInt(kPeriod) || !isInt(smoothK) || !isInt(dPeriod) || candles.length < kPeriod + smoothK + dPeriod - 2) return null;
-  const raw = [];
-  for (let i = kPeriod - 1; i < candles.length; i++) {
-    const w = candles.slice(i - kPeriod + 1, i + 1);
-    const hh = Math.max(...highs(w)), ll = Math.min(...lows(w));
-    raw.push(hh === ll ? 50 : (100 * (candles[i].close - ll)) / (hh - ll));
-  }
-  const k = smaSeries(raw, smoothK).filter((v) => v != null);
-  const d = smaSeries(k, dPeriod).filter((v) => v != null);
+  const aligned = sharedStochastic(candles, kPeriod, smoothK, dPeriod);
+  const k = aligned.k.filter(v => v != null), d = aligned.d.filter(v => v != null);
   if (!k.length || !d.length) return null;
   return { k: k[k.length - 1], d: d[d.length - 1], prevK: k.length > 1 ? k[k.length - 2] : null, prevD: d.length > 1 ? d[d.length - 2] : null };
 }
 
 /** Wilder RSI series aligned to closes (null during warm-up). Same seed as ../indicators.js rsi(). */
 export function rsiSeries(cl, period = 14) {
-  if (!isInt(period) || cl.length < period + 1) return null;
-  const out = new Array(cl.length).fill(null);
-  let g = 0, l = 0;
-  for (let i = 1; i <= period; i++) { const ch = cl[i] - cl[i - 1]; if (ch > 0) g += ch; else l -= ch; }
-  g /= period; l /= period;
-  const val = () => (g === 0 && l === 0 ? 50 : l === 0 ? 100 : g === 0 ? 0 : 100 - 100 / (1 + g / l));
-  out[period] = val();
-  for (let i = period + 1; i < cl.length; i++) {
-    const ch = cl[i] - cl[i - 1];
-    g = (g * (period - 1) + Math.max(ch, 0)) / period;
-    l = (l * (period - 1) + Math.max(-ch, 0)) / period;
-    out[i] = val();
-  }
-  return out;
+  if (!isInt(period) || !Array.isArray(cl) || !Array.from(cl).every(finite) || cl.length < period + 1) return null;
+  return sharedRsi(cl, period);
 }
 
 /** Stochastic RSI (RSI 14, stoch 14, %K 3, %D 3), 0..100. */
@@ -222,13 +197,17 @@ export function historicalVolatility(candles, period = 20, periodsPerYear = 252)
 export function volatilityRegime(candles) {
   if (candles.length < 70) return null;
   const atrNow = atr(candles, 14);
+  const strict = candles.every(c => c && [c.high, c.low, c.close].every(finite));
+  const aligned = strict ? sharedAtr(candles, 14) : null;
   const atrs = [];
-  for (let end = candles.length - 50; end <= candles.length; end++) { const v = atr(candles.slice(0, end), 14); if (v != null) atrs.push(v); }
+  for (let end = candles.length - 50; end <= candles.length; end++) { const v = aligned ? aligned[end - 1] : atr(candles.slice(0, end), 14); if (v != null) atrs.push(v); }
   if (atrNow == null || !atrs.length) return null;
   const ratio = atrNow / mean(atrs);
-  const widths = [];
-  for (let end = Math.max(20, candles.length - 100); end <= candles.length; end++) {
-    const b = bollingerBands(closes(candles.slice(0, end)), 20, 2);
+  const widths = [], cl = closes(candles);
+  /* A 20-bar Bollinger window needs only its tail; validate the entire prefix once,
+     preserving the reference function's all-or-nothing finite-input policy. */
+  if (Array.from(cl).every(finite)) for (let end = Math.max(20, candles.length - 100); end <= candles.length; end++) {
+    const b = bollingerBands(cl.slice(end - 20, end), 20, 2);
     if (b && b.bandwidth != null) widths.push(b.bandwidth);
   }
   const cur = widths[widths.length - 1];
@@ -355,35 +334,15 @@ export function volumeStudies(candles, volumeKind) {
 export function macdSeries(closes, fastPeriod = 12, slowPeriod = 26, signalPeriod = 9) {
   if (!isInt(fastPeriod) || !isInt(slowPeriod) || !isInt(signalPeriod) || fastPeriod >= slowPeriod
     || !Array.isArray(closes) || !closes.every(finite) || closes.length < slowPeriod + signalPeriod - 1) return null;
-  const fast = emaAligned(closes, fastPeriod), slow = emaAligned(closes, slowPeriod);
-  if (!fast || !slow) return null;
-  const line = closes.map((_, i) => (fast[i] != null && slow[i] != null ? fast[i] - slow[i] : null));
-  const seeded = line.filter((v) => v != null);
-  if (seeded.length < signalPeriod) return null;
-  const offset = line.length - seeded.length;
-  const sig = emaAligned(seeded, signalPeriod);
-  if (!sig) return null;
-  const signal = new Array(offset).fill(null).concat(sig);
-  const hist = line.map((v, i) => (v != null && signal[i] != null ? v - signal[i] : null));
-  return { line, signal, hist };
+  const s = sharedMacd(closes, fastPeriod, slowPeriod, signalPeriod);
+  return { line: s.line, signal: s.signal, hist: s.histogram };
 }
 
 /** Aligned Bollinger series, using the same population stdev definition as bollingerBands(). */
 export function bollingerSeries(closes, period = 20, stdDevMult = 2) {
   if (!isInt(period) || !finite(stdDevMult) || stdDevMult <= 0 || !Array.isArray(closes)
     || !closes.every(finite) || closes.length < period) return null;
-  const mid = smaSeries(closes, period);
-  if (!mid) return null;
-  const upper = new Array(closes.length).fill(null), lower = new Array(closes.length).fill(null);
-  for (let i = period - 1; i < closes.length; i++) {
-    const m = mid[i];
-    let s = 0;
-    for (let j = i - period + 1; j <= i; j++) s += (closes[j] - m) ** 2;
-    const sd = Math.sqrt(s / period);
-    upper[i] = m + sd * stdDevMult;
-    lower[i] = m - sd * stdDevMult;
-  }
-  return { upper, mid, lower };
+  return sharedBollinger(closes, period, stdDevMult);
 }
 
 /** Wilder ATR series, documented convention (TR[0] = first candle's range; seed = mean of the
@@ -392,15 +351,7 @@ export function bollingerSeries(closes, period = 20, stdDevMult = 2) {
 export function atrSeries(candles, period = 14) {
   if (!Array.isArray(candles) || !isInt(period) || candles.length < period) return null;
   if (!candles.every((c) => c && [c.high, c.low, c.close].every(finite) && c.high >= c.low)) return null;
-  const tr = candles.map((c, i) => (i === 0 ? c.high - c.low
-    : Math.max(c.high - c.low, Math.abs(c.high - candles[i - 1].close), Math.abs(c.low - candles[i - 1].close))));
-  const out = new Array(candles.length).fill(null);
-  let v = 0;
-  for (let i = 0; i < period; i++) v += tr[i];
-  v /= period;
-  out[period - 1] = v;
-  for (let i = period; i < candles.length; i++) { v = (v * (period - 1) + tr[i]) / period; out[i] = v; }
-  return out;
+  return sharedAtr(candles, period);
 }
 
 /** Every family for one timeframe of closed candles. Missing families are null, never filled. */

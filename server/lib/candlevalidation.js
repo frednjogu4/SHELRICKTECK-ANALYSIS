@@ -1,20 +1,25 @@
+import { strictCandleSeries } from './signalcontract.js';
+
 /** Strict provider-boundary validation. Never delete corrupt bars and pretend
  * the remaining series was complete; never synthesize missing OHLC or volume.
  * Gaps can be legitimate sessions, so are retained for downstream quality checks.
  */
-export function validatePublicCandles(rows) {
+export function validatePublicCandles(rows, { preserveVolume = false } = {}) {
   if (!Array.isArray(rows) || !rows.length) throw new Error('Public candle history is empty.');
-  let previous = 0;
-  return rows.map(row => {
-    if (!row || ['epoch','open','high','low','close'].some(k => row[k] == null || (typeof row[k] !== 'number' && typeof row[k] !== 'string') || (typeof row[k] === 'string' && !row[k].trim())))
-      throw new Error('Public candle history contains missing OHLC or timestamps.');
-    const time = Number(row.epoch), open = Number(row.open), high = Number(row.high), low = Number(row.low), close = Number(row.close);
-    if (![time,open,high,low,close].every(Number.isFinite) || time <= previous || Math.min(open,high,low,close) <= 0
-      || high < Math.max(open,low,close) || low > Math.min(open,high,close))
-      throw new Error('Public candle history contains invalid OHLC or unordered timestamps.');
-    previous = time;
-    // Deriv candle history does not publish traded volume. Zero means absent,
-    // not an estimate; volume-dependent studies must require separate evidence.
-    return { time,open,high,low,close,volume:0 };
+  const mapped = rows.map(row => row && typeof row === 'object' && !Array.isArray(row) ? { ...row, time: row.epoch ?? row.time } : row);
+  const checked = strictCandleSeries(mapped);
+  if (!checked.ok) {
+    const row = mapped[checked.index];
+    const missing = checked.code === 'INVALID_CANDLES' || checked.code === 'MISSING_OR_NON_FINITE_FIELDS' && (!row || [row.time, row.open, row.high, row.low, row.close].some(v => v == null || typeof v === 'string' && !v.trim()));
+    throw new Error(checked.code === 'INVALID_VOLUME' ? 'Public candle history contains invalid volume.' : missing ? 'Public candle history contains missing OHLC or timestamps.' : 'Public candle history contains invalid OHLC or unordered timestamps.');
+  }
+  return checked.candles.map((c, i) => {
+    const raw = rows[i].volume, supplied = raw !== undefined && raw !== null && raw !== '';
+    // Legacy wire shape uses zero for absent Deriv volume. The non-enumerable marker
+    // distinguishes that legacy sentinel from an explicitly published zero; canonical
+    // consumers can request preserveVolume=true to receive null instead.
+    const candle = { ...c, volume: supplied ? c.volume : preserveVolume ? null : 0 };
+    Object.defineProperty(candle, 'volumeAvailable', { value: supplied, enumerable: false });
+    return candle;
   });
 }

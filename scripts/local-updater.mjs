@@ -76,7 +76,12 @@ export const PACKAGE_ROOT_FILES = Object.freeze([
   'LOCAL_UPDATE_NOTES.txt',
   'START_HERE_LOCAL_PACKAGE.txt',
   'package.json',
-  'package-lock.json'
+  'package-lock.json',
+  'tsconfig.json',
+  'server/lib/mastrategy.js',
+  'server/lib/mastrategy.d.ts',
+  'server/lib/trendcore.js',
+  'server/lib/trendcore.d.ts'
 ]);
 
 export const PRESERVED_REL_FILES = Object.freeze([

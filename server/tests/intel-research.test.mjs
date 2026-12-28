@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { walkForward, chronologicalSplit, metrics, calibration, researchReport, outcomeLabel, inputsHash } from '../lib/intel/research.js';
 import { series, NOW } from './helpers/intel-fixtures.mjs';
+import { outcomePath } from '../lib/intel/outcomes.js';
 
 const INST = { symbol: 'EUR/USD', category: 'forex', volumeKind: 'unavailable' };
 function history(n1h = 420, nowMs = NOW) {
@@ -53,6 +54,48 @@ test('metrics: hand-checked confusion, precision, recall, error rates, direction
   assert.deepEqual(cal[0], { bin: '0-20', n: 2, observedHitRate: 0.5 });
   assert.deepEqual(cal[4], { bin: '80-100', n: 1, observedHitRate: 1 });
   assert.equal(outcomeLabel(100, 101, 1, 0.5), 'UP'); assert.equal(outcomeLabel(100, 100.2, 1, 0.5), 'FLAT'); assert.equal(outcomeLabel(100, 99, 0, 0.5), null);
+});
+
+const replayBar = (i, close, { open = close, high = close + 0.5, low = close - 0.5 } = {}) => ({ time: NOW / 1000 - 121 * 3600 + i * 3600, open, high, low, close, volume: null });
+function replayHistory(direction = 'BUY') {
+  const prior = Array.from({ length: 121 }, (_, i) => { const p = direction === 'BUY' ? 80 + i / 6 : 120 - i / 6; return replayBar(i, p, { open: p - (direction === 'BUY' ? 0.1 : -0.1), high: p + 0.4, low: p - 0.4 }); });
+  return [...prior, replayBar(121, direction === 'BUY' ? 108 : 92, { open: 100, high: direction === 'BUY' ? 110 : 105, low: direction === 'BUY' ? 95 : 90 }), replayBar(122, direction === 'BUY' ? 102 : 98, { open: direction === 'BUY' ? 108 : 92, high: direction === 'BUY' ? 108 : 99, low: direction === 'BUY' ? 97 : 91 }), replayBar(123, direction === 'BUY' ? 104 : 96, { open: direction === 'BUY' ? 102 : 98, high: direction === 'BUY' ? 105 : 100, low: direction === 'BUY' ? 99 : 95 })];
+}
+
+test('outcome paths expose observed gaps but never infer missing bars or invalid outcomes', () => {
+  const path=replayHistory().slice(121),base=path[0].time-3600;
+  const full=outcomePath(100,path,{sec:3600,baseTime:base,classification:'BUY',horizonBars:3});assert.equal(full.pathValid,true);assert.equal(full.pathGaps,0);assert.equal(full.observedBars,3);assert.equal(full.mfePct,10);
+  assert.equal(outcomePath(100,path.slice(0,2),{sec:3600,baseTime:base,classification:'BUY',horizonBars:3}).pathValid,false);
+  const gappy=[path[0],{...path[1],time:path[1].time+3600}, {...path[2],time:path[2].time+3600}];const observed=outcomePath(100,gappy,{sec:3600,baseTime:base,classification:'SELL',horizonBars:null});assert.equal(observed.pathValid,true);assert.equal(observed.pathGaps,1);assert.equal(observed.observedBars,3);assert.equal(observed.mfePct,5);assert.equal(observed.maePct,10);
+  assert.equal(outcomePath(100,[path[0],path[0]],{sec:3600,baseTime:base,horizonBars:null}).pathValid,false);assert.equal(outcomePath(100,[{...path[0],close:NaN}],{sec:3600,baseTime:base,horizonBars:null}).pathValid,false);assert.equal(outcomePath(0,path,{sec:3600,baseTime:base,horizonBars:null}).pathValid,false);
+  const up={...path[0],open:101,high:102,low:101,close:102};assert.equal(outcomePath(100,[up],{sec:3600,baseTime:base,classification:'BUY'}).maePct,0);assert.equal(outcomePath(100,[up],{sec:3600,baseTime:base,classification:'SELL'}).mfePct,0);assert.equal(outcomePath(100,[up],{sec:3600,baseTime:base,classification:'WAIT'}).pathDrawdownPct,null);
+});
+
+test('replay computes movement, directional MFE/MAE and close-only drawdown without inventing intrabar order', () => {
+  for (const direction of ['BUY', 'SELL']) {
+    const base = replayHistory(direction), result = walkForward({ instrument: INST, candlesByTf: { H1: base }, analysisTimeframe: 'H1', horizonBars: 3, warmup: 120 });
+    assert.equal(result.ok, true); assert.equal(result.points.length, 1); const p = result.points[0];
+    assert.equal(p.classification, direction === 'BUY' ? 'BULLISH' : 'BEARISH'); assert.equal(p.pathValid, true); assert.equal(p.pathGaps, 0);
+    assert.equal(p.movementPct, 4); assert.equal(p.forwardReturnPct, direction === 'BUY' ? 4 : -4); assert.equal(p.maxUpPct, direction === 'BUY' ? 10 : 5); assert.equal(p.maxDownPct, direction === 'BUY' ? 5 : 10); assert.equal(p.mfePct, 10); assert.equal(p.maePct, 5);
+    assert.ok(Math.abs(p.pathDrawdownPct - (direction === 'BUY' ? (108 - 102) / 108 * 100 : (98 - 92) / 92 * 100)) < 1e-9);
+  }
+});
+
+test('replay reports session gaps, rejects corrupt primary history and keeps invalid context separate', () => {
+  const base = replayHistory(), gappy = [...base.slice(0, 122), { ...base[122], time: base[122].time + 3600 }, { ...base[123], time: base[123].time + 3600 }];
+  const result = walkForward({ instrument: INST, candlesByTf: { H1: gappy }, analysisTimeframe: '1H', horizonBars: 3, warmup: 120 });
+  assert.equal(result.points[0].pathValid, true); assert.equal(result.points[0].pathGaps, 1);
+  const invalid = walkForward({ instrument: INST, candlesByTf: { H1: [...base.slice(0, 50), base[49], ...base.slice(50)] }, analysisTimeframe: 'H1', horizonBars: 3, warmup: 120 }); assert.equal(invalid.reason, 'INVALID_CANDLES');
+  const context = walkForward({ instrument: INST, candlesByTf: { H1: base, D1: [{ time: 1, open: 1, high: 0, low: 2, close: 1 }] }, analysisTimeframe: 'H1', horizonBars: 3, warmup: 120 }); assert.equal(context.ok, true); assert.equal(context.points[0].classification, 'BULLISH');
+  assert.equal(walkForward({ instrument: INST, candlesByTf: { H1: base, '1H': base }, analysisTimeframe: 'H1', horizonBars: 3, warmup: 120 }).reason, 'INVALID_TIMEFRAME');
+});
+
+test('replay metrics exclude invalid, stale and unavailable readings and expose sample/grouping', () => {
+  const pts = [{ classification: 'BULLISH', signalClassification: 'BUY', label: 'UP', forwardReturnPct: 4, movementPct: 4, mfePct: 10, maePct: 5, pathDrawdownPct: 2 }, { classification: 'UNAVAILABLE', signalClassification: 'INVALID_DATA', label: 'UP', forwardReturnPct: 100 }, { classification: 'WAIT', signalClassification: 'STALE', label: 'DOWN' }, { classification: 'UNAVAILABLE', signalClassification: 'UNAVAILABLE', label: 'FLAT' }, { classification: 'BEARISH', signalClassification: 'SELL', label: 'DOWN', pathValid: false }];
+  const m = metrics(pts); assert.equal(m.observations, 5); assert.equal(m.evaluated, 1); assert.equal(m.invalid, 2); assert.equal(m.stale, 1); assert.equal(m.unavailable, 1); assert.equal(m.skipped, 4); assert.equal(m.averageMovementPct.mean, 4); assert.equal(m.averageMfePct.mean, 10); assert.equal(m.averageMaePct.mean, 5); assert.equal(m.maxPathDrawdownPct, 2);
+  const h = history(180), a = researchReport({ instrument: INST, candlesByTf: h, analysisTimeframe: 'H1', horizonBars: 3, step: 2, warmup: 120 });
+  assert.equal(a.sample.instrument, 'EUR/USD'); assert.equal(a.sample.timeframe, '1H'); assert.ok(a.sample.period.from && a.sample.period.to); assert.ok(a.byTimeframe['1H']); assert.ok(a.byInstrument['EUR/USD']); assert.ok(a.bySignalClassification); assert.ok(a.assumptions.some(x => x.includes('Invalid')));
+  assert.equal(inputsHash({ H1: h['1H'] }), inputsHash({ '1H': h['1H'] })); assert.notEqual(inputsHash({ H1: h['1H'] }), inputsHash({ H1: h['1H'].map((c, i) => i === 0 ? { ...c, volume: 1 } : c) }));
 });
 
 test('report: reproducible (same inputs -> same hash and metrics), baseline included, disclaimer present', () => {

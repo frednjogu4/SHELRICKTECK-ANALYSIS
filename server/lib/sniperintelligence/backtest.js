@@ -11,8 +11,8 @@ const metrics=trades=>{
 };
 
 /** Historical and out-of-sample strategy replay. No broker, no live data, no profitability claim. */
-export function backtestIntelligence({candles=[],higherTimeframe=null,symbol='TEST',timeframe='M15',granularitySec=900,splitIndex=null,config={},costs={},units=1,contractSize=1,conversionRate=1,initialEquity=10000,maxTrades=200,now=null,synthetic=null}={}) {
-  const normalized=normalizeCandles(candles,{granularitySec,now:now??Number.MAX_SAFE_INTEGER,allowCurrent:false});
+export function backtestIntelligence({candles=[],higherTimeframe=null,allowFixedHigherTimeframe=false,symbol='TEST',timeframe='M15',granularitySec=900,splitIndex=null,config={},costs={},units=1,contractSize=1,conversionRate=1,initialEquity=10000,maxTrades=200,now=null,synthetic=null}={}) {
+  const normalized=normalizeCandles(candles,{granularitySec,timeframe,symbol,now:now??Number.MAX_SAFE_INTEGER,allowCurrent:false});
   if(normalized.rejected)return {ok:false,reason:normalized.rejected,trades:[],profitabilityClaim:false};
   const c=normalized.candles;if(c.length<30)return {ok:false,reason:'INSUFFICIENT_CANDLES',trades:[],profitabilityClaim:false};
   if(!positive(units)||!positive(contractSize)||!positive(conversionRate)||!positive(initialEquity))return {ok:false,reason:'INVALID_SIMULATION_SIZING',trades:[],profitabilityClaim:false};
@@ -26,7 +26,12 @@ export function backtestIntelligence({candles=[],higherTimeframe=null,symbol='TE
     if(open){if(settle(open,bar,at)){open=null;continue;}}
     if(open||trades.length>=maxTrades)continue;
     // The proposal is known only after the preceding candle closes. The current bar may then trade through it.
-    const r=evaluateSmartMoney({symbol,timeframe,granularitySec,candles:c.slice(0,i),higherTimeframe,config:cfg,now:timestamp(bar.time)});
+    const htf=Array.isArray(higherTimeframe)?higherTimeframe.filter(row=>{
+      const raw=row?.time??row?.epoch;const value=typeof raw==='number'?raw:typeof raw==='string'&&raw.trim()?Number(raw):NaN;
+      const sec=({M1:300,M5:900,M15:3600,M30:14400,H1:14400,H2:14400,H4:86400,D1:86400})[timeframe]||3600;
+      const time=value>1e12?value/1000:value;return Number.isFinite(time)&&time+sec<=bar.time;
+    }):allowFixedHigherTimeframe===true?higherTimeframe:null;
+    const r=evaluateSmartMoney({symbol,timeframe,granularitySec,candles:c.slice(0,i),higherTimeframe:htf,config:cfg,now:timestamp(bar.time)});
     const proposal=r.setups?.find(s=>s.status==='CONFIRMED'&&s.proposal)?.proposal;if(!proposal||seen.has(proposal.id))continue;
     const d=proposal.direction,canFill=d==='BUY'?bar.low<=proposal.entry&&bar.high>=proposal.entry:bar.high>=proposal.entry&&bar.low<=proposal.entry;
     if(!canFill)continue;seen.add(proposal.id);
@@ -35,5 +40,6 @@ export function backtestIntelligence({candles=[],higherTimeframe=null,symbol='TE
     if(settle(open,bar,at))open=null;
   }
   const report=metrics(trades),segments={inSample:split===null?null:metrics(trades.filter(t=>t.segment==='IN_SAMPLE')),outOfSample:split===null?null:metrics(trades.filter(t=>t.segment==='OUT_OF_SAMPLE'))};
-  return {ok:true,schema:'sniper-intelligence-backtest-v1',synthetic:synthetic===true?true:synthetic===false?false:null,dataProvenance:'caller-supplied; not independently verified',profitabilityClaim:false,initialEquity,units,contractSize,conversionRate,costs:{spread,commission,slippage},splitIndex:split,metrics:report,segments,trades,assumptions:['Closed candles only; same-candle stop/target ambiguity resolves to stop first.','Entry must trade through the proposed midpoint after confirmation; spread and slippage are applied to the fill.','Commission and spread/slippage are deducted; no financing, overnight fees or broker fill guarantees are inferred.','No optimization is performed; in-sample/out-of-sample are observational only.','A fixed higher-timeframe direction/range is caller-supplied and can introduce look-ahead; use timestamped higher-timeframe candles when available.'],warning:'Historical, out-of-sample and paper results are not proof of profitability, especially with a small sample.'};
+  const fixed=!!higherTimeframe&&!Array.isArray(higherTimeframe),mode=Array.isArray(higherTimeframe)?'timestamped':fixed&&allowFixedHigherTimeframe===true?'fixed-opt-in':'unavailable';
+  return {ok:true,schema:'sniper-intelligence-backtest-v1',synthetic:synthetic===true?true:synthetic===false?false:null,dataProvenance:'caller-supplied; not independently verified',profitabilityClaim:false,initialEquity,units,contractSize,conversionRate,costs:{spread,commission,slippage},splitIndex:split,metrics:report,segments,trades,sample:{instrument:symbol,timeframe,model:'sniper-smart-money',source:'caller-supplied; not independently verified',observations:c.length,period:{from:new Date(timestamp(c[0].time)).toISOString(),to:new Date(timestamp(c.at(-1).time)).toISOString()}},higherTimeframeMode:mode,lookAheadRisk:mode==='fixed-opt-in',byInstrument:{[symbol]:report},byTimeframe:{[timeframe]:report},byModel:{'sniper-smart-money':report},assumptions:['Closed candles only; same-candle stop/target ambiguity resolves to stop first.','Entry must trade through the proposed midpoint after confirmation; spread and slippage are applied to the fill.','Commission and spread/slippage are deducted; no financing, overnight fees or broker fill guarantees are inferred.','No optimization is performed; in-sample/out-of-sample are observational only.','Timestamped higher-timeframe candles are cut at each evaluation bar; fixed direction/range is ignored by default because it can introduce look-ahead. Explicit exploratory opt-in is reported separately.'],warning:'Historical, out-of-sample and paper results are not proof of profitability, especially with a small sample.'};
 }

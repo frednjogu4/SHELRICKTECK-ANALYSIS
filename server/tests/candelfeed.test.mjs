@@ -84,3 +84,20 @@ test('persistent failure: rejects and is NOT cached (each call retries)', async 
   await assert.rejects(() => f.fetchCandles('EUR/USD', 300));
   assert.ok(calls > afterFirst, 'a failed fetch must not be cached');
 });
+
+test('cache cardinality is bounded and recent hits stay resident',async()=>{
+  let calls=0;const f=createCandleFetcher({maxCacheEntries:2,requestImpl:async()=>{calls++;return mkCandles(4);}});
+  await f.fetchCandles('EUR/USD',300);await f.fetchCandles('GBP/USD',300);await f.fetchCandles('EUR/USD',300);
+  await f.fetchCandles('USD/JPY',300);assert.equal(f.stats().cached,2);assert.equal(calls,3);
+  await f.fetchCandles('EUR/USD',300);assert.equal(calls,3,'recent hit is retained');
+  await f.fetchCandles('GBP/USD',300);assert.equal(calls,4,'oldest entry evicted');assert.equal(f.stats().cached,2);
+});
+
+test('queued work is bounded without cancelling active or in-flight requests',async()=>{
+  let release,started=0;const blocker=new Promise(r=>release=r);const f=createCandleFetcher({maxActive:1,maxQueued:1,requestImpl:async()=>{started++;await blocker;return mkCandles(4);}});
+  const one=f.fetchCandles('EUR/USD',300);await Promise.resolve();
+  const two=f.fetchCandles('GBP/USD',300);await Promise.resolve();
+  await assert.rejects(f.fetchCandles('USD/JPY',300),{code:'DERIV_QUEUE_FULL'});assert.equal(started,1);
+  const same=f.fetchCandles('EUR/USD',300);
+  release();const [first,,duplicate]=await Promise.all([one,two,same]);assert.equal(duplicate,first);assert.equal(started,2);assert.equal(f.stats().active,0);assert.equal(f.stats().inFlight,0);
+});

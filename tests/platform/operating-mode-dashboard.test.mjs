@@ -28,7 +28,7 @@ globalThis.window = bootstrap.window; globalThis.document = bootstrap.window.doc
 const M = await import(pathToFileURL(out).href);
 test.after(() => { channels.forEach(c => { c.port1.close(); c.port2.close(); }); bootstrap.window.close(); globalThis.window = previous.window; globalThis.document = previous.document; globalThis.HTMLElement = previous.HTMLElement; globalThis.IS_REACT_ACT_ENVIRONMENT = previous.act; globalThis.MessageChannel = previous.channel; rmSync(dir, { recursive: true, force: true }); });
 
-const state = (over = {}) => ({ schema: 'aurum-operating-mode-v1', runtime: 'local', main: 'ENABLED', runtimeState: 'RUNNING', systemHealth: 'DEGRADED', account: 'DEMO', aiIntelligence: { status: 'ACTIVE', at: Date.now() }, monitoring: { status: 'ACTIVE', at: Date.now() }, mt5: { status: 'CONNECTED', at: Date.now() }, demoExecution: 'ENABLED', liveExecution: 'LOCKED', killSwitch: false, configuration: { main: true, marketAnalysis: true, monitoring: true, demoExecution: true, liveExecution: false }, features: { main: { status: 'ENABLED' }, marketAnalysis: { status: 'ACTIVE' }, demoExecution: { status: 'ENABLED' }, liveExecution: { status: 'LOCKED' } }, services: {}, models: [{ role: 'A', configured: true, available: true, verified: true, model: 'fixture' }], failures: [{ service: 'mt5', code: 'FEE_UNCONFIGURED' }], storage: { durable: true }, at: Date.now(), ...over });
+const state = (over = {}) => ({ schema: 'aurum-operating-mode-v1', runtime: 'local', mode: 'SIGNALS_ONLY', main: 'ENABLED', runtimeState: 'RUNNING', systemHealth: 'DEGRADED', account: 'DEMO', aiIntelligence: { status: 'ACTIVE', at: Date.now() }, monitoring: { status: 'ACTIVE', at: Date.now() }, mt5: { status: 'CONNECTED', at: Date.now() }, demoExecution: 'BLOCKED', liveExecution: 'LOCKED', killSwitch: false, configuration: { main: true, marketAnalysis: true, monitoring: true, demoExecution: true, liveExecution: false }, features: { main: { status: 'ENABLED' }, marketAnalysis: { status: 'ACTIVE' }, demoExecution: { status: 'BLOCKED' }, liveExecution: { status: 'LOCKED' } }, components: {market:{status:'HEALTHY',provider:'Deriv'},modelA:{status:'CONFIGURATION_REQUIRED',code:'MODEL_NOT_CONFIGURED'}}, mt5Diagnostics:{process:{status:'HEALTHY'},heartbeat:{status:'STALE',code:'MT5_HEARTBEAT_STALE'}}, services: {}, models: [{ role: 'A', configured: true, available: true, verified: true, model: 'fixture' }], failures: [{ service: 'mt5', code: 'FEE_UNCONFIGURED' }], storage: { durable: true }, at: Date.now(), ...over });
 const probe = body => ({ ok: true, status: 200, body, ms: 1, error: '' });
 
 test('operating panel is prominent and does not confuse operating evidence with generic policy', () => {
@@ -56,10 +56,34 @@ test('dashboard shows backend evidence, failures and an explicit STOP action wit
     assert.equal(host.querySelector('[data-operating-field="ai"] [data-state]').dataset.state, 'ACTIVE');
     assert.equal(host.querySelector('[data-operating-field="mt5"] [data-state]').dataset.state, 'CONNECTED');
     assert.equal(host.querySelector('[data-operating-field="account"] [data-state]').dataset.state, 'DEMO');
-    assert.equal(host.querySelector('[data-operating-field="demo"] [data-state]').dataset.state, 'ENABLED');
+    assert.equal(host.querySelector('[data-operating-field="demo"] [data-state]').dataset.state, 'BLOCKED');
+    assert.equal(host.querySelector('[data-operating-field="dependency-modelA"] [data-state]').dataset.state, 'CONFIGURATION_REQUIRED');
+    assert.match(host.querySelector('[data-operating-field="mt5-heartbeat"]').parentElement.textContent,/MT5_HEARTBEAT_STALE/);
     assert.match(host.querySelector('.mcc-op-failures').textContent, /FEE UNCONFIGURED/);
     await M.act(async () => { host.querySelector('[aria-label="Emergency STOP"]').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })); await Promise.resolve(); });
     assert.equal(stopped, 1); assert.match(host.textContent, /Durable STOP confirmed/);
+  } finally { await M.act(async () => react.unmount()); }
+});
+
+test('account binding shows masked observations, requires fresh explicit confirmation and resets when identity changes', async () => {
+  const dom = bootstrap, host = dom.window.document.getElementById('root'), react = M.createRoot(host);
+  const key = 'a'.repeat(32), other = 'b'.repeat(32); let current = state({ mt5Diagnostics: { accountKey: key, accountMasked: '••••3210', serverName: 'ExnessDemo', binding: { status: 'CONFIGURATION_REQUIRED', code: 'MT5_ACCOUNT_NOT_BOUND' } } }); const requests = [];
+  const checkbox = () => host.querySelector('.mcc-op-binding input'); const button = () => host.querySelector('[aria-label="Confirm MT5 account binding"]');
+  const refresh = async () => { await M.act(async () => { host.querySelector('[aria-label="Refresh operating status"]').click(); await Promise.resolve(); }); };
+  try {
+    await M.act(async () => { react.render(M.React.createElement(M.OperatingMode, { active: true, request: async () => probe(current), rebind: async (confirmed, observed) => { requests.push([confirmed, observed]); if (observed === other) return { ok: false, status: 409, body: null, ms: 1, error: 'MT5_ACCOUNT_CHANGED' }; current = state({ accountBinding: { accountKey: key, server: 'ExnessDemo' }, mt5Diagnostics: { accountKey: key, accountMasked: '••••3210', serverName: 'ExnessDemo', binding: { status: 'HEALTHY' } } }); return probe({ status: current }); } })); await Promise.resolve(); });
+    assert.match(host.querySelector('[data-operating-observed]').textContent, /••••3210 · ExnessDemo/); assert.equal(checkbox().disabled, false); assert.equal(button().disabled, true);
+    await M.act(async () => { checkbox().click(); await Promise.resolve(); }); assert.equal(button().disabled, false);
+    current = state({ mt5Diagnostics: { accountKey: other, accountMasked: '••••6543', serverName: 'ExnessReal', binding: { status: 'INVALID_DATA', code: 'MT5_ACCOUNT_CHANGED' } } }); await refresh();
+    assert.equal(checkbox().checked, false); assert.equal(button().disabled, true); assert.match(host.querySelector('[data-operating-observed]').textContent, /••••6543 · ExnessReal/);
+    await M.act(async () => { checkbox().click(); await Promise.resolve(); }); await M.act(async () => { button().click(); await Promise.resolve(); });
+    assert.deepEqual(requests, [[true, other]]); assert.match(host.textContent, /MT5_ACCOUNT_CHANGED/);
+    current = state({ mt5Diagnostics: { accountKey: key, accountMasked: '••••3210', serverName: 'ExnessDemo' } }); await refresh();
+    await M.act(async () => { checkbox().click(); await Promise.resolve(); }); await M.act(async () => { button().click(); await Promise.resolve(); });
+    assert.deepEqual(requests, [[true, other], [true, key]]); assert.match(host.textContent, /Account binding confirmed/); assert.equal(checkbox().checked, false); assert.equal(button().disabled, true);
+    current = state({ killSwitch: null, mt5Diagnostics: { accountKey: key, accountMasked: '••••3210', serverName: 'ExnessDemo' } }); await refresh(); assert.equal(checkbox().disabled, true); assert.equal(button().disabled, true);
+    current = state({ killSwitch: true, mt5Diagnostics: { accountKey: key, accountMasked: '••••3210', serverName: 'ExnessDemo' } }); await refresh(); assert.equal(checkbox().disabled, true); assert.equal(button().disabled, true);
+    current = state({ killSwitch: false, mt5Diagnostics: {} }); await refresh(); assert.equal(checkbox().disabled, true); assert.equal(button().disabled, true); assert.match(host.querySelector('[data-operating-observed]').textContent, /Account unverified · Server unverified/);
   } finally { await M.act(async () => react.unmount()); }
 });
 

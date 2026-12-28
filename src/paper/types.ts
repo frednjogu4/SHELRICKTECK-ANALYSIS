@@ -45,6 +45,8 @@ export interface CostModel {
   readonly spreadPips: number;     /* full spread; half is paid on entry and half on exit */
   readonly slippagePips: number;   /* adverse slippage on each fill */
   readonly commissionPerLot: number; /* USD per lot, round turn, charged at close */
+  readonly otherCosts?: number;    /* optional for historical records; fixed USD per round turn, explicitly entered by the Command Centre */
+  readonly acknowledged?: boolean; /* Command Centre: explicitly confirmed for this instrument/account scope */
 }
 
 /** The assumptions a position was opened with (stored with the record, never re-derived later). */

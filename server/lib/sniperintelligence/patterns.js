@@ -37,7 +37,7 @@ function pattern(key,candles,start,index,details={}) {
 }
 
 export function recognizePatterns(input={}) {
-  const normalized=normalizeCandles(input.candles,{granularitySec:input.granularitySec,now:input.now??Date.now(),allowCurrent:input.allowCurrent===true});
+  const normalized=normalizeCandles(input.candles,{granularitySec:input.granularitySec,timeframe:input.timeframe,symbol:input.symbol||null,now:input.now??Date.now(),allowCurrent:input.allowCurrent===true,source:input.source,verified:input.verified===true,volumeUnavailable:input.volumeUnavailable===true||typeof input.source==='string'&&input.source.toLowerCase().includes('deriv public'),fetchedAt:input.fetchedAt??null});
   if(normalized.rejected)return {available:false,reason:normalized.rejected,patterns:[],catalog:PATTERN_CATALOG};
   const c=normalized.candles;if(c.length<3)return {available:false,reason:'INSUFFICIENT_CANDLES',patterns:[],catalog:PATTERN_CATALOG};
   const cfg={lookback:20,minBreakAtr:0.05,minQuality:0,enabled:Object.keys(PATTERN_CATALOG),...(input.config||{})};

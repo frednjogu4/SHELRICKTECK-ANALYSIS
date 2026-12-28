@@ -66,7 +66,7 @@ test('every state-changing route of the server is refused on a hosted runtime un
   const mutating = /order|buy|sell|close|fill|connect|session|proposal|refresh|confirm|portfolio|release|start|folder|settings|push|config|execute/;
   for (const [method, path] of routes) {
     const refusal = hostedRefusal({ method, path, body: {} });
-    if (path !== '/api/local-session' && mutating.test(path) && !path.startsWith('/api/orb/')) assert.ok(refusal, path + ' must be refused');
+    if (mutating.test(path) && !path.startsWith('/api/orb/')) assert.ok(refusal, path + ' must be refused');
     if (!refusal) assert.ok(HOSTED_ANALYSIS_POSTS.includes(path) || /\/stop$/.test(path), path + ' passes only because it is listed');
   }
   assert.equal(hostedRefusal({ method: 'POST', path: '/api/route/added/later' }), 'HOSTED_READ_ONLY');

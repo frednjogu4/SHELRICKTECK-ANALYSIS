@@ -8,9 +8,13 @@ import { createHash } from 'node:crypto';
 /* `skip(req)`: true when this request must not spend an allowance (a reply that is served from a
    copy already in memory does no provider work). A `skip` that throws is not a free pass: the
    request is counted as usual.
-   `detail`: the sentence the app shows to the user instead of the bare code. */
-export function rateLimit({ windowMs = 60000, max = 60, name = 'default', detail = '', skip = null } = {}) {
-  const hits = new Map(); // ip -> [timestamps]
+   `detail`: the sentence the app shows to the user instead of the bare code.
+   `now`: injectable clock for deterministic tests. */
+export function rateLimit({ windowMs = 60000, max = 60, name = 'default', detail = '', skip = null, now = () => Date.now() } = {}) {
+  const hits = new Map(); // ip -> [timestamps], at most 5000 distinct keys
+  let lastSweep = 0;
+  const prune = (at) => { for (const [key, times] of hits) if (!times.length || at - times[times.length - 1] >= windowMs) hits.delete(key); };
+  const limited = (res) => { res.set('Retry-After', String(Math.ceil(windowMs / 1000))); return res.status(429).json({ error: 'rate_limited', scope: name, limit_per_min: max, ...(detail ? { detail } : {}) }); };
   return (req, res, next) => {
     if (typeof skip === 'function') {
       let free = false;
@@ -18,15 +22,15 @@ export function rateLimit({ windowMs = 60000, max = 60, name = 'default', detail
       if (free) return next();
     }
     const ip = String(req.ip || req.socket?.remoteAddress || '?').slice(0, 64);
-    const now = Date.now();
-    let arr = hits.get(ip) || [];
-    arr = arr.filter((t) => now - t < windowMs);
-    if (arr.length >= max) {
-      if (hits.size > 5000) hits.clear(); // safety valve
-      res.set('Retry-After', String(Math.ceil(windowMs / 1000)));
-      return res.status(429).json({ error: 'rate_limited', scope: name, limit_per_min: max, ...(detail ? { detail } : {}) });
+    const at = now();
+    if (at - lastSweep >= windowMs) { prune(at); lastSweep = at; }
+    let arr = (hits.get(ip) || []).filter((t) => at - t < windowMs);
+    if (arr.length >= max) return limited(res);
+    if (!hits.has(ip) && hits.size >= 5000) {
+      prune(at);
+      if (hits.size >= 5000) return limited(res); // never clear active keys to admit another client
     }
-    arr.push(now);
+    arr.push(at);
     hits.set(ip, arr);
     next();
   };

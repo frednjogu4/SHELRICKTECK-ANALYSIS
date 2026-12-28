@@ -1,4 +1,5 @@
 import {mountSniperSimulationApi} from './snipersimulationruntime.js';
+import {mountSniperCommandApi} from './snipercommandapi.js';
 import {mountSniperIntelligenceApi} from './sniperintelligenceapi.js';
 import {mountOperatingModeApi} from './operatingmodeapi.js';
 import {BROKER_SCOPE} from './lib/brokerscope.js';
@@ -21,6 +22,8 @@ import {mountNewsIntelApi} from './newsintelapi.js';
 import { mountMarketIntelligence } from './lib/intel/routes.js';
 import { budgetedAiCall } from './lib/aibudget.js';
 import { localSecurity, localSecurityConfig } from './lib/localsecurity.js';
+import { mountChartGPT } from './chartgpt.js';
+import { MAX_BODY_BYTES } from './lib/chartgpt/validation.js';
 /* ================================================================
  * AURUM — Express app (factory for testability)
  *   POST /api/signals/analyze   { symbol, force?, withNews? } -> decision JSON
@@ -82,6 +85,8 @@ export function configFromEnv(env = process.env) {
     perplexityKey: env.PERPLEXITY_API_KEY || '',
     model: env.CLAUDE_MODEL || 'claude-opus-4-1',
     openaiModel: env.OPENAI_MODEL || 'gpt-4o',
+    chartgptModel: env.CHARTGPT_MODEL || '',
+    chartgptTimeoutMs: Number(env.CHARTGPT_TIMEOUT_MS || 25000),
     perplexityModel: env.PERPLEXITY_MODEL || 'sonar',
     maxTokens: Number(env.CLAUDE_MAX_TOKENS || 800),
     dailyBudgetUsd: Number(env.DAILY_BUDGET_USD || 5),
@@ -171,7 +176,7 @@ function reusablePublicAnalysis(payload, now = Date.now()) {
   return Number.isFinite(Number(payload.latest_candle_time)) && Number(payload.latest_candle_time) > 0;
 }
 
-export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, sniperExecution = null, sniperWatch = null, paperService = null, newsIntelService = null, driveBackup = null, killSwitch = productionKillSwitch, sniperIntelligence = null, operatingMode = null, automationCalendar = null }) {
+export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, sniperExecution = null, sniperWatch = null, paperService = null, newsIntelService = null, driveBackup = null, killSwitch = productionKillSwitch, sniperIntelligence = null, operatingMode = null, chartgpt = {}, automationCalendar = null }) {
   const { isTradingKilled, setTradingKilled, requireTrading, reviewStopRecovery, releaseStopRecovery } = killSwitch;
   const app = express();
   const analysisCache = new Map();
@@ -209,7 +214,15 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   // Readiness of this constructed application/listener only; no provider/account claims.
   app.get('/healthz', (_req,res)=>res.set('Cache-Control','no-store').json({ok:true}));
   app.use(localSecurity(config));
-  app.use(express.json({ limit: '512kb' }));
+  app.use((req, res, next) => express.json(req.path.startsWith('/api/chartgpt/') ? { limit: MAX_BODY_BYTES, type: ['application/json','application/*+json'] } : { limit: '512kb' })(req, res, next));
+  app.use((error, req, res, next) => {
+    if (!req.path.startsWith('/api/chartgpt/')) return next(error);
+    if (error.type === 'entity.too.large') return res.status(413).json({ error: 'request_too_large', detail: 'The ChartGPT request exceeds 64 KiB.' });
+    if (error.type === 'entity.parse.failed') return res.status(400).json({ error: 'invalid_json', detail: 'The request body is not valid JSON.' });
+    if (error.type === 'encoding.unsupported' || error.type === 'charset.unsupported') return res.status(415).json({ error: 'unsupported_media_type', detail: 'Send UTF-8 application/json.' });
+    return next(error);
+  });
+  mountChartGPT(app, { config, derivConn, options: chartgpt });
   app.use(hostedGuard(config));
   app.get('/api/broker-scope', (_req,res)=>res.set('Cache-Control','no-store').json(BROKER_SCOPE));
   app.use((req,res,next)=>{
@@ -217,8 +230,9 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     next();
   });
   mountSniperSignalApi(app,signalService,config);
+  mountSniperCommandApi(app,{log:(event,detail)=>log.info(event,detail)});
   mountMarketIntelligenceWorkspaceApi(app,signalService);
-  mountSniperIntelligenceApi(app,{service:sniperIntelligence,env:process.env,hosted:!!config.hosted,release:releasePolicy,killSwitch:isTradingKilled,feed,
+  mountSniperIntelligenceApi(app,{service:sniperIntelligence,env:process.env,hosted:!!config.hosted,release:releasePolicy,killSwitch:isTradingKilled,feed,signalService,
     accountProvider: () => app.locals.operatingMode?.account(),
     quoteProvider: symbol => Promise.resolve(app.locals.operatingMode?.market?.(symbol, 'ANALYSIS')).then(value => value?.quote || null),
     instrumentProvider: symbol => Promise.resolve(app.locals.operatingMode?.market?.(symbol, 'ANALYSIS')).then(value => value?.instrument || null)});
@@ -478,20 +492,21 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
 
   const BOOT_ID = crypto.randomBytes(8).toString('hex'); /* changes on every (re)start — lets the UI detect stale tabs */
   app.get('/api/health', (req, res) => {
-    const stats = store.statsToday('local');
+    const stats = config.hosted ? { cost: 0 } : store.statsToday('local');
     res.json({
       ok: true,
       build: BOOT_ID, // legacy process-instance marker, not the release identity
       release: readBuildIdentity(),
       ...(config.hosted ? {} : { running: RUNNING }), // the build this process was started from; the updater compares it
-      runtime: 'local',
+      runtime: config.hosted ? 'render-readonly' : 'local',
       release_policy: RELEASE_POLICY,
-      engines: { claude: Boolean(config.apiKey), chatgpt: Boolean(config.openaiKey), perplexity: Boolean(config.perplexityKey) },
-      default_model: config.model,
+      engines: config.hosted ? { claude: false, chatgpt: false, perplexity: false } : { claude: Boolean(config.apiKey), chatgpt: Boolean(config.openaiKey), perplexity: Boolean(config.perplexityKey) },
+      default_model: config.hosted ? 'technical' : config.model,
       live_feed: 'deriv-public',
       symbols: Object.keys(dataFeed.symbols || {}).length,
-      budget: { cap: config.dailyBudgetUsd, spent: stats.cost, day: todayKey() },
-      available_now: availableEngines(config, {}).engines
+      budget: { cap: config.hosted ? 0 : config.dailyBudgetUsd, spent: stats.cost, day: todayKey() },
+      available_now: config.hosted ? [] : availableEngines(config, {}).engines,
+      ...(config.hosted ? { execution: false } : {})
     });
   });
 
@@ -501,12 +516,13 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       const body = req.body || {};
       const symbol = String(body.symbol || '').toUpperCase().trim();
       if (!SYM_RE.test(symbol)) return res.status(400).json({ error: 'invalid symbol' });
-      if (body.technicalOnly === true && symbol !== 'XAU/USD') return res.status(400).json({ error: 'technical_only_symbol_not_allowed', detail: 'This technical-only route is reserved for the dedicated XAU/USD monitor.' });
+      if (config.hosted && (body.candleSets != null || body.dataSource === 'Exness MT5 local candles')) return res.status(403).json({ error: 'exness_local_only', detail: 'Exness candles are not accepted by the hosted API. Analyze them in the local browser/PC app.' });
+      if (body.technicalOnly === true && symbol !== 'XAU/USD' && !config.hosted) return res.status(400).json({ error: 'technical_only_symbol_not_allowed', detail: 'This technical-only route is reserved for the dedicated XAU/USD monitor.' });
       const force = Boolean(body.force);
       const withNews = Boolean(body.withNews);
-      const technicalOnly = body.technicalOnly === true;
+      const technicalOnly = config.hosted || body.technicalOnly === true;
       const user = userOf(req);
-      const reqKeys = aiKeysOf(req);
+      const reqKeys = config.hosted ? {} : aiKeysOf(req);
 
       /* Five-minute technical-analysis cache (cost guard) unless force. A cached
          technical reading may carry an ASTER publication block; it is never
@@ -596,7 +612,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       }
 
       const { decision, meta } = technicalOnly
-        ? { decision: localDecision(det), meta: { mode: 'technical', reason: 'technical_only', engines: [], spent: 0, cap: config.dailyBudgetUsd } }
+        ? { decision: localDecision(det), meta: { mode: 'technical', reason: 'technical_only', engines: [], spent: 0, cap: config.hosted ? 0 : config.dailyBudgetUsd } }
         : await makeDecision({ det, symbol, sentiment, config, store, user, reqKeys, newsBrief });
 
       const wr = decision.signal === 'WAIT' ? waitReason(det, { maxAgeSec: 3 * 3600 + 300 }, decision) : null;
@@ -1387,6 +1403,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
 
   /* ---- news + expected outcomes (Perplexity) ---- */
   app.post('/api/news/expectations', async (req, res) => {
+    if (config.hosted) return res.set('Cache-Control', 'no-store').status(403).json({ error: 'hosted_technical_only', detail: 'AI news briefs are unavailable on the hosted copy. The public news feed is keyless.' });
     const symbol = String(req.body?.symbol || '').toUpperCase().trim();
     if (!SYM_RE.test(symbol)) return res.status(400).json({ error: 'invalid symbol' });
     const user = userOf(req);
@@ -1496,7 +1513,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       } catch (e) { /* try next source */ }
     }
     if (!items.length) return res.status(502).json({ error: 'news_unavailable', detail: 'No headline source reachable right now. The TradingView timeline in the News view is independent and may still work.' });
-    const payload = { ts: new Date().toISOString(), engine: 'heuristic', note: 'Direction chips are a keyword heuristic — not AI, not advice. Add an AI key in Settings for real AI calls.', items, fetched_at: Date.now() };
+    const payload = { ts: new Date().toISOString(), engine: 'heuristic', note: config.hosted ? 'Direction chips are a keyword heuristic — not AI, not advice. AI is unavailable on this hosted copy.' : 'Direction chips are a keyword heuristic — not AI, not advice. Add an AI key in Settings for real AI calls.', items, fetched_at: Date.now() };
     newsCache = { at: Date.now(), payload };
     res.json(payload);
   });

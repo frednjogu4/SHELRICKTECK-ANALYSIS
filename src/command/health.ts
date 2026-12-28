@@ -29,10 +29,12 @@ export interface HealthInput {
   readonly scan: ScanFacts;
   readonly broker: BrokerFacts;
   readonly brief: BriefFacts;
+  readonly operating?: ProbeRecord;
 }
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? v as Record<string, unknown> : {});
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const componentState = (value: unknown): HealthState => value === 'HEALTHY' ? 'OPERATIONAL' : value === 'DISABLED' ? 'DISABLED' : value === 'DISCONNECTED' ? 'OFFLINE' : value === 'UNAVAILABLE' || value === 'INVALID_DATA' ? 'DOWN' : 'DEGRADED';
 
 export function llmEngines(body: unknown): string {
   const e = obj(obj(body).engines);
@@ -118,6 +120,20 @@ export function buildHealth(i: HealthInput): HealthItem[] {
     add('sniper', 'Sniper module', 'analysis', !sn ? 'CHECKING' : !sn.ok ? 'DOWN' : cycleAt !== null && i.now - cycleAt > 15 * 60_000 ? 'DEGRADED' : 'OPERATIONAL',
       !sn ? 'First check pending' : sn.ok ? 'Signal service ' + (phase || 'reachable') + (fin(snBody.cycle) ? ' · cycle ' + snBody.cycle : '') + ' · signals only, execution off' : 'Signal service unavailable',
       cycleAt ?? i.sniper.lastOkAt, i.sniper.lastError, sn ? Math.round(sn.ms) : null);
+  }
+
+  const op = i.operating?.last, opBody = obj(op?.body), ai = obj(obj(opBody.components).ai);
+  if (i.hosted) add('ai-brain', 'AI Brain', 'analysis', 'NOT_AVAILABLE', 'Hosted copies do not run the local AI Brain; no model is inferred.', null);
+  else if (!op) add('ai-brain', 'AI Brain', 'analysis', 'CHECKING', 'No operating AI evidence yet.', null);
+  else if (!op.ok || opBody.schema !== 'aurum-operating-mode-v1') add('ai-brain', 'AI Brain', 'analysis', 'DOWN', 'Operating AI evidence unavailable.', i.operating?.lastOkAt ?? null, i.operating?.lastError || '');
+  else { const status = typeof ai.status === 'string' ? ai.status : ''; const state = componentState(status); add('ai-brain', 'AI Brain', 'analysis', state, typeof ai.explanation === 'string' ? ai.explanation : typeof ai.code === 'string' ? ai.code : 'Operating AI dependency evidence is incomplete.', fin(ai.lastSuccessAt) ? ai.lastSuccessAt : i.operating?.lastOkAt ?? null, typeof ai.code === 'string' ? ai.code : '', op.ms); }
+
+  if (!i.hosted && op?.ok && opBody.schema === 'aurum-operating-mode-v1') {
+    const component = (id: string, label: string, group: HealthItem['group'], raw: unknown) => { const v = obj(raw), state = componentState(v.status); const detail = typeof v.explanation === 'string' ? v.explanation : typeof v.code === 'string' ? v.code : 'No verified component evidence.'; add(id, label, group, state, detail, fin(v.lastSuccessAt) ? v.lastSuccessAt : null, typeof v.code === 'string' ? v.code : '', op.ms); };
+    const components = obj(opBody.components), mt5 = obj(opBody.mt5Diagnostics);
+    for (const [key, label] of [['market', 'AI market data'], ['structure', 'AI market structure'], ['modelA', 'AI Model A'], ['modelB', 'AI Model B'], ['orderBook', 'AI order book'], ['funding', 'AI funding'], ['derivatives', 'AI derivatives']] as const) component('ai-' + key, label, 'analysis', components[key]);
+    for (const [key, label] of [['scanner', 'AI market scanner'], ['database', 'AI intelligence database'], ['api', 'AI intelligence API'], ['indicators', 'AI indicators'], ['worker', 'AI signal worker']] as const) if (components[key]) component('ai-' + key, label, 'analysis', components[key]);
+    for (const [key, label] of [['gateway', 'MT5 gateway'], ['process', 'MT5 process'], ['heartbeat', 'MT5 heartbeat'], ['account', 'MT5 account'], ['server', 'MT5 server'], ['terminal', 'MT5 terminal'], ['identity', 'MT5 identity'], ['binding', 'MT5 account binding']] as const) component('mt5-' + key, label, 'execution', mt5[key]);
   }
 
   /* ----- broker execution connectivity (separate from analysis) ----- */

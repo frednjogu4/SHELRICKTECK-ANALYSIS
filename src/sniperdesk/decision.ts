@@ -132,7 +132,7 @@ export interface SniperDecision {
   /** Why the result is WAIT (empty for BUY / SELL). */
   readonly reasons: readonly string[];
   readonly entry: number | null;
-  readonly entrySource: 'BROKER_QUOTE' | 'LAST_CLOSE' | null;
+  readonly entrySource: 'BROKER_QUOTE' | 'MARKET_QUOTE' | 'LAST_CLOSE' | null;
   readonly sl: number | null;
   /** Minimum-R:R target (TP1). */
   readonly tp: number | null;
@@ -327,7 +327,9 @@ export interface DecideInput {
   readonly tf: SelectableTf;
   readonly evidence: readonly TfEvidence[];
   readonly house?: HouseReading | null;
-  readonly quote?: { readonly bid: number | null; readonly ask: number | null; readonly at: number | null } | null;
+  readonly quote?: { readonly bid: number | null; readonly ask: number | null; readonly at: number | null; readonly price?: number | null; readonly source?: 'BROKER_QUOTE' | 'MARKET_QUOTE' } | null;
+  /** The Command Centre fails closed without a current quote; legacy callers retain their explicitly labelled close fallback. */
+  readonly allowLastClose?: boolean;
   readonly minRR?: number;
   readonly now: number;
 }
@@ -381,7 +383,8 @@ export function decide(input: DecideInput): SniperDecision {
   const at = sel?.closedAt ?? (lastBar && gran ? lastBar.t + gran * 1000 : null);
   const expiresAt = at !== null && gran ? at + gran * 1000 + 60_000 : null;
   const q = input.quote ?? null;
-  const qFresh = !!q && q.at !== null && now - q.at <= QUOTE_FRESH_MS && fin(q.bid) && fin(q.ask) && (q.bid as number) > 0 && (q.ask as number) >= (q.bid as number);
+  const qFresh = !!q && q.at !== null && now - q.at >= 0 && now - q.at <= QUOTE_FRESH_MS && fin(q.bid) && fin(q.ask) && (q.bid as number) > 0 && (q.ask as number) >= (q.bid as number);
+  const marketFresh = !!q && q.source === 'MARKET_QUOTE' && q.at !== null && now - q.at >= 0 && now - q.at <= QUOTE_FRESH_MS && fin(q.price) && (q.price as number) > 0;
   const trend = trendReadFor(tf, chart, byTf, now, qFresh ? (q as { ask: number }).ask - (q as { bid: number }).bid : null);
 
   // 1. Essential data: the selected timeframe itself.
@@ -491,10 +494,11 @@ export function decide(input: DecideInput): SniperDecision {
   let entry: number | null = null, entrySource: SniperDecision['entrySource'] = null, sl: number | null = null, tp: number | null = null, tp2: number | null = null, rr: number | null = null;
   if (direction !== 'WAIT') {
     const buy = direction === 'BUY';
-    entry = qFresh ? (buy ? (q as { ask: number }).ask : (q as { bid: number }).bid) : price;
-    entrySource = qFresh ? 'BROKER_QUOTE' : 'LAST_CLOSE';
-    if (!qFresh) limitations.push('No fresh broker quote: the entry reference is the last ' + tf + ' close; the broker preview re-prices it.');
-    if (!fin(atr) || !(atr > 0) || entry === null) { reasons.push('Stop-loss cannot be established: ATR unavailable on ' + tf + '.'); direction = 'WAIT'; }
+    entry = qFresh ? (buy ? (q as { ask: number }).ask : (q as { bid: number }).bid) : marketFresh ? (q as { price: number }).price : input.allowLastClose === false ? null : price;
+    entrySource = qFresh ? 'BROKER_QUOTE' : marketFresh ? 'MARKET_QUOTE' : input.allowLastClose === false ? null : 'LAST_CLOSE';
+    if (!qFresh && !marketFresh && input.allowLastClose !== false) limitations.push('No fresh broker quote: the entry reference is the last ' + tf + ' close; the broker preview re-prices it.');
+    if (entry === null && input.allowLastClose === false) { reasons.push('No verified current quote: no entry, stop or target is published.'); direction = 'WAIT'; }
+    else if (!fin(atr) || !(atr > 0) || entry === null) { reasons.push('Stop-loss cannot be established: ATR unavailable on ' + tf + '.'); direction = 'WAIT'; }
     else {
       const swing = buy ? [...(structure?.swingLows ?? [])].reverse().find(v => v < (entry as number)) : [...(structure?.swingHighs ?? [])].reverse().find(v => v > (entry as number));
       let stop = swing !== undefined ? (buy ? swing - 0.2 * atr : swing + 0.2 * atr) : null;

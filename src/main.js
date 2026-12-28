@@ -21,6 +21,8 @@ import {mountRiskLimitsPanel} from './risklimitspanel.js';
 import {mountSniperDesk} from './sniperdesk/desk.ts';
 import {mountSniperScanner} from './sniperdesk/scanner.ts';
 import {mountSniperShell} from './sniperdesk/shell.ts';
+import {mountSniperCommand} from './snipercommand/mount.tsx';
+import {commandMarkets} from './snipercommand/scanner.ts';
 import {mountWatchlist} from './watch/mount.tsx';
 import {mountSniperHost} from './sniperwatch/host.ts';
 import {MARKETS as MANUAL_MARKETS} from './manual/store.ts';
@@ -53,7 +55,12 @@ import {buildPreNewsAdvisories,selectPreNewsUpdates,preNewsText} from './prenews
 import {captureViewLease} from './viewlease.js';
 import {initPlatformWorkspace} from './platformworkspace.js';
 import {groupOf,crumbOf,subnavOf,hashOf,viewFromHash,parseCollapsed,NAV_GROUPS,DEFAULT_COLLAPSED,groupVisible} from './navmodel.js';
+import {initHelix,isHelixRoute} from './helix/helix.js';
 import {mountAnalysisHistory} from './analysishistory/mount.tsx';
+import {mountChartGPT} from './chartgpt/mount.tsx';
+import {chartContext} from './chartgpt/context.ts';
+import {frontendErrors,startChartGPTObserver} from './chartgpt/observer.ts';
+startChartGPTObserver(window);
 import {initHybridMonitor} from './hybridmonitor.js';
 import { formatMt5ConnectionError } from './mt5connectionerror.js';
 import { redact, safeText } from '../server/lib/bridgediagnostics.js';
@@ -409,6 +416,12 @@ function isPrivateBridgePage(){
     return local&&String(location.port||'')==='8788';
   }catch(e){return false;}
 }
+function isPrivateAiKeyPage(){
+  try{
+    const h=String(location.hostname||'').toLowerCase();
+    return !h||['localhost','127.0.0.1','[::1]','::1'].includes(h)||h.endsWith('.local')||/^10\./.test(h)||/^192\.168\./.test(h)||/^172\.(1[6-9]|2\d|3[01])\./.test(h);
+  }catch(_e){return false;}
+}
 let cloudflareReadonlyCheck=null;
 let cloudflareReadonlyUi=false;
 function isCloudflareReadonlyMode(){
@@ -541,8 +554,8 @@ function api(path,{method='GET',body,headers={},timeoutMs=0,signal,cache}={}){
   const request=()=>{
     const sig=(timeoutMs&&typeof AbortSignal!=='undefined'&&AbortSignal.timeout)?AbortSignal.timeout(timeoutMs):undefined;
     const reqHeaders=Object.assign({'content-type':'application/json'},headers);
-    /* The Cloudflare read-only Worker is technical-only and never uses AI keys, so the per-device keys are not transmitted to it. */
-    if(isCloudflareReadonlyMode())removeAiKeyHeaders(reqHeaders);
+    /* Hosted copies are technical-only: never transmit per-device AI keys to public hosts. */
+    if(isCloudflareReadonlyMode()||document.querySelector('meta[name="shelrickteck-cloud"]')||!isPrivateAiKeyPage())removeAiKeyHeaders(reqHeaders);
     if(String(path||'').startsWith('/api/')&&isPrivateBridgePage()){
       const proxyToken=localApiProxyToken();
       if(proxyToken)reqHeaders['x-aurum-local-api-token']=proxyToken;
@@ -615,6 +628,7 @@ let sniperDashboardController=null;
 let strengthMatrixController=null;
 let signalAnalyzerController=null;
 let controlRuntime=null, controlCentre=null; /* Settings & Control Centre runtime and view (see ensureControlCentre) */
+let chartGPT=null; /* Native ChartGPT workspace, mounted once and kept across navigation. */
 const VIEW_META={
   overview:['Market Command Centre','Workspace · unified market and portfolio overview'],
   markets:['Market Scanner','All instruments · live multi-asset quotes & signals'],
@@ -635,16 +649,17 @@ const VIEW_META={
   gold:['Strategy Research','Transparent multi-rule setup evaluation & XAU/USD lab'],
   proscalper:['Pro Scalper','Deterministic technical analysis · execution disabled'],
   news:['Economic Calendar','EAT + UTC macro releases · high-impact Sniper risk windows'],
-  automation:['Sniper Entry','Market & signal analysis · Sniper desk: confirmed manual orders and opt-in AUTO (DEMO / REAL, PC app only)'],
+  automation:['Sniper Entry','Sniper Command Centre · multi-market signals and independent paper simulation; live execution disabled'],
   learn:['Calculator Lab','Risk Management · sizing, drawdown & leverage calculators'],
   backtest:['Backtesting Lab','Historical candle replay with spread, slippage & commission modelling'],
   records:['Analysis History','Every analysis recorded on this device · read-only'],
   health:['System Health','Data, engines and connections · checked while this page is open'],
+  chartgpt:['ChartGPT','Educational assistant · chart explanations · read-only software diagnostics'],
   settings:['Settings and Diagnostics','Connections, risk defaults, Sniper rules, notifications & appearance'],
   security:['Security & Audit Logs','Credential isolation · DEMO/REAL locks · immutable execution audit log']
 };
 /* Analysis views that show the Market execution button (see ensureExecPanel). */
-const EXEC_PANEL_VIEWS=new Set(['overview','markets','tv','watch','intelligence','state','sniper','gold','news','automation']);
+const EXEC_PANEL_VIEWS=new Set(['overview','markets','tv','watch','intelligence','state','sniper','gold','news']);
 let execPanel=null;
 function goto(view,opts){
   if(!VIEW_META[view])view='overview';
@@ -667,11 +682,12 @@ function goto(view,opts){
   render(view);
   syncSniperDesk(view); // before the dashboard: its tab strip reads the scanner on the first paint
   if(view==='automation'&&initializeRestoredDemoSniper.released)initializeRestoredDemoSniper(); // page restored by the browser's Back button
-  if(sniperDashboardController){ if(view==='automation')void sniperDashboardController.start(); else sniperDashboardController.stop(); }
-  if(strengthMatrixController){ if(view==='automation')strengthMatrixController.start(); else strengthMatrixController.stop(); }
+  if(sniperDashboardController){ if(view==='automation'&&!sniperCommand)void sniperDashboardController.start(); else sniperDashboardController.stop(); }
+  if(strengthMatrixController){ if(view==='automation'&&!sniperCommand)strengthMatrixController.start(); else strengthMatrixController.stop(); }
   if(signalAnalyzerController){ if(view==='signals')void signalAnalyzerController.start(); else signalAnalyzerController.stop(); }
   if(marketScanner&&view!=='markets')marketScanner.stop();
   if(commandCentre&&view!=='overview'&&view!=='health')commandCentre.stop();
+  if(chartGPT&&view!=='chartgpt')chartGPT.stop();
   if(manualCentre&&view!=='trade')manualCentre.stop();
   refreshSettingsCentre();
   if(sniperHost&&view!=='watch')sniperHost.hide();
@@ -772,6 +788,12 @@ window.addEventListener('popstate',e=>{
 });
 try{ if(!(history.state&&history.state.view))history.replaceState(Object.assign({},history.state||{},{view:viewFromHash(location.hash)||'overview'}),''); }catch(_e){}
 syncNavSections(state.view||'overview');
+initHelix({onWorkspace:(hash)=>{
+  const view=viewFromHash(hash);
+  if(view&&view!==state.view)goto(view,{fromHistory:true});
+  applyBrand();
+  restoreWorkspaceSession();
+}});
 document.addEventListener('click',e=>{
   const g=e.target.closest('[data-goto]'); if(g){
     goto(g.dataset.goto);
@@ -2039,10 +2061,37 @@ async function scanSignals(){
 /* ================================================================
    NEWS (TradingView widgets + Perplexity brief)
    ================================================================ */
+function hostedAiBriefRuntime(){
+  const h=String(location.hostname||'').toLowerCase();
+  if(isCloudflareReadonlyMode())return Promise.resolve('cloudflare-readonly');
+  if(document.querySelector('meta[name="shelrickteck-cloud"]'))return Promise.resolve('render-readonly');
+  if(isPrivateAiKeyPage())return Promise.resolve('');
+  if(h.endsWith('.onrender.com')||h.endsWith('.railway.app')||h.endsWith('.up.railway.app'))return Promise.resolve('render-readonly');
+  return api('/api/health',{timeoutMs:4000}).then(async r=>{
+    const j=r.ok?await r.json().catch(()=>null):null;
+    return j&&['cloudflare-readonly','render-readonly'].includes(j.runtime)?j.runtime:'unknown';
+  }).catch(()=> 'unknown');
+}
+function paintHostedAiBrief(body,runtime){
+  if(!body)return;
+  const p=document.createElement('p');p.className='hint';
+  p.textContent=runtime==='unknown'
+    ? 'AI news briefs are unavailable: this page could not verify a PC-local API. The public news feed is keyless; open the PC-local app to use AI briefs.'
+    : 'AI news briefs are unavailable on this hosted copy. The public news feed is keyless; use the PC-local app for AI briefs.';
+  body.replaceChildren(p);
+}
+const aiBriefRuntime=hostedAiBriefRuntime();
+void aiBriefRuntime.then(runtime=>{if(runtime)paintHostedAiBrief($('#newsAiBody'),runtime);});
 async function fetchNewsBrief(){
   const body=$('#newsAiBody'), btn=$('#newsBriefBtn');
   if(!body)return;
-  if(!hasAnyKey()){ body.innerHTML='<p class="hint">No AI key yet — add ANY of <b>Perplexity, Claude (Anthropic) or ChatGPT (OpenAI)</b> in <b>Settings → AI engines</b>, then press Get brief.</p>'; return; }
+  const runtime=await aiBriefRuntime;
+  if(runtime&&runtime!=='cloudflare-readonly'){paintHostedAiBrief(body,runtime);return;}
+  if(!hasAnyKey()){
+    if(runtime)paintHostedAiBrief(body,runtime);
+    else body.innerHTML='<p class="hint">No AI key yet — add ANY of <b>Perplexity, Claude (Anthropic) or ChatGPT (OpenAI)</b> in <b>Settings → AI engines</b>, then press Get brief.</p>';
+    return;
+  }
   btn.disabled=true; btn.textContent='Fetching…';
   body.innerHTML='<p class="hint">Asking the AI engine for current drivers and expected outcomes on '+state.chart.sym+'…</p>';
   try{
@@ -2068,6 +2117,7 @@ async function fetchNewsBrief(){
     pushWA('📰 '+state.chart.sym+' brief ('+data.engine+')\n\n'+data.brief+'\n\nAI — not advice.');
     notify('News brief ready',state.chart.sym+' — drivers, expectations and risks ('+(data.engine||'ai')+'). Sent to WhatsApp if auto-send is on.',{tag:'news',kind:'ok'});
   }catch(e){
+    if(runtime){paintHostedAiBrief(body,runtime);return;}
     body.innerHTML='';
     const p=document.createElement('p');
     p.className='hint'; p.textContent='Brief unavailable: '+String(e.message||e);
@@ -3027,7 +3077,29 @@ function brokerAnalysis(name,tf){
 /* Sniper Entry multi-market scanner (owner correction 21 Dec 2026): selected timeframe drives the analysis
    (src/sniperdesk/decision.ts on sharedAnalysis), several markets in parallel, DEMO orders only through the shared
    execution store (fresh preview + explicit confirmation per order). */
-let sniperScanner=null;
+let sniperScanner=null, sniperCommand=null;
+function ensureSniperCommand(){
+  if(sniperCommand)return sniperCommand;
+  const root=document.getElementById('sniperCommandRoot'); if(!root)return null;
+  let storage=null; try{storage=window.localStorage;}catch(_e){}
+  try{
+    sniperCommand=mountSniperCommand(root,{
+      markets:commandMarkets(INSTR), analyze:(symbol,tf)=>sharedAnalysis(symbol,tf), quote:commandQuote,
+      brokerQuotes:symbols=>isLocalAppOrigin()&&!isCloudflareReadonlyMode()&&bridge.bridgeStatus().status==='connected'?bridge.quoteBridge(symbols):Promise.resolve({quotes:[]}),
+      hub:ensurePaperHub, account:()=>{
+        const b=bridge.bridgeStatus(), p=accountPresentation(b), verified=p.connection.startsWith('VERIFIED');
+        const account=verified&&state.broker?.type==='mt5'?state.broker.account:null;
+        return {mode:verified&&['DEMO','REAL'].includes(p.mode)?p.mode:null,identity:verified?p.identity:null,connection:p.connection,verifiedAt:verified?p.verifiedAt:null,source:verified?'Exness MT5 · read-only':isCloudflareReadonlyMode()?'Hosted surface · broker unavailable':'No verified broker account',balance:account&&Number.isFinite(account.balance)?account.balance:null,equity:account&&Number.isFinite(account.equity)?account.equity:null,currency:verified?p.currency:null};
+      },
+      request:(path,options={})=>api(path,options), hosted:()=>isCloudflareReadonlyMode(), storage,
+      now:()=>Date.now(), setInterval:(fn,ms)=>setInterval(fn,ms), clearInterval:id=>clearInterval(id),
+      setTimeout:(fn,ms)=>setTimeout(fn,ms), clearTimeout:id=>clearTimeout(id),
+      notify:(text,kind)=>{if(text)notify('Sniper Command Centre',text,{kind:kind==='bad'?'err':kind==='warn'?'warn':'ok',tag:'sniper-command'});}
+    });
+    window.addEventListener('pagehide',()=>{sniperCommand?.dispose();sniperCommand=null;},{once:true});
+  }catch(e){safeConsoleError('Sniper Command Centre failed to start',e);root.textContent='The Sniper Command Centre could not start. No financial order can be sent.';sniperCommand=null;}
+  return sniperCommand;
+}
 function ensureSniperScanner(){
   if(sniperScanner)return sniperScanner;
   const root=document.getElementById('sniperScanRoot');
@@ -3174,8 +3246,15 @@ document.getElementById('topExecBtn')?.addEventListener('click',()=>{
 /* Sniper Entry workspace (23 Nov 2026 redesign): one page, six tabs. The shell only toggles static panels and shows a
    status strip from the scanner's own summary; the dashboard, scanner and desk keep running unchanged underneath. */
 function syncSniperDesk(view){
-  if(view==='automation'){ ensureSniperScanner()?.show(); ensureSniperDesk()?.show(); }
-  else { if(sniperDesk)sniperDesk.hide(); if(sniperScanner)sniperScanner.hide(); }
+  if(view==='automation'){
+    const command=ensureSniperCommand();
+    if(command){ command.start(); return; }
+    /* Fail closed: the redesigned Command Centre replaces the legacy broker desk/scanner
+       on this page. Never fall back to exposing manual/AUTO broker controls here. */
+    if(sniperDesk)sniperDesk.hide(); if(sniperScanner)sniperScanner.hide();
+    const root=document.getElementById('sniperCommandRoot');
+    if(root&&!root.textContent.trim())root.textContent='The Sniper Command Centre could not start. No order can be sent from this page.';
+  } else { if(sniperDesk)sniperDesk.hide(); if(sniperScanner)sniperScanner.hide(); }
 }
 function ensureSharedManualStore(){
   if(sharedManualStore)return sharedManualStore;
@@ -3304,6 +3383,41 @@ function renderSystemHealth(){
 let analysisHistory=null, platformWorkspace=null;
 /** Build identity stamped into this page by the build; null on an unstamped development page. */
 function pageBuildId(){ const id=pageBuildMeta(document); return id&&id!=='dev'?id:null; }
+function chartGPTContext(){
+  const out={pageBuild:pageBuildId()};
+  try{
+    const clock=feed.feedClock();
+    out.feed={status:String(feed.feedStatus()||'idle'),lastTickAt:Number(feed.lastTickAt())||0,providerAt:clock?.epochMs||null,detail:String(feedStatusDetail||'').slice(0,160)};
+  }catch(_e){out.feed=null;}
+  try{
+    const desk=chartDesk?.store.getSnapshot().active;
+    const command=desk?.series&& !['IDLE','LOADING','QUEUED'].includes(desk.series.status)?null:commandCentre?.store().getSnapshot().chart;
+    Object.assign(out,chartContext(desk,command));
+  }catch(_e){out.chart=null;}
+  try{
+    const health=commandCentre?.store().getSnapshot().health||[];
+    const apiRow=health.find(h=>h.id==='api');
+    if(apiRow&&['OPERATIONAL','DOWN'].includes(apiRow.state)){
+      const status=/HTTP\s+(\d{3})/i.exec((apiRow.detail||'')+' '+(apiRow.lastError||''));
+      out.api={path:'/api/health',status:status?Number(status[1]):apiRow.state==='OPERATIONAL'?200:apiRow.lastError?0:null,at:apiRow.state==='OPERATIONAL'?apiRow.heartbeatAt||null:null,ok:apiRow.state==='OPERATIONAL'};
+    }
+    const seen=new Set();
+    const errors=[...frontendErrors(),...(controlRuntime?.clientErrors?.()||[])].filter(e=>{const m=safeText(e?.message||'').slice(0,160);if(!m||seen.has(m))return false;seen.add(m);return true;}).slice(-8).map(e=>({message:safeText(e.message).slice(0,160),at:Number(e.at)||null}));
+    out.frontend={errors,health:health.filter(h=>h&&['DOWN','DEGRADED'].includes(h.state)).slice(0,8).map(h=>({id:String(h.id).slice(0,64),state:h.state,detail:safeText(h.detail||h.lastError||'').slice(0,160)}))};
+  }catch(_e){out.frontend={errors:[...frontendErrors()],health:[]};}
+  return out;
+}
+function renderChartGPT(){
+  const root=document.getElementById('chartGPTRoot');if(!root)return;
+  if(!chartGPT){
+    let storage=null;try{storage=window.sessionStorage;}catch(_e){storage=null;}
+    try{
+      chartGPT=mountChartGPT(root,{request:(path,opts)=>localFetch(path,opts),storage,now:()=>Date.now(),context:chartGPTContext});
+      window.addEventListener('pagehide',()=>{chartGPT?.dispose();chartGPT=null;},{once:true});
+    }catch(e){safeConsoleError('ChartGPT failed to start',e);root.textContent='ChartGPT could not start. No trades or data changes were attempted.';return;}
+  }
+  chartGPT.start();
+}
 function renderAnalysisHistory(){
   const root=document.getElementById('analysisHistoryRoot'); if(!root)return;
   if(!analysisHistory){
@@ -6013,7 +6127,7 @@ function mountSniperStrengthMatrix(dashboardRoot) {
     });
   } catch (_e) { strengthMatrixController = null; return; } /* the rest of Sniper Entry keeps working */
   if (symbolSelect) symbolSelect.addEventListener('change', () => { if (strengthMatrixController) strengthMatrixController.setSymbol(symbolSelect.value); });
-  if (state.view === 'automation') strengthMatrixController.start();
+  if (state.view === 'automation' && !sniperCommand) strengthMatrixController.start();
 }
 
 const SHORT_OUTLOOK_REFRESH_MS=60000;
@@ -6155,7 +6269,7 @@ function applyBrand(){
   }
   const al=document.getElementById('authLogo');
   if(al)al.src=b.logo||BRAND_DEFAULT.logo; /* login dashboard shows the brand mark */
-  document.title=name.replace(/\b\w/g,c=>c.toUpperCase())+' — Trading Workspace';
+  if(!isHelixRoute(location))document.title=name.replace(/\b\w/g,c=>c.toUpperCase())+' — Trading Workspace';
   const ni=$('#brandNameInput'), ti=$('#brandTagInput');
   if(ni&&document.activeElement!==ni)ni.value=b.name===undefined?'':b.name;
   if(ti&&document.activeElement!==ti)ti.value=b.tag===undefined?'':b.tag;
@@ -7691,6 +7805,7 @@ function render(view){
     case 'overview': renderOverview(); break;
     case 'health': renderSystemHealth(); break;
     case 'records': renderAnalysisHistory(); break;
+    case 'chartgpt': renderChartGPT(); break;
     case 'markets': renderMarkets(); break;
     case 'trade': updateTradeHeader(); syncSide(); msInit({followChart:true}); refreshManualCentre(); break;
     case 'state': if(marketStateCentreMode()==='classic')msInit(); break;
@@ -8565,7 +8680,10 @@ registerServiceWorker();
 
 /* ---------- restore session ---------- */
 applyTheme();
-queueMicrotask(()=>{
+let workspaceSessionRestoreStarted=false;
+function restoreWorkspaceSession(){
+  if(workspaceSessionRestoreStarted||isHelixRoute(location))return;
+  workspaceSessionRestoreStarted=true;
   const s=store.get('session',null);
   if(!s)return;
   if(s.mode==='deriv'){
@@ -8612,7 +8730,8 @@ queueMicrotask(()=>{
   }
   const restoredName=(s.mode==='hfm'||s.name==='HFM')?'Live':(s.name||'Live');
   showApp(restoredName,'live');
-});
+}
+queueMicrotask(restoreWorkspaceSession);
 
 /* ---------- kill switch (master §16): Settings toggle ---------- */
 {
@@ -9682,6 +9801,11 @@ function initializeRestoredDemoSniper() {
   // Mount the canonical read-only Sniper Entry dashboard; idempotent. It reads candles, the
   // existing scan, durable signal history and the read-only Exness status. No broker command.
   if(initializeRestoredDemoSniper.controller)return initializeRestoredDemoSniper.controller;
+  /* The redesigned Command Centre owns the automation page (#sniperCommandRoot precedes
+     #sniperDashboard). Never mount the legacy dashboard/strength matrix alongside or as a
+     fallback to it: if the Command Centre cannot start, this page fails closed. */
+  if(typeof sniperCommand!=='undefined'&&sniperCommand)return null;
+  if(document.getElementById('sniperCommandRoot'))return null;
   const dashboardRoot = $('#sniperDashboard');
   if (dashboardRoot) {
     const controller = mountSniperDashboard({
@@ -9705,7 +9829,7 @@ function initializeRestoredDemoSniper() {
     initializeRestoredDemoSniper.controller = controller;
     initializeRestoredDemoSniper.released = false;
     sniperDashboardController = controller;
-    if (state.view === 'automation') void controller.start();
+    if (state.view === 'automation' && !sniperCommand) void controller.start();
     mountSniperStrengthMatrix(dashboardRoot);
     window.addEventListener('pagehide', () => {controller.dispose();initializeRestoredDemoSniper.controller=null;sniperDashboardController=null;initializeRestoredDemoSniper.released=true;strengthMatrixController?.dispose();strengthMatrixController=null;}, {once:true});
   }

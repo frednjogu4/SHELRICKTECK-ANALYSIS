@@ -52,7 +52,7 @@ export function ScannerTable({ rows, tf, selected, analysisState, onSelect, onRe
           </thead>
           <tbody id="mktBody">
             {rows.map(r => {
-              const a = r.analysis && r.analysis.status !== 'UNAVAILABLE' ? r.analysis : null;
+              const a = r.analysis && r.analysis.status !== 'UNAVAILABLE' && r.analysis.status !== 'INVALID_DATA' ? r.analysis : null;
               const st = a ? 'ready' : analysisState(r.inst.symbol);
               const d = r.inst.digits;
               const rsi = a?.rsi ?? null;

@@ -125,7 +125,8 @@ export function setupScore(input: ScoreInput): SetupScore {
   const side: 'BUY' | 'SELL' | null = engineSide === 'BUY' || engineSide === 'SELL' ? engineSide
     : reading.bias === 'BULLISH' ? 'BUY' : reading.bias === 'BEARISH' ? 'SELL' : null;
   if (engineSide === 'WAIT') overrides.push(`Engine: WAIT${reading.waitReason ? ` (${reading.waitReason.replace(/_/g, ' ').toLowerCase()})` : ''} — no setup to trade.`);
-  if (!analysis || analysis.status === 'UNAVAILABLE') overrides.push(`Selected timeframe has no verified candles${analysis?.detail ? `: ${analysis.detail}` : '.'}`);
+  if (analysis?.status === 'INVALID_DATA') overrides.push(`Selected timeframe has invalid candle evidence${analysis.detail ? `: ${analysis.detail}` : '.'}`);
+  else if (!analysis || analysis.status === 'UNAVAILABLE') overrides.push(`Selected timeframe has no verified candles${analysis?.detail ? `: ${analysis.detail}` : '.'}`);
   else if (analysis.stale || analysis.status === 'STALE') overrides.push('Selected timeframe data is stale (market closed or feed paused).');
 
   const comps: ScoreComponent[] = [];
