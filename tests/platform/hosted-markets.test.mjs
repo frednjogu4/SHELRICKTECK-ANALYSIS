@@ -3254,10 +3254,14 @@ test('Market state: when a later look fails, the states read before stay, marked
 });
 
 test('Market state in the PC app: a fourth full look within one minute is refused by the PC\'s server, and the cards say why in words', async () => {
-  /* The limit the PC's server has when nothing is configured: twelve candle requests a minute. */
+  /* The limit the PC's server has when nothing is configured: twelve candle requests a minute for a
+     remote peer, and a loopback allowance of its own for the PC's own panels (LOCAL_HISTORY_RATE_PER_MIN,
+     120 by default). The look below is metered with both set to the small remote number, so the refusal
+     the cards have to describe is the one a server under pressure really sends. */
   const perMinute = configFromEnv({}).backtestRatePerMin;
   assert.equal(perMinute, 12);
-  const app = await bootApp({ origin: PC_ORIGIN, pcServer: true, pcConfig: { backtestRatePerMin: perMinute }, world: { candleRows: swingingMarket() } });
+  assert.equal(configFromEnv({}).localHistoryRatePerMin, 120, 'the PC\'s own pages are not held to the remote budget');
+  const app = await bootApp({ origin: PC_ORIGIN, pcServer: true, pcConfig: { backtestRatePerMin: perMinute, localHistoryRatePerMin: perMinute }, world: { candleRows: swingingMarket() } });
   try {
     pageClock(app).settle();
     await app.enter();

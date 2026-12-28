@@ -5920,18 +5920,32 @@ function learnDrawdown(payload){
    invented: a failure rejects.
    `acrossClosures`: the newest `count` candles there are. Without it Deriv
    answers with the candles of the last `count` candle widths of time, which
-   are fewer after a weekend (src/derivhistory.js, fetchCandlesByCode). */
+   are fewer after a weekend (src/derivhistory.js, fetchCandlesByCode).
+   Panel-sharing: every analysis view of this page reads its own series, and
+   several ask for the SAME series in the same second (the Market State matrix,
+   the chart, a scanner cell, Market Intelligence). Those identical reads share
+   one request while it is in flight; the payload is handed to every caller as
+   read-only. Nothing is reused after the answer arrives: only the request is
+   shared, never the age of the candles. */
+const historyInFlight=new Map();
 async function historyCandles(sym,granularity,count,{acrossClosures=false,browser=true}={}){
-  if(browser&&DERIV_CODE_MAP[sym]&&await isCloudflareHostedApp()){
-    try{
-      const candles=await candleHistory.fetchCandles(sym,granularity,count,{acrossClosures});
-      if(candles.length>=30)return {source:'Deriv public feed, read by this browser',instrument:sym,granularity,count:candles.length,fetched_at:new Date().toISOString(),candles};
-    }catch(_e){ /* this browser could not get it: ask the Shelricktech cloud */ }
-  }
-  const r=await api('/api/history/candles',{method:'POST',body:acrossClosures?{sym,granularity,count,across_closures:true}:{sym,granularity,count}});
-  const j=await r.json().catch(()=>({}));
-  if(!r.ok)throw new Error(j.detail||j.error||'history unavailable');
-  return j;
+  const key=[sym,granularity,count,acrossClosures?'across':'plain',browser?'browser':'server'].join('|');
+  const pending=historyInFlight.get(key);
+  if(pending)return pending.then(j=>({...j})); /* the same series, already on its way */
+  const read=(async()=>{
+    if(browser&&DERIV_CODE_MAP[sym]&&await isCloudflareHostedApp()){
+      try{
+        const candles=await candleHistory.fetchCandles(sym,granularity,count,{acrossClosures});
+        if(candles.length>=30)return {source:'Deriv public feed, read by this browser',instrument:sym,granularity,count:candles.length,fetched_at:new Date().toISOString(),candles};
+      }catch(_e){ /* this browser could not get it: ask the Shelricktech cloud */ }
+    }
+    const r=await api('/api/history/candles',{method:'POST',body:acrossClosures?{sym,granularity,count,across_closures:true}:{sym,granularity,count}});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(j.detail||j.error||'history unavailable');
+    return j;
+  })().finally(()=>historyInFlight.delete(key));
+  historyInFlight.set(key,read);
+  return read;
 }
 
 /* Timeframe Strength Matrix: the Strategy Builder engine on all seven timeframes (D1–M1, H3 from
@@ -7247,7 +7261,7 @@ async function msLoad({force=false}={}){
     }catch(e){
       if(run!==msView.run||!ownsView())return;
       const said=String((e&&e.message)||e||'no answer').slice(0,160);
-      const detail=/rate.?limit|too many requests/i.test(said)?'too many candle requests within one minute; it is read again after the next 5-minute close':said;
+      const detail=/rate.?limit|too many|429/i.test(said)?'too many candle requests within one minute; it is read again after the next 5-minute close':said;
       /* A state already on screen stays what it was at its close; its card says that the new look failed. */
       if(msView.readings[tf.key]&&msView.readings[tf.key].ok)msView.failed[tf.key]=detail;
       else msView.readings[tf.key]={ok:false,timeframe:tf.key,label:tf.label,name:tf.name,seconds:tf.seconds,reason:'FEED',detail,maStrategy:maStrategy([])};

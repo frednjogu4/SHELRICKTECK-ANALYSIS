@@ -64,6 +64,39 @@ test('rejects unknown symbol, bad granularity, clamps count', async () => {
   assert.ok(j.count <= 2000);
 });
 
+/* The PC app reads candles for every panel it shows, through the loopback bridge, so one budget of
+   twelve a minute is spent by the Market State matrix alone (six series) plus any other open panel —
+   and then every timeframe reads "rate_limited". The pages on this computer get their own allowance,
+   and a reply that comes from the 60 s copy spends none of it. */
+test('candle history: the PC\'s own pages get their own allowance, and a cached reply spends none of it', async () => {
+  assert.equal(configFromEnv({}).localHistoryRatePerMin, 120, 'loopback default');
+  assert.equal(configFromEnv({ LOCAL_HISTORY_RATE_PER_MIN: '7' }).localHistoryRatePerMin, 7, 'env override');
+  assert.equal(configFromEnv({ BACKTEST_RATE_PER_MIN: '12' }).backtestRatePerMin, 12, 'remote peers keep their budget');
+
+  const store = createStore(join(tmpDir, 's3.json'));
+  const config = Object.assign(configFromEnv({ ANTHROPIC_API_KEY: '', LOCAL_HISTORY_RATE_PER_MIN: '3' }), { apiKey: '' });
+  const app3 = createApp({ store, config, feed: mkFeed(pad(120)) });
+  const server3 = await new Promise((r) => { const s = app3.listen(0, '127.0.0.1', () => r(s)); });
+  const base3 = `http://127.0.0.1:${server3.address().port}`;
+  const ask = (body) => fetch(base3 + '/api/history/candles', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  try {
+    /* Three different series: the whole allowance, all answered. */
+    for (const count of [200, 201, 202]) assert.equal((await ask({ sym: 'EUR/USD', granularity: 60, count })).status, 200);
+    /* The same series again, many times: it is already here, so it costs nothing — and the allowance
+       is untouched, which is what lets a second panel open without refusing the first. */
+    for (let i = 0; i < 8; i++) assert.equal((await ask({ sym: 'EUR/USD', granularity: 60, count: 200 })).status, 200);
+    /* A new series (provider work) is refused, with a sentence the app can show and Retry-After. */
+    const refused = await ask({ sym: 'EUR/USD', granularity: 60, count: 203 });
+    assert.equal(refused.status, 429);
+    assert.equal(refused.headers.get('retry-after'), '60');
+    const body = await refused.json();
+    assert.equal(body.error, 'rate_limited');
+    assert.equal(body.scope, 'history-local');
+    assert.equal(body.limit_per_min, 3);
+    assert.match(body.detail, /Too many candle requests in one minute/);
+  } finally { server3.close(); }
+});
+
 test('feed failure -> clean 502, no stack trace', async () => {
   const store = createStore(join(tmpDir, 's2.json'));
   const config = Object.assign(configFromEnv({ ANTHROPIC_API_KEY: '', DAILY_BUDGET_USD: '5' }), { apiKey: '' });

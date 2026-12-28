@@ -5,9 +5,18 @@
 
 import { createHash } from 'node:crypto';
 
-export function rateLimit({ windowMs = 60000, max = 60, name = 'default' } = {}) {
+/* `skip(req)`: true when this request must not spend an allowance (a reply that is served from a
+   copy already in memory does no provider work). A `skip` that throws is not a free pass: the
+   request is counted as usual.
+   `detail`: the sentence the app shows to the user instead of the bare code. */
+export function rateLimit({ windowMs = 60000, max = 60, name = 'default', detail = '', skip = null } = {}) {
   const hits = new Map(); // ip -> [timestamps]
   return (req, res, next) => {
+    if (typeof skip === 'function') {
+      let free = false;
+      try { free = skip(req) === true; } catch { free = false; }
+      if (free) return next();
+    }
     const ip = String(req.ip || req.socket?.remoteAddress || '?').slice(0, 64);
     const now = Date.now();
     let arr = hits.get(ip) || [];
@@ -15,7 +24,7 @@ export function rateLimit({ windowMs = 60000, max = 60, name = 'default' } = {})
     if (arr.length >= max) {
       if (hits.size > 5000) hits.clear(); // safety valve
       res.set('Retry-After', String(Math.ceil(windowMs / 1000)));
-      return res.status(429).json({ error: 'rate_limited', scope: name, limit_per_min: max });
+      return res.status(429).json({ error: 'rate_limited', scope: name, limit_per_min: max, ...(detail ? { detail } : {}) });
     }
     arr.push(now);
     hits.set(ip, arr);
