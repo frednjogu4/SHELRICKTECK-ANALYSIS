@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {INSTRUMENTS} from './symbols.js';
 import {SIGNAL_TIMEFRAMES,evaluateSniperSignal,advanceSniperSignal,reversedBySignal,validatedSignalCandles} from './snipersignalstrategy.js';
 import {evaluateTrendSignal,validateTrendConfig,TREND_DEFAULT_CONFIG,TREND_TIMEFRAMES,higherTimeframes,TREND_STRATEGY} from './trendengine.js';
+import {canonicalTimeframe} from './signalcontract.js';
 
 export const SIGNAL_CATALOG=Object.freeze(INSTRUMENTS.map(i=>({symbol:i.s,name:i.n,supported:!!i.deriv,source:i.deriv?'Deriv public candles':null})));
 export const DEFAULT_SIGNAL_CONFIG=Object.freeze({enabled:true,symbols:SIGNAL_CATALOG.filter(i=>i.supported).map(i=>i.symbol),timeframes:Object.keys(SIGNAL_TIMEFRAMES),intervalMs:30000,trend:TREND_DEFAULT_CONFIG});
@@ -10,8 +11,11 @@ export function validateSignalConfig(input,catalog=SIGNAL_CATALOG){
   ||typeof input.enabled!=='boolean'||!Array.isArray(input.symbols)||!input.symbols.length||input.symbols.length>100
   ||!Array.isArray(input.timeframes)||!input.timeframes.length||input.timeframes.length>7
   ||!Number.isInteger(input.intervalMs)||input.intervalMs<10000||input.intervalMs>3600000)throw Error('INVALID_SIGNAL_CONFIGURATION');
- const symbols=[...new Set(input.symbols)],timeframes=[...new Set(input.timeframes)];
- if(symbols.some(s=>!catalog.some(i=>i.symbol===s&&i.supported))||timeframes.some(t=>!Object.hasOwn(SIGNAL_TIMEFRAMES,t)))throw Error('UNSUPPORTED_SIGNAL_SCOPE');
+ const symbols=[...new Set(input.symbols)];
+ // Shared-contract aliases ('1H', 'h1', '15m', …) normalize to canonical
+ // identifiers here, so every consumer sees one timeframe vocabulary.
+ const timeframes=[...new Set(input.timeframes.map((t)=>canonicalTimeframe(t)))];
+ if(symbols.some(s=>!catalog.some(i=>i.symbol===s&&i.supported))||timeframes.some(t=>!t||!Object.hasOwn(SIGNAL_TIMEFRAMES,t)))throw Error('UNSUPPORTED_SIGNAL_SCOPE');
  // MEGA PRO trend lane (§8 trend engine): optional for older stored payloads; the
  // normalized trend config is always present in the validated shape. Invalid
  // trend values throw INVALID_TREND_CONFIGURATION like every other bad field.
@@ -24,17 +28,23 @@ export function createSniperSignalWorker({store,fetchHistory,catalog=SIGNAL_CATA
  timeoutMs=12000,setTimeoutImpl=setTimeout,clearTimeoutImpl=clearTimeout,setIntervalImpl=setInterval,clearIntervalImpl=clearInterval}={}) {
  const owner=randomUUID();let epoch=null,launched=false,closed=false,running=false,timer=null,heartbeat=null;
  let phase='OFF',reason=null,lastCycleCompletedAt=null,cycle=0,previousClock=now(),wakeAtNext=false;const pending=new Set();
+ let consecutiveFailures=0,lastFailedScanAt=null,lastError=null,nextScanAt=null;
  // Counted since this process started (not persisted): repeat detections the store refused, and reads without usable data.
  const counters={startedAt:now(),duplicatesPrevented:0,unavailableReads:0,lastSignalCreatedAt:null,trendSignalsCreated:0,trendErrors:0};
- const status=()=>({mode:'SIGNALS_ONLY',executionEnabled:false,phase,reason,running,inFlight:pending.size,cycle,lastCycleCompletedAt,
-  config:store.settings(),catalog,timeframes:SIGNAL_TIMEFRAMES,jobs:store.diagnostics(),counters:{...counters}});
- const schedule=delay=>{if(!launched||closed||timer!==null||running||pending.size)return;timer=setTimeoutImpl(()=>{timer=null;void tick();},delay);timer?.unref?.();};
+ const status=()=>{const config=store.settings(),jobs=store.diagnostics();
+  return {mode:'SIGNALS_ONLY',executionEnabled:false,phase,reason,running,scanActive:running,inFlight:pending.size,cycle,
+   enabled:config.enabled,lastCycleCompletedAt,lastSuccessfulScanAt:lastCycleCompletedAt,lastFailedScanAt,lastError,
+   nextScanAt:timer!==null?nextScanAt:null,consecutiveFailures,
+   providerStatus:{jobs:jobs.length,availableJobs:jobs.filter(j=>j.available===true).length,
+    lastCheckedAt:jobs.reduce((m,j)=>Math.max(m,Number(j.checkedAt)||0),0)||null,unavailableReads:counters.unavailableReads},
+   config,catalog,timeframes:SIGNAL_TIMEFRAMES,jobs,counters:{...counters}};};
+ const schedule=delay=>{if(!launched||closed||timer!==null||running||pending.size)return;nextScanAt=now()+delay;timer=setTimeoutImpl(()=>{timer=null;nextScanAt=null;void tick();},delay);timer?.unref?.();};
  const configValue=()=>{const {revision,...value}=store.settings();return {revision,...validateSignalConfig(value,catalog)};};
  const current=revision=>!closed&&epoch!==null&&store.settings().revision===revision&&store.settings().enabled;
  async function read(symbol,timeframe){
   let deadline;
   const request=Promise.resolve().then(()=>fetchHistory(symbol,timeframe,260));pending.add(request);
-  request.finally(()=>{pending.delete(request);if(!running&&!closed){const d=wakeAtNext?0:store.settings().intervalMs;wakeAtNext=false;schedule(d);}}).catch(()=>{});
+  request.finally(()=>{pending.delete(request);if(!running&&!closed){const base=store.settings().intervalMs;const d=wakeAtNext?0:(consecutiveFailures>0?base*Math.min(8,2**consecutiveFailures):base);wakeAtNext=false;schedule(d);}}).catch(()=>{});
   try{return await Promise.race([request,new Promise((_,reject)=>{deadline=setTimeoutImpl(()=>reject(Error('SIGNAL_READ_TIMEOUT')),timeoutMs);})]);}
   finally{if(deadline!==undefined)clearTimeoutImpl(deadline);}
  }
@@ -130,13 +140,17 @@ export function createSniperSignalWorker({store,fetchHistory,catalog=SIGNAL_CATA
     }catch(error){counters.trendErrors++;}
    }
    if(!current(revision)){phase='RECONFIGURED';return false;}
-   if(timedOut){phase='DRAINING';reason='PROVIDER_TIMEOUT_NO_OVERLAPPING_RETRY';}
-   else {phase='WAITING';lastCycleCompletedAt=now();}
+   if(timedOut){phase='DRAINING';reason='PROVIDER_TIMEOUT_NO_OVERLAPPING_RETRY';consecutiveFailures++;lastFailedScanAt=now();lastError={code:reason,at:lastFailedScanAt};}
+   else {phase='WAITING';lastCycleCompletedAt=now();consecutiveFailures=0;}
    return !timedOut;
   }catch(error){
    phase='PAUSED';reason=['SIGNAL_LEASE_LOST','SIGNAL_CONFIGURATION_CHANGED','INVALID_SIGNAL_CONFIGURATION','UNSUPPORTED_SIGNAL_SCOPE'].includes(error.message)?error.message:'SIGNAL_STORAGE_OR_WORKER_FAILURE';
+   consecutiveFailures++;lastFailedScanAt=now();lastError={code:reason,at:lastFailedScanAt};
    return false;
-  }finally{running=false;if(wakeAtNext){wakeAtNext=false;schedule(0);}else schedule(config?.intervalMs||30000);}
+  }finally{running=false;if(wakeAtNext){wakeAtNext=false;schedule(0);}else{const base=config?.intervalMs||30000;
+   // Exponential backoff after consecutive failed cycles (2x, 4x, 8x cap);
+   // a completed cycle resets it. Manual wake()/reconfiguration stay immediate.
+   schedule(consecutiveFailures>0?base*Math.min(8,2**consecutiveFailures):base);}}
  }
  return {
   status,tick,
