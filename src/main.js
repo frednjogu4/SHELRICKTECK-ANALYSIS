@@ -2374,6 +2374,45 @@ function scanLevelsHtml(I){
     +(t2?' \u00b7 <span style="color:var(--green)">TP2</span> '+t2:'')
     +'</div>';
 }
+/* Why the signal gates (server/lib/signalgates.js) withheld a direction the engine had confirmed, in the
+   gates' own words, shortened for a table cell. The gates report the first failure in their own order —
+   structure, alignment, extension, reward:risk — so the cell names that one and the tooltip carries all of
+   them. Without a gate record the cell falls back to the reading's wait_detail, then to a plain Wait. */
+const GATE_MIN_RR=1.5;
+function gateHoldReason(r){
+  const g=r&&r.gates&&typeof r.gates==='object'?r.gates:null;
+  const failed=g&&Array.isArray(g.failed)?g.failed.filter(f=>f&&f.gate):[];
+  const first=(gate)=>failed.find(f=>f.gate===gate)||null;
+  const minRR=Number(g&&g.min_rr)||GATE_MIN_RR;
+  const structure=first('structure');
+  if(structure){
+    if(structure.code==='MID_RANGE')return 'mid-range';
+    if(structure.code==='WRONG_EDGE')return 'wrong edge';
+    if(structure.code==='STRUCTURE_UNAVAILABLE')return 'no 15m range';
+  }
+  const alignment=first('alignment');
+  if(alignment&&alignment.code==='TF_CONFLICT')return 'TFs disagree';
+  const extension=first('extension');
+  if(extension){
+    if(extension.code==='OVEREXTENDED')return 'over-extended';
+    if(extension.code==='EXTENSION_UNAVAILABLE')return 'no 15m EMA200';
+  }
+  const rr=first('rr');
+  if(rr&&rr.code==='RR_BELOW_MIN'){
+    const value=Number(r.rrr);
+    return 'RR '+(Number.isFinite(value)?value.toFixed(2):'—')+' < '+minRR;
+  }
+  if(rr&&rr.code==='RR_UNAVAILABLE')return 'RR unavailable';
+  if(failed.length)return 'gates blocked';
+  /* A row from a server that sent the reason only as text: read the reward:risk line it names. */
+  const detail=String(r&&r.wait_detail||'');
+  const rrInDetail=/reward:risk\s+([\d.]+)\s+is below\s+([\d.]+)/i.exec(detail);
+  if(rrInDetail)return 'RR '+Number(rrInDetail[1]).toFixed(2)+' < '+Number(rrInDetail[2]);
+  if(/over-extended|price is [\d.]+×ATR (above|below) EMA200/i.test(detail))return 'over-extended';
+  if(/not confirmed on the low timeframes/i.test(detail))return 'TFs disagree';
+  if(/mid-range/i.test(detail))return 'mid-range';
+  return '';
+}
 /* The Signal cell of the Market Scanner: the engine's own state, worded as the Markets table always worded it. */
 function signalCellFor(I){
   const r=state.mktScan[I.s];
@@ -2391,6 +2430,15 @@ function signalCellFor(I){
     if(r.signal==='BUY'||r.signal==='SELL'){
       const score=liveScore(r);
       return cell(r.signal==='BUY'?'buy':'sell',r.signal==='BUY'?'Buy ':'Sell ','MTF confirmed — '+v,{live:score==null?null:liveDataAttrs(r,'conf'),liveText:score==null?'—':score+'%'});
+    }
+    /* A direction the engine confirmed and the gates withheld is not a lean: the cell says so, and names
+       the gate that held it, so a column of Wait explains itself instead of looking like nothing happened. */
+    const held=r.wait_reason==='GATE_BLOCKED'?gateHoldReason(r):'';
+    if(held){
+      const up=r.bias==='bullish', down=r.bias==='bearish';
+      const side=up?'BUY':down?'SELL':'the direction';
+      return cell(up?'lean-up':down?'lean-down':'wait','Wait'+(up?' ▲':down?' ▼':'')+' · '+held,
+        'WAIT — the signal gates withheld '+side+': '+(r.wait_detail||'gate failed')+partial+' — '+v);
     }
     if(r.bias==='bullish')return cell('lean-up','Wait · ▲ leans up','WAIT — direction leans up but timeframes are not fully confirmed'+partial+' — '+v);
     if(r.bias==='bearish')return cell('lean-down','Wait · ▼ leans down','WAIT — direction leans down but timeframes are not fully confirmed'+partial+' — '+v);
@@ -6034,18 +6082,32 @@ function learnDrawdown(payload){
    invented: a failure rejects.
    `acrossClosures`: the newest `count` candles there are. Without it Deriv
    answers with the candles of the last `count` candle widths of time, which
-   are fewer after a weekend (src/derivhistory.js, fetchCandlesByCode). */
+   are fewer after a weekend (src/derivhistory.js, fetchCandlesByCode).
+   Panel-sharing: every analysis view of this page reads its own series, and
+   several ask for the SAME series in the same second (the Market State matrix,
+   the chart, a scanner cell, Market Intelligence). Those identical reads share
+   one request while it is in flight; the payload is handed to every caller as
+   read-only. Nothing is reused after the answer arrives: only the request is
+   shared, never the age of the candles. */
+const historyInFlight=new Map();
 async function historyCandles(sym,granularity,count,{acrossClosures=false,browser=true}={}){
-  if(browser&&DERIV_CODE_MAP[sym]&&await isCloudflareHostedApp()){
-    try{
-      const candles=await candleHistory.fetchCandles(sym,granularity,count,{acrossClosures});
-      if(candles.length>=30)return {source:'Deriv public feed, read by this browser',instrument:sym,granularity,count:candles.length,fetched_at:new Date().toISOString(),candles};
-    }catch(_e){ /* this browser could not get it: ask the Shelricktech cloud */ }
-  }
-  const r=await api('/api/history/candles',{method:'POST',body:acrossClosures?{sym,granularity,count,across_closures:true}:{sym,granularity,count}});
-  const j=await r.json().catch(()=>({}));
-  if(!r.ok)throw new Error(j.detail||j.error||'history unavailable');
-  return j;
+  const key=[sym,granularity,count,acrossClosures?'across':'plain',browser?'browser':'server'].join('|');
+  const pending=historyInFlight.get(key);
+  if(pending)return pending.then(j=>({...j})); /* the same series, already on its way */
+  const read=(async()=>{
+    if(browser&&DERIV_CODE_MAP[sym]&&await isCloudflareHostedApp()){
+      try{
+        const candles=await candleHistory.fetchCandles(sym,granularity,count,{acrossClosures});
+        if(candles.length>=30)return {source:'Deriv public feed, read by this browser',instrument:sym,granularity,count:candles.length,fetched_at:new Date().toISOString(),candles};
+      }catch(_e){ /* this browser could not get it: ask the Shelricktech cloud */ }
+    }
+    const r=await api('/api/history/candles',{method:'POST',body:acrossClosures?{sym,granularity,count,across_closures:true}:{sym,granularity,count}});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(j.detail||j.error||'history unavailable');
+    return j;
+  })().finally(()=>historyInFlight.delete(key));
+  historyInFlight.set(key,read);
+  return read;
 }
 
 /* Timeframe Strength Matrix: the Strategy Builder engine on all seven timeframes (D1–M1, H3 from
@@ -7361,7 +7423,7 @@ async function msLoad({force=false}={}){
     }catch(e){
       if(run!==msView.run||!ownsView())return;
       const said=String((e&&e.message)||e||'no answer').slice(0,160);
-      const detail=/rate.?limit|too many requests/i.test(said)?'too many candle requests within one minute; it is read again after the next 5-minute close':said;
+      const detail=/rate.?limit|too many|429/i.test(said)?'too many candle requests within one minute; it is read again after the next 5-minute close':said;
       /* A state already on screen stays what it was at its close; its card says that the new look failed. */
       if(msView.readings[tf.key]&&msView.readings[tf.key].ok)msView.failed[tf.key]=detail;
       else msView.readings[tf.key]={ok:false,timeframe:tf.key,label:tf.label,name:tf.name,seconds:tf.seconds,reason:'FEED',detail,maStrategy:maStrategy([])};

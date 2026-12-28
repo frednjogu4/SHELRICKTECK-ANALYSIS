@@ -188,7 +188,11 @@ function gateFrameFrom(raw: unknown, stale: boolean): GateFrame | null {
   return {
     key: str(raw.key, 8), available: raw.available === true, stale: stale || raw.stale === true, direction: str(raw.direction, 8),
     score: fin(raw.score), close: pos(raw.close),
-    indicators: ind ? { fib: fib ? { swingHigh: pos(fib.swingHigh), swingLow: pos(fib.swingLow), structure: typeof fib.structure === 'string' ? str(fib.structure, 24) : null } : null,
+    indicators: ind ? { fib: fib ? {
+      swingHigh: pos(fib.swingHigh), swingLow: pos(fib.swingLow), structure: typeof fib.structure === 'string' ? str(fib.structure, 24) : null,
+      /* The last pullback, so the desk's stop rule matches the server's (option 3, 28 Dec 2026). */
+      lastPivotLow: pos(fib.lastPivotLow), lastPivotHigh: pos(fib.lastPivotHigh)
+    } : null,
       atr: pos(ind.atr), ema200: pos(ind.ema200) } : null
   };
 }

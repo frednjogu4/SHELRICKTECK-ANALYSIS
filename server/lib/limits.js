@@ -5,12 +5,22 @@
 
 import { createHash } from 'node:crypto';
 
-export function rateLimit({ windowMs = 60000, max = 60, name = 'default', now = () => Date.now() } = {}) {
+/* `skip(req)`: true when this request must not spend an allowance (a reply that is served from a
+   copy already in memory does no provider work). A `skip` that throws is not a free pass: the
+   request is counted as usual.
+   `detail`: the sentence the app shows to the user instead of the bare code.
+   `now`: injectable clock for deterministic tests. */
+export function rateLimit({ windowMs = 60000, max = 60, name = 'default', detail = '', skip = null, now = () => Date.now() } = {}) {
   const hits = new Map(); // ip -> [timestamps], at most 5000 distinct keys
   let lastSweep = 0;
   const prune = (at) => { for (const [key, times] of hits) if (!times.length || at - times[times.length - 1] >= windowMs) hits.delete(key); };
-  const limited = (res) => { res.set('Retry-After', String(Math.ceil(windowMs / 1000))); return res.status(429).json({ error: 'rate_limited', scope: name, limit_per_min: max }); };
+  const limited = (res) => { res.set('Retry-After', String(Math.ceil(windowMs / 1000))); return res.status(429).json({ error: 'rate_limited', scope: name, limit_per_min: max, ...(detail ? { detail } : {}) }); };
   return (req, res, next) => {
+    if (typeof skip === 'function') {
+      let free = false;
+      try { free = skip(req) === true; } catch { free = false; }
+      if (free) return next();
+    }
     const ip = String(req.ip || req.socket?.remoteAddress || '?').slice(0, 64);
     const at = now();
     if (at - lastSweep >= windowMs) { prune(at); lastSweep = at; }

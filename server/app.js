@@ -98,6 +98,12 @@ export function configFromEnv(env = process.env) {
     /* The PC app on this computer reaches the scan through the local bridge (loopback peer). Its many panels share
        one user, so its scans get their own, larger allowance; remote peers keep backtestRatePerMin. */
     localScanRatePerMin: Number(env.LOCAL_SCAN_RATE_PER_MIN || 120),
+    /* Candle history is read by every analysis panel (the Market State matrix alone reads six
+       series per look), and on the PC every read arrives from the same loopback bridge. The scan
+       allowance is far too small for that: one look plus any other open panel spent it and every
+       timeframe then read "rate_limited". Loopback peers get their own allowance here; remote
+       peers keep backtestRatePerMin. Replies served from the 60 s candle copy never spend one. */
+    localHistoryRatePerMin: Math.max(1, Number(env.LOCAL_HISTORY_RATE_PER_MIN) || 120),
     /* setups module: ANALYSIS-ONLY, opt-in. Default OFF — the endpoints below
        return 503 setups_disabled until AURUM_SETUPS_ENABLED=true. */
     setupsEnabled: String(env.AURUM_SETUPS_ENABLED || '').trim().toLowerCase() === 'true',
@@ -1426,7 +1432,41 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   /* ---- historical candles for the educational analytics (verified live feed,
          server-fetched, cached 60s; feeds the Learn/Calculator lab) ---- */
   const histCache = new Map(); /* sym|g|count, with |across for the other kind of series -> {at, payload} */
-  app.post('/api/history/candles', rateLimit({ max: config.backtestRatePerMin, name: 'history' }), async (req, res) => {
+  /* `across_closures: true` asks for the newest `count` candles there are, reaching back across the hours
+     in which the market was closed (the Market state view; see fetchCandlesByCode in lib/derivfeed.js).
+     Anything else is the request as it always was. The two are different series, so each has its own copy. */
+  const histKeyOf = (body) => {
+    const wanted = String(body?.sym || '').toUpperCase();
+    const known = Object.keys(dataFeed.symbols || {}).find((d) => String(d).toUpperCase() === wanted);
+    const granularity = parseGranularity(body?.granularity);
+    if (!known || !granularity) return null;
+    const count = parseIntInRange(body?.count, 50, 2000, 400);
+    return known + '|' + granularity + '|' + count + (body?.across_closures === true ? '|across' : '');
+  };
+  const histCopy = (body) => {
+    const key = histKeyOf(body);
+    const hit = key ? histCache.get(key) : null;
+    return hit && Date.now() - hit.at < 60000 ? hit : null;
+  };
+  /* This route feeds every analysis panel: the Market State matrix reads six series per look, the chart,
+     the scanner and Market Intelligence read their own. On the PC all of them arrive from the same loopback
+     bridge, so one budget of twelve a minute was spent by a single look plus one open panel — and the matrix
+     then said "rate_limited" on all seven timeframes. Loopback peers get their own allowance and a reply that
+     is already in histCache (no provider work) spends none, so opening a second panel never refuses the first.
+     Remote peers keep the original budget; localSecurity.js still caps any peer at 600 requests a minute. */
+  const historyLimited = rateLimit({
+    max: config.backtestRatePerMin, name: 'history',
+    detail: 'Too many candle requests in one minute; the next candles are read shortly.'
+  });
+  const historyLocalLimited = rateLimit({
+    max: config.localHistoryRatePerMin, name: 'history-local',
+    detail: 'Too many candle requests in one minute; the next candles are read shortly.'
+  });
+  app.post('/api/history/candles', (req, res, next) => {
+    const copy = histCopy(req.body);
+    if (copy) return res.json(copy.payload); /* the same candles are already here: nothing is spent */
+    return (loopbackPeer(req) ? historyLocalLimited : historyLimited)(req, res, next);
+  }, async (req, res) => {
     try {
       const wanted = String(req.body.sym || '').toUpperCase();
       const known = Object.keys(dataFeed.symbols || {}).find((d) => String(d).toUpperCase() === wanted);
@@ -1434,14 +1474,10 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       const granularity = parseGranularity(req.body.granularity);
       if (!granularity) return res.status(400).json({ error: 'bad_granularity', allowed: GRANULARITIES });
       const count = parseIntInRange(req.body.count, 50, 2000, 400);
-      /* `across_closures: true` asks for the newest `count` candles there are, reaching back across
-         the hours in which the market was closed (the Market state view; see fetchCandlesByCode in
-         lib/derivfeed.js). Anything else is the request as it always was. The two are different
-         series, so each has its own copy. */
       const acrossClosures = req.body.across_closures === true;
-      const key = known + '|' + granularity + '|' + count + (acrossClosures ? '|across' : '');
-      const hit = histCache.get(key);
-      if (hit && Date.now() - hit.at < 60000) return res.json(hit.payload);
+      const key = histKeyOf(req.body);
+      const hit = histCopy(req.body);
+      if (hit) return res.json(hit.payload);
       const raw = acrossClosures
         ? await dataFeed.fetchCandles(known, granularity, count, undefined, { acrossClosures: true }) /* undefined: the feed's own number of retries */
         : await dataFeed.fetchCandles(known, granularity, count);
