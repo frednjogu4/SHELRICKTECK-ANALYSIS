@@ -1144,6 +1144,54 @@ test('PC app: scans go to the local API as before — no candle connection from 
   } finally { await app.close(); }
 });
 
+test('PC app, Market Scanner: a confirmed direction the signal gates withheld names the gate that held it, instead of a bare Wait', async () => {
+  /* Every row here is a WAIT. EUR/USD and GBP/USD had a 2-of-3 direction; the signal gates
+     withheld it (server/lib/signalgates.js), and the row must say which gate did and what it
+     measured, so a column of Wait explains itself. USD/JPY has no confirmation at all and keeps
+     the wording it always had. The gate records are the ones /api/signals/scan sends. */
+  const blocked = (symbol, signal, confidence, rrr, gates) => ({
+    latest_candle_time: nowSec(),
+    symbol, signal: 'WAIT', bias: signal === 'BUY' ? 'bullish' : 'bearish', confidence, votes: '1m and 5m with 1h written by the test',
+    data_ok: true, entry: null, stop_loss: null, tp1: null, tp2: null, tf: 'MTF 1m/5m/1h', model: 'technical', source: 'Deriv public candles',
+    rrr, structural_stop: 1.0, structural_target: 1.3,
+    wait_reason: 'GATE_BLOCKED', wait_detail: gates.detail,
+    gates: {
+      engine: 'signal-gates-v1', actionable: false, actionability: 'BLOCKED', verdict: 'WAIT', confluence_verdict: signal,
+      headline: 'WAIT — ' + signal + ' blocked', reasons: [gates.code], failed: [{ gate: gates.gate, code: gates.code, detail: gates.detail }],
+      context_frame: '15m', min_rr: 1.5
+    }
+  });
+  const answers = {
+    'EUR/USD': blocked('EUR/USD', 'BUY', 45, 0.82, { gate: 'rr', code: 'RR_BELOW_MIN', detail: 'Reward:risk 0.82 is below 1.5. Rejected.' }),
+    'GBP/USD': blocked('GBP/USD', 'SELL', 45, 2.1, { gate: 'extension', code: 'OVEREXTENDED', detail: 'SELL blocked: price is 2.31×ATR below EMA200 (limit 1.5×ATR).' })
+  };
+  const neutral = { latest_candle_time: nowSec(), signal: 'WAIT', bias: 'bearish', confidence: 30, votes: 'written by the test', data_ok: true, tf: 'MTF 1m/5m/1h', model: 'technical', wait_reason: 'MTF_LEAN_NOT_CONFIRMED', wait_detail: 'written by the test' };
+  const pcApi = (path, body) => {
+    if (path === '/api/health') return { status: 200, body: { ok: true } };
+    if (path === '/api/signals/scan') return { status: 200, body: { results: body.symbols.map((symbol) => ({ symbol, ...neutral, ...(answers[symbol] || {}) })) } };
+    return null;
+  };
+  const app = await bootApp({ origin: PC_ORIGIN, pcApi });
+  try {
+    await app.openMarkets();
+    await app.waitFor(() => app.row('EUR/USD').badge && app.row('GBP/USD').badge && app.row('USD/JPY').badge, 'a reading in the three rows');
+
+    /* The gate, its own measurement, and the direction it withheld. */
+    assert.equal(app.row('EUR/USD').badge, 'Wait ▲ · RR 0.82 < 1.5');
+    assert.match(app.row('EUR/USD').title, /^WAIT — the signal gates withheld BUY: Reward:risk 0\.82 is below 1\.5\. Rejected\./, app.row('EUR/USD').title);
+    assert.equal(app.row('GBP/USD').badge, 'Wait ▼ · over-extended');
+    assert.match(app.row('GBP/USD').title, /the signal gates withheld SELL: SELL blocked: price is 2\.31×ATR below EMA200/);
+
+    /* No direction to withhold: the wording is unchanged. */
+    assert.equal(app.row('USD/JPY').badge, 'Wait · ▼ leans down');
+    assert.match(app.row('USD/JPY').title, /^WAIT — direction leans down but timeframes are not fully confirmed/);
+
+    /* A blocked row carries no entry, stop or target in the row, as before. */
+    assert.equal(app.row('EUR/USD').levels, false);
+    assert.deepEqual(app.problems, []);
+  } finally { await app.close(); }
+});
+
 test('PC app, best-market panel: the pick is a live market; a daily index reading from the local API gets its own line', async () => {
   /* Readings written by the test, in the two shapes the local API answers with. US30 scores
      90 on the daily scale; the strongest live market is GBP/USD at 61. */

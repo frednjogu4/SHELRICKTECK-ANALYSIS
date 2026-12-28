@@ -88,3 +88,61 @@ now publishes BUY while the scan confluence abstains (WAIT).
 - The ASTER publication check labels `marketDataFresh` FAILED whenever the engine has no 2-of-3 confirmation,
   because it reads `det.ok`, which means "confirmed", not "fresh". It only affects ASTER publication, never the
   reading. Listed for Phase 3.
+
+## 28 December 2026 — the Signal column says why it is waiting
+
+The owner reported the Market Scanner's Signal column showing **Wait on every market** with nothing to say
+why. Two things were true at once, and only one of them was a defect.
+
+### The defect: a withheld direction was worded as a lean
+
+A market whose 1m / 5m / 1h votes confirm BUY (or SELL) and whose direction the signal gates then withhold is
+sent to the page as `signal: 'WAIT'` with `bias: 'bullish'` (or `'bearish'`) — the same shape as a market that
+never had a confirmation. The Signal cell worded the bias first, so the row read **“Wait · ▲ leans up”** and the
+gate that held the direction, its measurement and the direction itself were only in the tooltip. A column of
+those rows looks like nothing is running.
+
+The cell now names the first gate that failed, in the gates' own order (structure → alignment → extension →
+reward:risk) and in the gates' own words:
+
+| Row state | Signal cell |
+| --- | --- |
+| 2-of-3 BUY, withheld by the reward:risk gate | `Wait ▲ · RR 0.82 < 1.5` |
+| 2-of-3 SELL, withheld by the over-extension gate | `Wait ▼ · over-extended` |
+| 2-of-3 BUY, withheld by a timeframe conflict | `Wait ▲ · TFs disagree` |
+| RANGING market, price mid-range | `Wait ▲ · mid-range` |
+| RANGING market, direction against the edge rule | `Wait ▲ · wrong edge` |
+| No 2-of-3 confirmation at all (unchanged) | `Wait · ▲ leans up` |
+| No candle data (unchanged) | `Stale data` / `No data` / `Feed unavailable` |
+
+The tooltip keeps the gates' full sentence (`WAIT — the signal gates withheld BUY: Reward:risk 0.82 is below
+1.5. Rejected. — 1m +3 BUY · 5m +2 BUY · 1h +1 BUY`). Nothing else changed: no gate, threshold, level,
+confidence or execution path was touched, and a withheld row still carries no entry, stop or target.
+
+### The finding, unchanged: the gates leave little room for BUY/SELL
+
+`node tests/tools/all-markets-synthetic-check.mjs` (60 generated scenarios, 26 markets, the PC scan, the PC
+analyze route and the Worker scan) now publishes **2 BUY and 2 SELL per live market out of 60 scenarios** — 4 of
+60 moments — with the rest WAIT. The gates that held the 41 withheld directions back, over the same run:
+
+| Gate | Held back |
+| --- | --- |
+| Reward:risk below 1.5 (`RR_BELOW_MIN`) | 37 of 41 (median structural R:R **0.98**, ≥ 1.5 in 4) |
+| Over-extended from EMA200 (`OVEREXTENDED`) | 30 of 41 |
+| 1m/5m/15m not aligned (`TF_CONFLICT`) | 18 of 41 |
+| Wrong edge / mid-range (RANGING only) | 9 + 3 of 41 |
+
+The median structural R:R rose from ~0.1 (before the owner's option 2, the measured-move target) to 0.98, so the
+reward:risk gate still holds most withheld directions: a trend BUY sits near the top of the 15-minute range while
+its stop stays beyond the far range extreme + 1×ATR (option 3, the pullback stop, is still not implemented, and it
+needs the owner's decision because it changes the stop every sizing and AUTO path uses).
+
+Measured with the same generated candles, adding a pullback stop (the lowest low / highest high of the last
+4–8 finished 15-minute candles, ± 1×ATR) would publish 4 of those 41 — about 7 of 60 moments, 12% instead of 5%.
+The over-extension count above is the reason it is not more, and that count is inflated by the generator: a
+seeded random walk sits several ATR from its own 15-minute EMA200 far more often than a currency pair does.
+
+**The live answer is one command.** `npm run check:markets` (documented at the top of this file) sends the same
+read-only scan for every market to the PC server and prints, per market, the reading, the age of its newest
+candle, the engine's lean before the gates and the gate that held it back. That is the column above, on real
+market data, in one screen — no order, account or bridge request.

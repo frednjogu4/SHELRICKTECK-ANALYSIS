@@ -2324,6 +2324,45 @@ function scanLevelsHtml(I){
     +(t2?' \u00b7 <span style="color:var(--green)">TP2</span> '+t2:'')
     +'</div>';
 }
+/* Why the signal gates (server/lib/signalgates.js) withheld a direction the engine had confirmed, in the
+   gates' own words, shortened for a table cell. The gates report the first failure in their own order —
+   structure, alignment, extension, reward:risk — so the cell names that one and the tooltip carries all of
+   them. Without a gate record the cell falls back to the reading's wait_detail, then to a plain Wait. */
+const GATE_MIN_RR=1.5;
+function gateHoldReason(r){
+  const g=r&&r.gates&&typeof r.gates==='object'?r.gates:null;
+  const failed=g&&Array.isArray(g.failed)?g.failed.filter(f=>f&&f.gate):[];
+  const first=(gate)=>failed.find(f=>f.gate===gate)||null;
+  const minRR=Number(g&&g.min_rr)||GATE_MIN_RR;
+  const structure=first('structure');
+  if(structure){
+    if(structure.code==='MID_RANGE')return 'mid-range';
+    if(structure.code==='WRONG_EDGE')return 'wrong edge';
+    if(structure.code==='STRUCTURE_UNAVAILABLE')return 'no 15m range';
+  }
+  const alignment=first('alignment');
+  if(alignment&&alignment.code==='TF_CONFLICT')return 'TFs disagree';
+  const extension=first('extension');
+  if(extension){
+    if(extension.code==='OVEREXTENDED')return 'over-extended';
+    if(extension.code==='EXTENSION_UNAVAILABLE')return 'no 15m EMA200';
+  }
+  const rr=first('rr');
+  if(rr&&rr.code==='RR_BELOW_MIN'){
+    const value=Number(r.rrr);
+    return 'RR '+(Number.isFinite(value)?value.toFixed(2):'—')+' < '+minRR;
+  }
+  if(rr&&rr.code==='RR_UNAVAILABLE')return 'RR unavailable';
+  if(failed.length)return 'gates blocked';
+  /* A row from a server that sent the reason only as text: read the reward:risk line it names. */
+  const detail=String(r&&r.wait_detail||'');
+  const rrInDetail=/reward:risk\s+([\d.]+)\s+is below\s+([\d.]+)/i.exec(detail);
+  if(rrInDetail)return 'RR '+Number(rrInDetail[1]).toFixed(2)+' < '+Number(rrInDetail[2]);
+  if(/over-extended|price is [\d.]+×ATR (above|below) EMA200/i.test(detail))return 'over-extended';
+  if(/not confirmed on the low timeframes/i.test(detail))return 'TFs disagree';
+  if(/mid-range/i.test(detail))return 'mid-range';
+  return '';
+}
 /* The Signal cell of the Market Scanner: the engine's own state, worded as the Markets table always worded it. */
 function signalCellFor(I){
   const r=state.mktScan[I.s];
@@ -2341,6 +2380,15 @@ function signalCellFor(I){
     if(r.signal==='BUY'||r.signal==='SELL'){
       const score=liveScore(r);
       return cell(r.signal==='BUY'?'buy':'sell',r.signal==='BUY'?'Buy ':'Sell ','MTF confirmed — '+v,{live:score==null?null:liveDataAttrs(r,'conf'),liveText:score==null?'—':score+'%'});
+    }
+    /* A direction the engine confirmed and the gates withheld is not a lean: the cell says so, and names
+       the gate that held it, so a column of Wait explains itself instead of looking like nothing happened. */
+    const held=r.wait_reason==='GATE_BLOCKED'?gateHoldReason(r):'';
+    if(held){
+      const up=r.bias==='bullish', down=r.bias==='bearish';
+      const side=up?'BUY':down?'SELL':'the direction';
+      return cell(up?'lean-up':down?'lean-down':'wait','Wait'+(up?' ▲':down?' ▼':'')+' · '+held,
+        'WAIT — the signal gates withheld '+side+': '+(r.wait_detail||'gate failed')+partial+' — '+v);
     }
     if(r.bias==='bullish')return cell('lean-up','Wait · ▲ leans up','WAIT — direction leans up but timeframes are not fully confirmed'+partial+' — '+v);
     if(r.bias==='bearish')return cell('lean-down','Wait · ▼ leans down','WAIT — direction leans down but timeframes are not fully confirmed'+partial+' — '+v);
