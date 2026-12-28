@@ -3664,3 +3664,50 @@ test('sign-in on Cloudflare: honest PC-only Exness status, Deriv selected, no br
     assert.ok(!app.sockets.some(s => /:878[78]/.test(s.url)), 'no socket to a PC bridge');
   } finally { await app.close(); }
 });
+
+test('PC app, Sniper table and detail: a WAIT reading offers no entry, stop or target', async () => {
+  /* /api/signals/scan keeps the structural levels it measured for a direction the signal gates
+     withheld (server/lib/gateddecision.js), and the Sniper table used to print them beside the
+     WAIT badge as if they were a plan. A WAIT is a reading, not a setup: no level is shown. */
+  const waitWithLevels = (symbol) => ({
+    latest_candle_time: nowSec(), symbol, signal: 'WAIT', bias: 'bullish', confidence: 45, data_ok: true,
+    entry: 1.085, stop_loss: 1.083, tp1: 1.089, tp2: 1.091, rrr: 2,
+    structural_stop: 1.083, structural_target: 1.089,
+    tf: 'MTF 1m/5m/1h', model: 'technical', source: 'Deriv public candles',
+    wait_reason: 'GATE_BLOCKED', wait_detail: 'BUY withheld by the signal gates: RR below minimum.',
+    votes: '1m and 5m with 1h written by the test',
+    gates: {
+      engine: 'signal-gates-v1', actionable: false, actionability: 'BLOCKED', verdict: 'WAIT', confluence_verdict: 'BUY',
+      headline: 'WAIT — BUY blocked', reasons: ['RR_BELOW_MIN'], failed: [{ gate: 'rr', code: 'RR_BELOW_MIN', detail: 'RR below minimum.' }],
+      context_frame: '15m', min_rr: 1.5
+    }
+  });
+  const pcApi = (path, body) => {
+    if (path === '/api/health') return { status: 200, body: { ok: true } };
+    if (path === '/api/signals/scan') return { status: 200, body: { results: body.symbols.map((symbol) => waitWithLevels(symbol)) } };
+    return null;
+  };
+  const app = await bootApp({ origin: PC_ORIGIN, pcApi });
+  try {
+    await app.enter();
+    await app.open('sniper');
+    const doc = app.doc;
+    app.click(doc.getElementById('sniperPickerToggle'));
+    const rowOf = (symbol) => { const box = doc.querySelector('[data-sniper-watch="' + symbol + '"]'); return box ? box.closest('tr') : null; };
+    const cells = (symbol) => [...rowOf(symbol).children].map((td) => td.textContent);
+    await app.waitFor(() => rowOf('EUR/USD') && cells('EUR/USD')[2] === 'WAIT', 'the selected-markets table lists EUR/USD with its WAIT reading');
+    /* Columns: Notify, Market, Signal, Confidence, Timeframe, Entry, SL, TP1, Source, View. */
+    assert.equal(cells('EUR/USD')[2], 'WAIT');
+    assert.equal(cells('EUR/USD')[5], '—', 'no entry reference beside a WAIT');
+    assert.equal(cells('EUR/USD')[6], '—', 'no stop beside a WAIT');
+    assert.equal(cells('EUR/USD')[7], '—', 'no target beside a WAIT');
+
+    app.click(doc.querySelector('[data-sniper-view="EUR/USD"]'));
+    const detail = doc.getElementById('sniperSelectedDetail');
+    await app.waitFor(() => /no entry, stop or target is shown/.test(detail.textContent), 'the detail says why the tiles are empty');
+    const tiles = [...detail.querySelectorAll('.az-tile')].map((tile) => [tile.querySelector('.k').textContent, tile.querySelector('.v').textContent]);
+    assert.deepEqual(tiles.map(([k]) => k), ['ENTRY REFERENCE', 'STOP LOSS', 'TP1', 'TP2 / EXIT']);
+    assert.deepEqual(tiles.map(([, v]) => v), ['—', '—', '—', '—'], 'the detail tiles carry no plan');
+    assert.deepEqual(app.problems, []);
+  } finally { await app.close(); }
+});

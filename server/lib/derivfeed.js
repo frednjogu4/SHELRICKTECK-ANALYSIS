@@ -14,8 +14,10 @@ import {assertDerivPublicRequest} from './publicdatascope.js';
 import WebSocket from 'ws';
 import { validatePublicCandles } from './candlevalidation.js';
 import { DERIV_CODE_MAP, isDerivSupported, resolveSymbolInput } from './symbols.js';
+import { PUBLIC_WS_URL, createPublicSocketClient } from './derivsocket.js';
 
-export const DERIV_PUBLIC_URL = 'wss://api.derivws.com/trading/v1/options/ws/public';
+export { PUBLIC_WS_URL };
+export const DERIV_PUBLIC_URL = PUBLIC_WS_URL;
 
 /** internal symbol -> Deriv code (single source: lib/symbols.js) */
 export const DERIV_SYMBOLS = DERIV_CODE_MAP;
@@ -48,6 +50,46 @@ export function derivRequest(payload, timeoutMs = 8000, wsUrl = DERIV_PUBLIC_URL
     ws.on('close', () => done(reject, new Error('DERIV_PUBLIC_DISCONNECTED')));
   });
 }
+
+/* ----------------------------------------------------------------
+ * The candle layer's transport: ONE public socket, reused (lib/derivsocket.js).
+ *
+ * A scan asks for four series per market, so one handshake per series made a
+ * 14-market scan 56 TLS + WebSocket handshakes against a public endpoint that
+ * rate-limits by connection and by minute. The browser client
+ * (src/derivhistory.js) has always kept one socket for exactly this reason; the
+ * server did not. The socket is opened on first use, and `derivRequest` (one
+ * short-lived socket) remains the fallback whenever the shared socket cannot be
+ * used, so a single question never depends on it.
+ * ---------------------------------------------------------------- */
+const sharedPublicSocket = createPublicSocketClient({ WebSocketImpl: WebSocket });
+
+/** The transport policy, with its two transports injected so it can be tested without a network. */
+export function createPublicFeedRequest({ socket, oneShot = derivRequest, now = () => Date.now(), fallbackMs = 15000 } = {}) {
+  let fallbackUntil = 0;
+  return async function publicFeedRequest(payload, timeoutMs = 8000) {
+    assertDerivPublicRequest(payload);
+    if (now() < fallbackUntil) return oneShot(payload, timeoutMs);
+    try {
+      return await socket.request(payload, timeoutMs);
+    } catch (e) {
+      const code = e && e.code;
+      /* Only "the socket itself is unusable" falls back. A provider answer
+         (rate limit, empty history, timeout on a live socket) is reported as it is. */
+      if (code === 'connect' || code === 'no-websocket') {
+        fallbackUntil = now() + fallbackMs;
+        return oneShot(payload, timeoutMs);
+      }
+      throw e;
+    }
+  };
+}
+
+/** Default transport for the candle layer: one shared socket, one-shot socket as fallback. */
+export const publicFeedRequest = createPublicFeedRequest({ socket: sharedPublicSocket });
+
+export const publicSocketStats = () => sharedPublicSocket.stats();
+export const closePublicSocket = () => sharedPublicSocket.close();
 
 let activeSymbolsCache = { at: 0, rows: null };
 export async function fetchTickByCode(code, { requestImpl = derivRequest } = {}) {
@@ -85,7 +127,7 @@ export async function fetchActiveSymbols({ force = false, requestImpl = derivReq
  * ---------------------------------------------------------------- */
 export function ttlFor(granularity) { return granularity <= 60 ? 20000 : granularity <= 300 ? 60000 : 300000; }
 
-export function createCandleFetcher({ requestImpl = derivRequest, maxActive = 4, maxQueued = 64, maxCacheEntries = 160, ttlOverrideMs = null } = {}) {
+export function createCandleFetcher({ requestImpl = publicFeedRequest, maxActive = 4, maxQueued = 64, maxCacheEntries = 160, ttlOverrideMs = null } = {}) {
   const cache = new Map();
   const inFlight = new Map();
   const activeLimit = Number.isInteger(maxActive) && maxActive > 0 ? maxActive : 4;
