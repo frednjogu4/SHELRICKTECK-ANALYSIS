@@ -9,7 +9,7 @@ const integer=(value,fallback,max=Number.MAX_SAFE_INTEGER)=>{
 export function mountSniperSignalApi(app,service,security){
  const base='/api/sniper/signals';let clients=0;
  app.use(base,(_req,res,next)=>{res.set('Cache-Control','no-store');
-  if(!service)return res.status(503).json({error:'DURABLE_SCANNER_UNAVAILABLE',mode:'SIGNALS_ONLY',executionEnabled:false});next();
+  if(!service)return res.status(503).json({error:'DURABLE_SCANNER_UNAVAILABLE',detail:'CONTINUOUS SCANNER NOT AVAILABLE IN THIS ENVIRONMENT',mode:'SIGNALS_ONLY',executionEnabled:false});next();
  });
  const safe=fn=>(req,res)=>{try{return fn(req,res);}catch(error){
   const invalid=['INVALID_CURSOR','INVALID_SIGNAL_CONFIGURATION','UNSUPPORTED_SIGNAL_SCOPE'].includes(error.message);

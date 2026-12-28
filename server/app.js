@@ -164,11 +164,20 @@ function cleanSuppliedCandleSets(supplied) {
    (The read-only Worker returns such a reading marked candle_current:false, and the page withholds
    it. A caller of this server does not have to know the mark to be safe.) */
 const isResumed = (closed) => closed.close > 0 && !closed.current;
+/* Canonical provider id for a display source label (master implementation):
+   every signal response names where its candles came from, without ever
+   exposing credentials or internal endpoints. */
+function providerForSource(source) {
+  const s = String(source || '');
+  return s.includes('MT5') || s.includes('Exness') ? 'mt5-bridge' : s.includes('Yahoo') ? 'yahoo-public-daily' : 'deriv-public';
+}
+
 function resumedAnswer(symbol, source, latestCandleTime, closed) {
   return {
     symbol, error: 'STALE_DATA', data_state: 'stale',
     detail: symbol + ' has just resumed after a pause: no 5-minute candle has closed since, so a reading would describe the market before the pause. The first reading comes with the next 5-minute close.',
     source, data_source: source + ' \u00b7 resumed, waiting for a finished candle',
+    provider: providerForSource(source), data_quality: 'STALE',
     latest_candle_time: latestCandleTime, candle_close: closed.close, candle_current: false
   };
 }
@@ -568,7 +577,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
           if (!m1?.length || !m5?.length || !h1?.length) throw new Error('empty candles');
           candleSets = { m1, m5, h1 };
         } catch (e) {
-          return res.status(502).json({ error: 'live_data_unavailable', detail: 'Provider request failed; sensitive details suppressed.' });
+          return res.status(502).json({ error: 'live_data_unavailable', provider: 'deriv-public', data_quality: 'UNAVAILABLE', detail: 'Provider request failed; sensitive details suppressed.' });
         }
       }
 
@@ -634,6 +643,8 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
         sentiment_source: sentiment.source,
         news: newsBrief ? { available: true, brief: newsBrief } : { available: false, reason: technicalOnly ? 'technical_only' : 'no_perplexity_key' },
         data_source: dataSource,
+        provider: providerForSource(dataSource),
+        data_quality: closed.current ? 'VALID' : 'STALE',
         latest_candle_time: latestCandleTime,
         candle_close: closed.close,
         candle_current: closed.current,
@@ -749,7 +760,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
 
       res.json(Object.assign({}, payload, { meta: fullMeta }));
     } catch (e) {
-      res.status(500).json({ error: 'analysis_unavailable', detail:'Internal details suppressed.' });
+      res.status(500).json({ error: 'analysis_unavailable', data_quality: 'UNAVAILABLE', detail:'Internal details suppressed.' });
     }
   });
 
@@ -779,6 +790,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       ? Promise.race([work, scanDeadline.then(() => ({
         symbol,
         error: 'DATA_TIMEOUT',
+        provider: dailyIndex(symbol) ? 'yahoo-public-daily' : 'deriv-public', data_quality: 'UNAVAILABLE',
         detail: 'Candles were still loading when the scan deadline passed. Read again shortly; nothing is estimated.',
         ts: Date.now()
       }))])
@@ -791,7 +803,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     };
     const out = await Promise.all(wanted.map(async (rawSym) => {
       const symbol = String(rawSym || '').toUpperCase().trim();
-      if (!SYM_RE.test(symbol)) return { symbol: symbol.slice(0, 40), error: 'INVALID_SYMBOL', detail: 'Symbol is not in a supported format.' };
+      if (!SYM_RE.test(symbol)) return { symbol: symbol.slice(0, 40), error: 'INVALID_SYMBOL', provider: null, data_quality: 'INVALID_DATA', detail: 'Symbol is not in a supported format.' };
       return withinDeadline(symbol, scanSlot(async () => { try {
         /* Stock indices (US and GER40): Deriv does not carry them (probe-verified) — daily
            candles from Yahoo's public endpoint, one-timeframe technical read,
@@ -816,7 +828,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
             analysis_status: sig.analysis_status, tradeable: false, votes: sig.votes,
             wait_reason: sig.wait_reason, wait_detail: sig.wait_detail,
             confidence: null, entry: null, stop_loss: null, tp1: null, tp2: null,
-            tf: 'DAILY (index)', model: 'technical-daily', source: 'Yahoo Finance public daily data', ts: Date.now()
+            tf: 'DAILY (index)', model: 'technical-daily', source: 'Yahoo Finance public daily data', provider: 'yahoo-public-daily', data_quality: 'VALID', ts: Date.now()
           };
         }
         const [m1, m5, h1, m15] = await Promise.all([
@@ -878,12 +890,13 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
           tf: 'MTF 1m/5m/1h', model: 'technical',
           /* This scan reads Deriv public candles only (feed: 'deriv-public'). Naming it lets the
              page tie a reading to its source (src/signallease.js) instead of guessing. */
-          source: 'Deriv public candles',
+          source: 'Deriv public candles', provider: 'deriv-public',
+          data_quality: closed.current ? 'VALID' : 'STALE',
           latest_candle_time: latestCandleTime, candle_close: closed.close, candle_current: closed.current,
           ts: Date.now()
         };
       } catch (e) {
-        return { symbol, error: 'FEED_ERROR', detail: 'Provider request failed; sensitive details suppressed.' };
+        return { symbol, error: 'FEED_ERROR', provider: dailyIndex(symbol) ? 'yahoo-public-daily' : 'deriv-public', data_quality: 'UNAVAILABLE', detail: 'Provider request failed; sensitive details suppressed.' };
       }
       }));
     }));

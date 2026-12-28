@@ -77,7 +77,7 @@ export function mountSniperSignalPanel({root,request,onAvailability=()=>{},onSig
   if(event.type==='configuration'){config=event.data;paintConfig();}
   if(event.type==='scanner')worker(event.data);
  },onStatus:state=>{
-  streamState=state;connected=state==='CONNECTED';q('connection').textContent=connected?'Stream connected · automatic updates':state==='RECONNECTING'?'Reconnecting · displayed history retained; current status unverified':'Durable scanner unavailable on this runtime · no continuous-backend claim. Browser analysis, if used below, stops when its tab closes.';
+  streamState=state;connected=state==='CONNECTED';q('connection').textContent=connected?'Stream connected · automatic updates':state==='RECONNECTING'?'Reconnecting · displayed history retained; current status unverified':'Durable scanner unavailable on this runtime · CONTINUOUS SCANNER NOT AVAILABLE IN THIS ENVIRONMENT. Browser analysis, if used below, stops when its tab closes.';
   if(state==='SERVICE_UNAVAILABLE')onAvailability(false);paintConfig();render();
  }});
  /* REST status is the backend truth fallback: it seeds/refreshes state even when the
