@@ -41,6 +41,9 @@ import { dailyBarInfo, dailyIndexMaStrategy, indexDailySignal, parseYahooChart }
 import { rsi, sma } from '../server/lib/indicators.js';
 import { parseFfCalendar } from '../server/lib/news.js';
 import { createNewsIntelService } from '../server/lib/newsintel.js';
+import { createMarketDataService } from '../server/lib/marketdata/service.js';
+import { createSignalService } from '../server/lib/marketdata/signals.js';
+import { routeMarketRequest, PROVIDER_BACKED } from '../server/lib/marketdata/api.js';
 import {
   CALENDAR_KEEP_MS, CALENDAR_LAST_GOOD_MS, CALENDAR_RETRY_MS, CALENDAR_SOURCE, CALENDAR_URL, HEADLINE_SOURCES, HEADLINES_KEEP_MS,
   HEADLINES_RETRY_MS, MAX_FEED_BYTES, NEWS_NOTE, calendarWeek, headlinesFrom, mergeHeadlines, readProviderText, sourceFailure
@@ -93,7 +96,20 @@ const API_ROUTES = new Map([
   ['/api/signals/analyze', ['POST']],
   ['/api/markets/deriv/candles', ['POST']],
   ['/api/markets/deriv/tick', ['POST']],
-  ['/api/history/candles', ['POST']]
+  ['/api/history/candles', ['POST']],
+  /* Multi-provider market data + canonical signals (server/lib/marketdata/api.js, shared with the PC/Render server).
+     No secret bindings are read here (release policy): keyed providers report NOT_CONFIGURED; the keyless Yahoo
+     daily source is available; the Deriv socket adapter is not wired. State lives in the isolate only. */
+  ['/api/market/providers', ['GET']],
+  ['/api/market/providers/health', ['GET']],
+  ['/api/market/instruments', ['GET']],
+  ['/api/market/candles', ['GET']],
+  ['/api/market/quote', ['GET']],
+  ['/api/market/timeframes', ['GET']],
+  ['/api/market/data-quality', ['GET']],
+  ['/api/market/news', ['GET']],
+  ['/api/signals', ['GET']],
+  ['/api/signals/status', ['GET']]
 ]);
 /* Broker, account, order and risk namespaces. They are refused first, for
    every method, so no later route can ever be reached underneath them. */
@@ -294,6 +310,18 @@ function createReadOnlyWorker({
   /* The hosted Worker reads no secret bindings (release policy): it serves the free
      calendar and RSS sources only. The optional keyed provider runs on the Node server. */
   const newsIntelFor = (_env) => newsIntel || (newsIntel = createNewsIntelService({ fetchImpl, now, env: {}, log: (level, event, fields) => log(level, event, fields) }));
+  /* One market-data service per isolate (in memory; Workers keep no state between isolates).
+     Release policy: the hosted Worker reads no secret bindings, so the keyed providers (Twelve Data, Finnhub,
+     Alpha Vantage) report NOT_CONFIGURED here and run on the Node/Render server only. What remains is the keyless
+     Yahoo daily chart source for cash indices; the Deriv socket adapter is not wired into this service. */
+  let workerMarketData = null;
+  const marketDataFor = (_env) => {
+    if (!workerMarketData) {
+      const marketData = createMarketDataService({ env: {}, fetchImpl, feed: {}, now, environment: 'cloudflare-worker' });
+      workerMarketData = { marketData, signals: createSignalService({ marketData, now, environment: 'cloudflare-worker' }), state: { lastVerifyAt: 0 } };
+    }
+    return workerMarketData;
+  };
   let headlinesKept = null;
   let calendarKept = null;
   let calendarRead = null;
@@ -563,6 +591,22 @@ function createReadOnlyWorker({
       }
     }
 
+    if (url.pathname === '/api/signals' || url.pathname === '/api/signals/status' || url.pathname === '/api/market' || url.pathname.startsWith('/api/market/')) {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...COMMON_HEADERS, allow: 'GET' } });
+      if (request.method !== 'GET' && request.method !== 'HEAD') return responseJson({ error: 'method_not_allowed', detail: 'Use GET for this route.' }, 405, { allow: 'GET' });
+      const limited = await enforceRateLimit(env, request, PROVIDER_BACKED.has(url.pathname) ? 'AURUM_SIGNAL_LIMITER' : 'AURUM_MARKET_LIMITER', 'market-data');
+      if (limited) return limited;
+      const ctx = marketDataFor(env);
+      try {
+        const out = await routeMarketRequest(url.pathname, url.searchParams, { ...ctx, runtime: 'worker' });
+        if (!out) return responseJson({ error: 'cloudflare_route_not_migrated' }, 501);
+        return responseJson({ ...out.body, runtime: 'cloudflare-readonly', storage: 'isolate-memory' }, out.status);
+      } catch (e) {
+        log('error', 'market_data_failed', { path: url.pathname, ...describeError(e) });
+        return responseJson({ error: 'market_data_unavailable', detail: 'Market data failed; sensitive details suppressed.', mode: 'ANALYSIS_ONLY', executionAvailable: false }, 500);
+      }
+    }
+
     const allowedMethods = API_ROUTES.get(url.pathname);
     if (!allowedMethods) return responseJson({ error: 'cloudflare_route_not_migrated' }, 501);
     const allow = allowHeader(allowedMethods);
@@ -675,7 +719,12 @@ function createReadOnlyWorker({
     if (url.pathname === '/api/signals/usage' && method === 'GET') {
       return responseJson({ cost: 0, cap: 0, day: new Date(now()).toISOString().slice(0, 10), mode: 'technical-only' });
     }
-    if (url.pathname === '/api/signals/history' && method === 'GET') return responseJson({ signals: [] });
+    if (url.pathname === '/api/signals/history' && method === 'GET') {
+      if (url.searchParams.get('source') !== 'canonical') return responseJson({ signals: [] });
+      const lim = Number(url.searchParams.get('limit') || 50);
+      if (!Number.isInteger(lim) || lim < 1 || lim > 500) return responseJson({ error: 'invalid_limit' }, 400);
+      return responseJson({ source: 'canonical', storage: 'isolate-memory', signals: marketDataFor(env).signals.history({ limit: lim }), mode: 'ANALYSIS_ONLY', executionAvailable: false });
+    }
 
     if (url.pathname === '/api/signals/scan' && method === 'POST') {
       const limited = await enforceRateLimit(env, request, 'AURUM_SIGNAL_LIMITER', 'signals-scan');
