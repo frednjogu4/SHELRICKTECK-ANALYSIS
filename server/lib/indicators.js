@@ -175,6 +175,12 @@ export function fibonacciAndLevels(candles, lookback = 60) {
     fib786: swingHigh - range * 0.786,
     resistances: pivotsHigh.slice(-3).sort((a, b) => a - b),
     supports: pivotsLow.slice(-3).sort((a, b) => b - a),
+    /* The most recent confirmed pivot on each side (the same two-bars-each-side fractal that builds
+       `structure`): the last pullback low and the last pullback high. The signal gates put a
+       trend-aligned stop beyond the last pullback instead of beyond the far side of the whole range
+       (owner option 3, 28 Dec 2026 — server/lib/signalgates.js). null when the window holds no pivot. */
+    lastPivotHigh: pivotsHigh.length ? pivotsHigh[pivotsHigh.length - 1] : null,
+    lastPivotLow: pivotsLow.length ? pivotsLow[pivotsLow.length - 1] : null,
     structure,
   };
 }

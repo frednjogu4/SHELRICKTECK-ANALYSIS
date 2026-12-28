@@ -19,8 +19,10 @@
  *                   5m/15m WAIT, missing frame) is a conflict.
  *   3. Extension  — no SELL when price is more than 1.5×ATR below EMA200, no BUY when more than
  *                   1.5×ATR above it (chasing an over-stretched move).
- *   4. Reward:risk — the informational ticket's levels (stop beyond the range extreme + 1×ATR,
- *                   target at the opposite side of the range) must give RR ≥ 1.5.
+ *   4. Reward:risk — the informational ticket's levels must give RR ≥ 1.5. The stop sits beyond the
+ *                   range extreme + 1×ATR, or beyond the last pullback + 1×ATR on a trend-aligned
+ *                   direction (option 3, 28 Dec 2026); the target is the opposite side of the range,
+ *                   or a measured move of the previous swing on a trend-aligned direction (option 2).
  *
  * Every gate fails closed: when the data it needs is missing it blocks and says so, never passes.
  * Confluence is a technical score. It is never a probability of profit.
@@ -44,6 +46,13 @@ export const GATE_RULES = Object.freeze({
      RANGING markets keep the range-opposite-edge target and the range-edge structure gate. */
   trendTargetEnabled: true,
   trendStructures: Object.freeze(['BULLISH_HH_HL', 'BEARISH_LH_LL']),
+  /* Owner decision 28 Dec 2026 (option 3 of the same document): on a trend-aligned direction the stop
+     sits beyond the LAST PULLBACK — the most recent confirmed pivot low for a BUY, pivot high for a SELL
+     (fib.lastPivotLow / fib.lastPivotHigh of the 15m context frame) — plus 1×ATR, instead of beyond the
+     far side of the whole 15m range. RANGING markets, a direction that does not match the structure, and
+     a context frame without that pivot keep the range-extreme stop, so the stop can only ever be the same
+     or nearer: the risk side is never widened by this rule. */
+  pullbackStopEnabled: true,
 });
 
 export const INFORMATIONAL_LABEL = 'INFORMATIONAL SIGNAL — NOT AN ORDER OR TRADE AUTHORIZATION.';
@@ -118,17 +127,26 @@ export function rewardRisk({ direction, entry, stop, target } = {}) {
 
 /**
  * Informational levels:
- *  - stop: beyond the range extreme + 1×ATR (unchanged on every structure);
+ *  - stop: beyond the range extreme + 1×ATR, or — on a trend-aligned direction (option 3, 28 Dec 2026) —
+ *    beyond the last pullback (the most recent confirmed pivot low for a BUY, pivot high for a SELL) + 1×ATR;
  *  - target: for a trend-aligned direction on BULLISH_HH_HL / BEARISH_LH_LL, a measured move of
  *    the previous swing (owner option 2, 25 Dec 2026); otherwise the opposite side of the range.
+ * `basis` names the target rule, `stopBasis` the stop rule; both are carried on every gated reading.
  */
 export function rangeLevels({ direction, price, fib, atr, rules = GATE_RULES } = {}) {
   const high = fib?.swingHigh, low = fib?.swingLow;
   if (!isSide(direction) || !finite(price) || !finite(high) || !finite(low) || high <= low || !finite(atr) || atr <= 0) return null;
-  const stop = direction === 'SELL' ? high + rules.stopAtrBuffer * atr : low - rules.stopAtrBuffer * atr;
   const structure = fib?.structure || null;
   const trendAligned = rules.trendTargetEnabled === true && rules.trendStructures.includes(structure)
     && ((direction === 'BUY' && structure === 'BULLISH_HH_HL') || (direction === 'SELL' && structure === 'BEARISH_LH_LL'));
+  /* The last pullback this direction would be stopped out of. A pivot on the wrong side of the price
+     cannot stop the trade (it is behind it), so it is not used: the range-extreme stop applies instead. */
+  const pullback = direction === 'BUY' ? fib?.lastPivotLow : fib?.lastPivotHigh;
+  const usePullback = rules.pullbackStopEnabled === true && trendAligned
+    && finite(pullback) && (direction === 'BUY' ? pullback < price : pullback > price);
+  const stop = usePullback
+    ? (direction === 'BUY' ? pullback - rules.stopAtrBuffer * atr : pullback + rules.stopAtrBuffer * atr)
+    : (direction === 'SELL' ? high + rules.stopAtrBuffer * atr : low - rules.stopAtrBuffer * atr);
   const measuredMove = high - low;
   const target = trendAligned
     ? (direction === 'SELL' ? low - measuredMove : high + measuredMove)
@@ -136,6 +154,7 @@ export function rangeLevels({ direction, price, fib, atr, rules = GATE_RULES } =
   return {
     entry: price, stop, target,
     basis: trendAligned ? 'trend-measured-move' : 'range-opposite-edge',
+    stopBasis: usePullback ? 'trend-pullback' : 'range-extreme',
     stopDistance: Math.abs(price - stop),
     rr: rewardRisk({ direction, entry: price, stop, target }),
   };
@@ -194,7 +213,14 @@ export function evaluateSignalGates({ direction, frames, rules = GATE_RULES } = 
     reasons,
     gates,
     levels,
-    context: { frame: rules.contextFrame, priceFrame: rules.priceFrame, price, atr, ema200, swingHigh: fib?.swingHigh ?? null, swingLow: fib?.swingLow ?? null, structure: fib?.structure ?? null },
+    context: {
+      frame: rules.contextFrame, priceFrame: rules.priceFrame, price, atr, ema200,
+      swingHigh: fib?.swingHigh ?? null, swingLow: fib?.swingLow ?? null, structure: fib?.structure ?? null,
+      /* Which stop the reward:risk gate measured: 'trend-pullback' (option 3) or 'range-extreme'. */
+      stopBasis: levels ? levels.stopBasis : null,
+      lastPivotLow: finite(fib?.lastPivotLow) ? fib.lastPivotLow : null,
+      lastPivotHigh: finite(fib?.lastPivotHigh) ? fib.lastPivotHigh : null
+    },
   };
 }
 

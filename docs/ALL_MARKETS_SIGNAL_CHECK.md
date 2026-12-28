@@ -78,8 +78,9 @@ the same gated reading. They need the owner's explicit decision first.
 (`docs/PC_AUTOMATION_INCREMENT3_REPORT.md`): trend-aligned BUY on `BULLISH_HH_HL` and SELL on `BEARISH_LH_LL`
 use a measured-move target from the previous swing while the far-extreme + 1×ATR stop, the 2-of-3 trend
 confirmation and the over-extension check stay unchanged. RANGING markets keep the range-edge target and
-structure gate. Option 3 is not implemented. Known consequence: on the `chop` audit series the Signal Analyzer
-now publishes BUY while the scan confluence abstains (WAIT).
+structure gate. Option 3 was not implemented then; the owner authorized it on 28 Dec 2026 (below). Known
+consequence: on the `chop` audit series the Signal Analyzer now publishes BUY while the scan confluence
+abstains (WAIT).
 
 ### Smaller notes
 
@@ -89,7 +90,7 @@ now publishes BUY while the scan confluence abstains (WAIT).
   because it reads `det.ok`, which means "confirmed", not "fresh". It only affects ASTER publication, never the
   reading. Listed for Phase 3.
 
-## 28 December 2026 — the Signal column says why it is waiting
+## 28 December 2026 — the Signal column says why it is waiting, and option 3 lands
 
 The owner reported the Market Scanner's Signal column showing **Wait on every market** with nothing to say
 why. Two things were true at once, and only one of them was a defect.
@@ -116,33 +117,52 @@ reward:risk) and in the gates' own words:
 | No candle data (unchanged) | `Stale data` / `No data` / `Feed unavailable` |
 
 The tooltip keeps the gates' full sentence (`WAIT — the signal gates withheld BUY: Reward:risk 0.82 is below
-1.5. Rejected. — 1m +3 BUY · 5m +2 BUY · 1h +1 BUY`). Nothing else changed: no gate, threshold, level,
-confidence or execution path was touched, and a withheld row still carries no entry, stop or target.
+1.5. Rejected. — 1m +3 BUY · 5m +2 BUY · 1h +1 BUY`), and a withheld row still carries no entry, stop or target.
 
-### The finding, unchanged: the gates leave little room for BUY/SELL
+### Option 3 — the pullback stop — implemented (owner decision, 28 Dec 2026)
 
-`node tests/tools/all-markets-synthetic-check.mjs` (60 generated scenarios, 26 markets, the PC scan, the PC
-analyze route and the Worker scan) now publishes **2 BUY and 2 SELL per live market out of 60 scenarios** — 4 of
-60 moments — with the rest WAIT. The gates that held the 41 withheld directions back, over the same run:
+The remaining reason a confirmed direction rarely published was arithmetic, not data: on a trend-aligned
+direction the stop sat beyond the **far side of the whole 15-minute range** (about 20 hours of candles) + 1×ATR,
+so a BUY near the top of that range risked almost the entire range to reach a target just above it. Measured on
+generated candles, the median structural R:R of the withheld directions was **0.98** against the 1.5 the
+reward:risk gate requires.
 
-| Gate | Held back |
-| --- | --- |
-| Reward:risk below 1.5 (`RR_BELOW_MIN`) | 37 of 41 (median structural R:R **0.98**, ≥ 1.5 in 4) |
-| Over-extended from EMA200 (`OVEREXTENDED`) | 30 of 41 |
-| 1m/5m/15m not aligned (`TF_CONFLICT`) | 18 of 41 |
-| Wrong edge / mid-range (RANGING only) | 9 + 3 of 41 |
+On a trend-aligned direction — BUY on `BULLISH_HH_HL`, SELL on `BEARISH_LH_LL` — the stop now sits beyond the
+**last pullback** + 1×ATR:
 
-The median structural R:R rose from ~0.1 (before the owner's option 2, the measured-move target) to 0.98, so the
-reward:risk gate still holds most withheld directions: a trend BUY sits near the top of the 15-minute range while
-its stop stays beyond the far range extreme + 1×ATR (option 3, the pullback stop, is still not implemented, and it
-needs the owner's decision because it changes the stop every sizing and AUTO path uses).
+- `server/lib/indicators.js` `fibonacciAndLevels()` now also returns `lastPivotLow` / `lastPivotHigh`: the most
+  recent pivot confirmed by the same two-bars-each-side fractal that already builds `structure` (a pivot cannot
+  be the last bar, so it is always a finished pullback, never a guess).
+- `server/lib/signalgates.js` `rangeLevels()` uses it when `GATE_RULES.pullbackStopEnabled` is true, the
+  structure is trend-aligned, the direction matches the structure and the pivot is on the entry's risk side.
+  Everything else — RANGING markets, a context frame with no pivot, a pivot that is behind the entry, a counter-
+  trend direction — keeps the range-extreme stop, so this rule can only ever keep the stop the same or nearer.
+  The measured move target (option 2), the 2-of-3 confirmation, the structure gate, the alignment gate and the
+  over-extension gate are unchanged.
+- Every gated reading now says which stop rule it measured: `gates.stop_basis` and `gates.target_basis`
+  (`trend-pullback` / `range-extreme`, `trend-measured-move` / `range-opposite-edge`), and `context.stopBasis`.
+  Entry, stop loss, TP1 and TP2 on the ticket are **not** touched: the gates still only decide whether a
+  direction may be published, and `rrr` remains the structural reward:risk the gate measured.
+- The Sniper Entry desk copies the two pivot fields into its own gate frames (`src/sniperdesk/engine.ts`), so the
+  desk, the PC server, the Worker and the browser all measure the same stop.
 
-Measured with the same generated candles, adding a pullback stop (the lowest low / highest high of the last
-4–8 finished 15-minute candles, ± 1×ATR) would publish 4 of those 41 — about 7 of 60 moments, 12% instead of 5%.
-The over-extension count above is the reason it is not more, and that count is inflated by the generator: a
-seeded random walk sits several ATR from its own 15-minute EMA200 far more often than a currency pair does.
+`node tests/tools/all-markets-synthetic-check.mjs` (60 generated scenarios, 26 markets, PC scan, PC analyze
+route and Worker scan — test-fixture prices, never market data) after the change:
+
+| | before option 3 | after option 3 |
+| --- | --- | --- |
+| Readings publishing BUY / SELL, per live market (of 60 scenarios) | 4 (2 BUY + 2 SELL) | **6 (4 BUY + 2 SELL)** |
+| Directions held back | 41 | 39 |
+| of those, reward:risk below 1.5 | 37 | **15** |
+| median structural R:R of the held-back directions | 0.98 | **2.19** (≥ 1.5 in 24 of 39) |
+| PC and website agree on every market and scenario | yes | yes |
+
+The most common remaining hold is the over-extension check (`OVEREXTENDED`, 32 of 39), then the timeframe
+conflict (17 of 39), the reward:risk gate (15 of 39), the RANGING edge rules (5 + 3) and `WRONG_EDGE`. The
+over-extension count is inflated by the generator — a seeded random walk sits several ATR from its own
+15-minute EMA200 far more often than a currency pair does — so it is not evidence for changing that limit.
 
 **The live answer is one command.** `npm run check:markets` (documented at the top of this file) sends the same
-read-only scan for every market to the PC server and prints, per market, the reading, the age of its newest
+read-only scan for every market to the PC server and prints, per market: the reading, the age of its newest
 candle, the engine's lean before the gates and the gate that held it back. That is the column above, on real
 market data, in one screen — no order, account or bridge request.

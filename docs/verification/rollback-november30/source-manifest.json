@@ -6184,9 +6184,9 @@
   {
    "path": "server/lib/indicators.js",
    "baselineSha256": "811cd40c3d32cb7f4ea9d61658da3b9c5a53bbb821123e30cc7641ba438833f1",
-   "afterSha256": "3416b344954f1ddd852acd8974ef9442a327124538ff030f0dc62f401f8110f1",
-   "reason": "Re-exports the existing Parabolic SAR for display.",
-   "evidence": "docs/PLATFORM_REPAIR_2026-12-23.md; extended 2026-12-25 (master audit): Wilder ATR convention delta re-declared as leading changes [d38f139 fix(indicators): one documented Wilder ATR convention across client and server]; baseline unchanged",
+   "afterSha256": "017de7d64d264df6a27f6ea6738cc448b641f8ad9e3aa365ed53ebfce2d9ae07",
+   "reason": "Re-exports the existing Parabolic SAR for display. Extended 2026-12-28: last pullback pivot for the option 3 trend stop; original baseline preserved.",
+   "evidence": "docs/PLATFORM_REPAIR_2026-12-23.md; extended 2026-12-25 (master audit): Wilder ATR convention delta re-declared as leading changes [d38f139 fix(indicators): one documented Wilder ATR convention across client and server]; baseline unchanged; tests/platform/signal-gates.test.mjs; tests/platform/pc-automation-integration.test.mjs; server/tests/indicators.test.mjs; docs/ALL_MARKETS_SIGNAL_CHECK.md",
    "changes": [
     {
      "before": "}\n\n/** Wilder ATR. Seed with the first N true ranges, then apply Wilder smoothing. */\nexport function atr(candles, period = 14) {\n  if (!Array.isArray(candles) || !Number.isInteger(period) || period <= 0 || candles.length < period + 1) return null;\n  if (!Array.from(candles).every(c => c && [c.high, c.low, c.close].every(Number.isFinite)\n      && c.high >= c.low)) return null;\n  let value = 0;\n  for (let i = 1; i <= period; i++) {\n    const h = Number(candles[i]?.high);\n    const l = Number(candles[i]?.low);\n    const pc = Number(candles[i - 1]?.close);\n    if (![h, l, pc].every(Number.isFinite) || h < l) return null;\n    value += Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));\n  }\n  value /= period;\n  for (let i = period + 1; i < candles.length; i++) {\n    const h = Number(candles[i]?.high);\n    const l = Number(candles[i]?.low);\n    const pc = Number(candles[i - 1]?.close);\n    if (![h, l, pc].every(Number.isFinite) || h < l) return null;\n    const tr = Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));\n    value = ((value * (period - 1)) + tr) / period;\n  }\n  return value;\n}\n\n",
@@ -6197,6 +6197,13 @@
      "after": "\n/* Parabolic SAR (0.02 / 0.2) over closed candles: {value, direction:'UP'|'DOWN', acceleration} or null.\n   One implementation, shared with the v2 analysis server. */\nexport { parabolicSAR } from '../v2/technical.js';\n",
      "reason": "Re-exports the existing Parabolic SAR for display. Evidence: docs/PLATFORM_REPAIR_2026-12-23.md",
      "declaredAt": "2026-12-23"
+    },
+    {
+     "before": "",
+     "after": "    /* The most recent confirmed pivot on each side (the same two-bars-each-side fractal that builds\n       `structure`): the last pullback low and the last pullback high. The signal gates put a\n       trend-aligned stop beyond the last pullback instead of beyond the far side of the whole range\n       (owner option 3, 28 Dec 2026 — server/lib/signalgates.js). null when the window holds no pivot. */\n    lastPivotHigh: pivotsHigh.length ? pivotsHigh[pivotsHigh.length - 1] : null,\n    lastPivotLow: pivotsLow.length ? pivotsLow[pivotsLow.length - 1] : null,\n",
+     "reason": "Market Scanner Signal column: the last pullback is now measured. The owner chose option 3 of docs/ALL_MARKETS_SIGNAL_CHECK.md (28 Dec 2026): a trend-aligned stop sits beyond the last pullback + 1xATR instead of beyond the far side of the whole 15m range. fibonacciAndLevels() therefore also returns the most recent confirmed pivot low/high (the same two-bars-each-side fractal that already builds `structure`). Read-only measurement for the signal gates; no order, bridge or execution path is added.",
+     "declaredAt": "2026-12-28",
+     "evidence": "tests/platform/signal-gates.test.mjs; tests/platform/pc-automation-integration.test.mjs; server/tests/indicators.test.mjs; docs/ALL_MARKETS_SIGNAL_CHECK.md"
     }
    ]
   },
