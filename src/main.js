@@ -55,7 +55,6 @@ import {buildPreNewsAdvisories,selectPreNewsUpdates,preNewsText} from './prenews
 import {captureViewLease} from './viewlease.js';
 import {initPlatformWorkspace} from './platformworkspace.js';
 import {groupOf,crumbOf,subnavOf,hashOf,viewFromHash,parseCollapsed,NAV_GROUPS,DEFAULT_COLLAPSED,groupVisible} from './navmodel.js';
-import {initHelix,isHelixRoute} from './helix/helix.js';
 import {mountAnalysisHistory} from './analysishistory/mount.tsx';
 import {mountChartGPT} from './chartgpt/mount.tsx';
 import {chartContext} from './chartgpt/context.ts';
@@ -788,12 +787,6 @@ window.addEventListener('popstate',e=>{
 });
 try{ if(!(history.state&&history.state.view))history.replaceState(Object.assign({},history.state||{},{view:viewFromHash(location.hash)||'overview'}),''); }catch(_e){}
 syncNavSections(state.view||'overview');
-initHelix({onWorkspace:(hash)=>{
-  const view=viewFromHash(hash);
-  if(view&&view!==state.view)goto(view,{fromHistory:true});
-  applyBrand();
-  restoreWorkspaceSession();
-}});
 document.addEventListener('click',e=>{
   const g=e.target.closest('[data-goto]'); if(g){
     goto(g.dataset.goto);
@@ -6269,7 +6262,7 @@ function applyBrand(){
   }
   const al=document.getElementById('authLogo');
   if(al)al.src=b.logo||BRAND_DEFAULT.logo; /* login dashboard shows the brand mark */
-  if(!isHelixRoute(location))document.title=name.replace(/\b\w/g,c=>c.toUpperCase())+' — Trading Workspace';
+  document.title=name.replace(/\b\w/g,c=>c.toUpperCase())+' — Trading Workspace';
   const ni=$('#brandNameInput'), ti=$('#brandTagInput');
   if(ni&&document.activeElement!==ni)ni.value=b.name===undefined?'':b.name;
   if(ti&&document.activeElement!==ti)ti.value=b.tag===undefined?'':b.tag;
@@ -8682,7 +8675,7 @@ registerServiceWorker();
 applyTheme();
 let workspaceSessionRestoreStarted=false;
 function restoreWorkspaceSession(){
-  if(workspaceSessionRestoreStarted||isHelixRoute(location))return;
+  if(workspaceSessionRestoreStarted)return;
   workspaceSessionRestoreStarted=true;
   const s=store.get('session',null);
   if(!s)return;
