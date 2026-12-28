@@ -7814,7 +7814,7 @@ function render(view){
     case 'trade': updateTradeHeader(); syncSide(); msInit({followChart:true}); refreshManualCentre(); break;
     case 'state': if(marketStateCentreMode()==='classic')msInit(); break;
     case 'backtest': syncOrbIntelligence('backtest'); break;
-    case 'signals': initSignalAnalyzer(); ensureMarketDataPanels('signals'); break;
+    case 'signals': initSignalAnalyzer(); break;
     case 'sniper': renderSniperView(); break;
     case 'gold': renderGold(); break;
     case 'proscalper': if(proScalperMode()==='classic')renderProScalper(); break;
@@ -9747,6 +9747,7 @@ function renderSniperSelectedMarketPicker() {
 }
 
 function initSignalAnalyzer() {
+  ensureMarketDataPanels('signals');
   if (signalAnalyzerController) { if (state.view === 'signals') void signalAnalyzerController.start(); return signalAnalyzerController; }
   const root = $('#signalAnalyzer');
   if (!root) return null;
