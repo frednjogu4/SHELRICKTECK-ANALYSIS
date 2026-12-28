@@ -61,12 +61,20 @@ export function connConfigFromEnv(env = process.env) {
       dailyLossLimitUsd: Number(env.DERIV_DAILY_LOSS_LIMIT_USD || 25)
     },
     missing,
-    configured: missing.length === 0
+    configured: missing.length === 0,
+    /* Credentials absent => account features are impossible, but public
+       market data (ticks/candles) needs no account: public-only mode. */
+    publicOnly: missing.length > 0
   };
 }
 
 export function createDerivConn(env = process.env, opts = {}) {
   const cfg = connConfigFromEnv(env);
+  /* Public-only mode: started without account credentials (opt-in via
+     opts.allowUnconfigured) the manager still connects — to the public
+     endpoint — and serves read-only market data. Account features stay
+     locked: no authorize is attempted and account reads stay refused. */
+  const publicMode = !cfg.configured && !!opts.allowUnconfigured;
   const WS = opts.WebSocketImpl || WebSocket;
   const pingMs = opts.pingIntervalMs ?? PING_INTERVAL_MS;
   const reqTimeoutMs = opts.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
@@ -74,7 +82,7 @@ export function createDerivConn(env = process.env, opts = {}) {
 
   const ee = new EventEmitter();
   let ws = null;
-  let state = !cfg.configured ? 'not_configured' : cfg.endpointTrusted ? 'idle' : 'invalid_configuration';
+  let state = !cfg.configured ? (publicMode ? 'public_only' : 'not_configured') : cfg.endpointTrusted ? 'idle' : 'invalid_configuration';
   let authorized = false;
   let verifiedDemo = false;
   let verifiedMode = false;
@@ -105,12 +113,14 @@ export function createDerivConn(env = process.env, opts = {}) {
     identityModeVerified: authorized && verifiedMode,
     limits: cfg.limits,
     missing: cfg.missing,
+    publicOnly: publicMode,
     reconnects, attempt, lastMessageAt,
     authError
   });
 
   function endpointLabel() {
     // Never expose custom endpoint userinfo, path or query (may hold credentials).
+    if (publicMode) return 'deriv-public';
     return cfg.primaryUrl === DEFAULT_SPEC_WS(cfg.appId) ? 'deriv-classic' : 'custom-configured';
   }
 
@@ -159,12 +169,23 @@ export function createDerivConn(env = process.env, opts = {}) {
   const readOnly = obj => obj && typeof obj === 'object' && !Array.isArray(obj)
     && Object.keys(obj).length > 0 && Object.keys(obj).every(key=>readKeys.has(key));
 
+  /* Keyless public reads (mirrors server/lib/publicdatascope.js): the public
+     endpoint serves these with no account. Anything account-shaped
+     (authorize/proposal/balance/…) never qualifies, public mode or not. */
+  const PUBLIC_ACTIONS = new Set(['ping','ticks','ticks_history','active_symbols','forget','forget_all']);
+  const ACCOUNT_ACTIONS = new Set(['authorize','proposal','proposal_open_contract','portfolio','statement','profit_table','balance','transaction','buy','sell']);
+  function publicReadOnly(obj) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false;
+    const keys = Object.keys(obj).filter((k) => k !== 'req_id');
+    return keys.length > 0 && keys.some((k) => PUBLIC_ACTIONS.has(k)) && !keys.some((k) => ACCOUNT_ACTIONS.has(k));
+  }
+
   function send(obj, internalAuth = false) {
     if (typeof obj === 'string') { try { obj = JSON.parse(obj); } catch { return false; } }
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false;
     if (internalAuth) {
       if (obj.authorize !== cfg.token || pending.get(obj.req_id)?.kind !== 'authorize') return false;
-    } else if (!readOnly(obj) || (!authorized && !(obj.ping === 1 && Object.keys(obj).every(k=>k==='ping'||k==='req_id')))) return false;
+    } else if (!readOnly(obj) || (!authorized && !(obj.ping === 1 && Object.keys(obj).every(k=>k==='ping'||k==='req_id')) && !(publicMode && publicReadOnly(obj)))) return false;
     if (!ws || ws.readyState !== WS.OPEN) return false;
     try { ws.send(JSON.stringify(obj)); return true; }
     catch { return false; }
@@ -274,6 +295,12 @@ export function createDerivConn(env = process.env, opts = {}) {
           setState('error', { authError });
           scheduleReconnect('authorize_failed');
         });
+      } else if (publicMode) {
+        /* No account to authorize: public market data only, account features
+           remain disabled. Re-send live subscriptions so streams survive
+           reconnects exactly as after a re-authorize. */
+        setState('public_only', { publicOnly: true, accountFeatures: 'disabled', missing: cfg.missing });
+        for (const payload of subscriptions) send({...payload, req_id:reqSeq++});
       } else {
         setState('connected');
       }
@@ -295,7 +322,7 @@ export function createDerivConn(env = process.env, opts = {}) {
     if ((payload.buy !== undefined || payload.sell !== undefined) && (!verifiedDemo || cfg.environment !== 'demo'))
       return Promise.reject(Object.assign(new Error('REAL_EXECUTION_DISABLED: verified DEMO required.'), {code:'real_execution_disabled'}));
     if (!readOnly(payload)) return Promise.reject(Object.assign(new Error(RELEASE_POLICY.reason), {code:RELEASE_POLICY.code}));
-    if (!cfg.configured) {
+    if (!cfg.configured && !publicMode) {
       return Promise.reject(Object.assign(
         new Error('Deriv module not configured — missing: ' + cfg.missing.join(', ')),
         { deriv: true, notConfigured: true }
@@ -304,7 +331,9 @@ export function createDerivConn(env = process.env, opts = {}) {
     if (!ws || ws.readyState !== WS.OPEN) {
       return Promise.reject(Object.assign(new Error('Deriv connection not ready — state: ' + state), { deriv: true }));
     }
-    if (!authorized) return Promise.reject(Object.assign(new Error('Deriv authorization incomplete'), {deriv:true, code:'not_authorized'}));
+    /* Public-only mode serves keyless market-data reads; every account-shaped
+       request still requires a real authorization. */
+    if (!authorized && !(publicMode && publicReadOnly(payload))) return Promise.reject(Object.assign(new Error('Deriv authorization incomplete'), {deriv:true, code:'not_authorized'}));
     const req_id = reqSeq++;
     const body = Object.assign({}, payload, { req_id });
     if (payload.subscribe) {
