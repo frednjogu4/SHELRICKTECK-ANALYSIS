@@ -104,6 +104,10 @@ export function configFromEnv(env = process.env) {
        timeframe then read "rate_limited". Loopback peers get their own allowance here; remote
        peers keep backtestRatePerMin. Replies served from the 60 s candle copy never spend one. */
     localHistoryRatePerMin: Math.max(1, Number(env.LOCAL_HISTORY_RATE_PER_MIN) || 120),
+    /* A scan must ANSWER, even when the provider is slow: past this point the markets that are
+       still reading come back as DATA_TIMEOUT rows instead of the whole scan being lost. The page
+       asks with a 30 s deadline of its own, so the server's partial answer always arrives first. */
+    scanDeadlineMs: Math.max(2000, Number(env.SCAN_DEADLINE_MS) || 22000),
     /* setups module: ANALYSIS-ONLY, opt-in. Default OFF — the endpoints below
        return 503 setups_disabled until AURUM_SETUPS_ENABLED=true. */
     setupsEnabled: String(env.AURUM_SETUPS_ENABLED || '').trim().toLowerCase() === 'true',
@@ -763,6 +767,22 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     /* Bounded concurrency: at most 4 symbols fetch provider candles at once, so one slow
        provider cannot fan out into 14x4 simultaneous upstream requests. Order is preserved. */
     const SCAN_CONCURRENCY = 4;
+    const scanDeadlineMs = Math.max(0, Number(config.scanDeadlineMs) || 0);
+    /* One deadline for the whole answer, not per market: the caller needs a complete response
+       before its own timeout, and a market still reading at the deadline says so explicitly. */
+    let scanDeadlineTimer = null;
+    const scanDeadline = scanDeadlineMs ? new Promise((resolveDeadline) => {
+      scanDeadlineTimer = setTimeout(() => resolveDeadline(true), scanDeadlineMs);
+      if (scanDeadlineTimer.unref) scanDeadlineTimer.unref();
+    }) : null;
+    const withinDeadline = (symbol, work) => (scanDeadline
+      ? Promise.race([work, scanDeadline.then(() => ({
+        symbol,
+        error: 'DATA_TIMEOUT',
+        detail: 'Candles were still loading when the scan deadline passed. Read again shortly; nothing is estimated.',
+        ts: Date.now()
+      }))])
+      : work);
     let scanActive = 0; const scanWaiters = [];
     const scanSlot = async (fn) => {
       if (scanActive >= SCAN_CONCURRENCY) await new Promise(r => scanWaiters.push(r));
@@ -772,7 +792,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     const out = await Promise.all(wanted.map(async (rawSym) => {
       const symbol = String(rawSym || '').toUpperCase().trim();
       if (!SYM_RE.test(symbol)) return { symbol: symbol.slice(0, 40), error: 'INVALID_SYMBOL', detail: 'Symbol is not in a supported format.' };
-      return scanSlot(async () => { try {
+      return withinDeadline(symbol, scanSlot(async () => { try {
         /* Stock indices (US and GER40): Deriv does not carry them (probe-verified) — daily
            candles from Yahoo's public endpoint, one-timeframe technical read,
            labelled 'technical-daily'. Analysis-only: no order levels invented. */
@@ -865,9 +885,16 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       } catch (e) {
         return { symbol, error: 'FEED_ERROR', detail: 'Provider request failed; sensitive details suppressed.' };
       }
-      });
+      }));
     }));
-    res.json({ results: out, feed: 'deriv-public', ts: Date.now(), ...(supplied > wanted.length ? { omitted: supplied - wanted.length } : {}) });
+    if (scanDeadlineTimer) clearTimeout(scanDeadlineTimer);
+    const timedOut = out.filter((r) => r && r.error === 'DATA_TIMEOUT').length;
+    res.json({
+      results: out, feed: 'deriv-public', ts: Date.now(),
+      deadline_ms: scanDeadlineMs || null,
+      ...(timedOut ? { partial: true, timed_out: timedOut } : {}),
+      ...(supplied > wanted.length ? { omitted: supplied - wanted.length } : {})
+    });
   });
 
   /* ---- Exness MT5 automation: the gold-card TECHNICAL SIGNAL on MT5 closed candles ----
