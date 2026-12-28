@@ -40,13 +40,16 @@ function bars(code, granularity, count) {
   return out;
 }
 
-function appWith({ latencyMs, scanDeadlineMs }) {
+function appWith({ latencyMs = 0, scanDeadlineMs, hang = [] }) {
   const folder = mkdtempSync(join(tmpdir(), 'scan-deadline-'));
   const config = Object.assign(configFromEnv({}), {
     apiKey: '', backtestRatePerMin: 100000, localScanRatePerMin: 100000, scanDeadlineMs
   });
   const fetchCandles = async (symbol, granularity, count) => {
-    await new Promise((r) => setTimeout(r, latencyMs));
+    /* A hanging provider is the one failure the deadline exists for, and it does not depend on how
+       fast the machine running the test is: these markets never answer at all. */
+    if (hang.includes(symbol)) return new Promise(() => {});
+    if (latencyMs) await new Promise((r) => setTimeout(r, latencyMs));
     return bars(DERIV_CODE_MAP[symbol] || symbol, granularity, count);
   };
   const app = createApp({
@@ -66,19 +69,21 @@ async function scan(app, symbols) {
 }
 
 test('a scan slower than the deadline answers with the rows it has and names the rest', async () => {
-  /* 8 markets, 4 at a time, 120 ms of provider per series: the last four cannot finish inside 260 ms. */
-  const app = appWith({ latencyMs: 120, scanDeadlineMs: 260 });
+  /* Four markets answer at once, four never answer at all: the deadline — not the machine's speed —
+     decides which rows come back read and which come back named. */
+  const stuck = SYMBOLS.slice(4);
+  const app = appWith({ scanDeadlineMs: 300, hang: stuck });
   await new Promise((r) => app.once('listening', r));
   try {
     const started = Date.now();
     const { status, body } = await scan(app, SYMBOLS);
     const elapsed = Date.now() - started;
     assert.equal(status, 200, 'the scan answers instead of hanging');
-    assert.ok(elapsed < 5000, 'the answer arrived near its deadline, not after the provider finished: ' + elapsed + 'ms');
+    assert.ok(elapsed < 5000, 'the answer arrived at its deadline instead of waiting for a provider that never answers: ' + elapsed + 'ms');
     assert.equal(body.results.length, SYMBOLS.length, 'every requested market is accounted for');
     assert.equal(body.partial, true);
-    assert.ok(body.timed_out >= 1, 'at least one market was still loading');
-    assert.equal(body.deadline_ms, 260);
+    assert.equal(body.timed_out, stuck.length, 'exactly the markets that never answered are named');
+    assert.equal(body.deadline_ms, 300);
     const late = body.results.filter((r) => r.error === 'DATA_TIMEOUT');
     for (const row of late) {
       assert.ok(row.detail && /still loading/i.test(row.detail), 'the row says why it has no reading');
@@ -87,7 +92,7 @@ test('a scan slower than the deadline answers with the rows it has and names the
       }
     }
     const read = body.results.filter((r) => !r.error);
-    assert.ok(read.length >= 1, 'the markets that did finish keep their reading');
+    assert.equal(read.length, SYMBOLS.length - stuck.length, 'the markets that did finish keep their reading');
     for (const row of read) {
       assert.match(String(row.signal), /^(BUY|SELL|WAIT)$/);
       assert.equal(row.error, undefined);

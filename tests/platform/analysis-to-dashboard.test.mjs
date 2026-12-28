@@ -45,12 +45,13 @@ function bars(code, granularity, count) {
   return out;
 }
 
-async function startApp({ latencyMs = 0, scanDeadlineMs = 22000 } = {}) {
+async function startApp({ latencyMs = 0, scanDeadlineMs = 22000, hang = [] } = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'flow-'));
   const config = Object.assign(configFromEnv({}), {
     apiKey: '', backtestRatePerMin: 100000, localScanRatePerMin: 100000, localHistoryRatePerMin: 100000, scanDeadlineMs
   });
   const fetchCandles = async (symbol, granularity, count) => {
+    if (hang.includes(symbol)) return new Promise(() => {});   /* never answers: the deadline is what answers */
     if (latencyMs) await new Promise((r) => setTimeout(r, latencyMs));
     return bars(DERIV_CODE_MAP[symbol] || symbol, granularity, count);
   };
@@ -151,7 +152,8 @@ test('the scan the page receives renders a label for every market through the pa
 });
 
 test('a partial scan still labels every market: completed rows read, the rest say why', async () => {
-  const { app, post } = await startApp({ latencyMs: 120, scanDeadlineMs: 260 });
+  const stuck = FX.slice(4);
+  const { app, post } = await startApp({ scanDeadlineMs: 300, hang: stuck });
   try {
     const res = await post('/api/signals/scan', { symbols: FX });
     assert.equal(res.status, 200);
@@ -159,13 +161,13 @@ test('a partial scan still labels every market: completed rows read, the rest sa
     assert.equal(body.partial, true, 'the answer says it is partial');
     assert.equal(body.results.length, FX.length, 'no market disappeared from the answer');
     const late = body.results.filter((r) => r.error === 'DATA_TIMEOUT');
-    assert.ok(late.length >= 1);
+    assert.equal(late.length, stuck.length, 'exactly the markets that never answered are named');
     for (const row of late) {
       assert.match(String(row.detail), /still loading/i);
       assert.equal(hasCompleteTradePlan(row), false, 'a timed-out market never presents a trade plan');
     }
     const done = body.results.filter((r) => !r.error);
-    assert.ok(done.length >= 1, 'the markets that finished keep their reading');
+    assert.equal(done.length, FX.length - stuck.length, 'the markets that finished keep their reading');
     const pick = splitBestPick(done);
     assert.ok(Array.isArray(pick.liveSide) && pick.liveSide.length >= done.length, 'the readings that arrived are still ranked');
     if (pick.live) assert.ok(hasCompleteTradePlan(pick.live) && ['BUY', 'SELL'].includes(pick.live.signal), 'a pick is only offered when it is a complete directional plan');
