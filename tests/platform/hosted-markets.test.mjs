@@ -305,7 +305,12 @@ async function bootApp({ origin = HOSTED_ORIGIN, world = {}, pcApi = null, pcSer
           if (state.scanGate) await state.scanGate();
         }
         let response;
-        if (pcServerBase) {
+        if (pcServerBase && url.pathname === '/local-config') {
+          /* The PC bridge, not Express, owns this endpoint. These tests run the real Express API without
+             a bridge: return its absent-token boundary immediately rather than queuing a request to the
+             unrelated API process and holding every browser API call behind token hydration. */
+          response = new Response(JSON.stringify({ error: 'not_part_of_this_test' }), { status: 404, headers: { 'content-type': 'application/json' } });
+        } else if (pcServerBase) {
           const answer = await fetch(pcServerBase + url.pathname + url.search, { method: record.method, headers: { 'content-type': 'application/json' }, body: init.body });
           let text = await answer.text();
           /* On a PC the server and the page share one clock; here the test moves only the page's. Scan
@@ -3342,40 +3347,51 @@ test('Market State Intelligence Centre in the PC app: the six series come throug
   } finally { await app.close(); }
 });
 
-/* Regression: the read-only Sniper Entry dashboard must not inherit execution/account gates. */
-const sd=(app,key)=>app.doc.querySelector(`#sniperDashboard [data-sd="${key}"]`);
-test('Sniper Entry dashboard: hosted guest analyzes a selected market from public candles, with no execution control', async () => {
+/* Regression: the Sniper Entry page is now the analysis-only Command Centre; it must not
+   inherit execution/account gates. (The legacy #sniperDashboard is no longer mounted there.) */
+const cc=(app)=>app.doc.querySelector('#sniperCommandRoot [data-command-centre="sniper"]');
+const ccNav=(app,name)=>[...app.doc.querySelectorAll('#sniperCommandRoot .scc-nav button')].find(b=>b.textContent.includes(name));
+test('Sniper Command Centre: hosted guest analyzes from public candles, with no execution control', async () => {
   const app=await bootApp();
   try {
     await app.enter();await app.open('automation');
     assert.equal(app.doc.querySelectorAll('.nav-item.active[data-view="automation"]').length,1);
-    const select=sd(app,'symbol');
-    select.value='EUR/USD';select.dispatchEvent(new app.window.Event('change',{bubbles:true}));
-    await app.waitFor(()=>sd(app,'marketSymbol').textContent==='EUR/USD'&&/FRESH DATA|STALE DATA/.test(sd(app,'marketState').textContent),'public EUR/USD candles analysed');
-    assert.match(sd(app,'price').textContent,/^\d+\.\d+$/);
-    assert.match(sd(app,'ema20').textContent,/^\d+\.\d+$/);
-    await app.waitFor(()=>['WAIT','WATCH','ANALYSIS COMPLETE','DATA UNAVAILABLE'].includes(sd(app,'signalStatus').textContent),'a signal status');
-    assert.equal(sd(app,'refresh').disabled,false,'read-only analysis is not a broker/account capability');
-    assert.equal(sd(app,'acctMode').textContent,'UNVERIFIED','a hosted guest never sees an account mode');
+    await app.waitFor(()=>cc(app),'Command Centre mounted');
+    const centre=cc(app);
+    assert.match(centre.textContent,/Sniper Command Centre/);
+    assert.match(centre.textContent,/ANALYSIS ONLY/);
+    assert.match(centre.textContent,/No broker execution/);
+    /* a real scan of the selected markets completes: no row is left queued/scanning */
+    await app.waitFor(()=>{const rows=[...cc(app).querySelectorAll('.scc-table tbody tr')];return rows.length>0&&rows.every(tr=>!/QUEUED|SCANNING/.test(tr.textContent));},'public-candle scan completed');
+    const badges=[...cc(app).querySelectorAll('.scc-table tbody tr .scc-badge')].map(b=>b.textContent.trim());
+    assert.ok(badges.length>0&&badges.every(b=>['BUY','SELL','WAIT','UNAVAILABLE','EXPIRED'].includes(b)),'every scanned market has a decided signal state: '+badges.join(','));
+    assert.match(cc(app).textContent,/NO ACCOUNT/,'a hosted guest never sees a broker account mode');
+    assert.match(cc(app).textContent,/Not verified/);
     const view=app.doc.getElementById('view-automation');
     for(const id of ['sniperExecToggle','autoProfitCloseChk','sniperDemoExecute','sniperDemoReview'])assert.equal(app.doc.getElementById(id),null,id);
     assert.equal(view.querySelectorAll('[data-execution-action],[data-readonly-execution],[data-close-mt5-ticket]').length,0);
+    assert.equal(cc(app).querySelectorAll('[data-execution-action]').length,0);
     assert.deepEqual(app.problems.filter(line=>!/Failed to load resource|404|429|503/.test(line)),[]);
   } finally {await app.close();}
 });
 
-test('Sniper Entry dashboard: unavailable providers show DATA UNAVAILABLE and a retryable refresh, not a frozen button', async () => {
+test('Sniper Command Centre: unavailable providers are shown honestly and the scanner stays retryable, not frozen', async () => {
   const app=await bootApp({world:{browserDeriv:'down',cloudDeriv:'down',yahoo:'down'}});
   try {
     await app.enter();await app.open('automation');
-    await app.waitFor(()=>sd(app,'marketState').textContent==='DATA UNAVAILABLE','an honest feed-unavailable result');
-    assert.equal(sd(app,'price').textContent,'DATA UNAVAILABLE','no price is invented');
-    assert.equal(sd(app,'refEntry').textContent,'—','no reference level is invented');
-    const button=sd(app,'refresh');
-    assert.equal(button.disabled,false);
-    app.click(button);
-    await app.waitFor(()=>button.disabled===false,'refresh settles and stays retryable');
-    assert.equal(sd(app,'marketState').textContent,'DATA UNAVAILABLE');
+    await app.waitFor(()=>cc(app),'Command Centre mounted');
+    /* honest unavailable state: no live quotes, and the market-data summary says so */
+    await app.waitFor(()=>/current quotes/.test(cc(app).textContent)&&!/SCANNING/.test(cc(app).querySelector('.scc-context')?.textContent||''),'scan finished with providers down');
+    assert.match(cc(app).textContent,/0 \/ \d+ current quotes/,'no quote is invented when providers are down');
+    /* per-instrument diagnostics name the failure instead of freezing */
+    app.click(ccNav(app,'Market Scanner'));
+    await app.waitFor(()=>cc(app).querySelectorAll('.scc-diagnostics li').length>0,'scanner diagnostics reported');
+    assert.match(cc(app).querySelector('.scc-diagnostics').textContent,/UNAVAILABLE|failed|unavailable|timed out|down/i);
+    const scanNow=[...cc(app).querySelectorAll('button')].find(b=>b.textContent.trim()==='Scan now');
+    assert.ok(scanNow&&scanNow.disabled===false,'Scan now stays available after failures');
+    app.click(scanNow);
+    await app.waitFor(()=>{const b=[...cc(app).querySelectorAll('button')].find(x=>x.textContent.trim()==='Scan now');return b&&b.disabled===false&&cc(app).querySelectorAll('.scc-diagnostics li').length>0;},'retry settles and stays available');
+    assert.match(cc(app).textContent,/current quotes|UNAVAILABLE/);
     assert.deepEqual(app.problems.filter(line=>!/Failed to load resource|404|429|503/.test(line)),[]);
   } finally {await app.close();}
 });

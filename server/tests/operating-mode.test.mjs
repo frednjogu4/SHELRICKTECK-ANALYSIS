@@ -12,13 +12,13 @@ import { mountOperatingModeApi } from '../operatingmodeapi.js';
 
 const KEY = 'a'.repeat(32), OTHER = 'b'.repeat(32), TOKEN = 'mock-operating-token';
 const temp = () => mkdtempSync(join(tmpdir(), 'operating-mode-'));
-const account = (key = KEY, at = Date.now(), environment = 'demo') => ({ trusted: true, accountKey: key, server: 'ExnessDemo', currency: 'USD', environment, timestamp: at, executionAvailable: true, feeConfigured: true, emergencyStopped: false });
+const account = (key = KEY, at = Date.now(), environment = 'demo') => ({ trusted: true, identityVerified: true, accountKey: key, accountMasked: key === KEY ? '••••3210' : '••••6543', server: 'ExnessDemo', currency: 'USD', environment, timestamp: at, executionAvailable: true, feeConfigured: true, emergencyStopped: false });
 function timers() { let id = 0; const map = new Map(); return { set: (fn, delay) => { const n = ++id; map.set(n, { fn, delay }); return n; }, clear: n => map.delete(n), map, run: () => { const list = [...map.values()]; map.clear(); list.forEach(x => x.fn()); } }; }
 function fixture(over = {}) {
   const dir = temp(), path = join(dir, 'operating.sqlite'), store = openOperatingStore(path);
   let now = Date.now(), killed = false, key = KEY, running = false, completed = null;
   const calls = [], t = timers();
-  const intelligence = { start() { running = true; return { started: true }; }, stop() { running = false; }, status() { return { running, monitor: completed ? { status: 'RUNNING', completedAt: completed, fresh: 1 } : null, monitorConfig: { intervalMs: 15000 }, models: [{ role: 'A', configured: true, available: true, verified: true }] }; }, async analyze() { calls.push('analyze'); return { status: 200, body: { id: 'analysis-1', status: 'WAIT', dataVerified: true, agents: { 'market-structure': { status: 'AVAILABLE' } } } }; } };
+  const intelligence = { start() { running = true; return { started: true }; }, stop() { running = false; }, status() { return { running, monitor: completed ? { status: 'RUNNING', completedAt: completed, fresh: 1 } : null, monitorConfig: { intervalMs: 15000 }, models: [{ role: 'A', configured: true, available: true, verified: true }, { role: 'B', configured: true, available: true, verified: true }] }; }, async analyze() { calls.push('analyze'); return { status: 200, body: { id: 'analysis-1', status: 'WAIT', dataVerified: true, agents: { 'market-structure': { status: 'AVAILABLE' } } } }; } };
   const broker = { configured: () => true, async account(expected) { calls.push(['broker', expected]); return { connected: true, verified: true, account: account(key, now) }; }, async market(symbol, expected) { return { accountKey: expected, quote: { verified: true, timestamp: now, price: 1.1 }, instrument: { symbol } }; } };
   const svc = (name) => ({ start() { calls.push(name + ':start'); return { started: true }; }, startBackground() { calls.push(name + ':start'); return { enabled: true }; }, stop() { calls.push(name + ':stop'); } });
   const opts = { env: {}, store, broker, intelligence, marketIntelligence: svc('scanner'), signalService: svc('signals'), watch: svc('watch'), automationMonitor: svc('automation'), killSwitch: () => killed, clock: () => now, setTimer: t.set, clearTimer: t.clear, ...over };
@@ -43,15 +43,16 @@ test('coordinator starts safe services, verifies AI/monitor/broker and reports d
   const f = fixture();
   try {
     assert.equal(f.service.start().started, true);
-    assert.ok(f.calls.includes('scanner:start')); assert.ok(f.calls.includes('signals:start')); assert.ok(f.calls.includes('watch:start')); assert.ok(f.calls.includes('automation:start'));
+    assert.ok(f.calls.includes('scanner:start')); assert.ok(f.calls.includes('signals:start')); assert.ok(f.calls.includes('watch:start')); assert.ok(!f.calls.includes('automation:start'));
     await f.service.probeBroker(); f.complete(); await f.service.analyzeOnce();
     const s = f.service.status();
-    assert.equal(s.main, 'ENABLED'); assert.equal(s.runtimeState, 'RUNNING'); assert.equal(s.aiIntelligence.status, 'ACTIVE'); assert.equal(s.monitoring.status, 'ACTIVE'); assert.equal(s.mt5.status, 'CONNECTED'); assert.equal(s.account, 'DEMO'); assert.equal(s.demoExecution, 'ENABLED'); assert.equal(s.liveExecution, 'LOCKED'); assert.equal(s.systemHealth, 'HEALTHY'); assert.equal(s.storage.durable, true);
-    assert.equal(s.models[0].role, 'A'); assert.equal(s.accountBinding.accountKey, KEY); assert.equal(s.services.automation.status, 'STARTED');
-    assert.equal((await f.service.account()).accountKey, KEY);
-    assert.equal((await f.service.market('EUR/USD', 'DEMO')).accountKey, KEY);
+    assert.equal(s.main, 'ENABLED'); assert.equal(s.runtimeState, 'RUNNING'); assert.equal(s.aiIntelligence.status, 'ACTIVE'); assert.equal(s.monitoring.status, 'ACTIVE'); assert.equal(s.mt5.status, 'CONNECTED'); assert.equal(s.account, 'UNVERIFIED'); assert.equal(s.demoExecution, 'BLOCKED'); assert.equal(s.liveExecution, 'LOCKED'); assert.equal(s.systemHealth, 'HEALTHY'); assert.equal(s.storage.durable, true);
+    assert.equal(s.models[0].role, 'A'); assert.equal(s.accountBinding, null); assert.equal(s.services.automation.status, 'DISABLED');
+    assert.equal(await f.service.account(), null); assert.equal(await f.service.market('EUR/USD', 'DEMO'), null);
+assert.equal((await f.service.rebind(true)).ok, true); assert.equal(f.service.status().accountBinding.accountKey, KEY); assert.equal(f.service.status().account, 'DEMO');
+    assert.equal((await f.service.account()).accountKey, KEY); assert.equal((await f.service.market('EUR/USD', 'DEMO')).accountKey, KEY);
     assert.equal(await f.service.market('EUR/USD', 'LIVE'), null);
-    assert.equal(f.service.executionGuard('LIVE'), 'LIVE_EXECUTION_LOCKED'); assert.equal(f.service.executionGuard('DEMO'), null);
+    assert.equal(f.service.executionGuard('LIVE'), 'LIVE_EXECUTION_LOCKED'); assert.equal(f.service.executionGuard('DEMO'), 'EXECUTION_DISABLED');
   } finally { f.close(); }
 });
 
@@ -70,11 +71,45 @@ test('STOP halts services, blocks configuration restart and resumes only after r
 test('account change is not silently rebound; explicit rebind needs confirmation and fresh evidence', async () => {
   const f = fixture();
   try {
-    f.service.start(); await f.service.probeBroker(); assert.equal(f.service.status().accountBinding.accountKey, KEY);
+    f.service.start(); await f.service.probeBroker(); assert.equal(f.service.status().accountBinding, null); assert.equal((await f.service.rebind(true)).ok, true); assert.equal(f.service.status().accountBinding.accountKey, KEY);
     f.setKey(OTHER); await f.service.probeBroker(); assert.equal(f.service.status().mt5.detail, 'MT5_ACCOUNT_CHANGED'); assert.equal(f.service.status().accountBinding.accountKey, KEY);
     assert.equal((await f.service.rebind(false)).code, 'EXPLICIT_ACCOUNT_REBIND_REQUIRED');
     assert.equal((await f.service.rebind(true)).ok, true); assert.equal(f.service.status().accountBinding.accountKey, OTHER);
   } finally { f.close(); }
+});
+
+test('binding follows only a fresh explicit observation and never accepts an unverified kill switch', async () => {
+  const f = fixture();
+  try {
+    f.service.start(); await f.service.probeBroker();
+    assert.equal(f.service.status().mt5Diagnostics.accountKey, KEY);
+    assert.equal((await f.service.rebind(true, OTHER)).code, 'MT5_ACCOUNT_CHANGED'); assert.equal(f.service.status().accountBinding, null);
+    assert.equal((await f.service.rebind(true, KEY)).ok, true); assert.equal(f.service.status().accountBinding.accountKey, KEY);
+    f.setKey(OTHER); await f.service.probeBroker();
+    assert.equal(f.service.status().mt5Diagnostics.accountKey, OTHER); assert.equal(f.service.status().mt5Diagnostics.binding.code, 'MT5_ACCOUNT_CHANGED'); assert.equal(f.service.status().account, 'UNVERIFIED');
+    assert.equal((await f.service.rebind(true, KEY)).code, 'MT5_ACCOUNT_CHANGED'); assert.equal(f.service.status().accountBinding.accountKey, KEY);
+    assert.equal((await f.service.rebind(true, OTHER)).ok, true); assert.equal(f.service.status().accountBinding.accountKey, OTHER);
+    f.setKilled(null); assert.equal(f.service.status().killSwitch, null); assert.equal((await f.service.rebind(true, OTHER)).code, 'KILL_SWITCH_UNVERIFIED'); assert.equal(f.service.executionGuard('DEMO'), 'KILL_SWITCH_UNVERIFIED');
+    f.setKilled(true); assert.equal((await f.service.rebind(true, OTHER)).code, 'EMERGENCY_STOP'); assert.equal(f.service.executionGuard('DEMO'), 'EMERGENCY_STOP');
+  } finally { f.close(); }
+});
+
+test('a broker mismatch is observed without silently binding and the unbound observation remains explicit', async () => {
+  let key = KEY; const requests = [];
+  const broker = { configured: () => true, async account(expected) { requests.push(expected); if (expected && expected !== key) return { connected: false, verified: false, code: 'MT5_ACCOUNT_CHANGED' }; return { connected: true, verified: true, account: account(key) }; } };
+  const f = fixture({ broker });
+  try {
+    f.service.start(); await f.service.probeBroker(); assert.equal((await f.service.rebind(true, KEY)).ok, true);
+    key = OTHER; await f.service.probeBroker(); assert.deepEqual(requests.slice(-2), [KEY, null]);
+    assert.equal(f.service.status().accountBinding.accountKey, KEY); assert.equal(f.service.status().account, 'UNVERIFIED'); assert.equal(f.service.status().mt5Diagnostics.accountKey, OTHER); assert.equal(f.service.status().mt5Diagnostics.binding.code, 'MT5_ACCOUNT_CHANGED');
+    assert.equal((await f.service.rebind(true, OTHER)).ok, true); assert.equal(f.service.status().accountBinding.accountKey, OTHER);
+  } finally { f.close(); }
+});
+
+test('a failed unbound diagnostic does not erase the explicit account mismatch', async () => {
+  let key = KEY; const broker = { configured: () => true, async account(expected) { if (expected && expected !== key) return { connected: false, verified: false, code: 'MT5_ACCOUNT_CHANGED' }; if (key === OTHER) throw Error('diagnostic unavailable'); return { connected: true, verified: true, account: account(key) }; } };
+  const f = fixture({ broker });
+  try { f.service.start(); await f.service.probeBroker(); await f.service.rebind(true, KEY); key = OTHER; await f.service.probeBroker(); assert.equal(f.service.status().mt5.detail, 'MT5_ACCOUNT_CHANGED'); assert.equal(f.service.status().mt5Diagnostics.binding.code, 'MT5_ACCOUNT_CHANGED'); assert.equal(f.service.status().accountBinding.accountKey, KEY); } finally { f.close(); }
 });
 
 test('hosted operating defaults are read-only and never claim broker or demo execution', () => {
@@ -94,13 +129,16 @@ test('broker client is loopback-only, authenticated, fresh and bound to the exac
 
 test('operating API lazy lifecycle does not accidentally create a service for STOP and supports revision conflict', async () => {
   const dir = temp(), path = join(dir, 'api.sqlite'); const app = express(); app.use(express.json());
-  const calls = []; const fake = { start: () => { calls.push('start'); }, stop: () => { calls.push('stop'); }, halt: () => { calls.push('halt'); }, resume: () => { calls.push('resume'); }, close: () => { calls.push('close'); }, status: () => ({ schema: 'aurum-operating-mode-v1', main: 'ENABLED' }), configure: (patch, revision) => revision === 1 ? { ok: true, configuration: patch } : { ok: false, code: 'OPERATING_CONFIGURATION_CONFLICT' } };
+  const calls = []; const fake = { start: () => { calls.push('start'); }, stop: () => { calls.push('stop'); }, halt: () => { calls.push('halt'); }, resume: () => { calls.push('resume'); }, close: () => { calls.push('close'); }, status: () => ({ schema: 'aurum-operating-mode-v1', main: 'ENABLED' }), configure: (patch, revision) => revision === 1 ? { ok: true, configuration: patch } : { ok: false, code: 'OPERATING_CONFIGURATION_CONFLICT' }, rebind: (confirmed, key) => { calls.push(['rebind', confirmed, key]); return { ok: true }; } };
   mountOperatingModeApi(app, { service: fake, env: { AURUM_OPERATING_DATABASE: path } });
   const srv = app.listen(0, '127.0.0.1'); await once(srv, 'listening'); const base = 'http://127.0.0.1:' + srv.address().port;
   try {
     assert.equal((await fetch(base + '/api/operating-mode/status').then(r => r.json())).main, 'ENABLED');
     assert.equal((await fetch(base + '/api/operating-mode', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ revision: 1, configuration: { main: false } }) })).status, 200);
     assert.equal((await fetch(base + '/api/operating-mode', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ revision: 2, configuration: { main: false } }) })).status, 409);
-    app.locals.operatingMode.start(); app.locals.operatingMode.halt(); app.locals.operatingMode.resume(); app.locals.operatingMode.close(); assert.deepEqual(calls, ['start', 'halt', 'resume', 'close']);
+    assert.equal((await fetch(base + '/api/operating-mode/rebind', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirmed: false }) })).status, 400);
+    assert.equal((await fetch(base + '/api/operating-mode/rebind', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirmed: true, accountKey: 'bad' }) })).status, 400);
+    assert.equal((await fetch(base + '/api/operating-mode/rebind', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirmed: true, accountKey: KEY }) })).status, 200);
+    app.locals.operatingMode.start(); app.locals.operatingMode.halt(); app.locals.operatingMode.resume(); app.locals.operatingMode.close(); assert.deepEqual(calls, [['rebind', true, KEY], 'start', 'halt', 'resume', 'close']);
   } finally { await new Promise(r => srv.close(r)); rmSync(dir, { recursive: true, force: true }); }
 });

@@ -85,13 +85,19 @@ export async function fetchActiveSymbols({ force = false, requestImpl = derivReq
  * ---------------------------------------------------------------- */
 export function ttlFor(granularity) { return granularity <= 60 ? 20000 : granularity <= 300 ? 60000 : 300000; }
 
-export function createCandleFetcher({ requestImpl = derivRequest, maxActive = 4, ttlOverrideMs = null } = {}) {
+export function createCandleFetcher({ requestImpl = derivRequest, maxActive = 4, maxQueued = 64, maxCacheEntries = 160, ttlOverrideMs = null } = {}) {
   const cache = new Map();
   const inFlight = new Map();
+  const activeLimit = Number.isInteger(maxActive) && maxActive > 0 ? maxActive : 4;
+  const queueLimit = Number.isInteger(maxQueued) && maxQueued >= 0 ? maxQueued : 64;
+  const cacheLimit = Number.isInteger(maxCacheEntries) && maxCacheEntries > 0 ? maxCacheEntries : 160;
   let active = 0;
   const waiters = [];
   async function withSlot(fn) {
-    while (active >= maxActive) await new Promise((r) => waiters.push(r));
+    while (active >= activeLimit) {
+      if (waiters.length >= queueLimit) throw Object.assign(new Error('Deriv candle queue is full; retry later.'), { code: 'DERIV_QUEUE_FULL' });
+      await new Promise((r) => waiters.push(r));
+    }
     active++;
     try { return await fn(); }
     finally { active--; const w = waiters.shift(); if (w) w(); }
@@ -116,7 +122,8 @@ export function createCandleFetcher({ requestImpl = derivRequest, maxActive = 4,
     const key = dsym + '|' + granularity + '|' + count + (acrossClosures ? '|across' : '');
     const ttl = ttlOverrideMs != null ? ttlOverrideMs : ttlFor(granularity);
     const hit = cache.get(key);
-    if (hit && Date.now() - hit.t < ttl) return hit.candles;
+    if (hit && Date.now() - hit.t < ttl) { cache.delete(key); cache.set(key, hit); return hit.candles; }
+    if (hit) cache.delete(key);
     if (inFlight.has(key)) return inFlight.get(key);
     const p = withSlot(async () => {
       let raw = null, lastErr = null;
@@ -133,7 +140,9 @@ export function createCandleFetcher({ requestImpl = derivRequest, maxActive = 4,
       if (!Array.isArray(raw) || !raw.length) throw (lastErr || new Error('empty candles for ' + dsym));
       const candles = validatePublicCandles(raw);
       if (!candles.length) throw new Error('no valid candle history for ' + dsym);
+      cache.delete(key);
       cache.set(key, { t: Date.now(), candles });
+      while (cache.size > cacheLimit) cache.delete(cache.keys().next().value);
       return candles;
     }).finally(() => { inFlight.delete(key); });
     inFlight.set(key, p);

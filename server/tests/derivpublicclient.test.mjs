@@ -50,3 +50,21 @@ test('standalone candle client surfaces Deriv errors and times out honestly', as
   await assert.rejects(fetchPublicCandles('XAU/USD', 60, 120, { WebSocketImpl: SilentSocket, timeoutMs: 5 }), /Timed out/);
   assert.equal(SilentSocket.latest.closed, true);
 });
+
+test('standalone candle client refuses corrupt, repeated or unordered history as a whole', async () => {
+  const good = { epoch: 1793600000, open: 3900, high: 3902, low: 3898, close: 3901 };
+  const cases = [
+    [good, { ...good, epoch: 1793600060, high: 3899 }],
+    [good, { ...good, epoch: 1793600060, low: 3903 }],
+    [good, { ...good, epoch: 1793600060, open: -1 }],
+    [good, { ...good, epoch: 1793600060, close: null }],
+    [good, good],
+    [{ ...good, epoch: 1793600060 }, good],
+    []
+  ];
+  for (const candles of cases) {
+    const Fake = fakeSocketFactory((ws, req) => queueMicrotask(() => ws.onmessage?.({ data: JSON.stringify({ msg_type: 'candles', req_id: req.req_id, candles }) })));
+    await assert.rejects(fetchPublicCandles('XAU/USD', 60, 120, { WebSocketImpl: Fake, timeoutMs: 100 }), /no valid candle history/);
+    assert.equal(Fake.latest.closed, true);
+  }
+});

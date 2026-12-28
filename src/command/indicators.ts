@@ -9,89 +9,36 @@
  * series equal the engine's on the same candles.
  */
 import type { ChartBar, RawCandle } from './types.ts';
+import { emaAligned, rsiAligned, macdAligned, bollingerAligned, atrAligned } from '../../server/lib/indicatorseries.js';
 export { maStrategy, maStrategyText, type MaStrategy } from '../../server/lib/mastrategy.js';
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 /** SMA-seeded EMA aligned to the input (null until `period` values exist). */
 export function emaSeries(values: readonly number[], period: number): (number | null)[] {
-  const out: (number | null)[] = new Array<number | null>(values.length).fill(null);
-  if (period <= 0 || values.length < period || !values.every(finite)) return out;
-  const k = 2 / (period + 1);
-  let prev = 0;
-  for (let i = 0; i < period; i++) prev += values[i] as number;
-  prev /= period;
-  out[period - 1] = prev;
-  for (let i = period; i < values.length; i++) { prev = (values[i] as number) * k + prev * (1 - k); out[i] = prev; }
-  return out;
+  return emaAligned([...values], period);
 }
 
 /** Wilder RSI aligned to the closes. */
 export function rsiSeries(closes: readonly number[], period = 14): (number | null)[] {
-  const out: (number | null)[] = new Array<number | null>(closes.length).fill(null);
-  if (closes.length < period + 1 || !closes.every(finite)) return out;
-  let gain = 0, loss = 0;
-  for (let i = 1; i <= period; i++) { const ch = (closes[i] as number) - (closes[i - 1] as number); if (ch > 0) gain += ch; else loss -= ch; }
-  gain /= period; loss /= period;
-  const value = () => (gain === 0 && loss === 0 ? 50 : loss === 0 ? 100 : gain === 0 ? 0 : 100 - 100 / (1 + gain / loss));
-  out[period] = value();
-  for (let i = period + 1; i < closes.length; i++) {
-    const ch = (closes[i] as number) - (closes[i - 1] as number);
-    gain = (gain * (period - 1) + Math.max(ch, 0)) / period;
-    loss = (loss * (period - 1) + Math.max(-ch, 0)) / period;
-    out[i] = value();
-  }
-  return out;
+  return rsiAligned([...closes], period);
 }
 
 /** MACD line, signal and histogram aligned to the closes. */
 export function macdSeries(closes: readonly number[], fast = 12, slow = 26, signal = 9): { line: (number | null)[]; signal: (number | null)[]; histogram: (number | null)[] } {
-  const n = closes.length;
-  const f = emaSeries(closes, fast), s = emaSeries(closes, slow);
-  const line: (number | null)[] = new Array<number | null>(n).fill(null);
-  for (let i = 0; i < n; i++) { const a = f[i], b = s[i]; if (a !== null && a !== undefined && b !== null && b !== undefined) line[i] = a - b; }
-  const start = line.findIndex(v => v !== null);
-  const sig: (number | null)[] = new Array<number | null>(n).fill(null);
-  if (start >= 0) {
-    const tail = line.slice(start) as number[];
-    const e = emaSeries(tail, signal);
-    e.forEach((v, i) => { sig[start + i] = v; });
-  }
-  const histogram = line.map((v, i) => { const g = sig[i]; return v !== null && g !== null && g !== undefined ? v - g : null; });
-  return { line, signal: sig, histogram };
+  return macdAligned([...closes], fast, slow, signal);
 }
 
 /** Bollinger Bands (SMA 20 ± 2 population standard deviations). */
 export function bollingerSeries(closes: readonly number[], period = 20, mult = 2): { upper: (number | null)[]; mid: (number | null)[]; lower: (number | null)[] } {
-  const n = closes.length;
-  const upper: (number | null)[] = new Array<number | null>(n).fill(null), mid = upper.slice(), lower = upper.slice();
-  for (let i = period - 1; i < n; i++) {
-    const slice = closes.slice(i - period + 1, i + 1);
-    const m = slice.reduce((a, b) => a + b, 0) / period;
-    const sd = Math.sqrt(slice.reduce((a, v) => a + (v - m) * (v - m), 0) / period);
-    mid[i] = m; upper[i] = m + sd * mult; lower[i] = m - sd * mult;
-  }
-  return { upper, mid, lower };
+  return bollingerAligned([...closes], period, mult);
 }
 
 /** Wilder ATR aligned to the bars. Documented convention (aligned with server/lib/indicators.js
  * atr()): TR[0] is the first bar's high-low; seed = mean of the first `period` true ranges, first
  * value at bar period − 1; then Wilder smoothing. */
 export function atrSeries(bars: readonly { h: number; l: number; c: number }[], period = 14): (number | null)[] {
-  const out: (number | null)[] = new Array<number | null>(bars.length).fill(null);
-  if (bars.length < period) return out;
-  const tr = (i: number): number => {
-    const b = bars[i] as { h: number; l: number; c: number };
-    if (i === 0) return b.h - b.l;
-    const p = (bars[i - 1] as { c: number }).c;
-    return Math.max(b.h - b.l, Math.abs(b.h - p), Math.abs(b.l - p));
-  };
-  let value = 0;
-  for (let i = 0; i < period; i++) value += tr(i);
-  value /= period;
-  out[period - 1] = value;
-  for (let i = period; i < bars.length; i++) { value = (value * (period - 1) + tr(i)) / period; out[i] = value; }
-  return out;
+  return atrAligned(bars.map(b => ({ high: b.h, low: b.l, close: b.c })), period);
 }
 
 /** Attach Wilder ATR(14) to chart bars that do not carry it. */

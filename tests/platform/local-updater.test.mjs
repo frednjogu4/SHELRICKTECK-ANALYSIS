@@ -113,6 +113,41 @@ test('UPDATE_LOCAL_APP.bat and bridge/UPDATE_LOCAL_APP.ps1 use pure ASCII CRLF a
   }
 });
 
+test('the downloadable BAT is self-contained, defaults to update and start, and offers explicit offline start', () => {
+  const header = rawText.slice(0, rawText.indexOf(MARKER));
+  const ps = rawText.slice(rawText.indexOf(MARKER));
+  assert.match(header, /set AURUM_UPDATER_ARGS=%\*/);
+  assert.match(header, /for %%A in \(%\*\) do if \/I "%%~A"=="--no-pause"/);
+  assert.match(header, /if not defined AURUM_NO_PAUSE pause/);
+  assert.match(header, /powershell\.exe[^\r\n]*-Command[^\r\n]*ScriptBlock/);
+  assert.doesNotMatch(header, /-File[^\r\n]*bridge\\UPDATE_LOCAL_APP\.ps1/i, 'a stale adjacent PowerShell file must not override the downloaded BAT');
+  assert.match(header, /Default: update GitHub main, back up, restart and verify/);
+  assert.match(ps, /\$optionArgs = \[regex\]::Replace\(\$rawArgs, '"\[\^"\]\*"', ''\)/);
+  assert.match(ps, /\$startOnly = \[bool\]\(\$optionArgs -match '[^']*--start-only/);
+  assert.match(ps, /\$updateOnly = \[bool\]\(\$optionArgs -match '[^']*--update-only/);
+  assert.match(ps, /\$skipRestart = \[bool\]\([^\r\n]*\$updateOnly -or \$dryRun/);
+  assert.match(ps, /if \(\$startOnly -and \$skipRestart\)/);
+  assert.match(ps, /if \(\$optionArgs -match '[^']*--help/);
+  const start = ps.indexOf('if ($startOnly) {');
+  assert.ok(start > 0 && start < ps.indexOf('$stamp = (Get-Date)'));
+  assert.ok(start < ps.indexOf('Downloading & verifying latest approved release'));
+  assert.match(ps.slice(start), /Get-VerifiedAurumProcesses \$targetRoot/);
+  assert.match(ps.slice(start), /Open-AurumLocalAppTab 'http:\/\/127\.0\.0\.1:8788\/app'/);
+  assert.match(ps.slice(start), /& \$env:ComSpec \/c 'call bridge\\SETUP_AND_RUN\.bat'/);
+  assert.doesNotMatch(ps.slice(start, ps.indexOf('$stamp = (Get-Date)')), /Stop-AurumProcesses|Invoke-WebRequest|Enter-UpdateLock/);
+});
+
+test('START_ALL_LOCAL forwards explicit update modes and preserves its default automatic check', () => {
+  const bat = readFileSync(join(root, 'START_ALL_LOCAL.bat'), 'utf8');
+  assert.match(bat, /if \/I "%~1"=="--update" goto manual_update/);
+  assert.match(bat, /if \/I "%~1"=="--update-only" goto manual_update/);
+  assert.match(bat, /if \/I "%~1"=="--dry-run" goto manual_update/);
+  assert.match(bat, /if \/I "%~1"=="--start-only" goto start_only/);
+  assert.match(bat, /:manual_update[\s\S]*call "%~dp0UPDATE_LOCAL_APP\.bat" %\*/);
+  const auto = bat.indexOf('auto-local-update.mjs" --target "%~dp0." --mode launch');
+  assert.ok(auto > 0 && auto < bat.indexOf(':start_only'));
+});
+
 test('PowerShell updater payload has balanced syntax, TLS 1.2, UseBasicParsing, backup, rollback, dry-run, and canonical GitHub URL', () => {
   const ps = rawText.slice(rawText.indexOf(MARKER));
   checkBalancedPowerShell(ps);

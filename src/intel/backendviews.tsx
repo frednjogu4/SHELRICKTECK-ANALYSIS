@@ -23,6 +23,7 @@ const classTone = (c: string): Tone => (c.includes('BULLISH') ? 'bull' : c.inclu
 const Pct = ({ v }: { v: number | null }) => <>{v === null ? 'N/A' : Math.round(v) + '%'}</>;
 const list = (v: unknown): readonly string[] => arr(v).map((x) => (typeof x === 'string' ? x : str(obj(x)?.text))).filter(Boolean);
 const fnum = (v: unknown, d = 2): string => { const n = num(v); return n === null ? 'N/A' : n.toFixed(d); };
+const stampMs = (v: unknown): number | null => { const iso = isoMs(v); if (iso !== null) return iso; const n = num(v); return n !== null && n > 0 ? n < 1e11 ? n * 1000 : n : null; };
 
 /** Visible data-source timestamp + freshness badge. Always shown with backend panels. */
 export function SourceStamp({ at, fetchedAt, now, maxAgeMs = 15 * 60_000, label = 'Data source' }: {
@@ -65,7 +66,8 @@ export function BackendOverviewPanel({ backend, store, now }: { backend: Backend
         <div><span className="ic-small ic-muted">Last successful update</span><b>{isoMs(b.lastSuccessfulUpdate) ? isoUtc(isoMs(b.lastSuccessfulUpdate)) : 'none yet'}</b></div>
       </div>
       {list(b.warnings).map((w, i) => <div key={i} className="ic-warn" role="alert">{w}</div>)}
-      <div className="ic-row"><span className="ic-small ic-muted">Conditions: {Object.entries(obj(b.conditions) ?? {}).map(([k, v]) => k + ' ' + str(v)).join(' · ') || 'none yet'}</span></div>
+      <div className="ic-row"><span className="ic-small ic-muted">Conditions: {Object.entries(obj(b.conditions) ?? {}).map(([k, v]) => k + ' ' + (num(v) ?? str(v))).join(' · ') || 'none yet'}</span></div>
+      {obj(b.signalClassifications) ? <div className="ic-small ic-muted">Signal states: {Object.entries(obj(b.signalClassifications) ?? {}).map(([k, v]) => k + ' ' + (num(v) ?? str(v))).join(' · ') || 'none yet'}</div> : null}
       <h4>Provider status</h4>
       <div className="ic-scroll"><table className="ic-table"><thead><tr><th>Provider</th><th>Status</th><th>Error</th><th>Circuit breaker</th></tr></thead>
         <tbody>{arr(b.providers).map(obj).filter((p): p is JsonObj => !!p).map((p, i) =>
@@ -75,7 +77,7 @@ export function BackendOverviewPanel({ backend, store, now }: { backend: Backend
       <div className="ic-scroll"><table className="ic-table"><thead><tr><th>Market</th><th>Classification</th><th>Trend</th><th>Momentum</th><th>Volatility</th><th>Evidence strength</th><th>Status</th><th>Analysed at</th></tr></thead>
         <tbody>{arr(b.table).map(obj).filter((r): r is JsonObj => !!r).map((r, i) =>
           <tr key={i}><td><b>{str(r.symbol) || 'N/A'}</b><div className="ic-small ic-muted">{str(r.category)} · {str(r.timeframe)}</div></td>
-            <td><Badge tone={classTone(str(r.direction))}>{str(r.direction) || 'N/A'}</Badge></td>
+            <td><Badge tone={classTone(str(r.direction))}>{str(r.direction) || 'N/A'}</Badge>{str(r.signalClassification) && ['INVALID_DATA', 'STALE', 'UNAVAILABLE'].includes(str(r.signalClassification)) ? <div className="ic-small ic-warn">{str(r.signalClassification)}</div> : null}</td>
             <td>{str(r.trend) || 'N/A'}</td><td>{str(r.momentum) || 'N/A'}</td><td>{str(r.volatility) || 'N/A'}</td>
             <td>{fnum(r.confidence, 1)}</td><td className="ic-small">{str(r.status) || 'OK'}</td>
             <td className="ic-small">{isoMs(r.analysedAt) ? isoUtc(isoMs(r.analysedAt)) : 'N/A'}</td></tr>)}</tbody></table></div>
@@ -152,7 +154,7 @@ export function EightTimeframeMatrix({ backend, now }: { backend: BackendSnap; n
             <th>{str(r.timeframe) || 'N/A'}</th>
             <td>{str(r.direction) || 'N/A'}</td>
             <td>{str(r.momentum) || 'N/A'}</td>
-            <td><Badge tone={str(r.condition) === 'Confirmed' ? 'good' : str(r.condition) === 'Conflicting' ? 'warn' : 'neutral'}>{str(r.condition) || 'N/A'}</Badge></td>
+            <td><Badge tone={str(r.condition) === 'Confirmed' ? 'good' : str(r.condition) === 'Conflicting' || str(r.signalClassification) === 'INVALID_DATA' ? 'warn' : 'neutral'}>{str(r.signalClassification) === 'INVALID_DATA' ? 'INVALID_DATA' : str(r.condition) || 'N/A'}</Badge></td>
             <td>{str(r.structure) || 'N/A'}</td>
             <td>{str(r.volatility) || 'N/A'}</td>
             <td title={strategy?.detail}>{maStrategyText(strategy)}</td>
@@ -266,36 +268,49 @@ export function MarketRegistry({ backend, store, now }: { backend: BackendSnap; 
 }
 
 /* --------------------------------------------------- server history + research */
+function outcomeText(value: unknown): string {
+  const o = obj(value); if (!o) return 'pending / not recorded';
+  const parts = [str(o.label) || 'recorded'];
+  if (num(o.returnPct) !== null) parts.push(`return ${fnum(o.returnPct, 3)}%`);
+  if (num(o.movementPct) !== null) parts.push(`movement ${fnum(o.movementPct, 3)}%`);
+  if (num(o.mfePct) !== null) parts.push(`MFE ${fnum(o.mfePct, 3)}%`);
+  if (num(o.maePct) !== null) parts.push(`MAE ${fnum(o.maePct, 3)}%`);
+  if (num(o.pathDrawdownPct) !== null) parts.push(`drawdown ${fnum(o.pathDrawdownPct, 3)}%`);
+  if (num(o.pathGaps) !== null) parts.push(`gaps ${num(o.pathGaps)}`);
+  return parts.join(' · ');
+}
 export function BackendHistoryPanel({ backend, store, now }: { backend: BackendSnap; store: IntelStore; now: number }) {
   const l = backend.history, b = l.body;
   const rows = arr(b?.history).map(obj).filter((r): r is JsonObj => !!r);
   return <Panel title="Server-side classification history (SQLite, append-only)"
-    right={<><SourceStamp at={l.sourceAt || (rows.length ? isoMs(rows[rows.length - 1]?.analysedAt) : null)} fetchedAt={l.fetchedAt} now={now} /><button type="button" className="ic-link" onClick={() => void store.refreshBackend()}>Reload</button></>}>
+    right={<><SourceStamp at={l.sourceAt || (rows.length ? stampMs(rows[0]?.analysedAt) : null)} fetchedAt={l.fetchedAt} now={now} /><button type="button" className="ic-link" onClick={() => void store.refreshBackend()}>Reload</button></>}>
     <LoadState load={l} what="server-side history" onRetry={() => void store.refreshBackend()} />
     {rows.length ? <div className="ic-scroll"><table className="ic-table">
       <thead><tr><th>Analysed at</th><th>Symbol</th><th>TF</th><th>Classification</th><th>Previous</th><th>Score</th><th>Strength</th><th>Coverage</th><th>Reasons</th><th>Later outcome</th></tr></thead>
-      <tbody>{rows.slice(-100).reverse().map((r, i) =>
-        <tr key={i}><td className="ic-small">{isoMs(r.analysedAt) ? isoUtc(isoMs(r.analysedAt)) : 'N/A'}</td>
+      <tbody>{rows.slice(0, 100).map((r, i) =>
+        <tr key={i}><td className="ic-small">{stampMs(r.analysedAt) ? isoUtc(stampMs(r.analysedAt)) : 'N/A'}</td>
           <td><b>{str(r.symbol) || 'N/A'}</b></td><td>{str(r.timeframe)}</td>
           <td><Badge tone={classTone(str(r.classification))}>{str(r.classification) || 'N/A'}</Badge></td>
           <td>{str(r.previousClassification) || '—'}</td><td>{fnum(r.evidenceScore, 1)}</td><td>{fnum(r.confidence, 1)}</td>
           <td><Pct v={num(r.coverage) === null ? null : (num(r.coverage) as number) * 100} /></td>
           <td className="ic-small ic-muted">{list(r.reasons).join(', ') || '—'}</td>
-          <td className="ic-small">{obj(r.outcome) ? str(obj(r.outcome)?.label) || 'recorded' : 'pending / not recorded'}</td></tr>)}</tbody>
+          <td className="ic-small">{outcomeText(r.outcome)}</td></tr>)}</tbody>
     </table></div> : <p className="ic-muted">No server-side classifications recorded yet.</p>}
   </Panel>;
 }
 
 function MetricRow({ title, seg }: { title: string; seg: JsonObj | null }) {
   const m = seg ? obj(seg.engine) : null, base = seg ? obj(seg.naiveBaseline) : null;
+  const pair = (v: unknown) => { const x = obj(v); return x ? `B ${fnum(x.BULLISH, 3)} / S ${fnum(x.BEARISH, 3)}` : fnum(v, 3); };
   return <tr><th>{title}</th><td>{seg ? `${isoUtc(isoMs(seg.from))} → ${isoUtc(isoMs(seg.to))}` : 'N/A'}</td>
-    <td>{fnum(m?.accuracy, 3)}</td><td>{fnum(m?.precision, 3)}</td><td>{fnum(m?.recall, 3)}</td>
+    <td>{fnum(m?.accuracy, 3)}</td><td>{pair(m?.precision)}</td><td>{pair(m?.recall)}</td>
     <td>{fnum(m?.directionalAccuracy, 3)}</td><td>{fnum(base?.accuracy, 3)}</td></tr>;
 }
 
 export function ResearchPanel({ backend, store, now }: { backend: BackendSnap; store: IntelStore; now: number }) {
   const l = backend.research, b = l.body;
-  const segs = obj(b?.segments) ?? {};
+  const segs = obj(b?.segments) ?? {}, sample = obj(b?.sample), test = obj(obj(segs.test)?.engine);
+  const average = (key: string) => { const value = obj(test?.[key]); return value ? `${fnum(value.mean, 3)} (n=${num(value.n) ?? 0})` : 'N/A'; };
   return <>
     <h3 className="ic-viewtitle">Historical research &amp; validation</h3>
     <div className="ic-row">
@@ -316,14 +331,21 @@ export function ResearchPanel({ backend, store, now }: { backend: BackendSnap; s
         <div className="ic-scroll"><table className="ic-table"><thead><tr><th>Segment</th><th>Window</th><th>Accuracy</th><th>Precision</th><th>Recall</th><th>Directional acc.</th><th>Naive baseline acc.</th></tr></thead>
           <tbody>{([['Train', 'train'], ['Validation', 'validation'], ['Test', 'test']] as const).map(([label, key]) =>
             <MetricRow key={key} title={label} seg={obj(segs[key])} />)}</tbody></table></div>
+        <Panel title="Replay sample and movement (test segment)" open={false}>
+          <p className="ic-small">{str(sample?.instrument) || str(b.symbol) || 'N/A'} · {str(sample?.timeframe) || str(b.analysisTimeframe) || 'N/A'} · {str(sample?.model) || 'N/A'} · {str(sample?.source) || 'N/A'}</p>
+          <p className="ic-small">Observations: {num(test?.observations) ?? 'N/A'} · evaluated: {num(test?.evaluated) ?? 'N/A'} · invalid: {num(test?.invalid) ?? 'N/A'} · stale: {num(test?.stale) ?? 'N/A'} · unavailable: {num(test?.unavailable) ?? 'N/A'} · skipped: {num(test?.skipped) ?? 'N/A'}</p>
+          <p className="ic-small">Average movement: {average('averageMovementPct')}% · forward return: {average('averageForwardReturnPct')}% · MFE: {average('averageMfePct')}% · MAE: {average('averageMaePct')}% · path drawdown: {average('averagePathDrawdownPct')}% · max drawdown: {fnum(test?.maxPathDrawdownPct, 3)}%</p>
+          {arr(b.assumptions).length ? <ul className="ic-small">{list(b.assumptions).map((a, i) => <li key={i}>{a}</li>)}</ul> : null}
+        </Panel>
         <Panel title="Calibration bins (observed frequency, not a probability)">
           <p className="ic-small ic-muted">{str(obj(b.calibration)?.note) || 'The score is not calibrated as a probability.'}</p>
-          <ul className="ic-small">{arr(obj(b.calibration)?.bins).map(obj).filter((x): x is JsonObj => !!x).map((bin, i) =>
-            <li key={i}>{str(bin.bin) || 'bin'}: {fnum(bin.accuracy, 3)} observed accuracy over {num(bin.count) ?? 0} points</li>)}</ul>
+          <ul className="ic-small">{arr(obj(b.calibration)?.test ?? obj(b.calibration)?.bins).map(obj).filter((x): x is JsonObj => !!x).map((bin, i) =>
+            <li key={i}>{str(bin.bin) || 'bin'}: {fnum(bin.observedHitRate ?? bin.accuracy, 3)} observed hit rate over {num(bin.n ?? bin.count) ?? 0} points</li>)}</ul>
         </Panel>
         <Panel title="Regime and family agreement (test segment)" open={false}>
-          <p className="ic-small">By regime: {Object.entries(obj(b.byRegime) ?? {}).map(([k, v]) => k + ' ' + num(obj(v)?.accuracy ?? null)).join(' · ') || 'N/A'}</p>
-          <p className="ic-small">Family agreement: {Object.entries(obj(b.familyAgreement) ?? {}).map(([k, v]) => k + ' ' + str(v)).join(' · ') || 'N/A'}</p>
+          <p className="ic-small">By regime: {Object.entries(obj(b.byRegime) ?? {}).map(([k, v]) => k + ' ' + fnum(obj(v)?.accuracy, 3)).join(' · ') || 'N/A'}</p>
+          <p className="ic-small">Family agreement: {Object.entries(obj(b.familyAgreement) ?? {}).map(([k, v]) => k + ' ' + fnum(obj(v)?.agreementRate, 3)).join(' · ') || 'N/A'}</p>
+          <p className="ic-small">By classification: {Object.entries(obj(b.byClassification) ?? {}).map(([k, v]) => k + ' ' + (num(obj(v)?.evaluated) ?? 0)).join(' · ') || 'N/A'}</p>
         </Panel>
       </>}
       {str(b.disclaimer) ? <p className="ic-small ic-muted">{str(b.disclaimer)}</p> : null}
@@ -349,6 +371,7 @@ export function BuildIdentityPanel({ snap }: { snap: BackendSnap }) {
 
 export function BackendServicePanel({ backend, store, now }: { backend: BackendSnap; store: IntelStore; now: number }) {
   const scan = obj(backend.scanner.body);
+  const last = obj(scan?.lastSuccessfulScan), latest = obj(arr(scan?.recentScans)[0]), stats = obj(latest?.stats) ?? obj(last?.stats), frames = obj(scan?.frameStats);
   return <Panel title="Market Intelligence backend & Cloudflare compatibility"
     right={<><BackendModeBadge backend={backend} /> <SourceStamp at={backend.lastSourceAt} fetchedAt={backend.scanner.fetchedAt} now={now} /></>}>
     <div className="ic-row">
@@ -359,9 +382,16 @@ export function BackendServicePanel({ backend, store, now }: { backend: BackendS
       Unsupported in this runtime (explicit 501 responses, never claimed as running): {backend.unsupportedRoutes.join(', ')}.
     </div> : null}
     {scan ? <ul className="ic-small">
-      <li>Background scanning: {bool(scan.background) ? 'enabled' : 'off'} · environment: {str(scan.environment) || 'N/A'} · note: {str(scan.note) || str(scan.settingNote) || '—'}</li>
-      {arr(scan.recentScans).length ? <li>Recent scans: {arr(scan.recentScans).length}</li> : null}
+      <li>Background scanning: {bool(scan.background) ? 'enabled' : 'off'} · environment: {str(scan.environment) || 'N/A'} · note: {str(scan.environmentNote) || str(scan.note) || str(scan.settingNote) || '—'}</li>
+      {arr(scan.recentScans).length ? <li>Recent scans: {arr(scan.recentScans).length}{str(latest?.status) ? ` · latest: ${str(latest?.status)}` : ''}</li> : null}
+      {str(scan.lastAttemptAt) ? <li>Last attempt: {isoUtc(isoMs(scan.lastAttemptAt))} · next: {isoMs(scan.nextScanAt) ? isoUtc(isoMs(scan.nextScanAt)) : 'not scheduled'}</li> : null}
+      {stats ? <li>Last cycle: {num(stats.instruments) ?? 0} instruments · {num(stats.analysed) ?? 0} analysed · {num(stats.unavailable) ?? 0} unavailable · {num(stats.skipped) ?? 0} skipped · {num(stats.providerFailures) ?? 0} provider failures · {num(stats.invalid) ?? 0} invalid frames · {num(stats.stale) ?? 0} stale frames · {num(stats.timeouts) ?? 0} timeouts{num(stats.durationMs) !== null ? ` · ${num(stats.durationMs)} ms` : ''}</li> : null}
+      {stats && (num(stats.invalidInstruments) !== null || num(stats.staleInstruments) !== null) ? <li>Primary data: {num(stats.invalidInstruments) ?? 0} invalid instruments · {num(stats.staleInstruments) ?? 0} stale instruments</li> : null}
+      {stats && obj(stats.frameFailures) ? <li>Timeframe failures: {Object.entries(obj(stats.frameFailures) ?? {}).map(([k, v]) => k + ' ' + (num(v) ?? str(v))).join(' · ') || 'none'}</li> : null}
+      {stats && obj(stats.diagnostics) ? <li>Diagnostics: {Object.entries(obj(stats.diagnostics) ?? {}).map(([k, v]) => k + ' ' + (num(v) ?? str(v))).join(' · ') || 'none'}</li> : null}
+      {frames ? <li>Frame requests: {num(frames.requests) ?? 0} · cache hits: {num(frames.cacheHits) ?? 0} · deduplicated: {num(frames.deduplicated) ?? 0} · failures: {num(frames.failures) ?? 0} · timeouts: {num(frames.timeouts) ?? 0}</li> : null}
     </ul> : null}
+    {stats && arr(stats.marketFailures).length ? <Panel title="Scanner market failures" open={false}><ul className="ic-small">{arr(stats.marketFailures).map(obj).filter((r): r is JsonObj => !!r).map((r, i) => <li key={i}>{str(r.symbol)} · {str(r.status)} · {str(r.reason) || list(r.reasons).join(', ') || '—'}{arr(r.frames).length ? ` · ${arr(r.frames).map(obj).filter((f): f is JsonObj => !!f).map(f => `${str(f.timeframe)} ${str(f.reason) || str(f.status)}`).join(', ')}` : ''}</li>)}</ul></Panel> : null}
     <LoadState load={backend.scanner} what="scanner status" />
   </Panel>;
 }

@@ -150,7 +150,18 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         self.assertEqual(b._operating_market('EURUSD')['code'], 'MT5_QUOTE_STALE')
         m.symbol_info_tick.return_value.time = int(time.time())
         m.account_info.return_value.server = 'OtherBrokerServer'
-        self.assertEqual(b._operating_account()['code'], 'MT5_ACCOUNT_UNVERIFIED')
+        self.assertEqual(b._operating_account()['code'], 'MT5_SERVER_MISMATCH')
+
+    def test_operating_account_never_automatically_binds_or_changes_locked_identity(self):
+        b = self.bridge
+        expected = b._journal_account_key()
+        b._LOCKED_LOGIN, b._LOCKED_SERVER = None, None
+        reply = b._operating_account(expected)
+        self.assertEqual(reply['code'], 'MT5_ACCOUNT_NOT_AUTHENTICATED')
+        self.assertIsNone(b._LOCKED_LOGIN)
+        self.assertIsNone(b._LOCKED_SERVER)
+        self.assertEqual(reply['process']['pid'], os.getpid())
+        self.assertIsInstance(reply['heartbeat'], float)
 
     def test_stop_files_environment_and_http_binding_are_fail_closed(self):
         b = self.bridge

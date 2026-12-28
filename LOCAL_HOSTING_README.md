@@ -11,6 +11,16 @@ This package runs AURUM's Express analysis API on the Windows PC and keeps the E
 5. The launcher opens a fresh Chrome tab at `http://127.0.0.1:8788/app` after the bridge responds; it does not force-close/restart Chrome. The app and bridge HTTP/WebSocket use the same local origin on port 8788, avoiding cross-origin browser fetch restrictions. The local bridge token auto-fills only in a same-origin loopback tab; it is not disclosed to LAN/phone clients. The app's `/api` requests are proxied only to `http://127.0.0.1:4100` on this PC. The API binds to loopback and is not open to the LAN. If the API fails to start, the script stops; it does not silently fall back to Railway.
 6. To use **Exness MT5** as Gold's analysis source, also connect Exness inside AURUM (read-only) from the app's connect screen. Merely having MT5 open or choosing Exness in the Gold source menu does not log the AURUM tab into the bridge. If Gold reports that the tab is not connected, use its **Connect Exness (read-only)** button, enter your MT5 login, exact server and password locally, and keep the terminal open.
 
+## One BAT for updating and starting
+
+`UPDATE_LOCAL_APP.bat` is self-contained: it can be downloaded on its own and run from Downloads, or placed beside `START_ALL_LOCAL.bat` in an existing installation. Double-click it to download GitHub `main`, back up and update the application, restart the local services and verify the live Build ID. It does not update Cloudflare staging. The existing `START_ALL_LOCAL.bat` still works; `START_ALL_LOCAL.bat --update` forwards to the same updater.
+
+- `UPDATE_LOCAL_APP.bat --start-only` starts the existing installation without downloading an application update; if it is already running and matches the installed build, it opens the page without stopping it.
+- `UPDATE_LOCAL_APP.bat --dry-run` previews the update without replacing files or stopping services.
+- `UPDATE_LOCAL_APP.bat --update-only` (or `--no-restart`) updates files without restarting; stop the intended AURUM API/bridge consoles yourself first. Do not stop MT5.
+- `UPDATE_LOCAL_APP.bat --target "C:\YOUR_EXISTING_AURUM_FOLDER"` selects an installation explicitly when running from Downloads.
+- `UPDATE_LOCAL_APP.bat --help` lists options; add `--no-pause` when running from a terminal or shortcut.
+
 ## Install on the Windows laptop
 
 Open `http://127.0.0.1:8788/app` in current Chrome or Edge while the local service is running. Use the **Install AURUM** button in the app header if it appears, or the browser's Install app menu. The installed app remains local to this PC and needs the bridge/API windows running for live data. Offline caching is only for the app shell; API data is never cached or represented as live while offline.

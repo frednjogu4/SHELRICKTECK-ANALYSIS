@@ -299,7 +299,7 @@ export interface DeskSignal {
   readonly limitations?: readonly string[];
   readonly context?: readonly { readonly tf: string; readonly role: string; readonly status: string; readonly vote: string; readonly agrees: boolean | null; readonly detail: string }[];
   readonly structureText?: string | null;
-  readonly entrySource?: 'BROKER_QUOTE' | 'LAST_CLOSE' | null;
+  readonly entrySource?: 'BROKER_QUOTE' | 'MARKET_QUOTE' | 'LAST_CLOSE' | null;
   readonly minRR?: number;
   /* MEGA PRO MA-crossover trend reading on the selected timeframe (decision.ts). Absent on house-only signals. */
   readonly trend?: TrendRead | null;

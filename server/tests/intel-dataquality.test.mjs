@@ -66,6 +66,15 @@ test('structural faults make a timeframe UNUSABLE with a precise reason', () => 
   }
 });
 
+test('invalid volume and more than one forming candle are explicit and never analysed', () => {
+  const base = walk(120, 3600);
+  assert.equal(assess(base.map((c, i) => i === 60 ? { ...c, volume: -1 } : c)).reason, 'INVALID_VOLUME');
+  assert.equal(assess(base.map((c, i) => i === 60 ? { ...c, volume: NaN } : c)).reason, 'INVALID_VOLUME');
+  assert.equal(assess(base.map(c => ({ ...c, volume: 0 }))).usable, true); assert.equal(assess(base.map(c => ({ ...c, volume: 0 }))).reason, null);
+  const multiple = assess([...base, { ...base.at(-1), time: nowSec }, { ...base.at(-1), time: nowSec + 1 }]);
+  assert.equal(multiple.reason, 'MULTIPLE_FORMING_CANDLES'); assert.equal(multiple.closed.length, 0); assert.equal(multiple.stale, true);
+});
+
 test('the wrong candle size and shifted buckets are refused', () => {
   const m30 = walk(200, 1800);
   assert.equal(assess(m30).reason, 'CANDLE_SIZE_MISMATCH', '30-minute candles delivered as 1H');
@@ -178,18 +187,20 @@ test('cross-timeframe check: rebuilt candles must match what the provider publis
   assert.equal(crossTimeframeCheck(gappy, h1, 900, 3600).compared, 0, 'incomplete buckets are skipped, never filled in');
 });
 
-test('engine: a faulty timeframe is UNAVAILABLE with its reason; nothing is classified from it', () => {
+test('engine: a faulty timeframe is INVALID_DATA while legacy classification stays UNAVAILABLE; nothing is classified from it', () => {
   const fr = frames();
   const h1 = fr['1H'].candles;
   fr['1H'] = { ...fr['1H'], candles: [...h1.slice(0, 100), h1[99], ...h1.slice(100)] };
   const row = readTimeframe('1H', fr['1H'], { nowMs: NOW, category: 'forex' });
-  assert.equal(row.status, 'UNAVAILABLE');
+  assert.equal(row.status, 'INVALID_DATA');
+  assert.equal(row.signalClassification, 'INVALID_DATA');
   assert.equal(row.reason, 'DUPLICATE_TIMES');
   assert.equal(row.quality.status, 'UNUSABLE');
   const r = analyzeInstrument({ instrument: { symbol: 'EUR/USD', category: 'forex' }, frames: fr, nowMs: NOW, analysisTimeframe: '1H' });
   assert.equal(r.classification, 'UNAVAILABLE');
   assert.deepEqual(r.reasons, ['DUPLICATE_TIMES']);
-  assert.equal(r.dataQuality.byTimeframe.find((t) => t.timeframe === '1H').status, 'UNAVAILABLE');
+  assert.equal(r.dataQuality.byTimeframe.find((t) => t.timeframe === '1H').status, 'INVALID_DATA');
+  assert.equal(r.matrix.find((t) => t.timeframe === '1H').signalClassification, 'INVALID_DATA');
 });
 
 test('engine: timeframes that do not add up are marked DEGRADED and reported (the test fixture draws each timeframe independently)', () => {

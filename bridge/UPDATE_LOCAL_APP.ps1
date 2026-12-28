@@ -4,13 +4,32 @@ $ProgressPreference = 'SilentlyContinue'
 
 $rawArgs = if ($env:AURUM_UPDATER_ARGS) { $env:AURUM_UPDATER_ARGS.Trim() } elseif ($args -and $args.Count -gt 0) { ($args -join ' ').Trim() } else { '' }
 $explicitTarget = ''
-if ($rawArgs -match '--target\s+"([^"]+)"') {
+if ($rawArgs -match '(?:^|\s)--target(?:\s+|=)"([^"]+)"') {
   $explicitTarget = $Matches[1]
-} elseif ($rawArgs -match '--target\s+(\S+)') {
+} elseif ($rawArgs -match '(?:^|\s)--target(?:\s+|=)(\S+)') {
   $explicitTarget = $Matches[1]
 }
-$dryRun = [bool]($rawArgs -match '(^|\s)--dry-run(\s|$)')
-$skipRestart = [bool](($rawArgs -match '(^|\s)--no-restart(\s|$)') -or $dryRun)
+# Flags are options only outside quoted paths. A folder named "--dry-run" is not an option.
+$optionArgs = [regex]::Replace($rawArgs, '"[^"]*"', '')
+$dryRun = [bool]($optionArgs -match '(^|\s)--dry-run(\s|$)')
+$startOnly = [bool]($optionArgs -match '(^|\s)--start-only(\s|$)')
+$updateOnly = [bool]($optionArgs -match '(^|\s)--update-only(\s|$)')
+$skipRestart = [bool](($optionArgs -match '(^|\s)--no-restart(\s|$)') -or $updateOnly -or $dryRun)
+if ($optionArgs -match '(^|\s)--help(\s|$)') {
+  Write-Host 'UPDATE_LOCAL_APP.bat - one Windows file to update and start AURUM.'
+  Write-Host '  No options / --update: download GitHub main, back up, update, restart and verify the local app.'
+  Write-Host '  --start-only: start the existing installation without downloading an app update.'
+  Write-Host '  --update-only / --no-restart: update files only; stop intended AURUM services yourself first.'
+  Write-Host '  --dry-run: preview changes without replacing files or stopping services.'
+  Write-Host '  --target "C:\AURUM": select the existing installation when running from Downloads.'
+  Write-Host '  --no-pause: do not pause at the end; useful from a terminal or shortcut.'
+  Write-Host '  --help: display this help and exit without changing anything.'
+  exit 0
+}
+if ($startOnly -and $skipRestart) {
+  Write-Host '[STOPPED] --start-only cannot be combined with --dry-run, --no-restart or --update-only.'
+  exit 1
+}
 
 $zipUrl = if ($env:AURUM_UPDATE_ZIP_URL) {
   $env:AURUM_UPDATE_ZIP_URL
@@ -43,7 +62,12 @@ $packageRootFiles = @(
   'LOCAL_UPDATE_NOTES.txt',
   'START_HERE_LOCAL_PACKAGE.txt',
   'package.json',
-  'package-lock.json'
+  'package-lock.json',
+  'tsconfig.json',
+  'server/lib/mastrategy.js',
+  'server/lib/mastrategy.d.ts',
+  'server/lib/trendcore.js',
+  'server/lib/trendcore.d.ts'
 )
 # Upper limit for the restarted service to prove itself, and for waiting on another updater. It normally takes seconds.
 $verifySeconds = 300
@@ -580,8 +604,7 @@ function Wait-LiveRelease([string]$rootDir, [string]$expectedId, [string]$mode, 
   }
 }
 
-function Open-AurumLocalAppTab {
-  $appUrl = 'http://127.0.0.1:8788/fresh'
+function Open-AurumLocalAppTab([string]$appUrl = 'http://127.0.0.1:8788/fresh') {
   $chromeCandidates = @(
     (Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'),
     (Join-Path ${env:ProgramFiles(x86)} 'Google\Chrome\Application\chrome.exe'),
@@ -690,6 +713,38 @@ function Restore-AurumBackup([string]$rootDir, [string]$backupDir) {
 }
 
 $targetRoot = Find-TargetAurumRoot
+if ($startOnly) {
+  try {
+    $procs = @(Get-VerifiedAurumProcesses $targetRoot)
+    $dashboard = @($procs | Where-Object { $_.Port -eq 8788 })
+    if ($dashboard.Count -gt 0) {
+      $disk = Get-DiskBuildId $targetRoot
+      $live = Get-Fresh 'http://127.0.0.1:8788/build.json'
+      $build = $null
+      if ($live.Status -eq 200) { try { $build = $live.Text | ConvertFrom-Json } catch {} }
+      if (-not $disk -or -not $build -or [string]$build.id -cne $disk) {
+        throw "The running dashboard cannot be verified against this installation. Close only the intended old AURUM console and retry; nothing was stopped."
+      }
+      Write-Host "[OK] The existing local app is already running: Build ID $disk. No update was requested."
+      Open-AurumLocalAppTab 'http://127.0.0.1:8788/app'
+      exit 0
+    }
+    if (@(Get-ListeningPids 8788).Count -gt 0) { throw 'Port 8788 is occupied by an unidentified process. Nothing was stopped.' }
+    $setup = Join-Path $targetRoot 'bridge\SETUP_AND_RUN.bat'
+    if (-not (Test-Path -LiteralPath $setup -PathType Leaf)) { throw 'bridge\SETUP_AND_RUN.bat is missing. Extract the complete local package before starting.' }
+    Write-Host "[START] Starting the existing local installation without downloading an app update: $targetRoot"
+    Push-Location -LiteralPath $targetRoot
+    try {
+      & $env:ComSpec /c 'call bridge\SETUP_AND_RUN.bat'
+      $code = $LASTEXITCODE
+    } finally { Pop-Location }
+    if ($code -ne 0) { throw "Local startup exited with code $code." }
+    exit 0
+  } catch {
+    Write-Host "[STOPPED] $($_.Exception.Message)"
+    exit 1
+  }
+}
 $stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss')
 $logsDir = Join-Path $targetRoot 'logs'
 if (-not (Test-Path -LiteralPath $logsDir -PathType Container)) {

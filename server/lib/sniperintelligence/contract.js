@@ -14,7 +14,7 @@ export const MODEL_ROLES = Object.freeze([
 ]);
 
 export const SIGNAL_KINDS = Object.freeze(['price','indicators','structure','liquidity','order_book','funding','open_interest','volume','volatility','news','mtf','agent']);
-export const TIMEFRAMES = Object.freeze({ M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 });
+export const TIMEFRAMES = Object.freeze({ M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H2: 7200, H4: 14400, D1: 86400 });
 export const DEFAULT_MONITOR_SYMBOLS = Object.freeze(['EUR/USD','GBP/USD','USD/JPY','XAU/USD','XAG/USD','BTC/USD','ETH/USD','US30','NAS100','SPX500','AAPL','SPY','USOIL','UKOIL']);
 export const DEFAULT_STRATEGY = Object.freeze({
   enabled: true, swingSpan: 2, maxSweepAgeBars: 30, expiryBars: 12, sweepMinAtr: 0.02, sweepMaxAtr: 1.6,
@@ -39,6 +39,7 @@ export const timestamp = value => {
   if (!finite(value) || value <= 0) return null;
   return value < 1e11 ? value * 1000 : value;
 };
+export const proposalTimestamp = value => { if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) { const n = Date.parse(value); return Number.isFinite(n) && n > 0 ? n : null; } return timestamp(value); };
 export const seconds = value => { const ms = timestamp(value); return ms === null ? null : Math.floor(ms / 1000); };
 export const direction = value => ({ BUY:'BUY', LONG:'BUY', BULLISH:'BUY', UP:'BUY', UPTREND:'BUY', SELL:'SELL', SHORT:'SELL', BEARISH:'SELL', DOWN:'SELL', DOWNTREND:'SELL' }[String(value || '').toUpperCase()] || null);
 export const copy = value => value == null ? value : JSON.parse(JSON.stringify(value));

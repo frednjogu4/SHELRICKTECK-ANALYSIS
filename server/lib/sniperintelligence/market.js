@@ -1,24 +1,7 @@
 import { atr } from '../indicators.js';
-import { direction, finite, positive, seconds, timestamp } from './contract.js';
-
-export function normalizeCandles(raw, { granularitySec = null, now = Date.now(), allowCurrent = false } = {}) {
-  if (!Array.isArray(raw) || raw.length > 2000) return { candles:[], rejected:'INVALID_CANDLE_ARRAY' };
-  const rows = [];
-  for (const c of raw) {
-    const t = seconds(c?.time ?? c?.t ?? c?.epoch), o = c?.open ?? c?.o, h = c?.high ?? c?.h, l = c?.low ?? c?.l, cl = c?.close ?? c?.c;
-    if (t === null || ![o,h,l,cl].every(positive) || h < Math.max(o,cl) || l > Math.min(o,cl) || h < l || (c.volume != null && (!finite(c.volume) || c.volume < 0))) return { candles:[], rejected:'INVALID_OHLC' };
-    if (rows.length && t <= rows[rows.length-1].time) return { candles:[], rejected:'UNORDERED_CANDLES' };
-    rows.push({ time:t, open:o, high:h, low:l, close:cl, volume:finite(c.volume)?c.volume:null, closed:c.closed === true ? true : c.closed === false ? false : null });
-  }
-  const spacing = granularitySec || (rows.length>1 ? rows[1].time-rows[0].time : null);
-  if (!positive(spacing)) return { candles:[], rejected:'TIMEFRAME_REQUIRED' };
-  if (rows.some((c,i)=>i>0 && c.time-rows[i-1].time !== spacing)) {
-    for(let i=1;i<rows.length;i++) if(rows[i].time-rows[i-1].time!==spacing) rows[i].gapBefore=true;
-  }
-  const at = (now>1e11?now/1000:now);
-  const closed = rows.filter(c=>c.closed !== false && (allowCurrent || c.time+spacing <= at));
-  return { candles:closed, rejected:null, spacing };
-}
+import { direction, finite, timestamp } from './contract.js';
+import { bookEvidence } from './sources.js';
+export { normalizeCandles } from './candles.js';
 
 export function swings(candles, span = 2, until = candles.length-1) {
   const out = [];
@@ -57,22 +40,7 @@ export function volumeAt(candles,index,window=20) {
   const baseline=prior.length>=5 ? prior.reduce((a,b)=>a+b,0)/prior.length : null;
   return { available:true, value:c.volume, baseline, ratio:baseline>0?c.volume/baseline:null, note:baseline===null?'Insufficient volume baseline.':'Executed or provider-reported candle volume; not displayed order-book depth.' };
 }
-export function orderBook(book, now=Date.now(), maxAgeMs=15000) {
-  if (!book || !Array.isArray(book.bids) || !Array.isArray(book.asks)) return { available:false, reason:'ORDER_BOOK_UNAVAILABLE', visible:false };
-  const at=timestamp(book.timestamp ?? book.at);
-  if (at===null || at>now+1000 || now-at>maxAgeMs) return { available:false, reason:'ORDER_BOOK_STALE', visible:false };
-  const rows=side=>side.filter(r=>Array.isArray(r)&&r.length>=2&&positive(r[0])&&positive(r[1])).slice(0,100);
-  const bids=rows(book.bids),asks=rows(book.asks);
-  if (!bids.length||!asks.length) return { available:false, reason:'ORDER_BOOK_EMPTY', visible:false };
-  const bid=Math.max(...bids.map(r=>r[0])),ask=Math.min(...asks.map(r=>r[0]));
-  if (bid>=ask) return { available:false, reason:'CROSSED_ORDER_BOOK', visible:false };
-  const bidDepth=bids.reduce((s,r)=>s+r[1],0),askDepth=asks.reduce((s,r)=>s+r[1],0),total=bidDepth+askDepth;
-  const clusters=[...bids,...asks].filter(r=>r[1]>=Math.max(bidDepth,askDepth)/Math.max(bids.length,asks.length)*3).map(r=>({price:r[0],quantity:r[1]}));
-  return { available:true, visible:true, timestamp:at, bid, ask, spread:ask-bid, bidDepth, askDepth, totalDepth:total, imbalance:total?(bidDepth-askDepth)/total:0,
-    concentration:total?Math.max(...bids.map(r=>r[1]),...asks.map(r=>r[1]))/total:null, largeOrders:clusters, volumeClusters:clusters,
-    gaps: [...bids,...asks].sort((a,b)=>a[0]-b[0]).slice(1).map((r,i,all)=>({ from:all[i-1]?.[0] ?? null, to:r[0] })).filter(g=>g.from!==null),
-    note:'Displayed liquidity only; it can disappear and is not executed volume.' };
-}
+export function orderBook(book, now=Date.now(), maxAgeMs=15000, options={}) { return bookEvidence(book, now, { ...options, maxAge: maxAgeMs }); }
 export function marketSession(inst, now=Date.now()) {
   if (inst?.session && ['OPEN','CLOSED','BREAK','UNKNOWN'].includes(String(inst.session).toUpperCase())) return { status:String(inst.session).toUpperCase(), source:inst.sessionSource || 'provided', timestamp:timestamp(inst.sessionAt) };
   const c=String(inst?.category || inst?.c || '').toLowerCase();

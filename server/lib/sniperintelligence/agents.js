@@ -3,13 +3,15 @@ import { normalizeCandles, trendFromCandles, atrAt, orderBook, volumeAt } from '
 import { evaluateSmartMoney } from './strategy.js';
 import { recognizePatterns } from './patterns.js';
 import { checkIntelligenceRisk } from './risk.js';
+import { derivativesEvidence } from './sources.js';
 
 const result=(id,status,reason,evidence=[],extra={})=>({id,name:AGENTS.find(a=>a.id===id)?.name||id,status,reason,evidence,...extra});
-const data=(input={})=>normalizeCandles(input.candles,{granularitySec:input.granularitySec,now:input.now??Date.now(),allowCurrent:false});
+const data=(input={})=>normalizeCandles(input.candles,{granularitySec:input.granularitySec,timeframe:input.timeframe,symbol:input.symbol||null,now:input.now??Date.now(),allowCurrent:false,source:input.source,verified:input.verified===true,volumeUnavailable:input.volumeUnavailable===true||typeof input.source==='string'&&input.source.toLowerCase().includes('deriv public'),fetchedAt:input.fetchedAt??null});
 const stamp=input=>timestamp(input.now??Date.now());
 const evidence=(key,value,note)=>({id:key,value,note});
 const metric=(v)=>finite(v)?v:null;
 const average=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
+const marketSummary=v=>{const {candles,...summary}=v;return {...summary,closedCount:candles.length};};
 
 export function runEquityScout(input={}) {
   const at=stamp(input),s=input.scout||{},category=String(input.category||s.category||'').toLowerCase();
@@ -19,26 +21,22 @@ export function runEquityScout(input={}) {
 }
 
 export function runDerivativesIntelligence(input={}) {
-  const at=stamp(input),d=input.derivatives||{},ev=[];
-  for(const k of ['fundingRate','fundingChange','openInterest','openInterestChange','longShortRatio','futuresBasis','liquidations','sentiment'])if(finite(d[k])||typeof d[k]==='string'&&d[k])ev.push(evidence(k,d[k],k==='fundingRate'||k==='fundingChange'?'Funding is context, never a standalone BUY/SELL instruction.':'Provider-reported derivatives evidence.'));
-  const ts=timestamp(d.timestamp),fresh=ts!==null&&ts<=at+1000&&at-ts<=300000;
-  if(!ev.length||!fresh)return result('derivatives-funding','UNAVAILABLE',!ev.length?'DERIVATIVES_NOT_CONNECTED':'DERIVATIVES_STALE',ev,{at,provider:d.provider||null,providerTimestamp:ts});
-  const crowded=finite(d.longShortRatio)&&(d.longShortRatio>=2||d.longShortRatio<=0.5)||finite(d.fundingRate)&&Math.abs(d.fundingRate)>=0.01;
-  return result('derivatives-funding','AVAILABLE',null,ev,{at,provider:d.provider||null,providerTimestamp:ts,crowded,risks:crowded?['Crowded or unusually funded positioning; not a directional instruction.']:[],direction:null});
+  const at=stamp(input),d=derivativesEvidence(input.derivatives,at,{instrument:input.symbol,configured:!!input.derivativesProvider,error:input.derivativesError||null,previous:input.previousDerivatives||null});
+  return result('derivatives-funding',d.available?'AVAILABLE':'UNAVAILABLE',d.reason,d.evidence,{at,provider:d.provider,providerTimestamp:d.timestamp,health:d.health,funding:d.funding,crowded:d.crowded,risks:d.crowded?['Crowded or unusually funded positioning; not a directional instruction.']:[],direction:null});
 }
 
 export function runOrderBookIntelligence(input={}) {
-  const at=stamp(input),book=orderBook(input.book,at,15000),v=data(input),c=v.candles,last=c.at(-1),volume=last?volumeAt(c,c.length-1):{available:false};
-  if(!book.available)return result('order-book-liquidity','UNAVAILABLE',book.reason,[evidence('volume',volume,'Candle volume is separate from displayed depth.')],{at,book,liquidity:null,spread:null});
+  const at=stamp(input),book=orderBook(input.book,at,15000,{instrument:input.symbol,configured:!!input.bookProvider,error:input.bookError||null,previous:input.previousBook||null}),v=data(input),c=v.candles,last=c.at(-1),volume=last?volumeAt(c,c.length-1):{available:false};
+  if(!book.available)return result('order-book-liquidity','UNAVAILABLE',book.reason,[evidence('volume',volume,'Candle volume is separate from displayed depth.')],{at,book,health:book.health,liquidity:null,spread:null});
   const ev=[evidence('bid_depth',book.bidDepth,'Visible bid quantity; may disappear.'),evidence('ask_depth',book.askDepth,'Visible ask quantity; may disappear.'),evidence('spread',book.spread,'Spread from current visible best bid/ask.'),evidence('imbalance',book.imbalance,'(bid depth - ask depth) / total visible depth.'),evidence('volume',volume,'Executed/provider candle volume, never equated with book depth.')];
   if(book.concentration!==null)ev.push(evidence('concentration',book.concentration,'Largest displayed level / total visible depth.'));
   if(book.largeOrders.length)ev.push(evidence('large_orders',book.largeOrders,'Large displayed orders; not executions.'));
   if(book.gaps.length)ev.push(evidence('depth_gaps',book.gaps,'Adjacent visible price gaps; not proof of execution liquidity.'));
-  return result('order-book-liquidity','AVAILABLE',null,ev,{at,book,liquidity:Math.min(book.bidDepth,book.askDepth),spread:book.spread,risks:['Displayed depth can disappear; execution risk remains.']});
+  return result('order-book-liquidity','AVAILABLE',null,ev,{at,book,health:book.health,liquidity:Math.min(book.bidDepth,book.askDepth),spread:book.spread,risks:['Displayed depth can disappear; execution risk remains.']});
 }
 
 export function runMarketStructure(input={}) {
-  const at=stamp(input),v=data(input),c=v.candles;if(v.rejected||c.length<30)return result('market-structure','UNAVAILABLE',v.rejected||'INSUFFICIENT_CANDLES',[],{at});
+  const at=stamp(input),v=data(input),c=v.candles;if(v.rejected||c.length<30)return result('market-structure','UNAVAILABLE',v.rejected||'INSUFFICIENT_CANDLES',[],{at,market:marketSummary(v)});
   const smc=evaluateSmartMoney(input),patterns=recognizePatterns(input),trend=trendFromCandles(c,input.config?.swingSpan||2),atr=atrAt(c,c.length-1),last=c.at(-1),prev=c.at(-2);
   const ev=[evidence('trend',trend.label,'Confirmed swing trend; HH/HL bullish, LH/LL bearish, otherwise range/unknown.'),evidence('atr',atr,'Wilder ATR from closed candles.'),evidence('momentum',last.close-prev.close,'Last closed-candle change; not independent from price-derived indicators.')];
   if(smc.range)ev.push(evidence('range',smc.range,'Current range from last 20 closed candles.'));
@@ -48,7 +46,7 @@ export function runMarketStructure(input={}) {
   const orderBlocks=[];for(let i=1;i<c.length-1;i++){const x=c[i],next=c[i+1];if(x.close<x.open&&next.close>x.high)orderBlocks.push({direction:'BUY',index:i,time:x.time,low:x.low,high:x.high,rule:'Last opposing bearish candle before a closed bullish break of its high.'});if(x.close>x.open&&next.close<x.low)orderBlocks.push({direction:'SELL',index:i,time:x.time,low:x.low,high:x.high,rule:'Last opposing bullish candle before a closed bearish break of its low.'});}
   const range=smc.range,mid=range?(range.high+range.low)/2:null;
   const zone=mid===null?null:last.close>mid?'PREMIUM':'DISCOUNT';
-  return result('market-structure','AVAILABLE',null,ev,{at,trend,smc,patterns:patterns.patterns,bos,choch,orderBlocks:orderBlocks.slice(-4),premiumDiscount:zone,range,liquidity:smc.setups?.map(s=>s.sweep).filter(Boolean)||[],direction:trend.direction||smc.higherTimeframe?.direction||null});
+  return result('market-structure','AVAILABLE',null,ev,{at,trend,smc,market:marketSummary(v),patterns:patterns.patterns,bos,choch,orderBlocks:orderBlocks.slice(-4),premiumDiscount:zone,range,liquidity:smc.setups?.map(s=>s.sweep).filter(Boolean)||[],direction:trend.direction||smc.higherTimeframe?.direction||null});
 }
 
 export function runOpportunityAnalyst(input={}) {
@@ -62,7 +60,7 @@ export function runOpportunityAnalyst(input={}) {
     c.score=Math.round(100*(weights.structure*struct+weights.trend*alignment+weights.liquidity*liq+weights.scout*sc+weights.volume*volume+weights.news*newsScore));c.criteria={structure:struct,trend:alignment,liquidity:liq,scout:sc,volume,news:newsScore};}
   candidates.sort((a,b)=>b.score-a.score);const best=candidates[0];
   const missing=[];if(!direction(trend.direction))missing.push('TREND_UNVERIFIED');if(!positive(vol))missing.push('VOLATILITY_UNVERIFIED');if(liquidity.status!=='AVAILABLE')missing.push('LIQUIDITY_UNVERIFIED');if(news.verified!==true)missing.push('NEWS_UNVERIFIED');
-  const p={...best.proposal,confidence:best.score,quality:best.score,ranking:candidates.map(c=>({id:c.proposal.id,score:c.score,criteria:c.criteria})),supportingEvidence:[...(best.proposal.supportingEvidence||[]),`Quality score ${best.score}/100; it is not a probability of profit.`]};
+  const p={...best.proposal,confidence:null,quality:best.score,ranking:candidates.map(c=>({id:c.proposal.id,score:c.score,criteria:c.criteria})),supportingEvidence:[...(best.proposal.supportingEvidence||[]),`Quality score ${best.score}/100; it is not a probability of profit.`]};
   return result('opportunity-strategy',missing.length?'WAIT':'AVAILABLE',missing.length?missing.join(','):null,[evidence('ranking',p.ranking,'Configurable, normalized criteria; correlated indicators are not independent confirmations.')],{at,proposal:p,ranked:candidates,missing,qualityWeights:weights});
 }
 

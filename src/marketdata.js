@@ -10,6 +10,7 @@ import {PUBLIC_DATA_SCOPE,assertDerivPublicConnectivity} from '../server/lib/pub
  * ================================================================ */
 
 import { DERIV_CODE_MAP, INSTRUMENTS } from '../server/lib/symbols.js';
+import { validatePublicCandles } from '../server/lib/candlevalidation.js';
 
 export const DERIV_PUBLIC_URL = 'wss://api.derivws.com/trading/v1/options/ws/public';
 
@@ -50,8 +51,9 @@ export function fetchPublicCandles(symbol, granularity = 60, count = 120, { time
       }
       const rows = msg.candles || msg.history && msg.history.candles;
       if (!Array.isArray(rows)) return;
-      const candles = rows.map(c => ({ time:Number(c.epoch), open:Number(c.open), high:Number(c.high), low:Number(c.low), close:Number(c.close), volume:0 }))
-        .filter(c => [c.time,c.open,c.high,c.low,c.close].every(Number.isFinite));
+      let candles;
+      try { candles = validatePublicCandles(rows); }
+      catch (_e) { done(reject, new Error('Deriv returned no valid candle history for ' + symbol + '.')); return; }
       if (!candles.length) { done(reject, new Error('Deriv returned no valid candle history for ' + symbol + '.')); return; }
       done(resolve, candles);
     };

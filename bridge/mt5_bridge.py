@@ -1286,29 +1286,34 @@ def _locked_identity_error():
 
 
 def _operating_account(expected_key=None):
-    """Backend-only, authenticated broker evidence. Never accepts a browser account assertion."""
-    global _LOCKED_LOGIN, _LOCKED_SERVER
+    """Backend-only, authenticated broker evidence. Never changes identity or accepts browser assertions."""
+    data = _operating_account_evidence(expected_key)
+    running = globals().get("_RUNNING") or {}
+    return {**data, "heartbeat": time.time(), "process": {"pid": os.getpid(), "instance_id": _INSTANCE_ID, "started_at": running.get("startedAt")}}
+
+
+def _operating_account_evidence(expected_key=None):
     if _emergency_stopped():
         return {"connected": False, "verified": False, "code": "EMERGENCY_STOP"}
     if _AUTH_REQUEST_LOCK.locked():
         return {"connected": False, "verified": False, "code": "MT5_AUTHENTICATION_IN_PROGRESS"}
-    if _LOCKED_LOGIN is None and isinstance(expected_key, str) and re.fullmatch(r"[a-f0-9]{32}", expected_key):
-        with _LOGIN_LOCK:
-            try:
-                terminal, account = mt5.terminal_info(), mt5.account_info()
-            except Exception:
-                terminal, account = None, None
-            if (terminal is not None and getattr(terminal, "connected", None) is True and account is not None
-                    and type(getattr(account, "login", None)) is int and account.login > 0
-                    and isinstance(getattr(account, "server", None), str) and account.server.strip()
-                    and re.match(r"^exness\b", str(getattr(account, "company", "") or "").strip(), re.I)):
-                import hashlib
-                key = hashlib.sha256((str(account.login) + "|" + str(account.server) + "|" + _BRIDGE_TOKEN).encode()).hexdigest()[:32]
-                if secrets.compare_digest(key, expected_key):
-                    _LOCKED_LOGIN, _LOCKED_SERVER = account.login, account.server
+    if _LOCKED_LOGIN is None:
+        return {"connected": False, "verified": False, "code": "MT5_ACCOUNT_NOT_AUTHENTICATED"}
     identity_error = _locked_identity_error()
     if identity_error:
-        return {"connected": False, "verified": False, "code": "MT5_ACCOUNT_NOT_AUTHENTICATED" if _LOCKED_LOGIN is None else "MT5_ACCOUNT_UNVERIFIED"}
+        try:
+            terminal, observed = mt5.terminal_info(), mt5.account_info()
+        except Exception:
+            terminal, observed = None, None
+        if terminal is not None and getattr(terminal, "connected", None) is not True:
+            return {"connected": False, "verified": False, "terminalConnected": False, "code": "MT5_TERMINAL_DISCONNECTED"}
+        if observed is not None and type(getattr(observed, "login", None)) is int and observed.login != _LOCKED_LOGIN:
+            return {"connected": False, "verified": False, "code": "MT5_ACCOUNT_CHANGED"}
+        if observed is not None and str(getattr(observed, "server", "") or "").strip() != str(_LOCKED_SERVER or "").strip():
+            return {"connected": False, "verified": False, "code": "MT5_SERVER_MISMATCH"}
+        if observed is not None and not re.match(r"^exness\b", str(getattr(observed, "company", "") or "").strip(), re.I):
+            return {"connected": False, "verified": False, "code": "BROKER_MISMATCH"}
+        return {"connected": False, "verified": False, "code": "MT5_ACCOUNT_UNVERIFIED"}
     if isinstance(expected_key, str) and re.fullmatch(r"[a-f0-9]{32}", expected_key) and not secrets.compare_digest(expected_key, _journal_account_key()):
         return {"connected": False, "verified": False, "code": "MT5_ACCOUNT_CHANGED"}
     try:
@@ -3902,7 +3907,7 @@ _PROXY_FORWARD_HEADERS = (
     "If-Match",
 )
 
-def _proxy_api(method, path, body, ctype, fwd_headers=None):
+def _proxy_api(method, path, body, ctype, fwd_headers=None, response_headers=None):
     """Forward /api/* to the AURUM server (fixed upstream, direct, sync)."""
     import time
     import urllib.error as ue
@@ -3928,14 +3933,22 @@ def _proxy_api(method, path, body, ctype, fwd_headers=None):
                 if hv:
                     req.add_header(hk, str(hv))
         try:
-            with proxy_opener.open(req, timeout=15) as r:
+            # ChartGPT may wait for a bounded OpenAI/tool round; leave headroom for the upstream timeout.
+            clean = str(path).split("?", 1)[0]
+            timeout = 35 if clean in ("/api/chartgpt/chat", "/api/chartgpt/health") else 15
+            with proxy_opener.open(req, timeout=timeout) as r:
                 st, ct, data = r.status, r.headers.get("Content-Type", "application/json"), r.read()
+                upstream_headers = r.headers
         except ue.HTTPError as e:
-            st, ct = e.code, e.headers.get("Content-Type", "application/json")
+            st, ct, upstream_headers = e.code, e.headers.get("Content-Type", "application/json"), e.headers
             try:
                 data = e.read()
             except Exception:
                 data = b'{"error":"upstream error"}'
+        if clean.startswith("/api/chartgpt/") and st in (429, 503) and isinstance(response_headers, list):
+            retry = str(upstream_headers.get("Retry-After") or "").strip()
+            if re.fullmatch(r"[0-9]{1,4}", retry) and int(retry) <= 3600:
+                response_headers.append(("Retry-After", str(int(retry))))
         log.info("local API response status=%s elapsed=%.2fs", st, time.time() - t)
         return st, ct, data
     except Exception as e:
@@ -4187,7 +4200,7 @@ def _http_answer(path, hdrs):
             data = _operating_market(symbol, expected_key)
             if expected_key and data.get("accountKey") and not secrets.compare_digest(str(expected_key), str(data["accountKey"])):
                 data = {"connected": False, "verified": False, "code": "MT5_ACCOUNT_CHANGED"}
-        status = 409 if data.get("code") == "MT5_ACCOUNT_CHANGED" else 503 if data.get("code") in ("EMERGENCY_STOP", "MT5_QUOTE_STALE") else 200
+        status = 409 if data.get("code") in ("MT5_ACCOUNT_CHANGED", "MT5_SERVER_MISMATCH", "BROKER_MISMATCH") else 503 if data.get("code") in ("EMERGENCY_STOP", "MT5_QUOTE_STALE") else 200
         return status, common + [("Content-Type", "application/json; charset=utf-8"), ("Cache-Control", "no-store")], json.dumps({"schema": "aurum-operating-broker-v1", **data}).encode()
     if clean_path.rstrip("/") == "/bridge" and (hdrs.get("method") or "GET").upper() == "POST":
         reply = _http_bridge_command(hdrs.get("__body"), hdrs.get("__peer"), hdrs.get("__sid") or "", hdrs.get("Origin"))
@@ -4199,8 +4212,9 @@ def _http_answer(path, hdrs):
             return 501, common + [("Content-Type", "application/json")], b'{"error":"signal stream requires the authenticated 8788 HTTP server"}'
         method = hdrs.get("method") or "GET"
         body = hdrs.get("__body")
-        st, ct, data = _proxy_api(method, path, body, hdrs.get("content-type"), hdrs)
-        return st, common + [("Content-Type", ct)], data
+        extra = []
+        st, ct, data = _proxy_api(method, path, body, hdrs.get("content-type"), hdrs, extra)
+        return st, common + [("Content-Type", ct)] + extra, data
     if clean_path in ("/app", "/app/", "/index.html"):
         # 8787 cannot proxy POSTs (websockets drops non-GET HTTP) -> the app
         # must be used from the threaded HTTP server on 8788. Send them there.
@@ -4355,7 +4369,8 @@ def _start_http_app(port=8788):
                 for k, v in (extra or []):
                     self.send_header(k, v)
                 self.end_headers()
-                self.wfile.write(data)
+                if self.command != "HEAD":
+                    self.wfile.write(data)
             except Exception:
                 pass
         def _ws(self):
@@ -4608,12 +4623,16 @@ def _start_http_app(port=8788):
                         relay_signal_events(self, UPSTREAM, _LOCAL_API_TOKEN)
                         return
                     n = int(self.headers.get("Content-Length") or 0)
+                    if path.startswith("/api/chartgpt/") and n > 65536:
+                        self._send(413, "application/json", b'{"error":"request_too_large","detail":"The ChartGPT request exceeds 64 KiB."}')
+                        return
                     if n < 0 or n > 524288:
                         self._send(413, "text/plain", b"request too large")
                         return
                     body = self.rfile.read(n) if n else None
-                    st, ct, data = _proxy_api(self.command, self.path or path, body, self.headers.get("Content-Type"), self.headers)
-                    self._send(st, ct, data)
+                    extra = []
+                    st, ct, data = _proxy_api(self.command, self.path or path, body, self.headers.get("Content-Type"), self.headers, extra)
+                    self._send(st, ct, data, extra)
                     return
                 if self.command == "GET" and path in _PWA_FILES:
                     asset_path, asset_type = _PWA_FILES[path]
@@ -4709,6 +4728,11 @@ def _start_http_app(port=8788):
                 except Exception:
                     pass
         def do_GET(self): self._do()
+        def do_HEAD(self):
+            if (self.path or "").split("?", 1)[0].startswith("/api/chartgpt/"):
+                self._do()
+            else:
+                self.send_error(501, "Unsupported method ('HEAD')")
         def do_POST(self): self._do()
         def do_PUT(self): self._do()
         def do_DELETE(self): self._do()

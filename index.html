@@ -967,15 +967,17 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
   #anyMarketPick label{flex-wrap:wrap;width:100%}
   #anyMarketPick select{flex:1 1 100%;min-width:0 !important;max-width:100%}
 }
-  #view-trade .mp-legacy-bar{display:flex;justify-content:flex-end;margin:10px 0 6px}
 @media(max-width:960px){
   .card,.kpi,.bot-card{box-shadow:0 1px 0 rgba(255,255,255,.018) inset,0 5px 16px rgba(0,0,0,.08)}
   .sidebar{box-shadow:12px 0 36px rgba(0,0,0,.22)}
 }
 </style>
+<link rel="stylesheet" href="/src/helix/helix.css">
+<link rel="stylesheet" href="/src/chartgpt/chartgpt.css">
 </head>
 <body>
 <noscript><div role="alert" style="padding:14px 16px;text-align:center;font-size:14px;line-height:1.5;background:var(--surface-2);color:var(--text);border-bottom:1px solid var(--border)">This app needs JavaScript. Enable JavaScript in your browser settings, then reload this page.</div></noscript>
+<div id="helixDashboard" class="helix-dashboard" hidden></div>
 <!-- ============ AUTH ============ -->
 <div class="auth" id="authScreen">
   <aside class="auth-brand" aria-label="Shelricktech Investment">
@@ -1121,6 +1123,7 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
       </div>
 
       <button class="ac-guest" id="guestBtn" type="button">View live markets without an account</button>
+      <a class="helix-entry helix-auth-entry" href="#/helix" data-helix-open>Open the HELIX sample dashboard ↗</a>
     </section>
     <div class="auth-foot" id="authFoot">&#8482; Designed by Fredrick K under Shelricktech Investment. Analysis and education; trading only where you confirm it.</div>
   </div>
@@ -1138,7 +1141,7 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
       <div><span id="brandName">Shelricktech</span><span class="tag" id="brandTag">INVESTMENT</span></div>
     </div>
     <nav class="nav" id="mainNav" aria-label="Main">
-      <!-- The fifteen platform areas, then the PC account group (hidden on the website). The section table lives in src/navmodel.js. -->
+      <!-- The platform areas, then the PC account group (hidden on the website). The section table lives in src/navmodel.js. -->
       <div class="nav-group nav-group-solo" data-nav-group="overview">
         <button class="nav-item active" data-view="overview">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
@@ -1217,6 +1220,10 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg>
           System Health
         </button>
+        <button class="nav-item" data-view="chartgpt">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5z"/><path d="M8 10h8M8 14h5"/></svg>
+          ChartGPT
+        </button>
         <button class="nav-item" data-view="settings">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.01a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55h.01a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.01a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z"/></svg>
           Settings and Diagnostics
@@ -1276,6 +1283,7 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
         </div>
       </div>
     </nav>
+    <a class="helix-entry" href="#/helix" data-helix-open><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h18M12 3v18M5 5l14 14M19 5 5 19"/></svg> HELIX sample dashboard ↗</a>
     <div class="side-foot">
       <div class="avatar" id="sideAvatar">D</div>
       <div class="who"><b id="sideName">Guest</b><span id="sideSub">Live markets · no trading</span></div>
@@ -1546,9 +1554,11 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
         <div class="view-head">
           <div><h1>Manual Trading Centre</h1><p class="sub">Switch between the interactive TradingView chart and a Shelricktech M5 chart using the signal’s own verified candle source. TradingView times follow your device clock; market &amp; pending limit/stop orders validate live direction, spread, margin and minimum lot rules before execution.</p></div>
         </div>
-        <div id="manualCentreRoot" class="mtc-root" aria-label="Manual Trading Centre — MT5 broker workstation (verified DEMO or REAL account)"></div>
+        <div id="paperCentreRoot" class="mp-root" aria-label="Manual Trading Centre — paper trading workstation (simulation only)"></div>
         <div class="mp-legacy-bar"><button type="button" class="btn ghost sm" id="autoTradeToggle" aria-expanded="false" aria-controls="autoTradeRoot">Show Exness MT5 automatic trading (local app, live broker)</button></div>
         <section id="autoTradeRoot" aria-label="Exness MT5 automatic trading (live broker, DEMO or REAL)" hidden></section>
+        <div class="mp-legacy-bar"><button type="button" class="btn ghost sm" id="mt5WorkstationToggle" aria-expanded="false" aria-controls="manualCentreRoot">Show the MT5 bridge workstation (existing screen, local app)</button></div>
+        <div id="manualCentreRoot" class="mtc-root" aria-label="MT5 bridge workstation (existing)" hidden></div>
         <div id="tradeLegacy">
         <div class="split">
           <div class="chart-shell">
@@ -2270,6 +2280,7 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
 
       <!-- ======= SNIPER ENTRY & BROKER AUTOMATION (Sections 5 & 6) ======= -->
       <section class="view" id="view-automation" aria-labelledby="sdTitle">
+        <div id="sniperCommandRoot" aria-label="Sniper Command Centre"></div>
         <div class="sd se" id="sniperDashboard" data-sd-root data-se-root data-se-tab="overview" aria-busy="false">
           <header class="sd-header se-header">
             <div class="sd-brand">
@@ -2367,7 +2378,7 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
                     </div>
                   </div>
                   <div class="lc-table-wrap lc-small"><table class="lc-tbl"><thead><tr>
-                    <th>Market</th><th>Bid</th><th>Ask</th><th>Spread</th><th>Score</th><th>Structure bias</th><th>Freshness</th>
+                    <th>Market</th><th>Bid</th><th>Ask</th><th>Spread</th><th>Score</th><th>Trend</th><th>Freshness</th>
                   </tr></thead><tbody data-lc="marketRows"><tr><td colspan="7" class="lc-empty">No markets scanned yet.</td></tr></tbody></table></div>
                   <div class="lc-diag" data-lc="scannerDiag">Scanner health · last successful scan — · next scheduled check —</div>
                 </section>
@@ -2604,7 +2615,6 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
               <p class="sd-foot">Last successful refresh <b data-sd="healthRefresh">—</b></p>
               <h3 class="sd-h3">Error notifications</h3>
               <ul class="sd-errors" data-sd="errors" aria-live="polite"></ul>
-              <div id="sniperSignalPanelRoot" aria-label="Continuous signal service controls"></div>
             </section>
             </div>
           </div>
@@ -2971,6 +2981,11 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
       <!-- ======= SYSTEM HEALTH (the Command Centre's health facts in full; src/command/HealthPage.tsx) ======= -->
       <section class="view mcc-host" id="view-health" aria-label="System Health">
         <div id="systemHealthRoot"></div>
+      </section>
+
+      <!-- ======= CHARTGPT (native educational assistant and read-only System Doctor) ======= -->
+      <section class="view" id="view-chartgpt" aria-label="ChartGPT">
+        <div id="chartGPTRoot"></div>
       </section>
 
       <!-- ======= SECURITY & AUDIT LOGS (Section 20) ======= -->

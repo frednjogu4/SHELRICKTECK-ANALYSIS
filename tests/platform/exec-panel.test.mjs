@@ -399,8 +399,8 @@ test('S1 the button sits in approved analysis views only, never read-only Signal
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   assert.match(html, /id="topExecBtn" type="button" hidden/);
   const views = main.match(/const EXEC_PANEL_VIEWS=new Set\(\[([^\]]+)\]\)/)[1];
-  for (const v of ['overview', 'markets', 'tv', 'watch', 'intelligence', 'state', 'sniper', 'gold', 'news', 'automation']) assert.ok(views.includes("'" + v + "'"), v);
-  for (const v of ['signals', 'proscalper', 'learn', 'backtest', 'trade', 'settings']) assert.ok(!views.includes("'" + v + "'"), v + ' gets no button (read-only, simulation-only or has its own ticket)');
+  for (const v of ['overview', 'markets', 'tv', 'watch', 'intelligence', 'state', 'sniper', 'gold', 'news']) assert.ok(views.includes("'" + v + "'"), v);
+  for (const v of ['signals', 'proscalper', 'learn', 'backtest', 'trade', 'settings', 'automation']) assert.ok(!views.includes("'" + v + "'"), v + ' gets no button (read-only, simulation-only or has its own ticket)');
   assert.match(main, /if\(!EXEC_PANEL_VIEWS\.has\(view\)&&execPanel&&execPanel\.isOpen\(\)\)execPanel\.close\(\);/, 'entering Signal Analyzer closes an already open execution panel');
   assert.match(main, /manual:ensureSharedManualStore\(\),\s*houseReading:/);
   const panel = readFileSync(join(root, 'src/execpanel/panel.ts'), 'utf8');

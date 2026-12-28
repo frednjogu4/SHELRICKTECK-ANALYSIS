@@ -208,7 +208,7 @@ test('automation entry fails closed before relay for STOP, identity, mode and un
   } finally { clearAutomatedTrades(); await b.close(); }
 });
 
-test('PC Express routes relay automation while canonical policy, hosted and Worker stay read-only', async () => {
+test('PC Express automation is signals-only; local, hosted and Worker never route an order', async () => {
   const b = await fakeBridge();
   setBridgeUrl(b.url, TOKEN);
   clearAutomatedTrades();
@@ -226,28 +226,31 @@ test('PC Express routes relay automation while canonical policy, hosted and Work
     const auth = { 'x-aurum-local-api-token': config.localApiToken };
     const status = await fetch(base + '/api/automation/status', { headers: auth }).then(r => r.json());
     assert.equal(status.canonicalReleasePolicy, 'ANALYSIS_ONLY');
-    assert.equal(status.automaticEntries, true);
+    assert.equal(status.available, false);
+    assert.equal(status.mode, 'SIGNALS_ONLY');
+    assert.equal(status.demoExecution, 'BLOCKED');
+    assert.equal(status.automaticEntries, false);
     assert.equal(status.automaticClosures, false);
     app.locals.operatingMode.start();
     const started = await fetch(base + '/api/automation/status', { headers: auth }).then(r => r.json());
-    assert.equal(started.automaticClosures, true);
+    assert.equal(started.automaticClosures, false);
     assert.equal(status.newsFailOpen, true);
 
     const blocked = await fetch(base + '/api/automation/execute', {
       method: 'POST', headers: { 'content-type': 'application/json', ...auth },
       body: JSON.stringify({ symbol: 'EURUSD', direction: 'BUY', sl: 1.08, tp1: 1.09, newsStatus: 'BLOCKED' }),
     });
-    assert.equal(blocked.status, 409);
-    assert.equal((await blocked.json()).code, 'NEWS_BLOCKED');
+    assert.equal(blocked.status, 403);
+    assert.equal((await blocked.json()).code, 'EXECUTION_DISABLED');
     assert.equal(b.calls.length, 0);
 
     const ok = await fetch(base + '/api/automation/execute', {
       method: 'POST', headers: { 'content-type': 'application/json', ...auth },
       body: JSON.stringify({ symbol: 'EURUSD', direction: 'BUY', sl: 1.08, tp1: 1.09 }),
     });
-    assert.equal(ok.status, 200);
-    assert.equal((await ok.json()).news.basis, 'calendar-unavailable-fail-open');
-    assert.equal(b.calls.length, 1);
+    assert.equal(ok.status, 403);
+    assert.equal((await ok.json()).mode, 'SIGNALS_ONLY');
+    assert.equal(b.calls.length, 0);
 
     /* Hosted copy refuses automation even if the local bridge exists. */
     const hosted = createApp({ store: createStore(join(dir, 'hosted.json')), config: { ...config, hosted: true }, feed: { symbols: {} }, operatingMode: operating });

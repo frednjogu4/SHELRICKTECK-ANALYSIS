@@ -31,7 +31,8 @@ writeFileSync(entry, [
   `export * from ${JSON.stringify(join(root, 'src/scanner/model.ts'))};`,
   `export * from ${JSON.stringify(join(root, 'src/scanner/history.ts'))};`,
   `export * from ${JSON.stringify(join(root, 'src/scanner/priceaction.ts'))};`,
-  `export { mountMarketScanner } from ${JSON.stringify(join(root, 'src/scanner/mount.tsx'))};`
+  `export { mountMarketScanner } from ${JSON.stringify(join(root, 'src/scanner/mount.tsx'))};`,
+  `export { ScannerStore } from ${JSON.stringify(join(root, 'src/scanner/store.ts'))};`
 ].join('\n'));
 const out = join(dir, 'scanner.mjs');
 await build({
@@ -197,6 +198,9 @@ test('rows: stale data is shown as STALE and carries no direction', () => {
   assert.equal(staleTf.status, 'STALE');
   const missing = row('EUR/USD', { raw: null, cell: { kind: 'unavailable', text: 'Unavailable', title: 'feed down', retry: true, live: null, liveText: '', source: '' } });
   assert.equal(missing.status, 'UNAVAILABLE');
+  assert.equal(row('EUR/USD',{raw:null,analysis:analysis({status:'INVALID_DATA'})}).status,'INVALID_DATA');
+  assert.equal(row('EUR/USD',{raw:null,analysis:analysis({status:'STALE',stale:true})}).status,'STALE');
+  assert.equal(row('EUR/USD',{raw:{symbol:'EUR/USD',error:'DUPLICATE_CANDLES'}}).status,'INVALID_DATA');
 });
 
 test('filters: asset class, instrument, direction, minimum confidence and R:R narrow the table at once', () => {
@@ -321,6 +325,19 @@ function deps(over = {}) {
 
 const text = el => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
 const tick = () => new Promise(r => setTimeout(r, 20));
+
+test('scanner store reuses unchanged candles, supports H2 and retries invalid/stale evidence', async () => {
+  let now=NOW, mode='valid'; const calls=[];
+  const { d }=deps({ instruments:CATALOGUE.filter(i=>i.s==='EUR/USD'), concurrency:1, now:()=>now, setTimeout:()=>0, clearTimeout:()=>{}, analyze:async(s,tf)=>{calls.push([s,tf]);return mode==='invalid'&&tf==='H2'?{status:'INVALID_DATA',symbol:s,timeframe:tf,detail:'fixture invalid'}:mode==='stale'&&tf==='H2'?analysis({symbol:s,timeframe:tf,stale:true}):analysis({symbol:s,timeframe:tf});} });
+  const store=new S.ScannerStore(d); store.setAutomation({autoScan:false}); store.start(); await tick();
+  assert.equal(store.getSnapshot().analysesPending,0); assert.ok(calls.some(x=>x[1]==='H1'));
+  store.setFilters({timeframe:'H2'}); await tick(); assert.equal(calls.filter(x=>x[1]==='H2').length,1);
+  await store.scanNow(); await tick(); assert.equal(calls.filter(x=>x[1]==='H2').length,1,'same candle reused even without a snapshot');
+  now+=7200000; mode='invalid'; await store.scanNow(); await tick(); assert.equal(calls.filter(x=>x[1]==='H2').length,2); assert.equal(store.analysis('EUR/USD','H2').status,'INVALID_DATA');
+  mode='stale'; await store.scanNow(); await tick(); assert.equal(calls.filter(x=>x[1]==='H2').length,3); assert.equal(store.analysis('EUR/USD','H2').stale,true);
+  mode='valid'; await store.scanNow(); await tick(); assert.equal(calls.filter(x=>x[1]==='H2').length,4); assert.equal(store.analysis('EUR/USD','H2').status,'AVAILABLE');
+  store.dispose();
+});
 
 test('mounted: the 12 markets, real values only, no order controls, and the analysis panel', async () => {
   const host = document.createElement('div'); document.body.appendChild(host);

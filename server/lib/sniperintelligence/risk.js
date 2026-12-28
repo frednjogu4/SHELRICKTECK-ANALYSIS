@@ -1,5 +1,6 @@
-import { DEFAULT_RISK, finite, positive, nonnegative, timestamp, direction } from './contract.js';
+import { DEFAULT_RISK, finite, positive, nonnegative, timestamp, direction, proposalTimestamp } from './contract.js';
 import { orderBook } from './market.js';
+
 
 const fail=(code,checks=[],extra={})=>({ok:false,executionAuthorized:false,reason:code,checks,...extra});
 const check=(name,ok,detail)=>({name,status:ok?'PASSED':'FAILED',detail});
@@ -57,7 +58,7 @@ export function checkIntelligenceRisk({proposal,account,quote,instrument,book,ne
   if(!proposalValid(p))return fail('INVALID_PROPOSAL',[check('proposal',false,'Direction, ID, entry, stop and target are incomplete or inconsistent.')]);
   const at=timestamp(p.createdAt ?? p.timestamp),expiry=timestamp(p.expiresAt);
   if(at===null||at>now+1000||now-at>cfg.maxProposalAgeMs||(expiry!==null&&expiry<=now))return fail('PROPOSAL_STALE',[check('proposal_freshness',false,'Proposal is stale, future-dated or expired.')]);
-  const dataAt=timestamp(p.dataFreshness?.timestamp ?? p.dataTimestamp);
+  const dataAt=proposalTimestamp(p.dataFreshness?.timestamp ?? p.dataTimestamp);
   if(dataAt===null||dataAt>now+1000||now-dataAt>cfg.maxSignalAgeMs)return fail('MARKET_DATA_STALE',[check('market_data',false,'Underlying market evidence is stale or unverified.')]);
   if(!positive(p.riskToReward)||p.riskToReward<cfg.minNetRR)return fail('REWARD_BELOW_MINIMUM',[check('reward_to_risk',false,'Reward/risk is below the hard minimum.')]);
   if(seen.includes(keyOf(p))||positions.some(x=>x?.symbol===p.symbol)||pending.some(x=>x?.symbol===p.symbol))return fail('DUPLICATE_ORDER',[check('duplicate',false,'The proposal key or instrument already has an open/pending order.')]);

@@ -70,24 +70,12 @@ export function sameCandle(thenMs, nowMs, granularity) {
 
 /**
  * Deriv candle rows -> { time, open, high, low, close, volume }.
- * Rows that are not finite, not positive, or not a consistent OHLC bar are
- * dropped. Same rule as the Cloudflare Worker, so both analyse identical bars.
+ * Any corrupt row rejects the entire series. The same strict boundary is used
+ * by the browser, Worker and server; legacy wire consumers still see volume 0
+ * for absent Deriv volume, with an explicit non-enumerable availability marker.
  */
-export function normalizeCandles(raw) {
-  if (!Array.isArray(raw)) return [];
-  const rows = raw.map((c) => ({
-    time: Number(c && (c.epoch ?? c.time)),
-    open: Number(c && c.open),
-    high: Number(c && c.high),
-    low: Number(c && c.low),
-    close: Number(c && c.close),
-    volume: Number(c && c.volume) || 0
-  })).filter((c) => Number.isFinite(c.time) && c.time > 0 &&
-    [c.open, c.high, c.low, c.close].every((n) => Number.isFinite(n) && n > 0) &&
-    c.high >= Math.max(c.open, c.close, c.low) && c.low <= Math.min(c.open, c.close, c.high));
-  /* A repeated or out-of-order candle means the series cannot be trusted: every average, RSI and ATR read from
-     it would be wrong. It is refused whole; nothing is reordered or guessed. */
-  return rows.every((c, i) => !i || c.time > rows[i - 1].time) ? rows : [];
+export function normalizeCandles(raw, options = {}) {
+  try { return validatePublicCandles(raw, options); } catch { return []; }
 }
 
 /** Deriv tick-history payload -> chronological [{time, price}] quote observations. */
