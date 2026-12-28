@@ -13,7 +13,7 @@ import {assertDerivPublicRequest} from './publicdatascope.js';
 
 import WebSocket from 'ws';
 import { validatePublicCandles } from './candlevalidation.js';
-import { DERIV_CODE_MAP } from './symbols.js';
+import { DERIV_CODE_MAP, isDerivSupported, resolveSymbolInput } from './symbols.js';
 
 export const DERIV_PUBLIC_URL = 'wss://api.derivws.com/trading/v1/options/ws/public';
 
@@ -161,6 +161,44 @@ const defaultFetcher = createCandleFetcher();
 export const fetchCandles = defaultFetcher.fetchCandles;
 export const fetchCandlesByCode = defaultFetcher.fetchCandlesByCode;
 export const feedStats = defaultFetcher.stats;
+
+/* ----------------------------------------------------------------
+ * Unified candle fetching — ONE entry point for every consumer.
+ * Provider order is automatic:
+ *   1. Deriv public feed — only for Deriv-supported symbols
+ *      (lib/symbols.js isDerivSupported); index CFDs are never sent to
+ *      Deriv (its options API answers InvalidSymbol for them).
+ *   2. MT5 bridge history — when the caller supplies options.fetchMt5.
+ *   3. TradingView history — when the caller supplies options.fetchTradingView.
+ * Resolves { candles, source } from the first provider that yields a
+ * non-empty candle array, or null when no provider can. NEVER throws:
+ * a provider that rejects or returns empty/invalid data is skipped, so
+ * callers render an honest "unavailable" state instead of crashing.
+ * Providers are injectable for transports this module does not own
+ * (browser MT5 bridge, TradingView widget data) and for tests; each must
+ * resolve normalized candles [{time,open,high,low,close,volume}] and is
+ * called as (symbol, granularitySec, count, options) with the canonical
+ * symbol. The default Deriv provider is the cached fetcher above.
+ * ---------------------------------------------------------------- */
+export async function fetchCandlesUnified(symbol, granularity = 300, count = 120, options = {}) {
+  const opts = options && typeof options === 'object' ? options : {};
+  const canonical = resolveSymbolInput(symbol) || String(symbol || '');
+  const supported = typeof opts.isDerivSupported === 'function' ? opts.isDerivSupported : isDerivSupported;
+  const providers = [];
+  if (supported(canonical)) {
+    providers.push(['deriv', typeof opts.fetchDeriv === 'function' ? opts.fetchDeriv
+      : (sym, g, n, o) => fetchCandlesByCode(DERIV_SYMBOLS[sym], g, n, 2, o)]);
+  }
+  if (typeof opts.fetchMt5 === 'function') providers.push(['mt5', opts.fetchMt5]);
+  if (typeof opts.fetchTradingView === 'function') providers.push(['tradingview', opts.fetchTradingView]);
+  for (const [source, fetch] of providers) {
+    try {
+      const candles = await fetch(canonical, granularity, count, opts);
+      if (Array.isArray(candles) && candles.length) return { candles, source };
+    } catch (_e) { /* provider unavailable: fall through to the next one */ }
+  }
+  return null;
+}
 
 export async function probeSymbol(sym) {
   const dsym = DERIV_SYMBOLS[sym];

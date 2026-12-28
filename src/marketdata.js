@@ -14,6 +14,13 @@ import { validatePublicCandles } from '../server/lib/candlevalidation.js';
 
 export const DERIV_PUBLIC_URL = 'wss://api.derivws.com/trading/v1/options/ws/public';
 
+/* Standard Deriv candle granularities (seconds) and the accepted candle-count
+   window for one public history request. Counts outside 10–5000 and
+   non-standard granularities are refused before any socket is opened. */
+export const DERIV_CANDLE_GRANULARITIES = Object.freeze([60, 120, 180, 300, 600, 900, 1800, 3600, 7200, 14400, 28800, 86400]);
+export const MIN_PUBLIC_CANDLES = 10;
+export const MAX_PUBLIC_CANDLES = 5000;
+
 let historyReqId = 1000;
 /** Read-only public candle history for standalone/file:// builds that have no AURUM API server. */
 export function fetchPublicCandles(symbol, granularity = 60, count = 120, { timeoutMs = 12000, WebSocketImpl = globalThis.WebSocket } = {}) {
@@ -21,7 +28,8 @@ export function fetchPublicCandles(symbol, granularity = 60, count = 120, { time
   if (!code) return Promise.reject(new Error('No verified Deriv candle mapping for ' + symbol));
   if (typeof WebSocketImpl !== 'function') return Promise.reject(new Error('WebSocket is unavailable for live Deriv candle history.'));
   const g = Number(granularity), n = Number(count);
-  if (!Number.isInteger(g) || g < 60 || !Number.isInteger(n) || n < 50 || n > 500) return Promise.reject(new Error('Invalid Deriv candle request.'));
+  if (!DERIV_CANDLE_GRANULARITIES.includes(g)) return Promise.reject(new Error('Invalid Deriv candle request: granularity must be one of ' + DERIV_CANDLE_GRANULARITIES.join(', ') + ' seconds (got ' + String(granularity) + ').'));
+  if (!Number.isInteger(n) || n < MIN_PUBLIC_CANDLES || n > MAX_PUBLIC_CANDLES) return Promise.reject(new Error('Invalid Deriv candle request: count must be a whole number between ' + MIN_PUBLIC_CANDLES + ' and ' + MAX_PUBLIC_CANDLES + ' candles (got ' + String(count) + ').'));
   return new Promise((resolve, reject) => {
     let ws, timer, settled = false;
     const reqId = ++historyReqId;

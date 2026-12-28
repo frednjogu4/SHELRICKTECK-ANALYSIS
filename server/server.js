@@ -36,7 +36,7 @@ if (isMain) {
 
   /* server-side Deriv session: token from env only (fail-fast state,
      never crashes the platform — public data/analysis stay keyless) */
-  const derivConn = createDerivConn(process.env);
+  const derivConn = createDerivConn(process.env, { allowUnconfigured: true }); // no credentials => public-only market data, account features locked
   /* WhatsApp automatic news-signal feed (server-side, every 15 min, only when
      WA_AUTO_SHARE=true and credentials are set — otherwise this is a no-op). */
   setInterval(() => {
@@ -131,7 +131,9 @@ if (isMain) {
     console.log(`[Shelricktech] listening on http://${listenHost}:${config.port}`);
     console.log(`[Shelricktech] feed=deriv-public engines=${eng.length ? eng.join('+') : 'none (technical mode)'} budget=$${config.dailyBudgetUsd}/day`);
     const h = derivConn.health();
-    if (h.state === 'not_configured') {
+    if (h.publicOnly) {
+      log.info('deriv.conn', { event: 'public_only', missing: h.missing, hint: 'Public-only mode: no Deriv account credentials set, so live public market data works keyless and read-only account monitoring stays off. Set DERIV_APP_ID + DERIV_API_TOKEN (read scope) in .env.local only for optional account monitoring. Broker transactions remain disabled (see .env.example).' });
+    } else if (h.state === 'not_configured') {
       log.warn('deriv.conn', { event: 'not_configured', missing: h.missing, hint: 'Optional read-only account monitoring is not configured; public analysis remains keyless. Broker transactions remain disabled (see .env.example).'  });
     } else {
       console.log(`[Shelricktech] deriv=${h.environment} trading=${h.tradingEnabled ? 'ON' : 'OFF(default)'} endpoint=${h.endpoint}`);
