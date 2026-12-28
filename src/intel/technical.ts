@@ -26,6 +26,7 @@ import { avgRange } from '../chartdesk/indicators.ts';
 import type { Analysis, Candle, Series, Tf, TfAnalysis } from '../strategy/types.ts';
 import { LIQ_LABEL, TF_SEC } from '../strategy/types.ts';
 import { fin, fmtPx } from './types.ts';
+import { maStrategy, maStrategyText, type MaStrategy } from '../../server/lib/mastrategy.js';
 
 export type TechGroup = 'Trend' | 'Momentum' | 'Volatility' | 'Structure' | 'Smart money';
 export const TECH_GROUPS: readonly TechGroup[] = ['Trend', 'Momentum', 'Volatility', 'Structure', 'Smart money'];
@@ -52,6 +53,7 @@ export interface TfTechnical {
   readonly bull: number;
   readonly bear: number;
   readonly neutral: number;
+  readonly maStrategy?: MaStrategy;
   /** Raw numbers other modules reuse (reasoning, comparison, assistant). */
   readonly raw: { readonly close: number | null; readonly rsi: number | null; readonly macdHist: number | null; readonly atrRatio: number | null; readonly bbWidthRatio: number | null; readonly ema20: number | null; readonly ema50: number | null; readonly ema200: number | null };
 }
@@ -70,11 +72,11 @@ export const usableTf = (a: TfAnalysis | undefined): boolean => !!a && a.status 
 /** Readings for one timeframe. `series` holds the closed candles the engine analysed. */
 export function tfTechnical(series: Series, a: TfAnalysis): TfTechnical {
   const tf = series.tf;
-  const empty = (reason: string): TfTechnical => ({ tf, usable: false, reason, readings: [], bull: 0, bear: 0, neutral: 0, raw: { close: null, rsi: null, macdHist: null, atrRatio: null, bbWidthRatio: null, ema20: null, ema50: null, ema200: null } });
+  const empty = (reason: string): TfTechnical => ({ tf, usable: false, reason, readings: [], bull: 0, bear: 0, neutral: 0, maStrategy: a.maStrategy ?? maStrategy([], { stale: a.status === 'STALE', invalid: a.status === 'INVALID' }), raw: { close: null, rsi: null, macdHist: null, atrRatio: null, bbWidthRatio: null, ema20: null, ema50: null, ema200: null } });
   if (!usableTf(a)) return empty(a.status === 'STALE' ? 'Stale: ' + (a.quality.note || 'the newest closed candle is too old') + ' — not interpreted.' : (a.reason || a.status + ' — not interpreted.'));
   const c: readonly Candle[] = series.candles;
   if (c.length < 30) return empty('Fewer than 30 closed candles — not interpreted.');
-  const closes: NumLine = c.map(x => x.c);
+  const closes: number[] = c.map(x => x.c);
   const ohlc: readonly CandleLike[] = c.map(x => ({ time: x.t, open: x.o, high: x.h, low: x.l, close: x.c }));
   const lastBar = c[c.length - 1] as Candle;
   const at = (lastBar.t + TF_SEC[tf]) * 1000;
@@ -95,6 +97,9 @@ export function tfTechnical(series: Series, a: TfAnalysis): TfTechnical {
     add(kind.toLowerCase() + n, 'Trend', kind + ' ' + n, fmtPx(v), eq ? 'Close is at the average.' : 'Close ' + fmtPx(close) + ' is ' + (above ? 'above' : 'below') + ' the ' + kind + ' ' + n + '.', eq ? 'NEUTRAL' : above ? 'BULLISH' : 'BEARISH');
   }
   const e20 = ma.EMA20 ?? null, e50 = ma.EMA50 ?? null, e200 = ma.EMA200 ?? null;
+  const strategy = a.maStrategy ?? maStrategy(closes, { stale: series.status === 'STALE', invalid: series.status === 'INVALID' });
+  if (strategy.available) add('maStrategy', 'Trend', 'EMA 20/50 strategy', maStrategyText(strategy), strategy.detail, strategy.direction === 'BUY' ? 'BULLISH' : strategy.direction === 'SELL' ? 'BEARISH' : 'NEUTRAL');
+  else na('maStrategy', 'Trend', 'EMA 20/50 strategy', maStrategyText(strategy) + ' · ' + strategy.detail);
   if (e20 !== null && e50 !== null && e200 !== null) {
     const bull = e20 > e50 && e50 > e200, bear = e20 < e50 && e50 < e200;
     add('stack', 'Trend', 'EMA alignment 20/50/200', bull ? '20 > 50 > 200' : bear ? '20 < 50 < 200' : 'Mixed', bull ? 'Averages are stacked bullishly.' : bear ? 'Averages are stacked bearishly.' : 'Averages are not stacked in one direction.', bull ? 'BULLISH' : bear ? 'BEARISH' : 'NEUTRAL');
@@ -182,9 +187,9 @@ export function tfTechnical(series: Series, a: TfAnalysis): TfTechnical {
   const demand = obs.filter(o => o.dir === 'BULLISH').length, supply = obs.filter(o => o.dir === 'BEARISH').length;
   add('sd', 'Smart money', 'Supply / demand zones', demand + ' demand · ' + supply + ' supply', 'Demand = active bullish order blocks, supply = active bearish order blocks (Strategy Builder displacement rule).', demand > supply ? 'BULLISH' : supply > demand ? 'BEARISH' : 'NEUTRAL');
 
-  const dirs = rows.filter(x => x.dir !== 'N/A' && (x.group === 'Trend' || x.group === 'Momentum'));
+  const dirs = rows.filter(x => x.id !== tf + ':maStrategy' && x.dir !== 'N/A' && (x.group === 'Trend' || x.group === 'Momentum'));
   return {
-    tf, usable: true, reason: '', readings: rows,
+    tf, usable: true, reason: '', readings: rows, maStrategy: strategy,
     bull: dirs.filter(x => x.dir === 'BULLISH').length, bear: dirs.filter(x => x.dir === 'BEARISH').length, neutral: dirs.filter(x => x.dir === 'NEUTRAL').length,
     raw: { close, rsi: r, macdHist: hist, atrRatio, bbWidthRatio, ema20: e20, ema50: e50, ema200: e200 }
   };

@@ -13,7 +13,7 @@
  * Analysis only: no function here can place, modify or close an order.
  */
 import type { MsThresholds } from '../marketstate/config.ts';
-import type { LiqLevel, TfAnalysis } from '../marketstate/analysis.ts';
+import type { LiqLevel, MaStrategy, TfAnalysis } from '../marketstate/analysis.ts';
 import type { QuoteRead } from '../marketstate/context.ts';
 import type { DataStatus, Dir, MsSeries, MsTf } from '../marketstate/types.ts';
 import { MS_TF } from '../marketstate/types.ts';
@@ -21,6 +21,7 @@ import { contractOf } from '../paper/math.ts';
 import type { Candle } from '../strategy/types.ts';
 import { FACTORS, FACTOR_LABEL, HTFS, PS_ENGINE, TF_LABEL, TF_ROLE, type FactorId, type HtfId, type PsSettings, type SignalTf } from './config.ts';
 import { lastOf, type Pack } from './indicators.ts';
+
 import { ema200Of, macdOf, psarOf, type Ema200Read, type MacdRead, type PsarRead } from './panels.ts';
 
 export type Direction = 'BUY' | 'SELL' | 'WAIT' | 'INSUFFICIENT DATA';
@@ -48,6 +49,7 @@ export interface TfRow {
   readonly trend: string;
   readonly strength: number | null;
   readonly emaAlign: string;
+  readonly maStrategy?: MaStrategy | undefined;
   readonly rsi: number | null;
   readonly macd: string;
   readonly psar: PsarRead;
@@ -104,7 +106,7 @@ export function tfRowOf(tf: MsTf, inp: EngineInput): TfRow {
   const swept = a.smc?.sweeps.slice(-1)[0];
   return {
     tf, label: TF_LABEL[tf], role: TF_ROLE[tf], status: st.status, statusWhy: st.why, usable: a.ok,
-    dir: a.ok ? a.trend.dir : null, trend: a.ok ? a.trend.word : 'UNKNOWN', strength: a.ok ? a.trend.strength : null, emaAlign: a.ok ? a.trend.emaAlign : 'N/A',
+    dir: a.ok ? a.trend.dir : null, trend: a.ok ? a.trend.word : 'UNKNOWN', strength: a.ok ? a.trend.strength : null, emaAlign: a.ok ? a.trend.emaAlign : 'N/A', maStrategy: a.maStrategy,
     rsi: lastOf(p.lines.rsi), macd, psar: ps, atr: lastOf(p.lines.atr), atrPct: a.volatility.atrPct,
     structure: a.ok ? `${a.structure.word}${ev ? ` · ${ev.type} ${ev.dir === 'BULLISH' ? '↑' : '↓'}` : ''}` : 'N/A',
     liquidity: a.ok ? `${liqUp ? 'Above ' + fx(liqUp.price, inp.digits) : 'Above —'} / ${liqDn ? 'below ' + fx(liqDn.price, inp.digits) : 'below —'}${swept ? ` · last sweep ${swept.side === 'BUY_SIDE' ? 'buy-side' : 'sell-side'}` : ''}` : 'N/A',

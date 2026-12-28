@@ -6,6 +6,7 @@
  * show; they never decide BUY / SELL / WAIT — that stays with the engine.
  */
 import type { ChartPoint, Direction, TfAnalysis } from './types.ts';
+import { stochasticAligned } from '../../server/lib/indicatorseries.js';
 
 export interface Stochastic { readonly k: number; readonly d: number }
 
@@ -14,27 +15,10 @@ const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFi
 /** Slow stochastic (14, 3, 3). Returns null with fewer than 18 candles or a flat window. */
 export function stochastic(points: readonly ChartPoint[], period = 14, smoothK = 3, smoothD = 3): Stochastic | null {
   if (!Array.isArray(points) || points.length < period + smoothK + smoothD - 2) return null;
-  const raw: number[] = [];
-  for (let i = period - 1; i < points.length; i++) {
-    const win = points.slice(i - period + 1, i + 1);
-    const hi = Math.max(...win.map(p => p.h));
-    const lo = Math.min(...win.map(p => p.l));
-    const close = points[i]?.c;
-    if (!finite(hi) || !finite(lo) || !finite(close)) return null;
-    if (hi === lo) { raw.push(50); continue; }
-    raw.push(((close - lo) / (hi - lo)) * 100);
-  }
-  const sma = (values: readonly number[], n: number): number[] => {
-    const out: number[] = [];
-    for (let i = n - 1; i < values.length; i++) out.push(values.slice(i - n + 1, i + 1).reduce((a, b) => a + b, 0) / n);
-    return out;
-  };
-  const slowK = sma(raw, smoothK);
-  const d = sma(slowK, smoothD);
-  const k = slowK[slowK.length - 1];
-  const dl = d[d.length - 1];
-  if (!finite(k) || !finite(dl)) return null;
-  return { k, d: dl };
+  const aligned = stochasticAligned(points.map(p => ({ high: p.h, low: p.l, close: p.c })), period, smoothK, smoothD);
+  const k = aligned.k[aligned.k.length - 1], d = aligned.d[aligned.d.length - 1];
+  if (!finite(k) || !finite(d)) return null;
+  return { k, d };
 }
 
 export type StructureRead = 'HIGHER_HIGHS' | 'LOWER_LOWS' | 'EXPANDING' | 'INSIDE' | 'UNKNOWN';
@@ -70,7 +54,7 @@ export interface PriceAction {
 
 /** Price action of the analysed timeframe. Null when the analysis has too few closed candles. */
 export function priceAction(analysis: TfAnalysis | null | undefined): PriceAction | null {
-  const pts = analysis && analysis.status !== 'UNAVAILABLE' && Array.isArray(analysis.chart) ? analysis.chart : null;
+  const pts = analysis && analysis.status !== 'UNAVAILABLE' && analysis.status !== 'INVALID_DATA' && Array.isArray(analysis.chart) ? analysis.chart : null;
   if (!pts || pts.length < 41) return null;
   if (!pts.every(p => [p.o, p.h, p.l, p.c].every(finite) && p.h >= p.l)) return null;
   const last = pts[pts.length - 1] as ChartPoint;

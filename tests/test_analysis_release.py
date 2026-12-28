@@ -111,18 +111,19 @@ class AnalysisReleaseTests(unittest.TestCase):
                 if size==127:
                     size=struct.unpack('>Q',exact(8))[0]
                 return json.loads(exact(size))
-            # #191 (secure diagnostics): external replies use the canonical code, keeping the old code as
-            # legacy_code, and a frame id that looks like a secret ("token", "password", ...) is never echoed.
-            result=command({'id':'diag-no-auth','type':'diagnostics'})
-            self.assertEqual(result['id'],'diag-no-auth')
+            # Correlation ids are neutral labels: _frame_id (PR #191 hardening) drops
+            # ids containing credential substrings so a secret is never echoed back.
+            result=command({'id':'missing-auth','type':'diagnostics'})
+            self.assertEqual(result['id'],'missing-auth')
+            # External wire contract (PR #191): canonical code + legacy_code alias.
             self.assertEqual(result['code'],'AUTHENTICATION_FAILED')
             self.assertEqual(result['legacy_code'],'BRIDGE_TOKEN_REJECTED')
             self.assertNotIn(self.b._BRIDGE_TOKEN,json.dumps(result))
             result=command({'id':'missing-token','type':'diagnostics'})
             self.assertIsNone(result['id'])
             self.assertEqual(result['legacy_code'],'BRIDGE_TOKEN_REJECTED')
-            result=command({'id':'diag-with-auth','type':'diagnostics','token':self.b._BRIDGE_TOKEN})
-            self.assertEqual(result['id'],'diag-with-auth')
+            result=command({'id':'with-auth','type':'diagnostics','token':self.b._BRIDGE_TOKEN})
+            self.assertEqual(result['id'],'with-auth')
             self.assertEqual(result['type'],'diagnostics')
             # Read-only diagnostics is allowed before login but is not authorization.
             self.assertFalse(result['diagnostics']['permissions']['entry_authorized'])

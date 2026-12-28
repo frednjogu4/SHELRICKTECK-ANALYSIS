@@ -94,7 +94,7 @@ export function isDerivBacked(symbol) {
  */
 export function buildDerivReading(symbol, sets, nowMs = Date.now()) {
   const closed = closedCandleSets(sets);
-  const det = runDeterministicAnalysis(symbol, closed.sets);
+  const det = runDeterministicAnalysis(symbol, closed.sets, { current: closed.current });
   const decision = localDecision(det);
   const wr = decision.signal === 'WAIT' ? waitReason(det, { maxAgeSec: 3 * 3600 + 300 }, decision) : null;
   const latest = sets.m1[sets.m1.length - 1];
@@ -103,6 +103,7 @@ export function buildDerivReading(symbol, sets, nowMs = Date.now()) {
     symbol,
     price: det.analyses.m1?.currentPrice ?? null,
     mtf_signal: det.mtfSignal,
+    maStrategy: det.maStrategy, maStrategyTimeframe: det.maStrategyTimeframe, maStrategies: det.maStrategies,
     data_ok: det.ok,
     votes: votesSummary(det.analyses),
     wait_reason: wr?.code || null,
@@ -252,8 +253,11 @@ function noDataReading(symbol, reason) {
   };
 }
 
+/* Shown wherever a market could not be read: honest unavailable state plus how
+   to recover. The detail stays the provider's own reason; nothing is invented. */
+export const UNAVAILABLE_RETRY_HINT = 'Wait a minute, then scan again — the feed is retried automatically on the next scan.';
 function unavailableReading(symbol, detail, dataSource) {
-  return { symbol, error: 'FEED_ERROR', data_state: 'unavailable', detail: String(detail).slice(0, 420), source: 'unavailable', data_source: dataSource };
+  return { symbol, error: 'FEED_ERROR', data_state: 'unavailable', detail: String(detail).slice(0, 420), source: 'unavailable', data_source: dataSource, retryable: true, retry_hint: UNAVAILABLE_RETRY_HINT };
 }
 
 /**
@@ -277,7 +281,14 @@ export function createHostedScanner({ fetchCandles, cloudScan, now = () => Date.
   const feedNowMs = () => feedTimeMs(now(), feedClock());
 
   async function analyseInBrowser(symbol) {
-    const settled = await Promise.allSettled(SCAN_TIMEFRAMES.map(([, granularity]) => fetchCandles(symbol, granularity, SCAN_CANDLES)));
+    const answered = await Promise.allSettled(SCAN_TIMEFRAMES.map(([, granularity]) => fetchCandles(symbol, granularity, SCAN_CANDLES)));
+    /* Explicit null/undefined handling: a feed resolving to anything but a candle
+       array (null, undefined, a stray object) is a feed failure — the cloud is
+       asked next — never a crash and never invented candles. A plain Error is
+       classified by isFeedFailure as "feed unreachable", which is exactly this. */
+    const settled = answered.map((x) => (x.status === 'fulfilled' && !Array.isArray(x.value)
+      ? { status: 'rejected', reason: new Error('the candle feed returned no data for ' + symbol) }
+      : x));
     const failures = settled.filter((x) => x.status === 'rejected').map((x) => x.reason);
     /* A feed-level failure decides what happens next (ask the Shelricktech cloud), so it wins over a data-level one. */
     if (failures.length) return { symbol, failure: failures.find(isFeedFailure) || failures[0] };
@@ -307,7 +318,11 @@ export function createHostedScanner({ fetchCandles, cloudScan, now = () => Date.
     try {
       const found = await cloudScan(ask);
       for (const symbol of ask) {
-        const rawReading = found && found.get(symbol);
+        /* Explicit shape handling: the contract is a Map, but a plain object — or
+           nothing at all — degrades to this symbol's unavailable reason instead
+           of throwing the whole scan away. */
+        const rawReading = found && typeof found.get === 'function' ? found.get(symbol)
+          : (found && typeof found === 'object' ? found[symbol] : undefined);
         if (!rawReading) { out.set(symbol, { symbol, error: 'FEED_ERROR', detail: 'no reading returned for ' + symbol + '.' }); continue; }
         const reading = contextOnlyDailyReading(rawReading);
         out.set(symbol, reading);
@@ -410,7 +425,9 @@ export function createHostedScanner({ fetchCandles, cloudScan, now = () => Date.
       else bySymbol.set(symbol, unavailableReading(symbol, cloudReason(fromCloud), 'unavailable'));
     }
 
-    const readings = requested.map((symbol) => bySymbol.get(symbol));
+    /* Belt and braces: every requested symbol got a row above; if one somehow
+       did not, it is still an honest unavailable reading, never undefined. */
+    const readings = requested.map((symbol) => bySymbol.get(symbol) || unavailableReading(symbol, 'No reading was produced for ' + symbol + '. ' + UNAVAILABLE_RETRY_HINT, 'unavailable'));
     if (typeof onScan === 'function') {
       const problems = [...bySymbol.values()].filter((r) => r.error)
         .map((r) => ({ symbol: r.symbol, state: r.data_state, detail: String(r.detail || '').slice(0, 200) }));

@@ -18,7 +18,11 @@ The classic four-timeframe live-tick view (`#view-state`, `src/marketstate.js`) 
 | Live price | `commandQuote` (the app price stream) plus a tick subscription on the same Deriv feed |
 | Notifications | `notify()` (Settings & Control Centre notification policy), off by default |
 
-**Requests:** six per instrument: 1D ×400, 4H ×400, 1H ×600, 15M ×400, 5M ×400 and 1M ×400. **2H is never requested.** It is built from closed 1H candles. Each series is fetched again only when a newer candle of that timeframe can have closed. Identical requests in flight are shared. After a failure the loader backs off: 60 s after a rate-limit reply, 20 s otherwise.
+**Requests:** six per instrument: 1D ×400, 4H ×400, 1H ×600, 15M ×400, 5M ×400 and 1M ×400. **2H is never requested.** It is built from closed 1H candles. Each series is fetched again only when a newer candle of that timeframe can have closed.
+
+**Pacing and refusals.** One look keeps at most **two** candle requests in flight, never six at the same instant. After a failure the loader backs off 60 s after a rate-limit reply and 20 s otherwise, **staggered per timeframe** (0 s for 1D, up to 7.5 s for 1M), so six series never return to the server in the same millisecond and are refused together.
+
+**The PC's own budget.** `/api/history/candles` meters candle reads per minute, and every panel of the app reads candles. The Market State matrix alone reads six series per look, and on the PC all of those arrive from the loopback bridge, so the remote budget of twelve a minute was spent by one look plus one other open panel — the matrix then read `UNAVAILABLE — rate_limited` on all seven timeframes. Loopback peers now have their own allowance (`LOCAL_HISTORY_RATE_PER_MIN`, default 120) and a reply served from the server's 60 s candle copy **spends no allowance at all**; remote peers keep `BACKTEST_RATE_PER_MIN`. Identical reads in flight are also shared by the page itself (`historyCandles` in `main.js`), so two panels asking for the same series in the same second make one request.
 
 ## Data accuracy rules
 

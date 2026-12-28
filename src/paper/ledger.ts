@@ -20,7 +20,7 @@ import type {
 } from './types.ts';
 import { FINAL_STATUSES, PAPER_ENGINE_VERSION } from './types.ts';
 import {
-  assumptionsOf, commissionOf, contractOf, entryFill, exitFill, fail, fin, grossQuote, money, ok, quoteToUsd, scenarioMetrics, validateScenario
+  assumptionsOf, commissionOf, fixedCostsOf, contractOf, entryFill, exitFill, fail, fin, grossQuote, money, ok, quoteToUsd, scenarioMetrics, validateScenario
 } from './math.ts';
 
 export const LEDGER_KEY = 'shelricktech-paper-ledger-v1';
@@ -303,7 +303,7 @@ export class PaperLedger {
     const conv = this.factor(pos.symbol, refPrice);
     const comm = commissionOf(pos.lots, pos.assumptions.costs);
     if (conv.factor === null) return fail(conv.how + ' The position stays open.');
-    const realised = money(grossQuote(pos.dir, pos.entryFill as number, fill, pos.lots, c) * conv.factor - comm);
+    const realised = money(grossQuote(pos.dir, pos.entryFill as number, fill, pos.lots, c) * conv.factor - fixedCostsOf(pos.lots, pos.assumptions.costs));
     return this.finish(pos, status, fill, realised, comm, reason);
   }
   private finish(pos: PaperPosition, status: PositionStatus, fill: number | null, realised: number, comm: number, reason: string): Result<PaperPosition> {
@@ -400,7 +400,7 @@ export class PaperLedger {
     if (pos.status === 'OPEN' && fin(pos.entryFill)) {
       const conv = this.factor(pos.symbol, q.price);
       const exit = exitFill(pos.dir, q.price, pos.assumptions.contract, pos.assumptions.costs);
-      unrealised = conv.factor === null ? null : money(grossQuote(pos.dir, pos.entryFill, exit, pos.lots, pos.assumptions.contract) * conv.factor - commissionOf(pos.lots, pos.assumptions.costs));
+      unrealised = conv.factor === null ? null : money(grossQuote(pos.dir, pos.entryFill, exit, pos.lots, pos.assumptions.contract) * conv.factor - fixedCostsOf(pos.lots, pos.assumptions.costs));
     }
     this.marks.set(pos.id, { price: q.price, at: q.at, provider: clean(q.provider, 80), unrealised, note: q.state === 'DELAYED' ? 'Marked on a delayed quote.' : null });
   }
@@ -416,7 +416,7 @@ export class PaperLedger {
     const fill = p.entryFill ?? entryFill(p.dir, this.st.scenarios.get(p.scenarioId)?.entry ?? p.stop, c, costs);
     const conv = this.factor(p.symbol, fill);
     if (conv.factor === null) return 0;
-    return Math.max(0, money(-grossQuote(p.dir, fill, exitFill(p.dir, p.stop, c, costs), p.lots, c) * conv.factor + commissionOf(p.lots, costs)));
+    return Math.max(0, money(-grossQuote(p.dir, fill, exitFill(p.dir, p.stop, c, costs), p.lots, c) * conv.factor + fixedCostsOf(p.lots, costs)));
   }
 
   portfolio(_now = this.deps.now()): PaperPortfolio {

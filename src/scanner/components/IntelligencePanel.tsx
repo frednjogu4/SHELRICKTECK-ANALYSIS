@@ -5,6 +5,7 @@ import { priceAction, stochastic } from '../priceaction.ts';
 import { indicatorVotes } from '../setupscore.ts';
 import type { TfAnalysis, Timeframe } from '../types.ts';
 import { MTF_TIMEFRAMES } from '../types.ts';
+import { maStrategyText, type MaStrategy } from '../../../server/lib/mastrategy.js';
 import { Card, KV, Meter, Pill, dirLabel, dirTone } from './ui.tsx';
 
 type AState = 'idle' | 'loading' | 'ready' | 'failed' | 'unsupported';
@@ -33,14 +34,20 @@ export function IntelligencePanel({ row, tf, analysis, analysisState, expiresAt,
   const { inst, reading, score } = row;
   const d = inst.digits;
   const a0 = analysis(tf);
-  const a = a0 && a0.status !== 'UNAVAILABLE' ? a0 : null;
-  const st = analysisState(tf);
-  const pa = a && !a.stale ? priceAction(a) : null;
-  const stoch = a?.chart ? stochastic(a.chart) : null;
-  const votes = indicatorVotes(a && !a.stale ? a : null);
+  const strategyFor = (t: Timeframe, local?: MaStrategy | null) => {
+    if (local?.available || local?.reason === 'STALE_DATA' || local?.reason === 'INVALID_CLOSES') return local;
+    return reading?.maStrategies?.[t] ?? (reading?.maStrategyTimeframe === t ? reading.maStrategy : null) ?? local;
+  };
+  const trendStrategy = strategyFor(tf, a0?.maStrategy);
+  const a = a0 && a0.status !== 'UNAVAILABLE' && a0.status !== 'INVALID_DATA' ? a0 : null;
+  const st = analysisState(tf), stale = a?.status === 'STALE' || a?.stale === true;
+  const pa = a && !stale ? priceAction(a) : null;
+  const stoch = a?.chart && !stale ? stochastic(a.chart) : null;
+  const votes = indicatorVotes(a && !stale ? a : null);
   const h4 = analysis('H4'), d1 = analysis('D1');
   const directional = reading?.ok && !reading.dailyOnly && (reading.side === 'BUY' || reading.side === 'SELL');
-  const previewBlocked = !directional ? (reading?.dailyOnly ? 'Daily context only — the engine gives no intraday setup for this market here.' : reading?.ok ? 'The engine reads WAIT — no setup to preview.' : row.status === 'STALE' ? 'Data is stale — no setup preview is shown for old candles.' : 'No validated engine reading.')
+  const previewBlocked = !directional ? (reading?.dailyOnly ? 'Daily context only — the engine gives no intraday setup for this market here.' : reading?.ok ? 'The engine reads WAIT — no setup to preview.' : row.status === 'INVALID_DATA' ? 'Invalid candle data — no setup preview is shown.' : row.status === 'STALE' ? 'Data is stale — no setup preview is shown for old candles.' : 'No validated engine reading.')
+    : row.status === 'INVALID_DATA' ? 'Invalid candle data — no setup preview is shown.'
     : row.status === 'STALE' ? 'Data is stale — no setup preview is shown for old candles.'
     : !row.quoteFresh ? 'No fresh live price — the setup preview is withheld until prices are current.' : '';
   const expired = expiresAt !== null && now >= expiresAt;
@@ -127,13 +134,14 @@ export function IntelligencePanel({ row, tf, analysis, analysisState, expiresAt,
               {a ? (<>
                 <KV k="EMA 20" v={fmt(a.ema20, d)} tone={a.price != null && a.ema20 != null ? (a.price > a.ema20 ? 'good' : 'bad') : 'muted'} />
                 <KV k="EMA 50" v={fmt(a.ema50, d)} tone={a.price != null && a.ema50 != null ? (a.price > a.ema50 ? 'good' : 'bad') : 'muted'} />
+                <KV k="EMA 20/50 strategy" v={maStrategyText(trendStrategy)} tone={trendStrategy?.available ? (trendStrategy.direction === 'BUY' ? 'good' : trendStrategy.direction === 'SELL' ? 'bad' : 'muted') : 'muted'} mono={false} />
                 <KV k="EMA 200" v={a.ema200 != null ? fmt(a.ema200, d) : `Needs 200 candles (have ${a.candleCount ?? 0})`} tone={a.price != null && a.ema200 != null ? (a.price > a.ema200 ? 'good' : 'bad') : 'muted'} />
                 <KV k="Trend" v={dirLabel(a.trend)} tone={dirTone(a.trend)} mono={false} />
                 <KV k="Structure" v={a.structure || '—'} mono={false} />
                 <KV k="HTF direction" v={`H4 ${h4 && h4.status === 'AVAILABLE' ? dirLabel(h4.direction) : 'n/a'} · D1 ${d1 && d1.status === 'AVAILABLE' ? dirLabel(d1.direction) : 'n/a'}`} mono={false} />
                 <KV k="Resistance" v={a.resistance?.length ? a.resistance.map(v => fmt(v, d)).join(' · ') : '—'} />
                 <KV k="Support" v={a.support?.length ? a.support.map(v => fmt(v, d)).join(' · ') : '—'} />
-              </>) : <Unavailable state={st} what={`${tf} candles`} />}
+              </>) : <><Unavailable state={st} what={`${tf} candles`} />{trendStrategy ? <KV k="EMA 20/50 strategy" v={maStrategyText(trendStrategy)} mono={false} /> : null}</>}
             </Card>
             <Card title="Momentum">
               {a ? (<>
@@ -162,25 +170,27 @@ export function IntelligencePanel({ row, tf, analysis, analysisState, expiresAt,
                 <KV k="Reversal" v={pa.reversal ? `${dirLabel(pa.reversal)} engulfing` : 'None'} tone={dirTone(pa.reversal)} mono={false} />
                 <KV k="Candle confirmation" v={pa.candle ? dirLabel(pa.candle) : 'None'} tone={dirTone(pa.candle)} mono={false} />
                 <KV k="Structure change" v={pa.structureChange ? dirLabel(pa.structureChange) : 'None'} tone={dirTone(pa.structureChange)} mono={false} />
-              </>) : a?.stale ? <p className="msx-note">Stale candles — price action is not read from old data.</p> : <Unavailable state={st} what={`${tf} candles`} />}
+              </>) : stale ? <p className="msx-note">Stale candles — price action is not read from old data.</p> : <Unavailable state={st} what={`${tf} candles`} />}
             </Card>
           </div>
 
           <Card title="Multi-timeframe" className="msx-mtf" aside={conflicts.length ? <Pill tone="gold">{`${conflicts.length} conflict${conflicts.length === 1 ? '' : 's'}`}</Pill> : <Pill tone="muted">No conflict detected</Pill>}>
             <table className="msx-mtf-table">
-              <thead><tr><th scope="col">TF</th><th scope="col">Direction</th><th scope="col">Trend</th><th scope="col" className="r">RSI</th><th scope="col">MACD</th><th scope="col">Data</th></tr></thead>
+              <thead><tr><th scope="col">TF</th><th scope="col">Direction</th><th scope="col">Trend</th><th scope="col" className="r">RSI</th><th scope="col">MACD</th><th scope="col">EMA 20/50 strategy</th><th scope="col">Data</th></tr></thead>
               <tbody>
                 {mtf.map(m => {
-                  const x = m.a && m.a.status !== 'UNAVAILABLE' ? m.a : null;
+                  const x = m.a && m.a.status !== 'UNAVAILABLE' && m.a.status !== 'INVALID_DATA' ? m.a : null;
                   const h = x?.macd?.histogram ?? null;
+                  const strategy = strategyFor(m.tf, m.a?.maStrategy);
                   return (
                     <tr key={m.tf} data-mtf={m.tf}>
                       <td className="mono">{m.tf}</td>
-                      <td>{x && !x.stale ? <span className={`t-${dirTone(x.direction)}`}>{dirLabel(x.direction)}</span> : '—'}</td>
+                      <td>{x && !x.stale && x.status !== 'STALE' ? <span className={`t-${dirTone(x.direction)}`}>{dirLabel(x.direction)}</span> : '—'}</td>
                       <td>{x ? dirLabel(x.trend) : '—'}</td>
                       <td className="r mono">{x?.rsi != null ? x.rsi.toFixed(1) : '—'}</td>
                       <td>{h !== null ? <span className={`t-${h > 0 ? 'good' : h < 0 ? 'bad' : 'muted'}`}>{h > 0 ? '▲' : h < 0 ? '▼' : '–'}</span> : '—'}</td>
-                      <td className="t-muted">{x ? (x.stale ? 'Stale' : 'Fresh') : m.state === 'loading' || m.state === 'idle' ? 'Loading…' : m.state === 'unsupported' ? 'PC + Exness only' : 'Unavailable'}</td>
+                      <td title={strategy?.detail}>{maStrategyText(strategy)}</td>
+                      <td className="t-muted">{m.a?.status === 'INVALID_DATA' ? 'Invalid data' : x ? (x.stale || x.status === 'STALE' ? 'Stale' : 'Fresh') : m.state === 'loading' || m.state === 'idle' ? 'Loading…' : m.state === 'unsupported' ? 'PC + Exness only' : 'Unavailable'}</td>
                     </tr>
                   );
                 })}

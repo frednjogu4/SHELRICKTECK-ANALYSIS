@@ -19,6 +19,7 @@ import { cachedFetch, DERIV_REQUEST, type RawCache } from './store.ts';
 import { fmt, iso } from './structure.ts';
 import type { Analysis, Confirmation, Dir, EvidenceState, OutputClass, OverallClass, Series, SeriesStatus, StrengthClass, Tf, TrendState } from './types.ts';
 import { COMPONENT_LABEL, ENGINE_VERSION, STORAGE_KEYS, TFS } from './types.ts';
+import type { MaStrategy } from '../command/indicators.ts';
 
 export interface MatrixDeps {
   /** The app's candle history for one instrument ({ source, candles } or rows); rejects when unavailable. */
@@ -119,6 +120,7 @@ export interface MatrixRow {
   readonly coverage: number;
   readonly unavailable: number;
   readonly trend: TrendState;
+  readonly maStrategy?: MaStrategy | undefined;
   /** The latest labelled swings, oldest first (e.g. "HL · HH · HL · HH"), or null. */
   readonly structure: string | null;
   readonly lastBreak: { readonly text: string; readonly when: string; readonly type: 'BOS' | 'CHOCH'; readonly dir: 'BULLISH' | 'BEARISH'; readonly status: 'CONFIRMED' | 'PROVISIONAL' } | null;
@@ -168,7 +170,7 @@ export function matrixView(a: Analysis, load: Pick<MatrixLoad, 'feed' | 'sources
     const mom = t.components.find(c => c.id === 'momentum');
     return {
       tf, weight: cfg.tfWeights[tf], status: t.status, reason: t.reason, dir: t.dir, bull: t.bull, bear: t.bear, neutral: t.neutral,
-      strength: t.strength, strengthClass: t.strengthClass, coverage: t.coverage, unavailable: t.unavailable, trend: t.trend,
+      strength: t.strength, strengthClass: t.strengthClass, coverage: t.coverage, unavailable: t.unavailable, trend: t.trend, maStrategy: t.maStrategy,
       structure: labelled.length ? labelled.map(s => s.label).join(' · ') : null,
       lastBreak: last ? { text: `${last.type} ${last.dir === 'BULLISH' ? '▲' : '▼'} ${fmt(last.level)}`, when: iso(last.t), type: last.type, dir: last.dir, status: last.status } : null,
       momentum: mom && mom.evaluated ? mom.state : 'UNAVAILABLE',

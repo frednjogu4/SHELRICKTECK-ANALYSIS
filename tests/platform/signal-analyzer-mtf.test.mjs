@@ -62,6 +62,7 @@ test('seven direct timeframe series produce bounded confluence and the full requ
     assert.equal(frame.available, true, frame.timeframe);
     assert.equal(frame.candleCount, 240, 'the forming candle is excluded');
     assert.equal(frame.stale, false);
+    assert.deepEqual(frame.indicators.maStrategy, frame.maStrategy);
     for (const key of ['ema9', 'ema20', 'ema50', 'ema200', 'sma50', 'sma200', 'rsi', 'atr']) {
       assert.ok(Number.isFinite(frame.indicators[key]), `${frame.timeframe} ${key}`);
     }
@@ -71,7 +72,7 @@ test('seven direct timeframe series produce bounded confluence and the full requ
     assert.match(frame.indicators.fib.structure, /BULLISH_HH_HL|BEARISH_LH_LL|RANGING/);
   }
   const labels = mtfDetailRows(result.frames[0]).map(row => row.label);
-  for (const label of ['EMA 9 / 20 / 50 / 200', 'SMA 50 / 200', 'RSI (14)', 'MACD (12, 26, 9)', 'Bollinger (20, 2)', 'ATR (14)', 'Fibonacci retracement', 'Swing & HH/HL structure']) {
+  for (const label of ['EMA 9 / 20 / 50 / 200', 'EMA 20/50 strategy', 'SMA 50 / 200', 'RSI (14)', 'MACD (12, 26, 9)', 'Bollinger (20, 2)', 'ATR (14)', 'Fibonacci retracement', 'Swing & HH/HL structure']) {
     assert.ok(labels.includes(label), label);
   }
 });
@@ -120,6 +121,8 @@ test('missing, corrupt and stale direct feeds never get resampled and withdraw t
   assert.equal(staleResult.ok, false);
   assert.equal(staleResult.qualityScore, null);
   assert.equal(staleResult.frames.find(frame => frame.key === '1m').validity, 'STALE');
+  const staleFrame = staleResult.frames.find(frame => frame.key === '1m');
+  assert.equal(staleFrame.maStrategy.reason, 'STALE_DATA'); assert.deepEqual(staleFrame.indicators.maStrategy, staleFrame.maStrategy);
   assert.equal(staleResult.freshCount, 6);
 });
 
@@ -269,6 +272,9 @@ test('mounted aggregate validity expires on the clock without a hidden-tab refre
     assert.equal(f.q('mtfQuality').textContent, 'Confluence —');
     assert.equal(f.q('mtfBuy').textContent, '—');
     assert.match(f.q('mtfValidity').textContent, /6\/7 feeds valid · STALE/);
+    assert.match(f.q('mtfGrid').querySelector('[data-mtf-tf="1m"]').textContent, /EMA 20\/50 HOLD \(0\) · stale/);
+    f.q('mtfGrid').querySelector('[data-mtf-tf="1m"]').click();
+    assert.match(f.q('mtfDetails').textContent, /HOLD \(0\) · stale/);
     assert.equal(f.calls.length, calls, 'no provider request while hidden');
   } finally { f.controller.dispose(); f.dom.window.close(); }
 });

@@ -173,7 +173,7 @@ export function sanitizeConfig(raw: unknown, known: (s: string) => boolean, now 
     targets: { perStrategy: { trend: num(ps.trend, 0.5, 100_000, 2), breakout: num(ps.breakout, 0.5, 100_000, 3), reversal: num(ps.reversal, 0.5, 100_000, 2) } },
     paper: {
       startingBalance: num(pp.startingBalance, 100, 10_000_000, 10_000), currency: 'USD',
-      costs: { spreadPips: num(costs.spreadPips, 0, 1000, 1), slippagePips: num(costs.slippagePips, 0, 1000, 0), commissionPerLot: num(costs.commissionPerLot, 0, 1000, 0) },
+      costs: { spreadPips: num(costs.spreadPips, 0, 1000, 1), slippagePips: num(costs.slippagePips, 0, 1000, 0), commissionPerLot: num(costs.commissionPerLot, 0, 1000, 0), ...(fin(costs.otherCosts) && costs.otherCosts >= 0 && costs.otherCosts <= 1000 ? { otherCosts: costs.otherCosts } : {}), ...(typeof costs.acknowledged === 'boolean' ? { acknowledged: costs.acknowledged } : {}) },
       expiryHours: int(pp.expiryHours, 1, 720, 72), historyRange: pick(pp.historyRange, ['7d', '30d', '90d', 'all'] as const, 'all'), defaultLots: num(pp.defaultLots, 0.01, 100, 0.01)
     },
     notifications: { inApp: bool(nt.inApp, true), browser: bool(nt.browser, false), sound: bool(nt.sound, false), onSignal: bool(nt.onSignal, true), onEntry: bool(nt.onEntry, true), onExit: bool(nt.onExit, true), onError: bool(nt.onError, true), onStale: bool(nt.onStale, true) }

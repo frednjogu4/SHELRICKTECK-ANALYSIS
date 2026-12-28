@@ -18,13 +18,14 @@
  * renamed, as `atr_target_ratio`.
  */
 import { evaluateSingleTimeframe } from './tfevaluation.js';
+import { staleMaStrategy } from './mastrategy.js';
 import { evaluateSignalGates, GATE_RULES } from './signalgates.js';
 import { GATE_CONTEXT_KEY, GATE_CONTEXT_SEC, GATE_FRAME_CANDLES } from './closedcandles.js';
 
 /** WAIT readings never carry a higher model score than this (the localDecision cap). */
 export const WAIT_CONFIDENCE_CAP = 45;
 export const GATE_ENGINE = 'signal-gates-v1';
-export const RR_BASIS = 'structural: stop beyond the 15m extreme + 1×ATR; target at the opposite side (RANGING) or a measured move of the previous swing (trend-aligned BUY on BULLISH_HH_HL / SELL on BEARISH_LH_LL, owner option 2, 25 Dec 2026)';
+export const RR_BASIS = 'structural: stop beyond the last pullback + 1×ATR (trend-aligned BUY on BULLISH_HH_HL / SELL on BEARISH_LH_LL, owner option 3, 28 Dec 2026) or beyond the 15m range extreme + 1×ATR (RANGING, or no confirmed pullback); target at the opposite side (RANGING) or a measured move of the previous swing (trend-aligned, owner option 2, 25 Dec 2026)';
 
 /* Gate frame key → [candle-set key, candle width in seconds]. */
 const FRAME_SOURCES = Object.freeze({ '1m': ['m1', 60], '5m': ['m5', 300], '15m': [GATE_CONTEXT_KEY, GATE_CONTEXT_SEC] });
@@ -49,7 +50,7 @@ export function gateFramesFromSets(sets) {
     const evaluated = evaluateSingleTimeframe(candles, key);
     const end = endOf(candles, sec);
     const stale = evaluated.available === true && (!(reference > 0) || reference - end > STALE_WIDTHS * sec);
-    frames[key] = Object.assign({}, evaluated, { key, stale });
+    frames[key] = Object.assign({}, evaluated, { key, stale, maStrategy: stale ? staleMaStrategy(evaluated.maStrategy) : evaluated.maStrategy });
   }
   return frames;
 }
@@ -68,7 +69,9 @@ function gateRecord(side, gated) {
     reasons: gated.reasons.slice(),
     failed: side ? Object.values(gated.gates).filter((g) => !g.pass).map((g) => ({ gate: g.gate, code: g.code, detail: g.detail })) : [],
     context_frame: GATE_RULES.contextFrame,
-    min_rr: GATE_RULES.minRewardRisk
+    min_rr: GATE_RULES.minRewardRisk,
+    stop_basis: gated.levels ? gated.levels.stopBasis : null,
+    target_basis: gated.levels ? gated.levels.basis : null
   };
 }
 

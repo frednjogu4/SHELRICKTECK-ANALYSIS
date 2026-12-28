@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { log } from './log.js';
 import { registerSecrets } from './bridgediagnostics.js';
+import { hostedPublicRoute } from './hostedguard.js';
 
 /* Owner request (20 Dec 2026): the installation token lives inside the system. When the launcher did not export
    it, use the bridge's bridge_token.txt (same file the bridge reads/creates), so the PC page and API agree. */
@@ -35,7 +36,9 @@ export function originAllowed(req, config) {
     const u = new URL(origin);
     if (u.origin !== origin || !/^https?:$/.test(u.protocol)) return false;
     const host = String(req.headers.host || '').toLowerCase();
-    return (LOOPBACK.test(host) && origin === `${req.socket?.encrypted ? 'https' : 'http'}://${host}`)
+    if (config.hosted && ['cross-site','same-site'].includes(req.headers?.['sec-fetch-site'])) return false;
+    return (config.hosted && u.host === host && !u.username && !u.password)
+      || (LOOPBACK.test(host) && origin === `${req.socket?.encrypted ? 'https' : 'http'}://${host}`)
       || (config.trustedOrigins || []).includes(origin);
   } catch { return false; }
 }
@@ -68,6 +71,7 @@ export function localSecurity(config) {
     res.set('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     if (req.path === '/api/local-session' && req.method === 'POST') {
+      if (config.hosted) return deny('local_session_forbidden');
       const host = String(req.get('host') || '').toLowerCase();
       const loopbackPeer = /^(::ffff:)?127\.0\.0\.1$|^::1$/.test(ip);
       // Do not mint sessions for file pages, DNS rebinding, LAN clients or cross-origin tabs.
@@ -77,7 +81,8 @@ export function localSecurity(config) {
       res.cookie('aurum_local', config.localApiToken, { httpOnly: true, sameSite: 'strict', secure: req.secure, path: '/api' });
       return res.json({ ok: true, identity: 'local', authentication: 'loopback-same-origin' });
     }
-    if (req.path === '/api/health' && req.method === 'GET') return next();
+    if ((req.path === '/api/health' && req.method === 'GET') || (req.path === '/api/chartgpt/health' && ['GET','HEAD'].includes(req.method))) return next();
+    if (config.hosted && hostedPublicRoute(req.method, req.path)) return next();
     if (req.path.startsWith('/api/') && !requestAuthorized(req, config)) return deny('local_auth_required', 401);
     req.operatorId = config.operatorId || 'local';
     next();

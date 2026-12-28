@@ -17,6 +17,7 @@ import { FUND_TOPICS } from './fundamentals.ts';
 import type { AssetClass, EvidenceRef, HealthItem, IntelInstrument, ReasonItem, Scenario, Section, SummaryClass } from './types.ts';
 import { ASSET_CLASSES, INTEL_ENGINE_VERSION, INTEL_NOTICE, SECTIONS, SECTION_LABEL, STRENGTH_NOTE, ago, fmtPx, isoUtc } from './types.ts';
 import { STOCKS_NOTE } from './universe.ts';
+import { maStrategyText } from '../../server/lib/mastrategy.js';
 import {
   BackendAnalysisPanel, BackendHistoryPanel, BackendModeBadge, BackendOverviewPanel, BackendServicePanel,
   BuildIdentityPanel, EightTimeframeMatrix, IndicatorFamilyPanel, MarketRegistry, ResearchPanel, SourceStamp
@@ -244,7 +245,7 @@ function Mtf({ snap }: { snap: IntelSnap }) {
       </div>
       {w.feedNote ? <div className="ic-warn">{w.feedNote}</div> : null}
       <div className="ic-scroll"><table className="ic-table ic-mtf">
-        <thead><tr><th>TF</th><th>Trend</th><th>Strength</th><th>Bull / Bear / Unres.</th><th>Coverage</th><th>Swings</th><th>BOS</th><th>CHOCH</th><th>Liquidity</th><th>Sweeps</th><th>S / R</th><th>OB</th><th>FVG</th><th>Momentum</th><th>Volatility</th><th>Confirmation</th><th>Data quality</th></tr></thead>
+        <thead><tr><th>TF</th><th>Trend</th><th>Strength</th><th>Bull / Bear / Unres.</th><th>Coverage</th><th>Swings</th><th>BOS</th><th>CHOCH</th><th>Liquidity</th><th>Sweeps</th><th>S / R</th><th>OB</th><th>FVG</th><th>Momentum</th><th>Volatility</th><th>Confirmation</th><th>Data quality</th><th>EMA 20/50 strategy</th></tr></thead>
         <tbody>{tfs.map(tf => {
           const a = an.tfs[tf];
           const t = w.tech[tf];
@@ -271,6 +272,7 @@ function Mtf({ snap }: { snap: IntelSnap }) {
               <td>{okTf ? a.volatility : na}</td>
               <td title={a.confirmationWhy}>{a.confirmation}</td>
               <td title={a.quality.note + ' · ' + a.source}><Badge tone={a.status === 'OK' ? 'good' : a.status === 'STALE' ? 'warn' : 'bad'}>{a.status}</Badge> <span className="ic-small">{isoUtc(a.quality.lastCloseT !== null ? a.quality.lastCloseT * 1000 : null)}</span>{a.reason ? <div className="ic-small ic-muted">{a.reason}</div> : null}</td>
+              <td title={a.maStrategy?.detail}>{maStrategyText(a.maStrategy)}</td>
             </tr>
           );
         })}</tbody>
@@ -301,7 +303,7 @@ function Technical({ snap }: { snap: IntelSnap }) {
         <span className="ic-sep" />
         {(['ALL', ...groups] as const).map(g => <button key={g} type="button" className={`ic-chip${g === group ? ' on' : ''}`} onClick={() => setGroup(g)}>{g === 'ALL' ? 'All groups' : g}</button>)}
       </div>
-      {!t || !t.usable ? <div className="ic-warn" role="status">{tf}: {t?.reason ?? 'No data.'} No reading is interpreted.</div> : (
+      {!t || !t.usable ? <div className="ic-warn" role="status">{tf}: {t?.reason ?? 'No data.'} No reading is interpreted. EMA 20/50 strategy: {maStrategyText(t?.maStrategy)}.</div> : (
         <>
           <p className="ic-small ic-muted">{tf}: {t.bull} bullish · {t.bear} bearish · {t.neutral} neutral trend & momentum readings. Every row is taken on closed candles ({w.sources[tf] ?? 'source N/A'}).</p>
           <div className="ic-scroll"><table className="ic-table">

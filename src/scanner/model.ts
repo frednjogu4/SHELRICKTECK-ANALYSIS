@@ -7,7 +7,9 @@ import type {
 } from './types.ts';
 import { TIMEFRAMES, ASSET_CLASSES } from './types.ts';
 import { ANALYSIS_MIN_RR } from '../../server/lib/rrpolicy.js';
+import { readMaStrategy, staleMaStrategy, type MaStrategy } from '../../server/lib/mastrategy.js';
 import { setupScore, type SetupClass, type SetupScore } from './setupscore.ts';
+import { invalidCandleReason } from '../../server/lib/signalcontract.js';
 
 /* ---------------------------------------------------------------- universe */
 
@@ -62,11 +64,26 @@ export function validReading(raw: EngineReading | null | undefined, symbol: stri
   const model = str(raw.model, 40), dataState = str(raw.data_state, 20), mtf = str(raw.mtf_signal, 40);
   const dailyOnly = model === 'technical-daily' || dataState === 'daily' || mtf === 'DAILY_CONTEXT_ONLY';
   const ok = !error && (sig === 'BUY' || sig === 'SELL' || sig === 'WAIT');
+  const strategyOf = (value: unknown): MaStrategy | null => {
+    const strategy = readMaStrategy(value);
+    if (!strategy) return null;
+    if (error === 'STALE_DATA' || dataState === 'stale') return staleMaStrategy(strategy);
+    return error || dataState === 'unavailable' || dataState === 'no-data' ? null : strategy;
+  };
+  const top = strategyOf(raw.maStrategy), topTf = str(raw.maStrategyTimeframe, 8).toUpperCase() as Timeframe;
+  const map = raw.maStrategies && typeof raw.maStrategies === 'object' ? raw.maStrategies as Record<string, unknown> : {};
+  const strategies: Partial<Record<Timeframe, MaStrategy>> = {};
+  for (const tf of TIMEFRAMES) {
+    const strategy = strategyOf(map[tf] ?? map[tf.toLowerCase()]) ?? (tf === topTf ? top : null);
+    if (strategy) strategies[tf] = strategy;
+  }
   return {
     symbol, ok, side: ok ? side : 'WAIT', bias,
     confidence: conf !== null && conf >= 0 && conf <= 100 ? conf : null,
     entry: pos(raw.entry), stopLoss: pos(raw.stop_loss), tp1: pos(raw.tp1), tp2: pos(raw.tp2), tp3: pos(raw.tp3),
     votes: str(raw.votes), mtfSignal: mtf, waitReason: str(raw.wait_reason, 40), waitDetail: str(raw.wait_detail),
+    ...(top && TIMEFRAMES.includes(topTf) ? { maStrategy: top, maStrategyTimeframe: topTf } : {}),
+    ...(Object.keys(strategies).length ? { maStrategies: strategies } : {}),
     dailyOnly, dataState, source: str(raw.data_source, 160) || str(raw.source, 160), engineTf: str(raw.tf, 40),
     error, detail: str(raw.detail), generatedAt: ms(raw.ts), candleAt: ms(raw.latest_candle_time)
   };
@@ -74,7 +91,7 @@ export function validReading(raw: EngineReading | null | undefined, symbol: stri
 
 /* ---------------------------------------------------------------- rows */
 
-export type RowStatus = SetupClass | 'STALE' | 'UNAVAILABLE' | 'LOADING' | 'DAILY ONLY';
+export type RowStatus = SetupClass | 'STALE' | 'UNAVAILABLE' | 'INVALID_DATA' | 'LOADING' | 'DAILY ONLY';
 
 export interface ScannerRow {
   readonly inst: ScannerInstrument;
@@ -99,7 +116,7 @@ export interface ScannerRow {
 export const QUOTE_FRESH_MS = 120000;
 
 export function emaState(a: TfAnalysis | null): { label: string; tone: Tone } {
-  if (!a || a.status === 'UNAVAILABLE') return { label: '—', tone: 'muted' };
+  if (!a || a.status === 'UNAVAILABLE' || a.status === 'INVALID_DATA') return { label: '—', tone: 'muted' };
   const p = a.price, list = [a.ema20, a.ema50, a.ema200];
   if (p == null || list.some(v => v == null)) {
     if (p != null && a.ema20 != null && a.ema50 != null) return p > a.ema20 && a.ema20 > a.ema50 ? { label: '20>50 ↑', tone: 'good' } : p < a.ema20 && a.ema20 < a.ema50 ? { label: '20<50 ↓', tone: 'bad' } : { label: 'Mixed', tone: 'muted' };
@@ -132,10 +149,11 @@ export function buildRow(i: RowInput): ScannerRow {
   const reading = validReading(i.raw, i.inst.symbol);
   const quoteFresh = i.quote.price !== null && i.quote.at > 0 && i.nowMs - i.quote.at <= QUOTE_FRESH_MS;
   const score = setupScore({ reading, analysis: i.analysis, h4: i.h4, d1: i.d1, calendar: i.calendar, quote: i.quote, nowMs: i.nowMs });
-  const a = i.analysis && i.analysis.status !== 'UNAVAILABLE' ? i.analysis : null;
+  const a = i.analysis && i.analysis.status !== 'UNAVAILABLE' && i.analysis.status !== 'INVALID_DATA' ? i.analysis : null;
   let status: RowStatus, statusTone: Tone, statusDetail: string;
-  if (!i.raw && (i.cell.kind === 'scanning' || i.loading)) { status = 'LOADING'; statusTone = 'muted'; statusDetail = 'First scan in progress.'; }
-  else if (i.cell.kind === 'stale' || (reading?.ok && a?.stale) || (reading && !reading.ok && (reading.error === 'STALE_DATA' || reading.dataState === 'stale'))) { status = 'STALE'; statusTone = 'warn'; statusDetail = 'Newest candles are old (market closed or feed paused). No current signal.'; }
+  if (i.analysis?.status === 'INVALID_DATA' || invalidCandleReason(reading?.error) || reading?.dataState === 'invalid') { status = 'INVALID_DATA'; statusTone = 'bad'; statusDetail = i.analysis?.detail || reading?.detail || 'The provider returned invalid candle evidence; no value was inferred.'; }
+  else if (!i.raw && (i.cell.kind === 'scanning' || i.loading)) { status = 'LOADING'; statusTone = 'muted'; statusDetail = 'First scan in progress.'; }
+  else if (i.cell.kind === 'stale' || i.analysis?.status === 'STALE' || a?.stale || (reading && !reading.ok && (reading.error === 'STALE_DATA' || reading.dataState === 'stale'))) { status = 'STALE'; statusTone = 'warn'; statusDetail = 'Newest candles are old (market closed or feed paused). No current signal.'; }
   else if (reading?.dailyOnly) { status = 'DAILY ONLY'; statusTone = 'muted'; statusDetail = i.inst.publicFeed ? 'Daily context only.' : 'Index CFD: live intraday data only through Exness MT5 in the PC app. A daily context reading is shown here.'; }
   else if (!reading || !reading.ok) { status = 'UNAVAILABLE'; statusTone = 'bad'; statusDetail = reading?.detail || i.cell.title || 'No verified reading.'; }
   else { status = score.cls; statusTone = score.tone; statusDetail = score.summary; }
@@ -214,7 +232,7 @@ export function sanitizeFilters(raw: unknown, symbols: readonly string[]): Filte
 }
 
 export function rowDirection(r: ScannerRow): Side {
-  return r.reading?.ok && !r.reading.dailyOnly && r.status !== 'STALE' ? r.reading.side : 'WAIT';
+  return r.reading?.ok && !r.reading.dailyOnly && r.status !== 'STALE' && r.status !== 'INVALID_DATA' ? r.reading.side : 'WAIT';
 }
 
 export function applyFilters(rows: readonly ScannerRow[], f: Filters): ScannerRow[] {
@@ -250,7 +268,7 @@ export interface Overview {
 }
 /** Overview cards. Counted from validated, current readings only. */
 export function overview(rows: readonly ScannerRow[]): Overview {
-  const current = rows.filter(r => r.reading?.ok && !r.reading.dailyOnly && r.status !== 'STALE');
+  const current = rows.filter(r => r.reading?.ok && !r.reading.dailyOnly && r.status !== 'STALE' && r.status !== 'INVALID_DATA');
   const v = { elevated: 0, normal: 0, subdued: 0 };
   rows.forEach(r => { if (r.volatility === 'ELEVATED') v.elevated++; else if (r.volatility === 'NORMAL') v.normal++; else if (r.volatility === 'SUBDUED') v.subdued++; });
   const measured = v.elevated + v.normal + v.subdued;

@@ -238,10 +238,10 @@ test('dashboard modules have no broker, order or HTML-injection path', () => {
     assert.doesNotMatch(src, /\/api\/(mt5|deriv|orders?|trade|execute|positions)/);
   }
   const main = read('src/main.js');
-  assert.match(main, /automation:\['Sniper Entry','Market & signal analysis · Sniper desk: confirmed manual orders and opt-in AUTO \(DEMO \/ REAL, PC app only\)'\]/);
+  assert.match(main, /automation:\['Sniper Entry','Sniper Command Centre · multi-market signals and independent paper simulation; live execution disabled'\]/);
   assert.doesNotMatch(main, /sniperanalysisui/);
   assert.match(main, /getElementById\('settingsToolPanels'\)/);
-  assert.match(main, /if\(view==='automation'\)void sniperDashboardController\.start\(\); else sniperDashboardController\.stop\(\);/);
+  assert.match(main, /if\(sniperDashboardController\)\{ if\(view==='automation'&&!sniperCommand\)void sniperDashboardController\.start\(\); else sniperDashboardController\.stop\(\); \}/);
 });
 
 test('history view reads the real durable signal store and its pagination cursor without modifying records', async () => {

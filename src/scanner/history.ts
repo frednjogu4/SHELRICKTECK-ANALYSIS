@@ -14,7 +14,8 @@
  * Nothing here places, modifies or closes an order. Records stay on this
  * device (localStorage); they are never sent anywhere.
  */
-import type { Reading, Side } from './types.ts';
+import type { Reading, Side, Timeframe } from './types.ts';
+import { readMaStrategy, type MaStrategy } from '../../server/lib/mastrategy.js';
 import type { SetupClass } from './setupscore.ts';
 
 export const HISTORY_KEY = 'shelricktech-market-scanner-history-v1';
@@ -38,6 +39,7 @@ export interface HistoryRecord {
   readonly score: number | null;
   readonly cls: SetupClass;
   readonly confidence: number | null;
+  readonly maStrategy?: MaStrategy;
   readonly source: string;
   readonly generatedAt: number;
   readonly expiresAt: number;
@@ -75,7 +77,12 @@ export function loadHistory(storage: Pick<Storage, 'getItem'> | null): HistoryRe
   try {
     const raw = storage?.getItem(HISTORY_KEY);
     const list: unknown = raw ? JSON.parse(raw) : [];
-    return Array.isArray(list) ? list.filter(validRecord).slice(0, HISTORY_MAX) : [];
+    if (!Array.isArray(list)) return [];
+    return list.filter(validRecord).slice(0, HISTORY_MAX).map(r => {
+      const strategy = readMaStrategy(r.maStrategy);
+      const { maStrategy: _strategy, ...rest } = r;
+      return strategy ? { ...rest, maStrategy: strategy } : rest;
+    });
   } catch { return []; }
 }
 export function saveHistory(storage: Pick<Storage, 'setItem'> | null, records: readonly HistoryRecord[]): boolean {
@@ -122,9 +129,11 @@ export function recordSetups(records: readonly HistoryRecord[], seen: readonly O
     /* The same open setup re-read on a later scan with identical levels is not a new signal. */
     const twin = list.find(x => x.symbol === r.symbol && x.side === r.side && OPEN_STATUSES.includes(x.status) && x.entry === r.entry && x.stopLoss === r.stopLoss && x.tp1 === r.tp1);
     if (twin) continue;
+    const tf = o.timeframe as Timeframe;
+    const strategy = readMaStrategy(r.maStrategies?.[tf]) ?? (r.maStrategyTimeframe === tf ? readMaStrategy(r.maStrategy) : null);
     const rec: HistoryRecord = {
       id, symbol: r.symbol, timeframe: o.timeframe, side: r.side, entry: r.entry, stopLoss: r.stopLoss, tp1: r.tp1, tp2: r.tp2,
-      score: o.score, cls: o.cls, confidence: r.confidence, source: r.source.slice(0, 120), generatedAt,
+      score: o.score, cls: o.cls, confidence: r.confidence, ...(strategy ? { maStrategy: strategy } : {}), source: r.source.slice(0, 120), generatedAt,
       expiresAt: o.expiresAt && o.expiresAt > generatedAt ? o.expiresAt : generatedAt + 300000,
       status: 'ACTIVE', closedAt: null, note: ''
     };

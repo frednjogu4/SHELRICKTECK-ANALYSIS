@@ -5,6 +5,7 @@ import { technicalEvidence } from '../lib/pipeline/charts.js';
 import { scoutScreen, SCORE_LABEL } from '../lib/pipeline/scout.js';
 import { evaluateStrategy } from '../lib/pipeline/strategy.js';
 import { runPipeline, WORKFLOW_ORDER } from '../lib/pipeline/index.js';
+import { maStrategy } from '../lib/mastrategy.js';
 
 /* real-time-relative fixtures: freshestCandleAge() measures against the actual
    clock, so candle times must be relative to Date.now() or tests rot as time
@@ -67,6 +68,22 @@ test('STRATEGY: full pass yields a setup with explicit conditions; each failure 
   assert.equal(badRr.setup, false);
   const wait = evaluateStrategy({ scout: scoutScreen({ det, dec: { ...dec, signal: 'WAIT' }, now }), evidence: charts, rule: { entry: 46000, sl: 45900, tp: 46200 }, now });
   assert.equal(wait.setup, false);
+});
+
+test('CHARTS: supplemental EMA strategy is projected without changing the existing setup or risk verdict', () => {
+  const buy = maStrategy(Array.from({ length: 60 }, (_, i) => 100 + i));
+  const sell = maStrategy(Array.from({ length: 60 }, (_, i) => 100 - i));
+  const strategies = { m1: buy, m5: sell, h1: buy, m15: sell };
+  const enriched = { ...det, maStrategy: sell, maStrategyTimeframe: 'M5', maStrategies: strategies,
+    analyses: Object.fromEntries(Object.entries(det.analyses).map(([tf, a]) => [tf, { ...a, maStrategy: strategies[tf] }])) };
+  const charts = technicalEvidence({ det: enriched, now });
+  assert.deepEqual(charts.maStrategy, sell); assert.equal(charts.maStrategyTimeframe, 'M5'); assert.deepEqual(charts.maStrategies, strategies);
+  assert.deepEqual(charts.timeframes.map(t => t.maStrategy), [buy, sell, buy]);
+  assert.deepEqual(charts.votes, technicalEvidence({ det, now }).votes);
+  const withStrategy = runPipeline({ symbol: 'US30', det: enriched, dec, newsItems: [], riskInput, now });
+  const baseline = runPipeline({ symbol: 'US30', det, dec, newsItems: [], riskInput, now });
+  const withoutTimestamp = ({ ts, ...value }) => value;
+  assert.deepEqual(withStrategy.strategy, baseline.strategy); assert.deepEqual(withoutTimestamp(withStrategy.risk), withoutTimestamp(baseline.risk)); assert.deepEqual(withoutTimestamp(withStrategy.boss), withoutTimestamp(baseline.boss));
 });
 
 test('PIPELINE: workflow order is SCOUT→NEWS→CHARTS→STRATEGY→RISK→BOSS and never executes', () => {

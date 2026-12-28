@@ -1,0 +1,2 @@
+export interface DashboardHistoryRow {id:string;symbol:string;timeframe:string;side:string;at:number;day:string;entry:number|null;sl:number|null;tp1:number|null;tp2:number|null;status:string;outcome:[string,string]}
+export function historyView(rows:unknown,filters?:{symbol?:string;timeframe?:string;date?:string}):{rows:DashboardHistoryRow[];total:number;rejected:number;symbols:string[];timeframes:string[]};

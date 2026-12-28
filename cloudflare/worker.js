@@ -2,15 +2,21 @@ import {assertDerivPublicRequest} from '../server/lib/publicdatascope.js';
 import ENTRY_POLICY from '../bridge/entry_policy.json' with {type:'json'};
 import {platformStatus} from '../server/lib/platformcontract.js';
 import {deploymentSha} from './deployment.js';
+import { accessConfig, createAccessVerifier } from './chartgpt-access.js';
+import { createAuditSummary, createChartGPTService } from '../server/lib/chartgpt/service.js';
 import {projectBuildIdentity} from '../server/lib/buildidentitymodel.js';
 import { RELEASE_POLICY } from '../server/lib/releasepolicy.js';
 import { buildRegistry, CATEGORIES } from '../server/lib/intel/registry.js';
 import { READ_ONLY_FLAGS } from '../server/lib/intel/engine.js';
 import { AGENTS, MODEL_ROLES, TIMEFRAMES } from '../server/lib/sniperintelligence/contract.js';
-import { runIndependentAgents } from '../server/lib/sniperintelligence/agents.js';
+import { evaluateWorkflow } from '../server/lib/sniperintelligence/workflow.js';
+import { health, aggregateHealth } from '../server/lib/sniperintelligence/health.js';
+import { normalizeCandles as normalizeIntelligenceCandles, candleSymbol, validCandleSymbol } from '../server/lib/sniperintelligence/candles.js';
+import { sourceHealth } from '../server/lib/sniperintelligence/sources.js';
 import { backtestIntelligence } from '../server/lib/sniperintelligence/backtest.js';
 import { monitorConfig } from '../server/lib/sniperintelligence/monitor.js';
 import { SniperMonitor } from './sniper-monitor.js';
+import { commandQuote, commandRisk, validateCommandCosts, validateCommandPaper } from '../server/lib/snipercommand.js';
 /*
  * AURUM Cloudflare Worker — read-only signal API adapter.
  *
@@ -22,7 +28,7 @@ import { SniperMonitor } from './sniper-monitor.js';
  * Exness candles stay on the user's PC; this Worker uses labelled public
  * Deriv candles and labelled Yahoo daily index data as approved fallbacks.
  */
-import { DERIV_CODE_MAP, INSTRUMENT_MAP } from '../server/lib/symbols.js';
+import { DERIV_CODE_MAP, INSTRUMENT_MAP, resolveSymbolInput } from '../server/lib/symbols.js';
 import { runDeterministicAnalysis, votesSummary, waitReason } from '../server/lib/analyzer.js';
 import { localDecision } from '../server/lib/localdecision.js';
 import { validatePublicCandles } from '../server/lib/candlevalidation.js';
@@ -31,7 +37,7 @@ import { closedCandleSets } from '../src/closedcandles.js';
    from here: the Workers runtime accepts only handlers as named exports of this entry module. */
 import { GATE_CONTEXT_SEC, GATE_CONTEXT_CANDLES, SCAN_MAX_SYMBOLS } from '../src/closedcandles.js';
 import { marketStrength } from '../server/lib/strength.js';
-import { indexDailySignal, parseYahooChart } from '../server/lib/indices.js';
+import { dailyBarInfo, dailyIndexMaStrategy, indexDailySignal, parseYahooChart } from '../server/lib/indices.js';
 import { rsi, sma } from '../server/lib/indicators.js';
 import { parseFfCalendar } from '../server/lib/news.js';
 import { createNewsIntelService } from '../server/lib/newsintel.js';
@@ -45,7 +51,7 @@ import {
 } from './platform.js';
 
 const DERIV_PUBLIC_URL = 'wss://api.derivws.com/trading/v1/options/ws/public';
-const GRANULARITIES = new Set([60, 300, 3600]);
+const GRANULARITIES = new Set([60, 300, 900, 1800, 3600, 7200, 14400, 86400]);
 const SYMBOL_RE = /^[A-Z0-9/._ -]{1,24}$/;
 const CODE_RE = /^[A-Za-z0-9_]{2,32}$/;
 const INDEX_YAHOO = Object.freeze({
@@ -57,6 +63,10 @@ const INDEX_YAHOO = Object.freeze({
    (known route, wrong method) or 501 (route not migrated). */
 const API_ROUTES = new Map([
   ['/api/health', ['GET']],
+  ['/api/chartgpt/health', ['GET', 'POST']],
+  ['/api/chartgpt/chat', ['POST']],
+  ['/api/chartgpt/diagnostics', ['GET', 'POST']],
+  ['/api/chartgpt/tools', ['GET']],
   ['/api/platform/status', ['GET']],
   ['/api/release-policy', ['GET']],
   ['/api/signals/usage', ['GET']],
@@ -64,6 +74,8 @@ const API_ROUTES = new Map([
   ['/api/markets/deriv', ['GET']],
   /* Explicitly supported, bounded, static-only Market Intelligence view (no provider call, no DB, no timer). */
   ['/api/intel/registry', ['GET']],
+  ['/api/sniper/command/health', ['GET']],
+  ['/api/sniper/command/validate', ['POST']],
   ['/api/sniper/intelligence/status', ['GET']],
   ['/api/sniper/intelligence/monitor', ['GET']],
   ['/api/sniper/intelligence/graph', ['GET']],
@@ -188,22 +200,7 @@ function makeDerivRequest(WebSocketImpl, url = DERIV_PUBLIC_URL) {
   });
 }
 
-function normalizeCandles(raw) {
-  if (!Array.isArray(raw)) return [];
-  const rows = raw.map((c) => ({
-    time: Number(c && (c.epoch ?? c.time)),
-    open: Number(c && c.open),
-    high: Number(c && c.high),
-    low: Number(c && c.low),
-    close: Number(c && c.close),
-    volume: Number(c && c.volume) || 0
-  })).filter((c) => Number.isFinite(c.time) && c.time > 0 &&
-    [c.open, c.high, c.low, c.close].every((n) => Number.isFinite(n) && n > 0) &&
-    c.high >= Math.max(c.open, c.close, c.low) && c.low <= Math.min(c.open, c.close, c.high));
-  /* A repeated or out-of-order candle means the series cannot be trusted: every average, RSI and ATR read from
-     it would be wrong. It is refused whole; nothing is reordered or guessed. */
-  return rows.every((c, i) => !i || c.time > rows[i - 1].time) ? rows : [];
-}
+function normalizeCandles(raw) { return validatePublicCandles(raw); }
 
 function cleanSymbol(value) {
   const symbol = String(value || '').toUpperCase().trim();
@@ -229,43 +226,6 @@ function publicSymbol(code, row = {}) {
   };
 }
 
-/**
- * What the newest daily bar of a Yahoo chart answer is: `time` is its epoch
- * second (0 when there is none) and `final` says whether it is a close.
- *
- *   true   the bar's session had ended when the series was read
- *   false  the bar was still forming: its session was open at that moment
- *   null   Yahoo's answer does not allow either statement
- *
- * Yahoo's `meta.currentTradingPeriod.regular` is the session the exchange is
- * in, or the next one it will open. A bar from an earlier day than that
- * session is a close. A bar of the session's own day is a close once the
- * session has ended and is forming while it is open. Bars are compared with
- * the session by UTC day: the index sessions read here (New York, Frankfurt,
- * London) do not cross midnight UTC, and the comparison then holds whether
- * Yahoo stamps a bar with the session's open or with its latest trade.
- */
-function dailyBarInfo(json, candles, readAtMs) {
-  const sourceTimes = json?.chart?.result?.[0]?.timestamp;
-  const sourceNewestTime = Array.isArray(sourceTimes) && sourceTimes.length ? Number(sourceTimes[sourceTimes.length - 1]) : 0;
-  /* If Yahoo's newest source slot has no usable timestamp, don't imply a date
-     by falling back to an older parsed candle. */
-  if (!Number.isFinite(sourceNewestTime) || sourceNewestTime <= 0) return { time: 0, final: null };
-  const newest = candles[candles.length - 1];
-  const time = Number(newest && newest.time) > 0 ? Number(newest.time) : 0;
-  const regular = json?.chart?.result?.[0]?.meta?.currentTradingPeriod?.regular;
-  const start = Number(regular?.start);
-  const end = Number(regular?.end);
-  /* A missing or unusable session: `end > start` is false for anything that is not two
-     ordered numbers, and a start of 0 is a day long before any bar (answered below). */
-  if (!time || !(end > start)) return { time, final: null };
-  const utcDay = (seconds) => Math.floor(seconds / 86400);
-  const readAt = readAtMs / 1000;
-  if (utcDay(time) < utcDay(start)) return { time, final: true };
-  if (utcDay(time) > utcDay(start)) return { time, final: null };
-  return { time, final: readAt >= end ? true : readAt >= start ? false : null };
-}
-
 function freshCandles(candles, minimum = 50) {
   if (candles.length < minimum) throw new Error('Deriv returned fewer than ' + minimum + ' usable candles');
   return candles;
@@ -276,10 +236,38 @@ function createReadOnlyWorker({
   fetchImpl = (...args) => fetch(...args),
   WebSocketImpl = globalThis.WebSocket,
   now = () => Date.now(),
-  log = logEvent
+  log: logOutput = logEvent
 } = {}) {
+  const chartAudit = createAuditSummary({ now });
+  const chartProvider = { lastSuccessAt: null, lastFailureAt: null, lastFailureKind: null };
+  const log = (level, event, fields) => { if (['provider_feed_failed','unhandled_exception','rate_limiter_unavailable'].includes(event)) chartAudit.note(level, event); return logOutput(level, event, fields); };
+  const access = createAccessVerifier({ fetchImpl, now });
+  const chartGPT = createChartGPTService({
+    runtime: 'cloudflare-readonly',
+    config: (env) => ({ key: env.OPENAI_API_KEY, model: env.CHARTGPT_MODEL || env.OPENAI_MODEL, timeoutMs: env.CHARTGPT_TIMEOUT_MS }),
+    backend: async (env) => {
+      let release = projectBuildIdentity(null);
+      try { if (env.ASSETS?.fetch) { const r = await env.ASSETS.fetch(new Request('https://cloudflare-staging.frednjogu4.workers.dev/build.json')); if (r.ok) release = projectBuildIdentity(await r.json()); } } catch { /* missing build is reported, never inferred */ }
+      const latestFailure = chartProvider.lastFailureAt && (!chartProvider.lastSuccessAt || chartProvider.lastFailureAt > chartProvider.lastSuccessAt);
+      const state = latestFailure ? (['timeout','connect','no_websocket'].includes(chartProvider.lastFailureKind) ? 'unavailable' : 'error') : chartProvider.lastSuccessAt || activeSymbolsCache.at ? 'observed' : 'unobserved';
+      return { application: { ok: true }, provider: { state, source: 'worker observations', lastSuccessAt: chartProvider.lastSuccessAt || activeSymbolsCache.at || null, lastFailureAt: chartProvider.lastFailureAt, lastFailureKind: chartProvider.lastFailureKind, detail: 'No external provider probe is performed by ChartGPT; existing Worker observations only.' }, release, deploymentSha: deploymentSha(env), logs: { ...chartAudit.summary(), source: 'Worker isolate memory; not platform log history' } };
+    },
+    authorization: (env) => ({ required: true, configured: accessConfig(env).configured }),
+    authorize: (request, env) => request?.authorized === true || access.authorize(request, env),
+    externalLimiter: async (request, env) => {
+      const limiter = env.AURUM_SIGNAL_LIMITER;
+      if (!limiter || typeof limiter.limit !== 'function') return { allowed: false, code: 'rate_limiter_not_configured', status: 503, retryAfter: 30 };
+      try { const r = await limiter.limit({ key: 'aurum:cloudflare-staging:chartgpt:' + (request.identity || 'cloudflare') }); return { allowed: Boolean(r?.success), retryAfter: 60 }; }
+      catch { return { allowed: false, code: 'rate_limiter_unavailable', status: 503, retryAfter: 30 }; }
+    },
+    fetchImpl, now,
+    audit: (event) => { const level = event.status >= 500 ? 'error' : event.status >= 400 || event.event === 'tool_blocked' ? 'warn' : 'info'; chartAudit.note(level, event.event || 'chartgpt'); log(level, 'chartgpt', event); }
+  });
   const requestProvider = requestImpl || makeDerivRequest(WebSocketImpl);
-  const derivRequest = (...args) => {assertDerivPublicRequest(args[0]);return requestProvider(...args);};
+  const derivRequest = (...args) => {
+    assertDerivPublicRequest(args[0]);
+    return Promise.resolve().then(() => requestProvider(...args)).then((value) => { chartProvider.lastSuccessAt = now(); return value; }, (error) => { chartProvider.lastFailureAt = now(); chartProvider.lastFailureKind = ['timeout','connect','no_websocket','provider','rate-limit','empty','invalid'].includes(error?.kind) ? error.kind : 'unknown'; throw error; });
+  };
   const cache = createBoundedCache(CANDLE_CACHE_MAX_ENTRIES);
   const yahooCache = new Map();
   let activeSymbolsCache = { at: 0, rows: null };
@@ -363,7 +351,7 @@ function createReadOnlyWorker({
   /* Deriv counts back in time: without a start it answers with the candles of the last `count` candle
      widths, which are fewer than `count` when the market was closed in that time. `acrossClosures`
      asks for the newest `count` candles there are (see fetchCandlesByCode in src/derivhistory.js). */
-  async function fetchCandlesByCode(code, granularity, count, acrossClosures = false, strict = false) {
+  async function fetchCandlesByCode(code, granularity, count, acrossClosures = false, strict = true) {
     const key = 'c:' + code + ':' + granularity + ':' + count + (acrossClosures ? ':across' : '') + (strict ? ':strict' : '');
     const hit = cache.get(key);
     if (hit && now() - hit.at < (granularity <= 60 ? 20000 : granularity <= 300 ? 60000 : 300000)) return hit.value;
@@ -371,7 +359,7 @@ function createReadOnlyWorker({
       ? { ticks_history: code, adjust_start_time: 1, count, end: 'latest', start: 1, style: 'candles', granularity, req_id: 1 }
       : { ticks_history: code, count, end: 'latest', style: 'candles', granularity, req_id: 1 }, 10000);
     const raw = message && (message.candles || message.history?.candles);
-    // Legacy chart-history normalization is retained; signal evidence must be whole and ordered.
+    // Every endpoint receives whole, ordered evidence; a corrupt row is never silently dropped.
     const candles = strict ? validatePublicCandles(raw) : normalizeCandles(raw);
     if (!candles.length) throw new Error('Deriv returned no usable candles');
     cache.set(key, { at: now(), value: candles });
@@ -430,9 +418,11 @@ function createReadOnlyWorker({
         const { candles, bar } = await fetchYahooIndex(symbol);
         const sig = indexDailySignal(candles, { sma, rsi });
         if (!sig.ok) throw new Error('Insufficient daily history');
+        const strategy = dailyIndexMaStrategy(candles, bar.final);
         const source = 'Yahoo Finance public daily data';
         return {
           symbol, price: sig.price, mtf_signal: 'DAILY_CONTEXT_ONLY', data_ok: true,
+          maStrategy: strategy, maStrategyTimeframe: 'D1', maStrategies: { d1: strategy },
           signal: 'WAIT', context_signal: sig.context_signal, bias: sig.bias,
           analysis_status: sig.analysis_status, tradeable: false, votes: sig.votes,
           wait_reason: sig.wait_reason, wait_detail: sig.wait_detail,
@@ -452,7 +442,7 @@ function createReadOnlyWorker({
       ]);
       /* Finished candles only, as of the last 5-minute close: the same reading this browser makes (src/closedcandles.js). */
       const closed = closedCandleSets(m15 ? { m1, m5, h1, m15 } : { m1, m5, h1 });
-      const det = runDeterministicAnalysis(symbol, closed.sets);
+      const det = runDeterministicAnalysis(symbol, closed.sets, { current: closed.current });
       const decision = localDecision(det);
       const wr = decision.signal === 'WAIT' ? waitReason(det, { maxAgeSec: 3 * 3600 + 300 }, decision) : null;
       const source = 'Deriv public candles';
@@ -460,6 +450,7 @@ function createReadOnlyWorker({
       return {
         symbol, price: det.analyses.m1?.currentPrice ?? null,
         mtf_signal: det.mtfSignal, data_ok: det.ok,
+        maStrategy: det.maStrategy, maStrategyTimeframe: det.maStrategyTimeframe, maStrategies: det.maStrategies,
         signal: decision.signal, bias: decision.bias,
         votes: votesSummary(det.analyses), wait_reason: wr?.code || null, wait_detail: wr?.detail || null,
         confidence: decision.confidence,
@@ -584,23 +575,52 @@ function createReadOnlyWorker({
       return responseJson({ error: 'method_not_allowed', detail: 'Use ' + allowedMethods.join(' or ') + ' for this route.' }, 405, { allow });
     }
 
+    if (url.pathname.startsWith('/api/chartgpt/')) {
+      if (['cross-site','same-site'].includes(request.headers.get('sec-fetch-site'))) return responseJson({ error: 'cross_origin_not_allowed' }, 403);
+      const identity = request.headers.get('cf-connecting-ip') || 'cloudflare';
+      const chartRequest = { headers: request.headers, hasCredential: access.hasCredential(request), identity, authorized: false };
+      if (method === 'POST') {
+        if (accessConfig(env).configured && chartRequest.hasCredential) chartRequest.authorized = await access.authorize(chartRequest, env);
+        if (!accessConfig(env).configured || !chartRequest.authorized) {
+          const out = await chartGPT({ path: url.pathname, method, body: {}, env, request: chartRequest, contentType: request.headers.get('content-type') || '' });
+          return responseJson(out.body, out.status, out.headers);
+        }
+        const parsed = await readBody(request);
+        if (parsed.rejected) return parsed.rejected;
+        const out = await chartGPT({ path: url.pathname, method, body: parsed.body, env, request: chartRequest, contentType: request.headers.get('content-type') || '' });
+        return responseJson(out.body, out.status, out.headers);
+      }
+      const out = await chartGPT({ path: url.pathname, method, env, request: chartRequest });
+      return responseJson(out.body, out.status, out.headers);
+    }
+
     if (url.pathname === '/api/release-policy' && method === 'GET') return responseJson(RELEASE_POLICY);
     if (url.pathname === '/api/sniper/intelligence/decisions' && method === 'GET') return responseJson({schema:'sniper-intelligence-decisions-v1',events:[],decisions:[],durable:false,note:'Cloudflare decisions are not persisted; use the PC-local server for the durable approval journal.'});
     if (url.pathname === '/api/sniper/intelligence/performance' && method === 'GET') return responseJson({schema:'sniper-intelligence-performance-v1',orders:0,partial:0,rejected:0,reconciliation:0,profitabilityClaim:false,note:'Hosted runtime has no execution history; use the PC-local journal for operational counts.'});
     if (url.pathname === '/api/sniper/intelligence/backtest' && method === 'POST') {const limited=await enforceRateLimit(env,request,'AURUM_SIGNAL_LIMITER','sniper-backtest');if(limited)return limited;const parsed=await readBody(request);if(parsed.rejected)return parsed.rejected;const body=parsed.body||{};if(!Array.isArray(body.candles)||body.candles.length>2000)return responseJson({error:'INVALID_CANDLE_ARRAY'},400);const r=backtestIntelligence(body);return responseJson(r,r.ok?200:400);}
 
-    if (url.pathname === '/api/sniper/intelligence/status' && method === 'GET') {let graph={schema:'sniper-signal-graph-v1',activeSources:0,activeRelationships:0,configuredSources:0,configuredRelationships:0,measured:true},monitor=null;if(env.SNIPER_MONITOR){try{const id=env.SNIPER_MONITOR.idFromName('sniper-intelligence'),stub=env.SNIPER_MONITOR.get(id),responses=await Promise.allSettled([stub.fetch(new Request(new URL('/graph',url.origin))),stub.fetch(new Request(new URL('/monitor',url.origin)))]);if(responses[0].status==='fulfilled'&&responses[0].value.ok)graph=await responses[0].value.json();if(responses[1].status==='fulfilled'&&responses[1].value.ok)monitor=await responses[1].value.json();}catch{graph={...graph,status:'UNAVAILABLE'};}}return responseJson({schema:'sniper-intelligence-status-v1',runtime:'cloudflare-readonly',mode:'ANALYSIS_ONLY',executionAvailable:false,agents:AGENTS,models:MODEL_ROLES.map(x=>({...x,configured:false,available:false,verified:false,reason:'HOSTED_MODELS_NOT_CONFIGURED'})),graph,monitor,monitorConfig:monitorConfig(env),notice:'Hosted runtime is read-only; the monitor is a Durable Object, not a dashboard timer. No live broker adapter is installed.'});}
+    if (url.pathname === '/api/sniper/command/health' && method === 'GET') return responseJson({ok:true,mode:'ANALYSIS_ONLY',executionEnabled:false,simulation:'INDEPENDENT_PAPER',at:now()});
+    if (url.pathname === '/api/sniper/command/validate' && method === 'POST') {
+      const limited=await enforceRateLimit(env,request,'AURUM_SIGNAL_LIMITER','sniper-command');if(limited)return limited;
+      const parsed=await readBody(request);if(parsed.rejected)return parsed.rejected;const body=parsed.body||{};
+      const result=body.kind==='costs'?validateCommandCosts(body.costs):body.kind==='risk'?commandRisk(body.input):body.kind==='paper'?validateCommandPaper(body.input,now()):body.kind==='quote'?{ok:true,errors:[],value:commandQuote(body.quote,now())}:null;
+      if(!result)return responseJson({ok:false,mode:'ANALYSIS_ONLY',errors:['Unknown validation kind.']},400);
+      return responseJson(result.ok?{ok:true,mode:'ANALYSIS_ONLY',executionEnabled:false,value:result.value}:{ok:false,mode:'ANALYSIS_ONLY',errors:result.errors},result.ok?200:422);
+    }
+    if (url.pathname === '/api/sniper/intelligence/status' && method === 'GET') {let graph={schema:'sniper-signal-graph-v1',activeSources:0,activeRelationships:0,configuredSources:0,configuredRelationships:0,measured:true},monitor=null;if(env.SNIPER_MONITOR){try{const id=env.SNIPER_MONITOR.idFromName('sniper-intelligence'),stub=env.SNIPER_MONITOR.get(id),responses=await Promise.allSettled([stub.fetch(new Request(new URL('/graph',url.origin))),stub.fetch(new Request(new URL('/monitor',url.origin)))]);if(responses[0].status==='fulfilled'&&responses[0].value.ok)graph=await responses[0].value.json();if(responses[1].status==='fulfilled'&&responses[1].value.ok)monitor=await responses[1].value.json();}catch{graph={...graph,status:'UNAVAILABLE'};}}const at=now(),models=MODEL_ROLES.map(x=>({...x,configured:false,available:false,verified:false,reason:'HOSTED_MODELS_NOT_CONFIGURED',health:health('model-'+x.role,'CONFIGURATION_REQUIRED','HOSTED_MODELS_NOT_CONFIGURED',{at})}));const components={market:monitor?.fresh>0?health('market','HEALTHY',null,{at}):health('market','UNAVAILABLE','MARKET_DATA_UNAVAILABLE',{at}),structure:health('market-structure','UNAVAILABLE','INSUFFICIENT_CANDLES',{at}),modelA:models[0].health,modelB:models[1].health};return responseJson({schema:'sniper-intelligence-status-v1',runtime:'cloudflare-readonly',mode:'SIGNALS_ONLY',executionAvailable:false,agents:AGENTS,models,health:aggregateHealth('ai-brain',components,at),components,graph,monitor,monitorConfig:monitorConfig(env),sources:{orderBook:sourceHealth('order-book',null,{now:at}),funding:sourceHealth('funding',null,{now:at}),derivatives:sourceHealth('derivatives',null,{now:at})},notice:'SIGNALS_ONLY: hosted runtime is read-only; the monitor is a Durable Object, not a dashboard timer. No live broker adapter is installed.'});}
     if (url.pathname === '/api/sniper/intelligence/analyze' && method === 'POST') {
       const limited=await enforceRateLimit(env,request,'AURUM_SIGNAL_LIMITER','sniper-intelligence');if(limited)return limited;
       const parsed=await readBody(request);if(parsed.rejected)return parsed.rejected;const body=parsed.body||{};
-      const symbol=String(body.symbol||'').trim().toUpperCase().slice(0,48),tf=String(body.timeframe||'M15').toUpperCase();
-      if(!symbol||!TIMEFRAMES[tf])return responseJson({error:'INVALID_SYMBOL_OR_TIMEFRAME'},400);
-      if(body.candles&&(!Array.isArray(body.candles)||body.candles.length>2000))return responseJson({error:'INVALID_CANDLE_ARRAY'},400);
-      const code=DERIV_CODE_MAP[symbol],higher=({M1:'M5',M5:'M15',M15:'H1',M30:'H4',H1:'H4',H4:'D1',D1:'D1'})[tf]||'H1';
-      let candles=body.candles||[],htf=body.higherTimeframe||null,source=body.candles?'unverified supplied candles':'Deriv public candles';
-      if(!body.candles&&code){try{candles=await fetchCandlesByCode(code,TIMEFRAMES[tf],160,true,true);}catch{candles=[];}if(!htf&&higher!==tf){try{htf=await fetchCandlesByCode(code,TIMEFRAMES[higher],160,true,true);}catch{htf=null;}}}
-      const agents=await runIndependentAgents({symbol,timeframe:tf,granularitySec:TIMEFRAMES[tf],candles,higherTimeframe:htf,source,now:now(),stopped:false,category:INSTRUMENT_MAP[symbol]?.c||body.category||null,config:body.config||{},book:body.book||null,derivatives:body.derivatives||null,news:body.news||null,scout:body.scout||null});
-      const failed=Object.values(agents).some(a=>a.reason==='AGENT_FAILURE');return responseJson({id:crypto.randomUUID(),schema:'sniper-intelligence-decision-v1',runtime:'cloudflare-readonly',status:failed?'NO_TRADE':'WAIT',reason:failed?'AGENT_FAILURE':!candles.length?'MARKET_DATA_UNAVAILABLE':'HOSTED_MODELS_NOT_CONFIGURED',approved:false,executionAuthorized:false,proposal:agents['opportunity-strategy']?.proposal||null,agents,models:{A:{role:'A',status:'UNAVAILABLE',reason:'HOSTED_MODELS_NOT_CONFIGURED'},B:{role:'B',status:'UNAVAILABLE',reason:'HOSTED_MODELS_NOT_CONFIGURED'}},risk:agents['risk-supervisor']?.risk||null,events:[],at:now()});
+      const symbol=typeof body.symbol==='string'?resolveSymbolInput(body.symbol)||candleSymbol(body.symbol):'',tf=typeof body.timeframe==='string'?body.timeframe.trim().toUpperCase():'M15';
+      if(!validCandleSymbol(symbol)||!Object.hasOwn(TIMEFRAMES,tf))return responseJson({error:'INVALID_SYMBOL_OR_TIMEFRAME'},400);
+      if(Object.hasOwn(body,'candles')&&(!Array.isArray(body.candles)||body.candles.length>2000))return responseJson({error:'INVALID_CANDLE_ARRAY'},400);
+      const code=DERIV_CODE_MAP[symbol],higher=({M1:'M5',M5:'M15',M15:'H1',M30:'H4',H1:'H4',H2:'H4',H4:'D1',D1:'D1'})[tf]||'H1';
+      let candles=Array.isArray(body.candles)?body.candles:[],htf=body.higherTimeframe||null,source=Array.isArray(body.candles)?'unverified supplied candles':'Deriv public candles',verified=false,fetchedAt=null;
+      if(!Array.isArray(body.candles)&&code){try{candles=await fetchCandlesByCode(code,TIMEFRAMES[tf],160,true,true);verified=Array.isArray(candles)&&candles.length>0;fetchedAt=now();}catch{candles=[];}if(!htf&&higher!==tf){try{htf=await fetchCandlesByCode(code,TIMEFRAMES[higher],160,true,true);}catch{htf=null;}}}
+      const at=now(),normalized=normalizeIntelligenceCandles(candles,{symbol,timeframe:tf,granularitySec:TIMEFRAMES[tf],now:at,source,verified,volumeUnavailable:source.toLowerCase().includes('deriv public'),fetchedAt});const fresh=normalized.dataTimestamp!==null&&at-normalized.dataTimestamp<=300000;const {candles:closed,...marketSummary}=normalized;const reason=normalized.rejected||(!closed.length?'NO_CLOSED_CANDLE':closed.length<30?'INSUFFICIENT_CANDLES':!verified?'MARKET_DATA_UNVERIFIED':!fresh?'MARKET_DATA_STALE':null);const market={...marketSummary,closedCount:closed.length,symbol,timeframe:tf,freshness:!normalized.dataTimestamp?'UNAVAILABLE':fresh?'FRESH':'STALE',health:health('market',reason?reason==='MARKET_DATA_STALE'?'STALE':reason==='MARKET_DATA_UNVERIFIED'?'DEGRADED':normalized.rejected&&normalized.rejected!=='NO_CANDLES'?'INVALID_DATA':'UNAVAILABLE':'HEALTHY',reason,{at,provider:source,instrument:symbol,dataTimestamp:normalized.dataTimestamp,lastSuccessAt:normalized.lastSuccessfulAt})};
+      const hostedModels={call:async role=>({role,status:'UNAVAILABLE',reason:'HOSTED_MODELS_NOT_CONFIGURED',health:health('model-'+role,'CONFIGURATION_REQUIRED','HOSTED_MODELS_NOT_CONFIGURED',{at})})};
+      const input={symbol,timeframe:tf,granularitySec:TIMEFRAMES[tf],candles,higherTimeframe:htf,source,verified,volumeUnavailable:source.toLowerCase().includes('deriv public'),fetchedAt,marketEvidence:market,now:at,stopped:false,category:INSTRUMENT_MAP[symbol]?.c||body.category||null,config:body.config||{},book:null,derivatives:null,news:null,scout:null};
+      const result=await evaluateWorkflow({input,models:hostedModels,now,policy:{mode:'manual'}});if(!result.proposal&&result.reason==='NO_CONFIRMED_PROPOSAL'&&closed.length&&verified)result.reason='HOSTED_MODELS_NOT_CONFIGURED';if(!closed.length&&result.reason==='NO_CONFIRMED_PROPOSAL')result.reason=reason||'MARKET_DATA_UNAVAILABLE';result.schema='sniper-intelligence-decision-v1';result.runtime='cloudflare-readonly';result.mode='SIGNALS_ONLY';result.market=market;result.dataVerified=verified&&fresh&&!normalized.rejected&&result.agents?.['market-structure']?.status==='AVAILABLE';result.sources={orderBook:sourceHealth('order-book',null,{now:at,instrument:symbol}),funding:sourceHealth('funding',null,{now:at,instrument:symbol}),derivatives:sourceHealth('derivatives',null,{now:at,instrument:symbol})};if(!result.proposal){result.models={A:{role:'A',status:'UNAVAILABLE',reason:'HOSTED_MODELS_NOT_CONFIGURED',health:health('model-A','CONFIGURATION_REQUIRED','HOSTED_MODELS_NOT_CONFIGURED',{at})},B:{role:'B',status:'UNAVAILABLE',reason:'HOSTED_MODELS_NOT_CONFIGURED',health:health('model-B','CONFIGURATION_REQUIRED','HOSTED_MODELS_NOT_CONFIGURED',{at})}};}result.health=aggregateHealth('ai-brain',{market:market.health,structure:result.agents?.['market-structure']?.status==='AVAILABLE'?health('market-structure','HEALTHY',null,{at}):health('market-structure','UNAVAILABLE','INSUFFICIENT_CANDLES',{at}),modelA:result.models.A.health,modelB:result.models.B.health},at);return responseJson(result);
     }
     if ((url.pathname === '/api/sniper/intelligence/monitor' || url.pathname === '/api/sniper/intelligence/graph') && method === 'GET') {
       if (!env.SNIPER_MONITOR) return responseJson({schema:'sniper-monitor-v1',status:'UNAVAILABLE',rows:[],note:'Cloudflare Durable Object binding is not configured.'},503);
@@ -699,7 +719,7 @@ function createReadOnlyWorker({
           fetchGateContext(symbol)
         ]);
         const closed = closedCandleSets(m15 ? { m1, m5, h1, m15 } : { m1, m5, h1 });
-        const det = runDeterministicAnalysis(symbol, closed.sets);
+        const det = runDeterministicAnalysis(symbol, closed.sets, { current: closed.current });
         const decision = localDecision(det);
         const wr = decision.signal === 'WAIT' ? waitReason(det, { maxAgeSec: 3 * 3600 + 300 }, decision) : null;
         const latest = m1[m1.length - 1];
@@ -707,6 +727,7 @@ function createReadOnlyWorker({
         return responseJson({
           ...decision, symbol, timeframe: 'MTF', price: det.analyses.m1?.currentPrice ?? null,
           mtf_signal: det.mtfSignal, votes: votesSummary(det.analyses),
+          maStrategy: det.maStrategy, maStrategyTimeframe: det.maStrategyTimeframe, maStrategies: det.maStrategies,
           wait_reason: wr?.code || null, wait_detail: wr?.detail || null,
           data_ok: det.ok, sentiment_score: 50, sentiment_source: 'derived',
           news: { available: false, reason: 'technical_only' }, data_source: source,
@@ -773,7 +794,7 @@ function createReadOnlyWorker({
         const granularity = Number(body.granularity);
         const count = Math.max(50, Math.min(2000, Number(body.count) || 400));
         if (!symbol || !DERIV_CODE_MAP[symbol]) return responseJson({ error: 'unknown_symbol' }, 400);
-        if (![60, 180, 300, 900, 1800, 3600, 14400, 86400].includes(granularity)) return responseJson({ error: 'bad_granularity' }, 400);
+        if (![60, 180, 300, 900, 1800, 3600, 7200, 14400, 86400].includes(granularity)) return responseJson({ error: 'bad_granularity' }, 400);
         try {
           const candles = freshCandles(await fetchCandlesByCode(DERIV_CODE_MAP[symbol], granularity, count, body.across_closures === true), 30);
           return responseJson({ source: 'deriv-public', instrument: symbol, granularity, count: candles.length, fetched_at: new Date(now()).toISOString(), candles });
@@ -793,7 +814,7 @@ function createReadOnlyWorker({
           return responseJson({ code, name: market.name, quote: tick.quote, epoch: tick.epoch, source: 'Deriv public tick', data_status: 'live', ts: now() });
         }
         const granularity = Number(body.granularity);
-        if (!GRANULARITIES.has(granularity)) return responseJson({ error: 'invalid_granularity', allowed: [60, 300, 3600] }, 400);
+        if (!GRANULARITIES.has(granularity)) return responseJson({ error: 'invalid_granularity', allowed: [...GRANULARITIES] }, 400);
         const count = Math.max(50, Math.min(300, Number(body.count) || 120));
         const candles = freshCandles(await fetchCandlesByCode(code, granularity, count), 50);
         return responseJson({ code, name: market.name, market: market.market, candles, source: 'Deriv public candles', data_status: 'live', ts: now() });

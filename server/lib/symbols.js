@@ -85,3 +85,18 @@ export function resolveSymbolInput(raw) {
   }
   return null;
 }
+
+/* ---------------- Deriv-supported filtering (master repair) ----------------
+   A symbol is Deriv-supported exactly when the catalogue carries a verified
+   Deriv code (`deriv`). The index CFDs (US30, NAS100, SPX500, US100, GER40,
+   UK100) deliberately have none: Deriv's options API rejects them with
+   InvalidSymbol, so they must never be sent to Deriv — they are sourced via
+   the MT5 bridge, TradingView or the hosted cloud instead. Aliases resolve
+   first ('GOLD' -> 'XAU/USD', 'US500' -> 'SPX500'). */
+export function getDerivSupportedSymbols() {
+  return INSTRUMENTS.filter((i) => i.deriv).map((i) => i.s);
+}
+export function isDerivSupported(symbol) {
+  const canonical = resolveSymbolInput(symbol);
+  return Boolean(canonical && INSTRUMENT_MAP[canonical] && INSTRUMENT_MAP[canonical].deriv);
+}

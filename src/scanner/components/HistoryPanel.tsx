@@ -3,6 +3,7 @@ import type { HistoryRecord, HistoryStatus } from '../history.ts';
 import { HISTORY_STATUSES, STATUS_LABEL, eatDay, filterHistory, historyStats } from '../history.ts';
 import { eatTime, fmt } from '../model.ts';
 import type { ScannerInstrument, Tone } from '../types.ts';
+import { maStrategyText } from '../../../server/lib/mastrategy.js';
 import { Card, Pill } from './ui.tsx';
 
 const tone: Record<HistoryStatus, Tone> = { ACTIVE: 'gold', TRACKING: 'muted', SIM_TP: 'good', SIM_SL: 'bad', INVALIDATED: 'muted', EXPIRED: 'muted' };
@@ -48,7 +49,7 @@ export function HistoryPanel({ records, universe, persisted, enabled }: { record
       ) : (
         <div className="msx-table-wrap">
           <table className="msx-table msx-hist-table">
-            <thead><tr><th scope="col">Time (EAT)</th><th scope="col">Instrument</th><th scope="col">TF</th><th scope="col">Side</th><th scope="col" className="r">Entry</th><th scope="col" className="r">SL</th><th scope="col" className="r">TP1</th><th scope="col">Score</th><th scope="col">Outcome</th></tr></thead>
+            <thead><tr><th scope="col">Time (EAT)</th><th scope="col">Instrument</th><th scope="col">TF</th><th scope="col">Side</th><th scope="col" className="r">Entry</th><th scope="col" className="r">SL</th><th scope="col" className="r">TP1</th><th scope="col">Score</th><th scope="col">EMA 20/50 strategy</th><th scope="col">Outcome</th></tr></thead>
             <tbody id="msxHistoryBody">
               {shown.map(r => (
                 <tr key={r.id} data-history={r.status}>
@@ -60,6 +61,7 @@ export function HistoryPanel({ records, universe, persisted, enabled }: { record
                   <td data-label="SL" className="r mono">{fmt(r.stopLoss, digits(r.symbol))}</td>
                   <td data-label="TP1" className="r mono">{fmt(r.tp1, digits(r.symbol))}</td>
                   <td data-label="Score" className="mono">{r.score ?? '—'} <span className="t-muted">{r.cls}</span></td>
+                  <td data-label="EMA 20/50 strategy" title={r.maStrategy?.detail}>{r.maStrategy ? maStrategyText(r.maStrategy) : 'Not recorded'}</td>
                   <td data-label="Outcome"><Pill tone={tone[r.status]} title={`${STATUS_LABEL[r.status]}${r.note ? ` — ${r.note}` : ''}`}>{short[r.status]}</Pill></td>
                 </tr>
               ))}

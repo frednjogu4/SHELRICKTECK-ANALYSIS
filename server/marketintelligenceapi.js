@@ -4,6 +4,7 @@ import { log } from './lib/log.js';
 import { RELEASE_POLICY } from './lib/releasepolicy.js';
 import { SIGNAL_TIMEFRAMES } from './lib/snipersignalstrategy.js';
 import { validSymbol } from './lib/analysiscontract.js';
+import { readMaStrategy } from './lib/mastrategy.js';
 
 const ID = /^[a-f0-9]{64}$/;
 const KNOWN = new Set(['EURUSD','GBPUSD','USDJPY','GBPJPY','AUDUSD','USDCAD','USDCHF','NZDUSD','XAUUSD','XAGUSD','US30','NAS100','US500','SPX500','GER40','UK100','USOIL','UKOIL','BTCUSD','ETHUSD']);
@@ -19,6 +20,8 @@ export function publicAnalysis(raw) {
   if (!own(raw) || typeof raw.id !== 'string' || !ID.test(raw.id) || (raw.signal_id !== undefined && raw.signal_id !== null && raw.signal_id !== raw.id) || !validSymbol(raw.symbol) || !KNOWN.has(String(raw.symbol).replace(/[^A-Z0-9]/gi, '').toUpperCase()) || !Object.hasOwn(SIGNAL_TIMEFRAMES, raw.timeframe) || !['BUY', 'SELL'].includes(raw.side)) return null;
   const evidence = own(raw.evidence) ? raw.evidence : {}, r = own(evidence.readings) ? evidence.readings : {};
   const readings = {};
+  const strategy = readMaStrategy(r.maStrategy) ?? readMaStrategy(evidence.maStrategy) ?? readMaStrategy(raw.maStrategy) ?? readMaStrategy(own(raw.indicators) ? raw.indicators.maStrategy : null);
+  if (strategy) readings.maStrategy = strategy;
   for (const key of ['observedAt', 'price', 'rsi', 'ema20', 'ema50', 'ema200', 'atr', 'volume']) if (finite(r[key]) !== null) readings[key] = finite(r[key]);
   for (const key of ['macd', 'bollinger', 'breakout', 'swing']) if (own(r[key])) {
     const keys = key === 'macd' ? ['line', 'signal', 'histogram'] : key === 'bollinger' ? ['upper', 'mid', 'lower'] : key === 'breakout' ? ['previousHigh', 'previousLow', 'close', 'open'] : ['high', 'low', 'bars'];
@@ -37,11 +40,13 @@ export function publicAnalysis(raw) {
     status: text(raw.status, 40), reason: typeof raw.reason === 'string' && /^[A-Z_]{1,80}$/.test(raw.reason) ? raw.reason : null,
     market_data_source: text(raw.market_data_source ?? raw.source, 100), source: text(raw.source ?? raw.market_data_source, 100), evidence: ev };
   if (typeof raw.stale === 'boolean') p.stale = raw.stale;
+  if (strategy) p.maStrategy = strategy;
   if (finite(raw.rrAchieved) !== null) p.rrAchieved = finite(raw.rrAchieved);
   if (own(raw.indicators)) {
     const indicators = {};
     for (const key of ['rsi', 'ema20', 'ema50', 'ema200', 'atr', 'biasScore']) if (finite(raw.indicators[key]) !== null) indicators[key] = finite(raw.indicators[key]);
     if (typeof raw.indicators.trend === 'string') indicators.trend = text(raw.indicators.trend, 40);
+    if (strategy) indicators.maStrategy = strategy;
     if (Object.keys(indicators).length) p.indicators = indicators;
   }
   if (Array.isArray(raw.proposed_take_profit)) p.proposed_take_profit = raw.proposed_take_profit.slice(0, 2).map(positive);

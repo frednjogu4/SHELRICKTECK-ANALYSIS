@@ -22,7 +22,7 @@ import {
 export const SETTINGS_KEY = 'shelricktech-market-scanner-settings-v1';
 export const SCAN_INTERVALS_SEC: readonly number[] = [90, 120, 300, 600];
 /** How long a timeframe analysis is reused before it is read again. */
-export const ANALYSIS_TTL_MS: Readonly<Record<Timeframe, number>> = { M1: 60000, M5: 120000, M15: 300000, M30: 600000, H1: 600000, H4: 1800000, D1: 3600000 };
+export const ANALYSIS_TTL_MS: Readonly<Record<Timeframe, number>> = { M1: 60000, M5: 120000, M15: 300000, M30: 600000, H1: 600000, H2: 900000, H4: 1800000, D1: 3600000 };
 const FAILED_TTL_MS = 120000;
 const MAX_IN_FLIGHT = 2;
 
@@ -54,6 +54,7 @@ export interface ScannerDeps {
   readonly scanNow: (force: boolean) => Promise<unknown> | void;
   readonly canAnalyze: (symbol: string) => boolean;
   readonly analyze: (symbol: string, timeframe: Timeframe) => Promise<TfAnalysis>;
+  readonly concurrency?: number;
   readonly connection: () => ConnectionStatus;
   readonly calendar: (symbol: string, nowMs: number) => CalendarRisk;
   readonly lease: (raw: EngineReading) => { readonly expiresAt: number | null };
@@ -97,6 +98,7 @@ export class ScannerStore {
   private readonly cache = new Map<string, CacheEntry>();
   private readonly queue: { symbol: string; tf: Timeframe }[] = [];
   private inFlight = 0;
+  private readonly maxInFlight: number;
   private filters: Filters;
   private automation: Automation;
   private intervalSec: number;
@@ -116,6 +118,7 @@ export class ScannerStore {
 
   constructor(deps: ScannerDeps) {
     this.deps = deps;
+    this.maxInFlight = Number.isInteger(deps.concurrency) && (deps.concurrency as number) >= 1 ? Math.min(6, deps.concurrency as number) : MAX_IN_FLIGHT;
     this.universe = buildUniverse(deps.instruments);
     const saved = this.readSettings();
     this.filters = saved.filters;
@@ -268,7 +271,7 @@ export class ScannerStore {
         const observations = snap.rows.flatMap(r => {
           const raw = this.deps.reading(r.inst.symbol);
           const reading = validReading(raw, r.inst.symbol);
-          if (!reading || r.status === 'STALE') return [];
+          if (!reading || r.status === 'STALE' || r.status === 'INVALID_DATA') return [];
           /* Record a setup only once its score is final: the selected timeframe, H4 and D1 analyses have been read (or failed). */
           if (!this.scoreSettled(r.inst.symbol)) return [];
           return [{ reading, timeframe: this.filters.timeframe, digits: r.inst.digits, score: r.score.score, cls: r.score.cls, expiresAt: raw ? this.deps.lease(raw).expiresAt : null }];
@@ -333,19 +336,22 @@ export class ScannerStore {
   }
   private invalidate(symbol: string, tf: Timeframe): void {
     const e = this.cache.get(`${symbol}|${tf}`);
-    if (e && !e.pending) e.at = 0;
+    const retry = e?.failed || e?.value?.status === 'INVALID_DATA' || e?.value?.status === 'STALE' || e?.value?.stale === true;
+    const evidence = e?.value?.status === 'AVAILABLE' && (e.value.snapshot || Number.isFinite(e.value.analysedAt));
+    if (e && !e.pending && (retry || !evidence || Math.floor(e.at / (TF_SECONDS[tf] * 1000)) !== Math.floor(this.deps.now() / (TF_SECONDS[tf] * 1000)))) e.at = 0;
   }
   private want(symbol: string, tf: Timeframe, front: boolean): void {
     if (!this.deps.canAnalyze(symbol)) return;
     const key = `${symbol}|${tf}`;
     const e = this.cache.get(key);
     const now = this.deps.now();
-    if (e && (e.pending || now - e.at < (e.failed ? FAILED_TTL_MS : ANALYSIS_TTL_MS[tf]))) return;
+    const retry = e?.failed || e?.value?.status === 'INVALID_DATA' || e?.value?.status === 'STALE' || e?.value?.stale === true;
+    if (e && (e.pending || (now - e.at < (retry ? FAILED_TTL_MS : ANALYSIS_TTL_MS[tf]) && (retry || Math.floor(e.at / (TF_SECONDS[tf] * 1000)) === Math.floor(now / (TF_SECONDS[tf] * 1000)))))) return;
     if (this.queue.some(q => q.symbol === symbol && q.tf === tf)) return;
     if (front) this.queue.unshift({ symbol, tf }); else this.queue.push({ symbol, tf });
   }
   private pump(): void {
-    while (!this.disposed && this.inFlight < MAX_IN_FLIGHT && this.queue.length) {
+    while (!this.disposed && this.inFlight < this.maxInFlight && this.queue.length) {
       const job = this.queue.shift() as { symbol: string; tf: Timeframe };
       const key = `${job.symbol}|${job.tf}`;
       const prev = this.cache.get(key);
@@ -354,7 +360,7 @@ export class ScannerStore {
       Promise.resolve().then(() => this.deps.analyze(job.symbol, job.tf)).then(
         (value) => {
           const ok = !!value && typeof value === 'object' && value.symbol === job.symbol && value.timeframe === job.tf;
-          this.cache.set(key, { at: this.deps.now(), value: ok ? value : null, pending: false, failed: !ok || value.status === 'UNAVAILABLE' });
+          this.cache.set(key, { at: this.deps.now(), value: ok ? value : null, pending: false, failed: !ok || value.status === 'UNAVAILABLE' || value.status === 'INVALID_DATA' });
         },
         () => { this.cache.set(key, { at: this.deps.now(), value: { status: 'UNAVAILABLE', symbol: job.symbol, timeframe: job.tf, detail: 'Candle history could not be read.' }, pending: false, failed: true }); }
       ).finally(() => { this.inFlight--; if (!this.disposed) { this.refresh(); this.pump(); } });

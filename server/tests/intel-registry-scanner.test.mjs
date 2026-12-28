@@ -131,6 +131,7 @@ test('scanner: later outcomes are filled from exact bars only (research history)
   assert.ok(first.outcome, 'first reading has an outcome');
   assert.equal(first.outcome.horizonBars, 12);
   assert.equal(first.outcome.exitTime, first.lastClosedTime + 12 * 3600);
+  assert.equal(first.outcome.pathValid, true); assert.equal(first.outcome.pathGaps, 0); assert.equal(first.outcome.observedBars, 12); assert.ok(Number.isFinite(first.outcome.movementPct)); assert.ok(Number.isFinite(first.outcome.maxUpPct)); assert.ok(Number.isFinite(first.outcome.maxDownPct));
 });
 
 test('sqlite store: additive tables, unique per scan and instrument, survives reopen', () => {
@@ -144,13 +145,80 @@ test('sqlite store: additive tables, unique per scan and instrument, survives re
     assert.equal(st.recordResult('s1', rec).inserted, true);
     assert.equal(st.recordResult('s1', rec).inserted, false, 'duplicate ignored');
     st.finishScan('s1', { status: 'COMPLETED', finishedAt: NOW + 1, stats: { instruments: 1 } });
+    const id=st.history('EUR/USD')[0].id;
+    st.recordOutcome({resultId:id,horizonBars:12,horizonSec:43200,exitTime:NOW/1000+43200,exitClose:101,returnPct:1,evaluatedAt:NOW+1,diagnostics:{pathValid:true,pathGaps:1,observedBars:11,movementPct:1,maxUpPct:2,maxDownPct:0.5,mfePct:2,maePct:0.5,pathDrawdownPct:0.3}});
     st.close();
     st = openIntelStore(path);
     assert.equal(st.slotCompleted(5), true);
     assert.equal(st.history('EUR/USD').length, 1);
+    assert.equal(st.history('EUR/USD')[0].outcome.pathGaps,1); assert.equal(st.history('EUR/USD')[0].outcome.observedBars,11); assert.equal(st.history('EUR/USD')[0].outcome.mfePct,2);
     assert.equal(st.recordResult('s2', { ...rec, classification: 'BULLISH', analysedAt: new Date(NOW + 60000).toISOString() }).changed, true);
     st.close();
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('frame fetches deduplicate in flight and cancellation belongs only to the last caller', async () => {
+  const p = fakeProviders(), inst = buildRegistry({ activeSymbols: await p.fetchActiveSymbols(), nowMs: NOW }).instruments.find(i => i.id === 'EUR/USD');
+  let calls = 0, providerSignal = null, resolve;
+  const frames = createFrameFetcher({ clock: () => NOW, cacheMs: 0, fetchCandlesByCode: (_code, _sec, _n, _end, opts) => { calls++; providerSignal = opts.signal; return new Promise(r => { resolve = r; }); } });
+  const a = new AbortController(), b = new AbortController();
+  const first = frames.fetchFrames(inst, ['1H'], { signal: a.signal }), second = frames.fetchFrames(inst, ['1H'], { signal: b.signal });
+  await new Promise(r => setImmediate(r));
+  assert.equal(calls, 1); assert.equal(frames.stats().deduplicated, 1);
+  a.abort(); await assert.rejects(first, e => e.code === 'SCAN_CANCELLED'); assert.equal(providerSignal.aborted, false);
+  const rows = await p.fetchCandlesByCode('frxEURUSD', 3600, 100);
+  resolve(rows); assert.equal((await second)['1H'].candles.length, 100);
+  assert.equal((await frames.fetchFrames(inst, ['1H']))['1H'].candles.length, 100); assert.equal(calls, 1); assert.equal(frames.stats().cacheHits, 1);
+});
+
+test('cancelling a sole frame caller aborts its request and a late response cannot poison the replacement', async () => {
+  const p = fakeProviders(), inst = buildRegistry({ activeSymbols: await p.fetchActiveSymbols(), nowMs: NOW }).instruments.find(i => i.id === 'EUR/USD');
+  const requests = [];
+  const frames = createFrameFetcher({ clock: () => NOW, cacheMs: 0, fetchCandlesByCode: (_code, _sec, _n, _end, opts) => new Promise(resolve => requests.push({ signal: opts.signal, resolve })) });
+  const controller = new AbortController(), first = frames.fetchFrames(inst, ['1H'], { signal: controller.signal });
+  await new Promise(r => setImmediate(r)); controller.abort(); await assert.rejects(first, e => e.code === 'SCAN_CANCELLED'); assert.equal(requests[0].signal.aborted, true);
+  const second = frames.fetchFrames(inst, ['1H']); await new Promise(r => setImmediate(r)); assert.equal(requests.length, 2);
+  const rows = await p.fetchCandlesByCode('frxEURUSD', 3600, 100);
+  requests[0].resolve([]); requests[1].resolve(rows); assert.equal((await second)['1H'].candles.length, 100);
+  assert.equal((await frames.fetchFrames(inst, ['1H']))['1H'].candles.length, 100); assert.equal(requests.length, 2);
+});
+
+test('scanner stop aborts provider work and persists cancellation diagnostics without marking a failed scan', async () => {
+  const p = fakeProviders(), store = createMemoryIntelStore(), clock = fakeClock();
+  let started = 0, providerSignal = null;
+  const frames = createFrameFetcher({ clock: clock.now, fetchCandlesByCode: (_code, _sec, _n, _end, opts) => { started++; providerSignal = opts.signal; return new Promise(() => {}); } });
+  const scanner = createIntelScanner({ loadRegistry: async () => buildRegistry({ activeSymbols: await p.fetchActiveSymbols(), nowMs: clock.now() }), fetchFrames: frames.fetchFrames, store, clock: clock.now, sleep: clock.sleep, concurrency: 1, timeframes: ['1H'], retry: { attempts: 1, baseMs: 1 } });
+  const run = scanner.runScan({ symbols: ['EUR/USD'] }); await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r));
+  assert.ok(started > 0); scanner.stop(); const result = await run;
+  assert.equal(result.reason, 'SCAN_CANCELLED'); assert.equal(result.skipped, true); assert.equal(providerSignal.aborted, true);
+  assert.equal(store.lastScans()[0].status, 'ABANDONED'); assert.equal(store.lastScans()[0].stats.reason, 'SCAN_CANCELLED'); assert.ok(Number.isFinite(store.lastScans()[0].stats.durationMs));
+  assert.ok(scanner.status().lastAttemptAt); assert.equal(scanner.status().recentScans[0].stats.reason, 'SCAN_CANCELLED');
+});
+
+test('scanner limiter and retry waits are abortable even when the injected sleep ignores cancellation', async () => {
+  const clock = fakeClock(), acquire = createRateLimiter({ ratePerMin: 60, clock: clock.now, sleep: () => new Promise(() => {}) });
+  for (let i = 0; i < 10; i++) await acquire();
+  const controller = new AbortController(), waiting = acquire(controller.signal); await new Promise(r => setImmediate(r)); controller.abort();
+  await assert.rejects(waiting, e => e.code === 'SCAN_CANCELLED');
+  const p = fakeProviders(), store = createMemoryIntelStore(); let sleeping = false;
+  const scanner = createIntelScanner({ loadRegistry: async () => buildRegistry({ activeSymbols: await p.fetchActiveSymbols(), nowMs: clock.now() }), fetchFrames: async () => Object.defineProperty({ '1H': { error: 'PROVIDER_ERROR' } }, '__allFailed', { value: true }), store, clock: clock.now, sleep: () => { sleeping = true; return new Promise(() => {}); }, concurrency: 1, timeframes: ['1H'], retry: { attempts: 2, baseMs: 1 } });
+  const run = scanner.runScan({ symbols: ['EUR/USD'] }); await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r)); assert.equal(sleeping, true); scanner.stop(); assert.equal((await run).reason, 'SCAN_CANCELLED');
+});
+
+test('scanner distinguishes thrown provider timeouts from invalid primary candles', async () => {
+  const p = fakeProviders(), reg = buildRegistry({ activeSymbols: await p.fetchActiveSymbols(), nowMs: NOW });
+  const clock = fakeClock(), store = createMemoryIntelStore();
+  const scanner = createIntelScanner({ loadRegistry: async () => reg, fetchFrames: async () => { throw Object.assign(new Error('provider timeout'), { name: 'TimeoutError' }); }, store, clock: clock.now, sleep: clock.sleep, concurrency: 1, timeframes: ['1H'], retry: { attempts: 1, baseMs: 1 } });
+  const timeout = await scanner.runScan({ symbols: ['EUR/USD'] }); assert.equal(timeout.stats.providerFailures, 1); assert.equal(timeout.stats.timeouts, 1); assert.equal(timeout.stats.frameFailures.PROVIDER_TIMEOUT, 1); assert.equal(timeout.stats.marketFailures[0].status, 'PROVIDER_FAILED');
+  const rows = await p.fetchCandlesByCode('frxEURUSD', 3600, 100); rows[50] = rows[49];
+  const invalid = createIntelScanner({ loadRegistry: async () => reg, fetchFrames: async () => ({ '1H': { candles: rows, source: 'fixture' } }), store: createMemoryIntelStore(), clock: clock.now, sleep: clock.sleep, concurrency: 1, timeframes: ['1H'], retry: { attempts: 1, baseMs: 1 } });
+  const result = await invalid.runScan({ symbols: ['EUR/USD'] }); assert.equal(result.stats.invalid, 1); assert.equal(result.stats.invalidInstruments, 1); assert.equal(result.stats.bySignalClassification.INVALID_DATA, 1); assert.equal(result.stats.marketFailures[0].status, 'INVALID_DATA');
+});
+
+test('frame timeout aborts provider work and is exposed without leaking provider details', async () => {
+  const p=fakeProviders(),inst=buildRegistry({activeSymbols:await p.fetchActiveSymbols(),nowMs:NOW}).instruments.find(i=>i.id==='EUR/USD');let signal=null;
+  const frames=createFrameFetcher({clock:()=>NOW,timeoutMs:5,fetchCandlesByCode:(_code,_sec,_n,_end,opts)=>{signal=opts.signal;return new Promise(()=>{});}});
+  const request=frames.fetchFrames(inst,['1H']);await new Promise(r=>setTimeout(r,15));const value=await request;assert.equal(value['1H'].error,'PROVIDER_TIMEOUT');assert.equal(signal.aborted,true);assert.equal(frames.stats().timeouts,1);assert.equal(frames.stats().failures,1);assert.equal(value.__allFailed,true);
 });
 
 test('the production data folder is not touched by these tests', () => {

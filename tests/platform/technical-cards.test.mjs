@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { JSDOM } from 'jsdom';
 import { build } from 'esbuild';
+import { maStrategy } from '../../server/lib/mastrategy.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const read = (p) => readFileSync(join(root, p), 'utf8');
@@ -60,6 +61,17 @@ test('card: a confirmed SELL shows SELL, its live score and the reading\'s level
   assert.equal(card({ ...r, tp1: null }).levels, null);
   const b = card({ ...r, signal: 'BUY', bias: 'bullish' });
   assert.deepEqual([b.state, b.tone], ['BUY', 'buy']);
+});
+
+test('cards forward the supplemental strategy and exact timeframe without affecting the technical reading', () => {
+  const strategy = maStrategy(Array.from({ length: 60 }, (_, i) => 1 + i / 100));
+  const r = { signal: 'WAIT', confidence: 44, maStrategy: strategy, maStrategyTimeframe: 'M5' };
+  const c = card(r);
+  assert.deepEqual(c.maStrategy, strategy); assert.equal(c.maStrategyTimeframe, 'M5');
+  assert.deepEqual([c.state, c.signal, c.confidence], ['WAIT', 'WAIT', 44]);
+  assert.equal(card({ ...r, error: 'STALE_DATA' }).maStrategy, undefined);
+  assert.equal(card({ ...r, maStrategyTimeframe: 'bad' }).maStrategyTimeframe, undefined);
+  assert.equal(card({ ...r, model: 'technical-daily', maStrategyTimeframe: 'D1' }).maStrategyTimeframe, 'D1');
 });
 
 test('card: WAIT keeps its own score and lean, shows no levels (placeholder numbers are never shown)', () => {
@@ -128,7 +140,7 @@ const tab = async (name) => { const b = $$('.ps2-tabs button').find((x) => x.tex
 
 test('Pro Scalper: Market direction shows the app\'s TECHNICAL SIGNAL card for every market; a card opens the analysis', async () => {
   const cards = {
-    'EUR/USD': card({ signal: 'SELL', confidence: 72, mtf_signal: 'BEARISH 3/3', data_source: 'Deriv public candles', ts: NOW - 60_000 }, { symbol: 'EUR/USD', liveScore: 68 }),
+    'EUR/USD': card({ signal: 'SELL', confidence: 72, mtf_signal: 'BEARISH 3/3', data_source: 'Deriv public candles', ts: NOW - 60_000, maStrategy: maStrategy(Array.from({ length: 60 }, (_, i) => 1 + i / 100)), maStrategyTimeframe: 'M5' }, { symbol: 'EUR/USD', liveScore: 68 }),
     'XAU/USD': card({ signal: 'WAIT', bias: 'bullish', confidence: 44, wait_reason: 'MTF_LEAN_NOT_CONFIRMED', wait_detail: 'M5 and M1 up, H1 flat.' }, { symbol: 'XAU/USD', name: 'Gold spot', digits: 2 }),
     'V75': card({ error: 'STALE_DATA', data_state: 'stale', detail: 'Feed paused.' }, { symbol: 'V75', name: 'Volatility 75', digits: 2 })
   };
@@ -147,6 +159,7 @@ test('Pro Scalper: Market direction shows the app\'s TECHNICAL SIGNAL card for e
   assert.match(eur.querySelector('.ps2-tconf').textContent, /CONFIDENCE\s*68%/);
   assert.equal(eur.querySelector('.ps2-tbar i').style.width, '68%');
   assert.match(eur.querySelector('footer').textContent, /Pro Scalper 5M:/, 'this page\'s own reading is kept separate under the card');
+  assert.match(eur.querySelector('[data-strategy="ema20-50"]').textContent, /EMA 20\/50 strategy \(M5\): BUY \(\+1\)/);
   assert.match(els[1].textContent, /WAIT▲ lean up/); assert.match(els[1].textContent, /44%/);
   assert.equal(els[2].querySelector('.ps2-tsig').textContent, '—'); assert.match(els[2].textContent, /CONFIDENCE—/);
   assert.ok(asked.includes('V75'));
@@ -196,7 +209,8 @@ test('wiring: Markets grid, Gold page picker and Pro Scalper read the same scan 
   /* the card HTML carries the live-score attributes so paintLiveConfidence keeps BUY / SELL scores current */
   const card = main.slice(main.indexOf('function techCardHtml('), main.indexOf('let techGridFilter'));
   assert.match(card, /liveData\(r,'conf'\)/); assert.match(card, /liveData\(r,'bar'\)/);
-  assert.match(card, /TECHNICAL SIGNAL/); assert.match(card, /CONFIDENCE/);
+  assert.match(card, /TECHNICAL SIGNAL/); assert.match(card, /CONFIDENCE/); assert.match(card, /EMA 20\/50 strategy/);
+  assert.match(html, /id="goldStrategy"/); assert.match(main, /goldStrategy/);
   /* buttons on the panel carry no transaction wording; the grid filter labels neither */
   const panel = main.slice(main.indexOf('function renderAnyMarketPanel('), main.indexOf('function paintTechSurfaces('));
   for (const m of panel.matchAll(/<button[^>]*>([^<]*)<\/button>/g)) assert.doesNotMatch(m[1], /\b(buy|sell|place|execute|submit|order)\b/i, m[1]);

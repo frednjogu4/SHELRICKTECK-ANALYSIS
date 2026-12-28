@@ -59,6 +59,12 @@ PACKAGE_ROOT_FILES = (
     "START_HERE_LOCAL_PACKAGE.txt",
     "package.json",
     "package-lock.json",
+    "tsconfig.json",
+    # Explicitly enumerate strategy implementation and declarations as release blockers.
+    "server/lib/mastrategy.js",
+    "server/lib/mastrategy.d.ts",
+    "server/lib/trendcore.js",
+    "server/lib/trendcore.d.ts",
 )
 _SKIP_NAMES = frozenset({"__pycache__", ".DS_Store"})
 
@@ -72,12 +78,14 @@ def runtime_private_member(relative: str) -> bool:
     """Never bundle an owner's installation secrets, logs, or account data."""
     path=Path(relative)
     parts={p.lower() for p in path.parts}
-    private_names={'bridge_token.txt','terminal_path.txt','python_runtime.txt','sniper_execution_journal.jsonl','supervisor_audit.jsonl','order_management_journal.jsonl','autotrade_journal.jsonl','autotrade_journal.jsonl.lock','owner_risk_limits.jsonl','owner_fees.jsonl','emergency_stop.json'}
+    private_names={'bridge_token.txt','terminal_path.txt','python_runtime.txt','sniper_execution_journal.jsonl','supervisor_audit.jsonl','order_management_journal.jsonl','autotrade_journal.jsonl','autotrade_journal.jsonl.lock','owner_risk_limits.jsonl','owner_fees.jsonl','emergency_stop.json','credentials.json','secrets.json','token.txt'}
+    name=path.name.lower()
     return bool(parts & {'data','logs','node_modules','.git','.arena','__pycache__'}
-                or path.name.lower() in private_names
-                or path.name.lower().endswith(('.jsonl.lock','.sqlite-wal','.sqlite-shm','.sqlite3-wal','.sqlite3-shm','.db-wal','.db-shm'))
+                or name in private_names
+                or name.startswith('id_rsa')
+                or name.endswith(('.jsonl','.jsonl.lock','.jsonl.owner','.sqlite-wal','.sqlite-shm','.sqlite-journal','.sqlite3-wal','.sqlite3-shm','.sqlite3-journal','.db-wal','.db-shm','.db-journal'))
                 or any(p.startswith('.env') for p in parts)
-                or path.suffix.lower() in {'.log','.db','.sqlite','.sqlite3','.bak','.pyc'})
+                or path.suffix.lower() in {'.log','.db','.sqlite','.sqlite3','.bak','.pyc','.pem','.key','.p12','.pfx'})
 
 
 def required_members() -> list[str]:
@@ -104,7 +112,8 @@ def manifest(page: bytes) -> bytes:
         "FREDRICK AURUM LOCAL UPDATE PACKAGE",
         "Source: canonical repository working tree; package copies of repository files are byte-for-byte synchronized.",
         "Contains the local PC runtime, built page, PWA assets, MT5 bridge, API and frontend source, build scripts, and launchers (START_ALL_LOCAL.bat and the dashboard-only START_LOCAL_MARKET_COMMAND_CENTRE.bat).",
-        "Execution scope (local-manual-v2, bridge/manual_execution_policy.json): in the PC-local app only (http://127.0.0.1:8788/app, Manual Trading Centre), manually confirmed Exness DEMO and REAL market orders and pending orders (buy/sell limit and stop, good-till-cancelled or a bounded expiry) with SL/TP, confirmed full and partial closes, SL/TP tightening and pending-order cancellation; every action needs a fresh bridge preview and explicit confirmation and is never retried; caps 0.10 lots per order, 1% risk at the stop, new entries stop after a 3% daily loss, one open position or pending entry per account. One-click and the legacy Sniper stay unavailable; hosted pages stay read-only. Release policy does not clear emergency STOP.",
+        "Release policy: ANALYSIS_ONLY; hosted surfaces are read-only. No new broker execution, order submission, automated entries/closures, trading simulation or order management is introduced by this audit. The separate owner-authorized PC-local manual configuration is retained unchanged and is not a hosted capability.",
+        "Historical PC-local capability documentation (not a hosted capability; retained for rollback): Execution scope (local-manual-v2, bridge/manual_execution_policy.json): in the PC-local app only (http://127.0.0.1:8788/app, Manual Trading Centre), manually confirmed Exness DEMO and REAL market orders and pending orders (buy/sell limit and stop, good-till-cancelled or a bounded expiry) with SL/TP, confirmed full and partial closes, SL/TP tightening and pending-order cancellation; every action needs a fresh bridge preview and explicit confirmation and is never retried; caps 0.10 lots per order, 1% risk at the stop, new entries stop after a 3% daily loss, one open position or pending entry per account. One-click and the legacy Sniper stay unavailable; hosted pages stay read-only. Release policy does not clear emergency STOP.",
         "Exness MT5 automatic trading (exness-autotrade-v1, bridge/autotrade_policy.json, owner-authorised): switched ON per account mode (DEMO or REAL, typed confirmation) only in the PC-local app; trades the TECHNICAL SIGNAL (M1/M5/H1, finished MT5 candles) on every app market the account can fully trade; at most 0.25% planned loss per trade including costs, one position or pending order account-wide by default; generic DEMO and REAL automation: no new entries after a 1% daily loss (UTC day). Every automation mode: no new entries for the rest of the UTC day after 3 consecutive losing automatic trades (a close MT5 deals cannot prove counts as a loss). The explicitly selected Sniper DEMO re-entry path ignores that account daily stop, but keeps per-trade risk, broker SL/TP, exposure, emergency STOP and order-uncertainty guards; close on the opposite signal, stop to entry at TP1; OFF, the emergency STOP latch or a bridge restart switches it off; every decision is written to the append-only bridge/autotrade_journal.jsonl (never bundled).",
         "Owner-set risk limits (owner-risk-limits-v1, bridge/ownerlimits.py, owner decision 18 Dec 2026): the figures above are the defaults while not set; in the PC-local app (Settings > Risk limits) the owner may set the risk per trade from 0.1% to 5% and the daily loss limit from 1% to 80%. Risk applies to every automatic entry; the daily value applies to manual and Market-execution orders, generic DEMO automation and REAL/Sniper REAL automation, while Sniper DEMO re-entry reports but ignores that daily stop; raising a limit needs a typed confirmation such as SET DAILY LOSS 20%, lowering applies at once, every change is written to bridge/owner_risk_limits.jsonl (never bundled); the 0.10-lot cap per order stays fixed; a damaged record applies 0.25% / 1% everywhere.",
         "Owner-set trading cost (owner-fees-v1, bridge/ownerfees.py, owner request 20 Dec 2026): protected entries need a known round-trip commission per 1.00 lot; in the PC-local app (Sniper Entry > Execution > Trading cost) the owner saves it once per Exness account with a typed confirmation such as SET FEE 0, written to bridge/owner_fees.jsonl (never bundled); unknown stays blocked (FEE_UNCONFIGURED) and AURUM_MT5_ROUND_TRIP_FEE_PER_LOT from START_PROTECTED_LOCAL.bat still wins.",
@@ -183,6 +192,8 @@ def check_package(path: Path, refresh: bool = False) -> list[str]:
     missing = [rel for rel in required_members() if rel not in present]
     if prefix not in seen_dirs:
         stale.append(f"{prefix} (root dir entry)")
+    if "PACKAGE_MANIFEST.txt" not in present:
+        stale.append("PACKAGE_MANIFEST.txt (missing)")
     if refresh and (stale or missing):
         fd, temp_name = tempfile.mkstemp(prefix=path.stem + "-", suffix=".zip", dir=path.parent)
         os.close(fd)
@@ -197,6 +208,9 @@ def check_package(path: Path, refresh: bool = False) -> list[str]:
                     _make_windows_zipinfo(fname),
                     ROOT.joinpath(*Path(rel).parts).read_bytes(),
                 )
+            if "PACKAGE_MANIFEST.txt" not in present:
+                fname = prefix + "PACKAGE_MANIFEST.txt"
+                all_files[fname] = (_make_windows_zipinfo(fname), page_manifest)
             dir_names: set[str] = {prefix}
             for fname in all_files:
                 parts = fname.split("/")[:-1]

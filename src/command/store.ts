@@ -79,11 +79,12 @@ export interface CommandDeps {
 interface CacheEntry { at: number; expires: number; value: TfAnalysis | null; pending: boolean; failed: boolean }
 
 export interface ChartIndicators {
+  readonly ema9: boolean; readonly ema21: boolean;
   readonly ema20: boolean; readonly ema50: boolean; readonly ema200: boolean; readonly bb: boolean;
   readonly levels: boolean; readonly trendline: boolean; readonly signal: boolean;
   readonly rsi: boolean; readonly macd: boolean; readonly atr: boolean; readonly volume: boolean;
 }
-export const DEFAULT_INDICATORS: ChartIndicators = { ema20: true, ema50: true, ema200: true, bb: false, levels: true, trendline: true, signal: true, rsi: true, macd: true, atr: false, volume: true };
+export const DEFAULT_INDICATORS: ChartIndicators = { ema9: true, ema21: true, ema20: true, ema50: true, ema200: true, bb: false, levels: true, trendline: true, signal: true, rsi: true, macd: true, atr: false, volume: true };
 
 export interface ChartState {
   readonly symbol: string;
@@ -157,6 +158,8 @@ export class CommandStore {
   private platform: ProbeRecord = EMPTY_PROBE;
   private manifest: ProbeRecord = EMPTY_PROBE;
   private sniper: ProbeRecord = EMPTY_PROBE;
+  private operating: ProbeRecord = EMPTY_PROBE;
+  private operatingPending: Promise<ProbeResult> | null = null;
   private diagnosticsPending = false;
   private sniperPending = false;
   private lastDeploymentVerification: number | null = null;
@@ -184,8 +187,9 @@ export class CommandStore {
   /* ------------------------------------------------ external store API */
   subscribe = (fn: () => void): (() => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
   getSnapshot = (): CommandSnapshot => this.snapshot;
-  operatingStatus = (): Promise<ProbeResult> => this.runProbe('/api/operating-mode/status');
+  operatingStatus = (): Promise<ProbeResult> => { if (this.operatingPending) return this.operatingPending; const flight = this.runProbe('/api/operating-mode/status'); this.operatingPending = flight; void flight.then(r => { if (!this.disposed) { this.operating = recordProbe(this.operating, r, this.deps.now(), v => v.ok && !!v.body && typeof v.body === 'object' && (v.body as { schema?: unknown }).schema === 'aurum-operating-mode-v1'); this.refresh(); } if (this.operatingPending === flight) this.operatingPending = null; }, () => { if (this.operatingPending === flight) this.operatingPending = null; }); return flight; };
   configureOperating = (main: boolean, revision: number): Promise<ProbeResult> => this.runProbe('/api/operating-mode', { method: 'POST', body: { revision, configuration: { main } } });
+  rebindOperating = (confirmed: boolean, accountKey?: string): Promise<ProbeResult> => this.runProbe('/api/operating-mode/rebind', { method: 'POST', body: { confirmed: confirmed === true, ...(accountKey ? { accountKey } : {}) } });
   stopOperating = (): Promise<{ ok: boolean; code?: string; detail?: string }> => this.deps.operatingStop ? this.deps.operatingStop() : Promise.resolve({ ok: false, code: 'OPERATING_STOP_UNAVAILABLE' });
 
   refresh(): void {
@@ -268,7 +272,7 @@ export class CommandStore {
     try { const r = await this.runProbe('/api/sniper/signals/status'); if (!this.disposed) { this.sniper = recordProbe(this.sniper, r, this.deps.now()); this.refresh(); } }
     finally { this.sniperPending = false; }
   }
-  private probes(): void { void this.diagnostics(); void this.probeSniper(); }
+  private probes(): void { void this.diagnostics(); void this.probeSniper(); if (!this.deps.hosted()) void this.operatingStatus(); }
   private integrityCycle(): void {
     this.integrityTimer = null;
     if (this.disposed || !this.visible) return;
@@ -385,7 +389,7 @@ export class CommandStore {
     const facts: AnalysisFacts = { ...this.analysisFacts };
     const health = buildHealth({
       now, hosted, buildId: this.deps.buildId(), frontendErrors: this.frontendErrors, api: this.api, sniper: this.sniper, feed,
-      analyses: facts, scan, broker, brief: { at: this.briefAt, h1: h1Count }
+      analyses: facts, scan, broker, brief: { at: this.briefAt, h1: h1Count }, operating: this.operating
     });
     return {
       version: ++this.version, now, watch: this.watch, rows, filters: this.filters, overview: ov, prevOverview: this.prevOverview,

@@ -1,6 +1,7 @@
 /* Market Intelligence workspace: source-backed, read-only projections. No network, account or order access. */
 import { WATCHLIST_SPEC } from '../command/universe.ts';
 import { readHistory as readIntelHistory } from '../intel/history.ts';
+import { readMaStrategy, type MaStrategy } from '../../server/lib/mastrategy.js';
 
 export const MARKETS = WATCHLIST_SPEC;
 export const TIMEFRAMES = Object.freeze({ M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H2: 7200, H4: 14400, D1: 86400 });
@@ -36,6 +37,7 @@ export interface AnalysisRecord {
   readonly providerValidation: Validation;
   readonly indicator: string | null;
   readonly indicatorValidation: Validation;
+  readonly maStrategy?: MaStrategy | null;
   readonly timeframeValidation: Validation;
   readonly marketValidation: Validation;
   readonly stale: boolean | null;
@@ -104,6 +106,11 @@ const direction = (v: unknown): Direction => {
 const status = (v: unknown): string => text(v, 90) ?? 'Not recorded';
 const stringList = (v: unknown): string[] => Array.isArray(v) ? v.flatMap(x => { const s = text(x, 180); return s ? [s] : []; }).slice(0, 12) : [];
 const levels = (r: Record<string, unknown>) => ({ entry: pos(r.entry ?? r.proposed_entry), sl: pos(r.sl ?? r.stop ?? r.stop_loss ?? r.stopLoss ?? r.proposed_stop_loss ?? r.invalidation), tp1: pos(r.tp1 ?? r.t1 ?? r.tp ?? r.takeProfit), tp2: pos(r.tp2 ?? r.t2) });
+const recordStrategy = (raw: unknown): MaStrategy | null => {
+  if (!own(raw)) return null;
+  const ev = own(raw.evidence) ? raw.evidence : {}, ind = own(raw.indicators) ? raw.indicators : {}, readings = own(ev.readings) ? ev.readings : {}, analysis = own(raw.analysis) ? raw.analysis : {};
+  return readMaStrategy(raw.maStrategy) ?? readMaStrategy(ind.maStrategy) ?? readMaStrategy(ev.maStrategy) ?? readMaStrategy(readings.maStrategy) ?? readMaStrategy(analysis.maStrategy);
+};
 
 /** Same two-period + settle rule as the analysis contract; only an original timestamp is used, never now as data time. */
 export function freshnessOf(r: { at: number | null; dataAt: number | null; expiresAt: number | null; timeframe: string; stale: boolean | null; status: string }, now: number): { state: Freshness; reason: string } {
@@ -128,7 +135,7 @@ function build(source: Source, rawId: unknown, market: unknown, tf: unknown, at:
   if (!id || !m) return null;
   const display = marketDisplay(m), known = marketValid(m), t = timeframe(rawTf);
   const r: AnalysisRecord = {
-    key: source + ':' + id, id, source, market: display, symbol: marketOf(m)?.symbol ?? m, timeframe: t ?? rawTf ?? '', rawTimeframe: rawTf ?? '', at: ms(at), atKind: 'Original record timestamp', dataAt: null, expiresAt: null,
+    key: source + ':' + id, id, source, market: display, symbol: marketOf(m)?.symbol ?? m, timeframe: t ?? rawTf ?? '', rawTimeframe: rawTf ?? '', at: ms(at), atKind: 'Original record timestamp', dataAt: null, expiresAt: null, maStrategy: null,
     direction: 'NEUTRAL', entry: null, sl: null, tp1: null, tp2: null, provider: null, providerValidation: 'UNVERIFIED', indicator: null, indicatorValidation: 'UNVERIFIED', timeframeValidation: t ? 'VALID' : rawTf ? 'INVALID' : 'UNVERIFIED', marketValidation: known ? 'VALID' : 'INVALID', stale: null,
     freshness: 'UNVERIFIED', freshnessReason: '', outcome: 'UNKNOWN', outcomeText: 'Not recorded', outcomeAt: null, outcomeR: null, reachedReference: null, status: 'Not recorded', quality: [], recordStatus: 'Original record', ...opts
   };
@@ -187,7 +194,7 @@ export function serviceRecord(raw: unknown): AnalysisRecord | null {
   if (ev.spread === 'UNVERIFIED') quality.push('Spread not verified');
   const r = build('service', id, raw.symbol ?? raw.instrument, raw.timeframe, original, {
     ...levels(raw), ...outcome(raw, 'service'), outcomeR: num(raw.rrAchieved), atKind: raw.generated_at || raw.createdAt ? 'Original generation timestamp' : 'Original candle-close timestamp (generation not recorded)', dataAt, expiresAt: ms(raw.expiresAt ?? raw.expiry), direction: direction(raw.side ?? raw.direction),
-    provider: text(raw.market_data_source ?? raw.source, 100), indicator: ind.indicator, indicatorValidation: ind.indicatorValidation,
+    provider: text(raw.market_data_source ?? raw.source, 100), indicator: ind.indicator, indicatorValidation: ind.indicatorValidation, maStrategy: recordStrategy(raw),
     stale: raw.stale === true ? true : raw.stale === false ? false : typeof ev.closedCandles === 'number' && ev.closedCandles >= 60 && ev.breakoutConfirmed === true && !!text(raw.market_data_source ?? raw.source, 100) && ['ACTIVE', 'TP1_OBSERVED', 'TP2_OBSERVED'].includes(String(raw.status)) ? false : null, status: status(raw.status), quality
   });
   if (r && Array.isArray(raw.proposed_take_profit)) return { ...r, tp1: r.tp1 ?? pos(raw.proposed_take_profit[0]), tp2: r.tp2 ?? pos(raw.proposed_take_profit[1]) };
@@ -195,6 +202,11 @@ export function serviceRecord(raw: unknown): AnalysisRecord | null {
 }
 
 export function localRecord(source: Source, raw: unknown): AnalysisRecord | null {
+  const r = localRecordRaw(source, raw);
+  return r ? { ...r, maStrategy: recordStrategy(raw) } : null;
+}
+
+function localRecordRaw(source: Source, raw: unknown): AnalysisRecord | null {
   if (!own(raw)) return null;
   if (source === 'service') return serviceRecord(raw);
   if (source === 'scanner') {

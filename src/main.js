@@ -21,6 +21,8 @@ import {mountRiskLimitsPanel} from './risklimitspanel.js';
 import {mountSniperDesk} from './sniperdesk/desk.ts';
 import {mountSniperScanner} from './sniperdesk/scanner.ts';
 import {mountSniperShell} from './sniperdesk/shell.ts';
+import {mountSniperCommand} from './snipercommand/mount.tsx';
+import {commandMarkets} from './snipercommand/scanner.ts';
 import {mountWatchlist} from './watch/mount.tsx';
 import {mountSniperHost} from './sniperwatch/host.ts';
 import {MARKETS as MANUAL_MARKETS} from './manual/store.ts';
@@ -54,6 +56,10 @@ import {captureViewLease} from './viewlease.js';
 import {initPlatformWorkspace} from './platformworkspace.js';
 import {groupOf,crumbOf,subnavOf,hashOf,viewFromHash,parseCollapsed,NAV_GROUPS,DEFAULT_COLLAPSED,groupVisible} from './navmodel.js';
 import {mountAnalysisHistory} from './analysishistory/mount.tsx';
+import {mountChartGPT} from './chartgpt/mount.tsx';
+import {chartContext} from './chartgpt/context.ts';
+import {frontendErrors,startChartGPTObserver} from './chartgpt/observer.ts';
+startChartGPTObserver(window);
 import {initHybridMonitor} from './hybridmonitor.js';
 import { formatMt5ConnectionError } from './mt5connectionerror.js';
 import { redact, safeText } from '../server/lib/bridgediagnostics.js';
@@ -135,6 +141,7 @@ import { renderGoldCandlestickChart } from './goldchart.js';
 import { analyzeShortOutlook, renderShortOutlook } from './shortoutlook.js';
 import { renderAnnotatedCandlestickChart } from './annotatedchart.js';
 import { emaSeries, findLevels } from '../server/lib/indicators.js';
+import { maStrategy, maStrategyText } from '../server/lib/mastrategy.js';
 import { splitBestPick, dailyBarText, sharedDailyBarText, contextOnlyDailyReading } from './bestpick.js';
 import { headlineConcerns, eventConcerns, eventTime, currenciesOf, marketsForCurrency, eatClock, eatDay, eatDayBounds, eatStamp, standAside, exposureFor, exposureForCurrency, releaseMeasuredText, trendWords, STAND_ASIDE } from './newsimpact.js';
 import { buildScheduledNewsAlerts } from './schedulednews.js';
@@ -408,6 +415,12 @@ function isPrivateBridgePage(){
     return local&&String(location.port||'')==='8788';
   }catch(e){return false;}
 }
+function isPrivateAiKeyPage(){
+  try{
+    const h=String(location.hostname||'').toLowerCase();
+    return !h||['localhost','127.0.0.1','[::1]','::1'].includes(h)||h.endsWith('.local')||/^10\./.test(h)||/^192\.168\./.test(h)||/^172\.(1[6-9]|2\d|3[01])\./.test(h);
+  }catch(_e){return false;}
+}
 let cloudflareReadonlyCheck=null;
 let cloudflareReadonlyUi=false;
 function isCloudflareReadonlyMode(){
@@ -540,8 +553,8 @@ function api(path,{method='GET',body,headers={},timeoutMs=0,signal,cache}={}){
   const request=()=>{
     const sig=(timeoutMs&&typeof AbortSignal!=='undefined'&&AbortSignal.timeout)?AbortSignal.timeout(timeoutMs):undefined;
     const reqHeaders=Object.assign({'content-type':'application/json'},headers);
-    /* The Cloudflare read-only Worker is technical-only and never uses AI keys, so the per-device keys are not transmitted to it. */
-    if(isCloudflareReadonlyMode())removeAiKeyHeaders(reqHeaders);
+    /* Hosted copies are technical-only: never transmit per-device AI keys to public hosts. */
+    if(isCloudflareReadonlyMode()||document.querySelector('meta[name="shelrickteck-cloud"]')||!isPrivateAiKeyPage())removeAiKeyHeaders(reqHeaders);
     if(String(path||'').startsWith('/api/')&&isPrivateBridgePage()){
       const proxyToken=localApiProxyToken();
       if(proxyToken)reqHeaders['x-aurum-local-api-token']=proxyToken;
@@ -614,6 +627,7 @@ let sniperDashboardController=null;
 let strengthMatrixController=null;
 let signalAnalyzerController=null;
 let controlRuntime=null, controlCentre=null; /* Settings & Control Centre runtime and view (see ensureControlCentre) */
+let chartGPT=null; /* Native ChartGPT workspace, mounted once and kept across navigation. */
 const VIEW_META={
   overview:['Market Command Centre','Workspace · unified market and portfolio overview'],
   markets:['Market Scanner','All instruments · live multi-asset quotes & signals'],
@@ -634,16 +648,17 @@ const VIEW_META={
   gold:['Strategy Research','Transparent multi-rule setup evaluation & XAU/USD lab'],
   proscalper:['Pro Scalper','Deterministic technical analysis · execution disabled'],
   news:['Economic Calendar','EAT + UTC macro releases · high-impact Sniper risk windows'],
-  automation:['Sniper Entry','Market & signal analysis · Sniper desk: confirmed manual orders and opt-in AUTO (DEMO / REAL, PC app only)'],
+  automation:['Sniper Entry','Sniper Command Centre · multi-market signals and independent paper simulation; live execution disabled'],
   learn:['Calculator Lab','Risk Management · sizing, drawdown & leverage calculators'],
   backtest:['Backtesting Lab','Historical candle replay with spread, slippage & commission modelling'],
   records:['Analysis History','Every analysis recorded on this device · read-only'],
   health:['System Health','Data, engines and connections · checked while this page is open'],
+  chartgpt:['ChartGPT','Educational assistant · chart explanations · read-only software diagnostics'],
   settings:['Settings and Diagnostics','Connections, risk defaults, Sniper rules, notifications & appearance'],
   security:['Security & Audit Logs','Credential isolation · DEMO/REAL locks · immutable execution audit log']
 };
 /* Analysis views that show the Market execution button (see ensureExecPanel). */
-const EXEC_PANEL_VIEWS=new Set(['overview','markets','tv','watch','intelligence','state','sniper','gold','news','automation']);
+const EXEC_PANEL_VIEWS=new Set(['overview','markets','tv','watch','intelligence','state','sniper','gold','news']);
 let execPanel=null;
 function goto(view,opts){
   if(!VIEW_META[view])view='overview';
@@ -666,11 +681,12 @@ function goto(view,opts){
   render(view);
   syncSniperDesk(view); // before the dashboard: its tab strip reads the scanner on the first paint
   if(view==='automation'&&initializeRestoredDemoSniper.released)initializeRestoredDemoSniper(); // page restored by the browser's Back button
-  if(sniperDashboardController){ if(view==='automation')void sniperDashboardController.start(); else sniperDashboardController.stop(); }
-  if(strengthMatrixController){ if(view==='automation')strengthMatrixController.start(); else strengthMatrixController.stop(); }
+  if(sniperDashboardController){ if(view==='automation'&&!sniperCommand)void sniperDashboardController.start(); else sniperDashboardController.stop(); }
+  if(strengthMatrixController){ if(view==='automation'&&!sniperCommand)strengthMatrixController.start(); else strengthMatrixController.stop(); }
   if(signalAnalyzerController){ if(view==='signals')void signalAnalyzerController.start(); else signalAnalyzerController.stop(); }
   if(marketScanner&&view!=='markets')marketScanner.stop();
   if(commandCentre&&view!=='overview'&&view!=='health')commandCentre.stop();
+  if(chartGPT&&view!=='chartgpt')chartGPT.stop();
   if(manualCentre&&view!=='trade')manualCentre.stop();
   refreshSettingsCentre();
   if(sniperHost&&view!=='watch')sniperHost.hide();
@@ -2038,10 +2054,37 @@ async function scanSignals(){
 /* ================================================================
    NEWS (TradingView widgets + Perplexity brief)
    ================================================================ */
+function hostedAiBriefRuntime(){
+  const h=String(location.hostname||'').toLowerCase();
+  if(isCloudflareReadonlyMode())return Promise.resolve('cloudflare-readonly');
+  if(document.querySelector('meta[name="shelrickteck-cloud"]'))return Promise.resolve('render-readonly');
+  if(isPrivateAiKeyPage())return Promise.resolve('');
+  if(h.endsWith('.onrender.com')||h.endsWith('.railway.app')||h.endsWith('.up.railway.app'))return Promise.resolve('render-readonly');
+  return api('/api/health',{timeoutMs:4000}).then(async r=>{
+    const j=r.ok?await r.json().catch(()=>null):null;
+    return j&&['cloudflare-readonly','render-readonly'].includes(j.runtime)?j.runtime:'unknown';
+  }).catch(()=> 'unknown');
+}
+function paintHostedAiBrief(body,runtime){
+  if(!body)return;
+  const p=document.createElement('p');p.className='hint';
+  p.textContent=runtime==='unknown'
+    ? 'AI news briefs are unavailable: this page could not verify a PC-local API. The public news feed is keyless; open the PC-local app to use AI briefs.'
+    : 'AI news briefs are unavailable on this hosted copy. The public news feed is keyless; use the PC-local app for AI briefs.';
+  body.replaceChildren(p);
+}
+const aiBriefRuntime=hostedAiBriefRuntime();
+void aiBriefRuntime.then(runtime=>{if(runtime)paintHostedAiBrief($('#newsAiBody'),runtime);});
 async function fetchNewsBrief(){
   const body=$('#newsAiBody'), btn=$('#newsBriefBtn');
   if(!body)return;
-  if(!hasAnyKey()){ body.innerHTML='<p class="hint">No AI key yet — add ANY of <b>Perplexity, Claude (Anthropic) or ChatGPT (OpenAI)</b> in <b>Settings → AI engines</b>, then press Get brief.</p>'; return; }
+  const runtime=await aiBriefRuntime;
+  if(runtime&&runtime!=='cloudflare-readonly'){paintHostedAiBrief(body,runtime);return;}
+  if(!hasAnyKey()){
+    if(runtime)paintHostedAiBrief(body,runtime);
+    else body.innerHTML='<p class="hint">No AI key yet — add ANY of <b>Perplexity, Claude (Anthropic) or ChatGPT (OpenAI)</b> in <b>Settings → AI engines</b>, then press Get brief.</p>';
+    return;
+  }
   btn.disabled=true; btn.textContent='Fetching…';
   body.innerHTML='<p class="hint">Asking the AI engine for current drivers and expected outcomes on '+state.chart.sym+'…</p>';
   try{
@@ -2067,6 +2110,7 @@ async function fetchNewsBrief(){
     pushWA('📰 '+state.chart.sym+' brief ('+data.engine+')\n\n'+data.brief+'\n\nAI — not advice.');
     notify('News brief ready',state.chart.sym+' — drivers, expectations and risks ('+(data.engine||'ai')+'). Sent to WhatsApp if auto-send is on.',{tag:'news',kind:'ok'});
   }catch(e){
+    if(runtime){paintHostedAiBrief(body,runtime);return;}
     body.innerHTML='';
     const p=document.createElement('p');
     p.className='hint'; p.textContent='Brief unavailable: '+String(e.message||e);
@@ -2109,7 +2153,7 @@ async function exnessSignalFor(I,includeCandles=false){
   /* Finished candles only, as of the last 5-minute close (closedcandles.js). The freshness checks below are about
      the feed, so they keep looking at the newest candles it returned. */
   const closed=closedCandleSets(sets);
-  const det=runDeterministicAnalysis(I.s,closed.sets),short=['m1','m5','h1'].find(k=>det.analyses[k].error);
+  const det=runDeterministicAnalysis(I.s,closed.sets,{current:closed.current}),short=['m1','m5','h1'].find(k=>det.analyses[k].error);
   if(short){const a=det.analyses[short];throw new Error('Exness '+a.timeframe+' history: '+(a.have||0)+'/'+(a.required||50)+' verified candles.');}
   if(!closed.current)throw new Error(RESUMED_NOTE('Exness '+I.s));
   const newest={m1:sets.m1.at(-1),m5:sets.m5.at(-1),h1:sets.h1.at(-1)};
@@ -2117,7 +2161,7 @@ async function exnessSignalFor(I,includeCandles=false){
   const stale=['m1','m5','h1'].find(k=>!newest[k]||!marketCandleFresh(newest[k].time,limits[k]));
   if(stale)throw new Error('Exness latest '+({m1:'M1',m5:'M5',h1:'H1'}[stale])+' candle is stale.');
   const dec=localDecision(det),wr=dec.signal==='WAIT'?waitReason(det,{maxAgeSec:3*3600+300},dec):null;
-  return {symbol:I.s,price,signal:dec.signal,bias:dec.bias,confidence:dec.confidence,entry:dec.entry,stop_loss:dec.stop_loss,tp1:dec.tp1,tp2:dec.tp2,rrr:dec.rrr,atr_target_ratio:dec.atr_target_ratio,gates:dec.gates,mtf_signal:det.mtfSignal,data_ok:true,votes:votesSummary(det.analyses),wait_reason:wr&&wr.code,wait_detail:wr&&wr.detail,tf:'MTF 1m/5m/1h',model:'technical-exness',source:'Exness MT5 local candles',data_source:'Exness MT5 local candles · '+String(q.symbol||I.s),latest_candle_time:newest.m1.time,candle_close:closed.close,ts:Date.now(),fallback:false,...(includeCandles?{candle_sets:sets}: {})};
+  return {symbol:I.s,price,signal:dec.signal,bias:dec.bias,confidence:dec.confidence,entry:dec.entry,stop_loss:dec.stop_loss,tp1:dec.tp1,tp2:dec.tp2,rrr:dec.rrr,atr_target_ratio:dec.atr_target_ratio,gates:dec.gates,mtf_signal:det.mtfSignal,maStrategy:det.maStrategy,maStrategyTimeframe:det.maStrategyTimeframe,maStrategies:det.maStrategies,data_ok:true,votes:votesSummary(det.analyses),wait_reason:wr&&wr.code,wait_detail:wr&&wr.detail,tf:'MTF 1m/5m/1h',model:'technical-exness',source:'Exness MT5 local candles',data_source:'Exness MT5 local candles · '+String(q.symbol||I.s),latest_candle_time:newest.m1.time,candle_close:closed.close,ts:Date.now(),fallback:false,...(includeCandles?{candle_sets:sets}: {})};
 }
 function fallbackSourceFor(r){
   if(r&&r.source)return String(r.source);
@@ -2323,6 +2367,45 @@ function scanLevelsHtml(I){
     +(t2?' \u00b7 <span style="color:var(--green)">TP2</span> '+t2:'')
     +'</div>';
 }
+/* Why the signal gates (server/lib/signalgates.js) withheld a direction the engine had confirmed, in the
+   gates' own words, shortened for a table cell. The gates report the first failure in their own order —
+   structure, alignment, extension, reward:risk — so the cell names that one and the tooltip carries all of
+   them. Without a gate record the cell falls back to the reading's wait_detail, then to a plain Wait. */
+const GATE_MIN_RR=1.5;
+function gateHoldReason(r){
+  const g=r&&r.gates&&typeof r.gates==='object'?r.gates:null;
+  const failed=g&&Array.isArray(g.failed)?g.failed.filter(f=>f&&f.gate):[];
+  const first=(gate)=>failed.find(f=>f.gate===gate)||null;
+  const minRR=Number(g&&g.min_rr)||GATE_MIN_RR;
+  const structure=first('structure');
+  if(structure){
+    if(structure.code==='MID_RANGE')return 'mid-range';
+    if(structure.code==='WRONG_EDGE')return 'wrong edge';
+    if(structure.code==='STRUCTURE_UNAVAILABLE')return 'no 15m range';
+  }
+  const alignment=first('alignment');
+  if(alignment&&alignment.code==='TF_CONFLICT')return 'TFs disagree';
+  const extension=first('extension');
+  if(extension){
+    if(extension.code==='OVEREXTENDED')return 'over-extended';
+    if(extension.code==='EXTENSION_UNAVAILABLE')return 'no 15m EMA200';
+  }
+  const rr=first('rr');
+  if(rr&&rr.code==='RR_BELOW_MIN'){
+    const value=Number(r.rrr);
+    return 'RR '+(Number.isFinite(value)?value.toFixed(2):'—')+' < '+minRR;
+  }
+  if(rr&&rr.code==='RR_UNAVAILABLE')return 'RR unavailable';
+  if(failed.length)return 'gates blocked';
+  /* A row from a server that sent the reason only as text: read the reward:risk line it names. */
+  const detail=String(r&&r.wait_detail||'');
+  const rrInDetail=/reward:risk\s+([\d.]+)\s+is below\s+([\d.]+)/i.exec(detail);
+  if(rrInDetail)return 'RR '+Number(rrInDetail[1]).toFixed(2)+' < '+Number(rrInDetail[2]);
+  if(/over-extended|price is [\d.]+×ATR (above|below) EMA200/i.test(detail))return 'over-extended';
+  if(/not confirmed on the low timeframes/i.test(detail))return 'TFs disagree';
+  if(/mid-range/i.test(detail))return 'mid-range';
+  return '';
+}
 /* The Signal cell of the Market Scanner: the engine's own state, worded as the Markets table always worded it. */
 function signalCellFor(I){
   const r=state.mktScan[I.s];
@@ -2340,6 +2423,15 @@ function signalCellFor(I){
     if(r.signal==='BUY'||r.signal==='SELL'){
       const score=liveScore(r);
       return cell(r.signal==='BUY'?'buy':'sell',r.signal==='BUY'?'Buy ':'Sell ','MTF confirmed — '+v,{live:score==null?null:liveDataAttrs(r,'conf'),liveText:score==null?'—':score+'%'});
+    }
+    /* A direction the engine confirmed and the gates withheld is not a lean: the cell says so, and names
+       the gate that held it, so a column of Wait explains itself instead of looking like nothing happened. */
+    const held=r.wait_reason==='GATE_BLOCKED'?gateHoldReason(r):'';
+    if(held){
+      const up=r.bias==='bullish', down=r.bias==='bearish';
+      const side=up?'BUY':down?'SELL':'the direction';
+      return cell(up?'lean-up':down?'lean-down':'wait','Wait'+(up?' ▲':down?' ▼':'')+' · '+held,
+        'WAIT — the signal gates withheld '+side+': '+(r.wait_detail||'gate failed')+partial+' — '+v);
     }
     if(r.bias==='bullish')return cell('lean-up','Wait · ▲ leans up','WAIT — direction leans up but timeframes are not fully confirmed'+partial+' — '+v);
     if(r.bias==='bearish')return cell('lean-down','Wait · ▼ leans down','WAIT — direction leans down but timeframes are not fully confirmed'+partial+' — '+v);
@@ -2390,6 +2482,7 @@ function techCardHtml(t,{big=false,click=true}={}){
   const confHtml=conf==null?'<b class="mono score-unavailable" title="This reading carries no score">—</b>':'<b class="mono"'+(r?liveData(r,'conf'):'')+'>'+conf+'%</b>';
   const bar='<div class="conf-bar"><i'+(r?liveData(r,'bar'):'')+' style="width:'+(conf==null?0:conf)+'%"></i></div>';
   const closeAt=c.candleClose?timeHM(c.candleClose*1000):'';
+  const strategy=maStrategyText(c.maStrategy);
   return '<div class="card tech-card tone-'+c.tone+(big?' big':'')+'"'+(click?' data-tech-open="'+escHtml(c.symbol)+'" role="button" tabindex="0" aria-label="'+escHtml(c.symbol+' technical signal '+c.signal+(conf==null?'':', confidence '+conf+'%')+'. Open')+'"':'')+'>'
     +'<div class="row between"><span class="tech-sym"><b>'+escHtml(c.symbol)+'</b> <span class="faint tiny">'+escHtml(c.name)+'</span></span><span class="badge '+TECH_BADGE[c.tone]+'">'+escHtml(c.badge)+'</span></div>'
     +'<div class="faint tiny" style="margin-top:8px">TECHNICAL SIGNAL</div>'
@@ -2397,6 +2490,7 @@ function techCardHtml(t,{big=false,click=true}={}){
     +'<div class="row between" style="margin-top:6px"><span class="faint tiny">CONFIDENCE</span>'+confHtml+'</div>'+bar
     +(c.note?'<div class="tiny faint tech-note"'+(r?liveData(r,'note',true):'')+'>'+escHtml(c.note)+'</div>':'')
     +'<div class="tiny tech-reason">'+escHtml(c.reason)+'</div>'
+    +(strategy!=='N/A'?'<div class="tiny faint" data-strategy="ema20-50">EMA 20/50 strategy'+(c.maStrategyTimeframe?' ('+escHtml(c.maStrategyTimeframe)+')':'')+': <b>'+escHtml(strategy)+'</b></div>':'')
     +'<div class="tiny faint tech-votes">'+escHtml(c.votes)+'</div>'
     +'<div class="tiny faint">'+(closeAt?'Reading of the '+closeAt+' candle close · ':'')+'checked '+techWhen(c.updatedAt)+'</div>'
     +'</div>';
@@ -2976,7 +3070,29 @@ function brokerAnalysis(name,tf){
 /* Sniper Entry multi-market scanner (owner correction 21 Dec 2026): selected timeframe drives the analysis
    (src/sniperdesk/decision.ts on sharedAnalysis), several markets in parallel, DEMO orders only through the shared
    execution store (fresh preview + explicit confirmation per order). */
-let sniperScanner=null;
+let sniperScanner=null, sniperCommand=null;
+function ensureSniperCommand(){
+  if(sniperCommand)return sniperCommand;
+  const root=document.getElementById('sniperCommandRoot'); if(!root)return null;
+  let storage=null; try{storage=window.localStorage;}catch(_e){}
+  try{
+    sniperCommand=mountSniperCommand(root,{
+      markets:commandMarkets(INSTR), analyze:(symbol,tf)=>sharedAnalysis(symbol,tf), quote:commandQuote,
+      brokerQuotes:symbols=>isLocalAppOrigin()&&!isCloudflareReadonlyMode()&&bridge.bridgeStatus().status==='connected'?bridge.quoteBridge(symbols):Promise.resolve({quotes:[]}),
+      hub:ensurePaperHub, account:()=>{
+        const b=bridge.bridgeStatus(), p=accountPresentation(b), verified=p.connection.startsWith('VERIFIED');
+        const account=verified&&state.broker?.type==='mt5'?state.broker.account:null;
+        return {mode:verified&&['DEMO','REAL'].includes(p.mode)?p.mode:null,identity:verified?p.identity:null,connection:p.connection,verifiedAt:verified?p.verifiedAt:null,source:verified?'Exness MT5 · read-only':isCloudflareReadonlyMode()?'Hosted surface · broker unavailable':'No verified broker account',balance:account&&Number.isFinite(account.balance)?account.balance:null,equity:account&&Number.isFinite(account.equity)?account.equity:null,currency:verified?p.currency:null};
+      },
+      request:(path,options={})=>api(path,options), hosted:()=>isCloudflareReadonlyMode(), storage,
+      now:()=>Date.now(), setInterval:(fn,ms)=>setInterval(fn,ms), clearInterval:id=>clearInterval(id),
+      setTimeout:(fn,ms)=>setTimeout(fn,ms), clearTimeout:id=>clearTimeout(id),
+      notify:(text,kind)=>{if(text)notify('Sniper Command Centre',text,{kind:kind==='bad'?'err':kind==='warn'?'warn':'ok',tag:'sniper-command'});}
+    });
+    window.addEventListener('pagehide',()=>{sniperCommand?.dispose();sniperCommand=null;},{once:true});
+  }catch(e){safeConsoleError('Sniper Command Centre failed to start',e);root.textContent='The Sniper Command Centre could not start. No financial order can be sent.';sniperCommand=null;}
+  return sniperCommand;
+}
 function ensureSniperScanner(){
   if(sniperScanner)return sniperScanner;
   const root=document.getElementById('sniperScanRoot');
@@ -3123,8 +3239,15 @@ document.getElementById('topExecBtn')?.addEventListener('click',()=>{
 /* Sniper Entry workspace (23 Nov 2026 redesign): one page, six tabs. The shell only toggles static panels and shows a
    status strip from the scanner's own summary; the dashboard, scanner and desk keep running unchanged underneath. */
 function syncSniperDesk(view){
-  if(view==='automation'){ ensureSniperScanner()?.show(); ensureSniperDesk()?.show(); }
-  else { if(sniperDesk)sniperDesk.hide(); if(sniperScanner)sniperScanner.hide(); }
+  if(view==='automation'){
+    const command=ensureSniperCommand();
+    if(command){ command.start(); return; }
+    /* Fail closed: the redesigned Command Centre replaces the legacy broker desk/scanner
+       on this page. Never fall back to exposing manual/AUTO broker controls here. */
+    if(sniperDesk)sniperDesk.hide(); if(sniperScanner)sniperScanner.hide();
+    const root=document.getElementById('sniperCommandRoot');
+    if(root&&!root.textContent.trim())root.textContent='The Sniper Command Centre could not start. No order can be sent from this page.';
+  } else { if(sniperDesk)sniperDesk.hide(); if(sniperScanner)sniperScanner.hide(); }
 }
 function ensureSharedManualStore(){
   if(sharedManualStore)return sharedManualStore;
@@ -3253,6 +3376,41 @@ function renderSystemHealth(){
 let analysisHistory=null, platformWorkspace=null;
 /** Build identity stamped into this page by the build; null on an unstamped development page. */
 function pageBuildId(){ const id=pageBuildMeta(document); return id&&id!=='dev'?id:null; }
+function chartGPTContext(){
+  const out={pageBuild:pageBuildId()};
+  try{
+    const clock=feed.feedClock();
+    out.feed={status:String(feed.feedStatus()||'idle'),lastTickAt:Number(feed.lastTickAt())||0,providerAt:clock?.epochMs||null,detail:String(feedStatusDetail||'').slice(0,160)};
+  }catch(_e){out.feed=null;}
+  try{
+    const desk=chartDesk?.store.getSnapshot().active;
+    const command=desk?.series&& !['IDLE','LOADING','QUEUED'].includes(desk.series.status)?null:commandCentre?.store().getSnapshot().chart;
+    Object.assign(out,chartContext(desk,command));
+  }catch(_e){out.chart=null;}
+  try{
+    const health=commandCentre?.store().getSnapshot().health||[];
+    const apiRow=health.find(h=>h.id==='api');
+    if(apiRow&&['OPERATIONAL','DOWN'].includes(apiRow.state)){
+      const status=/HTTP\s+(\d{3})/i.exec((apiRow.detail||'')+' '+(apiRow.lastError||''));
+      out.api={path:'/api/health',status:status?Number(status[1]):apiRow.state==='OPERATIONAL'?200:apiRow.lastError?0:null,at:apiRow.state==='OPERATIONAL'?apiRow.heartbeatAt||null:null,ok:apiRow.state==='OPERATIONAL'};
+    }
+    const seen=new Set();
+    const errors=[...frontendErrors(),...(controlRuntime?.clientErrors?.()||[])].filter(e=>{const m=safeText(e?.message||'').slice(0,160);if(!m||seen.has(m))return false;seen.add(m);return true;}).slice(-8).map(e=>({message:safeText(e.message).slice(0,160),at:Number(e.at)||null}));
+    out.frontend={errors,health:health.filter(h=>h&&['DOWN','DEGRADED'].includes(h.state)).slice(0,8).map(h=>({id:String(h.id).slice(0,64),state:h.state,detail:safeText(h.detail||h.lastError||'').slice(0,160)}))};
+  }catch(_e){out.frontend={errors:[...frontendErrors()],health:[]};}
+  return out;
+}
+function renderChartGPT(){
+  const root=document.getElementById('chartGPTRoot');if(!root)return;
+  if(!chartGPT){
+    let storage=null;try{storage=window.sessionStorage;}catch(_e){storage=null;}
+    try{
+      chartGPT=mountChartGPT(root,{request:(path,opts)=>localFetch(path,opts),storage,now:()=>Date.now(),context:chartGPTContext});
+      window.addEventListener('pagehide',()=>{chartGPT?.dispose();chartGPT=null;},{once:true});
+    }catch(e){safeConsoleError('ChartGPT failed to start',e);root.textContent='ChartGPT could not start. No trades or data changes were attempted.';return;}
+  }
+  chartGPT.start();
+}
 function renderAnalysisHistory(){
   const root=document.getElementById('analysisHistoryRoot'); if(!root)return;
   if(!analysisHistory){
@@ -5917,18 +6075,32 @@ function learnDrawdown(payload){
    invented: a failure rejects.
    `acrossClosures`: the newest `count` candles there are. Without it Deriv
    answers with the candles of the last `count` candle widths of time, which
-   are fewer after a weekend (src/derivhistory.js, fetchCandlesByCode). */
+   are fewer after a weekend (src/derivhistory.js, fetchCandlesByCode).
+   Panel-sharing: every analysis view of this page reads its own series, and
+   several ask for the SAME series in the same second (the Market State matrix,
+   the chart, a scanner cell, Market Intelligence). Those identical reads share
+   one request while it is in flight; the payload is handed to every caller as
+   read-only. Nothing is reused after the answer arrives: only the request is
+   shared, never the age of the candles. */
+const historyInFlight=new Map();
 async function historyCandles(sym,granularity,count,{acrossClosures=false,browser=true}={}){
-  if(browser&&DERIV_CODE_MAP[sym]&&await isCloudflareHostedApp()){
-    try{
-      const candles=await candleHistory.fetchCandles(sym,granularity,count,{acrossClosures});
-      if(candles.length>=30)return {source:'Deriv public feed, read by this browser',instrument:sym,granularity,count:candles.length,fetched_at:new Date().toISOString(),candles};
-    }catch(_e){ /* this browser could not get it: ask the Shelricktech cloud */ }
-  }
-  const r=await api('/api/history/candles',{method:'POST',body:acrossClosures?{sym,granularity,count,across_closures:true}:{sym,granularity,count}});
-  const j=await r.json().catch(()=>({}));
-  if(!r.ok)throw new Error(j.detail||j.error||'history unavailable');
-  return j;
+  const key=[sym,granularity,count,acrossClosures?'across':'plain',browser?'browser':'server'].join('|');
+  const pending=historyInFlight.get(key);
+  if(pending)return pending.then(j=>({...j})); /* the same series, already on its way */
+  const read=(async()=>{
+    if(browser&&DERIV_CODE_MAP[sym]&&await isCloudflareHostedApp()){
+      try{
+        const candles=await candleHistory.fetchCandles(sym,granularity,count,{acrossClosures});
+        if(candles.length>=30)return {source:'Deriv public feed, read by this browser',instrument:sym,granularity,count:candles.length,fetched_at:new Date().toISOString(),candles};
+      }catch(_e){ /* this browser could not get it: ask the Shelricktech cloud */ }
+    }
+    const r=await api('/api/history/candles',{method:'POST',body:acrossClosures?{sym,granularity,count,across_closures:true}:{sym,granularity,count}});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(j.detail||j.error||'history unavailable');
+    return j;
+  })().finally(()=>historyInFlight.delete(key));
+  historyInFlight.set(key,read);
+  return read;
 }
 
 /* Timeframe Strength Matrix: the Strategy Builder engine on all seven timeframes (D1–M1, H3 from
@@ -5948,7 +6120,7 @@ function mountSniperStrengthMatrix(dashboardRoot) {
     });
   } catch (_e) { strengthMatrixController = null; return; } /* the rest of Sniper Entry keeps working */
   if (symbolSelect) symbolSelect.addEventListener('change', () => { if (strengthMatrixController) strengthMatrixController.setSymbol(symbolSelect.value); });
-  if (state.view === 'automation') strengthMatrixController.start();
+  if (state.view === 'automation' && !sniperCommand) strengthMatrixController.start();
 }
 
 const SHORT_OUTLOOK_REFRESH_MS=60000;
@@ -6401,6 +6573,7 @@ function renderGoldAnalysis(){
   $('#goldSignal').textContent=d.signal||'WAIT';$('#goldSignal').className=d.signal==='BUY'?'up':d.signal==='SELL'?'down':'faint';
   paintExposureReconcile();
   $('#goldVotes').textContent='Analysis timeframe: M1 / M5 / H1 · '+(d.mtf_signal||'no confirmation')+' · '+(d.data_source||'');
+  const strategy=$('#goldStrategy');if(strategy){strategy.textContent='EMA 20/50 strategy'+(d.maStrategyTimeframe?' ('+d.maStrategyTimeframe+')':'')+': '+maStrategyText(d.maStrategy);strategy.title=d.maStrategy?.detail||'Supplemental only; existing signals and gates are unchanged.';}
   $('#goldSignalUpdated').textContent=(closeText(d)?'Reading of the '+closeText(d)+' candle close · checked ':'Last analysis: ')+(d.updatedAt?new Date(d.updatedAt).toLocaleString():'—')+(closeText(d)?' · the next reading comes with the next 5-minute close; no fixed expiry.':' · review after next M5 candle; no fixed expiry.');
   $('#goldEntry').textContent=goldFmtLevel(d.entry,dig);$('#goldSL').textContent=goldFmtLevel(d.stop_loss,dig);$('#goldTP1').textContent=goldFmtLevel(d.tp1,dig);$('#goldTP2').textContent=goldFmtLevel(d.tp2,dig);
   const votes=String(d.votes||'');const buy=(votes.match(/\bBUY\b/g)||[]).length,sell=(votes.match(/\bSELL\b/g)||[]).length,wait=(votes.match(/\bWAIT\b/g)||[]).length;
@@ -6524,12 +6697,12 @@ async function goldDerivFallback(reason){
   }catch(serverError){
     const [m1,m5,h1,m15]=await Promise.all([feed.fetchPublicCandles(GOLD_SYMBOL,60,120),feed.fetchPublicCandles(GOLD_SYMBOL,300,120),feed.fetchPublicCandles(GOLD_SYMBOL,3600,120),
       candleHistory.fetchCandles(GOLD_SYMBOL,GATE_CONTEXT_SEC,GATE_CONTEXT_CANDLES,{acrossClosures:true}).catch(()=>null)]); /* gate context; missing = gates fail closed */
-    const closed=closedCandleSets(Array.isArray(m15)?{m1,m5,h1,m15}:{m1,m5,h1}),det=runDeterministicAnalysis(GOLD_SYMBOL,closed.sets);
+    const closed=closedCandleSets(Array.isArray(m15)?{m1,m5,h1,m15}:{m1,m5,h1}),det=runDeterministicAnalysis(GOLD_SYMBOL,closed.sets,{current:closed.current});
     const short=['m1','m5','h1'].find(k=>det.analyses[k].error);
     if(short){const a=det.analyses[short];throw new Error('Deriv '+a.timeframe+' history has '+(a.have||0)+' verified candles; at least '+(a.required||50)+' are needed.');}
     const lastCandle=m1[m1.length-1];if(!lastCandle||!goldFreshTimestamp(lastCandle.time))throw new Error('Deriv Gold M1 candles are stale; no live signal will be shown.');
     if(!closed.current)throw new Error(RESUMED_NOTE('Deriv Gold'));
-    return Object.assign({},localDecision(det),{symbol:GOLD_SYMBOL,mtf_signal:det.mtfSignal,votes:votesSummary(det.analyses),data_ok:true,data_source:label,fallback:true,fallback_reason:reason,latest_candle_time:lastCandle.time,candle_close:closed.close,strength:marketStrength(closed.sets,{currentPresent:!!closed.current}),meta:{mode:'technical',reason:'labelled_deriv_fallback'}});
+    return Object.assign({},localDecision(det),{symbol:GOLD_SYMBOL,mtf_signal:det.mtfSignal,maStrategy:det.maStrategy,maStrategyTimeframe:det.maStrategyTimeframe,maStrategies:det.maStrategies,votes:votesSummary(det.analyses),data_ok:true,data_source:label,fallback:true,fallback_reason:reason,latest_candle_time:lastCandle.time,candle_close:closed.close,strength:marketStrength(closed.sets,{currentPresent:!!closed.current}),meta:{mode:'technical',reason:'labelled_deriv_fallback'}});
   }
 }
 async function runGoldAnalysis(){
@@ -6553,13 +6726,13 @@ async function runGoldAnalysis(){
       if(m15&&Array.isArray(m15.candles))sets.m15=m15.candles;
       if(!sets.m1||!sets.m5||!sets.h1)throw new Error('Exness MT5 did not return all required Gold timeframes.');
       const closed=closedCandleSets(sets);
-      const det=runDeterministicAnalysis(GOLD_SYMBOL,closed.sets),decision=localDecision(det),q=qReply&&qReply.quotes&&qReply.quotes[0],price=goldQuotePrice(q),lastCandle=sets.m1[sets.m1.length-1];
+      const det=runDeterministicAnalysis(GOLD_SYMBOL,closed.sets,{current:closed.current}),decision=localDecision(det),q=qReply&&qReply.quotes&&qReply.quotes[0],price=goldQuotePrice(q),lastCandle=sets.m1[sets.m1.length-1];
       if(!q||!Number(q.time)||!(price>0)||!goldFreshTimestamp(q.time))throw new Error('No fresh Exness Gold tick; live signal is paused rather than reused.');
       if(!lastCandle||!goldFreshTimestamp(lastCandle.time))throw new Error('Exness Gold M1 candles are stale; refresh when current history returns.');
       /* Not current: just resumed after a pause, or (no close at all) a history without a finished 5-minute candle. */
       if(!closed.current)throw new Error(closed.close>0?RESUMED_NOTE('Exness Gold'):'Exness Gold history gives no finished 5-minute candle to read at yet.');
       goldMt5Quote={symbol:String(q.symbol||''),price,time:Number(q.time),digits:q.digits,trade_mode:q.trade_mode};
-      d=Object.assign({},decision,{price:det.analyses.m1&&det.analyses.m1.currentPrice,mtf_signal:det.mtfSignal,votes:votesSummary(det.analyses),data_ok:det.ok,data_source:'Exness MT5 local candles',latest_candle_time:lastCandle.time,candle_close:closed.close,strength:marketStrength(closed.sets,{currentPresent:!!closed.current}),meta:{mode:'technical',reason:'local_read_only'}});
+      d=Object.assign({},decision,{price:det.analyses.m1&&det.analyses.m1.currentPrice,mtf_signal:det.mtfSignal,maStrategy:det.maStrategy,maStrategyTimeframe:det.maStrategyTimeframe,maStrategies:det.maStrategies,votes:votesSummary(det.analyses),data_ok:det.ok,data_source:'Exness MT5 local candles',latest_candle_time:lastCandle.time,candle_close:closed.close,strength:marketStrength(closed.sets,{currentPresent:!!closed.current}),meta:{mode:'technical',reason:'local_read_only'}});
       }catch(exnessError){if(!ownsView())return;goldMt5Quote=null;d=await goldDerivFallback('Exness MT5 unavailable: '+String(exnessError&&exnessError.message||exnessError).slice(0,100));}
     }else{
       d=await goldDerivFallback(goldFallbackReason());
@@ -6576,6 +6749,7 @@ async function runGoldAnalysis(){
     if(status)status.textContent='ANALYSIS UNAVAILABLE';
     const r=$('#goldRationale');if(r)r.textContent=goldAnalysisError+' No old signal is being presented as current.';
     const v=$('#goldVotes');if(v)v.textContent='No current verified timeframe votes.';
+    const strategy=$('#goldStrategy');if(strategy){strategy.textContent='EMA 20/50 strategy: N/A';strategy.title='No current verified candle evidence.';}
     const p=$('#goldPressure');if(p)p.textContent='Buyer/seller pressure unavailable without fresh timeframe data.';
     renderGoldStrengthUnavailable(goldAnalysisError||'Analysis unavailable.');
     const risks=$('#goldRisks');if(risks)risks.innerHTML='';
@@ -6668,6 +6842,7 @@ function renderGold(){
     const sig=$('#goldSignal');if(sig){sig.textContent='—';sig.className='faint';}
     ['goldEntry','goldSL','goldTP1','goldTP2'].forEach(id=>{const el=$('#'+id);if(el)el.textContent='—';});
     const votes=$('#goldVotes');if(votes)votes.textContent='Fetching fresh M1 / M5 / H1 data from the selected source.';
+    const strategy=$('#goldStrategy');if(strategy){strategy.textContent='EMA 20/50 strategy: N/A';strategy.title='Waiting for fresh verified candle evidence.';}
     renderGoldStrengthUnavailable('Analysis source changed; waiting for fresh verified candles.');
     const rationale=$('#goldRationale');if(rationale)rationale.textContent='Source changed explicitly; waiting for fresh verified candles.';
     const status=$('#goldFeedStatus');if(status)status.textContent='SOURCE CHANGED · refreshing';
@@ -7210,7 +7385,7 @@ function msApplyTick(sym,q){
     /* Do not fabricate an OHLC bar when history has not yet returned this period's candle. */
     if(current.time!==start)continue;
     current.high=Math.max(current.high,price); current.low=Math.min(current.low,price); current.close=price;
-    const reading=timeframeState(candles,tf,{includeForming:true,asOfSec:sec});
+    const reading=timeframeState(candles,tf,{includeForming:true,asOfSec:sec,nowSec:msNowSec()});
     if(reading.ok)msView.readings[tf.key]=reading;
   }
   if(state.view==='state'||state.view==='trade')msRender();
@@ -7233,7 +7408,7 @@ async function msLoad({force=false}={}){
       const p=await historyCandles(sym,tf.seconds,STATE_CANDLES,{acrossClosures:true});
       if(run!==msView.run||!ownsView())return;
       msView.candles[tf.key]=p.candles.map(c=>({...c}));
-      msView.readings[tf.key]=timeframeState(msView.candles[tf.key],tf);
+      msView.readings[tf.key]=timeframeState(msView.candles[tf.key],tf,{nowSec:msNowSec()});
       msView.sources[tf.key]=p.source;
       msView.readAt[tf.key]=Date.now();
       delete msView.failed[tf.key];
@@ -7241,10 +7416,10 @@ async function msLoad({force=false}={}){
     }catch(e){
       if(run!==msView.run||!ownsView())return;
       const said=String((e&&e.message)||e||'no answer').slice(0,160);
-      const detail=/rate.?limit|too many requests/i.test(said)?'too many candle requests within one minute; it is read again after the next 5-minute close':said;
+      const detail=/rate.?limit|too many|429/i.test(said)?'too many candle requests within one minute; it is read again after the next 5-minute close':said;
       /* A state already on screen stays what it was at its close; its card says that the new look failed. */
       if(msView.readings[tf.key]&&msView.readings[tf.key].ok)msView.failed[tf.key]=detail;
-      else msView.readings[tf.key]={ok:false,timeframe:tf.key,label:tf.label,name:tf.name,seconds:tf.seconds,reason:'FEED',detail};
+      else msView.readings[tf.key]={ok:false,timeframe:tf.key,label:tf.label,name:tf.name,seconds:tf.seconds,reason:'FEED',detail,maStrategy:maStrategy([])};
     }
   };
   /* A series is read again when a candle of its timeframe may have finished since: the time that has
@@ -7533,7 +7708,7 @@ function chartMsTile(tf,r,ctx){
   return '<article class="chart-ms-tile" data-chart-ms-tf="'+tf.key+'" data-chart-ms-live="'+(live?'true':'false')+'">'+title+expand+(live?'<span class="badge buy">LIVE</span>':'<span class="badge gray">'+(r.forming?'Provisional':'Closed')+'</span>')+'</div>'
     +msSketch(tf,r,ctx.px,'-chart')
     +'<div class="chart-ms-state"><span class="badge '+trendBadge[0]+'">'+trendBadge[1]+'</span><span class="badge '+structBadge[0]+'">'+escHtml(structBadge[1])+'</span><span class="badge '+volClass+'">'+VOLATILITY_WORDS[v.state]+'</span></div>'
-    +'<div class="chart-ms-asof">'+asOf+' · close '+ctx.px(r.price)+'</div></article>';
+    +'<div class="chart-ms-asof">'+asOf+' · close '+ctx.px(r.price)+' · EMA 20/50 strategy: '+escHtml(maStrategyText(r.maStrategy))+'</div></article>';
 }
 function msCard(tf,r,ctx){
   const open=(stateName,extra)=>'<article class="card ms-card" data-ms-tf="'+tf.key+'" data-ms-state="'+stateName+'"'+(extra||'')+' aria-label="'+tf.name+'">';
@@ -7542,7 +7717,7 @@ function msCard(tf,r,ctx){
   if(!r.ok){
     const why=UNAVAILABLE_WORDS[r.reason]||UNAVAILABLE_WORDS.FEED;
     const more=r.reason==='NOT_ENOUGH_CANDLES'?' '+r.have+' of the '+r.need+' needed.':r.detail?' ('+r.detail+')':'';
-    return open('unavailable')+'<div class="ms-card-head">'+title+'</div><div class="empty"><b>No state</b>'+escHtml(why+more)+' Nothing is estimated.</div></article>';
+    return open('unavailable')+'<div class="ms-card-head">'+title+'</div><div class="empty"><b>No state</b>'+escHtml(why+more)+' Nothing is estimated. EMA 20/50 strategy: '+escHtml(maStrategyText(r.maStrategy))+'.</div></article>';
   }
   const t=r.trend, s=r.structure, v=r.volatility, px=ctx.px, when=ctx.when;
   const source=msView.sources[tf.key]==='deriv-public'?'Deriv public candles, read through the Shelricktech API':'Deriv public candles, read by this browser';
@@ -7557,6 +7732,7 @@ function msCard(tf,r,ctx){
   const strength=t.adx>=ADX_TREND?ADX_TREND+' or more':t.adx<ADX_RANGE?'below '+ADX_RANGE:'between '+ADX_RANGE+' and '+ADX_TREND;
   const trend='<div class="ms-row"><dt>Trend</dt><dd><span class="badge '+trendBadge[0]+'">'+trendBadge[1]+TREND_WORDS[t.state]+'</span><span class="ms-held">'+held+'</span>'
     +'<div class="ms-evidence">EMA 20 <b>'+px(t.ema20)+'</b> · EMA 50 <b>'+px(t.ema50)+'</b> · EMA 200 <b>'+px(t.ema200)+'</b> · close <b>'+px(r.price)+'</b>: '+order+'. ADX 14 <b>'+t.adx.toFixed(1)+'</b>: '+strength+'.</div></dd></div>';
+  const strategy='<div class="ms-row"><dt>EMA 20/50 strategy</dt><dd><b>'+escHtml(maStrategyText(r.maStrategy))+'</b><div class="ms-evidence">'+escHtml(r.maStrategy?.detail||'Supplemental only; 50 closed candles required.')+'</div></dd></div>';
   /* structure */
   const structBadge=s.state==='UP'?['ms-up','▲ ']:s.state==='DOWN'?['ms-down','▼ ']:['ms-flat',''];
   const swing=(point)=>'<b>'+px(point.price)+'</b> ('+when(point.time)+')';
@@ -7573,7 +7749,7 @@ function msCard(tf,r,ctx){
       :'ATR 14 <b>'+px(v.atr)+'</b> ('+v.atrPct.toFixed(2)+'% of the price): higher than in <b>'+Math.round(v.rank)+'%</b> of the '+VOL_WINDOW+' candles before it'+(v.ratio?', '+v.ratio.toFixed(1)+' times their middle value':'')+(v.change?', '+v.change:'')+'.')+'</div></dd></div>';
   return open('ok',' data-ms-trend="'+t.state+'" data-ms-structure="'+s.state+'" data-ms-volatility="'+v.state+'"')+head+msSketch(tf,r,px)
     +'<div class="ms-key"><span><i class="e50"></i>EMA 50</span><span><i class="e200"></i>EMA 200</span>'+(msView.liveFresh&&tickInPeriod?'<span><i class="live"></i>Live price</span>':'')+'<span>HH, HL, LH, LL: a swing against the one before it</span></div>'
-    +'<dl class="ms-rows">'+trend+structure+volatility+'</dl><div class="ms-asof" style="margin-top:8px">'+source+'</div></article>';
+    +'<dl class="ms-rows">'+trend+strategy+structure+volatility+'</dl><div class="ms-asof" style="margin-top:8px">'+source+'</div></article>';
 }
 /* The candles of one timeframe as high-low bars, with EMA 50 and EMA 200 and the swings the structure was read from. */
 function msSketch(tf,r,formatPrice=(value)=>String(value),idSuffix=''){
@@ -7622,6 +7798,7 @@ function render(view){
     case 'overview': renderOverview(); break;
     case 'health': renderSystemHealth(); break;
     case 'records': renderAnalysisHistory(); break;
+    case 'chartgpt': renderChartGPT(); break;
     case 'markets': renderMarkets(); break;
     case 'trade': updateTradeHeader(); syncSide(); msInit({followChart:true}); refreshManualCentre(); break;
     case 'state': if(marketStateCentreMode()==='classic')msInit(); break;
@@ -7704,6 +7881,7 @@ function renderProScalper(){
     const mtf=r.evidence?.timeframeSignals?Object.entries(r.evidence.timeframeSignals).map(([k,v])=>`${k} ${v}`).join(' / '):'MTF unavailable';
     $('#psSummary').textContent=`${r.symbol} · ${r.timeframe} · entry reference ${r.entryReference==null?'—':fmtPx(r.entryReference,5)} · invalidation ${r.invalidation==null?'—':fmtPx(r.invalidation,5)} · confidence ${r.confidence}% · ${mtf} · execution disabled`;
     $('#psRejects').textContent=r.rejectionReasons?.length?'Withheld: '+r.rejectionReasons.join(' '):'No validation rejection. Technical signal only; not authorization to trade.';
+    const strategyEl=$('#psStrategy'); if(strategyEl){ strategyEl.textContent='EMA 20/50 strategy: '+maStrategyText(r.maStrategy); strategyEl.title=r.maStrategy?.detail||'Supplemental only; existing signals and gates are unchanged.'; }
     $('#psForecast').innerHTML=r.forecast?['up','sideways','down'].map(k=>`<div class="row between" style="padding:7px 0;border-bottom:1px solid var(--border-soft)"><span>${k==='up'?'Up':k==='down'?'Down':'Sideways'}</span><b>${(r.forecast[k]*100).toFixed(1)}%</b></div>`).join(''):'Unavailable until validation passes.';
     const i=r.indicators;
     $('#psIndicators').innerHTML=i?`<div class="grid c2"><div>EMA 200 <b>${fmtPx(i.ema200,5)}</b></div><div>Parabolic SAR <b>${fmtPx(i.parabolicSar,5)}</b></div><div>MACD histogram <b>${fmtPx(i.macd.histogram,5)}</b></div><div>RSI 14 <b>${fmtPx(i.rsi,1)}</b></div><div>ADX 14 <b>${fmtPx(i.adx.adx,1)} · +DI ${fmtPx(i.adx.plusDI,1)} / −DI ${fmtPx(i.adx.minusDI,1)}</b></div><div>ATR 14 <b>${fmtPx(i.atr,5)}</b></div><div>Bollinger bands <b>${fmtPx(i.bollinger.lower,5)} / ${fmtPx(i.bollinger.mid,5)} / ${fmtPx(i.bollinger.upper,5)}</b></div><div>Volume ratio <b>${fmtPx(i.volume.ratio,2)}×</b> <span class="faint">${escHtml(i.volume.source)}</span></div></div>`:'Indicator values withheld: input validation failed.';
@@ -7722,7 +7900,7 @@ function renderProScalper(){
       const paperRows=psPaperAdvance(sym,tf,primary);
       $('#psAudit').textContent=paperRows.length?`Paper log: ${paperRows.filter(x=>x.status==='open').length} open · ${paperRows.filter(x=>x.status==='settled').length} settled. Hypothetical only; no money or orders.`:'No paper setups recorded.';
       const result=analyzeProScalper({symbol:sym,timeframe:tf,candles:primary,confirmations});
-      psRecord({symbol:sym,timeframe:tf,signal:result.signal,confidence:result.confidence,rejectionReasons:result.rejectionReasons,forecast:result.forecast});
+      psRecord({symbol:sym,timeframe:tf,signal:result.signal,confidence:result.confidence,rejectionReasons:result.rejectionReasons,forecast:result.forecast,maStrategy:result.maStrategy});
       paintResult(result,primary);
     }catch(err){
       const result={symbol:sym,timeframe:tf,signal:'WAIT',confidence:0,rejectionReasons:[String(err.message||err)],dataFreshness:'unavailable',forecast:null};
@@ -8495,7 +8673,10 @@ registerServiceWorker();
 
 /* ---------- restore session ---------- */
 applyTheme();
-queueMicrotask(()=>{
+let workspaceSessionRestoreStarted=false;
+function restoreWorkspaceSession(){
+  if(workspaceSessionRestoreStarted)return;
+  workspaceSessionRestoreStarted=true;
   const s=store.get('session',null);
   if(!s)return;
   if(s.mode==='deriv'){
@@ -8542,7 +8723,8 @@ queueMicrotask(()=>{
   }
   const restoredName=(s.mode==='hfm'||s.name==='HFM')?'Live':(s.name||'Live');
   showApp(restoredName,'live');
-});
+}
+queueMicrotask(restoreWorkspaceSession);
 
 /* ---------- kill switch (master §16): Settings toggle ---------- */
 {
@@ -9612,6 +9794,11 @@ function initializeRestoredDemoSniper() {
   // Mount the canonical read-only Sniper Entry dashboard; idempotent. It reads candles, the
   // existing scan, durable signal history and the read-only Exness status. No broker command.
   if(initializeRestoredDemoSniper.controller)return initializeRestoredDemoSniper.controller;
+  /* The redesigned Command Centre owns the automation page (#sniperCommandRoot precedes
+     #sniperDashboard). Never mount the legacy dashboard/strength matrix alongside or as a
+     fallback to it: if the Command Centre cannot start, this page fails closed. */
+  if(typeof sniperCommand!=='undefined'&&sniperCommand)return null;
+  if(document.getElementById('sniperCommandRoot'))return null;
   const dashboardRoot = $('#sniperDashboard');
   if (dashboardRoot) {
     const controller = mountSniperDashboard({
@@ -9635,7 +9822,7 @@ function initializeRestoredDemoSniper() {
     initializeRestoredDemoSniper.controller = controller;
     initializeRestoredDemoSniper.released = false;
     sniperDashboardController = controller;
-    if (state.view === 'automation') void controller.start();
+    if (state.view === 'automation' && !sniperCommand) void controller.start();
     mountSniperStrengthMatrix(dashboardRoot);
     window.addEventListener('pagehide', () => {controller.dispose();initializeRestoredDemoSniper.controller=null;sniperDashboardController=null;initializeRestoredDemoSniper.released=true;strengthMatrixController?.dispose();strengthMatrixController=null;}, {once:true});
   }

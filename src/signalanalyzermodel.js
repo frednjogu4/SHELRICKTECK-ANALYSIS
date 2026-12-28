@@ -13,6 +13,11 @@ import { emaSeries, atr as atrValue, fibonacciAndLevels as calcFibAndLevels, par
 import { formatPrice } from './sniperdashboardmodel.js';
 import { closedCandles, signalAnalysis, outcomeLabel, volatilityState, priceDigits } from './sniperdashboardmodel.js';
 import { evaluateSingleTimeframe } from '../server/lib/tfevaluation.js';
+import { maStrategy, maStrategyText, readMaStrategy } from '../server/lib/mastrategy.js';
+import { canonicalTimeframe, evidenceContract, invalidCandleReason } from '../server/lib/signalcontract.js';
+import { structureSnapshot } from '../server/lib/intel/pricestructure.js';
+import { indicatorSnapshot } from '../server/lib/intel/indicatorsuite.js';
+import { smaAligned, rsiAligned, macdAligned, bollingerAligned, stochasticAligned } from '../server/lib/indicatorseries.js';
 import {
   EXTENDED_ANALYSIS_TIMEFRAMES, ANALYSIS_TIMEFRAME_KEYS, EVIDENCE_CATEGORIES,
   evidenceCategory, validateIndicatorOutputs, validSymbol
@@ -43,6 +48,7 @@ export function gateFrameOf(candles, timeframe, stale = false) {
   const fib = e.indicators && e.indicators.fib;
   return {
     key, window, available: e.available === true, stale: !!stale, direction: e.direction, score: num(e.score),
+    maStrategy: stale && e.maStrategy?.available ? maStrategy(candles.slice(-window).map(c => c.close), { stale: true }) : e.maStrategy,
     close: e.available ? num(e.close) : null,
     indicators: e.available ? {
       fib: fib ? { swingHigh: num(fib.swingHigh), swingLow: num(fib.swingLow), structure: typeof fib.structure === 'string' ? fib.structure : null } : null,
@@ -106,60 +112,22 @@ const align = (series, length) => {
 
 /** Wilder RSI value at every index (null until `period` changes exist) — matches indicators.rsi(). */
 export function rsiSeries(closes, period = 14) {
-  const out = new Array(closes.length).fill(null);
-  if (!Array.isArray(closes) || closes.length < period + 1 || !closes.every(Number.isFinite)) return out;
-  let gain = 0, loss = 0;
-  for (let i = 1; i <= period; i++) { const ch = closes[i] - closes[i - 1]; if (ch > 0) gain += ch; else loss -= ch; }
-  gain /= period; loss /= period;
-  const value = () => (gain === 0 && loss === 0 ? 50 : loss === 0 ? 100 : gain === 0 ? 0 : 100 - 100 / (1 + gain / loss));
-  out[period] = value();
-  for (let i = period + 1; i < closes.length; i++) {
-    const ch = closes[i] - closes[i - 1];
-    gain = (gain * (period - 1) + Math.max(ch, 0)) / period;
-    loss = (loss * (period - 1) + Math.max(-ch, 0)) / period;
-    out[i] = value();
-  }
-  return out;
+  return rsiAligned(closes, period);
 }
 
 /** MACD line / signal / histogram aligned to candles — matches indicators.macd(). */
 export function macdSeries(closes, fast = 12, slow = 26, signal = 9) {
-  const n = closes.length;
-  const empty = { line: new Array(n).fill(null), signal: new Array(n).fill(null), histogram: new Array(n).fill(null) };
-  const f = emaSeries(closes, fast), s = emaSeries(closes, slow);
-  if (!f || !s) return empty;
-  const offset = slow - fast;
-  const line = s.map((sv, i) => f[i + offset] - sv);
-  const sig = emaSeries(line, signal);
-  const lineA = align(line, n);
-  const sigA = align(sig, n);
-  return { line: lineA, signal: sigA, histogram: lineA.map((v, i) => (v !== null && sigA[i] !== null ? v - sigA[i] : null)) };
+  return macdAligned(closes, fast, slow, signal);
 }
 
 /** Bollinger Bands (SMA 20 ± 2 population standard deviations) at every index — matches indicators.bollingerBands(). */
 export function bollingerSeries(closes, period = 20, mult = 2) {
-  const n = closes.length;
-  const upper = new Array(n).fill(null), mid = new Array(n).fill(null), lower = new Array(n).fill(null);
-  for (let i = period - 1; i < n; i++) {
-    const slice = closes.slice(i - period + 1, i + 1);
-    const m = slice.reduce((a, b) => a + b, 0) / period;
-    const sd = Math.sqrt(slice.reduce((a, v) => a + (v - m) * (v - m), 0) / period);
-    mid[i] = m; upper[i] = m + sd * mult; lower[i] = m - sd * mult;
-  }
-  return { upper, mid, lower };
+  return bollingerAligned(closes, period, mult);
 }
 
 /** Simple moving average aligned to its source closes (null during warm-up). */
 export function smaSeries(closes, period) {
-  const out = new Array(closes.length).fill(null);
-  if (!Number.isInteger(period) || period <= 0 || closes.length < period || !closes.every(Number.isFinite)) return out;
-  let sum = closes.slice(0, period).reduce((a, b) => a + b, 0);
-  out[period - 1] = sum / period;
-  for (let i = period; i < closes.length; i++) {
-    sum += closes[i] - closes[i - period];
-    out[i] = sum / period;
-  }
-  return out;
+  return smaAligned(closes, period);
 }
 
 export function indicatorSeries(candles) {
@@ -178,9 +146,9 @@ export function indicatorSeries(candles) {
 }
 
 /** Last `points` candles with every indicator value aligned to the same index. */
-export function chartData(candles, points = SA_CHART_POINTS) {
+export function chartData(candles, points = SA_CHART_POINTS, series = null) {
   if (!Array.isArray(candles) || candles.length < 2) return [];
-  const ind = indicatorSeries(candles);
+  const ind = series || indicatorSeries(candles);
   const start = Math.max(0, candles.length - points);
   const out = [];
   for (let i = start; i < candles.length; i++) {
@@ -222,17 +190,11 @@ export function adxValues(candles, period = 14) {
 }
 /** Slow stochastic %K(period, smooth) / %D(signal) over closed candles; last and previous values, or null. */
 export function stochValues(candles, period = 14, smooth = 3, signal = 3) {
-  if (!Array.isArray(candles) || candles.length < period + smooth + signal) return null;
-  const raw = [];
-  for (let i = period - 1; i < candles.length; i++) {
-    let hi = -Infinity, lo = Infinity;
-    for (let j = i - period + 1; j <= i; j++) { if (candles[j].high > hi) hi = candles[j].high; if (candles[j].low < lo) lo = candles[j].low; }
-    raw.push(hi > lo ? (100 * (candles[i].close - lo)) / (hi - lo) : 50);
-  }
-  const sma = (arr, n) => arr.map((_, i) => (i < n - 1 ? null : arr.slice(i - n + 1, i + 1).reduce((a, b) => a + b, 0) / n)).filter(v => v !== null);
-  const k = sma(raw, smooth), d = sma(k, signal);
-  if (k.length < 2 || d.length < 2) return null;
-  return { k: k[k.length - 1], d: d[d.length - 1], kPrev: k[k.length - 2], dPrev: d[d.length - 2], period, smooth, signal };
+  if (!Array.isArray(candles) || candles.length < period + smooth + signal - 2) return null;
+  const aligned = stochasticAligned(candles, period, smooth, signal);
+  const k = aligned.k.filter(v => v !== null), d = aligned.d.filter(v => v !== null);
+  if (!k.length || !d.length) return null;
+  return { k: k[k.length - 1], d: d[d.length - 1], kPrev: k.length > 1 ? k[k.length - 2] : null, dPrev: d.length > 1 ? d[d.length - 2] : null, period, smooth, signal };
 }
 
 /* ---------- analysis of one instrument / timeframe ---------- */
@@ -241,9 +203,9 @@ export function stochValues(candles, period = 14, smooth = 3, signal = 3) {
  * `analyze` is server/lib/analyzer.js analyzeTimeframe (the app's existing engine).
  */
 export function buildAnalysis({ symbol, timeframe, history, analyze, nowMs }) {
-  const unavailable = (reason, detail, engine = 'NOT_RUN', category = EVIDENCE_CATEGORIES.UNAVAILABLE) => ({
-    status: 'UNAVAILABLE', reason, detail, symbol, timeframe, engine,
-    evidenceCategory: category, snapshot: null, feedLive: false, stale: false, gaps: 0
+  const unavailable = (reason, detail, engine = 'NOT_RUN', category = EVIDENCE_CATEGORIES.UNAVAILABLE, strategy = maStrategy([], { invalid: category === EVIDENCE_CATEGORIES.INVALID })) => ({
+    status: category === EVIDENCE_CATEGORIES.INVALID || invalidCandleReason(reason) ? 'INVALID_DATA' : 'UNAVAILABLE', classification: category === EVIDENCE_CATEGORIES.INVALID || invalidCandleReason(reason) ? 'INVALID_DATA' : 'UNAVAILABLE', reason, detail, symbol, timeframe, engine,
+    evidenceCategory: category, snapshot: null, feedLive: false, stale: false, gaps: 0, maStrategy: strategy
   });
   if (!validSymbol(symbol)) return unavailable('BAD_SYMBOL', 'Select a supported instrument.', 'NOT_RUN', EVIDENCE_CATEGORIES.INVALID);
   const gran = SA_TIMEFRAMES[timeframe];
@@ -259,7 +221,7 @@ export function buildAnalysis({ symbol, timeframe, history, analyze, nowMs }) {
   const candles = closed.candles;
   let result;
   try { result = analyze(symbol, candles, timeframe); } catch { result = { error: 'The analysis engine failed on this data.' }; }
-  if (!result || result.error) return unavailable('INSUFFICIENT_HISTORY', result?.error ? String(result.error).slice(0, 200) + ` (${candles.length} closed candles)` : 'Not enough closed candles for the indicators.', 'ERROR', EVIDENCE_CATEGORIES.INSUFFICIENT);
+  if (!result || result.error) return unavailable('INSUFFICIENT_HISTORY', result?.error ? String(result.error).slice(0, 200) + ` (${candles.length} closed candles)` : 'Not enough closed candles for the indicators.', 'ERROR', EVIDENCE_CATEGORIES.INSUFFICIENT, maStrategy(candles.map(c => c.close), { stale: snap.stale }));
   const ind = result.indicators || {};
   const indicatorCheck = validateIndicatorOutputs({ ...ind, macd: ind.macd, bb: ind.bollinger || ind.bb }, ['ema20', 'ema50', 'rsi', 'atr']);
   if (!indicatorCheck.ok) return unavailable('INVALID_INDICATORS', 'Invalid indicator outputs (' + indicatorCheck.invalid.join(', ') + '). Nothing was inferred.', 'ERROR', EVIDENCE_CATEGORIES.INVALID);
@@ -282,8 +244,12 @@ export function buildAnalysis({ symbol, timeframe, history, analyze, nowMs }) {
   const bbLower = positive(bb?.lower) ?? positive(ser.bb.lower[lastIdx]);
   const bbMid = positive(bb?.mid) ?? positive(ser.bb.mid[lastIdx]);
   const bias = ['BUY', 'SELL'].includes(result.signal) ? result.signal : 'WAIT';
+  const canonical = canonicalTimeframe(timeframe);
+  const structureEvidence = structureSnapshot(candles, { granularitySec: gran });
+  const canonicalIndicators = indicatorSnapshot(candles, { volumeKind: 'unavailable', stale });
   return {
-    status: stale ? 'STALE' : 'AVAILABLE',
+    status: stale ? 'STALE' : 'AVAILABLE', classification: stale ? 'STALE' : bias,
+    evidence: evidenceContract({ symbol, timeframe: canonical, source: snap.source, fetchedAt: snap.fetchedAtMs, lastClosedTime: last.time, candleCount: candles.length, trend: result.trend, indicators: canonicalIndicators, structure: structureEvidence, classification: stale ? 'STALE' : bias, reasons: stale ? ['DATA_STALE'] : [], quality: { gaps: snap.gaps, formingCount: snap.formingCount, closedCount: snap.closedCount }, limitations: ['A directional reading is not an order or a probability of profit.'], nowMs: Number(nowMs) }),
     evidenceCategory: stale ? EVIDENCE_CATEGORIES.STALE : EVIDENCE_CATEGORIES.CONSISTENT,
     engine: 'OK',
     symbol, timeframe, granularity: gran,
@@ -303,8 +269,12 @@ export function buildAnalysis({ symbol, timeframe, history, analyze, nowMs }) {
     trend: ['UPTREND', 'DOWNTREND', 'CONSOLIDATION'].includes(result.trend) ? result.trend : 'UNAVAILABLE',
     direction: bias === 'BUY' ? 'BULLISH' : bias === 'SELL' ? 'BEARISH' : 'NEUTRAL',
     biasScore: num(result.biasScore),
+    maStrategy: maStrategy(candles.map(c => c.close), { stale }),
     ema9: positive(ind.ema9) ?? positive(ser.ema9[lastIdx]),
     ema20: positive(ind.ema20), ema50: positive(ind.ema50), ema200: positive(ind.ema200),
+    ema100: canonicalIndicators.movingAverages?.ema?.[100] ?? null,
+    sma20: canonicalIndicators.movingAverages?.sma?.[20] ?? null,
+    sma100: canonicalIndicators.movingAverages?.sma?.[100] ?? null,
     sma50: positive(ind.sma50) ?? positive(ser.sma50[lastIdx]),
     sma200: positive(ind.sma200) ?? positive(ser.sma200[lastIdx]),
     fib: calcFibAndLevels(candles, Math.min(80, candles.length)),
@@ -314,9 +284,9 @@ export function buildAnalysis({ symbol, timeframe, history, analyze, nowMs }) {
     volatility: volatilityState(candles, atr),
     adx: adxValues(candles), stoch: stochValues(candles),
     sar: parabolicSAR(candles),
-    structure: structureOf(candles),
+    structure: structureOf(candles), priceStructure: structureEvidence,
     support, resistance,
-    chart: chartData(candles),
+    chart: chartData(candles, SA_CHART_POINTS, ser),
     gateFrame: gateFrameOf(candles, timeframe, stale)
   };
 }
@@ -337,7 +307,7 @@ export function structureOf(candles) {
 /* ---------- indicator table ---------- */
 const badge = (label, tone) => ({ label, tone });
 export function indicatorRows(a) {
-  if (!a || a.status === 'UNAVAILABLE') return [];
+  if (!a || a.status === 'UNAVAILABLE' || a.status === 'INVALID_DATA') return [];
   const d = a.digits, p = a.price;
   const fmt = (v, digits = d) => (num(v) === null ? 'Unavailable' : v.toFixed(digits));
   const vsPrice = v => (positive(v) === null || !p ? badge('Unavailable', 'muted') : p > v ? badge('Bullish', 'good') : p < v ? badge('Bearish', 'bad') : badge('Neutral', 'muted'));
@@ -354,6 +324,10 @@ export function indicatorRows(a) {
   rows.push({ key: 'ema9', name: 'EMA 9', value: fmt(a.ema9), badge: vsPrice(a.ema9) });
   rows.push({ key: 'ema20', name: 'EMA 20', value: fmt(a.ema20), badge: vsPrice(a.ema20) });
   rows.push({ key: 'ema50', name: 'EMA 50', value: fmt(a.ema50), badge: vsPrice(a.ema50) });
+  const strategy = readMaStrategy(a.maStrategy);
+  rows.push({ key: 'maStrategy', name: 'EMA 20/50 strategy', value: maStrategyText(strategy),
+    detail: strategy?.detail || 'Supplemental only; 50 closed candles are required.',
+    badge: !strategy?.available ? badge('Unavailable', 'muted') : strategy.direction === 'BUY' ? badge('BUY (+1)', 'good') : strategy.direction === 'SELL' ? badge('SELL (−1)', 'bad') : badge('HOLD (0)', 'muted') });
   rows.push({ key: 'ema200', name: 'EMA 200', value: a.ema200 === null ? `Unavailable (needs 200 closed candles, have ${a.candleCount})` : fmt(a.ema200), badge: vsPrice(a.ema200) });
   rows.push({ key: 'sma50', name: 'SMA 50', value: fmt(a.sma50), badge: vsPrice(a.sma50) });
   rows.push({ key: 'sma200', name: 'SMA 200', value: a.sma200 === null ? `Unavailable (needs 200 closed candles, have ${a.candleCount})` : fmt(a.sma200), badge: vsPrice(a.sma200) });
@@ -470,6 +444,7 @@ export function evidenceRecord(analysis, signal, rows, nowMs, quote = null) {
   const supporting = [], contradicting = [], bullish = [], bearish = [];
   if (a) {
     for (const r of Array.isArray(rows) ? rows : []) {
+      if (r.key === 'maStrategy') continue; // supplemental evidence must not affect the existing signal explanation or conflicts
       if (r.badge.tone === 'good') bullish.push(`${r.name} ${r.badge.label.toLowerCase()}`);
       else if (r.badge.tone === 'bad') bearish.push(`${r.name} ${r.badge.label.toLowerCase()}`);
     }
@@ -516,7 +491,7 @@ export function deviceRecord(analysis, signal) {
     id: `device:${analysis.symbol}:${analysis.timeframe}:${analysis.analysedAt}`,
     at: analysis.analysedAt, symbol: analysis.symbol, timeframe: analysis.timeframe,
     direction: analysis.direction, status: SA_STATUSES.includes(signal?.status) ? signal.status : 'DATA UNAVAILABLE',
-    stale: Boolean(analysis.stale)
+    stale: Boolean(analysis.stale), maStrategy: readMaStrategy(analysis.maStrategy)
   };
 }
 
@@ -527,13 +502,13 @@ export function historyRows({ serviceRows = [], deviceRows = [] } = {}, { symbol
     const atRaw = num(row?.candleCloseAt); const at = atRaw === null ? null : atRaw > 1e12 ? atRaw : atRaw * 1000;
     if (!row || typeof row.id !== 'string' || !validSymbol(row.symbol) || !['BUY', 'SELL'].includes(row.side) || !at || typeof row.timeframe !== 'string') { rejected++; continue; }
     out.push({ id: 'service:' + row.id, at, symbol: row.symbol, timeframe: normTf(row.timeframe), direction: row.side === 'BUY' ? 'BULLISH' : 'BEARISH',
-      status: 'ANALYSIS COMPLETE', validation: outcomeLabel(row.status), origin: 'Signal service' });
+      status: 'ANALYSIS COMPLETE', validation: outcomeLabel(row.status), origin: 'Signal service', maStrategy: readMaStrategy(row.maStrategy) ?? readMaStrategy(row.indicators?.maStrategy) ?? readMaStrategy(row.evidence?.maStrategy) ?? readMaStrategy(row.evidence?.readings?.maStrategy) });
   }
   for (const row of Array.isArray(deviceRows) ? deviceRows : []) {
     const at = num(row?.at);
     if (!row || typeof row.id !== 'string' || !validSymbol(row.symbol) || !SA_TIMEFRAMES[row.timeframe] || !at || !['BULLISH', 'BEARISH', 'NEUTRAL'].includes(row.direction) || !SA_STATUSES.includes(row.status)) { rejected++; continue; }
     out.push({ id: row.id, at, symbol: row.symbol, timeframe: row.timeframe, direction: row.direction, status: row.status,
-      validation: [row.stale ? 'Not validated — stale data at analysis time' : 'Not validated (analysis record)', 'muted'], origin: 'This device' });
+      validation: [row.stale ? 'Not validated — stale data at analysis time' : 'Not validated (analysis record)', 'muted'], origin: 'This device', maStrategy: readMaStrategy(row.maStrategy) });
   }
   const unique = [...new Map(out.map(r => [r.id, r])).values()].sort((a, b) => b.at - a.at || a.id.localeCompare(b.id));
   const rows = unique.filter(r => (!symbol || r.symbol === symbol) && (!timeframe || r.timeframe === timeframe) && (!direction || r.direction === direction));

@@ -4,6 +4,7 @@ import { COMPONENT_LABEL, LIQ_LABEL, PATTERN_LABEL, TFS, TF_LABEL, TF_ROLE, TF_S
 import { fmt, iso } from '../structure.ts';
 import { Bar, ConfPill, DirPill, Sample, dirClass, pct, utcS } from './bits.tsx';
 import type { VerifiedQuote } from '../store.ts';
+import { maStrategyText } from '../../command/indicators.ts';
 
 const lastEvent = (a: TfAnalysis, type: 'BOS' | 'CHOCH'): StructureEvent | undefined => [...a.events].reverse().find(e => e.type === type && e.status === 'CONFIRMED');
 const provisional = (a: TfAnalysis) => a.events.filter(e => e.status === 'PROVISIONAL');
@@ -71,7 +72,7 @@ export function AlignmentMatrix({ a, selected, onSelect }: { a: Analysis; select
       <h3 id="sb-matrix-h">Multi-timeframe alignment {a.sample && <Sample />}</h3>
       <div className="sb-scroll">
         <table className="sb-table">
-          <thead><tr><th>TF</th><th>Trend</th><th>Liquidity</th><th>BOS</th><th>CHOCH</th><th>OB / FVG</th><th>Strength</th><th>Alignment</th></tr></thead>
+          <thead><tr><th>TF</th><th>Trend</th><th>Liquidity</th><th>BOS</th><th>CHOCH</th><th>OB / FVG</th><th>Strength</th><th>Alignment</th><th>EMA 20/50 strategy</th></tr></thead>
           <tbody>
             {TFS.map(tf => {
               const t = a.tfs[tf], bos = lastEvent(t, 'BOS'), ch = lastEvent(t, 'CHOCH');
@@ -86,6 +87,7 @@ export function AlignmentMatrix({ a, selected, onSelect }: { a: Analysis; select
                   <td>{activeOb(t).length} OB · {openFvg(t).length} FVG</td>
                   <td data-matrix-strength>{t.strength === null ? 'N/A' : <><b className={dirClass(t.dir)}>{t.strength}%</b> <span className="sb-neu">{t.strengthClass}</span></>}</td>
                   <td className="sb-neu" style={{ minWidth: 180 }}>{t.alignment}</td>
+                  <td title={t.maStrategy?.detail}>{maStrategyText(t.maStrategy)}</td>
                 </tr>
               );
             })}
@@ -113,6 +115,7 @@ export function TfCard({ t, selected, onSelect, quote }: { t: TfAnalysis; select
         <dt>Strength</dt><dd data-tf-strength>{t.strength === null ? 'N/A' : `${t.strength}% · ${t.strengthClass}`}</dd>
         <dt>Bull / bear</dt><dd>{pct(t.bull)} / {pct(t.bear)}</dd>
         <dt>Trend</dt><dd>{ok ? t.trend.toLowerCase() : 'N/A'}</dd>
+        <dt>EMA 20/50 strategy</dt><dd title={t.maStrategy?.detail}>{maStrategyText(t.maStrategy)}</dd>
         <dt>Structure</dt><dd>{ok ? structureText(t) + (t.range.state === 'CONSOLIDATION' || t.range.state === 'RANGE_BREAKOUT' || t.range.state === 'FAILED_BREAKOUT' ? ' · ' + t.range.state.replace('_', ' ').toLowerCase() : '') : 'N/A'}</dd>
         <dt>Liquidity</dt><dd>{ok ? sweepText(t) : 'N/A'}</dd>
         <dt>S / R</dt><dd>{ok ? `${sup ? fmt(sup.price) : '—'} / ${res ? fmt(res.price) : '—'}` : 'N/A'}</dd>
@@ -159,6 +162,7 @@ export function TfDetail({ a, tf }: { a: Analysis; tf: Tf }) {
       <section className="sb-card" style={{ marginTop: 12 }} aria-labelledby="sb-comp-h">
         <h3 id="sb-comp-h"><span>{tf} · {TF_LABEL[tf]} — score breakdown</span>{t.sample && <Sample />}</h3>
         <p className="sb-note" style={{ marginTop: 0 }}>{t.quality.note} Source: {t.source}.{t.quality.lastCloseT !== null ? ` Last closed candle ${iso(t.quality.lastCloseT - TF_SEC[tf])}.` : ''} {t.quality.gaps ? `${t.quality.gaps} gap(s) in the series.` : ''} {t.derived ? `H3 rule: ${t.derived.rule} ${t.derived.complete} complete, ${t.derived.sessionShortened} shortened by the daily break (UTC ${t.derived.closureHoursUtc.join(', ') || 'none'}), ${t.derived.incompleteDropped} dropped.` : ''}</p>
+        <p className="sb-note" data-strategy="ema20-50">EMA 20/50 strategy: <b>{maStrategyText(t.maStrategy)}</b> · {t.maStrategy?.detail || 'Supplemental indicator; 50 closed candles required. Existing scores and gates are unchanged.'}</p>
         <div className="sb-comp" style={{ color: '#8B95A7', fontWeight: 600 }}><span>Component</span><span>Weight</span><span>Bull / bear</span><span className="x">Evidence</span></div>
         {t.components.map(c => (
           <div className="sb-comp" key={c.id} data-component={c.id} data-evaluated={String(c.evaluated)}>

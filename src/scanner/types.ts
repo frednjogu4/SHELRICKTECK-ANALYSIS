@@ -8,14 +8,16 @@
  * These types describe what the scanner receives and what it derives.
  */
 
+import type { MaStrategy } from '../../server/lib/mastrategy.js';
+
 export type AssetClass = 'Forex' | 'Metals' | 'Indices' | 'Commodities' | 'Crypto';
 export const ASSET_CLASSES: readonly AssetClass[] = ['Forex', 'Metals', 'Indices', 'Commodities', 'Crypto'];
 
-export type Timeframe = 'M1' | 'M5' | 'M15' | 'M30' | 'H1' | 'H4' | 'D1';
-export const TIMEFRAMES: readonly Timeframe[] = ['M1', 'M5', 'M15', 'M30', 'H1', 'H4', 'D1'];
-export const TF_SECONDS: Readonly<Record<Timeframe, number>> = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 };
-/** Timeframes of the multi-timeframe block of the intelligence panel. */
-export const MTF_TIMEFRAMES: readonly Timeframe[] = ['D1', 'H4', 'H1', 'M15', 'M5'];
+export type Timeframe = 'M1' | 'M5' | 'M15' | 'M30' | 'H1' | 'H2' | 'H4' | 'D1';
+export const TIMEFRAMES: readonly Timeframe[] = ['M1', 'M5', 'M15', 'M30', 'H1', 'H2', 'H4', 'D1'];
+export const TF_SECONDS: Readonly<Record<Timeframe, number>> = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H2: 7200, H4: 14400, D1: 86400 };
+/** Higher-first order, all eight frames; selected primary remains independent of missing optional context. */
+export const MTF_TIMEFRAMES: readonly Timeframe[] = ['D1', 'H4', 'H2', 'H1', 'M30', 'M15', 'M5', 'M1'];
 
 export type Side = 'BUY' | 'SELL' | 'WAIT';
 export type Direction = 'BULLISH' | 'BEARISH' | 'NEUTRAL';
@@ -54,6 +56,9 @@ export interface EngineReading {
   readonly rrr?: unknown;
   readonly votes?: unknown;
   readonly mtf_signal?: unknown;
+  readonly maStrategy?: unknown;
+  readonly maStrategyTimeframe?: unknown;
+  readonly maStrategies?: unknown;
   readonly wait_reason?: unknown;
   readonly wait_detail?: unknown;
   readonly data_ok?: unknown;
@@ -82,6 +87,9 @@ export interface Reading {
   readonly tp3: number | null;
   readonly votes: string;
   readonly mtfSignal: string;
+  readonly maStrategy?: MaStrategy;
+  readonly maStrategyTimeframe?: Timeframe;
+  readonly maStrategies?: Partial<Record<Timeframe, MaStrategy>>;
   readonly waitReason: string;
   readonly waitDetail: string;
   readonly dailyOnly: boolean;
@@ -102,7 +110,7 @@ export interface ChartPoint {
 
 /** Output of src/signalanalyzermodel.js buildAnalysis (subset used by the scanner). */
 export interface TfAnalysis {
-  readonly status: 'AVAILABLE' | 'STALE' | 'UNAVAILABLE';
+  readonly status: 'AVAILABLE' | 'STALE' | 'UNAVAILABLE' | 'INVALID_DATA';
   readonly symbol: string;
   readonly timeframe: string;
   readonly detail?: string;
@@ -114,9 +122,11 @@ export interface TfAnalysis {
   readonly ageMs?: number;
   readonly stale?: boolean;
   readonly candleCount?: number;
+  readonly snapshot?: unknown;
   readonly trend?: string;
   readonly direction?: Direction;
   readonly biasScore?: number | null;
+  readonly maStrategy?: MaStrategy | null;
   readonly ema20?: number | null;
   readonly ema50?: number | null;
   readonly ema200?: number | null;

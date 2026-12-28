@@ -305,7 +305,12 @@ async function bootApp({ origin = HOSTED_ORIGIN, world = {}, pcApi = null, pcSer
           if (state.scanGate) await state.scanGate();
         }
         let response;
-        if (pcServerBase) {
+        if (pcServerBase && url.pathname === '/local-config') {
+          /* The PC bridge, not Express, owns this endpoint. These tests run the real Express API without
+             a bridge: return its absent-token boundary immediately rather than queuing a request to the
+             unrelated API process and holding every browser API call behind token hydration. */
+          response = new Response(JSON.stringify({ error: 'not_part_of_this_test' }), { status: 404, headers: { 'content-type': 'application/json' } });
+        } else if (pcServerBase) {
           const answer = await fetch(pcServerBase + url.pathname + url.search, { method: record.method, headers: { 'content-type': 'application/json' }, body: init.body });
           let text = await answer.text();
           /* On a PC the server and the page share one clock; here the test moves only the page's. Scan
@@ -960,8 +965,9 @@ test('order ticket and Signal Analyzer use the browser reading: no "levels unava
     await app.waitFor(() => sa('chartSymbol').textContent === 'USD/JPY' && /^Data source: Deriv public feed, read by this browser · \d+ validated closed H1 candles/.test(sa('chartSource').textContent), 'the USD/JPY analysis');
     assert.ok(sa('chart').querySelectorAll('[data-candle]').length > 0, 'candles drawn from the browser feed');
     assert.ok(['WAIT', 'WATCH', 'ANALYSIS COMPLETE'].includes(sa('cardStatus').textContent), sa('cardStatus').textContent);
-    assert.equal(sa('indRows').querySelectorAll('tr').length, 12);
+    assert.equal(sa('indRows').querySelectorAll('tr').length, 13);
     assert.match(sa('indRows').textContent, /Parabolic SAR/);
+    assert.match(sa('indRows').textContent, /EMA 20\/50 strategy/);
     await app.waitFor(() => sa('mtfGrid').querySelectorAll('button[data-mtf-tf]').length === 7 && /7\/7 feeds valid · VALID/.test(sa('mtfValidity').textContent), 'all seven browser-fed timeframe cards');
     assert.deepEqual([...sa('mtfGrid').querySelectorAll('button[data-mtf-tf]')].map(button => button.dataset.mtfTf), ['1m', '5m', '15m', '30m', '1h', '4h', '1d']);
     assert.match(sa('mtfQuality').textContent, /^Confluence \d+\/100 — Actionability: (ACTIONABLE|BLOCKED \(reasons: .+\))/);
@@ -1139,6 +1145,54 @@ test('PC app: scans go to the local API as before — no candle connection from 
     assert.equal(app.panel('ovBest').live.text, NO_SETUP);
     assert.match(app.panel('ovBest').daily.text, /^Daily index trend · daily context only NAS100 .*No validated trade signal or trade-confidence score; entry, stop and targets are unavailable\.$/);
     assert.deepEqual(app.warnings.filter((line) => line.startsWith('[aurum]')), []);
+    assert.deepEqual(app.problems, []);
+  } finally { await app.close(); }
+});
+
+test('PC app, Market Scanner: a confirmed direction the signal gates withheld names the gate that held it, instead of a bare Wait', async () => {
+  /* Every row here is a WAIT. EUR/USD and GBP/USD had a 2-of-3 direction; the signal gates
+     withheld it (server/lib/signalgates.js), and the row must say which gate did and what it
+     measured, so a column of Wait explains itself. USD/JPY has no confirmation at all and keeps
+     the wording it always had. The gate records are the ones /api/signals/scan sends. */
+  const blocked = (symbol, signal, confidence, rrr, gates) => ({
+    latest_candle_time: nowSec(),
+    symbol, signal: 'WAIT', bias: signal === 'BUY' ? 'bullish' : 'bearish', confidence, votes: '1m and 5m with 1h written by the test',
+    data_ok: true, entry: null, stop_loss: null, tp1: null, tp2: null, tf: 'MTF 1m/5m/1h', model: 'technical', source: 'Deriv public candles',
+    rrr, structural_stop: 1.0, structural_target: 1.3,
+    wait_reason: 'GATE_BLOCKED', wait_detail: gates.detail,
+    gates: {
+      engine: 'signal-gates-v1', actionable: false, actionability: 'BLOCKED', verdict: 'WAIT', confluence_verdict: signal,
+      headline: 'WAIT — ' + signal + ' blocked', reasons: [gates.code], failed: [{ gate: gates.gate, code: gates.code, detail: gates.detail }],
+      context_frame: '15m', min_rr: 1.5
+    }
+  });
+  const answers = {
+    'EUR/USD': blocked('EUR/USD', 'BUY', 45, 0.82, { gate: 'rr', code: 'RR_BELOW_MIN', detail: 'Reward:risk 0.82 is below 1.5. Rejected.' }),
+    'GBP/USD': blocked('GBP/USD', 'SELL', 45, 2.1, { gate: 'extension', code: 'OVEREXTENDED', detail: 'SELL blocked: price is 2.31×ATR below EMA200 (limit 1.5×ATR).' })
+  };
+  const neutral = { latest_candle_time: nowSec(), signal: 'WAIT', bias: 'bearish', confidence: 30, votes: 'written by the test', data_ok: true, tf: 'MTF 1m/5m/1h', model: 'technical', wait_reason: 'MTF_LEAN_NOT_CONFIRMED', wait_detail: 'written by the test' };
+  const pcApi = (path, body) => {
+    if (path === '/api/health') return { status: 200, body: { ok: true } };
+    if (path === '/api/signals/scan') return { status: 200, body: { results: body.symbols.map((symbol) => ({ symbol, ...neutral, ...(answers[symbol] || {}) })) } };
+    return null;
+  };
+  const app = await bootApp({ origin: PC_ORIGIN, pcApi });
+  try {
+    await app.openMarkets();
+    await app.waitFor(() => app.row('EUR/USD').badge && app.row('GBP/USD').badge && app.row('USD/JPY').badge, 'a reading in the three rows');
+
+    /* The gate, its own measurement, and the direction it withheld. */
+    assert.equal(app.row('EUR/USD').badge, 'Wait ▲ · RR 0.82 < 1.5');
+    assert.match(app.row('EUR/USD').title, /^WAIT — the signal gates withheld BUY: Reward:risk 0\.82 is below 1\.5\. Rejected\./, app.row('EUR/USD').title);
+    assert.equal(app.row('GBP/USD').badge, 'Wait ▼ · over-extended');
+    assert.match(app.row('GBP/USD').title, /the signal gates withheld SELL: SELL blocked: price is 2\.31×ATR below EMA200/);
+
+    /* No direction to withhold: the wording is unchanged. */
+    assert.equal(app.row('USD/JPY').badge, 'Wait · ▼ leans down');
+    assert.match(app.row('USD/JPY').title, /^WAIT — direction leans down but timeframes are not fully confirmed/);
+
+    /* A blocked row carries no entry, stop or target in the row, as before. */
+    assert.equal(app.row('EUR/USD').levels, false);
     assert.deepEqual(app.problems, []);
   } finally { await app.close(); }
 });
@@ -2750,6 +2804,7 @@ function stateView(app) {
       trend: card.dataset.msTrend || '', structure: card.dataset.msStructure || '', volatility: card.dataset.msVolatility || '',
       asOf: card.querySelector('.ms-asof') ? card.querySelector('.ms-asof').textContent : '',
       rows: [...card.querySelectorAll('.ms-row dt')].map((el) => el.textContent),
+      strategy: card.querySelector('.ms-row:nth-child(2) b')?.textContent || '',
       badges: [...card.querySelectorAll('.ms-row .badge')].map((el) => el.textContent),
       sketch: card.querySelector('svg.ms-sketch'),
       text: card.textContent
@@ -2786,8 +2841,9 @@ test('Market state on the website: four timeframes of one market, read by this b
       /* The newest candle may still be forming: the state is as of the close before it. */
       const close = Math.floor(now / timeframe.seconds) * timeframe.seconds;
       assert.equal(card.asOf, 'as of ' + eatMoment(close, now) + ' EAT \u00b7 ' + (STATE_CANDLES - 1) + ' finished candles', timeframe.label);
-      assert.deepEqual(card.rows, ['Trend', 'Structure', 'Volatility'], timeframe.label);
-      assert.equal(card.badges.length, 3, timeframe.label + ': one state per line');
+      assert.deepEqual(card.rows, ['Trend', 'EMA 20/50 strategy', 'Structure', 'Volatility'], timeframe.label);
+      assert.equal(card.badges.length, 3, timeframe.label + ': the three existing state badges');
+      assert.match(card.strategy, /^(BUY \(\+1\)|SELL \(−1\)|HOLD \(0\))$/);
       assert.match(card.trend, /^(UP|DOWN|RANGE|UNCLEAR)$/);
       assert.match(card.structure, /^(UP|DOWN|WIDENING|NARROWING|MIXED|UNKNOWN)$/);
       assert.match(card.volatility, /^(QUIET|NORMAL|HIGH|EXTREME)$/);
@@ -2981,7 +3037,7 @@ test('Market state: a timeframe that cannot be read has no state, and nothing is
     const view = stateView(app), h4 = view.cards[0];
     assert.equal(h4.timeframe, 'h4');
     assert.equal(h4.state, 'unavailable');
-    assert.match(h4.text, /^H44 hoursNo stateThe candles could not be read\. \(.+\) Nothing is estimated\.$/);
+    assert.match(h4.text, /^H44 hoursNo stateThe candles could not be read\. \(.+\) Nothing is estimated\. EMA 20\/50 strategy: HOLD \(0\) · unavailable\.$/);
     assert.equal(h4.sketch, null);
     assert.deepEqual(h4.badges, []);
     assert.deepEqual(view.cards.slice(1).map((card) => card.state), ['ok', 'ok', 'ok']);
@@ -3251,10 +3307,14 @@ test('Market state: when a later look fails, the states read before stay, marked
 });
 
 test('Market state in the PC app: a fourth full look within one minute is refused by the PC\'s server, and the cards say why in words', async () => {
-  /* The limit the PC's server has when nothing is configured: twelve candle requests a minute. */
+  /* The limit the PC's server has when nothing is configured: twelve candle requests a minute for a
+     remote peer, and a loopback allowance of its own for the PC's own panels (LOCAL_HISTORY_RATE_PER_MIN,
+     120 by default). The look below is metered with both set to the small remote number, so the refusal
+     the cards have to describe is the one a server under pressure really sends. */
   const perMinute = configFromEnv({}).backtestRatePerMin;
   assert.equal(perMinute, 12);
-  const app = await bootApp({ origin: PC_ORIGIN, pcServer: true, pcConfig: { backtestRatePerMin: perMinute }, world: { candleRows: swingingMarket() } });
+  assert.equal(configFromEnv({}).localHistoryRatePerMin, 120, 'the PC\'s own pages are not held to the remote budget');
+  const app = await bootApp({ origin: PC_ORIGIN, pcServer: true, pcConfig: { backtestRatePerMin: perMinute, localHistoryRatePerMin: perMinute }, world: { candleRows: swingingMarket() } });
   try {
     pageClock(app).settle();
     await app.enter();
@@ -3277,7 +3337,7 @@ test('Market state in the PC app: a fourth full look within one minute is refuse
     assert.deepEqual(historyCalls(app).slice(12).map((request) => request.status), [429, 429, 429, 429]);
     const refused = stateView(app);
     assert.deepEqual(refused.cards.map((card) => card.state), ['unavailable', 'unavailable', 'unavailable', 'unavailable']);
-    for (const card of refused.cards) assert.ok(card.text.endsWith('No stateThe candles could not be read. (too many candle requests within one minute; it is read again after the next 5-minute close) Nothing is estimated.'), card.text);
+    for (const card of refused.cards) assert.ok(card.text.endsWith('No stateThe candles could not be read. (too many candle requests within one minute; it is read again after the next 5-minute close) Nothing is estimated. EMA 20/50 strategy: HOLD (0) · unavailable.'), card.text);
     assert.equal(refused.summary, others[2] + ' \u00b7 No summary: H4, H1, M15 and M5 have no state.');
     assert.equal(refused.feed, 'No candles');
     assert.deepEqual(app.problems.filter((line) => !/Failed to load resource|429/.test(line)), []);
@@ -3339,40 +3399,51 @@ test('Market State Intelligence Centre in the PC app: the six series come throug
   } finally { await app.close(); }
 });
 
-/* Regression: the read-only Sniper Entry dashboard must not inherit execution/account gates. */
-const sd=(app,key)=>app.doc.querySelector(`#sniperDashboard [data-sd="${key}"]`);
-test('Sniper Entry dashboard: hosted guest analyzes a selected market from public candles, with no execution control', async () => {
+/* Regression: the Sniper Entry page is now the analysis-only Command Centre; it must not
+   inherit execution/account gates. (The legacy #sniperDashboard is no longer mounted there.) */
+const cc=(app)=>app.doc.querySelector('#sniperCommandRoot [data-command-centre="sniper"]');
+const ccNav=(app,name)=>[...app.doc.querySelectorAll('#sniperCommandRoot .scc-nav button')].find(b=>b.textContent.includes(name));
+test('Sniper Command Centre: hosted guest analyzes from public candles, with no execution control', async () => {
   const app=await bootApp();
   try {
     await app.enter();await app.open('automation');
     assert.equal(app.doc.querySelectorAll('.nav-item.active[data-view="automation"]').length,1);
-    const select=sd(app,'symbol');
-    select.value='EUR/USD';select.dispatchEvent(new app.window.Event('change',{bubbles:true}));
-    await app.waitFor(()=>sd(app,'marketSymbol').textContent==='EUR/USD'&&/FRESH DATA|STALE DATA/.test(sd(app,'marketState').textContent),'public EUR/USD candles analysed');
-    assert.match(sd(app,'price').textContent,/^\d+\.\d+$/);
-    assert.match(sd(app,'ema20').textContent,/^\d+\.\d+$/);
-    await app.waitFor(()=>['WAIT','WATCH','ANALYSIS COMPLETE','DATA UNAVAILABLE'].includes(sd(app,'signalStatus').textContent),'a signal status');
-    assert.equal(sd(app,'refresh').disabled,false,'read-only analysis is not a broker/account capability');
-    assert.equal(sd(app,'acctMode').textContent,'UNVERIFIED','a hosted guest never sees an account mode');
+    await app.waitFor(()=>cc(app),'Command Centre mounted');
+    const centre=cc(app);
+    assert.match(centre.textContent,/Sniper Command Centre/);
+    assert.match(centre.textContent,/ANALYSIS ONLY/);
+    assert.match(centre.textContent,/No broker execution/);
+    /* a real scan of the selected markets completes: no row is left queued/scanning */
+    await app.waitFor(()=>{const rows=[...cc(app).querySelectorAll('.scc-table tbody tr')];return rows.length>0&&rows.every(tr=>!/QUEUED|SCANNING/.test(tr.textContent));},'public-candle scan completed');
+    const badges=[...cc(app).querySelectorAll('.scc-table tbody tr .scc-badge')].map(b=>b.textContent.trim());
+    assert.ok(badges.length>0&&badges.every(b=>['BUY','SELL','WAIT','UNAVAILABLE','EXPIRED'].includes(b)),'every scanned market has a decided signal state: '+badges.join(','));
+    assert.match(cc(app).textContent,/NO ACCOUNT/,'a hosted guest never sees a broker account mode');
+    assert.match(cc(app).textContent,/Not verified/);
     const view=app.doc.getElementById('view-automation');
     for(const id of ['sniperExecToggle','autoProfitCloseChk','sniperDemoExecute','sniperDemoReview'])assert.equal(app.doc.getElementById(id),null,id);
     assert.equal(view.querySelectorAll('[data-execution-action],[data-readonly-execution],[data-close-mt5-ticket]').length,0);
+    assert.equal(cc(app).querySelectorAll('[data-execution-action]').length,0);
     assert.deepEqual(app.problems.filter(line=>!/Failed to load resource|404|429|503/.test(line)),[]);
   } finally {await app.close();}
 });
 
-test('Sniper Entry dashboard: unavailable providers show DATA UNAVAILABLE and a retryable refresh, not a frozen button', async () => {
+test('Sniper Command Centre: unavailable providers are shown honestly and the scanner stays retryable, not frozen', async () => {
   const app=await bootApp({world:{browserDeriv:'down',cloudDeriv:'down',yahoo:'down'}});
   try {
     await app.enter();await app.open('automation');
-    await app.waitFor(()=>sd(app,'marketState').textContent==='DATA UNAVAILABLE','an honest feed-unavailable result');
-    assert.equal(sd(app,'price').textContent,'DATA UNAVAILABLE','no price is invented');
-    assert.equal(sd(app,'refEntry').textContent,'—','no reference level is invented');
-    const button=sd(app,'refresh');
-    assert.equal(button.disabled,false);
-    app.click(button);
-    await app.waitFor(()=>button.disabled===false,'refresh settles and stays retryable');
-    assert.equal(sd(app,'marketState').textContent,'DATA UNAVAILABLE');
+    await app.waitFor(()=>cc(app),'Command Centre mounted');
+    /* honest unavailable state: no live quotes, and the market-data summary says so */
+    await app.waitFor(()=>/current quotes/.test(cc(app).textContent)&&!/SCANNING/.test(cc(app).querySelector('.scc-context')?.textContent||''),'scan finished with providers down');
+    assert.match(cc(app).textContent,/0 \/ \d+ current quotes/,'no quote is invented when providers are down');
+    /* per-instrument diagnostics name the failure instead of freezing */
+    app.click(ccNav(app,'Market Scanner'));
+    await app.waitFor(()=>cc(app).querySelectorAll('.scc-diagnostics li').length>0,'scanner diagnostics reported');
+    assert.match(cc(app).querySelector('.scc-diagnostics').textContent,/UNAVAILABLE|failed|unavailable|timed out|down/i);
+    const scanNow=[...cc(app).querySelectorAll('button')].find(b=>b.textContent.trim()==='Scan now');
+    assert.ok(scanNow&&scanNow.disabled===false,'Scan now stays available after failures');
+    app.click(scanNow);
+    await app.waitFor(()=>{const b=[...cc(app).querySelectorAll('button')].find(x=>x.textContent.trim()==='Scan now');return b&&b.disabled===false&&cc(app).querySelectorAll('.scc-diagnostics li').length>0;},'retry settles and stays available');
+    assert.match(cc(app).textContent,/current quotes|UNAVAILABLE/);
     assert.deepEqual(app.problems.filter(line=>!/Failed to load resource|404|429|503/.test(line)),[]);
   } finally {await app.close();}
 });

@@ -2,7 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { analyzeInstrument, alignmentMatrix, WEIGHTS, INTEL_RULES, READ_ONLY_FLAGS, TF_ORDER } from '../lib/intel/engine.js';
-import { frames, NOW } from './helpers/intel-fixtures.mjs';
+import { frames, NOW, series } from './helpers/intel-fixtures.mjs';
+import { volatilityRegime, emaAligned } from '../lib/intel/indicatorsuite.js';
+import { atr, bollingerBands } from '../lib/indicators.js';
 
 const EUR = { symbol: 'EUR/USD', category: 'forex', volumeKind: 'unavailable', marketOpen: true };
 const run = (f, extra = {}) => analyzeInstrument({ instrument: { ...EUR, ...(extra.instrument || {}) }, frames: f, nowMs: extra.nowMs ?? NOW, analysisTimeframe: extra.tf || '1H', news: extra.news || [] });
@@ -105,6 +107,15 @@ test('matrix rows agree with the per-timeframe scores they summarise', () => {
   }
   assert.equal(r.matrix.find((m) => m.timeframe === '5M').condition, 'Conflicting');
   assert.equal(alignmentMatrix(r.timeframes).length, 8);
+});
+
+test('volatility regime and aligned EMA preserve reference values while reusing shared series', () => {
+  for (const n of [70, 95, 120, 400]) {
+    const c=series(3600,n,{seed:n,drift:0.001});const a=atr(c,14),at=[];for(let end=n-50;end<=n;end++)at.push(atr(c.slice(0,end),14));
+    const ws=[];for(let end=Math.max(20,n-100);end<=n;end++) {const b=bollingerBands(c.slice(0,end).map(x=>x.close),20,2);if(b?.bandwidth!=null)ws.push(b.bandwidth);}
+    const v=volatilityRegime(c);assert.equal(v.atr,a);assert.equal(v.atrRatio,a/(at.reduce((s,x)=>s+x,0)/at.length));assert.equal(v.bandwidthPercentile,100*ws.filter(w=>w<=ws.at(-1)).length/ws.length);
+  }
+  assert.equal(emaAligned([1,2,3],5),null);assert.deepEqual(emaAligned([1,2,3,4],2),[null,1.5,2.5,3.5]);
 });
 
 test('classification thresholds are the recorded research rules', () => {

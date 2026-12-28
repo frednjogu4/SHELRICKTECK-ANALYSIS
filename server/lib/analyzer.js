@@ -16,6 +16,7 @@
 
 import { rsi, macd, bollingerBands, ema, sma, atr, findLevels } from './indicators.js';
 import { gateFramesFromSets, gateWaitReason } from './gateddecision.js';
+import { maStrategy, staleMaStrategy } from './mastrategy.js';
 
 export const MIN_CANDLES = 50;
 
@@ -88,11 +89,12 @@ export function analyzeTimeframe(symbol, candles, timeframe) {
       timeframe,
       required: MIN_CANDLES,
       have: Array.isArray(candles) ? candles.length : 0,
+      maStrategy: maStrategy(Array.isArray(candles) ? candles.filter(c => c && Number.isFinite(c.close)).map(c => c.close) : [], { invalid: !Array.isArray(candles) || (Array.isArray(candles) && candles.some(c => !c || !Number.isFinite(c.close))) }),
       signal: null
     };
   }
   const integrityError = candleIntegrityError(candles);
-  if (integrityError) return { error: integrityError, symbol, timeframe, required: MIN_CANDLES, have: candles.length, signal: null };
+  if (integrityError) return { error: integrityError, symbol, timeframe, required: MIN_CANDLES, have: candles.length, signal: null, maStrategy: maStrategy([], { invalid: true }) };
   candles = candles.map(c => ({...c, time:Number(c.time), open:Number(c.open), high:Number(c.high),
     low:Number(c.low), close:Number(c.close)}));
   const closes = candles.map((c) => c.close);
@@ -113,16 +115,18 @@ export function analyzeTimeframe(symbol, candles, timeframe) {
     indicators.ema20, indicators.ema50, indicators.atr].every(Number.isFinite) ||
     indicators.rsi < 0 || indicators.rsi > 100 || indicators.atr < 0 ||
     bb.upper < bb.mid || bb.mid < bb.lower)
-    return { error: 'Invalid indicator output (EMA, RSI, MACD, ATR, or Bollinger Bands).', symbol, timeframe, required: MIN_CANDLES, have: candles.length, signal: null };
+    return { error: 'Invalid indicator output (EMA, RSI, MACD, ATR, or Bollinger Bands).', symbol, timeframe, required: MIN_CANDLES, have: candles.length, signal: null, maStrategy: maStrategy([], { invalid: true }) };
   const levels = findLevels(candles, 50);
   const fib = fibRetracement(candles);
   const trend = identifyTrend(closes);
   const bias = detectSignalBias({ price, indicators, trend });
+  const strategy = maStrategy(closes);
   return {
     symbol,
     timeframe,
     currentPrice: price,
-    indicators,
+    indicators: { ...indicators, maStrategy: strategy },
+    maStrategy: strategy,
     levels,
     fib,
     trend,
@@ -214,7 +218,7 @@ Key Levels:
  * Returns everything the decision prompt needs; the caller only adds
  * sentiment + the LLM call on top.
  */
-export function runDeterministicAnalysis(symbol, candleSets) {
+export function runDeterministicAnalysis(symbol, candleSets, { current = true } = {}) {
   const analyses = {
     m1: analyzeTimeframe(symbol, candleSets.m1, '1m'),
     m5: analyzeTimeframe(symbol, candleSets.m5, '5m'),
@@ -225,7 +229,20 @@ export function runDeterministicAnalysis(symbol, candleSets) {
   /* The signal gates' frames (1m / 5m from these candles, 15m from the optional gate context set),
      evaluated once here so every decision made from this analysis is gated on the same candles
      (server/lib/gateddecision.js applyGates, called by localDecision). */
-  return { symbol, analyses, mtfSignal, ok: anyValid && mtfSignal !== 'NO_CONFIRMATION', gateFrames: gateFramesFromSets(candleSets) };
+  const gateFrames = gateFramesFromSets(candleSets);
+  if (current === false) {
+    for (const a of Object.values(analyses)) {
+      a.maStrategy = staleMaStrategy(a.maStrategy);
+      if (a.indicators) a.indicators.maStrategy = a.maStrategy;
+    }
+    for (const frame of Object.values(gateFrames)) {
+      frame.maStrategy = staleMaStrategy(frame.maStrategy);
+      if (frame.indicators) frame.indicators.maStrategy = frame.maStrategy;
+    }
+  }
+  const maStrategies = { m1: analyses.m1.maStrategy, m5: analyses.m5.maStrategy, h1: analyses.h1.maStrategy, m15: gateFrames['15m'].maStrategy };
+  return { symbol, analyses, mtfSignal, ok: anyValid && mtfSignal !== 'NO_CONFIRMATION', gateFrames,
+    maStrategy: maStrategies.m5, maStrategyTimeframe: 'M5', maStrategies };
 }
 
 /* ================================================================

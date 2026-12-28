@@ -96,6 +96,8 @@ test('header, seven timeframe panels, overall panel, output and matrix render fr
   assert.deepEqual($$('[data-tf-card]', host).map(e => e.dataset.tfCard), ['D1', 'H4', 'H3', 'H1', 'M15', 'M5', 'M1']);
   assert.deepEqual($$('[data-matrix-row]', host).map(e => e.dataset.matrixRow), ['D1', 'H4', 'H3', 'H1', 'M15', 'M5', 'M1']);
   assert.deepEqual($$('.sb-table thead th', $('[data-testid=sb-matrix]', host)).map(e => e.textContent).slice(0, 7), ['TF', 'Trend', 'Liquidity', 'BOS', 'CHOCH', 'OB / FVG', 'Strength']);
+  assert.equal($$('.sb-table thead th', $('[data-testid=sb-matrix]', host)).at(-1).textContent, 'EMA 20/50 strategy');
+  assert.match($('[data-matrix-row="M15"]', host).lastElementChild.textContent, /BUY \(\+1\)|SELL \(−1\)|HOLD \(0\)/);
   const a = c.store().getSnapshot().analysis;
   assert.equal($('[data-overall]', host).dataset.overall, a.overall.classification);
   assert.equal($('[data-output]', host).dataset.output, a.output.classification);

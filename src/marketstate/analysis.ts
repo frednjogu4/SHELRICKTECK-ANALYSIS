@@ -18,6 +18,8 @@ import type { Candle, StructureEvent, Swing } from '../strategy/types.ts';
 import type { MsThresholds } from './config.ts';
 import type { Basis, Dir, LiqStatus, MsSeries, MsTf, PressureSide, RegimeId, TrendWord, VolClass, VolTrend } from './types.ts';
 import { MS_TF } from './types.ts';
+import { maStrategy, type MaStrategy } from '../../server/lib/mastrategy.js';
+export { maStrategyText, readMaStrategy, type MaStrategy } from '../../server/lib/mastrategy.js';
 
 export const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const lastOf = (l: Line): number | null => { const v = l[l.length - 1]; return fin(v) ? v : null; };
@@ -153,6 +155,7 @@ export interface TfAnalysis {
   readonly closedCount: number;
   readonly lastT: number | null;
   readonly ind: Indicators;
+  readonly maStrategy?: MaStrategy;
   readonly trend: TrendRead;
   readonly structure: StructureRead;
   readonly liquidity: readonly LiqLevel[];
@@ -485,13 +488,14 @@ export function analyzeTf(s: MsSeries, cfg: StrategyConfig, th: MsThresholds): T
 
 function run(s: MsSeries, cfg: StrategyConfig, th: MsThresholds): TfAnalysis {
   const c = s.closed;
+  const strategy = maStrategy(s.status === 'INVALID' || s.status === 'UNAVAILABLE' ? [] : c.map(b => b.c), { stale: s.status === 'STALE', invalid: s.status === 'INVALID' });
   const usable = (s.status === 'OK' || s.status === 'STALE') && c.length >= 30;
   if (!usable) {
     const trend: TrendRead = { word: 'UNKNOWN', dir: 'NEUTRAL', net: null, votes: [], strength: null, consistency: null, momentum: 'UNKNOWN', acceleration: 'UNKNOWN', exhaustion: null, reversal: 'UNKNOWN', reversalWhy: 'No data.', emaAlign: 'N/A', emaAlignDetail: 'No data.' };
     const vol: VolRead = { atr: null, atrPct: null, atrPctile: null, bbWidthPct: null, bbPctile: null, hv: null, hvPctile: null, rangeAtr: null, atrChange: null, cls: 'UNKNOWN', trend: 'UNKNOWN', why: 'No data.' };
     const st: StructureRead = { lastHigh: null, lastLow: null, word: NA, bias: 'NEUTRAL', events: [], latest: null, mss: null, rule: '' };
     return {
-      tf: s.tf, ok: false, reason: s.reason ?? 'No data.', closedCount: c.length, lastT: c.length ? (c[c.length - 1] as Candle).t : null, ind: EMPTY_IND, trend, structure: st, liquidity: [], volatility: vol,
+      tf: s.tf, ok: false, reason: s.reason ?? 'No data.', closedCount: c.length, lastT: c.length ? (c[c.length - 1] as Candle).t : null, ind: EMPTY_IND, maStrategy: strategy, trend, structure: st, liquidity: [], volatility: vol,
       momentum: momentumOf([], EMPTY_IND, th), sr: [], phase: 'UNKNOWN', regime: regimeOf(s, trend, vol, st, null, EMPTY_IND, th, 0), smc: null
     };
   }
@@ -504,7 +508,7 @@ function run(s: MsSeries, cfg: StrategyConfig, th: MsThresholds): TfAnalysis {
   const sr = srLevels(s.tf, c, smc.ok ? smc.swings : [], ind.atr, th);
   const recentFromT = c.length > cfg.recentBars ? (c[c.length - cfg.recentBars] as Candle).t : 0;
   return {
-    tf: s.tf, ok: true, reason: s.status === 'STALE' ? s.reason : null, closedCount: c.length, lastT: (c[c.length - 1] as Candle).t, ind, trend, structure,
+    tf: s.tf, ok: true, reason: s.status === 'STALE' ? s.reason : null, closedCount: c.length, lastT: (c[c.length - 1] as Candle).t, ind, maStrategy: strategy, trend, structure,
     liquidity: liquidityOf(s.tf, smc), volatility, momentum, sr, phase: phaseOf(trend, ind, smc), regime: regimeOf(s, trend, volatility, structure, smc, ind, th, recentFromT), smc: smc.ok ? smc : null
   };
 }

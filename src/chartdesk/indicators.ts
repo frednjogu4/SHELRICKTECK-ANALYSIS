@@ -9,6 +9,7 @@
  * Results are memoised per (candles array, indicator, parameters).
  */
 import type { Bar, IndKind, IndicatorInst } from './types.ts';
+import { smaAligned, emaAligned, rsiAligned, macdAligned, bollingerAligned, atrAligned, stochasticAligned } from '../../server/lib/indicatorseries.js';
 
 export type Line = (number | null)[];
 
@@ -62,38 +63,8 @@ export const PRESETS: readonly { readonly label: string; readonly kind: IndKind;
 
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
-export function sma(v: readonly number[], n: number): Line {
-  const out: Line = new Array(v.length).fill(null);
-  let s = 0;
-  for (let i = 0; i < v.length; i++) { s += v[i] as number; if (i >= n) s -= v[i - n] as number; if (i >= n - 1) out[i] = s / n; }
-  return out;
-}
-export function ema(v: readonly number[], n: number): Line {
-  const out: Line = new Array(v.length).fill(null);
-  if (v.length < n || n < 1) return out;
-  const k = 2 / (n + 1);
-  let prev = 0;
-  for (let i = 0; i < n; i++) prev += v[i] as number;
-  prev /= n; out[n - 1] = prev;
-  for (let i = n; i < v.length; i++) { prev = (v[i] as number) * k + prev * (1 - k); out[i] = prev; }
-  return out;
-}
-/** EMA over a series with leading nulls (MACD signal line). */
-function emaOfLine(v: Line, n: number): Line {
-  const start = v.findIndex(fin);
-  const out: Line = new Array(v.length).fill(null);
-  if (start < 0) return out;
-  const tail = ema(v.slice(start).map(x => (fin(x) ? x : 0)), n);
-  tail.forEach((x, i) => { out[start + i] = x; });
-  return out;
-}
-function smaOfLine(v: Line, n: number): Line {
-  const start = v.findIndex(fin);
-  const out: Line = new Array(v.length).fill(null);
-  if (start < 0) return out;
-  sma(v.slice(start).map(x => (fin(x) ? x : 0)), n).forEach((x, i) => { out[start + i] = x; });
-  return out;
-}
+export function sma(v: readonly number[], n: number): Line { return smaAligned([...v], n); }
+export function ema(v: readonly number[], n: number): Line { return emaAligned([...v], n); }
 /** Wilder smoothing (RMA) seeded with the simple average. */
 function rma(v: readonly number[], n: number, from = 0): Line {
   const out: Line = new Array(v.length).fill(null);
@@ -112,42 +83,12 @@ export function trueRange(b: readonly Bar[]): number[] {
  * n-1 — the documented Wilder convention (TradingView ta.atr), verified against independent
  * hand/reference calculations in tests/platform/proscalper-engine.test.mjs. ADX below keeps its
  * own bar-1 anchoring for TR/+DM/-DM smoothing: directional movement has no bar-0 value. */
-export function atr(b: readonly Bar[], n: number): Line { return rma(trueRange(b), n, 0); }
-export function rsi(c: readonly number[], n: number): Line {
-  const out: Line = new Array(c.length).fill(null);
-  if (c.length <= n) return out;
-  let g = 0, l = 0;
-  for (let i = 1; i <= n; i++) { const d = (c[i] as number) - (c[i - 1] as number); if (d > 0) g += d; else l -= d; }
-  g /= n; l /= n;
-  /* A market that has not moved has no direction: 50, as in server/lib/indicators.js. It is not 100 (overbought). */
-  const value = (): number => (l === 0 ? (g === 0 ? 50 : 100) : 100 - 100 / (1 + g / l));
-  out[n] = value();
-  for (let i = n + 1; i < c.length; i++) {
-    const d = (c[i] as number) - (c[i - 1] as number);
-    g = (g * (n - 1) + Math.max(d, 0)) / n; l = (l * (n - 1) + Math.max(-d, 0)) / n;
-    out[i] = value();
-  }
-  return out;
-}
+export function atr(b: readonly Bar[], n: number): Line { return atrAligned(b.map(x => ({ high: x.h, low: x.l, close: x.c })), n); }
+export function rsi(c: readonly number[], n: number): Line { return rsiAligned([...c], n); }
 export function macd(c: readonly number[], f: number, s: number, sig: number): { line: Line; signal: Line; hist: Line } {
-  const a = ema(c, f), b = ema(c, s);
-  const line: Line = c.map((_, i) => (fin(a[i]) && fin(b[i]) ? (a[i] as number) - (b[i] as number) : null));
-  const signal = emaOfLine(line, sig);
-  const hist: Line = line.map((x, i) => (fin(x) && fin(signal[i]) ? x - (signal[i] as number) : null));
-  return { line, signal, hist };
+  const out = macdAligned([...c], f, s, sig); return { line: out.line, signal: out.signal, hist: out.histogram };
 }
-export function bollinger(c: readonly number[], n: number, k: number): { upper: Line; mid: Line; lower: Line } {
-  const mid = sma(c, n);
-  const upper: Line = new Array(c.length).fill(null), lower: Line = new Array(c.length).fill(null);
-  for (let i = n - 1; i < c.length; i++) {
-    const m = mid[i] as number;
-    let s = 0;
-    for (let j = i - n + 1; j <= i; j++) s += ((c[j] as number) - m) ** 2;
-    const sd = Math.sqrt(s / n);
-    upper[i] = m + k * sd; lower[i] = m - k * sd;
-  }
-  return { upper, mid, lower };
-}
+export function bollinger(c: readonly number[], n: number, k: number): { upper: Line; mid: Line; lower: Line } { return bollingerAligned([...c], n, k); }
 export function keltner(b: readonly Bar[], n: number, an: number, k: number): { upper: Line; mid: Line; lower: Line } {
   const mid = ema(b.map(x => x.c), n), a = atr(b, an);
   return {
@@ -159,13 +100,7 @@ export function keltner(b: readonly Bar[], n: number, an: number, k: number): { 
 function highest(b: readonly Bar[], i: number, n: number): number { let h = -Infinity; for (let j = Math.max(0, i - n + 1); j <= i; j++) h = Math.max(h, (b[j] as Bar).h); return h; }
 function lowest(b: readonly Bar[], i: number, n: number): number { let l = Infinity; for (let j = Math.max(0, i - n + 1); j <= i; j++) l = Math.min(l, (b[j] as Bar).l); return l; }
 export function stochastic(b: readonly Bar[], kn: number, smooth: number, dn: number): { k: Line; d: Line } {
-  const raw: Line = b.map((x, i) => {
-    if (i < kn - 1) return null;
-    const h = highest(b, i, kn), l = lowest(b, i, kn);
-    return h === l ? 50 : (100 * (x.c - l)) / (h - l);
-  });
-  const k = smaOfLine(raw, smooth);
-  return { k, d: smaOfLine(k, dn) };
+  return stochasticAligned(b.map(x => ({ high: x.h, low: x.l, close: x.c })), kn, smooth, dn);
 }
 export function momentum(c: readonly number[], n: number): Line { return c.map((x, i) => (i >= n ? x - (c[i - n] as number) : null)); }
 export function roc(c: readonly number[], n: number): Line { return c.map((x, i) => (i >= n && (c[i - n] as number) !== 0 ? (100 * (x - (c[i - n] as number))) / (c[i - n] as number) : null)); }

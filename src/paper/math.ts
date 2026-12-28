@@ -66,6 +66,7 @@ export function grossQuote(dir: PaperDir, entry: number, exit: number, lots: num
   return sgn(dir) * (exit - entry) * lots * spec.units;
 }
 export function commissionOf(lots: number, c: CostModel): number { return Math.round(lots * c.commissionPerLot * 100) / 100; }
+export function fixedCostsOf(lots: number, c: CostModel): number { return money(commissionOf(lots, c) + (fin(c.otherCosts) && c.otherCosts >= 0 ? c.otherCosts : 0)); }
 export const money = (v: number): number => Math.round(v * 100) / 100;
 
 export function validLots(lots: number): boolean {
@@ -123,7 +124,7 @@ export function scenarioMetrics(s: ScenarioInput, ref: number, spec: ContractSpe
   const conv = quoteToUsd(spec, ref, rate);
   const stopExit = exitFill(s.dir, s.stop, spec, costs);
   const tgtExit = exitFill(s.dir, s.target, spec, costs);
-  const comm = commissionOf(s.lots, costs);
+  const comm = fixedCostsOf(s.lots, costs);
   const riskQ = -grossQuote(s.dir, fill, stopExit, s.lots, spec);
   const rewardQ = grossQuote(s.dir, fill, tgtExit, s.lots, spec);
   const f = conv.factor;
@@ -135,7 +136,7 @@ export function scenarioMetrics(s: ScenarioInput, ref: number, spec: ContractSpe
   const exposureUsd = f === null ? null : money(fill * s.lots * spec.units * f);
   const lines = [
     `Contract assumption: ${spec.label}.`,
-    `Costs: spread ${costs.spreadPips} pips, slippage ${costs.slippagePips} pips per fill, commission USD ${costs.commissionPerLot} per lot round turn.`,
+    `Costs: spread ${costs.spreadPips} pips, slippage ${costs.slippagePips} pips per fill, commission USD ${costs.commissionPerLot} per lot round turn, other USD ${fin(costs.otherCosts) ? costs.otherCosts : 'not supplied (historical model)'}.`,
     `Simulated entry fill = ${s.entryMode === 'MARKET' ? 'reference' : 'entry level'} ${s.dir === 'BUY' ? '+' : '−'} (spread / 2 + slippage) × pip = ${fill.toFixed(spec.digits + 1)}.`,
     `Risk = |entry fill − stop exit| × ${s.lots} lots × ${spec.units} units${f !== null && f !== 1 ? ' × conversion' : ''} + commission${riskUsd !== null ? ' = USD ' + riskUsd.toFixed(2) : ''}.`,
     `Reward = |target exit − entry fill| × ${s.lots} lots × ${spec.units} units${f !== null && f !== 1 ? ' × conversion' : ''} − commission${rewardUsd !== null ? ' = USD ' + rewardUsd.toFixed(2) : ''}.`,
@@ -160,7 +161,7 @@ export function scenarioMetrics(s: ScenarioInput, ref: number, spec: ContractSpe
  */
 export function levelForUsd(dir: PaperDir, fill: number, usd: number, lots: number, spec: ContractSpec, costs: CostModel, factor: number, kind: 'target' | 'stop'): number | null {
   if (!(fin(usd) && usd > 0 && fin(factor) && factor > 0 && validLots(lots))) return null;
-  const comm = commissionOf(lots, costs);
+  const comm = fixedCostsOf(lots, costs);
   const exitCost = (costs.spreadPips / 2 + costs.slippagePips) * spec.pip;
   const perPrice = lots * spec.units * factor;
   if (kind === 'target') {

@@ -4,7 +4,7 @@
  * time) always gives the same result and the same hash, so any stored
  * analysis can be reproduced.
  */
-import { emaSeries, rsiSeries, macdSeries, atrSeries } from '../command/indicators.ts';
+import { emaSeries, rsiSeries, macdSeries, atrSeries, maStrategy } from '../command/indicators.ts';
 import type { StrategyConfig } from './config.ts';
 import { canonical, configVersion, fnv } from './config.ts';
 import { countGaps, hashCandles } from './candles.ts';
@@ -44,6 +44,7 @@ export function analyzeTimeframe(s: Series, cfg: StrategyConfig, nowSec: number)
   };
   const usable = s.status === 'OK' || s.status === 'STALE';
   const closes = c.map(b => b.c);
+  const strategy = maStrategy(s.status === 'INVALID' || s.status === 'UNAVAILABLE' ? [] : closes, { stale: s.status === 'STALE', invalid: s.status === 'INVALID' });
   const atrS = usable ? atrSeries(c.map(b => ({ h: b.h, l: b.l, c: b.c })), cfg.atrPeriod) : [];
   const ema20 = usable ? last(emaSeries(closes, cfg.emaFast)) : null;
   const ema50 = usable ? last(emaSeries(closes, cfg.emaSlow)) : null;
@@ -90,7 +91,7 @@ export function analyzeTimeframe(s: Series, cfg: StrategyConfig, nowSec: number)
     else { confirmation = 'DEVELOPING'; confirmationWhy = breakWith ? 'The last closed candle opposes the direction.' : 'Directional evidence without a recent structure break in the same direction.'; }
   } else { confirmation = 'NOT CONFIRMED'; confirmationWhy = agg.dir === 'CONFLICTING' ? 'Heavy evidence on both sides.' : 'No dominant direction.'; }
   const core = {
-    tf: s.tf, status: s.status, reason: s.reason, source: s.source, sample: s.sample, quality, derived: s.derived, indicators, trend, swings, events: ext.events, internalEvents: int.events,
+    tf: s.tf, status: s.status, reason: s.reason, source: s.source, sample: s.sample, quality, derived: s.derived, indicators, maStrategy: strategy, trend, swings, events: ext.events, internalEvents: int.events,
     sweeps: ext.sweeps, range, orderBlocks, fvgs, liquidity, levels, pattern: pattern ?? 'NONE', volatility, components,
     bull: agg.bull, bear: agg.bear, neutral: agg.neutral, coverage: agg.coverage, unavailable: agg.unavailable, dir: agg.dir, strength: agg.strength, strengthClass: classifyStrength(agg.strength),
     confirmation, confirmationWhy, alignment: ''

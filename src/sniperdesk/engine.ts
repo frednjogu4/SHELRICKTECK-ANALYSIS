@@ -13,6 +13,7 @@
 
 import { HOUSE_ENGINE_ID, houseLabel } from '../command/engines.ts';
 import type { GateFrame } from '../../server/lib/signalgates.js';
+import { readMaStrategy, type MaStrategy } from '../../server/lib/mastrategy.js';
 
 export const HOUSE_ENGINE = HOUSE_ENGINE_ID;
 export const HOUSE_LABEL = houseLabel();
@@ -139,6 +140,7 @@ export interface TfEvidence {
   readonly ema20: number | null;
   readonly ema50: number | null;
   readonly ema200: number | null;
+  readonly maStrategy?: MaStrategy | null;
   readonly bbUpper: number | null;
   readonly bbLower: number | null;
   readonly volatility: string;
@@ -186,7 +188,11 @@ function gateFrameFrom(raw: unknown, stale: boolean): GateFrame | null {
   return {
     key: str(raw.key, 8), available: raw.available === true, stale: stale || raw.stale === true, direction: str(raw.direction, 8),
     score: fin(raw.score), close: pos(raw.close),
-    indicators: ind ? { fib: fib ? { swingHigh: pos(fib.swingHigh), swingLow: pos(fib.swingLow), structure: typeof fib.structure === 'string' ? str(fib.structure, 24) : null } : null,
+    indicators: ind ? { fib: fib ? {
+      swingHigh: pos(fib.swingHigh), swingLow: pos(fib.swingLow), structure: typeof fib.structure === 'string' ? str(fib.structure, 24) : null,
+      /* The last pullback, so the desk's stop rule matches the server's (option 3, 28 Dec 2026). */
+      lastPivotLow: pos(fib.lastPivotLow), lastPivotHigh: pos(fib.lastPivotHigh)
+    } : null,
       atr: pos(ind.atr), ema200: pos(ind.ema200) } : null
   };
 }
@@ -194,11 +200,13 @@ function gateFrameFrom(raw: unknown, stale: boolean): GateFrame | null {
 /** Normalise one shared timeframe analysis (src/scanner/types.ts TfAnalysis shape) into evidence. */
 export function evidenceFrom(tf: EvidenceTf, raw: unknown): TfEvidence {
   const blank = (status: TfEvidence['status'], detail: string): TfEvidence => ({ tf, status, direction: null, trend: '', structure: '', rsi: null, macdHist: null, atr: null,
-    ema20: null, ema50: null, ema200: null, bbUpper: null, bbLower: null, volatility: '', support: null, resistance: null, detail });
+    ema20: null, ema50: null, ema200: null, maStrategy: null, bbUpper: null, bbLower: null, volatility: '', support: null, resistance: null, detail });
   if (!SERVED_TFS.includes(tf)) return blank('NOT SERVED', 'No real 3-hour candles are served by this feed; H3 is never synthesised.');
   if (!isObj(raw)) return blank('UNAVAILABLE', 'No analysis.');
   const status = raw.status === 'AVAILABLE' || raw.status === 'STALE' ? raw.status : 'UNAVAILABLE';
-  if (status === 'UNAVAILABLE') return blank('UNAVAILABLE', str(raw.detail ?? raw.reason, 160) || 'Analysis unavailable.');
+  const ind = isObj(raw.indicators) ? raw.indicators : {};
+  const strategy = readMaStrategy(raw.maStrategy) ?? readMaStrategy(ind.maStrategy);
+  if (status === 'UNAVAILABLE') return { ...blank('UNAVAILABLE', str(raw.detail ?? raw.reason, 160) || 'Analysis unavailable.'), maStrategy: strategy };
   const d = raw.direction === 'BULLISH' || raw.direction === 'BEARISH' || raw.direction === 'NEUTRAL' ? raw.direction : null;
   const macd = isObj(raw.macd) ? raw.macd : {}, bb = isObj(raw.bb) ? raw.bb : {}, vol = isObj(raw.volatility) ? raw.volatility : {};
   const sup = Array.isArray(raw.support) ? fin(raw.support[0]) : null, res = Array.isArray(raw.resistance) ? fin(raw.resistance[0]) : null;
@@ -210,7 +218,7 @@ export function evidenceFrom(tf: EvidenceTf, raw: unknown): TfEvidence {
   const chart = Array.isArray(raw.chart) ? raw.chart.map(chartBar).filter((b): b is ChartBar => b !== null) : [];
   const gran = pos(raw.granularity);
   return { tf, status, direction: d, trend: str(raw.trend, 24), structure: str(raw.structure, 40), rsi: fin(raw.rsi), macdHist: fin(macd.histogram), atr: fin(raw.atr),
-    ema20: fin(raw.ema20), ema50: fin(raw.ema50), ema200: fin(raw.ema200), bbUpper: fin(bb.upper), bbLower: fin(bb.lower), volatility: str(vol.label, 16),
+    ema20: fin(raw.ema20), ema50: fin(raw.ema50), ema200: fin(raw.ema200), maStrategy: strategy, bbUpper: fin(bb.upper), bbLower: fin(bb.lower), volatility: str(vol.label, 16),
     support: sup, resistance: res, detail: str(raw.detail, 160),
     price: pos(raw.price), macdLine: fin(macd.line), macdSignal: fin(macd.signal), bbMid: fin(bb.mid), adx, stoch,
     supports: nums(raw.support), resistances: nums(raw.resistance), chart,
@@ -239,6 +247,26 @@ export function houseReadingFrom(raw: unknown, receivedAt: number): HouseReading
   const at = pos(raw.analysed_at_ms) ?? pos(raw.at) ?? (pos(raw.candle_close) !== null ? (pos(raw.candle_close) as number) * 1000 : null) ?? receivedAt;
   return { engine: str(raw.engine, 60) || HOUSE_ENGINE, signal: error ? 'WAIT' : sig, confidence: fin(raw.confidence), entry: pos(raw.entry), sl: pos(raw.stop_loss), tp1: pos(raw.tp1), tp2: pos(raw.tp2),
     votes: str(raw.votes, 160), reason: error ? (str(raw.detail, 200) || error) : str(raw.wait_detail ?? raw.wait_reason ?? raw.reason ?? raw.detail, 200), at, error };
+}
+
+/**
+ * MEGA PRO trend-engine reading for the selected timeframe (server/lib/trendcore.js,
+ * ma-crossover-trend-v1). Computed from CLOSED candles only; shown as evidence,
+ * never scored into the desk direction (the four models already read the same
+ * closes — scoring it would double-count them, the same rule as the house S1).
+ */
+export interface TrendRead {
+  readonly state: 'BUY' | 'SELL' | 'HOLD' | 'WAITING_FOR_CONFIRMATION';
+  readonly strength: number | null;
+  readonly fastEma: number | null;
+  readonly slowEma: number | null;
+  readonly crossoverKind: 'UP' | 'DOWN' | null;
+  readonly crossoverAgeBars: number | null;
+  readonly code: string;
+  readonly plan: { readonly entry: number; readonly stopLoss: number; readonly tp1: number; readonly tp2: number; readonly rr: number } | null;
+  readonly mtfAgreeing: readonly string[];
+  readonly mtfOpposing: readonly string[];
+  readonly note: string;
 }
 
 export interface DeskSignal {
@@ -275,8 +303,10 @@ export interface DeskSignal {
   readonly limitations?: readonly string[];
   readonly context?: readonly { readonly tf: string; readonly role: string; readonly status: string; readonly vote: string; readonly agrees: boolean | null; readonly detail: string }[];
   readonly structureText?: string | null;
-  readonly entrySource?: 'BROKER_QUOTE' | 'LAST_CLOSE' | null;
+  readonly entrySource?: 'BROKER_QUOTE' | 'MARKET_QUOTE' | 'LAST_CLOSE' | null;
   readonly minRR?: number;
+  /* MEGA PRO MA-crossover trend reading on the selected timeframe (decision.ts). Absent on house-only signals. */
+  readonly trend?: TrendRead | null;
   /** Separate targets for the trade setup panel (tp is the one traded). Absent on older readings. */
   readonly tp1?: number | null;
   readonly tp2?: number | null;

@@ -8,6 +8,7 @@
  */
 import { analysisDataState, indicatorRows } from './signalanalyzermodel.js';
 import { formatPrice, priceDigits } from './sniperdashboardmodel.js';
+import { maStrategyText, readMaStrategy } from '../server/lib/mastrategy.js';
 
 /** The six analysis timeframes of the terminal, longest first. */
 export const TERMINAL_TFS = Object.freeze(['D1', 'H4', 'H2', 'M15', 'M5', 'M1']);
@@ -65,7 +66,7 @@ function mainReason(d) {
 export function againstSignal(row, evidence) {
   const d = row?.decision, side = row?.side === 'BUY' || row?.side === 'SELL' ? row.side : row?.held ?? null, out = [...(d?.conflicting ?? [])];
   const opposite = side === 'BUY' ? /^Bearish/ : side === 'SELL' ? /^Bullish/ : null;
-  const names = opposite ? (evidence?.rows ?? []).filter(r => opposite.test(r.label)).map(r => r.name) : [];
+  const names = opposite ? (evidence?.rows ?? []).filter(r => r.key !== 'maStrategy' && opposite.test(r.label)).map(r => r.name) : [];
   if (names.length) out.push(names.join(', ') + (names.length === 1 ? ' reads ' : ' read ') + (side === 'BUY' ? 'bearish' : 'bullish') + ' on ' + (TF_LABEL[row.tf] ?? row.tf) + '.');
   return out;
 }
@@ -119,7 +120,7 @@ export function marketSummary(rows) {
 export function timeframeLadder(analyses, now) {
   const steps = TERMINAL_TFS.map(tf => {
     const a = analyses?.[tf] ?? null;
-    const base = { tf, label: TF_LABEL[tf], bias: null, trend: '', rsi: null, closedAt: null, ageMs: null, data: analysisDataState(a) };
+    const base = { tf, label: TF_LABEL[tf], bias: null, trend: '', rsi: null, closedAt: null, ageMs: null, data: analysisDataState(a), maStrategy: readMaStrategy(a?.maStrategy) ?? readMaStrategy(a?.indicators?.maStrategy) };
     if (!a) return { ...base, status: 'PENDING', detail: 'Not loaded yet.' };
     if (a.status === 'UNAVAILABLE') return { ...base, status: 'UNAVAILABLE', detail: text(a.detail, 160) || 'No data for this timeframe.' };
     const bias = a.direction === 'BULLISH' ? 'UP' : a.direction === 'BEARISH' ? 'DOWN' : 'FLAT';
@@ -139,12 +140,14 @@ export function timeframeLadder(analyses, now) {
 export function indicatorEvidence(analysis) {
   const a = analysis && typeof analysis === 'object' && !Array.isArray(analysis) && analysis.status !== 'UNAVAILABLE' ? analysis : null;
   const rows = a && a.macd && a.bb ? indicatorRows(a).map(r => ({ key: r.key, name: r.name, value: r.value, detail: r.detail ?? '', label: r.badge.label, tone: r.badge.tone })) : [];
+  const strategy = readMaStrategy(analysis?.maStrategy) ?? readMaStrategy(analysis?.indicators?.maStrategy);
+  if (strategy && !rows.some(r => r.key === 'maStrategy')) rows.push({ key: 'maStrategy', name: 'EMA 20/50 strategy', value: maStrategyText(strategy), detail: strategy.detail, label: strategy.available ? strategy.direction : 'Unavailable', tone: strategy.available ? (strategy.direction === 'BUY' ? 'good' : strategy.direction === 'SELL' ? 'bad' : 'muted') : 'muted' });
   if (a?.structure) rows.push({ key: 'structure', name: 'Market structure', value: text(a.structure, 80), detail: 'Last 40 closed candles',
     label: /^Higher highs/.test(a.structure) ? 'Bullish' : /^Lower highs/.test(a.structure) ? 'Bearish' : 'Neutral', tone: /^Higher highs/.test(a.structure) ? 'good' : /^Lower highs/.test(a.structure) ? 'bad' : 'muted' });
   return { ema20: pos(a?.ema20), ema50: pos(a?.ema50), ema200: pos(a?.ema200), sma50: pos(a?.sma50), sma200: pos(a?.sma200), rsi: num(a?.rsi),
     macd: num(a?.macd?.histogram), atr: pos(a?.atr), bbUpper: pos(a?.bb?.upper), bbLower: pos(a?.bb?.lower), sar: pos(a?.sar?.value),
     fib382: pos(a?.fib?.fib382), fib618: pos(a?.fib?.fib618), structure: a?.structure ? text(a.structure, 80) : null,
-    source: a ? text(a.source, 80) : null, candleCount: num(a?.candleCount), closedAt: pos(a?.analysedAt), rows };
+    source: a ? text(a.source, 80) : null, candleCount: num(a?.candleCount), closedAt: pos(a?.analysedAt), maStrategy: strategy, rows };
 }
 
 /** One price format for the card and the estimate, so the printed levels are the levels that are calculated with. */

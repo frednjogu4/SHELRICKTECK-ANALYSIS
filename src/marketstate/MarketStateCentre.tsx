@@ -19,6 +19,7 @@ import { distanceOf } from './store.ts';
 import type { MsTf, OverallState } from './types.ts';
 import { MS_TF, MS_TFS, REGIME_LABEL } from './types.ts';
 import { Badge, Card, Icon, KV, Meter, StatusChip, ago, dirTone, num, px, signed, when, type Tone } from './ui.tsx';
+import { maStrategyText } from '../../server/lib/mastrategy.js';
 
 const STATE_TONE: Readonly<Record<OverallState, Tone>> = { BULLISH: 'bull', BEARISH: 'bear', RANGING: 'neutral', VOLATILE: 'warn', TRANSITIONAL: 'gold', UNKNOWN: 'muted' };
 const LIQ_TONE: Readonly<Record<string, Tone>> = { UNTESTED: 'gold', SWEPT: 'warn', MITIGATED: 'neutral', INVALIDATED: 'muted' };
@@ -137,7 +138,7 @@ function Matrix({ core, live, tf, digits, onSelect }: { core: MsCore; live: MsLi
     <Card id="matrix" icon="matrix" title="Timeframe matrix" wide right={<span className="ms2-muted">Select a timeframe to update the chart and every per-timeframe panel</span>}>
       <div className="ms2-tablewrap">
         <table className="ms2-table ms2-matrix">
-          <thead><tr><th>TF</th><th>Trend</th><th>Direction</th><th>Strength</th><th>Structure</th><th>Liquidity side</th><th>Momentum</th><th>Volatility</th><th>RSI</th><th>EMA alignment</th><th>MACD</th><th>Support</th><th>Resistance</th><th>Phase</th><th>Data</th></tr></thead>
+          <thead><tr><th>TF</th><th>Trend</th><th>Direction</th><th>Strength</th><th>Structure</th><th>Liquidity side</th><th>Momentum</th><th>Volatility</th><th>RSI</th><th>EMA alignment</th><th>EMA 20/50 strategy</th><th>MACD</th><th>Support</th><th>Resistance</th><th>Phase</th><th>Data</th></tr></thead>
           <tbody>
             {MS_TFS.map(t => {
               const a = core.analyses[t], s = live.status[t];
@@ -159,11 +160,12 @@ function Matrix({ core, live, tf, digits, onSelect }: { core: MsCore; live: MsLi
                     <td>{a.volatility.cls}</td>
                     <td className="mono">{num(a.ind.rsi, 1)}</td>
                     <td>{a.trend.emaAlign}</td>
+                    <td title={a.maStrategy?.detail}>{maStrategyText(a.maStrategy)}</td>
                     <td className={'t-' + dirTone(a.momentum.macdState)}>{a.momentum.macdState}</td>
                     <td className="mono">{px(sup?.price, digits)}</td>
                     <td className="mono">{px(res?.price, digits)}</td>
                     <td>{a.phase.toLowerCase()}</td>
-                  </> : <td colSpan={13} className="ms2-muted">UNAVAILABLE — {a.reason}</td>}
+                  </> : <><td colSpan={9} className="ms2-muted">UNAVAILABLE — {a.reason}</td><td title={a.maStrategy?.detail}>{maStrategyText(a.maStrategy)}</td><td colSpan={4} className="ms2-muted">—</td></>}
                   <td><StatusChip s={s.status} why={s.why} /></td>
                 </tr>
               );
@@ -201,7 +203,7 @@ function TrendCard({ core, live, tf, digits }: { core: MsCore; live: MsLive; tf:
         {row('Secondary (4H)', core.analyses.H4)}
         {row('Short-term (15M)', core.analyses.M15)}
       </dl>
-      {!a.ok ? <div className="ms2-empty">UNAVAILABLE — {a.reason}</div> : <>
+      {!a.ok ? <div className="ms2-empty">UNAVAILABLE — {a.reason}<br />EMA 20/50 strategy: {maStrategyText(a.maStrategy)}</div> : <>
         <dl className="ms2-kvs">
           <KV k="Direction" v={<Badge tone={dirTone(t.dir)}>{t.word}</Badge>} />
           <KV k="Strength" v={<Meter value={t.strength} tone={dirTone(t.dir)} label={`Trend strength ${L}`} />} />
@@ -212,6 +214,7 @@ function TrendCard({ core, live, tf, digits }: { core: MsCore; live: MsLive; tf:
           <KV k="Exhaustion" v={t.exhaustion ?? 'none'} tone={t.exhaustion ? 'warn' : undefined} />
           <KV k="Reversal possibility" v={t.reversal} tone={t.reversal === 'ELEVATED' ? 'warn' : undefined} note={t.reversalWhy} />
           <KV k="EMA alignment" v={t.emaAlign} note={t.emaAlignDetail} />
+          <KV k="EMA 20/50 strategy" v={maStrategyText(a.maStrategy)} note={a.maStrategy?.detail} />
         </dl>
         <div className="ms2-tablewrap"><table className="ms2-table compact"><tbody>
           {([['EMA 9', a.ind.ema9], ['EMA 20', a.ind.ema20], ['EMA 50', a.ind.ema50], ['EMA 100', a.ind.ema100], ['EMA 200', a.ind.ema200], ['SMA 50', a.ind.sma50], ['SMA 200', a.ind.sma200], ['ADX 14', a.ind.adx]] as [string, number | null][]).map(([k, v]) => (

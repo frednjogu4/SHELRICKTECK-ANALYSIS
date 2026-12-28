@@ -22,11 +22,11 @@ const main = readFileSync(join(root, 'src/main.js'), 'utf8');
 const metaBlock = main.slice(main.indexOf('const VIEW_META={'), main.indexOf('};', main.indexOf('const VIEW_META={')));
 const META_VIEWS = [...metaBlock.matchAll(/^\s{2}([a-z]+):\[/gm)].map((m) => m[1]);
 
-test('the fifteen platform areas in the order of the directive, then the PC account section', () => {
+test('the platform areas in the order of the directive plus ChartGPT, then the PC account section', () => {
   assert.deepEqual(PLATFORM_AREAS.map((v) => NAV_LABELS[v]), [
     'Market Command Centre', 'Market Overview', 'Market Scanner', 'Signal Analyzer', 'Sniper Entry', 'Sniper Alerts', 'Pro Scalper',
     'Watchlist', 'Market Intelligence', 'Strategy Research', 'Charting Centre', 'Economic Calendar', 'Analysis History', 'System Health',
-    'Settings and Diagnostics'
+    'ChartGPT', 'Settings and Diagnostics'
   ]);
   assert.deepEqual(NAV_GROUPS.map((g) => g.label), ['Market Command Centre', 'Markets', 'Signals', 'Research', 'History & System', 'PC account']);
   assert.deepEqual(NAV_GROUPS.filter((g) => g.pcOnly).map((g) => g.id), ['pc']);
@@ -55,7 +55,7 @@ test('Reputation is not a section, page, control or style of the platform', () =
 });
 
 test('every page of the app is in exactly one section and nothing else is', () => {
-  assert.equal(META_VIEWS.length, 26); // 24 + Analysis History, System Health
+  assert.equal(META_VIEWS.length, 27); // 24 + Analysis History, System Health, ChartGPT
   const views = allViews();
   assert.equal(new Set(views).size, views.length, 'no page listed twice');
   assert.deepEqual([...views].sort(), [...META_VIEWS].sort(), 'navigation and VIEW_META list the same pages');
@@ -69,7 +69,7 @@ test('section responsibilities follow the specification', () => {
   for (const v of ['state', 'markets']) assert.equal(at(v), 'markets');
   for (const v of ['signals', 'automation', 'sniper', 'proscalper']) assert.equal(at(v), 'signals');
   for (const v of ['watch', 'intelligence', 'gold', 'tv', 'news']) assert.equal(at(v), 'research');
-  for (const v of ['records', 'health', 'settings']) assert.equal(at(v), 'system');
+  for (const v of ['records', 'health', 'chartgpt', 'settings']) assert.equal(at(v), 'system');
   for (const v of ['portfolio', 'positions', 'pending', 'history', 'risk', 'analytics', 'accounts', 'trade', 'learn', 'backtest', 'security']) assert.equal(at(v), 'pc');
   assert.equal(groupOf('nothing'), null);
 });
@@ -78,6 +78,8 @@ test('breadcrumb and sub-navigation', () => {
   assert.equal(crumbOf('overview'), '');
   assert.equal(crumbOf('positions'), 'PC account');
   assert.equal(crumbOf('health'), 'History & System');
+  assert.equal(crumbOf('chartgpt'), 'History & System');
+  assert.deepEqual(subnavOf('chartgpt').filter((i) => i.current).map((i) => i.view), ['chartgpt']);
   assert.deepEqual(subnavOf('overview'), []);
   const items = subnavOf('positions');
   assert.deepEqual(items.filter((i) => !i.related).map((i) => i.view), ['portfolio', 'positions', 'pending', 'history', 'risk', 'analytics', 'accounts', 'trade', 'learn', 'backtest', 'security']);

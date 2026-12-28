@@ -22,8 +22,10 @@
  * ================================================================ */
 
 import { indicatorSnapshot } from './indicatorsuite.js';
+import { maStrategy } from '../mastrategy.js';
 import { structureSnapshot } from './pricestructure.js';
 import { assessCandles, crossTimeframeCheck, DQ_RULES } from './dataquality.js';
+import { canonicalTimeframe, apiTimeframe, signalClassification, invalidCandleReason } from '../signalcontract.js';
 
 export const READ_ONLY_FLAGS = Object.freeze({
   mode: 'ANALYSIS_ONLY', executionAvailable: false, automaticEntries: false, automaticClosures: false, realExecution: false
@@ -153,21 +155,25 @@ const SESSION_ALIGNED_PROVIDERS = new Set(['yahoo-public-daily']);
  * Returns a matrix row with everything the detail panel needs.
  */
 export function readTimeframe(tfKey, frame, { nowMs, category, volumeKind = 'unavailable', marketOpen = true, rules = INTEL_RULES } = {}) {
+  tfKey = apiTimeframe(tfKey) || tfKey;
   const sec = TF_SEC[tfKey];
-  const base = { timeframe: tfKey, source: frame && frame.source || null, provider: frame && frame.provider || null, fetchedAt: frame && frame.fetchedAt || null };
-  if (!frame || frame.error) return { ...base, status: 'UNAVAILABLE', reason: frame && frame.error ? 'PROVIDER_ERROR' : 'NOT_PROVIDED', detail: frame && frame.error || 'No candles were provided for this timeframe.' };
+  const base = { timeframe: tfKey, canonicalTimeframe: canonicalTimeframe(tfKey), source: frame && frame.source || null, provider: frame && frame.provider || null, fetchedAt: frame && frame.fetchedAt || null };
+  if (!sec) return { ...base, status: 'INVALID_DATA', signalClassification: 'INVALID_DATA', reason: 'BAD_TIMEFRAME', detail: 'Unsupported timeframe.', maStrategy: maStrategy([]) };
+  if (!frame || frame.error) { const invalid = invalidCandleReason(frame?.error); const code = invalid || frame?.error === 'PROVIDER_TIMEOUT' || frame?.error === 'TIMEFRAME_NOT_PUBLISHED_BY_PROVIDER' || frame?.error === 'NO_AVAILABLE_PROVIDER' ? frame.error : frame?.error ? 'PROVIDER_ERROR' : 'NOT_PROVIDED'; return { ...base, status: invalid ? 'INVALID_DATA' : 'UNAVAILABLE', signalClassification: invalid ? 'INVALID_DATA' : 'UNAVAILABLE', reason: code, detail: frame && frame.error || 'No candles were provided for this timeframe.', maStrategy: maStrategy([]) }; }
   const alignment = SESSION_ALIGNED_PROVIDERS.has(frame.provider) ? 'none' : 'utc';
   const { closedCandles: closed, ...quality } = dataQuality(frame.candles || [], sec, nowMs, { marketOpen, category, alignment, rules });
   if (!quality.usable) {
-    return { ...base, status: 'UNAVAILABLE', reason: quality.reason, bars: quality.bars, ...(quality.reason === 'INSUFFICIENT_HISTORY' ? { required: rules.minBars } : {}), detail: (quality.checks.find((c) => c.id === quality.reason) || {}).detail || null, quality };
+    const invalid = invalidCandleReason(quality.reason);
+    const strategy = maStrategy(closed.map(c => c.close), { stale: quality.stale, invalid });
+    return { ...base, status: invalid ? 'INVALID_DATA' : 'UNAVAILABLE', signalClassification: invalid ? 'INVALID_DATA' : 'UNAVAILABLE', reason: quality.reason, bars: quality.bars, ...(quality.reason === 'INSUFFICIENT_HISTORY' ? { required: rules.minBars } : {}), detail: (quality.checks.find((c) => c.id === quality.reason) || {}).detail || null, quality, maStrategy: strategy };
   }
-  const ind = indicatorSnapshot(closed, { volumeKind, periodsPerYear: periodsPerYear(category, sec) });
+  const ind = indicatorSnapshot(closed, { volumeKind, periodsPerYear: periodsPerYear(category, sec), stale: quality.stale });
   const st = structureSnapshot(closed, { granularitySec: sec });
   const votes = familyVotes(ind, st);
   const dirScore = avg([votes.direction, votes.priceAction]);
   const momAbs = votes.momentum == null ? null : Math.abs(votes.momentum);
   const row = {
-    ...base, status: 'OK', bars: closed.length, lastClosedTime: closed[closed.length - 1].time,
+    ...base, status: 'OK', signalClassification: quality.stale ? 'STALE' : dirScore == null ? 'WAIT' : dirScore >= 0.2 ? 'BUY' : dirScore <= -0.2 ? 'SELL' : 'WAIT', bars: closed.length, lastClosedTime: closed[closed.length - 1].time,
     direction: dirScore == null ? 'Unavailable' : dirScore >= 0.2 ? 'Bullish' : dirScore <= -0.2 ? 'Bearish' : 'Neutral',
     directionScore: round(dirScore),
     momentum: momAbs == null ? 'Unavailable' : momAbs >= 0.5 ? 'Strong' : momAbs >= 0.2 ? 'Moderate' : 'Weak',
@@ -177,6 +183,7 @@ export function readTimeframe(tfKey, frame, { nowMs, category, volumeKind = 'una
     votes: Object.fromEntries(Object.entries(votes).map(([k, v]) => [k, typeof v === 'number' ? round(v) : v])),
     quality,
     indicators: ind,
+    maStrategy: ind.maStrategy,
     priceStructure: st
   };
   Object.defineProperty(row, '__closed', { value: closed, enumerable: false });
@@ -198,14 +205,14 @@ function htfBias(rows, rules) {
 export function alignmentMatrix(rows, rules = INTEL_RULES) {
   const bias = htfBias(rows, rules);
   return rows.map((r) => {
-    if (r.status !== 'OK') return { timeframe: r.timeframe, direction: 'Unavailable', momentum: 'Unavailable', condition: 'Unavailable', reason: r.reason };
+    if (r.status !== 'OK') return { timeframe: r.timeframe, direction: 'Unavailable', momentum: 'Unavailable', condition: 'Unavailable', status: r.status, signalClassification: r.signalClassification, reason: r.reason, maStrategy: r.maStrategy };
     const d = sgn(r.directionScore >= 0.2 ? 1 : r.directionScore <= -0.2 ? -1 : 0);
     const mo = r.momentumScore == null ? 0 : r.momentumScore >= 0.2 ? 1 : r.momentumScore <= -0.2 ? -1 : 0;
     const tr = r.votes.trendStrength == null ? 0 : sgn(r.votes.trendStrength);
     let condition = 'Mixed';
     if (d !== 0 && bias != null && Math.abs(bias) >= 0.2 && sgn(bias) === -d) condition = 'Conflicting';
     else if (d !== 0 && mo === d && tr === d) condition = 'Confirmed';
-    return { timeframe: r.timeframe, direction: r.direction, momentum: r.momentum, condition, structure: r.structure, volatility: r.volatility, stale: r.quality.stale };
+    return { timeframe: r.timeframe, direction: r.direction, momentum: r.momentum, condition, status: r.status, signalClassification: r.signalClassification, structure: r.structure, volatility: r.volatility, stale: r.quality.stale, maStrategy: r.maStrategy };
   });
 }
 
@@ -261,28 +268,30 @@ function crossTimeframeConsistency(rows) {
  * @param {string} [p.analysisTimeframe='1H']
  * @param {Array} [p.news]  economic events {title, currency, impact, time(ms), source}
  */
-export function analyzeInstrument({ instrument, frames, nowMs, analysisTimeframe = '1H', news = [], rules = INTEL_RULES }) {
+export function analyzeInstrument({ instrument, frames, nowMs, analysisTimeframe = '1H', news = [], rules = INTEL_RULES, classificationMode = 'legacy' }) {
   if (!instrument || !instrument.symbol) throw new TypeError('instrument.symbol is required');
-  if (!TF_SEC[analysisTimeframe]) throw new RangeError('unsupported analysis timeframe ' + analysisTimeframe);
+  analysisTimeframe = apiTimeframe(analysisTimeframe);
+  if (!analysisTimeframe) throw new RangeError('unsupported analysis timeframe');
   const { symbol, category = 'unknown', volumeKind = 'unavailable', marketOpen = true } = instrument;
-  const rows = TF_ORDER.map((tf) => readTimeframe(tf, frames ? frames[tf] : null, { nowMs, category, volumeKind, marketOpen, rules }));
+  const rows = TF_ORDER.map((tf) => readTimeframe(tf, frames ? (frames[tf] || frames[canonicalTimeframe(tf)]) : null, { nowMs, category, volumeKind, marketOpen, rules }));
   const crossTimeframe = crossTimeframeConsistency(rows);
   const matrix = alignmentMatrix(rows, rules);
   const primary = rows.find((r) => r.timeframe === analysisTimeframe);
   const record = {
     ...READ_ONLY_FLAGS,
     schema: 'shelricktech-market-intel-v1',
-    symbol, category, analysisTimeframe, analysedAt: new Date(nowMs).toISOString(),
+    symbol, category, analysisTimeframe, canonicalTimeframe: canonicalTimeframe(analysisTimeframe), analysedAt: new Date(nowMs).toISOString(),
+    classificationVocabulary: 'legacy market-condition plus canonical signalClassification; optional classificationMode=canonical',
     rulesVersion: rules.version, weights: WEIGHTS, weightsStatus: 'Initial research weights; not validated as predictive.',
     scoreIsProbability: false, scoreMeaning: 'Evidence strength 0–100 from independent indicator families; not a probability of any outcome.',
     matrix, timeframes: rows,
     dataQuality: {
       rulesVersion: DQ_RULES.version,
-      byTimeframe: rows.map((r) => ({ timeframe: r.timeframe, status: r.status === 'OK' ? r.quality.status : 'UNAVAILABLE', reason: r.status === 'OK' ? null : r.reason, score: r.quality ? r.quality.score : null, issues: r.quality ? r.quality.issues : [r.reason] })),
+      byTimeframe: rows.map((r) => ({ timeframe: r.timeframe, status: r.status === 'OK' ? r.quality.status : r.status, signalClassification: r.signalClassification, reason: r.status === 'OK' ? null : r.reason, score: r.quality ? r.quality.score : null, issues: r.quality ? r.quality.issues : [r.reason] })),
       crossTimeframe
     }
   };
-  const unavailable = (reason, detail) => ({ ...record, classification: 'UNAVAILABLE', reasons: [reason], evidenceScore: null, confidence: null, coverage: 0, components: {}, explanation: [detail] });
+  const unavailable = (reason, detail) => { const cls = invalidCandleReason(reason) ? 'INVALID_DATA' : 'UNAVAILABLE'; return { ...record, classification: classificationMode === 'canonical' ? cls : 'UNAVAILABLE', signalClassification: cls, reasons: [reason], evidenceScore: null, confidence: null, coverage: 0, components: {}, explanation: [detail] }; };
   if (!primary || primary.status !== 'OK') {
     return unavailable(primary ? primary.reason : 'NOT_PROVIDED', `${analysisTimeframe} data for ${symbol} is unavailable (${primary ? primary.reason : 'not provided'}); no classification is made from missing data.`);
   }
@@ -337,8 +346,9 @@ export function analyzeInstrument({ instrument, frames, nowMs, analysisTimeframe
   else if (Math.abs(evidenceScore) >= rules.directionalThreshold && confidence >= rules.minConfidence) classification = dir > 0 ? 'BULLISH' : 'BEARISH';
   else { classification = 'NEUTRAL'; reasons.push('EVIDENCE_BELOW_THRESHOLD'); }
 
+  const canonical = primary.quality.stale ? 'STALE' : classification === 'WAIT' && primary.quality.status === 'DEGRADED' && primary.quality.issues.includes('CANDLE_GAP') ? 'WAIT' : signalClassification(classification);
   return {
-    ...record, classification, reasons, evidenceScore, confidence, coverage: round(coverage), conflict: round(conflict),
+    ...record, classification: classificationMode === 'canonical' ? canonical : classification, signalClassification: canonical, reasons, evidenceScore, confidence, coverage: round(coverage), conflict: round(conflict),
     higherTimeframeBias: round(htf), components, news: events,
     missing: Object.entries(components).filter(([, c]) => c.state === 'missing').map(([k]) => k),
     conflicting: DIRECTIONAL.filter((k) => components[k].stance === 'opposing'),

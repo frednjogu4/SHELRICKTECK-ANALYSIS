@@ -1,4 +1,5 @@
 import {mountSniperSimulationApi} from './snipersimulationruntime.js';
+import {mountSniperCommandApi} from './snipercommandapi.js';
 import {mountSniperIntelligenceApi} from './sniperintelligenceapi.js';
 import {mountOperatingModeApi} from './operatingmodeapi.js';
 import {BROKER_SCOPE} from './lib/brokerscope.js';
@@ -21,6 +22,8 @@ import {mountNewsIntelApi} from './newsintelapi.js';
 import { mountMarketIntelligence } from './lib/intel/routes.js';
 import { budgetedAiCall } from './lib/aibudget.js';
 import { localSecurity, localSecurityConfig } from './lib/localsecurity.js';
+import { mountChartGPT } from './chartgpt.js';
+import { MAX_BODY_BYTES } from './lib/chartgpt/validation.js';
 /* ================================================================
  * AURUM — Express app (factory for testability)
  *   POST /api/signals/analyze   { symbol, force?, withNews? } -> decision JSON
@@ -55,7 +58,7 @@ import { buildAsterCandleEvidence, buildAsterPlanEvidence } from './lib/asterevi
 import * as productionKillSwitch from './lib/killswitch.js';
 import { runPipeline } from './lib/pipeline/index.js';
 import { parseRss, biasFor, calendarTodayUtc, parseFfCalendar, calendarWeek, RSS_SOURCES, automationEventsFromFf } from './lib/news.js';
-import { dailyIndex, parseYahooChart, indexDailySignal } from './lib/indices.js';
+import { dailyBarInfo, dailyIndex, dailyIndexMaStrategy, parseYahooChart, indexDailySignal } from './lib/indices.js';
 import { sma, rsi } from './lib/indicators.js';
 import { fetchCandles as derivFetchCandles, fetchCandlesByCode as derivFetchCandlesByCode, fetchActiveSymbols as derivFetchActiveSymbols, fetchTickByCode as derivFetchTickByCode, DERIV_SYMBOLS } from './lib/derivfeed.js';
 import { createDerivRouter, attachDerivWs } from './derivproxy.js';
@@ -82,6 +85,8 @@ export function configFromEnv(env = process.env) {
     perplexityKey: env.PERPLEXITY_API_KEY || '',
     model: env.CLAUDE_MODEL || 'claude-opus-4-1',
     openaiModel: env.OPENAI_MODEL || 'gpt-4o',
+    chartgptModel: env.CHARTGPT_MODEL || '',
+    chartgptTimeoutMs: Number(env.CHARTGPT_TIMEOUT_MS || 25000),
     perplexityModel: env.PERPLEXITY_MODEL || 'sonar',
     maxTokens: Number(env.CLAUDE_MAX_TOKENS || 800),
     dailyBudgetUsd: Number(env.DAILY_BUDGET_USD || 5),
@@ -93,6 +98,12 @@ export function configFromEnv(env = process.env) {
     /* The PC app on this computer reaches the scan through the local bridge (loopback peer). Its many panels share
        one user, so its scans get their own, larger allowance; remote peers keep backtestRatePerMin. */
     localScanRatePerMin: Number(env.LOCAL_SCAN_RATE_PER_MIN || 120),
+    /* Candle history is read by every analysis panel (the Market State matrix alone reads six
+       series per look), and on the PC every read arrives from the same loopback bridge. The scan
+       allowance is far too small for that: one look plus any other open panel spent it and every
+       timeframe then read "rate_limited". Loopback peers get their own allowance here; remote
+       peers keep backtestRatePerMin. Replies served from the 60 s candle copy never spend one. */
+    localHistoryRatePerMin: Math.max(1, Number(env.LOCAL_HISTORY_RATE_PER_MIN) || 120),
     /* setups module: ANALYSIS-ONLY, opt-in. Default OFF — the endpoints below
        return 503 setups_disabled until AURUM_SETUPS_ENABLED=true. */
     setupsEnabled: String(env.AURUM_SETUPS_ENABLED || '').trim().toLowerCase() === 'true',
@@ -165,7 +176,7 @@ function reusablePublicAnalysis(payload, now = Date.now()) {
   return Number.isFinite(Number(payload.latest_candle_time)) && Number(payload.latest_candle_time) > 0;
 }
 
-export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, sniperExecution = null, sniperWatch = null, paperService = null, newsIntelService = null, driveBackup = null, killSwitch = productionKillSwitch, sniperIntelligence = null, operatingMode = null, automationCalendar = null }) {
+export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, sniperExecution = null, sniperWatch = null, paperService = null, newsIntelService = null, driveBackup = null, killSwitch = productionKillSwitch, sniperIntelligence = null, operatingMode = null, chartgpt = {}, automationCalendar = null }) {
   const { isTradingKilled, setTradingKilled, requireTrading, reviewStopRecovery, releaseStopRecovery } = killSwitch;
   const app = express();
   const analysisCache = new Map();
@@ -203,7 +214,15 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   // Readiness of this constructed application/listener only; no provider/account claims.
   app.get('/healthz', (_req,res)=>res.set('Cache-Control','no-store').json({ok:true}));
   app.use(localSecurity(config));
-  app.use(express.json({ limit: '512kb' }));
+  app.use((req, res, next) => express.json(req.path.startsWith('/api/chartgpt/') ? { limit: MAX_BODY_BYTES, type: ['application/json','application/*+json'] } : { limit: '512kb' })(req, res, next));
+  app.use((error, req, res, next) => {
+    if (!req.path.startsWith('/api/chartgpt/')) return next(error);
+    if (error.type === 'entity.too.large') return res.status(413).json({ error: 'request_too_large', detail: 'The ChartGPT request exceeds 64 KiB.' });
+    if (error.type === 'entity.parse.failed') return res.status(400).json({ error: 'invalid_json', detail: 'The request body is not valid JSON.' });
+    if (error.type === 'encoding.unsupported' || error.type === 'charset.unsupported') return res.status(415).json({ error: 'unsupported_media_type', detail: 'Send UTF-8 application/json.' });
+    return next(error);
+  });
+  mountChartGPT(app, { config, derivConn, options: chartgpt });
   app.use(hostedGuard(config));
   app.get('/api/broker-scope', (_req,res)=>res.set('Cache-Control','no-store').json(BROKER_SCOPE));
   app.use((req,res,next)=>{
@@ -211,8 +230,9 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     next();
   });
   mountSniperSignalApi(app,signalService,config);
+  mountSniperCommandApi(app,{log:(event,detail)=>log.info(event,detail)});
   mountMarketIntelligenceWorkspaceApi(app,signalService);
-  mountSniperIntelligenceApi(app,{service:sniperIntelligence,env:process.env,hosted:!!config.hosted,release:releasePolicy,killSwitch:isTradingKilled,feed,
+  mountSniperIntelligenceApi(app,{service:sniperIntelligence,env:process.env,hosted:!!config.hosted,release:releasePolicy,killSwitch:isTradingKilled,feed,signalService,
     accountProvider: () => app.locals.operatingMode?.account(),
     quoteProvider: symbol => Promise.resolve(app.locals.operatingMode?.market?.(symbol, 'ANALYSIS')).then(value => value?.quote || null),
     instrumentProvider: symbol => Promise.resolve(app.locals.operatingMode?.market?.(symbol, 'ANALYSIS')).then(value => value?.instrument || null)});
@@ -472,20 +492,21 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
 
   const BOOT_ID = crypto.randomBytes(8).toString('hex'); /* changes on every (re)start — lets the UI detect stale tabs */
   app.get('/api/health', (req, res) => {
-    const stats = store.statsToday('local');
+    const stats = config.hosted ? { cost: 0 } : store.statsToday('local');
     res.json({
       ok: true,
       build: BOOT_ID, // legacy process-instance marker, not the release identity
       release: readBuildIdentity(),
       ...(config.hosted ? {} : { running: RUNNING }), // the build this process was started from; the updater compares it
-      runtime: 'local',
+      runtime: config.hosted ? 'render-readonly' : 'local',
       release_policy: RELEASE_POLICY,
-      engines: { claude: Boolean(config.apiKey), chatgpt: Boolean(config.openaiKey), perplexity: Boolean(config.perplexityKey) },
-      default_model: config.model,
+      engines: config.hosted ? { claude: false, chatgpt: false, perplexity: false } : { claude: Boolean(config.apiKey), chatgpt: Boolean(config.openaiKey), perplexity: Boolean(config.perplexityKey) },
+      default_model: config.hosted ? 'technical' : config.model,
       live_feed: 'deriv-public',
       symbols: Object.keys(dataFeed.symbols || {}).length,
-      budget: { cap: config.dailyBudgetUsd, spent: stats.cost, day: todayKey() },
-      available_now: availableEngines(config, {}).engines
+      budget: { cap: config.hosted ? 0 : config.dailyBudgetUsd, spent: stats.cost, day: todayKey() },
+      available_now: config.hosted ? [] : availableEngines(config, {}).engines,
+      ...(config.hosted ? { execution: false } : {})
     });
   });
 
@@ -495,12 +516,13 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       const body = req.body || {};
       const symbol = String(body.symbol || '').toUpperCase().trim();
       if (!SYM_RE.test(symbol)) return res.status(400).json({ error: 'invalid symbol' });
-      if (body.technicalOnly === true && symbol !== 'XAU/USD') return res.status(400).json({ error: 'technical_only_symbol_not_allowed', detail: 'This technical-only route is reserved for the dedicated XAU/USD monitor.' });
+      if (config.hosted && (body.candleSets != null || body.dataSource === 'Exness MT5 local candles')) return res.status(403).json({ error: 'exness_local_only', detail: 'Exness candles are not accepted by the hosted API. Analyze them in the local browser/PC app.' });
+      if (body.technicalOnly === true && symbol !== 'XAU/USD' && !config.hosted) return res.status(400).json({ error: 'technical_only_symbol_not_allowed', detail: 'This technical-only route is reserved for the dedicated XAU/USD monitor.' });
       const force = Boolean(body.force);
       const withNews = Boolean(body.withNews);
-      const technicalOnly = body.technicalOnly === true;
+      const technicalOnly = config.hosted || body.technicalOnly === true;
       const user = userOf(req);
-      const reqKeys = aiKeysOf(req);
+      const reqKeys = config.hosted ? {} : aiKeysOf(req);
 
       /* Five-minute technical-analysis cache (cost guard) unless force. A cached
          technical reading may carry an ASTER publication block; it is never
@@ -573,7 +595,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       /* Just resumed after a pause: no reading (see resumedAnswer above). 409: the request is in
          order, the market is not in a state to be read yet. */
       if (isResumed(closed)) return res.status(409).json(resumedAnswer(symbol, dataSource, latestCandleTime, closed));
-      const det = runDeterministicAnalysis(symbol, closed.sets);
+      const det = runDeterministicAnalysis(symbol, closed.sets, { current: closed.current });
       const price = det.analyses.m1?.currentPrice ?? null;
       const sentiment = det.sentiment || { score: 50, bias: 'neutral', source: 'derived' };
 
@@ -590,7 +612,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       }
 
       const { decision, meta } = technicalOnly
-        ? { decision: localDecision(det), meta: { mode: 'technical', reason: 'technical_only', engines: [], spent: 0, cap: config.dailyBudgetUsd } }
+        ? { decision: localDecision(det), meta: { mode: 'technical', reason: 'technical_only', engines: [], spent: 0, cap: config.hosted ? 0 : config.dailyBudgetUsd } }
         : await makeDecision({ det, symbol, sentiment, config, store, user, reqKeys, newsBrief });
 
       const wr = decision.signal === 'WAIT' ? waitReason(det, { maxAgeSec: 3 * 3600 + 300 }, decision) : null;
@@ -599,6 +621,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
         timeframe: 'MTF',
         price,
         mtf_signal: det.mtfSignal,
+        maStrategy: det.maStrategy, maStrategyTimeframe: det.maStrategyTimeframe, maStrategies: det.maStrategies,
         votes: votesSummary(det.analyses),
         wait_reason: wr ? wr.code : null,
         wait_detail: wr ? wr.detail : null,
@@ -759,13 +782,16 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
           if (!rows || Date.now() - rows.at > 900000) {
             const r = await fetch('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(index.yahoo) + '?interval=1d&range=1y', { signal: AbortSignal.timeout(9000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; aurum-indices)' } });
             if (!r.ok) throw new Error('index feed HTTP ' + r.status);
-            rows = { at: Date.now(), candles: parseYahooChart(await r.json()) };
+            const json = await r.json(), candles = parseYahooChart(json), at = Date.now();
+            rows = { at, candles, bar: dailyBarInfo(json, candles, at) };
             idxCache.set(symbol, rows);
           }
           const sig = indexDailySignal(rows.candles, { sma, rsi });
           if (!sig.ok) throw new Error('insufficient history for ' + symbol);
+          const strategy = dailyIndexMaStrategy(rows.candles, rows.bar?.final);
           return {
             symbol, price: sig.price, mtf_signal: 'DAILY_CONTEXT_ONLY', data_ok: true,
+            maStrategy: strategy, maStrategyTimeframe: 'D1', maStrategies: { d1: strategy },
             signal: 'WAIT', context_signal: sig.context_signal, bias: sig.bias,
             analysis_status: sig.analysis_status, tradeable: false, votes: sig.votes,
             wait_reason: sig.wait_reason, wait_detail: sig.wait_detail,
@@ -785,7 +811,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
         const latestCandleTime = Number(m1?.[m1.length - 1]?.time || 0);
         /* Just resumed after a pause: a row without a reading (see resumedAnswer above). */
         if (isResumed(closed)) return Object.assign(resumedAnswer(symbol, 'Deriv public candles', latestCandleTime, closed), { ts: Date.now() });
-        const det = runDeterministicAnalysis(symbol, closed.sets);
+        const det = runDeterministicAnalysis(symbol, closed.sets, { current: closed.current });
         const dec = localDecision(det);
         const scanDirection = String(dec.signal || '').toUpperCase();
         const scanAster = validateAsterSignal({
@@ -815,6 +841,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
         const wr = dec.signal === 'WAIT' ? waitReason(det, { maxAgeSec: 3 * 3600 + 300 }, dec) : null;
         return {
           symbol, price, mtf_signal: det.mtfSignal, data_ok: det.ok,
+          maStrategy: det.maStrategy, maStrategyTimeframe: det.maStrategyTimeframe, maStrategies: det.maStrategies,
           /* Preserve the canonical deterministic reading for PC/browser/Worker parity.
              ASTER independently controls whether it may be published or acted on. */
           signal: dec.signal,
@@ -880,7 +907,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       return res.status(409).json({ error: 'no_current_closed_candle', symbol, candle_close: closed.close || null });
     /* Gated like every other reading (lib/gateddecision.js): the bridge sends M15 as the gate context, and
        a BUY / SELL the gates do not pass is WAIT here, so DEMO AUTO never trades it. Levels are unchanged. */
-    const det = runDeterministicAnalysis(symbol, closed.sets);
+    const det = runDeterministicAnalysis(symbol, closed.sets, { current: closed.current });
     const dec = localDecision(det);
     const pos = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null);
     res.json({
@@ -892,6 +919,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       atr_m5: pos(det.analyses?.m5?.indicators?.atr),
       wait_reason: (waitReason(det, {}, dec) || {}).code || null,
       mtf_signal: det.mtfSignal, votes: votesSummary(det.analyses), data_ok: det.ok === true,
+      maStrategy: det.maStrategy, maStrategyTimeframe: det.maStrategyTimeframe, maStrategies: det.maStrategies,
       data_source: 'Exness MT5 local candles', candle_close: closed.close, candle_current: true, ts: Date.now()
     });
   });
@@ -969,7 +997,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       const closed = closedCandleSets(candleSets);
       /* Just resumed after a pause: the six roles are not asked to judge the market as it was before it. */
       if (isResumed(closed)) return res.status(409).json(resumedAnswer(symbol, dataSource, Number(candleSets.m1?.[candleSets.m1.length - 1]?.time || 0), closed));
-      const det = runDeterministicAnalysis(symbol, closed.sets);
+      const det = runDeterministicAnalysis(symbol, closed.sets, { current: closed.current });
       const dec = localDecision(det);
       const pipeline = runPipeline({
         symbol, det, dec,
@@ -980,7 +1008,8 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
         riskInput: { killSwitch: isTradingKilled() },
       });
       pipeline.charts.dataSource = dataSource;
-      res.json({ ok: true, pipeline, data_source: dataSource, candle_close: closed.close, candle_current: closed.current });
+      res.json({ ok: true, pipeline, data_source: dataSource, candle_close: closed.close, candle_current: closed.current,
+        maStrategy: det.maStrategy, maStrategyTimeframe: det.maStrategyTimeframe, maStrategies: det.maStrategies });
     } catch (e) {
       res.status(502).json({ error: 'pipeline_failed', detail: 'Provider request failed; sensitive details suppressed.' });
     }
@@ -1374,6 +1403,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
 
   /* ---- news + expected outcomes (Perplexity) ---- */
   app.post('/api/news/expectations', async (req, res) => {
+    if (config.hosted) return res.set('Cache-Control', 'no-store').status(403).json({ error: 'hosted_technical_only', detail: 'AI news briefs are unavailable on the hosted copy. The public news feed is keyless.' });
     const symbol = String(req.body?.symbol || '').toUpperCase().trim();
     if (!SYM_RE.test(symbol)) return res.status(400).json({ error: 'invalid symbol' });
     const user = userOf(req);
@@ -1402,7 +1432,41 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   /* ---- historical candles for the educational analytics (verified live feed,
          server-fetched, cached 60s; feeds the Learn/Calculator lab) ---- */
   const histCache = new Map(); /* sym|g|count, with |across for the other kind of series -> {at, payload} */
-  app.post('/api/history/candles', rateLimit({ max: config.backtestRatePerMin, name: 'history' }), async (req, res) => {
+  /* `across_closures: true` asks for the newest `count` candles there are, reaching back across the hours
+     in which the market was closed (the Market state view; see fetchCandlesByCode in lib/derivfeed.js).
+     Anything else is the request as it always was. The two are different series, so each has its own copy. */
+  const histKeyOf = (body) => {
+    const wanted = String(body?.sym || '').toUpperCase();
+    const known = Object.keys(dataFeed.symbols || {}).find((d) => String(d).toUpperCase() === wanted);
+    const granularity = parseGranularity(body?.granularity);
+    if (!known || !granularity) return null;
+    const count = parseIntInRange(body?.count, 50, 2000, 400);
+    return known + '|' + granularity + '|' + count + (body?.across_closures === true ? '|across' : '');
+  };
+  const histCopy = (body) => {
+    const key = histKeyOf(body);
+    const hit = key ? histCache.get(key) : null;
+    return hit && Date.now() - hit.at < 60000 ? hit : null;
+  };
+  /* This route feeds every analysis panel: the Market State matrix reads six series per look, the chart,
+     the scanner and Market Intelligence read their own. On the PC all of them arrive from the same loopback
+     bridge, so one budget of twelve a minute was spent by a single look plus one open panel — and the matrix
+     then said "rate_limited" on all seven timeframes. Loopback peers get their own allowance and a reply that
+     is already in histCache (no provider work) spends none, so opening a second panel never refuses the first.
+     Remote peers keep the original budget; localSecurity.js still caps any peer at 600 requests a minute. */
+  const historyLimited = rateLimit({
+    max: config.backtestRatePerMin, name: 'history',
+    detail: 'Too many candle requests in one minute; the next candles are read shortly.'
+  });
+  const historyLocalLimited = rateLimit({
+    max: config.localHistoryRatePerMin, name: 'history-local',
+    detail: 'Too many candle requests in one minute; the next candles are read shortly.'
+  });
+  app.post('/api/history/candles', (req, res, next) => {
+    const copy = histCopy(req.body);
+    if (copy) return res.json(copy.payload); /* the same candles are already here: nothing is spent */
+    return (loopbackPeer(req) ? historyLocalLimited : historyLimited)(req, res, next);
+  }, async (req, res) => {
     try {
       const wanted = String(req.body.sym || '').toUpperCase();
       const known = Object.keys(dataFeed.symbols || {}).find((d) => String(d).toUpperCase() === wanted);
@@ -1410,14 +1474,10 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       const granularity = parseGranularity(req.body.granularity);
       if (!granularity) return res.status(400).json({ error: 'bad_granularity', allowed: GRANULARITIES });
       const count = parseIntInRange(req.body.count, 50, 2000, 400);
-      /* `across_closures: true` asks for the newest `count` candles there are, reaching back across
-         the hours in which the market was closed (the Market state view; see fetchCandlesByCode in
-         lib/derivfeed.js). Anything else is the request as it always was. The two are different
-         series, so each has its own copy. */
       const acrossClosures = req.body.across_closures === true;
-      const key = known + '|' + granularity + '|' + count + (acrossClosures ? '|across' : '');
-      const hit = histCache.get(key);
-      if (hit && Date.now() - hit.at < 60000) return res.json(hit.payload);
+      const key = histKeyOf(req.body);
+      const hit = histCopy(req.body);
+      if (hit) return res.json(hit.payload);
       const raw = acrossClosures
         ? await dataFeed.fetchCandles(known, granularity, count, undefined, { acrossClosures: true }) /* undefined: the feed's own number of retries */
         : await dataFeed.fetchCandles(known, granularity, count);
@@ -1453,7 +1513,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       } catch (e) { /* try next source */ }
     }
     if (!items.length) return res.status(502).json({ error: 'news_unavailable', detail: 'No headline source reachable right now. The TradingView timeline in the News view is independent and may still work.' });
-    const payload = { ts: new Date().toISOString(), engine: 'heuristic', note: 'Direction chips are a keyword heuristic — not AI, not advice. Add an AI key in Settings for real AI calls.', items, fetched_at: Date.now() };
+    const payload = { ts: new Date().toISOString(), engine: 'heuristic', note: config.hosted ? 'Direction chips are a keyword heuristic — not AI, not advice. AI is unavailable on this hosted copy.' : 'Direction chips are a keyword heuristic — not AI, not advice. Add an AI key in Settings for real AI calls.', items, fetched_at: Date.now() };
     newsCache = { at: Date.now(), payload };
     res.json(payload);
   });

@@ -227,11 +227,13 @@ test('local secret files and Wrangler state are ignored by Git', () => {
   }
 });
 
-test('the Worker source contains no credentials and reads no secret bindings', () => {
+test('the Worker source contains no credentials and reads only the isolated ChartGPT model secret', () => {
   for (const file of ['cloudflare/worker.js', 'cloudflare/platform.js']) {
     const source = read(file);
     assert.doesNotMatch(source, /(sk-ant-|sk-[A-Za-z0-9]{20,}|pplx-[A-Za-z0-9]{10,}|Bearer\s+[A-Za-z0-9._-]{20,})/, `${file} must not contain a credential`);
-    assert.doesNotMatch(source, /env\.[A-Z0-9_]*(KEY|TOKEN|SECRET|PASSWORD)\b/, `${file} must not read secret bindings`);
+    const secretBindings = [...source.matchAll(/env\.([A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD))\b/g)].map((match) => match[1]);
+    assert.deepEqual(secretBindings, file === 'cloudflare/worker.js' ? ['OPENAI_API_KEY'] : [], `${file} must not read other secret bindings`);
     assert.doesNotMatch(source, /access-control-allow-origin/i, `${file} must not grant cross-origin access`);
   }
+  assert.match(workerSource, /key: env\.OPENAI_API_KEY/, 'the sole secret is supplied only to the ChartGPT service');
 });

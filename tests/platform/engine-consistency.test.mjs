@@ -127,6 +127,8 @@ for (const [name, price] of Object.entries(SERIES)) {
     assert.equal(worker.signal, server.signal);
     assert.deepEqual(worker.gates, server.gates, 'Worker and PC server carry the same gate record');
     assert.deepEqual(browser.gates, server.gates, 'browser and PC server carry the same gate record');
+    assert.deepEqual(worker.maStrategies, browser.maStrategies, 'supplemental strategy is identical on the Worker and browser');
+    assert.equal(worker.maStrategyTimeframe, browser.maStrategyTimeframe);
     assert.equal(worker.rrr, server.rrr);
 
     /* A published direction passed every gate; a blocked one is WAIT with the gates' reasons. */

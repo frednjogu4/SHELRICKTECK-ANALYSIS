@@ -268,7 +268,7 @@ test('index.html, main.js and the matrix modules: one root on Sniper Entry, app 
   assert.ok(view.indexOf('id="sdMatrix"') < view.indexOf('id="sdMarket"'), 'the matrix sits above the market card');
   const main = read('src/main.js');
   assert.match(main, /import \{mountStrengthMatrix\} from '\.\/strategy\/matrixmount\.tsx';/);
-  assert.match(main, /if\(strengthMatrixController\)\{ if\(view==='automation'\)strengthMatrixController\.start\(\); else strengthMatrixController\.stop\(\); \}/);
+  assert.match(main, /if\(strengthMatrixController\)\{ if\(view==='automation'&&!sniperCommand\)strengthMatrixController\.start\(\); else strengthMatrixController\.stop\(\); \}/);
   assert.match(main, /candles: \(symbol, granularity, count\) => historyCandles\(symbol, granularity, count, \{acrossClosures:true\}\)/, 'the PC app never opens a browser candle socket for the matrix');
   assert.match(main, /symbolSelect\.addEventListener\('change', \(\) => \{ if \(strengthMatrixController\) strengthMatrixController\.setSymbol\(symbolSelect\.value\); \}\)/);
   for (const file of ['src/strategy/matrix.ts', 'src/strategy/matrixmount.tsx', 'src/strategy/MatrixCard.tsx']) {

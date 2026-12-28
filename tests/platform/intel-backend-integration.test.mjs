@@ -83,7 +83,8 @@ const REAL_OVERVIEW = {
     status: (REAL_ANALYSIS.reasons || []).join(', ') || 'OK', analysedAt: REAL_ANALYSIS.analysedAt }]
 };
 const REAL_HISTORY = { ...READ_ONLY_FLAGS, symbol: 'EUR/USD', timeframe: '1H', history: [
-  { symbol: 'EUR/USD', timeframe: '1H', analysedAt: new Date(NOW - 3600_000).toISOString(), classification: 'NEUTRAL', previousClassification: 'WAIT', evidenceScore: 4.2, confidence: 12, coverage: 0.85, reasons: ['EVIDENCE_BELOW_THRESHOLD'], outcome: { label: 'FLAT' } }
+  { symbol: 'EUR/USD', timeframe: '1H', analysedAt: NOW - 3600_000, classification: 'NEUTRAL', previousClassification: 'WAIT', evidenceScore: 4.2, confidence: 12, coverage: 0.85, reasons: ['EVIDENCE_BELOW_THRESHOLD'], outcome: { label: 'FLAT', returnPct: 0.1, movementPct: 0.1, mfePct: 0.4, maePct: 0.2, pathDrawdownPct: 0.2, pathGaps: 0 } },
+  { symbol: 'EUR/USD', timeframe: '1H', analysedAt: new Date(NOW - 7200_000).toISOString(), classification: 'WAIT', previousClassification: 'NEUTRAL', evidenceScore: 3, confidence: 10, coverage: 0.7, reasons: [], outcome: null }
 ] };
 const REAL_SCANNER = { ...READ_ONLY_FLAGS, enabled: true, source: 'pc-default-on', background: true, intervalMinutes: 15, environment: 'local-process', note: 'PC local scanner', recentScans: [{ finishedAt: new Date(NOW - 5000).toISOString() }] };
 const REAL_RESEARCH = {
@@ -172,6 +173,7 @@ test('all 16 sections render verified backend values, timestamps and deployed co
   assert.match(txt, /A · Moving averages/);
   assert.match(txt, /E · Volume/);
   assert.match(txt, /Weighted components and calculation basis/);
+  assert.match(txt, /EMA 20\/50 strategy/);
 
   txt = await go(host, 'registry');
   assert.match(txt, /Market registry/i);
@@ -180,8 +182,9 @@ test('all 16 sections render verified backend values, timestamps and deployed co
   assert.match(txt, /Duplicates detected/);
 
   txt = await go(host, 'history');
-  assert.match(txt, /Server-side classification history/);
+  assert.match(txt, /Server-side classification history/); assert.match(txt, /movement 0\.100%/); assert.match(txt, /MFE 0\.400%/); assert.match(txt, /gaps 0/); assert.doesNotMatch(txt, /N\/A.*EUR\/USD/);
   assert.match(txt, /NEUTRAL/);
+  assert.equal(host.querySelectorAll('.ic-table tbody tr')[0].textContent.includes('NEUTRAL'),true); assert.equal(host.querySelectorAll('.ic-table tbody tr')[1].textContent.includes('WAIT'),true); assert.match(host.querySelector('.ic-table tbody tr').textContent,/2026-11-18 13:07 UTC/);
 
   txt = await go(host, 'research');
   assert.ok(await wait(() => ctl.store.getSnapshot().backend.research.state === 'AVAILABLE'), 'research loaded');

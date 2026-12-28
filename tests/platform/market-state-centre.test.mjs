@@ -140,6 +140,28 @@ test('loader: invalid rows are dropped and counted, failures are UNAVAILABLE wit
   assert.equal(L.due('XAU/USD', 'M1'), false, 'a rate-limit reply backs off');
 });
 
+test('loader: a look is paced (never six requests at once) and a refused series is retried staggered, not with the others', async () => {
+  /* Six requests in the same instant spend a server's whole per-minute allowance before the first answer
+     lands, and every series is refused together. Two at a time, and retries spread out. */
+  const w = world();
+  let active = 0, peak = 0;
+  const paced = async (...args) => { active++; if (active > peak) peak = active; try { return await w.candles(...args); } finally { active--; } };
+  const L = new M.MsLoader({ candles: paced, now: w.now, minBars: () => 60, freshnessPeriods: () => 3 });
+  await L.loadAll('XAU/USD');
+  assert.equal(w.calls.length, 6, 'still exactly six native series');
+  assert.ok(peak <= 2, 'at most two candle requests in flight at once, not six: ' + peak);
+
+  /* The 1M series is refused with a rate-limit reply: its retry is a minute PLUS its own stagger, so it
+     cannot land in the same millisecond as the next series' retry. */
+  const wf = world({ fail: { 60: 'rate_limited' } });
+  const Lf = new M.MsLoader({ candles: wf.candles, now: wf.now, minBars: () => 60, freshnessPeriods: () => 3 });
+  await Lf.loadAll('XAU/USD');
+  wf.setNow(NOW + 60_500);
+  assert.equal(Lf.due('XAU/USD', 'M1'), false, 'not retried at exactly one minute with the rest');
+  wf.setNow(NOW + 68_000);
+  assert.equal(Lf.due('XAU/USD', 'M1'), true, 'retried after its own stagger');
+});
+
 test('analysis: indicators are the shared Chart Desk engine on closed candles; trend and structure from real input', async () => {
   const w = world();
   const L = new M.MsLoader({ candles: w.candles, now: w.now, minBars: () => 60, freshnessPeriods: () => 3 });
@@ -242,6 +264,8 @@ test('jsdom render: the whole centre, timeframe selection updates the chart and 
   assert.ok(['BULLISH', 'BEARISH', 'RANGING', 'VOLATILE', 'TRANSITIONAL'].includes(badge.dataset.msState));
   assert.ok(host.querySelector('.ms2-nocanvas'), 'jsdom has no canvas: the chart says so instead of drawing nothing');
   assert.ok(text.includes('Chart · XAU/USD · 1H'));
+  assert.match(text, /EMA 20\/50 strategy/);
+  assert.match(host.querySelector('#ms2-trend').textContent, /BUY \(\+1\)|SELL \(−1\)|HOLD \(0\)/);
 
   /* select 15M in the matrix */
   rowsEl[4].querySelector('.ms2-tfbtn').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
