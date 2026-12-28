@@ -45,12 +45,22 @@ export interface LoadStats { requests: number; cacheHits: number; deduped: numbe
 
 const MAX_REUSE_MS = 30 * 60_000;
 const AWAIT_RETRY_MS = 20_000;
+/* How many candle requests one look may have in flight at once. Six at the same instant is a burst: a
+   server that meters candle reads per minute sees the whole minute spent before the first answer lands,
+   and every series afterwards is refused. Never more than two at a time, in MS_TFS order. */
+const MAX_INFLIGHT = 2;
+/* A refusal is retried after a minute (rate limit) or twenty seconds (anything else), staggered per
+   timeframe: otherwise all six series come back to the server in the same millisecond and are refused
+   again together. The offsets are fixed, so the behaviour stays the same from one run to the next. */
+const RETRY_STAGGER_MS: Readonly<Record<MsTf, number>> = Object.freeze({ D1: 0, H4: 1_500, H2: 0, H1: 3_000, M15: 4_500, M5: 6_000, M1: 7_500 });
 const msg = (e: unknown) => String((e as Error)?.message || e || 'request failed').replace(/[\u0000-\u001f<>]/g, ' ').slice(0, 180);
 
 function unwrap(r: unknown): { rows: RawRow[]; source: string } {
   if (Array.isArray(r)) return { rows: r as RawRow[], source: 'Provider candle history' };
   const o = r as { candles?: unknown; source?: unknown; error?: unknown; detail?: unknown; ok?: unknown } | null;
-  if (o && o.ok === false) throw new Error(String(o.error || o.detail || 'the history service refused the request'));
+  /* The service's sentence is shown when it has one ("Too many candle requests in one minute …"); the bare
+     code only when it has not. */
+  if (o && o.ok === false) throw new Error(String(o.detail || o.error || 'the history service refused the request'));
   if (!o || !Array.isArray(o.candles)) throw new Error('The history service returned no candles.');
   return { rows: o.candles as RawRow[], source: typeof o.source === 'string' && o.source.trim() ? o.source.trim().slice(0, 80) : 'Provider candle history' };
 }
@@ -64,11 +74,21 @@ export class MsLoader {
   private readonly freshness: () => number;
   private disposed = false;
   private readonly built = new Map<string, { v: string; s: MsSeries }>();
+  /** Requests actually waiting on the provider (MAX_INFLIGHT at a time). */
+  private active = 0;
+  private readonly slots: (() => void)[] = [];
 
   constructor(opts: { candles: (symbol: string, g: number, n: number) => Promise<unknown>; now: () => number; minBars: () => number; freshnessPeriods: () => number }) {
     this.fetchRows = opts.candles; this.now = opts.now; this.minBars = opts.minBars; this.freshness = opts.freshnessPeriods;
   }
-  dispose(): void { this.disposed = true; this.cache.clear(); this.built.clear(); this.splits.clear(); }
+  dispose(): void { this.disposed = true; this.cache.clear(); this.built.clear(); this.splits.clear(); this.slots.splice(0).forEach(r => r()); }
+
+  /** Wait for one of the MAX_INFLIGHT request slots. */
+  private async slot(): Promise<void> {
+    if (this.active < MAX_INFLIGHT) { this.active++; return; }
+    await new Promise<void>(r => this.slots.push(r));
+  }
+  private release(): void { const next = this.slots.shift(); if (next) next(); else this.active = Math.max(0, this.active - 1); }
 
   private entry(key: string): Entry {
     let e = this.cache.get(key);
@@ -103,7 +123,9 @@ export class MsLoader {
     const t0 = this.now();
     this.stats.requests++;
     const run = (async () => {
+      await this.slot();
       try {
+        if (this.disposed) return;
         const got = unwrap(await this.fetchRows(symbol, d.sec, d.count));
         if (this.disposed) return;
         const v = validateRows(got.rows, d.native as NonNullable<typeof d.native>);
@@ -120,11 +142,12 @@ export class MsLoader {
         this.stats.failures++;
         const m = msg(err);
         e.error = m; e.errorAt = this.now();
-        e.backoffUntil = this.now() + (/rate.?limit|too many|429/i.test(m) ? 60_000 : 20_000);
+        e.backoffUntil = this.now() + (/rate.?limit|too many|429/i.test(m) ? 60_000 : 20_000) + (RETRY_STAGGER_MS[tf] ?? 0);
         e.version++;
       } finally {
         this.stats.lastLatencyMs = this.now() - t0;
         e.inflight = null;
+        this.release();
       }
     })();
     e.inflight = run;

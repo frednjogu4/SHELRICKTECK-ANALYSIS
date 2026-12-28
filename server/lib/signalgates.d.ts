@@ -8,8 +8,15 @@ export interface GateRules {
   readonly minRewardRisk: number;
   readonly contextFrame: string;
   readonly priceFrame: string;
+  readonly trendTargetEnabled?: boolean;
+  readonly trendStructures?: readonly string[];
+  readonly pullbackStopEnabled?: boolean;
 }
-export interface GateFib { readonly swingHigh?: number | null; readonly swingLow?: number | null; readonly structure?: string | null }
+export interface GateFib {
+  readonly swingHigh?: number | null; readonly swingLow?: number | null; readonly structure?: string | null;
+  /** Most recent confirmed pivot low / high: the last pullback the trend stop sits beyond (option 3). */
+  readonly lastPivotLow?: number | null; readonly lastPivotHigh?: number | null;
+}
 /** One evaluateSingleTimeframe()-shaped frame (server/lib/tfevaluation.js). */
 export interface GateFrame {
   readonly key?: string;
@@ -27,7 +34,11 @@ export interface GateResult {
   readonly short: string;
   readonly detail: string;
 }
-export interface GateLevels { readonly entry: number; readonly stop: number; readonly target: number; readonly stopDistance: number; readonly rr: number | null }
+export interface GateLevels {
+  readonly entry: number; readonly stop: number; readonly target: number; readonly stopDistance: number; readonly rr: number | null;
+  /** Target rule: 'trend-measured-move' | 'range-opposite-edge'. Stop rule: 'trend-pullback' | 'range-extreme'. */
+  readonly basis: string; readonly stopBasis: string;
+}
 export interface GatedVerdict {
   readonly confluenceVerdict: string | null;
   readonly verdict: 'BUY' | 'SELL' | 'WAIT';

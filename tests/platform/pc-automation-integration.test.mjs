@@ -342,5 +342,21 @@ test('#147 option 2: trend-aligned measured-move target; RANGING keeps the range
   assert.equal(ranging.target, 100);
   assert.equal(ranging.rr, 1.2);
   assert.equal(GATE_RULES.trendTargetEnabled, true);
+  /* Owner decision 28 Dec 2026 (option 3): on the same trend-aligned direction the stop sits beyond the
+     last pullback (the newest confirmed pivot low/high of the 15m context frame) + 1×ATR. */
+  const pulled = rangeLevels({ direction: 'BUY', price: 94, fib: { ...fib, lastPivotLow: 92.5 }, atr: 1 });
+  assert.equal(pulled.stopBasis, 'trend-pullback');
+  assert.equal(pulled.stop, 91.5, 'last pullback low 92.5 − 1×ATR');
+  assert.equal(pulled.target, 110);
+  assert.equal(pulled.rr, 6.4);
+  const pulledSell = rangeLevels({ direction: 'SELL', price: 96, fib: { ...fib, structure: 'BEARISH_LH_LL', lastPivotHigh: 97.5 }, atr: 1 });
+  assert.equal(pulledSell.stop, 98.5);
+  assert.equal(pulledSell.target, 80);
+  assert.equal(pulledSell.rr, 6.4);
+  /* RANGING is untouched by option 3. */
+  const rangingStop = rangeLevels({ direction: 'BUY', price: 94, fib: { ...fib, structure: 'RANGING', lastPivotLow: 92.5 }, atr: 1 });
+  assert.equal(rangingStop.stopBasis, 'range-extreme');
+  assert.equal(rangingStop.stop, 89);
+  assert.equal(GATE_RULES.pullbackStopEnabled, true);
   assert.equal(AUTOMATION_MAGIC, 234000);
 });

@@ -158,3 +158,25 @@ test('ATR uses Wilder smoothing across true ranges', () => {
   assert.equal(atr(candles.slice(0, 2), 3), null, 'fewer candles than the period → null');
   assert.ok(Math.abs(atr(candles.slice(0, 3), 3) - (8 / 3)) < 1e-8, 'exactly period candles → the seed value, never null');
 });
+
+/* ---------- Fibonacci swing points (the last pullback the trend stop uses, option 3, 28 Dec 2026) ---------- */
+test('fibonacciAndLevels names the most recent confirmed pivot on each side, and null when the window holds none', async () => {
+  const { fibonacciAndLevels } = await import('../lib/indicators.js');
+  /* Two-bars-each-side fractal, so a pivot needs a bar above/below it on both sides. */
+  const bars = (lows, highs) => lows.map((low, i) => ({ time: i * 300, open: low, high: highs[i], low, close: highs[i] - 0.5 }));
+  const highs = [10, 12, 14, 12, 10, 12, 15, 13, 11, 13, 16, 14, 12, 13, 12];
+  const lows = [8, 9, 10.5, 9, 7.5, 9.5, 11, 10, 8.5, 10, 12, 11, 9.5, 10, 9.8];
+  const fib = fibonacciAndLevels(bars(lows, highs), 15);
+  assert.ok(fib);
+  /* A pivot needs two bars after it, so the newest confirmed low is the 9.5 three bars from the end
+     and the newest confirmed high is the 16 near the middle — never the last bar, which is unconfirmed. */
+  assert.equal(fib.lastPivotLow, 9.5);
+  assert.equal(fib.lastPivotHigh, 16);
+  assert.ok(fib.lastPivotLow >= fib.swingLow && fib.lastPivotLow <= fib.swingHigh);
+  /* A monotonic series has no pivot at all: null, never a guess. */
+  const straight = Array.from({ length: 40 }, (_, i) => ({ time: i * 300, open: 100 + i, high: 101 + i, low: 99 + i, close: 100.5 + i }));
+  const none = fibonacciAndLevels(straight, 40);
+  assert.ok(none);
+  assert.equal(none.lastPivotLow, null);
+  assert.equal(none.lastPivotHigh, null);
+});

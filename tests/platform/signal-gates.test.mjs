@@ -21,12 +21,12 @@ const read = path => readFileSync(new URL('../../' + path, import.meta.url), 'ut
 const HIGH = 3647.88, LOW = 3613.14;
 
 /* Frames in the evaluateSingleTimeframe shape. `ctx` overrides the 15m context frame. */
-function frames({ m1 = ['SELL', 70], m5 = ['SELL', 66], m15 = ['SELL', 64], price = 3620, structure = 'RANGING', atr = 4, ema200 = 3625, high = HIGH, low = LOW, ctx = {} } = {}) {
+function frames({ m1 = ['SELL', 70], m5 = ['SELL', 66], m15 = ['SELL', 64], price = 3620, structure = 'RANGING', atr = 4, ema200 = 3625, high = HIGH, low = LOW, pivotLow = null, pivotHigh = null, ctx = {} } = {}) {
   const frame = (key, [direction, score], extra = {}) => ({ key, available: true, stale: false, direction, score, close: price, ...extra });
   return [
     frame('1m', m1),
     frame('5m', m5),
-    frame('15m', m15, { indicators: { atr, ema200, fib: { swingHigh: high, swingLow: low, structure, fib500: (high + low) / 2 } }, ...ctx }),
+    frame('15m', m15, { indicators: { atr, ema200, fib: { swingHigh: high, swingLow: low, structure, fib500: (high + low) / 2, lastPivotLow: pivotLow, lastPivotHigh: pivotHigh } }, ...ctx }),
     frame('1h', ['SELL', 70]),
     frame('4h', ['SELL', 84]),
   ];
@@ -146,6 +146,57 @@ test('reward:risk gate: RR < 1.5 is rejected and no ticket or checklist can pass
   const forged = { ok: true, rr: 1.4, direction: 'SELL' };
   assert.equal(checklistResult(forged, { a: true, b: true, c: true, d: true }).ok, false);
   assert.equal(GATE_RULES.minRewardRisk, 1.5);
+});
+
+/* ---------------- gate 4, owner option 3 (28 Dec 2026): stop beyond the last pullback ---------------- */
+test('option 3: a trend-aligned stop sits beyond the last pullback + 1×ATR; a range market, a missing pivot and a pivot behind the price keep the range stop', () => {
+  assert.equal(GATE_RULES.pullbackStopEnabled, true);
+  const fib = { swingHigh: 100, swingLow: 90, structure: 'BULLISH_HH_HL', lastPivotLow: 95.5, lastPivotHigh: 99 };
+  const buy = rangeLevels({ direction: 'BUY', price: 98, fib, atr: 1 });
+  assert.equal(buy.stopBasis, 'trend-pullback');
+  assert.equal(buy.stop, 94.5, 'last pullback low 95.5 − 1×ATR');
+  assert.equal(buy.basis, 'trend-measured-move');
+  assert.equal(buy.target, 110);
+  assert.equal(buy.rr, 3.43);
+  const sell = rangeLevels({ direction: 'SELL', price: 92, fib: { ...fib, structure: 'BEARISH_LH_LL' }, atr: 1 });
+  assert.equal(sell.stopBasis, 'trend-pullback');
+  assert.equal(sell.stop, 100, 'last pullback high 99 + 1×ATR');
+  assert.equal(sell.target, 80);
+  assert.equal(sell.rr, 1.5);
+
+  /* The same market without a pivot in its context frame is unchanged: the far range extreme + 1×ATR. */
+  const noPivot = rangeLevels({ direction: 'BUY', price: 98, fib: { swingHigh: 100, swingLow: 90, structure: 'BULLISH_HH_HL' }, atr: 1 });
+  assert.equal(noPivot.stopBasis, 'range-extreme');
+  assert.equal(noPivot.stop, 89);
+  assert.equal(noPivot.rr, 1.33);
+  /* A pivot that is behind the entry cannot stop the trade, so it is not used. */
+  const behind = rangeLevels({ direction: 'BUY', price: 94, fib: { ...fib, lastPivotLow: 96 }, atr: 1 });
+  assert.equal(behind.stopBasis, 'range-extreme');
+  assert.equal(behind.stop, 89);
+  /* RANGING keeps the range rule and the range-opposite-edge target. */
+  const ranging = rangeLevels({ direction: 'BUY', price: 98, fib: { ...fib, structure: 'RANGING' }, atr: 1 });
+  assert.equal(ranging.stopBasis, 'range-extreme');
+  assert.equal(ranging.basis, 'range-opposite-edge');
+  assert.equal(ranging.stop, 89);
+  assert.equal(ranging.rr, 0.22);
+  /* A SELL on a bullish structure is not trend-aligned: its stop stays at the range extreme. */
+  const counter = rangeLevels({ direction: 'SELL', price: 95, fib, atr: 1 });
+  assert.equal(counter.stopBasis, 'range-extreme');
+  assert.equal(counter.stop, 101);
+
+  /* Through the gates: the range stop rejected this trend BUY on reward:risk; the pullback stop does not. */
+  const market = { m1: ['BUY', 70], m5: ['BUY', 70], m15: ['BUY', 70], price: 98, ema200: 97, structure: 'BULLISH_HH_HL', atr: 1, high: 100, low: 90 };
+  const withheld = evaluateSignalGates({ direction: 'BUY', frames: frames(market) });
+  assert.equal(withheld.verdict, 'WAIT');
+  assert.deepEqual(withheld.reasons, ['RR 1.33 < 1.5']);
+  assert.equal(withheld.context.stopBasis, 'range-extreme');
+  const published = evaluateSignalGates({ direction: 'BUY', frames: frames({ ...market, pivotLow: 95.5 }) });
+  assert.equal(published.verdict, 'BUY');
+  assert.equal(published.actionable, true);
+  assert.equal(published.levels.stopBasis, 'trend-pullback');
+  assert.equal(published.gates.rr.rr, 3.43, 'risk 3.5 to the pullback stop, reward 12 to the measured move');
+  assert.equal(published.context.stopBasis, 'trend-pullback');
+  assert.equal(published.context.lastPivotLow, 95.5);
 });
 
 /* ---------------- actionable case and the informational ticket ---------------- */
