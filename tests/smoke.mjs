@@ -405,7 +405,9 @@ async function run() {
   click($('#authTabDeriv')); click($('#authModeDemo'));
   $('#derivAppId').value = '999'; $('#derivPat').value = 'bad_token_smoke';
   submit($('#derivForm'));
-  await sleep(400);
+  /* Poll for the settled state instead of a fixed sleep: under load the auth
+     round-trip can outlast 400 ms while still ending in NOT CONNECTED. */
+  for (let i = 0; i < 50 && $('#authDerivState').textContent !== 'NOT CONNECTED'; i++) await sleep(100);
   check('Deriv authorization failure: NOT CONNECTED, safe error, Continue disabled', $('#authDerivState').textContent === 'NOT CONNECTED' && $('#authErr').style.display === 'block' && $('#authContinueBtn').disabled && !$('#appShell').classList.contains('ready'), 'state=[' + $('#authDerivState').textContent + '] err=[' + $('#authErr').textContent + ']');
   $('#derivAppId').value = '999'; $('#derivPat').value = 'pat_smoke_test';
   submit($('#derivForm'));
