@@ -2,6 +2,31 @@
 export const SIGNAL_TIMEFRAMES = Object.freeze({ D1: 86400, H4: 14400, H2: 7200, H1: 3600, M30: 1800, M15: 900, M5: 300, M1: 60 });
 export const SIGNAL_TIMEFRAME_ORDER = Object.freeze(Object.keys(SIGNAL_TIMEFRAMES));
 export const SIGNAL_CLASSIFICATIONS = Object.freeze(['BUY', 'SELL', 'WAIT', 'UNAVAILABLE', 'STALE', 'INVALID_DATA']);
+/* Standardised result vocabulary for every market/timeframe combination
+ * (universal coverage): a directional reading is never forced when the
+ * evidence, the data or the provider cannot support it. */
+export const SIGNAL_RESULT_CLASSIFICATIONS = Object.freeze(['BUY', 'SELL', 'WAIT', 'NO_SIGNAL', 'DATA_UNAVAILABLE', 'STALE_DATA', 'UNSUPPORTED', 'ANALYSIS_ERROR']);
+export const TIMEFRAME_NOT_SUPPORTED = 'TIMEFRAME_NOT_SUPPORTED';
+const UNSUPPORTED_CODES = new Set([TIMEFRAME_NOT_SUPPORTED, 'TIMEFRAME_NOT_PUBLISHED_BY_PROVIDER', 'UNSUPPORTED_SYMBOL', 'NO_PROVIDER_FOR_SYMBOL', 'NO_AVAILABLE_PROVIDER', 'UNSUPPORTED_SIGNAL_SCOPE', 'PROVIDER_NOT_CONFIGURED_AS_UNSUPPORTED']);
+const STALE_CODES = new Set(['STALE_HISTORY', 'STALE', 'STALE_DATA']);
+const NO_SIGNAL_CODES = new Set(['INSUFFICIENT_HISTORY', 'INSUFFICIENT_CLOSED_HISTORY', 'NO_CANDLES', 'NO_CLOSED_CANDLE', 'INSUFFICIENT_DATA']);
+const DATA_CODES = new Set(['PROVIDER_TIMEOUT', 'PROVIDER_UNAVAILABLE', 'PROVIDER_ERROR', 'PROVIDER_RATE_LIMITED', 'PROVIDER_NOT_CONFIGURED', 'SOURCE_UNAVAILABLE', 'FEED_ERROR', 'INVALID_CANDLES', 'INVALID_TIMESTAMP', 'SESSION_RESUMING', 'EMPTY_CANDLES', 'NO_DATA']);
+const ANALYSIS_CODES = new Set(['INVALID_INDICATORS', 'INVALID_ATR', 'INVALID_RISK_REWARD', 'ANALYSIS_ERROR']);
+/** Map any worker/engine outcome to the standardised result classification. Pure. */
+export function signalResultClassification({ signal = null, side = null, ok = false, code = null, errorCode = null } = {}) {
+  const dir = signal && typeof signal === 'object' ? (signal.side || signal.direction) : side;
+  if (dir === 'BUY' || dir === 'SELL') return dir;
+  const c = String(errorCode || code || '').toUpperCase();
+  if (UNSUPPORTED_CODES.has(c)) return 'UNSUPPORTED';
+  if (c === 'PROVIDER_NOT_CONFIGURED') return 'DATA_UNAVAILABLE';
+  if (STALE_CODES.has(c)) return 'STALE_DATA';
+  if (NO_SIGNAL_CODES.has(c)) return 'NO_SIGNAL';
+  if (DATA_CODES.has(c)) return 'DATA_UNAVAILABLE';
+  if (ANALYSIS_CODES.has(c)) return 'ANALYSIS_ERROR';
+  if (c === 'NO_SETUP' || c === 'VALID_SETUP' || c === 'OK') return 'WAIT';
+  if (ok) return 'WAIT';
+  return c ? 'ANALYSIS_ERROR' : 'DATA_UNAVAILABLE';
+}
 export const SIGNAL_TIMEFRAME_ALIASES = Object.freeze(Object.fromEntries(Object.entries(SIGNAL_TIMEFRAMES).flatMap(([key]) => [
   [key, key], [key.toLowerCase(), key], [key.slice(1) + key[0], key], [(key.slice(1) + key[0]).toLowerCase(), key]
 ])));

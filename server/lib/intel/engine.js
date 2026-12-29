@@ -148,7 +148,7 @@ export function dataQuality(candles, sec, nowMs, { marketOpen = true, category =
 }
 
 /* Providers whose daily candles open at an exchange session start, not on the UTC grid. */
-const SESSION_ALIGNED_PROVIDERS = new Set(['yahoo-public-daily']);
+const SESSION_ALIGNED_PROVIDERS = new Set(['yahoo-public-daily', 'yahoo-public', 'twelvedata', 'finnhub', 'alphavantage']);
 
 /**
  * Read one timeframe. `frame` = { candles, source, fetchedAt, error? } as fetched.
@@ -159,7 +159,7 @@ export function readTimeframe(tfKey, frame, { nowMs, category, volumeKind = 'una
   const sec = TF_SEC[tfKey];
   const base = { timeframe: tfKey, canonicalTimeframe: canonicalTimeframe(tfKey), source: frame && frame.source || null, provider: frame && frame.provider || null, fetchedAt: frame && frame.fetchedAt || null };
   if (!sec) return { ...base, status: 'INVALID_DATA', signalClassification: 'INVALID_DATA', reason: 'BAD_TIMEFRAME', detail: 'Unsupported timeframe.', maStrategy: maStrategy([]) };
-  if (!frame || frame.error) { const invalid = invalidCandleReason(frame?.error); const code = invalid || frame?.error === 'PROVIDER_TIMEOUT' || frame?.error === 'TIMEFRAME_NOT_PUBLISHED_BY_PROVIDER' || frame?.error === 'NO_AVAILABLE_PROVIDER' ? frame.error : frame?.error ? 'PROVIDER_ERROR' : 'NOT_PROVIDED'; return { ...base, status: invalid ? 'INVALID_DATA' : 'UNAVAILABLE', signalClassification: invalid ? 'INVALID_DATA' : 'UNAVAILABLE', reason: code, detail: frame && frame.error || 'No candles were provided for this timeframe.', maStrategy: maStrategy([]) }; }
+  if (!frame || frame.error) { const invalid = invalidCandleReason(frame?.error); const known = ['PROVIDER_TIMEOUT', 'TIMEFRAME_NOT_PUBLISHED_BY_PROVIDER', 'TIMEFRAME_NOT_SUPPORTED', 'NO_AVAILABLE_PROVIDER', 'PROVIDER_RATE_LIMITED', 'PROVIDER_NOT_CONFIGURED', 'EMPTY_CANDLES']; const code = invalid || known.includes(frame?.error) ? frame.error : frame?.error ? 'PROVIDER_ERROR' : 'NOT_PROVIDED'; return { ...base, status: invalid ? 'INVALID_DATA' : 'UNAVAILABLE', signalClassification: invalid ? 'INVALID_DATA' : 'UNAVAILABLE', reason: code, detail: frame && frame.error || 'No candles were provided for this timeframe.', maStrategy: maStrategy([]) }; }
   const alignment = SESSION_ALIGNED_PROVIDERS.has(frame.provider) ? 'none' : 'utc';
   const { closedCandles: closed, ...quality } = dataQuality(frame.candles || [], sec, nowMs, { marketOpen, category, alignment, rules });
   if (!quality.usable) {

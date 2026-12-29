@@ -233,6 +233,21 @@ export async function fetchCandlesUnified(symbol, granularity = 300, count = 120
   }
   if (typeof opts.fetchMt5 === 'function') providers.push(['mt5', opts.fetchMt5]);
   if (typeof opts.fetchTradingView === 'function') providers.push(['tradingview', opts.fetchTradingView]);
+  /* Universal multi-provider path (lib/marketproviders.js adapters, resolved
+     by lib/universalregistry.js): tried after Deriv/MT5/TradingView, in the
+     caller's provider-preference order. Each entry is { provider, fetch }
+     where fetch(symbol, granularitySec, count, opts) resolves normalized
+     candles or { candles, provider }. A provider that raises
+     TIMEFRAME_NOT_SUPPORTED is skipped explicitly; failures never fabricate. */
+  if (Array.isArray(opts.providers)) {
+    for (const p of opts.providers) {
+      if (!p || typeof p.fetch !== 'function') continue;
+      providers.push([String(p.provider || 'universal'), async (sym, g, n, o) => {
+        const out = await p.fetch(sym, g, n, o);
+        return out && Array.isArray(out.candles) ? out.candles : out;
+      }]);
+    }
+  }
   for (const [source, fetch] of providers) {
     try {
       const candles = await fetch(canonical, granularity, count, opts);

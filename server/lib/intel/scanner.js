@@ -63,7 +63,7 @@ export function createCircuitBreaker({ failureThreshold = 5, cooldownMs = 300000
   };
 }
 
-const DEFAULT_LIMITS = { 'deriv-public': { ratePerMin: 120 }, 'yahoo-public-daily': { ratePerMin: 20 } };
+const DEFAULT_LIMITS = { 'deriv-public': { ratePerMin: 120 }, 'yahoo-public-daily': { ratePerMin: 20 }, 'yahoo-public': { ratePerMin: 20 }, twelvedata: { ratePerMin: 60 }, finnhub: { ratePerMin: 60 }, alphavantage: { ratePerMin: 25 } };
 
 export function createIntelScanner({
   loadRegistry, fetchFrames, store, newsProvider = async () => [],
@@ -161,7 +161,7 @@ export function createIntelScanner({
             if (frame.status === 'INVALID_DATA') stats.invalid++;
             if (frame.status === 'UNAVAILABLE' && frame.reason) stats.frameFailures[frame.reason] = (stats.frameFailures[frame.reason] || 0) + 1;
             if (frame.reason === 'PROVIDER_TIMEOUT') stats.timeouts++;
-            if (frame.status === 'INVALID_DATA' || frame.reason && ['PROVIDER_ERROR', 'PROVIDER_TIMEOUT', 'TIMEFRAME_NOT_PUBLISHED_BY_PROVIDER', 'NO_AVAILABLE_PROVIDER'].includes(frame.reason)) failures.push({ timeframe: frame.timeframe, status: frame.status, reason: frame.reason || null });
+            if (frame.status === 'INVALID_DATA' || frame.reason && ['PROVIDER_ERROR', 'PROVIDER_TIMEOUT', 'TIMEFRAME_NOT_PUBLISHED_BY_PROVIDER', 'TIMEFRAME_NOT_SUPPORTED', 'PROVIDER_RATE_LIMITED', 'PROVIDER_NOT_CONFIGURED', 'NO_AVAILABLE_PROVIDER'].includes(frame.reason)) failures.push({ timeframe: frame.timeframe, status: frame.status, reason: frame.reason || null });
           }
           const rec = store.recordResult(id, out.result);
           const cls = out.result.classification, canonical = out.result.signalClassification || cls;

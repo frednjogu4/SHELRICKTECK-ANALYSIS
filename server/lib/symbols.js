@@ -100,3 +100,102 @@ export function isDerivSupported(symbol) {
   const canonical = resolveSymbolInput(symbol);
   return Boolean(canonical && INSTRUMENT_MAP[canonical] && INSTRUMENT_MAP[canonical].deriv);
 }
+
+/* ================================================================
+ * Universal multi-provider catalogue (server registry layer)
+ *
+ * The Deriv restrictions above are unchanged: a symbol without a `deriv`
+ * code must never be sent to Deriv. What changes is that Deriv support is
+ * no longer the ONLY notion of support. Each instrument may carry exact
+ * provider symbols for other read-only candle providers; presence of a
+ * mapping means "this provider publishes this instrument under that exact
+ * symbol", NOT that a live fetch has succeeded in this runtime. Live
+ * verification is tracked separately (see lib/universalregistry.js and
+ * lib/marketcoverage.js): a mapping whose provider is not configured
+ * (no API key) or has never returned candles is reported as such, never
+ * as verified coverage.
+ *
+ * Provider ids are the canonical ids used across the server:
+ *   deriv-public, yahoo-public, twelvedata, finnhub, alphavantage
+ * ================================================================ */
+
+/** Extra instruments that have no Deriv code and were missing from INSTRUMENTS. */
+export const EXTRA_INSTRUMENTS = Object.freeze([
+  { s: 'WTI',   n: 'WTI crude oil futures (Yahoo CL=F)', c: 'oil',        d: 2, tv: 'TVC:USOIL', exchange: 'NYMEX (futures)' },
+  { s: 'BRENT', n: 'Brent crude oil futures (Yahoo BZ=F)', c: 'oil',      d: 2, tv: 'TVC:UKOIL', exchange: 'ICE (futures)' },
+  { s: 'AAPL',  n: 'Apple Inc.',                         c: 'stocks',     d: 2, tv: 'NASDAQ:AAPL', exchange: 'NASDAQ' },
+  { s: 'MSFT',  n: 'Microsoft Corp.',                    c: 'stocks',     d: 2, tv: 'NASDAQ:MSFT', exchange: 'NASDAQ' },
+  { s: 'NVDA',  n: 'NVIDIA Corp.',                       c: 'stocks',     d: 2, tv: 'NASDAQ:NVDA', exchange: 'NASDAQ' }
+]);
+export const EXTRA_INSTRUMENT_MAP = Object.fromEntries(EXTRA_INSTRUMENTS.map((i) => [i.s, i]));
+
+/* Exact provider symbols per canonical symbol. Only mappings that follow
+ * the provider's documented symbol format are registered; anything not
+ * listed here is NOT claimed for that provider. */
+export const PROVIDER_SYMBOLS = Object.freeze({
+  // Indices (Yahoo tickers are the existing verified daily codes in lib/indices.js;
+  // Twelve Data index symbols need a Grow-or-higher plan and stay unverified
+  // until a keyed fetch succeeds at runtime).
+  US30:    { yahoo: '^DJI',  twelvedata: 'DJI' },
+  NAS100:  { yahoo: '^NDX',  twelvedata: 'IXIC' },
+  US100:   { yahoo: '^NDX',  twelvedata: 'IXIC' },
+  SPX500:  { yahoo: '^GSPC', twelvedata: 'SPX' },
+  GER40:   { yahoo: '^GDAXI', twelvedata: 'GDAXI' },
+  UK100:   { yahoo: '^FTSE', twelvedata: 'UKX' },
+  // Oil futures (Yahoo continuous futures month tickers; labelled as futures).
+  WTI:     { yahoo: 'CL=F' },
+  BRENT:   { yahoo: 'BZ=F' },
+  // US stocks (same ticker on every US equity provider).
+  AAPL:    { yahoo: 'AAPL', twelvedata: 'AAPL', finnhub: 'AAPL', alphavantage: 'AAPL' },
+  MSFT:    { yahoo: 'MSFT', twelvedata: 'MSFT', finnhub: 'MSFT', alphavantage: 'MSFT' },
+  NVDA:    { yahoo: 'NVDA', twelvedata: 'NVDA', finnhub: 'NVDA', alphavantage: 'NVDA' },
+  // Forex majors/minors: Twelve Data uses EUR/USD style; Finnhub uses
+  // OANDA:EUR_USD; Alpha Vantage splits into from/to currencies in its
+  // adapter (FX_INTRADAY / FX_DAILY), so the canonical pair is the mapping.
+  'EUR/USD': { twelvedata: 'EUR/USD', finnhub: 'OANDA:EUR_USD', alphavantage: 'EUR/USD' },
+  'GBP/USD': { twelvedata: 'GBP/USD', finnhub: 'OANDA:GBP_USD', alphavantage: 'GBP/USD' },
+  'USD/JPY': { twelvedata: 'USD/JPY', finnhub: 'OANDA:USD_JPY', alphavantage: 'USD/JPY' },
+  'AUD/USD': { twelvedata: 'AUD/USD', finnhub: 'OANDA:AUD_USD', alphavantage: 'AUD/USD' },
+  'USD/CHF': { twelvedata: 'USD/CHF', finnhub: 'OANDA:USD_CHF', alphavantage: 'USD/CHF' },
+  'USD/CAD': { twelvedata: 'USD/CAD', finnhub: 'OANDA:USD_CAD', alphavantage: 'USD/CAD' },
+  'NZD/USD': { twelvedata: 'NZD/USD', finnhub: 'OANDA:NZD_USD', alphavantage: 'NZD/USD' },
+  'EUR/JPY': { twelvedata: 'EUR/JPY', finnhub: 'OANDA:EUR_JPY', alphavantage: 'EUR/JPY' },
+  'GBP/JPY': { twelvedata: 'GBP/JPY', finnhub: 'OANDA:GBP_JPY', alphavantage: 'GBP/JPY' },
+  'EUR/GBP': { twelvedata: 'EUR/GBP', finnhub: 'OANDA:EUR_GBP', alphavantage: 'EUR/GBP' },
+  // Metals (spot symbols as published by Twelve Data; no Yahoo futures basis is claimed).
+  'XAU/USD': { twelvedata: 'XAU/USD' },
+  'XAG/USD': { twelvedata: 'XAG/USD' },
+  // Crypto: Finnhub's documented example pair is Binance USDT (the USDT peg is
+  // a basis difference from USD and is disclosed in the coverage report).
+  'BTC/USD': { twelvedata: 'BTC/USD', finnhub: 'BINANCE:BTCUSDT' },
+  'ETH/USD': { twelvedata: 'ETH/USD', finnhub: 'BINANCE:ETHUSDT' }
+});
+
+/* Aliases for the added oil/stock instruments. These resolve in the
+ * universal registry only; INSTRUMENTS (and therefore the browser Deriv
+ * catalogue) is unchanged. */
+Object.assign(ALIAS, {
+  WTI: 'WTI', USOIL: 'WTI', XTIUSD: 'WTI', WTIUSD: 'WTI',
+  BRENT: 'BRENT', UKOIL: 'BRENT', XBRUSD: 'BRENT', BRENTUSD: 'BRENT',
+  AAPL: 'AAPL', MSFT: 'MSFT', NVDA: 'NVDA'
+});
+
+/** Every instrument the universal registry knows: Deriv catalogue + extras. */
+export function getUniversalInstruments() {
+  return [...INSTRUMENTS, ...EXTRA_INSTRUMENTS];
+}
+
+/** Provider-symbol mapping for a canonical symbol ({} when none registered). */
+export function providerSymbolsFor(symbol) {
+  const canonical = resolveSymbolInput(symbol) || String(symbol || '');
+  return PROVIDER_SYMBOLS[canonical] || {};
+}
+
+/** True when the symbol has any registered provider mapping (Deriv or another provider). */
+export function hasAnyProviderMapping(symbol) {
+  const canonical = resolveSymbolInput(symbol);
+  if (!canonical) return false;
+  if (INSTRUMENT_MAP[canonical] && INSTRUMENT_MAP[canonical].deriv) return true;
+  if (EXTRA_INSTRUMENT_MAP[canonical]) return true;
+  return Object.keys(PROVIDER_SYMBOLS[canonical] || {}).length > 0;
+}
