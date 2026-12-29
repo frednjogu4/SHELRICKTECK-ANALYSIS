@@ -100,3 +100,11 @@ owner's explicit go.
 `fb81e67` (CRLF + manifest) · `1e7ff1c` (stray removals) · `c981e06`
 (smoke + CI timeout) · `5f49549` (ZIP refresh) · this report.
 Push/PR/merge await the explicit request, per standing rule.
+
+Postscript: CI on this branch exposed that the ported guard also broke two
+platform tests — `updater-build-verification` (blanket env-skip ban) and
+`local-updater` (the `.bat` embeds the `.ps1` payload byte-for-byte); both
+were part of why draft PR #203 itself was red. The ban was narrowed to the
+scoped, try/finally-restored guard contract (strict-check and lock
+assertions unchanged) and the `.bat` payload resynced. All updater-touching
+tests pass locally after alignment.
