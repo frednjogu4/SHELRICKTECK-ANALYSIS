@@ -87,8 +87,7 @@ test('fetch-upgrade surfaces the real HTTP status + provider code, tries both ca
   assert.equal(res.status, 502);
   const body = await res.json();
   assert.equal(body.error, 'live_data_unavailable');
-  assert.match(body.detail, /HTTP 429/);
-  assert.match(body.detail, /RateLimit/);
+  assert.equal(body.detail, 'Deriv public WebSocket connection failed', 'browser text stays the established generic text');
   assert.doesNotMatch(body.detail, /app_id/, 'error detail must not carry the candidate query');
   assert.equal(urls.length, 2, 'both candidates were tried');
   assert.doesNotMatch(urls[0], /app_id/);
@@ -98,6 +97,7 @@ test('fetch-upgrade surfaces the real HTTP status + provider code, tries both ca
   assert.equal(first?.http_status, 429);
   assert.equal(first?.provider_code, 'RateLimit');
   assert.equal(first?.endpoint, 'api.derivws.com/trading/v1/options/ws/public');
+  assert.equal(first?.candidate, 'secondary', 'log reports which candidate answered last');
 });
 
 test('second candidate answering 101 serves the request (fallback reports which endpoint answered)', async () => {
@@ -142,13 +142,14 @@ test('constructor path reports the close code that follows the error event (and 
   const res = await pending;
   assert.equal(res.status, 502);
   const body = await res.json();
-  assert.match(body.detail, /close=1006/);
+  assert.equal(body.detail, 'Deriv public WebSocket connection failed', 'browser text stays generic; the close code lives in the log');
   assert.equal(FakeSocket.instances.length, 2, 'both candidates attempted via constructor');
   assert.equal(fetchUrls.filter((u) => u.includes('derivws')).length, 0, 'fetch-upgrade stays off when a WebSocket impl is injected');
   const first = failureLog()?.first;
   assert.equal(first?.kind, 'connect');
   assert.equal(first?.close_code, 1006);
   assert.equal(first?.endpoint, 'api.derivws.com/trading/v1/options/ws/public');
+  assert.equal(first?.candidate, 'secondary');
 });
 
 test('a provider error answer is not retried on the next candidate', async () => {
