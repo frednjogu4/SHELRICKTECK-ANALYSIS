@@ -29,7 +29,7 @@ const COLORS = { up: '#2ECC8F', down: '#F0616D', ema9: '#F6C85F', ema20: '#4F8FF
 
 export function mountSignalAnalyzer({
   root, instruments = [], scan, candles, mtfCandles = null, analyze, request, isHosted = async () => false, user = () => '', scannerScore = () => null, quoteState = () => null,
-  defaultSymbol = 'EUR/USD', now = Date.now, storage = globalThis.localStorage, tradeContext = null,
+  defaultSymbol = 'EUR/USD', now = Date.now, storage = globalThis.localStorage, tradeContext = null, onSelection = null,
   timers = { setInterval: globalThis.setInterval.bind(globalThis), clearInterval: globalThis.clearInterval.bind(globalThis) }
 } = {}) {
   const inert = { start() {}, stop() {}, refresh: async () => {}, dispose() {}, select() { return false; }, snapshot: () => null };
@@ -78,8 +78,10 @@ export function mountSignalAnalyzer({
       const b = el('button', '', tf); b.type = 'button'; b.dataset.tf = tf; b.setAttribute('aria-pressed', String(tf === st.timeframe)); return b;
     }));
   }
+  /* Tells the page which market and timeframe are shown (for the TradingView second opinion). */
+  const announce = () => { try { onSelection?.(st.symbol, st.timeframe); } catch { /* a listener never breaks the analyzer */ } };
   const changed = (refreshMtf = false) => {
-    persist(); st.generation++; st.busy = false; st.analysis = null; st.signal = null; st.rows = []; st.refreshError = '';
+    persist(); announce(); st.generation++; st.busy = false; st.analysis = null; st.signal = null; st.rows = []; st.refreshError = '';
     if (refreshMtf) { st.mtfGeneration++; st.mtfBusy = false; st.mtf = null; st.mtfNextRefreshAt = 0; }
     paint();
     if (st.running) { void refreshAnalysis(); if (refreshMtf) void refreshMultiTimeframe(); }
@@ -655,6 +657,7 @@ export function mountSignalAnalyzer({
     win?.removeEventListener('resize', onResize);
   }
   paint();
+  announce();
   return {
     start, stop, dispose, select,
     refresh: async () => { await Promise.all([refreshAnalysis(), refreshMultiTimeframe(), refreshHealth(), refreshHistory()]); },

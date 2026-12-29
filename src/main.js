@@ -614,7 +614,7 @@ mqDark.addEventListener&&mqDark.addEventListener('change',()=>{ if(state.setting
 $('#themeBtn').onclick=()=>{
   const eff=document.documentElement.getAttribute('data-theme');
   state.settings.theme = eff==='dark'?'light':'dark';
-  save(); applyTheme(); tv.refreshChartTheme();
+  save(); applyTheme(); tv.refreshChartTheme(); paintTvSecondOpinion();
 };
 
 /* ---------- navigation ---------- */
@@ -623,6 +623,7 @@ let sniperDashboardController=null;
 /* Timeframe Strength Matrix on Sniper Entry (src/strategy/matrixmount.tsx), mounted with the dashboard. */
 let strengthMatrixController=null;
 let signalAnalyzerController=null;
+const tvSecondOpinion={symbol:null,timeframe:'H1',timer:null}; /* TradingView second opinion state (see paintTvSecondOpinion) */
 let controlRuntime=null, controlCentre=null; /* Settings & Control Centre runtime and view (see ensureControlCentre) */
 const VIEW_META={
   overview:['Market Command Centre','Workspace · unified market and portfolio overview'],
@@ -5734,7 +5735,7 @@ $('#botFile').onchange=e=>{
    SETTINGS (theme, defaults, AI keys, notifications, data)
    ================================================================ */
 $$('#themePick .theme-card').forEach(b=>b.onclick=()=>{
-  state.settings.theme=b.dataset.themePick; save(); applyTheme(); tv.refreshChartTheme();
+  state.settings.theme=b.dataset.themePick; save(); applyTheme(); tv.refreshChartTheme(); paintTvSecondOpinion();
 });
 $('#compactChk').onchange=e=>{
   state.settings.compact=e.target.checked;
@@ -9703,8 +9704,24 @@ function renderSniperSelectedMarketPicker() {
   updateSniperSelectedMarketPicker();
 }
 
+/* TradingView second opinion (Signal Analyzer): TradingView's own technical rating for the analyzer's
+   market and timeframe. Display only: cross-origin, never read by the app, never an analysis input. */
+function paintTvSecondOpinion(symbol,timeframe){
+  if(symbol)tvSecondOpinion.symbol=symbol; if(timeframe)tvSecondOpinion.timeframe=timeframe;
+  clearTimeout(tvSecondOpinion.timer);
+  tvSecondOpinion.timer=setTimeout(()=>{
+    try{
+      if(state.view!=='signals'||!tvSecondOpinion.symbol)return; /* mount only while the page is shown */
+      const host=document.getElementById('tvTechnicalAnalysis'); if(!host)return;
+      tv.mountTechnicalAnalysis(host,tvSecondOpinion.symbol,tvSecondOpinion.timeframe);
+      const link=document.getElementById('tvTechnicalsLink'), url=tv.technicalsUrl(tvSecondOpinion.symbol);
+      if(link){ link.hidden=!url; if(url)link.href=url; }
+    }catch(e){safeConsoleError('TradingView second opinion failed',e);}
+  },250);
+}
 function initSignalAnalyzer() {
   ensureMarketDataPanels('signals');
+  paintTvSecondOpinion();
   if (signalAnalyzerController) { if (state.view === 'signals') void signalAnalyzerController.start(); return signalAnalyzerController; }
   const root = $('#signalAnalyzer');
   if (!root) return null;
@@ -9734,6 +9751,7 @@ function initSignalAnalyzer() {
     quoteState: sym => quotes.get(sym).freshness,
     scannerScore: sym => (state.scannerScores && state.scannerScores[sym]) || null,
     isHosted: () => isCloudflareHostedApp(),
+    onSelection: (symbol, timeframe) => paintTvSecondOpinion(symbol, timeframe),
     /* Read-only account facts for the review panel's one-trade-at-a-time rule and 3-loss circuit breaker:
        open positions and the last two days of closed MT5 deals. No order path. Null when no MT5 account. */
     tradeContext: async () => {

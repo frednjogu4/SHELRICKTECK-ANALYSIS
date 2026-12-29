@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
 <title>Shelricktech — Trading Workspace</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://s3.tradingview.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co wss://api.derivws.com; frame-src 'self' https://www.tradingview.com https://s.tradingview.com; font-src 'self' data:; object-src 'none'; base-uri 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://s3.tradingview.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co wss://api.derivws.com; frame-src 'self' https://www.tradingview.com https://s.tradingview.com https://s3.tradingview.com https://www.tradingview-widget.com; font-src 'self' data:; object-src 'none'; base-uri 'self'">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#0a0e16">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1986,6 +1986,16 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
             </section>
           </div>
         </div>
+        <section class="card tv-second-opinion" id="tvSecondOpinion" aria-labelledby="tvSecondOpinionTitle" style="margin-top:16px">
+          <div class="card-head">
+            <div>
+              <h3 id="tvSecondOpinionTitle">TradingView second opinion</h3>
+              <div class="sub" id="tvSecondOpinionSub">TradingView's own technical rating for the market and timeframe chosen above, computed by TradingView from its own feed and updated live on TradingView's side. Display only: the app cannot read this rating, and it never changes the app's signals. Compare the two before acting.</div>
+            </div>
+            <a class="btn ghost sm" id="tvTechnicalsLink" href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">Open on TradingView</a>
+          </div>
+          <div id="tvTechnicalAnalysis" class="tv-ta-host" style="position:relative;height:460px"></div>
+        </section>
         <div id="canonicalSignalsRoot"></div>
       </section>
 
