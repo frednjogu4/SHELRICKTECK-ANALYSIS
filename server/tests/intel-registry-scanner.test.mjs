@@ -26,10 +26,16 @@ test('registry: catalogue + live list, deduplicated, categorised, unavailable ca
   // catalogue entries the live list does not carry are unavailable, with a reason
   const gbp = reg.instruments.find((i) => i.id === 'GBP/USD');
   assert.equal(gbp.available, false); assert.equal(gbp.unavailableReason, 'PROVIDER_DOES_NOT_LIST_NOT_LISTED');
-  // indices: daily source only; US100 is an alias of NAS100, not an independent market
+  // indices: Yahoo publishes intraday + daily (no 2H/4H); US100 is an alias of NAS100, not an independent market
   const us100 = reg.instruments.find((i) => i.id === 'US100');
-  assert.equal(us100.aliasOf, 'NAS100'); assert.deepEqual(us100.timeframes, ['1D']);
-  assert.equal(reg.categories.stocks.total, 0); assert.match(reg.categories.stocks.note, /No configured provider/);
+  assert.equal(us100.aliasOf, 'NAS100'); assert.deepEqual(us100.timeframes, ['1D', '1H', '30M', '15M', '5M', '1M']);
+  assert.ok(!us100.timeframes.includes('4H') && !us100.timeframes.includes('2H'), 'Yahoo has no 2h/4h interval: never claimed');
+  // universal additions: US stocks (Yahoo-mapped, unverified until fetched) and oil futures
+  assert.equal(reg.categories.stocks.total, 3);
+  for (const s of ['AAPL', 'MSFT', 'NVDA']) { const a = reg.instruments.find((i) => i.id === s); assert.ok(a, s); assert.equal(a.assetClass, 'stocks'); assert.equal(a.available, true); }
+  for (const s of ['WTI', 'BRENT']) { const o = reg.instruments.find((i) => i.id === s); assert.ok(o, s); assert.equal(o.assetClass, 'oil'); assert.equal(o.category, 'commodities'); }
+  // keyed providers without a server key are reported NOT_CONFIGURED, never silently available
+  assert.equal(reg.instruments.find((i) => i.id === 'AAPL').providers.find((p) => p.provider === 'twelvedata').status, 'NOT_CONFIGURED');
   assert.equal(reg.categories.etfs.available, 0);
   assert.equal(filterRegistry(reg, { category: 'forex', available: true }).every((i) => i.category === 'forex' && i.available), true);
   for (const k of ['mode', 'executionAvailable', 'realExecution']) assert.ok(k in reg);
@@ -74,17 +80,18 @@ test('scanner: scans every available instrument, records once per scan, detects 
   const { scanner, store } = scannerWith();
   const r = await scanner.runScan({ trigger: 'manual' });
   assert.equal(r.skipped, false);
-  // 4 live-listed Deriv instruments + 6 daily index sources (unverified until fetched)
-  assert.equal(r.stats.instruments, 10);
-  assert.equal(r.stats.analysed + r.stats.unavailable + r.stats.skipped, 10);
+  // 4 live-listed Deriv instruments + 6 index sources + 5 universal additions
+  // (WTI, BRENT, AAPL, MSFT, NVDA on Yahoo, unverified until fetched)
+  assert.equal(r.stats.instruments, 15);
+  assert.equal(r.stats.analysed + r.stats.unavailable + r.stats.skipped, 15);
   const latest = store.latestRecords();
   for (const id of ['EUR/USD', 'XAU/USD', 'USD/ZAR', 'VOL 75']) assert.notEqual(latest.find((x) => x.symbol === id).classification, 'UNAVAILABLE');
-  // the index source is down in this test: those rows are UNAVAILABLE, or skipped once its breaker opens — never invented
-  for (const row of latest.filter((x) => ['US30', 'NAS100', 'SPX500', 'US100', 'GER40', 'UK100'].includes(x.symbol))) assert.equal(row.classification, 'UNAVAILABLE');
+  // the Yahoo source is down in this test: those rows are UNAVAILABLE, or skipped once its breaker opens — never invented
+  for (const row of latest.filter((x) => ['US30', 'NAS100', 'SPX500', 'US100', 'GER40', 'UK100', 'WTI', 'BRENT', 'AAPL', 'MSFT', 'NVDA'].includes(x.symbol))) assert.equal(row.classification, 'UNAVAILABLE');
   assert.equal(new Set(latest.map((x) => x.symbol)).size, latest.length);
   for (const row of latest) { assert.equal(row.record.executionAvailable, false); assert.equal(row.record.matrix.length, 8); }
   const st = scanner.status();
-  assert.equal(st.lastSuccessfulScan.stats.instruments, 10);
+  assert.equal(st.lastSuccessfulScan.stats.instruments, 15);
   assert.equal(st.executionAvailable, false);
 });
 

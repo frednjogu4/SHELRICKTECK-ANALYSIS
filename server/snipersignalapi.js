@@ -1,5 +1,6 @@
 import {validateSignalConfig} from './lib/snipersignalworker.js';
 import {requestAuthorized} from './lib/localsecurity.js';
+import {buildMarketCoverage} from './lib/marketcoverage.js';
 const integer=(value,fallback,max=Number.MAX_SAFE_INTEGER)=>{
  if(value===undefined)return fallback;
  if(typeof value!=='string'||!/^\d{1,16}$/.test(value))throw Error('INVALID_CURSOR');
@@ -17,6 +18,14 @@ export function mountSniperSignalApi(app,service,security){
   else res.end();
  }};
  app.get(base+'/status',safe((_req,res)=>res.json(service.worker.status())));
+ app.get(base+'/coverage',safe((_req,res)=>{
+  if(typeof service.coverage==='function')return res.json(service.coverage());
+  // Fallback for injected test doubles without a coverage builder: derive the
+  // same shape from worker status (catalog + jobs) so the route still answers.
+  const st=service.worker.status();
+  const registry={providers:[],instruments:(st.catalog||[]).map(c=>({id:c.symbol,symbol:c.symbol,name:c.name,category:c.category,assetClass:c.assetClass,exchange:c.exchange,providers:c.providers||[],available:c.supported===true}))};
+  res.json(buildMarketCoverage({registry,jobs:st.jobs||[],providerHealth:st.providers||{},nowMs:Date.now()}));
+ }));
  app.get(base+'/snapshot',safe((_req,res)=>res.json(service.store.snapshot())));
  app.get(base+'/history',safe((req,res)=>{
   const limit=integer(req.query.limit,100,500);if(limit<1)throw Error('INVALID_CURSOR');

@@ -23,14 +23,14 @@ import { isHostedRuntime } from '../hostedguard.js';
 
 const SYMBOL_RE = /^[A-Za-z0-9][A-Za-z0-9 /._-]{0,31}$/;
 
-export function mountMarketIntelligence(app, { service = null, feed = null, newsService = null, env = process.env, log = () => {} } = {}) {
+export function mountMarketIntelligence(app, { service = null, feed = null, newsService = null, env = process.env, log = () => {}, signalService = null } = {}) {
   let svc = service;
   const get = () => {
     if (!svc) {
       svc = createIntelService({
         fetchCandlesByCode: (feed && feed.fetchCandlesByCode) || derivFetchCandlesByCode,
         fetchActiveSymbols: (feed && feed.fetchActiveSymbols) || derivFetchActiveSymbols,
-        newsService, env, log, storePath: env.INTEL_STORE_PATH || DEFAULT_STORE_PATH, environment: isHostedRuntime(env) ? 'hosted-process' : 'local-process'
+        newsService, env, log, storePath: env.INTEL_STORE_PATH || DEFAULT_STORE_PATH, environment: isHostedRuntime(env) ? 'hosted-process' : 'local-process', signalService
       });
     }
     return svc;
@@ -75,6 +75,9 @@ export function mountMarketIntelligence(app, { service = null, feed = null, news
     return { status: 200, body: { symbol, timeframe: tf, history: get().history(symbol, { timeframe: tf, limit }) } };
   }));
   app.get('/api/intel/scanner', wrap(async () => ({ status: 200, body: get().scannerStatus() })));
+  const coverageHandler = wrap(async () => ({ status: 200, body: await get().coverage() }));
+  app.get('/api/intel/coverage', coverageHandler);
+  app.get('/api/market-coverage', coverageHandler);
   app.get('/api/intel/research', wrap(async (req) => {
     const symbol = symbolOf(req);
     if (!symbol) return { status: 400, body: { error: 'symbol_required' } };

@@ -20,10 +20,11 @@ import { createSniperLoop } from './lib/sniperloop.js';
 import {createTrustedNews} from './lib/trustednews.js';
 import {mountNewsIntelApi} from './newsintelapi.js';
 import { mountMarketIntelligence } from './lib/intel/routes.js';
+import { createMarketDataService } from './lib/marketdata/service.js';
+import { createSignalService } from './lib/marketdata/signals.js';
+import { mountMarketData } from './lib/marketdata/routes.js';
 import { budgetedAiCall } from './lib/aibudget.js';
 import { localSecurity, localSecurityConfig } from './lib/localsecurity.js';
-import { mountChartGPT } from './chartgpt.js';
-import { MAX_BODY_BYTES } from './lib/chartgpt/validation.js';
 /* ================================================================
  * AURUM — Express app (factory for testability)
  *   POST /api/signals/analyze   { symbol, force?, withNews? } -> decision JSON
@@ -58,7 +59,7 @@ import { buildAsterCandleEvidence, buildAsterPlanEvidence } from './lib/asterevi
 import * as productionKillSwitch from './lib/killswitch.js';
 import { runPipeline } from './lib/pipeline/index.js';
 import { parseRss, biasFor, calendarTodayUtc, parseFfCalendar, calendarWeek, RSS_SOURCES, automationEventsFromFf } from './lib/news.js';
-import { dailyBarInfo, dailyIndex, dailyIndexMaStrategy, parseYahooChart, indexDailySignal } from './lib/indices.js';
+import { dailyBarInfo, dailyIndex, dailyYahooSource, dailyIndexMaStrategy, parseYahooChart, indexDailySignal } from './lib/indices.js';
 import { sma, rsi } from './lib/indicators.js';
 import { fetchCandles as derivFetchCandles, fetchCandlesByCode as derivFetchCandlesByCode, fetchActiveSymbols as derivFetchActiveSymbols, fetchTickByCode as derivFetchTickByCode, DERIV_SYMBOLS } from './lib/derivfeed.js';
 import { createDerivRouter, attachDerivWs } from './derivproxy.js';
@@ -85,8 +86,6 @@ export function configFromEnv(env = process.env) {
     perplexityKey: env.PERPLEXITY_API_KEY || '',
     model: env.CLAUDE_MODEL || 'claude-opus-4-1',
     openaiModel: env.OPENAI_MODEL || 'gpt-4o',
-    chartgptModel: env.CHARTGPT_MODEL || '',
-    chartgptTimeoutMs: Number(env.CHARTGPT_TIMEOUT_MS || 25000),
     perplexityModel: env.PERPLEXITY_MODEL || 'sonar',
     maxTokens: Number(env.CLAUDE_MAX_TOKENS || 800),
     dailyBudgetUsd: Number(env.DAILY_BUDGET_USD || 5),
@@ -189,7 +188,7 @@ function reusablePublicAnalysis(payload, now = Date.now()) {
   return Number.isFinite(Number(payload.latest_candle_time)) && Number(payload.latest_candle_time) > 0;
 }
 
-export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, sniperExecution = null, sniperWatch = null, paperService = null, newsIntelService = null, driveBackup = null, killSwitch = productionKillSwitch, sniperIntelligence = null, operatingMode = null, chartgpt = {}, automationCalendar = null }) {
+export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, sniperExecution = null, sniperWatch = null, paperService = null, newsIntelService = null, driveBackup = null, killSwitch = productionKillSwitch, sniperIntelligence = null, operatingMode = null, automationCalendar = null, marketDataDeps = {} }) {
   const { isTradingKilled, setTradingKilled, requireTrading, reviewStopRecovery, releaseStopRecovery } = killSwitch;
   const app = express();
   const analysisCache = new Map();
@@ -227,15 +226,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   // Readiness of this constructed application/listener only; no provider/account claims.
   app.get('/healthz', (_req,res)=>res.set('Cache-Control','no-store').json({ok:true}));
   app.use(localSecurity(config));
-  app.use((req, res, next) => express.json(req.path.startsWith('/api/chartgpt/') ? { limit: MAX_BODY_BYTES, type: ['application/json','application/*+json'] } : { limit: '512kb' })(req, res, next));
-  app.use((error, req, res, next) => {
-    if (!req.path.startsWith('/api/chartgpt/')) return next(error);
-    if (error.type === 'entity.too.large') return res.status(413).json({ error: 'request_too_large', detail: 'The ChartGPT request exceeds 64 KiB.' });
-    if (error.type === 'entity.parse.failed') return res.status(400).json({ error: 'invalid_json', detail: 'The request body is not valid JSON.' });
-    if (error.type === 'encoding.unsupported' || error.type === 'charset.unsupported') return res.status(415).json({ error: 'unsupported_media_type', detail: 'Send UTF-8 application/json.' });
-    return next(error);
-  });
-  mountChartGPT(app, { config, derivConn, options: chartgpt });
+  app.use(express.json({ limit: '512kb' }));
   app.use(hostedGuard(config));
   app.get('/api/broker-scope', (_req,res)=>res.set('Cache-Control','no-store').json(BROKER_SCOPE));
   app.use((req,res,next)=>{
@@ -790,7 +781,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       ? Promise.race([work, scanDeadline.then(() => ({
         symbol,
         error: 'DATA_TIMEOUT',
-        provider: dailyIndex(symbol) ? 'yahoo-public-daily' : 'deriv-public', data_quality: 'UNAVAILABLE',
+        provider: dailyYahooSource(symbol) ? 'yahoo-public-daily' : 'deriv-public', data_quality: 'UNAVAILABLE',
         detail: 'Candles were still loading when the scan deadline passed. Read again shortly; nothing is estimated.',
         ts: Date.now()
       }))])
@@ -808,7 +799,10 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
         /* Stock indices (US and GER40): Deriv does not carry them (probe-verified) — daily
            candles from Yahoo's public endpoint, one-timeframe technical read,
            labelled 'technical-daily'. Analysis-only: no order levels invented. */
-        const index = dailyIndex(symbol);
+        /* Indices keep their exact existing branch; oil futures and US stocks
+           (universal registry additions with no Deriv code) take the same
+           honest daily-context-only path via their Yahoo daily source. */
+        const index = dailyYahooSource(symbol);
         if (index) {
           let rows = idxCache.get(symbol);
           if (!rows || Date.now() - rows.at > 900000) {
@@ -896,7 +890,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
           ts: Date.now()
         };
       } catch (e) {
-        return { symbol, error: 'FEED_ERROR', provider: dailyIndex(symbol) ? 'yahoo-public-daily' : 'deriv-public', data_quality: 'UNAVAILABLE', detail: 'Provider request failed; sensitive details suppressed.' };
+        return { symbol, error: 'FEED_ERROR', provider: dailyYahooSource(symbol) ? 'yahoo-public-daily' : 'deriv-public', data_quality: 'UNAVAILABLE', detail: 'Provider request failed; sensitive details suppressed.' };
       }
       }));
     }));
@@ -1586,7 +1580,15 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   const newsIntel = mountNewsIntelApi(app, { service: newsIntelService, env: process.env, log, rateLimit });
   /* ---- Market Intelligence: registry, multi-timeframe evidence engine, scanner, history and research.
          GET only, ANALYSIS_ONLY; never orders (server/lib/intel/, docs/MARKET_INTELLIGENCE_AUDIT_AND_PLAN.md). ---- */
-  mountMarketIntelligence(app, { feed: dataFeed, newsService: newsIntel, env: process.env, log: (e) => { try { (log[e.level] || log.info)(e.scope || 'intel', e); } catch { /* logging never breaks a request */ } } });
+  mountMarketIntelligence(app, { feed: dataFeed, newsService: newsIntel, env: process.env, signalService, log: (e) => { try { (log[e.level] || log.info)(e.scope || 'intel', e); } catch { /* logging never breaks a request */ } } });
+  /* ---- Multi-provider market data + canonical signal service (server/lib/marketdata/, docs/MARKET_DATA_PROVIDERS.md).
+         GET only, ANALYSIS_ONLY. Provider keys are read here on the server and never sent to a browser. ---- */
+  const mdLog = (e) => { try { (log[e.level] || log.info)(e.scope || 'marketdata', e); } catch { /* logging never breaks a request */ } };
+  const marketData = marketDataDeps.service || createMarketDataService({ env: process.env, fetchImpl: marketDataDeps.fetchImpl || globalThis.fetch, feed: marketFeed, log: mdLog, environment: isHostedRuntime(process.env) ? 'hosted-process' : 'local-process' });
+  const canonicalSignals = marketDataDeps.signals || createSignalService({ marketData, log: mdLog, environment: isHostedRuntime(process.env) ? 'hosted-process' : 'local-process' });
+  mountMarketData(app, { marketData, signals: canonicalSignals, log: mdLog });
+  app.locals.marketData = marketData;
+  app.locals.canonicalSignals = canonicalSignals;
   mountOperatingModeApi(app, { service: operatingMode, env: process.env, hosted: !!config.hosted, killSwitch: isTradingKilled,
     intelligence: () => app.locals.sniperIntelligence, marketIntelligence: () => app.locals.marketIntelligence, signalService, watch: sniperWatch,
     automationMonitor: { start: () => startPositionMonitor(symbol => app.locals.operatingMode?.market?.(symbol, 'ANALYSIS'), { hosted: !!config.hosted, accountProvider: () => app.locals.operatingMode?.account?.(), killSwitch: isTradingKilled }), stop: stopPositionMonitor } });
@@ -1609,6 +1611,13 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   });
 
   app.get('/api/signals/history', (req, res) => {
+    if (req.query.source === 'canonical') {
+      /* Canonical signal service history (in memory, this process only). */
+      const raw = req.query.limit === undefined ? 50 : (/^\d+$/.test(String(req.query.limit)) ? Number(req.query.limit) : NaN);
+      if (!Number.isInteger(raw) || raw < 1 || raw > 500) return res.status(400).json({ error: 'invalid_limit' });
+      const symbol = typeof req.query.symbol === 'string' && /^[A-Za-z0-9][A-Za-z0-9 /._-]{0,31}$/.test(req.query.symbol) ? req.query.symbol : null;
+      return res.set('cache-control', 'no-store').json({ source: 'canonical', storage: 'memory', signals: canonicalSignals.history({ symbol, timeframe: req.query.timeframe || null, limit: raw }), mode: 'ANALYSIS_ONLY', executionAvailable: false });
+    }
     const rawLimit = req.query.limit;
     const limit = rawLimit === undefined ? 20 : (/^\d+$/.test(String(rawLimit)) ? Number(rawLimit) : NaN);
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) return res.status(400).json({ error: 'invalid_limit' });
