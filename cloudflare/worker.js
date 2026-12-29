@@ -51,6 +51,15 @@ import {
 } from './platform.js';
 
 const DERIV_PUBLIC_URL = 'wss://api.derivws.com/trading/v1/options/ws/public';
+/* Public-endpoint candidates, tried in order on transport failures only
+   (provider answers are never retried). The second form carries Deriv's
+   public demo app id: accepted for public market data, not required and
+   not a credential. The legacy v3 hosts were retired upstream (HTTP 520)
+   and are deliberately not candidates. */
+const DERIV_PUBLIC_CANDIDATES = [
+  { label: 'primary', url: DERIV_PUBLIC_URL },
+  { label: 'secondary', url: DERIV_PUBLIC_URL + '?app_id=1089' }
+];
 const GRANULARITIES = new Set([60, 300, 900, 1800, 3600, 7200, 14400, 86400]);
 const SYMBOL_RE = /^[A-Z0-9/._ -]{1,24}$/;
 const CODE_RE = /^[A-Za-z0-9_]{2,32}$/;
@@ -150,54 +159,122 @@ function describeFeedFailure(error) {
   if (error && Number.isFinite(error.elapsedMs)) out.elapsed_ms = error.elapsedMs;
   if (error && Number.isFinite(error.closeCode)) out.close_code = error.closeCode;
   if (error && error.providerCode) out.provider_code = String(error.providerCode).slice(0, 40);
+  if (error && Number.isFinite(error.httpStatus)) out.http_status = error.httpStatus;
+  if (error && error.endpoint) out.endpoint = String(error.endpoint).slice(0, 80);
   return out;
 }
 
-function makeDerivRequest(WebSocketImpl, url = DERIV_PUBLIC_URL) {
-  return (payload, timeoutMs = 9000) => new Promise((resolve, reject) => {
-    if (typeof WebSocketImpl !== 'function') return reject(feedError('no_websocket', 'Workers WebSocket client is unavailable'));
-    let socket;
-    let settled = false;
-    const startedAt = Date.now();
-    const finish = (ok, value) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      try { socket?.close(); } catch (_) {}
-      if (ok) { resolve(value); return; }
-      const error = value instanceof Error ? value : new Error(String(value));
-      if (!Number.isFinite(error.elapsedMs)) error.elapsedMs = Date.now() - startedAt;
-      reject(error);
-    };
-    const timer = setTimeout(() => finish(false, feedError('timeout', 'Deriv public feed timed out')), timeoutMs);
+/* Endpoint label safe for errors and logs: host + path only, never a query
+   string (candidates differ only by the public demo app id, which is not a
+   credential, but labels stay query-free regardless). */
+function derivEndpointLabel(url) {
+  try { const u = new URL(url); return u.hostname + u.pathname; } catch (_) { return 'deriv-public-endpoint'; }
+}
+
+const DERIV_TRANSPORT_KINDS = new Set(['http_status', 'network', 'timeout', 'connect', 'closed', 'no_websocket']);
+
+/* Open one candidate endpoint. Resolves with a connected socket; rejects
+   with a classified feedError: http_status (real handshake status plus the
+   provider error code from the response body), network (DNS/TLS/refused),
+   timeout, connect/closed on the constructor path (with the close code
+   that follows the error event). The fetch-upgrade path is what makes the
+   real HTTP status visible inside a Worker; the constructor path remains
+   the fallback for runtimes and tests that inject a WebSocket impl. */
+async function connectDerivSocket(WebSocketImpl, candidate, deadlineMs, { fetchImpl = null, preferFetchUpgrade = false } = {}) {
+  const endpoint = derivEndpointLabel(candidate.url);
+  const budget = Math.max(50, deadlineMs - Date.now());
+  if (preferFetchUpgrade && typeof fetchImpl === 'function') {
+    let res;
     try {
-      assertDerivPublicRequest(payload);
-      socket = new WebSocketImpl(url);
-      socket.addEventListener('open', () => {
-        try { socket.send(JSON.stringify(payload)); }
-        catch (e) { finish(false, e); }
-      });
-      socket.addEventListener('message', (event) => {
-        try {
-          const raw = event.data;
-          const message = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw));
-          if (message.error) {
-            finish(false, feedError('provider', String(message.error.message || 'Deriv public feed error'), { providerCode: String(message.error.code || '').slice(0, 40) }));
-            return;
-          }
-          if (message.candles || message.history || message.tick || message.active_symbols) finish(true, message);
-        } catch (e) {
-          if (!(e instanceof SyntaxError)) finish(false, e);
-        }
-      });
-      socket.addEventListener('error', () => finish(false, feedError('connect', 'Deriv public WebSocket connection failed')));
-      socket.addEventListener('close', (event) => {
-        if (!settled) finish(false, feedError('closed', 'Deriv public WebSocket closed before returning data', { closeCode: Number(event && event.code) }));
-      });
+      res = await fetchImpl(candidate.url.replace(/^wss:/, 'https:'), { headers: { Upgrade: 'websocket', Connection: 'Upgrade' }, signal: AbortSignal.timeout(budget) });
     } catch (e) {
-      finish(false, e);
+      const name = String((e && e.name) || '');
+      if (name === 'TimeoutError' || name === 'AbortError') throw feedError('timeout', `Deriv public WebSocket timed out connecting to ${endpoint} (${candidate.label})`, { endpoint });
+      throw feedError('network', `Deriv public WebSocket network failure at ${endpoint} (${candidate.label}): ${String((e && e.message) || e).replace(/\s+/g, ' ').slice(0, 120)}`, { endpoint });
     }
+    if (res && res.status === 101 && res.webSocket) {
+      try { res.webSocket.accept(); } catch (_) {}
+      return res.webSocket;
+    }
+    if (res) {
+      let detail = '';
+      try { detail = (await res.text()).replace(/\s+/g, ' ').slice(0, 200); } catch (_) {}
+      let providerCode = '';
+      try { const parsed = JSON.parse(detail); providerCode = String((parsed && parsed.errors && parsed.errors[0] && parsed.errors[0].code) || (parsed && parsed.error && parsed.error.code) || '').slice(0, 40); } catch (_) {}
+      throw feedError('http_status', `Deriv public WebSocket handshake HTTP ${res.status} at ${endpoint} (${candidate.label})${providerCode ? ' [' + providerCode + ']' : ''}`, { endpoint, httpStatus: res.status, providerCode });
+    }
+  }
+  if (typeof WebSocketImpl !== 'function') throw feedError('no_websocket', 'Workers WebSocket client is unavailable');
+  return new Promise((resolve, reject) => {
+    let opened = false;
+    let sawError = false;
+    const socket = new WebSocketImpl(candidate.url);
+    const timer = setTimeout(() => {
+      try { socket.close(); } catch (_) {}
+      reject(feedError('timeout', `Deriv public WebSocket timed out connecting to ${endpoint} (${candidate.label})`, { endpoint }));
+    }, budget);
+    socket.addEventListener('open', () => { opened = true; clearTimeout(timer); resolve(socket); });
+    socket.addEventListener('error', () => { sawError = true; });
+    socket.addEventListener('close', (event) => {
+      if (opened) return;
+      clearTimeout(timer);
+      const code = Number(event && event.code);
+      reject(feedError(sawError ? 'connect' : 'closed', `Deriv public WebSocket ${sawError ? 'connection failed' : 'closed before open'} at ${endpoint} (${candidate.label}) close=${code}`, { endpoint, closeCode: code }));
+    });
   });
+}
+
+function makeDerivRequest(WebSocketImpl, url = DERIV_PUBLIC_URL, { fetchImpl = null, preferFetchUpgrade = false } = {}) {
+  const candidates = url === DERIV_PUBLIC_URL ? DERIV_PUBLIC_CANDIDATES : [{ label: 'custom', url }];
+  return async (payload, timeoutMs = 9000) => {
+    assertDerivPublicRequest(payload);
+    const startedAt = Date.now();
+    const deadline = startedAt + timeoutMs;
+    const stamp = (error) => { if (error && !Number.isFinite(error.elapsedMs)) error.elapsedMs = Date.now() - startedAt; return error; };
+    let lastError = null;
+    for (const candidate of candidates) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) { lastError = feedError('timeout', 'Deriv public feed timed out'); break; }
+      let socket = null;
+      let timer = null;
+      try {
+        socket = await connectDerivSocket(WebSocketImpl, candidate, deadline, { fetchImpl, preferFetchUpgrade });
+        return await new Promise((resolve, reject) => {
+          timer = setTimeout(() => reject(feedError('timeout', 'Deriv public feed timed out', { endpoint: derivEndpointLabel(candidate.url) })), remaining);
+          let sent = false;
+          const sendOnce = () => {
+            if (sent) return;
+            sent = true;
+            try { socket.send(JSON.stringify(payload)); } catch (e) { reject(e); }
+          };
+          socket.addEventListener('open', sendOnce);
+          socket.addEventListener('message', (event) => {
+            try {
+              const raw = event.data;
+              const message = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw));
+              if (message.error) {
+                reject(feedError('provider', String(message.error.message || 'Deriv public feed error'), { providerCode: String(message.error.code || '').slice(0, 40), endpoint: derivEndpointLabel(candidate.url) }));
+                return;
+              }
+              if (message.candles || message.history || message.tick || message.active_symbols) resolve(message);
+            } catch (e) {
+              if (!(e instanceof SyntaxError)) reject(e);
+            }
+          });
+          socket.addEventListener('error', () => reject(feedError('connect', `Deriv public WebSocket failed at ${derivEndpointLabel(candidate.url)} (${candidate.label})`, { endpoint: derivEndpointLabel(candidate.url) })));
+          socket.addEventListener('close', (event) => reject(feedError('closed', 'Deriv public WebSocket closed before returning data', { closeCode: Number(event && event.code), endpoint: derivEndpointLabel(candidate.url) })));
+          if (socket.readyState === 1) sendOnce();
+        });
+      } catch (e) {
+        lastError = e;
+        if (!(e && DERIV_TRANSPORT_KINDS.has(e.kind))) throw stamp(e);
+      } finally {
+        if (timer) clearTimeout(timer);
+        try { socket?.close(); } catch (_) {}
+      }
+    }
+    throw stamp(lastError || feedError('connect', 'Deriv public WebSocket connection failed'));
+  };
 }
 
 function normalizeCandles(raw) { return validatePublicCandles(raw); }
@@ -249,7 +326,7 @@ function createReadOnlyWorker({
       let release = projectBuildIdentity(null);
       try { if (env.ASSETS?.fetch) { const r = await env.ASSETS.fetch(new Request('https://cloudflare-staging.frednjogu4.workers.dev/build.json')); if (r.ok) release = projectBuildIdentity(await r.json()); } } catch { /* missing build is reported, never inferred */ }
       const latestFailure = chartProvider.lastFailureAt && (!chartProvider.lastSuccessAt || chartProvider.lastFailureAt > chartProvider.lastSuccessAt);
-      const state = latestFailure ? (['timeout','connect','no_websocket'].includes(chartProvider.lastFailureKind) ? 'unavailable' : 'error') : chartProvider.lastSuccessAt || activeSymbolsCache.at ? 'observed' : 'unobserved';
+      const state = latestFailure ? (['timeout','connect','no_websocket','http_status','network'].includes(chartProvider.lastFailureKind) ? 'unavailable' : 'error') : chartProvider.lastSuccessAt || activeSymbolsCache.at ? 'observed' : 'unobserved';
       return { application: { ok: true }, provider: { state, source: 'worker observations', lastSuccessAt: chartProvider.lastSuccessAt || activeSymbolsCache.at || null, lastFailureAt: chartProvider.lastFailureAt, lastFailureKind: chartProvider.lastFailureKind, detail: 'No external provider probe is performed by ChartGPT; existing Worker observations only.' }, release, deploymentSha: deploymentSha(env), logs: { ...chartAudit.summary(), source: 'Worker isolate memory; not platform log history' } };
     },
     authorization: (env) => ({ required: true, configured: accessConfig(env).configured }),
@@ -263,10 +340,10 @@ function createReadOnlyWorker({
     fetchImpl, now,
     audit: (event) => { const level = event.status >= 500 ? 'error' : event.status >= 400 || event.event === 'tool_blocked' ? 'warn' : 'info'; chartAudit.note(level, event.event || 'chartgpt'); log(level, 'chartgpt', event); }
   });
-  const requestProvider = requestImpl || makeDerivRequest(WebSocketImpl);
+  const requestProvider = requestImpl || makeDerivRequest(WebSocketImpl, DERIV_PUBLIC_URL, { fetchImpl, preferFetchUpgrade: WebSocketImpl === globalThis.WebSocket });
   const derivRequest = (...args) => {
     assertDerivPublicRequest(args[0]);
-    return Promise.resolve().then(() => requestProvider(...args)).then((value) => { chartProvider.lastSuccessAt = now(); return value; }, (error) => { chartProvider.lastFailureAt = now(); chartProvider.lastFailureKind = ['timeout','connect','no_websocket','provider','rate-limit','empty','invalid'].includes(error?.kind) ? error.kind : 'unknown'; throw error; });
+    return Promise.resolve().then(() => requestProvider(...args)).then((value) => { chartProvider.lastSuccessAt = now(); return value; }, (error) => { chartProvider.lastFailureAt = now(); chartProvider.lastFailureKind = ['timeout','connect','no_websocket','http_status','network','provider','rate-limit','empty','invalid'].includes(error?.kind) ? error.kind : 'unknown'; throw error; });
   };
   const cache = createBoundedCache(CANDLE_CACHE_MAX_ENTRIES);
   const yahooCache = new Map();
