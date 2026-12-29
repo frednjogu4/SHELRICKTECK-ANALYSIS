@@ -20,6 +20,9 @@ import { createSniperLoop } from './lib/sniperloop.js';
 import {createTrustedNews} from './lib/trustednews.js';
 import {mountNewsIntelApi} from './newsintelapi.js';
 import { mountMarketIntelligence } from './lib/intel/routes.js';
+import { createMarketDataService } from './lib/marketdata/service.js';
+import { createSignalService } from './lib/marketdata/signals.js';
+import { mountMarketData } from './lib/marketdata/routes.js';
 import { budgetedAiCall } from './lib/aibudget.js';
 import { localSecurity, localSecurityConfig } from './lib/localsecurity.js';
 import { mountChartGPT } from './chartgpt.js';
@@ -189,7 +192,7 @@ function reusablePublicAnalysis(payload, now = Date.now()) {
   return Number.isFinite(Number(payload.latest_candle_time)) && Number(payload.latest_candle_time) > 0;
 }
 
-export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, sniperExecution = null, sniperWatch = null, paperService = null, newsIntelService = null, driveBackup = null, killSwitch = productionKillSwitch, sniperIntelligence = null, operatingMode = null, chartgpt = {}, automationCalendar = null }) {
+export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, sniperExecution = null, sniperWatch = null, paperService = null, newsIntelService = null, driveBackup = null, killSwitch = productionKillSwitch, sniperIntelligence = null, operatingMode = null, chartgpt = {}, automationCalendar = null, marketDataDeps = {} }) {
   const { isTradingKilled, setTradingKilled, requireTrading, reviewStopRecovery, releaseStopRecovery } = killSwitch;
   const app = express();
   const analysisCache = new Map();
@@ -1590,6 +1593,14 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   /* ---- Market Intelligence: registry, multi-timeframe evidence engine, scanner, history and research.
          GET only, ANALYSIS_ONLY; never orders (server/lib/intel/, docs/MARKET_INTELLIGENCE_AUDIT_AND_PLAN.md). ---- */
   mountMarketIntelligence(app, { feed: dataFeed, newsService: newsIntel, env: process.env, signalService, log: (e) => { try { (log[e.level] || log.info)(e.scope || 'intel', e); } catch { /* logging never breaks a request */ } } });
+  /* ---- Multi-provider market data + canonical signal service (server/lib/marketdata/, docs/MARKET_DATA_PROVIDERS.md).
+         GET only, ANALYSIS_ONLY. Provider keys are read here on the server and never sent to a browser. ---- */
+  const mdLog = (e) => { try { (log[e.level] || log.info)(e.scope || 'marketdata', e); } catch { /* logging never breaks a request */ } };
+  const marketData = marketDataDeps.service || createMarketDataService({ env: process.env, fetchImpl: marketDataDeps.fetchImpl || globalThis.fetch, feed: marketFeed, log: mdLog, environment: isHostedRuntime(process.env) ? 'hosted-process' : 'local-process' });
+  const canonicalSignals = marketDataDeps.signals || createSignalService({ marketData, log: mdLog, environment: isHostedRuntime(process.env) ? 'hosted-process' : 'local-process' });
+  mountMarketData(app, { marketData, signals: canonicalSignals, log: mdLog });
+  app.locals.marketData = marketData;
+  app.locals.canonicalSignals = canonicalSignals;
   mountOperatingModeApi(app, { service: operatingMode, env: process.env, hosted: !!config.hosted, killSwitch: isTradingKilled,
     intelligence: () => app.locals.sniperIntelligence, marketIntelligence: () => app.locals.marketIntelligence, signalService, watch: sniperWatch,
     automationMonitor: { start: () => startPositionMonitor(symbol => app.locals.operatingMode?.market?.(symbol, 'ANALYSIS'), { hosted: !!config.hosted, accountProvider: () => app.locals.operatingMode?.account?.(), killSwitch: isTradingKilled }), stop: stopPositionMonitor } });
@@ -1612,6 +1623,13 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   });
 
   app.get('/api/signals/history', (req, res) => {
+    if (req.query.source === 'canonical') {
+      /* Canonical signal service history (in memory, this process only). */
+      const raw = req.query.limit === undefined ? 50 : (/^\d+$/.test(String(req.query.limit)) ? Number(req.query.limit) : NaN);
+      if (!Number.isInteger(raw) || raw < 1 || raw > 500) return res.status(400).json({ error: 'invalid_limit' });
+      const symbol = typeof req.query.symbol === 'string' && /^[A-Za-z0-9][A-Za-z0-9 /._-]{0,31}$/.test(req.query.symbol) ? req.query.symbol : null;
+      return res.set('cache-control', 'no-store').json({ source: 'canonical', storage: 'memory', signals: canonicalSignals.history({ symbol, timeframe: req.query.timeframe || null, limit: raw }), mode: 'ANALYSIS_ONLY', executionAvailable: false });
+    }
     const rawLimit = req.query.limit;
     const limit = rawLimit === undefined ? 20 : (/^\d+$/.test(String(rawLimit)) ? Number(rawLimit) : NaN);
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) return res.status(400).json({ error: 'invalid_limit' });

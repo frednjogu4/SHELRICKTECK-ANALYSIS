@@ -56,6 +56,7 @@ import {captureViewLease} from './viewlease.js';
 import {initPlatformWorkspace} from './platformworkspace.js';
 import {groupOf,crumbOf,subnavOf,hashOf,viewFromHash,parseCollapsed,NAV_GROUPS,DEFAULT_COLLAPSED,groupVisible} from './navmodel.js';
 import {mountAnalysisHistory} from './analysishistory/mount.tsx';
+import {mountCoveragePanel,mountSignalsPanel} from './marketcoverage/mount.tsx';
 import {mountChartGPT} from './chartgpt/mount.tsx';
 import {chartContext} from './chartgpt/context.ts';
 import {frontendErrors,startChartGPTObserver} from './chartgpt/observer.ts';
@@ -3366,7 +3367,17 @@ function toggleAutoTrade(){
 }
 document.getElementById('autoTradeToggle')?.addEventListener('click',toggleAutoTrade);
 /* System Health (#/health): the Command Centre's own health facts in full, from the same store. */
+/* Multi-provider market data coverage (System Health) and canonical signals (Signal Analyzer): read-only panels
+   over /api/market/* and /api/signals (src/marketcoverage, src/services). Mounted once, on first view. */
+let coveragePanel=null, canonicalSignalsPanel=null;
+function ensureMarketDataPanels(view){
+  try{
+    if(view==='health'&&!coveragePanel){const root=document.getElementById('marketDataCoverageRoot');if(root)coveragePanel=mountCoveragePanel(root);}
+    if(view==='signals'&&!canonicalSignalsPanel){const root=document.getElementById('canonicalSignalsRoot');if(root)canonicalSignalsPanel=mountSignalsPanel(root);}
+  }catch(e){safeConsoleError('Market data panel failed to start',e);}
+}
 function renderSystemHealth(){
+  ensureMarketDataPanels('health');
   const cc=ensureCommandCentre(), root=document.getElementById('systemHealthRoot'); if(!cc||!root)return;
   cc.mountHealth(root);
   void platformWorkspace?.refresh();
@@ -9736,6 +9747,7 @@ function renderSniperSelectedMarketPicker() {
 }
 
 function initSignalAnalyzer() {
+  ensureMarketDataPanels('signals');
   if (signalAnalyzerController) { if (state.view === 'signals') void signalAnalyzerController.start(); return signalAnalyzerController; }
   const root = $('#signalAnalyzer');
   if (!root) return null;
