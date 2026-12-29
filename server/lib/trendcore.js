@@ -57,6 +57,7 @@
  */
 import { emaSeries, ema, rsi, macd, bollingerBands, atr, findLevels } from './indicators.js';
 import { adx } from './indicators.ext.js';
+import { canonicalTimeframe } from './signalcontract.js';
 
 export const TREND_STRATEGY = 'ma-crossover-trend-v1';
 export const TREND_TIMEFRAME_SECONDS = Object.freeze({ M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 });
@@ -100,8 +101,11 @@ function periodList(v, fallback, name) {
 }
 function tfList(v, fallback, name) {
   if (v === undefined) return [...fallback];
-  if (!Array.isArray(v) || v.length === 0 || v.length > 7 || v.some((t) => typeof t !== 'string' || !Object.hasOwn(TREND_TIMEFRAME_SECONDS, t))) fail(`INVALID_TREND_CONFIGURATION:${name}`);
-  return [...new Set(v)];
+  /* Shared-contract aliases normalize first ('1h' -> 'H1', '15m' -> 'M15');
+     only timeframes this lane supports survive. */
+  const normalized = Array.isArray(v) ? v.map((t) => (typeof t === 'string' ? canonicalTimeframe(t) : null)) : [];
+  if (!Array.isArray(v) || v.length === 0 || v.length > 7 || normalized.some((t) => !t || !Object.hasOwn(TREND_TIMEFRAME_SECONDS, t))) fail(`INVALID_TREND_CONFIGURATION:${name}`);
+  return [...new Set(normalized)];
 }
 
 /** Normalize + validate a trend configuration. Throws Error('INVALID_TREND_CONFIGURATION…') on any bad value. */

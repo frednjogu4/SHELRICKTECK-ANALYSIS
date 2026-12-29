@@ -50,9 +50,13 @@ test('GET /api/intel/* answers read-only; POST is not a route; token required; p
   assert.equal((await authenticatedFetch(base + '/api/intel/analyze?symbol=EUR/USD&tf=3H')).status, 400);
   assert.equal((await authenticatedFetch(base + '/api/intel/analyze?symbol=NOPE1')).status, 404);
 
-  // an index whose daily source is down: UNAVAILABLE, not invented
+  // an index whose Yahoo source is down in this test: UNAVAILABLE, not invented.
+  // 1H IS published by Yahoo now (no daily substitution, no false "only on 1D" note);
+  // 4H is genuinely not published and must say so explicitly.
   const idx = await (await authenticatedFetch(base + '/api/intel/analyze?symbol=GER40&tf=1H')).json();
-  assert.equal(idx.classification, 'UNAVAILABLE'); assert.match(idx.timeframeNote, /only published on 1D/);
+  assert.equal(idx.classification, 'UNAVAILABLE'); assert.equal(idx.timeframeNote, null);
+  const idx4 = await (await authenticatedFetch(base + '/api/intel/analyze?symbol=GER40&tf=4H')).json();
+  assert.match(idx4.timeframeNote, /only published on 1D, 1H, 30M, 15M, 5M, 1M/); assert.ok(!idx4.timeframeNote.includes('4H,'), '4H must not be listed as published');
 
   const ov = await (await authenticatedFetch(base + '/api/intel/overview')).json();
   flags(ov); assert.ok(ov.totalInstruments >= 10);

@@ -8,6 +8,9 @@ set /p PY_EXE=<"%~dp0python_runtime.txt"
 if not exist "%PY_EXE%" exit /b 1
 set /p AURUM_BRIDGE_TOKEN=<"%~dp0bridge_token.txt"
 rem Automatic verified update before any service starts (Settings - System updates).
+rem The installer sets this while verifying the exact package it just installed.
+rem Do not let the background updater replace that candidate during post-update health checks.
+if "%AURUM_SKIP_AUTO_UPDATE%"=="1" goto updates_done
 rem Same launch check as START_ALL_LOCAL.bat: installs only a CI-passed, verified
 rem release while local services are stopped. Exit code 10 means files changed, so
 rem this launcher restarts itself fresh and the updated version starts. When the

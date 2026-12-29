@@ -1,5 +1,6 @@
 import {analyzeTimeframe} from './analyzer.js';
 import {validateAnalysisSnapshot} from './analysiscontract.js';
+import {strictCandleSeries} from './signalcontract.js';
 import {createHash} from 'node:crypto';
 
 export const SIGNAL_STRATEGY='closed-breakout-atr-v1';
@@ -34,9 +35,23 @@ export function detectConflicts(signals){
 /** Strict whole-series validation; never repairs, sorts, fills gaps or invents OHLC.
  * `frames` optionally widens the accepted timeframe map (the MEGA PRO trend lane
  * adds M30); the default keeps every existing caller byte-identical. */
-export function validatedSignalCandles(symbol,timeframe,rows,nowMs=Date.now(),frames=SIGNAL_TIMEFRAMES) {
+export function validatedSignalCandles(symbol,timeframe,rows,nowMs=Date.now(),frames=SIGNAL_TIMEFRAMES,alignment='utc') {
  const step=frames[timeframe],now=nowMs/1000;
  if(!step||!Array.isArray(rows)||rows.length<61||rows.length>1000)return failure('INSUFFICIENT_HISTORY');
+ /* Session-aligned providers (Yahoo/exchange-local keyed feeds): candle opens
+    follow the exchange session, not the UTC grid, and overnight/weekend gaps
+    are normal. Validate with the shared strict series contract in 'none'
+    alignment mode, require a fresh last closed bar, and never resample. */
+ if(alignment==='session'){
+  const checked=strictCandleSeries(rows,{granularitySec:step,nowMs,alignment:'none',minClosed:60});
+  if(!checked.ok)return failure(checked.code==='INSUFFICIENT_HISTORY'?'INSUFFICIENT_HISTORY':checked.code==='NO_CANDLES'?'INSUFFICIENT_HISTORY':'INVALID_CANDLES');
+  const closed=checked.closed;
+  if(closed.length<60)return failure('INSUFFICIENT_CLOSED_HISTORY');
+  const lastClosed=closed.at(-1);
+  const ageSec=now-(lastClosed.time+step);
+  if(ageSec>2*step+120&&!checked.forming.length)return failure('STALE_HISTORY');
+  return {ok:true,closed,step,closeAt:(lastClosed.time+step)*1000,observedAt:nowMs,snapshot:checked};
+ }
  // One shared, strict whole-series OHLC / ordering / timestamp contract (no dropped or sorted rows).
  const checked=validateAnalysisSnapshot({symbol,timeframe,history:{candles:rows},nowMs,timeframes:frames,minClosed:60});
  if(!checked.ok){
@@ -62,8 +77,8 @@ export function validatedSignalCandles(symbol,timeframe,rows,nowMs=Date.now(),fr
  * Directional breakout + existing EMA/MACD/RSI confluence; swing/ATR stop;
  * explicitly model-projected 2.1R/3R targets, never broker orders or fills.
  */
-export function evaluateSniperSignal({symbol,timeframe,candles,source,now=Date.now()}) {
- const checked=validatedSignalCandles(symbol,timeframe,candles,now);
+export function evaluateSniperSignal({symbol,timeframe,candles,source,now=Date.now(),alignment='utc'}) {
+ const checked=validatedSignalCandles(symbol,timeframe,candles,now,SIGNAL_TIMEFRAMES,alignment);
  if(!checked.ok)return checked;
  if(typeof source!=='string'||!source.trim()||source.length>120)return failure('SOURCE_UNAVAILABLE');
  const {closed,step,closeAt}=checked;
@@ -72,7 +87,7 @@ export function evaluateSniperSignal({symbol,timeframe,candles,source,now=Date.n
  const side=a.signal;
  const confirmed=side==='BUY'?a.trend==='UPTREND'&&last.close>last.open&&last.close>previous.high
   :side==='SELL'?a.trend==='DOWNTREND'&&last.close<last.open&&last.close<previous.low:false;
- if(!confirmed)return {...checked,code:'NO_SETUP',signal:null};
+ if(!confirmed)return {...checked,code:'NO_SETUP',signal:null,readings:signalReadings(a,closed,closeAt)};
  const atr=a.indicators.atr;
  if(!Number.isFinite(atr)||atr<=0)return failure('INVALID_ATR');
  const entry=last.close,dir=side==='BUY'?1:-1,window=closed.slice(-10);

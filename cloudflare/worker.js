@@ -607,6 +607,14 @@ function createReadOnlyWorker({
       }
     }
 
+    /* Durable continuous scanning needs the local Node service (SQLite store,
+       worker lease, timers); an ephemeral Worker has none of these. Answer
+       explicitly instead of a bare 404 so hosted clients can show the honest
+       unavailable state rather than claiming a scan happened. */
+    if (url.pathname === '/api/sniper/signals' || url.pathname.startsWith('/api/sniper/signals/')) {
+      return responseJson({ error: 'DURABLE_SCANNER_UNAVAILABLE', detail: 'CONTINUOUS SCANNER NOT AVAILABLE IN THIS ENVIRONMENT', supported: false, runtime: 'cloudflare-readonly', ...READ_ONLY_FLAGS, mode: 'SIGNALS_ONLY', executionEnabled: false }, 503);
+    }
+
     const allowedMethods = API_ROUTES.get(url.pathname);
     if (!allowedMethods) return responseJson({ error: 'cloudflare_route_not_migrated' }, 501);
     const allow = allowHeader(allowedMethods);

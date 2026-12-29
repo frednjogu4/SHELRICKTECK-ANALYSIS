@@ -34,6 +34,22 @@ export const dailyIndex = (symbol) => {
   return Object.hasOwn(INDEX_MAP, key) ? INDEX_MAP[key] : Object.hasOwn(EUROPE_INDEX_MAP, key) ? EUROPE_INDEX_MAP[key] : null;
 };
 
+/** Additional Yahoo daily sources for the universal registry's oil futures
+ *  and US stocks (continuous futures tickers are labelled as futures). */
+export const EXTRA_DAILY_YAHOO_MAP = Object.freeze({
+  WTI:   { yahoo: 'CL=F', n: 'WTI crude oil futures' },
+  BRENT: { yahoo: 'BZ=F', n: 'Brent crude oil futures' },
+  AAPL:  { yahoo: 'AAPL', n: 'Apple Inc.' },
+  MSFT:  { yahoo: 'MSFT', n: 'Microsoft Corp.' },
+  NVDA:  { yahoo: 'NVDA', n: 'NVIDIA Corp.' }
+});
+const EXTRA_DAILY_ALIASES = Object.freeze({ USOIL: 'WTI', XTIUSD: 'WTI', UKOIL: 'BRENT', XBRUSD: 'BRENT' });
+/** Daily Yahoo source for indices AND the universal oil/stock additions, or null. */
+export const dailyYahooSource = (symbol) => {
+  const key = Object.hasOwn(EXTRA_DAILY_ALIASES, symbol) ? EXTRA_DAILY_ALIASES[symbol] : symbol;
+  return dailyIndex(key) || (Object.hasOwn(EXTRA_DAILY_YAHOO_MAP, key) ? EXTRA_DAILY_YAHOO_MAP[key] : null);
+};
+
 /** Parse Yahoo chart JSON into [{time,open,high,low,close,volume}] (nulls dropped). */
 export function parseYahooChart(json) {
   const r = json && json.chart && Array.isArray(json.chart.result) ? json.chart.result[0] : null;
