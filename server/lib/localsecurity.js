@@ -81,7 +81,7 @@ export function localSecurity(config) {
       res.cookie('aurum_local', config.localApiToken, { httpOnly: true, sameSite: 'strict', secure: req.secure, path: '/api' });
       return res.json({ ok: true, identity: 'local', authentication: 'loopback-same-origin' });
     }
-    if ((req.path === '/api/health' && req.method === 'GET') || (req.path === '/api/chartgpt/health' && ['GET','HEAD'].includes(req.method))) return next();
+    if (req.path === '/api/health' && req.method === 'GET') return next();
     if (config.hosted && hostedPublicRoute(req.method, req.path)) return next();
     if (req.path.startsWith('/api/') && !requestAuthorized(req, config)) return deny('local_auth_required', 401);
     req.operatorId = config.operatorId || 'local';

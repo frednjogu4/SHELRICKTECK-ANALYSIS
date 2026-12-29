@@ -3933,10 +3933,7 @@ def _proxy_api(method, path, body, ctype, fwd_headers=None, response_headers=Non
                 if hv:
                     req.add_header(hk, str(hv))
         try:
-            # ChartGPT may wait for a bounded OpenAI/tool round; leave headroom for the upstream timeout.
-            clean = str(path).split("?", 1)[0]
-            timeout = 35 if clean in ("/api/chartgpt/chat", "/api/chartgpt/health") else 15
-            with proxy_opener.open(req, timeout=timeout) as r:
+            with proxy_opener.open(req, timeout=15) as r:
                 st, ct, data = r.status, r.headers.get("Content-Type", "application/json"), r.read()
                 upstream_headers = r.headers
         except ue.HTTPError as e:
@@ -3945,10 +3942,6 @@ def _proxy_api(method, path, body, ctype, fwd_headers=None, response_headers=Non
                 data = e.read()
             except Exception:
                 data = b'{"error":"upstream error"}'
-        if clean.startswith("/api/chartgpt/") and st in (429, 503) and isinstance(response_headers, list):
-            retry = str(upstream_headers.get("Retry-After") or "").strip()
-            if re.fullmatch(r"[0-9]{1,4}", retry) and int(retry) <= 3600:
-                response_headers.append(("Retry-After", str(int(retry))))
         log.info("local API response status=%s elapsed=%.2fs", st, time.time() - t)
         return st, ct, data
     except Exception as e:
@@ -4623,9 +4616,6 @@ def _start_http_app(port=8788):
                         relay_signal_events(self, UPSTREAM, _LOCAL_API_TOKEN)
                         return
                     n = int(self.headers.get("Content-Length") or 0)
-                    if path.startswith("/api/chartgpt/") and n > 65536:
-                        self._send(413, "application/json", b'{"error":"request_too_large","detail":"The ChartGPT request exceeds 64 KiB."}')
-                        return
                     if n < 0 or n > 524288:
                         self._send(413, "text/plain", b"request too large")
                         return
@@ -4729,10 +4719,7 @@ def _start_http_app(port=8788):
                     pass
         def do_GET(self): self._do()
         def do_HEAD(self):
-            if (self.path or "").split("?", 1)[0].startswith("/api/chartgpt/"):
-                self._do()
-            else:
-                self.send_error(501, "Unsupported method ('HEAD')")
+            self.send_error(501, "Unsupported method ('HEAD')")
         def do_POST(self): self._do()
         def do_PUT(self): self._do()
         def do_DELETE(self): self._do()

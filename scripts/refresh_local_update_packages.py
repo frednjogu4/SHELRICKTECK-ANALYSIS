@@ -74,6 +74,21 @@ def obsolete_generated_member(relative: str) -> bool:
     return relative.rstrip("/") == "dist/v2" or relative.startswith("dist/v2/")
 
 
+# Features removed from the product: their files are dropped from the packages
+# (refreshing only overwrites members that still exist, so a deleted source
+# would otherwise keep shipping). ChartGPT was removed on the owner's request.
+REMOVED_FEATURE_PATHS = (
+    "src/chartgpt/", "server/lib/chartgpt/", "server/chartgpt.js", "cloudflare/chartgpt-access.js",
+    "server/tests/chartgpt.test.mjs", "server/tests/chartgpt-access.test.mjs",
+    "tests/platform/chartgpt-ui.test.mjs", "docs/CHARTGPT.md",
+)
+
+
+def removed_feature_member(relative: str) -> bool:
+    rel = relative.rstrip("/")
+    return any(rel == p.rstrip("/") or relative.startswith(p) for p in REMOVED_FEATURE_PATHS)
+
+
 def runtime_private_member(relative: str) -> bool:
     """Never bundle an owner's installation secrets, logs, or account data."""
     path=Path(relative)
@@ -169,6 +184,9 @@ def check_package(path: Path, refresh: bool = False) -> list[str]:
         relative=info.filename[len(prefix):] if info.filename.startswith(prefix) else info.filename
         if obsolete_generated_member(relative):
             stale.append(relative + " (obsolete generated V2 publication; source/journals retained)")
+            continue
+        if removed_feature_member(relative):
+            stale.append(relative + " (removed feature)")
             continue
         if runtime_private_member(relative):
             stale.append(relative + " (private runtime member must be excluded)")

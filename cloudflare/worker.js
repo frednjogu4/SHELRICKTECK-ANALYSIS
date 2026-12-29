@@ -2,8 +2,6 @@ import {assertDerivPublicRequest} from '../server/lib/publicdatascope.js';
 import ENTRY_POLICY from '../bridge/entry_policy.json' with {type:'json'};
 import {platformStatus} from '../server/lib/platformcontract.js';
 import {deploymentSha} from './deployment.js';
-import { accessConfig, createAccessVerifier } from './chartgpt-access.js';
-import { createAuditSummary, createChartGPTService } from '../server/lib/chartgpt/service.js';
 import {projectBuildIdentity} from '../server/lib/buildidentitymodel.js';
 import { RELEASE_POLICY } from '../server/lib/releasepolicy.js';
 import { buildRegistry, CATEGORIES } from '../server/lib/intel/registry.js';
@@ -66,10 +64,6 @@ const INDEX_YAHOO = Object.freeze({
    (known route, wrong method) or 501 (route not migrated). */
 const API_ROUTES = new Map([
   ['/api/health', ['GET']],
-  ['/api/chartgpt/health', ['GET', 'POST']],
-  ['/api/chartgpt/chat', ['POST']],
-  ['/api/chartgpt/diagnostics', ['GET', 'POST']],
-  ['/api/chartgpt/tools', ['GET']],
   ['/api/platform/status', ['GET']],
   ['/api/release-policy', ['GET']],
   ['/api/signals/usage', ['GET']],
@@ -254,35 +248,11 @@ function createReadOnlyWorker({
   now = () => Date.now(),
   log: logOutput = logEvent
 } = {}) {
-  const chartAudit = createAuditSummary({ now });
-  const chartProvider = { lastSuccessAt: null, lastFailureAt: null, lastFailureKind: null };
-  const log = (level, event, fields) => { if (['provider_feed_failed','unhandled_exception','rate_limiter_unavailable'].includes(event)) chartAudit.note(level, event); return logOutput(level, event, fields); };
-  const access = createAccessVerifier({ fetchImpl, now });
-  const chartGPT = createChartGPTService({
-    runtime: 'cloudflare-readonly',
-    config: (env) => ({ key: env.OPENAI_API_KEY, model: env.CHARTGPT_MODEL || env.OPENAI_MODEL, timeoutMs: env.CHARTGPT_TIMEOUT_MS }),
-    backend: async (env) => {
-      let release = projectBuildIdentity(null);
-      try { if (env.ASSETS?.fetch) { const r = await env.ASSETS.fetch(new Request('https://cloudflare-staging.frednjogu4.workers.dev/build.json')); if (r.ok) release = projectBuildIdentity(await r.json()); } } catch { /* missing build is reported, never inferred */ }
-      const latestFailure = chartProvider.lastFailureAt && (!chartProvider.lastSuccessAt || chartProvider.lastFailureAt > chartProvider.lastSuccessAt);
-      const state = latestFailure ? (['timeout','connect','no_websocket'].includes(chartProvider.lastFailureKind) ? 'unavailable' : 'error') : chartProvider.lastSuccessAt || activeSymbolsCache.at ? 'observed' : 'unobserved';
-      return { application: { ok: true }, provider: { state, source: 'worker observations', lastSuccessAt: chartProvider.lastSuccessAt || activeSymbolsCache.at || null, lastFailureAt: chartProvider.lastFailureAt, lastFailureKind: chartProvider.lastFailureKind, detail: 'No external provider probe is performed by ChartGPT; existing Worker observations only.' }, release, deploymentSha: deploymentSha(env), logs: { ...chartAudit.summary(), source: 'Worker isolate memory; not platform log history' } };
-    },
-    authorization: (env) => ({ required: true, configured: accessConfig(env).configured }),
-    authorize: (request, env) => request?.authorized === true || access.authorize(request, env),
-    externalLimiter: async (request, env) => {
-      const limiter = env.AURUM_SIGNAL_LIMITER;
-      if (!limiter || typeof limiter.limit !== 'function') return { allowed: false, code: 'rate_limiter_not_configured', status: 503, retryAfter: 30 };
-      try { const r = await limiter.limit({ key: 'aurum:cloudflare-staging:chartgpt:' + (request.identity || 'cloudflare') }); return { allowed: Boolean(r?.success), retryAfter: 60 }; }
-      catch { return { allowed: false, code: 'rate_limiter_unavailable', status: 503, retryAfter: 30 }; }
-    },
-    fetchImpl, now,
-    audit: (event) => { const level = event.status >= 500 ? 'error' : event.status >= 400 || event.event === 'tool_blocked' ? 'warn' : 'info'; chartAudit.note(level, event.event || 'chartgpt'); log(level, 'chartgpt', event); }
-  });
+  const log = logOutput;
   const requestProvider = requestImpl || makeDerivRequest(WebSocketImpl);
   const derivRequest = (...args) => {
     assertDerivPublicRequest(args[0]);
-    return Promise.resolve().then(() => requestProvider(...args)).then((value) => { chartProvider.lastSuccessAt = now(); return value; }, (error) => { chartProvider.lastFailureAt = now(); chartProvider.lastFailureKind = ['timeout','connect','no_websocket','provider','rate-limit','empty','invalid'].includes(error?.kind) ? error.kind : 'unknown'; throw error; });
+    return Promise.resolve().then(() => requestProvider(...args));
   };
   const cache = createBoundedCache(CANDLE_CACHE_MAX_ENTRIES);
   const yahooCache = new Map();
@@ -625,25 +595,6 @@ function createReadOnlyWorker({
     const method = request.method === 'HEAD' && allowedMethods.includes('GET') ? 'GET' : request.method;
     if (!allowedMethods.includes(method)) {
       return responseJson({ error: 'method_not_allowed', detail: 'Use ' + allowedMethods.join(' or ') + ' for this route.' }, 405, { allow });
-    }
-
-    if (url.pathname.startsWith('/api/chartgpt/')) {
-      if (['cross-site','same-site'].includes(request.headers.get('sec-fetch-site'))) return responseJson({ error: 'cross_origin_not_allowed' }, 403);
-      const identity = request.headers.get('cf-connecting-ip') || 'cloudflare';
-      const chartRequest = { headers: request.headers, hasCredential: access.hasCredential(request), identity, authorized: false };
-      if (method === 'POST') {
-        if (accessConfig(env).configured && chartRequest.hasCredential) chartRequest.authorized = await access.authorize(chartRequest, env);
-        if (!accessConfig(env).configured || !chartRequest.authorized) {
-          const out = await chartGPT({ path: url.pathname, method, body: {}, env, request: chartRequest, contentType: request.headers.get('content-type') || '' });
-          return responseJson(out.body, out.status, out.headers);
-        }
-        const parsed = await readBody(request);
-        if (parsed.rejected) return parsed.rejected;
-        const out = await chartGPT({ path: url.pathname, method, body: parsed.body, env, request: chartRequest, contentType: request.headers.get('content-type') || '' });
-        return responseJson(out.body, out.status, out.headers);
-      }
-      const out = await chartGPT({ path: url.pathname, method, env, request: chartRequest });
-      return responseJson(out.body, out.status, out.headers);
     }
 
     if (url.pathname === '/api/release-policy' && method === 'GET') return responseJson(RELEASE_POLICY);

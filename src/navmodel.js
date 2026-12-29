@@ -18,13 +18,13 @@ export const NAV_GROUPS = Object.freeze([
   Object.freeze({ id: 'markets', label: 'Markets', views: Object.freeze(['state', 'markets']), related: Object.freeze([]) }),
   Object.freeze({ id: 'signals', label: 'Signals', views: Object.freeze(['signals', 'automation', 'sniper', 'proscalper']), related: Object.freeze([]) }),
   Object.freeze({ id: 'research', label: 'Research', views: Object.freeze(['watch', 'intelligence', 'gold', 'tv', 'news']), related: Object.freeze([]) }),
-  Object.freeze({ id: 'system', label: 'History & System', views: Object.freeze(['records', 'health', 'chartgpt', 'settings']), related: Object.freeze([]) }),
+  Object.freeze({ id: 'system', label: 'History & System', views: Object.freeze(['records', 'health', 'settings']), related: Object.freeze([]) }),
   /* Owner decision, 24 Dec 2026: shown on the PC only, closed until opened. On the website the pages stay
    * reachable by address and by in-page links, but the menu does not offer them. */
   Object.freeze({ id: 'pc', label: 'PC account', pcOnly: true, views: Object.freeze(['portfolio', 'positions', 'pending', 'history', 'risk', 'analytics', 'accounts', 'trade', 'learn', 'backtest', 'security']), related: Object.freeze(['settings']) })
 ]);
 
-/** Platform areas, in the order of the engineering directive plus native ChartGPT. */
+/** Platform areas, in the order of the engineering directive. */
 export const PLATFORM_AREAS = Object.freeze(NAV_GROUPS.filter((g) => !g.pcOnly).flatMap((g) => g.views));
 
 /** Sections closed until the user opens them. */
@@ -46,7 +46,6 @@ export const NAV_LABELS = Object.freeze({
   news: 'Economic Calendar',
   records: 'Analysis History',
   health: 'System Health',
-  chartgpt: 'ChartGPT',
   settings: 'Settings and Diagnostics',
   portfolio: 'Portfolio Overview',
   positions: 'Open Positions',

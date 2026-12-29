@@ -927,7 +927,7 @@ test('hosted mode: every page sits in its section, with breadcrumb, sub-navigati
     /* the website's menu leaves the PC account section out; the platform areas stay */
     assert.equal(doc.querySelector('#mainNav [data-nav-group="pc"]').hidden, true, 'no PC account section in the website menu');
     assert.equal(doc.querySelector('#mobPortfolioBtn').hidden, true);
-    assert.equal(doc.querySelectorAll('#mainNav .nav-group:not([hidden]) .nav-item').length, 16);
+    assert.equal(doc.querySelectorAll('#mainNav .nav-group:not([hidden]) .nav-item').length, 15); // 16 before ChartGPT was removed
     assert.deepEqual(app.problems, []);
   } finally {
     await app.close();
