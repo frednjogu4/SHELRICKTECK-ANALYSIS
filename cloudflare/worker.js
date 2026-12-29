@@ -35,7 +35,7 @@ import { closedCandleSets } from '../src/closedcandles.js';
    from here: the Workers runtime accepts only handlers as named exports of this entry module. */
 import { GATE_CONTEXT_SEC, GATE_CONTEXT_CANDLES, SCAN_MAX_SYMBOLS } from '../src/closedcandles.js';
 import { marketStrength } from '../server/lib/strength.js';
-import { dailyBarInfo, dailyIndexMaStrategy, indexDailySignal, parseYahooChart } from '../server/lib/indices.js';
+import { dailyBarInfo, dailyIndexMaStrategy, indexDailySignal, parseYahooChart, dailyHistoryCandles } from '../server/lib/indices.js';
 import { rsi, sma } from '../server/lib/indicators.js';
 import { parseFfCalendar } from '../server/lib/news.js';
 import { createNewsIntelService } from '../server/lib/newsintel.js';
@@ -801,6 +801,20 @@ function createReadOnlyWorker({
         const symbol = cleanSymbol(body.sym);
         const granularity = Number(body.granularity);
         const count = Math.max(50, Math.min(2000, Number(body.count) || 400));
+        if (symbol && !DERIV_CODE_MAP[symbol] && INDEX_YAHOO[symbol]) {
+          /* Stock indices: Yahoo Finance DAILY bars only (same source and cache as the index scan), labelled;
+             intraday is refused with an explicit reason. Same contract as the PC server. */
+          if (![60, 180, 300, 900, 1800, 3600, 7200, 14400, 86400].includes(granularity)) return responseJson({ error: 'bad_granularity' }, 400);
+          if (granularity !== 86400) return responseJson({ error: 'intraday_unavailable', detail: symbol + ' has no intraday candles from the free public sources this app uses; only D1 (Yahoo Finance daily) is available.' }, 422);
+          try {
+            const entry = await fetchYahooIndex(symbol);
+            const daily = dailyHistoryCandles(entry.candles, count);
+            return responseJson({ source: 'yahoo-public-daily', instrument: symbol, granularity: 86400, count: daily.length, fetched_at: new Date(entry.at).toISOString(), candles: daily });
+          } catch (e) {
+            logProviderFailure(url.pathname, e, startedAt, symbol);
+            return providerError(e?.message || e);
+          }
+        }
         if (!symbol || !DERIV_CODE_MAP[symbol]) return responseJson({ error: 'unknown_symbol' }, 400);
         if (![60, 180, 300, 900, 1800, 3600, 7200, 14400, 86400].includes(granularity)) return responseJson({ error: 'bad_granularity' }, 400);
         try {

@@ -6,6 +6,7 @@
  * remain visible as such; they are never resampled or replaced with invented data.
  * An aggregate score is published only when all seven direct feeds are current.
  */
+import { withDeadline } from './asyncguard.js';
 import {
   SUPPORTED_TIMEFRAMES,
   evaluateSingleTimeframe,
@@ -198,6 +199,14 @@ export function buildMultiTimeframeAnalysis({ symbol, histories = {}, errors = {
       conflicts.push(`${gated.confluenceVerdict} lean withheld by gates: ${failed.map(g => `${g.gate} (${g.code})`).join(', ')}.`);
     }
   }
+  if (!ok) {
+    /* Partial evidence: the aggregate score is withheld, but a disagreement between the timeframes that
+     * ARE current is still shown, so a single-timeframe reading is never mistaken for agreement. */
+    const leaning = frames.filter(f => f.available && !f.stale && ['BUY', 'SELL'].includes(f.direction));
+    if (leaning.some(f => f.direction === 'BUY') && leaning.some(f => f.direction === 'SELL')) {
+      conflicts.push(`Current timeframes disagree: ${leaning.map(f => `${f.timeframe} ${f.direction}${Number.isFinite(f.score) ? ' ' + f.score + '/100' : ''}`).join(', ')}. No aggregate is published until all seven feeds are current.`);
+    }
+  }
   for (const frame of frames.filter(f => f.gaps > 0)) issues.push(`${frame.timeframe}: ${frame.gaps} session gap(s); no candles were invented.`);
   if (sources.size > 1) issues.push(`Timeframes use ${sources.size} distinct source labels; check the per-frame Source rows before comparing scores.`);
   const frameCategories = frames.map(f => f.evidenceCategory);
@@ -239,17 +248,21 @@ export function buildMultiTimeframeAnalysis({ symbol, histories = {}, errors = {
   };
 }
 
-/** Request all seven direct series concurrently, retaining each individual failure. */
-export async function loadMultiTimeframeAnalysis({ symbol, fetchHistory, nowMs, count = SA_MTF_CANDLE_COUNT }) {
+/** Per-timeframe read deadline: one slow series never holds the other six (or the page) hostage. */
+export const SA_MTF_FRAME_DEADLINE_MS = 25000;
+
+/** Request all seven direct series concurrently, retaining each individual failure. Every series is
+ * bounded by `frameDeadlineMs`; a series that misses it is that timeframe's explicit failure. */
+export async function loadMultiTimeframeAnalysis({ symbol, fetchHistory, nowMs, count = SA_MTF_CANDLE_COUNT, frameDeadlineMs = SA_MTF_FRAME_DEADLINE_MS, timers = {} }) {
   const readNow = () => typeof nowMs === 'function' ? nowMs() : nowMs;
   if (typeof fetchHistory !== 'function') return emptyMultiTimeframe(symbol, 'The seven-timeframe candle provider is not configured.', readNow());
-  const settled = await Promise.allSettled(SUPPORTED_TIMEFRAMES.map(tf => Promise.resolve().then(() => fetchHistory({
+  const settled = await Promise.allSettled(SUPPORTED_TIMEFRAMES.map(tf => withDeadline(() => fetchHistory({
     symbol,
     timeframe: SA_MTF_KEYS[tf.key],
     key: tf.key,
     granularity: tf.sec,
     count,
-  }))));
+  }), frameDeadlineMs, `${tf.label} candle history`, timers)));
   const histories = {}, errors = {};
   settled.forEach((result, index) => {
     const canonical = SA_MTF_KEYS[SUPPORTED_TIMEFRAMES[index].key];

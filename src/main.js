@@ -50,6 +50,7 @@ import {currentSession as sniperAlertSession} from './news/time.ts';
 import {createSignalSubscription} from './snipersignalstream.js';
 import {playSignalChime} from './notify.js';
 import {buildAnalysis,historyRows,SA_TIMEFRAMES,SA_CANDLE_COUNT} from './signalanalyzermodel.js';
+import {withDeadline} from './asyncguard.js';
 import {buildMultiTimeframeAnalysis} from './signalanalyzermtfmodel.js';
 import {buildPreNewsAdvisories,selectPreNewsUpdates,preNewsText} from './prenews.js';
 import {captureViewLease} from './viewlease.js';
@@ -2182,9 +2183,19 @@ async function apiSignalScanRequest(chunk){
 async function apiSignalScan(symbols){
   const found=new Map();
   if(isCloudflareReadonlyMode()){
+    /* Each chunk stands alone: a busy or slow chunk is reported for its own markets only, and the results of
+       the chunks that answered are kept. Only when every chunk failed is the scan a hard failure. */
+    let ok=0,firstError=null;
     for(let i=0;i<symbols.length;i+=HOSTED_SCAN_CHUNK){
-      for(const [k,v] of await apiSignalScanRequest(symbols.slice(i,i+HOSTED_SCAN_CHUNK)))found.set(k,v);
+      const chunk=symbols.slice(i,i+HOSTED_SCAN_CHUNK);
+      try{for(const [k,v] of await apiSignalScanRequest(chunk))found.set(k,v);ok++;}
+      catch(e){
+        firstError=firstError||e;
+        const detail='Scan request failed for this group of markets: '+String(e&&e.message||e).slice(0,140);
+        for(const symbol of chunk)if(!found.has(symbol))found.set(symbol,{symbol,error:'FEED_ERROR',detail,source:'unavailable',data_source:'unavailable'});
+      }
     }
+    if(!ok&&firstError)throw firstError;
     return found;
   }
   const waits=[],need=[],chunkErrors=[];
@@ -2265,6 +2276,7 @@ async function fallbackSignalBatch(symbols,reason){
     return Object.assign({},r,{source:label,data_source:label,fallback:true,fallback_reason:reason});
   });
 }
+const EXNESS_MARKET_DEADLINE_MS=20000;
 async function scanSignalsPreferred(symbols){
   const unique=[...new Set((symbols||[]).map(s=>String(s||'').toUpperCase().trim()).filter(Boolean))];
   if(!unique.length)return [];
@@ -2274,7 +2286,8 @@ async function scanSignalsPreferred(symbols){
       await Promise.all(unique.slice(i,i+2).map(async symbol=>{
         const I=bySym[symbol];
         if(!I){missed.push({symbol,reason:'Symbol is not in the Shelricktech catalogue.'});return;}
-        try{exness.set(symbol,await exnessSignalFor(I));}
+        /* Bounded per market: one slow MT5 answer cannot hold the other markets (or the scanner lock). */
+        try{exness.set(symbol,await withDeadline(()=>exnessSignalFor(I),EXNESS_MARKET_DEADLINE_MS,'Exness MT5 for '+symbol));}
         catch(e){missed.push({symbol,reason:String(e&&e.message||e).slice(0,120)});}
       }));
     }
@@ -6053,6 +6066,7 @@ function learnDrawdown(payload){
    read-only. Nothing is reused after the answer arrives: only the request is
    shared, never the age of the candles. */
 const historyInFlight=new Map();
+const HISTORY_TIMEOUT_MS=22000;
 async function historyCandles(sym,granularity,count,{acrossClosures=false,browser=true}={}){
   const key=[sym,granularity,count,acrossClosures?'across':'plain',browser?'browser':'server'].join('|');
   const pending=historyInFlight.get(key);
@@ -6064,7 +6078,8 @@ async function historyCandles(sym,granularity,count,{acrossClosures=false,browse
         if(candles.length>=30)return {source:'Deriv public feed, read by this browser',instrument:sym,granularity,count:candles.length,fetched_at:new Date().toISOString(),candles};
       }catch(_e){ /* this browser could not get it: ask the Shelricktech cloud */ }
     }
-    const r=await api('/api/history/candles',{method:'POST',body:acrossClosures?{sym,granularity,count,across_closures:true}:{sym,granularity,count}});
+    /* Bounded: a history read that never answers ends here as an explicit failure (it used to wait forever). */
+    const r=await api('/api/history/candles',{method:'POST',body:acrossClosures?{sym,granularity,count,across_closures:true}:{sym,granularity,count},timeoutMs:HISTORY_TIMEOUT_MS});
     const j=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(j.detail||j.error||'history unavailable');
     return j;
@@ -9729,22 +9744,18 @@ function initSignalAnalyzer() {
     root, instruments: INSTR,
     defaultSymbol: bySym[state.chart?.sym] ? state.chart.sym : 'EUR/USD',
     scan: symbols => Promise.resolve(scanSignalsPreferred(symbols)).then(rows => (Array.isArray(rows) ? rows : []).map(row => currentFallbackReading(row, Date.now()))),
-    candles: (symbol, granularity, count) => historyCandles(symbol, granularity, count, {acrossClosures:true}),
-    mtfCandles: async (symbol, timeframe, granularity, count) => {
-      if (!isCloudflareReadonlyMode() && state.broker?.type === 'mt5') {
-        const brokerSym = symbol.replace('/', '');
-        const reply = await bridge.bridgeHistory(brokerSym, timeframe, count);
-        if (reply && typeof reply === 'object' && reply.symbol && String(reply.symbol).toUpperCase().replace(/[^A-Z0-9]/g, '') !== brokerSym.toUpperCase().replace(/[^A-Z0-9]/g, '')
-          && !String(reply.symbol).toUpperCase().startsWith(brokerSym.toUpperCase())) {
-          throw new Error('MT5 history answered for a different instrument than ' + symbol + '.');
-        }
-        /* Map the verified broker symbol to the canonical instrument only after checking identity;
-           keep the broker symbol and provider timestamp for the analysis snapshot. */
-        return { ...reply, instrument: symbol, brokerSymbol: reply?.symbol || brokerSym, granularity,
-          fetched_at: Number.isFinite(Number(reply?.ts)) ? new Date(Number(reply.ts) * 1000).toISOString() : undefined };
+    /* One provider per analysis: with the Exness MT5 bridge connected, the single-timeframe chart reads MT5 like the
+       seven-timeframe engine and the Exness scan; if MT5 cannot answer, the whole single-timeframe analysis falls back
+       to the app's public history (labelled by its source) — two providers' candles are never mixed in one analysis. */
+    candles: async (symbol, granularity, count) => {
+      const timeframe = Object.keys(SA_TIMEFRAMES).find(tf => SA_TIMEFRAMES[tf] === granularity);
+      if (timeframe && !isCloudflareReadonlyMode() && state.broker?.type === 'mt5') {
+        try { return await analyzerHistory(symbol, timeframe, granularity, count); }
+        catch (_e) { /* MT5 could not answer for this market: the public history answers the whole analysis instead */ }
       }
       return historyCandles(symbol, granularity, count, {acrossClosures:true});
     },
+    mtfCandles: (symbol, timeframe, granularity, count) => analyzerHistory(symbol, timeframe, granularity, count),
     analyze: analyzeTimeframe,
     request: (path, options = {}) => api(path, options),
     user: () => state.user || '',
@@ -9767,6 +9778,25 @@ function initSignalAnalyzer() {
   return signalAnalyzerController;
 }
 
+/* Candle history for the Signal Analyzer: the Exness MT5 bridge (read-only `history` frame, bounded by the bridge's
+   own 8 s frame deadline) when it is connected in the PC app, otherwise the app's public history path. The broker's
+   symbol is checked against the requested instrument before anything is mapped. */
+async function analyzerHistory(symbol, timeframe, granularity, count) {
+  if (!isCloudflareReadonlyMode() && state.broker?.type === 'mt5') {
+    const brokerSym = symbol.replace('/', '');
+    const reply = await bridge.bridgeHistory(brokerSym, timeframe, count);
+    if (reply && typeof reply === 'object' && reply.symbol && String(reply.symbol).toUpperCase().replace(/[^A-Z0-9]/g, '') !== brokerSym.toUpperCase().replace(/[^A-Z0-9]/g, '')
+      && !String(reply.symbol).toUpperCase().startsWith(brokerSym.toUpperCase())) {
+      throw new Error('MT5 history answered for a different instrument than ' + symbol + '.');
+    }
+    if (!reply || !Array.isArray(reply.candles)) throw new Error('MT5 returned no ' + timeframe + ' candles for ' + symbol + '.');
+    /* Map the verified broker symbol to the canonical instrument only after checking identity;
+       keep the broker symbol and provider timestamp for the analysis snapshot. */
+    return { ...reply, instrument: symbol, brokerSymbol: reply?.symbol || brokerSym, granularity, source: 'Exness MT5 local candles',
+      fetched_at: Number.isFinite(Number(reply?.ts)) ? new Date(Number(reply.ts) * 1000).toISOString() : undefined };
+  }
+  return historyCandles(symbol, granularity, count, {acrossClosures:true});
+}
 function paintSniperSizingHelp() {
   const mode = $('#sniperSizingMode')?.value || sniperExecConfig.sizingMode;
   const usd = $('#sniperFixedUsd'), lots = $('#sniperFixedLots');

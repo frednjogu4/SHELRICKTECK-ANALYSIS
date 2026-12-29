@@ -1875,6 +1875,7 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
               <h2 id="saK1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Signal Status</h2>
               <div class="sa-kpi-value" data-sa="cardStatus" data-tone="muted">—</div>
               <p class="sa-kpi-sub" data-sa="cardStatusDetail">Waiting for analysis…</p>
+              <p class="sa-kpi-sub">Decision <span class="sa-chip" data-sa="cardDecision" data-tone="muted">—</span></p>
             </article>
             <article class="sa-card sa-kpi" aria-labelledby="saK2">
               <h2 id="saK2"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 17 6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>Market Direction</h2>
@@ -1928,6 +1929,8 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
               <dl class="sa-dl">
                 <dt>Instrument</dt><dd data-sa="sigSymbol">—</dd>
                 <dt>Signal status</dt><dd><span class="sa-chip" data-sa="sigStatus" data-tone="muted">—</span></dd>
+                <dt>Analytical decision</dt><dd><span class="sa-chip" data-sa="sigDecision" data-tone="muted">—</span> <span data-sa="sigDecisionReason">—</span></dd>
+                <dt>Signal time &amp; validity</dt><dd data-sa="sigValidity">—</dd>
                 <dt>Reference level</dt><dd><span data-sa="sigRef">—</span> <small class="sa-muted">informational, not an order</small></dd>
                 <dt>Support</dt><dd class="sa-good" data-sa="sigSupport">—</dd>
                 <dt>Resistance</dt><dd class="sa-bad" data-sa="sigResistance">—</dd>

@@ -70,6 +70,26 @@ export function parseYahooChart(json) {
   return out;
 }
 
+/**
+ * Yahoo daily bars as a candle history for /api/history/candles (PC server and Worker alike).
+ * Yahoo stamps a daily bar at the session open, except the current session's bar, which carries the latest
+ * trade time — so the spacing between bars is not a whole number of days and the shared candle contract
+ * would rightly refuse it. Each bar is keyed to its UTC trading date (00:00 UTC; none of these exchanges'
+ * sessions crosses UTC midnight). Prices are untouched; a repeated date keeps the newest row; nothing is
+ * resampled or invented. The current day's bar therefore counts as forming until 00:00 UTC (conservative).
+ */
+export function dailyHistoryCandles(candles, count = 400) {
+  const byDay = new Map();
+  for (const c of Array.isArray(candles) ? candles : []) {
+    const time = Number(c && c.time);
+    if (!Number.isFinite(time) || time <= 0) continue;
+    const day = time - (time % 86400);
+    byDay.set(day, { time: day, open: c.open, high: c.high, low: c.low, close: c.close, volume: Number(c.volume) || 0 });
+  }
+  const n = Math.max(1, Math.floor(Number(count) || 400));
+  return [...byDay.values()].sort((a, b) => a.time - b.time).slice(-n);
+}
+
 const last = (a) => a[a.length - 1];
 
 /** Provider-session evidence for whether the newest daily bar is final. Unknown is never assumed closed.
