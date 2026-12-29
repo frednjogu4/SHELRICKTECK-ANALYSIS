@@ -25,8 +25,6 @@ import { createSignalService } from './lib/marketdata/signals.js';
 import { mountMarketData } from './lib/marketdata/routes.js';
 import { budgetedAiCall } from './lib/aibudget.js';
 import { localSecurity, localSecurityConfig } from './lib/localsecurity.js';
-import { mountChartGPT } from './chartgpt.js';
-import { MAX_BODY_BYTES } from './lib/chartgpt/validation.js';
 /* ================================================================
  * AURUM — Express app (factory for testability)
  *   POST /api/signals/analyze   { symbol, force?, withNews? } -> decision JSON
@@ -88,8 +86,6 @@ export function configFromEnv(env = process.env) {
     perplexityKey: env.PERPLEXITY_API_KEY || '',
     model: env.CLAUDE_MODEL || 'claude-opus-4-1',
     openaiModel: env.OPENAI_MODEL || 'gpt-4o',
-    chartgptModel: env.CHARTGPT_MODEL || '',
-    chartgptTimeoutMs: Number(env.CHARTGPT_TIMEOUT_MS || 25000),
     perplexityModel: env.PERPLEXITY_MODEL || 'sonar',
     maxTokens: Number(env.CLAUDE_MAX_TOKENS || 800),
     dailyBudgetUsd: Number(env.DAILY_BUDGET_USD || 5),
@@ -192,7 +188,7 @@ function reusablePublicAnalysis(payload, now = Date.now()) {
   return Number.isFinite(Number(payload.latest_candle_time)) && Number(payload.latest_candle_time) > 0;
 }
 
-export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, sniperExecution = null, sniperWatch = null, paperService = null, newsIntelService = null, driveBackup = null, killSwitch = productionKillSwitch, sniperIntelligence = null, operatingMode = null, chartgpt = {}, automationCalendar = null, marketDataDeps = {} }) {
+export function createApp({ store, config, feed, derivConn = null, patDeps = {}, newsDeps = {}, releasePolicy = RELEASE_POLICY, sniperLoopOptions = {}, simulationService = null, signalService = null, sniperExecution = null, sniperWatch = null, paperService = null, newsIntelService = null, driveBackup = null, killSwitch = productionKillSwitch, sniperIntelligence = null, operatingMode = null, automationCalendar = null, marketDataDeps = {} }) {
   const { isTradingKilled, setTradingKilled, requireTrading, reviewStopRecovery, releaseStopRecovery } = killSwitch;
   const app = express();
   const analysisCache = new Map();
@@ -230,15 +226,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   // Readiness of this constructed application/listener only; no provider/account claims.
   app.get('/healthz', (_req,res)=>res.set('Cache-Control','no-store').json({ok:true}));
   app.use(localSecurity(config));
-  app.use((req, res, next) => express.json(req.path.startsWith('/api/chartgpt/') ? { limit: MAX_BODY_BYTES, type: ['application/json','application/*+json'] } : { limit: '512kb' })(req, res, next));
-  app.use((error, req, res, next) => {
-    if (!req.path.startsWith('/api/chartgpt/')) return next(error);
-    if (error.type === 'entity.too.large') return res.status(413).json({ error: 'request_too_large', detail: 'The ChartGPT request exceeds 64 KiB.' });
-    if (error.type === 'entity.parse.failed') return res.status(400).json({ error: 'invalid_json', detail: 'The request body is not valid JSON.' });
-    if (error.type === 'encoding.unsupported' || error.type === 'charset.unsupported') return res.status(415).json({ error: 'unsupported_media_type', detail: 'Send UTF-8 application/json.' });
-    return next(error);
-  });
-  mountChartGPT(app, { config, derivConn, options: chartgpt });
+  app.use(express.json({ limit: '512kb' }));
   app.use(hostedGuard(config));
   app.get('/api/broker-scope', (_req,res)=>res.set('Cache-Control','no-store').json(BROKER_SCOPE));
   app.use((req,res,next)=>{

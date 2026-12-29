@@ -24,7 +24,7 @@ const BROKER = /^\/api\/(?:deriv|autotrade|bridge|mt5)(?:\/|$)/i;
 
 /* Public, read-only endpoints only. Local journals, account, settings, backup and
  * session endpoints remain token-protected even when a hosted process exists. */
-const PUBLIC_GET = new Set(['/api/health','/api/chartgpt/health','/api/platform/status','/api/release-policy','/api/markets/deriv','/api/intel/registry','/api/news/feed','/api/news/calendar','/api/news/intel/calendar','/api/news/intel/feed','/api/news/intel/central-banks','/api/news/intel/health','/api/sniper/command/health']);
+const PUBLIC_GET = new Set(['/api/health','/api/platform/status','/api/release-policy','/api/markets/deriv','/api/intel/registry','/api/news/feed','/api/news/calendar','/api/news/intel/calendar','/api/news/intel/feed','/api/news/intel/central-banks','/api/news/intel/health','/api/sniper/command/health']);
 const PUBLIC_POST = new Set(['/api/signals/analyze','/api/signals/scan','/api/markets/deriv/candles','/api/markets/deriv/tick','/api/history/candles','/api/news/expectations','/api/sniper/command/validate']);
 export function hostedPublicRoute(method, path) {
   const verb=String(method||'').toUpperCase(),route=String(path||'').toLowerCase().replace(/\/+$/,'')||'/';

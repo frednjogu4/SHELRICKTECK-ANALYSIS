@@ -57,10 +57,6 @@ import {initPlatformWorkspace} from './platformworkspace.js';
 import {groupOf,crumbOf,subnavOf,hashOf,viewFromHash,parseCollapsed,NAV_GROUPS,DEFAULT_COLLAPSED,groupVisible} from './navmodel.js';
 import {mountAnalysisHistory} from './analysishistory/mount.tsx';
 import {mountCoveragePanel,mountSignalsPanel} from './marketcoverage/mount.tsx';
-import {mountChartGPT} from './chartgpt/mount.tsx';
-import {chartContext} from './chartgpt/context.ts';
-import {frontendErrors,startChartGPTObserver} from './chartgpt/observer.ts';
-startChartGPTObserver(window);
 import {initHybridMonitor} from './hybridmonitor.js';
 import { formatMt5ConnectionError } from './mt5connectionerror.js';
 import { redact, safeText } from '../server/lib/bridgediagnostics.js';
@@ -628,7 +624,6 @@ let sniperDashboardController=null;
 let strengthMatrixController=null;
 let signalAnalyzerController=null;
 let controlRuntime=null, controlCentre=null; /* Settings & Control Centre runtime and view (see ensureControlCentre) */
-let chartGPT=null; /* Native ChartGPT workspace, mounted once and kept across navigation. */
 const VIEW_META={
   overview:['Market Command Centre','Workspace · unified market and portfolio overview'],
   markets:['Market Scanner','All instruments · live multi-asset quotes & signals'],
@@ -654,7 +649,6 @@ const VIEW_META={
   backtest:['Backtesting Lab','Historical candle replay with spread, slippage & commission modelling'],
   records:['Analysis History','Every analysis recorded on this device · read-only'],
   health:['System Health','Data, engines and connections · checked while this page is open'],
-  chartgpt:['ChartGPT','Educational assistant · chart explanations · read-only software diagnostics'],
   settings:['Settings and Diagnostics','Connections, risk defaults, Sniper rules, notifications & appearance'],
   security:['Security & Audit Logs','Credential isolation · DEMO/REAL locks · immutable execution audit log']
 };
@@ -687,7 +681,6 @@ function goto(view,opts){
   if(signalAnalyzerController){ if(view==='signals')void signalAnalyzerController.start(); else signalAnalyzerController.stop(); }
   if(marketScanner&&view!=='markets')marketScanner.stop();
   if(commandCentre&&view!=='overview'&&view!=='health')commandCentre.stop();
-  if(chartGPT&&view!=='chartgpt')chartGPT.stop();
   if(manualCentre&&view!=='trade')manualCentre.stop();
   refreshSettingsCentre();
   if(sniperHost&&view!=='watch')sniperHost.hide();
@@ -3387,41 +3380,6 @@ function renderSystemHealth(){
 let analysisHistory=null, platformWorkspace=null;
 /** Build identity stamped into this page by the build; null on an unstamped development page. */
 function pageBuildId(){ const id=pageBuildMeta(document); return id&&id!=='dev'?id:null; }
-function chartGPTContext(){
-  const out={pageBuild:pageBuildId()};
-  try{
-    const clock=feed.feedClock();
-    out.feed={status:String(feed.feedStatus()||'idle'),lastTickAt:Number(feed.lastTickAt())||0,providerAt:clock?.epochMs||null,detail:String(feedStatusDetail||'').slice(0,160)};
-  }catch(_e){out.feed=null;}
-  try{
-    const desk=chartDesk?.store.getSnapshot().active;
-    const command=desk?.series&& !['IDLE','LOADING','QUEUED'].includes(desk.series.status)?null:commandCentre?.store().getSnapshot().chart;
-    Object.assign(out,chartContext(desk,command));
-  }catch(_e){out.chart=null;}
-  try{
-    const health=commandCentre?.store().getSnapshot().health||[];
-    const apiRow=health.find(h=>h.id==='api');
-    if(apiRow&&['OPERATIONAL','DOWN'].includes(apiRow.state)){
-      const status=/HTTP\s+(\d{3})/i.exec((apiRow.detail||'')+' '+(apiRow.lastError||''));
-      out.api={path:'/api/health',status:status?Number(status[1]):apiRow.state==='OPERATIONAL'?200:apiRow.lastError?0:null,at:apiRow.state==='OPERATIONAL'?apiRow.heartbeatAt||null:null,ok:apiRow.state==='OPERATIONAL'};
-    }
-    const seen=new Set();
-    const errors=[...frontendErrors(),...(controlRuntime?.clientErrors?.()||[])].filter(e=>{const m=safeText(e?.message||'').slice(0,160);if(!m||seen.has(m))return false;seen.add(m);return true;}).slice(-8).map(e=>({message:safeText(e.message).slice(0,160),at:Number(e.at)||null}));
-    out.frontend={errors,health:health.filter(h=>h&&['DOWN','DEGRADED'].includes(h.state)).slice(0,8).map(h=>({id:String(h.id).slice(0,64),state:h.state,detail:safeText(h.detail||h.lastError||'').slice(0,160)}))};
-  }catch(_e){out.frontend={errors:[...frontendErrors()],health:[]};}
-  return out;
-}
-function renderChartGPT(){
-  const root=document.getElementById('chartGPTRoot');if(!root)return;
-  if(!chartGPT){
-    let storage=null;try{storage=window.sessionStorage;}catch(_e){storage=null;}
-    try{
-      chartGPT=mountChartGPT(root,{request:(path,opts)=>localFetch(path,opts),storage,now:()=>Date.now(),context:chartGPTContext});
-      window.addEventListener('pagehide',()=>{chartGPT?.dispose();chartGPT=null;},{once:true});
-    }catch(e){safeConsoleError('ChartGPT failed to start',e);root.textContent='ChartGPT could not start. No trades or data changes were attempted.';return;}
-  }
-  chartGPT.start();
-}
 function renderAnalysisHistory(){
   const root=document.getElementById('analysisHistoryRoot'); if(!root)return;
   if(!analysisHistory){
@@ -7809,7 +7767,6 @@ function render(view){
     case 'overview': renderOverview(); break;
     case 'health': renderSystemHealth(); break;
     case 'records': renderAnalysisHistory(); break;
-    case 'chartgpt': renderChartGPT(); break;
     case 'markets': renderMarkets(); break;
     case 'trade': updateTradeHeader(); syncSide(); msInit({followChart:true}); refreshManualCentre(); break;
     case 'state': if(marketStateCentreMode()==='classic')msInit(); break;
