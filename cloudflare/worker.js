@@ -52,6 +52,15 @@ import {
 } from './platform.js';
 
 const DERIV_PUBLIC_URL = 'wss://api.derivws.com/trading/v1/options/ws/public';
+/* Public-endpoint candidates, tried in order on transport failures only
+   (provider answers are never retried). The second form carries Deriv's
+   public demo app id: accepted for public market data, not required and
+   not a credential. The legacy v3 hosts were retired upstream (HTTP 520)
+   and are deliberately not candidates. */
+const DERIV_PUBLIC_CANDIDATES = [
+  { label: 'primary', url: DERIV_PUBLIC_URL },
+  { label: 'secondary', url: DERIV_PUBLIC_URL + '?app_id=1089' }
+];
 const GRANULARITIES = new Set([60, 300, 900, 1800, 3600, 7200, 14400, 86400]);
 const SYMBOL_RE = /^[A-Z0-9/._ -]{1,24}$/;
 const CODE_RE = /^[A-Za-z0-9_]{2,32}$/;
@@ -160,54 +169,147 @@ function describeFeedFailure(error) {
   if (error && Number.isFinite(error.elapsedMs)) out.elapsed_ms = error.elapsedMs;
   if (error && Number.isFinite(error.closeCode)) out.close_code = error.closeCode;
   if (error && error.providerCode) out.provider_code = String(error.providerCode).slice(0, 40);
+  if (error && Number.isFinite(error.httpStatus)) out.http_status = error.httpStatus;
+  if (error && error.endpoint) out.endpoint = String(error.endpoint).slice(0, 80);
+  if (error && error.candidate) out.candidate = String(error.candidate).slice(0, 24);
   return out;
 }
 
-function makeDerivRequest(WebSocketImpl, url = DERIV_PUBLIC_URL) {
-  return (payload, timeoutMs = 9000) => new Promise((resolve, reject) => {
-    if (typeof WebSocketImpl !== 'function') return reject(feedError('no_websocket', 'Workers WebSocket client is unavailable'));
-    let socket;
+/* Endpoint label safe for errors and logs: host + path only, never a query
+   string (candidates differ only by the public demo app id, which is not a
+   credential, but labels stay query-free regardless). */
+function derivEndpointLabel(url) {
+  try { const u = new URL(url); return u.hostname + u.pathname; } catch (_) { return 'deriv-public-endpoint'; }
+}
+
+const DERIV_TRANSPORT_KINDS = new Set(['http_status', 'network', 'timeout', 'connect', 'closed', 'no_websocket']);
+
+/* Browser-facing texts are the established ones (see tests/platform/
+   worker-diagnostics.test.mjs: "the browser gets the same text as before").
+   The diagnosis travels in structured fields — kind, closeCode, httpStatus,
+   providerCode, endpoint, candidate, elapsedMs — which describeFeedFailure
+   writes to the log line, so an operator can tell a refused connection, a
+   closed one, an HTTP handshake failure and a timeout apart without the
+   page copy changing. */
+const DERIV_CONNECT_TEXT = 'Deriv public WebSocket connection failed';
+const DERIV_CLOSED_TEXT = 'Deriv public WebSocket closed before returning data';
+const DERIV_TIMEOUT_TEXT = 'Deriv public feed timed out';
+const DERIV_ERROR_GRACE_MS = 300;
+
+/* One attempt against one candidate endpoint, single-phase: the socket is
+   created and every listener registered in the same tick, then the request
+   is sent on open. (A socket that answers eagerly — open and message in the
+   same breath — must not lose its answer to a two-phase connect/request
+   split.) Event semantics: error before/after open waits a short grace for
+   the close event that real clients always send next, so the close code is
+   captured; close without a preceding error is kind 'closed'. The
+   fetch-upgrade path (production Workers) additionally surfaces the real
+   handshake HTTP status and provider error code as structured fields. */
+async function attemptDerivRequest(WebSocketImpl, candidate, payload, deadlineMs, { fetchImpl = null, preferFetchUpgrade = false } = {}) {
+  const endpoint = derivEndpointLabel(candidate.url);
+  const fail = (kind, message, extra = {}) => feedError(kind, message, { endpoint, candidate: candidate.label, ...extra });
+  let socket = null;
+  if (preferFetchUpgrade && typeof fetchImpl === 'function') {
+    const budget = Math.max(50, deadlineMs - Date.now());
+    let res;
+    try {
+      res = await fetchImpl(candidate.url.replace(/^wss:/, 'https:'), { headers: { Upgrade: 'websocket', Connection: 'Upgrade' }, signal: AbortSignal.timeout(budget) });
+    } catch (e) {
+      const name = String((e && e.name) || '');
+      throw fail(name === 'TimeoutError' || name === 'AbortError' ? 'timeout' : 'network', name === 'TimeoutError' || name === 'AbortError' ? DERIV_TIMEOUT_TEXT : DERIV_CONNECT_TEXT);
+    }
+    if (res && res.status === 101 && res.webSocket) {
+      try { res.webSocket.accept(); } catch (_) {}
+      socket = res.webSocket;
+    } else if (res) {
+      let detail = '';
+      try { detail = (await res.text()).replace(/\s+/g, ' ').slice(0, 200); } catch (_) {}
+      let providerCode = '';
+      try { const parsed = JSON.parse(detail); providerCode = String((parsed && parsed.errors && parsed.errors[0] && parsed.errors[0].code) || (parsed && parsed.error && parsed.error.code) || '').slice(0, 40); } catch (_) {}
+      throw fail('http_status', DERIV_CONNECT_TEXT, { httpStatus: res.status, providerCode: providerCode || undefined });
+    }
+  }
+  if (!socket) {
+    if (typeof WebSocketImpl !== 'function') throw fail('no_websocket', DERIV_CONNECT_TEXT);
+    socket = new WebSocketImpl(candidate.url);
+  }
+  const remaining = Math.max(50, deadlineMs - Date.now());
+  return new Promise((resolve, reject) => {
     let settled = false;
-    const startedAt = Date.now();
-    const finish = (ok, value) => {
+    let opened = false;
+    let sawError = false;
+    let sent = false;
+    let grace = null;
+    const finish = (fn, value) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      try { socket?.close(); } catch (_) {}
-      if (ok) { resolve(value); return; }
-      const error = value instanceof Error ? value : new Error(String(value));
-      if (!Number.isFinite(error.elapsedMs)) error.elapsedMs = Date.now() - startedAt;
-      reject(error);
+      if (grace) clearTimeout(grace);
+      try { socket.close(); } catch (_) {}
+      fn(value);
     };
-    const timer = setTimeout(() => finish(false, feedError('timeout', 'Deriv public feed timed out')), timeoutMs);
-    try {
-      assertDerivPublicRequest(payload);
-      socket = new WebSocketImpl(url);
-      socket.addEventListener('open', () => {
-        try { socket.send(JSON.stringify(payload)); }
-        catch (e) { finish(false, e); }
-      });
-      socket.addEventListener('message', (event) => {
-        try {
-          const raw = event.data;
-          const message = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw));
-          if (message.error) {
-            finish(false, feedError('provider', String(message.error.message || 'Deriv public feed error'), { providerCode: String(message.error.code || '').slice(0, 40) }));
-            return;
-          }
-          if (message.candles || message.history || message.tick || message.active_symbols) finish(true, message);
-        } catch (e) {
-          if (!(e instanceof SyntaxError)) finish(false, e);
+    const timer = setTimeout(() => finish(reject, fail('timeout', DERIV_TIMEOUT_TEXT)), remaining);
+    const sendOnce = () => {
+      if (sent || settled) return;
+      sent = true;
+      try { socket.send(JSON.stringify(payload)); } catch (e) { finish(reject, e); }
+    };
+    socket.addEventListener('open', () => {
+      opened = true;
+      if (grace) { clearTimeout(grace); grace = null; }
+      sendOnce();
+    });
+    socket.addEventListener('message', (event) => {
+      try {
+        const raw = event.data;
+        const message = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw));
+        if (message.error) {
+          finish(reject, fail('provider', String(message.error.message || 'Deriv public feed error'), { providerCode: String(message.error.code || '').slice(0, 40) || undefined }));
+          return;
         }
-      });
-      socket.addEventListener('error', () => finish(false, feedError('connect', 'Deriv public WebSocket connection failed')));
-      socket.addEventListener('close', (event) => {
-        if (!settled) finish(false, feedError('closed', 'Deriv public WebSocket closed before returning data', { closeCode: Number(event && event.code) }));
-      });
-    } catch (e) {
-      finish(false, e);
-    }
+        if (message.candles || message.history || message.tick || message.active_symbols) finish(resolve, message);
+      } catch (e) {
+        if (!(e instanceof SyntaxError)) finish(reject, e);
+      }
+    });
+    socket.addEventListener('error', () => {
+      if (sawError || settled) return;
+      sawError = true;
+      grace = setTimeout(() => finish(reject, fail('connect', DERIV_CONNECT_TEXT)), DERIV_ERROR_GRACE_MS);
+    });
+    socket.addEventListener('close', (event) => {
+      const code = Number(event && event.code);
+      const extra = Number.isFinite(code) ? { closeCode: code } : {};
+      finish(reject, sawError
+        ? fail('connect', DERIV_CONNECT_TEXT, extra)
+        : fail('closed', DERIV_CLOSED_TEXT, extra));
+    });
+    if (socket.readyState === 1) { opened = true; sendOnce(); }
   });
+}
+
+function makeDerivRequest(WebSocketImpl, url = DERIV_PUBLIC_URL, { fetchImpl = null, preferFetchUpgrade = false } = {}) {
+  const candidates = url === DERIV_PUBLIC_URL ? DERIV_PUBLIC_CANDIDATES : [{ label: 'custom', url }];
+  return async (payload, timeoutMs = 9000) => {
+    assertDerivPublicRequest(payload);
+    const startedAt = Date.now();
+    const deadline = startedAt + timeoutMs;
+    const stamp = (error) => { if (error && !Number.isFinite(error.elapsedMs)) error.elapsedMs = Date.now() - startedAt; return error; };
+    let lastError = null;
+    for (const candidate of candidates) {
+      if (deadline - Date.now() <= 0) { lastError = lastError || feedError('timeout', DERIV_TIMEOUT_TEXT); break; }
+      try {
+        return await attemptDerivRequest(WebSocketImpl, candidate, payload, deadline, { fetchImpl, preferFetchUpgrade });
+      } catch (e) {
+        lastError = e;
+        /* A timeout means the whole budget is spent; a second handshake
+           would only time out too (and under mocked timers would never
+           settle). Provider answers likewise end the attempt. */
+        if (!(e && DERIV_TRANSPORT_KINDS.has(e.kind)) || e.kind === 'timeout') throw stamp(e);
+      }
+    }
+    throw stamp(lastError || feedError('connect', DERIV_CONNECT_TEXT));
+  };
 }
 
 function normalizeCandles(raw) { return validatePublicCandles(raw); }
@@ -249,7 +351,7 @@ function createReadOnlyWorker({
   log: logOutput = logEvent
 } = {}) {
   const log = logOutput;
-  const requestProvider = requestImpl || makeDerivRequest(WebSocketImpl);
+  const requestProvider = requestImpl || makeDerivRequest(WebSocketImpl, DERIV_PUBLIC_URL, { fetchImpl, preferFetchUpgrade: WebSocketImpl === globalThis.WebSocket });
   const derivRequest = (...args) => {
     assertDerivPublicRequest(args[0]);
     return Promise.resolve().then(() => requestProvider(...args));
