@@ -145,11 +145,21 @@ test('the local API keeps the build and marker it was started with', (t) => {
 });
 test('Windows updater: never starts the launcher that updates by itself, takes the lock, stops before restoring, keeps the strict check', () => {
   assert.doesNotMatch(ps, /Start-Process[^\r\n]*START_ALL_LOCAL\.bat/);
-  assert.match(ps, /logs\\auto-update\.lock/); assert.match(ps, /\$r\.LiveId -cne \$expectedId/); assert.doesNotMatch(ps, /\$env:AURUM\w*(?:SKIP|FORCE|HOOK)/i);
+  assert.match(ps, /logs\\auto-update\.lock/); assert.match(ps, /\$r\.LiveId -cne \$expectedId/);
+  /* The one permitted env guard: AURUM_SKIP_AUTO_UPDATE is set only around the
+     AUTO_START launch (restored in finally) so a background update cannot
+     replace the candidate release while it is being verified. It skips no
+     check in this updater. Every other env skip/force/hook override stays
+     banned: strip the whitelisted name, then re-apply the blanket ban. */
+  assert.match(ps, /\$env:AURUM_SKIP_AUTO_UPDATE = '1'/);
+  assert.match(ps, /Remove-Item Env:AURUM_SKIP_AUTO_UPDATE/);
+  assert.ok(ps.indexOf("$env:AURUM_SKIP_AUTO_UPDATE = '1'") < ps.indexOf('Start-Process -FilePath $autoStartBat'), 'skip guard is set before the launcher starts');
+  assert.doesNotMatch(ps.replace(/AURUM_SKIP_AUTO_UPDATE/g, 'AURUM_SCOPED_UPDATE_GUARD'), /\$env:AURUM\w*(?:SKIP|FORCE|HOOK)/i);
   const roll = ps.slice(ps.indexOf('[ROLLBACK] Automatically restoring'));
   assert.ok(roll.indexOf('Stop-AurumProcesses') < roll.indexOf('Restore-AurumBackup')); assert.ok(roll.indexOf('Wait-LiveRelease') < roll.indexOf('[ROLLBACK COMPLETE]'));
   for (const [, id] of ps.matchAll(/'(b[0-9a-f]{12})'/g)) assert.fail(`hard-coded Build ID ${id}`);
   const auto = readFileSync(join(repo, 'bridge', 'AUTO_START.bat'), 'utf8');
+  assert.match(auto, /if "%AURUM_SKIP_AUTO_UPDATE%"=="1" goto updates_done/, 'launcher honors the scoped skip guard exactly');
   for (const line of auto.split('\r\n').filter((l) => l.includes('Stop-Process'))) assert.match(line, /CommandLine -match 'mt5_bridge\\\.py'\)\{Stop-Process/);
   assert.ok(existsSync(join(repo, 'tests', 'windows', 'updater.e2e.ps1')));
 });
