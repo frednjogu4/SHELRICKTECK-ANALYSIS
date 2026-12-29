@@ -58,7 +58,7 @@ import { buildAsterCandleEvidence, buildAsterPlanEvidence } from './lib/asterevi
 import * as productionKillSwitch from './lib/killswitch.js';
 import { runPipeline } from './lib/pipeline/index.js';
 import { parseRss, biasFor, calendarTodayUtc, parseFfCalendar, calendarWeek, RSS_SOURCES, automationEventsFromFf } from './lib/news.js';
-import { dailyBarInfo, dailyIndex, dailyIndexMaStrategy, parseYahooChart, indexDailySignal } from './lib/indices.js';
+import { dailyBarInfo, dailyIndex, dailyYahooSource, dailyIndexMaStrategy, parseYahooChart, indexDailySignal } from './lib/indices.js';
 import { sma, rsi } from './lib/indicators.js';
 import { fetchCandles as derivFetchCandles, fetchCandlesByCode as derivFetchCandlesByCode, fetchActiveSymbols as derivFetchActiveSymbols, fetchTickByCode as derivFetchTickByCode, DERIV_SYMBOLS } from './lib/derivfeed.js';
 import { createDerivRouter, attachDerivWs } from './derivproxy.js';
@@ -790,7 +790,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
       ? Promise.race([work, scanDeadline.then(() => ({
         symbol,
         error: 'DATA_TIMEOUT',
-        provider: dailyIndex(symbol) ? 'yahoo-public-daily' : 'deriv-public', data_quality: 'UNAVAILABLE',
+        provider: dailyYahooSource(symbol) ? 'yahoo-public-daily' : 'deriv-public', data_quality: 'UNAVAILABLE',
         detail: 'Candles were still loading when the scan deadline passed. Read again shortly; nothing is estimated.',
         ts: Date.now()
       }))])
@@ -808,7 +808,10 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
         /* Stock indices (US and GER40): Deriv does not carry them (probe-verified) — daily
            candles from Yahoo's public endpoint, one-timeframe technical read,
            labelled 'technical-daily'. Analysis-only: no order levels invented. */
-        const index = dailyIndex(symbol);
+        /* Indices keep their exact existing branch; oil futures and US stocks
+           (universal registry additions with no Deriv code) take the same
+           honest daily-context-only path via their Yahoo daily source. */
+        const index = dailyYahooSource(symbol);
         if (index) {
           let rows = idxCache.get(symbol);
           if (!rows || Date.now() - rows.at > 900000) {
@@ -896,7 +899,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
           ts: Date.now()
         };
       } catch (e) {
-        return { symbol, error: 'FEED_ERROR', provider: dailyIndex(symbol) ? 'yahoo-public-daily' : 'deriv-public', data_quality: 'UNAVAILABLE', detail: 'Provider request failed; sensitive details suppressed.' };
+        return { symbol, error: 'FEED_ERROR', provider: dailyYahooSource(symbol) ? 'yahoo-public-daily' : 'deriv-public', data_quality: 'UNAVAILABLE', detail: 'Provider request failed; sensitive details suppressed.' };
       }
       }));
     }));
@@ -1586,7 +1589,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   const newsIntel = mountNewsIntelApi(app, { service: newsIntelService, env: process.env, log, rateLimit });
   /* ---- Market Intelligence: registry, multi-timeframe evidence engine, scanner, history and research.
          GET only, ANALYSIS_ONLY; never orders (server/lib/intel/, docs/MARKET_INTELLIGENCE_AUDIT_AND_PLAN.md). ---- */
-  mountMarketIntelligence(app, { feed: dataFeed, newsService: newsIntel, env: process.env, log: (e) => { try { (log[e.level] || log.info)(e.scope || 'intel', e); } catch { /* logging never breaks a request */ } } });
+  mountMarketIntelligence(app, { feed: dataFeed, newsService: newsIntel, env: process.env, signalService, log: (e) => { try { (log[e.level] || log.info)(e.scope || 'intel', e); } catch { /* logging never breaks a request */ } } });
   mountOperatingModeApi(app, { service: operatingMode, env: process.env, hosted: !!config.hosted, killSwitch: isTradingKilled,
     intelligence: () => app.locals.sniperIntelligence, marketIntelligence: () => app.locals.marketIntelligence, signalService, watch: sniperWatch,
     automationMonitor: { start: () => startPositionMonitor(symbol => app.locals.operatingMode?.market?.(symbol, 'ANALYSIS'), { hosted: !!config.hosted, accountProvider: () => app.locals.operatingMode?.account?.(), killSwitch: isTradingKilled }), stop: stopPositionMonitor } });

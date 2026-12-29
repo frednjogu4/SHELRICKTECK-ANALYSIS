@@ -20,6 +20,7 @@ import { createIntelScanner } from './scanner.js';
 import { openIntelStore, createMemoryIntelStore } from './store.js';
 import { researchReport } from './research.js';
 import { canonicalTimeframe, apiTimeframe } from '../signalcontract.js';
+import { buildMarketCoverage } from '../marketcoverage.js';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 export const DEFAULT_STORE_PATH = join(REPO_ROOT, 'server', 'data', 'intel.sqlite');
@@ -60,11 +61,11 @@ export function eventsFromNewsBody(body) {
 export function createIntelService({
   fetchCandlesByCode, fetchActiveSymbols, fetchImpl = globalThis.fetch, newsService = null,
   env = process.env, clock = () => Date.now(), log = () => {}, storePath = DEFAULT_STORE_PATH, store: injectedStore = null,
-  environment = 'local-process'
+  environment = 'local-process', signalService = null
 } = {}) {
   let store = injectedStore, scanner = null, registryCache = null, newsCache = null, registryPending = null, newsPending = null;
   const inflight = new Map(), resultCache = new Map();
-  const frames = createFrameFetcher({ fetchCandlesByCode, fetchImpl, clock, log });
+  const frames = createFrameFetcher({ fetchCandlesByCode, fetchImpl, clock, log, env });
   const cfg = scannerConfigFromEnv(env, { hosted: environment !== 'local-process' });
   let startTimer = null;
 
@@ -82,7 +83,7 @@ export function createIntelService({
       let activeSymbols = null, activeSymbolsError = null;
       try { activeSymbols = await fetchActiveSymbols(); }
       catch (e) { activeSymbolsError = 'Deriv active-symbol list could not be read; built-in instruments are shown as UNVERIFIED.'; log({ level: 'warn', scope: 'intel.registry', event: 'active_symbols_failed', message: String(e && e.message || e).slice(0, 120) }); }
-      const value = buildRegistry({ activeSymbols, activeSymbolsError, nowMs: clock() });
+      const value = buildRegistry({ activeSymbols, activeSymbolsError, nowMs: clock(), env });
       registryCache = { at: clock(), value };
       return value;
     })().finally(() => { registryPending = null; });
@@ -219,9 +220,22 @@ export function createIntelService({
     } finally { researchBusy = false; }
   }
 
+  /** Market coverage diagnostics: registry mappings joined with durable
+   *  scanner jobs and per-provider health (see lib/marketcoverage.js). */
+  async function coverage() {
+    const reg = await loadRegistry();
+    let jobs = [];
+    try { jobs = signalService?.store?.diagnostics?.() || signalService?.worker?.status?.().jobs || []; }
+    catch { jobs = []; }
+    let health = {};
+    try { health = { ...(frames.stats().providers || {}), ...(typeof signalService?.providerHealth === 'function' ? signalService.providerHealth() : {}) }; }
+    catch { health = {}; }
+    return buildMarketCoverage({ registry: reg, jobs, providerHealth: health, nowMs: clock() });
+  }
+
   return {
     config: cfg,
-    loadRegistry, analyze, overview, research,
+    loadRegistry, analyze, overview, research, coverage,
     frameStats: () => frames.stats(),
     history: (symbol, opts) => getStore().history(symbol, opts),
     scannerStatus: () => ({ ...getScanner().status(), enabled: cfg.enabled, source: cfg.source, frameStats: frames.stats() }),

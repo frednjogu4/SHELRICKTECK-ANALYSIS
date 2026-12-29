@@ -64,7 +64,7 @@ export function mountSniperSignalPanel({root,request,onAvailability=()=>{},onSig
   config=data.config;catalog=data.catalog||[];workerStatus=data;
   q('worker').textContent=`Scanner state: ${derivedState()} · phase ${data.phase}${data.reason?' · '+data.reason:''} · cycle ${data.cycle} · ${data.inFlight} reads · last completed ${time(data.lastCycleCompletedAt)}`;
   const jobs=data.jobs||[],unavailable=jobs.filter(j=>!j.available);
-  q('coverage').textContent=`${config.symbols.length} enabled instruments × ${config.timeframes.length} timeframes · ${jobs.length} checked scopes · ${unavailable.length} unavailable. `+unavailable.slice(0,6).map(j=>`${j.symbol}/${j.timeframe}: ${j.code}`).join(' · ');
+  q('coverage').textContent=`${config.symbols.length} enabled instruments × ${config.timeframes.length} timeframes · ${jobs.length} checked scopes · ${unavailable.length} unavailable. `+unavailable.map(j=>`${j.symbol}/${j.timeframe}: ${j.classification||j.result||j.code}`).join(' · ');
   if(!scopeBuilt){
    for(const [box,list,selected]of [[q('instruments'),catalog.map(i=>({value:i.symbol,label:i.symbol+(i.supported?'':' · server feed unavailable'),disabled:!i.supported})),config.symbols],[q('timeframes'),Object.keys(data.timeframes).map(value=>({value,label:value})),config.timeframes]]){
     for(const item of list){const label=doc.createElement('label'),input=doc.createElement('input');input.type='checkbox';input.value=item.value;input.checked=selected.includes(item.value);input.disabled=!!item.disabled;label.append(input,doc.createTextNode(item.label));box.append(label);}

@@ -2,25 +2,32 @@
  * Market Intelligence — dynamic market registry (ANALYSIS ONLY)
  *
  * Builds one deduplicated list of instruments from:
- *   1. the built-in catalogue (lib/symbols.js INSTRUMENTS),
- *   2. the public Deriv active-symbol list (retrieved live; never assumed),
- *   3. the public Yahoo daily index sources (lib/indices.js).
- * Every entry says which provider serves it, on which timeframes, whether the
- * provider currently lists it, and why it is unavailable when it is not.
- * Categories without a configured provider (e.g. stocks, ETFs, energy when the
- * provider does not list them) are reported as unavailable, never filled with
+ *   1. the universal registry (lib/universalregistry.js): the built-in
+ *      catalogue plus oil/stock additions, each with exact per-provider
+ *      symbols (Deriv, Yahoo, Twelve Data, Finnhub, Alpha Vantage),
+ *   2. the public Deriv active-symbol list (retrieved live; never assumed).
+ * Every entry says which providers serve it, on which timeframes, whether
+ * each provider is configured / currently lists it, and why it is
+ * unavailable when none can. Registration alone is never presented as
+ * live verification: statuses distinguish LISTED / UNVERIFIED /
+ * CONFIGURED_UNVERIFIED / NOT_CONFIGURED / NOT_LISTED, and categories with
+ * no configured provider are reported as unavailable, never filled with
  * invented prices.
+ *
+ * Timeframes in this registry use the intel TF_ORDER vocabulary
+ * ('1D','4H',...'1M'); adapters convert to canonical signal vocabulary.
  * ================================================================ */
 
-import { INSTRUMENTS } from '../symbols.js';
-import { INDEX_MAP, EUROPE_INDEX_MAP, INDEX_ALIASES } from '../indices.js';
+import { getUniversalInstruments } from '../symbols.js';
 import { TF_ORDER, READ_ONLY_FLAGS } from './engine.js';
+import { buildUniversalRegistry, PROVIDER_CAPABILITIES, toIntelTimeframes, canonicalProviderId } from '../universalregistry.js';
 
 export const CATEGORIES = Object.freeze(['forex', 'metals', 'indices', 'commodities', 'stocks', 'etfs', 'crypto', 'synthetics']);
-export const PROVIDERS = Object.freeze({
-  'deriv-public': { name: 'Deriv public market data (keyless WebSocket)', timeframes: TF_ORDER, volumeKind: 'unavailable', notes: 'Candles carry no traded volume.' },
-  'yahoo-public-daily': { name: 'Yahoo Finance public chart (daily index data)', timeframes: ['1D'], volumeKind: 'exchange', notes: 'Daily candles only; index volume as published (may be zero for some indices).' }
-});
+export const PROVIDERS = Object.freeze(Object.fromEntries([
+  ...Object.entries(PROVIDER_CAPABILITIES).map(([id, cap]) => [id, { name: cap.name, timeframes: toIntelTimeframes(cap.timeframes), volumeKind: cap.volumeKind, notes: cap.notes }]),
+  // Legacy alias kept resolvable for older payloads/logs.
+  ['yahoo-public-daily', { name: 'Yahoo Finance public chart (daily index data)', timeframes: ['1D'], volumeKind: 'exchange', notes: 'Legacy daily-only label; superseded by yahoo-public.' }]
+]));
 const MAJORS = new Set(['EUR/USD', 'GBP/USD', 'USD/JPY', 'USD/CHF', 'AUD/USD', 'USD/CAD', 'NZD/USD']);
 const ID_RE = /^[A-Z0-9][A-Z0-9 /._-]{0,31}$/;
 
@@ -45,10 +52,13 @@ export function categoryFromDeriv(row, id) {
   return { category: 'synthetics', subcategory: market || 'other' };
 }
 
-function staticCategory(i) {
-  if (i.c === 'forex') return { category: 'forex', subcategory: MAJORS.has(i.s) ? 'major' : 'minor' };
-  if (/^X(AU|AG)\//.test(i.s)) return { category: 'metals', subcategory: 'metals' };
-  return { category: i.c, subcategory: i.c };
+function toIntelProvider(p) {
+  return {
+    provider: canonicalProviderId(p.provider), code: p.code, providerSymbol: p.providerSymbol || p.code,
+    exchange: p.exchange || null, endpointType: p.endpointType || null,
+    timeframes: toIntelTimeframes(p.timeframes), volumeKind: p.volumeKind,
+    status: p.status, configured: p.configured === true, marketOpen: p.marketOpen ?? null
+  };
 }
 
 /**
@@ -56,54 +66,57 @@ function staticCategory(i) {
  * @param {Array|null} p.activeSymbols  rows from derivfeed.fetchActiveSymbols(), or null when not retrieved
  * @param {string|null} p.activeSymbolsError  sanitised reason when retrieval failed
  * @param {number} p.nowMs
+ * @param {object} p.env server env for provider configuration (keys never exposed)
+ * @param {object} p.providerHealth runtime health snapshot by provider id
  */
-export function buildRegistry({ activeSymbols = null, activeSymbolsError = null, nowMs = Date.now(), staticInstruments = INSTRUMENTS } = {}) {
+export function buildRegistry({ activeSymbols = null, activeSymbolsError = null, nowMs = Date.now(), staticInstruments = getUniversalInstruments(), env = process.env, providerHealth = {} } = {}) {
+  const universal = buildUniversalRegistry({ env, activeSymbols, activeSymbolsError, nowMs, staticInstruments, providerHealth });
   const byId = new Map();
   const duplicates = [];
   const listed = Array.isArray(activeSymbols) ? new Map(activeSymbols.map((r) => [r.code, r])) : null;
   const add = (entry) => {
     if (!ID_RE.test(entry.id)) return;
-    if (byId.has(entry.id)) { duplicates.push({ id: entry.id, kept: byId.get(entry.id).providers[0].code, dropped: entry.providers[0].code }); return; }
+    if (byId.has(entry.id)) { duplicates.push({ id: entry.id, kept: byId.get(entry.id).providers[0]?.code, dropped: entry.providers[0]?.code }); return; }
     byId.set(entry.id, entry);
   };
   const derivProvider = (code) => {
     const row = listed ? listed.get(code) : null;
     const status = !listed ? 'UNVERIFIED' : !row ? 'NOT_LISTED' : row.suspended ? 'SUSPENDED' : 'LISTED';
-    return { provider: 'deriv-public', code, timeframes: PROVIDERS['deriv-public'].timeframes, volumeKind: 'unavailable', status, marketOpen: row ? row.open : null };
+    return { provider: 'deriv-public', code, providerSymbol: code, exchange: null, endpointType: null, configured: true, timeframes: TF_ORDER, volumeKind: 'unavailable', status, marketOpen: row ? row.open : null };
   };
-  const indexSources = { ...INDEX_MAP, ...EUROPE_INDEX_MAP };
 
-  for (const i of staticInstruments) {
-    const cat = staticCategory(i);
-    if (i.deriv) {
-      add({ id: i.s, name: i.n, ...cat, providers: [derivProvider(i.deriv)], origin: 'catalogue' });
-    } else {
-      const key = Object.hasOwn(INDEX_ALIASES, i.s) ? INDEX_ALIASES[i.s] : i.s;
-      const src = indexSources[key];
-      add({ id: i.s, name: i.n, ...cat, aliasOf: key !== i.s ? key : undefined, origin: 'catalogue',
-        providers: src ? [{ provider: 'yahoo-public-daily', code: src.yahoo, timeframes: ['1D'], volumeKind: 'exchange', status: 'UNVERIFIED', marketOpen: null }] : [] });
-    }
+  for (const u of universal.instruments) {
+    add({
+      id: u.id, symbol: u.symbol, name: u.name, category: u.category, assetClass: u.assetClass,
+      subcategory: u.subcategory, exchange: u.exchange || null, aliasOf: u.aliasOf, origin: u.origin,
+      providers: u.providers.map(toIntelProvider)
+    });
   }
   if (listed) {
     const knownCodes = new Set([...byId.values()].flatMap((e) => e.providers.map((p) => p.code)));
     for (const row of activeSymbols) {
       if (knownCodes.has(row.code)) continue; /* already in the catalogue under its display name (R_75 = VOL 75) */
       const id = canonicalFromDeriv(row.code);
-      if (byId.has(id)) { if (byId.get(id).providers[0].code !== row.code) duplicates.push({ id, kept: byId.get(id).providers[0].code, dropped: row.code }); continue; }
-      add({ id, name: row.name, ...categoryFromDeriv(row, id), providers: [derivProvider(row.code)], origin: 'deriv-active-symbols' });
+      if (byId.has(id)) { if (byId.get(id).providers[0]?.code !== row.code) duplicates.push({ id, kept: byId.get(id).providers[0]?.code, dropped: row.code }); continue; }
+      const cat = categoryFromDeriv(row, id);
+      add({
+        id, symbol: id, name: row.name, ...cat,
+        assetClass: cat.category === 'commodities' && /oil|energy/.test(cat.subcategory) ? 'oil' : cat.category,
+        exchange: null, providers: [derivProvider(row.code)], origin: 'deriv-active-symbols'
+      });
     }
   }
   const instruments = [...byId.values()].map((e) => {
-    const usable = e.providers.filter((p) => p.status === 'LISTED' || p.status === 'UNVERIFIED');
-    const p = usable[0] || null;
+    const usable = e.providers.filter((p) => ['LISTED', 'UNVERIFIED'].includes(p.status));
+    const intelUnion = TF_ORDER.filter((tf) => usable.some((p) => p.timeframes.includes(tf)));
     return {
       ...e,
-      available: !!p,
-      unavailableReason: p ? null : e.providers.length ? 'PROVIDER_DOES_NOT_LIST_' + e.providers[0].status : 'NO_CONFIGURED_PROVIDER',
-      timeframes: p ? p.timeframes : [],
-      volumeKind: p ? p.volumeKind : 'unavailable',
-      marketOpen: p ? p.marketOpen : null,
-      verified: !!p && p.status === 'LISTED'
+      available: usable.length > 0,
+      unavailableReason: usable.length ? null : e.providers.length ? 'PROVIDER_DOES_NOT_LIST_' + e.providers[0].status : 'NO_CONFIGURED_PROVIDER',
+      timeframes: intelUnion,
+      volumeKind: usable[0] ? usable[0].volumeKind : 'unavailable',
+      marketOpen: usable[0] ? usable[0].marketOpen : null,
+      verified: e.providers.some((p) => p.status === 'LISTED')
     };
   });
   const categories = {};
@@ -116,10 +129,12 @@ export function buildRegistry({ activeSymbols = null, activeSymbolsError = null,
     ...READ_ONLY_FLAGS,
     schema: 'shelricktech-market-registry-v1',
     generatedAt: new Date(nowMs).toISOString(),
-    providers: [
-      { id: 'deriv-public', ...PROVIDERS['deriv-public'], status: listed ? 'ACTIVE_SYMBOLS_RETRIEVED' : 'ACTIVE_SYMBOLS_UNAVAILABLE', error: listed ? null : (activeSymbolsError || 'not retrieved'), listed: listed ? listed.size : null },
-      { id: 'yahoo-public-daily', ...PROVIDERS['yahoo-public-daily'], status: 'STATIC_SOURCE_LIST', error: null, listed: Object.keys(indexSources).length }
-    ],
+    providers: universal.providers.map((p) => ({
+      id: p.id, name: p.name, timeframes: toIntelTimeframes(p.timeframes), volumeKind: p.volumeKind, notes: p.notes,
+      configured: p.configured, keyless: p.keyless, envKey: p.envKey,
+      status: p.status, error: p.error, listed: p.listed, mapped: p.mapped,
+      lastSuccessAt: p.lastSuccessAt ?? null, lastErrorAt: null, lastError: p.lastError ?? null
+    })),
     categories,
     duplicates,
     instruments
