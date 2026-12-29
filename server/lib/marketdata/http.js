@@ -103,27 +103,33 @@ export async function requestJson({ fetchImpl, url, headers = {}, timeoutMs = 10
     signal?.addEventListener?.('abort', onAbort, { once: true });
     let res;
     try {
-      res = await fetchImpl(url, { method: 'GET', headers: { accept: 'application/json', ...headers }, signal: controller.signal, redirect: 'error' });
-    } catch {
-      if (signal?.aborted) throw new ProviderError('CANCELLED');
-      throw new ProviderError(timedOut ? 'TIMEOUT' : 'PROVIDER_UNAVAILABLE', { detail: timedOut ? 'timeout' : 'network error' });
+      try {
+        res = await fetchImpl(url, { method: 'GET', headers: { accept: 'application/json', ...headers }, signal: controller.signal, redirect: 'error' });
+      } catch {
+        if (signal?.aborted) throw new ProviderError('CANCELLED');
+        throw new ProviderError(timedOut ? 'TIMEOUT' : 'PROVIDER_UNAVAILABLE', { detail: timedOut ? 'timeout' : 'network error' });
+      }
+      const status = Number(res?.status) || 0;
+      if (status === 429) {
+        const ra = Number(res.headers?.get?.('retry-after'));
+        const ms = Number.isFinite(ra) && ra > 0 ? Math.min(ra, 900) * 1000 : 60_000;
+        limiter?.coolDown(ms);
+        throw new ProviderError('RATE_LIMITED', { status, retryAfterMs: ms, detail: 'HTTP 429' });
+      }
+      if (status === 401) throw new ProviderError('AUTH_FAILED', { status });
+      if (status === 402 || status === 403) throw new ProviderError('ENTITLEMENT_REQUIRED', { status });
+      if (status === 404) throw new ProviderError('UNSUPPORTED_INSTRUMENT', { status });
+      if (status >= 500 || status === 0) throw new ProviderError('PROVIDER_UNAVAILABLE', { status, detail: 'HTTP ' + (status || 'no status') });
+      if (status >= 400) throw new ProviderError('INVALID_REQUEST', { status, detail: 'HTTP ' + status });
+      let json;
+      try { json = await res.json(); } catch {
+        if (signal?.aborted) throw new ProviderError('CANCELLED');
+        if (timedOut) throw new ProviderError('TIMEOUT', { detail: 'timeout' });
+        throw new ProviderError('BAD_RESPONSE', { status, detail: 'not JSON' });
+      }
+      if (classify) classify(json, status);
+      return json;
     } finally { clearTimeout(timer); signal?.removeEventListener?.('abort', onAbort); }
-    const status = Number(res?.status) || 0;
-    if (status === 429) {
-      const ra = Number(res.headers?.get?.('retry-after'));
-      const ms = Number.isFinite(ra) && ra > 0 ? Math.min(ra, 900) * 1000 : 60_000;
-      limiter?.coolDown(ms);
-      throw new ProviderError('RATE_LIMITED', { status, retryAfterMs: ms, detail: 'HTTP 429' });
-    }
-    if (status === 401) throw new ProviderError('AUTH_FAILED', { status });
-    if (status === 402 || status === 403) throw new ProviderError('ENTITLEMENT_REQUIRED', { status });
-    if (status === 404) throw new ProviderError('UNSUPPORTED_INSTRUMENT', { status });
-    if (status >= 500 || status === 0) throw new ProviderError('PROVIDER_UNAVAILABLE', { status, detail: 'HTTP ' + (status || 'no status') });
-    if (status >= 400) throw new ProviderError('INVALID_REQUEST', { status, detail: 'HTTP ' + status });
-    let json;
-    try { json = await res.json(); } catch { throw new ProviderError('BAD_RESPONSE', { status, detail: 'not JSON' }); }
-    if (classify) classify(json, status);
-    return json;
   };
   const run = async () => {
     let lastError;
