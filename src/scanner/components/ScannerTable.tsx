@@ -91,7 +91,7 @@ export function ScannerTable({ rows, tf, selected, analysisState, onSelect, onRe
                     {score !== null ? <span className="msx-conf"><b className={`mono t-${r.score.tone}`}>{score}</b><Meter value={score} tone={r.score.tone} /></span> : <span className="t-muted">—</span>}
                   </td>
                   <td data-label="R:R" className="r mono">{r.score.rr !== null ? `1:${r.score.rr.toFixed(2)}` : '—'}</td>
-                  <td data-label="Status"><Pill tone={r.statusTone} title={r.statusDetail}>{r.status}</Pill></td>
+                  <td data-label="Status"><Pill tone={r.statusTone} title={r.statusDetail}>{r.status}</Pill>{r.volumeNote ? <div className="t-muted" style={{ fontSize: 11, marginTop: 2 }}>{r.volumeNote}</div> : null}</td>
                   <td data-label="Action" className="r">
                     <button type="button" className="msx-btn msx-btn-sm msx-view" data-view-analysis={r.inst.symbol} onClick={(e) => { e.stopPropagation(); onSelect(r.inst.symbol); }}>View Analysis</button>
                   </td>

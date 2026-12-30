@@ -35,7 +35,7 @@ import { GATE_RULES, evaluateSignalGates, type GateFrame, type GateRules } from 
 import { ANALYSIS_MAX_MIN_RR, ANALYSIS_MIN_RR } from '../../server/lib/rrpolicy.js';
 import { evaluateTrendDecision, TREND_STRATEGY, TREND_TIMEFRAME_SECONDS } from '../../server/lib/trendcore.js';
 import type { Candle, Tf } from '../strategy/types.ts';
-import type { ChartBar, Decision, DeskSignal, EvidenceTf, HouseReading, ModelLine, TfEvidence, TrendRead } from './engine.ts';
+import type { ChartBar, Decision, DeskSignal, EvidenceTf, HouseReading, ModelLine, TfEvidence, TrendRead, VolumeEvidence } from './engine.ts';
 
 export const SNIPER_ENGINE = 'sniper-tf-models-v1';
 export const SNIPER_ENGINE_LABEL = 'Sniper Entry engine · selected timeframe · 4 indicator models + structure';
@@ -152,6 +152,8 @@ export interface SniperDecision {
   readonly gates: SniperGates | null;
   /** MEGA PRO MA-crossover trend reading (closed candles); evidence only, never scored. */
   readonly trend: TrendRead | null;
+  /** Volume Analysis Engine evidence for the selected timeframe (null when the analysis carried none). */
+  readonly volume: VolumeEvidence | null;
 }
 
 /* ------------------------------------------------------------------ four indicator models */
@@ -393,7 +395,7 @@ export function decide(input: DecideInput): SniperDecision {
   else if (sel.status === 'STALE') essentialMissing = tf + ' data is stale (the feed has stopped); new order approval is blocked until fresh data arrives.';
   else if (chart.length < MIN_BARS || price === null) essentialMissing = tf + ' has ' + chart.length + ' closed candles; at least ' + MIN_BARS + ' are needed for the four models and structure.';
   if (essentialMissing) {
-    return { ...base, direction: 'WAIT', score: 0, confidence: 0, dataQuality: sel?.status === 'STALE' ? 'STALE' : 'INSUFFICIENT', essentialMissing, models: [], structure: null, trend,
+    return { ...base, direction: 'WAIT', score: 0, confidence: 0, dataQuality: sel?.status === 'STALE' ? 'STALE' : 'INSUFFICIENT', essentialMissing, models: [], structure: null, trend, volume: sel?.volume ?? null,
       context: contextRows(input.tf, byTf, 'NEUTRAL'), supporting, conflicting, limitations, reasons: [essentialMissing], entry: null, entrySource: null, sl: null, tp: null, tp2: null, rr: null,
       atr: sel?.atr ?? null, price, at, expiresAt, fresh: false };
   }
@@ -425,6 +427,64 @@ export function decide(input: DecideInput): SniperDecision {
     if (row.agrees === true) { supporting.push(row.tf + ' ' + ROLE_TEXT[row.role] + ' agrees (' + row.detail + ').'); score += sign(lean) * (row.role === 'context' ? 4 : 3); }
     else if (row.agrees === false) { conflicting.push(row.tf + ' ' + ROLE_TEXT[row.role] + ' is against it (' + row.detail + ').'); penalty += row.role === 'context' ? 10 : 8; }
   }
+  /* 3b. Volume Analysis Engine (selected timeframe, server/lib/volumeengine.js via buildAnalysis).
+     Weighted confluence, never a hard gate: unavailable volume (Deriv publishes none) contributes
+     exactly 0 and is named as a limitation, so Deriv markets decide exactly as before. When real
+     volume exists it is scored conservatively: buy/sell imbalance max ±12 scaled by strength
+     (halved when OBV divergence contradicts it), volume-profile position ±3, nearest-FVG
+     alignment ±3. Multi-timeframe volume agreement is shown as evidence, not scored (the context
+     directions above already are). FVG geometry is price-based and is scored the same way whether
+     or not the feed carries volume. */
+  const vol: VolumeEvidence | null = e.volume ?? null;
+  const volSign = (b: 'BULLISH' | 'BEARISH' | 'NEUTRAL' | null): number => (b === 'BULLISH' ? 1 : b === 'BEARISH' ? -1 : 0);
+  if (vol) {
+    if (!vol.available) {
+      limitations.push('Volume unavailable on ' + tf + ' (' + vol.kindLabel + '): ' + (vol.reason || 'the feed publishes no volume') + ' Volume-profile and imbalance scoring is skipped; Fair Value Gap geometry (price-based) is still read.');
+      const bullBelow = vol.nearestBullishFvg !== null && price !== null && vol.nearestBullishFvg < price;
+      const bearAbove = vol.nearestBearishFvg !== null && price !== null && vol.nearestBearishFvg > price;
+      const fvgPts = bullBelow && !bearAbove ? 3 : bearAbove && !bullBelow ? -3 : 0;
+      if (fvgPts !== 0) {
+        score += fvgPts;
+        const fvgText = 'Fair Value Gaps (price geometry): ' + (vol.nearestBullishFvg !== null ? 'nearest bullish midpoint ' + fmtPx(vol.nearestBullishFvg) + ' (' + vol.bullishFvgUnfilled + ' unfilled)' : 'no live bullish FVG') + '; ' + (vol.nearestBearishFvg !== null ? 'nearest bearish midpoint ' + fmtPx(vol.nearestBearishFvg) + ' (' + vol.bearishFvgUnfilled + ' unfilled)' : 'no live bearish FVG') + '; weighted ' + (fvgPts > 0 ? '+' : '') + fvgPts + ' pts.';
+        if (lean !== 'NEUTRAL') (fvgPts === sign(lean) ? supporting : conflicting).push(fvgText); else limitations.push(fvgText);
+      }
+    } else {
+      let imbPts = volSign(vol.imbalanceBias) * Math.min(1, (vol.imbalanceStrengthPct ?? 0) / 100) * 12;
+      if (imbPts !== 0 && vol.divergence && volSign(vol.divergence) !== Math.sign(imbPts)) imbPts *= 0.5;
+      let profPts = 0;
+      if (vol.poc !== null && price !== null) profPts = (price > vol.poc ? 1 : price < vol.poc ? -1 : 0) * 3;
+      let fvgPts = 0;
+      const bullBelow = vol.nearestBullishFvg !== null && price !== null && vol.nearestBullishFvg < price;
+      const bearAbove = vol.nearestBearishFvg !== null && price !== null && vol.nearestBearishFvg > price;
+      if (bullBelow && !bearAbove) fvgPts = 3; else if (bearAbove && !bullBelow) fvgPts = -3;
+      const volPts = clamp(imbPts + profPts + fvgPts, -18, 18);
+      score += volPts;
+      const kindNote = ' (' + vol.kindLabel + (vol.stale ? ', stale candles' : '') + ')';
+      const imbText = 'Volume imbalance ' + (vol.imbalanceBias ?? 'NEUTRAL').toLowerCase() + ': delta ' + (vol.deltaPct20 !== null ? (vol.deltaPct20 > 0 ? '+' : '') + r1(vol.deltaPct20) + '%' : 'n/a') + ' over 20 bars, strength ' + (vol.imbalanceStrengthPct !== null ? Math.round(vol.imbalanceStrengthPct) : 'n/a') + '/100' + kindNote + (volPts !== 0 ? '; weighted ' + (volPts > 0 ? '+' : '') + Math.round(volPts) + ' pts' : '') + '.';
+      if (vol.imbalanceBias && vol.imbalanceBias !== 'NEUTRAL') (volSign(vol.imbalanceBias) === sign(lean) ? supporting : conflicting).push(imbText);
+      else limitations.push(imbText + ' Movement is balanced; no volume edge scored.');
+      if (vol.poc !== null && price !== null) {
+        const profText = 'Volume profile: price ' + (price >= vol.poc ? 'above' : 'below') + ' POC ' + fmtPx(vol.poc) + (vol.vah !== null && vol.val !== null ? ' (VAH ' + fmtPx(vol.vah) + ' / VAL ' + fmtPx(vol.val) + ')' : '') + kindNote + '.';
+        ((price > vol.poc ? 1 : -1) === sign(lean) && lean !== 'NEUTRAL' ? supporting : conflicting).push(profText);
+      }
+      if (vol.nearestBullishFvg !== null || vol.nearestBearishFvg !== null) {
+        const fvgText = 'Fair Value Gaps: ' + (vol.nearestBullishFvg !== null ? 'nearest bullish midpoint ' + fmtPx(vol.nearestBullishFvg) + ' (' + vol.bullishFvgUnfilled + ' unfilled)' : 'no live bullish FVG') + '; ' + (vol.nearestBearishFvg !== null ? 'nearest bearish midpoint ' + fmtPx(vol.nearestBearishFvg) + ' (' + vol.bearishFvgUnfilled + ' unfilled)' : 'no live bearish FVG') + '.';
+        if (fvgPts !== 0 && lean !== 'NEUTRAL') (fvgPts === sign(lean) ? supporting : conflicting).push(fvgText);
+        else limitations.push(fvgText);
+      }
+      if (vol.absorption) limitations.push('Volume absorption on the last closed ' + tf + ' candle: ' + vol.absorption.replaceAll('_', ' ').toLowerCase() + kindNote + '.');
+      if (vol.exhaustion) limitations.push('Volume exhaustion risk on the last closed ' + tf + ' candle: ' + vol.exhaustion.replaceAll('_', ' ').toLowerCase() + kindNote + '.');
+      if (vol.divergence && vol.imbalanceBias && vol.divergence !== vol.imbalanceBias) limitations.push('OBV divergence (' + vol.divergence.toLowerCase() + ') contradicts the imbalance bias; imbalance points halved.');
+      /* Multi-timeframe volume agreement (descriptive): context frames carrying real volume. */
+      const mtfAgree = context.filter(r => volSign(byTf.get(r.tf)?.volume?.available ? byTf.get(r.tf)?.volume?.imbalanceBias ?? null : null) !== 0 && volSign(byTf.get(r.tf)?.volume?.imbalanceBias ?? null) === sign(lean) && lean !== 'NEUTRAL');
+      const mtfAgainst = context.filter(r => { const b = byTf.get(r.tf)?.volume; return !!b?.available && volSign(b.imbalanceBias) !== 0 && lean !== 'NEUTRAL' && volSign(b.imbalanceBias) !== sign(lean); });
+      if (mtfAgree.length) supporting.push('Volume imbalance agrees on ' + mtfAgree.map(r => r.tf).join(', ') + ' (' + vol.kindLabel.toLowerCase() + ', shown not scored).');
+      if (mtfAgainst.length) conflicting.push('Volume imbalance is against the ' + (lean === 'BULLISH' ? 'bullish' : 'bearish') + ' lean on ' + mtfAgainst.map(r => r.tf).join(', ') + ' (shown, not scored).');
+    }
+  } else {
+    limitations.push('No volume block on ' + tf + ' analysis; volume not scored.');
+  }
+
   score = clamp(score, -100, 100);
 
   // Evidence lists for the models / structure.
@@ -529,7 +589,7 @@ export function decide(input: DecideInput): SniperDecision {
   const agreeBonus = supporting.length >= 4 ? 4 : 0;
   const confidence = Math.round(clamp(Math.abs(score) + agreeBonus - penalty, 0, 100));
   const missingPlan = context.some(r => r.status !== 'AVAILABLE');
-  return { ...base, gates, direction, score: Math.round(score), confidence, dataQuality: missingPlan ? 'PARTIAL' : 'FULL', essentialMissing: null, models, structure, trend, context,
+  return { ...base, gates, direction, score: Math.round(score), confidence, dataQuality: missingPlan ? 'PARTIAL' : 'FULL', essentialMissing: null, models, structure, trend, volume: vol, context,
     supporting, conflicting, limitations, reasons: direction === 'WAIT' ? reasons : [], entry, entrySource, sl, tp, tp2, rr, atr: fin(atr) ? atr : null, price, at, expiresAt, fresh };
 }
 

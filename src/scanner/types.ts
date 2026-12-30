@@ -139,6 +139,18 @@ export interface TfAnalysis {
   readonly support?: readonly number[];
   readonly resistance?: readonly number[];
   readonly chart?: readonly ChartPoint[];
+  /** Volume Analysis Engine summary (server/lib/volumeengine.js via buildAnalysis). */
+  readonly volume?: VolumeSummaryLike | null;
+}
+
+/** Declared-kind volume summary carried on an analysis (fields checked again before use). */
+export interface VolumeSummaryLike {
+  readonly available?: boolean;
+  readonly kind?: string;
+  readonly kindLabel?: string;
+  readonly stale?: boolean;
+  readonly imbalance?: { readonly deltaPct20?: number | null; readonly imbalanceBias?: string | null } | null;
+  readonly fvg?: { readonly unfilledBullish?: number; readonly unfilledBearish?: number } | null;
 }
 
 /** Live quote of one instrument as held by the page's price stream. */

@@ -111,6 +111,8 @@ export interface ScannerRow {
   readonly trendStrength: 'STRONG' | 'MODERATE' | 'WEAK' | null;
   readonly volatility: 'ELEVATED' | 'NORMAL' | 'SUBDUED' | null;
   readonly emaState: { readonly label: string; readonly tone: Tone };
+  /** Declared-kind volume note from the row analysis (null when no volume block exists). */
+  readonly volumeNote: string | null;
 }
 
 export const QUOTE_FRESH_MS = 120000;
@@ -162,7 +164,24 @@ export function buildRow(i: RowInput): ScannerRow {
   const trendStrength = a && typeof bs === 'number' ? (Math.abs(bs) >= 3 ? 'STRONG' : Math.abs(bs) >= 2 ? 'MODERATE' : 'WEAK') : null;
   const vl = a?.volatility?.label;
   const volatility = vl === 'ELEVATED' || vl === 'NORMAL' || vl === 'SUBDUED' ? vl : null;
-  return { inst: i.inst, quote: i.quote, quoteFresh, market: i.market, pinned: !!i.pinned, reading, cell: i.cell, analysis: i.analysis, loading: i.loading, score, status, statusTone, statusDetail, trend, trendStrength, volatility, emaState: emaState(i.analysis) };
+  const volumeNote = volumeNoteOf(i.analysis);
+  return { inst: i.inst, quote: i.quote, quoteFresh, market: i.market, pinned: !!i.pinned, reading, cell: i.cell, analysis: i.analysis, loading: i.loading, score, status, statusTone, statusDetail: volumeNote ? `${statusDetail} ${volumeNote}` : statusDetail, trend, trendStrength, volatility, emaState: emaState(i.analysis), volumeNote };
+}
+
+/** One-line declared-kind volume summary for the scanner row (from the row's own analysis block). */
+export function volumeNoteOf(a: TfAnalysis | null): string | null {
+  const v = a?.volume;
+  if (!v || typeof v !== 'object') return null;
+  const kind = typeof v.kindLabel === 'string' && v.kindLabel ? v.kindLabel : typeof v.kind === 'string' && v.kind ? v.kind : null;
+  if (!kind) return null;
+  if (v.available !== true) return `${kind} — profile/imbalance withheld.`;
+  const d = v.imbalance?.deltaPct20;
+  const bias = typeof v.imbalance?.imbalanceBias === 'string' ? v.imbalance.imbalanceBias.toLowerCase() : null;
+  const parts = [kind + (v.stale === true ? ' (stale candles)' : '')];
+  if (typeof d === 'number' && Number.isFinite(d)) parts.push(`imbalance ${d > 0 ? '+' : ''}${d.toFixed(1)}%${bias ? ' ' + bias : ''}`);
+  const ub = v.fvg?.unfilledBullish, us = v.fvg?.unfilledBearish;
+  if (typeof ub === 'number' || typeof us === 'number') parts.push(`FVG ${typeof ub === 'number' ? ub : 0}↑ / ${typeof us === 'number' ? us : 0}↓ unfilled`);
+  return parts.join(' · ') + '.';
 }
 
 /* ---------------------------------------------------------------- sessions */

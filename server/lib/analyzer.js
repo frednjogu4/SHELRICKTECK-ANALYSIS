@@ -17,6 +17,7 @@
 import { rsi, macd, bollingerBands, ema, sma, atr, findLevels } from './indicators.js';
 import { gateFramesFromSets, gateWaitReason } from './gateddecision.js';
 import { maStrategy, staleMaStrategy } from './mastrategy.js';
+import { analyzeVolume } from './volumeengine.js';
 
 export const MIN_CANDLES = 50;
 
@@ -81,7 +82,7 @@ function candleIntegrityError(candles) {
   return '';
 }
 
-export function analyzeTimeframe(symbol, candles, timeframe) {
+export function analyzeTimeframe(symbol, candles, timeframe, opts = {}) {
   if (!Array.isArray(candles) || candles.length < MIN_CANDLES) {
     return {
       error: 'Insufficient data',
@@ -121,6 +122,15 @@ export function analyzeTimeframe(symbol, candles, timeframe) {
   const trend = identifyTrend(closes);
   const bias = detectSignalBias({ price, indicators, trend });
   const strategy = maStrategy(closes);
+  /* Volume Analysis Engine block (server/lib/volumeengine.js). Kind is declared by the caller
+     (opts.volumeKind/source) or derived conservatively from the candles themselves; Deriv
+     candles stay 'unavailable' and the block says so instead of inventing volume. Callers that
+     pass no opts keep working: the block is attached with its honest kind either way. */
+  const volume = analyzeVolume(candles, {
+    volumeKind: opts.volumeKind, kindLabel: opts.volumeKindLabel, source: opts.source || '',
+    declaredKind: opts.declaredKind, timeframe, stale: opts.stale === true,
+    atr: Number.isFinite(indicators.atr) && indicators.atr > 0 ? indicators.atr : null,
+  });
   return {
     symbol,
     timeframe,
@@ -132,6 +142,7 @@ export function analyzeTimeframe(symbol, candles, timeframe) {
     trend,
     signal: bias.signal,
     biasScore: bias.score,
+    volume,
     candles: candles.slice(-20) // compact context for the LLM prompt
   };
 }

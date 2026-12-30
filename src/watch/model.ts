@@ -275,6 +275,7 @@ export interface DetailFacts {
   readonly support: readonly number[];
   readonly resistance: readonly number[];
   readonly momentum: { readonly label: string; readonly detail: string };
+  readonly volume: { readonly label: string; readonly detail: string };
   readonly structure: string;
   readonly monitor: MonitorRow;
 }
@@ -299,6 +300,21 @@ export function momentum(a: TfAnalysis | null): { label: string; detail: string 
   return { label: dir + slope + zone, detail: 'MACD histogram ' + h.toPrecision(3) + (p !== null ? ' (previous ' + p.toPrecision(3) + ')' : '') + (rsi !== null ? ' · RSI ' + rsi.toFixed(1) : '') };
 }
 
+/** Volume Analysis Engine read for the detail pane (declared kind; honest when unavailable). */
+export function volumeFacts(a: TfAnalysis | null): { label: string; detail: string } {
+  const v = a?.volume;
+  if (!usable(a) || !v || typeof v !== 'object') return { label: '—', detail: 'No volume block on this analysis yet.' };
+  const kind = typeof v.kindLabel === 'string' && v.kindLabel ? v.kindLabel : typeof v.kind === 'string' && v.kind ? v.kind : 'Volume unavailable';
+  if (v.available !== true) return { label: kind, detail: 'Profile/imbalance withheld; Fair Value Gap geometry is on the Signal Analyzer.' };
+  const d = v.imbalance?.deltaPct20;
+  const bias = typeof v.imbalance?.imbalanceBias === 'string' ? v.imbalance.imbalanceBias.toLowerCase() : null;
+  const ub = v.fvg?.unfilledBullish, us = v.fvg?.unfilledBearish;
+  const parts = [kind + (v.stale === true ? ' · stale candles' : '')];
+  if (typeof d === 'number' && Number.isFinite(d)) parts.push(`delta ${d > 0 ? '+' : ''}${d.toFixed(1)}%${bias ? ' ' + bias : ''}`);
+  if (typeof ub === 'number' || typeof us === 'number') parts.push(`FVG ${typeof ub === 'number' ? ub : 0}↑ / ${typeof us === 'number' ? us : 0}↓ unfilled`);
+  return { label: parts.join(' · '), detail: 'From the Volume Analysis Engine on closed candles; see Sniper Command Centre → Volume Intelligence.' };
+}
+
 export function detailFacts(tf: EngineTf, tfs: Partial<Record<EngineTf, TfAnalysis | null>>, chartAnalysis: TfAnalysis | null, display: string, loading: (tf: EngineTf) => boolean): DetailFacts {
   const a = usable(chartAnalysis) ? chartAnalysis : null;
   return {
@@ -307,7 +323,7 @@ export function detailFacts(tf: EngineTf, tfs: Partial<Record<EngineTf, TfAnalys
     ema20: a && fin(a.ema20) ? a.ema20 : null, ema50: a && fin(a.ema50) ? a.ema50 : null, ema200: a && fin(a.ema200) ? a.ema200 : null,
     macd: a?.macd ?? null, atr: a && fin(a.atr) ? a.atr : null, bb: a?.bb ?? null,
     support: (a?.support ?? []).filter(fin).slice(0, 3), resistance: (a?.resistance ?? []).filter(fin).slice(0, 3),
-    momentum: momentum(a), structure: a?.structure ? String(a.structure) : '—',
+    momentum: momentum(a), volume: volumeFacts(a), structure: a?.structure ? String(a.structure) : '—',
     monitor: monitorRow(display, tfs, loading)
   };
 }

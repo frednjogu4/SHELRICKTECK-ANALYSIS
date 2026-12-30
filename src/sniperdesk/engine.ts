@@ -164,6 +164,37 @@ export interface TfEvidence {
   readonly candleCount?: number | null;
   /** The timeframe as the shared signal gates read it (src/signalanalyzermodel.js gateFrameOf). Null when absent: the gates then fail closed. */
   readonly gateFrame?: GateFrame | null;
+  /** Volume Analysis Engine block (server/lib/volumeengine.js) as carried by the analysis. Null when the feed/analysis carries none. */
+  readonly volume?: VolumeEvidence | null;
+}
+
+/** The volume evidence subset the desk scores and displays. Every field is copied from a verified analysis block; nothing is filled in. */
+export interface VolumeEvidence {
+  readonly available: boolean;
+  readonly kind: string;
+  readonly kindLabel: string;
+  readonly source: string;
+  readonly reason: string;
+  readonly stale: boolean;
+  readonly deltaPct20: number | null;
+  readonly imbalanceBias: 'BULLISH' | 'BEARISH' | 'NEUTRAL' | null;
+  readonly imbalanceStrengthPct: number | null;
+  readonly relativeVolume: number | null;
+  readonly cvdSlope: string;
+  readonly divergence: 'BULLISH' | 'BEARISH' | null;
+  readonly absorption: string | null;
+  readonly exhaustion: string | null;
+  readonly poc: number | null;
+  readonly vah: number | null;
+  readonly val: number | null;
+  readonly developingPoc: number | null;
+  readonly hvnCount: number;
+  readonly lvnCount: number;
+  readonly nearestBullishFvg: number | null;
+  readonly nearestBearishFvg: number | null;
+  readonly bullishFvgUnfilled: number;
+  readonly bearishFvgUnfilled: number;
+  readonly notes: readonly string[];
 }
 
 export interface ChartBar {
@@ -179,6 +210,48 @@ const chartBar = (b: unknown): ChartBar | null => {
   return { t, o, h, l, c, ema20: fin(b.ema20), ema50: fin(b.ema50), ema200: fin(b.ema200), bbUpper: fin(b.bbUpper), bbMid: fin(b.bbMid), bbLower: fin(b.bbLower),
     rsi: fin(b.rsi), macd: fin(b.macd), macdSignal: fin(b.macdSignal), macdHist: fin(b.macdHist) };
 };
+
+/** The Volume Analysis Engine block from an untrusted analysis object: numbers checked, nothing filled in. */
+function volumeFrom(raw: unknown): VolumeEvidence | null {
+  if (!isObj(raw)) return null;
+  const imb = isObj(raw.imbalance) ? raw.imbalance : null;
+  const prof = isObj(raw.profile) ? raw.profile : null;
+  const fvg = isObj(raw.fvg) ? raw.fvg : null;
+  const cur = isObj(raw.current) ? raw.current : null;
+  const num2 = (v: unknown): number | null => fin(v);
+  const cnt = (v: unknown): number => { const n = fin(v); return n !== null && n >= 0 ? Math.round(n) : 0; };
+  const nb = isObj(fvg?.nearestBullish) ? fvg.nearestBullish : null;
+  const ns = isObj(fvg?.nearestBearish) ? fvg.nearestBearish : null;
+  const bias = imb?.imbalanceBias === 'BULLISH' || imb?.imbalanceBias === 'BEARISH' || imb?.imbalanceBias === 'NEUTRAL' ? imb.imbalanceBias : null;
+  const div = imb?.divergence === 'BULLISH' || imb?.divergence === 'BEARISH' ? imb.divergence : null;
+  return {
+    available: raw.available === true,
+    kind: str(raw.kind, 16) || 'unavailable',
+    kindLabel: str(raw.kindLabel, 48) || 'Volume unavailable',
+    source: str(raw.source, 80),
+    reason: str(raw.reason, 240),
+    stale: raw.stale === true,
+    deltaPct20: num2(imb?.deltaPct20),
+    imbalanceBias: bias,
+    imbalanceStrengthPct: num2(imb?.imbalanceStrengthPct),
+    relativeVolume: num2(cur?.relativeVolume) ?? num2(imb?.relativeVolume),
+    cvdSlope: str(imb?.cvdSlope, 12),
+    divergence: div,
+    absorption: str(imb?.absorption, 24) || null,
+    exhaustion: str(imb?.exhaustion, 24) || null,
+    poc: num2(prof?.poc),
+    vah: num2(prof?.vah),
+    val: num2(prof?.val),
+    developingPoc: num2(raw.developingPoc),
+    hvnCount: Array.isArray(prof?.hvn) ? prof.hvn.length : 0,
+    lvnCount: Array.isArray(prof?.lvn) ? prof.lvn.length : 0,
+    nearestBullishFvg: num2(nb?.midpoint),
+    nearestBearishFvg: num2(ns?.midpoint),
+    bullishFvgUnfilled: cnt(fvg?.unfilledBullish),
+    bearishFvgUnfilled: cnt(fvg?.unfilledBearish),
+    notes: Array.isArray(raw.notes) ? raw.notes.filter((x): x is string => typeof x === 'string').map((x) => x.slice(0, 240)).slice(0, 6) : [],
+  };
+}
 
 /** A gate frame from an untrusted analysis object: numbers checked, nothing filled in. */
 function gateFrameFrom(raw: unknown, stale: boolean): GateFrame | null {
@@ -200,7 +273,7 @@ function gateFrameFrom(raw: unknown, stale: boolean): GateFrame | null {
 /** Normalise one shared timeframe analysis (src/scanner/types.ts TfAnalysis shape) into evidence. */
 export function evidenceFrom(tf: EvidenceTf, raw: unknown): TfEvidence {
   const blank = (status: TfEvidence['status'], detail: string): TfEvidence => ({ tf, status, direction: null, trend: '', structure: '', rsi: null, macdHist: null, atr: null,
-    ema20: null, ema50: null, ema200: null, maStrategy: null, bbUpper: null, bbLower: null, volatility: '', support: null, resistance: null, detail });
+    ema20: null, ema50: null, ema200: null, maStrategy: null, bbUpper: null, bbLower: null, volatility: '', support: null, resistance: null, detail, volume: null });
   if (!SERVED_TFS.includes(tf)) return blank('NOT SERVED', 'No real 3-hour candles are served by this feed; H3 is never synthesised.');
   if (!isObj(raw)) return blank('UNAVAILABLE', 'No analysis.');
   const status = raw.status === 'AVAILABLE' || raw.status === 'STALE' ? raw.status : 'UNAVAILABLE';
@@ -222,7 +295,7 @@ export function evidenceFrom(tf: EvidenceTf, raw: unknown): TfEvidence {
     support: sup, resistance: res, detail: str(raw.detail, 160),
     price: pos(raw.price), macdLine: fin(macd.line), macdSignal: fin(macd.signal), bbMid: fin(bb.mid), adx, stoch,
     supports: nums(raw.support), resistances: nums(raw.resistance), chart,
-    closedAt: pos(raw.analysedAt), granularity: gran, candleCount: pos(raw.candleCount), gateFrame: gateFrameFrom(raw.gateFrame, status === 'STALE') };
+    closedAt: pos(raw.analysedAt), granularity: gran, candleCount: pos(raw.candleCount), gateFrame: gateFrameFrom(raw.gateFrame, status === 'STALE'), volume: volumeFrom(raw.volume) };
 }
 
 export interface HouseReading {

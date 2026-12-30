@@ -5622,6 +5622,14 @@ function paintSniperCommandStrip(){
   countsEl.textContent=sc.selected.length+' markets watched · BUY '+tally.BUY+' · SELL '+tally.SELL+' · WAIT '+tally.WAIT+' · Stale '+tally.STALE+' · Unavailable '+(tally['DATA UNAVAILABLE']+tally['PROVIDER ERROR']+tally.UNSUPPORTED);
   if(stateEl)stateEl.textContent=sc.scanning?'scanning…':sc.paused?'paused':sc.running?'monitoring':'idle';
   if(timesEl)timesEl.textContent='Last scan '+(sc.finishedAt?new Date(sc.finishedAt).toLocaleTimeString():'—')+(sc.nextAt?' · next check '+new Date(sc.nextAt).toLocaleTimeString():'');
+  /* Volume Intelligence strip (Volume Analysis Engine): declared-kind tally across the same rows —
+     no extra requests. Deriv rows read 'unavailable' honestly until a volume-bearing feed serves them. */
+  const volEl=document.getElementById('volStripCounts');
+  if(volEl){
+    const tally={exchange:0,tick:0,estimated:0,unavailable:0,none:0,stale:0};
+    for(const r of sc.rows){try{const v=r.decision?.volume;if(!v)tally.none++;else if(v.kind in tally)tally[v.kind]++;else tally.unavailable++;if(v?.stale)tally.stale++;}catch(_e){tally.none++;}}
+    volEl.textContent='Volume intelligence · exchange '+tally.exchange+' · tick '+tally.tick+' · estimated (tick-count) '+tally.estimated+' · unavailable '+tally.unavailable+(tally.none?' · no block '+tally.none:'')+(tally.stale?' · stale '+tally.stale:'');
+  }
 }
 function renderOverview(){
   const pv=$('#ovProvenance');if(pv)pv.textContent=mccProvenance();
@@ -7894,6 +7902,7 @@ function renderProScalper(){
     $('#psForecast').innerHTML=r.forecast?['up','sideways','down'].map(k=>`<div class="row between" style="padding:7px 0;border-bottom:1px solid var(--border-soft)"><span>${k==='up'?'Up':k==='down'?'Down':'Sideways'}</span><b>${(r.forecast[k]*100).toFixed(1)}%</b></div>`).join(''):'Unavailable until validation passes.';
     const i=r.indicators;
     $('#psIndicators').innerHTML=i?`<div class="grid c2"><div>EMA 200 <b>${fmtPx(i.ema200,5)}</b></div><div>Parabolic SAR <b>${fmtPx(i.parabolicSar,5)}</b></div><div>MACD histogram <b>${fmtPx(i.macd.histogram,5)}</b></div><div>RSI 14 <b>${fmtPx(i.rsi,1)}</b></div><div>ADX 14 <b>${fmtPx(i.adx.adx,1)} · +DI ${fmtPx(i.adx.plusDI,1)} / −DI ${fmtPx(i.adx.minusDI,1)}</b></div><div>ATR 14 <b>${fmtPx(i.atr,5)}</b></div><div>Bollinger bands <b>${fmtPx(i.bollinger.lower,5)} / ${fmtPx(i.bollinger.mid,5)} / ${fmtPx(i.bollinger.upper,5)}</b></div><div>Volume ratio <b>${fmtPx(i.volume.ratio,2)}×</b> <span class="faint">${escHtml(i.volume.source)}</span></div></div>`:'Indicator values withheld: input validation failed.';
+    {const vv=r.volume;if(vv){const imb=vv.imbalance,prof=vv.profile,fvg=vv.fvg;const el=$('#psIndicators');if(el)el.innerHTML+=`<div style="margin-top:8px"><b>Volume intelligence</b> <span class="faint">${escHtml(vv.kindLabel||'')}</span> — ${vv.available&&imb?`imbalance ${String(imb.imbalanceBias).toLowerCase()} · delta ${imb.deltaPct20>0?'+':''}${Number(imb.deltaPct20).toFixed(1)}% · strength ${Math.round(imb.imbalanceStrengthPct)}/100${prof?` · POC ${fmtPx(prof.poc,5)} · VAH ${fmtPx(prof.vah,5)} · VAL ${fmtPx(prof.val,5)}`:''}`:escHtml(vv.reason||'Volume unavailable.')} ${fvg?`· FVG ${fvg.unfilledBullish}↑ / ${fvg.unfilledBearish}↓ unfilled`:''}</div>`;}}
     $('#psLevels').innerHTML=r.support?.length?`Support: ${r.support.map(v=>fmtPx(v,5)).join(' · ')}<br>Resistance: ${r.resistance.map(v=>fmtPx(v,5)).join(' · ')}${psChart(candles)}`:'Levels withheld pending valid data.';
     const old=(()=>{try{return JSON.parse(localStorage.getItem('aurum-proscalper-audit-v1')||'[]')}catch(_e){return []}})();
     const paperLog=(()=>{try{return JSON.parse(localStorage.getItem('aurum-proscalper-paper-v1')||'[]')}catch(_e){return []}})();

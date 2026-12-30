@@ -141,7 +141,11 @@ test('signal status: ANALYSIS COMPLETE needs a validated setup AND timeframe con
 test('indicator table badges follow the values; confirmation counts only directional indicators', () => {
   const a = buildAnalysis({ symbol: 'EUR/USD', timeframe: 'H1', history: { candles: series(400, 3600, { drift: 0.0004 }) }, analyze: analyzeTimeframe, nowMs: NOW });
   const rows = indicatorRows(a);
-  assert.deepEqual(rows.map(r => r.key), ['rsi', 'macd', 'atr', 'ema9', 'ema20', 'ema50', 'maStrategy', 'ema200', 'sma50', 'sma200', 'sar', 'bb', 'fib']);
+  assert.deepEqual(rows.map(r => r.key), ['rsi', 'macd', 'atr', 'ema9', 'ema20', 'ema50', 'maStrategy', 'ema200', 'sma50', 'sma200', 'sar', 'bb', 'fib', 'volKind', 'volImbalance', 'volProfile', 'fvg']);
+  /* Volume Analysis Engine rows (30 Dec 2026): this history carries no volume, so the kind row
+     must say so honestly instead of inventing a profile. */
+  assert.equal(rows.find(r => r.key === 'volKind').badge.label, 'Unavailable');
+  assert.match(rows.find(r => r.key === 'volKind').detail, /fewer than half|no traded volume|no usable volume/);
   assert.equal(rows.find(r => r.key === 'maStrategy').badge.label, a.maStrategy.direction === 'BUY' ? 'BUY (+1)' : a.maStrategy.direction === 'SELL' ? 'SELL (−1)' : 'HOLD (0)');
   const ema20 = rows.find(r => r.key === 'ema20');
   assert.equal(ema20.badge.label, a.price > a.ema20 ? 'Bullish' : 'Bearish');
@@ -228,7 +232,7 @@ test('mounted page renders cards, chart, indicators, signal, history and health 
     for (const s of ['ema9', 'ema20', 'ema50', 'ema200', 'sma50', 'sma200', 'bbUpper', 'bbLower', 'bb-fill', 'rsi', 'macd', 'macdSignal', 'macd-hist', 'reference']) assert.ok(seriesDrawn.has(s), s + ' drawn');
     assert.match(f.q('chartSource').textContent, /Deriv public candles · 399 validated closed H1 candles/);
     assert.equal(f.q('chartMsg').hidden, true);
-    assert.equal(f.q('indRows').querySelectorAll('tr').length, 13);
+    assert.equal(f.q('indRows').querySelectorAll('tr').length, 17, '13 classic indicators + 4 Volume Analysis Engine rows');
     assert.equal(f.q('sigStatus').textContent, 'ANALYSIS COMPLETE');
     assert.match(f.q('sigRef').textContent, /^BUY reference 1\.10000/);
     assert.match(f.q('sigNotice').textContent, /not an order/);
