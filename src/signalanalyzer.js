@@ -57,7 +57,7 @@ export function mountSignalAnalyzer({
   const st = {
     symbol: markets.some(i => i.s === defaultSymbol) ? defaultSymbol : markets[0]?.s || '',
     timeframe: SA_DEFAULT_TIMEFRAME, running: false, disposed: false, busy: false, busyKey: '', generation: 0, failures: 0, keptPrevious: false,
-    hosted: false, lastRefresh: null, nextRefreshAt: 0, nextHistoryAt: 0, refreshError: '',
+    hosted: false, lastRefresh: null, nextRefreshAt: 0, nextHistoryAt: 0, refreshError: '', healthBusy: false, ioGeneration: 0,
     analysis: null, signal: null, rows: [],
     mtf: null, mtfBusy: false, mtfGeneration: 0, mtfNextRefreshAt: 0, mtfSelected: '1h', mtfGridKey: '',
     serviceRows: [], deviceRows: [], historyState: 'IDLE', historyDetail: '', showAll: false,
@@ -80,7 +80,11 @@ export function mountSignalAnalyzer({
 
   /* Signal gates & manual review (informational ticket, checklist, breaker, trade log). Read-only:
    * tradeContext is a caller-supplied read of open positions and closed deals, never an order path. */
-  const review = mountSignalReviewPanel({ root, storage, now, tradeContext });
+  /* The review panel is an enhancement of this page, never a single point of failure: if it cannot
+     mount (for example storage access is denied), the analyzer still runs with an inert panel. */
+  let review;
+  try { review = mountSignalReviewPanel({ root, storage, now, tradeContext }); }
+  catch { review = { update() {}, dispose() {} }; }
 
   /* ---------- controls ---------- */
   const symbolSelect = q('symbol'), tfGroup = q('timeframes');
@@ -274,35 +278,60 @@ export function mountSignalAnalyzer({
   const origin = () => { try { return String(win?.location?.origin || '').slice(0, 80); } catch { return ''; } };
   const pcOnlyDatabase = 'The signal database runs only in the PC app on your computer; this hosted copy has no database.';
 
+  /* One health read at a time, and a read started before stop/dispose never paints afterwards:
+     a late answer must not overwrite a fresh mount's health panel on the same page. */
   async function refreshHealth() {
-    if (st.disposed) return;
+    if (st.disposed || st.healthBusy) return;
+    st.healthBusy = true;
+    const generation = st.ioGeneration;
+    const current = () => !st.disposed && generation === st.ioGeneration;
     try {
-      const r = await readJson('/api/health');
-      st.health.app = r.ok && r.body?.ok !== false ? { state: 'OPERATIONAL', detail: 'API reachable' + (origin() ? ' at ' + origin() : '') + (r.body?.runtime ? ' · ' + String(r.body.runtime).slice(0, 24) : '') }
-        : { state: 'ERROR', detail: 'API at ' + (origin() || 'this origin') + ' answered HTTP ' + r.status };
-    } catch (error) { st.health.app = { state: 'ERROR', detail: 'API at ' + (origin() || 'this origin') + ' did not respond (' + reasonText(error) + ')' }; }
-    try {
-      const r = await readJson('/api/sniper/signals/status');
-      st.health.database = r.ok ? { state: 'CONNECTED', detail: 'Durable signal store reachable' }
-        : st.hosted ? { state: 'UNAVAILABLE', detail: pcOnlyDatabase }
-        : r.status === 404 || r.status === 405 ? { state: 'UNAVAILABLE', detail: `This server (${origin() || 'this origin'}) has no signal database route (HTTP ${r.status}); the database runs only in the PC app.` }
-        : { state: 'ERROR', detail: 'Signal store answered HTTP ' + r.status };
-    } catch (error) { st.health.database = st.hosted ? { state: 'UNAVAILABLE', detail: pcOnlyDatabase } : { state: 'ERROR', detail: 'Signal store did not respond (' + reasonText(error) + ')' }; }
-    paintHealth();
+      try {
+        const r = await readJson('/api/health');
+        if (!current()) return;
+        st.health.app = r.ok && r.body?.ok !== false ? { state: 'OPERATIONAL', detail: 'API reachable' + (origin() ? ' at ' + origin() : '') + (r.body?.runtime ? ' · ' + String(r.body.runtime).slice(0, 24) : '') }
+          : { state: 'ERROR', detail: 'API at ' + (origin() || 'this origin') + ' answered HTTP ' + r.status };
+      } catch (error) {
+        if (!current()) return;
+        st.health.app = { state: 'ERROR', detail: 'API at ' + (origin() || 'this origin') + ' did not respond (' + reasonText(error) + ')' };
+      }
+      try {
+        const r = await readJson('/api/sniper/signals/status');
+        if (!current()) return;
+        st.health.database = r.ok ? { state: 'CONNECTED', detail: 'Durable signal store reachable' }
+          : st.hosted ? { state: 'UNAVAILABLE', detail: pcOnlyDatabase }
+          : r.status === 404 || r.status === 405 ? { state: 'UNAVAILABLE', detail: `This server (${origin() || 'this origin'}) has no signal database route (HTTP ${r.status}); the database runs only in the PC app.` }
+          : { state: 'ERROR', detail: 'Signal store answered HTTP ' + r.status };
+      } catch (error) {
+        if (!current()) return;
+        st.health.database = st.hosted ? { state: 'UNAVAILABLE', detail: pcOnlyDatabase } : { state: 'ERROR', detail: 'Signal store did not respond (' + reasonText(error) + ')' };
+      }
+      if (current()) paintHealth();
+    } finally {
+      if (generation === st.ioGeneration) st.healthBusy = false;
+    }
   }
 
+  /* Same rule as the health read: a history answer that lands after stop/dispose is dropped, not
+     painted over whatever a fresh mount shows now. The finally still unblocks a later restart. */
   async function refreshHistory() {
     if (st.disposed || st.historyState === 'LOADING') return;
+    const generation = st.ioGeneration;
+    const current = () => !st.disposed && generation === st.ioGeneration;
     st.historyState = 'LOADING'; st.nextHistoryAt = now() + SA_HISTORY_REFRESH_MS; paintHistory();
     try {
       const r = await readJson('/api/sniper/signals/history?limit=100');
+      if (!current()) return;
       if (r.ok && Array.isArray(r.body?.signals)) { st.serviceRows = r.body.signals; st.historyState = 'READY'; st.historyDetail = ''; }
       else {
         st.historyState = 'PARTIAL';
         st.historyDetail = st.hosted || r.status === 404 ? 'Signal-service history is recorded in the PC app only; this list shows analyses run on this device.'
           : 'Signal-service history is unavailable right now (HTTP ' + r.status + '); this list shows analyses run on this device.';
       }
-    } catch (error) { st.historyState = 'PARTIAL'; st.historyDetail = 'Signal-service history did not respond (' + reasonText(error) + '); this list shows analyses run on this device.'; }
+    } catch (error) {
+      if (!current()) return;
+      st.historyState = 'PARTIAL'; st.historyDetail = 'Signal-service history did not respond (' + reasonText(error) + '); this list shows analyses run on this device.';
+    }
     finally { if (st.historyState === 'LOADING') st.historyState = 'PARTIAL'; }
     paintHistory();
   }
@@ -381,7 +410,8 @@ export function mountSignalAnalyzer({
     text('mtfVerdict', verdict); tone('mtfVerdict', model?.ok && !current ? 'warn' : directionTone(verdict));
     text('mtfQuality', current ? actionabilityLabel(model.qualityScore, model.gates) : 'Confluence —');
     tone('mtfQuality', current && model.gates ? (model.gates.actionable ? 'good' : 'warn') : 'muted');
-    review.update(model, st.symbol, current);
+    /* A review-panel failure must never take the analyzer's repaint (or its refresh tick) down with it. */
+    try { review.update(model, st.symbol, current); } catch { /* gates panel unavailable; the reading still shows */ }
     text('mtfValidity', model ? `${freshNow}/7 feeds valid · ${model.ok && !current ? 'STALE' : model.validity}${remaining > 0 ? ` · ${formatMtfCountdown(remaining)}` : ''}` : '0/7 feeds valid');
     text('mtfStatus', st.mtfBusy ? `Reading seven direct timeframe series for ${st.symbol}; closed candles only…` : !model ? 'Run Evaluate 7-TF Confluence to load all seven timeframes.' : model.ok && !current ? 'Validity expired. Refresh to withdraw the old score and evaluate new closed candles.' : model.detail);
     text('mtfSource', `Source: ${model?.source || '—'}${model?.generatedAt ? ` · evaluated ${formatEat(model.generatedAt)}` : ''}`);
@@ -784,21 +814,25 @@ export function mountSignalAnalyzer({
   let timer = null;
   function tick() {
     if (st.disposed || !st.running) return;
-    paintClock();
+    /* The clock repaint must never block the refresh scheduling below it. */
+    try { paintClock(); } catch { /* repaint failed this second; scheduling continues */ }
     if (doc.hidden) return; // no polling while the tab is hidden
     const t = now();
     if (!st.busy && t >= st.nextRefreshAt) { void refreshAnalysis(); void refreshHealth(); }
     if (!st.mtfBusy && t >= st.mtfNextRefreshAt) void refreshMultiTimeframe();
     if (st.historyState !== 'LOADING' && t >= st.nextHistoryAt) void refreshHistory();
   }
-  const onVisibility = () => { if (!doc.hidden && st.running) tick(); else paintClock(); };
+  const onVisibility = () => { if (!doc.hidden && st.running) tick(); else { try { paintClock(); } catch { /* repaint only */ } } };
   async function start() {
     if (st.disposed || st.running) return;
     st.running = true;
-    try { st.hosted = Boolean(await isHosted()); } catch { st.hosted = false; }
+    /* Bounded like every other read here: a hosted check that never answers must not leave the
+       controller "running" with no timer and no refresh loop behind it. */
+    try { st.hosted = Boolean(await bounded(() => isHosted(), limits.health, 'Hosted-mode check')); } catch { st.hosted = false; }
     if (!st.running || st.disposed) return;
-    st.nextRefreshAt = 0; st.mtfNextRefreshAt = 0; st.nextHistoryAt = 0;
-    paint();
+    st.nextRefreshAt = 0; st.mtfNextRefreshAt = 0; st.nextHistoryAt = 0; st.healthBusy = false;
+    if (st.historyState === 'LOADING') st.historyState = 'PARTIAL';
+    try { paint(); } catch { try { paintBusy(); } catch { /* the timer below still starts the loop */ } }
     timer = timers.setInterval(tick, 1000);
     doc.addEventListener('visibilitychange', onVisibility);
     tick();
@@ -806,6 +840,7 @@ export function mountSignalAnalyzer({
   function stop() {
     if (!st.running) return;
     st.running = false; st.generation++; st.busy = false; st.busyKey = ''; st.mtfGeneration++; st.mtfBusy = false;
+    st.ioGeneration++; st.healthBusy = false;
     if (timer !== null) { timers.clearInterval(timer); timer = null; }
     doc.removeEventListener('visibilitychange', onVisibility);
     closeMenu(); paintBusy(); paintMtf();
@@ -834,7 +869,9 @@ export function mountSignalAnalyzer({
     doc.removeEventListener('keydown', onKey);
     win?.removeEventListener('resize', onResize);
   }
-  paint();
+  /* A first-paint failure must not make the mount itself throw: start() repaints, and the caller
+     (main.js) treats a throwing mount as a dead page. Busy state is painted as the fallback. */
+  try { paint(); } catch { try { paintBusy(); } catch { /* start() will repaint */ } }
   announce();
   return {
     start, stop, dispose, select,

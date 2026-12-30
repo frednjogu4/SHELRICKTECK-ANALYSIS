@@ -676,13 +676,21 @@ function goto(view,opts){
   syncRiskLimits(view);
   if(!(opts&&opts.fromHistory))navRoute(view,!!(opts&&opts.replace));
   closeSidebar();
-  render(view);
+  /* A page that cannot render must not break navigation itself: navigation state above is already
+     committed, so a render failure is reported and the lifecycle below still runs for other views. */
+  try { render(view); }
+  catch (e) {
+    safeConsoleError('Page failed to render: ' + view, e);
+    const section = document.getElementById('view-' + view);
+    if (section) section.innerHTML = '<div class="empty"><b>This page failed to load</b><br>The error was logged. Navigation and other pages keep working — try reopening this page.</div>';
+  }
   syncSniperDesk(view); // before the dashboard: its tab strip reads the scanner on the first paint
   if(view!=='overview'&&sccStartTimer!==null){clearTimeout(sccStartTimer);sccStartTimer=null;} /* user left the dashboard before the settled start: do not scan unseen */
   if(view==='automation'&&initializeRestoredDemoSniper.released)initializeRestoredDemoSniper(); // page restored by the browser's Back button
   if(sniperDashboardController){ if(view==='automation'&&!sniperCommand)void sniperDashboardController.start(); else sniperDashboardController.stop(); }
   if(strengthMatrixController){ if(view==='automation'&&!sniperCommand)strengthMatrixController.start(); else strengthMatrixController.stop(); }
-  if(signalAnalyzerController){ if(view==='signals')void signalAnalyzerController.start(); else signalAnalyzerController.stop(); }
+  /* One controller failing to start/stop must not strand the rest of the lifecycle below it. */
+  if(signalAnalyzerController){ try{ if(view==='signals')void signalAnalyzerController.start(); else signalAnalyzerController.stop(); }catch(e){ safeConsoleError('Signal Analyzer lifecycle failed', e); } }
   if(marketScanner&&view!=='markets')marketScanner.stop();
   if(commandCentre&&view!=='overview'&&view!=='health')commandCentre.stop();
   if(manualCentre&&view!=='trade')manualCentre.stop();
@@ -2173,6 +2181,16 @@ const HOSTED_SCAN_CHUNK=SCAN_MAX_SYMBOLS;
    is not used up by duplicates (going over it used to blank every row as "NO DATA · source: unavailable" and
    leave the ticket without levels). Every new request still reads the markets afresh. The Cloudflare viewer is unchanged. */
 const pcScanInflight=new Map();
+/* One deadline for a whole PC scan, shared by every chunk: after it, the scan settles with
+   whatever answered and the still-pending chunks are dropped (their per-request deadlines still
+   abort the underlying HTTP reads). Defined here because apiSignalScan shares it. */
+const PC_SCAN_DEADLINE_MS=35000;
+async function scanAllWithDeadline(promises,ms){
+  let timer=null;
+  const deadline=new Promise(resolve=>{timer=setTimeout(resolve,ms);});
+  try{await Promise.race([Promise.all(promises),deadline]);}
+  finally{if(timer!==null)clearTimeout(timer);}
+}
 async function apiSignalScanRequest(chunk){
   const res=await api('/api/signals/scan',{method:'POST',body:{symbols:chunk},timeoutMs:30000});
   const j=await res.json().catch(()=>({}));
@@ -2207,7 +2225,10 @@ async function apiSignalScan(symbols){
     need.push(symbol);
   }
   /* One chunk failing (busy service, slow answer) must not blank the chunks that succeeded: only when
-     every chunk failed is the scan a hard failure, and only then does this throw. */
+     every chunk failed is the scan a hard failure, and only then does this throw.
+     Chunks are issued CONCURRENTLY (bounded by the PC server's own pool) but awaited against one
+     whole-scan deadline: a single slow chunk can no longer serialize the whole scan past the
+     callers' timeouts, and a chunk that answers after the deadline is dropped, never painted late. */
   let chunkTotal=0,chunkOk=0;
   for(let i=0;i<need.length;i+=14){
     const chunk=need.slice(i,i+14); chunkTotal++;
@@ -2217,7 +2238,7 @@ async function apiSignalScan(symbols){
     request.then(done,done);
     waits.push(request.then(m=>{chunkOk++;for(const [symbol,row] of m)found.set(symbol,row);},e=>{chunkErrors.push(e);}));
   }
-  await Promise.all(waits);
+  await scanAllWithDeadline(waits,PC_SCAN_DEADLINE_MS);
   if(chunkTotal&&!chunkOk&&chunkErrors.length)throw chunkErrors[0];
   return found;
 }
@@ -2690,7 +2711,9 @@ function sharedAnalysisExpiry(tf,nowMs,ok){
 }
 function sharedAnalysis(sym,tf){
   const key=sym+'|'+tf,now=Date.now(),hit=sharedAnalyses.get(key);
-  if(hit&&(hit.pending||now<hit.expires))return hit.promise;
+  /* A settled entry is reused only while unexpired — and a resolved entry with no expiry set yet
+     (pending just flipped false) is only in flight, never a read result. */
+  if(hit&&(hit.pending||(hit.expires>0&&now<hit.expires)))return hit.promise;
   const entry={pending:true,expires:0,promise:null};
   entry.promise=scannerAnalysis(sym,tf).then(
     v=>{entry.pending=false;entry.expires=sharedAnalysisExpiry(tf,Date.now(),!!v&&v.status!=='UNAVAILABLE');return v;},
@@ -9774,6 +9797,7 @@ function initSignalAnalyzer() {
   if (signalAnalyzerController) { if (state.view === 'signals') void signalAnalyzerController.start(); return signalAnalyzerController; }
   const root = $('#signalAnalyzer');
   if (!root) return null;
+  try {
   signalAnalyzerController = mountSignalAnalyzer({
     root, instruments: INSTR,
     defaultSymbol: bySym[state.chart?.sym] ? state.chart.sym : 'EUR/USD',
@@ -9807,6 +9831,14 @@ function initSignalAnalyzer() {
       return { source: 'mt5', balance: Number.isFinite(state.balance) ? state.balance : null, openPositions: positions.list.length, deals: history.deals };
     }
   });
+  } catch (e) {
+    /* A mount failure is contained: the Signals page shows an explicit unavailable state and the
+       rest of the app keeps working, instead of navigation dying with the exception. */
+    safeConsoleError('Signal Analyzer failed to start', e);
+    root.innerHTML = '<div class="empty"><b>Signal Analyzer is unavailable</b><br>' + escHtml(String(e && e.message || e).slice(0, 160)) + '<br>Other pages are unaffected — reopen Signals to try again.</div>';
+    signalAnalyzerController = null;
+    return null;
+  }
   if (state.view === 'signals') void signalAnalyzerController.start();
   window.addEventListener('pagehide', () => { signalAnalyzerController?.dispose(); signalAnalyzerController = null; }, {once:true});
   return signalAnalyzerController;
