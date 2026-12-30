@@ -68,18 +68,23 @@ Any state other than VALID or MARKET_CLOSED stops the analysis. The signal is th
 | AUTH_FAILED | The provider refused the key. |
 | UNAVAILABLE | Repeated failures. |
 
+Every failure also records `lastErrorDetail`: the error code plus non-sensitive transport facts (transport, endpoint host and path, kind, HTTP status, WebSocket close code, provider error code, elapsed time). It never contains a URL query, a key or a provider body.
+
+**Circuit breaker.** Consecutive rate limits pause a provider for 10 s, 20 s, 40 s and so on, up to 5 minutes. Three or more consecutive outages pause it for 15 s, 30 s and so on, up to 2 minutes. While a provider is paused, it is excluded as `COOLING_DOWN`, and the candle answer says `PROVIDER_COOLING_DOWN` with the last error. One real success closes the breaker. There are no unbounded retries.
+
 `GET /api/market/providers/health?check=1` makes one cheap real request per provider, at most once a minute:
 
 - Twelve Data: `/api_usage`.
 - Finnhub: `/forex/exchange`.
 - Deriv: `active_symbols`.
+- Yahoo: one daily read of `^GSPC`.
 - Alpha Vantage: no probe, so none of its 25 free daily requests is spent.
 
 ## Environment variables (server only, never sent to a browser)
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `TWELVE_DATA_API_KEY` | — | Sent in the `Authorization: apikey` header. |
+| `TWELVE_DATA_API_KEY` (or `TWELVEDATA_API_KEY`) | — | Sent in the `Authorization: apikey` header. Either name configures both provider layers. |
 | `FINNHUB_API_KEY` | — | Sent in the `X-Finnhub-Token` header. |
 | `ALPHA_VANTAGE_API_KEY` | — | Alpha Vantage accepts the key only as a query parameter, so URLs are never logged. |
 | `MARKET_DATA_PRIMARY_PROVIDER` | `twelve_data` if keyed, else `deriv` | One of `twelve_data`, `deriv`, `yahoo`, `alpha_vantage`, `finnhub`. |
@@ -108,6 +113,7 @@ The configuration is checked at start-up. Problems (unknown provider name, out-o
 | `/api/market/quote` | `?symbol=&provider=` |
 | `/api/market/timeframes` | |
 | `/api/market/data-quality` | |
+| `/api/market/diagnostics` | `?symbol=&timeframes=M1,H1` (default: all seven). A live read through the shared pipeline. For each timeframe it gives: readiness, provider, candle and closed-candle counts, last closed candle, data age, request duration, cache hit or miss, every attempt with its diagnostic, and the error. Timeframes are read independently. |
 | `/api/market/news` | Finnhub headlines; `?category=general\|forex\|crypto\|merger`. |
 | `/api/signals` | `?symbol=&timeframe=`, `?symbols=A,B` (at most 10; 3 on the Worker), or no symbol for the latest stored results without fetching. |
 | `/api/signals/status` | |
@@ -121,7 +127,7 @@ Rate limits on the Node server: 120 requests per minute for catalogue and status
 | --- | --- | --- |
 | Local PC (Node, `127.0.0.1:8788/app`) | Deriv public socket, Yahoo daily, and every keyed provider whose key is in the PC `.env`. | Signal history in process memory, cleared on restart. Market-data evidence is also in memory. |
 | Render (Node) | Same as the PC, with keys set in the Render dashboard. | In memory. The free disk is ephemeral. |
-| Cloudflare Worker (staging) | Yahoo daily only. Under the release policy the Worker reads no secret bindings, so the keyed providers show `NOT_CONFIGURED`. The Deriv socket is not wired into this service. Listing verification is not run because of the subrequest cap. | Isolate memory only. No database, no scanner. |
+| Cloudflare Worker (staging) | Yahoo daily (index D1). This works since the 30 Dec 2026 redirect fix; before that, every Worker HTTP provider failed. Deriv is wired in, but Deriv answers Cloudflare Worker handshakes with HTTP 429 `RateLimit` (staging evidence, 30 Dec 2026), so on the hosted site Deriv candles come from the visitor's browser (`src/derivhistory.js`, one pooled socket). Under the release policy the Worker reads no secret bindings, so the keyed providers show `NOT_CONFIGURED`. Listing verification is not run because of the subrequest cap. | Isolate memory only. No database, no scanner. |
 
 ## Strategy `md-confluence-v1`
 

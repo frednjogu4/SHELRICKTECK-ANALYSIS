@@ -334,7 +334,7 @@ test('strategy: deterministic evidence, confidence is not a probability', () => 
   assert.notEqual(evaluateStrategy(down, { timeframe: 'H1' }).lean, r.lean);
 });
 
-test('signal service: BUY/SELL/WAIT only on validated data; STALE_DATA and DATA_UNAVAILABLE stop analysis', async () => {
+test('signal service: BUY/SELL/WAIT only on validated data; STALE_DATA, UNSUPPORTED and DATA_UNAVAILABLE stop analysis', async () => {
   const rows = series(300, Date.UTC(2026, 11, 23, 12));
   const md = createMarketDataService({ env: {}, fetchImpl: mockFetch([]), feed: derivFeed({ frxEURUSD: rows, frxGBPUSD: series(300, Date.UTC(2026, 11, 23, 6)) }), now: () => NOW });
   const sig = createSignalService({ marketData: md, now: () => NOW });
@@ -346,7 +346,7 @@ test('signal service: BUY/SELL/WAIT only on validated data; STALE_DATA and DATA_
   const gbp = await sig.analyze({ symbol: 'GBPUSD', timeframe: 'H1' });
   assert.equal(gbp.state, 'STALE_DATA'); assert.equal(gbp.indicators, null);
   const oil = await sig.analyze({ symbol: 'WTIUSD', timeframe: 'H1' });
-  assert.equal(oil.state, 'DATA_UNAVAILABLE'); assert.equal(oil.indicators, null);
+  assert.equal(oil.state, 'UNSUPPORTED', 'WTI has only a keyed provider, not configured: nothing is requested'); assert.equal(oil.indicators, null); assert.equal(oil.direction, null);
   await assert.rejects(sig.analyze({ symbol: 'EURUSD', timeframe: 'W1' }), (e) => e.status === 400);
   assert.equal(sig.history({ limit: 10 }).length, 3); assert.equal(sig.latest().length, 3);
   const st = sig.status(); assert.equal(st.storage.persistent, false); assert.equal(st.results_by_state.STALE_DATA, 1);
@@ -411,7 +411,8 @@ test('Worker answers /api/market/* and /api/signals with its real (keyless) capa
   assert.equal((await call('/api/market/instruments?verify=1')).body.verification.started, false);
   assert.equal((await call('/api/market/instruments/GER40')).body.symbol, 'GER40');
   assert.equal((await call('/api/signals?symbols=EURUSD,GBPUSD,USDJPY,AUDUSD')).status, 400, 'the Worker caps a batch at 3');
-  assert.equal((await call('/api/signals?symbol=EURUSD&timeframe=H1')).body.signals[0].state, 'DATA_UNAVAILABLE');
+  const failedSignal = (await call('/api/signals?symbol=EURUSD&timeframe=H1')).body.signals[0];
+  assert.equal(failedSignal.state, 'PROVIDER_ERROR', 'a failing provider is a provider error, never a direction'); assert.equal(failedSignal.direction, null);
   assert.equal((await call('/api/signals/status')).body.runtime, 'cloudflare-readonly');
   assert.equal((await call('/api/signals/history?source=canonical')).body.signals.length, 1);
   assert.equal((await call('/api/market/candles?symbol=EURUSD', { method: 'POST' })).status, 405);

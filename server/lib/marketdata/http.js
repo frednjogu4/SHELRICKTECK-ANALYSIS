@@ -53,7 +53,7 @@ export class ProviderError extends Error {
    diagnostic can be shown in a public read-only response without carrying a secret. */
 const DIAG_FIELDS = Object.freeze({
   transport: 'string', endpoint: 'string', kind: 'string', http_status: 'number', close_code: 'number',
-  provider_code: 'string', elapsed_ms: 'number', candidate: 'string', cause: 'string', attempts: 'number'
+  provider_code: 'string', elapsed_ms: 'number', candidate: 'string', cause: 'string', attempts: 'number', paused_ms: 'number'
 });
 function scrub(text, max = 120) {
   return redact(String(text)).replace(/[a-z]+:\/\/[^\s'"]+/gi, '[url]').replace(/\s+/g, ' ').trim().slice(0, max);

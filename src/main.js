@@ -6105,16 +6105,22 @@ async function historyCandles(sym,granularity,count,{acrossClosures=false,browse
   const pending=historyInFlight.get(key);
   if(pending)return pending.then(j=>({...j})); /* the same series, already on its way */
   const read=(async()=>{
+    /* Why this browser's own Deriv read failed: kept so the final reason names BOTH routes, instead of the
+       cloud's answer hiding it (Deriv refuses Cloudflare Worker handshakes with HTTP 429, so on the hosted
+       site the browser is the only Deriv route and its failure is the one that explains an empty matrix). */
+    let browserFailure='';
     if(browser&&DERIV_CODE_MAP[sym]&&await isCloudflareHostedApp()){
       try{
         const candles=await candleHistory.fetchCandles(sym,granularity,count,{acrossClosures});
         if(candles.length>=30)return {source:'Deriv public feed, read by this browser',instrument:sym,granularity,count:candles.length,fetched_at:new Date().toISOString(),candles};
-      }catch(_e){ /* this browser could not get it: ask the Shelricktech cloud */ }
+        browserFailure='Deriv returned only '+candles.length+' candles';
+      }catch(e){ browserFailure=String(e&&e.message||'browser read failed').slice(0,180); /* ask the Shelricktech cloud */ }
     }
+    const both=cloud=>browserFailure?'This browser could not read Deriv ('+browserFailure.replace(/\.$/,'')+'); the Shelricktech cloud also failed ('+String(cloud).replace(/\.$/,'').slice(0,180)+').':String(cloud);
     /* Bounded: a history read that never answers ends here as an explicit failure (it used to wait forever). */
-    const r=await api('/api/history/candles',{method:'POST',body:acrossClosures?{sym,granularity,count,across_closures:true}:{sym,granularity,count},timeoutMs:HISTORY_TIMEOUT_MS});
+    const r=await api('/api/history/candles',{method:'POST',body:acrossClosures?{sym,granularity,count,across_closures:true}:{sym,granularity,count},timeoutMs:HISTORY_TIMEOUT_MS}).catch(e=>{throw new Error(both(e&&e.message||'no answer'));});
     const j=await r.json().catch(()=>({}));
-    if(!r.ok)throw new Error(j.detail||j.error||'history unavailable');
+    if(!r.ok)throw new Error(both(j.detail||j.error||'history unavailable'));
     return j;
   })().finally(()=>historyInFlight.delete(key));
   historyInFlight.set(key,read);

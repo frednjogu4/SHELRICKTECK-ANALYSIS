@@ -27,7 +27,7 @@ export function derivError(e) {
   const diag = {
     transport: 'websocket', kind: e?.kind, http_status: e?.httpStatus, close_code: e?.closeCode,
     provider_code: e?.providerCode || (/^[A-Za-z]+$/.test(String(e?.code || '')) ? e.code : undefined),
-    endpoint: e?.endpoint, candidate: e?.candidate, elapsed_ms: e?.elapsedMs, cause: msg
+    endpoint: e?.endpoint, candidate: e?.candidate, elapsed_ms: e?.elapsedMs, paused_ms: e?.pausedMs, cause: msg
   };
   const code = String(diag.provider_code || '');
   if (/timeout/i.test(msg) || e?.kind === 'timeout') return new ProviderError('TIMEOUT', { diag });
