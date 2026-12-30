@@ -16,7 +16,7 @@ import { createHealth, createDailyBudget, combineLimiters, intEnv, assertProvide
 import { normalizeTimeframe, MD_TIMEFRAMES } from '../timeframes.js';
 
 export const FINNHUB_ORIGIN = 'https://finnhub.io/api/v1';
-export const FINNHUB_RESOLUTIONS = Object.freeze({ M1: '1', M5: '5', M15: '15', H1: '60', D1: 'D' });
+export const FINNHUB_RESOLUTIONS = Object.freeze({ M1: '1', M5: '5', M15: '15', M30: '30', H1: '60', D1: 'D' });
 const LIST_TTL_MS = 6 * 3600_000;
 const NEWS_CATEGORIES = new Set(['general', 'forex', 'crypto', 'merger']);
 

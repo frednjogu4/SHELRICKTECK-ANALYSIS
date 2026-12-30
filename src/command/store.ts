@@ -159,6 +159,8 @@ export class CommandStore {
   private manifest: ProbeRecord = EMPTY_PROBE;
   private sniper: ProbeRecord = EMPTY_PROBE;
   private operating: ProbeRecord = EMPTY_PROBE;
+  private marketProviders: ProbeRecord = EMPTY_PROBE;
+  private marketInstruments: ProbeRecord = EMPTY_PROBE;
   private operatingPending: Promise<ProbeResult> | null = null;
   private diagnosticsPending = false;
   private sniperPending = false;
@@ -258,7 +260,9 @@ export class CommandStore {
       await Promise.all([
         this.runProbe('/api/health').then(r => { if (!this.disposed) this.api = recordProbe(this.api, r, now(), v => v.ok && apiHealthy(v.body)); }),
         this.runProbe('/api/platform/status').then(r => { if (!this.disposed) this.platform = recordProbe(this.platform, r, now(), v => v.ok && platformHealthy(v.body, this.deps.expectedRuntime?.(), now())); }),
-        this.runProbe('/build.json').then(r => { if (!this.disposed) this.manifest = recordProbe(this.manifest, r, now(), v => v.ok && manifestHealthy(v.body)); })
+        this.runProbe('/build.json').then(r => { if (!this.disposed) this.manifest = recordProbe(this.manifest, r, now(), v => v.ok && manifestHealthy(v.body)); }),
+        this.runProbe('/api/market/providers').then(r => { if (!this.disposed) this.marketProviders = recordProbe(this.marketProviders, r, now(), v => v.ok && !!v.body && typeof v.body === 'object' && Array.isArray((v.body as { providers?: unknown }).providers)); }),
+        this.runProbe('/api/market/instruments').then(r => { if (!this.disposed) this.marketInstruments = recordProbe(this.marketInstruments, r, now(), v => v.ok && !!v.body && typeof v.body === 'object' && Array.isArray((v.body as { instruments?: unknown }).instruments)); })
       ]);
       if (!this.disposed) {
         if (this.evidence().deployment.verification.state === 'VERIFIED') this.lastDeploymentVerification = now();
@@ -389,7 +393,8 @@ export class CommandStore {
     const facts: AnalysisFacts = { ...this.analysisFacts };
     const health = buildHealth({
       now, hosted, buildId: this.deps.buildId(), frontendErrors: this.frontendErrors, api: this.api, sniper: this.sniper, feed,
-      analyses: facts, scan, broker, brief: { at: this.briefAt, h1: h1Count }, operating: this.operating
+      analyses: facts, scan, broker, brief: { at: this.briefAt, h1: h1Count }, operating: this.operating,
+      marketProviders: this.marketProviders.last?.body, marketInstruments: this.marketInstruments.last?.body
     });
     return {
       version: ++this.version, now, watch: this.watch, rows, filters: this.filters, overview: ov, prevOverview: this.prevOverview,

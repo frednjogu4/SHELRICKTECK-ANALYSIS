@@ -30,6 +30,9 @@ export interface HealthInput {
   readonly broker: BrokerFacts;
   readonly brief: BriefFacts;
   readonly operating?: ProbeRecord;
+  /** Bodies of GET /api/market/providers and /api/market/instruments (unknown until probed). */
+  readonly marketProviders?: unknown;
+  readonly marketInstruments?: unknown;
 }
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? v as Record<string, unknown> : {});
@@ -151,7 +154,94 @@ export function buildHealth(i: HealthInput): HealthItem[] {
   }
   add('execution', 'Order execution', 'execution', b.execution === 'UNAVAILABLE' ? 'DISABLED' : 'CHECKING',
     b.execution === 'UNAVAILABLE' ? 'Disabled by the release policy' + (b.releaseCode ? ' (' + b.releaseCode + ')' : '') + '. This page has no order path.' : 'Governed by the release policy', null);
+
+  /* Market-data providers and catalogue coverage: the server's own evidence
+     (GET /api/market/providers + /instruments). A provider is CONNECTED only
+     after a real request succeeded there; a configured key alone is not. */
+  items.push(...marketProviderItems(i.marketProviders, i.now));
+  items.push(...marketCoverageItems(i.marketInstruments, i.now));
   return items;
+}
+
+/** One row per market-data provider, from the health evidence in GET
+ * /api/market/providers. Unknown/absent bodies yield no rows (the page
+ * simply has not probed the market-data service yet). */
+export function marketProviderItems(body: unknown, _now: number): HealthItem[] {
+  const list = Array.isArray(obj(body).providers) ? (obj(body).providers as unknown[]) : [];
+  const items: HealthItem[] = [];
+  for (const raw of list) {
+    const p = obj(raw);
+    const id = typeof p.id === 'string' ? p.id : '';
+    if (!id) continue;
+    const name = typeof p.name === 'string' && p.name ? p.name : id;
+    const h = obj(p.health);
+    const state = typeof h.state === 'string' ? h.state : '';
+    const lastOk = fin(h.lastOkAt) ? h.lastOkAt : fin(h.lastDataOkAt) ? h.lastDataOkAt : null;
+    const latency = fin(h.latencyMs) ? Math.round(h.latencyMs) : null;
+    const failures = fin(h.failures) && h.failures > 0 ? ` · ${h.failures} consecutive failures` : '';
+    const tfs = Array.isArray(p.timeframes) && p.timeframes.length ? ` · ${p.timeframes.join(', ')}` : '';
+    let mapped: HealthState;
+    let detail: string;
+    let lastError = typeof h.lastError === 'string' ? h.lastError : '';
+    switch (state) {
+      case 'CONNECTED': mapped = 'OPERATIONAL'; detail = `Answered real requests${tfs}`; break;
+      case 'DEGRADED': mapped = 'DEGRADED'; detail = `Worked before; latest request failed${failures}`; break;
+      case 'RATE_LIMITED': mapped = 'DEGRADED'; detail = `Rate-limited${fin(h.retryAfterMs) ? ` · retry in ${Math.ceil(h.retryAfterMs / 1000)} s` : ''}${failures}`; break;
+      case 'AUTH_FAILED': mapped = 'DOWN'; detail = 'Refused the configured credentials'; break;
+      case 'UNAVAILABLE': mapped = 'DOWN'; detail = `Unreachable on recent requests${failures}`; break;
+      case 'NOT_CHECKED': mapped = 'CHECKING'; detail = `Configured · no request yet${tfs}`; break;
+      case 'NOT_CONFIGURED': mapped = 'DISABLED'; detail = 'Not configured on this server' + (p.requires_key === false ? '' : ' · needs a server-side key'); break;
+      default: mapped = 'DISABLED'; detail = typeof p.notes === 'string' ? p.notes.slice(0, 140) : 'Not a data provider on this surface'; lastError = ''; break;
+    }
+    items.push({ id: 'md:' + id, label: name, group: 'analysis', state: mapped, detail, heartbeatAt: lastOk, lastError, latencyMs: latency });
+  }
+  return items;
+}
+
+/** Canonical refresh cadence + candle periods mirrored from
+ * server/lib/marketdata/timeframes.js (MD_REFRESH_MS / MD_TIMEFRAMES). */
+const MD_REFRESH_MS: Readonly<Record<string, number>> = { M1: 10_000, M5: 15_000, M15: 30_000, M30: 45_000, H1: 90_000, H4: 240_000, D1: 600_000 };
+const MD_TF_SEC: Readonly<Record<string, number>> = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 };
+
+/** Catalogue coverage + stale-series warnings from GET /api/market/instruments.
+ * A series is stale when the validator marked it STALE, or its last complete
+ * candle is older than two full candle periods plus the refresh cadence
+ * (plus a minute's grace) — i.e. at least one whole candle close was missed. */
+export function marketCoverageItems(body: unknown, now: number): HealthItem[] {
+  const list = Array.isArray(obj(body).instruments) ? (obj(body).instruments as unknown[]) : null;
+  if (!list) return [{ id: 'md-coverage', label: 'Market data coverage', group: 'analysis', state: 'CHECKING', detail: 'No catalogue read yet', heartbeatAt: null, lastError: '', latencyMs: null }];
+  let live = 0, listed = 0, unverified = 0, unavailable = 0, unconfigured = 0;
+  const stale: string[] = [];
+  for (const raw of list) {
+    const inst = obj(raw);
+    const sym = typeof inst.symbol === 'string' && inst.symbol ? inst.symbol : '?';
+    const sup = typeof inst.support_status === 'string' ? inst.support_status : '';
+    if (sup === 'LIVE') live++;
+    else if (sup === 'LISTED_NOT_TESTED' || sup === 'LISTED') listed++;
+    else if (sup === 'UNVERIFIED') unverified++;
+    else if (sup === 'NO_CONFIGURED_PROVIDER') unconfigured++;
+    else unavailable++;
+    const stamps = Array.isArray(inst.last_quality) ? inst.last_quality : [];
+    for (const qraw of stamps) {
+      const q = obj(qraw);
+      const tf = typeof q.timeframe === 'string' ? q.timeframe : '';
+      const lastComplete = fin(q.last_complete_timestamp) ? q.last_complete_timestamp : null;
+      const overdue = lastComplete !== null && now - lastComplete > (MD_TF_SEC[tf] ?? 3600) * 2000 + (MD_REFRESH_MS[tf] ?? 600_000) + 60_000;
+      if (q.quality_status === 'STALE' || overdue) stale.push(sym + ' ' + tf);
+    }
+  }
+  const state: HealthState = live > 0 ? (unavailable > 0 || stale.length ? 'DEGRADED' : 'OPERATIONAL') : listed > 0 ? 'DEGRADED' : 'DOWN';
+  const coverage: HealthItem = {
+    id: 'md-coverage', label: 'Market data coverage', group: 'analysis', state,
+    detail: `${live} of ${list.length} instruments LIVE · ${listed} listed, not yet tested · ${unverified} unverified · ${unavailable} unavailable · ${unconfigured} with no configured provider`,
+    heartbeatAt: null, lastError: '', latencyMs: null
+  };
+  const staleItem: HealthItem = {
+    id: 'md-stale', label: 'Stale series', group: 'analysis', state: stale.length ? 'DEGRADED' : 'OPERATIONAL',
+    detail: stale.length ? `${stale.length} series stale (validator flag or missed candle closes): ${stale.slice(0, 4).join(', ')}${stale.length > 4 ? '…' : ''}` : 'No stale series reported',
+    heartbeatAt: null, lastError: '', latencyMs: null
+  };
+  return [coverage, staleItem];
 }
 
 export const HEALTH_LABEL: Readonly<Record<HealthState, string>> = {
