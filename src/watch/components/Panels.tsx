@@ -237,6 +237,7 @@ export function Detail({ snap, store, onAction, onClose }: { snap: WatchSnapshot
             <KV k="MACD (12,26,9)" v={f.macd && f.macd.line !== null ? f.macd.line.toPrecision(4) : '—'} sub={f.macd ? 'Signal ' + (f.macd.signal !== null ? f.macd.signal.toPrecision(4) : '—') + ' · Hist ' + (f.macd.histogram !== null ? f.macd.histogram.toPrecision(3) : '—') : ''} />
             <KV k="Bollinger (20,2)" v={f.bb && f.bb.mid !== null ? px(f.bb.mid, d) : '—'} sub={f.bb ? 'Upper ' + px(f.bb.upper, d) + ' · Lower ' + px(f.bb.lower, d) : ''} />
             <KV k="Momentum" v={f.momentum.label} sub={f.momentum.detail} />
+            <KV k="Volume" v={f.volume.label} sub={f.volume.detail} />
           </div>
         ) : <Empty title={live ? (snap.chart?.state === 'loading' ? 'Reading candles…' : 'No analysis for this timeframe') : 'No candle provider'}>{live ? (snap.chart?.detail ? snap.chart.detail : 'The analyzer has not returned this timeframe yet.') : r.inst.unavailableReason}</Empty>}
 

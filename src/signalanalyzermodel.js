@@ -17,6 +17,7 @@ import { maStrategy, maStrategyText, readMaStrategy } from '../server/lib/mastra
 import { canonicalTimeframe, evidenceContract, invalidCandleReason } from '../server/lib/signalcontract.js';
 import { structureSnapshot } from '../server/lib/intel/pricestructure.js';
 import { indicatorSnapshot } from '../server/lib/intel/indicatorsuite.js';
+import { analyzeVolume, deriveVolumeKind } from '../server/lib/volumeengine.js';
 import { smaAligned, rsiAligned, macdAligned, bollingerAligned, stochasticAligned } from '../server/lib/indicatorseries.js';
 import {
   EXTENDED_ANALYSIS_TIMEFRAMES, ANALYSIS_TIMEFRAME_KEYS, EVIDENCE_CATEGORIES,
@@ -248,7 +249,17 @@ export function buildAnalysis({ symbol, timeframe, history, analyze, nowMs }) {
   const bias = ['BUY', 'SELL'].includes(result.signal) ? result.signal : 'WAIT';
   const canonical = canonicalTimeframe(timeframe);
   const structureEvidence = structureSnapshot(candles, { granularitySec: gran });
-  const canonicalIndicators = indicatorSnapshot(candles, { volumeKind: 'unavailable', stale });
+  /* Volume kind is DECLARED from the actual history envelope + candle evidence, never assumed:
+     Deriv candles (volume 0 wire) stay 'unavailable' and no volume analytics are fabricated for
+     them; Yahoo/exchange and MT5 tick paths now feed the real OBV/MFI/CMF/VWAP studies and the
+     Volume Analysis Engine block below. An estimated tick-count proxy maps to the intel suite's
+     'tick' studies but keeps its own honest 'estimated' label in the volume block. */
+  const volumeKindInfo = deriveVolumeKind(history, candles);
+  const canonicalIndicators = indicatorSnapshot(candles, { volumeKind: volumeKindInfo.kind === 'estimated' ? 'tick' : volumeKindInfo.kind, stale });
+  const volume = analyzeVolume(candles, {
+    volumeKind: volumeKindInfo.kind, kindLabel: volumeKindInfo.label,
+    source: String(history.source || snap.source || ''), timeframe, stale, atr: positive(atr),
+  });
   return {
     status: stale ? 'STALE' : 'AVAILABLE', classification: stale ? 'STALE' : bias,
     evidence: evidenceContract({ symbol, timeframe: canonical, source: snap.source, fetchedAt: snap.fetchedAtMs, lastClosedTime: last.time, candleCount: candles.length, trend: result.trend, indicators: canonicalIndicators, structure: structureEvidence, classification: stale ? 'STALE' : bias, reasons: stale ? ['DATA_STALE'] : [], quality: { gaps: snap.gaps, formingCount: snap.formingCount, closedCount: snap.closedCount }, limitations: ['A directional reading is not an order or a probability of profit.'], nowMs: Number(nowMs) }),
@@ -289,6 +300,7 @@ export function buildAnalysis({ symbol, timeframe, history, analyze, nowMs }) {
     structure: structureOf(candles), priceStructure: structureEvidence,
     support, resistance,
     chart: chartData(candles, SA_CHART_POINTS, ser),
+    volume,
     gateFrame: gateFrameOf(candles, timeframe, stale)
   };
 }
@@ -343,6 +355,24 @@ export function indicatorRows(a) {
   rows.push({ key: 'fib', name: 'Fibonacci & HH/HL', value: fib ? `38.2% ${fmt(fib.fib382)} · 61.8% ${fmt(fib.fib618)}` : 'Unavailable',
     detail: fib ? `${structure} · 50% ${fmt(fib.fib500)}` : 'Not enough closed candles',
     badge: fib?.structure === 'BULLISH_HH_HL' ? badge('Bullish HH/HL', 'good') : fib?.structure === 'BEARISH_LH_LL' ? badge('Bearish LH/LL', 'bad') : badge(fib ? 'Ranging' : 'Unavailable', 'muted') });
+  /* Volume Analysis Engine rows (declared kind; withheld honestly when the feed has none). */
+  const vvol = a.volume;
+  if (vvol && typeof vvol === 'object') {
+    const imb = vvol.imbalance, prof = vvol.profile;
+    rows.push({ key: 'volKind', name: 'Volume kind', value: vvol.kindLabel || 'Volume unavailable',
+      detail: vvol.available ? `${vvol.coveragePct}% of bars carry ${vvol.kind} volume` : (vvol.reason || 'Feed publishes no volume'),
+      badge: !vvol.available ? badge('Unavailable', 'muted') : vvol.stale ? badge('Stale', 'warn') : badge(vvol.kind === 'exchange' ? 'Exchange' : vvol.kind === 'estimated' ? 'Estimated' : 'Tick', 'gold') });
+    rows.push({ key: 'volImbalance', name: 'Volume imbalance (20)', value: imb ? `${imb.imbalanceBias} · delta ${imb.deltaPct20 > 0 ? '+' : ''}${Number(imb.deltaPct20).toFixed(1)}%` : 'Unavailable',
+      detail: imb ? `Strength ${Math.round(imb.imbalanceStrengthPct)}/100 · CVD ${String(imb.cvdSlope).toLowerCase()}${imb.divergence ? ` · OBV ${String(imb.divergence).toLowerCase()} divergence` : ''}` : 'Needs volume-bearing closed candles',
+      badge: !imb ? badge('Unavailable', 'muted') : imb.imbalanceBias === 'BULLISH' ? badge('Bullish', 'good') : imb.imbalanceBias === 'BEARISH' ? badge('Bearish', 'bad') : badge('Neutral', 'muted') });
+    rows.push({ key: 'volProfile', name: 'Volume profile POC', value: prof ? fmt(prof.poc) : 'Unavailable',
+      detail: prof ? `VAH ${fmt(prof.vah)} · VAL ${fmt(prof.val)} · ${prof.hvn.length} HVN / ${prof.lvn.length} LVN` : 'Needs 20+ bars with volume',
+      badge: !prof ? badge('Unavailable', 'muted') : p > prof.vah ? badge('Above value', 'good') : p < prof.val ? badge('Below value', 'bad') : badge('In value', 'gold') });
+    const fvg = vvol.fvg;
+    rows.push({ key: 'fvg', name: 'Fair Value Gaps', value: fvg ? `${fvg.unfilledBullish} bullish · ${fvg.unfilledBearish} bearish unfilled` : 'Unavailable',
+      detail: fvg ? `${fvg.nearestBullish ? `Bullish mid ${fmt(fvg.nearestBullish.midpoint)} · ` : ''}${fvg.nearestBearish ? `Bearish mid ${fmt(fvg.nearestBearish.midpoint)}` : 'No live bearish gap'}` : 'Price geometry needs 10+ closed candles',
+      badge: !fvg ? badge('Unavailable', 'muted') : badge('Geometry', 'muted') });
+  }
   return rows;
 }
 

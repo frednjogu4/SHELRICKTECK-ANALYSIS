@@ -18,6 +18,7 @@ import { ANALYSIS_TIMEFRAMES, EVIDENCE_CATEGORIES, evidenceCategory } from '../s
 import { closedCandles, validSymbol, priceDigits } from './sniperdashboardmodel.js';
 import { formatEat, formatPrice } from './signalanalyzermodel.js';
 import { maStrategy, maStrategyText, staleMaStrategy } from '../server/lib/mastrategy.js';
+import { analyzeVolume, deriveVolumeKind, summarizeVolumeMtf } from '../server/lib/volumeengine.js';
 
 export const SA_MTF_CANDLE_COUNT = 240;
 export const SA_MTF_SETTLE_MS = 30000;
@@ -128,6 +129,14 @@ export function buildMultiTimeframeAnalysis({ symbol, histories = {}, errors = {
     const reason = !available ? evaluated.reason || 'Not enough closed candles.' : stale ? 'The newest provider candle is stale; the market may be closed or the feed paused.' : '';
     if (reason) issues.push(`${tf.label}: ${reason}`);
     const strategy = maStrategy(candles.map(c => c.close), { stale });
+    /* Volume Analysis Engine block for this frame (kind declared from the history envelope +
+       candle evidence; Deriv stays 'unavailable' and says why — FVG geometry still computed). */
+    const volumeKindInfo = deriveVolumeKind(history, candles);
+    const volume = analyzeVolume(candles, {
+      volumeKind: volumeKindInfo.kind, kindLabel: volumeKindInfo.label,
+      source: snap.source || history?.source || '', timeframe: canonical, stale,
+      atr: Number.isFinite(evaluated.indicators?.atr) ? evaluated.indicators.atr : null,
+    });
 
     const frame = {
       ...evaluated,
@@ -148,6 +157,7 @@ export function buildMultiTimeframeAnalysis({ symbol, histories = {}, errors = {
       maStrategy: strategy,
       stale,
       reason,
+      volume,
       lastCloseAt,
       feedTime,
       validUntilMs,
@@ -236,6 +246,7 @@ export function buildMultiTimeframeAnalysis({ symbol, histories = {}, errors = {
     waitVotes: ok ? aggregate.waitVotes : null,
     freshCount,
     complete,
+    volumeMtf: summarizeVolumeMtf(Object.fromEntries(frames.map(f => [f.canonical || f.key, f.volume || null]))),
     frames,
     conflicts,
     issues,
@@ -302,5 +313,41 @@ export function mtfDetailRows(frame) {
     { label: 'Swing & HH/HL structure', value: fib ? `High ${fmt(fib.swingHigh)} · Low ${fmt(fib.swingLow)} · ${String(fib.structure).replaceAll('_', ' ')}` : 'Unavailable' },
     { label: 'Closed candle / validity', value: `${formatEat(frame.lastCloseAt)} · ${frame.validity}${frame.validUntilMs ? ` · feed valid for ${formatMtfCountdown(frame.remainingMs)}` : ''}` },
     { label: 'Source', value: `${frame.source} · ${frame.candleCount} validated closed candles${frame.gaps ? ` · ${frame.gaps} session gap(s), none interpolated` : ''}` },
+    ...volumeDetailRows(frame, fmt),
   ];
+}
+
+/** Volume Analysis Engine rows for the selected timeframe detail (labelled by declared kind). */
+function volumeDetailRows(frame, fmt) {
+  const vol = frame.volume;
+  if (!vol || typeof vol !== 'object') return [{ label: 'Volume', value: 'No volume block returned for this timeframe.' }];
+  const pct = (v, d = 1) => (Number.isFinite(v) ? `${v > 0 ? '+' : ''}${Number(v).toFixed(d)}%` : 'Unavailable');
+  const rows = [{
+    label: 'Volume kind',
+    value: `${vol.kindLabel || 'Volume unavailable'}${vol.source ? ` · ${vol.source}` : ''}${vol.stale ? ' · STALE candles' : ''} · ${Number.isFinite(vol.coveragePct) ? vol.coveragePct + '% of bars carry volume' : 'coverage unknown'}`,
+  }];
+  if (!vol.available) {
+    rows.push({ label: 'Volume analytics', value: vol.reason || 'This feed does not publish volume; profile/imbalance are withheld, not estimated.' });
+  } else {
+    const imb = vol.imbalance, prof = vol.profile, cur = vol.current;
+    rows.push({
+      label: 'Current volume / relative',
+      value: cur ? `${Number.isFinite(cur.volume) ? Number(cur.volume).toLocaleString('en-US', { maximumFractionDigits: 0 }) : 'Unavailable'} · ${Number.isFinite(cur.relativeVolume) ? `${Number(cur.relativeVolume).toFixed(2)}× 20-bar average` : 'average unavailable'}` : 'Unavailable',
+    });
+    rows.push({
+      label: 'Buy/sell imbalance (20 bars)',
+      value: imb ? `${String(imb.imbalanceBias || 'NEUTRAL')} · delta ${pct(imb.deltaPct20)} · strength ${Number.isFinite(imb.imbalanceStrengthPct) ? Math.round(imb.imbalanceStrengthPct) + '/100' : 'n/a'} · CVD ${String(imb.cvdSlope || 'FLAT').toLowerCase()}${imb.divergence ? ` · OBV ${String(imb.divergence).toLowerCase()} divergence` : ''}${imb.absorption ? ` · ${String(imb.absorption).replaceAll('_', ' ').toLowerCase()}` : ''}${imb.exhaustion ? ` · ${String(imb.exhaustion).replaceAll('_', ' ').toLowerCase()}` : ''}` : 'Unavailable',
+    });
+    rows.push({
+      label: 'Volume profile (POC · VAH · VAL)',
+      value: prof ? `POC ${fmt(prof.poc)} · VAH ${fmt(prof.vah)} · VAL ${fmt(prof.val)} · ${prof.hvn?.length || 0} HVN / ${prof.lvn?.length || 0} LVN nodes${Number.isFinite(vol.developingPoc) ? ` · developing POC ${fmt(vol.developingPoc)}` : ''}` : 'Unavailable (insufficient bars with volume)',
+    });
+  }
+  const fvg = vol.fvg;
+  rows.push({
+    label: 'Fair Value Gaps',
+    value: fvg ? `${fvg.unfilledBullish || 0} unfilled bullish · ${fvg.unfilledBearish || 0} unfilled bearish${fvg.nearestBullish ? ` · nearest bullish midpoint ${fmt(fvg.nearestBullish.midpoint)} (${fvg.nearestBullish.status.toLowerCase()}, ${fvg.nearestBullish.fillPct}% filled)` : ''}${fvg.nearestBearish ? ` · nearest bearish midpoint ${fmt(fvg.nearestBearish.midpoint)} (${fvg.nearestBearish.status.toLowerCase()}, ${fvg.nearestBearish.fillPct}% filled)` : ''}` : 'Unavailable',
+  });
+  for (const note of (Array.isArray(vol.notes) ? vol.notes : []).slice(0, 2)) rows.push({ label: 'Volume note', value: note });
+  return rows;
 }
