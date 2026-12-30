@@ -6100,15 +6100,15 @@ function learnDrawdown(payload){
    shared, never the age of the candles. */
 const historyInFlight=new Map();
 const HISTORY_TIMEOUT_MS=22000;
+/* When both routes fail, the reason names BOTH: this browser's own Deriv failure and the cloud's. Deriv refuses
+   Cloudflare Worker handshakes with HTTP 429, so on the hosted site the browser is the only Deriv route and its
+   failure is the one that explains an empty matrix; it used to be hidden behind the cloud's answer. */
 async function historyCandles(sym,granularity,count,{acrossClosures=false,browser=true}={}){
   const key=[sym,granularity,count,acrossClosures?'across':'plain',browser?'browser':'server'].join('|');
   const pending=historyInFlight.get(key);
   if(pending)return pending.then(j=>({...j})); /* the same series, already on its way */
   const read=(async()=>{
-    /* Why this browser's own Deriv read failed: kept so the final reason names BOTH routes, instead of the
-       cloud's answer hiding it (Deriv refuses Cloudflare Worker handshakes with HTTP 429, so on the hosted
-       site the browser is the only Deriv route and its failure is the one that explains an empty matrix). */
-    let browserFailure='';
+    let browserFailure=''; /* this browser's own Deriv failure, named with the cloud's (see above) */
     if(browser&&DERIV_CODE_MAP[sym]&&await isCloudflareHostedApp()){
       try{
         const candles=await candleHistory.fetchCandles(sym,granularity,count,{acrossClosures});
