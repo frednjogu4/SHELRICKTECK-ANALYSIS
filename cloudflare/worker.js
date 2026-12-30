@@ -113,6 +113,7 @@ const API_ROUTES = new Map([
   ['/api/market/quote', ['GET']],
   ['/api/market/timeframes', ['GET']],
   ['/api/market/data-quality', ['GET']],
+  ['/api/market/diagnostics', ['GET']],
   ['/api/market/news', ['GET']],
   ['/api/signals', ['GET']],
   ['/api/signals/status', ['GET']]

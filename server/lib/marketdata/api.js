@@ -9,6 +9,7 @@
  *   GET /api/market/quote                ?symbol=&provider=
  *   GET /api/market/timeframes           M1 M5 M15 H1 H4 D1 and accepted aliases
  *   GET /api/market/data-quality         latest validation per instrument/timeframe + fallback log
+ *   GET /api/market/diagnostics          ?symbol=&timeframes=M5,H1 live per-timeframe read: provider, candles, last closed, age, duration, error, readiness
  *   GET /api/market/news                 Finnhub market headlines (when configured)
  *   GET /api/signals                     ?symbol=&timeframe= | ?symbols=A,B (max 10; 3 in the Worker) | no symbol: latest results (no fetch)
  *   GET /api/signals/status              engine, strategy, storage, counts
@@ -24,9 +25,9 @@ const RO = Object.freeze({ mode: 'ANALYSIS_ONLY', executionAvailable: false, rea
 const TOKEN_RE = /^[A-Za-z0-9^][A-Za-z0-9 /:._^-]{0,31}$/;
 /* Parameterised routes (matched by regex in routeMarketRequest); listed for the API-contract inventory. */
 export const MARKET_PARAM_ROUTES = Object.freeze(['/api/market/instruments/:symbol']);
-export const MARKET_ROUTES = Object.freeze(['/api/market/providers', '/api/market/providers/health', '/api/market/instruments', '/api/market/candles', '/api/market/quote', '/api/market/timeframes', '/api/market/data-quality', '/api/market/news', '/api/signals', '/api/signals/status']);
+export const MARKET_ROUTES = Object.freeze(['/api/market/providers', '/api/market/providers/health', '/api/market/instruments', '/api/market/candles', '/api/market/quote', '/api/market/timeframes', '/api/market/data-quality', '/api/market/diagnostics', '/api/market/news', '/api/signals', '/api/signals/status']);
 /** Routes that may call a provider (stricter rate limit). */
-export const PROVIDER_BACKED = Object.freeze(new Set(['/api/market/candles', '/api/market/quote', '/api/market/news', '/api/signals']));
+export const PROVIDER_BACKED = Object.freeze(new Set(['/api/market/candles', '/api/market/diagnostics', '/api/market/quote', '/api/market/news', '/api/signals']));
 
 const token = (v) => { const s = typeof v === 'string' ? v.trim() : ''; return TOKEN_RE.test(s) ? s : null; };
 
@@ -47,6 +48,12 @@ export async function routeMarketRequest(pathname, q, ctx) {
       case '/api/market/providers/health': return ok(await marketData.health({ check: q.get('check') === '1' }));
       case '/api/market/timeframes': return ok(marketData.timeframes());
       case '/api/market/data-quality': return ok(marketData.dataQuality());
+      case '/api/market/diagnostics': {
+        const symbol = token(q.get('symbol') || 'XAUUSD');
+        if (!symbol) return bad(400, { error: 'symbol_invalid' });
+        const tfs = q.get('timeframes') ? String(q.get('timeframes')).split(',').map((t) => t.trim()).filter(Boolean).slice(0, 7) : null;
+        return ok(await marketData.diagnostics({ symbol, timeframes: tfs }));
+      }
       case '/api/market/instruments': {
         const ac = q.get('asset_class') ? String(q.get('asset_class')).toUpperCase() : null;
         if (ac && !ASSET_CLASSES.includes(ac)) return bad(400, { error: 'asset_class_invalid', detail: 'asset_class must be one of ' + ASSET_CLASSES.join(', ') + '.' });

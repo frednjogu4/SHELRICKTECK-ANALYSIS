@@ -15,13 +15,13 @@
  * Request-specific refusals (unsupported instrument, plan entitlement,
  * bad parameter) are recorded but do not change connectivity.
  * ================================================================ */
-import { ProviderError } from '../http.js';
+import { ProviderError, diagnosticOf } from '../http.js';
 
 export const HEALTH_STATES = Object.freeze(['NOT_CONFIGURED', 'NOT_CHECKED', 'CONNECTED', 'DEGRADED', 'RATE_LIMITED', 'AUTH_FAILED', 'UNAVAILABLE']);
 const REQUEST_SPECIFIC = new Set(['UNSUPPORTED_INSTRUMENT', 'ENTITLEMENT_REQUIRED', 'INVALID_REQUEST', 'EMPTY_RESPONSE', 'CANCELLED', 'NOT_CONFIGURED']);
 
 export function createHealth({ id, name, configured, now = () => Date.now() }) {
-  const h = { id, name, configured: !!configured, state: configured ? 'NOT_CHECKED' : 'NOT_CONFIGURED', lastOkAt: null, lastDataOkAt: null, lastErrorAt: null, lastError: null, latencyMs: null, failures: 0, retryAfterMs: null, requests: 0 };
+  const h = { id, name, configured: !!configured, state: configured ? 'NOT_CHECKED' : 'NOT_CONFIGURED', lastOkAt: null, lastDataOkAt: null, lastErrorAt: null, lastError: null, lastErrorDetail: null, latencyMs: null, failures: 0, retryAfterMs: null, requests: 0 };
   return {
     success(latencyMs, { data = true } = {}) {
       const t = now();
@@ -31,6 +31,8 @@ export function createHealth({ id, name, configured, now = () => Date.now() }) {
     failure(error) {
       const code = error instanceof ProviderError ? error.code : 'PROVIDER_UNAVAILABLE';
       h.requests++; h.lastErrorAt = now(); h.lastError = code;
+      /* Why it failed (HTTP status, close code, provider code, endpoint label, elapsed): non-sensitive. */
+      h.lastErrorDetail = error instanceof ProviderError ? diagnosticOf(error) : { code, detail: 'adapter error' };
       if (REQUEST_SPECIFIC.has(code)) return;
       if (code === 'AUTH_FAILED') { h.state = 'AUTH_FAILED'; return; }
       if (code === 'RATE_LIMITED') { h.state = 'RATE_LIMITED'; h.retryAfterMs = error.retryAfterMs ?? null; return; }

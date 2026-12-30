@@ -20,11 +20,22 @@ const CODE_RE = /^[A-Za-z0-9_]{2,32}$/;
 export function derivError(e) {
   if (e instanceof ProviderError) return e;
   const msg = String(e && e.message || '');
-  if (/timeout/i.test(msg)) return new ProviderError('TIMEOUT');
-  if (/InvalidSymbol|no live feed|invalid Deriv market code|MarketIsClosed.*InvalidSymbol/i.test(msg)) return new ProviderError('UNSUPPORTED_INSTRUMENT');
-  if (/queue is full|RateLimit|rate limit/i.test(msg) || e?.code === 'DERIV_QUEUE_FULL') return new ProviderError('RATE_LIMITED', { retryAfterMs: 10_000 });
-  if (/empty candles|no valid candle|no current tick|no active-symbol/i.test(msg)) return new ProviderError('EMPTY_RESPONSE');
-  return new ProviderError('PROVIDER_UNAVAILABLE', { detail: 'Deriv public feed failed' });
+  /* Transport facts the feed layers attach (cloudflare/worker.js feedError, server/lib/derivsocket.js):
+     how it failed, the handshake HTTP status, the WebSocket close code, Deriv's own error code, the
+     endpoint label (host + path, never a query) and the elapsed time. They are kept, not discarded, so
+     /api/market/diagnostics and provider health can say WHY Deriv failed. No credential is involved. */
+  const diag = {
+    transport: 'websocket', kind: e?.kind, http_status: e?.httpStatus, close_code: e?.closeCode,
+    provider_code: e?.providerCode || (/^[A-Za-z]+$/.test(String(e?.code || '')) ? e.code : undefined),
+    endpoint: e?.endpoint, candidate: e?.candidate, elapsed_ms: e?.elapsedMs, cause: msg
+  };
+  const code = String(diag.provider_code || '');
+  if (/timeout/i.test(msg) || e?.kind === 'timeout') return new ProviderError('TIMEOUT', { diag });
+  if (/InvalidSymbol|no live feed|invalid Deriv market code|MarketIsClosed.*InvalidSymbol/i.test(msg) || code === 'InvalidSymbol') return new ProviderError('UNSUPPORTED_INSTRUMENT', { diag });
+  if (/queue is full|RateLimit|rate limit/i.test(msg) || e?.code === 'DERIV_QUEUE_FULL' || code === 'RateLimit' || e?.httpStatus === 429) return new ProviderError('RATE_LIMITED', { retryAfterMs: 10_000, diag });
+  if (/empty candles|no valid candle|no usable candles|no current tick|no current quote|no active-symbol/i.test(msg)) return new ProviderError('EMPTY_RESPONSE', { diag });
+  if (e?.kind === 'provider') return new ProviderError('BAD_RESPONSE', { detail: 'Deriv answered with an error', diag });
+  return new ProviderError('PROVIDER_UNAVAILABLE', { detail: 'Deriv public feed failed', diag });
 }
 
 export function createDerivAdapter({ feed = {}, env = {}, now = () => Date.now() } = {}) {

@@ -73,6 +73,7 @@ export function createYahooAdapter({ fetchImpl = globalThis.fetch, env = {}, now
   return {
     id: 'yahoo', configured: enabled, getCapabilities, verifyInstrument, getCandles,
     getInstruments: async () => [], getQuote: async () => { throw new ProviderError('UNSUPPORTED_INSTRUMENT', { detail: 'no quote endpoint used' }); },
-    probe: null, alignment: () => 'none', getHealth: () => health.snapshot({ limits: limiter.stats() }), secrets: () => []
+    /* One real daily read (S&P 500) so health reflects an actual request, never an assumption. */
+    probe: enabled ? async () => { const out = await getCandles({ symbol: '^GSPC', timeframe: 'D1', limit: 5 }); return { rows: out.rows.length }; } : null, alignment: () => 'none', getHealth: () => health.snapshot({ limits: limiter.stats() }), secrets: () => []
   };
 }

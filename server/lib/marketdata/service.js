@@ -22,7 +22,7 @@ import { CATALOGUE, COVERAGE_GROUPS, findInstrument } from './catalogue.js';
 import { normalizeCandles, validateCandles, validateQuote, ANALYSABLE } from './candles.js';
 import { sessionClosed } from './sessions.js';
 import { normalizeTimeframe, MD_TF_ORDER, MD_TIMEFRAMES, MD_REFRESH_MS, timeframeCatalogue } from './timeframes.js';
-import { ProviderError, redact } from './http.js';
+import { ProviderError, redact, diagnosticOf } from './http.js';
 import { intEnv } from './providers/base.js';
 import { createTwelveDataAdapter } from './providers/twelvedata.js';
 import { createFinnhubAdapter } from './providers/finnhub.js';
@@ -238,7 +238,7 @@ export function createMarketDataService({ env = {}, fetchImpl = globalThis.fetch
         failed = failed || out;
       } catch (e) {
         const code = e instanceof ProviderError ? e.code : 'BAD_RESPONSE';
-        attempts.push({ provider: cand.provider, outcome: 'ERROR', code, ...(e?.retryAfterMs ? { retry_after_ms: e.retryAfterMs } : {}) });
+        attempts.push({ provider: cand.provider, outcome: 'ERROR', code, ...(e?.retryAfterMs ? { retry_after_ms: e.retryAfterMs } : {}), diagnostic: e instanceof ProviderError ? diagnosticOf(e) : { code, detail: 'adapter error' } });
         if (code === 'ENTITLEMENT_REQUIRED') tfState.set(key, { status: 'ENTITLEMENT_REQUIRED', at: now(), code });
         else if (code === 'UNSUPPORTED_INSTRUMENT') tfState.set(key, { status: 'UNSUPPORTED', at: now(), code });
         else tfState.set(key, { status: 'FAILED', at: now(), code });
@@ -408,5 +408,54 @@ export function createMarketDataService({ env = {}, fetchImpl = globalThis.fetch
     catch (e) { return { provider: 'finnhub', status: e instanceof ProviderError ? e.code : 'PROVIDER_UNAVAILABLE', items: [] }; }
   }
 
-  return { config, candles, quote, verifyAll, instruments, instrument, providers, health, dataQuality, news, timeframes: () => ({ timeframes: timeframeCatalogue(), ...READ_ONLY }), adapter: (id) => byId.get(id) || null, findInstrument };
+  /**
+   * Read-only live diagnostic for one instrument: one candle request per timeframe, run independently
+   * (a failing M1 never blocks H1 or D1), each reporting provider, candle count, last closed candle,
+   * data age, request duration, error code with transport facts, and analysis readiness. Uses the
+   * shared candles() path, so it is served from the same cache and in-flight de-duplication as every
+   * dashboard read. No credential, URL query or provider body is ever included.
+   */
+  async function diagnostics({ symbol, timeframes = null, limit = 250 } = {}) {
+    const inst = findInstrument(symbol);
+    if (!inst) throw badRequest('UNKNOWN_INSTRUMENT', 'Unknown instrument.');
+    const tfs = (timeframes && timeframes.length ? timeframes : MD_TF_ORDER).map((t) => normalizeTimeframe(t));
+    if (tfs.some((t) => !t)) throw badRequest('UNSUPPORTED_TIMEFRAME', 'Timeframe must be one of ' + MD_TF_ORDER.join(', ') + '.');
+    const startedAt = now();
+    const rows = await Promise.all(tfs.map(async (tf) => {
+      const t0 = Date.now();
+      let r;
+      try { r = await candles({ symbol: inst.symbol, timeframe: tf, limit }); }
+      catch (e) { return { timeframe: tf, readiness: 'ERROR', quality_status: 'PROVIDER_UNAVAILABLE', error: diagnosticOf(e), duration_ms: Date.now() - t0 }; }
+      const complete = (r.candles || []).filter((c) => c.is_complete);
+      const lastClosed = complete.length ? complete[complete.length - 1].timestamp : (r.last_complete_timestamp || null);
+      const failed = (r.attempts || []).filter((a) => a.outcome === 'ERROR' || (a.code && !ANALYSABLE.includes(a.outcome)));
+      return {
+        timeframe: tf,
+        readiness: ANALYSABLE.includes(r.quality_status) ? 'READY' : r.quality_status,
+        quality_status: r.quality_status,
+        provider: r.provider || null,
+        provider_symbol: r.provider_symbol || null,
+        candle_count: (r.candles || []).length,
+        closed_candle_count: complete.length,
+        last_closed_candle: lastClosed,
+        data_age_ms: lastClosed ? Math.max(0, now() - lastClosed) : null,
+        duration_ms: Date.now() - t0,
+        cache: r.cache || null,
+        reasons: (r.reasons || []).map((x) => x.code),
+        attempts: (r.attempts || []).map((a) => ({ provider: a.provider, outcome: a.outcome, code: a.code || null, diagnostic: a.diagnostic || null })),
+        excluded: r.excluded || [],
+        error: failed.length ? (failed[failed.length - 1].diagnostic || { code: failed[failed.length - 1].code }) : null
+      };
+    }));
+    const ready = rows.filter((r) => r.readiness === 'READY').length;
+    return {
+      generated_at: now(), environment, symbol: inst.symbol, canonical_symbol: inst.canonical, asset_class: inst.asset_class,
+      instrument: instrumentView(inst), timeframes: rows, ready_timeframes: ready, total_timeframes: rows.length,
+      providers: list.map((a) => a.getHealth()), duration_ms: now() - startedAt,
+      note: 'Live read through the shared market-data pipeline. READY means validated closed candles were returned now; nothing is estimated.',
+      ...READ_ONLY
+    };
+  }
+
+  return { config, candles, quote, verifyAll, diagnostics, instruments, instrument, providers, health, dataQuality, news, timeframes: () => ({ timeframes: timeframeCatalogue(), ...READ_ONLY }), adapter: (id) => byId.get(id) || null, findInstrument };
 }
