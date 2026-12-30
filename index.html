@@ -1168,7 +1168,7 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
         </button>
         <button class="nav-item" data-view="automation">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.2"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/></svg>
-          Sniper Entry
+          Sniper Command Centre
         </button>
         <button class="nav-item" data-view="sniper" aria-label="Sniper alerts">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
@@ -1435,6 +1435,21 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
             </div>
             <button class="btn ghost sm" type="button" data-goto="portfolio">Open Portfolio</button>
           </div>
+        </div>
+
+        <!-- Sniper Command Centre (src/snipercommand): first-class dashboard section. The workspace
+             itself opens on its own page (nav: Sniper Command Centre); this strip mirrors its live
+             scanner counts so the dashboard shows fresh signal status at a glance. -->
+        <div class="card scc-dash" id="sniperCommandSection" aria-labelledby="sccDashTitle">
+          <div class="card-head wrap">
+            <div>
+              <h2 id="sccDashTitle">Sniper Command Centre</h2>
+              <p class="sub">Multi-market signals &amp; independent paper simulation · <span id="sccStripState">Scanner starting…</span></p>
+            </div>
+            <button class="btn primary sm" type="button" data-goto="automation">Open Sniper Command Centre</button>
+          </div>
+          <div class="tiny faint" id="sccStripCounts" aria-live="polite">Waiting for the first scan…</div>
+          <div class="tiny faint" id="sccStripTimes"></div>
         </div>
       </section>
 

@@ -238,7 +238,7 @@ test('dashboard modules have no broker, order or HTML-injection path', () => {
     assert.doesNotMatch(src, /\/api\/(mt5|deriv|orders?|trade|execute|positions)/);
   }
   const main = read('src/main.js');
-  assert.match(main, /automation:\['Sniper Entry','Sniper Command Centre · multi-market signals and independent paper simulation; live execution disabled'\]/);
+  assert.match(main, /automation:\['Sniper Command Centre','Multi-market signals and independent paper simulation; live execution disabled'\]/);
   assert.doesNotMatch(main, /sniperanalysisui/);
   assert.match(main, /getElementById\('settingsToolPanels'\)/);
   assert.match(main, /if\(sniperDashboardController\)\{ if\(view==='automation'&&!sniperCommand\)void sniperDashboardController\.start\(\); else sniperDashboardController\.stop\(\); \}/);

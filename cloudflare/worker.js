@@ -67,7 +67,9 @@ const SYMBOL_RE = /^[A-Z0-9/._ -]{1,24}$/;
 const CODE_RE = /^[A-Za-z0-9_]{2,32}$/;
 const INDEX_YAHOO = Object.freeze({
   US30: '^DJI', NAS100: '^NDX', US100: '^NDX', SPX500: '^GSPC',
-  GER40: '^GDAXI', UK100: '^FTSE'
+  GER40: '^GDAXI', UK100: '^FTSE',
+  /* Oil futures (continuous tickers, labelled as futures in the response source) */
+  USOIL: 'CL=F', UKOIL: 'BZ=F'
 });
 /* Every route this Worker implements, with the only methods it accepts.
    Anything else under /api is answered with 403 (blocked namespace), 405
@@ -908,7 +910,10 @@ function createReadOnlyWorker({
       if (rejected) return rejected;
       const startedAt = now();
       if (url.pathname === '/api/history/candles') {
-        const symbol = cleanSymbol(body.sym);
+        /* Oil futures (USOIL/UKOIL) are not in the browser INSTRUMENTS map, so cleanSymbol alone
+           would reject them before the Yahoo-daily branch below can serve them. */
+        const rawSymbol = String(body.sym || '').toUpperCase().trim();
+        const symbol = cleanSymbol(body.sym) || (Object.hasOwn(INDEX_YAHOO, rawSymbol) ? rawSymbol : '');
         const granularity = Number(body.granularity);
         const count = Math.max(50, Math.min(2000, Number(body.count) || 400));
         if (symbol && !DERIV_CODE_MAP[symbol] && INDEX_YAHOO[symbol]) {
