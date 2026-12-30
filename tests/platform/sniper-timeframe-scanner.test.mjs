@@ -536,7 +536,7 @@ test('T13 scanner efficiency: an unavailable selected timeframe costs ONE analys
   });
   h.show();
   try {
-    assert.equal(h.state().selected.length, 11, 'fresh prefs select the full owner market list, not a subset');
+    assert.equal(h.state().selected.length, 19, 'fresh prefs select the full required market universe (19), not a subset');
     const act = a => el.querySelector('[data-ssc-act="' + a + '"]');
     click(act('none')); await settle(2);
     for (const d of ['XAUUSD', 'EURUSD']) { const box = el.querySelector('[data-ssc-mkt="' + d + '"]'); box.checked = true; change(box); await settle(1); }

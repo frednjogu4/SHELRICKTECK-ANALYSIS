@@ -21,7 +21,7 @@ export const SCAN_KEY = 'sniperScan.v1';
 export const PERF_KEY = 'sniperScan.perf.v1';
 export const ORDERS_KEY = 'sniperScan.orders.v1';
 /** Owner's default market list (spec §6). Display names of the execution catalogue (src/manual/store.ts MARKETS). */
-export const DEFAULT_MARKETS = ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'USDCAD', 'NZDUSD', 'US30', 'NAS100', 'US500', 'GER40'] as const;
+export const DEFAULT_MARKETS = ['EURUSD', 'GBPUSD', 'USDJPY', 'GBPJPY', 'AUDUSD', 'USDCAD', 'USDCHF', 'NZDUSD', 'XAUUSD', 'XAGUSD', 'US30', 'NAS100', 'US500', 'GER40', 'UK100', 'USOIL', 'UKOIL', 'BTCUSD', 'ETHUSD'] as const; /* the full required universe; saved prefs still win */
 
 export interface RiskSettings {
   /** Starting DEMO capital: the reference for performance returns. Order sizing always uses the broker's equity. */

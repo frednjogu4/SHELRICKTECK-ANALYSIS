@@ -1510,7 +1510,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
         /* Stock indices have no Deriv market. Their only free public candles are Yahoo Finance DAILY bars (the
            same source and cache as the index scan): D1 is served from there, labelled; intraday is refused with
            an explicit reason instead of a bare unknown_symbol. Nothing is resampled or invented. */
-        const index = dailyIndex(wanted);
+        const index = dailyYahooSource(wanted); /* indices AND oil futures (USOIL->CL=F, UKOIL->BZ=F aliases inside) */
         if (!index) return res.status(400).json({ error: 'unknown_symbol' });
         const g = parseGranularity(req.body.granularity);
         if (!g) return res.status(400).json({ error: 'bad_granularity', allowed: GRANULARITIES });

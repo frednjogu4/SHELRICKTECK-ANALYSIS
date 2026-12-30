@@ -7,7 +7,11 @@ import { commandQuote, COMMAND_QUOTE_MS, type CommandQuote } from '../../server/
 
 export const COMMAND_CONCURRENCY = 3;
 export const COMMAND_REQUESTS = 4;
-export const COMMAND_SCAN_MS = 60_000;
+/** Minimum interval between scan cycles per primary timeframe — the canonical
+ * refresh cadence mirrored from server/lib/marketdata/timeframes.js (MD_REFRESH_MS;
+ * H2 interpolated). A cycle never overlaps the previous one, and the next cycle is
+ * also pulled to the next candle close of the selected timeframe. */
+export const COMMAND_REFRESH_MS: Readonly<Record<SelectableTf,number>> = { M1: 10_000, M5: 15_000, M15: 30_000, M30: 45_000, H1: 90_000, H2: 120_000, H4: 240_000, D1: 600_000 };
 const TFS: readonly SelectableTf[] = ['D1','H4','H2','H1','M30','M15','M5','M1'];
 const SECONDS: Readonly<Record<SelectableTf,number>> = {D1:86400,H4:14400,H2:7200,H1:3600,M30:1800,M15:900,M5:300,M1:60};
 const object = (v: unknown): v is Record<string,unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -145,7 +149,7 @@ export class CommandScanner {
     this.scanning=true;this.startedAt=this.deps.now();this.finishedAt=null;const generation=++this.generation,tf=this.tf,list=[...this.selected];let i=0;this.emit();
     const worker=async()=>{while(i<list.length&&generation===this.generation){const d=list[i++];const m=d?this.market(d):null;if(m)await this.one(m,tf,generation);}};
     void Promise.all(Array.from({length:Math.min(COMMAND_CONCURRENCY,list.length)},worker)).then(()=>{
-      if(generation!==this.generation)return;this.scanning=false;this.finishedAt=this.deps.now();const step=SECONDS[this.tf]*1000;const boundary=Math.floor(this.finishedAt/step)*step+step+2_000;this.nextAt=Math.min(this.finishedAt+COMMAND_SCAN_MS,boundary);this.emit();
+      if(generation!==this.generation)return;this.scanning=false;this.finishedAt=this.deps.now();const step=SECONDS[this.tf]*1000;const boundary=Math.floor(this.finishedAt/step)*step+step+2_000;this.nextAt=Math.min(this.finishedAt+(COMMAND_REFRESH_MS[this.tf]??60_000),boundary);this.emit();
     });
     return true;
   }
