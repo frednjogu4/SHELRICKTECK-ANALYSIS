@@ -1,6 +1,6 @@
 # SHELRICKTECK-ANALYSIS: whole-system analysis
 
-**Analysed:** `main` at `d4b020c` (after PR #220), 30 Dec 2026.
+**Analysed:** `main` at `d4b020c` (after PR #220), 30 Dec 2026. Re-checked on `7fa107a` (after PR #222, which adds a volume block to the analyzer). The findings and simulation results are unchanged, and line numbers refer to `7fa107a`.
 **Method:** I read the code, ran the real engine and tools, measured the repository and git history, and ran the full verification suite earlier the same day. Every claim below has a file, line or command behind it.
 **Limits:** the sandbox cannot reach Deriv, Yahoo or MetaTrader 5, so live-feed behaviour on your PC was not observed directly. The signal-rate figures come from synthetic markets and should be checked against real history (see R4).
 
@@ -58,14 +58,14 @@ This is why the Signals and Scanner screens show WAIT nearly all the time. It is
 
 ### 3.2 Market data: one free feed, unused fallbacks, a 502 bug for indices
 
-- **Single feed:** all intraday signals (`/api/signals/analyze`, `/api/signals/scan`, `server/app.js:518` and `:806`) get candles only from `dataFeed.fetchCandles`, which is the keyless Deriv public WebSocket. If Deriv is slow, throttled or down, every signal fails together.
+- **Single feed:** all intraday signals (`/api/signals/analyze`, `/api/signals/scan`, `server/app.js:518` and `:765`) get candles only from `dataFeed.fetchCandles`, which is the keyless Deriv public WebSocket. If Deriv is slow, throttled or down, every signal fails together.
 - **Unused fallback:** `fetchCandlesUnified()` (`server/lib/derivfeed.js:228`) is documented as "ONE entry point for every consumer", with fallback to MT5, TradingView and keyed providers. **It has no callers outside the tests.**
 - **Indices return 502 from Analyze (confirmed bug):**
   - Deriv has no codes for `US30`, `US100`, `GER40`, `UK100` or `USOIL` (I checked by running `isDerivSupported`).
-  - `/api/signals/scan` has a special daily-Yahoo branch for them (`app.js:805`). `/api/signals/analyze` doesn't, so it throws "no live feed" and returns **502 live_data_unavailable** (`app.js:558–565`).
+  - `/api/signals/scan` has a special daily-Yahoo branch for them (`app.js:805`). `/api/signals/analyze` doesn't, so it throws "no live feed" and returns **502 live_data_unavailable** (`app.js:566–571`).
 - **Indices never get intraday signals** without the MT5 bridge. The scan returns `DAILY_CONTEXT_ONLY`, always WAIT and never tradeable (`app.js:819–827`).
 - **The same key goes by two names:**
-  - `server/lib/marketdata/service.js:43,70` reads `TWELVE_DATA_API_KEY`.
+  - `server/lib/marketdata/service.js:70` and `providers/twelvedata.js:43` read `TWELVE_DATA_API_KEY`.
   - `server/lib/marketproviders.js:350` reads `TWELVEDATA_API_KEY`.
   - `.env.example` lists both (lines 107 and 137), so setting one enables only half the system.
 - **Gaps:** there is no exchange-holiday calendar, and `US500` is not mapped to any source.
