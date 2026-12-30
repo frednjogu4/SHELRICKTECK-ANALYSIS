@@ -21,7 +21,7 @@
 import { CATALOGUE, COVERAGE_GROUPS, findInstrument } from './catalogue.js';
 import { normalizeCandles, validateCandles, validateQuote, ANALYSABLE } from './candles.js';
 import { sessionClosed } from './sessions.js';
-import { normalizeTimeframe, MD_TF_ORDER, MD_TIMEFRAMES, timeframeCatalogue } from './timeframes.js';
+import { normalizeTimeframe, MD_TF_ORDER, MD_TIMEFRAMES, MD_REFRESH_MS, timeframeCatalogue } from './timeframes.js';
 import { ProviderError, redact } from './http.js';
 import { intEnv } from './providers/base.js';
 import { createTwelveDataAdapter } from './providers/twelvedata.js';
@@ -36,6 +36,8 @@ export const READ_ONLY = Object.freeze({ mode: 'ANALYSIS_ONLY', executionAvailab
 export const CROSS_CHECK_TOLERANCE = Object.freeze({ FOREX: 0.0005, METALS: 0.0015, INDICES: 0.0025, ENERGY: 0.003, CRYPTO: 0.004, STOCKS: 0.002 });
 const VERIFY_TTL_MS = 6 * 3600_000;
 const BLOCK_TTL_MS = 6 * 3600_000;
+/** Quotes are cached separately from candles: a quote is one provider's latest price, reused for a few seconds so dashboards polling several surfaces share one upstream call. */
+const QUOTE_TTL_MS = 5_000;
 const TRADINGVIEW = Object.freeze({
   id: 'tradingview', name: 'TradingView', kind: 'chart_widget', role: 'embedded charts only', requires_key: false, configured: true,
   timeframes: [], candles: false, quote: false, news: false, asset_classes: [],
@@ -120,6 +122,8 @@ export function createMarketDataService({ env = {}, fetchImpl = globalThis.fetch
   const fallbackLog = [];
   const cache = new Map();
   const inFlight = new Map();
+  const quoteCache = new Map();
+  const quoteInFlight = new Map();
   let lastVerifyRun = null, lastProbeRun = 0;
 
   if (!config.ok) safeLog({ level: 'warn', scope: 'marketdata', event: 'config_problems', problems: config.problems });
@@ -170,7 +174,7 @@ export function createMarketDataService({ env = {}, fetchImpl = globalThis.fetch
     return { candidates: usable, excluded };
   }
 
-  const ttlFor = (tf) => (config.cacheTtlMs !== null ? config.cacheTtlMs : Math.min(5 * 60_000, Math.max(15_000, MD_TIMEFRAMES[tf] * 1000 / 4)));
+  const ttlFor = (tf) => (config.cacheTtlMs !== null ? config.cacheTtlMs : MD_REFRESH_MS[tf]);
 
   function recordQuality(inst, tf, out) {
     quality.set(inst.symbol + '|' + tf, { symbol: inst.symbol, asset_class: inst.asset_class, timeframe: tf, provider: out.provider, quality_status: out.quality_status, reasons: out.reasons.map((r) => r.code), last_complete_timestamp: out.last_complete_timestamp, checked_at: out.retrieved_at, fallback_used: !!out.fallback });
@@ -273,7 +277,27 @@ export function createMarketDataService({ env = {}, fetchImpl = globalThis.fetch
     return { ...(await p), cache: 'miss' };
   }
 
-  async function quote({ symbol, provider = null } = {}) {
+  async function quote(args = {}) {
+    const inst0 = findInstrument(args.symbol);
+    const prov0 = args.provider ? String(args.provider).toLowerCase() : null;
+    const key = inst0 && (!prov0 || PROVIDER_IDS.includes(prov0)) ? inst0.symbol + '|' + (prov0 || '') : null;
+    if (key) {
+      const hit = quoteCache.get(key);
+      if (hit && now() - hit.at < QUOTE_TTL_MS) return { ...hit.value, cache: 'hit' };
+      if (quoteInFlight.has(key)) return { ...(await quoteInFlight.get(key)), cache: 'shared' };
+    }
+    const p = loadQuote(args).then((value) => {
+      if (key && (value.quality_status === 'VALID' || value.quality_status === 'MARKET_CLOSED')) {
+        quoteCache.set(key, { at: now(), value });
+        while (quoteCache.size > 200) quoteCache.delete(quoteCache.keys().next().value);
+      }
+      return value;
+    }).finally(() => { if (key) quoteInFlight.delete(key); });
+    if (key) quoteInFlight.set(key, p);
+    return { ...(await p), cache: 'miss' };
+  }
+
+  async function loadQuote({ symbol, provider = null } = {}) {
     const inst = findInstrument(symbol);
     if (!inst) throw badRequest('UNKNOWN_INSTRUMENT', 'Unknown instrument.');
     const prov = provider ? String(provider).toLowerCase() : null;

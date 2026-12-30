@@ -12,9 +12,9 @@ import { createCandleFetcher, ttlFor } from '../lib/derivfeed.js';
 const mkCandles = (n, sym) => Array.from({ length: n }, (_, i) => ({ epoch: 1700000000 + i, open: 1, high: 1.1, low: 0.9, close: 1.05, close_times: 1 }));
 
 test('ttlFor: freshness matches the candle period', () => {
-  assert.equal(ttlFor(60), 20000);
-  assert.equal(ttlFor(300), 60000);
-  assert.equal(ttlFor(3600), 300000);
+  assert.equal(ttlFor(60), 10000);
+  assert.equal(ttlFor(300), 15000);
+  assert.equal(ttlFor(3600), 90000);
 });
 
 test('in-flight dedup: concurrent identical requests share ONE underlying fetch', async () => {
