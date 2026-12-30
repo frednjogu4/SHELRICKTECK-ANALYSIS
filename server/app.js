@@ -59,7 +59,7 @@ import { buildAsterCandleEvidence, buildAsterPlanEvidence } from './lib/asterevi
 import * as productionKillSwitch from './lib/killswitch.js';
 import { runPipeline } from './lib/pipeline/index.js';
 import { parseRss, biasFor, calendarTodayUtc, parseFfCalendar, calendarWeek, RSS_SOURCES, automationEventsFromFf } from './lib/news.js';
-import { dailyBarInfo, dailyIndex, dailyYahooSource, dailyIndexMaStrategy, parseYahooChart, indexDailySignal } from './lib/indices.js';
+import { dailyBarInfo, dailyIndex, dailyYahooSource, dailyIndexMaStrategy, parseYahooChart, indexDailySignal, dailyHistoryCandles } from './lib/indices.js';
 import { sma, rsi } from './lib/indicators.js';
 import { fetchCandles as derivFetchCandles, fetchCandlesByCode as derivFetchCandlesByCode, fetchActiveSymbols as derivFetchActiveSymbols, fetchTickByCode as derivFetchTickByCode, DERIV_SYMBOLS } from './lib/derivfeed.js';
 import { createDerivRouter, attachDerivWs } from './derivproxy.js';
@@ -1503,8 +1503,31 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
   }, async (req, res) => {
     try {
       const wanted = String(req.body.sym || '').toUpperCase();
-      const known = Object.keys(dataFeed.symbols || {}).find((d) => String(d).toUpperCase() === wanted);
-      if (!known) return res.status(400).json({ error: 'unknown_symbol' });
+      /* Known = has a real Deriv code. The catalogue lists the index CFDs with NO code (Deriv rejects them), so a
+         bare key match would send US30 to Deriv and return feed_unavailable; the Worker already checks the code. */
+      const known = Object.keys(dataFeed.symbols || {}).find((d) => String(d).toUpperCase() === wanted && dataFeed.symbols[d]);
+      if (!known) {
+        /* Stock indices have no Deriv market. Their only free public candles are Yahoo Finance DAILY bars (the
+           same source and cache as the index scan): D1 is served from there, labelled; intraday is refused with
+           an explicit reason instead of a bare unknown_symbol. Nothing is resampled or invented. */
+        const index = dailyIndex(wanted);
+        if (!index) return res.status(400).json({ error: 'unknown_symbol' });
+        const g = parseGranularity(req.body.granularity);
+        if (!g) return res.status(400).json({ error: 'bad_granularity', allowed: GRANULARITIES });
+        if (g !== 86400) return res.status(422).json({ error: 'intraday_unavailable', detail: wanted + ' has no intraday candles from the free public sources this app uses; only D1 (Yahoo Finance daily) is available.' });
+        const n = parseIntInRange(req.body.count, 50, 2000, 400);
+        let rows = idxCache.get(wanted);
+        if (!rows || Date.now() - rows.at > 900000) {
+          const r = await fetch('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(index.yahoo) + '?interval=1d&range=1y', { signal: AbortSignal.timeout(9000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; aurum-indices)' } });
+          if (!r.ok) throw new Error('index feed HTTP ' + r.status);
+          const json = await r.json(), parsed = parseYahooChart(json), at = Date.now();
+          rows = { at, candles: parsed, bar: dailyBarInfo(json, parsed, at) };
+          idxCache.set(wanted, rows);
+        }
+        const daily = dailyHistoryCandles(rows.candles, n);
+        if (daily.length < 30) return res.status(502).json({ error: 'insufficient_history', got: daily.length });
+        return res.json({ source: 'yahoo-public-daily', instrument: wanted, granularity: 86400, count: daily.length, fetched_at: new Date(rows.at).toISOString(), candles: daily });
+      }
       const granularity = parseGranularity(req.body.granularity);
       if (!granularity) return res.status(400).json({ error: 'bad_granularity', allowed: GRANULARITIES });
       const count = parseIntInRange(req.body.count, 50, 2000, 400);

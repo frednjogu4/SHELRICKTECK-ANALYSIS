@@ -157,7 +157,14 @@ test('Cloudflare-hosted Signal Analyzer reads candles in-browser and never posts
   assert.equal(source.includes('/api/pipeline/analyze'), false, 'the browser no longer posts candle sets to the pipeline');
   /* The new page gets candles only through the shared history reader … */
   const init = source.slice(source.indexOf('function initSignalAnalyzer()'), source.indexOf('function initializeRestoredDemoSniper()'));
-  assert.match(init, /candles: \(symbol, granularity, count\) => historyCandles\(symbol, granularity, count, \{acrossClosures:true\}\)/);
+  /* The single-timeframe reader may read the PC's Exness MT5 bridge first (one provider per analysis, like the
+     seven-timeframe engine), but only behind the same local-only guard; the hosted site always reaches the shared
+     history reader, and nothing else supplies candles. */
+  const reader0 = init.slice(init.indexOf('    candles: async (symbol, granularity, count) => {'), init.indexOf('    mtfCandles:'));
+  assert.ok(reader0.length > 0, 'the Signal Analyzer candle reader is wired');
+  assert.match(reader0, /if \(timeframe && !isCloudflareReadonlyMode\(\) && state\.broker\?\.type === 'mt5'\) \{/);
+  assert.match(reader0, /\n      return historyCandles\(symbol, granularity, count, \{acrossClosures:true\}\);\n    \},\n$/);
+  assert.doesNotMatch(reader0, /api\(|fetch\(|bridgeOrder|candleSets/);
   /* … which, on the Cloudflare-hosted site, reads the Deriv public feed in this browser before asking any API. */
   const reader = source.slice(source.indexOf('async function historyCandles('), source.indexOf('async function historyCandles(') + 1600);
   const hosted = reader.indexOf('isCloudflareHostedApp()');

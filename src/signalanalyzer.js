@@ -10,7 +10,7 @@
  */
 import { scannerScoreText } from './scannerscore.js';
 import {
-  SA_TIMEFRAMES, SA_DEFAULT_TIMEFRAME, SA_CANDLE_COUNT, SA_REFRESH_MS, SA_HISTORY_REFRESH_MS, SA_HISTORY_PAGE, SA_DEVICE_HISTORY_MAX, SA_LEVEL_NOTICE,
+  SA_TIMEFRAMES, SA_DEFAULT_TIMEFRAME, SA_CANDLE_COUNT, SA_REFRESH_MS, SA_DEADLINES, usableAnalysis, analyticalDecision, signalValidity, SA_HISTORY_REFRESH_MS, SA_HISTORY_PAGE, SA_DEVICE_HISTORY_MAX, SA_LEVEL_NOTICE,
   buildAnalysis, buildSignal, evidenceRecord, summaryCards, indicatorRows, confirmationCount, assessment, deviceRecord, historyRows,
   healthSummary, healthTone, healthLabel, formatEat, formatAgeShort, formatPrice, validSymbol
 } from './signalanalyzermodel.js';
@@ -21,6 +21,7 @@ import {
 import { actionabilityLabel } from './signalgates.js';
 import { maStrategyText, staleMaStrategy } from '../server/lib/mastrategy.js';
 import { mountSignalReviewPanel } from './signalreviewpanel.js';
+import { withDeadline, retryDelayMs, isDeadlineError } from './asyncguard.js';
 
 const STORE_KEY = 'shelricktech-signal-analyzer-v1';
 const HISTORY_KEY = 'shelricktech-signal-analyzer-history-v1';
@@ -30,7 +31,8 @@ const COLORS = { up: '#2ECC8F', down: '#F0616D', ema9: '#F6C85F', ema20: '#4F8FF
 export function mountSignalAnalyzer({
   root, instruments = [], scan, candles, mtfCandles = null, analyze, request, isHosted = async () => false, user = () => '', scannerScore = () => null, quoteState = () => null,
   defaultSymbol = 'EUR/USD', now = Date.now, storage = globalThis.localStorage, tradeContext = null, onSelection = null,
-  timers = { setInterval: globalThis.setInterval.bind(globalThis), clearInterval: globalThis.clearInterval.bind(globalThis) }
+  timers = { setInterval: globalThis.setInterval.bind(globalThis), clearInterval: globalThis.clearInterval.bind(globalThis) },
+  deadlines = {}
 } = {}) {
   const inert = { start() {}, stop() {}, refresh: async () => {}, dispose() {}, select() { return false; }, snapshot: () => null };
   if (!root) return inert;
@@ -42,9 +44,18 @@ export function mountSignalAnalyzer({
   const el = (tag, cls, content) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (content !== undefined) n.textContent = String(content); return n; };
 
   const markets = instruments.filter(i => validSymbol(i?.s));
+  /* Every read is bounded: candles, the validated scan, each of the seven timeframe series and the
+   * health/history GETs end by their deadline as an explicit failure (see SA_DEADLINES). */
+  const limits = { ...SA_DEADLINES, ...(deadlines && typeof deadlines === 'object' ? deadlines : {}) };
+  const deadlineTimers = {
+    setTimeout: timers.setTimeout || globalThis.setTimeout.bind(globalThis),
+    clearTimeout: timers.clearTimeout || globalThis.clearTimeout.bind(globalThis)
+  };
+  const bounded = (task, ms, label) => withDeadline(task, ms, label, deadlineTimers);
+  const reasonText = error => String(error?.message || error || 'request failed').replace(/[\u0000-\u001f]/g, ' ').slice(0, 160);
   const st = {
     symbol: markets.some(i => i.s === defaultSymbol) ? defaultSymbol : markets[0]?.s || '',
-    timeframe: SA_DEFAULT_TIMEFRAME, running: false, disposed: false, busy: false, generation: 0,
+    timeframe: SA_DEFAULT_TIMEFRAME, running: false, disposed: false, busy: false, busyKey: '', generation: 0, failures: 0, keptPrevious: false,
     hosted: false, lastRefresh: null, nextRefreshAt: 0, nextHistoryAt: 0, refreshError: '',
     analysis: null, signal: null, rows: [],
     mtf: null, mtfBusy: false, mtfGeneration: 0, mtfNextRefreshAt: 0, mtfSelected: '1h', mtfGridKey: '',
@@ -81,7 +92,7 @@ export function mountSignalAnalyzer({
   /* Tells the page which market and timeframe are shown (for the TradingView second opinion). */
   const announce = () => { try { onSelection?.(st.symbol, st.timeframe); } catch { /* a listener never breaks the analyzer */ } };
   const changed = (refreshMtf = false) => {
-    persist(); announce(); st.generation++; st.busy = false; st.analysis = null; st.signal = null; st.rows = []; st.refreshError = '';
+    persist(); announce(); st.generation++; st.busy = false; st.busyKey = ''; st.failures = 0; st.keptPrevious = false; st.analysis = null; st.signal = null; st.rows = []; st.refreshError = '';
     if (refreshMtf) { st.mtfGeneration++; st.mtfBusy = false; st.mtf = null; st.mtfNextRefreshAt = 0; }
     paint();
     if (st.running) { void refreshAnalysis(); if (refreshMtf) void refreshMultiTimeframe(); }
@@ -125,44 +136,83 @@ export function mountSignalAnalyzer({
   win?.addEventListener('resize', onResize);
 
   /* ---------- data ---------- */
+  /* One bounded refresh of the selected market and timeframe. Guarantees, whatever the providers do:
+   * - candles and the validated scan each end by their deadline (no indefinite Promise.allSettled wait);
+   * - busy / aria-busy and the Analyze Market button are always reset in `finally`;
+   * - a response for an older selection (generation) never overwrites a newer one;
+   * - one request per symbol+timeframe at a time (a duplicate call returns immediately);
+   * - after a failure the next automatic attempt backs off exponentially (5 s, 10 s, 20 s, 40 s, then the
+   *   normal 60 s cadence) and the failure is shown explicitly; nothing is inferred. */
   async function refreshAnalysis() {
-    if (st.disposed || st.busy || !st.symbol) return;
-    st.busy = true; const generation = ++st.generation;
-    const symbol = st.symbol, timeframe = st.timeframe;
+    if (st.disposed || !st.symbol) return;
+    const symbol = st.symbol, timeframe = st.timeframe, key = symbol + '|' + timeframe;
+    if (st.busy && st.busyKey === key) return;
+    st.busy = true; st.busyKey = key; const generation = ++st.generation;
+    const current = () => !st.disposed && generation === st.generation;
     st.nextRefreshAt = now() + SA_REFRESH_MS;
     paintBusy();
-    const [history, readings] = await Promise.allSettled([
-      Promise.resolve().then(() => candles(symbol, SA_TIMEFRAMES[timeframe], SA_CANDLE_COUNT)),
-      Promise.resolve().then(() => scan([symbol]))
-    ]);
-    if (st.disposed || generation !== st.generation) return;
-    st.busy = false;
-    const at = now();
-    const analysis = history.status === 'fulfilled'
-      ? buildAnalysis({ symbol, timeframe, history: history.value, analyze, nowMs: at })
-      : { status: 'UNAVAILABLE', reason: 'FEED_ERROR', engine: 'NOT_RUN', symbol, timeframe, detail: 'Candle history could not be read' + (history.reason?.message ? ' (' + String(history.reason.message).slice(0, 120) + ')' : '') + '. No values inferred.' };
-    const reading = readings.status === 'fulfilled' && Array.isArray(readings.value) ? readings.value.find(r => r?.symbol === symbol) : null;
-    const signal = buildSignal(analysis, reading || { symbol, error: 'FEED_ERROR', detail: readings.status === 'rejected' ? 'The validated scan did not respond.' : 'The validated scan returned nothing for this instrument.' }, at);
-    st.health.engine = analysis.engine === 'OK' ? { state: 'OPERATIONAL', detail: `Analyzed ${analysis.candleCount} closed ${timeframe} candles` }
-      : analysis.engine === 'ERROR' ? { state: 'ERROR', detail: analysis.detail }
-      : { state: 'WARNING', detail: 'Not run: no valid candles to analyze' };
-    st.health.market = analysis.status === 'INVALID_DATA' ? { state: 'ERROR', detail: analysis.detail }
-      : analysis.status === 'UNAVAILABLE' ? { state: 'UNAVAILABLE', detail: analysis.detail }
-      : analysis.stale ? { state: 'WARNING', detail: 'Connected, but the last closed candle is stale (market closed or feed paused) · ' + analysis.source }
-      : { state: 'CONNECTED', detail: 'Fresh closed candles · ' + analysis.source };
-    const sameKey = st.analysis && st.analysis.symbol === symbol && st.analysis.timeframe === timeframe && st.analysis.status !== 'UNAVAILABLE' && st.analysis.status !== 'INVALID_DATA';
-    if (analysis.status === 'UNAVAILABLE' && sameKey) {
-      /* Only valid data replaces what is shown; the previous analysis stays, its age keeps counting. */
-      st.refreshError = 'Latest refresh failed: ' + analysis.detail + ' Showing the previous analysis.';
-    } else {
-      st.analysis = analysis; st.signal = signal; st.rows = indicatorRows(analysis); st.refreshError = analysis.status === 'UNAVAILABLE' || analysis.status === 'INVALID_DATA' ? analysis.detail : '';
-      if (analysis.status !== 'UNAVAILABLE' && analysis.status !== 'INVALID_DATA') {
-        st.lastRefresh = at;
-        const rec = deviceRecord(analysis, signal);
-        if (rec) { st.deviceRows = [rec, ...st.deviceRows.filter(r => r?.id !== rec.id)].slice(0, SA_DEVICE_HISTORY_MAX); persistHistory(); }
+    const failed = (detail) => {
+      st.failures += 1;
+      const wait = retryDelayMs(st.failures, limits.retryBase, SA_REFRESH_MS);
+      st.nextRefreshAt = now() + wait;
+      return detail + (wait < SA_REFRESH_MS ? ` Automatic retry ${st.failures} in ${Math.round(wait / 1000)} s.` : '');
+    };
+    const keepPrevious = () => usableAnalysis(st.analysis) && st.analysis.symbol === symbol && st.analysis.timeframe === timeframe;
+    try {
+      const [history, readings] = await Promise.allSettled([
+        bounded(() => candles(symbol, SA_TIMEFRAMES[timeframe], SA_CANDLE_COUNT), limits.candles, `Candle history for ${symbol} ${timeframe}`),
+        bounded(() => scan([symbol]), limits.scan, `The validated scan for ${symbol}`)
+      ]);
+      if (!current()) return;
+      const at = now();
+      const analysis = history.status === 'fulfilled'
+        ? buildAnalysis({ symbol, timeframe, history: history.value, analyze, nowMs: at })
+        : { status: 'UNAVAILABLE', reason: isDeadlineError(history.reason) ? 'DATA_TIMEOUT' : 'FEED_ERROR', engine: 'NOT_RUN', symbol, timeframe, evidenceCategory: 'UNAVAILABLE', detail: 'Candle history could not be read' + (history.reason?.message ? ' (' + reasonText(history.reason) + ')' : '') + '. No values inferred.' };
+      const reading = readings.status === 'fulfilled' && Array.isArray(readings.value) ? readings.value.find(r => r?.symbol === symbol) : null;
+      const scanMissing = readings.status === 'rejected'
+        ? 'The validated scan did not respond' + (readings.reason ? ' (' + reasonText(readings.reason) + ')' : '') + '.'
+        : 'The validated scan returned nothing for this instrument.';
+      const signal = buildSignal(analysis, reading || { symbol, error: 'FEED_ERROR', detail: scanMissing }, at);
+      st.health.engine = analysis.engine === 'OK' ? { state: 'OPERATIONAL', detail: `Analyzed ${analysis.candleCount} closed ${timeframe} candles` }
+        : analysis.engine === 'ERROR' ? { state: 'ERROR', detail: analysis.detail }
+        : { state: 'WARNING', detail: 'Not run: no valid candles to analyze' };
+      st.health.market = analysis.status === 'INVALID_DATA' ? { state: 'ERROR', detail: analysis.detail }
+        : analysis.status === 'UNAVAILABLE' ? { state: 'UNAVAILABLE', detail: analysis.detail }
+        : analysis.stale ? { state: 'WARNING', detail: 'Connected, but the last closed candle is stale (market closed or feed paused) · ' + analysis.source }
+        : { state: 'CONNECTED', detail: 'Fresh closed candles · ' + analysis.source };
+      if (analysis.status === 'UNAVAILABLE' && keepPrevious()) {
+        /* Only valid data replaces what is shown; the previous analysis stays, its age keeps counting. */
+        st.keptPrevious = true;
+        st.refreshError = failed('Latest refresh failed: ' + analysis.detail + ' Showing the previous analysis.');
+      } else {
+        st.analysis = analysis; st.signal = signal; st.rows = indicatorRows(analysis); st.keptPrevious = false;
+        if (usableAnalysis(analysis)) {
+          st.failures = 0; st.refreshError = '';
+          st.lastRefresh = at;
+          const rec = deviceRecord(analysis, signal);
+          if (rec) { st.deviceRows = [rec, ...st.deviceRows.filter(r => r?.id !== rec.id)].slice(0, SA_DEVICE_HISTORY_MAX); persistHistory(); }
+        } else {
+          st.refreshError = failed(analysis.detail);
+        }
+      }
+    } catch (error) {
+      /* A rendering or model exception: reported as ERROR, never a silent stuck page. */
+      if (!current()) return;
+      const detail = 'The analysis could not be completed (' + reasonText(error) + '). No values inferred.';
+      st.health.engine = { state: 'ERROR', detail };
+      if (keepPrevious()) { st.keptPrevious = true; st.refreshError = failed('Latest refresh failed: ' + detail + ' Showing the previous analysis.'); }
+      else {
+        st.analysis = { status: 'UNAVAILABLE', reason: 'ANALYSIS_ERROR', engine: 'ERROR', symbol, timeframe, evidenceCategory: 'UNAVAILABLE', detail };
+        st.rows = []; st.keptPrevious = false;
+        try { st.signal = buildSignal(st.analysis, null, now()); } catch { st.signal = null; }
+        st.refreshError = failed(detail);
+      }
+    } finally {
+      if (generation === st.generation) { st.busy = false; st.busyKey = ''; }
+      if (current()) {
+        try { paint(); } catch { paintBusy(); }
       }
     }
-    paint();
   }
 
   async function refreshMultiTimeframe() {
@@ -183,6 +233,8 @@ export function mountSignalAnalyzer({
         symbol,
         count: SA_MTF_CANDLE_COUNT,
         nowMs: now,
+        frameDeadlineMs: limits.mtfFrame,
+        timers: deadlineTimers,
         fetchHistory: ({ timeframe, granularity, count }) => mtfCandles(symbol, timeframe, granularity, count),
       });
       if (st.disposed || generation !== st.mtfGeneration) return;
@@ -193,30 +245,37 @@ export function mountSignalAnalyzer({
     } finally {
       if (!st.disposed && generation === st.mtfGeneration) {
         st.mtfBusy = false;
-        paintBusy(); paintMtf();
+        try { paintBusy(); paintMtf(); } catch { paintBusy(); }
       }
     }
   }
 
-  async function readJson(path) {
-    const response = await request(path, { timeoutMs: 12000 });
-    let body = null; try { body = await response.json(); } catch { body = null; }
-    return { ok: response.ok, status: response.status, body };
+  /* The deadline covers the whole read, both the headers and the payload — a response that starts and never finishes is a failure too. */
+  function readJson(path) {
+    return bounded(async () => {
+      const response = await request(path, { timeoutMs: limits.health });
+      let body = null; try { body = await response.json(); } catch { body = null; }
+      return { ok: response.ok, status: response.status, body };
+    }, limits.health, 'GET ' + path.split('?')[0]);
   }
+  /* Diagnostics name the origin this page actually uses, never a hard-coded port. */
+  const origin = () => { try { return String(win?.location?.origin || '').slice(0, 80); } catch { return ''; } };
+  const pcOnlyDatabase = 'The signal database runs only in the PC app on your computer; this hosted copy has no database.';
 
   async function refreshHealth() {
     if (st.disposed) return;
     try {
       const r = await readJson('/api/health');
-      st.health.app = r.ok && r.body?.ok !== false ? { state: 'OPERATIONAL', detail: 'API reachable' + (r.body?.runtime ? ' · ' + String(r.body.runtime).slice(0, 24) : '') }
-        : { state: 'ERROR', detail: 'API answered HTTP ' + r.status };
-    } catch { st.health.app = { state: 'ERROR', detail: 'API did not respond' }; }
+      st.health.app = r.ok && r.body?.ok !== false ? { state: 'OPERATIONAL', detail: 'API reachable' + (origin() ? ' at ' + origin() : '') + (r.body?.runtime ? ' · ' + String(r.body.runtime).slice(0, 24) : '') }
+        : { state: 'ERROR', detail: 'API at ' + (origin() || 'this origin') + ' answered HTTP ' + r.status };
+    } catch (error) { st.health.app = { state: 'ERROR', detail: 'API at ' + (origin() || 'this origin') + ' did not respond (' + reasonText(error) + ')' }; }
     try {
       const r = await readJson('/api/sniper/signals/status');
       st.health.database = r.ok ? { state: 'CONNECTED', detail: 'Durable signal store reachable' }
-        : st.hosted || r.status === 404 || r.status === 405 ? { state: 'UNAVAILABLE', detail: 'The signal database runs only in the PC app (127.0.0.1:8788)' }
+        : st.hosted ? { state: 'UNAVAILABLE', detail: pcOnlyDatabase }
+        : r.status === 404 || r.status === 405 ? { state: 'UNAVAILABLE', detail: `This server (${origin() || 'this origin'}) has no signal database route (HTTP ${r.status}); the database runs only in the PC app.` }
         : { state: 'ERROR', detail: 'Signal store answered HTTP ' + r.status };
-    } catch { st.health.database = st.hosted ? { state: 'UNAVAILABLE', detail: 'The signal database runs only in the PC app (127.0.0.1:8788)' } : { state: 'ERROR', detail: 'Signal store did not respond' }; }
+    } catch (error) { st.health.database = st.hosted ? { state: 'UNAVAILABLE', detail: pcOnlyDatabase } : { state: 'ERROR', detail: 'Signal store did not respond (' + reasonText(error) + ')' }; }
     paintHealth();
   }
 
@@ -231,7 +290,8 @@ export function mountSignalAnalyzer({
         st.historyDetail = st.hosted || r.status === 404 ? 'Signal-service history is recorded in the PC app only; this list shows analyses run on this device.'
           : 'Signal-service history is unavailable right now (HTTP ' + r.status + '); this list shows analyses run on this device.';
       }
-    } catch { st.historyState = 'PARTIAL'; st.historyDetail = 'Signal-service history did not respond; this list shows analyses run on this device.'; }
+    } catch (error) { st.historyState = 'PARTIAL'; st.historyDetail = 'Signal-service history did not respond (' + reasonText(error) + '); this list shows analyses run on this device.'; }
+    finally { if (st.historyState === 'LOADING') st.historyState = 'PARTIAL'; }
     paintHistory();
   }
 
@@ -332,6 +392,8 @@ export function mountSignalAnalyzer({
     const loading = !st.analysis;
     text('cardStatus', loading ? (st.busy || st.running ? 'LOADING' : '—') : c.status.value); tone('cardStatus', loading ? 'muted' : c.status.tone);
     text('cardStatusDetail', loading ? 'Waiting for analysis…' : c.status.detail);
+    const decision = loading ? null : analyticalDecision(st.analysis, st.signal);
+    text('cardDecision', decision ? decision.state : (st.busy ? 'ANALYZING' : '—')); tone('cardDecision', decision ? decision.tone : 'muted');
     text('cardDirection', loading ? '—' : c.direction.value); tone('cardDirection', loading ? 'muted' : c.direction.tone);
     text('cardTrend', loading ? '—' : c.direction.trend); text('cardStructure', loading ? '—' : c.direction.structure);
     text('cardConfidence', loading ? '—' : c.confidence.value); text('cardConfidenceClass', loading ? '—' : c.confidence.cls);
@@ -359,6 +421,7 @@ export function mountSignalAnalyzer({
   function paintSignal() {
     const s = st.signal, a = st.analysis && st.analysis.status !== 'UNAVAILABLE' && st.analysis.status !== 'INVALID_DATA' ? st.analysis : null;
     const banner = q('sigBanner');
+    paintDecision();
     if (!s) {
       text('sigBanner', st.busy ? 'Analyzing…' : 'Waiting for analysis…'); tone('sigBanner', 'muted');
       for (const k of ['sigSymbol', 'sigStatus', 'sigRef', 'sigSupport', 'sigResistance', 'sigStructure', 'sigConfirm', 'sigAssessment', 'sigFor', 'sigAgainst', 'sigInvalid', 'sigConfRule', 'sigData']) text(k, '—');
@@ -392,6 +455,21 @@ export function mountSignalAnalyzer({
     q('sigRationale')?.replaceChildren(...[...lines, ...(e.conflicts || [])].slice(0, 8).map(line => el('li', '', line)));
     text('sigNotice', SA_LEVEL_NOTICE + (s.source && s.source !== 'Unavailable' ? ' Validated scan source: ' + s.source + ' (' + (s.timeframe || 'MTF') + ').' : ''));
     paintScannerScore();
+  }
+
+  /* The explicit analytical state (BUY / SELL / WAIT / INSUFFICIENT DATA / STALE / DATA UNAVAILABLE / ERROR),
+   * why, and until when the shown reading is current. A kept previous analysis is labelled as such. */
+  function paintDecision() {
+    if (!st.analysis) {
+      text('sigDecision', st.busy ? 'ANALYZING' : '—'); tone('sigDecision', 'muted');
+      text('sigDecisionReason', st.refreshError || (st.busy ? 'Reading verified closed candles…' : 'No analysis yet.'));
+      text('sigValidity', '—'); return;
+    }
+    const d = analyticalDecision(st.analysis, st.signal);
+    text('sigDecision', d.state); tone('sigDecision', d.tone);
+    text('sigDecisionReason', (st.keptPrevious ? 'Previous analysis (latest refresh failed). ' : '') + d.reason);
+    const v = signalValidity(st.analysis);
+    text('sigValidity', v ? `Closed candle ${formatEat(st.analysis.analysedAt, { seconds: false })} · re-evaluated at the next close ${formatEat(v.nextCloseAt, { seconds: false })} · withdrawn as STALE after ${formatEat(v.staleAt, { seconds: false })}` : 'No current reading — nothing to expire.');
   }
 
   /* The Market Scanner's shared setup score for this market (computed there, shown here; never recomputed). */
@@ -629,7 +707,7 @@ export function mountSignalAnalyzer({
   }
   function stop() {
     if (!st.running) return;
-    st.running = false; st.generation++; st.busy = false; st.mtfGeneration++; st.mtfBusy = false;
+    st.running = false; st.generation++; st.busy = false; st.busyKey = ''; st.mtfGeneration++; st.mtfBusy = false;
     if (timer !== null) { timers.clearInterval(timer); timer = null; }
     doc.removeEventListener('visibilitychange', onVisibility);
     closeMenu(); paintBusy(); paintMtf();
