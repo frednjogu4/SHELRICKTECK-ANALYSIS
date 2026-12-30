@@ -1916,7 +1916,7 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
                 <h2 id="saChartTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V12M9 20V6M14 20v-9M19 20V4"/></svg>Price Chart &amp; Indicators</h2>
                 <span class="sa-chart-id"><b data-sa="chartSymbol">—</b> · <span data-sa="chartTimeframe">—</span></span>
                 <ul class="sa-legend" aria-label="Chart legend">
-                  <li><i class="l-e9"></i>EMA 9</li><li><i class="l-e20"></i>EMA 20</li><li><i class="l-e50"></i>EMA 50</li><li><i class="l-e200"></i>EMA 200</li><li><i class="l-s50"></i>SMA 50</li><li><i class="l-s200"></i>SMA 200</li><li><i class="l-bb"></i>Bollinger (20, 2)</li>
+                  <li><i class="l-e9"></i>EMA 9</li><li><i class="l-e20"></i>EMA 20</li><li><i class="l-e50"></i>EMA 50</li><li><i class="l-e200"></i>EMA 200</li><li><i class="l-s50"></i>SMA 50</li><li><i class="l-s200"></i>SMA 200</li><li><i class="l-bb"></i>Bollinger (20, 2)</li><li><i class="l-atrsl"></i>ATR stop</li><li><i class="l-atrtp"></i>2R target</li>
                 </ul>
               </div>
               <div class="sa-chartwrap" data-sa="chartWrap">
@@ -1925,6 +1925,19 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
               </div>
               <p class="sa-readout" data-sa="readout" aria-live="off">Hover or tap the chart to read a candle.</p>
               <p class="sa-source" data-sa="chartSource">Data source: —</p>
+              <div class="sa-atrplan" data-sa="atrPlan" data-state="UNAVAILABLE" aria-labelledby="saAtrTitle">
+                <div class="sa-atrplan-head">
+                  <h3 id="saAtrTitle">ATR (14) risk plan</h3>
+                  <label class="sa-atrplan-mult"><span>Stop loss</span>
+                    <select data-sa="atrMult" aria-label="Stop-loss distance as a multiple of ATR (14)">
+                      <option value="1">1 × ATR</option><option value="1.5" selected>1.5 × ATR</option><option value="2">2 × ATR</option><option value="2.5">2.5 × ATR</option><option value="3">3 × ATR</option>
+                    </select>
+                  </label>
+                  <span class="sa-atrplan-side" data-sa="atrSide">—</span>
+                </div>
+                <dl class="sa-atrplan-grid" data-sa="atrRows" aria-live="polite"></dl>
+                <p class="sa-atrplan-note" data-sa="atrNote">ATR reference levels appear when verified closed candles are loaded.</p>
+              </div>
             </section>
 
             <section class="sa-card sa-indcard" aria-labelledby="saIndTitle">
@@ -3840,6 +3853,21 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .kpi,html[data-theme="dark
 .sa-chart-msg[hidden]{display:none}
 .sa-readout{margin:6px 0 0;font-size:12px;color:var(--sa-text2);font-family:var(--mono,ui-monospace,monospace);min-height:16px}
 .sa-source{margin:4px 0 0;font-size:11.5px;color:var(--sa-text3)}
+.l-atrsl{background:var(--sa-red)}.l-atrtp{background:var(--sa-green)}
+.sa-atrplan{margin-top:12px;border-top:1px solid var(--sa-line);padding-top:10px}
+.sa-atrplan-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin-bottom:8px}
+.sa-atrplan-head h3{margin:0;font-size:13px;font-weight:700;color:var(--sa-text)}
+.sa-atrplan-mult{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--sa-text3)}
+.sa-atrplan-mult select{background:var(--sa-bg2);color:var(--sa-text);border:1px solid var(--sa-line2);border-radius:7px;padding:4px 8px;font:inherit;font-size:12px}
+.sa-atrplan-side{font-size:11.5px;color:var(--sa-text2)}
+.sa-atrplan-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:0}
+.sa-atrplan-grid div{background:var(--sa-bg2);border:1px solid var(--sa-line);border-radius:9px;padding:8px 10px;min-width:0}
+.sa-atrplan-grid dt{font-size:10.5px;color:var(--sa-text3);text-transform:uppercase;letter-spacing:.04em;margin:0 0 3px}
+.sa-atrplan-grid dd{margin:0;font-size:13px;font-weight:600;color:var(--sa-text);font-family:var(--mono,ui-monospace,monospace);overflow-wrap:anywhere}
+.sa-atrplan-grid dd small{display:block;font-size:10.5px;font-weight:400;color:var(--sa-text3);font-family:inherit}
+.sa-atrplan-grid div[data-tone="stop"] dd{color:var(--sa-red)}.sa-atrplan-grid div[data-tone="target"] dd{color:var(--sa-green)}.sa-atrplan-grid div[data-tone="risk"] dd{color:var(--sa-amber)}
+.sa-atrplan-note{margin:8px 0 0;font-size:11px;color:var(--sa-text3)}
+.sa-atrplan[data-state="UNAVAILABLE"] .sa-atrplan-grid{display:none}
 .sa-table{width:100%;border-collapse:collapse;font-size:13px}
 .sa-table th{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--sa-text3);text-align:left;padding:7px 8px;border-bottom:1px solid var(--sa-line2)}
 .sa-table td{padding:8px;border-bottom:1px solid var(--sa-line);vertical-align:middle}
