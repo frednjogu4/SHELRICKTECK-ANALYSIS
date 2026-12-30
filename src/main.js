@@ -23,6 +23,7 @@ import {mountSniperScanner} from './sniperdesk/scanner.ts';
 import {mountSniperShell} from './sniperdesk/shell.ts';
 import {mountSniperCommand} from './snipercommand/mount.tsx';
 import {commandMarkets} from './snipercommand/scanner.ts';
+import {rowStatus as sniperRowStatus} from './snipercommand/ui.tsx';
 import {mountWatchlist} from './watch/mount.tsx';
 import {mountSniperHost} from './sniperwatch/host.ts';
 import {MARKETS as MANUAL_MARKETS} from './manual/store.ts';
@@ -646,7 +647,7 @@ const VIEW_META={
   gold:['Strategy Research','Transparent multi-rule setup evaluation & XAU/USD lab'],
   proscalper:['Pro Scalper','Deterministic technical analysis · execution disabled'],
   news:['Economic Calendar','EAT + UTC macro releases · high-impact Sniper risk windows'],
-  automation:['Sniper Entry','Sniper Command Centre · multi-market signals and independent paper simulation; live execution disabled'],
+  automation:['Sniper Command Centre','Multi-market signals and independent paper simulation; live execution disabled'],
   learn:['Calculator Lab','Risk Management · sizing, drawdown & leverage calculators'],
   backtest:['Backtesting Lab','Historical candle replay with spread, slippage & commission modelling'],
   records:['Analysis History','Every analysis recorded on this device · read-only'],
@@ -677,6 +678,7 @@ function goto(view,opts){
   closeSidebar();
   render(view);
   syncSniperDesk(view); // before the dashboard: its tab strip reads the scanner on the first paint
+  if(view!=='overview'&&sccStartTimer!==null){clearTimeout(sccStartTimer);sccStartTimer=null;} /* user left the dashboard before the settled start: do not scan unseen */
   if(view==='automation'&&initializeRestoredDemoSniper.released)initializeRestoredDemoSniper(); // page restored by the browser's Back button
   if(sniperDashboardController){ if(view==='automation'&&!sniperCommand)void sniperDashboardController.start(); else sniperDashboardController.stop(); }
   if(strengthMatrixController){ if(view==='automation'&&!sniperCommand)strengthMatrixController.start(); else strengthMatrixController.stop(); }
@@ -3079,6 +3081,7 @@ function brokerAnalysis(name,tf){
    (src/sniperdesk/decision.ts on sharedAnalysis), several markets in parallel, DEMO orders only through the shared
    execution store (fresh preview + explicit confirmation per order). */
 let sniperScanner=null, sniperCommand=null;
+let sccStartTimer=null; /* pending dashboard auto-start of the Sniper Command Centre scanner */
 function ensureSniperCommand(){
   if(sniperCommand)return sniperCommand;
   const root=document.getElementById('sniperCommandRoot'); if(!root)return null;
@@ -5608,12 +5611,34 @@ function renderConnectionSummary(){
   const el=$('#connectionDetails'); if(el)el.textContent='Market feed: '+feedLabel+'. Broker proxy: '+proxy+'. Credentials are server-side and are not displayed. Manage connections in this existing Settings section.';
   const stamp=$('#marketStatusUpdated'); if(stamp)stamp.textContent='Status checked '+timeStr(Date.now());
 }
+let sccStripWired=false;
+function paintSniperCommandStrip(){
+  const countsEl=document.getElementById('sccStripCounts'),timesEl=document.getElementById('sccStripTimes'),stateEl=document.getElementById('sccStripState');
+  if(!countsEl)return;
+  if(!sniperCommand){countsEl.textContent='Scanner not started yet.';return;}
+  const sc=sniperCommand.store.getSnapshot().scanner,now=Date.now();
+  const tally={BUY:0,SELL:0,WAIT:0,'DATA UNAVAILABLE':0,'PROVIDER ERROR':0,UNSUPPORTED:0,STALE:0,SCANNING:0,QUEUED:0,EXPIRED:0};
+  for(const r of sc.rows){try{const s=sniperRowStatus(r,now);if(s in tally)tally[s]++;}catch(_e){}}
+  countsEl.textContent=sc.selected.length+' markets watched · BUY '+tally.BUY+' · SELL '+tally.SELL+' · WAIT '+tally.WAIT+' · Stale '+tally.STALE+' · Unavailable '+(tally['DATA UNAVAILABLE']+tally['PROVIDER ERROR']+tally.UNSUPPORTED);
+  if(stateEl)stateEl.textContent=sc.scanning?'scanning…':sc.paused?'paused':sc.running?'monitoring':'idle';
+  if(timesEl)timesEl.textContent='Last scan '+(sc.finishedAt?new Date(sc.finishedAt).toLocaleTimeString():'—')+(sc.nextAt?' · next check '+new Date(sc.nextAt).toLocaleTimeString():'');
+}
 function renderOverview(){
   const pv=$('#ovProvenance');if(pv)pv.textContent=mccProvenance();
   updatePortfolioLive();
   renderBestPick();
   renderConnectionSummary();
   refreshCommandCentre();
+  /* The Sniper Command Centre scanner starts with the dashboard (2026-12-30 repair): signals are
+     produced from first load, not only after visiting its page. The start is deferred a few seconds
+     until the dashboard has settled (and cancelled by goto() if the user leaves first) so boot-time
+     surfaces are not starved; once running it keeps scanning across views, and the strip mirrors it. */
+  try{const c=ensureSniperCommand();if(c){
+    if(c.store.getSnapshot().scanner.running){/* already scanning */}
+    else if(sccStartTimer===null){sccStartTimer=setTimeout(()=>{sccStartTimer=null;try{ensureSniperCommand()?.start();paintSniperCommandStrip();}catch(_e){}},4000);}
+    if(!sccStripWired){sccStripWired=true;c.store.subscribe(()=>paintSniperCommandStrip());}
+    paintSniperCommandStrip();
+  }}catch(_e){}
 }
 
 /* ================================================================

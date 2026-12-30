@@ -173,3 +173,18 @@ test('Cloudflare-hosted Signal Analyzer reads candles in-browser and never posts
   /* The controller itself sends no request bodies, methods or candle bundles. */
   assert.doesNotMatch(controller, /method\s*:|candleSets|body\s*:/);
 });
+
+test('Cloudflare history route serves oil futures D1 from Yahoo daily and refuses intraday explicitly', async () => {
+  const w = worker();
+  const daily = await call(w, '/api/history/candles', { method: 'POST', body: { sym: 'USOIL', granularity: 86400, count: 100 } });
+  assert.equal(daily.status, 200);
+  const dailyData = await daily.json();
+  assert.equal(dailyData.source, 'yahoo-public-daily');
+  assert.ok(dailyData.candles.length >= 30, 'daily oil candles served');
+  const brent = await call(w, '/api/history/candles', { method: 'POST', body: { sym: 'UKOIL', granularity: 86400, count: 100 } });
+  assert.equal(brent.status, 200);
+  assert.equal((await brent.json()).source, 'yahoo-public-daily');
+  const intra = await call(w, '/api/history/candles', { method: 'POST', body: { sym: 'USOIL', granularity: 900, count: 100 } });
+  assert.equal(intra.status, 422, 'intraday oil is refused explicitly, never synthesised');
+  assert.equal((await intra.json()).error, 'intraday_unavailable');
+});

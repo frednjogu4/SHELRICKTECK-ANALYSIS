@@ -24,7 +24,7 @@ const META_VIEWS = [...metaBlock.matchAll(/^\s{2}([a-z]+):\[/gm)].map((m) => m[1
 
 test('the platform areas in the order of the directive, then the PC account section', () => {
   assert.deepEqual(PLATFORM_AREAS.map((v) => NAV_LABELS[v]), [
-    'Market Command Centre', 'Market Overview', 'Market Scanner', 'Signal Analyzer', 'Sniper Entry', 'Sniper Alerts', 'Pro Scalper',
+    'Market Command Centre', 'Market Overview', 'Market Scanner', 'Signal Analyzer', 'Sniper Command Centre', 'Sniper Alerts', 'Pro Scalper',
     'Watchlist', 'Market Intelligence', 'Strategy Research', 'Charting Centre', 'Economic Calendar', 'Analysis History', 'System Health',
     'Settings and Diagnostics'
   ]);

@@ -110,3 +110,46 @@ test('feed failure -> clean 502, no stack trace', async () => {
   assert.ok(!JSON.stringify(j).includes('boom'));
   globalThis.__s2.close();
 });
+
+/* Oil futures (2026-12-30 repair): USOIL/UKOIL have no Deriv code, so the history route serves
+   D1 from Yahoo daily futures (CL=F / BZ=F, labelled) via dailyYahooSource, and refuses intraday
+   explicitly instead of unknown_symbol. The Yahoo fetch is stubbed; localhost calls pass through. */
+function yahooDailyFixture() {
+  const now = Math.floor(Date.now() / 1000);
+  const mk = (base) => {
+    const timestamp = [], open = [], high = [], low = [], close = [];
+    for (let i = 0; i < 80; i++) {
+      const c = base + i * 0.5;
+      timestamp.push(now - (79 - i) * 86400);
+      open.push(c - 0.4); high.push(c + 0.8); low.push(c - 0.6); close.push(c);
+    }
+    return { chart: { result: [{ timestamp, indicators: { quote: [{ open, high, low, close, volume: close.map(() => 1000) }] } }] } };
+  };
+  return mk(70);
+}
+
+test('oil futures: USOIL/UKOIL D1 served from Yahoo daily (labelled); intraday refused with explicit reason', async () => {
+  const realFetch = globalThis.fetch;
+  const seen = [];
+  globalThis.fetch = async (url, init) => {
+    if (String(url).includes('yahoo.com')) { seen.push(String(url)); return Response.json(yahooDailyFixture()); }
+    return realFetch(url, init);
+  };
+  try {
+    const r = await post('/api/history/candles', { sym: 'USOIL', granularity: 86400, count: 100 });
+    assert.equal(r.status, 200);
+    const j = await r.json();
+    assert.equal(j.source, 'yahoo-public-daily');
+    assert.ok(j.candles.length >= 30, 'daily candles served');
+    assert.ok(seen.some((u) => u.includes('CL%3DF')), 'WTI futures ticker CL=F requested: ' + seen.join(', '));
+    const r2 = await post('/api/history/candles', { sym: 'UKOIL', granularity: 86400, count: 100 });
+    assert.equal(r2.status, 200);
+    assert.equal((await r2.json()).source, 'yahoo-public-daily');
+    assert.ok(seen.some((u) => u.includes('BZ%3DF')), 'Brent futures ticker BZ=F requested');
+    const r3 = await post('/api/history/candles', { sym: 'USOIL', granularity: 900, count: 100 });
+    assert.equal(r3.status, 422, 'intraday oil is refused explicitly, not invented');
+    assert.equal((await r3.json()).error, 'intraday_unavailable');
+    const r4 = await post('/api/history/candles', { sym: 'US30', granularity: 900, count: 100 });
+    assert.equal(r4.status, 422, 'indices keep the same explicit intraday refusal');
+  } finally { globalThis.fetch = realFetch; }
+});

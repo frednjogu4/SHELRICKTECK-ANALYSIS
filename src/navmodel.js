@@ -36,7 +36,7 @@ export const NAV_LABELS = Object.freeze({
   state: 'Market Overview',
   markets: 'Market Scanner',
   signals: 'Signal Analyzer',
-  automation: 'Sniper Entry',
+  automation: 'Sniper Command Centre',
   sniper: 'Sniper Alerts',
   proscalper: 'Pro Scalper',
   watch: 'Watchlist',
