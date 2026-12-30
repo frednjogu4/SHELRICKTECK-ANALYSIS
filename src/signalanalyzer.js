@@ -10,7 +10,7 @@
  */
 import { scannerScoreText } from './scannerscore.js';
 import {
-  SA_TIMEFRAMES, SA_DEFAULT_TIMEFRAME, SA_CANDLE_COUNT, SA_REFRESH_MS, SA_DEADLINES, usableAnalysis, analyticalDecision, signalValidity, SA_HISTORY_REFRESH_MS, SA_HISTORY_PAGE, SA_DEVICE_HISTORY_MAX, SA_LEVEL_NOTICE,
+  SA_TIMEFRAMES, SA_DEFAULT_TIMEFRAME, SA_CANDLE_COUNT, SA_REFRESH_MS, SA_DEADLINES, usableAnalysis, analyticalDecision, signalValidity, atrRiskPlan, SA_ATR_MULTIPLIERS, SA_ATR_DEFAULT_MULTIPLIER, SA_ATR_TARGET_R, SA_ATR_NOTICE, SA_HISTORY_REFRESH_MS, SA_HISTORY_PAGE, SA_DEVICE_HISTORY_MAX, SA_LEVEL_NOTICE,
   buildAnalysis, buildSignal, evidenceRecord, summaryCards, indicatorRows, confirmationCount, assessment, deviceRecord, historyRows,
   healthSummary, healthTone, healthLabel, formatEat, formatAgeShort, formatPrice, validSymbol
 } from './signalanalyzermodel.js';
@@ -25,8 +25,9 @@ import { withDeadline, retryDelayMs, isDeadlineError } from './asyncguard.js';
 
 const STORE_KEY = 'shelricktech-signal-analyzer-v1';
 const HISTORY_KEY = 'shelricktech-signal-analyzer-history-v1';
+const ATR_KEY = 'shelricktech-signal-analyzer-atr-v1';
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const COLORS = { up: '#2ECC8F', down: '#F0616D', ema9: '#F6C85F', ema20: '#4F8FF7', ema50: '#F39A3D', ema200: '#A06BF2', sma50: '#5EEAD4', sma200: '#F472B6', bb: '#8AA0B8', gold: '#E0B45C', grid: 'rgba(255,255,255,.06)', text: '#7A8496' };
+const COLORS = { atr: '#F39A3D', stop: '#F0616D', target: '#2ECC8F', up: '#2ECC8F', down: '#F0616D', ema9: '#F6C85F', ema20: '#4F8FF7', ema50: '#F39A3D', ema200: '#A06BF2', sma50: '#5EEAD4', sma200: '#F472B6', bb: '#8AA0B8', gold: '#E0B45C', grid: 'rgba(255,255,255,.06)', text: '#7A8496' };
 
 export function mountSignalAnalyzer({
   root, instruments = [], scan, candles, mtfCandles = null, analyze, request, isHosted = async () => false, user = () => '', scannerScore = () => null, quoteState = () => null,
@@ -72,6 +73,9 @@ export function mountSignalAnalyzer({
     if (Array.isArray(rows)) st.deviceRows = rows.slice(0, SA_DEVICE_HISTORY_MAX);
   } catch { /* unreadable history */ }
   const persist = () => { try { storage?.setItem(STORE_KEY, JSON.stringify({ symbol: st.symbol, timeframe: st.timeframe })); } catch { /* private mode */ } };
+  let atrMult = SA_ATR_DEFAULT_MULTIPLIER;
+  try { const saved = Number(JSON.parse(storage?.getItem(ATR_KEY) || 'null')?.multiplier); if (SA_ATR_MULTIPLIERS.includes(saved)) atrMult = saved; } catch { /* unreadable preference */ }
+  const persistAtr = () => { try { storage?.setItem(ATR_KEY, JSON.stringify({ multiplier: atrMult })); } catch { /* private mode */ } };
   const persistHistory = () => { try { storage?.setItem(HISTORY_KEY, JSON.stringify(st.deviceRows.slice(0, SA_DEVICE_HISTORY_MAX))); } catch { /* private mode */ } };
 
   /* Signal gates & manual review (informational ticket, checklist, breaker, trade log). Read-only:
@@ -129,6 +133,14 @@ export function mountSignalAnalyzer({
   q('mtfGrid')?.addEventListener('click', onMtfGrid);
   for (const key of ['filterSymbol', 'filterTimeframe', 'filterDirection']) q(key)?.addEventListener('change', onFilter);
   q('historyAll')?.addEventListener('click', onAll);
+  /* ATR risk plan: the stop multiple is chosen here; balance, risk % and contract size are the review panel's inputs. */
+  const atrSelect = q('atrMult');
+  if (atrSelect) atrSelect.value = String(atrMult);
+  const onAtrMult = () => { const v = Number(atrSelect.value); if (!SA_ATR_MULTIPLIERS.includes(v)) return; atrMult = v; persistAtr(); paintChart(); paintAtrPlan(); };
+  const onPlanInput = () => paintAtrPlan();
+  const planInputs = ['rvBalance', 'rvRisk', 'rvContract'];
+  atrSelect?.addEventListener('change', onAtrMult);
+  for (const key of planInputs) q(key)?.addEventListener('input', onPlanInput);
   profileBtn?.addEventListener('click', onProfile);
   profileMenu?.addEventListener('click', closeMenu);
   doc.addEventListener('click', onDocClick);
@@ -568,6 +580,51 @@ export function mountSignalAnalyzer({
   }
   function clearChart() { q('chart')?.replaceChildren(); }
 
+  /* The plan follows the shown decision: a BUY or SELL plans that side; anything else shows both sides as references. */
+  function currentPlan() {
+    const field = key => { const v = Number(q(key)?.value); return q(key)?.value !== '' && Number.isFinite(v) ? v : null; };
+    const d = st.analysis ? analyticalDecision(st.analysis, st.signal) : null;
+    const side = d && (d.state === 'BUY' || d.state === 'SELL') ? d.state : null;
+    return atrRiskPlan({ analysis: st.analysis, side, multiplier: atrMult, balance: field('rvBalance'), riskPct: field('rvRisk'), contractSize: field('rvContract') });
+  }
+  function paintAtrPlan() {
+    const box = q('atrPlan'), rows = q('atrRows');
+    if (!box || !rows) return;
+    const plan = currentPlan();
+    box.dataset.state = plan.status;
+    if (plan.status === 'UNAVAILABLE') {
+      rows.replaceChildren(); text('atrSide', '—'); text('atrNote', plan.reason); return;
+    }
+    const p = v => formatPrice(v, plan.digits), money = v => Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const cell = (label, value, sub = '', toneName = '') => {
+      const d = el('div'); if (toneName) d.dataset.tone = toneName;
+      const dd = el('dd', '', value); if (sub) dd.append(el('small', '', sub));
+      d.append(el('dt', '', label), dd); return d;
+    };
+    const cells = [
+      cell('ATR (14)', p(plan.atr), plan.atrPct.toFixed(3) + '% of price'),
+      cell('Entry reference', p(plan.entry), 'last closed ' + plan.timeframe + ' candle'),
+      cell('Stop distance', p(plan.stopDistance), plan.multiplier + ' × ATR (14)')
+    ];
+    for (const l of plan.levels) {
+      cells.push(cell(l.side === 'BUY' ? 'Stop loss · BUY' : 'Stop loss · SELL', p(l.stop), (l.side === 'BUY' ? 'below' : 'above') + ' entry', 'stop'));
+    }
+    for (const l of plan.levels) {
+      cells.push(cell(SA_ATR_TARGET_R + 'R target · ' + l.side, p(l.target), 'reward ' + SA_ATR_TARGET_R + ' × risk', 'target'));
+    }
+    if (plan.status === 'READY') {
+      cells.push(cell('Planned risk', money(plan.size.riskAmount), plan.riskPct + '% of ' + money(plan.balance), 'risk'));
+      const units = plan.size.units.toLocaleString('en-US', { maximumFractionDigits: plan.size.units < 10 ? 4 : 0 }) + ' units';
+      cells.push(cell('Position size', plan.size.lots !== null ? plan.size.lots + ' lots' : units,
+        plan.size.lots !== null ? units : 'enter the contract size to convert to lots'));
+    } else {
+      cells.push(cell('Planned risk', '—', 'needs balance and risk %', 'risk'), cell('Position size', '—', 'needs balance and risk %'));
+    }
+    rows.replaceChildren(...cells);
+    text('atrSide', plan.planned ? `Planned for the current ${plan.sides[0]} decision` : 'No BUY or SELL decision — both sides shown as references');
+    text('atrNote', (plan.status === 'NEEDS_INPUT' ? plan.reason + ' ' : '') + SA_ATR_NOTICE + ' Position size = planned risk ÷ stop distance.');
+  }
+
   function paintChart() {
     const a = st.analysis, svg = q('chart'), card = q('chartCard');
     text('chartSymbol', st.symbol || '—'); text('chartTimeframe', st.timeframe);
@@ -581,20 +638,25 @@ export function mountSignalAnalyzer({
     if (card) card.dataset.state = a.stale ? 'STALE' : 'READY';
     chartMessage('');
     const axisW = 70, padL = 6, plotW = W - axisW - padL;
-    const priceTop = 8, priceH = W < 600 ? 220 : 300, gap = 22, rsiH = 64, macdH = 74, timeH = 20;
-    const rsiTop = priceTop + priceH + gap, macdTop = rsiTop + rsiH + gap, H = macdTop + macdH + timeH;
+    const priceTop = 8, priceH = W < 600 ? 220 : 300, gap = 22, rsiH = 64, macdH = 74, atrH = 64, timeH = 20;
+    const rsiTop = priceTop + priceH + gap, macdTop = rsiTop + rsiH + gap, atrTop = macdTop + macdH + gap, H = atrTop + atrH + timeH;
+    const plan = currentPlan();
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('width', String(W)); svg.setAttribute('height', String(H));
     const n = pts.length, step = plotW / n, x = i => padL + step * (i + 0.5);
     const vals = [];
     for (const p of pts) vals.push(p.h, p.l, ...[p.bbUpper, p.bbLower, p.ema9, p.ema20, p.ema50, p.ema200, p.sma50, p.sma200].filter(v => v !== null && Number.isFinite(v)));
+    if (plan.levels) for (const l of plan.levels) vals.push(l.stop, l.target); // the ATR levels stay on screen
     let lo = Math.min(...vals), hi = Math.max(...vals); if (!(hi > lo)) { hi = lo + Math.abs(lo) * 0.001 + 1e-6; }
     const pad = (hi - lo) * 0.06; lo -= pad; hi += pad;
     const y = v => priceTop + (hi - v) / (hi - lo) * priceH;
     const nodes = [];
     nodes.push(svgEl('rect', { x: 0, y: 0, width: W, height: H, fill: 'transparent' }));
+    /* Price tags on the axis (last close + ATR levels): grid labels that would sit under a tag are not drawn. */
+    const tagYs = [y(pts[n - 1].c), ...(plan.levels || []).flatMap(l => [y(l.stop), y(l.target)])];
     for (let i = 0; i <= 4; i++) {
       const v = lo + (hi - lo) * (i / 4), yy = y(v);
       nodes.push(svgEl('line', { x1: padL, x2: padL + plotW, y1: yy, y2: yy, class: 'sa-gridline' }));
+      if (tagYs.some(ty => Math.abs(ty - yy) < 14)) continue;
       const t = svgEl('text', { x: W - axisW + 8, y: yy + 4, class: 'sa-axis' }); t.textContent = v.toFixed(a.digits); nodes.push(t);
     }
     /* Bollinger band fill (contiguous segments only) */
@@ -627,6 +689,29 @@ export function mountSignalAnalyzer({
     nodes.push(svgEl('rect', { x: W - axisW + 2, y: ly - 10, width: axisW - 4, height: 20, rx: 4, fill: COLORS.gold }));
     const tag = svgEl('text', { x: W - axisW + 7, y: ly + 4, fill: '#14110a', 'font-size': 11.5, 'font-weight': 700, 'data-series': 'reference-label' }); tag.textContent = last.c.toFixed(a.digits); nodes.push(tag);
     const ptitle = svgEl('text', { x: padL + 6, y: priceTop + 14, class: 'sa-pane-label' }); ptitle.textContent = `${a.symbol} · ${a.timeframe} · last close ${last.c.toFixed(a.digits)}${a.stale ? ' (stale)' : ''}`; nodes.push(ptitle);
+    /* ATR (14) stop loss and 2R target references at the end of the chart (last closed candle → right edge). */
+    if (plan.levels?.length) {
+      const x0 = Math.max(padL, padL + plotW - Math.max(70, plotW * 0.16));
+      /* Tags never cover each other or the last-close tag: above the close they stack upward, below it downward,
+         keeping the order of their lines (≥ 19 px apart). Each line stays at its exact price. */
+      const tagOf = new Map(), levelsY = plan.levels.flatMap(l => [l.stop, l.target]).map(v => ({ v, yy: y(v) }));
+      let prevUp = ly, prevDown = ly;
+      for (const t of levelsY.filter(t => t.yy < ly).sort((p, q) => q.yy - p.yy)) { prevUp = Math.max(priceTop + 9, Math.min(t.yy, prevUp - 19)); tagOf.set(t.v, prevUp); }
+      for (const t of levelsY.filter(t => t.yy >= ly).sort((p, q) => p.yy - q.yy)) { prevDown = Math.min(priceTop + priceH - 9, Math.max(t.yy, prevDown + 19)); tagOf.set(t.v, prevDown); }
+      const mark = (value, color, label, key) => {
+        const yy = y(value), ty = tagOf.get(value) ?? yy;
+        if (Math.abs(ty - yy) > 0.5) nodes.push(svgEl('line', { x1: padL + plotW, x2: W - axisW + 2, y1: yy, y2: ty, stroke: color, 'stroke-width': 1, opacity: 0.8 }));
+        nodes.push(svgEl('rect', { x: x0, y: Math.min(yy, ly), width: padL + plotW - x0, height: Math.max(1, Math.abs(yy - ly)), fill: color, opacity: 0.07, 'data-series': key + '-zone' }));
+        nodes.push(svgEl('line', { x1: x0, x2: padL + plotW, y1: yy, y2: yy, stroke: color, 'stroke-width': 1.4, 'stroke-dasharray': '6 3', 'data-series': key }));
+        nodes.push(svgEl('rect', { x: W - axisW + 2, y: ty - 9, width: axisW - 4, height: 18, rx: 4, fill: color, opacity: 0.9 }));
+        const t = svgEl('text', { x: W - axisW + 6, y: ty + 4, fill: '#0b0e14', 'font-size': 10.5, 'font-weight': 700, 'data-series': key + '-label' }); t.textContent = value.toFixed(a.digits); nodes.push(t);
+        const tl = svgEl('text', { x: x0 + 4, y: yy - 4, fill: color, 'font-size': 10.5, 'font-weight': 600 }); tl.textContent = label; nodes.push(tl);
+      };
+      for (const l of plan.levels) {
+        mark(l.stop, COLORS.stop, `SL ${l.side} · ${plan.multiplier}×ATR`, 'atr-stop-' + l.side.toLowerCase());
+        mark(l.target, COLORS.target, `${SA_ATR_TARGET_R}R ${l.side}`, 'atr-target-' + l.side.toLowerCase());
+      }
+    }
     /* RSI pane */
     const ry = v => rsiTop + (100 - v) / 100 * rsiH;
     nodes.push(svgEl('rect', { x: padL, y: rsiTop, width: plotW, height: rsiH, fill: 'rgba(255,255,255,.015)' }));
@@ -653,6 +738,19 @@ export function mountSignalAnalyzer({
     }
     const ml = svgEl('text', { x: padL + 6, y: macdTop + 13, class: 'sa-pane-label' });
     ml.textContent = 'MACD (12, 26, 9) ' + (last.macd === null ? 'unavailable' : `${last.macd.toFixed(Math.min(a.digits + 1, 6))} · signal ${last.macdSignal === null ? '—' : last.macdSignal.toFixed(Math.min(a.digits + 1, 6))}`); nodes.push(ml);
+    /* ATR (14) pane */
+    const av = pts.map(p => p.atr).filter(v => v !== null && Number.isFinite(v));
+    nodes.push(svgEl('rect', { x: padL, y: atrTop, width: plotW, height: atrH, fill: 'rgba(255,255,255,.015)' }));
+    if (av.length) {
+      let aLo = Math.min(...av), aHi = Math.max(...av); if (!(aHi > aLo)) { aHi = aLo * 1.01 + 1e-9; aLo *= 0.99; }
+      const ay = v => atrTop + 4 + (aHi - v) / (aHi - aLo) * (atrH - 8);
+      for (const v of [aHi, aLo]) { const t = svgEl('text', { x: W - axisW + 8, y: ay(v) + 4, class: 'sa-axis' }); t.textContent = v.toFixed(a.digits); nodes.push(t); }
+      const ad = pathFor(pts, x, ay, 'atr'); if (ad) nodes.push(svgEl('path', { d: ad, fill: 'none', stroke: COLORS.atr, 'stroke-width': 1.4, 'data-series': 'atr' }));
+      if (last.atr !== null && Number.isFinite(last.atr)) nodes.push(svgEl('circle', { cx: x(n - 1), cy: ay(last.atr), r: 2.6, fill: COLORS.atr, 'data-series': 'atr-last' }));
+    }
+    const al = svgEl('text', { x: padL + 6, y: atrTop + 13, class: 'sa-pane-label' });
+    al.textContent = 'ATR (14) ' + (last.atr === null || !Number.isFinite(last.atr) ? 'unavailable' : `${last.atr.toFixed(a.digits)} · ${(last.atr / last.c * 100).toFixed(3)}% of price${plan.stopDistance ? ` · stop ${plan.multiplier}× = ${plan.stopDistance.toFixed(a.digits)}` : ''}`);
+    nodes.push(al);
     /* time axis */
     const ticks = Math.max(2, Math.min(6, Math.floor(plotW / 130)));
     let prev = null;
@@ -660,27 +758,27 @@ export function mountSignalAnalyzer({
       const i = Math.round((n - 1) * (k / (ticks - 1)));
       const t = svgEl('text', { x: Math.min(Math.max(x(i), padL + 40), padL + plotW - 40), y: H - 5, class: 'sa-axis', 'text-anchor': 'middle' });
       t.textContent = timeLabel(pts[i].t, a.timeframe, prev); prev = pts[i].t; nodes.push(t);
-      nodes.push(svgEl('line', { x1: x(i), x2: x(i), y1: priceTop, y2: macdTop + macdH, class: 'sa-gridline' }));
+      nodes.push(svgEl('line', { x1: x(i), x2: x(i), y1: priceTop, y2: atrTop + atrH, class: 'sa-gridline' }));
     }
     /* crosshair */
-    const cross = svgEl('line', { x1: 0, x2: 0, y1: priceTop, y2: macdTop + macdH, stroke: 'rgba(224,180,92,.5)', 'stroke-width': 1, visibility: 'hidden' });
+    const cross = svgEl('line', { x1: 0, x2: 0, y1: priceTop, y2: atrTop + atrH, stroke: 'rgba(224,180,92,.5)', 'stroke-width': 1, visibility: 'hidden' });
     nodes.push(cross);
     svg.replaceChildren(...nodes);
-    svg.setAttribute('aria-label', `${a.symbol} ${a.timeframe} chart of the last ${n} closed candles with EMA 9, 20, 50, 200, SMA 50, 200, Bollinger Bands (20, 2), RSI (14) and MACD (12, 26, 9). Last close ${last.c.toFixed(a.digits)} at ${formatEat(last.t + a.granularity * 1000, { seconds: false })}.`);
+    svg.setAttribute('aria-label', `${a.symbol} ${a.timeframe} chart of the last ${n} closed candles with EMA 9, 20, 50, 200, SMA 50, 200, Bollinger Bands (20, 2), RSI (14), MACD (12, 26, 9) and ATR (14)${plan.levels?.length ? ' with ATR stop-loss and 2R target references' : ''}. Last close ${last.c.toFixed(a.digits)} at ${formatEat(last.t + a.granularity * 1000, { seconds: false })}.`);
     svg.onpointermove = event => {
       const r = svg.getBoundingClientRect(); if (!r.width) return;
       const px = (event.clientX - r.left) * (W / r.width);
       const i = Math.max(0, Math.min(n - 1, Math.floor((px - padL) / step)));
       const p = pts[i]; cross.setAttribute('x1', x(i)); cross.setAttribute('x2', x(i)); cross.setAttribute('visibility', 'visible');
       const f = v => (v === null || !Number.isFinite(v) ? '—' : v.toFixed(a.digits));
-      text('readout', `${formatEat(p.t, { seconds: false })} open · O ${f(p.o)} H ${f(p.h)} L ${f(p.l)} C ${f(p.c)} · EMA9 ${f(p.ema9)} · EMA20 ${f(p.ema20)} · EMA50 ${f(p.ema50)} · EMA200 ${f(p.ema200)} · SMA50 ${f(p.sma50)} · SMA200 ${f(p.sma200)} · RSI ${p.rsi === null ? '—' : p.rsi.toFixed(1)}`);
+      text('readout', `${formatEat(p.t, { seconds: false })} open · O ${f(p.o)} H ${f(p.h)} L ${f(p.l)} C ${f(p.c)} · EMA9 ${f(p.ema9)} · EMA20 ${f(p.ema20)} · EMA50 ${f(p.ema50)} · EMA200 ${f(p.ema200)} · SMA50 ${f(p.sma50)} · SMA200 ${f(p.sma200)} · RSI ${p.rsi === null ? '—' : p.rsi.toFixed(1)} · ATR ${f(p.atr)}`);
     };
     svg.onpointerleave = () => { cross.setAttribute('visibility', 'hidden'); text('readout', 'Hover or tap the chart to read a candle.'); };
     text('readout', 'Hover or tap the chart to read a candle.');
     text('chartSource', `Data source: ${a.source} · ${a.candleCount} validated closed ${a.timeframe} candles (last ${n} drawn) · last close ${formatEat(last.t + a.granularity * 1000)}${a.stale ? ' · STALE' : ''} · indicators calculated from these candles only`);
   }
 
-  function paint() { paintBusy(); paintCards(); paintChart(); paintIndicators(); paintSignal(); paintHealth(); paintHistory(); paintUser(); paintClock(); }
+  function paint() { paintBusy(); paintCards(); paintChart(); paintAtrPlan(); paintIndicators(); paintSignal(); paintHealth(); paintHistory(); paintUser(); paintClock(); }
 
   /* ---------- lifecycle ---------- */
   let timer = null;
@@ -728,6 +826,8 @@ export function mountSignalAnalyzer({
     q('mtfGrid')?.removeEventListener('click', onMtfGrid);
     for (const key of ['filterSymbol', 'filterTimeframe', 'filterDirection']) q(key)?.removeEventListener('change', onFilter);
     q('historyAll')?.removeEventListener('click', onAll);
+    atrSelect?.removeEventListener('change', onAtrMult);
+    for (const key of planInputs) q(key)?.removeEventListener('input', onPlanInput);
     profileBtn?.removeEventListener('click', onProfile);
     profileMenu?.removeEventListener('click', closeMenu);
     doc.removeEventListener('click', onDocClick);

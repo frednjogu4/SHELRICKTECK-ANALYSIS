@@ -18,7 +18,8 @@ import { canonicalTimeframe, evidenceContract, invalidCandleReason } from '../se
 import { structureSnapshot } from '../server/lib/intel/pricestructure.js';
 import { indicatorSnapshot } from '../server/lib/intel/indicatorsuite.js';
 import { analyzeVolume, deriveVolumeKind } from '../server/lib/volumeengine.js';
-import { smaAligned, rsiAligned, macdAligned, bollingerAligned, stochasticAligned } from '../server/lib/indicatorseries.js';
+import { smaAligned, rsiAligned, macdAligned, bollingerAligned, stochasticAligned, atrAligned } from '../server/lib/indicatorseries.js';
+import { positionSize } from './signalreview.js';
 import {
   EXTENDED_ANALYSIS_TIMEFRAMES, ANALYSIS_TIMEFRAME_KEYS, EVIDENCE_CATEGORIES,
   evidenceCategory, validateIndicatorOutputs, validSymbol
@@ -144,7 +145,9 @@ export function indicatorSeries(candles) {
     sma200: smaSeries(closes, 200),
     bb: bollingerSeries(closes),
     rsi: rsiSeries(closes),
-    macd: macdSeries(closes)
+    macd: macdSeries(closes),
+    /* Wilder ATR (14), the same aligned series the command-centre chart uses (server/lib/indicatorseries.js). */
+    atr: atrAligned(candles.map(c => ({ high: c.high, low: c.low, close: c.close })), 14)
   };
 }
 
@@ -161,7 +164,8 @@ export function chartData(candles, points = SA_CHART_POINTS, series = null) {
       ema9: ind.ema9[i], ema20: ind.ema20[i], ema50: ind.ema50[i], ema200: ind.ema200[i],
       sma50: ind.sma50[i], sma200: ind.sma200[i],
       bbUpper: ind.bb.upper[i], bbMid: ind.bb.mid[i], bbLower: ind.bb.lower[i],
-      rsi: ind.rsi[i], macd: ind.macd.line[i], macdSignal: ind.macd.signal[i], macdHist: ind.macd.histogram[i]
+      rsi: ind.rsi[i], macd: ind.macd.line[i], macdSignal: ind.macd.signal[i], macdHist: ind.macd.histogram[i],
+      atr: ind.atr ? ind.atr[i] ?? null : null
     });
   }
   return out;
@@ -513,6 +517,45 @@ export function signalValidity(analysis) {
   if (!usableAnalysis(analysis) || !Number.isFinite(analysis.analysedAt) || !Number.isFinite(analysis.granularity)) return null;
   const period = analysis.granularity * 1000;
   return { nextCloseAt: analysis.analysedAt + period, staleAt: analysis.analysedAt + period * 2 + 60000 };
+}
+
+/* ---------- ATR risk plan (reference only, never an order) ---------- */
+export const SA_ATR_MULTIPLIERS = Object.freeze([1, 1.5, 2, 2.5, 3]);
+export const SA_ATR_DEFAULT_MULTIPLIER = 1.5;
+export const SA_ATR_TARGET_R = 2;
+export const SA_ATR_NOTICE = 'ATR reference levels from the last closed candle — analysis only, not an order. Nothing is sent to a broker.';
+/**
+ * ATR (14) stop-loss plan for the shown market and timeframe.
+ *   stop distance = ATR (14) × multiplier, measured from the last closed candle's close (the entry reference)
+ *   planned risk  = balance × risk %            (the account currency of the balance entered)
+ *   position size = planned risk ÷ stop distance (positionSize from ./signalreview.js — the review ticket's own rule)
+ *   2R target     = entry ± 2 × stop distance
+ * side: 'BUY' or 'SELL' plans one side; anything else gives both sides as references.
+ * Returns { status: 'READY' | 'NEEDS_INPUT' | 'UNAVAILABLE', ... } — never invents a balance, a price or an ATR.
+ */
+export function atrRiskPlan({ analysis, side = null, multiplier = SA_ATR_DEFAULT_MULTIPLIER, balance = null, riskPct = null, contractSize = null } = {}) {
+  if (!usableAnalysis(analysis)) return { status: 'UNAVAILABLE', reason: 'No verified analysis for this market and timeframe, so no ATR levels are shown.' };
+  const pts = Array.isArray(analysis.chart) ? analysis.chart : [];
+  const last = pts[pts.length - 1];
+  const atr = positive(last?.atr) ?? positive(analysis.atr);
+  const entry = positive(last?.c);
+  if (atr === null || entry === null) return { status: 'UNAVAILABLE', reason: 'ATR (14) needs at least 14 verified closed candles.' };
+  if (analysis.stale) return { status: 'UNAVAILABLE', reason: 'The candles are stale, so ATR levels would describe an old market and are withheld.' };
+  const m = SA_ATR_MULTIPLIERS.includes(Number(multiplier)) ? Number(multiplier) : SA_ATR_DEFAULT_MULTIPLIER;
+  const distance = atr * m;
+  const sides = side === 'BUY' || side === 'SELL' ? [side] : ['BUY', 'SELL'];
+  const levels = sides.map(s => {
+    const dir = s === 'BUY' ? 1 : -1, stop = entry - dir * distance;
+    return { side: s, stop, target: entry + dir * distance * SA_ATR_TARGET_R, valid: stop > 0 };
+  }).filter(l => l.valid);
+  const base = { atr, atrPct: (atr / entry) * 100, entry, multiplier: m, stopDistance: distance, levels, sides,
+    planned: side === 'BUY' || side === 'SELL', digits: analysis.digits, candleTime: last.t, timeframe: analysis.timeframe, symbol: analysis.symbol };
+  const b = positive(balance), r = positive(riskPct);
+  if (b === null || r === null || r > 5) return { ...base, status: 'NEEDS_INPUT', size: null,
+    reason: r !== null && r > 5 ? 'Risk % must be between 0.01 and 5.' : 'Enter the account balance and risk % (Signal gates & review) to size the position.' };
+  const size = positionSize({ balance: b, riskPct: r, stopDistance: distance, contractSize: positive(contractSize) });
+  if (!size) return { ...base, status: 'NEEDS_INPUT', size: null, reason: 'The position could not be sized from these inputs.' };
+  return { ...base, status: 'READY', balance: b, riskPct: r, size };
 }
 
 /* ---------- evidence record ---------- */
