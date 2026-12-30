@@ -148,3 +148,13 @@ export function baseCount(target: TfId, base: TfId, n: number, cap: number): num
 }
 
 export function tfLabel(tf: TfId): string { return TF[tf].short; }
+
+/** Refresh cadence by timeframe (ms), mirrored from the canonical server
+ * table MD_REFRESH_MS (server/lib/marketdata/timeframes.js). The chart
+ * cache expires a series at the earlier of its next candle close and this
+ * cadence's floor, so the browser re-reads at the same rhythm the server
+ * re-fetching upstream. */
+export const TF_REFRESH_MS: Readonly<Record<TfId, number>> = {
+  M1: 10_000, M3: 15_000, M5: 15_000, M15: 30_000, M30: 45_000, H1: 90_000, H2: 120_000,
+  H3: 180_000, H4: 240_000, H6: 300_000, H8: 300_000, H12: 300_000, D1: 600_000, W1: 600_000, MN1: 600_000
+};

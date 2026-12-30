@@ -40,6 +40,7 @@ import { rsi, sma } from '../server/lib/indicators.js';
 import { parseFfCalendar } from '../server/lib/news.js';
 import { createNewsIntelService } from '../server/lib/newsintel.js';
 import { createMarketDataService } from '../server/lib/marketdata/service.js';
+import { refreshMsForSeconds } from '../server/lib/marketdata/timeframes.js';
 import { createSignalService } from '../server/lib/marketdata/signals.js';
 import { routeMarketRequest, PROVIDER_BACKED } from '../server/lib/marketdata/api.js';
 import {
@@ -384,12 +385,19 @@ function createReadOnlyWorker({
   const newsIntelFor = (_env) => newsIntel || (newsIntel = createNewsIntelService({ fetchImpl, now, env: {}, log: (level, event, fields) => log(level, event, fields) }));
   /* One market-data service per isolate (in memory; Workers keep no state between isolates).
      Release policy: the hosted Worker reads no secret bindings, so the keyed providers (Twelve Data, Finnhub,
-     Alpha Vantage) report NOT_CONFIGURED here and run on the Node/Render server only. What remains is the keyless
-     Yahoo daily chart source for cash indices; the Deriv socket adapter is not wired into this service. */
+     Alpha Vantage) report NOT_CONFIGURED here and run on the Node/Render server only. The keyless providers are
+     wired for real: Yahoo daily charts over fetch, and the Deriv public feed over this Worker's own socket
+     fetchers below (the same requestProvider the legacy /api/markets/deriv/* routes use, candidate fallback
+     and diagnostics included). No credential is involved in either. */
   let workerMarketData = null;
   const marketDataFor = (_env) => {
     if (!workerMarketData) {
-      const marketData = createMarketDataService({ env: {}, fetchImpl, feed: {}, now, environment: 'cloudflare-worker' });
+      const derivFeed = {
+        fetchActiveSymbols,
+        fetchCandlesByCode: (code, granularitySeconds, count) => fetchCandlesByCode(code, granularitySeconds, count, true, true),
+        fetchTickByCode: (code) => fetchTick(code)
+      };
+      const marketData = createMarketDataService({ env: {}, fetchImpl, feed: derivFeed, now, environment: 'cloudflare-worker' });
       workerMarketData = { marketData, signals: createSignalService({ marketData, now, environment: 'cloudflare-worker' }), state: { lastVerifyAt: 0 } };
     }
     return workerMarketData;
@@ -454,7 +462,7 @@ function createReadOnlyWorker({
   async function fetchCandlesByCode(code, granularity, count, acrossClosures = false, strict = true) {
     const key = 'c:' + code + ':' + granularity + ':' + count + (acrossClosures ? ':across' : '') + (strict ? ':strict' : '');
     const hit = cache.get(key);
-    if (hit && now() - hit.at < (granularity <= 60 ? 20000 : granularity <= 300 ? 60000 : 300000)) return hit.value;
+    if (hit && now() - hit.at < refreshMsForSeconds(granularity)) return hit.value;
     const message = await derivRequest(acrossClosures
       ? { ticks_history: code, adjust_start_time: 1, count, end: 'latest', start: 1, style: 'candles', granularity, req_id: 1 }
       : { ticks_history: code, count, end: 'latest', style: 'candles', granularity, req_id: 1 }, 10000);

@@ -26,7 +26,7 @@ import { createHealth, createDailyBudget, combineLimiters, intEnv, assertProvide
 import { normalizeTimeframe } from '../timeframes.js';
 
 export const ALPHA_VANTAGE_ORIGIN = 'https://www.alphavantage.co/query';
-export const AV_INTERVALS = Object.freeze({ M1: '1min', M5: '5min', M15: '15min', H1: '60min' });
+export const AV_INTERVALS = Object.freeze({ M1: '1min', M5: '5min', M15: '15min', M30: '30min', H1: '60min' });
 const CCY_RE = /^[A-Z]{3}$/;
 
 export function classifyAlphaVantage(json) {
@@ -87,7 +87,7 @@ export function createAlphaVantageAdapter({ fetchImpl = globalThis.fetch, env = 
   function getCapabilities() {
     return {
       id: 'alpha_vantage', name: 'Alpha Vantage', kind: 'rest', role: 'optional fallback and cross-check', requires_key: true, configured,
-      timeframes: intraday ? ['M1', 'M5', 'M15', 'H1', 'D1'] : ['D1'], candles: true, quote: true, news: false,
+      timeframes: intraday ? ['M1', 'M5', 'M15', 'M30', 'H1', 'D1'] : ['D1'], candles: true, quote: true, news: false,
       asset_classes: ['FOREX', 'STOCKS'],
       limits: { per_minute: limiter.stats().perMinute, per_day: limiter.stats().perDay, note: intraday ? 'Intraday enabled by ALPHA_VANTAGE_INTRADAY_ENTITLED=1; no 4-hour interval.' : 'Intraday series are Premium and not used; daily series only.' },
       docs: 'https://www.alphavantage.co/documentation/'

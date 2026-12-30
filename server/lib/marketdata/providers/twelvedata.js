@@ -19,7 +19,7 @@ import { createHealth, createDailyBudget, combineLimiters, intEnv, assertProvide
 import { normalizeTimeframe, MD_TF_ORDER } from '../timeframes.js';
 
 export const TWELVE_DATA_ORIGIN = 'https://api.twelvedata.com';
-export const TD_INTERVALS = Object.freeze({ M1: '1min', M5: '5min', M15: '15min', H1: '1h', H4: '4h', D1: '1day' });
+export const TD_INTERVALS = Object.freeze({ M1: '1min', M5: '5min', M15: '15min', M30: '30min', H1: '1h', H4: '4h', D1: '1day' });
 const REFERENCE = Object.freeze({ forex_pairs: '/forex_pairs', commodities: '/commodities', cryptocurrencies: '/cryptocurrencies', stocks: '/stocks', symbol_search: '/symbol_search' });
 
 const fmtUtc = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');

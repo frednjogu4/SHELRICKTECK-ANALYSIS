@@ -64,11 +64,11 @@ const derivFeed = (rowsByCode = {}, { fail = null } = {}) => ({
 });
 
 /* ---------------- timeframes ---------------- */
-test('timeframes: only M1 M5 M15 H1 H4 D1, aliases normalised, others refused', () => {
-  for (const [a, k] of [['1m', 'M1'], ['1M', 'M1'], ['M1', 'M1'], ['5min', 'M5'], ['15m', 'M15'], ['1h', 'H1'], ['60min', 'H1'], ['4H', 'H4'], ['240', null], ['14400', 'H4'], ['1day', 'D1'], ['daily', 'D1'], ['D', 'D1']]) assert.equal(normalizeTimeframe(a), k, a);
-  for (const bad of ['H2', 'M30', 'W1', '1w', '', null, undefined, '1month', 'x'.repeat(40)]) assert.equal(normalizeTimeframe(bad), null, String(bad));
+test('timeframes: only M1 M5 M15 M30 H1 H4 D1, aliases normalised, others refused', () => {
+  for (const [a, k] of [['1m', 'M1'], ['1M', 'M1'], ['M1', 'M1'], ['5min', 'M5'], ['15m', 'M15'], ['30m', 'M30'], ['M30', 'M30'], ['30min', 'M30'], ['1800', 'M30'], ['1h', 'H1'], ['60min', 'H1'], ['4H', 'H4'], ['240', null], ['14400', 'H4'], ['1day', 'D1'], ['daily', 'D1'], ['D', 'D1']]) assert.equal(normalizeTimeframe(a), k, a);
+  for (const bad of ['H2', 'W1', '1w', '', null, undefined, '1month', 'x'.repeat(40)]) assert.equal(normalizeTimeframe(bad), null, String(bad));
   assert.equal(intelTimeframe('M5'), '5M'); assert.equal(intelTimeframe('daily'), '1D');
-  assert.deepEqual(timeframeCatalogue().map((t) => t.timeframe), ['M1', 'M5', 'M15', 'H1', 'H4', 'D1']);
+  assert.deepEqual(timeframeCatalogue().map((t) => t.timeframe), ['M1', 'M5', 'M15', 'M30', 'H1', 'H4', 'D1']);
 });
 
 /* ---------------- HTTP layer ---------------- */
@@ -369,7 +369,7 @@ test('GET /api/market/* and /api/signals through createApp: token required, read
   assert.equal(prov.status, 200); assert.equal(prov.body.mode, 'ANALYSIS_ONLY'); assert.equal(prov.body.executionAvailable, false);
   assert.ok(prov.body.providers.some((p) => p.id === 'tradingview' && p.candles === false));
   assert.ok(!JSON.stringify(prov.body).includes(TD_KEY));
-  assert.equal((await get('/api/market/timeframes')).body.timeframes.length, 6);
+  assert.equal((await get('/api/market/timeframes')).body.timeframes.length, 7);
   assert.equal((await get('/api/market/instruments?asset_class=FOREX')).body.instruments.every((i) => i.asset_class === 'FOREX'), true);
   assert.equal((await get('/api/market/instruments?asset_class=BONDS')).status, 400);
   assert.equal((await get('/api/market/instruments/US100')).body.symbol, 'NAS100');
@@ -402,7 +402,7 @@ test('Worker answers /api/market/* and /api/signals with its real (keyless) capa
   const prov = await call('/api/market/providers');
   assert.equal(prov.status, 200); assert.equal(prov.body.environment, 'cloudflare-worker'); assert.equal(prov.body.mode, 'ANALYSIS_ONLY');
   assert.equal(prov.body.providers.find((p) => p.id === 'twelve_data').configured, false, 'the Worker reads no secret bindings');
-  assert.equal(prov.body.providers.find((p) => p.id === 'deriv').configured, false);
+  assert.equal(prov.body.providers.find((p) => p.id === 'deriv').configured, true, 'keyless Deriv feed is wired into the Worker service; only secret-keyed providers stay unconfigured there');
   assert.ok(!JSON.stringify(prov.body).includes(TD_KEY));
   const c = await call('/api/market/candles?symbol=EURUSD&timeframe=H1');
   assert.equal(c.status, 200); assert.equal(c.body.quality_status, 'PROVIDER_UNAVAILABLE'); assert.equal(c.body.candles.length, 0);
