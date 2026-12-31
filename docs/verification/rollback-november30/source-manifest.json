@@ -5224,7 +5224,14 @@
   {
    "path": "src/sizer.js",
    "sourceSha256": "ac4fa9a26f719228f6b7194328c333593b043719d068db025ee01f25984f46b7",
-   "adaptations": []
+   "adaptations": [
+    {
+     "before": "    const t = roundToStep(lotsRaw * frac, vstep);",
+     "after": "    // Preserve raw-size fractions, but never offer more than the capped FULL size.\n    const t = Math.min(roundToStep(lotsRaw * frac, vstep), lots);",
+     "reason": "Cap SMALL/MEDIUM/FULL tiers at the broker-capped FULL lots (lands draft #37): with a misaligned broker maximum/step a tier previously could exceed volumeMax.",
+     "declaredAt": "2026-12-31"
+    }
+   ]
   },
   {
    "path": "src/smcplaybook.js",
