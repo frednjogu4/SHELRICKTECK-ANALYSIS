@@ -20,6 +20,7 @@ import {
 } from './signalanalyzermtfmodel.js';
 import { actionabilityLabel } from './signalgates.js';
 import { maStrategyText, staleMaStrategy } from '../server/lib/mastrategy.js';
+import { evaluateSetup } from '../server/lib/setupengine.js';
 import { mountSignalReviewPanel } from './signalreviewpanel.js';
 import { withDeadline, retryDelayMs, isDeadlineError } from './asyncguard.js';
 
@@ -418,6 +419,65 @@ export function mountSignalAnalyzer({
     text('mtfNote', model?.formulaNote || 'Weighted technical confluence, normalized 0–100. Quality score — NOT a probability of profit or win-rate guarantee.');
     const conflicts = q('mtfConflicts');
     if (conflicts) { conflicts.hidden = !model?.conflicts?.length; conflicts.textContent = model?.conflicts?.join(' ') || ''; }
+    /* BEST MARKET SETUP: the central scoring engine over the same frames painted above.
+       A failure here must never take the analyzer repaint down. */
+    try {
+      /* Panel is injected once (the MTF section's markup sits inside the rollback
+         manifest's frozen adaptations, so it cannot be extended in index.html). */
+      if (!q('bestVerdict')) {
+        const sec = doc.createElement('section');
+        sec.className = 'sa-card sa-best';
+        sec.setAttribute('aria-labelledby', 'saBestTitle');
+        const head = doc.createElement('div'); head.className = 'sa-cardhead';
+        const heading = doc.createElement('div'); heading.className = 'sa-mtf-heading';
+        const title = doc.createElement('h2'); title.id = 'saBestTitle'; title.textContent = 'BEST MARKET SETUP';
+        const sub = doc.createElement('p'); sub.className = 'sa-mtf-sub';
+        sub.textContent = 'Strongest technically supported setup for the selected instrument \u00b7 scoring: HTF trend 20% \u00b7 price action 20% \u00b7 setup quality 20% \u00b7 indicators 15% \u00b7 entry confirmation 15% \u00b7 event risk 10% \u00b7 confidence is a quality score, NOT a probability of profit';
+        heading.append(title, sub);
+        const chip = doc.createElement('span'); chip.className = 'sa-chip'; chip.dataset.sa = 'bestVerdict'; chip.dataset.tone = 'muted'; chip.textContent = 'WAIT';
+        head.append(heading, chip);
+        const facts = doc.createElement('dl'); facts.className = 'sa-mtf-detail-list'; facts.dataset.sa = 'bestFacts';
+        const scores = doc.createElement('p'); scores.className = 'sa-mtf-status'; scores.dataset.sa = 'bestScores'; scores.setAttribute('role', 'status'); scores.setAttribute('aria-live', 'polite');
+        const reasons = doc.createElement('ul'); reasons.className = 'sa-review-gates'; reasons.dataset.sa = 'bestReasons'; reasons.setAttribute('aria-label', 'Reasons supporting the setup and conditions still missing');
+        const bConf = doc.createElement('p'); bConf.className = 'sa-mtf-conflicts'; bConf.dataset.sa = 'bestConflicts'; bConf.hidden = true;
+        const times = doc.createElement('p'); times.className = 'sa-source'; times.dataset.sa = 'bestTimes'; times.textContent = '\u2014';
+        sec.append(head, facts, scores, reasons, bConf, times);
+        const reviewPanel = q('reviewPanel');
+        if (reviewPanel) reviewPanel.before(sec); else root.append(sec);
+      }
+      const analyses = {};
+      for (const fr of frames) if (fr?.canonical) analyses[fr.canonical] = fr;
+      const quote = st.quote ?? (st.analysis ? { price: st.analysis.price, at: st.analysis.feedTimeMs ?? st.analysis.analysedAt ?? null } : null);
+      const best = evaluateSetup({ symbol: st.symbol, analyses, quote, now: at });
+      text('bestVerdict', best.state === 'UNAVAILABLE' ? 'UNAVAILABLE' : best.verdict);
+      tone('bestVerdict', best.verdict === 'BUY' ? 'good' : best.verdict === 'SELL' ? 'bad' : 'muted');
+      const fmtV = (v) => (Number.isFinite(v) ? v.toFixed(5).replace(/\.?0+$/, '') : '—');
+      const factRows = [
+        ['Instrument', `${best.symbol}${best.assetClass ? ' · ' + best.assetClass : ''}`],
+        ['Price (validated)', best.price !== null ? `${fmtV(best.price)} · ${best.priceSource}` : '—'],
+        ['Best analysed timeframe', best.bestTimeframe || '—'],
+        ['Higher-timeframe trend', best.htfTrend],
+        ['Confidence score', best.confidenceScore !== null ? `${best.confidenceScore} / 100` : '—'],
+        ['Entry reference', best.entryReference !== null ? fmtV(best.entryReference) : '— (WAIT)'],
+        ['Entry zone', best.entryZone ? `${fmtV(best.entryZone.low)} – ${fmtV(best.entryZone.high)}` : '—'],
+        ['Technical invalidation', best.invalidationLevel !== null ? fmtV(best.invalidationLevel) : '—'],
+        ['Educational targets', best.targets.length ? best.targets.map(fmtV).join(' · ') : '—'],
+        ['Risk : reward to target 1', best.riskReward !== null ? `1 : ${best.riskReward}` : '—'],
+        ['ATR / volatility', `${best.atr !== null ? fmtV(best.atr) : '—'}${best.volatilityLabel ? ' · ' + best.volatilityLabel : ''}`],
+        ['Spread', best.spread !== null ? fmtV(best.spread) : 'unavailable from this source']
+      ];
+      const factsEl = q('bestFacts');
+      if (factsEl) factsEl.replaceChildren(...factRows.map(([k, v]) => { const w = doc.createElement('div'); w.append(el('dt', '', k), el('dd', '', v)); return w; }));
+      text('bestScores', `Bullish ${best.bullishScore ?? '—'} · Bearish ${best.bearishScore ?? '—'} · Confirmation ${best.confirmation} · Data quality ${best.dataQuality}`);
+      const reasonsEl = q('bestReasons');
+      if (reasonsEl) {
+        const items = [...best.reasons.map((r) => `Supports: ${r}`), ...best.gates.map((g) => `Gate: ${g.detail}`), ...best.missingConditions.map((m) => `Missing: ${m}`), ...best.invalidationConditions.map((m) => `Invalidated by: ${m}`)];
+        reasonsEl.replaceChildren(...(items.length ? items : ['No qualifying setup — conditions do not justify BUY or SELL.']).map((t2) => el('li', '', t2)));
+      }
+      const bConflicts = q('bestConflicts');
+      if (bConflicts) { const all = [...(best.conflicts || [])]; bConflicts.hidden = !all.length; bConflicts.textContent = all.join(' '); }
+      text('bestTimes', `Data ${best.dataTimestampMs ? formatEat(best.dataTimestampMs) : '—'} · Analysed ${formatEat(best.analysisTimestampMs)} · ${best.confidenceNote}`);
+    } catch { /* best-setup panel unavailable; the MTF reading above still shows */ }
 
     const selected = frames.find(frame => frame.key === st.mtfSelected) || frames[0];
     text('mtfDetailTitle', selected ? `${selected.timeframe || selected.label} · full indicator detail` : 'Timeframe indicator detail');
