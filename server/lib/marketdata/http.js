@@ -145,37 +145,47 @@ export async function requestJson({ fetchImpl, url, headers = {}, timeoutMs = 10
     let res;
     const startedAt = Date.now();
     const diag = (extra = {}) => ({ transport: 'https', endpoint: endpointLabel(url), elapsed_ms: Date.now() - startedAt, ...extra });
+    /* The timeout stays armed until the response body has been parsed: a provider that answers
+       headers promptly but then stalls the body must still fail TIMEOUT (and be classified as
+       such), and the gate slot is held only for the bounded attempt. ProviderErrors thrown for
+       HTTP status or body shape propagate unchanged; only the finally clears the timer. */
     try {
-      /* redirect: 'manual', not 'error'. Cloudflare Workers reject redirect:'error' with a TypeError
-         ("Invalid redirect value, must be one of follow or manual"), so on the Worker every request failed
-         before leaving the isolate and was reported as a network error. A 3xx is refused below instead:
-         a provider redirect is never followed to an unchecked host. */
-      res = await fetchImpl(url, { method: 'GET', headers: { accept: 'application/json', ...headers }, signal: controller.signal, redirect: 'manual' });
-    } catch (e) {
-      if (signal?.aborted) throw new ProviderError('CANCELLED');
-      throw new ProviderError(timedOut ? 'TIMEOUT' : 'PROVIDER_UNAVAILABLE', {
-        detail: timedOut ? 'timeout' : 'network error',
-        diag: diag({ kind: timedOut ? 'timeout' : 'network', cause: timedOut ? 'no answer within ' + Math.max(100, Number(timeoutMs) || 10_000) + ' ms' : String((e && e.name) || 'Error') + ': ' + String((e && e.message) || '') })
-      });
+      try {
+        /* redirect: 'manual', not 'error'. Cloudflare Workers reject redirect:'error' with a TypeError
+           ("Invalid redirect value, must be one of follow or manual"), so on the Worker every request failed
+           before leaving the isolate and was reported as a network error. A 3xx is refused below instead:
+           a provider redirect is never followed to an unchecked host. */
+        res = await fetchImpl(url, { method: 'GET', headers: { accept: 'application/json', ...headers }, signal: controller.signal, redirect: 'manual' });
+      } catch (e) {
+        if (signal?.aborted) throw new ProviderError('CANCELLED');
+        throw new ProviderError(timedOut ? 'TIMEOUT' : 'PROVIDER_UNAVAILABLE', {
+          detail: timedOut ? 'timeout' : 'network error',
+          diag: diag({ kind: timedOut ? 'timeout' : 'network', cause: timedOut ? 'no answer within ' + Math.max(100, Number(timeoutMs) || 10_000) + ' ms' : String((e && e.name) || 'Error') + ': ' + String((e && e.message) || '') })
+        });
+      }
+      const status = Number(res?.status) || 0;
+      if (status >= 300 && status < 400) throw new ProviderError('BAD_RESPONSE', { status, detail: 'HTTP ' + status + ' redirect (not followed)', diag: diag({ kind: 'redirect', http_status: status }) });
+      if (status === 429) {
+        const ra = Number(res.headers?.get?.('retry-after'));
+        const ms = Number.isFinite(ra) && ra > 0 ? Math.min(ra, 900) * 1000 : 60_000;
+        limiter?.coolDown(ms);
+        throw new ProviderError('RATE_LIMITED', { status, retryAfterMs: ms, detail: 'HTTP 429', diag: diag({ kind: 'http_status', http_status: status }) });
+      }
+      const httpDiag = diag({ kind: 'http_status', http_status: status });
+      if (status === 401) throw new ProviderError('AUTH_FAILED', { status, diag: httpDiag });
+      if (status === 402 || status === 403) throw new ProviderError('ENTITLEMENT_REQUIRED', { status, diag: httpDiag });
+      if (status === 404) throw new ProviderError('UNSUPPORTED_INSTRUMENT', { status, diag: httpDiag });
+      if (status >= 500 || status === 0) throw new ProviderError('PROVIDER_UNAVAILABLE', { status, detail: 'HTTP ' + (status || 'no status'), diag: httpDiag });
+      if (status >= 400) throw new ProviderError('INVALID_REQUEST', { status, detail: 'HTTP ' + status, diag: httpDiag });
+      let json;
+      try { json = await res.json(); } catch {
+        if (signal?.aborted) throw new ProviderError('CANCELLED');
+        if (timedOut) throw new ProviderError('TIMEOUT', { status, detail: 'timeout', diag: diag({ kind: 'timeout', http_status: status }) });
+        throw new ProviderError('BAD_RESPONSE', { status, detail: 'not JSON', diag: diag({ kind: 'shape', http_status: status }) });
+      }
+      if (classify) classify(json, status);
+      return json;
     } finally { clearTimeout(timer); signal?.removeEventListener?.('abort', onAbort); }
-    const status = Number(res?.status) || 0;
-    if (status >= 300 && status < 400) throw new ProviderError('BAD_RESPONSE', { status, detail: 'HTTP ' + status + ' redirect (not followed)', diag: diag({ kind: 'redirect', http_status: status }) });
-    if (status === 429) {
-      const ra = Number(res.headers?.get?.('retry-after'));
-      const ms = Number.isFinite(ra) && ra > 0 ? Math.min(ra, 900) * 1000 : 60_000;
-      limiter?.coolDown(ms);
-      throw new ProviderError('RATE_LIMITED', { status, retryAfterMs: ms, detail: 'HTTP 429', diag: diag({ kind: 'http_status', http_status: status }) });
-    }
-    const httpDiag = diag({ kind: 'http_status', http_status: status });
-    if (status === 401) throw new ProviderError('AUTH_FAILED', { status, diag: httpDiag });
-    if (status === 402 || status === 403) throw new ProviderError('ENTITLEMENT_REQUIRED', { status, diag: httpDiag });
-    if (status === 404) throw new ProviderError('UNSUPPORTED_INSTRUMENT', { status, diag: httpDiag });
-    if (status >= 500 || status === 0) throw new ProviderError('PROVIDER_UNAVAILABLE', { status, detail: 'HTTP ' + (status || 'no status'), diag: httpDiag });
-    if (status >= 400) throw new ProviderError('INVALID_REQUEST', { status, detail: 'HTTP ' + status, diag: httpDiag });
-    let json;
-    try { json = await res.json(); } catch { throw new ProviderError('BAD_RESPONSE', { status, detail: 'not JSON', diag: diag({ kind: 'shape', http_status: status }) }); }
-    if (classify) classify(json, status);
-    return json;
   };
   const run = async () => {
     let lastError;
