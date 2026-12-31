@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import type { ScannerStore } from './store.ts';
 import { applyFilters, diagnostics, overview, sessionsAt, SESSIONS } from './model.ts';
+import { evaluateSetup, rankSetups } from '../../server/lib/setupengine.js';
 import type { Timeframe } from './types.ts';
 import { Header } from './components/Header.tsx';
 import { Metrics } from './components/Metrics.tsx';
@@ -26,6 +27,17 @@ export function ScannerApp({ store, now, leaseFor }: { store: ScannerStore; now:
   const open = sessionsAt(t);
   const sessionText = open.length ? SESSIONS.filter(s => open.includes(s.id) && s.id !== 'OVERLAP').map(s => s.label).join(' + ') : 'No major FX session (weekend or between sessions)';
   const firstLoad = snap.scan.lastAt === 0 && snap.rows.every(r => !r.reading);
+  /* Central-engine setup ranking over whatever per-timeframe analyses the scanner
+     cache already holds (no new requests): stale/unavailable markets are never
+     ranked above verified ones (server/lib/setupengine.js). */
+  const ranking = useMemo(() => {
+    const verdicts = snap.rows.map(r => {
+      const analyses: Record<string, unknown> = {};
+      for (const tf of ['D1', 'H4', 'H2', 'H1', 'M15', 'M5', 'M1'] as const) { const a = store.analysis(r.inst.symbol, tf); if (a) analyses[tf] = a; }
+      return evaluateSetup({ symbol: r.inst.symbol, assetClass: r.inst.assetClass, analyses, quote: r.quote?.price ? { price: r.quote.price, at: r.quote.at } : null, now: t });
+    });
+    return rankSetups(verdicts);
+  }, [snap.rows, snap.scan.lastAt, store, t]);
   return (
     <div className="msx" data-scanner-ready="1">
       <Header snap={snap} now={now} onScanNow={() => { void store.scanNow(); }} onAutoScan={(v) => store.setAutomation({ autoScan: v })} onSettings={() => setSettingsOpen(true)} />
@@ -41,6 +53,19 @@ export function ScannerApp({ store, now, leaseFor }: { store: ScannerStore; now:
         analysisState={(s) => store.analysisState(s, f.timeframe)}
         onSelect={(s) => store.select(s)} onRetry={() => { void store.scanNow(); }} onPin={store.canPin() ? (s) => store.togglePin(s) : null}
         emptyText="Change or reset the filters to see more markets." />
+      <div className="msx-setup-rank" aria-label="Best setup ranking">
+        <b>Best setups — central scoring engine</b>{' '}
+        {ranking.best
+          ? <span>Best: <b>{ranking.best.symbol}</b> {ranking.best.verdict} · confidence {ranking.best.confidenceScore ?? '—'}/100 · {ranking.best.bestTimeframe} · HTF {ranking.best.htfTrend}</span>
+          : <span>WAIT — no setup currently meets the confirmation threshold.</span>}{' '}
+        <span>Strongest BUY: {ranking.strongestBuy ? `${ranking.strongestBuy.symbol} (${ranking.strongestBuy.confidenceScore ?? '—'})` : 'none qualifying'} · Strongest SELL: {ranking.strongestSell ? `${ranking.strongestSell.symbol} (${ranking.strongestSell.confidenceScore ?? '—'})` : 'none qualifying'}</span>
+        {ranking.ranked.length > 0 && (
+          <ol>{ranking.ranked.slice(0, 8).map(v => (
+            <li key={v.symbol}>{v.symbol} — {v.verdict} · confidence {v.confidenceScore ?? '—'} · {v.confirmation} · HTF {v.htfTrend} · {v.bestTimeframe}</li>
+          ))}</ol>
+        )}
+        <small>Confidence is a weighted technical quality score, not a probability of profit. Stale/unavailable markets are never ranked above verified setups.</small>
+      </div>
       <DiagnosticsPanel d={diag} tf={f.timeframe} />
       <div className="msx-lower">
         <HistoryPanel records={snap.history} universe={snap.universe} persisted={snap.historyPersisted} enabled={snap.automation.history && snap.automation.autoDetect} />
