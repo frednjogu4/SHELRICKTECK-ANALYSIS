@@ -113,6 +113,7 @@ const API_ROUTES = new Map([
   ['/api/market/quote', ['GET']],
   ['/api/market/timeframes', ['GET']],
   ['/api/market/data-quality', ['GET']],
+  ['/api/market/diagnostics', ['GET']],
   ['/api/market/news', ['GET']],
   ['/api/signals', ['GET']],
   ['/api/signals/status', ['GET']]
@@ -175,6 +176,7 @@ function describeFeedFailure(error) {
   if (error && Number.isFinite(error.httpStatus)) out.http_status = error.httpStatus;
   if (error && error.endpoint) out.endpoint = String(error.endpoint).slice(0, 80);
   if (error && error.candidate) out.candidate = String(error.candidate).slice(0, 24);
+  if (error && Number.isFinite(error.pausedMs)) out.paused_ms = error.pausedMs;
   return out;
 }
 
@@ -293,8 +295,31 @@ async function attemptDerivRequest(WebSocketImpl, candidate, payload, deadlineMs
 
 function makeDerivRequest(WebSocketImpl, url = DERIV_PUBLIC_URL, { fetchImpl = null, preferFetchUpgrade = false } = {}) {
   const candidates = url === DERIV_PUBLIC_URL ? DERIV_PUBLIC_CANDIDATES : [{ label: 'custom', url }];
+  /* Handshake circuit breaker (per isolate). Deriv answers Cloudflare Worker handshakes with HTTP 429
+     RateLimit (observed on staging 30 Dec 2026, a single idle request included), so asking again on every
+     dashboard read only spends subrequests and time. After a 429 on every candidate, further requests fail
+     at once for 15 s, 30 s, 60 s ... capped at 5 min, with the same structured facts plus `paused_ms`; the
+     first success closes the breaker. Bounded: there is no retry loop here. */
+  let rejections = 0, pausedUntil = 0, lastRejection = null;
   return async (payload, timeoutMs = 9000) => {
     assertDerivPublicRequest(payload);
+    if (Date.now() < pausedUntil) {
+      throw feedError('http_status', DERIV_CONNECT_TEXT, { ...lastRejection, pausedMs: pausedUntil - Date.now(), elapsedMs: 0, breaker: 'open' });
+    }
+    try {
+      const out = await requestOnce(payload, timeoutMs);
+      rejections = 0; pausedUntil = 0; lastRejection = null;
+      return out;
+    } catch (e) {
+      if (e && e.httpStatus === 429) {
+        rejections += 1;
+        pausedUntil = Date.now() + Math.min(300000, 15000 * 2 ** Math.min(rejections - 1, 5));
+        lastRejection = { httpStatus: 429, providerCode: e.providerCode || 'RateLimit', endpoint: e.endpoint, candidate: e.candidate };
+      }
+      throw e;
+    }
+  };
+  async function requestOnce(payload, timeoutMs) {
     const startedAt = Date.now();
     const deadline = startedAt + timeoutMs;
     const stamp = (error) => { if (error && !Number.isFinite(error.elapsedMs)) error.elapsedMs = Date.now() - startedAt; return error; };
@@ -312,7 +337,7 @@ function makeDerivRequest(WebSocketImpl, url = DERIV_PUBLIC_URL, { fetchImpl = n
       }
     }
     throw stamp(lastError || feedError('connect', DERIV_CONNECT_TEXT));
-  };
+  }
 }
 
 function normalizeCandles(raw) { return validatePublicCandles(raw); }

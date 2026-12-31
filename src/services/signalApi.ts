@@ -6,7 +6,7 @@
  */
 import { getJson, type ApiResult, type QualityStatus, type Timeframe } from './marketDataApi.ts';
 
-export type SignalState = 'BUY' | 'SELL' | 'WAIT' | 'NO_SIGNAL' | 'DATA_UNAVAILABLE' | 'STALE_DATA' | 'ANALYSIS_ERROR';
+export type SignalState = 'BUY' | 'SELL' | 'WAIT' | 'NO_SIGNAL' | 'DATA_UNAVAILABLE' | 'STALE_DATA' | 'PROVIDER_ERROR' | 'UNSUPPORTED' | 'ANALYSIS_ERROR';
 export interface SignalEvidence { readonly rule: string; readonly vote: 'bullish' | 'bearish' | 'neutral'; readonly detail: string; readonly value?: number | string | null }
 export interface CanonicalSignal {
   readonly market: string; readonly canonical_symbol: string; readonly asset_class: string; readonly timeframe: Timeframe;
@@ -47,6 +47,8 @@ export function signalLabel(s: SignalState): string {
     case 'NO_SIGNAL': return 'No signal';
     case 'DATA_UNAVAILABLE': return 'Data unavailable';
     case 'STALE_DATA': return 'Stale data';
+    case 'PROVIDER_ERROR': return 'Provider error · data unavailable';
+    case 'UNSUPPORTED': return 'Unsupported · data unavailable';
     case 'ANALYSIS_ERROR': return 'Analysis error';
   }
 }

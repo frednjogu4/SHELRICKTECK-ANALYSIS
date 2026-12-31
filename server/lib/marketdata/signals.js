@@ -10,8 +10,12 @@
  *   WAIT              a lean exists but the rules are not all met, or a
  *                     caution (opposing level close, momentum extreme) applies
  *   NO_SIGNAL         no directional agreement
- *   DATA_UNAVAILABLE  validated data could not be obtained (provider failure,
- *                     unsupported, incomplete or invalid data)
+ *   DATA_UNAVAILABLE  validated data could not be obtained (incomplete or
+ *                     invalid data, too few closed candles)
+ *   PROVIDER_ERROR    every eligible provider failed or is paused by its
+ *                     circuit breaker (the reason and transport facts are kept)
+ *   UNSUPPORTED       no configured provider publishes this market on this
+ *                     timeframe (nothing was requested)
  *   STALE_DATA        the newest data is older than allowed while the market
  *                     should be open
  *   ANALYSIS_ERROR    the calculation itself failed
@@ -31,7 +35,7 @@ import { structureSnapshot } from '../intel/pricestructure.js';
 import { normalizeTimeframe, MD_TF_ORDER, MD_TIMEFRAMES } from './timeframes.js';
 import { CATALOGUE, findInstrument } from './catalogue.js';
 
-export const SIGNAL_STATES = Object.freeze(['BUY', 'SELL', 'WAIT', 'NO_SIGNAL', 'DATA_UNAVAILABLE', 'STALE_DATA', 'ANALYSIS_ERROR']);
+export const SIGNAL_STATES = Object.freeze(['BUY', 'SELL', 'WAIT', 'NO_SIGNAL', 'DATA_UNAVAILABLE', 'STALE_DATA', 'PROVIDER_ERROR', 'UNSUPPORTED', 'ANALYSIS_ERROR']);
 export const STRATEGY = Object.freeze({
   id: 'md-confluence-v1',
   name: 'Trend, momentum and structure confluence',
@@ -134,10 +138,14 @@ export function createSignalService({ marketData, now = () => Date.now(), log = 
     try { data = await marketData.candles({ symbol: inst.symbol, timeframe: tf, limit: 300 }); }
     catch (e) {
       log({ level: 'error', scope: 'signals', event: 'data_error', symbol: inst.symbol, timeframe: tf, message: String(e?.message || e).slice(0, 120) });
-      return record({ ...base, state: 'DATA_UNAVAILABLE', direction: null, provider: null, last_candle: null, analysis_time: now(), quality: 'PROVIDER_UNAVAILABLE', explanation: 'Market data could not be loaded.', evidence: [], indicators: null, confidence: null });
+      return record({ ...base, state: 'PROVIDER_ERROR', direction: null, provider: null, last_candle: null, analysis_time: now(), quality: 'PROVIDER_UNAVAILABLE', explanation: 'Market data could not be loaded.', evidence: [], indicators: null, confidence: null });
     }
     const common = { ...base, provider: data.provider, provider_symbol: data.provider_symbol || null, exchange: data.exchange || null, quality: data.quality_status, quality_reasons: data.reasons || [], fallback: data.fallback || null, last_candle: null, analysis_time: now() };
     if (data.quality_status === 'STALE') return record({ ...common, state: 'STALE_DATA', direction: null, last_candle: data.last_complete_timestamp, explanation: 'The newest candle is older than allowed while the market should be open; analysis stopped.', evidence: [], indicators: null, confidence: null });
+    const failure = (data.attempts || []).filter((a) => a.diagnostic).map((a) => a.diagnostic).pop() || null;
+    const firstReason = data.reasons?.[0]?.code || null;
+    if (data.quality_status === 'UNSUPPORTED' || firstReason === 'NO_CONFIGURED_PROVIDER') return record({ ...common, state: 'UNSUPPORTED', direction: null, explanation: 'No configured provider publishes ' + inst.symbol + ' on ' + tf + ' (' + (firstReason || 'UNSUPPORTED') + (firstReason === 'NO_CONFIGURED_PROVIDER' ? ': its provider needs a key that is not set in this environment' : '') + '); nothing was requested and nothing is estimated.', evidence: [], indicators: null, confidence: null });
+    if (data.quality_status === 'PROVIDER_UNAVAILABLE') return record({ ...common, state: 'PROVIDER_ERROR', direction: null, provider_error: failure, explanation: 'The provider request failed (' + (failure ? failure.code + (failure.http_status ? ', HTTP ' + failure.http_status : '') : (data.reasons?.[0]?.code || 'PROVIDER_UNAVAILABLE')) + '); analysis stopped.', evidence: [], indicators: null, confidence: null });
     if (!['VALID', 'MARKET_CLOSED'].includes(data.quality_status)) return record({ ...common, state: 'DATA_UNAVAILABLE', direction: null, explanation: 'Data validation did not pass (' + data.quality_status + (data.reasons && data.reasons[0] ? ': ' + data.reasons[0].code : '') + '); analysis stopped.', evidence: [], indicators: null, confidence: null });
     const closed = data.candles.filter((c) => c.is_complete).map((c) => ({ time: Math.round(c.timestamp / 1000), open: c.open, high: c.high, low: c.low, close: c.close, ...(c.volume !== null ? { volume: c.volume } : {}) }));
     const last = closed[closed.length - 1];

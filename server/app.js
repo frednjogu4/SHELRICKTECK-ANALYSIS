@@ -69,7 +69,7 @@ import { runSetupsBacktest } from './lib/setupsBacktest.js';
 import { mountOrbApi, ORB_ENABLED_ENV } from './orbapi.js';
 import { detectPatterns, studyPatterns, PATTERN_KEYS, PATTERN_META, confirmedClosedCandles } from './lib/patterns.js';
 import { rateLimit, dedupeBody, parseGranularity, parseIntInRange, GRANULARITIES } from './lib/limits.js';
-import { resolveSymbolInput, INSTRUMENT_MAP, INSTRUMENTS } from './lib/symbols.js';
+import { resolveSymbolInput, INSTRUMENT_MAP, INSTRUMENTS, DERIV_CODE_MAP } from './lib/symbols.js';
 import { derivAuthorize, derivBuy, derivSell, derivContractStatus } from './lib/tradederiv.js';
 import { createPatModule } from './lib/derivpat.js';
 import { todayKey } from './lib/store.js';
@@ -558,6 +558,12 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
         } catch (e) {
           return res.status(400).json({ error: 'invalid_exness_candles', detail: 'Provider request failed; sensitive details suppressed.' });
         }
+      } else if (!DERIV_CODE_MAP[symbol] && dailyYahooSource(symbol)) {
+        /* Indices, oil futures and US stocks have no Deriv feed: asking Deriv for M1/M5/H1 always failed and
+           answered 502 "live data unavailable". Say what is true instead: this multi-timeframe analysis is not
+           offered for them; their real daily reading is in the market scan (Yahoo daily, labelled). */
+        return res.status(422).json({ error: 'unsupported_timeframe', data_quality: 'UNSUPPORTED', provider: 'yahoo-public-daily', symbol,
+          detail: symbol + ' has no intraday candles from the free public sources this app uses, so the M1/M5/H1 analysis is not offered. Its daily (D1) reading is available in the market scan.' });
       } else {
         try {
           const [m1, m5, h1] = await Promise.all([
