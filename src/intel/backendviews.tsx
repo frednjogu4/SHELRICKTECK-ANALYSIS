@@ -113,8 +113,12 @@ export function BackendAnalysisPanel({ backend, store, now }: { backend: Backend
           <div><dt>Coverage</dt><dd><Pct v={num(b.coverage) === null ? null : (num(b.coverage) as number) * 100} /></dd></div>
           <div><dt>Conflicting evidence</dt><dd><Pct v={num(b.conflict) === null ? null : (num(b.conflict) as number) * 100} /></dd></div>
           <div><dt>Higher-timeframe bias</dt><dd>{fnum(b.higherTimeframeBias, 2)}</dd></div>
+          <div><dt>Buyer evidence strength</dt><dd>{fnum(num(obj(b.strength)?.buyerEvidence), 1)}</dd></div>
+          <div><dt>Seller evidence strength</dt><dd>{fnum(num(obj(b.strength)?.sellerEvidence), 1)}</dd></div>
+          <div><dt>Directional difference</dt><dd>{fnum(num(obj(b.strength)?.directionalDifference), 1)}</dd></div>
           <div><dt>Rules version</dt><dd>{str(b.rulesVersion) || 'N/A'}</dd></div>
         </dl>
+        {str(obj(b.strength)?.basis) ? <p className="ic-small ic-muted">Buyer/seller evidence: {str(obj(b.strength)?.basis)}</p> : null}
       </div>
       {list(b.reasons).length ? <Panel title="Why this classification">
         <ul className="ic-small">{list(b.reasons).map((r, i) => <li key={i}>{r}</li>)}</ul>

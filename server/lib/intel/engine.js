@@ -291,7 +291,7 @@ export function analyzeInstrument({ instrument, frames, nowMs, analysisTimeframe
       crossTimeframe
     }
   };
-  const unavailable = (reason, detail) => { const cls = invalidCandleReason(reason) ? 'INVALID_DATA' : 'UNAVAILABLE'; return { ...record, classification: classificationMode === 'canonical' ? cls : 'UNAVAILABLE', signalClassification: cls, reasons: [reason], evidenceScore: null, confidence: null, coverage: 0, components: {}, explanation: [detail] }; };
+  const unavailable = (reason, detail) => { const cls = invalidCandleReason(reason) ? 'INVALID_DATA' : 'UNAVAILABLE'; return { ...record, classification: classificationMode === 'canonical' ? cls : 'UNAVAILABLE', signalClassification: cls, reasons: [reason], evidenceScore: null, confidence: null, coverage: 0, components: {}, strength: null, explanation: [detail] }; };
   if (!primary || primary.status !== 'OK') {
     return unavailable(primary ? primary.reason : 'NOT_PROVIDED', `${analysisTimeframe} data for ${symbol} is unavailable (${primary ? primary.reason : 'not provided'}); no classification is made from missing data.`);
   }
@@ -328,7 +328,29 @@ export function analyzeInstrument({ instrument, frames, nowMs, analysisTimeframe
   const confidence = round(Math.abs(evidenceScore) * coverage * (1 - conflict), 1);
   for (const c of Object.values(components)) { if (c.score != null) c.score = round(c.score); if (c.suitability != null) c.suitability = round(c.suitability); }
 
-  if (coverage < rules.minCoverage) return { ...unavailable('LOW_COVERAGE', `Only ${Math.round(coverage * 100)}% of the evidence weight is available for ${symbol}; too little to classify.`), components, coverage: round(coverage) };
+  /* Buyer/seller evidence split: weighted shares of the directional evidence actually present.
+     Neutral or missing families dilute both sides, so buyer + seller can be well under 100 — that
+     gap is the missing evidence, never invented flow. Evidence agreement only; where the provider
+     publishes no volume there is no volume evidence in either side. */
+  let dirW = 0, buyerW = 0, sellerW = 0;
+  for (const k of DIRECTIONAL) {
+    const c = components[k];
+    if (c.score == null) continue;
+    dirW += c.weight;
+    if (c.score > 0) buyerW += c.weight * c.score;
+    else sellerW += c.weight * -c.score;
+  }
+  const strength = dirW ? {
+    buyerEvidence: round(100 * buyerW / dirW, 1),
+    sellerEvidence: round(100 * sellerW / dirW, 1),
+    directionalDifference: round(100 * (buyerW - sellerW) / dirW, 1),
+    basis: 'Weighted bullish vs bearish shares of the directional evidence families present '
+      + '(higherTimeframe, priceAction, momentum, trendStrength, volume, supportResistance); '
+      + 'neutral or missing families dilute both sides. Evidence agreement only — not exchange '
+      + 'order flow, and volume evidence exists only where the provider publishes volume.'
+  } : null;
+
+  if (coverage < rules.minCoverage) return { ...unavailable('LOW_COVERAGE', `Only ${Math.round(coverage * 100)}% of the evidence weight is available for ${symbol}; too little to classify.`), components, coverage: round(coverage), strength };
 
   const reasons = [];
   const dir = sgn(raw);
@@ -349,7 +371,7 @@ export function analyzeInstrument({ instrument, frames, nowMs, analysisTimeframe
   const canonical = primary.quality.stale ? 'STALE' : classification === 'WAIT' && primary.quality.status === 'DEGRADED' && primary.quality.issues.includes('CANDLE_GAP') ? 'WAIT' : signalClassification(classification);
   return {
     ...record, classification: classificationMode === 'canonical' ? canonical : classification, signalClassification: canonical, reasons, evidenceScore, confidence, coverage: round(coverage), conflict: round(conflict),
-    higherTimeframeBias: round(htf), components, news: events,
+    higherTimeframeBias: round(htf), components, strength, news: events,
     missing: Object.entries(components).filter(([, c]) => c.state === 'missing').map(([k]) => k),
     conflicting: DIRECTIONAL.filter((k) => components[k].stance === 'opposing'),
     explanation: explain({ symbol, analysisTimeframe, classification, reasons, evidenceScore, confidence, coverage, conflict, components, htf, matrix, events, primary })
