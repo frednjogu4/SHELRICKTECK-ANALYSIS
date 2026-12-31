@@ -2135,6 +2135,7 @@ state.mktScan = state.mktScan || {};      // symbol -> scan result
 let mktScanBusy = false;
 let mktScanAt = 0;
 let mktScanOkAt = 0;   /* last scan that returned at least one verified reading */
+let mktScanMs = 0;     /* duration of the last completed engine scan (Market Scanner diagnostics) */
 let mktScanFailAt = 0; /* last hard-failed attempt (signal service unreachable/busy); a closed-market answer is not a hard failure */
 let mktScanStarted = 0;
 function marketCandleFresh(value,maxAgeMs){const n=Number(value),ms=n>1e12?n:n*1000,age=Date.now()-ms;return Number.isFinite(ms)&&ms>0&&age>=0&&age<=maxAgeMs;}
@@ -2369,8 +2370,10 @@ async function mktScanRefresh(force){
   if(!force && Date.now()-mktScanAt < (state.mktScanFailed?30000:90000)) return;
   mktScanBusy = true;
   mktScanStarted++;
+  const scanStartedAt=Date.now();
   try{
     const results=await scanSignalsPreferred(INSTR.map(I=>I.s));
+    mktScanMs=Date.now()-scanStartedAt;
     results.forEach(r=>{state.mktScan[r.symbol]=r;});
     state.mktScanFailed=!results.some(r=>!r.error);
     if(results.length){mktScanAt=Date.now();if(state.view!=='sniper')emitSignalAlerts(results);}
@@ -2618,7 +2621,7 @@ setInterval(()=>{ try{
 }catch(_e){} },30000);
 /* ================================================================
    MARKET SCANNER (React + TypeScript, src/scanner)
-   The scanner shows the 12 agreed markets. It reads the existing scan
+   The scanner shows the agreed markets (src/scanner/model.ts SCANNER_UNIVERSE). It reads the existing scan
    (state.mktScan, from scanSignalsPreferred), the existing timeframe
    analysis (historyCandles + analyzeTimeframe + buildAnalysis) and the
    live price stream. It has no order, ticket or position path.
@@ -2677,9 +2680,12 @@ function ensureMarketScanner(){
       },
       reading:sym=>{const r=state.mktScan[sym];return r?currentFallbackReading(r,Date.now()):null;},
       signalCell:sym=>signalCellFor(bySym[sym]),
-      scanState:()=>({busy:mktScanBusy,lastAt:mktScanAt,failed:!!state.mktScanFailed,lastOkAt:mktScanOkAt,lastFailAt:mktScanFailAt}),
+      scanState:()=>({busy:mktScanBusy,lastAt:mktScanAt,failed:!!state.mktScanFailed,lastOkAt:mktScanOkAt,lastFailAt:mktScanFailAt,lastMs:mktScanMs||null}),
       scanNow:force=>{ if(force&&hostedScannerInstance)hostedScannerInstance.retryBrowser(); return mktScanRefresh(force); },
-      canAnalyze:sym=>{const I=bySym[sym];return !!I&&(!!I.deriv||state.broker?.type==='mt5');},
+      /* The same coverage rule as the Command Centre: stock indices read Yahoo DAILY candles (D1), every Deriv or
+         MT5 market reads all timeframes. The scanner used to refuse indices entirely, so their rows never had an
+         analysis, ATR or volatility class on any timeframe. */
+      canAnalyze:(sym,tf)=>commandCanAnalyze(sym,tf),
       analyze:sharedAnalysis,
       connection:scannerConnection,
       calendar:scannerCalendar,

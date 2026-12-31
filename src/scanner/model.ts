@@ -13,7 +13,10 @@ import { invalidCandleReason } from '../../server/lib/signalcontract.js';
 
 /* ---------------------------------------------------------------- universe */
 
-/** The 12 scanner markets: app symbol → display symbol and asset class. Order is the default table order. */
+/** The scanner markets: app symbol → display symbol and asset class. Order is the default table order.
+ *  Every market of the app catalogue (server/lib/symbols.js INSTRUMENTS) that is a real traded market, minus the
+ *  duplicate US100 (same Yahoo ^NDX series as NAS100). The original 12 come first, in their original order;
+ *  silver, the remaining Deriv forex pairs and UK100 (Yahoo daily) were added on 31 Dec 2026. */
 export const SCANNER_UNIVERSE: readonly { readonly symbol: string; readonly display: string; readonly assetClass: AssetClass }[] = [
   { symbol: 'XAU/USD', display: 'XAUUSD', assetClass: 'Metals' },
   { symbol: 'EUR/USD', display: 'EURUSD', assetClass: 'Forex' },
@@ -26,7 +29,24 @@ export const SCANNER_UNIVERSE: readonly { readonly symbol: string; readonly disp
   { symbol: 'SPX500', display: 'US500', assetClass: 'Indices' },
   { symbol: 'GER40', display: 'GER40', assetClass: 'Indices' },
   { symbol: 'BTC/USD', display: 'BTCUSD', assetClass: 'Crypto' },
-  { symbol: 'ETH/USD', display: 'ETHUSD', assetClass: 'Crypto' }
+  { symbol: 'ETH/USD', display: 'ETHUSD', assetClass: 'Crypto' },
+  { symbol: 'XAG/USD', display: 'XAGUSD', assetClass: 'Metals' },
+  { symbol: 'USD/CHF', display: 'USDCHF', assetClass: 'Forex' },
+  { symbol: 'USD/CAD', display: 'USDCAD', assetClass: 'Forex' },
+  { symbol: 'NZD/USD', display: 'NZDUSD', assetClass: 'Forex' },
+  { symbol: 'EUR/JPY', display: 'EURJPY', assetClass: 'Forex' },
+  { symbol: 'EUR/GBP', display: 'EURGBP', assetClass: 'Forex' },
+  { symbol: 'UK100', display: 'UK100', assetClass: 'Indices' }
+];
+
+/** Configured markets the scanner deliberately does not list, with the reason (shown in the diagnostics). */
+export const SCANNER_NOT_LISTED: readonly { readonly symbol: string; readonly reason: string }[] = [
+  { symbol: 'US100', reason: 'Duplicate of NAS100: the same Yahoo ^NDX daily series. Listed once, as NAS100.' },
+  { symbol: 'WTI', reason: 'Oil futures: not in the app instrument catalogue (server/lib/symbols.js INSTRUMENTS), so no price stream, engine scan or timeframe analysis exists for it. Only the market-data service maps it (Yahoo CL=F, daily).' },
+  { symbol: 'BRENT', reason: 'Oil futures: not in the app instrument catalogue, so no price stream, engine scan or timeframe analysis exists for it. Only the market-data service maps it (Yahoo BZ=F, daily).' },
+  { symbol: 'AAPL', reason: 'US stock: not in the app instrument catalogue; the market-data service maps it, but intraday candles need a keyed provider (Twelve Data / Finnhub / Alpha Vantage) that is not configured.' },
+  { symbol: 'MSFT', reason: 'US stock: not in the app instrument catalogue; the market-data service maps it, but intraday candles need a keyed provider (Twelve Data / Finnhub / Alpha Vantage) that is not configured.' },
+  { symbol: 'NVDA', reason: 'US stock: not in the app instrument catalogue; the market-data service maps it, but intraday candles need a keyed provider (Twelve Data / Finnhub / Alpha Vantage) that is not configured.' }
 ];
 
 interface AppInstrument { readonly s: string; readonly n: string; readonly d: number; readonly tv?: string; readonly deriv?: string }
@@ -91,7 +111,7 @@ export function validReading(raw: EngineReading | null | undefined, symbol: stri
 
 /* ---------------------------------------------------------------- rows */
 
-export type RowStatus = SetupClass | 'STALE' | 'UNAVAILABLE' | 'INVALID_DATA' | 'LOADING' | 'DAILY ONLY';
+export type RowStatus = SetupClass | 'STALE' | 'UNAVAILABLE' | 'INVALID_DATA' | 'LOADING' | 'DAILY ONLY' | 'EXPIRED';
 
 export interface ScannerRow {
   readonly inst: ScannerInstrument;
@@ -145,7 +165,13 @@ export interface RowInput {
   readonly loading: boolean;
   readonly calendar: CalendarRisk;
   readonly nowMs: number;
+  /** When the engine reading's entry window closes (src/signallease.js), or null when unknown. A STRONG or VALID
+   *  setup past it is EXPIRED: never counted or shown as an active opportunity (same rule as the Command Centre). */
+  readonly expiresAt?: number | null;
 }
+
+/** An analysis that describes the market now: AVAILABLE and not stale. Only these feed volatility counts. */
+export const freshAnalysis = (a: TfAnalysis | null | undefined): a is TfAnalysis => !!a && a.status === 'AVAILABLE' && a.stale !== true;
 
 export function buildRow(i: RowInput): ScannerRow {
   const reading = validReading(i.raw, i.inst.symbol);
@@ -158,11 +184,16 @@ export function buildRow(i: RowInput): ScannerRow {
   else if (i.cell.kind === 'stale' || i.analysis?.status === 'STALE' || a?.stale || (reading && !reading.ok && (reading.error === 'STALE_DATA' || reading.dataState === 'stale'))) { status = 'STALE'; statusTone = 'warn'; statusDetail = 'Newest candles are old (market closed or feed paused). No current signal.'; }
   else if (reading?.dailyOnly) { status = 'DAILY ONLY'; statusTone = 'muted'; statusDetail = i.inst.publicFeed ? 'Daily context only.' : 'Index CFD: live intraday data only through Exness MT5 in the PC app. A daily context reading is shown here.'; }
   else if (!reading || !reading.ok) { status = 'UNAVAILABLE'; statusTone = 'bad'; statusDetail = reading?.detail || i.cell.title || 'No verified reading.'; }
+  else if ((score.cls === 'STRONG' || score.cls === 'VALID') && typeof i.expiresAt === 'number' && Number.isFinite(i.expiresAt) && i.expiresAt <= i.nowMs) {
+    status = 'EXPIRED'; statusTone = 'muted';
+    statusDetail = `${score.cls} ${score.side} setup (${score.score}/100) — its entry window closed at ${eatTime(i.expiresAt)}. Not an active opportunity; the next scan reads the market again.`;
+  }
   else { status = score.cls; statusTone = score.tone; statusDetail = score.summary; }
   const bs = a?.biasScore;
   const trend: Direction | null = a ? (a.trend === 'UPTREND' ? 'BULLISH' : a.trend === 'DOWNTREND' ? 'BEARISH' : 'NEUTRAL') : null;
   const trendStrength = a && typeof bs === 'number' ? (Math.abs(bs) >= 3 ? 'STRONG' : Math.abs(bs) >= 2 ? 'MODERATE' : 'WEAK') : null;
-  const vl = a?.volatility?.label;
+  /* Volatility only from an analysis that describes the market now: a stale analysis measured old candles. */
+  const vl = freshAnalysis(i.analysis) ? i.analysis.volatility?.label : undefined;
   const volatility = vl === 'ELEVATED' || vl === 'NORMAL' || vl === 'SUBDUED' ? vl : null;
   const volumeNote = volumeNoteOf(i.analysis);
   return { inst: i.inst, quote: i.quote, quoteFresh, market: i.market, pinned: !!i.pinned, reading, cell: i.cell, analysis: i.analysis, loading: i.loading, score, status, statusTone, statusDetail: volumeNote ? `${statusDetail} ${volumeNote}` : statusDetail, trend, trendStrength, volatility, emaState: emaState(i.analysis), volumeNote };
@@ -304,24 +335,165 @@ export interface Overview {
   readonly total: number;
   readonly withData: number;
   readonly opportunities: number;
+  /** STRONG / VALID setups whose entry window has closed (not counted as opportunities). */
+  readonly expired: number;
+  /** Why there is no active opportunity (empty when there is one). */
+  readonly opportunitiesWhy: string;
   readonly bullish: number;
   readonly bearish: number;
-  readonly volatility: { readonly elevated: number; readonly normal: number; readonly subdued: number; readonly measured: number; readonly label: string };
+  /** Current engine readings that are WAIT, and markets with no current reading: bullish + bearish + wait + noReading === total. */
+  readonly wait: number;
+  readonly noReading: number;
+  /** Engine BUY / SELL readings that the selected timeframe's own fresh analysis agrees with. */
+  readonly bullishConfirmed: number;
+  readonly bearishConfirmed: number;
+  /** Direction of the selected timeframe's fresh analysis, per market: up + down + flat + unmeasured === total. */
+  readonly tf: { readonly up: number; readonly down: number; readonly flat: number; readonly unmeasured: number };
+  /** elevated + normal + subdued + unavailable === total (every listed market is in exactly one bucket). */
+  readonly volatility: { readonly elevated: number; readonly normal: number; readonly subdued: number; readonly unavailable: number; readonly measured: number; readonly label: string };
 }
+
+/** How the volatility class is measured (src/sniperdashboardmodel.js volatilityState): shown next to the counts. */
+export const VOLATILITY_METHOD = 'percentile of Wilder ATR(14) within its own last 100 values (terciles)';
+/** Plain-words explanation of VOLATILITY_METHOD for the UI. */
+export const VOLATILITY_METHOD_DETAIL = 'Each market is ranked against its own history: the newest Wilder ATR(14) is compared with its previous 100 values on the same timeframe. Top third = High, bottom third = Low, middle = Normal. No fixed multiplier. Unavailable = no fresh analysis on this timeframe (loading, failed, stale, too little history, or daily-only market).';
 /** Overview cards. Counted from validated, current readings only. */
 export function overview(rows: readonly ScannerRow[]): Overview {
   const current = rows.filter(r => r.reading?.ok && !r.reading.dailyOnly && r.status !== 'STALE' && r.status !== 'INVALID_DATA');
   const v = { elevated: 0, normal: 0, subdued: 0 };
   rows.forEach(r => { if (r.volatility === 'ELEVATED') v.elevated++; else if (r.volatility === 'NORMAL') v.normal++; else if (r.volatility === 'SUBDUED') v.subdued++; });
   const measured = v.elevated + v.normal + v.subdued;
+  const unavailable = rows.length - measured;
   const label = !measured ? '—' : v.elevated > v.normal && v.elevated >= v.subdued ? 'Elevated' : v.subdued > v.normal && v.subdued > v.elevated ? 'Subdued' : 'Normal';
+  const opportunities = rows.filter(r => r.status === 'STRONG' || r.status === 'VALID').length;
+  const expired = rows.filter(r => r.status === 'EXPIRED').length;
+  const bullish = current.filter(r => r.reading?.side === 'BUY').length;
+  const bearish = current.filter(r => r.reading?.side === 'SELL').length;
+  const tf = { up: 0, down: 0, flat: 0, unmeasured: 0 };
+  rows.forEach(r => {
+    const a = freshAnalysis(r.analysis) ? r.analysis : null;
+    if (!a) tf.unmeasured++; else if (a.direction === 'BULLISH') tf.up++; else if (a.direction === 'BEARISH') tf.down++; else tf.flat++;
+  });
+  const agrees = (r: ScannerRow, dir: Direction) => freshAnalysis(r.analysis) && r.analysis.direction === dir;
+  const opportunitiesWhy = opportunities ? ''
+    : !rows.length ? 'No markets are listed.'
+    : !current.length ? 'No current engine reading yet — the first scan has not answered, or every reading is stale or daily-only.'
+    : expired ? `${expired} setup${expired === 1 ? '' : 's'} expired (entry window closed); the next scan reads the market again.`
+    : !bullish && !bearish ? `The engine reads WAIT on all ${current.length} markets with a current reading — no setup to grade.`
+    : `${bullish + bearish} engine BUY/SELL reading${bullish + bearish === 1 ? '' : 's'}, but none scored 70+ (VALID): see each row's score and blockers.`;
   return {
     total: rows.length,
     withData: current.length,
-    opportunities: rows.filter(r => r.status === 'STRONG' || r.status === 'VALID').length,
-    bullish: current.filter(r => r.reading?.side === 'BUY').length,
-    bearish: current.filter(r => r.reading?.side === 'SELL').length,
-    volatility: { ...v, measured, label }
+    opportunities, expired, opportunitiesWhy,
+    bullish, bearish,
+    wait: current.filter(r => r.reading?.side === 'WAIT').length,
+    noReading: rows.length - current.length,
+    bullishConfirmed: current.filter(r => r.reading?.side === 'BUY' && agrees(r, 'BULLISH')).length,
+    bearishConfirmed: current.filter(r => r.reading?.side === 'SELL' && agrees(r, 'BEARISH')).length,
+    tf,
+    volatility: { ...v, unavailable, measured, label }
+  };
+}
+
+/** Active opportunities: STRONG / VALID rows with a current BUY or SELL, best score first. EXPIRED, STALE and
+ *  unavailable rows never qualify, and nothing is invented: an empty list is explained by overview().opportunitiesWhy. */
+export function activeOpportunities(rows: readonly ScannerRow[]): ScannerRow[] {
+  return rows.filter(r => (r.status === 'STRONG' || r.status === 'VALID') && !!r.reading?.ok && (r.reading.side === 'BUY' || r.reading.side === 'SELL'))
+    .sort((a, b) => (b.score.score ?? 0) - (a.score.score ?? 0) || a.inst.display.localeCompare(b.inst.display));
+}
+
+/* ---------------------------------------------------------------- diagnostics */
+
+export type AnalysisBucket = 'analysed' | 'stale' | 'unavailable' | 'pending' | 'unsupported';
+export interface FailureRecord {
+  readonly at: number;
+  readonly symbol: string;
+  readonly timeframe: Timeframe;
+  /** TIMEOUT · RATE_LIMITED · INVALID_DATA · PROVIDER_ERROR */
+  readonly code: string;
+  readonly detail: string;
+}
+export interface DiagnosticsInput {
+  readonly rows: readonly ScannerRow[];
+  readonly timeframe: Timeframe;
+  /** Analysis state of each listed market on the selected timeframe. */
+  readonly state: (symbol: string) => 'idle' | 'loading' | 'ready' | 'failed' | 'unsupported';
+  /** Symbols of SCANNER_UNIVERSE missing from the app catalogue (left out, never invented). */
+  readonly missing: readonly string[];
+  readonly failures: readonly FailureRecord[];
+  readonly scan: { readonly lastAt: number; readonly lastOkAt?: number | null; readonly lastMs?: number | null; readonly failed: boolean };
+}
+export interface Diagnostics {
+  readonly configured: number;
+  readonly listed: number;
+  readonly missing: readonly string[];
+  readonly notListed: readonly { readonly symbol: string; readonly reason: string }[];
+  readonly receivingData: number;
+  readonly analysis: Readonly<Record<AnalysisBucket, number>>;
+  readonly validIndicators: number;
+  readonly signals: { readonly buy: number; readonly sell: number; readonly wait: number; readonly noReading: number };
+  readonly volatility: Overview['volatility'];
+  readonly rateLimited: number;
+  readonly failures: readonly FailureRecord[];
+  readonly lastScanAt: number;
+  readonly lastOkAt: number | null;
+  readonly scanMs: number | null;
+  readonly scanFailed: boolean;
+  readonly perMarket: readonly { readonly symbol: string; readonly display: string; readonly bucket: AnalysisBucket; readonly signal: Side | null; readonly analysedAt: number | null; readonly readingAt: number | null; readonly source: string; readonly detail: string }[];
+  /** Every identity below holds; a false entry names the broken one. */
+  readonly reconciled: { readonly analysis: boolean; readonly signals: boolean; readonly volatility: boolean; readonly configured: boolean };
+}
+
+const RATE_LIMIT_RE = /\b429\b|rate.?limit|too many requests|budget/i;
+/** Error code of a failed read, from its own words (never a secret: these are this app's messages). */
+export function failureCode(detail: string): string {
+  if (/no answer within|timed? ?out|timeout/i.test(detail)) return 'TIMEOUT';
+  if (RATE_LIMIT_RE.test(detail)) return 'RATE_LIMITED';
+  if (/invalid candle|INVALID_DATA|out of order|duplicate candle/i.test(detail)) return 'INVALID_DATA';
+  return 'PROVIDER_ERROR';
+}
+
+/**
+ * Reconciled scanner diagnostics. Each listed market is in exactly one analysis bucket and exactly one signal
+ * bucket, so: listed = analysed + stale + unavailable + pending + unsupported = buy + sell + wait + noReading, and
+ * configured (SCANNER_UNIVERSE) = listed + missing. Duplicates cannot occur: the universe is keyed by symbol.
+ */
+export function diagnostics(i: DiagnosticsInput): Diagnostics {
+  const analysis: Record<AnalysisBucket, number> = { analysed: 0, stale: 0, unavailable: 0, pending: 0, unsupported: 0 };
+  const signals = { buy: 0, sell: 0, wait: 0, noReading: 0 };
+  let receivingData = 0, validIndicators = 0, rateLimited = 0;
+  const perMarket = i.rows.map(r => {
+    const st = i.state(r.inst.symbol), a = r.analysis;
+    const bucket: AnalysisBucket = st === 'unsupported' ? 'unsupported'
+      : a && (a.status === 'STALE' || a.stale === true) ? 'stale'
+      : a && a.status === 'AVAILABLE' ? 'analysed'
+      : st === 'failed' || (a && (a.status === 'UNAVAILABLE' || a.status === 'INVALID_DATA')) ? 'unavailable'
+      : 'pending';
+    analysis[bucket]++;
+    const current = !!r.reading?.ok && !r.reading.dailyOnly && r.status !== 'STALE' && r.status !== 'INVALID_DATA';
+    const signal: Side | null = current ? (r.reading as Reading).side : null;
+    if (signal === 'BUY') signals.buy++; else if (signal === 'SELL') signals.sell++; else if (signal === 'WAIT') signals.wait++; else signals.noReading++;
+    if (r.quoteFresh || current || bucket === 'analysed') receivingData++;
+    if (bucket === 'analysed' && a && [a.rsi, a.atr, a.ema20, a.macd?.histogram].every(v => typeof v === 'number' && Number.isFinite(v))) validIndicators++;
+    const detail = String((a && a.status !== 'AVAILABLE' ? a.detail : '') || r.reading?.detail || '').slice(0, 200);
+    if (RATE_LIMIT_RE.test(detail)) rateLimited++;
+    return { symbol: r.inst.symbol, display: r.inst.display, bucket, signal, analysedAt: typeof a?.analysedAt === 'number' ? a.analysedAt : null,
+      readingAt: r.reading?.generatedAt ?? null, source: String(a?.source || r.reading?.source || ''), detail };
+  });
+  const vol = overview(i.rows).volatility;
+  const listed = i.rows.length;
+  const sum = (o: Record<string, number>) => Object.values(o).reduce((s, n) => s + n, 0);
+  return {
+    configured: SCANNER_UNIVERSE.length, listed, missing: [...i.missing], notListed: SCANNER_NOT_LISTED,
+    receivingData, analysis, validIndicators, signals, volatility: vol, rateLimited,
+    failures: i.failures.slice(-20), lastScanAt: i.scan.lastAt, lastOkAt: i.scan.lastOkAt ?? null, scanMs: i.scan.lastMs ?? null, scanFailed: i.scan.failed,
+    perMarket,
+    reconciled: {
+      analysis: sum(analysis) === listed,
+      signals: sum(signals) === listed,
+      volatility: vol.elevated + vol.normal + vol.subdued + vol.unavailable === listed,
+      configured: listed + i.missing.length === SCANNER_UNIVERSE.length
+    }
   };
 }
 

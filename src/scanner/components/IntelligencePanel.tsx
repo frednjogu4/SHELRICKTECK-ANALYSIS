@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { ScannerRow } from '../model.ts';
-import { eatTime, fmt } from '../model.ts';
+import { eatTime, fmt, VOLATILITY_METHOD_DETAIL } from '../model.ts';
 import { priceAction, stochastic } from '../priceaction.ts';
 import { indicatorVotes } from '../setupscore.ts';
 import type { TfAnalysis, Timeframe } from '../types.ts';
@@ -160,7 +160,9 @@ export function IntelligencePanel({ row, tf, analysis, analysisState, expiresAt,
                 <KV k="BB middle" v={fmt(a.bb?.mid, d)} />
                 <KV k="BB lower" v={fmt(a.bb?.lower, d)} />
                 <KV k="Class" v={a.volatility?.label === 'ELEVATED' ? 'High' : a.volatility?.label === 'SUBDUED' ? 'Low' : a.volatility?.label === 'NORMAL' ? 'Normal' : 'Unavailable'} tone={a.volatility?.label === 'ELEVATED' ? 'gold' : 'muted'} mono={false} />
-                {a.volatility?.detail && <p className="msx-note">{a.volatility.detail}</p>}
+                {typeof a.volatility?.percentile === 'number' && <KV k="ATR percentile" v={`${a.volatility.percentile.toFixed(0)} of 100 (vs last ${a.volatility.baseline ?? '—'})`} mono={false} />}
+                {a.volatility?.detail && <p className="msx-note">{a.volatility.detail}{typeof a.analysedAt === 'number' ? ` Measured on candles closed by ${eatTime(a.analysedAt)}.` : ''}</p>}
+                <p className="msx-note">Method: {VOLATILITY_METHOD_DETAIL}</p>
               </>) : <Unavailable state={st} what={`${tf} candles`} />}
             </Card>
             <Card title="Price action">

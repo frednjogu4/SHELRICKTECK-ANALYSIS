@@ -288,6 +288,8 @@ export function buildAnalysis({ symbol, timeframe, history, analyze, nowMs }) {
     biasScore: num(result.biasScore),
     maStrategy: maStrategy(candles.map(c => c.close), { stale }),
     ema9: positive(ind.ema9) ?? positive(ser.ema9[lastIdx]),
+    /* EMA 21 (the 9/21 pair the Market Scanner votes on): the same emaSeries as every other EMA; null during warm-up. */
+    ema21: positive(align(emaSeries(candles.map(c => c.close), 21), candles.length)[lastIdx]),
     ema20: positive(ind.ema20), ema50: positive(ind.ema50), ema200: positive(ind.ema200),
     ema100: canonicalIndicators.movingAverages?.ema?.[100] ?? null,
     sma20: canonicalIndicators.movingAverages?.sma?.[20] ?? null,
