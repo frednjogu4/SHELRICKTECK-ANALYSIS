@@ -12,7 +12,7 @@
 import type { CalendarRisk, ConnectionStatus, EngineReading, MarketState, Quote, ScannerInstrument, SignalCell, TfAnalysis, Timeframe } from './types.ts';
 import { TF_SECONDS, MTF_TIMEFRAMES } from './types.ts';
 import {
-  buildRow, buildUniverse, sanitizeFilters, DEFAULT_FILTERS, validReading, type Filters, type ScannerRow
+  buildRow, buildUniverse, sanitizeFilters, DEFAULT_FILTERS, validReading, failureCode, SCANNER_UNIVERSE, type Filters, type ScannerRow, type FailureRecord
 } from './model.ts';
 import { setupScore, type SetupScore } from './setupscore.ts';
 import {
@@ -25,6 +25,12 @@ export const SCAN_INTERVALS_SEC: readonly number[] = [90, 120, 300, 600];
 export const ANALYSIS_TTL_MS: Readonly<Record<Timeframe, number>> = { M1: 60000, M5: 120000, M15: 300000, M30: 600000, H1: 600000, H2: 900000, H4: 1800000, D1: 3600000 };
 const FAILED_TTL_MS = 120000;
 const MAX_IN_FLIGHT = 2;
+/** Upper bound on one timeframe analysis. The browser's Deriv read (8 s connect + 8 s request) and the cloud
+ *  fallback (22 s) end on their own; this stops a read that never settles from holding an analysis slot for good,
+ *  which used to freeze every later analysis on the scanner (two slots). Same bound as the Command Centre. */
+export const ANALYSIS_DEADLINE_MS = 45_000;
+/** Failed reads kept for the diagnostics (newest last). */
+const FAILURE_LOG_MAX = 40;
 
 export interface Automation {
   readonly autoScan: boolean;
@@ -50,10 +56,14 @@ export interface ScannerDeps {
   readonly togglePin?: (symbol: string) => void;
   readonly reading: (symbol: string) => EngineReading | null;
   readonly signalCell: (symbol: string) => SignalCell;
-  readonly scanState: () => { readonly busy: boolean; readonly lastAt: number; readonly failed: boolean };
+  readonly scanState: () => { readonly busy: boolean; readonly lastAt: number; readonly failed: boolean; readonly lastOkAt?: number | null; readonly lastMs?: number | null };
   readonly scanNow: (force: boolean) => Promise<unknown> | void;
-  readonly canAnalyze: (symbol: string) => boolean;
-  readonly analyze: (symbol: string, timeframe: Timeframe) => Promise<TfAnalysis>;
+  /** Whether this surface has candles for the market — on one timeframe when given, on any timeframe otherwise
+   *  (stock indices on the web: Yahoo DAILY only). The same rule as the Command Centre (src/main.js marketCanAnalyze). */
+  readonly canAnalyze: (symbol: string, timeframe?: Timeframe) => boolean;
+  /** Shared timeframe analysis (src/main.js sharedAnalysis). `retry` re-reads a series whose last read failed
+   *  instead of replaying the shared failure cache (SCAN NOW). */
+  readonly analyze: (symbol: string, timeframe: Timeframe, options?: { readonly retry?: boolean }) => Promise<TfAnalysis>;
   readonly concurrency?: number;
   readonly connection: () => ConnectionStatus;
   readonly calendar: (symbol: string, nowMs: number) => CalendarRisk;
@@ -83,12 +93,16 @@ export interface ScannerSnapshot {
   readonly automation: Automation;
   readonly intervalSec: number;
   readonly connection: ConnectionStatus;
-  readonly scan: { readonly busy: boolean; readonly lastAt: number; readonly failed: boolean; readonly nextAt: number | null };
+  readonly scan: { readonly busy: boolean; readonly lastAt: number; readonly failed: boolean; readonly nextAt: number | null; readonly lastOkAt: number | null; readonly lastMs: number | null };
   readonly analysesPending: number;
   readonly selected: string | null;
   readonly history: readonly HistoryRecord[];
   readonly historyPersisted: boolean;
   readonly visible: boolean;
+  /** Failed timeframe reads (newest last), for the diagnostics panel. */
+  readonly failures: readonly FailureRecord[];
+  /** Universe markets missing from the app catalogue (left out of the table, never invented). */
+  readonly missing: readonly string[];
 }
 
 export class ScannerStore {
@@ -99,6 +113,9 @@ export class ScannerStore {
   private readonly queue: { symbol: string; tf: Timeframe }[] = [];
   private inFlight = 0;
   private readonly maxInFlight: number;
+  /** Keys whose last read failed when SCAN NOW was pressed: their next read bypasses the shared failure cache. */
+  private readonly retryKeys = new Set<string>();
+  private failures: FailureRecord[] = [];
   private filters: Filters;
   private automation: Automation;
   private intervalSec: number;
@@ -194,6 +211,14 @@ export class ScannerStore {
   /** SCAN NOW: the existing scan (forced) plus fresh timeframe analyses. */
   async scanNow(): Promise<void> {
     if (this.disposed) return;
+    /* One scan at a time: a second press while a scan runs (keyboard, the Retry button, the header) joins it
+       instead of invalidating every analysis again and stacking a second forced scan on the providers. */
+    if (this.scanning) return this.scanning;
+    this.scanning = this.runScan().finally(() => { this.scanning = null; if (!this.disposed) this.refresh(); });
+    return this.scanning;
+  }
+  private scanning: Promise<void> | null = null;
+  private async runScan(): Promise<void> {
     const tfs = new Set<Timeframe>([this.filters.timeframe, 'H4', 'D1']);
     for (const u of this.universe) for (const tf of tfs) this.invalidate(u.symbol, tf);
     if (this.selected) for (const tf of MTF_TIMEFRAMES) this.invalidate(this.selected, tf);
@@ -220,7 +245,7 @@ export class ScannerStore {
   /** Analysis of one market and timeframe from the cache (null while it loads or after a failure). */
   analysis(symbol: string, tf: Timeframe): TfAnalysis | null { return this.cache.get(`${symbol}|${tf}`)?.value ?? null; }
   analysisState(symbol: string, tf: Timeframe): 'idle' | 'loading' | 'ready' | 'failed' | 'unsupported' {
-    if (!this.deps.canAnalyze(symbol)) return 'unsupported';
+    if (!this.deps.canAnalyze(symbol, tf)) return 'unsupported';
     const e = this.cache.get(`${symbol}|${tf}`);
     if (!e) return 'idle';
     if (e.pending) return 'loading';
@@ -228,8 +253,8 @@ export class ScannerStore {
   }
   /** True once every analysis the setup score uses for this market has an answer (a value or a failure). */
   private scoreSettled(symbol: string): boolean {
-    if (!this.deps.canAnalyze(symbol)) return true;
-    return [this.filters.timeframe, 'H4', 'D1'].every(tf => {
+    return ([this.filters.timeframe, 'H4', 'D1'] as Timeframe[]).every(tf => {
+      if (!this.deps.canAnalyze(symbol, tf)) return true;
       const e = this.cache.get(`${symbol}|${tf}`);
       return !!e && (e.failed || e.value !== null || !e.pending);
     });
@@ -248,18 +273,22 @@ export class ScannerStore {
     const rows = this.universe.map(inst => {
       const key = `${inst.symbol}|${tf}`;
       const entry = this.cache.get(key);
+      const raw = this.deps.reading(inst.symbol);
+      let expiresAt: number | null = null;
+      try { expiresAt = raw ? this.deps.lease(raw).expiresAt : null; } catch { expiresAt = null; }
       return buildRow({
         inst, quote: this.deps.quote(inst.symbol), market: this.deps.market(inst.symbol), pinned: this.deps.pinned ? this.deps.pinned(inst.symbol) : false, raw: this.deps.reading(inst.symbol), cell: this.deps.signalCell(inst.symbol),
         analysis: entry?.value ?? null, h4: this.analysis(inst.symbol, 'H4'), d1: this.analysis(inst.symbol, 'D1'),
-        loading: !!entry?.pending || (!entry && this.visible && this.deps.canAnalyze(inst.symbol)),
-        calendar: this.deps.calendar(inst.symbol, now), nowMs: now
+        loading: !!entry?.pending || (!entry && this.visible && this.deps.canAnalyze(inst.symbol, tf)),
+        calendar: this.deps.calendar(inst.symbol, now), nowMs: now, expiresAt
       });
     });
     const s = this.deps.scanState();
     return {
       version: ++this.version, universe: this.universe, rows, filters: this.filters, automation: this.automation, intervalSec: this.intervalSec,
-      connection: this.deps.connection(), scan: { busy: s.busy, lastAt: s.lastAt, failed: s.failed, nextAt: this.automation.autoScan && this.visible ? this.nextAt : null },
-      analysesPending: this.inFlight + this.queue.length, selected: this.selected, history: this.history, historyPersisted: this.historyPersisted, visible: this.visible
+      connection: this.deps.connection(), scan: { busy: s.busy || !!this.scanning, lastAt: s.lastAt, failed: s.failed, nextAt: this.automation.autoScan && this.visible ? this.nextAt : null, lastOkAt: s.lastOkAt ?? null, lastMs: s.lastMs ?? null },
+      analysesPending: this.inFlight + this.queue.length, selected: this.selected, history: this.history, historyPersisted: this.historyPersisted, visible: this.visible,
+      failures: this.failures, missing: SCANNER_UNIVERSE.map(u => u.symbol).filter(sym => !this.universe.some(u => u.symbol === sym))
     };
   }
 
@@ -338,10 +367,11 @@ export class ScannerStore {
     const e = this.cache.get(`${symbol}|${tf}`);
     const retry = e?.failed || e?.value?.status === 'INVALID_DATA' || e?.value?.status === 'STALE' || e?.value?.stale === true;
     const evidence = e?.value?.status === 'AVAILABLE' && (e.value.snapshot || Number.isFinite(e.value.analysedAt));
+    if (e && !e.pending && e.failed) this.retryKeys.add(`${symbol}|${tf}`);
     if (e && !e.pending && (retry || !evidence || Math.floor(e.at / (TF_SECONDS[tf] * 1000)) !== Math.floor(this.deps.now() / (TF_SECONDS[tf] * 1000)))) e.at = 0;
   }
   private want(symbol: string, tf: Timeframe, front: boolean): void {
-    if (!this.deps.canAnalyze(symbol)) return;
+    if (!this.deps.canAnalyze(symbol, tf)) return;
     const key = `${symbol}|${tf}`;
     const e = this.cache.get(key);
     const now = this.deps.now();
@@ -357,14 +387,31 @@ export class ScannerStore {
       const prev = this.cache.get(key);
       this.cache.set(key, { at: prev?.at ?? 0, value: prev?.value ?? null, pending: true, failed: false });
       this.inFlight++;
-      Promise.resolve().then(() => this.deps.analyze(job.symbol, job.tf)).then(
+      const retry = this.retryKeys.delete(key);
+      let deadline: unknown = null;
+      const timedOut = new Promise<never>((_, reject) => {
+        deadline = this.deps.setTimeout(() => reject(new Error('No answer within ' + Math.round(ANALYSIS_DEADLINE_MS / 1000) + ' s; the read was abandoned and is retried on the next scan.')), ANALYSIS_DEADLINE_MS);
+      });
+      Promise.race([Promise.resolve().then(() => this.deps.analyze(job.symbol, job.tf, retry ? { retry: true } : undefined)), timedOut]).then(
         (value) => {
           const ok = !!value && typeof value === 'object' && value.symbol === job.symbol && value.timeframe === job.tf;
-          this.cache.set(key, { at: this.deps.now(), value: ok ? value : null, pending: false, failed: !ok || value.status === 'UNAVAILABLE' || value.status === 'INVALID_DATA' });
+          const failed = !ok || value.status === 'UNAVAILABLE' || value.status === 'INVALID_DATA';
+          this.cache.set(key, { at: this.deps.now(), value: ok ? value : null, pending: false, failed });
+          if (failed) this.logFailure(job.symbol, job.tf, ok ? String(value.detail || value.status) : 'The analysis answered for a different market or timeframe; it was discarded.', ok && value.status === 'INVALID_DATA' ? 'INVALID_DATA' : null);
         },
-        () => { this.cache.set(key, { at: this.deps.now(), value: { status: 'UNAVAILABLE', symbol: job.symbol, timeframe: job.tf, detail: 'Candle history could not be read.' }, pending: false, failed: true }); }
-      ).finally(() => { this.inFlight--; if (!this.disposed) { this.refresh(); this.pump(); } });
+        (e: unknown) => {
+          const detail = String((e as Error)?.message || e || 'Candle history could not be read.').slice(0, 200);
+          this.cache.set(key, { at: this.deps.now(), value: { status: 'UNAVAILABLE', symbol: job.symbol, timeframe: job.tf, detail: 'Candle history could not be read: ' + detail }, pending: false, failed: true });
+          this.logFailure(job.symbol, job.tf, detail, null);
+        }
+      ).finally(() => { this.deps.clearTimeout(deadline); this.inFlight--; if (!this.disposed) { this.refresh(); this.pump(); } });
     }
+  }
+
+  /** One failed read: timestamp, market, timeframe, a code and this app's own message (no secret can appear). */
+  private logFailure(symbol: string, timeframe: Timeframe, detail: string, code: string | null): void {
+    const text = String(detail || '').slice(0, 200);
+    this.failures = [...this.failures, { at: this.deps.now(), symbol, timeframe, code: code || failureCode(text), detail: text }].slice(-FAILURE_LOG_MAX);
   }
 
   private schedule(): void {

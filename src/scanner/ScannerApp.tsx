@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import type { ScannerStore } from './store.ts';
-import { applyFilters, overview, sessionsAt, SESSIONS } from './model.ts';
+import { applyFilters, diagnostics, overview, sessionsAt, SESSIONS } from './model.ts';
 import type { Timeframe } from './types.ts';
 import { Header } from './components/Header.tsx';
 import { Metrics } from './components/Metrics.tsx';
@@ -9,6 +9,8 @@ import { ScannerTable } from './components/ScannerTable.tsx';
 import { IntelligencePanel } from './components/IntelligencePanel.tsx';
 import { HistoryPanel } from './components/HistoryPanel.tsx';
 import { AutomationPanel, SettingsDrawer } from './components/AutomationPanel.tsx';
+import { OpportunitiesPanel } from './components/OpportunitiesPanel.tsx';
+import { DiagnosticsPanel } from './components/DiagnosticsPanel.tsx';
 
 export function ScannerApp({ store, now, leaseFor }: { store: ScannerStore; now: () => number; leaseFor: (symbol: string) => number | null }) {
   const snap = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
@@ -16,6 +18,8 @@ export function ScannerApp({ store, now, leaseFor }: { store: ScannerStore; now:
   const f = snap.filters;
   const rows = useMemo(() => applyFilters(snap.rows, f), [snap.rows, f]);
   const o = useMemo(() => overview(snap.rows), [snap.rows]);
+  const diag = useMemo(() => diagnostics({ rows: snap.rows, timeframe: f.timeframe, state: (s) => store.analysisState(s, f.timeframe), missing: snap.missing, failures: snap.failures, scan: snap.scan }),
+    [snap.rows, snap.missing, snap.failures, snap.scan, f.timeframe, store]);
   const selectedRow = snap.selected ? snap.rows.find(r => r.inst.symbol === snap.selected) ?? null : null;
   const close = useCallback(() => store.select(null), [store]);
   const t = now();
@@ -25,7 +29,8 @@ export function ScannerApp({ store, now, leaseFor }: { store: ScannerStore; now:
   return (
     <div className="msx" data-scanner-ready="1">
       <Header snap={snap} now={now} onScanNow={() => { void store.scanNow(); }} onAutoScan={(v) => store.setAutomation({ autoScan: v })} onSettings={() => setSettingsOpen(true)} />
-      <Metrics o={o} loading={firstLoad} />
+      <Metrics o={o} loading={firstLoad} tf={f.timeframe} />
+      <OpportunitiesPanel rows={snap.rows} o={o} tf={f.timeframe} now={t} onSelect={(s) => store.select(s)} />
       <FiltersBar f={f} universe={snap.universe} shown={rows.length} onChange={(p) => store.setFilters(p)} onReset={() => store.resetFilters()} />
       <div className="msx-context">
         <span>Sessions now: <b>{sessionText}</b></span>
@@ -36,6 +41,7 @@ export function ScannerApp({ store, now, leaseFor }: { store: ScannerStore; now:
         analysisState={(s) => store.analysisState(s, f.timeframe)}
         onSelect={(s) => store.select(s)} onRetry={() => { void store.scanNow(); }} onPin={store.canPin() ? (s) => store.togglePin(s) : null}
         emptyText="Change or reset the filters to see more markets." />
+      <DiagnosticsPanel d={diag} tf={f.timeframe} />
       <div className="msx-lower">
         <HistoryPanel records={snap.history} universe={snap.universe} persisted={snap.historyPersisted} enabled={snap.automation.history && snap.automation.autoDetect} />
         <AutomationPanel a={snap.automation} onChange={(p) => store.setAutomation(p)} />

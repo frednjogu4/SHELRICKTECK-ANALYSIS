@@ -173,8 +173,10 @@ test('scanner preserves source-backed per-timeframe strategy and records only th
   assert.equal(S.loadHistory(storage([{ ...record, maStrategy: { direction: 'BUY' } }]))[0].maStrategy, undefined);
 });
 
-test('the universe is the 12 agreed markets, and a market missing from the catalogue is left out', () => {
-  assert.deepEqual(S.SCANNER_UNIVERSE.map(u => u.display), ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'GBPJPY', 'AUDUSD', 'US30', 'NAS100', 'US500', 'GER40', 'BTCUSD', 'ETHUSD']);
+test('the universe is the 12 agreed markets plus silver, the other catalogue FX pairs and UK100, and a market missing from the catalogue is left out', () => {
+  assert.deepEqual(S.SCANNER_UNIVERSE.map(u => u.display), ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'GBPJPY', 'AUDUSD', 'US30', 'NAS100', 'US500', 'GER40', 'BTCUSD', 'ETHUSD',
+    'XAGUSD', 'USDCHF', 'USDCAD', 'NZDUSD', 'EURJPY', 'EURGBP', 'UK100']);
+  assert.equal(new Set(S.SCANNER_UNIVERSE.map(u => u.symbol)).size, S.SCANNER_UNIVERSE.length, 'no duplicate market');
   const u = S.buildUniverse([{ s: 'EUR/USD', n: 'Euro / US Dollar', d: 5, deriv: 'frxEURUSD' }, { s: 'US30', n: 'Wall Street 30', d: 1 }, { s: 'R_100', n: 'Volatility 100', d: 2 }]);
   assert.deepEqual(u.map(i => i.symbol), ['EUR/USD', 'US30']);
   assert.equal(u[0].publicFeed, true); assert.equal(u[1].publicFeed, false, 'index CFDs are live only through Exness MT5');

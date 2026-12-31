@@ -7,6 +7,7 @@
  * value is ever invented to fill a gap.
  */
 import { atr as atrIndicator, emaSeries } from '../server/lib/indicators.js';
+import { atrAligned } from '../server/lib/indicatorseries.js';
 /* closedCandles lives in server/lib/tfevaluation.js so the server, Worker and bridge route share it. */
 import { closedCandles } from '../server/lib/tfevaluation.js';
 export { closedCandles };
@@ -56,23 +57,58 @@ export function formatAge(ms) {
   return Math.floor(h / 24) + 'd ' + (h % 24) + 'h';
 }
 
-/** Volatility: ATR(14) relative to the median true range of the last 50 closed candles. */
+/** Prior ATR values the current one is ranked against (when the history has them), and the fewest accepted. */
+export const VOLATILITY_BASELINE = 100;
+export const VOLATILITY_MIN_BASELINE = 30;
+export const VOLATILITY_METHOD = 'percentile of Wilder ATR(14) within its own last 100 values (terciles)';
+
+/**
+ * Volatility class of one market on one timeframe, measured against that market's own history.
+ *
+ * The Wilder ATR(14) series is computed over the closed candles (server/lib/indicatorseries.js atrAligned, the
+ * same math as every ATR in the app); the newest ATR is ranked within the previous VOLATILITY_BASELINE values
+ * (mid-rank percentile, 0–100). The three classes are the terciles of that distribution: the top third of the
+ * market's own recent ATR readings is ELEVATED, the bottom third SUBDUED, the middle NORMAL. There is no fixed
+ * multiplier and no cross-market constant: EURUSD on M5 and BTCUSD on D1 are each judged by their own past.
+ *
+ * Earlier versions labelled ATR ÷ median true range with fixed 1.3× / 0.7× cut-offs; most markets sat inside that
+ * band nearly all the time, which is why the scanner showed "0 high · N normal · 0 low". The ratio is still
+ * reported (informational, also read by the Command Centre) but no longer decides the class.
+ *
+ * `atrValue` must be the validated ATR the analysis shows; when it is missing or not positive the class is
+ * UNAVAILABLE (nothing is substituted). Malformed candles make the series empty and the class UNAVAILABLE.
+ */
 export function volatilityState(candles, atrValue) {
+  const unavailable = (detail) => ({ label: 'UNAVAILABLE', ratio: null, percentile: null, baseline: 0, method: VOLATILITY_METHOD, detail });
   const a = positive(atrValue);
-  if (!a || !Array.isArray(candles) || candles.length < 20) return { label: 'UNAVAILABLE', ratio: null, detail: 'Not enough closed candles to measure volatility.' };
-  const window = candles.slice(-51);
+  if (!a) return unavailable('ATR(14) is not available for these candles.');
+  if (!Array.isArray(candles) || candles.length < 20) return unavailable('Not enough closed candles to measure volatility.');
+  /* 100 extra candles of warm-up so the Wilder recursion has converged before the first ranked value. */
+  const window = candles.slice(-(VOLATILITY_BASELINE + 1 + 14 + 100));
+  const series = atrAligned(window, 14).filter(v => typeof v === 'number' && Number.isFinite(v));
+  if (!series.length) return unavailable('Candle data is malformed (high below low or non-numeric); volatility cannot be measured.');
+  const current = series[series.length - 1];
+  const prior = series.slice(0, -1).slice(-VOLATILITY_BASELINE);
+  if (prior.length < VOLATILITY_MIN_BASELINE) return unavailable(`Needs ${VOLATILITY_MIN_BASELINE} prior ATR readings as a baseline; this history has ${prior.length}.`);
+  if (!(current > 0) || prior.every(v => !(v > 0))) return unavailable('Candle ranges are flat; volatility cannot be measured.');
+  let below = 0, equal = 0;
+  for (const v of prior) { if (v < current) below++; else if (v === current) equal++; }
+  const percentile = Math.round(((below + equal / 2) / prior.length) * 1000) / 10;
+  const label = percentile >= 200 / 3 ? 'ELEVATED' : percentile <= 100 / 3 ? 'SUBDUED' : 'NORMAL';
   const ranges = [];
-  for (let i = 1; i < window.length; i++) {
-    const c = window[i], p = window[i - 1].close;
+  const recent = candles.slice(-51);
+  for (let i = 1; i < recent.length; i++) {
+    const c = recent[i], p = recent[i - 1].close;
     ranges.push(Math.max(c.high - c.low, Math.abs(c.high - p), Math.abs(c.low - p)));
   }
   const sorted = ranges.filter(r => Number.isFinite(r) && r >= 0).sort((x, y) => x - y);
-  if (!sorted.length) return { label: 'UNAVAILABLE', ratio: null, detail: 'Not enough closed candles to measure volatility.' };
-  const median = sorted[Math.floor(sorted.length / 2)];
-  if (!(median > 0)) return { label: 'UNAVAILABLE', ratio: null, detail: 'Candle ranges are flat; volatility cannot be measured.' };
-  const ratio = a / median;
-  const label = ratio >= 1.3 ? 'ELEVATED' : ratio <= 0.7 ? 'SUBDUED' : 'NORMAL';
-  return { label, ratio, detail: `ATR(14) is ${ratio.toFixed(2)}× the median true range of the last ${sorted.length} closed candles.` };
+  const median = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
+  const ratio = median > 0 ? a / median : null;
+  const word = label === 'ELEVATED' ? 'top third' : label === 'SUBDUED' ? 'bottom third' : 'middle third';
+  return {
+    label, ratio, percentile, baseline: prior.length, method: VOLATILITY_METHOD,
+    detail: `ATR(14) is at the ${percentile.toFixed(0)}th percentile of its last ${prior.length} values (${word})` + (ratio !== null ? `; ${ratio.toFixed(2)}× the median true range of the last ${sorted.length} candles.` : '.')
+  };
 }
 
 /**
