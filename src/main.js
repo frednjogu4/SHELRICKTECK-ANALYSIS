@@ -103,7 +103,7 @@ import { atrUnitFromReading, riskTemplateLevels, templateEntry, TEMPLATE_STOP_AT
  * ChatGPT / Perplexity) with a shared daily budget. There is no
  * simulated price engine, no demo balance and no fake content.
  * ================================================================ */
-import { INSTRUMENTS, INSTRUMENT_MAP, WATCHLIST_DEFAULTS, DERIV_CODE_MAP } from '../server/lib/symbols.js';
+import { INSTRUMENTS, INSTRUMENT_MAP, WATCHLIST_DEFAULTS, DERIV_CODE_MAP, PROVIDER_SYMBOLS } from '../server/lib/symbols.js';
 import { createSignalTracker, describeLive, liveConfidence } from './signalrun.js';
 import { validateTradePlan, hasCompleteTradePlan } from './bestpick.js';
 import * as bridgeMod from './bridge.js';
@@ -2709,15 +2709,17 @@ function sharedAnalysisExpiry(tf,nowMs,ok){
   const g=(Number(SA_TIMEFRAMES[tf])||3600)*1000;
   return Math.min(nowMs+15*60000,Math.max(nowMs+30000,Math.floor(nowMs/g)*g+g+20000));
 }
-function sharedAnalysis(sym,tf){
+/* options.retry (the Command Centre's REFRESH): a cached FAILURE is read again at once instead of being
+   replayed for up to a minute; a cached success and a read in flight are still shared. */
+function sharedAnalysis(sym,tf,options){
   const key=sym+'|'+tf,now=Date.now(),hit=sharedAnalyses.get(key);
   /* A settled entry is reused only while unexpired — and a resolved entry with no expiry set yet
      (pending just flipped false) is only in flight, never a read result. */
-  if(hit&&(hit.pending||(hit.expires>0&&now<hit.expires)))return hit.promise;
-  const entry={pending:true,expires:0,promise:null};
+  if(hit&&(hit.pending||(hit.expires>0&&now<hit.expires&&!(options&&options.retry&&hit.failed))))return hit.promise;
+  const entry={pending:true,failed:false,expires:0,promise:null};
   entry.promise=scannerAnalysis(sym,tf).then(
-    v=>{entry.pending=false;entry.expires=sharedAnalysisExpiry(tf,Date.now(),!!v&&v.status!=='UNAVAILABLE');return v;},
-    e=>{entry.pending=false;entry.expires=Date.now()+60000;throw e;});
+    v=>{const ok=!!v&&v.status!=='UNAVAILABLE';entry.pending=false;entry.failed=!ok;entry.expires=sharedAnalysisExpiry(tf,Date.now(),ok);return v;},
+    e=>{entry.pending=false;entry.failed=true;entry.expires=Date.now()+60000;throw e;});
   sharedAnalyses.set(key,entry);
   return entry.promise;
 }
@@ -2776,6 +2778,17 @@ async function commandProbe(path,options){
     return {ok:!!r.ok,status:r.status,body,ms:ms(),error:r.ok?'':(body&&(body.detail||body.error||body.code))?String(body.detail||body.error||body.code).slice(0,120):'HTTP '+r.status};
   }catch(e){ return {ok:false,status:0,body:null,ms:ms(),error:String((e&&e.message)||e).slice(0,120)}; }
 }
+/* Which timeframes the Command Centre can analyse for a market on this surface. Deriv markets (and every
+   market with an MT5 terminal attached): all. Stock indices without a Deriv market: D1 only — both the Worker and
+   the PC server answer /api/history/candles for them from Yahoo Finance DAILY bars and refuse intraday with 422,
+   so asking for H1 would only produce an error. Without tf: whether any timeframe can be analysed. */
+function commandCanAnalyze(sym,tf){
+  const I=bySym[sym];
+  if(!I)return false;
+  if(I.deriv||state.broker?.type==='mt5')return true;
+  const dailyOnly=!DERIV_CODE_MAP[sym]&&!!(PROVIDER_SYMBOLS[sym]&&PROVIDER_SYMBOLS[sym].yahoo);
+  return dailyOnly&&(tf===undefined||tf==='D1'||tf==='W1');
+}
 function ensureCommandCentre(){
   if(commandCentre)return commandCentre;
   const root=document.getElementById('commandCentreRoot');
@@ -2788,7 +2801,7 @@ function ensureCommandCentre(){
       signalCell:sym=>{const I=bySym[sym];return I?signalCellFor(I):null;},
       scanState:()=>({busy:mktScanBusy,lastAt:mktScanAt,failed:!!state.mktScanFailed,lastOkAt:mktScanOkAt,lastFailAt:mktScanFailAt}),
       scanNow:force=>{ if(force&&hostedScannerInstance)hostedScannerInstance.retryBrowser(); return mktScanRefresh(force); },
-      canAnalyze:sym=>{const I=bySym[sym];return !!I&&(!!I.deriv||state.broker?.type==='mt5');},
+      canAnalyze:commandCanAnalyze,
       analyze:sharedAnalysis,
       dailyCandles:sym=>{
         const browser=!(hostedScannerInstance&&hostedScannerInstance.browserPaused&&hostedScannerInstance.browserPaused());
