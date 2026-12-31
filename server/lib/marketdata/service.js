@@ -22,7 +22,7 @@ import { CATALOGUE, COVERAGE_GROUPS, findInstrument } from './catalogue.js';
 import { normalizeCandles, validateCandles, validateQuote, ANALYSABLE } from './candles.js';
 import { sessionClosed } from './sessions.js';
 import { normalizeTimeframe, MD_TF_ORDER, MD_TIMEFRAMES, MD_REFRESH_MS, timeframeCatalogue } from './timeframes.js';
-import { ProviderError, redact } from './http.js';
+import { ProviderError, redact, diagnosticOf } from './http.js';
 import { intEnv } from './providers/base.js';
 import { createTwelveDataAdapter } from './providers/twelvedata.js';
 import { createFinnhubAdapter } from './providers/finnhub.js';
@@ -45,7 +45,16 @@ const TRADINGVIEW = Object.freeze({
 });
 
 /** Start-up configuration check. Reports problems and booleans only — never a key or part of one. */
+/* The Twelve Data key is documented under two names (TWELVE_DATA_API_KEY here, TWELVEDATA_API_KEY in the
+   universal provider layer). Either one configures both, so a key set under the other name is not ignored. */
+export function withKeyAliases(env = {}) {
+  const e = env && typeof env === 'object' ? env : {};
+  if (typeof e.TWELVE_DATA_API_KEY === 'string' && e.TWELVE_DATA_API_KEY.trim()) return e;
+  return typeof e.TWELVEDATA_API_KEY === 'string' && e.TWELVEDATA_API_KEY.trim() ? { ...e, TWELVE_DATA_API_KEY: e.TWELVEDATA_API_KEY } : e;
+}
+
 export function validateMarketDataConfig(env = {}) {
+  env = withKeyAliases(env);
   const problems = [];
   const pick = (name) => (typeof env[name] === 'string' ? env[name].trim() : '');
   const providerName = (name) => {
@@ -103,6 +112,7 @@ export function crossCheck(a, b, tolerance, timeframe) {
 }
 
 export function createMarketDataService({ env = {}, fetchImpl = globalThis.fetch, feed = null, now = () => Date.now(), log = () => {}, sleep, adapters = null, environment = 'local-process' } = {}) {
+  env = withKeyAliases(env);
   const config = validateMarketDataConfig(env);
   const list = adapters || [
     createTwelveDataAdapter({ fetchImpl, env, now, sleep, timeoutMs: config.timeoutMs }),
@@ -156,7 +166,14 @@ export function createMarketDataService({ env = {}, fetchImpl = globalThis.fetch
     if (v && v.status === 'NOT_LISTED' && now() - v.checked_at < VERIFY_TTL_MS) return 'NOT_LISTED';
     const b = blocked(inst, cand, tf);
     if (b) return b === 'ENTITLEMENT_REQUIRED' ? 'ENTITLEMENT_REQUIRED' : 'TIMEFRAME_NOT_PUBLISHED';
+    if (coolingMs(cand.provider) > 0) return 'COOLING_DOWN';
     return null;
+  }
+
+  /** Remaining circuit-breaker pause for a provider after repeated rate limits or outages (0 = may be asked). */
+  function coolingMs(id) {
+    const h = byId.get(id)?.getHealth?.();
+    return h && h.circuitOpenUntil ? Math.max(0, h.circuitOpenUntil - now()) : 0;
   }
 
   /** Ordered same-identity route for one instrument and timeframe. */
@@ -166,7 +183,10 @@ export function createMarketDataService({ env = {}, fetchImpl = globalThis.fetch
     for (const cand of inst.candidates) {
       if (provider && cand.provider !== provider) continue;
       const why = exclusion(inst, cand, tf);
-      if (why) excluded.push({ provider: cand.provider, reason: why }); else usable.push(cand);
+      if (why === 'COOLING_DOWN') {
+        const h = byId.get(cand.provider).getHealth();
+        excluded.push({ provider: cand.provider, reason: why, retry_in_ms: coolingMs(cand.provider), last_error: h.lastErrorDetail || (h.lastError ? { code: h.lastError } : null) });
+      } else if (why) excluded.push({ provider: cand.provider, reason: why }); else usable.push(cand);
     }
     const rank = order();
     usable.sort((x, y) => rank.indexOf(x.provider) - rank.indexOf(y.provider));
@@ -196,7 +216,11 @@ export function createMarketDataService({ env = {}, fetchImpl = globalThis.fetch
     const base = { symbol: inst.symbol, canonical_symbol: inst.canonical, asset_class: inst.asset_class, timeframe: tf, ...READ_ONLY };
     if (!candidates.length) {
       const allMissingKey = excluded.length && excluded.every((e) => e.reason === 'NOT_CONFIGURED');
-      const out = { ...base, provider: null, quality_status: allMissingKey ? 'PROVIDER_UNAVAILABLE' : 'UNSUPPORTED', reasons: [{ code: allMissingKey ? 'NO_CONFIGURED_PROVIDER' : 'NO_PROVIDER_FOR_TIMEFRAME', detail: 'No configured, verified provider publishes ' + inst.symbol + ' on ' + tf + '.' }], excluded, candles: [], attempts: [], fallback: null, retrieved_at: now(), last_complete_timestamp: null };
+      const cooling = excluded.filter((e) => e.reason === 'COOLING_DOWN');
+      const reason = cooling.length
+        ? { code: 'PROVIDER_COOLING_DOWN', detail: cooling.map((e) => e.provider + ' paused for ' + Math.ceil(e.retry_in_ms / 1000) + ' s after ' + (e.last_error?.code || 'failures')).join('; ') + '.' }
+        : { code: allMissingKey ? 'NO_CONFIGURED_PROVIDER' : 'NO_PROVIDER_FOR_TIMEFRAME', detail: 'No configured, verified provider publishes ' + inst.symbol + ' on ' + tf + '.' };
+      const out = { ...base, provider: null, quality_status: allMissingKey || cooling.length ? 'PROVIDER_UNAVAILABLE' : 'UNSUPPORTED', reasons: [reason], excluded, candles: [], attempts: [], fallback: null, retrieved_at: now(), last_complete_timestamp: null };
       recordQuality(inst, tf, out);
       return out;
     }
@@ -238,7 +262,7 @@ export function createMarketDataService({ env = {}, fetchImpl = globalThis.fetch
         failed = failed || out;
       } catch (e) {
         const code = e instanceof ProviderError ? e.code : 'BAD_RESPONSE';
-        attempts.push({ provider: cand.provider, outcome: 'ERROR', code, ...(e?.retryAfterMs ? { retry_after_ms: e.retryAfterMs } : {}) });
+        attempts.push({ provider: cand.provider, outcome: 'ERROR', code, ...(e?.retryAfterMs ? { retry_after_ms: e.retryAfterMs } : {}), diagnostic: e instanceof ProviderError ? diagnosticOf(e) : { code, detail: 'adapter error' } });
         if (code === 'ENTITLEMENT_REQUIRED') tfState.set(key, { status: 'ENTITLEMENT_REQUIRED', at: now(), code });
         else if (code === 'UNSUPPORTED_INSTRUMENT') tfState.set(key, { status: 'UNSUPPORTED', at: now(), code });
         else tfState.set(key, { status: 'FAILED', at: now(), code });
@@ -408,5 +432,56 @@ export function createMarketDataService({ env = {}, fetchImpl = globalThis.fetch
     catch (e) { return { provider: 'finnhub', status: e instanceof ProviderError ? e.code : 'PROVIDER_UNAVAILABLE', items: [] }; }
   }
 
-  return { config, candles, quote, verifyAll, instruments, instrument, providers, health, dataQuality, news, timeframes: () => ({ timeframes: timeframeCatalogue(), ...READ_ONLY }), adapter: (id) => byId.get(id) || null, findInstrument };
+  /**
+   * Read-only live diagnostic for one instrument: one candle request per timeframe, run independently
+   * (a failing M1 never blocks H1 or D1), each reporting provider, candle count, last closed candle,
+   * data age, request duration, error code with transport facts, and analysis readiness. Uses the
+   * shared candles() path, so it is served from the same cache and in-flight de-duplication as every
+   * dashboard read. No credential, URL query or provider body is ever included.
+   */
+  async function diagnostics({ symbol, timeframes = null, limit = 250 } = {}) {
+    const inst = findInstrument(symbol);
+    if (!inst) throw badRequest('UNKNOWN_INSTRUMENT', 'Unknown instrument.');
+    const tfs = (timeframes && timeframes.length ? timeframes : MD_TF_ORDER).map((t) => normalizeTimeframe(t));
+    if (tfs.some((t) => !t)) throw badRequest('UNSUPPORTED_TIMEFRAME', 'Timeframe must be one of ' + MD_TF_ORDER.join(', ') + '.');
+    const startedAt = now();
+    const rows = await Promise.all(tfs.map(async (tf) => {
+      const t0 = Date.now();
+      let r;
+      try { r = await candles({ symbol: inst.symbol, timeframe: tf, limit }); }
+      catch (e) { return { timeframe: tf, readiness: 'ERROR', quality_status: 'PROVIDER_UNAVAILABLE', error: diagnosticOf(e), duration_ms: Date.now() - t0 }; }
+      const complete = (r.candles || []).filter((c) => c.is_complete);
+      const lastClosed = complete.length ? complete[complete.length - 1].timestamp : (r.last_complete_timestamp || null);
+      const failed = (r.attempts || []).filter((a) => a.outcome === 'ERROR' || (a.code && !ANALYSABLE.includes(a.outcome)));
+      return {
+        timeframe: tf,
+        readiness: ANALYSABLE.includes(r.quality_status) ? 'READY' : r.quality_status,
+        quality_status: r.quality_status,
+        provider: r.provider || null,
+        provider_symbol: r.provider_symbol || null,
+        candle_count: (r.candles || []).length,
+        closed_candle_count: complete.length,
+        last_closed_candle: lastClosed,
+        data_age_ms: lastClosed ? Math.max(0, now() - lastClosed) : null,
+        duration_ms: Date.now() - t0,
+        cache: r.cache || null,
+        reasons: (r.reasons || []).map((x) => x.code),
+        attempts: (r.attempts || []).map((a) => ({ provider: a.provider, outcome: a.outcome, code: a.code || null, diagnostic: a.diagnostic || null })),
+        excluded: r.excluded || [],
+        error: failed.length ? (failed[failed.length - 1].diagnostic || { code: failed[failed.length - 1].code })
+          : ANALYSABLE.includes(r.quality_status) ? null
+          : ((r.excluded || []).find((e) => e.reason === 'COOLING_DOWN')?.last_error || { code: r.reasons?.[0]?.code || r.quality_status, detail: r.reasons?.[0]?.detail || null })
+      };
+    }));
+    const ready = rows.filter((r) => r.readiness === 'READY').length;
+    return {
+      generated_at: now(), environment, symbol: inst.symbol, canonical_symbol: inst.canonical, asset_class: inst.asset_class,
+      instrument: instrumentView(inst), timeframes: rows, ready_timeframes: ready, total_timeframes: rows.length,
+      providers: list.map((a) => a.getHealth()), duration_ms: now() - startedAt,
+      note: 'Live read through the shared market-data pipeline. READY means validated closed candles were returned now; nothing is estimated.',
+      ...READ_ONLY
+    };
+  }
+
+  return { config, candles, quote, verifyAll, diagnostics, instruments, instrument, providers, health, dataQuality, news, timeframes: () => ({ timeframes: timeframeCatalogue(), ...READ_ONLY }), adapter: (id) => byId.get(id) || null, findInstrument };
 }

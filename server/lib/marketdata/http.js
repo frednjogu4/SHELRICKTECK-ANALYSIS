@@ -36,7 +36,7 @@ const MESSAGES = Object.freeze({
 });
 
 export class ProviderError extends Error {
-  constructor(code, { status = null, retryAfterMs = null, detail = null } = {}) {
+  constructor(code, { status = null, retryAfterMs = null, detail = null, diag = null } = {}) {
     super(MESSAGES[code] || MESSAGES.PROVIDER_UNAVAILABLE);
     this.name = 'ProviderError';
     this.code = PROVIDER_ERROR_CODES.includes(code) ? code : 'PROVIDER_UNAVAILABLE';
@@ -44,7 +44,48 @@ export class ProviderError extends Error {
     this.retryAfterMs = retryAfterMs;
     /* `detail` is a short FIXED explanation chosen by the adapter, never provider text. */
     this.detail = detail;
+    /* Non-sensitive transport facts for diagnostics (see diagnosticOf): never a URL query, key or body. */
+    this.diag = diag && typeof diag === 'object' ? cleanDiag(diag) : null;
   }
+}
+
+/* Whitelisted diagnostic fields. Strings are clipped and scrubbed of URLs and key-like text, so a
+   diagnostic can be shown in a public read-only response without carrying a secret. */
+const DIAG_FIELDS = Object.freeze({
+  transport: 'string', endpoint: 'string', kind: 'string', http_status: 'number', close_code: 'number',
+  provider_code: 'string', elapsed_ms: 'number', candidate: 'string', cause: 'string', attempts: 'number', paused_ms: 'number'
+});
+function scrub(text, max = 120) {
+  return redact(String(text)).replace(/[a-z]+:\/\/[^\s'"]+/gi, '[url]').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+export function cleanDiag(raw) {
+  const out = {};
+  for (const [k, type] of Object.entries(DIAG_FIELDS)) {
+    const v = raw[k];
+    if (v === undefined || v === null || v === '') continue;
+    if (type === 'number' && Number.isFinite(Number(v))) out[k] = Math.round(Number(v));
+    else if (type === 'string') out[k] = scrub(v, k === 'cause' ? 160 : 80);
+  }
+  return out;
+}
+
+/** Host only (never path query) for a diagnostic endpoint label. */
+export function endpointLabel(url) {
+  try { const u = new URL(url); return u.host + u.pathname.split('/').slice(0, 4).join('/'); } catch { return 'provider-endpoint'; }
+}
+
+/** Public, non-sensitive description of a provider failure: the code plus transport facts. */
+export function diagnosticOf(error) {
+  if (!error) return null;
+  const code = error instanceof ProviderError ? error.code : 'BAD_RESPONSE';
+  const out = { code, message: MESSAGES[code] || MESSAGES.PROVIDER_UNAVAILABLE };
+  if (error instanceof ProviderError) {
+    if (Number.isFinite(Number(error.status)) && error.status) out.http_status = Number(error.status);
+    if (error.detail) out.detail = scrub(error.detail, 120);
+    if (error.retryAfterMs) out.retry_after_ms = Math.round(error.retryAfterMs);
+    if (error.diag) Object.assign(out, error.diag);
+  }
+  return out;
 }
 
 export const isTransient = (e) => e instanceof ProviderError && (e.code === 'PROVIDER_UNAVAILABLE' || e.code === 'TIMEOUT');
@@ -102,26 +143,37 @@ export async function requestJson({ fetchImpl, url, headers = {}, timeoutMs = 10
     const onAbort = () => controller.abort();
     signal?.addEventListener?.('abort', onAbort, { once: true });
     let res;
+    const startedAt = Date.now();
+    const diag = (extra = {}) => ({ transport: 'https', endpoint: endpointLabel(url), elapsed_ms: Date.now() - startedAt, ...extra });
     try {
-      res = await fetchImpl(url, { method: 'GET', headers: { accept: 'application/json', ...headers }, signal: controller.signal, redirect: 'error' });
-    } catch {
+      /* redirect: 'manual', not 'error'. Cloudflare Workers reject redirect:'error' with a TypeError
+         ("Invalid redirect value, must be one of follow or manual"), so on the Worker every request failed
+         before leaving the isolate and was reported as a network error. A 3xx is refused below instead:
+         a provider redirect is never followed to an unchecked host. */
+      res = await fetchImpl(url, { method: 'GET', headers: { accept: 'application/json', ...headers }, signal: controller.signal, redirect: 'manual' });
+    } catch (e) {
       if (signal?.aborted) throw new ProviderError('CANCELLED');
-      throw new ProviderError(timedOut ? 'TIMEOUT' : 'PROVIDER_UNAVAILABLE', { detail: timedOut ? 'timeout' : 'network error' });
+      throw new ProviderError(timedOut ? 'TIMEOUT' : 'PROVIDER_UNAVAILABLE', {
+        detail: timedOut ? 'timeout' : 'network error',
+        diag: diag({ kind: timedOut ? 'timeout' : 'network', cause: timedOut ? 'no answer within ' + Math.max(100, Number(timeoutMs) || 10_000) + ' ms' : String((e && e.name) || 'Error') + ': ' + String((e && e.message) || '') })
+      });
     } finally { clearTimeout(timer); signal?.removeEventListener?.('abort', onAbort); }
     const status = Number(res?.status) || 0;
+    if (status >= 300 && status < 400) throw new ProviderError('BAD_RESPONSE', { status, detail: 'HTTP ' + status + ' redirect (not followed)', diag: diag({ kind: 'redirect', http_status: status }) });
     if (status === 429) {
       const ra = Number(res.headers?.get?.('retry-after'));
       const ms = Number.isFinite(ra) && ra > 0 ? Math.min(ra, 900) * 1000 : 60_000;
       limiter?.coolDown(ms);
-      throw new ProviderError('RATE_LIMITED', { status, retryAfterMs: ms, detail: 'HTTP 429' });
+      throw new ProviderError('RATE_LIMITED', { status, retryAfterMs: ms, detail: 'HTTP 429', diag: diag({ kind: 'http_status', http_status: status }) });
     }
-    if (status === 401) throw new ProviderError('AUTH_FAILED', { status });
-    if (status === 402 || status === 403) throw new ProviderError('ENTITLEMENT_REQUIRED', { status });
-    if (status === 404) throw new ProviderError('UNSUPPORTED_INSTRUMENT', { status });
-    if (status >= 500 || status === 0) throw new ProviderError('PROVIDER_UNAVAILABLE', { status, detail: 'HTTP ' + (status || 'no status') });
-    if (status >= 400) throw new ProviderError('INVALID_REQUEST', { status, detail: 'HTTP ' + status });
+    const httpDiag = diag({ kind: 'http_status', http_status: status });
+    if (status === 401) throw new ProviderError('AUTH_FAILED', { status, diag: httpDiag });
+    if (status === 402 || status === 403) throw new ProviderError('ENTITLEMENT_REQUIRED', { status, diag: httpDiag });
+    if (status === 404) throw new ProviderError('UNSUPPORTED_INSTRUMENT', { status, diag: httpDiag });
+    if (status >= 500 || status === 0) throw new ProviderError('PROVIDER_UNAVAILABLE', { status, detail: 'HTTP ' + (status || 'no status'), diag: httpDiag });
+    if (status >= 400) throw new ProviderError('INVALID_REQUEST', { status, detail: 'HTTP ' + status, diag: httpDiag });
     let json;
-    try { json = await res.json(); } catch { throw new ProviderError('BAD_RESPONSE', { status, detail: 'not JSON' }); }
+    try { json = await res.json(); } catch { throw new ProviderError('BAD_RESPONSE', { status, detail: 'not JSON', diag: diag({ kind: 'shape', http_status: status }) }); }
     if (classify) classify(json, status);
     return json;
   };

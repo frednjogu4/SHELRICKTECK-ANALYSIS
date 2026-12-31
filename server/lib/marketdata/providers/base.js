@@ -15,28 +15,43 @@
  * Request-specific refusals (unsupported instrument, plan entitlement,
  * bad parameter) are recorded but do not change connectivity.
  * ================================================================ */
-import { ProviderError } from '../http.js';
+import { ProviderError, diagnosticOf } from '../http.js';
 
 export const HEALTH_STATES = Object.freeze(['NOT_CONFIGURED', 'NOT_CHECKED', 'CONNECTED', 'DEGRADED', 'RATE_LIMITED', 'AUTH_FAILED', 'UNAVAILABLE']);
 const REQUEST_SPECIFIC = new Set(['UNSUPPORTED_INSTRUMENT', 'ENTITLEMENT_REQUIRED', 'INVALID_REQUEST', 'EMPTY_RESPONSE', 'CANCELLED', 'NOT_CONFIGURED']);
 
 export function createHealth({ id, name, configured, now = () => Date.now() }) {
-  const h = { id, name, configured: !!configured, state: configured ? 'NOT_CHECKED' : 'NOT_CONFIGURED', lastOkAt: null, lastDataOkAt: null, lastErrorAt: null, lastError: null, latencyMs: null, failures: 0, retryAfterMs: null, requests: 0 };
+  const h = { id, name, configured: !!configured, state: configured ? 'NOT_CHECKED' : 'NOT_CONFIGURED', lastOkAt: null, lastDataOkAt: null, lastErrorAt: null, lastError: null, lastErrorDetail: null, latencyMs: null, failures: 0, rateLimits: 0, circuitOpenUntil: null, retryAfterMs: null, requests: 0 };
   return {
     success(latencyMs, { data = true } = {}) {
       const t = now();
       h.requests++; h.state = 'CONNECTED'; h.lastOkAt = t; if (data) h.lastDataOkAt = t;
       h.latencyMs = Number.isFinite(latencyMs) ? Math.round(latencyMs) : null; h.failures = 0; h.retryAfterMs = null;
+      h.rateLimits = 0; h.circuitOpenUntil = null;
     },
     failure(error) {
       const code = error instanceof ProviderError ? error.code : 'PROVIDER_UNAVAILABLE';
       h.requests++; h.lastErrorAt = now(); h.lastError = code;
+      /* Why it failed (HTTP status, close code, provider code, endpoint label, elapsed): non-sensitive. */
+      h.lastErrorDetail = error instanceof ProviderError ? diagnosticOf(error) : { code, detail: 'adapter error' };
       if (REQUEST_SPECIFIC.has(code)) return;
       if (code === 'AUTH_FAILED') { h.state = 'AUTH_FAILED'; return; }
-      if (code === 'RATE_LIMITED') { h.state = 'RATE_LIMITED'; h.retryAfterMs = error.retryAfterMs ?? null; return; }
+      if (code === 'RATE_LIMITED') {
+        h.state = 'RATE_LIMITED'; h.retryAfterMs = error.retryAfterMs ?? null;
+        /* Circuit breaker: consecutive rejections back off 10 s, 20 s, 40 s ... capped at 5 min, so a provider
+           that refuses this runtime is not asked again on every dashboard read. One success closes it. */
+        h.rateLimits++;
+        const wait = Math.min(300_000, Math.max(Number(error.retryAfterMs) || 0, 10_000 * 2 ** Math.min(h.rateLimits - 1, 5)));
+        h.circuitOpenUntil = now() + wait;
+        return;
+      }
       h.failures++;
       h.state = h.lastOkAt && h.failures < 3 ? 'DEGRADED' : 'UNAVAILABLE';
+      /* After three consecutive outages, pause 15 s, 30 s, 60 s ... capped at 2 min before the next attempt. */
+      if (h.failures >= 3) h.circuitOpenUntil = now() + Math.min(120_000, 15_000 * 2 ** Math.min(h.failures - 3, 3));
     },
+    /** Milliseconds until the breaker lets the next request through (0 = closed). */
+    coolingDownMs() { return h.circuitOpenUntil ? Math.max(0, h.circuitOpenUntil - now()) : 0; },
     snapshot(extra = {}) { return { ...h, ...extra }; }
   };
 }

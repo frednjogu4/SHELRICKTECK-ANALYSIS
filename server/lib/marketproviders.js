@@ -347,7 +347,7 @@ export function createProviderAdapters({ env = process.env, fetchImpl = globalTh
   const adapters = {
     'deriv-public': createDerivAdapter({ fetchCandlesByCode, clock }),
     'yahoo-public': createYahooAdapter({ fetchImpl, clock }),
-    twelvedata: createTwelveDataAdapter({ apiKey: String(env.TWELVEDATA_API_KEY || '').trim(), fetchImpl, clock }),
+    twelvedata: createTwelveDataAdapter({ apiKey: String(env.TWELVEDATA_API_KEY || env.TWELVE_DATA_API_KEY || '').trim() /* either documented name */, fetchImpl, clock }),
     finnhub: createFinnhubAdapter({ apiKey: String(env.FINNHUB_API_KEY || '').trim(), fetchImpl, clock }),
     alphavantage: createAlphaVantageAdapter({ apiKey: String(env.ALPHA_VANTAGE_API_KEY || '').trim(), fetchImpl, clock })
   };
@@ -372,5 +372,6 @@ export function envKeyForProvider(providerId, env = process.env) {
 export function isProviderConfigured(providerId, env = {}) {
   if (providerId === 'deriv-public' || providerId === 'yahoo-public') return true;
   const keyName = envKeyForProvider(providerId, env);
+  if (providerId === 'twelvedata' && String(env.TWELVE_DATA_API_KEY || '').trim()) return true; /* the other documented name */
   return Boolean(keyName && String(env[keyName] || '').trim());
 }
