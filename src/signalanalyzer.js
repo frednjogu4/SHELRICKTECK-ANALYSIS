@@ -428,7 +428,20 @@ export function mountSignalAnalyzer({
         const sec = doc.createElement('section');
         sec.className = 'sa-card sa-best';
         sec.setAttribute('aria-labelledby', 'saBestTitle');
-        sec.innerHTML = '<div class="sa-cardhead"><div class="sa-mtf-heading"><h2 id="saBestTitle">BEST MARKET SETUP</h2><p class="sa-mtf-sub">Strongest technically supported setup for the selected instrument \u00b7 scoring: HTF trend 20% \u00b7 price action 20% \u00b7 setup quality 20% \u00b7 indicators 15% \u00b7 entry confirmation 15% \u00b7 event risk 10% \u00b7 confidence is a quality score, NOT a probability of profit</p></div><span class="sa-chip" data-sa="bestVerdict" data-tone="muted">WAIT</span></div><dl class="sa-mtf-detail-list" data-sa="bestFacts"></dl><p class="sa-mtf-status" data-sa="bestScores" role="status" aria-live="polite"></p><ul class="sa-review-gates" data-sa="bestReasons" aria-label="Reasons supporting the setup and conditions still missing"></ul><p class="sa-mtf-conflicts" data-sa="bestConflicts" hidden></p><p class="sa-source" data-sa="bestTimes">\u2014</p>';
+        const head = doc.createElement('div'); head.className = 'sa-cardhead';
+        const heading = doc.createElement('div'); heading.className = 'sa-mtf-heading';
+        const title = doc.createElement('h2'); title.id = 'saBestTitle'; title.textContent = 'BEST MARKET SETUP';
+        const sub = doc.createElement('p'); sub.className = 'sa-mtf-sub';
+        sub.textContent = 'Strongest technically supported setup for the selected instrument \u00b7 scoring: HTF trend 20% \u00b7 price action 20% \u00b7 setup quality 20% \u00b7 indicators 15% \u00b7 entry confirmation 15% \u00b7 event risk 10% \u00b7 confidence is a quality score, NOT a probability of profit';
+        heading.append(title, sub);
+        const chip = doc.createElement('span'); chip.className = 'sa-chip'; chip.dataset.sa = 'bestVerdict'; chip.dataset.tone = 'muted'; chip.textContent = 'WAIT';
+        head.append(heading, chip);
+        const facts = doc.createElement('dl'); facts.className = 'sa-mtf-detail-list'; facts.dataset.sa = 'bestFacts';
+        const scores = doc.createElement('p'); scores.className = 'sa-mtf-status'; scores.dataset.sa = 'bestScores'; scores.setAttribute('role', 'status'); scores.setAttribute('aria-live', 'polite');
+        const reasons = doc.createElement('ul'); reasons.className = 'sa-review-gates'; reasons.dataset.sa = 'bestReasons'; reasons.setAttribute('aria-label', 'Reasons supporting the setup and conditions still missing');
+        const bConf = doc.createElement('p'); bConf.className = 'sa-mtf-conflicts'; bConf.dataset.sa = 'bestConflicts'; bConf.hidden = true;
+        const times = doc.createElement('p'); times.className = 'sa-source'; times.dataset.sa = 'bestTimes'; times.textContent = '\u2014';
+        sec.append(head, facts, scores, reasons, bConf, times);
         const reviewPanel = q('reviewPanel');
         if (reviewPanel) reviewPanel.before(sec); else root.append(sec);
       }
