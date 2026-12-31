@@ -31,12 +31,23 @@ export function sessionNow(nowMs = Date.now()) {
   return { label: 'All sessions', window: '24/7 synthetic coverage' };
 }
 
+/** East Africa Time clock text for the terminal header ("12:23:37 EAT · Wed, 31 Dec 2026"). */
+export function eatClockText(nowMs = Date.now()) {
+  try {
+    const d = new Date(nowMs);
+    const time = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Nairobi', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(d);
+    const date = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Nairobi', weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }).format(d);
+    return time + ' EAT · ' + date;
+  } catch { return 'EAT —'; }
+}
+
 /** Command Centre provenance line — actual providers, honestly separated. */
 export function mccProvenance(nowMs = Date.now()) {
   const s = sessionNow(nowMs);
   return [
     'PRICES: Deriv public ticks (live) · index tiles: Yahoo via TradingView display',
     'ANALYSIS: Deriv/Exness completed M1/M5/H1 candles (server/lib/analyzer.js)',
+    'MARKET DATA API: /api/market/* unified provider routing (Deriv · Yahoo · TwelveData · Finnhub · AlphaVantage) with per-timeframe coverage and explicit LIVE/DELAYED/STALE states',
     'CHART DISPLAY: TradingView widget — display only, not an analysis input',
     `NEWS/CALENDAR: Investing.com RSS · headlines: TradingView widget`,
     `MARKET SESSION: ${s.label} (${s.window}) — time classification, not a data source`

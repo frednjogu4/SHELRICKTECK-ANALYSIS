@@ -64,6 +64,11 @@ export function FiltersBar({ f, universe, shown, onChange, onReset }: {
             {SESSIONS.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
           </select>
         </Field>
+        <Field label="Sort by" htmlFor="msxSort">
+          <select id="msxSort" className="msx-input" value={f.sort} onChange={(e) => onChange({ sort: e.currentTarget.value as Filters['sort'] })}>
+            <option value="default">Scanner order</option><option value="symbol">Symbol A–Z</option><option value="change">Biggest |change|</option><option value="volatility">Volatility (high first)</option><option value="status">Status</option>
+          </select>
+        </Field>
       </div>
       <div className="msx-filter-foot">
         <span id="msxShown">{shown} of {universe.length} markets shown{active ? ` · ${active} filter${active === 1 ? '' : 's'} active` : ''}</span>

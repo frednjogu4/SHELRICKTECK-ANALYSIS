@@ -24,11 +24,11 @@ const META_VIEWS = [...metaBlock.matchAll(/^\s{2}([a-z]+):\[/gm)].map((m) => m[1
 
 test('the platform areas in the order of the directive, then the PC account section', () => {
   assert.deepEqual(PLATFORM_AREAS.map((v) => NAV_LABELS[v]), [
-    'Market Command Centre', 'Market Overview', 'Market Scanner', 'Signal Analyzer', 'Sniper Command Centre', 'Sniper Alerts', 'Pro Scalper',
+    'Market Command Centre', 'Market Overview', 'Market Scanner', 'Signal Analyzer', 'Pro Scalper', 'Sniper Command Centre', 'Sniper Alerts',
     'Watchlist', 'Market Intelligence', 'Strategy Research', 'Charting Centre', 'Economic Calendar', 'Analysis History', 'System Health',
     'Settings and Diagnostics'
   ]);
-  assert.deepEqual(NAV_GROUPS.map((g) => g.label), ['Market Command Centre', 'Markets', 'Signals', 'Research', 'History & System', 'PC account']);
+  assert.deepEqual(NAV_GROUPS.map((g) => g.label), ['Market Command Centre', 'Markets', 'Signals', 'Sniper Intelligence', 'Research', 'History & System', 'PC account']);
   assert.deepEqual(NAV_GROUPS.filter((g) => g.pcOnly).map((g) => g.id), ['pc']);
   assert.equal(NAV_GROUPS.at(-1).id, 'pc', 'the PC account section comes last');
   assert.deepEqual([...DEFAULT_COLLAPSED], ['pc'], 'and is closed until it is opened');
@@ -75,7 +75,8 @@ test('section responsibilities follow the specification', () => {
   const at = (v) => groupOf(v).id;
   assert.equal(at('overview'), 'overview');
   for (const v of ['state', 'markets']) assert.equal(at(v), 'markets');
-  for (const v of ['signals', 'automation', 'sniper', 'proscalper']) assert.equal(at(v), 'signals');
+  for (const v of ['signals', 'proscalper']) assert.equal(at(v), 'signals');
+  for (const v of ['automation', 'sniper']) assert.equal(at(v), 'sniper', 'Sniper is a standalone workspace, not part of Signals');
   for (const v of ['watch', 'intelligence', 'gold', 'tv', 'news']) assert.equal(at(v), 'research');
   for (const v of ['records', 'health', 'settings']) assert.equal(at(v), 'system');
   for (const v of ['portfolio', 'positions', 'pending', 'history', 'risk', 'analytics', 'accounts', 'trade', 'learn', 'backtest', 'security']) assert.equal(at(v), 'pc');

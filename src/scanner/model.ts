@@ -212,6 +212,8 @@ export function activeInSession(inst: ScannerInstrument, session: Session): bool
 
 /* ---------------------------------------------------------------- filters */
 
+export type ScannerSort = 'default' | 'symbol' | 'change' | 'volatility' | 'status';
+
 export interface Filters {
   readonly assetClasses: readonly AssetClass[];   // empty = all
   readonly instruments: readonly string[];        // empty = all
@@ -223,10 +225,11 @@ export interface Filters {
   readonly trendStrength: 'ANY' | 'STRONG' | 'MODERATE' | 'WEAK';
   readonly session: 'ANY' | Session;
   readonly search: string;
+  readonly sort: ScannerSort;   // 'default' keeps the scanner's own order
 }
 export const DEFAULT_FILTERS: Filters = Object.freeze({
   assetClasses: [], instruments: [], timeframe: 'H1', direction: 'ALL', minConfidence: 0, minRR: 0,
-  volatility: 'ANY', trendStrength: 'ANY', session: 'ANY', search: ''
+  volatility: 'ANY', trendStrength: 'ANY', session: 'ANY', search: '', sort: 'default'
 });
 
 /** Validate stored or user-supplied filters; unknown values fall back to the defaults. */
@@ -246,7 +249,8 @@ export function sanitizeFilters(raw: unknown, symbols: readonly string[]): Filte
     volatility: pick(o.volatility, ['ANY', 'ELEVATED', 'NORMAL', 'SUBDUED'] as const, 'ANY'),
     trendStrength: pick(o.trendStrength, ['ANY', 'STRONG', 'MODERATE', 'WEAK'] as const, 'ANY'),
     session: pick(o.session, ['ANY', 'ASIA', 'LONDON', 'NEWYORK', 'OVERLAP'] as const, 'ANY'),
-    search: typeof o.search === 'string' ? o.search.slice(0, 40) : ''
+    search: typeof o.search === 'string' ? o.search.slice(0, 40) : '',
+    sort: pick(o.sort, ['default', 'symbol', 'change', 'volatility', 'status'] as const, 'default')
   };
 }
 
@@ -256,7 +260,7 @@ export function rowDirection(r: ScannerRow): Side {
 
 export function applyFilters(rows: readonly ScannerRow[], f: Filters): ScannerRow[] {
   const q = f.search.trim().toLowerCase();
-  return rows.filter(r => {
+  return sortRows(rows.filter(r => {
     if (f.assetClasses.length && !f.assetClasses.includes(r.inst.assetClass)) return false;
     if (f.instruments.length && !f.instruments.includes(r.inst.symbol)) return false;
     if (q && !(`${r.inst.display} ${r.inst.symbol} ${r.inst.name}`.toLowerCase().includes(q))) return false;
@@ -267,12 +271,31 @@ export function applyFilters(rows: readonly ScannerRow[], f: Filters): ScannerRo
     if (f.trendStrength !== 'ANY' && r.trendStrength !== f.trendStrength) return false;
     if (f.session !== 'ANY' && !activeInSession(r.inst, f.session)) return false;
     return true;
+  }), f.sort);
+}
+
+/** Display order for the scanner table. 'default' = the scanner's own order (unchanged);
+ *  every other key is a stable, documented ordering over fields the row already carries. */
+export function sortRows(rows: readonly ScannerRow[], sort: ScannerSort): ScannerRow[] {
+  const out = [...rows];
+  if (sort === 'default') return out;
+  const sym = (a: ScannerRow, b: ScannerRow): number => a.inst.symbol.localeCompare(b.inst.symbol);
+  if (sort === 'symbol') return out.sort(sym);
+  if (sort === 'change') return out.sort((a, b) => {
+    const av = a.quote.changePct === null ? -1 : Math.abs(a.quote.changePct);
+    const bv = b.quote.changePct === null ? -1 : Math.abs(b.quote.changePct);
+    return bv - av || sym(a, b);
   });
+  if (sort === 'volatility') {
+    const rank = (r: ScannerRow): number => r.volatility === 'ELEVATED' ? 0 : r.volatility === 'NORMAL' ? 1 : r.volatility === 'SUBDUED' ? 2 : 3;
+    return out.sort((a, b) => rank(a) - rank(b) || sym(a, b));
+  }
+  return out.sort((a, b) => String(a.status).localeCompare(String(b.status)) || sym(a, b));
 }
 
 export function activeFilterCount(f: Filters): number {
   return (f.assetClasses.length ? 1 : 0) + (f.instruments.length ? 1 : 0) + (f.direction !== 'ALL' ? 1 : 0) + (f.minConfidence > 0 ? 1 : 0)
-    + (f.minRR > 0 ? 1 : 0) + (f.volatility !== 'ANY' ? 1 : 0) + (f.trendStrength !== 'ANY' ? 1 : 0) + (f.session !== 'ANY' ? 1 : 0) + (f.search.trim() ? 1 : 0);
+    + (f.minRR > 0 ? 1 : 0) + (f.volatility !== 'ANY' ? 1 : 0) + (f.trendStrength !== 'ANY' ? 1 : 0) + (f.session !== 'ANY' ? 1 : 0) + (f.search.trim() ? 1 : 0) + (f.sort !== 'default' ? 1 : 0);
 }
 
 /* ---------------------------------------------------------------- metrics */
