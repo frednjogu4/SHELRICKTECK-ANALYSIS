@@ -180,7 +180,7 @@ export function Matrix({ symbols, rows, analysis, state, focus, onFocus, onChart
                     const a = analysis(s, tf);
                     return (
                       <td key={tf}>
-                        <button type="button" className={'mcc-cell ' + cellTone(c)} onClick={() => onFocus(s)} title={`${disp(s)} ${tf}: ${cellLabel(c)}${a && a.trend ? ' · trend ' + a.trend.toLowerCase() : ''}${a && typeof a.biasScore === 'number' ? ' · bias ' + a.biasScore : ''}${a?.status === 'STALE' ? ' · last candle stale' : ''}`}
+                        <button type="button" className={'mcc-cell ' + cellTone(c) + (a?.status === 'STALE' ? ' stale' : '')} data-state={state(s, tf)} onClick={() => onFocus(s)} title={`${disp(s)} ${tf}: ${cellLabel(c)}${a && a.trend ? ' · trend ' + a.trend.toLowerCase() : ''}${a && typeof a.biasScore === 'number' ? ' · bias ' + a.biasScore : ''}${a?.status === 'STALE' ? ' · stale: ' + String(a.detail || 'last candle stale').slice(0, 120) : ''}${state(s, tf) === 'unsupported' ? ' · no ' + tf + ' candle provider for this market on this surface' : ''}${state(s, tf) === 'failed' && a?.detail ? ' · ' + String(a.detail).slice(0, 120) : ''}`}
                           aria-label={`${disp(s)} ${tf} ${cellLabel(c)}`}>{c === 'LOADING' ? '…' : c === 'UNAVAILABLE' ? '—' : c === 'BULLISH' ? '▲' : c === 'BEARISH' ? '▼' : c === 'CONFLICT' ? '!' : '◆'}</button>
                       </td>
                     );
