@@ -16,9 +16,13 @@ The scanner is **analysis only**. It has no order, ticket or "Trade" button. It 
 | History | BUY/SELL setups, invalidated, expired, simulated TP / simulated SL. Filters: instrument, TF, date, status | `history.ts`, localStorage `shelricktech-market-scanner-history-v1` (max 300 records) |
 | Automation | Independent toggles: auto scan, auto signal detection, notifications, history, market alerts | Analysis only. Nothing places orders |
 
-**Universe.** The scanner covers 12 markets: XAUUSD, EURUSD, GBPUSD, USDJPY, GBPJPY, AUDUSD, US30, NAS100, US500 (app symbol `SPX500`), GER40, BTCUSD and ETHUSD. A market that is missing from the app catalogue is left out; it is never invented.
+**Universe.** The scanner covers 19 markets: XAUUSD, EURUSD, GBPUSD, USDJPY, GBPJPY, AUDUSD, US30, NAS100, US500 (app symbol `SPX500`), GER40, BTCUSD, ETHUSD and — since 31 Dec 2026 — XAGUSD, USDCHF, USDCAD, NZDUSD, EURJPY, EURGBP and UK100. A market that is missing from the app catalogue is left out (the diagnostics name it); it is never invented. Not listed, with the reason shown in the diagnostics: US100 (duplicate of NAS100), WTI / BRENT oil and AAPL / MSFT / NVDA (not in the app instrument catalogue; no price stream, engine scan or keyed intraday provider).
 
-**Index CFDs.** US30, NAS100, US500 and GER40 have live intraday data only through Exness MT5 in the PC app. On the web, these rows show **DAILY ONLY** (the Yahoo daily context reading) and `n/a` for intraday indicators.
+**Index CFDs.** US30, NAS100, US500, GER40 and UK100 have live intraday data only through Exness MT5 in the PC app. On the web, these rows show **DAILY ONLY** (the Yahoo daily context reading); their timeframe analysis runs on **D1** only (the same rule as the Command Centre, `commandCanAnalyze`) and intraday timeframes show *unsupported*.
+
+**Volatility (31 Dec 2026).** The class comes from the canonical `volatilityState` (`src/sniperdashboardmodel.js`): the newest Wilder ATR(14) is ranked within its own previous 100 values on the same timeframe; top third High, bottom third Low, otherwise Normal. No fixed multiplier. The overview counts High · Normal · Low · **Unavailable** over every listed market (they always add up to the total); a stale analysis is not measured.
+
+**Active opportunities and diagnostics (31 Dec 2026).** A list of STRONG / VALID setups (symbol, side, TF, score, price, setup, signal time) sits under the metrics; when it is empty it says why. A STRONG / VALID setup whose entry window has closed is **EXPIRED** and never counted. The collapsible *Scanner diagnostics* panel shows configured / receiving data / analysed / stale / unavailable / pending / unsupported, BUY / SELL / WAIT / no reading, volatility buckets, failed reads (time, market, TF, code), last scan, last successful scan and scan duration, and marks each identity as reconciling or not.
 
 ## Signal decision and the shared setup score
 

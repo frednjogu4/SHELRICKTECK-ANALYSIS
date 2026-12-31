@@ -135,7 +135,7 @@ is owner-environment. **No in-repo deployment defects found**; the remaining ste
 deploy, Worker publish with rotated token, live probes) are the documented owner actions.
 
 ### §10 Testing — comprehensive; live-probe honesty preserved
-Suites cover the catalogue and visibility rules (hosted-markets boot tests over all 12 scanner
+Suites cover the catalogue and visibility rules (hosted-markets boot tests over the original 12 scanner
 markets), timeframes (signalcontract/Intel/MTF), indicator values + cross-implementation parity
 (above), candle validation (`analysiscontract`), classification (gates/Intel/setup-score),
 stale-data behaviour, provider failover (#224 marketdata + frames), scanner recovery/deadlines,

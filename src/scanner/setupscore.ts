@@ -87,7 +87,10 @@ function htfFrame(side: 'BUY' | 'SELL', a: TfAnalysis | null, name: string): { p
   return { points: 3, text: `${name} neutral` };
 }
 
-/** Five directional indicator reads, worded as the Signal Analyzer table words them. */
+/** Directional indicator reads graded by the scanner (the brief's EMA 9/21/50/200 and SMA 20/50/200, RSI, MACD). */
+export const INDICATOR_READS = 8;
+/** Eight directional indicator reads, worded as the Signal Analyzer table words them. Each is one vote; together
+ *  they are worth SCORE_WEIGHTS.indicators (15), so no single indicator — and no single crossover — can carry a setup. */
 export function indicatorVotes(a: TfAnalysis | null): { bull: number; bear: number; available: number; detail: string[] } {
   const out = { bull: 0, bear: 0, available: 0, detail: [] as string[] };
   if (!usable(a)) return out;
@@ -102,7 +105,9 @@ export function indicatorVotes(a: TfAnalysis | null): { bull: number; bear: numb
   vote('RSI', !finite(rsi) ? null : rsi >= 70 || rsi <= 30 ? 'NEUTRAL' : rsi >= 55 ? 'BULLISH' : rsi <= 45 ? 'BEARISH' : 'NEUTRAL');
   const h = a.macd?.histogram;
   vote('MACD', !finite(h) ? null : h > 0 ? 'BULLISH' : h < 0 ? 'BEARISH' : 'NEUTRAL');
-  for (const [name, v] of [['EMA 20', a.ema20], ['EMA 50', a.ema50], ['EMA 200', a.ema200]] as const) {
+  const e9 = a.ema9, e21 = a.ema21;
+  vote('EMA 9/21', !finite(e9) || !finite(e21) ? null : e9 > e21 ? 'BULLISH' : e9 < e21 ? 'BEARISH' : 'NEUTRAL');
+  for (const [name, v] of [['EMA 50', a.ema50], ['EMA 200', a.ema200], ['SMA 20', a.sma20], ['SMA 50', a.sma50], ['SMA 200', a.sma200]] as const) {
     vote(name, !finite(v) || !finite(p) ? null : p > v ? 'BULLISH' : p < v ? 'BEARISH' : 'NEUTRAL');
   }
   return out;
@@ -171,11 +176,12 @@ export function setupScore(input: ScoreInput): SetupScore {
     push('setup', 'Setup quality', pts, why.join(' · '));
   } else push('setup', 'Setup quality', 0, 'The engine has no setup (WAIT).');
 
-  /* 4. Indicators (15): RSI, MACD, EMA 20 / 50 / 200 — 3 points per read with the side. */
+  /* 4. Indicators (15): RSI, MACD, EMA 9/21, price vs EMA 50 / 200 and SMA 20 / 50 / 200 — the share of the
+     eight reads that agree with the side, scaled to 15. A missing read counts as not agreeing (never assumed). */
   if (side && usable(analysis)) {
     const v = indicatorVotes(analysis);
     const withSide = side === 'BUY' ? v.bull : v.bear;
-    push('indicators', 'Indicators', withSide * 3, `${withSide} of ${v.available} directional reads with the side (${v.detail.join(', ')})`);
+    push('indicators', 'Indicators', Math.round((withSide / INDICATOR_READS) * SCORE_WEIGHTS.indicators), `${withSide} of ${v.available} directional reads with the side (${v.detail.join(', ')})`);
   } else push('indicators', 'Indicators', 0, side ? 'Indicators unavailable on the selected timeframe.' : 'No direction to grade.');
 
   /* 5. Entry confirmation (15): selected timeframe agrees 9 (neutral 4), live price still near the entry 6. */

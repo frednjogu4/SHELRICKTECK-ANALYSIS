@@ -18,7 +18,7 @@ const eat = (ms) => new Date(ms + 3 * 3600000).toISOString().slice(11, 16) + ' E
  */
 export function scannerScoreText(s, symbol, nowMs) {
   if (!s || typeof s !== 'object' || (s.symbol && s.symbol !== symbol)) {
-    return { text: 'Not scored yet — the Market Scanner scores its 12 markets while it is open.', tone: 'muted', state: 'NONE' };
+    return { text: 'Not scored yet — the Market Scanner scores its markets while it is open.', tone: 'muted', state: 'NONE' };
   }
   const at = typeof s.at === 'number' && Number.isFinite(s.at) ? s.at : 0;
   if (!at || nowMs - at > SCANNER_SCORE_MAX_AGE_MS) {
