@@ -16,7 +16,7 @@ import { gateConfluence } from './signalgates.js';
 import { GATE_FRAME_CANDLES } from '../server/lib/closedcandles.js';
 import { ANALYSIS_TIMEFRAMES, EVIDENCE_CATEGORIES, evidenceCategory } from '../server/lib/analysiscontract.js';
 import { closedCandles, validSymbol, priceDigits } from './sniperdashboardmodel.js';
-import { formatEat, formatPrice } from './signalanalyzermodel.js';
+import { formatEat, formatPrice, providerFamily } from './signalanalyzermodel.js';
 import { maStrategy, maStrategyText, staleMaStrategy } from '../server/lib/mastrategy.js';
 import { analyzeVolume, deriveVolumeKind, summarizeVolumeMtf } from '../server/lib/volumeengine.js';
 
@@ -191,7 +191,12 @@ export function buildMultiTimeframeAnalysis({ symbol, histories = {}, errors = {
   const aggregate = computeMultiTimeframeConfluence(freshSeries, { resample: false });
   const freshCount = frames.filter(frame => frame.available && !frame.stale).length;
   const complete = freshCount === SUPPORTED_TIMEFRAMES.length;
-  const ok = complete && aggregate.ok === true;
+  /* One provider per analysis, enforced at the aggregate too: if the fresh frames somehow mix
+     provider histories (a connection swapping mid-load), the confluence is withheld rather than
+     published over candles no single provider produced together. */
+  const freshFamilies = new Set(frames.filter(frame => frame.available && !frame.stale).map(frame => providerFamily(frame.source)).filter(Boolean));
+  const mixedProviders = freshFamilies.size > 1;
+  const ok = complete && aggregate.ok === true && !mixedProviders;
   const validThrough = ok ? Math.min(...frames.map(frame => frame.validUntilMs)) : null;
   /* Mandatory signal gates (structure, 1m/5m/15m alignment, EMA200 extension, reward:risk). They are
    * evaluated on the same direct closed candles the cards show, each on its GATE_FRAME_CANDLES window. A failed gate turns the verdict into WAIT; the
@@ -216,9 +221,13 @@ export function buildMultiTimeframeAnalysis({ symbol, histories = {}, errors = {
     if (leaning.some(f => f.direction === 'BUY') && leaning.some(f => f.direction === 'SELL')) {
       conflicts.push(`Current timeframes disagree: ${leaning.map(f => `${f.timeframe} ${f.direction}${Number.isFinite(f.score) ? ' ' + f.score + '/100' : ''}`).join(', ')}. No aggregate is published until all seven feeds are current.`);
     }
+    if (mixedProviders) {
+      conflicts.push(`Fresh timeframes mix provider candle histories (${[...freshFamilies].join(' vs ')}). The aggregate is withheld: providers are never combined into one analysis.`);
+    }
   }
   for (const frame of frames.filter(f => f.gaps > 0)) issues.push(`${frame.timeframe}: ${frame.gaps} session gap(s); no candles were invented.`);
   if (sources.size > 1) issues.push(`Timeframes use ${sources.size} distinct source labels; check the per-frame Source rows before comparing scores.`);
+  if (mixedProviders) issues.push(`Timeframes mix provider candle histories (${[...freshFamilies].join(' vs ')}); no aggregate is published from mixed providers.`);
   const frameCategories = frames.map(f => f.evidenceCategory);
   const category = frameCategories.includes(EVIDENCE_CATEGORIES.INVALID) ? EVIDENCE_CATEGORIES.INVALID
     : frameCategories.includes(EVIDENCE_CATEGORIES.STALE) ? EVIDENCE_CATEGORIES.STALE

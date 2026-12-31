@@ -26,7 +26,7 @@ import {
 } from '../../src/signalanalyzermodel.js';
 import { loadMultiTimeframeAnalysis, buildMultiTimeframeAnalysis, SA_MTF_KEYS } from '../../src/signalanalyzermtfmodel.js';
 import { mountSignalAnalyzer } from '../../src/signalanalyzer.js';
-import { createHostedScanner } from '../../src/hostedscan.js';
+import { createHostedScanner, CLOUD_SCAN_TIMEOUT_MS } from '../../src/hostedscan.js';
 import { dailyHistoryCandles } from '../../server/lib/indices.js';
 import { createReadOnlyWorker } from '../../cloudflare/worker.js';
 import { createApp, configFromEnv, authenticatedFetch } from '../../server/tests/helpers/authenticated-api.mjs';
@@ -182,8 +182,9 @@ function mount(world = {}, deadlines = { candles: 60, scan: 60, mtfFrame: 60, he
     candles: async (symbol, g, count) => { calls.push(['candles', symbol, g]); return world.candles ? world.candles(symbol, g, count) : history(series(400, g, { nowMs: now })); },
     mtfCandles: world.mtfCandles || null,
     analyze: world.analyze || analyzeTimeframe,
-    request: async () => ({ ok: true, status: 200, json: async () => ({ ok: true, runtime: 'local', signals: [] }) }),
-    now: () => now, storage: null, deadlines,
+    request: world.request || (async () => ({ ok: true, status: 200, json: async () => ({ ok: true, runtime: 'local', signals: [] }) })),
+    isHosted: world.isHosted || (async () => false),
+    now: () => now, storage: world.storage !== undefined ? world.storage : null, deadlines,
     timers: { setInterval: (fn) => { intervals.push(fn); return intervals.length; }, clearInterval: (id) => { intervals[id - 1] = null; } }
   });
   const q = (k) => doc.querySelector(`[data-sa="${k}"]`);
@@ -501,4 +502,162 @@ test('the repaired modules keep ANALYSIS_ONLY: no order, close, modify or execut
     assert.doesNotMatch(src, /placeOrder|bridgeOrder|order_send|executeTrade|closePosition|sniper_execute|method:\s*['"](POST|PUT|DELETE)['"]/, file);
   }
   assert.match(html, /data-sa="cardDecision"/); assert.match(html, /data-sa="sigDecision"/); assert.match(html, /data-sa="sigValidity"/);
+});
+
+/* ------------------------------------------------------------------ residual hardening (master repair, phase 2 residuals) */
+const cutMain = (from, to) => { const a = main.indexOf(from), b = main.indexOf(to, a); assert.ok(a >= 0 && b > a, from + ' .. ' + to); return main.slice(a, b); };
+
+test('a hosted-mode check that never answers is bounded: the analyzer still starts its refresh loop', async () => {
+  const f = mount({ isHosted: never });
+  try {
+    await Promise.race([f.controller.start(), settle(2000).then(() => { throw new Error('start() wedged on the hosted check'); })]);
+    await settle(); await settle();
+    assert.ok(f.calls.some((c) => c[0] === 'candles'), 'the first candle read ran despite the hung hosted check');
+    assert.ok(f.ready(), 'busy state resets after the bounded hosted check');
+  } finally { f.close(); }
+});
+
+test('health reads are deduplicated while in flight (ticks and manual refresh start only one read)', async () => {
+  let healthCalls = 0;
+  const f = mount({
+    request: async (path) => {
+      if (path === '/api/health') { healthCalls++; return never(); }
+      return { ok: true, status: 200, json: async () => ({ ok: true, signals: [] }) };
+    }
+  });
+  try {
+    await f.controller.start();
+    f.tick(); f.tick(); f.tick();
+    void f.controller.refresh(); void f.controller.refresh();
+    await settle(20);
+    assert.equal(healthCalls, 1, 'one health read at a time');
+  } finally { f.close(); }
+});
+
+test('a health answer that lands after stop/start is dropped, never painted over the fresh mount', async () => {
+  let releaseStale; const staleGate = new Promise((r) => { releaseStale = r; });
+  let healthCalls = 0;
+  const f = mount({
+    request: async (path) => {
+      if (path === '/api/health') {
+        healthCalls++;
+        if (healthCalls === 1) { await staleGate; return { ok: true, status: 200, json: async () => ({ ok: true, runtime: 'STALEOLD' }) }; }
+        return { ok: true, status: 200, json: async () => ({ ok: true, runtime: 'FRESH' }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true, signals: [] }) };
+    }
+  });
+  try {
+    await f.controller.start(); await settle(10);
+    f.controller.stop(); await f.controller.start(); await settle(); await settle();
+    assert.match(f.q('hAppDetail').textContent, /FRESH/);
+    releaseStale(); await settle();
+    assert.doesNotMatch(f.q('hAppDetail').textContent, /STALEOLD/, 'the pre-restart answer is dropped');
+    assert.match(f.q('hAppDetail').textContent, /FRESH/);
+  } finally { f.close(); }
+});
+
+test('a review panel that cannot mount (storage denied) leaves the analyzer working with an inert panel', async () => {
+  const denied = { getItem() { throw new Error('storage denied'); }, setItem() {}, removeItem() {} };
+  const f = mount({ storage: denied });
+  try {
+    await f.controller.start(); await settle(); await settle();
+    assert.ok(f.ready(), 'the analyzer runs despite the panel mount failure');
+    assert.equal(f.q('cardDecision').textContent, 'BUY');
+  } finally { f.close(); }
+});
+
+test('seven fresh timeframes from two providers: the aggregate is withheld, never published over mixed histories', () => {
+  const gran = { '1m': 60, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400, '1d': 86400 };
+  const mk = (mt5Key) => {
+    const histories = {};
+    for (const [key, canonical] of Object.entries(SA_MTF_KEYS)) {
+      histories[canonical] = history(series(240, gran[key]), key === mt5Key ? 'Exness MT5 history' : 'Deriv public candles');
+    }
+    return buildMultiTimeframeAnalysis({ symbol: 'EUR/USD', histories, nowMs: NOW });
+  };
+  const mixed = mk('4h');
+  assert.equal(mixed.frames.every((fr) => fr.available && !fr.stale), true, 'all seven frames fresh and available');
+  assert.equal(mixed.ok, false, 'no aggregate over mixed provider histories');
+  assert.equal(mixed.buyConfluence, null);
+  assert.match(mixed.conflicts.join(' '), /mix provider candle histories/);
+  assert.match(mixed.issues.join(' '), /mix provider candle histories/);
+  const pure = mk(null);
+  assert.equal(pure.ok, true, 'single-provider frames still publish the aggregate');
+});
+
+test('hosted scanner: a cloud scan that never answers ends in explicit unavailable rows at the cloud deadline', async () => {
+  const timers = [];
+  let releaseCloud; const cloudGate = new Promise((r) => { releaseCloud = r; });
+  let cloudCalls = 0;
+  const scanner = createHostedScanner({
+    fetchCandles: () => Promise.reject(Object.assign(new Error('offline'), { code: 'ENOTFOUND' })),
+    cloudScan: async (symbols) => { cloudCalls++; await cloudGate; return new Map(symbols.map((s) => [s, { symbol: s, error: 'FEED_ERROR', detail: 'late answer' }])); },
+    timers: { setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout: () => {} }
+  });
+  const scanning = scanner.scan(['EUR/USD'], { browser: false });
+  await settle(30);
+  const cloudTimer = timers.find((t) => t.ms === CLOUD_SCAN_TIMEOUT_MS);
+  assert.ok(cloudTimer, 'the cloud read is armed with a deadline');
+  cloudTimer.fn();
+  const rows = await Promise.race([scanning, settle(2000).then(() => { throw new Error('scan wedged on the cloud read'); })]);
+  assert.equal(rows[0].symbol, 'EUR/USD');
+  assert.ok(rows[0].error, 'the market is an explicit failure row');
+  assert.match(rows[0].detail, /did not answer within/, 'the reason names the deadline');
+  releaseCloud(); await settle(30);
+  const again = scanner.scan(['EUR/USD'], { browser: false });
+  await settle(30);
+  assert.equal(cloudCalls, 2, 'the late cloud answer was not cached; the next scan asks again');
+  const rows2 = await again;
+  assert.equal(rows2[0].symbol, 'EUR/USD');
+});
+
+test('PC scan: chunks are issued concurrently and one whole-scan deadline bounds the wait', async () => {
+  const issued = [];
+  const ctx = { isCloudflareReadonlyMode: () => false, HOSTED_SCAN_CHUNK: 14, Map, Date, Promise, Error, String, setTimeout, clearTimeout,
+    api: async (_p, { body }) => {
+      const first = body.symbols[0];
+      issued.push({ first, at: Date.now() });
+      await settle(first === 'S01' ? 180 : 10);
+      return { ok: true, status: 200, json: async () => ({ results: body.symbols.map((symbol) => ({ symbol, signal: 'WAIT' })) }) };
+    } };
+  vm.createContext(ctx);
+  vm.runInContext(cutMain('const pcScanInflight', '/* ---- Cloud viewer') + ';this.scan=apiSignalScan; this.deadlineAll=scanAllWithDeadline; this.deadlineMs=PC_SCAN_DEADLINE_MS;', ctx);
+  const symbols = Array.from({ length: 20 }, (_, i) => 'S' + String(i + 1).padStart(2, '0'));
+  const started = Date.now();
+  const found = await ctx.scan(symbols);
+  assert.equal(found.size, 20, 'every market answered');
+  assert.equal(issued.length, 2, 'two chunks of 14 for twenty markets');
+  assert.ok(issued[1].at - issued[0].at < 100, 'the second chunk was issued without waiting for the first');
+  assert.ok(Date.now() - started >= 170, 'the scan still waits for the slow chunk inside its deadline');
+  assert.ok(ctx.deadlineMs > 30000 && ctx.deadlineMs < 120000, 'the whole-scan deadline is bounded');
+  const t0 = Date.now();
+  await ctx.deadlineAll([never(), Promise.resolve(1)], 60);
+  assert.ok(Date.now() - t0 < 1000, 'the deadline settles the wait instead of hanging on a lost chunk');
+});
+
+test('sharedAnalysis: one read while in flight, reuse until expiry, refetch after expiry', async () => {
+  let analyses = 0;
+  const ctx = { Map, Promise, Error, Date, Number, Math,
+    SA_TIMEFRAMES: { M1: 60, M5: 300, H1: 3600 },
+    scannerAnalysis: async (sym, tf) => { analyses++; await settle(10); return { status: 'READY', sym, tf }; } };
+  vm.createContext(ctx);
+  vm.runInContext(cutMain('const sharedAnalyses', '\n/* ====') + ';this.shared=sharedAnalysis; this.entries=sharedAnalyses;', ctx);
+  const [a, b] = await Promise.all([ctx.shared('EUR/USD', 'M5'), ctx.shared('EUR/USD', 'M5')]);
+  assert.equal(analyses, 1, 'concurrent calls share one analysis');
+  assert.equal(a, b);
+  const c = await ctx.shared('EUR/USD', 'M5');
+  assert.equal(analyses, 1, 'the settled analysis is reused until its expiry');
+  assert.equal(c, a);
+  ctx.entries.get('EUR/USD|M5').expires = Date.now() - 1;
+  await ctx.shared('EUR/USD', 'M5');
+  assert.equal(analyses, 2, 'an expired entry is read afresh, never served stale');
+});
+
+test('navigation containment: a page that fails to render cannot break goto, and a Signal Analyzer mount failure is contained', () => {
+  assert.match(main, /try \{ render\(view\); \}/);
+  assert.match(main, /This page failed to load/);
+  const wiring = main.slice(main.indexOf('function initSignalAnalyzer()'), main.indexOf('async function analyzerHistory'));
+  assert.match(wiring, /Signal Analyzer failed to start/);
+  assert.match(wiring, /Signal Analyzer is unavailable/);
 });
