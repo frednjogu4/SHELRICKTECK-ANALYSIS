@@ -11028,6 +11028,51 @@ mountMt5IdentityInspector({
   timeoutMs:6000
 });
 
+/* ================================================================
+   COMMAND CENTRE HEADER (redesign): EAT clock, Refresh All, and the
+   overview strip's derived counters. Appended at end-of-file so the
+   rollback manifest's frozen woven adaptations stay byte-identical;
+   the strip wrapper only appends to the text the base painter wrote.
+   ================================================================ */
+function eatClockText(nowMs = Date.now()) {
+  try {
+    const d = new Date(nowMs);
+    const time = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Nairobi', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(d);
+    const date = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Nairobi', weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }).format(d);
+    return time + ' EAT \u00b7 ' + date;
+  } catch { return 'EAT \u2014'; }
+}
+let eatClockTimer=null;
+function paintEatClock(){try{const el=document.getElementById('eatClock');if(el)el.textContent=eatClockText(Date.now());}catch(_e){}}
+let mccRefreshing=false; /* Refresh All in-flight guard: one refresh cycle at a time */
+async function refreshAllSurfaces(){
+  if(mccRefreshing)return; mccRefreshing=true;
+  const btn=document.getElementById('mccRefreshAll'); if(btn){btn.disabled=true;btn.textContent='Refreshing\u2026';}
+  const done=[];
+  try{
+    const sc=ensureSniperCommand(); if(sc&&sc.refresh){sc.refresh();done.push('Sniper scanner');}
+    try{await mktScanRefresh(true);done.push('Market scan');}catch(_e){/* the scan state reports its own failure */}
+    refreshCommandCentre(); renderConnectionSummary(); paintSniperCommandStrip();
+    toast('Refresh All',done.length?('Refreshed: '+done.join(', ')+'.'):'Nothing could be refreshed yet.',done.length?'ok':'err');
+  }catch(e){toast('Refresh All failed',String(e&&e.message||e).slice(0,160),'err');}
+  finally{mccRefreshing=false;const b2=document.getElementById('mccRefreshAll');if(b2){b2.disabled=false;b2.textContent='Refresh All';}}
+}
+try{
+  const basePaintStrip=paintSniperCommandStrip;
+  paintSniperCommandStrip=function(){
+    basePaintStrip();
+    try{
+      const countsEl=document.getElementById('sccStripCounts');
+      if(!countsEl||!sniperCommand||countsEl.textContent.includes('Valid analysis'))return;
+      const sc=sniperCommand.store.getSnapshot().scanner,now=Date.now();
+      const t={BUY:0,SELL:0,WAIT:0,DELAYED:0};
+      for(const r of sc.rows){try{const st=sniperRowStatus(r,now);if(st in t)t[st]++;}catch(_e){}}
+      countsEl.textContent+=' \u00b7 Valid analysis '+(t.BUY+t.SELL+t.WAIT)+' \u00b7 Active opportunities '+(t.BUY+t.SELL)+' \u00b7 Delayed '+t.DELAYED;
+    }catch(_e){}
+  };
+}catch(_e){}
+try{paintEatClock();eatClockTimer=setInterval(paintEatClock,1000);const rb=document.getElementById('mccRefreshAll');if(rb)rb.addEventListener('click',()=>{void refreshAllSurfaces();});}catch(_e){}
+
 /* Startup marker for the guard script in index.html: reaching this line means
    the whole module evaluated without throwing. Keep it the LAST statement. */
 window.__aurumAppStarted=true;

@@ -16,7 +16,10 @@
 export const NAV_GROUPS = Object.freeze([
   Object.freeze({ id: 'overview', label: 'Market Command Centre', views: Object.freeze(['overview']), related: Object.freeze([]) }),
   Object.freeze({ id: 'markets', label: 'Markets', views: Object.freeze(['state', 'markets']), related: Object.freeze([]) }),
-  Object.freeze({ id: 'signals', label: 'Signals', views: Object.freeze(['signals', 'automation', 'sniper', 'proscalper']), related: Object.freeze([]) }),
+  Object.freeze({ id: 'signals', label: 'Signals', views: Object.freeze(['signals', 'proscalper']), related: Object.freeze([]) }),
+  /* Standalone workspace (Command Centre redesign): the Sniper pages keep their own views and
+   * hashes but no longer sit inside Signals, so the scanner is never mistaken for a signal page. */
+  Object.freeze({ id: 'sniper', label: 'Sniper Intelligence', views: Object.freeze(['automation', 'sniper']), related: Object.freeze([]) }),
   Object.freeze({ id: 'research', label: 'Research', views: Object.freeze(['watch', 'intelligence', 'gold', 'tv', 'news']), related: Object.freeze([]) }),
   Object.freeze({ id: 'system', label: 'History & System', views: Object.freeze(['records', 'health', 'settings']), related: Object.freeze([]) }),
   /* Owner decision, 24 Dec 2026: shown on the PC only, closed until opened. On the website the pages stay

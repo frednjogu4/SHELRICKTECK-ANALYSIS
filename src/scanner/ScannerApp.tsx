@@ -30,7 +30,7 @@ export function ScannerApp({ store, now, leaseFor }: { store: ScannerStore; now:
       <div className="msx-context">
         <span>Sessions now: <b>{sessionText}</b></span>
         <span>Indicators on <b>{f.timeframe}</b> closed candles · engine signal from M1 / M5 / H1</span>
-        {snap.scan.failed && <span className="t-bad">Last scan failed — readings below may be old. Press SCAN NOW to retry.</span>}
+        {snap.scan.failed && <span className="t-bad">Last scan failed — readings below may be old. Press SCAN NOW or <button type="button" className="msig-retry" onClick={() => { void store.scanNow(); }}>Retry failed</button> to retry.</span>}
       </div>
       <ScannerTable rows={rows} tf={f.timeframe} selected={snap.selected}
         analysisState={(s) => store.analysisState(s, f.timeframe)}
