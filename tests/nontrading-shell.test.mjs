@@ -21,7 +21,7 @@ const built=spawnSync(process.execPath,['scripts/build-shell.mjs'],{encoding:'ut
 assert.equal(built.status,0,built.stderr||'isolated shell build failed');
 const ADMIN='123e4567-e89b-42d3-a456-426614174000',MEMBER='123e4567-e89b-42d3-a456-426614174001',OTHER='123e4567-e89b-42d3-a456-426614174002';
 const SIGN='0123456789abcdef'.repeat(4),KEY='abcdef0123456789'.repeat(4),AT=1800000000000;
-const environment=()=>({NODE_ENV:'production',PORT:'10000',APP_ENVIRONMENT:'staging',APP_PUBLIC_ORIGIN:'https://shell-fixture.example',APP_AUTH_URL:'https://fixture.supabase.co',APP_AUTH_PUBLISHABLE_KEY:'sb_publishable_nonsecret_test_fixture',APP_DATABASE_URL:'postgresql://shell_fixture@fixture.invalid/shell',APP_SESSION_SIGNING_KEY:SIGN,APP_SESSION_ENCRYPTION_KEY:KEY});
+const environment=()=>({NODE_ENV:'production',RENDER:'true',PORT:'10000',APP_ENVIRONMENT:'staging',APP_PUBLIC_ORIGIN:'https://shell-fixture.example',APP_AUTH_URL:'https://fixture.supabase.co',APP_AUTH_PUBLISHABLE_KEY:'sb_publishable_nonsecret_test_fixture',APP_DATABASE_URL:'postgresql://shell_fixture@fixture.invalid/shell',APP_SESSION_SIGNING_KEY:SIGN,APP_SESSION_ENCRYPTION_KEY:KEY});
 const migration=()=>readFileSync('server/shell/migrations/001_application.sql','utf8');
 async function fixture(){const db=new PGlite();await db.exec(migration());let clock=AT,release;let chain=Promise.resolve();const pool={query:(...a)=>db.query(...a),async connect(){let done;const prior=chain;chain=new Promise(r=>done=r);await prior;return {query:(...a)=>db.query(...a),release:done};},end:()=>db.close()};
  await db.query('INSERT INTO shelrickteck_app.members(user_id,role) VALUES($1,\'admin\'),($2,\'member\'),($3,\'viewer\')',[ADMIN,MEMBER,OTHER]);
