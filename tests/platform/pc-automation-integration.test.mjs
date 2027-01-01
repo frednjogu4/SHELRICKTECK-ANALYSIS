@@ -30,7 +30,7 @@ import { rangeLevels, GATE_RULES } from '../../server/lib/signalgates.js';
 const TOKEN = 'MOCK_AUTO_TOKEN_1';
 const KEY = 'a'.repeat(32);
 const account = (over = {}) => ({ trusted: true, accountKey: KEY, environment: 'demo', currency: 'USD', timestamp: Date.now(), executionAvailable: true, feeConfigured: true, ...over });
-const options = (over = {}) => ({ accountProvider: async () => account(), killSwitch: () => false, throwOnError: true, ...over });
+const options = (over = {}) => ({ accountProvider: async () => account(), killSwitch: () => false, throwOnError: true, releasePolicy: { executionAvailable: true, code: 'RELEASE_EXECUTION_UNAVAILABLE' }, ...over }); /* hypothetical authorized release for relay coverage; canonical-policy refusal is pinned in server/tests/automation-release-gate.test.mjs */
 const quote = price => ({ accountKey: KEY, quote: { price, bid: price - .0001, ask: price + .0001, timestamp: Date.now(), verified: true } });
 const json = (res, body, status = 200) => {
   res.writeHead(status, { 'content-type': 'application/json' });
@@ -216,7 +216,7 @@ test('PC Express routes relay automation while canonical policy, hosted and Work
   const config = { ...configFromEnv({}), localApiToken: TOKEN };
   const operating = { started: false, start() { this.started = true; }, stop() { this.started = false; }, halt() { this.started = false; }, resume() { this.started = true; }, close() {}, status() { return { configuration: { main: true, demoExecution: true, exit: true }, demoExecution: 'ENABLED', services: { automation: { status: this.started ? 'STARTED' : 'STOPPED' } } }; }, account: async () => account(), executionGuard: () => null };
   let calendar = null; // server calendar injected for the fail-closed news gate; null = unreadable
-  const app = createApp({ store: createStore(join(dir, 'store.json')), config, feed: { symbols: {} }, operatingMode: operating, automationCalendar: async () => calendar, killSwitch: { isTradingKilled: () => false, setTradingKilled: () => ({ ok: true, enabled: false }), requireTrading: (_req, _res, next) => next(), reviewStopRecovery: () => ({}), releaseStopRecovery: () => ({}) } });
+  const app = createApp({ store: createStore(join(dir, 'store.json')), config, feed: { symbols: {} }, operatingMode: operating, releasePolicy: { executionAvailable: true, code: 'RELEASE_EXECUTION_UNAVAILABLE' }, automationCalendar: async () => calendar, killSwitch: { isTradingKilled: () => false, setTradingKilled: () => ({ ok: true, enabled: false }), requireTrading: (_req, _res, next) => next(), reviewStopRecovery: () => ({}), releaseStopRecovery: () => ({}) } });
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const base = 'http://127.0.0.1:' + server.address().port;

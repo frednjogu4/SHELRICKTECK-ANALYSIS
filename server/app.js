@@ -259,7 +259,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     notice: 'Requirements preview only. No live adapter is installed by this endpoint; release, account authorization, STOP and independent risk checks are unchanged.',
   }));
   const mutations = new Set(['/api/deriv/order','/api/deriv/fill','/api/deriv/confirm','/api/deriv/close',
-    '/api/deriv/pat/confirm','/api/deriv/pat/close','/api/risk/fill']);
+    '/api/deriv/pat/confirm','/api/deriv/pat/close','/api/risk/fill','/api/automation/execute']);
   app.use((req,res,next) => {
     if (req.method !== 'GET' && mutations.has(req.path.toLowerCase().replace(/\/$/, '')) && releasePolicy.executionAvailable !== true)
       return res.status(403).json({error:RELEASE_POLICY.code,detail:RELEASE_POLICY.reason});
@@ -328,7 +328,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     const news = await automationNews(body.symbol, body.newsStatus);
     if (news.status === 'BLOCKED') return res.status(409).json({ ok: false, code: 'NEWS_BLOCKED', news });
     try {
-      const ok = await executeAutomatedTrade(body, undefined, { throwOnError: true, hosted: config.hosted,
+      const ok = await executeAutomatedTrade(body, undefined, { throwOnError: true, hosted: config.hosted, releasePolicy,
         accountProvider: () => app.locals.operatingMode?.account?.(), killSwitch: isTradingKilled,
         operatingGuard: mode => { const reason = app.locals.operatingMode?.executionGuard?.(mode); return reason === null ? null : typeof reason === 'string' ? reason : 'OPERATING_MODE_UNVERIFIED'; } });
       return res.status(ok ? 200 : 502).json({ ok, news, trades: getAutomatedTrades() });
