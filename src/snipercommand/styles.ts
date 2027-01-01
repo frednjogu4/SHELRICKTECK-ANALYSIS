@@ -16,6 +16,9 @@ export const COMMAND_CSS = `
 @media(max-width:840px){.scc-nav{left:16px}.scc-top h1{font-size:23px}}
 @media(max-width:720px){.scc{grid-template-columns:1fr;gap:8px}.scc-nav{position:sticky;top:58px;left:auto;bottom:auto;width:100%;grid-column:1;max-height:none;overflow:auto;border-radius:8px;padding:5px;z-index:5}.scc-nav-brand,.scc-nav-label,.scc-nav-footer{display:none}.scc-nav nav{display:flex;gap:4px;overflow:auto;scrollbar-width:none}.scc-nav nav button{flex:none;width:auto;grid-template-columns:15px auto;gap:4px;padding:6px 7px}.scc-nav nav button small{display:none}.scc-main{grid-column:1}.scc-top h1{font-size:22px}.scc-top-right time{font-size:9px}.scc-context>div:first-child span{display:none}.scc-layout>div{grid-template-columns:1fr}.scc-layout.scc-bottom{grid-template-columns:1fr}.scc-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.scc-kpi>b{font-size:21px}.scc-indicators{grid-template-columns:repeat(3,minmax(0,1fr))}.scc-evidence{grid-template-columns:1fr}.scc-footer{flex-wrap:wrap}.scc-panel>header{flex-wrap:wrap}}
 @media(prefers-reduced-motion:reduce){.scc *{scroll-behavior:auto!important;transition:none!important}}
+.scc-section.scc-closed>button:not(.scc-section-head){display:none}
+.scc-state-text{font:700 9px/1.25 ui-monospace,monospace;letter-spacing:.045em;white-space:nowrap;color:var(--sc-muted)}
+.scc-state-text.good{color:#2ECC8F}.scc-state-text.bad{color:#F0616D}.scc-state-text.gold{color:#E0B45C}
 .scc-nav-toggle{margin-left:auto;width:22px;height:22px;border:1px solid var(--sc-line);background:var(--sc-secondary);color:var(--sc-muted);border-radius:6px;cursor:pointer;font-size:13px;line-height:1}
 .scc-nav-toggle:hover{color:var(--sc-text);border-color:var(--sc-gold)}
 .scc-nav-searchrow{padding:0 8px 8px}

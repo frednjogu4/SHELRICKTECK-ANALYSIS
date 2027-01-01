@@ -252,6 +252,8 @@ test('ui source: W1 shown UNAVAILABLE (not served), alerts link to the existing 
   assert.ok(ui.includes("[...SELECTABLE_TFS,'W1']"), 'MTF matrix includes W1 row');
   assert.ok(ui.includes('[data-view="sniper"]'), 'Alerts centre links to existing Sniper Alerts view');
   assert.ok(!ui.includes('placeOrder') && !ui.includes('openTrade'), 'no execution calls introduced');
+  assert.ok(ui.includes("signal!=='UNSUPPORTED'"), 'overview table limited to verified-coverage instruments per spec');
+  assert.ok(ui.includes('scc-section-closed') || ui.includes('scc-closed'), 'collapsed sections keep buttons mounted (CSS-only collapse)');
 });
 
 test('index.html untouched by the redesign (global sidebar unchanged)', () => {
