@@ -62,9 +62,15 @@ class AutoTraderTests(unittest.TestCase):
         return base
 
     def make(self):
+        # Hypothetical authorized release for relay coverage: the committed
+        # bridge/autotrade_policy.json defaults to enabled:false (Issue 1
+        # release gate); refusal under the canonical policy is pinned in
+        # server/tests/automation-release-gate.test.mjs.
+        from autotrader import load_policy
+        policy = load_policy(); policy['enabled'] = True
         return self.AutoTrader(self.b.__dict__, journal=self.journal, clock=lambda: self.T,
                                signal_source=lambda symbol, sets: dict(self.reading),
-                               universe_source=lambda: ['US30'], start_thread=False,
+                               universe_source=lambda: ['US30'], start_thread=False, policy=policy,
                                news_source=lambda symbol: dict(self.news))
 
     def enable(self, env='demo', at=None, **extra):
