@@ -1,3 +1,5 @@
+> SUPERSEDED — archived 2026-12-25 under `docs/archive/` as historical evidence; not current instructions. Current contract: `SUPPORTED_ARCHITECTURE.md` (repo root).
+
 # PHASE 1 — Signal Analyzer Audit (Gold + Forex + Index CFD)
 **Mode:** audit first, preserve existing functionality · **Date:** 2026-11-23
 **Branch for implementation:** `arena/a3c9e72d-shelrickteck-analysis` (session branch; nothing committed to `main` without approval)

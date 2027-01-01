@@ -35,6 +35,13 @@ class ExnessBridgeDemoSafetyTests(unittest.TestCase):
         cls.bridge._STOP_FILE = str(Path(cls.stop_dir.name) / 'bridge.json')
         cls.bridge._NODE_STOP_FILE = str(Path(cls.stop_dir.name) / 'node.json')
         cls.bridge._EMERGENCY_STOP = False
+        # Hypothetical authorized release for relay coverage: the committed
+        # bridge/autotrade_policy.json defaults to enabled:false (Issue 1
+        # release gate), so inject the authorized policy into the in-process
+        # module global only. The committed file itself stays disabled;
+        # canonical-policy refusal is pinned in
+        # server/tests/automation-release-gate.test.mjs.
+        cls.bridge.AUTOTRADE_POLICY = {**cls.bridge.AUTOTRADE_POLICY, 'enabled': True}
         cls.original_forced_stop = os.environ.get('AURUM_KILL_SWITCH')
         os.environ.pop('AURUM_KILL_SWITCH', None)
 

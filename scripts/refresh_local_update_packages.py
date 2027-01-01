@@ -38,7 +38,7 @@ PACKAGE_ROOT_FILES = (
     "index.html",
     "README.md",
     "SUPPORTED_ARCHITECTURE.md",
-    "AUDIT_REPORT.md",
+    "docs/archive/AUDIT_REPORT.md",
     "docs/MT5_MANUAL_EXECUTION_READINESS.md",
     "docs/GUARDED_MANUAL_MARKET_ORDERS.md",
     "docs/ROLLBACK_NOVEMBER_30.md",
@@ -167,15 +167,21 @@ def _make_windows_zipinfo(filename: str, date_time: tuple[int, int, int, int, in
 
 def check_package(path: Path, refresh: bool = False) -> list[str]:
     prefix = path.stem + "/"
-    if not path.is_file():
+    if not path.is_file() and not refresh:
         return [f"{path.name}: missing"]
     built_page = ROOT / "dist" / "index.html"
     if not built_page.is_file():
         return ["dist/index.html is missing; run npm run build first"]
     page_bytes = built_page.read_bytes()
     page_manifest = manifest(page_bytes)
-    with zipfile.ZipFile(path, "r") as src:
-        entries = [(copy.copy(info), src.read(info.filename)) for info in src.infolist()]
+    if path.is_file():
+        with zipfile.ZipFile(path, "r") as src:
+            entries = [(copy.copy(info), src.read(info.filename)) for info in src.infolist()]
+    else:
+        # Bootstrap (fresh clone / CI): no committed ZIP to patch, so every
+        # required member counts as missing and the rewrite below builds the
+        # full package from the workspace.
+        entries = []
     stale: list[str] = []
     rewritten: list[tuple[zipfile.ZipInfo, bytes]] = []
     present: set[str] = set()

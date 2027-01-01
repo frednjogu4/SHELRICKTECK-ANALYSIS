@@ -88,21 +88,20 @@ jobs:
               print('::error title=Verification failure::' + message)
           PY
 
-      - name: Committed dist/ matches a fresh build
+      - name: Build output produced (dist/ is generated, not committed)
         run: |
-          if ! git diff --quiet -- dist/index.html dist/AURUM_Workspace.html dist/sw.js dist/_headers dist/manifest.webmanifest; then
-            echo "::error title=dist/ is out of date::dist/ in Git differs from a fresh build. Run 'npm run build' and 'git add -f dist/' before committing."
-            git diff --stat -- dist
-            exit 1
-          fi
+          for f in dist/index.html dist/build.json dist/sw.js dist/_headers dist/manifest.webmanifest; do
+            if [ ! -s "$f" ]; then echo "::error title=dist/ missing::$f not produced by npm run build (see RELEASES.md)"; exit 1; fi
+          done
 
   bridge:
         # The PC bridge tests use only the Python standard library: MetaTrader5 and
-    # websockets are replaced by in-test fakes, so nothing is installed and
-    # neither a broker nor the network is contacted.
+    # websockets are replaced by in-test fakes, so no broker is contacted. Node is
+    # set up only to generate dist/ and the local update packages (both uncommitted,
+    # see RELEASES.md) that the package-parity tests read.
     name: PC bridge tests (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -118,8 +117,85 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
 
+      - name: Set up Node.js (builds dist/ and the update packages)
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Build dist/ and generate update packages
+        run: |
+          npm ci --no-fund
+          npm run build
+          python3 scripts/refresh_local_update_packages.py --refresh
+          python3 scripts/refresh_local_update_packages.py --check
+
       - name: Syntax check
         run: python -m compileall -q bridge tests
 
       - name: Unit tests
         run: python -m unittest discover -s tests -p "test_*.py" -v
+
+  platform-coverage:
+    # Guard: every tests/platform/*.test.mjs file must be in exactly one shard
+    # of tests/platform-shards.json, or this job (and therefore the sharded
+    # platform jobs below) fails. Also emits the shard matrix.
+    name: Platform shard coverage guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      shards: ${{ steps.list.outputs.shards }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      - name: Validate shard manifest and list shards
+        id: list
+        run: |
+          node scripts/check-platform-shards.mjs
+          echo "shards=$(node scripts/check-platform-shards.mjs --json-shards)" >> "$GITHUB_OUTPUT"
+
+  platform:
+    # The 190-file platform suite in parallel shards (was: only inside the
+    # single verify job, where contention could cancel it before completion).
+    # Local command unchanged: `npm run test:platform` runs all files at once.
+    name: Platform tests (shard ${{ matrix.shard }})
+    needs: platform-coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.platform-coverage.outputs.shards) }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install exactly what package-lock.json pins
+        run: npm ci --no-fund
+
+      - name: Build (platform tests read dist/)
+        run: npm run build
+
+      - name: Run platform shard ${{ matrix.shard }}
+        shell: bash
+        run: |
+          set -o pipefail
+          FILES=$(node scripts/check-platform-shards.mjs --shard ${{ matrix.shard }})
+          GUARD=$(node -p "require('url').pathToFileURL(process.cwd() + '/scripts/test-network-guard.mjs').href")
+          NODE_OPTIONS="--import=$GUARD" node --test $FILES

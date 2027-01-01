@@ -14,10 +14,10 @@ export async function startShell(env=process.env,{poolFactory=shellPool,identity
  try{
   server=createServer(shellApp({config,store,identity,assetsDir,isReady:()=>ready,release}));server.requestTimeout=15000;server.headersTimeout=10000;server.keepAliveTimeout=5000;server.maxHeadersCount=50;
   server.on('upgrade',(_req,socket)=>socket.destroy());
-  await new Promise((r,j)=>{const failed=e=>j(e);server.once('error',failed);server.listen(config.port,'0.0.0.0',()=>{server.removeListener('error',failed);r();});});
+  await new Promise((r,j)=>{const failed=e=>j(e);server.once('error',failed);server.listen(config.port,config.host,()=>{server.removeListener('error',failed);r();});});
   process.once('SIGTERM',onSignal);process.once('SIGINT',onSignal);
   server.on('error',()=>{console.error('APP_HTTP_FAILED');process.exitCode=1;void shutdown();});
-  console.log(`APP_HTTP_BOUND 0.0.0.0:${config.port} READINESS_PENDING`);
+  console.log(`APP_HTTP_BOUND ${config.host}:${config.port} READINESS_PENDING`);
   await store.ready();if(closing)throw Error('APP_STOPPED_DURING_STARTUP');ready=true;console.log('APP_READY GENERAL_APPLICATION_ONLY');
   return {server,close:shutdown};
  }catch(error){await shutdown().catch(()=>{});throw Error(shellDiagnosticCode(error));}

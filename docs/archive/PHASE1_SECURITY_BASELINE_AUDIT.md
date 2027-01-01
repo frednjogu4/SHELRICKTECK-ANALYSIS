@@ -1,3 +1,5 @@
+> SUPERSEDED — archived 2026-12-25 under `docs/archive/` as historical evidence; not current instructions. Current contract: `SUPPORTED_ARCHITECTURE.md` (repo root).
+
 # PHASE 1 — Baseline & Repository Discovery (Security / Reliability / QA Master Audit)
 **Mode:** inspect-only · **Date:** 2026-11-24 · **Auditor:** Agent Mode (every claim verified in this pass unless marked otherwise)
 **Mandate:** ARENA AI MASTER PROMPT — Phase 1 only. No code changed in this phase. No PR merged.

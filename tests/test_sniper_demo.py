@@ -366,8 +366,10 @@ class SniperDemoTests(unittest.TestCase):
             return types.SimpleNamespace(retcode=self.m.TRADE_RETCODE_DONE, order=ticket, deal=ticket, price=100.0, comment='done')
         self.m.order_send = Mock(side_effect=send)
         self.m.positions_get = Mock(side_effect=lambda *a, **k: list(self.book))
+        from autotrader import load_policy as _load_policy
+        _policy = _load_policy(); _policy['enabled'] = True  # hypothetical authorized release (see test_autotrader.make)
         at = self.AutoTrader(self.b.__dict__, journal=self.journal, clock=lambda: self.T,
-                             signal_source=lambda symbol, sets: dict(self.reading), universe_source=lambda: list(names), start_thread=False,
+                             signal_source=lambda symbol, sets: dict(self.reading), universe_source=lambda: list(names), start_thread=False, policy=_policy,
                              news_source=lambda symbol: dict(self.news))
         self.at.disable()
         self.at = at

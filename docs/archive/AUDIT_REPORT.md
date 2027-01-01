@@ -1,3 +1,5 @@
+> SUPERSEDED — archived 2026-12-25 under `docs/archive/` as historical evidence; not current instructions. Current contract: `SUPPORTED_ARCHITECTURE.md` (repo root).
+
 # Read-only remediation audit — SUPERSEDED BY OWNER-SELECTED RESTORATION
 
 > **Current task:** the owner subsequently chose a safety-adapted restoration of the 30 November application code. See `docs/ROLLBACK_NOVEMBER_30.md` for current source/backup/test evidence. The remediation phases below are a historical progress record, not acceptance of the restored application.
