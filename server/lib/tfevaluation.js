@@ -100,6 +100,7 @@ export function evaluateSingleTimeframe(rawCandles, tfLabel = '5m') {
   const last = valid[valid.length - 1];
   const prev = valid[valid.length - 2];
   const ema9 = calcEMA(closes, 9);
+  const ema21 = calcEMA(closes, 21);
   const ema20 = calcEMA(closes, 20);
   const ema50 = calcEMA(closes, 50);
   const ema200 = closes.length >= 200 ? calcEMA(closes, 200) : null;
@@ -110,7 +111,7 @@ export function evaluateSingleTimeframe(rawCandles, tfLabel = '5m') {
   const bb = calcBollinger(closes, 20, 2);
   const atr = calcATR(valid, 14);
   const fib = calcFibAndLevels(valid, Math.min(80, valid.length));
-  const indicatorCheck = validateIndicatorOutputs({ ema9, ema20, ema50, ema200, sma50, sma200, rsi, atr,
+  const indicatorCheck = validateIndicatorOutputs({ ema9, ema21, ema20, ema50, ema200, sma50, sma200, rsi, atr,
     macd: macd ? { line: macd.macd, signal: macd.signal, histogram: macd.histogram } : null, bb });
   if (!indicatorCheck.ok) return invalidFrame(`Invalid indicator outputs (${indicatorCheck.invalid.join(', ')}). Nothing was inferred.`);
 
@@ -162,7 +163,7 @@ export function evaluateSingleTimeframe(rawCandles, tfLabel = '5m') {
     volatilityRegime,
     maStrategy: strategy,
     indicators: {
-      ema9, ema20, ema50, ema200, sma50, sma200,
+      ema9, ema21, ema20, ema50, ema200, sma50, sma200,
       rsi, macd, bb, atr, fib, volRatio, maStrategy: strategy,
     },
   };

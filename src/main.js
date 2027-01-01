@@ -119,6 +119,7 @@ import { marketStrength } from '../server/lib/strength.js';
 import { mccProvenance, goldProvenanceRows, describeDataSourceSelection } from './provenance.js';
 import { initBuildUpdateWatch, initUpstreamReleaseNotice, fillDiagnostics, pageBuildMeta } from './buildinfo.js';
 import { localDecision } from '../server/lib/localdecision.js';
+import { signalDiagnostics } from '../server/lib/gateddecision.js';
 import { notify, initNotifications, enableNotifications, notifState, LEVEL_GUIDE } from './notify.js';
 import { getKeys, setKeys, clearKeys, hasAnyKey, keyHeaders } from './vault.js';
 import { derivHealth, derivProposal, derivConfirm, tickFeed } from './derivproxy.js';
@@ -2168,7 +2169,7 @@ async function exnessSignalFor(I,includeCandles=false){
   const stale=['m1','m5','h1'].find(k=>!newest[k]||!marketCandleFresh(newest[k].time,limits[k]));
   if(stale)throw new Error('Exness latest '+({m1:'M1',m5:'M5',h1:'H1'}[stale])+' candle is stale.');
   const dec=localDecision(det),wr=dec.signal==='WAIT'?waitReason(det,{maxAgeSec:3*3600+300},dec):null;
-  return {symbol:I.s,price,signal:dec.signal,bias:dec.bias,confidence:dec.confidence,entry:dec.entry,stop_loss:dec.stop_loss,tp1:dec.tp1,tp2:dec.tp2,rrr:dec.rrr,atr_target_ratio:dec.atr_target_ratio,gates:dec.gates,mtf_signal:det.mtfSignal,maStrategy:det.maStrategy,maStrategyTimeframe:det.maStrategyTimeframe,maStrategies:det.maStrategies,data_ok:true,votes:votesSummary(det.analyses),wait_reason:wr&&wr.code,wait_detail:wr&&wr.detail,tf:'MTF 1m/5m/1h',model:'technical-exness',source:'Exness MT5 local candles',data_source:'Exness MT5 local candles · '+String(q.symbol||I.s),latest_candle_time:newest.m1.time,candle_close:closed.close,ts:Date.now(),fallback:false,...(includeCandles?{candle_sets:sets}: {})};
+  return {symbol:I.s,price,signal:dec.signal,bias:dec.bias,confidence:dec.confidence,entry:dec.entry,stop_loss:dec.stop_loss,tp1:dec.tp1,tp2:dec.tp2,rrr:dec.rrr,atr_target_ratio:dec.atr_target_ratio,gates:dec.gates,diagnostics:signalDiagnostics(det,dec),mtf_signal:det.mtfSignal,maStrategy:det.maStrategy,maStrategyTimeframe:det.maStrategyTimeframe,maStrategies:det.maStrategies,data_ok:true,votes:votesSummary(det.analyses),wait_reason:wr&&wr.code,wait_detail:wr&&wr.detail,tf:'MTF 1m/5m/1h',model:'technical-exness',source:'Exness MT5 local candles',data_source:'Exness MT5 local candles · '+String(q.symbol||I.s),latest_candle_time:newest.m1.time,candle_close:closed.close,ts:Date.now(),fallback:false,...(includeCandles?{candle_sets:sets}: {})};
 }
 function fallbackSourceFor(r){
   if(r&&r.source)return String(r.source);
@@ -2580,6 +2581,56 @@ function syncGoldPick(){
   if(state.view==='gold'){const r=state.mktScan[goldPick];if(!r||!mktScanAt||Date.now()-mktScanAt>90*1000)mktScanRefresh();}
 }
 let anyMarketBusy=false;
+/* SIGNAL DIAGNOSTICS panel (Phase 6): every timeframe's reading, the indicator values behind
+   it, the initial direction, EVERY gate's PASS/FAIL (not just the first failure) and the final
+   state. Values come from the reading's diagnostics payload (server/lib/gateddecision.js
+   signalDiagnostics); a missing value is shown as unavailable, never estimated. */
+function techDiagnosticsHtml(c){
+  const d=c.diagnostics;
+  if(!d||typeof d!=='object')return '<div class="card" style="background:var(--surface-2);margin-top:14px"><div class="card-head"><div><h3>Signal diagnostics</h3><div class="sub">Diagnostics unavailable for this reading — it carries no diagnostics payload.</div></div></div></div>';
+  const dig=c.digits,frames=d.frames&&typeof d.frames==='object'?d.frames:{};
+  const tile=(k,v,cls)=>'<div class="az-tile"><div class="k">'+k+'</div><div class="v'+(cls?' '+cls:'')+'">'+v+'</div></div>';
+  const num=v=>typeof v==='number'&&Number.isFinite(v)?v:null;
+  const px=v=>{const n=num(v);return n===null?'Unavailable':escHtml(fmtPx(n,dig));};
+  const fx=(v,dec)=>{const n=num(v);return n===null?'Unavailable':n.toFixed(dec);};
+  const rel=(a,b)=>{const x=num(a),y=num(b);return x===null||y===null?'Unavailable':x>y?'Bullish':x<y?'Bearish':'Neutral';};
+  const ctx=frames['15m']&&frames['15m'].indicators?frames['15m'].indicators:null;
+  const closeAge=c.candleClose?ageText(Math.max(0,Math.round(Date.now()/1000-c.candleClose))):'unknown';
+  const staleFrames=['1m','5m','15m'].filter(k=>frames[k]&&frames[k].stale).map(k=>frames[k].label||k);
+  const freshTxt=c.candleClose?('Reading of the '+timeHM(c.candleClose*1000)+' candle close ('+closeAge+' ago)'+(staleFrames.length?'; stale frames: '+staleFrames.join(', '):'')):'Unavailable — no candle close recorded';
+  const frameRow=k=>{
+    const f=frames[k]||{};const ind=f.indicators||{};
+    const reading=f.available?escHtml(String(f.direction||'—'))+(num(f.score)!==null?' · '+f.score:'')+(num(f.buyStrength)!==null?' · buy '+f.buyStrength+' / sell '+f.sellStrength:''):('Unavailable'+(f.reason?' ('+escHtml(String(f.reason))+')':''));
+    return '<tr><td><b>'+escHtml(String(f.label||k))+'</b></td><td>'+reading+'</td><td>'+px(ind.ema9)+' / '+px(ind.ema21)+' ('+rel(ind.ema9,ind.ema21)+')</td><td>'+fx(ind.rsi,1)+'</td><td>'+(num(ind.macdHist)===null?'Unavailable':escHtml(Number(ind.macdHist).toPrecision(4)))+'</td><td>'+px(ind.atr)+'</td></tr>';
+  };
+  const gates=d.gates&&typeof d.gates==='object'?d.gates:null;
+  const gateNames={structure:'Market structure',alignment:'Timeframe alignment',extension:'EMA200 extension',rr:'Reward : risk'};
+  const results=gates&&Array.isArray(gates.results)?gates.results:[];
+  const gatesHtml=results.length?results.map(g=>'<div class="row between" style="margin-top:4px"><span class="tiny"><b>'+escHtml(gateNames[g.gate]||String(g.gate))+'</b> <span class="badge '+(g.pass?'buy':'gray')+'">'+(g.pass?'PASS':'FAIL')+'</span>'+(g.code?' <span class="faint">'+escHtml(String(g.code))+'</span>':'')+'</span></div><div class="tiny faint">'+escHtml(String(g.detail||''))+'</div>').join(''):'<div class="tiny faint">Gate-by-gate outcomes unavailable for this reading.</div>';
+  const failed=gates&&Array.isArray(gates.failed)?gates.failed:[];
+  return '<div class="card" style="background:var(--surface-2);margin-top:14px">'
+    +'<div class="card-head"><div><h3>Signal diagnostics</h3><div class="sub">'+escHtml(String(d.contract||'Initial M1/M5/H1 2-of-3 confirmation, then the mandatory gates on M1/M5/M15 with M15 context.'))+'</div></div></div>'
+    +'<div class="az-tiles">'
+    +tile('INSTRUMENT',escHtml(c.symbol)+' · '+escHtml(c.name))
+    +tile('DATA PROVIDER',escHtml(c.source||'Unavailable'))
+    +tile('DATA FRESHNESS',escHtml(freshTxt))
+    +tile('MARKET STRUCTURE (M15)',escHtml(ctx&&ctx.structure?String(ctx.structure):'Unavailable'))
+    +tile('EMA 9 / 21 (M15)',px(ctx&&ctx.ema9)+' / '+px(ctx&&ctx.ema21)+' — '+rel(ctx&&ctx.ema9,ctx&&ctx.ema21))
+    +tile('EMA 50 / 200 (M15)',px(ctx&&ctx.ema50)+' / '+px(ctx&&ctx.ema200)+' — '+rel(ctx&&ctx.ema50,ctx&&ctx.ema200))
+    +tile('RSI 14 (M15)',fx(ctx&&ctx.rsi,1))
+    +tile('MACD HISTOGRAM (M15)',ctx&&num(ctx.macdHist)!==null?escHtml(Number(ctx.macdHist).toPrecision(4)):'Unavailable')
+    +tile('ATR 14 (M15)',px(ctx&&ctx.atr))
+    +tile('INITIAL DIRECTION',escHtml(String(d.initialDirection||'—')))
+    +tile('FINAL STATE',escHtml(String(d.finalSignal||c.signal)+' · '+String(c.state)))
+    +'</div>'
+    +'<div class="tiny faint" style="margin-top:8px">Per-timeframe readings (gate frames M1/M5/M15 by strength; H1 by the initial bias vote):</div>'
+    +'<table class="tech-diag-table" style="width:100%;border-collapse:collapse;font-size:11px;margin-top:4px"><thead><tr><th style="text-align:left">TF</th><th style="text-align:left">Reading</th><th style="text-align:left">EMA 9 / 21</th><th style="text-align:left">RSI</th><th style="text-align:left">MACD hist</th><th style="text-align:left">ATR</th></tr></thead><tbody>'
+    +frameRow('1m')+frameRow('5m')+frameRow('15m')+frameRow('h1')
+    +'</tbody></table>'
+    +'<div class="tiny faint" style="margin-top:10px"><b>Mandatory gates</b> — every gate, pass or fail:</div>'+gatesHtml
+    +(failed.length?'<p class="hint" style="margin-top:8px">Rejection reasons: '+escHtml(failed.map(g=>String(g.detail||g.code||g.gate)).join(' '))+'</p>':'<p class="hint" style="margin-top:8px">No gate rejection on this reading.</p>')
+    +'</div>';
+}
 function renderAnyMarketPanel(){
   const panel=document.getElementById('anyMarketPanel'); if(!panel||goldPick===GOLD_SYMBOL)return;
   const I=bySym[goldPick],t=techCardFor(goldPick); if(!I||!t)return;
@@ -2602,6 +2653,7 @@ function renderAnyMarketPanel(){
     +'<div class="tiny faint" style="margin-top:4px">Quote time: '+(q0.at?escHtml(new Date(q0.at).toLocaleTimeString())+' ('+escHtml(ageText(Math.round((age||0)/1000)))+' ago)':'—')+'</div></div></div>'
     +'<div class="az-tiles">'+tile('ENTRY GUIDE',lv?f(lv.entry):'—')+tile('STOP LOSS',lv?f(lv.stop):'—','down')+tile('TP 1',lv?f(lv.tp1):'—','up')+tile('TP 2',lv?f(lv.tp2):'—','up')+'</div>'
     +'<p class="hint">'+(lv?'Entry, stop and targets are the scan\'s reference levels for this '+escHtml(c.signal)+' reading — not an order and not placed anywhere.':c.state==='BUY'||c.state==='SELL'?'This reading carries no complete set of levels, so none are shown.':'No confirmed direction, so there is no entry, stop or target.')+' Confidence measures agreement of the evidence; it is not a probability of profit.</p>'
+    +techDiagnosticsHtml(c)
     +'</div>';
   const on=(id,fn)=>{const b=document.getElementById(id);if(b)b.onclick=fn;};
   on('anyMarketRefresh',async()=>{if(anyMarketBusy)return;anyMarketBusy=true;renderAnyMarketPanel();const sym=goldPick;try{const r=await localMarketScan(bySym[sym]);if(r&&(!r.error||signalState(r)))state.mktScan[sym]=r;}finally{anyMarketBusy=false;if(state.view==='gold')renderAnyMarketPanel();}});

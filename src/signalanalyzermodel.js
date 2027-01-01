@@ -49,11 +49,11 @@ export function gateFrameOf(candles, timeframe, stale = false) {
   const e = evaluateSingleTimeframe(Array.isArray(candles) ? candles.slice(-window) : [], key);
   const fib = e.indicators && e.indicators.fib;
   return {
-    key, window, available: e.available === true, stale: !!stale, direction: e.direction, score: num(e.score),
+    key, window, available: e.available === true, stale: !!stale, direction: e.direction, score: num(e.score), buyStrength: num(e.buyStrength), sellStrength: num(e.sellStrength),
     maStrategy: stale && e.maStrategy?.available ? maStrategy(candles.slice(-window).map(c => c.close), { stale: true }) : e.maStrategy,
     close: e.available ? num(e.close) : null,
     indicators: e.available ? {
-      fib: fib ? { swingHigh: num(fib.swingHigh), swingLow: num(fib.swingLow), structure: typeof fib.structure === 'string' ? fib.structure : null } : null,
+      fib: fib ? { swingHigh: num(fib.swingHigh), swingLow: num(fib.swingLow), structure: typeof fib.structure === 'string' ? fib.structure : null, lastPivotHigh: num(fib.lastPivotHigh), lastPivotLow: num(fib.lastPivotLow) } : null,
       atr: num(e.indicators.atr), ema200: num(e.indicators.ema200)
     } : null
   };

@@ -57,6 +57,17 @@ export function gateFramesFromSets(sets) {
 
 const isSide = (value) => value === 'BUY' || value === 'SELL';
 
+/** Compact outcome of one gate for the carried record (PASS and FAIL alike, so a reviewer sees every gate,
+ * not only the ones that held the direction back). Alignment also carries its per-frame readings/conflicts. */
+function gateOutcome(g) {
+  const out = { gate: g.gate, pass: g.pass === true, code: g.code || null, detail: g.detail || '' };
+  if (g.gate === 'alignment') { out.readings = g.readings || []; out.conflicts = g.conflicts || []; }
+  if (g.gate === 'extension' && typeof g.distanceAtr === 'number') out.distanceAtr = g.distanceAtr;
+  if (g.gate === 'rr' && typeof g.rr === 'number') out.rr = g.rr;
+  if (g.gate === 'structure') { out.structure = g.structure || null; out.zone = g.zone || null; out.position = typeof g.position === 'number' ? g.position : null; }
+  return out;
+}
+
 /** The compact, JSON-safe gate record carried on every gated reading. */
 function gateRecord(side, gated) {
   return {
@@ -67,6 +78,7 @@ function gateRecord(side, gated) {
     confluence_verdict: side || 'WAIT',
     headline: gated.headline,
     reasons: gated.reasons.slice(),
+    results: Object.values(gated.gates).map(gateOutcome),
     failed: side ? Object.values(gated.gates).filter((g) => !g.pass).map((g) => ({ gate: g.gate, code: g.code, detail: g.detail })) : [],
     context_frame: GATE_RULES.contextFrame,
     min_rr: GATE_RULES.minRewardRisk,
@@ -110,4 +122,71 @@ export function gateWaitReason(decision) {
   if (!g || g.actionable || !isSide(g.confluence_verdict)) return null;
   const detail = (g.failed || []).map((f) => f.detail).join(' ');
   return { code: 'GATE_BLOCKED', detail: (g.headline || 'Signal gates blocked the ' + g.confluence_verdict) + (detail ? ': ' + detail : '.') };
+}
+
+/* ---------------- signal diagnostics (Phase 6 of the Technical Signal repair) ---------------- */
+
+/**
+ * The one timeframe contract every surface must state the same way (2027-01-01 repair):
+ * the initial directional decision is a 2-of-3 bias vote over M1 / M5 / H1 (analyzer.js);
+ * the mandatory gates then require M1 / M5 / M15 strength alignment and take their levels,
+ * structure, EMA200 and ATR from the M15 context frame (signalgates.js). The sets differ by
+ * role — confirmation vs managed intraday frames — never by substitution: a missing or stale
+ * frame is reported as unavailable and fails closed, and no frame's candles are ever replaced
+ * by another timeframe's.
+ */
+export const TIMEFRAME_CONTRACT = 'Initial direction: M1/M5/H1 bias votes, 2-of-3 (analyzer). Mandatory gates: M1/M5/M15 strength alignment; structure, EMA200, ATR and levels from the M15 context frame. Missing or stale frames are reported and fail closed; no timeframe is substituted.';
+
+const diagNum = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const diagFrame = (label, f) => {
+  if (!f) return { label, available: false, stale: false, direction: null, score: null, buyStrength: null, sellStrength: null, bars: null, asOfSec: null, reason: 'frame not evaluated', indicators: null };
+  const ind = f.indicators || null;
+  return {
+    label, available: f.available === true && !f.stale, stale: f.stale === true,
+    direction: f.available ? (f.direction || null) : null,
+    score: diagNum(f.score), buyStrength: diagNum(f.buyStrength), sellStrength: diagNum(f.sellStrength),
+    bars: diagNum(f.bars), asOfSec: diagNum(f.asOfSec),
+    reason: f.available ? null : (f.reason || 'unavailable'),
+    indicators: ind ? {
+      ema9: diagNum(ind.ema9), ema21: diagNum(ind.ema21), ema20: diagNum(ind.ema20), ema50: diagNum(ind.ema50), ema200: diagNum(ind.ema200),
+      rsi: diagNum(ind.rsi), macdHist: ind.macd ? diagNum(ind.macd.histogram) : null, atr: diagNum(ind.atr),
+      structure: ind.fib && typeof ind.fib.structure === 'string' ? ind.fib.structure : null,
+    } : null,
+  };
+};
+
+/**
+ * Per-instrument diagnostics for one gated reading: every timeframe's reading (the three gate
+ * frames plus the H1 initial-vote frame), the indicator values behind them, the initial
+ * direction before the gates, every gate's PASS/FAIL outcome and the final published state.
+ * Pure and JSON-safe; a missing input stays null and says why — nothing is estimated.
+ */
+export function signalDiagnostics(det, dec) {
+  const frames = {};
+  const gf = (det && det.gateFrames) || {};
+  frames['1m'] = diagFrame('M1', gf['1m']);
+  frames['5m'] = diagFrame('M5', gf['5m']);
+  frames['15m'] = diagFrame('M15', gf['15m']);
+  const h1 = det && det.analyses ? det.analyses.h1 : null;
+  frames.h1 = h1 && !h1.error ? {
+    label: 'H1', available: true, stale: false, direction: h1.signal || null, score: diagNum(h1.biasScore),
+    buyStrength: null, sellStrength: null, bars: Array.isArray(h1.candles) ? h1.candles.length : null, asOfSec: null,
+    reason: null,
+    indicators: h1.indicators ? {
+      ema9: null, ema21: null, ema20: diagNum(h1.indicators.ema20), ema50: diagNum(h1.indicators.ema50), ema200: diagNum(h1.indicators.ema200),
+      rsi: diagNum(h1.indicators.rsi), macdHist: h1.indicators.macd ? diagNum(h1.indicators.macd.histogram) : null, atr: diagNum(h1.indicators.atr), structure: null,
+    } : null,
+  } : { label: 'H1', available: false, stale: false, direction: null, score: null, buyStrength: null, sellStrength: null, bars: null, asOfSec: null, reason: h1 ? (h1.error || 'unavailable') : 'frame not evaluated', indicators: null };
+  const g = dec && dec.gates && typeof dec.gates === 'object' ? dec.gates : null;
+  return {
+    contract: TIMEFRAME_CONTRACT,
+    frames,
+    initialDirection: g ? (g.confluence_verdict || null) : null,
+    finalSignal: dec && typeof dec.signal === 'string' ? dec.signal : null,
+    gates: g ? {
+      actionable: g.actionable === true, headline: g.headline || null, reasons: Array.isArray(g.reasons) ? g.reasons.slice() : [],
+      results: Array.isArray(g.results) ? g.results : null, failed: Array.isArray(g.failed) ? g.failed : [],
+      stopBasis: g.stop_basis || null, targetBasis: g.target_basis || null,
+    } : null,
+  };
 }

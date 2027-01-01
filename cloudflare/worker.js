@@ -29,6 +29,7 @@ import { commandQuote, commandRisk, validateCommandCosts, validateCommandPaper }
 import { DERIV_CODE_MAP, INSTRUMENT_MAP, resolveSymbolInput } from '../server/lib/symbols.js';
 import { runDeterministicAnalysis, votesSummary, waitReason } from '../server/lib/analyzer.js';
 import { localDecision } from '../server/lib/localdecision.js';
+import { signalDiagnostics } from '../server/lib/gateddecision.js';
 import { validatePublicCandles } from '../server/lib/candlevalidation.js';
 import { closedCandleSets } from '../src/closedcandles.js';
 /* SCAN_MAX_SYMBOLS: markets per /api/signals/scan request (12 × 4 Deriv requests = 48 of 50 subrequests). Not exported
@@ -591,7 +592,7 @@ function createReadOnlyWorker({
         confidence: decision.confidence,
         entry: decision.entry, stop_loss: decision.stop_loss, tp1: decision.tp1, tp2: decision.tp2,
         rrr: decision.rrr, atr_target_ratio: decision.atr_target_ratio, atr_unit: decision.atr_unit, rr_basis: decision.rr_basis,
-        structural_stop: decision.structural_stop, structural_target: decision.structural_target, gates: decision.gates,
+        structural_stop: decision.structural_stop, structural_target: decision.structural_target, gates: decision.gates, diagnostics: signalDiagnostics(det, decision),
         tf: 'MTF 1m/5m/1h', model: 'technical',
         source, data_source: source, latest_candle_time: Number(latest?.time || 0), candle_close: closed.close, candle_current: closed.current, ts: now(),
         /* MARKET STRENGTH for every instrument the scan reads (same shared engine as the Gold monitor). */
@@ -874,7 +875,7 @@ function createReadOnlyWorker({
           mtf_signal: det.mtfSignal, votes: votesSummary(det.analyses),
           maStrategy: det.maStrategy, maStrategyTimeframe: det.maStrategyTimeframe, maStrategies: det.maStrategies,
           wait_reason: wr?.code || null, wait_detail: wr?.detail || null,
-          data_ok: det.ok, sentiment_score: 50, sentiment_source: 'derived',
+          data_ok: det.ok, diagnostics: signalDiagnostics(det, decision), sentiment_score: 50, sentiment_source: 'derived',
           news: { available: false, reason: 'technical_only' }, data_source: source,
           latest_candle_time: Number(latest?.time || 0),
           candle_close: closed.close,

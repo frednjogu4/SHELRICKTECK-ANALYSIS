@@ -29,6 +29,7 @@
 import { DERIV_CODE_MAP } from '../server/lib/symbols.js';
 import { runDeterministicAnalysis, votesSummary, waitReason } from '../server/lib/analyzer.js';
 import { localDecision } from '../server/lib/localdecision.js';
+import { signalDiagnostics } from '../server/lib/gateddecision.js';
 import { isFeedFailure } from './derivhistory.js';
 import { closedCandleSets } from './closedcandles.js';
 import { GATE_CONTEXT_SEC, GATE_CONTEXT_CANDLES } from './closedcandles.js';
@@ -123,6 +124,7 @@ export function buildDerivReading(symbol, sets, nowMs = Date.now()) {
     /* MARKET STRENGTH from the same finished candles this reading was made from
        (same closed sets the Worker uses; computedAt derives from nowMs so
        browser and Worker readings compare deterministically). */
+    diagnostics: signalDiagnostics(det, decision),
     strength: marketStrength(closed.sets, { currentPresent: closed.current, nowSec: Math.floor(nowMs / 1000) }),
     ts: nowMs,
     sentiment_score: 50,
