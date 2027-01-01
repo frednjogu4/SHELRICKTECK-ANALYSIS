@@ -9,6 +9,23 @@ PACKAGES = ("FREDRICK_AURUM_LOCAL_UPDATE.zip", "FREDRICK_AURUM_DEMO_UPDATE.zip")
 
 
 class LocalUpdatePackageParityTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Fresh clone / CI: the update ZIPs are generated artifacts, not
+        # committed files (see RELEASES.md). Generate them from the
+        # workspace when missing (requires dist/ from 'npm run build',
+        # which every CI job runs before the Python tests); when present
+        # they are used as-is and the parity assertions below stay strict.
+        if not all((ROOT / package).is_file() for package in PACKAGES):
+            result = __import__("subprocess").run(
+                [sys.executable, str(ROOT / "scripts" / "refresh_local_update_packages.py"), "--refresh"],
+                cwd=ROOT, text=True, capture_output=True, check=False,
+            )
+            if result.returncode != 0:
+                raise AssertionError(
+                    "could not generate update packages (run 'npm run build' first): "
+                    + result.stdout + result.stderr)
+
     def test_update_archives_ship_canonical_page_and_analysis_only_bridge(self):
         page = (ROOT / "dist" / "index.html").read_bytes()
         bridge = (ROOT / "bridge" / "mt5_bridge.py").read_bytes()
