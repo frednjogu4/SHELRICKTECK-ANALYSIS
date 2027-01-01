@@ -48,6 +48,7 @@ import { log, withDiagnosticContext } from './lib/log.js';
 import { correlation, diagnostic } from './lib/bridgediagnostics.js';
 import { runDeterministicAnalysis, votesSummary, waitReason } from './lib/analyzer.js';
 import { localDecision } from './lib/localdecision.js';
+import { signalDiagnostics } from './lib/gateddecision.js';
 import { closedCandleSets } from './lib/closedcandles.js';
 import { GATE_CONTEXT_SEC, GATE_CONTEXT_CANDLES } from './lib/closedcandles.js';
 import { marketStrength } from './lib/strength.js';
@@ -647,6 +648,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
         candle_current: closed.current,
         /* GOLD MARKET STRENGTH: deterministic technical evidence from the same
            completed candle sets — shared with the browser fallback (strength.js). */
+        diagnostics: signalDiagnostics(det, decision),
         strength: marketStrength(closed.sets, { currentPresent: !!closed.current })
       });
       /* ASTER strategy inventory: keep the repository's two strategy families
@@ -886,7 +888,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
           confidence: dec.confidence,
           entry: dec.entry, stop_loss: dec.stop_loss, tp1: dec.tp1, tp2: dec.tp2,
           rrr: dec.rrr, atr_target_ratio: dec.atr_target_ratio, atr_unit: dec.atr_unit, rr_basis: dec.rr_basis,
-          structural_stop: dec.structural_stop, structural_target: dec.structural_target, gates: dec.gates,
+          structural_stop: dec.structural_stop, structural_target: dec.structural_target, gates: dec.gates, diagnostics: signalDiagnostics(det, dec),
           tf: 'MTF 1m/5m/1h', model: 'technical',
           /* This scan reads Deriv public candles only (feed: 'deriv-public'). Naming it lets the
              page tie a reading to its source (src/signallease.js) instead of guessing. */

@@ -32,6 +32,7 @@
       "tests/platform/signallease-command.test.mjs",
       "tests/platform/sniper-command-centre.test.mjs",
       "tests/platform/sniper-command-workspaces.test.mjs",
+      "tests/platform/technical-signal-repair.test.mjs",
       "tests/platform/sniper-evidence-reader.test.mjs",
       "tests/platform/sniper-profit-target.test.mjs",
       "tests/platform/sniper-sizing.test.mjs",

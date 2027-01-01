@@ -12,13 +12,14 @@
  *                  scan reports one
  *   DAILY          index markets: daily context only, no score and no levels
  *   STALE / NO DATA / UNAVAILABLE   no current reading — no signal and no score
+ *   INVALID DATA                    candle/indicator integrity failure — never shown as WAIT
  *   SCANNING / SCAN FAILED          nothing read yet
  *
  * Entry / stop / targets belong to a BUY or SELL only (a WAIT carries placeholder
  * numbers that are never shown). Analysis only — no order path.
  */
 
-export type TechState = 'BUY' | 'SELL' | 'WAIT' | 'DAILY' | 'STALE' | 'NO DATA' | 'UNAVAILABLE' | 'SCANNING' | 'SCAN FAILED';
+export type TechState = 'BUY' | 'SELL' | 'WAIT' | 'DAILY' | 'STALE' | 'NO DATA' | 'UNAVAILABLE' | 'INVALID DATA' | 'SCANNING' | 'SCAN FAILED';
 export type TechTone = 'buy' | 'sell' | 'wait' | 'muted';
 
 /** The fields of a scan reading this card reads (everything else is ignored). */
@@ -48,6 +49,8 @@ export interface TechReading {
   readonly updatedAt?: number | string;
   readonly candle_close?: number;
   readonly price?: number | null;
+  /** Per-timeframe readings + every gate outcome (server/lib/gateddecision.js signalDiagnostics), when the surface supplied it. */
+  readonly diagnostics?: Readonly<Record<string, unknown>> | null;
 }
 
 export interface TechInput {
@@ -93,6 +96,8 @@ export interface TechCard {
   /** Unix seconds of the 5-minute close the reading was made at, or null. */
   readonly candleClose: number | null;
   readonly levels: TechLevels | null;
+  /** Diagnostics payload carried through untouched for the detail panel, or null. */
+  readonly diagnostics: Readonly<Record<string, unknown>> | null;
 }
 
 const num = (v: unknown): number | null => {
@@ -103,7 +108,7 @@ const pos = (v: unknown): number | null => { const n = num(v); return n !== null
 const clamp = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
 const WAIT_SHORT: Readonly<Record<string, string>> = {
   MTF_CONFLICT: 'timeframes disagree', MTF_NO_ALIGNMENT: 'no alignment', MTF_LEAN_NOT_CONFIRMED: 'lean not confirmed',
-  INSUFFICIENT_CANDLES: 'not enough candles', STALE_DATA: 'stale feed', FEED_ERROR: 'feed error'
+  INSUFFICIENT_CANDLES: 'not enough candles', STALE_DATA: 'stale feed', FEED_ERROR: 'feed error', INVALID_DATA: 'invalid candle or indicator data'
 };
 
 export function techCardOf(inp: TechInput): TechCard {
@@ -111,9 +116,10 @@ export function techCardOf(inp: TechInput): TechCard {
   const tf = typeof r?.maStrategyTimeframe === 'string' ? r.maStrategyTimeframe.toUpperCase() : '';
   const strategy = r?.maStrategy && !r.error ? { maStrategy: r.maStrategy, ...(['M1', 'M5', 'M15', 'H1', 'D1'].includes(tf) ? { maStrategyTimeframe: tf } : {}) } : {};
   const base = { symbol: inp.symbol, name: inp.name, category: inp.category, digits: inp.digits, ...strategy };
+  const diag = r && r.diagnostics && typeof r.diagnostics === 'object' && !Array.isArray(r.diagnostics) ? r.diagnostics : null;
   const empty = (state: TechState, badge: string, reason: string, source = ''): TechCard => ({
     ...base, state, signal: '—', badge, tone: 'muted', confidence: null, confidenceLive: false, lean: null,
-    votes: 'M1 / M5 / H1 · no reading', reason, note: '', source, updatedAt: null, candleClose: null, levels: null
+    votes: 'M1 / M5 / H1 · no reading', reason, note: '', source, updatedAt: null, candleClose: null, levels: null, diagnostics: diag
   });
   if (!r) return inp.scanFailed ? empty('SCAN FAILED', 'SCAN FAILED', 'The last scan could not be completed; it is retried automatically.') : empty('SCANNING', 'SCANNING', 'The first scan of this market is in progress.');
   const source = String(r.data_source || r.source || 'source unavailable');
@@ -130,7 +136,7 @@ export function techCardOf(inp: TechInput): TechCard {
       ...base, state: 'DAILY', signal: 'WAIT', badge: 'DAILY', tone: 'muted', confidence: null, confidenceLive: false,
       lean: r.bias === 'bullish' ? 'up' : r.bias === 'bearish' ? 'down' : null,
       votes: 'Daily candles · ' + source, reason: String(r.wait_detail || 'Daily index data is context only: no trade-confidence score, entry, stop or target.'),
-      note: inp.note, source, updatedAt, candleClose, levels: null
+      note: inp.note, source, updatedAt, candleClose, levels: null, diagnostics: diag
     };
   }
   const sig = String(r.signal || '').toUpperCase();
@@ -143,7 +149,16 @@ export function techCardOf(inp: TechInput): TechCard {
       ...base, state: sig, signal: sig, badge: sig, tone: sig === 'BUY' ? 'buy' : 'sell',
       confidence: score === null ? null : clamp(score), confidenceLive: live && score !== own, lean: null,
       votes, reason: 'Multi-timeframe confirmation: ' + (r.votes || r.mtf_signal || 'confirmed'), note: inp.note, source, updatedAt, candleClose,
-      levels: entry !== null && stop !== null && tp1 !== null ? { entry, stop, tp1, tp2 } : null
+      levels: entry !== null && stop !== null && tp1 !== null ? { entry, stop, tp1, tp2 } : null, diagnostics: diag
+    };
+  }
+  /* Integrity failure is its own final state — never an ordinary WAIT with a score (Phase 7). */
+  if (String(r.wait_reason || '') === 'INVALID_DATA') {
+    return {
+      ...base, state: 'INVALID DATA', signal: '—', badge: 'INVALID DATA', tone: 'muted',
+      confidence: null, confidenceLive: false, lean: null, votes,
+      reason: String(r.wait_detail || 'Candle or indicator integrity failure; nothing was inferred.'),
+      note: '', source, updatedAt, candleClose, levels: null, diagnostics: diag
     };
   }
   const lean = r.bias === 'bullish' ? 'up' : r.bias === 'bearish' ? 'down' : null;
@@ -153,7 +168,7 @@ export function techCardOf(inp: TechInput): TechCard {
     ...base, state: 'WAIT', signal: 'WAIT', badge: 'WAIT', tone: 'wait',
     confidence: own === null ? null : clamp(own), confidenceLive: false, lean,
     votes, reason: (why ? why[0]!.toUpperCase() + why.slice(1) + ': ' : '') + String(r.wait_detail || 'No 2-of-3 timeframe confirmation.') + partial,
-    note: '', source, updatedAt, candleClose, levels: null
+    note: '', source, updatedAt, candleClose, levels: null, diagnostics: diag
   };
 }
 
