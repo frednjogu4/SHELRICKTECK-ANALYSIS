@@ -1,7 +1,8 @@
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { CommandStore, CommandSnapshot, ManualDraft } from './store.ts';
-import { COMMAND_MODULES, costDraft } from './store.ts';
+import { COMMAND_MODULES, COMMAND_SECTIONS, commandSectionOf, costDraft } from './store.ts';
 import type { CommandRow } from './scanner.ts';
+import { rowStatus, overviewCounts, marketOverviewRows, sentimentGroups, strengthRows, crossoverRows, expiryRows, movementRows, notificationRows, researchAggregate } from './workspaces.ts';
 import { COMMAND_TF_LABELS, commandTarget } from '../../server/lib/snipercommand.js';
 import { SELECTABLE_TFS } from '../sniperdesk/decision.ts';
 import { contractOf, entryFill, levelForUsd, quoteToUsd } from '../paper/math.ts';
@@ -17,27 +18,12 @@ const sideTone=(v:string):string=>v==='BUY'||v==='STRONG_BUY'||v==='BULLISH'?'go
 const stateTone=(v:string):string=>['LIVE','AVAILABLE','READY','CONFIRMED','TARGET_REACHED','OPEN'].includes(v)?'good':['PROVIDER ERROR','FAILED'].includes(v)?'bad':['STALE','DELAYED','CONFLICT','WAIT','SCANNING','WAITING','UNAVAILABLE','DATA UNAVAILABLE','NO_QUOTE'].includes(v)?'gold':'muted';
 const label=(tf:string):string=>COMMAND_TF_LABELS[tf as keyof typeof COMMAND_TF_LABELS]??tf;
 const title=(r:CommandRow):string=>r.market.display;
-export function rowStatus(r:CommandRow,now:number):string {
-  if(r.state==='SCANNING'||r.state==='QUEUED')return r.state;
-  if(r.state==='FAILED')return 'PROVIDER ERROR';
-  const d=r.decision;
-  if(d?.essentialMissing){
-    const ev=r.evidence[0];
-    if(ev?.status==='STALE'||d.dataQuality==='STALE')return 'STALE';
-    const detail=`${ev?.detail??''} ${d.essentialMissing}`.toLowerCase();
-    if(/intraday|unknown_symbol|not served|no provider|unsupported/.test(detail))return 'UNSUPPORTED';
-    if(/timed out|timeout|feed unavailable|did not return/.test(detail))return 'PROVIDER ERROR';
-    return 'DATA UNAVAILABLE';
-  }
-  if(!d)return 'DATA UNAVAILABLE';
-  if(d.expiresAt&&now>d.expiresAt)return 'EXPIRED';
-  return d.direction;
-}
+export { rowStatus };
 const statusTone=(v:string):string=>v==='BUY'?'good':v==='SELL'?'bad':stateTone(v);
 const rowPrice=(r:CommandRow):number|null=>r.quote.state==='LIVE'?r.quote.price:null;
 
 function Icon({name='target'}:{name?:string}) {const paths:Record<string,ReactNode>={target:<><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></>,grid:<><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></>,scan:<><path d="M4 8V4h4m8 0h4v4m0 8v4h-4M8 20H4v-4M3 12h18"/><circle cx="12" cy="12" r="3"/></>,chart:<><path d="M3 3v18h18M6 15l4-4 4 3 6-8"/></>,shield:<><path d="M12 3 4 6v6c0 4 8 9 8 9s8-5 8-9V6z"/><path d="m9 12 2 2 4-4"/></>,clock:<><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></>,settings:<><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 1 0-7 7m7-7h2m-9-9v2m0 14v2M3 12h2m2-7 2 2m8 8 2 2"/></>,activity:<><path d="M2 12h4l3-8 5 16 3-8h5"/></>,book:<><path d="M4 4h13a3 3 0 0 1 3 3v14H6a2 2 0 0 1-2-2V4zM4 17h16M8 8h8m-8 4h6"/></>,paper:<><path d="M6 3h9l4 4v14H6zM15 3v5h4M9 12h7m-7 4h7"/></>};return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]??paths.target}</svg>;}
-const icons:Record<string,string>={overview:'grid',scanner:'scan',analysis:'activity',mtf:'chart',details:'target',risk:'shield',size:'chart',costs:'settings',manual:'paper',paper:'paper',history:'book',performance:'chart',health:'activity'};
+const icons:Record<string,string>={overview:'grid',markets:'grid',briefing:'book',monitor:'scan',scanner:'scan',sentiment:'activity',strength:'chart',signals:'target',crossover:'chart',analysis:'activity',mtf:'chart',details:'target',manual:'paper',paper:'paper',ema:'chart',rsi:'activity',macd:'chart',atr:'activity',volume:'scan',imbalance:'scan',fvg:'grid',sweep:'target',bos:'target',structure:'grid',risk:'shield',size:'chart',rr:'shield',sltp:'shield',costs:'settings',alerts:'clock',movement:'activity',notifications:'clock',expiry:'clock',history:'book',performance:'chart',research:'book',reports:'paper',health:'activity',providers:'settings',freshness:'clock',diagnostics:'settings',config:'settings'};
 function Badge({value,tone}:{value:string;tone?:string}) {return <span className={`scc-badge ${tone??stateTone(value)}`}>{value}</span>;}
 function Panel({title,sub,children,right,className=''}:{title:string;sub?:string;children:ReactNode;right?:ReactNode;className?:string}) {return <section className={`scc-panel ${className}`}><header><div><h2>{title}</h2>{sub&&<p>{sub}</p>}</div>{right}</header>{children}</section>;}
 function Empty({title,children}:{title:string;children?:ReactNode}) {return <div className="scc-empty"><Icon name="target"/><b>{title}</b>{children&&<span>{children}</span>}</div>;}
@@ -78,9 +64,14 @@ export function CommandApp({store}:{store:CommandStore}) {
   const active=snap.module;
   const nav=COMMAND_MODULES.find(x=>x[0]===active)!;
   const sc=snap.scanner, rows=sc.rows;
+  const [collapsed,setCollapsed]=useState(false);
+  const [navQuery,setNavQuery]=useState('');
+  const [userOpen,setUserOpen]=useState<Record<string,boolean>>({});
+  const activeSection=commandSectionOf(active);
+  const oc=overviewCounts(rows,snap.now);
   const buy=rows.filter(r=>rowStatus(r,snap.now)==='BUY').length,sell=rows.filter(r=>rowStatus(r,snap.now)==='SELL').length,wait=rows.filter(r=>rowStatus(r,snap.now)==='WAIT').length;
-  return <div className="scc" data-command-centre="sniper"><aside className="scc-nav" aria-label="Sniper Command Centre navigation"><div className="scc-nav-brand"><div className="scc-mark"><Icon/></div><div><b>SNIPER</b><small>COMMAND CENTRE</small></div></div><div className="scc-nav-label">WORKSPACE</div><nav>{COMMAND_MODULES.map(([id,name,num])=><button key={id} type="button" className={id===active?'active':''} aria-current={id===active?'page':undefined} onClick={()=>store.open(id)} title={name}><Icon name={icons[id]??'target'}/><span>{name}</span><small>{num}</small></button>)}</nav><div className="scc-nav-footer"><span className="scc-dot"/><span>Independent paper engine<br/><small>No broker execution</small></span></div></aside><main className="scc-main"><header className="scc-top"><div><div className="scc-eyebrow">SHELRICKTECK <span>/</span> ANALYSIS TERMINAL</div><h1>Sniper Command Centre<span>.</span></h1><p>Multi-market intelligence &amp; independent paper simulation</p></div><div className="scc-top-right"><div><Badge value="ANALYSIS ONLY" tone="gold"/><Badge value="PAPER / DEMO" tone="good"/></div><time>{time(snap.now,true)}</time></div></header><div className="scc-context"><div><b>{nav[2]} / {nav[1]}</b><span>Signals are evidence, not instructions to trade.</span></div><div><span className={`scc-dot ${sc.scanning?'on':''}`}/><span>{sc.paused?'PAUSED':sc.scanning?'SCANNING':sc.running?'MONITORING':'IDLE'}</span><span className="scc-separator">/</span><span>{sc.selected.length} markets</span></div></div>{snap.message&&<div className={`scc-message ${snap.messageTone}`} role={snap.messageTone==='bad'?'alert':'status'}>{snap.message}<button type="button" aria-label="Dismiss message" onClick={()=>{store.flash('','good');}}>×</button></div>}
-    {active==='overview'&&<><div className="scc-kpis"><Kpi label="Markets watched" value={String(sc.selected.length)} hint={`${sc.rows.length} loaded · ${sc.scanning?'scanning':'continuous'}`} icon="scan"/><Kpi label="BUY signals" value={String(buy)} hint="Current confirmed setups" icon="chart" tone="good"/><Kpi label="SELL signals" value={String(sell)} hint="Current confirmed setups" icon="activity" tone="bad"/><Kpi label="WAIT / review" value={String(wait)} hint="Conditions not confirmed" icon="clock" tone="gold"/></div><div className="scc-layout"><div><Panel title="Live signals" sub="All selected instruments; the scanner never stops at the first result." right={<button className="scc-link" type="button" onClick={()=>store.open('scanner')}>Open scanner →</button>}><SignalTable snap={snap} store={store} compact/></Panel><Panel title="Timeframe overview" sub="The selected timeframe drives the decision; other frames are evidence." right={<button className="scc-link" type="button" onClick={()=>store.open('mtf')}>All 8 frames →</button>}><Mtf snap={snap} store={store} compact/></Panel></div><div><Panel title="Selected setup" sub="Fresh reference prices only; no broker order is sent." right={<button className="scc-link" type="button" onClick={()=>store.open('details')}>Details →</button>}><Setup snap={snap} store={store}/></Panel><Panel title="Account & mode" sub="Read-only broker facts are never merged with paper." right={<button className="scc-link" type="button" onClick={()=>store.open('health')}>Health →</button>}><Account snap={snap}/></Panel></div></div><div className="scc-layout scc-bottom"><Panel title="Paper workspace" sub="Independent virtual balance, positions and simulated fills." right={<button className="scc-link" type="button" onClick={()=>store.open('paper')}>Open paper →</button>}><PaperSummary snap={snap}/></Panel><Panel title="Market data" sub="Quote age and provider provenance are shown, never inferred." right={<button className="scc-link" type="button" onClick={()=>store.open('health')}>Diagnostics →</button>}><HealthSummary snap={snap}/></Panel></div></>}
+  return <div className={`scc${collapsed?' scc-collapsed':''}`} data-command-centre="sniper"><aside className="scc-nav" aria-label="Sniper Command Centre navigation"><div className="scc-nav-brand"><div className="scc-mark"><Icon/></div><div><b>SNIPER</b><small>COMMAND CENTRE</small></div><button type="button" className="scc-nav-toggle" aria-expanded={!collapsed} aria-label={collapsed?'Expand navigation':'Collapse navigation'} title={collapsed?'Expand navigation':'Collapse navigation'} onClick={()=>setCollapsed(c=>!c)}>{collapsed?'›':'‹'}</button></div><div className="scc-nav-searchrow"><input className="scc-nav-search" type="search" value={navQuery} onChange={e=>setNavQuery(e.target.value)} placeholder="Search workspaces…" aria-label="Search Sniper workspaces"/></div><nav>{COMMAND_SECTIONS.map(section=>{const q=navQuery.trim().toLowerCase();const items=section.items.map(([id])=>COMMAND_MODULES.find(m=>m[0]===id)!).filter(([,name])=>!q||name.toLowerCase().includes(q));if(q&&!items.length)return null;const open=q!==''||(userOpen[section.id]??activeSection.id===section.id);return <div className={`scc-section${open?'':' scc-closed'}`} key={section.id}><button type="button" className="scc-section-head" aria-expanded={open} aria-label={`${section.label} section`} onClick={()=>setUserOpen(prev=>({...prev,[section.id]:!open}))}><span>{section.label}</span><small>{open?'–':'+'}</small></button>{items.map(([id,name,num])=><button key={id} type="button" className={id===active?'active':''} aria-current={id===active?'page':undefined} onClick={()=>store.open(id)} title={name}><Icon name={icons[id]??'target'}/><span>{name}</span><small>{num}</small></button>)}</div>;})}</nav><div className="scc-nav-footer"><span className="scc-dot"/><span>Independent paper engine<br/><small>No broker execution</small></span></div></aside><main className="scc-main"><header className="scc-top"><div><div className="scc-eyebrow">SHELRICKTECK <span>/</span> ANALYSIS TERMINAL</div><h1>Sniper Command Centre<span>.</span></h1><p>Multi-market intelligence &amp; independent paper simulation</p></div><div className="scc-top-right"><div><Badge value="ANALYSIS ONLY" tone="gold"/><Badge value="PAPER / DEMO" tone="good"/></div><time>{time(snap.now,true)}</time></div></header><div className="scc-context"><div><b>{activeSection.label} / {nav[1]}</b><span>Signals are evidence, not instructions to trade.</span></div><div><span className={`scc-dot ${sc.scanning?'on':''}`}/><span>{sc.paused?'PAUSED':sc.scanning?'SCANNING':sc.running?'MONITORING':'IDLE'}</span><span className="scc-separator">/</span><span>{sc.selected.length} markets</span></div></div>{snap.message&&<div className={`scc-message ${snap.messageTone}`} role={snap.messageTone==='bad'?'alert':'status'}>{snap.message}<button type="button" aria-label="Dismiss message" onClick={()=>{store.flash('','good');}}>×</button></div>}
+    {active==='overview'&&<><div className="scc-kpis"><Kpi label="Markets watched" value={String(sc.selected.length)} hint={`${sc.rows.length} loaded · ${sc.scanning?'scanning':'continuous'}`} icon="scan"/><Kpi label="BUY signals" value={String(buy)} hint="Current confirmed setups" icon="chart" tone="good"/><Kpi label="SELL signals" value={String(sell)} hint="Current confirmed setups" icon="activity" tone="bad"/><Kpi label="WAIT / review" value={String(wait)} hint="Conditions not confirmed" icon="clock" tone="gold"/></div><div className="scc-kpis"><Kpi label="Confirmed signals" value={String(oc.confirmed)} hint="Validation rules passed" icon="target" tone="good"/><Kpi label="Fresh readings" value={String(oc.freshDecisions)} hint="Within validity window" icon="clock" tone={oc.freshDecisions?'good':'gold'}/><Kpi label="Live quotes" value={`${oc.liveQuotes}/${oc.total}`} hint="Verified current quotes" icon="scan"/><Kpi label="Validation API" value={snap.api} hint="Analysis service health" icon="activity" tone={snap.api==='AVAILABLE'?'good':'gold'}/></div><Panel title="Market Overview" sub="Selected instruments with verified provider coverage (unsupported instruments stay in the scanner, honestly labelled). Trend and fast/slow EMA are the engine trend read; RSI and MACD come from the decision-timeframe evidence. Missing values stay unavailable, never estimated." right={<button className="scc-link" type="button" onClick={()=>store.open('markets')}>Open monitor →</button>}><MarketOverviewTable snap={snap} store={store}/></Panel><div className="scc-layout"><div><Panel title="Live signals" sub="All selected instruments; the scanner never stops at the first result." right={<button className="scc-link" type="button" onClick={()=>store.open('scanner')}>Open scanner →</button>}><SignalTable snap={snap} store={store} compact/></Panel><Panel title="Timeframe overview" sub="The selected timeframe drives the decision; other frames are evidence." right={<button className="scc-link" type="button" onClick={()=>store.open('mtf')}>All 8 frames →</button>}><Mtf snap={snap} store={store} compact/></Panel></div><div><Panel title="Selected setup" sub="Fresh reference prices only; no broker order is sent." right={<button className="scc-link" type="button" onClick={()=>store.open('details')}>Details →</button>}><Setup snap={snap} store={store}/></Panel><Panel title="Account & mode" sub="Read-only broker facts are never merged with paper." right={<button className="scc-link" type="button" onClick={()=>store.open('health')}>Health →</button>}><Account snap={snap}/></Panel></div></div><div className="scc-layout scc-bottom"><Panel title="Paper workspace" sub="Independent virtual balance, positions and simulated fills." right={<button className="scc-link" type="button" onClick={()=>store.open('paper')}>Open paper →</button>}><PaperSummary snap={snap}/></Panel><Panel title="Market data" sub="Quote age and provider provenance are shown, never inferred." right={<button className="scc-link" type="button" onClick={()=>store.open('health')}>Diagnostics →</button>}><HealthSummary snap={snap}/></Panel></div></>}
     {active==='scanner'&&<Scanner snap={snap} store={store}/>}
     {active==='analysis'&&<Analysis snap={snap} store={store}/>}
     {active==='mtf'&&<Panel title="Multi-Timeframe Confirmation" sub="All eight supported frames. Confirmed, conflicting and unavailable are distinct."><MarketSelect snap={snap} store={store}/><Mtf snap={snap} store={store}/></Panel>}
@@ -92,6 +83,35 @@ export function CommandApp({store}:{store:CommandStore}) {
     {active==='paper'&&<Paper snap={snap} store={store}/>}
     {active==='history'&&<History snap={snap} store={store}/>}
     {active==='performance'&&<Performance snap={snap} store={store}/>}
+    {active==='markets'&&<MarketOverview snap={snap} store={store}/>}
+    {active==='briefing'&&<Briefing snap={snap} store={store}/>}
+    {active==='monitor'&&<Monitor snap={snap} store={store}/>}
+    {active==='sentiment'&&<Sentiment snap={snap}/>}
+    {active==='strength'&&<Strength snap={snap} store={store}/>}
+    {active==='signals'&&<SignalMonitor snap={snap} store={store}/>}
+    {active==='crossover'&&<Crossover snap={snap} store={store}/>}
+    {active==='ema'&&<TechWorkspace snap={snap} store={store} kind="ema"/>}
+    {active==='rsi'&&<TechWorkspace snap={snap} store={store} kind="rsi"/>}
+    {active==='macd'&&<TechWorkspace snap={snap} store={store} kind="macd"/>}
+    {active==='atr'&&<TechWorkspace snap={snap} store={store} kind="atr"/>}
+    {active==='volume'&&<VolWorkspace snap={snap} store={store} title="Volume Analysis"/>}
+    {active==='imbalance'&&<VolWorkspace snap={snap} store={store} title="Volume Imbalance"/>}
+    {active==='fvg'&&<VolWorkspace snap={snap} store={store} title="Fair Value Gap"/>}
+    {active==='sweep'&&<StructureWorkspace snap={snap} store={store} kind="sweep"/>}
+    {active==='bos'&&<StructureWorkspace snap={snap} store={store} kind="bos"/>}
+    {active==='structure'&&<StructureWorkspace snap={snap} store={store} kind="structure"/>}
+    {active==='rr'&&<RiskReward snap={snap} store={store}/>}
+    {active==='sltp'&&<SlTp snap={snap} store={store}/>}
+    {active==='alerts'&&<AlertsCentre snap={snap} store={store}/>}
+    {active==='movement'&&<MovementAlerts snap={snap}/>}
+    {active==='notifications'&&<Notifications snap={snap}/>}
+    {active==='expiry'&&<ExpiryMonitor snap={snap} store={store}/>}
+    {active==='research'&&<Research snap={snap} store={store}/>}
+    {active==='reports'&&<Reports snap={snap}/>}
+    {active==='providers'&&<Providers snap={snap}/>}
+    {active==='freshness'&&<Freshness snap={snap} store={store}/>}
+    {active==='diagnostics'&&<DiagnosticsPage snap={snap}/>}
+    {active==='config'&&<ConfigurationPage snap={snap} store={store}/>}
     {active==='health'&&<Health snap={snap} store={store}/>}
     <footer className="scc-footer"><span><i/> SIGNALS ONLY · No live financial orders or transactions</span><span>Last scan {time(sc.finishedAt)} · {sc.nextAt?'Next check '+time(sc.nextAt):'Background monitoring'}</span></footer></main></div>;
 }
@@ -102,7 +122,7 @@ function selectedRow(snap:CommandSnapshot):CommandRow|null {return snap.scanner.
 function Setup({snap,store}:{snap:CommandSnapshot;store:CommandStore}) {const r=selectedRow(snap),d=r?.decision,quote=r?.quote;return !r||!d?<Empty title="No current setup">Select an instrument and run the scanner.</Empty>:<><div className="scc-setup-head"><div><b>{r.market.display}</b><small>{r.market.name} · {label(d.tf)}</small></div><Badge value={rowStatus(r,snap.now)} tone={statusTone(rowStatus(r,snap.now))}/></div><div className="scc-levels"><div><span>Entry</span><b>{fmt(d.entry,r.market.digits)}</b></div><div><span>Stop loss</span><b className="bad">{fmt(d.sl,r.market.digits)}</b></div><div><span>Target 1</span><b className="good">{fmt(d.tp,r.market.digits)}</b></div><div><span>Target 2</span><b>{fmt(d.tp2,r.market.digits)}</b></div><div><span>Price R:R</span><b>{fin(d.rr)?`1:${fmt(d.rr,1)}`:'—'}</b></div><div><span>Confidence</span><b>{fin(d.confidence)?`${d.confidence}/100`:'—'}</b></div></div><dl className="scc-kv"><div><dt>Quote</dt><dd>{quote?.state==='LIVE'?fmt(quote.price,r.market.digits):'—'} <small>{quote?.state??'UNAVAILABLE'}</small></dd></div><div><dt>Entry source</dt><dd>{d.entrySource?.replace('_',' ')??'No current entry'}</dd></div><div><dt>Target monitor</dt><dd>{d.entry!==null&&d.sl!==null&&d.tp!==null?commandTarget(d.direction,d.entry,d.sl,d.tp,quote,snap.now).replaceAll('_',' '):'NO SETUP'}</dd></div><div><dt>Generated / expires</dt><dd>{time(d.at)} / {time(d.expiresAt)}</dd></div></dl><p className="scc-note">Confidence is a model score, not a probability. Price R:R excludes costs; use Position Size Calculator for net risk.</p><button type="button" className="scc-btn gold" disabled={d.direction==='WAIT'||d.entry===null} onClick={()=>store.useSignal(r.market.display)}>Use in manual paper analysis →</button></>;}
 function Evidence({snap}:{snap:CommandSnapshot}) {const d=selectedRow(snap)?.decision;return <div className="scc-evidence"><div><h3>Supporting evidence</h3>{d?.supporting.length?<ul>{d.supporting.map((s,i)=><li key={i}>{s}</li>)}</ul>:<p>—</p>}</div><div><h3>Conflicts / limitations</h3>{d?.conflicting.length||d?.limitations.length||d?.reasons.length?<ul>{[...(d?.conflicting??[]),...(d?.limitations??[]),...(d?.reasons??[])].map((s,i)=><li key={i}>{s}</li>)}</ul>:<p>—</p>}</div></div>;}
 function Analysis({snap,store}:{snap:CommandSnapshot;store:CommandStore}) {const r=selectedRow(snap),d=r?.decision;return <><Panel title="AI Signal Analysis" sub="The existing technical signal engine; external AI output is shown only when actually available."><MarketSelect snap={snap} store={store}/>{!d?<Empty title="No analysis returned">Run the scanner for this instrument.</Empty>:<><div className="scc-inline"><Badge value={d.direction} tone={sideTone(d.direction)}/><span>Confidence {d.confidence}/100 · {d.engine}</span></div><div className="scc-models">{d.models.map(m=><div key={m.id}><b>{m.name}</b><span className={sideTone(m.vote)}>{m.available?m.vote:'UNAVAILABLE'}</span><small>{m.detail}</small></div>)}</div><p className="scc-note">External AI model output: unavailable in this module unless supplied by an existing verified integration. No model result is inferred.</p></>}</Panel><Panel title="Evidence & limitations"><Evidence snap={snap}/></Panel><VolumePanel snap={snap}/></>;}
-function Mtf({snap,store,compact=false}:{snap:CommandSnapshot;store:CommandStore;compact?:boolean}) {const r=selectedRow(snap),frames=store.scanner.frames(snap.selected);const raw=frames[snap.detailTf as keyof typeof frames]??(snap.detailTf===r?.decision?.tf?r?.analysis:null);const tfs=compact?['D1','H4','H2','M15','M5','M1']:SELECTABLE_TFS;return <><div className="scc-mtf">{tfs.map(tf=>{const a=frames[tf as keyof typeof frames]??(tf===r?.decision?.tf?r.analysis:null),o=a&&typeof a==='object'?a as Record<string,unknown>:{};const available=o.status==='AVAILABLE',stale=o.status==='STALE',direction=String(o.direction??''),conflict=!!r?.decision&&r.decision.direction!=='WAIT'&&available&&direction!=='NEUTRAL'&&((r.decision.direction==='BUY'&&direction==='BEARISH')||(r.decision.direction==='SELL'&&direction==='BULLISH'));const state=available?(conflict?'CONFLICT':direction==='NEUTRAL'?'NEUTRAL':r?.decision?.direction==='BUY'||r?.decision?.direction==='SELL'?'CONFIRMED':'AVAILABLE'):stale?'STALE':'UNAVAILABLE';return <button type="button" key={tf} className={`${snap.detailTf===tf?'active':''} ${stateTone(state)}`} onClick={()=>store.setDetailTf(tf)}><b>{label(tf)}</b><span>{state}</span><small>{available?String(o.trend??'—'):stale?'Old candle':'Not loaded / no data'}</small></button>;})}</div>{!compact&&<IndicatorDetails raw={raw}/>}</>;}
+function Mtf({snap,store,compact=false}:{snap:CommandSnapshot;store:CommandStore;compact?:boolean}) {const r=selectedRow(snap),frames=store.scanner.frames(snap.selected);const raw=frames[snap.detailTf as keyof typeof frames]??(snap.detailTf===r?.decision?.tf?r?.analysis:null);const tfs=compact?['D1','H4','H2','M15','M5','M1']:[...SELECTABLE_TFS,'W1'] as const;return <><div className="scc-mtf">{tfs.map(tf=>{const a=frames[tf as keyof typeof frames]??(tf===r?.decision?.tf?r.analysis:null),o=a&&typeof a==='object'?a as Record<string,unknown>:{};const available=o.status==='AVAILABLE',stale=o.status==='STALE',direction=String(o.direction??''),conflict=!!r?.decision&&r.decision.direction!=='WAIT'&&available&&direction!=='NEUTRAL'&&((r.decision.direction==='BUY'&&direction==='BEARISH')||(r.decision.direction==='SELL'&&direction==='BULLISH'));const state=available?(conflict?'CONFLICT':direction==='NEUTRAL'?'NEUTRAL':r?.decision?.direction==='BUY'||r?.decision?.direction==='SELL'?'CONFIRMED':'AVAILABLE'):stale?'STALE':'UNAVAILABLE';return <button type="button" key={tf} className={`${snap.detailTf===tf?'active':''} ${stateTone(state)}`} onClick={()=>store.setDetailTf(tf)}><b>{label(tf)}</b><span>{state}</span><small>{available?String(o.trend??'—'):stale?'Old candle':'Not loaded / no data'}</small></button>;})}</div>{!compact&&<IndicatorDetails raw={raw}/>}</>;}
 function IndicatorDetails({raw}:{raw:unknown}) {const a=raw&&typeof raw==='object'?raw as Record<string,unknown>:{};const macd=a.macd&&typeof a.macd==='object'?a.macd as Record<string,unknown>:{};const bb=a.bb&&typeof a.bb==='object'?a.bb as Record<string,unknown>:{};const volume=a.volume&&typeof a.volume==='object'?a.volume as Record<string,unknown>:{};const indicators=[['Trend',a.trend],['EMA 20',a.ema20],['EMA 50',a.ema50],['EMA 200',a.ema200],['SMA 50',a.sma50],['SMA 200',a.sma200],['RSI',a.rsi],['MACD',macd.histogram],['ATR',a.atr],['Bollinger',fin(bb.upper)&&fin(bb.lower)?`${fmt(bb.upper,5)} / ${fmt(bb.lower,5)}`:null],['Volume',volume.available===false?'Unavailable':volume.last??a.volume],['Price action',a.structure]];return <div className="scc-indicators">{indicators.map(([k,v])=><div key={String(k)}><span>{String(k)}</span><b>{typeof v==='string'?v:fin(v)?fmt(v,typeof k==='string'&&k==='RSI'?1:5):'Unavailable'}</b></div>)}</div>;}
 function Account({snap}:{snap:CommandSnapshot}) {const a=snap.account;return <><div className="scc-account"><Badge value={a.mode??'NO ACCOUNT'} tone={a.mode==='REAL'?'bad':a.mode==='DEMO'?'good':'muted'}/><span>{a.mode==='REAL'?'REAL · READ-ONLY':'Broker demo information only; not a paper fill.'}</span></div><dl className="scc-kv"><div><dt>Connection</dt><dd>{a.connection}</dd></div><div><dt>Identity</dt><dd>{a.identity??'Not verified'}</dd></div><div><dt>Verified</dt><dd>{a.verifiedAt??'—'}</dd></div><div><dt>Broker balance</dt><dd>{usd(a.balance)} {a.currency??''}</dd></div><div><dt>Broker equity</dt><dd>{usd(a.equity)} {a.currency??''}</dd></div><div><dt>Source</dt><dd>{a.source}</dd></div></dl></>;}
 function PaperSummary({snap}:{snap:CommandSnapshot}) {const p=snap.paper?.portfolio;return <><div className="scc-inline"><Badge value="PAPER / DEMO" tone="gold"/><span>Independent simulation; no account state is mixed.</span></div><div className="scc-levels"><div><span>Virtual balance</span><b>{usd(p?.balance)}</b></div><div><span>Open / waiting</span><b>{p?`${p.openCount} / ${p.waitingCount}`:'—'}</b></div><div><span>Ledger</span><b>{snap.paper?.integrity??'Not opened'}</b></div><div><span>Storage</span><b>{snap.paper?(snap.paper.persisted?'This browser':'This visit only'):'—'}</b></div></div></>;}
@@ -116,3 +136,223 @@ function Performance({snap,store}:{snap:CommandSnapshot;store:CommandStore}) {co
 function HealthSummary({snap}:{snap:CommandSnapshot}) {const live=snap.scanner.rows.filter(r=>r.quote.state==='LIVE').length;const counts:Record<string,number>={};for(const r of snap.scanner.rows)counts[rowStatus(r,snap.now)]=(counts[rowStatus(r,snap.now)]??0)+1;const fresh=(counts.BUY??0)+(counts.SELL??0)+(counts.WAIT??0);return <><div className="scc-inline"><Badge value={live?'LIVE':'UNAVAILABLE'} tone={live?'good':'gold'}/><span>{live} / {snap.scanner.selected.length} current quotes</span></div><dl className="scc-kv"><div><dt>Fresh analysis</dt><dd>{fresh} / {snap.scanner.rows.length}</dd></div><div><dt>Stale</dt><dd>{counts.STALE??0}</dd></div><div><dt>Data unavailable</dt><dd>{counts['DATA UNAVAILABLE']??0}</dd></div><div><dt>Provider errors</dt><dd>{counts['PROVIDER ERROR']??0}</dd></div><div><dt>Unsupported at this timeframe</dt><dd>{counts.UNSUPPORTED??0}</dd></div><div><dt>Under analysis</dt><dd>{(counts.SCANNING??0)+(counts.QUEUED??0)}</dd></div><div><dt>Validation API</dt><dd>{snap.api}</dd></div><div><dt>Last successful scan</dt><dd>{time(snap.scanner.finishedAt)}</dd></div><div><dt>Next scheduled check</dt><dd>{time(snap.scanner.nextAt)}</dd></div><div><dt>Diagnostics</dt><dd>{snap.scanner.diagnostics.length}</dd></div></dl></>;}
 function Diagnostics({snap}:{snap:CommandSnapshot}) {return snap.scanner.diagnostics.length?<ul className="scc-diagnostics">{snap.scanner.diagnostics.map(d=><li key={d.display}><b>{d.display}</b><span>{d.error}</span><small>{time(d.at)}</small></li>)}</ul>:<p className="scc-note">No failed instruments in the latest scan.</p>;}
 function Health({snap,store}:{snap:CommandSnapshot;store:CommandStore}) {return <><Panel title="Market Data Health" sub="Quote freshness is capped at 15 seconds; stale prices are withheld." right={<button type="button" className="scc-btn" onClick={()=>void store.health()}>Retry API</button>}><HealthSummary snap={snap}/><div className="scc-table-wrap"><table className="scc-table"><thead><tr><th>Instrument</th><th>Quote</th><th>Age</th><th>Provider</th><th>Analysis</th><th>Last attempt</th></tr></thead><tbody>{snap.scanner.rows.map(r=><tr key={r.market.display}><td>{r.market.display}</td><td><Badge value={r.quote.state}/></td><td>{age(r.quote.at,snap.now)}</td><td>{r.quote.source||'—'}</td><td>{rowStatus(r,snap.now)}</td><td>{time(r.at)}</td></tr>)}</tbody></table></div><Diagnostics snap={snap}/></Panel><Panel title="Broker account (read-only)"><Account snap={snap}/></Panel></>;}
+/* ---- Professional redesign workspaces (2026-12-25): grouped navigation,
+ * derived-only panels. Every value traces to existing scanner/decision/
+ * evidence fields; anything absent renders as unavailable, never estimated. */
+const showVal=(v:unknown,d=5):string=>typeof v==='string'?v:fin(v)?fmt(v,d):'Unavailable';
+function AlertTable({rows}:{rows:readonly {display:string;kind:string;detail:string;at:number|null}[]}) {
+  if(!rows.length)return <Empty title="No alerts in the current scan">Alerts are derived from live row states; an empty list means no instrument currently meets any alert condition.</Empty>;
+  return <div className="scc-table-wrap"><table className="scc-table"><thead><tr><th>Instrument</th><th>Event</th><th>Detail</th><th>Time</th></tr></thead><tbody>{rows.map((a,i)=><tr key={i}><td><b>{a.display}</b></td><td><Badge value={a.kind}/></td><td>{a.detail}</td><td>{time(a.at,true)}</td></tr>)}</tbody></table></div>;
+}
+function MarketOverviewTable({snap,store}:{snap:CommandSnapshot;store:CommandStore}) {
+  const rows=marketOverviewRows(snap.scanner.rows,snap.now).filter(r=>r.signal!=='UNSUPPORTED');
+  if(!snap.scanner.rows.length)return <Empty title="No instruments loaded">Select markets in the scanner; no data is invented.</Empty>;
+  return <div className="scc-table-wrap"><table className="scc-table"><thead><tr><th>Instrument</th><th>Market</th><th>Price</th><th>Trend</th><th>Fast / Slow EMA</th><th>RSI</th><th>MACD</th><th>Signal</th><th>Confidence</th><th>Data Status</th></tr></thead><tbody>{rows.map(r=>{const m=snap.scanner.rows.find(x=>x.market.display===r.display)?.market;return <tr key={r.display} className={snap.selected===r.display?'selected':''} onClick={()=>store.select(r.display)}><td><button type="button" className="scc-symbol" onClick={e=>{e.stopPropagation();store.select(r.display);store.open('details');}}><i>{r.display.slice(0,2)}</i><span><b>{r.display}</b></span></button></td><td>{r.category}</td><td className="scc-num">{fmt(r.price,m?.digits??2)}</td><td>{r.trend?<span className={`scc-state-text ${sideTone(r.trend)}`}>{r.trend}</span>:'—'}</td><td className="scc-num">{fin(r.fastEma)&&fin(r.slowEma)?`${fmt(r.fastEma,m?.digits??2)} / ${fmt(r.slowEma,m?.digits??2)}`:'—'}</td><td>{fin(r.rsi)?fmt(r.rsi,1):'—'}</td><td>{fin(r.macdHist)?fmt(r.macdHist,5):'—'}</td><td><Badge value={r.signal} tone={statusTone(r.signal)}/></td><td>{fin(r.confidence)?`${r.confidence}/100`:'—'}</td><td><span className={`scc-state-text ${r.dataStatus==='FRESH'?'good':r.dataStatus==='STALE'?'gold':''}`}>{r.dataStatus}</span></td></tr>;})}</tbody></table></div>;
+}
+function MarketOverview({snap,store}:{snap:CommandSnapshot;store:CommandStore}) {
+  return <Panel title="Market Overview" sub="Every selected instrument with trend, fast/slow EMA (engine trend read), RSI and MACD from the decision-timeframe evidence. Unavailable stays unavailable."><MarketOverviewTable snap={snap} store={store}/></Panel>;
+}
+function Briefing({snap,store}:{snap:CommandSnapshot;store:CommandStore}) {
+  const oc=overviewCounts(snap.scanner.rows,snap.now);
+  const strong=snap.scanner.rows.filter(r=>r.decision&&(rowStatus(r,snap.now)==='BUY'||rowStatus(r,snap.now)==='SELL')).sort((a,b)=>(b.decision?.confidence??0)-(a.decision?.confidence??0)).slice(0,3);
+  const exp=expiryRows(snap.scanner.rows,snap.now).filter(x=>x.msLeft!==null&&x.msLeft>0&&x.msLeft<900000);
+  const condition=oc.freshDecisions===0?'No fresh readings — the briefing cannot summarise live conditions.':oc.buy>oc.sell?'Buy setups lead the current fresh scan.':oc.sell>oc.buy?'Sell setups lead the current fresh scan.':'Fresh scan is mixed / mostly waiting for confirmation.';
+  return <Panel title="Intelligence Briefing" sub="Generated from the current scan only; nothing here is stored or traded." right={<Badge value={snap.api} tone={snap.api==='AVAILABLE'?'good':'gold'}/>}>
+    <p className="scc-note" style={{fontSize:12,color:'var(--sc-text)'}}>{condition}</p>
+    <dl className="scc-kv">
+      <div><dt>Markets monitored</dt><dd>{oc.total} selected · {oc.liveQuotes} live quotes</dd></div>
+      <div><dt>Confirmed / unconfirmed</dt><dd>{oc.confirmed} confirmed · {oc.unconfirmed} waiting</dd></div>
+      <div><dt>Fresh readings</dt><dd>{oc.freshDecisions} of {oc.total}</dd></div>
+      <div><dt>Expiring within 15 min</dt><dd>{exp.length}{exp.length?` (${exp.map(x=>x.display).join(', ')})`:''}</dd></div>
+      <div><dt>Latest analysis</dt><dd>{time(snap.scanner.finishedAt,true)}</dd></div>
+      <div><dt>Validation API</dt><dd>{snap.api}</dd></div>
+    </dl>
+    <h3>Strongest current setups (confidence is analytical quality, not a win probability)</h3>
+    {strong.length?<AlertTable rows={strong.map(r=>({display:r.market.display,kind:rowStatus(r,snap.now),detail:`Confidence ${r.decision?.confidence}/100 · ${r.decision?.reasons[0]??'Validation rules passed'}`,at:r.decision?.at??null}))}/>:<p className="scc-note">No BUY/SELL setup is currently confirmed.</p>}
+    <div className="scc-actions"><button type="button" className="scc-btn" onClick={()=>store.open('signals')}>Signal monitor →</button><button type="button" className="scc-btn" onClick={()=>store.open('expiry')}>Expiry monitor →</button></div>
+  </Panel>;
+}
+function Monitor({snap,store}:{snap:CommandSnapshot;store:CommandStore}) {
+  return <><Panel title="Global Market Monitor" sub="All selected instruments from the one scanner service; provider and freshness per instrument are shown in the table and health panel below."><SignalTable snap={snap} store={store}/></Panel><Panel title="Connectivity summary" sub="Quote provenance is shown, never inferred."><HealthSummary snap={snap}/></Panel></>;
+}
+function Sentiment({snap}:{snap:CommandSnapshot}) {
+  const groups=sentimentGroups(snap.scanner.rows,snap.now);
+  return <Panel title="Market Sentiment" sub="Direction mix of the current scanner readings per instrument category. Derived from this app's own readings — not external sentiment data, and not a prediction.">
+    {groups.length?<div className="scc-table-wrap"><table className="scc-table"><thead><tr><th>Category</th><th>BUY</th><th>SELL</th><th>WAIT</th><th>Unavailable</th><th>Current scan lean</th></tr></thead><tbody>{groups.map(g=><tr key={g.category}><td><b>{g.category}</b></td><td className="good">{g.buy}</td><td className="bad">{g.sell}</td><td>{g.wait}</td><td>{g.unavailable}</td><td><Badge value={g.lean} tone={g.lean.startsWith('BUY')?'good':g.lean.startsWith('SELL')?'bad':'gold'}/></td></tr>)}</tbody></table></div>:<Empty title="No readings yet">Run the scanner to derive category direction mixes.</Empty>}
+  </Panel>;
+}
+function Strength({snap,store}:{snap:CommandSnapshot;store:CommandStore}) {
+  const rows=strengthRows(snap.scanner.rows,snap.now);
+  return <Panel title="Market Strength" sub="Central-engine score and confidence per instrument (score −100…+100; confidence is analytical quality, not a probability).">
+    {rows.length?<div className="scc-table-wrap"><table className="scc-table"><thead><tr><th>Instrument</th><th>Signal</th><th>Score</th><th>Confidence</th><th>Data quality</th></tr></thead><tbody>{rows.map(r=><tr key={r.display} onClick={()=>store.select(r.display)}><td><b>{r.display}</b></td><td><Badge value={r.direction} tone={statusTone(r.direction)}/></td><td className="scc-num">{fin(r.score)?r.score:'—'}</td><td>{fin(r.confidence)?`${r.confidence}/100`:'—'}</td><td>{r.dataQuality??'Unavail­able'}</td></tr>)}</tbody></table></div>:<Empty title="No decided instruments">Strength appears once the scanner returns decisions.</Empty>}
+  </Panel>;
+}
+function SignalMonitor({snap,store}:{snap:CommandSnapshot;store:CommandStore}) {
+  const r=selectedRow(snap),d=r?.decision;
+  return <><Panel title="Sniper Signal Monitor" sub="BUY/SELL appear only when the central validation rules pass; otherwise WAIT with its reason."><SignalTable snap={snap} store={store}/></Panel>
+  <Panel title="Selected signal validity" sub="Freshness, expiry and data quality for the selected instrument.">
+    {!d?<Empty title="No current decision">Select an instrument with a returned decision.</Empty>:<dl className="scc-kv">
+      <div><dt>Status</dt><dd>{rowStatus(r!,snap.now)}</dd></div>
+      <div><dt>Generated</dt><dd>{time(d.at,true)}</dd></div>
+      <div><dt>Expires</dt><dd>{time(d.expiresAt,true)}</dd></div>
+      <div><dt>Fresh</dt><dd>{d.fresh?'FRESH':'STALE — withheld'}</dd></div>
+      <div><dt>Data quality</dt><dd>{d.dataQuality}</dd></div>
+      <div><dt>Missing essentials</dt><dd>{d.essentialMissing??'None'}</dd></div>
+      <div><dt>Reason</dt><dd>{d.direction==='WAIT'?(d.reasons.join(' · ')||'Conditions not confirmed'):'Validation rules passed'}</dd></div>
+    </dl>}
+  </Panel><Panel title="Evidence & limitations"><Evidence snap={snap}/></Panel></>;
+}
+function Crossover({snap,store}:{snap:CommandSnapshot;store:CommandStore}) {
+  const rows=crossoverRows(snap.scanner.rows);
+  const r=selectedRow(snap),t=r?.decision?.trend;
+  return <><Panel title="MA Crossover Monitor" sub="Engine trend read (closed candles) per instrument. Fast/slow EMA values are shown exactly as returned; engine default periods are 21/50 (trendcore config) and are not adjustable here.">
+    <div className="scc-table-wrap"><table className="scc-table"><thead><tr><th>Instrument</th><th>Trend state</th><th>Fast EMA</th><th>Slow EMA</th><th>Last crossover</th><th>Age (bars)</th><th>Strength</th></tr></thead><tbody>{rows.map(x=><tr key={x.display} className={snap.selected===x.display?'selected':''} onClick={()=>store.select(x.display)}><td><b>{x.display}</b></td><td>{x.state?<Badge value={x.state} tone={sideTone(x.state)}/>:'—'}</td><td className="scc-num">{fmt(x.fastEma,5)}</td><td className="scc-num">{fmt(x.slowEma,5)}</td><td>{x.crossoverKind??'—'}</td><td>{x.crossoverAgeBars??'—'}</td><td>{fin(x.strength)?fmt(x.strength,2):'—'}</td></tr>)}</tbody></table></div>
+  </Panel>
+  <Panel title="Selected instrument — trend evidence" sub="False/sideways crossovers are filtered by the engine trend read itself; agreeing and opposing higher timeframes are listed as returned.">
+    {!t?<Empty title="No trend read">The selected instrument returned no MA trend read for its decision timeframe.</Empty>:<dl className="scc-kv">
+      <div><dt>State</dt><dd>{t.state}</dd></div>
+      <div><dt>Fast / slow EMA</dt><dd>{fmt(t.fastEma,5)} / {fmt(t.slowEma,5)}</dd></div>
+      <div><dt>Last crossover</dt><dd>{t.crossoverKind??'None'} {t.crossoverAgeBars!==null?`(${t.crossoverAgeBars} bars ago)`:''}</dd></div>
+      <div><dt>MTF agreeing</dt><dd>{t.mtfAgreeing.join(', ')||'—'}</dd></div>
+      <div><dt>MTF opposing</dt><dd>{t.mtfOpposing.join(', ')||'—'}</dd></div>
+      <div><dt>Note</dt><dd>{t.note}</dd></div>
+    </dl>}
+  </Panel></>;
+}
+function TechWorkspace({snap,store,kind}:{snap:CommandSnapshot;store:CommandStore;kind:'ema'|'rsi'|'macd'|'atr'}) {
+  const r=selectedRow(snap),d=r?.decision;
+  const frames=store.scanner.frames(snap.selected);
+  const raw=(frames[snap.detailTf as keyof typeof frames]??(snap.detailTf===d?.tf?r?.analysis:null)) as Record<string,unknown>|null;
+  const rec=(v:unknown)=>v&&typeof v==='object'?v as Record<string,unknown>:{};
+  const macd=rec(raw?.macd);
+  const titles={ema:'EMA 9 / EMA 21',rsi:'RSI',macd:'MACD',atr:'ATR'} as const;
+  const emaRsiModel=d?.models.find(m=>m.id==='EMA_RSI');
+  const emaRsiText=emaRsiModel?(emaRsiModel.available?emaRsiModel.vote+' — '+emaRsiModel.detail:'Unavailable'):'Unavailable';
+  let rows: readonly (readonly [string,unknown,number?])[];
+  if(kind==='ema')rows=[['EMA 9',raw?.ema9],['EMA 21',raw?.ema21],['EMA 20',raw?.ema20],['EMA 50',raw?.ema50],['EMA 200',raw?.ema200],['Engine fast EMA',d?.trend?.fastEma??null],['Engine slow EMA',d?.trend?.slowEma??null]];
+  else if(kind==='rsi')rows=[['RSI (14)',raw?.rsi,1],['EMA_RSI model',emaRsiText]];
+  else if(kind==='macd')rows=[['MACD histogram',macd.histogram],['MACD line',macd.line],['MACD signal',macd.signal]];
+  else rows=[['ATR (decision)',d?.atr??null],['ATR (evidence)',raw?.atr]];
+  return <Panel title={titles[kind]} sub={`${snap.selected} · ${label(snap.detailTf)} evidence from the existing analysis service. Values absent from the payload stay unavailable.`} right={<Badge value={r?rowStatus(r,snap.now):'NO INSTRUMENT'} tone={r?statusTone(rowStatus(r,snap.now)):'muted'}/>}>
+    <div className="scc-controls"><MarketSelect snap={snap} store={store}/><TfSelect value={snap.detailTf} onChange={tf=>store.setDetailTf(tf)}/></div>
+    {!r?<Empty title="No instrument selected">Select an instrument to inspect its indicators.</Empty>:<><dl className="scc-kv">{rows.map(([k,v,dec])=><div key={String(k)}><dt>{String(k)}</dt><dd>{showVal(v,dec??5)}</dd></div>)}</dl>
+    {kind==='ema'&&<p className="scc-note">EMA 9/21 values are shown only when the analysis payload carries them; the engine trend read uses its own fast/slow periods (default 21/50). No values are computed here from candles.</p>}
+    <h3 style={{marginTop:10}}>Full indicator context</h3><IndicatorDetails raw={raw}/></>}
+  </Panel>;
+}
+function VolWorkspace({snap,store,title:panelTitle}:{snap:CommandSnapshot;store:CommandStore;title:string}) {
+  return <><Panel title={panelTitle} sub="Volume kind is always declared by the volume engine; unavailable volume is shown as unavailable, never estimated as exchange volume."><div className="scc-controls"><MarketSelect snap={snap} store={store}/><TfSelect value={snap.detailTf} onChange={tf=>store.setDetailTf(tf)}/></div></Panel><VolumePanel snap={snap}/></>;
+}
+function StructureWorkspace({snap,store,kind}:{snap:CommandSnapshot;store:CommandStore;kind:'sweep'|'bos'|'structure'}) {
+  const r=selectedRow(snap),st=r?.decision?.structure;
+  const titles={sweep:'Liquidity Sweep',bos:'Break of Structure',structure:'Market Structure'} as const;
+  const numList=(v:readonly number[]|undefined)=>v?.length?v.map(x=>fmt(x,5)).join(' · '):'—';
+  return <Panel title={titles[kind]} sub={`${snap.selected} structure read from the central decision (closed candles).`}>
+    <div className="scc-controls"><MarketSelect snap={snap} store={store}/></div>
+    {!st?<Empty title="Market structure unavailable">No structure read was returned for the selected instrument. Nothing is inferred from price alone.</Empty>:<dl className="scc-kv">
+      <div><dt>Bias</dt><dd>{st.bias}</dd></div>
+      <div><dt>Strength</dt><dd>{fmt(st.strength,2)}</dd></div>
+      <div><dt>Detail</dt><dd>{st.detail}</dd></div>
+      <div><dt>Last event (BOS)</dt><dd>{st.lastEvent??'None recorded'}</dd></div>
+      <div><dt>Liquidity sweep</dt><dd>{st.sweep??'None detected'} ({st.sweepSide})</dd></div>
+      <div><dt>Swing high / low</dt><dd>{fmt(st.swingHigh,5)} / {fmt(st.swingLow,5)}</dd></div>
+      <div><dt>Swing highs</dt><dd>{numList(st.swingHighs)}</dd></div>
+      <div><dt>Swing lows</dt><dd>{numList(st.swingLows)}</dd></div>
+    </dl>}
+  </Panel>;
+}
+function RiskReward({snap,store}:{snap:CommandSnapshot;store:CommandStore}) {
+  const rows=snap.scanner.rows.filter(r=>r.decision);
+  return <Panel title="Risk-to-Reward" sub="Reference levels from the central decision; minimum R:R is the engine floor for a confirmed setup.">
+    {rows.length?<div className="scc-table-wrap"><table className="scc-table"><thead><tr><th>Instrument</th><th>Signal</th><th>Entry</th><th>Stop loss</th><th>TP1</th><th>R:R</th><th>Minimum</th><th>Assessment</th></tr></thead><tbody>{rows.map(r=>{const d=r.decision!;return <tr key={r.market.display} onClick={()=>store.select(r.market.display)}><td><b>{r.market.display}</b></td><td><Badge value={rowStatus(r,snap.now)} tone={statusTone(rowStatus(r,snap.now))}/></td><td className="scc-num">{fmt(d.entry,r.market.digits)}</td><td className="scc-num">{fmt(d.sl,r.market.digits)}</td><td className="scc-num">{fmt(d.tp,r.market.digits)}</td><td>{fin(d.rr)?`1:${fmt(d.rr,2)}`:'—'}</td><td>{fmt(d.minRR,2)}</td><td>{fin(d.rr)?<Badge value={d.rr>=d.minRR?'MEETS MINIMUM':'BELOW MINIMUM'} tone={d.rr>=d.minRR?'good':'gold'}/>:'—'}</td></tr>;})}</tbody></table></div>:<Empty title="No decided instruments">R:R appears once decisions with levels are returned.</Empty>}
+  </Panel>;
+}
+function SlTp({snap,store}:{snap:CommandSnapshot;store:CommandStore}) {
+  const r=selectedRow(snap),d=r?.decision;
+  const dist=(a:number|null|undefined,b:number|null|undefined)=>fin(a)&&fin(b)?Math.abs(a-b):null;
+  const slDist=dist(d?.entry,d?.sl),tpDist=dist(d?.entry,d?.tp);
+  const pct=(v:number|null)=>v!==null&&fin(d?.entry)&&d!.entry>0?fmt(v/d!.entry*100,2)+'%':'—';
+  const atrMult=(v:number|null)=>v!==null&&fin(d?.atr)&&d!.atr>0?fmt(v/d!.atr,2)+'× ATR':'—';
+  return <><Panel title="Stop-Loss & Take-Profit Analysis" sub="Distances from the selected reference entry, in price, percent and ATR multiples. Reference levels only — no order is placed."><MarketSelect snap={snap} store={store}/>
+    {!d?<Empty title="No current setup">Select an instrument and run the scanner.</Empty>:<dl className="scc-kv">
+      <div><dt>Entry → SL distance</dt><dd>{slDist!==null?`${fmt(slDist,r!.market.digits)} (${pct(slDist)}) · ${atrMult(slDist)}`:'Unavailable'}</dd></div>
+      <div><dt>Entry → TP1 distance</dt><dd>{tpDist!==null?`${fmt(tpDist,r!.market.digits)} (${pct(tpDist)}) · ${atrMult(tpDist)}`:'Unavailable'}</dd></div>
+      <div><dt>TP2</dt><dd>{fmt(d.tp2,r!.market.digits)}</dd></div>
+      <div><dt>ATR reference</dt><dd>{fmt(d.atr,r!.market.digits)}</dd></div>
+    </dl>}
+  </Panel><Panel title="Selected setup levels"><Setup snap={snap} store={store}/></Panel></>;
+}
+function AlertsCentre({snap,store}:{snap:CommandSnapshot;store:CommandStore}) {
+  const exp=expiryRows(snap.scanner.rows,snap.now).filter(x=>x.msLeft!==null&&x.msLeft>=0&&x.msLeft<900000).length;
+  const mv=movementRows(snap.scanner.rows,snap.now).length;
+  return <Panel title="Sniper Alerts" sub="The full alert centre (monitored markets, lifecycle notifications, expiry tracking) is the existing Sniper Alerts workspace. This panel summarises what needs attention right now and links there — no duplicate alert system.">
+    <dl className="scc-kv">
+      <div><dt>Expiring within 15 min</dt><dd>{exp}</dd></div>
+      <div><dt>Market movement / connectivity alerts</dt><dd>{mv}</dd></div>
+      <div><dt>Notifications pending review</dt><dd>{notificationRows(snap.scanner.rows,snap.now).length}</dd></div>
+    </dl>
+    <div className="scc-actions"><button type="button" className="scc-btn gold" onClick={()=>{document.querySelector<HTMLButtonElement>('[data-view="sniper"]')?.click();}}>Open Sniper Alerts workspace →</button><button type="button" className="scc-btn" onClick={()=>store.open('expiry')}>Expiry monitor →</button><button type="button" className="scc-btn" onClick={()=>store.open('movement')}>Movement alerts →</button></div>
+  </Panel>;
+}
+function MovementAlerts({snap}:{snap:CommandSnapshot}) {
+  return <Panel title="Market Movement Alerts" sub="Derived from current row states (provider errors, stale readings, expired signals, missing quotes) with their timestamps."><AlertTable rows={movementRows(snap.scanner.rows,snap.now)}/></Panel>;
+}
+function Notifications({snap}:{snap:CommandSnapshot}) {
+  return <Panel title="Signal Notifications" sub="Lifecycle lines from the current decisions: generated, waiting (with reason), or invalidated. Newest first."><AlertTable rows={notificationRows(snap.scanner.rows,snap.now)}/></Panel>;
+}
+function ExpiryMonitor({snap,store}:{snap:CommandSnapshot;store:CommandStore}) {
+  const rows=expiryRows(snap.scanner.rows,snap.now);
+  const remain=(ms:number|null)=>ms===null?'—':ms<0?'EXPIRED':`${String(Math.floor(ms/60000)).padStart(2,'0')}:${String(Math.floor(ms/1000)%60).padStart(2,'0')}`;
+  return <Panel title="Signal Expiry Monitor" sub="Validity windows from the central decision (expiry at the next selected-timeframe close + grace). Soonest first.">
+    {rows.length?<div className="scc-table-wrap"><table className="scc-table"><thead><tr><th>Instrument</th><th>Signal</th><th>Generated</th><th>Expires</th><th>Remaining</th><th>Fresh</th></tr></thead><tbody>{rows.map(x=><tr key={x.display} onClick={()=>store.select(x.display)}><td><b>{x.display}</b></td><td><Badge value={x.direction} tone={statusTone(x.direction)}/></td><td>{time(x.generatedAt,true)}</td><td>{time(x.expiresAt,true)}</td><td className="scc-num">{remain(x.msLeft)}</td><td><Badge value={x.fresh?'FRESH':'STALE'} tone={x.fresh?'good':'gold'}/></td></tr>)}</tbody></table></div>:<Empty title="No validity windows yet">Expiry appears once decisions are returned.</Empty>}
+  </Panel>;
+}
+function Research({snap,store}:{snap:CommandSnapshot;store:CommandStore}) {
+  const agg=researchAggregate(snap.scanner.rows);
+  return <Panel title="Strategy Research" sub="Current-scan model evidence across selected instruments (four central indicator models). Historical strategy study belongs in Signal History and Performance Analytics.">
+    {agg.length?<div className="scc-table-wrap"><table className="scc-table"><thead><tr><th>Model</th><th>Bullish</th><th>Bearish</th><th>Neutral</th><th>Unavailable</th></tr></thead><tbody>{agg.map(m=><tr key={m.id}><td><b>{m.name}</b><small>{m.id}</small></td><td className="good">{m.bullish}</td><td className="bad">{m.bearish}</td><td>{m.neutral}</td><td>{m.unavailable}</td></tr>)}</tbody></table></div>:<Empty title="No model evidence yet">Run the scanner; model votes appear with each decision.</Empty>}
+    <div className="scc-actions"><button type="button" className="scc-btn" onClick={()=>store.open('history')}>Signal history →</button><button type="button" className="scc-btn" onClick={()=>store.open('performance')}>Performance →</button></div>
+  </Panel>;
+}
+function Reports({snap}:{snap:CommandSnapshot}) {
+  const oc=overviewCounts(snap.scanner.rows,snap.now);
+  const top=strengthRows(snap.scanner.rows,snap.now).slice(0,5);
+  return <Panel title="Market Intelligence Reports" sub={`Generated from the current scan at ${time(snap.now,true)} — a snapshot summary, not a stored or audited report. Historical evidence is in Signal History.`}>
+    <dl className="scc-kv">
+      <div><dt>Coverage</dt><dd>{oc.total} instruments · {oc.liveQuotes} live quotes · {oc.freshDecisions} fresh readings</dd></div>
+      <div><dt>Signal split</dt><dd>BUY {oc.buy} · SELL {oc.sell} · WAIT {oc.wait} · unavailable {oc.unavailable}</dd></div>
+      <div><dt>Validation API</dt><dd>{snap.api}</dd></div>
+      <div><dt>Durable history loaded</dt><dd>{snap.historyState==='READY'?`${snap.history.length} records (latest page)`:`${snap.historyState} — no records asserted`}</dd></div>
+    </dl>
+    <h3>Strongest central-engine readings</h3>
+    {top.length?<AlertTable rows={top.map(x=>({display:x.display,kind:x.direction,detail:`Score ${fin(x.score)?x.score:'—'} · Confidence ${fin(x.confidence)?x.confidence+'/100':'—'}`,at:null}))}/>:<p className="scc-note">No decided instruments in the current scan.</p>}
+  </Panel>;
+}
+function Providers({snap}:{snap:CommandSnapshot}) {
+  return <Panel title="Provider Connectivity" sub="Per-instrument quote provenance from the current scan. A missing provider is shown as such — never substituted.">
+    {snap.scanner.rows.length?<div className="scc-table-wrap"><table className="scc-table"><thead><tr><th>Instrument</th><th>Quote state</th><th>Provider</th><th>Quote age</th><th>Analysis</th><th>Last attempt</th></tr></thead><tbody>{snap.scanner.rows.map(r=><tr key={r.market.display}><td><b>{r.market.display}</b></td><td><Badge value={r.quote.state}/></td><td>{r.quote.source||'—'}</td><td>{age(r.quote.at,snap.now)}</td><td>{rowStatus(r,snap.now)}</td><td>{time(r.at)}</td></tr>)}</tbody></table></div>:<Empty title="No instruments loaded">Select markets in the scanner.</Empty>}
+  </Panel>;
+}
+function Freshness({snap,store}:{snap:CommandSnapshot;store:CommandStore}) {
+  return <Panel title="Data Freshness Monitor" sub="Quote age is capped by the existing staleness rules; analysis age is the time since the row was produced.">
+    {snap.scanner.rows.length?<div className="scc-table-wrap"><table className="scc-table"><thead><tr><th>Instrument</th><th>Quote age</th><th>Analysis age</th><th>Decision fresh</th><th>Expires</th></tr></thead><tbody>{snap.scanner.rows.map(r=><tr key={r.market.display} onClick={()=>store.select(r.market.display)}><td><b>{r.market.display}</b></td><td>{age(r.quote.at,snap.now)}</td><td>{age(r.at,snap.now)}</td><td>{r.decision?<Badge value={r.decision.fresh?'FRESH':'STALE'} tone={r.decision.fresh?'good':'gold'}/>:'—'}</td><td>{time(r.decision?.expiresAt??null,true)}</td></tr>)}</tbody></table></div>:<Empty title="No instruments loaded">Select markets in the scanner.</Empty>}
+  </Panel>;
+}
+function DiagnosticsPage({snap}:{snap:CommandSnapshot}) {
+  return <><Panel title="System Diagnostics" sub="Latest scan failures and service health. Failures never stop unrelated instruments."><HealthSummary snap={snap}/></Panel><Panel title="Failed instruments"><Diagnostics snap={snap}/></Panel></>;
+}
+function ConfigurationPage({snap,store}:{snap:CommandSnapshot;store:CommandStore}) {
+  const costs=store.costsFor(snap.selected);
+  return <Panel title="Configuration" sub="Current read-only settings summary. Values are edited in their own workspaces; nothing here silently defaults.">
+    <dl className="scc-kv">
+      <div><dt>Release mode</dt><dd>ANALYSIS_ONLY (canonical policy)</dd></div>
+      <div><dt>Primary timeframe</dt><dd>{label(snap.scanner.tf)}</dd></div>
+      <div><dt>Selected instrument</dt><dd>{snap.selected}</dd></div>
+      <div><dt>Risk per trade</dt><dd>{snap.riskPct}% (paper planner)</dd></div>
+      <div><dt>Trading costs — selected</dt><dd>{costs?'Configured for PAPER account':'Not configured — treated as unknown, never zero'}</dd></div>
+      <div><dt>Validation API</dt><dd>{snap.api}</dd></div>
+      <div><dt>Workspaces</dt><dd>{COMMAND_MODULES.length} across {COMMAND_SECTIONS.length} sections</dd></div>
+    </dl>
+    <div className="scc-actions"><button type="button" className="scc-btn" onClick={()=>store.open('risk')}>Risk settings →</button><button type="button" className="scc-btn" onClick={()=>store.open('costs')}>Trading costs →</button></div>
+  </Panel>;
+}

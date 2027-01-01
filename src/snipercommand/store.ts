@@ -7,10 +7,34 @@ import { historyView } from '../sniperdashboardmodel.js';
 import { commandQuote, commandRisk, validateCommandCosts, validateCommandPaper, type CommandCosts, type CommandRiskValue } from '../../server/lib/snipercommand.js';
 import { CommandScanner, type CommandScannerDeps, type CommandScannerSnapshot } from './scanner.ts';
 
-export const COMMAND_MODULES = [
-  ['overview','Overview','01'],['scanner','Market Scanner','02'],['analysis','AI Signal Analysis','03'],['mtf','Multi-Timeframe Confirmation','04'],['details','Signal Details','05'],['risk','Risk Management','06'],['size','Position Size Calculator','07'],['costs','Trading Cost Configuration','08'],['manual','Manual Analysis Centre','09'],['paper','Paper Execution Centre','10'],['history','Signal History','11'],['performance','Performance Analytics','12'],['health','Market Data Health','13']
+/* Internal navigation: 8 sections (professional redesign). Existing module
+ * ids are preserved; new ids render workspaces derived from the same
+ * scanner/decision services — no parallel data paths. */
+export const COMMAND_SECTIONS = [
+  {id:'overview-section',label:'COMMAND OVERVIEW',items:[
+    ['overview','Sniper Dashboard'],['markets','Market Overview'],['briefing','Intelligence Briefing']]},
+  {id:'market-section',label:'MARKET INTELLIGENCE',items:[
+    ['monitor','Global Market Monitor'],['scanner','Market Scanner'],['sentiment','Market Sentiment'],['strength','Market Strength']]},
+  {id:'signal-section',label:'SIGNAL INTELLIGENCE',items:[
+    ['signals','Sniper Signal Monitor'],['crossover','MA Crossover Monitor'],['analysis','AI Signal Analysis'],['mtf','Multi-Timeframe Confirmation'],['details','Signal Details'],['manual','Manual Analysis Centre'],['paper','Paper Execution Centre']]},
+  {id:'technical-section',label:'TECHNICAL ANALYSIS',items:[
+    ['ema','EMA 9 / EMA 21'],['rsi','RSI'],['macd','MACD'],['atr','ATR'],['volume','Volume Analysis'],['imbalance','Volume Imbalance'],['fvg','Fair Value Gap'],['sweep','Liquidity Sweep'],['bos','Break of Structure'],['structure','Market Structure']]},
+  {id:'risk-section',label:'RISK INTELLIGENCE',items:[
+    ['risk','Risk Management'],['size','Position Size Calculator'],['rr','Risk-to-Reward'],['sltp','Stop-Loss & Take-Profit Analysis'],['costs','Trading Cost Configuration']]},
+  {id:'alerts-section',label:'ALERTS & SURVEILLANCE',items:[
+    ['alerts','Sniper Alerts'],['movement','Market Movement Alerts'],['notifications','Signal Notifications'],['expiry','Signal Expiry Monitor']]},
+  {id:'research-section',label:'RESEARCH & REPORTS',items:[
+    ['history','Signal History'],['performance','Performance Analytics'],['research','Strategy Research'],['reports','Intelligence Reports']]},
+  {id:'admin-section',label:'SYSTEM ADMINISTRATION',items:[
+    ['health','Market Data Health'],['providers','Provider Connectivity'],['freshness','Data Freshness Monitor'],['diagnostics','System Diagnostics'],['config','Configuration']]},
 ] as const;
-export type CommandModule = (typeof COMMAND_MODULES)[number][0];
+export type CommandModule = (typeof COMMAND_SECTIONS)[number]['items'][number][0];
+export const COMMAND_MODULES = COMMAND_SECTIONS.flatMap((section) =>
+  section.items.map(([id, name]) => [id, name, ''] as const),
+).map(([id, name], i) => [id, name, String(i + 1).padStart(2, '0')] as const);
+export function commandSectionOf(module: CommandModule): (typeof COMMAND_SECTIONS)[number] {
+  return COMMAND_SECTIONS.find((s) => s.items.some(([id]) => id === module)) ?? COMMAND_SECTIONS[0];
+}
 export const COST_KEY='sniperCommand.costs.v1';
 export const RISK_KEY='sniperCommand.risk.v1';
 export interface BrokerInfo {readonly mode:'DEMO'|'REAL'|null;readonly identity:string|null;readonly connection:string;readonly verifiedAt:string|null;readonly source:string;readonly balance:number|null;readonly equity:number|null;readonly currency:string|null}
@@ -70,7 +94,9 @@ export class CommandStore {
   start():void {if(this.running)return;this.running=true;this.scanner.start();this.loadHistory(false);this.health();if(this.timer===null)this.timer=this.deps.setInterval(()=>{if(this.disposed)return;this.hub?.tick();this.emit();},5_000);}
   private paperHub():PaperHub|null {if(!this.hub){this.hub=this.deps.hub();if(this.hub)this.offHub=this.hub.ledger.subscribe(()=>this.emit());}return this.hub;}
   ensurePaper():void {this.paperHub();this.emit();}
-  open(module:CommandModule):void {if(!COMMAND_MODULES.some(m=>m[0]===module))return;this.module=module;if(module==='paper'||module==='manual'||module==='performance'||module==='size')this.ensurePaper();if(module==='history'||module==='performance')this.loadHistory(false);if(module==='mtf'||module==='details'||module==='analysis')this.scanner.inspect(this.selected);this.emit();}
+  open(module:CommandModule):void {if(!COMMAND_MODULES.some(m=>m[0]===module))return;this.module=module;if(module==='paper'||module==='manual'||module==='performance'||module==='size')this.ensurePaper();if(module==='history'||module==='performance'||module==='reports')this.loadHistory(false);
+    const evidenceModules: readonly CommandModule[]=['analysis','mtf','details','markets','monitor','signals','crossover','briefing','ema','rsi','macd','atr','volume','imbalance','fvg','sweep','bos','structure','sentiment','strength','rr','sltp','expiry','notifications','movement','freshness'];
+    if(evidenceModules.includes(module))this.scanner.inspect(this.selected);this.emit();}
   select(symbol:string):void {if(!this.deps.markets.some(m=>m.display===symbol))return;this.selected=symbol;this.scanner.inspect(symbol);this.emit();}
   setDetailTf(tf:string):void {if(!['D1','H4','H2','H1','M30','M15','M5','M1'].includes(tf))return;this.detailTf=tf;this.emit();}
   setFilter(filter:string):void {this.filter=filter;this.emit();}
