@@ -12,15 +12,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { shellConfig } from '../shell/config.js';
 import { startShell } from '../shell/server.js';
+import { SYNTHETIC_PUBLISHABLE_KEY, SYNTHETIC_SIGNING_KEY, SYNTHETIC_ENCRYPTION_KEY } from '../../tests/fixtures/synthetic-test-credentials.mjs';
 
 const baseEnv = (port, over = {}) => ({
   NODE_ENV: 'production', PORT: String(port), APP_ENVIRONMENT: 'staging',
   APP_PUBLIC_ORIGIN: 'https://shell-fixture.example',
   APP_AUTH_URL: 'https://fixture.supabase.co',
-  APP_AUTH_PUBLISHABLE_KEY: 'sb_publishable_nonsecret_test_fixture',
+  APP_AUTH_PUBLISHABLE_KEY: SYNTHETIC_PUBLISHABLE_KEY,
   APP_DATABASE_URL: 'postgresql://fixture@fixture.invalid/shell',
-  APP_SESSION_SIGNING_KEY: '0123456789abcdef'.repeat(4),
-  APP_SESSION_ENCRYPTION_KEY: 'abcdef0123456789'.repeat(4),
+  APP_SESSION_SIGNING_KEY: SYNTHETIC_SIGNING_KEY,
+  APP_SESSION_ENCRYPTION_KEY: SYNTHETIC_ENCRYPTION_KEY,
   ...over,
 });
 const freePort = async () => {
