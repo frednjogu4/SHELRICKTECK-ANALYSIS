@@ -1,3 +1,5 @@
+> SUPERSEDED — archived 2026-12-25 under `docs/archive/` as historical evidence; not current instructions. Current contract: `SUPPORTED_ARCHITECTURE.md` (repo root).
+
 
 
 ## Implementation and verification (2026-11-09)

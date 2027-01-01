@@ -122,7 +122,7 @@
 
 ## Staging deploy (round 19c — security audit)
 - Chain: 19b -> this. Suite 453/453. npm audit: 0 vulnerabilities.
-- Fixed: /api/signals/scan rate-limited (12/min). Full sweep recorded in SECURITY_AUDIT.md (secrets, headers, CORS, rate limits, validation, trading caps, bridge localhost binding, dependency audit) + custom-domain runbook (CORS_ORIGIN, Railway CNAME, TLS automatic).
+- Fixed: /api/signals/scan rate-limited (12/min). Full sweep recorded in docs/archive/SECURITY_AUDIT.md (secrets, headers, CORS, rate limits, validation, trading caps, bridge localhost binding, dependency audit) + custom-domain runbook (CORS_ORIGIN, Railway CNAME, TLS automatic).
 
 ## Staging deploy (round 19d — leverage transparency)
 - Chain: 19c -> this. Suite 453/453.
@@ -134,7 +134,7 @@
 
 ## Staging deploy (round 20a — full codebase audit + critical fixes)
 - Chain: 19e -> 20a. Suite: smoke ALL GOOD + server 184/184 (+2 new dedupe tests). npm audit --omit=dev: 0 vulnerabilities.
-- Audit record: AUDIT_2026-10-17.md (3 critical / 3 high / 2 medium / 2 low, each verified with file:line before fixing).
+- Audit record: docs/archive/AUDIT_2026-10-17.md (3 critical / 3 high / 2 medium / 2 low, each verified with file:line before fixing).
 - C1 /api/deriv/connect App-ID digits-only regex removed (accepts letters, matches PAT-session charset) — forbidden-check regression.
 - C2 bridge: order/close/positions/quote/search now require a successful login ON THAT SOCKET (auth_required); cross-origin WS upgrades rejected on BOTH 8787 and 8788 (drive-by page protection; WS has no CORS); optional AURUM_BRIDGE_TOKEN env enforced; the app's Bridge-token field is finally wired into the login frame.
 - C3 min-lot honesty: bridge order/quote replies carry volume_min/contract_size/effective_notional/clamped_min; client REFUSES silent oversize pre-buy ($1 on US30 min-lot would be ~$4-5k exposure) and the filled toast shows real lots + exposure. NOTE: the pending $1 US30 demo round-trip must use a stake at/above the broker minimum notional — the app now states the exact number when refusing.
@@ -162,7 +162,7 @@
 - server/lib/killswitch.js: AURUM_KILL_SWITCH env + GET/POST /api/ctl/killswitch (disable always; re-enable needs AURUM_DIAG_KEY when set). 503 kill_switch on every buy route (order/confirm/buy) incl. the env-token router; closes/quotes stay open.
 - UI: Settings kill-switch toggle; Signal Analyzer now shows the exact confidence-score formulas labelled "NOT a probability of profit".
 - HFM manual order: live quote BEFORE the gate (market-hours evidence) + plan (entry/SL/TP) in the gate request.
-- Suite: 194/194 (+10 new: riskgate 8, killswitch 2), smoke ALL GOOD (9 new 20d asserts). Gap report statuses updated in AUDIT_2026-10-17.md — only earned items marked FIXED.
+- Suite: 194/194 (+10 new: riskgate 8, killswitch 2), smoke ALL GOOD (9 new 20d asserts). Gap report statuses updated in docs/archive/AUDIT_2026-10-17.md — only earned items marked FIXED.
 - Bridge unchanged — ZIP from round 20c still current.
 
 ## Staging deploy (round 20e — position sizer + trade planner, spec §11)

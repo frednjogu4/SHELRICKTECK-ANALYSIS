@@ -1,3 +1,5 @@
+> SUPERSEDED — archived 2026-12-25 under `docs/archive/` as historical evidence; not current instructions. Current contract: `SUPPORTED_ARCHITECTURE.md` (repo root).
+
 # PHASE 1 — Full Repository Audit & Root-Cause Report
 
 **Project:** SHELRICKTECK AI MARKET COMMAND CENTRE (`frednjogu4/SHELRICKTECK-ANALYSIS`)  

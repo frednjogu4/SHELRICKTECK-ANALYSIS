@@ -1,3 +1,5 @@
+> SUPERSEDED — archived 2026-12-25 under `docs/archive/` as historical evidence; not current instructions. Current contract: `SUPPORTED_ARCHITECTURE.md` (repo root).
+
 # AURUM → Vercel migration gap report
 
 **Audit status:** source audit and current local verification complete. No application source changes or deployments were made for this report.

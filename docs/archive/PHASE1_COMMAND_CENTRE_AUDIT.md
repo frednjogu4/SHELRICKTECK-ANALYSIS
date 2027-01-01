@@ -1,3 +1,5 @@
+> SUPERSEDED — archived 2026-12-25 under `docs/archive/` as historical evidence; not current instructions. Current contract: `SUPPORTED_ARCHITECTURE.md` (repo root).
+
 # PHASE 1 — Repository & System Audit
 **Project:** SHELRICKTECH AI Intelligence Command Centre (upgrade, not rebuild)
 **Date:** 2026-11-23 · **Auditor:** Agent Mode (source-verified; no code modified)

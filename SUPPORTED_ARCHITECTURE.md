@@ -2,7 +2,7 @@
 
 **Purpose:** educational public-market charts, indicators and analytical reference signals. No broker execution, live trading, order placement, account trading or profitability guarantees are supported by the generic read-only release. The release policy is `server/lib/release_policy.json`: `ANALYSIS_ONLY`, `executionAvailable: false`. Separate PC-local bridge paths are documented below; existing legacy code is not permission to use it.
 
-**Acceptance status: not production-verified.** `docs/verification/pr-preparation/RESULTS.md` records a historical 59-failure Node run and its failure index; it is not a statement about the latest checks on this branch. Run `npm run verify` and the Python bridge tests for current evidence. Passing automated checks do not certify live broker or owner-PC acceptance. See `AUDIT_REPORT.md` for the phase ledger and historical evidence.
+**Acceptance status: not production-verified.** `docs/verification/pr-preparation/RESULTS.md` records a historical 59-failure Node run and its failure index; it is not a statement about the latest checks on this branch. Run `npm run verify` and the Python bridge tests for current evidence. Passing automated checks do not certify live broker or owner-PC acceptance. See `docs/archive/AUDIT_REPORT.md` for the historical phase ledger and evidence.
 
 ## Current owner-selected restoration
 
@@ -12,7 +12,7 @@ See [docs/ROLLBACK_NOVEMBER_30.md](docs/ROLLBACK_NOVEMBER_30.md) and its source 
 
 ## Execution scope and boundaries
 
-The generic release remains `ANALYSIS_ONLY`. The bridge separately contains a PC-local, owner-confirmed Exness/MT5 DEMO and REAL manual path (`bridge/manual_execution_policy.json`) and an independently gated owner-enabled automation path (`bridge/autotrade_policy.json`, OFF on startup). These are not hosted or Deriv capabilities, and their presence does not certify live broker or owner-PC acceptance. The separate `manual_*` coordinator remains disabled pending native adapter/step-up and durable recovery; see [docs/MT5_MANUAL_EXECUTION_READINESS.md](docs/MT5_MANUAL_EXECUTION_READINESS.md).
+The generic release remains `ANALYSIS_ONLY`. The bridge retains legacy PC-local manual-execution code (`bridge/manual_execution_policy.json`) and automation code (`bridge/autotrade_policy.json`, committed default `enabled: false`). Neither is a supported capability of this generic read-only release: the manual path is **not** end-to-end verified and must not be treated as permission to place REAL or DEMO orders, and automation execution is refused under the canonical release policy (`server/lib/release_policy.json`) unless a separate authorized release policy is deployed. These are not hosted or Deriv capabilities, and their presence does not certify live broker or owner-PC acceptance. The separate `manual_*` coordinator remains disabled pending native adapter/step-up and durable recovery; see [docs/MT5_MANUAL_EXECUTION_READINESS.md](docs/MT5_MANUAL_EXECUTION_READINESS.md).
 
 ## One application and entry point
 
