@@ -16,4 +16,16 @@ export const COMMAND_CSS = `
 @media(max-width:840px){.scc-nav{left:16px}.scc-top h1{font-size:23px}}
 @media(max-width:720px){.scc{grid-template-columns:1fr;gap:8px}.scc-nav{position:sticky;top:58px;left:auto;bottom:auto;width:100%;grid-column:1;max-height:none;overflow:auto;border-radius:8px;padding:5px;z-index:5}.scc-nav-brand,.scc-nav-label,.scc-nav-footer{display:none}.scc-nav nav{display:flex;gap:4px;overflow:auto;scrollbar-width:none}.scc-nav nav button{flex:none;width:auto;grid-template-columns:15px auto;gap:4px;padding:6px 7px}.scc-nav nav button small{display:none}.scc-main{grid-column:1}.scc-top h1{font-size:22px}.scc-top-right time{font-size:9px}.scc-context>div:first-child span{display:none}.scc-layout>div{grid-template-columns:1fr}.scc-layout.scc-bottom{grid-template-columns:1fr}.scc-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.scc-kpi>b{font-size:21px}.scc-indicators{grid-template-columns:repeat(3,minmax(0,1fr))}.scc-evidence{grid-template-columns:1fr}.scc-footer{flex-wrap:wrap}.scc-panel>header{flex-wrap:wrap}}
 @media(prefers-reduced-motion:reduce){.scc *{scroll-behavior:auto!important;transition:none!important}}
+.scc-nav-toggle{margin-left:auto;width:22px;height:22px;border:1px solid var(--sc-line);background:var(--sc-secondary);color:var(--sc-muted);border-radius:6px;cursor:pointer;font-size:13px;line-height:1}
+.scc-nav-toggle:hover{color:var(--sc-text);border-color:var(--sc-gold)}
+.scc-nav-searchrow{padding:0 8px 8px}
+.scc-nav-search{width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid var(--sc-line);border-radius:6px;background:var(--sc-primary,#0A0E16);color:var(--sc-text);font-size:10px}
+.scc-section{margin-bottom:2px}
+.scc-section-head{width:100%;display:flex;justify-content:space-between;align-items:center;padding:7px 10px 3px;background:none;border:none;color:var(--sc-gold);font-size:8.5px;font-weight:700;letter-spacing:.12em;cursor:pointer}
+.scc-section-head small{color:var(--sc-muted);font-size:10px}
+.scc-collapsed .scc-nav{width:52px}
+.scc-collapsed .scc-nav nav button{grid-template-columns:16px;justify-content:center}
+.scc-collapsed .scc-nav nav button>span,.scc-collapsed .scc-nav nav button>small,.scc-collapsed .scc-section-head,.scc-collapsed .scc-nav-search,.scc-collapsed .scc-nav-label{display:none}
+.scc{transition:grid-template-columns .2s ease}
+@media(max-width:720px){.scc-nav nav{flex-direction:column;overflow:visible}.scc-section-head{display:none}.scc-collapsed .scc-nav nav button>span{display:block}.scc-nav-search{display:block}}
 `;
