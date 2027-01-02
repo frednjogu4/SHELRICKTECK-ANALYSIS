@@ -13,6 +13,7 @@ import { emaSeries, atr as atrValue, fibonacciAndLevels as calcFibAndLevels, par
 import { formatPrice } from './sniperdashboardmodel.js';
 import { closedCandles, signalAnalysis, outcomeLabel, volatilityState, priceDigits } from './sniperdashboardmodel.js';
 import { evaluateSingleTimeframe } from '../server/lib/tfevaluation.js';
+import { evaluateMallahSingleTf, mallahUnavailable, selectMallahSide } from '../server/lib/mallah.js';
 import { maStrategy, maStrategyText, readMaStrategy } from '../server/lib/mastrategy.js';
 import { canonicalTimeframe, evidenceContract, invalidCandleReason } from '../server/lib/signalcontract.js';
 import { structureSnapshot } from '../server/lib/intel/pricestructure.js';
@@ -260,6 +261,10 @@ export function buildAnalysis({ symbol, timeframe, history, analyze, nowMs }) {
      'tick' studies but keeps its own honest 'estimated' label in the volume block. */
   const volumeKindInfo = deriveVolumeKind(history, candles);
   const canonicalIndicators = indicatorSnapshot(candles, { volumeKind: volumeKindInfo.kind === 'estimated' ? 'tick' : volumeKindInfo.kind, stale });
+  /* Mallah Unified confluence (additive diagnostics for the Analyzer screen; never gates or scores). */
+  let mallahUnified;
+  try { mallahUnified = evaluateMallahSingleTf(candles, { timeframe }); }
+  catch { mallahUnified = mallahUnavailable('Mallah Unified evaluation failed on this series.', 'single'); }
   const volume = analyzeVolume(candles, {
     volumeKind: volumeKindInfo.kind, kindLabel: volumeKindInfo.label,
     source: String(history.source || snap.source || ''), timeframe, stale, atr: positive(atr),
@@ -307,7 +312,8 @@ export function buildAnalysis({ symbol, timeframe, history, analyze, nowMs }) {
     support, resistance,
     chart: chartData(candles, SA_CHART_POINTS, ser),
     volume,
-    gateFrame: gateFrameOf(candles, timeframe, stale)
+    gateFrame: gateFrameOf(candles, timeframe, stale),
+    mallahUnified
   };
 }
 
@@ -378,6 +384,29 @@ export function indicatorRows(a) {
     rows.push({ key: 'fvg', name: 'Fair Value Gaps', value: fvg ? `${fvg.unfilledBullish} bullish · ${fvg.unfilledBearish} bearish unfilled` : 'Unavailable',
       detail: fvg ? `${fvg.nearestBullish ? `Bullish mid ${fmt(fvg.nearestBullish.midpoint)} · ` : ''}${fvg.nearestBearish ? `Bearish mid ${fmt(fvg.nearestBearish.midpoint)}` : 'No live bearish gap'}` : 'Price geometry needs 10+ closed candles',
       badge: !fvg ? badge('Unavailable', 'muted') : badge('Geometry', 'muted') });
+  }
+  /* Mallah Unified sequence rows (additive diagnostics; never counted as confirmations). */
+  const mz = a.mallahUnified;
+  if (mz && typeof mz === 'object') {
+    const sideKey = a.direction === 'BEARISH' ? 'SELL' : a.direction === 'BULLISH' ? 'BUY' : null;
+    const side = selectMallahSide(mz, sideKey);
+    if (mz.available === true && side) {
+      const stepWord = (ok) => ok ? 'yes' : 'no';
+      rows.push({ key: 'mallahGrade', name: 'Mallah Unified grade', value: `${side.side} · Grade ${side.grade}`,
+        detail: side.vetoes.length ? `Vetoes: ${side.vetoes.join(', ')}` : (side.nextRequiredCondition ? `Next required: ${side.nextRequiredCondition.replaceAll('_', ' ').toLowerCase()}` : 'All mandatory steps present'),
+        badge: side.grade === 'A+' ? badge('A+', 'good') : side.grade === 'A' ? badge('A', 'gold') : badge('B', 'muted') });
+      rows.push({ key: 'mallahSequence', name: 'Mallah sequence (S·T·D·P·E)', value: `Sweep ${stepWord(side.checks.sweep)} · MSS ${stepWord(side.checks.mss)} · Displacement FVG ${stepWord(side.checks.displacementFvg)} · POI tap ${stepWord(side.checks.poiTap)} · Confirmation ${stepWord(side.checks.confirmation)}`,
+        detail: `Premium/discount: ${side.premiumDiscount.zone.toLowerCase()}${side.premiumDiscount.positionPct === null ? '' : ' ' + side.premiumDiscount.positionPct + '%'} · Bonuses: ${side.bonusCount}`,
+        badge: side.checks.sweep && side.checks.mss ? badge('Sequence formed', 'gold') : badge('Incomplete', 'muted') });
+      const ref = side.references;
+      rows.push({ key: 'mallahPoi', name: 'Mallah POI & references', value: side.poi ? `${side.poi.type} mid ${fmt(side.poi.mid)}` : 'No POI formed',
+        detail: ref ? `Stop ref ${fmt(ref.stop)} · Target ref ${fmt(ref.target)} · RR to target ${ref.rewardRiskToTarget === null ? 'Unavailable' : '1:' + ref.rewardRiskToTarget}` : 'Geometry unreadable on this series',
+        badge: side.poi ? badge('POI formed', 'gold') : badge('Unavailable', 'muted') });
+    } else {
+      rows.push({ key: 'mallahGrade', name: 'Mallah Unified grade', value: 'Unavailable',
+        detail: mz.reason || 'Mallah Unified unavailable on this series.',
+        badge: badge('Unavailable', 'muted') });
+    }
   }
   return rows;
 }
