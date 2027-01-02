@@ -19,10 +19,34 @@ export function createOperatingModeService({ env = process.env, hosted = false, 
   const gateway = broker || (hosted ? null : createOperatingBroker({ env, clock }));
   const runtime = new Map(); let started = false, halted = false, generation = 0, brokerTimer = null, analysisTimer = null, brokerBusy = false, brokerFailures = 0, analysisBusy = false, analysisCursor = 0;
   let latestBroker = null, latestAnalysis = null, latestModel = [], accountBinding = null, mt5Health = null;
+  let demoArmed = null, stopping = false;
   const symbols = monitorSymbols(env);
   try { accountBinding = storage.getEvidence('mt5-account-binding'); } catch { /* configuration storage reports its own failure */ }
   const config = () => storage.get();
   const stopped = () => { try { const value = killSwitch(); return typeof value === 'boolean' ? value : null; } catch { return null; } };
+  /* Demo-execution authorization lifecycle: CONFIGURED -> CONNECTED -> VERIFIED ->
+     ACCOUNT_BOUND -> ARMED -> READY. `stage` names the first incomplete step and
+     `reason` is its exact fail-closed code (null only at READY). Arming is explicit,
+     in-memory only, and cleared by stop()/halt()/configure-restart/process restart. */
+  function authorizationFor(cfg, kill) {
+    const pending = (stage, reason) => ({ stage, ready: false, reason, armed: demoArmed !== null, armedAt: demoArmed?.at ?? null });
+    if (hosted) return pending('CONFIGURED', 'HOSTED_READ_ONLY');
+    if (kill === true) return pending('CONFIGURED', 'EMERGENCY_STOP');
+    if (kill !== false) return pending('CONFIGURED', 'KILL_SWITCH_UNVERIFIED');
+    if (!cfg.main) return pending('CONFIGURED', 'MAIN_OPERATING_MODE_DISABLED');
+    if (!cfg.demoExecution) return pending('CONFIGURED', 'DEMO_EXECUTION_NOT_CONFIGURED');
+    if (!cfg.mt5Connection) return pending('CONFIGURED', 'MT5_CONNECTION_NOT_CONFIGURED');
+    if (!started) return pending('CONFIGURED', 'MAIN_OPERATING_MODE_NOT_STARTED');
+    if (latestBroker?.connected !== true || !fresh(nowMs(latestBroker?.account?.timestamp), clock(), 45000)) return pending('CONNECTED', 'MT5_NOT_CONNECTED');
+    const a = latestBroker?.account;
+    if (latestBroker?.verified !== true || a?.trusted !== true || !['demo', 'real'].includes(a?.environment)) return pending('VERIFIED', 'MT5_ACCOUNT_UNVERIFIED');
+    if (!accountBinding?.accountKey) return pending('ACCOUNT_BOUND', 'ACCOUNT_NOT_BOUND');
+    if (a.accountKey !== accountBinding.accountKey) return pending('ACCOUNT_BOUND', 'MT5_ACCOUNT_CHANGED');
+    if (accountBinding.server && a.server && a.server !== accountBinding.server) return pending('ACCOUNT_BOUND', 'MT5_SERVER_MISMATCH');
+    if (a.environment !== 'demo') return pending('ACCOUNT_BOUND', 'ACCOUNT_ENVIRONMENT_NOT_DEMO');
+    if (!demoArmed) return pending('ARMED', 'DEMO_NOT_ARMED');
+    return { stage: 'READY', ready: true, reason: null, armed: true, armedAt: demoArmed.at };
+  }
   function record(name, status, detail = null) { runtime.set(name, state(status, detail, clock())); }
   function services() { return { intelligence: service(intelligence), market: service(marketIntelligence), signals: service(signalService), watch: service(watch), automation: service(automationMonitor) }; }
   function serviceResult(name, result, currentGeneration = generation) {
@@ -104,17 +128,19 @@ export function createOperatingModeService({ env = process.env, hosted = false, 
     const s = services(), cfg = config();
     if (cfg.monitoring) { setService('monitor', s.intelligence, 'start'); setService('scanner', s.market, 'startBackground'); setService('signals', s.signals, 'start'); if (s.watch) setService('watch', s.watch, 'start'); }
     if (cfg.marketAnalysis) { if (cfg.monitoring) record('intelligence', runtime.get('monitor')?.status === 'STARTED' ? 'STARTED' : 'STARTING', runtime.get('monitor')?.status === 'STARTED' ? null : runtime.get('monitor')?.detail || null); else if (s.intelligence && typeof s.intelligence.analyze === 'function') record('intelligence', 'STARTED'); else record('intelligence', 'UNAVAILABLE', 'INTELLIGENCE_NOT_INSTALLED'); }
-    if (cfg.monitoring && cfg.exit && s.automation) record('automation', 'DISABLED', 'SIGNALS_ONLY');
+    if (cfg.monitoring && cfg.exit) setService('automation', s.automation, 'start');
     if (cfg.mt5Connection && !hosted) scheduleBroker(0);
     if (cfg.marketAnalysis && !hosted) scheduleAnalysis(0);
     return { started: true };
   }
   function stop() {
-    if (!started) return;
+    stopping = true; demoArmed = null;
+    if (!started) { stopping = false; return; }
     started = false; generation++;
     if (brokerTimer !== null) clearTimer(brokerTimer); if (analysisTimer !== null) clearTimer(analysisTimer); brokerTimer = null; analysisTimer = null;
     const s = services(); stopService('monitor', s.intelligence); stopService('scanner', s.market); stopService('signals', s.signals); stopService('watch', s.watch); stopService('automation', s.automation);
     for (const name of ['main', 'monitor', 'intelligence', 'analysis', 'scanner', 'signals', 'watch', 'automation']) if (runtime.get(name)?.status === 'STARTED' || runtime.get(name)?.status === 'ACTIVE' || runtime.get(name)?.status === 'ENABLED') record(name, 'STOPPED');
+    stopping = false;
   }
   function halt() { const was = started; stop(); if (was) halted = true; if (was) record('main', 'HALTED', 'EMERGENCY_STOP'); }
   function resume() { if (halted && stopped() === false) { halted = false; return start(); } return null; }
@@ -171,23 +197,44 @@ export function createOperatingModeService({ env = process.env, hosted = false, 
     const brokerState = !cfg.main || !cfg.mt5Connection ? state('DISABLED') : kill === true ? state('HALTED', 'EMERGENCY_STOP') : verified ? state('CONNECTED', null, brokerAt) : state('DISCONNECTED', latestBroker?.code || (gateway && (!gateway.configured || gateway.configured()) ? 'WAITING_FOR_MT5_VERIFICATION' : 'MT5_GATEWAY_NOT_CONFIGURED'), latestBroker?.observedAt || null);
     if (hosted) brokerState.detail = 'HOSTED_READ_ONLY';
     const account = verified && accountBinding?.accountKey === latestBroker.account.accountKey ? latestBroker.account.environment.toUpperCase() : 'UNVERIFIED';
-    const demoBlocked = hosted ? 'HOSTED_READ_ONLY' : 'SIGNALS_ONLY';
+    const authorization = authorizationFor(cfg, kill);
+    const demoBlocked = authorization.ready ? null : authorization.reason;
     const agentStates = Object.fromEntries(AGENTS.map(a => [a.id, latestAnalysis?.agents?.[a.id] ? { status: latestAnalysis.agents[a.id].status, reason: latestAnalysis.agents[a.id].reason || null } : { status: cfg.main && cfg.marketAnalysis ? 'STARTING' : 'DISABLED', reason: null }]));
     const featureState = key => key === 'liveExecution' ? state('LOCKED') : !cfg.main || !cfg[key] ? state('DISABLED') : key === 'mt5Connection' ? brokerState : key === 'marketAnalysis' || key === 'brain' ? ai : key === 'monitoring' ? monitor : key === 'demoExecution' ? state(demoBlocked ? 'BLOCKED' : 'ENABLED', demoBlocked) : state(started ? 'ENABLED' : 'STARTING');
     const features = Object.fromEntries(Object.keys(OPERATING_DEFAULTS).map(key => [key, featureState(key)]));
     const failures = [storageError && { service: 'configuration', code: storageError }, ['ERROR', 'DEGRADED'].includes(ai.status) && { service: 'ai', code: ai.detail }, ['ERROR', 'UNAVAILABLE', 'DEGRADED'].includes(monitor.status) && { service: 'monitor', code: monitor.detail }, brokerState.status === 'DISCONNECTED' && cfg.mt5Connection && cfg.main && !hosted && { service: 'mt5', code: brokerState.detail }, ...(cfg.main && cfg.marketAnalysis ? latestModel.filter(m => m.configured === false || m.available === false && m.verified === false).map(m => ({ service: 'model-' + m.role, code: m.reason || 'MODEL_UNAVAILABLE' })) : []), ...Object.entries(agentStates).filter(([, v]) => v.status === 'UNAVAILABLE').map(([name, v]) => ({ service: name, code: v.reason || 'AGENT_UNAVAILABLE' }))].filter(Boolean);
     const systemHealth = storageError || ai.status === 'ERROR' || monitor.status === 'ERROR' || kill === null ? 'ERROR' : kill === true ? 'HALTED' : !cfg.main ? 'DEGRADED' : failures.length || (cfg.marketAnalysis && ai.status !== 'ACTIVE') || (cfg.monitoring && monitor.status !== 'ACTIVE') ? 'DEGRADED' : 'HEALTHY';
+    const operatingState = stopping ? 'STOPPING' : kill === true ? 'HALTED' : systemHealth === 'ERROR' ? 'ERROR' : !cfg.main || !started ? 'OFF' : failures.length ? 'DEGRADED' : (cfg.marketAnalysis && ai.status === 'STARTING') || (cfg.monitoring && monitor.status === 'STARTING') ? 'STARTING' : systemHealth === 'DEGRADED' ? 'DEGRADED' : 'RUNNING';
     const common = {ai:intel.health||fromLegacy('ai-brain',ai.status,clock(),ai.detail),monitor:fromLegacy('monitor',monitor.status,clock(),monitor.detail),mt5:mt5Health||mt5Diagnostics(latestBroker,{now:clock(),expectedKey:accountBinding?.accountKey,expectedServer:accountBinding?.server,configured:!!gateway}),market:intel.components?.market||latestAnalysis?.market?.health||null,structure:intel.components?.structure||null,modelA:intel.components?.modelA||latestModel.find(m=>m.role==='A')?.health||null,modelB:intel.components?.modelB||latestModel.find(m=>m.role==='B')?.health||null,orderBook:intel.sources?.orderBook||intel.components?.orderBook||null,funding:intel.sources?.funding||intel.components?.funding||null,derivatives:intel.sources?.derivatives||intel.components?.derivatives||null,scanner:intel.components?.scanner||null,database:intel.components?.database||null,api:intel.components?.api||null,indicators:intel.components?.indicators||null,worker:intel.components?.worker||null,system:health('operating',systemHealth==='HEALTHY'?'HEALTHY':systemHealth==='HALTED'?'DISABLED':systemHealth==='ERROR'?'UNAVAILABLE':'DEGRADED',systemHealth==='HEALTHY'?null:ai.detail||monitor.detail||brokerState.detail||null,{at:clock()})};
-    return { schema: 'aurum-operating-mode-v1', runtime: hosted ? 'hosted-readonly' : 'local', mode:'SIGNALS_ONLY', configuration: cfg, main: cfg.main ? 'ENABLED' : 'DISABLED', runtimeState: kill === true ? 'HALTED' : !cfg.main ? 'DISABLED' : started ? 'RUNNING' : 'STOPPED', aiIntelligence: ai, monitoring: monitor, mt5: brokerState, account, demoExecution: demoBlocked ? 'BLOCKED' : 'ENABLED', demoExecutionReason: demoBlocked, liveExecution: 'LOCKED', systemHealth, health:common.system,components:common,mt5Diagnostics:common.mt5,killSwitch: kill, models: latestModel, agents: agentStates, features, services: Object.fromEntries(runtime), failures, accountBinding: accountBinding ? { ...accountBinding } : null, latestAnalysis, storage: { kind: storage.kind, durable: storage.kind === 'sqlite' && !storageError, error: storageError }, recovery: { brokerBackoffMs: brokerFailures ? Math.min(60000, brokerIntervalMs * 2 ** Math.min(brokerFailures - 1, 3)) : brokerIntervalMs, failures: brokerFailures, generation }, at: clock() };
+    return { schema: 'aurum-operating-mode-v1', runtime: hosted ? 'hosted-readonly' : 'local', mode: authorization.ready ? 'DEMO_READY' : 'SIGNALS_ONLY', operatingState, authorization, configuration: cfg, main: cfg.main ? 'ENABLED' : 'DISABLED', runtimeState: kill === true ? 'HALTED' : !cfg.main ? 'DISABLED' : started ? 'RUNNING' : 'STOPPED', aiIntelligence: ai, monitoring: monitor, mt5: brokerState, account, demoExecution: demoBlocked ? 'BLOCKED' : 'ENABLED', demoExecutionReason: demoBlocked, liveExecution: 'LOCKED', systemHealth, health:common.system,components:common,mt5Diagnostics:common.mt5,killSwitch: kill, models: latestModel, agents: agentStates, features, services: Object.fromEntries(runtime), failures, accountBinding: accountBinding ? { ...accountBinding } : null, latestAnalysis, storage: { kind: storage.kind, durable: storage.kind === 'sqlite' && !storageError, error: storageError }, recovery: { brokerBackoffMs: brokerFailures ? Math.min(60000, brokerIntervalMs * 2 ** Math.min(brokerFailures - 1, 3)) : brokerIntervalMs, failures: brokerFailures, generation }, at: clock() };
   }
   function executionGuard(mode) {
     const m = String(mode || '').toUpperCase();
     if (m === 'LIVE' || m === 'REAL') return 'LIVE_EXECUTION_LOCKED';
     if (m !== 'DEMO') return 'DEMO_ACCOUNT_REQUIRED';
-    const s = status();
-    if (s.killSwitch === true) return 'EMERGENCY_STOP';
-    if (s.killSwitch !== false) return 'KILL_SWITCH_UNVERIFIED';
-    return 'EXECUTION_DISABLED';
+    const kill = stopped();
+    if (kill === true && started) halt();
+    const a = authorizationFor(config(), kill);
+    return a.ready ? null : a.reason;
+  }
+  /* Explicit demo arming. Requires prior confirmation and every lifecycle step
+     through ACCOUNT_BOUND (verified, bound, DEMO environment, fresh evidence,
+     kill switch verified inactive). Never persisted: stop/halt/restart disarm. */
+  function armDemo(confirmed) {
+    if (hosted) return { ok: false, code: 'HOSTED_READ_ONLY' };
+    if (confirmed !== true) return { ok: false, code: 'DEMO_ARM_CONFIRMATION_REQUIRED' };
+    if (storageError) return { ok: false, code: storageError };
+    const kill = stopped();
+    if (kill === true) return { ok: false, code: 'EMERGENCY_STOP' };
+    if (kill !== false) return { ok: false, code: 'KILL_SWITCH_UNVERIFIED' };
+    const a = authorizationFor(config(), kill);
+    if (!a.ready && a.reason !== 'DEMO_NOT_ARMED') return { ok: false, code: a.reason || 'DEMO_ARM_UNAVAILABLE', stage: a.stage };
+    if (!demoArmed) demoArmed = { at: clock() };
+    return { ok: true, status: status() };
+  }
+  function disarmDemo() {
+    demoArmed = null;
+    return { ok: true, status: status() };
   }
   async function account() {
     if (!started || !config().main || !config().mt5Connection || stopped() !== false) return null;
@@ -220,5 +267,5 @@ export function createOperatingModeService({ env = process.env, hosted = false, 
     const value = await gateway.market(symbol, a.accountKey);
     return value && value.accountKey === a.accountKey ? value : null;
   }
-  return { start, stop, halt, resume, status, configure, executionGuard, account, market, probeBroker, analyzeOnce, rebind, close() { stop(); if (!store) storage.close?.(); } };
+  return { start, stop, halt, resume, status, configure, executionGuard, armDemo, disarmDemo, account, market, probeBroker, analyzeOnce, rebind, close() { stop(); if (!store) storage.close?.(); } };
 }

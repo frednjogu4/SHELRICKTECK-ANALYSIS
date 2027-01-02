@@ -6,7 +6,9 @@ interface Model { role: string; configured?: boolean; available?: boolean; verif
 interface OperatingStatus {
   schema: string; runtime: string; main: string; runtimeState: string; systemHealth: string; account: string; revision?: number;
   aiIntelligence?: Evidence; monitoring?: Evidence; mt5?: Evidence; demoExecution?: string; demoExecutionReason?: string | null;
-  liveExecution?: string; killSwitch?: boolean | null; configuration?: Record<string, boolean | number>;
+  liveExecution?: string; killSwitch?: boolean | null; operatingState?: string;
+  authorization?: { stage?: string; ready?: boolean; reason?: string | null; armed?: boolean; armedAt?: number | null } | null;
+  configuration?: Record<string, boolean | number>;
   features?: Record<string, Evidence>; services?: Record<string, Evidence>; models?: Model[]; agents?: Record<string, Evidence>;
   components?: Record<string, Evidence | null>; mt5Diagnostics?: Record<string, Evidence | string | number | null> | null; mode?: string;
   failures?: { service: string; code: string }[]; storage?: { kind?: string; durable?: boolean; error?: string | null };
@@ -15,7 +17,7 @@ interface OperatingStatus {
   at?: number;
 }
 const labels: Record<string, string> = { main: 'Main operating mode', marketAnalysis: 'Market analysis', monitoring: 'Monitoring', tradeAdvisor: 'Trade advisor', scout: 'Equity / ETF scout', trend: 'Trend', brain: 'AI brain', risk: 'Risk', size: 'Position size', exit: 'Exit / SL & TP', hunt: 'Opportunity hunt', mt5Connection: 'MT5 connection', demoExecution: 'Demo execution', liveExecution: 'Live / real execution' };
-const good = new Set(['ENABLED', 'ACTIVE', 'CONNECTED', 'HEALTHY', 'RUNNING', 'AVAILABLE', 'APPROVED', 'VERIFIED']);
+const good = new Set(['ENABLED', 'ACTIVE', 'CONNECTED', 'HEALTHY', 'RUNNING', 'AVAILABLE', 'APPROVED', 'VERIFIED', 'DEMO_READY', 'READY', 'ARMED']);
 const bad = new Set(['ERROR', 'HALTED', 'DISCONNECTED', 'BLOCKED', 'UNAVAILABLE', 'FAILED', 'REJECTED']);
 const locked = new Set(['LOCKED', 'DISABLED']);
 const tone = (s?: string) => !s ? 'muted' : good.has(s) ? 'good' : bad.has(s) ? 'bad' : locked.has(s) ? 'muted' : 'warn';
@@ -100,7 +102,8 @@ export function OperatingMode({ request, configure, stop, rebind, active, hosted
   };
   const account = status?.account || 'UNVERIFIED';
   const main = status?.main || 'UNVERIFIED';
-  const runtime = status?.runtimeState || (isHosted ? 'READ_ONLY' : 'UNVERIFIED');
+  const runtime = status?.operatingState || status?.runtimeState || (isHosted ? 'READ_ONLY' : 'UNVERIFIED');
+  const demoDetail = status?.authorization ? (status.authorization.reason ? `${status.authorization.reason} · ${status.authorization.stage}` : 'All authorization steps complete') : status?.demoExecutionReason || (isHosted ? 'HOSTED_READ_ONLY' : null);
   return <section id="mccOperating" className="mcc-operating" aria-labelledby="mccOperatingTitle" data-operating-panel="1" data-runtime={status?.runtime || (isHosted ? 'hosted-readonly' : 'UNVERIFIED') }>
     <header className="mcc-op-head"><div><div className="mcc-op-kicker"><i />OPERATING CONTROL · LOCAL DEMO</div><h2 id="mccOperatingTitle">Main operating mode</h2><p>Live operating evidence is separate from the generic <strong>ANALYSIS_ONLY</strong> release policy. Hosted copies remain read-only.</p></div><div className="mcc-op-head-actions"><Badge value={main} /><button type="button" className="mcc-btn sm mcc-op-main" onClick={() => { void changeMain(status?.configuration?.main !== true); }} disabled={!configure || !status || configuring || isHosted || status?.killSwitch === true || !Number.isInteger(revision)} aria-label={status?.configuration?.main === true ? 'Disable main operating mode' : 'Enable main operating mode'}>{configuring ? 'Saving…' : status?.configuration?.main === true ? 'Disable main' : 'Enable main'}</button><button type="button" className="mcc-btn sm" onClick={() => setRetry(n => n + 1)} disabled={loading} aria-label="Refresh operating status">{loading ? 'Checking…' : 'Refresh status'}</button><button type="button" className="mcc-btn sm mcc-op-stop" onClick={() => { void requestStop(); }} disabled={!stop || stopping || isHosted || status?.killSwitch === true} aria-label="Emergency STOP">{stopping ? 'Stopping…' : status?.killSwitch === true ? 'STOP active' : 'Emergency STOP'}</button></div></header>
     {error ? <p className="mcc-op-error" role="alert" data-operating-error="1"><strong>Operating evidence unavailable.</strong> {error}. No connection or execution is inferred.</p> : null}
@@ -115,7 +118,7 @@ export function OperatingMode({ request, configure, stop, rebind, active, hosted
       <State label="Monitoring" field="monitoring" value={status?.monitoring} />
       <State label="MT5 / Exness" field="mt5" value={status?.mt5} />
       <State label="Account" field="account" value={{ status: account, detail: status?.accountBinding?.server || (account === 'UNVERIFIED' ? 'FRESH_ACCOUNT_VERIFICATION_REQUIRED' : null) }} />
-      <State label="Demo execution" field="demo" value={{ status: status?.demoExecution || (isHosted ? 'BLOCKED' : 'UNVERIFIED'), detail: status?.demoExecutionReason || (isHosted ? 'HOSTED_READ_ONLY' : null) }} />
+      <State label="Demo execution" field="demo" value={{ status: status?.demoExecution || (isHosted ? 'BLOCKED' : 'UNVERIFIED'), detail: demoDetail }} />
       <State label="Live / real execution" field="live" value={{ status: status?.liveExecution || 'LOCKED', detail: 'GENERIC_LIVE_EXECUTION_DISABLED' }} />
       <State label="System health" field="health" value={{ status: status?.systemHealth || 'UNVERIFIED', detail: status?.killSwitch === null ? 'KILL_SWITCH_UNVERIFIED' : null }} />
     </div>

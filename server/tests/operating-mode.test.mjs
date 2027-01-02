@@ -43,16 +43,16 @@ test('coordinator starts safe services, verifies AI/monitor/broker and reports d
   const f = fixture();
   try {
     assert.equal(f.service.start().started, true);
-    assert.ok(f.calls.includes('scanner:start')); assert.ok(f.calls.includes('signals:start')); assert.ok(f.calls.includes('watch:start')); assert.ok(!f.calls.includes('automation:start'));
+    assert.ok(f.calls.includes('scanner:start')); assert.ok(f.calls.includes('signals:start')); assert.ok(f.calls.includes('watch:start')); assert.ok(f.calls.includes('automation:start'), 'automation monitor is actually started by the coordinator');
     await f.service.probeBroker(); f.complete(); await f.service.analyzeOnce();
     const s = f.service.status();
     assert.equal(s.main, 'ENABLED'); assert.equal(s.runtimeState, 'RUNNING'); assert.equal(s.aiIntelligence.status, 'ACTIVE'); assert.equal(s.monitoring.status, 'ACTIVE'); assert.equal(s.mt5.status, 'CONNECTED'); assert.equal(s.account, 'UNVERIFIED'); assert.equal(s.demoExecution, 'BLOCKED'); assert.equal(s.liveExecution, 'LOCKED'); assert.equal(s.systemHealth, 'HEALTHY'); assert.equal(s.storage.durable, true);
-    assert.equal(s.models[0].role, 'A'); assert.equal(s.accountBinding, null); assert.equal(s.services.automation.status, 'DISABLED');
+    assert.equal(s.models[0].role, 'A'); assert.equal(s.accountBinding, null); assert.equal(s.services.automation.status, 'STARTED');
     assert.equal(await f.service.account(), null); assert.equal(await f.service.market('EUR/USD', 'DEMO'), null);
 assert.equal((await f.service.rebind(true)).ok, true); assert.equal(f.service.status().accountBinding.accountKey, KEY); assert.equal(f.service.status().account, 'DEMO');
     assert.equal((await f.service.account()).accountKey, KEY); assert.equal((await f.service.market('EUR/USD', 'DEMO')).accountKey, KEY);
     assert.equal(await f.service.market('EUR/USD', 'LIVE'), null);
-    assert.equal(f.service.executionGuard('LIVE'), 'LIVE_EXECUTION_LOCKED'); assert.equal(f.service.executionGuard('DEMO'), 'EXECUTION_DISABLED');
+    assert.equal(f.service.executionGuard('LIVE'), 'LIVE_EXECUTION_LOCKED'); assert.equal(f.service.executionGuard('DEMO'), 'DEMO_NOT_ARMED', 'bound+verified demo still needs explicit arming'); assert.equal(f.service.status().authorization.stage, 'ARMED');
   } finally { f.close(); }
 });
 
@@ -139,6 +139,81 @@ test('operating API lazy lifecycle does not accidentally create a service for ST
     assert.equal((await fetch(base + '/api/operating-mode/rebind', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirmed: false }) })).status, 400);
     assert.equal((await fetch(base + '/api/operating-mode/rebind', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirmed: true, accountKey: 'bad' }) })).status, 400);
     assert.equal((await fetch(base + '/api/operating-mode/rebind', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirmed: true, accountKey: KEY }) })).status, 200);
+    assert.equal((await fetch(base + '/api/operating-mode/arm', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirmed: false }) })).status, 400);
+    assert.equal((await fetch(base + '/api/operating-mode/arm', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirmed: true }) })).status, 409, 'fake service has no armDemo: endpoint fails closed, never throws');
+    assert.equal(typeof app.locals.operatingMode.armDemo, 'function'); assert.equal(typeof app.locals.operatingMode.disarmDemo, 'function');
     app.locals.operatingMode.start(); app.locals.operatingMode.halt(); app.locals.operatingMode.resume(); app.locals.operatingMode.close(); assert.deepEqual(calls, [['rebind', true, KEY], 'start', 'halt', 'resume', 'close']);
   } finally { await new Promise(r => srv.close(r)); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('authorization lifecycle: exact reasons, explicit arming, READY-only guard, disarm on stop and STOP recovery', async () => {
+  const f = fixture();
+  try {
+    assert.equal(f.service.status().operatingState, 'OFF');
+    assert.equal(f.service.status().authorization.stage, 'CONFIGURED');
+    assert.equal(f.service.executionGuard('DEMO'), 'MAIN_OPERATING_MODE_NOT_STARTED');
+    f.service.start(); await f.service.probeBroker();
+    assert.equal(f.service.status().operatingState, 'STARTING');
+    assert.equal(f.service.status().authorization.reason, 'ACCOUNT_NOT_BOUND');
+    assert.equal(f.service.armDemo(true).code, 'ACCOUNT_NOT_BOUND', 'arming before binding is refused with the exact reason');
+    assert.equal(f.service.armDemo(false).code, 'DEMO_ARM_CONFIRMATION_REQUIRED');
+    assert.equal((await f.service.rebind(true)).ok, true);
+    f.complete(); await f.service.analyzeOnce();
+    assert.equal(f.service.status().operatingState, 'RUNNING');
+    assert.equal(f.service.status().authorization.reason, 'DEMO_NOT_ARMED');
+    assert.equal(f.service.status().authorization.stage, 'ARMED');
+    assert.equal(f.service.executionGuard('DEMO'), 'DEMO_NOT_ARMED');
+    assert.equal(f.service.status().demoExecution, 'BLOCKED');
+    assert.equal(f.service.armDemo(true).ok, true);
+    const s = f.service.status();
+    assert.equal(s.authorization.stage, 'READY'); assert.equal(s.authorization.ready, true);
+    assert.equal(s.demoExecution, 'ENABLED'); assert.equal(s.demoExecutionReason, null);
+    assert.equal(s.mode, 'DEMO_READY');
+    assert.equal(f.service.executionGuard('DEMO'), null, 'guard opens only at READY');
+    assert.equal(f.service.executionGuard('LIVE'), 'LIVE_EXECUTION_LOCKED');
+    f.setTime(Date.now() + 60000); // broker evidence now stale (>45s freshness window)
+    assert.equal(f.service.executionGuard('DEMO'), 'MT5_NOT_CONNECTED');
+    f.setTime(Date.now());
+    assert.equal(f.service.executionGuard('DEMO'), null);
+    assert.equal(f.service.disarmDemo().ok, true);
+    assert.equal(f.service.executionGuard('DEMO'), 'DEMO_NOT_ARMED');
+    assert.equal(f.service.armDemo(true).ok, true);
+    f.setKilled(true); f.service.halt();
+    assert.equal(f.service.executionGuard('DEMO'), 'EMERGENCY_STOP');
+    assert.equal(f.service.status().operatingState, 'HALTED');
+    f.setKilled(false); assert.equal(f.service.resume().started, true);
+    assert.equal(f.service.executionGuard('DEMO'), 'DEMO_NOT_ARMED', 'recovery after STOP must not silently re-arm');
+  } finally { f.close(); }
+});
+
+test('arming never persists across a restart (new service, same store); the explicit binding does', async () => {
+  const dir = temp(), path = join(dir, 'restart.sqlite');
+  const now = Date.now();
+  const broker = { configured: () => true, async account() { return { connected: true, verified: true, account: account(KEY, now) }; } };
+  const store1 = openOperatingStore(path); const t1 = timers();
+  const svc1 = createOperatingModeService({ env: {}, store: store1, broker, killSwitch: () => false, clock: () => now, setTimer: t1.set, clearTimer: t1.clear });
+  svc1.start(); await svc1.probeBroker(); assert.equal((await svc1.rebind(true)).ok, true);
+  assert.equal(svc1.armDemo(true).ok, true); assert.equal(svc1.executionGuard('DEMO'), null);
+  svc1.close(); store1.close();
+  const store2 = openOperatingStore(path); const t2 = timers();
+  const svc2 = createOperatingModeService({ env: {}, store: store2, broker, killSwitch: () => false, clock: () => now, setTimer: t2.set, clearTimer: t2.clear });
+  try {
+    svc2.start(); await svc2.probeBroker();
+    assert.equal(svc2.status().accountBinding.accountKey, KEY, 'explicit binding persists');
+    assert.equal(svc2.executionGuard('DEMO'), 'DEMO_NOT_ARMED', 'arming must not survive restart');
+    assert.equal(svc2.status().authorization.armed, false);
+  } finally { svc2.close(); store2.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a bound REAL-environment account can never arm DEMO execution', async () => {
+  const broker = { configured: () => true, async account() { return { connected: true, verified: true, account: account(KEY, Date.now(), 'real') }; } };
+  const f = fixture({ broker });
+  try {
+    f.service.start(); await f.service.probeBroker(); assert.equal((await f.service.rebind(true)).ok, true);
+    assert.equal(f.service.status().account, 'REAL');
+    assert.equal(f.service.armDemo(true).code, 'ACCOUNT_ENVIRONMENT_NOT_DEMO');
+    assert.equal(f.service.executionGuard('DEMO'), 'ACCOUNT_ENVIRONMENT_NOT_DEMO');
+    assert.equal(f.service.executionGuard('LIVE'), 'LIVE_EXECUTION_LOCKED');
+    assert.equal(f.service.status().liveExecution, 'LOCKED');
+  } finally { f.close(); }
 });
