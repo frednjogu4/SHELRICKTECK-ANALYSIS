@@ -1373,6 +1373,12 @@
    "adaptations": [
     {
      "declaredAt": "2027-01-01",
+     "reason": "Market Command Centre repair (2027-01-01): import the chime preference key/helper from src/notify.js for the notification drawer wiring (follow-up hunk closing the same repair; smoke caught the missing import).",
+     "before": "import {createSignalSubscription} from './snipersignalstream.js';\nimport {playSignalChime} from './notify.js';\nimport {buildAnalysis,historyRows,SA_TIMEFRAMES,SA_CANDLE_COUNT} from './signalanalyzermodel.js';\n",
+     "after": "import {createSignalSubscription} from './snipersignalstream.js';\nimport {playSignalChime,CHIME_QUICK_KEY,chimeQuickEnabled} from './notify.js';\nimport {buildAnalysis,historyRows,SA_TIMEFRAMES,SA_CANDLE_COUNT} from './signalanalyzermodel.js';\n"
+    },
+    {
+     "declaredAt": "2027-01-01",
      "reason": "Market Command Centre repair (2027-01-01): notification drawer Chime quick toggle wired to a persisted preference honored by playSignalChime on every dispatch path (src/notify.js); drawer initialization/change wiring in src/main.js. No notification content, dedupe, or history behavior changed.",
      "before": "  });\n  $('#notifDrawerList')?.addEventListener('click', (ev) => {\n",
      "after": "  });\n  /* Quick chime toggle: persisted preference honored by playSignalChime on every\n     dispatch path; history recording is unaffected. */\n  const chimeQuick = $('#notifSoundQuickChk');\n  if (chimeQuick) {\n    chimeQuick.checked = chimeQuickEnabled();\n    chimeQuick.addEventListener('change', () => {\n      try { localStorage.setItem(CHIME_QUICK_KEY, chimeQuick.checked ? '1' : '0'); } catch {}\n    });\n  }\n  $('#notifDrawerList')?.addEventListener('click', (ev) => {\n"

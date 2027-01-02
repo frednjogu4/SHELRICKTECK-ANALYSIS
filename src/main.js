@@ -49,7 +49,7 @@ import {ScStore} from './settingscentre/store.ts';
 import {setNotificationPolicy} from './notify.js';
 import {currentSession as sniperAlertSession} from './news/time.ts';
 import {createSignalSubscription} from './snipersignalstream.js';
-import {playSignalChime} from './notify.js';
+import {playSignalChime,CHIME_QUICK_KEY,chimeQuickEnabled} from './notify.js';
 import {buildAnalysis,historyRows,SA_TIMEFRAMES,SA_CANDLE_COUNT} from './signalanalyzermodel.js';
 import {withDeadline} from './asyncguard.js';
 import {buildMultiTimeframeAnalysis} from './signalanalyzermtfmodel.js';
