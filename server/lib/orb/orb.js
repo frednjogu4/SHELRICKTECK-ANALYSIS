@@ -46,7 +46,7 @@ function priorDaySessions(instrument, candles, anchorDayMs) {
  */
 export function analyzeOrb(o) {
   const instrument = o.instrument || { s: o.symbol, c: o.category || 'forex' };
-  const candles = (Array.isArray(o.candles) ? o.candles : []).filter((c) => c && Number.isFinite(c.time) && Number.isFinite(c.high) && Number.isFinite(c.low) && c.high >= c.low);
+  const candles = (Array.isArray(o.candles) ? o.candles : []).filter((c) => c && Number.isFinite(c.time) && Number.isFinite(c.open) && Number.isFinite(c.high) && Number.isFinite(c.low) && Number.isFinite(c.close) && c.high >= c.low && c.high >= Math.max(c.open, c.close) && c.low <= Math.min(c.open, c.close));
   const nowSec = Number.isFinite(o.nowSec) ? o.nowSec : (candles.length ? candles[candles.length - 1].time : Math.floor(Date.now() / 1000));
   const durations = (Array.isArray(o.durations) && o.durations.length ? o.durations : [15]).filter((d) => ORB_DURATIONS.includes(Number(d)));
   const granularity = Number.isFinite(o.granularitySec) && o.granularitySec > 0 ? o.granularitySec : inferGranularitySec(candles);
@@ -183,6 +183,9 @@ export function analyzeOrb(o) {
     evidence.push(r.durationMinutes + '-minute range ' + round(r.range.low) + ' \u2192 ' + round(r.range.high) + ' (mid ' + round(r.range.midpoint) + ', width ' + round(r.range.width) + ' = ' + r.range.widthPct + '% of price, ' + r.range.widthAtr + ' ATR).');
     if (r.breakouts && r.breakouts.counts.confirmed) {
       for (const b of r.breakouts.breakouts) evidence.push(b.evidence);
+      if (r.breakouts.repeatedBreakouts && r.breakouts.repeatedBreakouts.length) {
+        evidence.push(r.breakouts.repeatedBreakouts.length + ' repeated confirmed breakout(s) preserved as evidence (primary breakout unchanged): ' + r.breakouts.repeatedBreakouts.map((b) => b.evidence).join(' '));
+      }
       for (const t of r.breakouts.retests) {
         const owner = r.breakouts.breakouts.find((b) => b.id === t.breakoutId);
         evidence.push('Retest of ' + (owner ? owner.direction : t.direction) + ' breakout: ' + t.outcome + ' \u2014 ' + t.evidence);

@@ -58,6 +58,14 @@ export const GATE_RULES = Object.freeze({
      a context frame without that pivot keep the range-extreme stop, so the stop can only ever be the same
      or nearer: the risk side is never widened by this rule. */
   pullbackStopEnabled: true,
+  /* A trend-pullback stop may only sit beyond a pivot that is still the LAST
+     pullback, not a stale one: fibonacciAndLevels confirms fractals two bars
+     after they print, so the freshest possible age is 2 bars; beyond this
+     many bars the pivot is too old to describe the current pullback and the
+     range-extreme stop applies instead. A fib object that carries no age at
+     all (hand-built fixtures) keeps the previous behaviour — production
+     frames always come from fibonacciAndLevels and always carry the age. */
+  maxPullbackAgeBars: 30,
 });
 
 export const INFORMATIONAL_LABEL = 'INFORMATIONAL SIGNAL — NOT AN ORDER OR TRADE AUTHORIZATION.';
@@ -152,7 +160,10 @@ export function rangeLevels({ direction, price, fib, atr, rules = GATE_RULES } =
   /* The last pullback this direction would be stopped out of. A pivot on the wrong side of the price
      cannot stop the trade (it is behind it), so it is not used: the range-extreme stop applies instead. */
   const pullback = direction === 'BUY' ? fib?.lastPivotLow : fib?.lastPivotHigh;
-  const usePullback = rules.pullbackStopEnabled === true && trendAligned
+  const pullbackAge = direction === 'BUY' ? fib?.lastPivotLowAgeBars : fib?.lastPivotHighAgeBars;
+  const pullbackFresh = pullbackAge === null || pullbackAge === undefined
+    || (finite(pullbackAge) && pullbackAge <= rules.maxPullbackAgeBars);
+  const usePullback = rules.pullbackStopEnabled === true && trendAligned && pullbackFresh
     && finite(pullback) && (direction === 'BUY' ? pullback < price : pullback > price);
   const stop = usePullback
     ? (direction === 'BUY' ? pullback - rules.stopAtrBuffer * atr : pullback + rules.stopAtrBuffer * atr)
@@ -165,6 +176,8 @@ export function rangeLevels({ direction, price, fib, atr, rules = GATE_RULES } =
     entry: price, stop, target,
     basis: trendAligned ? 'trend-measured-move' : 'range-opposite-edge',
     stopBasis: usePullback ? 'trend-pullback' : 'range-extreme',
+    pullbackAgeBars: finite(pullbackAge) ? pullbackAge : null,
+    pullbackStale: !pullbackFresh,
     stopDistance: Math.abs(price - stop),
     rr: rewardRisk({ direction, entry: price, stop, target }),
   };
@@ -229,7 +242,10 @@ export function evaluateSignalGates({ direction, frames, rules = GATE_RULES } = 
       /* Which stop the reward:risk gate measured: 'trend-pullback' (option 3) or 'range-extreme'. */
       stopBasis: levels ? levels.stopBasis : null,
       lastPivotLow: finite(fib?.lastPivotLow) ? fib.lastPivotLow : null,
-      lastPivotHigh: finite(fib?.lastPivotHigh) ? fib.lastPivotHigh : null
+      lastPivotHigh: finite(fib?.lastPivotHigh) ? fib.lastPivotHigh : null,
+      lastPivotLowAgeBars: finite(fib?.lastPivotLowAgeBars) ? fib.lastPivotLowAgeBars : null,
+      lastPivotHighAgeBars: finite(fib?.lastPivotHighAgeBars) ? fib.lastPivotHighAgeBars : null,
+      maxPullbackAgeBars: rules.maxPullbackAgeBars
     },
   };
 }
