@@ -12,6 +12,7 @@
  * ================================================================ */
 
 import { atr as atrFn, sma as smaFn } from '../indicators.js';
+import { inferGranularitySec } from './range.js';
 
 export const QUALITY_ENGINE_VERSION = 'orb-quality-v1';
 
@@ -71,7 +72,10 @@ export function assessRangeQuality(o) {
 
   if (!candles.length) return Object.assign(base, { reason: 'no_candles' });
   const last = candles[candles.length - 1];
-  const spacing = last.time - (candles[candles.length - 2] ? candles[candles.length - 2].time : last.time - 1);
+  /* Bar spacing is the MEDIAN gap, not the last gap: a session/weekend break
+     immediately before the newest candle would otherwise inflate the spacing
+     and mask every real gap earlier in the window. */
+  const spacing = inferGranularitySec(candles) || (last.time - (candles[candles.length - 2] ? candles[candles.length - 2].time : last.time - 1));
   const ageSec = (Number.isFinite(o.nowSec) ? o.nowSec : last.time) - last.time;
   if (ageSec > cfg.staleAfterSec) {
     flags.push({ code: 'STALE_DATA', detail: 'The newest closed candle is ' + Math.round(ageSec) + 's old (> ' + cfg.staleAfterSec + 's).' });

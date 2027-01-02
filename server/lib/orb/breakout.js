@@ -74,8 +74,18 @@ function rangeAverageVolume(range) {
  * @param {object}   [o.config]
  */
 export function analyzeBreakouts(o) {
-  const cfg = Object.assign({}, BREAKOUT_DEFAULTS, o.config || {});
-  const method = resolveConfirmMethod(cfg);
+  /* Resolve the confirmation method from the CALLER's config, not from the
+     defaults-merged one: BREAKOUT_DEFAULTS always carries confirmMethod
+     'CLOSE', which would silently override a legacy `closeConfirm: false`
+     (the documented WICK alias) whenever it is merged first. An explicit
+     confirmMethod wins; otherwise an explicitly supplied closeConfirm is
+     honoured; otherwise the CLOSE default applies. */
+  const userCfg = (o && o.config) || {};
+  const method = resolveConfirmMethod({
+    confirmMethod: userCfg.confirmMethod,
+    closeConfirm: Object.hasOwn(userCfg, 'closeConfirm') ? userCfg.closeConfirm : undefined
+  });
+  const cfg = Object.assign({}, BREAKOUT_DEFAULTS, userCfg, { confirmMethod: method, closeConfirm: method === 'CLOSE' });
   const candles = Array.isArray(o.candles) ? o.candles : [];
   const range = o.range || {};
   const empty = {
@@ -83,8 +93,8 @@ export function analyzeBreakouts(o) {
     confirmMethod: method,
     validData: !!range.valid,
     reason: range.valid ? null : range.reason || 'no_range',
-    breakouts: [], wickBreaches: [], falseBreakouts: [], retests: [], reentries: [],
-    currentBias: null, counts: { confirmed: 0, wickOnly: 0, failed: 0, retested: 0 }
+    breakouts: [], repeatedBreakouts: [], wickBreaches: [], falseBreakouts: [], retests: [], reentries: [],
+    currentBias: null, counts: { confirmed: 0, wickOnly: 0, failed: 0, retested: 0, repeated: 0 }
   };
   if (!range.valid || !Number.isFinite(range.high) || !Number.isFinite(range.low)) return empty;
 
@@ -101,7 +111,7 @@ export function analyzeBreakouts(o) {
   const stop = Number.isFinite(o.untilIndex) ? Math.min(o.untilIndex, candles.length - 1) : candles.length - 1;
 
   const avgRangeBarVolume = rangeAverageVolume(range);
-  const breakouts = [], wickBreaches = [], falseBreakouts = [], reentries = [];
+  const breakouts = [], repeatedBreakouts = [], wickBreaches = [], falseBreakouts = [], reentries = [];
   let pending = []; /* breaches not yet resolved */
 
   const margin = cfg.minCloseAtr * atrRef;
@@ -191,39 +201,68 @@ export function analyzeBreakouts(o) {
       });
     }
 
-    /* --- confirmed breakout on a close --- */
-    if (cfg.closeConfirm && (aboveClose || belowClose)) {
-      const direction = aboveClose ? 'BULLISH' : 'BEARISH';
-      const level = aboveClose ? orh : orl;
-      if (!breakouts.some((b) => b.direction === direction)) {
-        const distance = Math.abs(c.close - level);
-        const volumeRatio = avgRangeBarVolume && Number.isFinite(c.volume) && c.volume > 0 ? c.volume / avgRangeBarVolume : null;
-        breakouts.push({
-          id: 'BRK-' + direction + '-' + c.time,
-          engineVersion: BREAKOUT_ENGINE_VERSION,
-          direction,
-          level: round(level),
-          index: i,
-          time: c.time,
-          iso: new Date(c.time * 1000).toISOString(),
-          open: round(c.open), high: round(c.high), low: round(c.low), close: round(c.close),
-          distance: round(distance),
-          distanceAtr: round(distance / atrRef, 3),
-          distancePct: orh > 0 ? round((distance / orh) * 100, 4) : null,
-          atrAdjustedStrength: round(((c.close - (aboveClose ? c.open : c.open)) / atrRef) * (aboveClose ? 1 : -1), 3),
-          bodyAtr: span > 0 ? round(body / atrRef, 3) : null,
-          closePosition: span > 0 ? round((c.close - c.low) / span, 3) : null,
-          volume: Number.isFinite(c.volume) ? c.volume : null,
-          volumeRatio,
-          volumeReliable: volumeRatio !== null,
-          barsFromRangeEnd: i - startIndex,
-          durationSec: i > startIndex ? c.time - candles[startIndex].time : 0,
-          confirmed: true,
-          reentered: false,
-          evidence: 'Candle closed ' + (aboveClose ? 'above' : 'below') + ' the ' + range.durationMinutes + '-minute ' + (aboveClose ? 'ORH' : 'ORL') + ' ' + round(level) +
+    /* --- confirmed breakout, gated on the RESOLVED method (never on the
+       raw legacy flag): CLOSE needs a close beyond the margin; WICK needs
+       any trade beyond the boundary. (Previously this checked
+       `cfg.closeConfirm`, so confirmMethod 'WICK' with the legacy
+       closeConfirm:false lost deep wicks entirely — they failed this gate
+       AND the wick-breach guard below, which is keyed to the same
+       method-resolved variables.) --- */
+    const aboveCloseC = c.close > orh + margin;
+    const belowCloseC = c.close < orl - margin;
+    if (method === 'CLOSE' ? (aboveCloseC || belowCloseC) : (wickAbove || wickBelow)) {
+      const direction = (method === 'CLOSE' ? aboveCloseC : wickAbove) ? 'BULLISH' : 'BEARISH';
+      const level = direction === 'BULLISH' ? orh : orl;
+      const extreme = direction === 'BULLISH' ? c.high : c.low;
+      /* distance is measured to the confirming evidence: the close for a
+         CLOSE confirmation, the penetrating extreme for a WICK one. */
+      const distance = method === 'CLOSE' ? Math.abs(c.close - level) : Math.abs(extreme - level);
+      const volumeRatio = avgRangeBarVolume && Number.isFinite(c.volume) && c.volume > 0 ? c.volume / avgRangeBarVolume : null;
+      const record = {
+        id: 'BRK-' + direction + '-' + c.time,
+        engineVersion: BREAKOUT_ENGINE_VERSION,
+        symbol: o.symbol || null,
+        confirmMethod: method,
+        direction,
+        level: round(level),
+        index: i,
+        time: c.time,
+        iso: new Date(c.time * 1000).toISOString(),
+        open: round(c.open), high: round(c.high), low: round(c.low), close: round(c.close),
+        distance: round(distance),
+        distanceAtr: round(distance / atrRef, 3),
+        distancePct: orh > 0 ? round((distance / orh) * 100, 4) : null,
+        /* signed by the RESOLVED direction, so a WICK confirmation can
+           never invert the strength of the breakout it confirms */
+        atrAdjustedStrength: round(((c.close - c.open) / atrRef) * (direction === 'BULLISH' ? 1 : -1), 3),
+        bodyAtr: span > 0 ? round(body / atrRef, 3) : null,
+        closePosition: span > 0 ? round((c.close - c.low) / span, 3) : null,
+        volume: Number.isFinite(c.volume) ? c.volume : null,
+        volumeRatio,
+        volumeReliable: volumeRatio !== null,
+        barsFromRangeEnd: i - startIndex,
+        durationSec: i > startIndex ? c.time - candles[startIndex].time : 0,
+        confirmed: true,
+        reentered: false,
+        evidence: method === 'CLOSE'
+          ? 'Candle closed ' + (direction === 'BULLISH' ? 'above' : 'below') + ' the ' + range.durationMinutes + '-minute ' + (direction === 'BULLISH' ? 'ORH' : 'ORL') + ' ' + round(level) +
             ' at ' + round(c.close) + ' (' + round(distance / atrRef, 2) + ' ATR beyond it' +
             (volumeRatio !== null ? ', volume ' + round(volumeRatio, 2) + '\u00d7 the range average' : ', volume unavailable on this feed') + ').'
-        });
+          : 'Candle traded beyond the ' + range.durationMinutes + '-minute ' + (direction === 'BULLISH' ? 'ORH' : 'ORL') + ' ' + round(level) +
+            ' to ' + round(extreme) + ' (' + round(distance / atrRef, 2) + ' ATR penetration) and closed at ' + round(c.close) +
+            ' — wick confirmation (' + method + '), not a closing confirmation' +
+            (volumeRatio !== null ? ', volume ' + round(volumeRatio, 2) + '\u00d7 the range average' : ', volume unavailable on this feed') + ').'
+      };
+      const primary = breakouts.find((b) => b.direction === direction);
+      if (!primary) {
+        breakouts.push(record);
+      } else {
+        /* Repeated same-direction confirmation: preserved as evidence, never
+           silently dropped, never promoted over the primary breakout, and
+           never filed as a false breakout or re-entry. */
+        record.repeated = true;
+        record.primaryBreakoutId = primary.id;
+        repeatedBreakouts.push(record);
       }
     } else if ((wickAbove || wickBelow) && !aboveClose && !belowClose) {
       for (const side of [['UP', wickAbove, orh, c.high], ['DOWN', wickBelow, orl, c.low]]) {
@@ -333,7 +372,7 @@ export function analyzeBreakouts(o) {
     reason: null,
     rangeRef: { high: round(orh), low: round(orl), mid: round(mid), width: round(width), durationMinutes: range.durationMinutes, endSec: end },
     atrReference: round(atrRef),
-    breakouts, wickBreaches, falseBreakouts, reentries, retests,
+    breakouts, repeatedBreakouts, wickBreaches, falseBreakouts, reentries, retests,
     /* "not every failure is a reversal": only the subset of failed breaks that
        also closed through the opposite boundary is listed here. A consumer who
        wants to count reversals must use this, never `falseBreakouts.length`. */
@@ -345,6 +384,7 @@ export function analyzeBreakouts(o) {
     })),
     counts: {
       confirmed: breakouts.length,
+      repeated: repeatedBreakouts.length,
       wickOnly: wickBreaches.length,
       failed: falseBreakouts.length,
       reversals: falseBreakouts.filter((f) => f.reversalImplied === true).length,

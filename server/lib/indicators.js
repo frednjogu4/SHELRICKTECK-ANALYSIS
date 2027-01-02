@@ -144,14 +144,14 @@ export function fibonacciAndLevels(candles, lookback = 60) {
   }
   if (!Number.isFinite(swingHigh) || !Number.isFinite(swingLow) || swingHigh <= swingLow) return null;
   const range = swingHigh - swingLow;
-  const pivotsHigh = [], pivotsLow = [];
+  const pivotsHigh = [], pivotsLow = [], pivotHighIdx = [], pivotLowIdx = [];
   for (let i = 2; i < slice.length - 2; i++) {
     const c = slice[i];
     if (c.high > slice[i - 1].high && c.high > slice[i - 2].high && c.high >= slice[i + 1].high && c.high >= slice[i + 2].high) {
-      pivotsHigh.push(c.high);
+      pivotsHigh.push(c.high); pivotHighIdx.push(i);
     }
     if (c.low < slice[i - 1].low && c.low < slice[i - 2].low && c.low <= slice[i + 1].low && c.low <= slice[i + 2].low) {
-      pivotsLow.push(c.low);
+      pivotsLow.push(c.low); pivotLowIdx.push(i);
     }
   }
   const structure = (() => {
@@ -181,6 +181,14 @@ export function fibonacciAndLevels(candles, lookback = 60) {
        (owner option 3, 28 Dec 2026 — server/lib/signalgates.js). null when the window holds no pivot. */
     lastPivotHigh: pivotsHigh.length ? pivotsHigh[pivotsHigh.length - 1] : null,
     lastPivotLow: pivotsLow.length ? pivotsLow[pivotsLow.length - 1] : null,
+    /* Age in bars of each last pivot (pivot candle → newest candle in the
+       slice). The fractal needs two bars each side by construction, so a
+       fresh pivot is at least 2 bars old; without an age a price-only pivot
+       could be silently treated as the "last pullback" when it is actually
+       dozens of bars stale. Consumers that place stops beyond a pivot must
+       bound this age (see maxPullbackAgeBars in server/lib/signalgates.js). */
+    lastPivotHighAgeBars: pivotHighIdx.length ? (slice.length - 1) - pivotHighIdx[pivotHighIdx.length - 1] : null,
+    lastPivotLowAgeBars: pivotLowIdx.length ? (slice.length - 1) - pivotLowIdx[pivotLowIdx.length - 1] : null,
     structure,
   };
 }
