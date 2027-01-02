@@ -8,7 +8,7 @@
 
 ---
 
-## 1. Current repository baseline (from README, AUDIT_REPORT.md)
+## 1. Current repository baseline (from README, docs/archive/AUDIT_REPORT.md)
 
 | Fact | Source |
 |---|---|

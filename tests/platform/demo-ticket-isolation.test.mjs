@@ -99,7 +99,7 @@ test('a newer reading for the chart market reaches the ticket; typed levels stay
 });
 test('PC scans: concurrent requests for the same markets share one server call, later ones read afresh; 429 is named',async()=>{
  let calls=0,status=200;
- const ctx={isCloudflareReadonlyMode:()=>false,Map,Date,Promise,Error,
+ const ctx={isCloudflareReadonlyMode:()=>false,Map,Date,Promise,Error,setTimeout,clearTimeout,
   api:async(_p,{body})=>{calls++;await new Promise(r=>setTimeout(r,5));return {ok:status===200,status,json:async()=>status===200?{results:body.symbols.map(symbol=>({symbol,signal:'WAIT',ts:Date.now()}))}:{error:'rate_limited',limit_per_min:12}};}};
  vm.createContext(ctx);vm.runInContext(cut('const pcScanInflight','/* ---- Cloud viewer')+';this.scan=apiSignalScan;',ctx);
  const [a,b]=await Promise.all([ctx.scan(['EUR/USD','GBP/USD']),ctx.scan(['EUR/USD'])]);

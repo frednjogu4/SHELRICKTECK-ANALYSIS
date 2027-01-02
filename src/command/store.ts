@@ -36,6 +36,13 @@ export const START_DELAY_MS = 2_000;
 export const FAILED_TTL_MS = 90_000;
 const MAX_IN_FLIGHT = 2;
 const ANALYSIS_CAP_MS = 15 * 60_000;
+/** Upper bound on one timeframe analysis. The browser's Deriv read (8 s connect + 8 s request) and the cloud
+ *  fallback (22 s) end on their own; this stops a promise that never settles from holding one of the two
+ *  analysis slots for good, which would freeze every later analysis on the page. */
+export const ANALYSIS_DEADLINE_MS = 45_000;
+/** An AVAILABLE analysis whose next candle closed this long ago without a successful re-read is shown as STALE:
+ *  the cycle (60 s) normally refreshes it well within this window. */
+export const STALE_GRACE_MS = 2 * 60_000;
 
 export interface CommandDeps {
   readonly instruments: readonly CatalogueEntry[];
@@ -46,9 +53,12 @@ export interface CommandDeps {
   readonly signalCell: (symbol: string) => SignalCellLike | null;
   readonly scanState: () => ScanFacts;
   readonly scanNow: (force: boolean) => Promise<unknown> | void;
-  readonly canAnalyze: (symbol: string) => boolean;
-  /** Shared, de-duplicated timeframe analysis (historyCandles + analyzeTimeframe + buildAnalysis). */
-  readonly analyze: (symbol: string, tf: EngineTf) => Promise<TfAnalysis>;
+  /** Whether this surface has a candle provider for the market — for one timeframe when `tf` is given, for at
+   *  least one timeframe otherwise (stock indices on the web have Yahoo DAILY candles only, so D1 and W1). */
+  readonly canAnalyze: (symbol: string, tf?: ChartTf) => boolean;
+  /** Shared, de-duplicated timeframe analysis (historyCandles + analyzeTimeframe + buildAnalysis).
+   *  `retry` asks for a new read even when the shared cache still holds a recent failure (REFRESH). */
+  readonly analyze: (symbol: string, tf: EngineTf, options?: { readonly retry?: boolean }) => Promise<TfAnalysis>;
   /** Verified daily candles (used to build finished weekly bars for the W1 chart). */
   readonly dailyCandles: (symbol: string) => Promise<{ readonly candles: readonly RawCandle[]; readonly source: string }>;
   readonly lease: (raw: EngineReading) => { readonly expiresAt: number | null };
@@ -142,6 +152,8 @@ export class CommandStore {
   private readonly weekly = new Map<string, { at: number; bars: ChartBar[]; source: string; failed: boolean; pending: boolean; detail: string }>();
   private readonly queue: { symbol: string; tf: EngineTf }[] = [];
   private inFlight = 0;
+  /** Keys whose last read failed when REFRESH was pressed: their next read bypasses the shared failure cache. */
+  private readonly retryKeys = new Set<string>();
   private filters: WatchFilters;
   private chartSymbol: string;
   private chartTf: ChartTf;
@@ -159,6 +171,8 @@ export class CommandStore {
   private manifest: ProbeRecord = EMPTY_PROBE;
   private sniper: ProbeRecord = EMPTY_PROBE;
   private operating: ProbeRecord = EMPTY_PROBE;
+  private marketProviders: ProbeRecord = EMPTY_PROBE;
+  private marketInstruments: ProbeRecord = EMPTY_PROBE;
   private operatingPending: Promise<ProbeResult> | null = null;
   private diagnosticsPending = false;
   private sniperPending = false;
@@ -258,7 +272,9 @@ export class CommandStore {
       await Promise.all([
         this.runProbe('/api/health').then(r => { if (!this.disposed) this.api = recordProbe(this.api, r, now(), v => v.ok && apiHealthy(v.body)); }),
         this.runProbe('/api/platform/status').then(r => { if (!this.disposed) this.platform = recordProbe(this.platform, r, now(), v => v.ok && platformHealthy(v.body, this.deps.expectedRuntime?.(), now())); }),
-        this.runProbe('/build.json').then(r => { if (!this.disposed) this.manifest = recordProbe(this.manifest, r, now(), v => v.ok && manifestHealthy(v.body)); })
+        this.runProbe('/build.json').then(r => { if (!this.disposed) this.manifest = recordProbe(this.manifest, r, now(), v => v.ok && manifestHealthy(v.body)); }),
+        this.runProbe('/api/market/providers').then(r => { if (!this.disposed) this.marketProviders = recordProbe(this.marketProviders, r, now(), v => v.ok && !!v.body && typeof v.body === 'object' && Array.isArray((v.body as { providers?: unknown }).providers)); }),
+        this.runProbe('/api/market/instruments').then(r => { if (!this.disposed) this.marketInstruments = recordProbe(this.marketInstruments, r, now(), v => v.ok && !!v.body && typeof v.body === 'object' && Array.isArray((v.body as { instruments?: unknown }).instruments)); })
       ]);
       if (!this.disposed) {
         if (this.evidence().deployment.verification.state === 'VERIFIED') this.lastDeploymentVerification = now();
@@ -313,7 +329,7 @@ export class CommandStore {
   /** REFRESH: forced engine scan, fresh analyses of the chart and matrix, new probes. */
   async refreshNow(): Promise<void> {
     if (this.disposed) return;
-    for (const [k, e] of this.cache) if (!e.pending) this.cache.set(k, { ...e, expires: 0 });
+    for (const [k, e] of this.cache) if (!e.pending) { if (e.failed) this.retryKeys.add(k); this.cache.set(k, { ...e, expires: 0 }); }
     this.weekly.delete(this.chartSymbol);
     this.started = true;
     this.requestAnalyses();
@@ -328,9 +344,19 @@ export class CommandStore {
     this.refresh();
   }
 
-  analysis(symbol: string, tf: EngineTf): TfAnalysis | null { return this.cache.get(`${symbol}|${tf}`)?.value ?? null; }
+  /** The cached analysis. One that is due for a re-read (its next candle closed more than STALE_GRACE_MS ago)
+   *  and has not been re-read successfully is reported as STALE, never as a current reading. */
+  analysis(symbol: string, tf: EngineTf): TfAnalysis | null {
+    const e = this.cache.get(`${symbol}|${tf}`);
+    const v = e?.value ?? null;
+    if (!e || !v || v.status !== 'AVAILABLE' || !(e.at > 0)) return v;
+    const sec = TF_SEC[tf] * 1000;
+    const due = Math.floor(e.at / sec) * sec + sec;
+    if (this.deps.now() <= due + STALE_GRACE_MS) return v;
+    return { ...v, status: 'STALE', detail: 'Not re-read since the ' + tf + ' candle that closed after this analysis' + (e.pending ? ' (re-read in progress)' : '') + '; shown as stale.' };
+  }
   analysisState(symbol: string, tf: EngineTf): 'idle' | 'loading' | 'ready' | 'failed' | 'unsupported' {
-    if (!this.deps.canAnalyze(symbol)) return 'unsupported';
+    if (!this.deps.canAnalyze(symbol, tf)) return 'unsupported';
     const e = this.cache.get(`${symbol}|${tf}`);
     if (!e) return 'idle';
     if (e.pending && !e.value) return 'loading';
@@ -359,7 +385,7 @@ export class CommandStore {
       }
       const tfs: Partial<Record<EngineTf, TfAnalysis | null>> = {};
       for (const tf of MATRIX_TIMEFRAMES) tfs[tf] = this.analysis(sym, tf);
-      const loading = this.visible && this.deps.canAnalyze(sym) && CORE_TIMEFRAMES.some(tf => { const e = this.cache.get(`${sym}|${tf}`); return !e || (e.pending && !e.value); });
+      const loading = this.visible && CORE_TIMEFRAMES.some(tf => { if (!this.deps.canAnalyze(sym, tf)) return false; const e = this.cache.get(`${sym}|${tf}`); return !e || (e.pending && !e.value); });
       const raw = this.deps.reading(sym);
       return buildRow({ inst, supported: this.deps.canAnalyze(sym), quote: this.deps.quote(sym), tfs, reading: validReading(raw, sym), cell: raw ? this.deps.signalCell(sym) : null, favourite: this.deps.pinned(sym), loading, now });
     });
@@ -389,7 +415,8 @@ export class CommandStore {
     const facts: AnalysisFacts = { ...this.analysisFacts };
     const health = buildHealth({
       now, hosted, buildId: this.deps.buildId(), frontendErrors: this.frontendErrors, api: this.api, sniper: this.sniper, feed,
-      analyses: facts, scan, broker, brief: { at: this.briefAt, h1: h1Count }, operating: this.operating
+      analyses: facts, scan, broker, brief: { at: this.briefAt, h1: h1Count }, operating: this.operating,
+      marketProviders: this.marketProviders.last?.body, marketInstruments: this.marketInstruments.last?.body
     });
     return {
       version: ++this.version, now, watch: this.watch, rows, filters: this.filters, overview: ov, prevOverview: this.prevOverview,
@@ -402,7 +429,12 @@ export class CommandStore {
 
   private chartState(): ChartState {
     const symbol = this.chartSymbol, tf = this.chartTf;
-    if (!this.deps.canAnalyze(symbol)) return { symbol, tf, state: 'unsupported', analysis: null, bars: [], source: '', detail: 'No candle provider for this market on this surface.' };
+    if (!this.deps.canAnalyze(symbol, tf === 'W1' ? 'D1' : tf)) {
+      const detail = this.deps.canAnalyze(symbol)
+        ? 'No ' + tf + ' candles for this market on this surface: only daily candles (D1, and W1 built from them) come from its free public source.'
+        : 'No candle provider for this market on this surface.';
+      return { symbol, tf, state: 'unsupported', analysis: null, bars: [], source: '', detail };
+    }
     if (tf === 'W1') {
       const w = this.weekly.get(symbol);
       if (!w) return { symbol, tf, state: this.visible ? 'loading' : 'idle', analysis: this.analysis(symbol, 'D1'), bars: [], source: '', detail: '' };
@@ -412,7 +444,7 @@ export class CommandStore {
     const e = this.cache.get(`${symbol}|${tf}`);
     if (!e) return { symbol, tf, state: this.visible ? 'loading' : 'idle', analysis: null, bars: [], source: '', detail: '' };
     if (e.pending && !e.value) return { symbol, tf, state: 'loading', analysis: null, bars: [], source: '', detail: '' };
-    const a = e.value;
+    const a = this.analysis(symbol, tf); /* STALE once overdue, as everywhere else */
     const bars = a && Array.isArray(a.chart) ? withAtr(a.chart as readonly ChartBar[]) : [];
     return { symbol, tf, state: e.failed ? 'failed' : 'ready', analysis: a, bars, source: a?.source ?? '', detail: a?.detail ?? '' };
   }
@@ -430,7 +462,7 @@ export class CommandStore {
     const w = this.weekly.get(symbol);
     const now = this.deps.now();
     if (w && (w.pending || now - w.at < (w.failed ? FAILED_TTL_MS : ANALYSIS_CAP_MS))) return;
-    if (!this.deps.canAnalyze(symbol)) return;
+    if (!this.deps.canAnalyze(symbol, 'D1')) return;
     this.weekly.set(symbol, { at: w?.at ?? 0, bars: w?.bars ?? [], source: w?.source ?? '', failed: false, pending: true, detail: '' });
     Promise.resolve().then(() => this.deps.dailyCandles(symbol)).then(res => {
       const weeks = weeklyFromDaily(res.candles, Math.floor(this.deps.now() / 1000));
@@ -454,7 +486,7 @@ export class CommandStore {
     this.pump();
   }
   private want(symbol: string, tf: EngineTf, front: boolean): void {
-    if (!this.deps.canAnalyze(symbol)) return;
+    if (!this.deps.canAnalyze(symbol, tf)) return;
     const key = `${symbol}|${tf}`;
     const e = this.cache.get(key);
     if (e && (e.pending || this.deps.now() < e.expires)) return;
@@ -469,7 +501,12 @@ export class CommandStore {
       const prev = this.cache.get(key);
       this.cache.set(key, { at: prev?.at ?? 0, expires: prev?.expires ?? 0, value: prev?.value ?? null, pending: true, failed: prev?.failed ?? false });
       this.inFlight++;
-      Promise.resolve().then(() => this.deps.analyze(job.symbol, job.tf)).then(
+      const retry = this.retryKeys.delete(key);
+      let deadline: unknown = null;
+      const timedOut = new Promise<never>((_, reject) => {
+        deadline = this.deps.setTimeout(() => reject(new Error('No answer within ' + Math.round(ANALYSIS_DEADLINE_MS / 1000) + ' s; the read was abandoned and is retried next cycle.')), ANALYSIS_DEADLINE_MS);
+      });
+      Promise.race([Promise.resolve().then(() => this.deps.analyze(job.symbol, job.tf, retry ? { retry: true } : undefined)), timedOut]).then(
         (value) => {
           const now = this.deps.now();
           const ok = !!value && typeof value === 'object' && value.symbol === job.symbol && value.timeframe === job.tf;
@@ -496,7 +533,7 @@ export class CommandStore {
           this.analysisFacts.failed++; this.analysisFacts.lastError = job.symbol + ' ' + job.tf + ': ' + String((e as Error)?.message || e).slice(0, 140);
           this.analysisFacts.lastFailureAt = now; this.analysisFacts.lastFailureKind = 'UPSTREAM';
         }
-      ).finally(() => { this.inFlight--; if (!this.disposed) { this.refresh(); this.pump(); } });
+      ).finally(() => { this.deps.clearTimeout(deadline); this.inFlight--; if (!this.disposed) { this.refresh(); this.pump(); } });
     }
   }
   private clearCycle(): void { if (this.cycleTimer !== null) { this.deps.clearTimeout(this.cycleTimer); this.cycleTimer = null; } }

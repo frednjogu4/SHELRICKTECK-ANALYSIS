@@ -157,7 +157,14 @@ test('Cloudflare-hosted Signal Analyzer reads candles in-browser and never posts
   assert.equal(source.includes('/api/pipeline/analyze'), false, 'the browser no longer posts candle sets to the pipeline');
   /* The new page gets candles only through the shared history reader … */
   const init = source.slice(source.indexOf('function initSignalAnalyzer()'), source.indexOf('function initializeRestoredDemoSniper()'));
-  assert.match(init, /candles: \(symbol, granularity, count\) => historyCandles\(symbol, granularity, count, \{acrossClosures:true\}\)/);
+  /* The single-timeframe reader may read the PC's Exness MT5 bridge first (one provider per analysis, like the
+     seven-timeframe engine), but only behind the same local-only guard; the hosted site always reaches the shared
+     history reader, and nothing else supplies candles. */
+  const reader0 = init.slice(init.indexOf('    candles: async (symbol, granularity, count) => {'), init.indexOf('    mtfCandles:'));
+  assert.ok(reader0.length > 0, 'the Signal Analyzer candle reader is wired');
+  assert.match(reader0, /if \(timeframe && !isCloudflareReadonlyMode\(\) && state\.broker\?\.type === 'mt5'\) \{/);
+  assert.match(reader0, /\n      return historyCandles\(symbol, granularity, count, \{acrossClosures:true\}\);\n    \},\n$/);
+  assert.doesNotMatch(reader0, /api\(|fetch\(|bridgeOrder|candleSets/);
   /* … which, on the Cloudflare-hosted site, reads the Deriv public feed in this browser before asking any API. */
   const reader = source.slice(source.indexOf('async function historyCandles('), source.indexOf('async function historyCandles(') + 1600);
   const hosted = reader.indexOf('isCloudflareHostedApp()');
@@ -165,4 +172,19 @@ test('Cloudflare-hosted Signal Analyzer reads candles in-browser and never posts
   assert.match(reader, /read by this browser/);
   /* The controller itself sends no request bodies, methods or candle bundles. */
   assert.doesNotMatch(controller, /method\s*:|candleSets|body\s*:/);
+});
+
+test('Cloudflare history route serves oil futures D1 from Yahoo daily and refuses intraday explicitly', async () => {
+  const w = worker();
+  const daily = await call(w, '/api/history/candles', { method: 'POST', body: { sym: 'USOIL', granularity: 86400, count: 100 } });
+  assert.equal(daily.status, 200);
+  const dailyData = await daily.json();
+  assert.equal(dailyData.source, 'yahoo-public-daily');
+  assert.ok(dailyData.candles.length >= 30, 'daily oil candles served');
+  const brent = await call(w, '/api/history/candles', { method: 'POST', body: { sym: 'UKOIL', granularity: 86400, count: 100 } });
+  assert.equal(brent.status, 200);
+  assert.equal((await brent.json()).source, 'yahoo-public-daily');
+  const intra = await call(w, '/api/history/candles', { method: 'POST', body: { sym: 'USOIL', granularity: 900, count: 100 } });
+  assert.equal(intra.status, 422, 'intraday oil is refused explicitly, never synthesised');
+  assert.equal((await intra.json()).error, 'intraday_unavailable');
 });

@@ -17,6 +17,7 @@
 import { rsi, macd, bollingerBands, ema, sma, atr, findLevels } from './indicators.js';
 import { gateFramesFromSets, gateWaitReason } from './gateddecision.js';
 import { maStrategy, staleMaStrategy } from './mastrategy.js';
+import { analyzeVolume } from './volumeengine.js';
 
 export const MIN_CANDLES = 50;
 
@@ -81,7 +82,7 @@ function candleIntegrityError(candles) {
   return '';
 }
 
-export function analyzeTimeframe(symbol, candles, timeframe) {
+export function analyzeTimeframe(symbol, candles, timeframe, opts = {}) {
   if (!Array.isArray(candles) || candles.length < MIN_CANDLES) {
     return {
       error: 'Insufficient data',
@@ -121,6 +122,15 @@ export function analyzeTimeframe(symbol, candles, timeframe) {
   const trend = identifyTrend(closes);
   const bias = detectSignalBias({ price, indicators, trend });
   const strategy = maStrategy(closes);
+  /* Volume Analysis Engine block (server/lib/volumeengine.js). Kind is declared by the caller
+     (opts.volumeKind/source) or derived conservatively from the candles themselves; Deriv
+     candles stay 'unavailable' and the block says so instead of inventing volume. Callers that
+     pass no opts keep working: the block is attached with its honest kind either way. */
+  const volume = analyzeVolume(candles, {
+    volumeKind: opts.volumeKind, kindLabel: opts.volumeKindLabel, source: opts.source || '',
+    declaredKind: opts.declaredKind, timeframe, stale: opts.stale === true,
+    atr: Number.isFinite(indicators.atr) && indicators.atr > 0 ? indicators.atr : null,
+  });
   return {
     symbol,
     timeframe,
@@ -132,6 +142,7 @@ export function analyzeTimeframe(symbol, candles, timeframe) {
     trend,
     signal: bias.signal,
     biasScore: bias.score,
+    volume,
     candles: candles.slice(-20) // compact context for the LLM prompt
   };
 }
@@ -139,6 +150,17 @@ export function analyzeTimeframe(symbol, candles, timeframe) {
 /**
  * 2-of-3 majority across the provided timeframe analyses.
  * Invalid/error timeframes abstain; fewer than 2 valid votes => no call.
+ *
+ * TIMEFRAME CONTRACT (2027-01-01 Technical Signal repair — stated once, used everywhere):
+ * this confirmation is the INITIAL directional decision and votes over M1 / M5 / H1 bias
+ * scores. The mandatory signal gates (server/lib/signalgates.js, applied by
+ * server/lib/gateddecision.js) then require M1 / M5 / M15 strength alignment and take their
+ * structure, EMA200, ATR and levels from the M15 context frame. The sets differ by role —
+ * initial confirmation vs managed intraday frames — never by substitution: each frame is
+ * evaluated on its own timeframe's finished candles, a missing or stale frame abstains /
+ * fails closed and is reported individually, and no timeframe's candles are ever replaced
+ * by another's. signalDiagnostics() (gateddecision.js) carries both readings per instrument
+ * so a reviewer can see exactly where a direction was confirmed, aligned or withheld.
  */
 export function confirmMultiTimeframe(analyses) {
   const list = [analyses.m1, analyses.m5, analyses.h1];
@@ -264,7 +286,7 @@ export function freshestCandleAge(det) {
 /**
  * Build { code, detail } for a WAIT (or null reasons for BUY/SELL).
  * Codes: GATE_BLOCKED | INSUFFICIENT_CANDLES | STALE_DATA | MTF_CONFLICT |
- *        MTF_LEAN_NOT_CONFIRMED | MTF_NO_ALIGNMENT | FEED_ERROR
+ *        MTF_LEAN_NOT_CONFIRMED | MTF_NO_ALIGNMENT | FEED_ERROR | INVALID_DATA
  * Pass the decision as the third argument so a gate-withheld BUY / SELL reports GATE_BLOCKED.
  */
 export function waitReason(det, opts = {}, decision = null) {
@@ -276,6 +298,12 @@ export function waitReason(det, opts = {}, decision = null) {
   const list = [a.m1, a.m5, a.h1].filter(Boolean);
   const errs = list.filter((x) => x.error);
   if (errs.length === list.length && list.length) {
+    /* Candle/indicator integrity failures are their own state (Phase 7): never reported as an
+       ordinary WAIT or a mere feed absence. Insufficient-candle errors keep FEED_ERROR. */
+    const invalid = errs.filter((x) => /Invalid candle integrity|Invalid indicator output/.test(String(x.error || '')));
+    if (invalid.length) {
+      return { code: 'INVALID_DATA', detail: 'Candle or indicator integrity failure — ' + invalid.map((x) => x.timeframe + ': ' + x.error).join(' ') + ' Nothing was inferred.' };
+    }
     return { code: 'FEED_ERROR', detail: 'No timeframe returned usable candles just now.' };
   }
   if (errs.length) {

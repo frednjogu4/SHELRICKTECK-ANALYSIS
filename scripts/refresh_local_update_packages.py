@@ -38,7 +38,7 @@ PACKAGE_ROOT_FILES = (
     "index.html",
     "README.md",
     "SUPPORTED_ARCHITECTURE.md",
-    "AUDIT_REPORT.md",
+    "docs/archive/AUDIT_REPORT.md",
     "docs/MT5_MANUAL_EXECUTION_READINESS.md",
     "docs/GUARDED_MANUAL_MARKET_ORDERS.md",
     "docs/ROLLBACK_NOVEMBER_30.md",
@@ -72,6 +72,21 @@ _SKIP_NAMES = frozenset({"__pycache__", ".DS_Store"})
 def obsolete_generated_member(relative: str) -> bool:
     """Old published V2 copies are generated assets, NOT a private journal or V2 source."""
     return relative.rstrip("/") == "dist/v2" or relative.startswith("dist/v2/")
+
+
+# Features removed from the product: their files are dropped from the packages
+# (refreshing only overwrites members that still exist, so a deleted source
+# would otherwise keep shipping). ChartGPT was removed on the owner's request.
+REMOVED_FEATURE_PATHS = (
+    "src/chartgpt/", "server/lib/chartgpt/", "server/chartgpt.js", "cloudflare/chartgpt-access.js",
+    "server/tests/chartgpt.test.mjs", "server/tests/chartgpt-access.test.mjs",
+    "tests/platform/chartgpt-ui.test.mjs", "docs/CHARTGPT.md",
+)
+
+
+def removed_feature_member(relative: str) -> bool:
+    rel = relative.rstrip("/")
+    return any(rel == p.rstrip("/") or relative.startswith(p) for p in REMOVED_FEATURE_PATHS)
 
 
 def runtime_private_member(relative: str) -> bool:
@@ -152,15 +167,21 @@ def _make_windows_zipinfo(filename: str, date_time: tuple[int, int, int, int, in
 
 def check_package(path: Path, refresh: bool = False) -> list[str]:
     prefix = path.stem + "/"
-    if not path.is_file():
+    if not path.is_file() and not refresh:
         return [f"{path.name}: missing"]
     built_page = ROOT / "dist" / "index.html"
     if not built_page.is_file():
         return ["dist/index.html is missing; run npm run build first"]
     page_bytes = built_page.read_bytes()
     page_manifest = manifest(page_bytes)
-    with zipfile.ZipFile(path, "r") as src:
-        entries = [(copy.copy(info), src.read(info.filename)) for info in src.infolist()]
+    if path.is_file():
+        with zipfile.ZipFile(path, "r") as src:
+            entries = [(copy.copy(info), src.read(info.filename)) for info in src.infolist()]
+    else:
+        # Bootstrap (fresh clone / CI): no committed ZIP to patch, so every
+        # required member counts as missing and the rewrite below builds the
+        # full package from the workspace.
+        entries = []
     stale: list[str] = []
     rewritten: list[tuple[zipfile.ZipInfo, bytes]] = []
     present: set[str] = set()
@@ -169,6 +190,9 @@ def check_package(path: Path, refresh: bool = False) -> list[str]:
         relative=info.filename[len(prefix):] if info.filename.startswith(prefix) else info.filename
         if obsolete_generated_member(relative):
             stale.append(relative + " (obsolete generated V2 publication; source/journals retained)")
+            continue
+        if removed_feature_member(relative):
+            stale.append(relative + " (removed feature)")
             continue
         if runtime_private_member(relative):
             stale.append(relative + " (private runtime member must be excluded)")

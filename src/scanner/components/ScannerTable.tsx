@@ -85,13 +85,13 @@ export function ScannerTable({ rows, tf, selected, analysisState, onSelect, onRe
                   <td data-label="RSI" className="r mono">{rsi !== null ? <span className={`t-${rsiTone}`}>{rsi.toFixed(1)}</span> : a ? '—' : <Missing state={st} tf={tf} />}</td>
                   <td data-label="MACD" className="r mono">{h !== null ? <span className={`t-${h > 0 ? 'good' : h < 0 ? 'bad' : 'muted'}`} title={`Histogram ${h}`}>{h > 0 ? '▲ Bull' : h < 0 ? '▼ Bear' : 'Flat'}</span> : a ? '—' : <Missing state={st} tf={tf} />}</td>
                   <td data-label="EMA">{a ? <span className={`t-${r.emaState.tone}`}>{r.emaState.label}</span> : <Missing state={st} tf={tf} />}</td>
-                  <td data-label="ATR" className="r mono">{a?.atr != null ? <span title={a.volatility?.detail}>{fmt(a.atr, d)}<span className={`msx-vol t-${r.volatility === 'ELEVATED' ? 'gold' : 'muted'}`}>{r.volatility === 'ELEVATED' ? 'High' : r.volatility === 'SUBDUED' ? 'Low' : r.volatility === 'NORMAL' ? 'Norm' : ''}</span></span> : a ? '—' : <Missing state={st} tf={tf} />}</td>
+                  <td data-label="ATR" className="r mono">{a?.atr != null ? <span title={r.volatility ? a.volatility?.detail : `Volatility class unavailable: ${a.stale || a.status === 'STALE' ? 'the analysis is stale' : a.volatility?.detail || 'not measured'}`}>{fmt(a.atr, d)}<span className={`msx-vol t-${r.volatility === 'ELEVATED' ? 'gold' : 'muted'}`}>{r.volatility === 'ELEVATED' ? 'High' : r.volatility === 'SUBDUED' ? 'Low' : r.volatility === 'NORMAL' ? 'Norm' : 'n/a'}</span></span> : a ? '—' : <Missing state={st} tf={tf} />}</td>
                   <td data-label="Signal" data-msig={r.inst.symbol}><SignalBadge cell={r.cell} symbol={r.inst.symbol} onRetry={onRetry} /></td>
                   <td data-label="Confidence" title={`Setup score (weighted, not a probability).${typeof engineConf === 'number' ? ` Engine confidence ${Math.round(engineConf)}%.` : ''}`}>
                     {score !== null ? <span className="msx-conf"><b className={`mono t-${r.score.tone}`}>{score}</b><Meter value={score} tone={r.score.tone} /></span> : <span className="t-muted">—</span>}
                   </td>
                   <td data-label="R:R" className="r mono">{r.score.rr !== null ? `1:${r.score.rr.toFixed(2)}` : '—'}</td>
-                  <td data-label="Status"><Pill tone={r.statusTone} title={r.statusDetail}>{r.status}</Pill></td>
+                  <td data-label="Status"><Pill tone={r.statusTone} title={r.statusDetail}>{r.status}</Pill>{r.volumeNote ? <div className="t-muted" style={{ fontSize: 11, marginTop: 2 }}>{r.volumeNote}</div> : null}</td>
                   <td data-label="Action" className="r">
                     <button type="button" className="msx-btn msx-btn-sm msx-view" data-view-analysis={r.inst.symbol} onClick={(e) => { e.stopPropagation(); onSelect(r.inst.symbol); }}>View Analysis</button>
                   </td>

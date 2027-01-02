@@ -23,6 +23,9 @@
   },
   // `wrangler preview` uses isolated, preview-only rate-limit namespaces. These
   // IDs intentionally differ from the deployed Worker namespaces below.
+  // Both bindings are required: provider-backed routes answer 503 without them.
+  // namespace_id values are numeric identifiers, not secrets; they must be
+  // unique within the Cloudflare account.
   "previews": {
     "ratelimits": [
       {
@@ -37,9 +40,6 @@
       }
     ]
   },
-  // Both bindings are required: provider-backed routes answer 503 without them.
-  // namespace_id values are numeric identifiers, not secrets; they must be
-  // unique within the Cloudflare account.
   "ratelimits": [
     {
       "name": "AURUM_SIGNAL_LIMITER",

@@ -69,6 +69,7 @@ export function createIntelScanner({
   loadRegistry, fetchFrames, store, newsProvider = async () => [],
   clock = () => Date.now(), sleep = (ms) => new Promise((r) => { const t = setTimeout(r, ms); t.unref?.(); }), random = Math.random,
   intervalMs = 15 * 60000, concurrency = 2, analysisTimeframe = '1H', timeframes = TF_ORDER,
+  scanDeadlineMs = 10 * 60000,
   providerLimits = DEFAULT_LIMITS, retry = { attempts: 3, baseMs: 1000 }, breaker = { failureThreshold: 5, cooldownMs: 300000 },
   outcomeHorizonBars = 12, environment = 'local-process', log = () => {}
 }) {
@@ -190,10 +191,21 @@ export function createIntelScanner({
     }
   }
 
+  /* Whole-scan deadline: a scan that cannot finish inside it is cancelled through the same signal
+     every frame fetch already honours, so it ends as ABANDONED with explicit stats instead of
+     occupying the single in-flight slot indefinitely. */
+  function armScanDeadline() {
+    if (!Number.isFinite(scanDeadlineMs) || scanDeadlineMs <= 0) return null;
+    const t = setTimeout(() => controller?.abort(), scanDeadlineMs);
+    t.unref?.();
+    return t;
+  }
+
   function runScan({ trigger = 'manual', symbols = null } = {}) {
     if (inFlight) return inFlight.then(() => ({ skipped: true, reason: 'SCAN_IN_PROGRESS' }));
     controller = new AbortController();
-    inFlight = doScan({ trigger, symbols, signal: controller.signal }).finally(() => { inFlight = null; controller = null; });
+    const deadlineTimer = armScanDeadline();
+    inFlight = doScan({ trigger, symbols, signal: controller.signal }).finally(() => { if (deadlineTimer) clearTimeout(deadlineTimer); inFlight = null; controller = null; });
     return inFlight;
   }
 

@@ -12,7 +12,8 @@ import { isHostedRuntime } from './hostedguard.js';
 import { isTradingKilled } from './killswitch.js';
 import { readBridgeTokenFile } from './localsecurity.js';
 import { brokerGatewayUrl, createOperatingBroker } from './operatingbroker.js';
-import autoPolicy from './autotrade_policy.json' with { type: 'json' };
+import importedAutoPolicy from './autotrade_policy.json' with { type: 'json' };
+import { RELEASE_POLICY } from './releasepolicy.js';
 
 export const AUTOMATION_MAGIC = 234000;
 export const MONITOR_INTERVAL_MS = 5000;
@@ -137,6 +138,14 @@ function quotePrice(value) {
 export async function executeAutomatedTrade(signal, volumeArg, options = {}) {
   if (isHostedRuntime(process.env) || options.hosted) throw code('HOSTED_READ_ONLY');
   try {
+    /* Mandatory release gate (defense in depth at the engine, not only the route):
+       under ANALYSIS_ONLY no environment may reach a bridge call, whatever the
+       auto-trade policy or confirmation phrase say. `options.releasePolicy` /
+       `options.autoPolicy` exist for tests and authorized deployments; the
+       defaults are the committed canonical policies (fail-closed). */
+    const releasePolicy = options.releasePolicy || RELEASE_POLICY;
+    if (releasePolicy.executionAvailable !== true) throw code(typeof releasePolicy.code === 'string' && releasePolicy.code ? releasePolicy.code : 'RELEASE_EXECUTION_UNAVAILABLE');
+    const autoPolicy = options.autoPolicy || importedAutoPolicy;
     const symbol = typeof signal?.symbol === 'string' ? signal.symbol.trim().toUpperCase() : '';
     const direction = String(signal?.direction || '').toUpperCase();
     if (!/^[A-Z0-9][A-Z0-9/._-]{0,31}$/.test(symbol) || !['BUY', 'SELL'].includes(direction)) throw code('INVALID_SIGNAL');
@@ -147,7 +156,7 @@ export async function executeAutomatedTrade(signal, volumeArg, options = {}) {
     if (!['demo', 'real'].includes(requested)) throw code('INVALID_OPERATING_MODE');
     if (requested === 'real' && (autoPolicy.enabled !== true || !autoPolicy.environments.includes('real') || autoPolicy.confirmPhrases?.real !== REAL_AUTOMATION_PHRASE || signal.confirmationPhrase !== REAL_AUTOMATION_PHRASE)) throw code('LIVE_EXECUTION_LOCKED');
     const a = await verifiedAccount(options, signal.accountKey || null, requested, true);
-    if (requested === 'demo' && options.operatingGuard) { const reason = options.operatingGuard('DEMO'); if (reason) throw code(reason); }
+    if (options.operatingGuard) { const reason = options.operatingGuard(requested.toUpperCase()); if (reason) throw code(reason); } /* fail-closed for BOTH environments (Issue 1c) */
     if (requested === 'real' && signal.confirmationPhrase !== REAL_AUTOMATION_PHRASE) throw code('LIVE_EXECUTION_LOCKED');
     await verifiedAccount(options, a.accountKey, requested, true);
     const response = await bridgePost('/api/bridge/auto_execute', { symbol, action: direction, volume, sl, tp,

@@ -15,8 +15,13 @@
  *   1. Structure  — RANGING market: no trade in the middle 50% of the swing range. Only a SELL fade
  *                   in the top 25% or a BUY fade in the bottom 25% may pass.
  *   2. Alignment  — 1m, 5m and 15m must each agree with the direction. The single exception is a 1m
- *                   reading of WAIT with score > 50. Anything else (opposite side, weak 1m WAIT,
- *                   5m/15m WAIT, missing frame) is a conflict.
+ *                   reading of WAIT whose strengthless reader still leans the needed way: the side's own
+ *                   strength (buyStrength for a BUY, sellStrength for a SELL) above 50. The frame's
+ *                   headline `score` is the LARGER of the two strengths, so on its own it cannot tell a
+ *                   1m that leans BUY from one that leans SELL — using it here once let a SELL-leaning 1m
+ *                   "confirm" a BUY (found in the 2027-01-01 Technical Signal repair). Frames that carry
+ *                   no strengths at all fall back to `score` (legacy frame shapes). Anything else
+ *                   (opposite side, weak 1m WAIT, 5m/15m WAIT, missing frame) is a conflict.
  *   3. Extension  — no SELL when price is more than 1.5×ATR below EMA200, no BUY when more than
  *                   1.5×ATR above it (chasing an over-stretched move).
  *   4. Reward:risk — the informational ticket's levels must give RR ≥ 1.5. The stop sits beyond the
@@ -98,17 +103,22 @@ export function alignmentGate({ direction, frames, rules = GATE_RULES } = {}) {
   const readings = rules.alignmentFrames.map(key => {
     const frame = byKey(key);
     const available = Boolean(frame && frame.available !== false && !frame.stale && typeof frame.direction === 'string');
-    return { key, available, direction: available ? frame.direction : null, score: available && finite(frame.score) ? frame.score : null };
+    return { key, available, direction: available ? frame.direction : null, score: available && finite(frame.score) ? frame.score : null,
+      buyStrength: available && finite(frame.buyStrength) ? frame.buyStrength : null,
+      sellStrength: available && finite(frame.sellStrength) ? frame.sellStrength : null };
   });
   if (!isSide(direction)) return { gate: 'alignment', pass: false, code: 'NO_DIRECTION', short: 'no direction', detail: 'No directional verdict to align.', readings, conflicts: [] };
   const conflicts = [];
   for (const r of readings) {
     if (!r.available) { conflicts.push(`${r.key} unavailable`); continue; }
     if (r.direction === direction) continue;
-    if (r.key === '1m' && r.direction === 'WAIT' && finite(r.score) && r.score > rules.oneMinuteWaitMinScore) continue;
+    if (r.key === '1m' && r.direction === 'WAIT') {
+      const sideStrength = direction === 'BUY' ? r.buyStrength : r.sellStrength;
+      if (finite(sideStrength) ? sideStrength > rules.oneMinuteWaitMinScore : finite(r.score) && r.score > rules.oneMinuteWaitMinScore) continue;
+    }
     conflicts.push(`${r.key} ${r.direction}${finite(r.score) ? ' ' + r.score : ''}`);
   }
-  if (conflicts.length) return { gate: 'alignment', pass: false, code: 'TF_CONFLICT', short: 'TF conflict', detail: `${direction} is not confirmed on the low timeframes: ${conflicts.join(', ')}. Needed: 1m, 5m and 15m all ${direction} (1m may be WAIT only with score > ${rules.oneMinuteWaitMinScore}).`, readings, conflicts };
+  if (conflicts.length) return { gate: 'alignment', pass: false, code: 'TF_CONFLICT', short: 'TF conflict', detail: `${direction} is not confirmed on the low timeframes: ${conflicts.join(', ')}. Needed: 1m, 5m and 15m all ${direction} (1m may be WAIT only when its ${direction} strength > ${rules.oneMinuteWaitMinScore}).`, readings, conflicts };
   return { gate: 'alignment', pass: true, code: 'ALIGNED', short: '', detail: `1m / 5m / 15m confirm ${direction}.`, readings, conflicts };
 }
 

@@ -285,12 +285,12 @@ async function run() {
     check('title for ' + v, $('#topTitle').textContent.length > 0);
   }
 
-  /* 4 — Market Scanner (React + TypeScript, the 12 agreed markets; analysis only) */
+  /* 4 — Market Scanner (React + TypeScript, the 19 agreed markets of src/scanner/model.ts SCANNER_UNIVERSE; analysis only) */
   click(doc.querySelector('.nav-item[data-view="markets"]'));
   await new Promise((r) => setTimeout(r, 30));
   check('scanner mounted', !!doc.querySelector('#marketScannerRoot .msx[data-scanner-ready="1"]'));
   check('scanner header', /MARKET SCANNER/.test(($('#marketScannerRoot h1') || {}).textContent || ''));
-  check('scanner rows: the 12 agreed markets', $('#mktBody').children.length === 12, $('#mktBody').children.length);
+  check('scanner rows: the 19 agreed markets', $('#mktBody').children.length === 19, $('#mktBody').children.length);
   check('scanner has no Trade / ticket button', !doc.querySelector('#mktBody .mkt-trade') && !/\bTrade\b/.test([...doc.querySelectorAll('#mktBody button')].map((b) => b.textContent).join(' ')));
   const setNative = (el, value) => { const proto = Object.getPrototypeOf(el); Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value); el.dispatchEvent(new window.Event('input', { bubbles: true })); };
   setNative($('#msxSearch'), 'btc');
@@ -303,7 +303,7 @@ async function run() {
   check('crypto filter', $('#mktBody').children.length === 2, $('#mktBody').children.length);
   click(doc.querySelector('[data-filter="asset"] [data-asset="ALL"]'));
   await new Promise((r) => setTimeout(r, 0));
-  check('all asset classes again', $('#mktBody').children.length === 12, $('#mktBody').children.length);
+  check('all asset classes again', $('#mktBody').children.length === 19, $('#mktBody').children.length);
   click(doc.querySelector('#mktBody [data-view-analysis="EUR/USD"]'));
   await new Promise((r) => setTimeout(r, 0));
   check('View Analysis opens the intelligence panel', !!doc.querySelector('#msxPanel[data-symbol="EUR/USD"]'));

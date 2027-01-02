@@ -17,7 +17,7 @@
  */
 import type { Bar, SourcePref, TfId } from './types.ts';
 import type { DeskInstrument } from './instruments.ts';
-import { TF, aggregate, baseCount, bucketEnd, bucketStart, splitForming } from './timeframes.ts';
+import { TF, TF_REFRESH_MS, aggregate, baseCount, bucketEnd, bucketStart, splitForming } from './timeframes.ts';
 import { fxWeekOpen } from '../command/sessions.ts';
 
 export const DESK_APP_BUDGET = 8;          /* requests per rolling minute through the app history path */
@@ -196,7 +196,11 @@ export class DeskData {
   private ttl(base: TfId, now: number, lastT: number | null): number {
     const sec = TF[base].sec;
     const nextClose = lastT !== null ? bucketEnd(base, bucketStart(base, Math.max(lastT, Math.floor(now / 1000)))) * 1000 : now + sec * 1000;
-    return Math.max(now + 15_000, Math.min(now + MAX_TTL_MS, nextClose + 8_000));
+    /* Expire just after the next candle closes, but never sooner than the
+       canonical refresh cadence for this timeframe (and never later than
+       MAX_TTL_MS): the browser re-reads at the server's rhythm. */
+    const floor = TF_REFRESH_MS[base] ?? 15_000;
+    return Math.max(now + floor, Math.min(now + MAX_TTL_MS, nextClose + 8_000));
   }
 
   /** Ensure the base series is loaded (de-duplicated, budgeted). Resolves when done or failed. */

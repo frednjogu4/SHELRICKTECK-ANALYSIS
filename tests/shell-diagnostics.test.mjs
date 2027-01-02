@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { shellDiagnosticCode, shellDiagnostic, shellFailureLog } from '../server/shell/diagnostics.js';
+import { SYNTHETIC_PUBLISHABLE_KEY, SYNTHETIC_SIGNING_KEY, SYNTHETIC_ENCRYPTION_KEY } from './fixtures/synthetic-test-credentials.mjs';
 for (const [input, expected] of Object.entries({ '28P01':'APP_DATABASE_AUTH_REJECTED',
   '42P01':'APP_DATABASE_SCHEMA_MISSING', '42703':'APP_DATABASE_SCHEMA_MISSING',
   '42501':'APP_DATABASE_ACCESS_DENIED', '3D000':'APP_DATABASE_CONFIGURATION_REJECTED',
@@ -50,9 +51,9 @@ test('startup cleanup retains safe database reason, releases pool and never retu
     let ended = 0;
     const env = { NODE_ENV:'production', PORT:String(port), APP_ENVIRONMENT:'staging',
       APP_PUBLIC_ORIGIN:'https://shell-fixture.example', APP_AUTH_URL:'https://fixture.supabase.co',
-      APP_AUTH_PUBLISHABLE_KEY:'sb_publishable_nonsecret_test_fixture',
+      APP_AUTH_PUBLISHABLE_KEY:SYNTHETIC_PUBLISHABLE_KEY,
       APP_DATABASE_URL:'postgresql://fixture@fixture.invalid/shell',
-      APP_SESSION_SIGNING_KEY:'0123456789abcdef'.repeat(4), APP_SESSION_ENCRYPTION_KEY:'abcdef0123456789'.repeat(4) };
+      APP_SESSION_SIGNING_KEY:SYNTHETIC_SIGNING_KEY, APP_SESSION_ENCRYPTION_KEY:SYNTHETIC_ENCRYPTION_KEY };
     const error = Object.assign(Error('PRIVATE_PROVIDER_URL_AND_PASSWORD'), { code:nativeCode });
     await assert.rejects(startShell(env, { assetsDir, identityFactory:() => ({}), poolFactory:() => ({
       on(){}, async query(){ throw error; }, async end(){ ended++; }

@@ -94,6 +94,16 @@ export const SCANNER_CSS = `
 .msx-pill.t-muted{border-color:#2A3446}
 .msx-empty{padding:26px 16px;text-align:center;color:var(--x-mute);display:grid;gap:4px}
 .msx-empty b{color:var(--x-text)}
+.msx-opps,.msx-diag{margin-bottom:14px}
+.msx-empty-note{margin:0;font-size:12px;color:var(--x-mute);line-height:1.5}
+.msx-diag summary{cursor:pointer;list-style:revert}
+.msx-diag-grid{display:grid;gap:12px;margin-top:10px}
+.msx-diag-grid dl{display:grid;grid-template-columns:minmax(140px,max-content) 1fr;gap:4px 12px;margin:0;font-size:12px}
+.msx-diag-grid dt{color:var(--x-mute)}
+.msx-diag-grid dd{margin:0}
+.msx-diag-notlisted{font-size:11px;color:var(--x-mute)}
+.msx-diag-notlisted ul{margin:4px 0 0 16px;padding:0}
+@media (max-width:640px){.msx-diag-grid dl{grid-template-columns:1fr}}
 .msx-lower{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(260px,1fr);gap:14px;align-items:start}
 .msx-hist-stats{font-size:11px;color:var(--x-mute)}
 .msx-hist-filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}

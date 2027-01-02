@@ -124,3 +124,18 @@ test('classification thresholds are the recorded research rules', () => {
   assert.ok(Math.abs(r.evidenceScore) >= INTEL_RULES.directionalThreshold && r.confidence >= INTEL_RULES.minConfidence);
   assert.throws(() => analyzeInstrument({ instrument: EUR, frames: {}, nowMs: NOW, analysisTimeframe: '3H' }), /unsupported/);
 });
+
+test('buyer/seller evidence split: bullish leans buyer, bearish mirrors, missing data has no strength', () => {
+  const up = run(frames({ drift: 0.0015 })), dn = run(frames({ drift: -0.0015 }));
+  assert.ok(up.strength.buyerEvidence > up.strength.sellerEvidence, 'bullish evidence leans buyer');
+  assert.ok(up.strength.directionalDifference > 0);
+  assert.ok(dn.strength.sellerEvidence > dn.strength.buyerEvidence, 'bearish evidence leans seller');
+  assert.ok(dn.strength.directionalDifference < 0);
+  for (const r of [up, dn]) {
+    assert.ok(r.strength.buyerEvidence >= 0 && r.strength.sellerEvidence >= 0, 'evidence shares are never negative');
+    assert.ok(r.strength.buyerEvidence + r.strength.sellerEvidence <= 100.01, 'neutral/missing evidence dilutes both sides; the split never exceeds the evidence present');
+    assert.ok(Math.abs(r.strength.directionalDifference - (r.strength.buyerEvidence - r.strength.sellerEvidence)) <= 0.11, 'the difference is the buyer–seller gap');
+    assert.match(r.strength.basis, /not exchange order flow/, 'the basis states plainly that this is not order flow');
+  }
+  assert.equal(run({}).strength, null, 'no data, no strength — nothing invented');
+});

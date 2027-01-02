@@ -29,11 +29,13 @@
 import { DERIV_CODE_MAP } from '../server/lib/symbols.js';
 import { runDeterministicAnalysis, votesSummary, waitReason } from '../server/lib/analyzer.js';
 import { localDecision } from '../server/lib/localdecision.js';
+import { signalDiagnostics } from '../server/lib/gateddecision.js';
 import { isFeedFailure } from './derivhistory.js';
 import { closedCandleSets } from './closedcandles.js';
 import { GATE_CONTEXT_SEC, GATE_CONTEXT_CANDLES } from './closedcandles.js';
 import { marketStrength } from '../server/lib/strength.js';
 import { contextOnlyDailyReading } from './bestpick.js';
+import { withDeadline } from './asyncguard.js';
 
 export const DERIV_SOURCE = 'Deriv public candles';
 export const YAHOO_SOURCE = 'Yahoo Finance public daily data';
@@ -58,6 +60,9 @@ export const CLOUD_DERIV_TTL_MS = 20000;
 const FEED_CLOCK_MAX_AGE_MS = 120000;
 /** After a scan in which this browser could not reach Deriv at all, the browser is tried again this much later. */
 export const BROWSER_RETRY_MS = 60000;
+/* One market's in-browser read (M1, M5, H1 and the gate context) ends by this deadline as that market's
+   feed failure — the Shelricktech cloud is then asked — so one slow series never holds the whole scan. */
+export const BROWSER_MARKET_DEADLINE_MS = 30000;
 
 /**
  * "Now" on Deriv's clock when a recent tick tells us what that is; the device
@@ -119,6 +124,7 @@ export function buildDerivReading(symbol, sets, nowMs = Date.now()) {
     /* MARKET STRENGTH from the same finished candles this reading was made from
        (same closed sets the Worker uses; computedAt derives from nowMs so
        browser and Worker readings compare deterministically). */
+    diagnostics: signalDiagnostics(det, decision),
     strength: marketStrength(closed.sets, { currentPresent: closed.current, nowSec: Math.floor(nowMs / 1000) }),
     ts: nowMs,
     sentiment_score: 50,
@@ -269,7 +275,11 @@ function unavailableReading(symbol, detail, dataSource) {
  * @param {Function} [deps.feedClock]   () => { epochMs, seenAtMs } | null; Deriv's clock as seen through live ticks
  * @param {Function} [deps.onScan]      (report) => void; one call per scan, for the status line and diagnostics
  */
-export function createHostedScanner({ fetchCandles, cloudScan, now = () => Date.now(), feedClock = () => null, onScan = null }) {
+/* A cloud scan that never answers ends in explicit unavailable rows instead of
+   hanging the scan (and every refresh waiting behind it) forever. */
+export const CLOUD_SCAN_TIMEOUT_MS = 120000;
+
+export function createHostedScanner({ fetchCandles, cloudScan, now = () => Date.now(), feedClock = () => null, onScan = null, marketDeadlineMs = BROWSER_MARKET_DEADLINE_MS, timers = {} }) {
   const cloudCache = new Map(); // symbol -> { at, reading }; readings without an error only
   /* Set when this browser could not reach Deriv for any market of a scan. Until
      the time given, scans go straight to the Shelricktech cloud: a visitor whose
@@ -306,6 +316,25 @@ export function createHostedScanner({ fetchCandles, cloudScan, now = () => Date.
   /* Readings from the Shelricktech cloud, one entry per requested symbol. Never
      rejects. A reading is reused for a short time (see the TTLs above); a
      failure is never kept. */
+  /* Bounded cloud read: rejects after CLOUD_SCAN_TIMEOUT_MS. Late answers are ignored
+     (the scan already reported unavailable rows) and never cached. */
+  function withCloudTimeout(promise) {
+    const setT = timers.setTimeout || setTimeout;
+    const clearT = timers.clearTimeout || clearTimeout;
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const timer = setT(() => {
+        if (settled) return;
+        settled = true;
+        reject(new Error('the cloud scan did not answer within ' + Math.round(CLOUD_SCAN_TIMEOUT_MS / 1000) + ' s'));
+      }, CLOUD_SCAN_TIMEOUT_MS);
+      Promise.resolve(promise).then(
+        (value) => { if (!settled) { settled = true; clearT(timer); resolve(value); } },
+        (error) => { if (!settled) { settled = true; clearT(timer); reject(error); } },
+      );
+    });
+  }
+
   async function cloudReadings(symbols) {
     const out = new Map();
     const ask = [];
@@ -316,7 +345,7 @@ export function createHostedScanner({ fetchCandles, cloudScan, now = () => Date.
     }
     if (!ask.length) return out;
     try {
-      const found = await cloudScan(ask);
+      const found = await withCloudTimeout(cloudScan(ask));
       for (const symbol of ask) {
         /* Explicit shape handling: the contract is a Map, but a plain object — or
            nothing at all — degrades to this symbol's unavailable reason instead
@@ -377,7 +406,7 @@ export function createHostedScanner({ fetchCandles, cloudScan, now = () => Date.
     const paused = !!browser && startedAt < browserPausedUntil;
     const readHere = !!browser && !paused;
     const [attempts, cloud] = await Promise.all([
-      readHere ? Promise.all(deriv.map(analyseInBrowser)) : Promise.resolve(paused ? deriv.map((symbol) => ({ symbol, failure: browserFailure })) : []),
+      readHere ? Promise.all(deriv.map((symbol) => withDeadline(() => analyseInBrowser(symbol), marketDeadlineMs, 'This browser\'s Deriv read for ' + symbol, timers).catch((failure) => ({ symbol, failure })))) : Promise.resolve(paused ? deriv.map((symbol) => ({ symbol, failure: browserFailure })) : []),
       cloudReadings(readHere ? other : unique)
     ]);
     const tried = new Map(attempts.map((x) => [x.symbol, x]));

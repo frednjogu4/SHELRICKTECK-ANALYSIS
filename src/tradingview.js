@@ -219,14 +219,27 @@ export function mountWatchlist(container, entries) {
   surfaceDisposers.set(container, () => disposers.forEach(dispose => dispose()));
 }
 
+/** TradingView's documented embed form: the widget script reads its settings from its own
+    text (<script src="…embed-widget-….js">{json}</script>). A separate JSON element is ignored. */
+function embedScript(src, configJson) {
+  const script = document.createElement('script');
+  script.type = 'text/javascript';
+  script.src = src;
+  script.async = true;
+  script.text = configJson;
+  return script;
+}
+
 /** Wait for an embed script to render; honest notice if blocked/offline. */
 function waitEmbed(container, script, fallbackText) {
   return new Promise((resolve) => {
     let done = false;
     const finish = (ok) => { if (!done) { done = true; resolve(ok); } };
-    script.onerror = () => { if (chartState.container === container || container.isConnected) notice(container, fallbackText); finish(false); };
+    /* A widget that was replaced by a newer mount never paints a notice over its successor. */
+    script.onerror = () => { if (script.isConnected && (chartState.container === container || container.isConnected)) notice(container, fallbackText); finish(false); };
     script.onload = () => setTimeout(() => finish(!!container.querySelector('iframe')), 400);
     setTimeout(() => {
+      if (!script.isConnected) { finish(false); return; }
       if (!done && !container.querySelector('iframe')) { notice(container, fallbackText); finish(false); }
       else finish(true);
     }, 15000);
@@ -256,9 +269,7 @@ export async function mountNews(container) {
   host.style.height = '100%';
   inner.appendChild(host);
   container.appendChild(inner);
-  const conf = document.createElement('script');
-  conf.type = 'application/json';
-  conf.innerHTML = JSON.stringify({
+  const config = JSON.stringify({
     feedMode: 'all_symbols',
     isTransparent: true,
     displayMode: 'regular',
@@ -267,10 +278,7 @@ export async function mountNews(container) {
     colorTheme: document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark',
     locale: 'en'
   });
-  const script = document.createElement('script');
-  script.src = 'https://s3.tradingview.com/external-embedding/embed-widget-timeline.js';
-  script.async = true;
-  inner.appendChild(conf);
+  const script = embedScript('https://s3.tradingview.com/external-embedding/embed-widget-timeline.js', config);
   inner.appendChild(script);
   await waitEmbed(container, script, 'Live news feed unavailable (no network). Use the AI news brief below when a Perplexity key is set.');
 }
@@ -290,12 +298,10 @@ export async function mountCalendar(container) {
   host.style.height = '100%';
   inner.appendChild(host);
   container.appendChild(inner);
-  const conf = document.createElement('script');
-  conf.type = 'application/json';
   /* TradingView's economic calendar is its "events" widget. The address used before
      (embed-widget-economic-calendar.js) no longer exists on TradingView's server, which is why this
      box read "unavailable" with a working connection. Settings are the ones that widget accepts. */
-  conf.innerHTML = JSON.stringify({
+  const config = JSON.stringify({
     colorTheme: document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark',
     isTransparent: true,
     width: '100%',
@@ -304,10 +310,53 @@ export async function mountCalendar(container) {
     importanceFilter: '-1,0,1',
     countryFilter: 'us,eu,gb,jp,au,ca,ch,nz,de,cn'
   });
-  const script = document.createElement('script');
-  script.src = CALENDAR_WIDGET_URL;
-  script.async = true;
-  inner.appendChild(conf);
+  const script = embedScript(CALENDAR_WIDGET_URL, config);
   inner.appendChild(script);
   await waitEmbed(container, script, 'The TradingView calendar could not be loaded (blocked, offline, or changed by TradingView). The calendar card above does not depend on it.');
+}
+
+/* ---------------- TradingView Technical Analysis (second opinion) ----------------
+   TradingView's free Technical Analysis widget: its own Buy/Sell rating gauge
+   (summary, oscillators, moving averages) computed by TradingView from its own
+   feed, updating live on TradingView's side. It is a cross-origin display: the
+   app cannot read the rating, so it never feeds or changes an app signal. */
+export const TA_WIDGET_URL = 'https://s3.tradingview.com/external-embedding/embed-widget-technical-analysis.js';
+/** App timeframe -> TradingView Technical Analysis interval. */
+export const TA_INTERVALS = Object.freeze({ M1: '1m', M5: '5m', M15: '15m', M30: '30m', H1: '1h', H2: '2h', H4: '4h', D1: '1D' });
+const taState = new WeakMap();
+
+/** TradingView's public technicals page for a symbol (opens in a new tab). */
+export function technicalsUrl(sym) {
+  const tvSym = tvSymbol(sym);
+  return tvSym ? 'https://www.tradingview.com/symbols/' + encodeURIComponent(tvSym.replace(':', '-')) + '/technicals/' : null;
+}
+
+/** Mount (or re-mount when the symbol, timeframe or theme changed) the rating widget.
+    Returns 'MOUNTED' | 'UNCHANGED' | 'NO_SYMBOL'. */
+export function mountTechnicalAnalysis(container, sym, timeframe = 'H1') {
+  if (!container) return 'NO_SYMBOL';
+  const tvSym = tvSymbol(sym);
+  const interval = TA_INTERVALS[timeframe] || '1h';
+  const theme = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+  const key = [tvSym, interval, theme].join('|');
+  if (taState.get(container) === key && container.isConnected && container.firstChild) return 'UNCHANGED';
+  taState.set(container, key);
+  if (!tvSym) {
+    notice(container, `TradingView has no symbol mapped for ${sym || 'this market'}, so no TradingView rating is shown. The app's own analysis above is unaffected.`);
+    return 'NO_SYMBOL';
+  }
+  clearNode(container);
+  const inner = document.createElement('div');
+  inner.className = 'tradingview-widget-container';
+  inner.style.height = '100%';
+  const host = document.createElement('div');
+  host.className = 'tradingview-widget-container__widget';
+  inner.appendChild(host);
+  container.appendChild(inner);
+  inner.appendChild(embedScript(TA_WIDGET_URL, JSON.stringify({
+    interval, width: '100%', height: '100%', isTransparent: true, symbol: tvSym,
+    showIntervalTabs: true, displayMode: 'multiple', locale: 'en', colorTheme: theme
+  })));
+  void waitEmbed(container, inner.lastChild, `The TradingView rating for ${sym} could not be loaded (blocked, offline, or changed by TradingView). The app's own analysis does not depend on it.`);
+  return 'MOUNTED';
 }

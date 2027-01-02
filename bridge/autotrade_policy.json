@@ -1,6 +1,6 @@
 {
   "version": "exness-autotrade-v1",
-  "enabled": true,
+  "enabled": false,
   "environments": ["demo", "real"],
   "signalEngine": "gold-card-technical-mtf-v1",
   "signalTimeframes": ["M1", "M5", "H1"],

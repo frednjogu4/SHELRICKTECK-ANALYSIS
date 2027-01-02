@@ -14,6 +14,7 @@ import {assertDerivPublicRequest} from './publicdatascope.js';
 import WebSocket from 'ws';
 import { validatePublicCandles } from './candlevalidation.js';
 import { DERIV_CODE_MAP, isDerivSupported, resolveSymbolInput } from './symbols.js';
+import { refreshMsForSeconds } from './marketdata/timeframes.js';
 import { PUBLIC_WS_URL, createPublicSocketClient } from './derivsocket.js';
 
 export { PUBLIC_WS_URL };
@@ -125,7 +126,9 @@ export async function fetchActiveSymbols({ force = false, requestImpl = derivReq
 /* ----------------------------------------------------------------
  * Candle data layer: TTL cache + in-flight dedup + concurrency cap.
  * ---------------------------------------------------------------- */
-export function ttlFor(granularity) { return granularity <= 60 ? 20000 : granularity <= 300 ? 60000 : 300000; }
+/* Canonical refresh cadence (server/lib/marketdata/timeframes.js): one upstream
+   fetch per interval per series, however many callers share the cache. */
+export function ttlFor(granularity) { return refreshMsForSeconds(granularity); }
 
 export function createCandleFetcher({ requestImpl = publicFeedRequest, maxActive = 4, maxQueued = 64, maxCacheEntries = 160, ttlOverrideMs = null } = {}) {
   const cache = new Map();

@@ -83,7 +83,7 @@ test('Signal Analyzer and MTF use the same closed input and do not count the str
   assert.deepEqual(a.maStrategy, maStrategy(rising(241).slice(0, -1)));
   assert.deepEqual(a.gateFrame.maStrategy, a.maStrategy);
   const rows = indicatorRows(a), strategy = rows.find(r => r.key === 'maStrategy');
-  assert.equal(rows.length, 13); assert.equal(strategy.value, 'BUY (+1)');
+  assert.equal(rows.length, 17, '13 classic indicators + 4 Volume Analysis Engine rows (30 Dec 2026)'); assert.equal(strategy.value, 'BUY (+1)');
   assert.deepEqual(confirmationCount(rows), confirmationCount(rows.filter(r => r.key !== 'maStrategy')));
   const rec = deviceRecord(a, { status: 'ANALYSIS COMPLETE' });
   assert.deepEqual(rec.maStrategy, a.maStrategy);

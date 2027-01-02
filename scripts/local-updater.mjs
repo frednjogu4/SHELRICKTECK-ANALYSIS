@@ -56,7 +56,7 @@ export const PACKAGE_ROOT_FILES = Object.freeze([
   'index.html',
   'README.md',
   'SUPPORTED_ARCHITECTURE.md',
-  'AUDIT_REPORT.md',
+  'docs/archive/AUDIT_REPORT.md',
   'docs/MT5_MANUAL_EXECUTION_READINESS.md',
   'docs/GUARDED_MANUAL_MARKET_ORDERS.md',
   'docs/ROLLBACK_NOVEMBER_30.md',

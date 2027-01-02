@@ -23,6 +23,7 @@ import {mountSniperScanner} from './sniperdesk/scanner.ts';
 import {mountSniperShell} from './sniperdesk/shell.ts';
 import {mountSniperCommand} from './snipercommand/mount.tsx';
 import {commandMarkets} from './snipercommand/scanner.ts';
+import {rowStatus as sniperRowStatus} from './snipercommand/ui.tsx';
 import {mountWatchlist} from './watch/mount.tsx';
 import {mountSniperHost} from './sniperwatch/host.ts';
 import {MARKETS as MANUAL_MARKETS} from './manual/store.ts';
@@ -48,18 +49,16 @@ import {ScStore} from './settingscentre/store.ts';
 import {setNotificationPolicy} from './notify.js';
 import {currentSession as sniperAlertSession} from './news/time.ts';
 import {createSignalSubscription} from './snipersignalstream.js';
-import {playSignalChime} from './notify.js';
+import {playSignalChime,CHIME_QUICK_KEY,chimeQuickEnabled} from './notify.js';
 import {buildAnalysis,historyRows,SA_TIMEFRAMES,SA_CANDLE_COUNT} from './signalanalyzermodel.js';
+import {withDeadline} from './asyncguard.js';
 import {buildMultiTimeframeAnalysis} from './signalanalyzermtfmodel.js';
 import {buildPreNewsAdvisories,selectPreNewsUpdates,preNewsText} from './prenews.js';
 import {captureViewLease} from './viewlease.js';
 import {initPlatformWorkspace} from './platformworkspace.js';
 import {groupOf,crumbOf,subnavOf,hashOf,viewFromHash,parseCollapsed,NAV_GROUPS,DEFAULT_COLLAPSED,groupVisible} from './navmodel.js';
 import {mountAnalysisHistory} from './analysishistory/mount.tsx';
-import {mountChartGPT} from './chartgpt/mount.tsx';
-import {chartContext} from './chartgpt/context.ts';
-import {frontendErrors,startChartGPTObserver} from './chartgpt/observer.ts';
-startChartGPTObserver(window);
+import {mountCoveragePanel,mountSignalsPanel} from './marketcoverage/mount.tsx';
 import {initHybridMonitor} from './hybridmonitor.js';
 import { formatMt5ConnectionError } from './mt5connectionerror.js';
 import { redact, safeText } from '../server/lib/bridgediagnostics.js';
@@ -104,7 +103,7 @@ import { atrUnitFromReading, riskTemplateLevels, templateEntry, TEMPLATE_STOP_AT
  * ChatGPT / Perplexity) with a shared daily budget. There is no
  * simulated price engine, no demo balance and no fake content.
  * ================================================================ */
-import { INSTRUMENTS, INSTRUMENT_MAP, WATCHLIST_DEFAULTS, DERIV_CODE_MAP } from '../server/lib/symbols.js';
+import { INSTRUMENTS, INSTRUMENT_MAP, WATCHLIST_DEFAULTS, DERIV_CODE_MAP, PROVIDER_SYMBOLS } from '../server/lib/symbols.js';
 import { createSignalTracker, describeLive, liveConfidence } from './signalrun.js';
 import { validateTradePlan, hasCompleteTradePlan } from './bestpick.js';
 import * as bridgeMod from './bridge.js';
@@ -120,6 +119,7 @@ import { marketStrength } from '../server/lib/strength.js';
 import { mccProvenance, goldProvenanceRows, describeDataSourceSelection } from './provenance.js';
 import { initBuildUpdateWatch, initUpstreamReleaseNotice, fillDiagnostics, pageBuildMeta } from './buildinfo.js';
 import { localDecision } from '../server/lib/localdecision.js';
+import { signalDiagnostics } from '../server/lib/gateddecision.js';
 import { notify, initNotifications, enableNotifications, notifState, LEVEL_GUIDE } from './notify.js';
 import { getKeys, setKeys, clearKeys, hasAnyKey, keyHeaders } from './vault.js';
 import { derivHealth, derivProposal, derivConfirm, tickFeed } from './derivproxy.js';
@@ -617,7 +617,7 @@ mqDark.addEventListener&&mqDark.addEventListener('change',()=>{ if(state.setting
 $('#themeBtn').onclick=()=>{
   const eff=document.documentElement.getAttribute('data-theme');
   state.settings.theme = eff==='dark'?'light':'dark';
-  save(); applyTheme(); tv.refreshChartTheme();
+  save(); applyTheme(); tv.refreshChartTheme(); paintTvSecondOpinion();
 };
 
 /* ---------- navigation ---------- */
@@ -626,8 +626,8 @@ let sniperDashboardController=null;
 /* Timeframe Strength Matrix on Sniper Entry (src/strategy/matrixmount.tsx), mounted with the dashboard. */
 let strengthMatrixController=null;
 let signalAnalyzerController=null;
+const tvSecondOpinion={symbol:null,timeframe:'H1',timer:null}; /* TradingView second opinion state (see paintTvSecondOpinion) */
 let controlRuntime=null, controlCentre=null; /* Settings & Control Centre runtime and view (see ensureControlCentre) */
-let chartGPT=null; /* Native ChartGPT workspace, mounted once and kept across navigation. */
 const VIEW_META={
   overview:['Market Command Centre','Workspace · unified market and portfolio overview'],
   markets:['Market Scanner','All instruments · live multi-asset quotes & signals'],
@@ -648,12 +648,11 @@ const VIEW_META={
   gold:['Strategy Research','Transparent multi-rule setup evaluation & XAU/USD lab'],
   proscalper:['Pro Scalper','Deterministic technical analysis · execution disabled'],
   news:['Economic Calendar','EAT + UTC macro releases · high-impact Sniper risk windows'],
-  automation:['Sniper Entry','Sniper Command Centre · multi-market signals and independent paper simulation; live execution disabled'],
+  automation:['Sniper Command Centre','Multi-market signals and independent paper simulation; live execution disabled'],
   learn:['Calculator Lab','Risk Management · sizing, drawdown & leverage calculators'],
   backtest:['Backtesting Lab','Historical candle replay with spread, slippage & commission modelling'],
   records:['Analysis History','Every analysis recorded on this device · read-only'],
   health:['System Health','Data, engines and connections · checked while this page is open'],
-  chartgpt:['ChartGPT','Educational assistant · chart explanations · read-only software diagnostics'],
   settings:['Settings and Diagnostics','Connections, risk defaults, Sniper rules, notifications & appearance'],
   security:['Security & Audit Logs','Credential isolation · DEMO/REAL locks · immutable execution audit log']
 };
@@ -678,15 +677,23 @@ function goto(view,opts){
   syncRiskLimits(view);
   if(!(opts&&opts.fromHistory))navRoute(view,!!(opts&&opts.replace));
   closeSidebar();
-  render(view);
+  /* A page that cannot render must not break navigation itself: navigation state above is already
+     committed, so a render failure is reported and the lifecycle below still runs for other views. */
+  try { render(view); }
+  catch (e) {
+    safeConsoleError('Page failed to render: ' + view, e);
+    const section = document.getElementById('view-' + view);
+    if (section) section.innerHTML = '<div class="empty"><b>This page failed to load</b><br>The error was logged. Navigation and other pages keep working — try reopening this page.</div>';
+  }
   syncSniperDesk(view); // before the dashboard: its tab strip reads the scanner on the first paint
+  if(view!=='overview'&&sccStartTimer!==null){clearTimeout(sccStartTimer);sccStartTimer=null;} /* user left the dashboard before the settled start: do not scan unseen */
   if(view==='automation'&&initializeRestoredDemoSniper.released)initializeRestoredDemoSniper(); // page restored by the browser's Back button
   if(sniperDashboardController){ if(view==='automation'&&!sniperCommand)void sniperDashboardController.start(); else sniperDashboardController.stop(); }
   if(strengthMatrixController){ if(view==='automation'&&!sniperCommand)strengthMatrixController.start(); else strengthMatrixController.stop(); }
-  if(signalAnalyzerController){ if(view==='signals')void signalAnalyzerController.start(); else signalAnalyzerController.stop(); }
+  /* One controller failing to start/stop must not strand the rest of the lifecycle below it. */
+  if(signalAnalyzerController){ try{ if(view==='signals')void signalAnalyzerController.start(); else signalAnalyzerController.stop(); }catch(e){ safeConsoleError('Signal Analyzer lifecycle failed', e); } }
   if(marketScanner&&view!=='markets')marketScanner.stop();
   if(commandCentre&&view!=='overview'&&view!=='health')commandCentre.stop();
-  if(chartGPT&&view!=='chartgpt')chartGPT.stop();
   if(manualCentre&&view!=='trade')manualCentre.stop();
   refreshSettingsCentre();
   if(sniperHost&&view!=='watch')sniperHost.hide();
@@ -2129,6 +2136,7 @@ state.mktScan = state.mktScan || {};      // symbol -> scan result
 let mktScanBusy = false;
 let mktScanAt = 0;
 let mktScanOkAt = 0;   /* last scan that returned at least one verified reading */
+let mktScanMs = 0;     /* duration of the last completed engine scan (Market Scanner diagnostics) */
 let mktScanFailAt = 0; /* last hard-failed attempt (signal service unreachable/busy); a closed-market answer is not a hard failure */
 let mktScanStarted = 0;
 function marketCandleFresh(value,maxAgeMs){const n=Number(value),ms=n>1e12?n:n*1000,age=Date.now()-ms;return Number.isFinite(ms)&&ms>0&&age>=0&&age<=maxAgeMs;}
@@ -2161,7 +2169,7 @@ async function exnessSignalFor(I,includeCandles=false){
   const stale=['m1','m5','h1'].find(k=>!newest[k]||!marketCandleFresh(newest[k].time,limits[k]));
   if(stale)throw new Error('Exness latest '+({m1:'M1',m5:'M5',h1:'H1'}[stale])+' candle is stale.');
   const dec=localDecision(det),wr=dec.signal==='WAIT'?waitReason(det,{maxAgeSec:3*3600+300},dec):null;
-  return {symbol:I.s,price,signal:dec.signal,bias:dec.bias,confidence:dec.confidence,entry:dec.entry,stop_loss:dec.stop_loss,tp1:dec.tp1,tp2:dec.tp2,rrr:dec.rrr,atr_target_ratio:dec.atr_target_ratio,gates:dec.gates,mtf_signal:det.mtfSignal,maStrategy:det.maStrategy,maStrategyTimeframe:det.maStrategyTimeframe,maStrategies:det.maStrategies,data_ok:true,votes:votesSummary(det.analyses),wait_reason:wr&&wr.code,wait_detail:wr&&wr.detail,tf:'MTF 1m/5m/1h',model:'technical-exness',source:'Exness MT5 local candles',data_source:'Exness MT5 local candles · '+String(q.symbol||I.s),latest_candle_time:newest.m1.time,candle_close:closed.close,ts:Date.now(),fallback:false,...(includeCandles?{candle_sets:sets}: {})};
+  return {symbol:I.s,price,signal:dec.signal,bias:dec.bias,confidence:dec.confidence,entry:dec.entry,stop_loss:dec.stop_loss,tp1:dec.tp1,tp2:dec.tp2,rrr:dec.rrr,atr_target_ratio:dec.atr_target_ratio,gates:dec.gates,diagnostics:signalDiagnostics(det,dec),mtf_signal:det.mtfSignal,maStrategy:det.maStrategy,maStrategyTimeframe:det.maStrategyTimeframe,maStrategies:det.maStrategies,data_ok:true,votes:votesSummary(det.analyses),wait_reason:wr&&wr.code,wait_detail:wr&&wr.detail,tf:'MTF 1m/5m/1h',model:'technical-exness',source:'Exness MT5 local candles',data_source:'Exness MT5 local candles · '+String(q.symbol||I.s),latest_candle_time:newest.m1.time,candle_close:closed.close,ts:Date.now(),fallback:false,...(includeCandles?{candle_sets:sets}: {})};
 }
 function fallbackSourceFor(r){
   if(r&&r.source)return String(r.source);
@@ -2175,6 +2183,16 @@ const HOSTED_SCAN_CHUNK=SCAN_MAX_SYMBOLS;
    is not used up by duplicates (going over it used to blank every row as "NO DATA · source: unavailable" and
    leave the ticket without levels). Every new request still reads the markets afresh. The Cloudflare viewer is unchanged. */
 const pcScanInflight=new Map();
+/* One deadline for a whole PC scan, shared by every chunk: after it, the scan settles with
+   whatever answered and the still-pending chunks are dropped (their per-request deadlines still
+   abort the underlying HTTP reads). Defined here because apiSignalScan shares it. */
+const PC_SCAN_DEADLINE_MS=35000;
+async function scanAllWithDeadline(promises,ms){
+  let timer=null;
+  const deadline=new Promise(resolve=>{timer=setTimeout(resolve,ms);});
+  try{await Promise.race([Promise.all(promises),deadline]);}
+  finally{if(timer!==null)clearTimeout(timer);}
+}
 async function apiSignalScanRequest(chunk){
   const res=await api('/api/signals/scan',{method:'POST',body:{symbols:chunk},timeoutMs:30000});
   const j=await res.json().catch(()=>({}));
@@ -2187,9 +2205,19 @@ async function apiSignalScanRequest(chunk){
 async function apiSignalScan(symbols){
   const found=new Map();
   if(isCloudflareReadonlyMode()){
+    /* Each chunk stands alone: a busy or slow chunk is reported for its own markets only, and the results of
+       the chunks that answered are kept. Only when every chunk failed is the scan a hard failure. */
+    let ok=0,firstError=null;
     for(let i=0;i<symbols.length;i+=HOSTED_SCAN_CHUNK){
-      for(const [k,v] of await apiSignalScanRequest(symbols.slice(i,i+HOSTED_SCAN_CHUNK)))found.set(k,v);
+      const chunk=symbols.slice(i,i+HOSTED_SCAN_CHUNK);
+      try{for(const [k,v] of await apiSignalScanRequest(chunk))found.set(k,v);ok++;}
+      catch(e){
+        firstError=firstError||e;
+        const detail='Scan request failed for this group of markets: '+String(e&&e.message||e).slice(0,140);
+        for(const symbol of chunk)if(!found.has(symbol))found.set(symbol,{symbol,error:'FEED_ERROR',detail,source:'unavailable',data_source:'unavailable'});
+      }
     }
+    if(!ok&&firstError)throw firstError;
     return found;
   }
   const waits=[],need=[],chunkErrors=[];
@@ -2199,7 +2227,10 @@ async function apiSignalScan(symbols){
     need.push(symbol);
   }
   /* One chunk failing (busy service, slow answer) must not blank the chunks that succeeded: only when
-     every chunk failed is the scan a hard failure, and only then does this throw. */
+     every chunk failed is the scan a hard failure, and only then does this throw.
+     Chunks are issued CONCURRENTLY (bounded by the PC server's own pool) but awaited against one
+     whole-scan deadline: a single slow chunk can no longer serialize the whole scan past the
+     callers' timeouts, and a chunk that answers after the deadline is dropped, never painted late. */
   let chunkTotal=0,chunkOk=0;
   for(let i=0;i<need.length;i+=14){
     const chunk=need.slice(i,i+14); chunkTotal++;
@@ -2209,7 +2240,7 @@ async function apiSignalScan(symbols){
     request.then(done,done);
     waits.push(request.then(m=>{chunkOk++;for(const [symbol,row] of m)found.set(symbol,row);},e=>{chunkErrors.push(e);}));
   }
-  await Promise.all(waits);
+  await scanAllWithDeadline(waits,PC_SCAN_DEADLINE_MS);
   if(chunkTotal&&!chunkOk&&chunkErrors.length)throw chunkErrors[0];
   return found;
 }
@@ -2270,6 +2301,7 @@ async function fallbackSignalBatch(symbols,reason){
     return Object.assign({},r,{source:label,data_source:label,fallback:true,fallback_reason:reason});
   });
 }
+const EXNESS_MARKET_DEADLINE_MS=20000;
 async function scanSignalsPreferred(symbols){
   const unique=[...new Set((symbols||[]).map(s=>String(s||'').toUpperCase().trim()).filter(Boolean))];
   if(!unique.length)return [];
@@ -2279,7 +2311,8 @@ async function scanSignalsPreferred(symbols){
       await Promise.all(unique.slice(i,i+2).map(async symbol=>{
         const I=bySym[symbol];
         if(!I){missed.push({symbol,reason:'Symbol is not in the Shelricktech catalogue.'});return;}
-        try{exness.set(symbol,await exnessSignalFor(I));}
+        /* Bounded per market: one slow MT5 answer cannot hold the other markets (or the scanner lock). */
+        try{exness.set(symbol,await withDeadline(()=>exnessSignalFor(I),EXNESS_MARKET_DEADLINE_MS,'Exness MT5 for '+symbol));}
         catch(e){missed.push({symbol,reason:String(e&&e.message||e).slice(0,120)});}
       }));
     }
@@ -2338,8 +2371,10 @@ async function mktScanRefresh(force){
   if(!force && Date.now()-mktScanAt < (state.mktScanFailed?30000:90000)) return;
   mktScanBusy = true;
   mktScanStarted++;
+  const scanStartedAt=Date.now();
   try{
     const results=await scanSignalsPreferred(INSTR.map(I=>I.s));
+    mktScanMs=Date.now()-scanStartedAt;
     results.forEach(r=>{state.mktScan[r.symbol]=r;});
     state.mktScanFailed=!results.some(r=>!r.error);
     if(results.length){mktScanAt=Date.now();if(state.view!=='sniper')emitSignalAlerts(results);}
@@ -2546,6 +2581,56 @@ function syncGoldPick(){
   if(state.view==='gold'){const r=state.mktScan[goldPick];if(!r||!mktScanAt||Date.now()-mktScanAt>90*1000)mktScanRefresh();}
 }
 let anyMarketBusy=false;
+/* SIGNAL DIAGNOSTICS panel (Phase 6): every timeframe's reading, the indicator values behind
+   it, the initial direction, EVERY gate's PASS/FAIL (not just the first failure) and the final
+   state. Values come from the reading's diagnostics payload (server/lib/gateddecision.js
+   signalDiagnostics); a missing value is shown as unavailable, never estimated. */
+function techDiagnosticsHtml(c){
+  const d=c.diagnostics;
+  if(!d||typeof d!=='object')return '<div class="card" style="background:var(--surface-2);margin-top:14px"><div class="card-head"><div><h3>Signal diagnostics</h3><div class="sub">Diagnostics unavailable for this reading — it carries no diagnostics payload.</div></div></div></div>';
+  const dig=c.digits,frames=d.frames&&typeof d.frames==='object'?d.frames:{};
+  const tile=(k,v,cls)=>'<div class="az-tile"><div class="k">'+k+'</div><div class="v'+(cls?' '+cls:'')+'">'+v+'</div></div>';
+  const num=v=>typeof v==='number'&&Number.isFinite(v)?v:null;
+  const px=v=>{const n=num(v);return n===null?'Unavailable':escHtml(fmtPx(n,dig));};
+  const fx=(v,dec)=>{const n=num(v);return n===null?'Unavailable':n.toFixed(dec);};
+  const rel=(a,b)=>{const x=num(a),y=num(b);return x===null||y===null?'Unavailable':x>y?'Bullish':x<y?'Bearish':'Neutral';};
+  const ctx=frames['15m']&&frames['15m'].indicators?frames['15m'].indicators:null;
+  const closeAge=c.candleClose?ageText(Math.max(0,Math.round(Date.now()/1000-c.candleClose))):'unknown';
+  const staleFrames=['1m','5m','15m'].filter(k=>frames[k]&&frames[k].stale).map(k=>frames[k].label||k);
+  const freshTxt=c.candleClose?('Reading of the '+timeHM(c.candleClose*1000)+' candle close ('+closeAge+' ago)'+(staleFrames.length?'; stale frames: '+staleFrames.join(', '):'')):'Unavailable — no candle close recorded';
+  const frameRow=k=>{
+    const f=frames[k]||{};const ind=f.indicators||{};
+    const reading=f.available?escHtml(String(f.direction||'—'))+(num(f.score)!==null?' · '+f.score:'')+(num(f.buyStrength)!==null?' · buy '+f.buyStrength+' / sell '+f.sellStrength:''):('Unavailable'+(f.reason?' ('+escHtml(String(f.reason))+')':''));
+    return '<tr><td><b>'+escHtml(String(f.label||k))+'</b></td><td>'+reading+'</td><td>'+px(ind.ema9)+' / '+px(ind.ema21)+' ('+rel(ind.ema9,ind.ema21)+')</td><td>'+fx(ind.rsi,1)+'</td><td>'+(num(ind.macdHist)===null?'Unavailable':escHtml(Number(ind.macdHist).toPrecision(4)))+'</td><td>'+px(ind.atr)+'</td></tr>';
+  };
+  const gates=d.gates&&typeof d.gates==='object'?d.gates:null;
+  const gateNames={structure:'Market structure',alignment:'Timeframe alignment',extension:'EMA200 extension',rr:'Reward : risk'};
+  const results=gates&&Array.isArray(gates.results)?gates.results:[];
+  const gatesHtml=results.length?results.map(g=>'<div class="row between" style="margin-top:4px"><span class="tiny"><b>'+escHtml(gateNames[g.gate]||String(g.gate))+'</b> <span class="badge '+(g.pass?'buy':'gray')+'">'+(g.pass?'PASS':'FAIL')+'</span>'+(g.code?' <span class="faint">'+escHtml(String(g.code))+'</span>':'')+'</span></div><div class="tiny faint">'+escHtml(String(g.detail||''))+'</div>').join(''):'<div class="tiny faint">Gate-by-gate outcomes unavailable for this reading.</div>';
+  const failed=gates&&Array.isArray(gates.failed)?gates.failed:[];
+  return '<div class="card" style="background:var(--surface-2);margin-top:14px">'
+    +'<div class="card-head"><div><h3>Signal diagnostics</h3><div class="sub">'+escHtml(String(d.contract||'Initial M1/M5/H1 2-of-3 confirmation, then the mandatory gates on M1/M5/M15 with M15 context.'))+'</div></div></div>'
+    +'<div class="az-tiles">'
+    +tile('INSTRUMENT',escHtml(c.symbol)+' · '+escHtml(c.name))
+    +tile('DATA PROVIDER',escHtml(c.source||'Unavailable'))
+    +tile('DATA FRESHNESS',escHtml(freshTxt))
+    +tile('MARKET STRUCTURE (M15)',escHtml(ctx&&ctx.structure?String(ctx.structure):'Unavailable'))
+    +tile('EMA 9 / 21 (M15)',px(ctx&&ctx.ema9)+' / '+px(ctx&&ctx.ema21)+' — '+rel(ctx&&ctx.ema9,ctx&&ctx.ema21))
+    +tile('EMA 50 / 200 (M15)',px(ctx&&ctx.ema50)+' / '+px(ctx&&ctx.ema200)+' — '+rel(ctx&&ctx.ema50,ctx&&ctx.ema200))
+    +tile('RSI 14 (M15)',fx(ctx&&ctx.rsi,1))
+    +tile('MACD HISTOGRAM (M15)',ctx&&num(ctx.macdHist)!==null?escHtml(Number(ctx.macdHist).toPrecision(4)):'Unavailable')
+    +tile('ATR 14 (M15)',px(ctx&&ctx.atr))
+    +tile('INITIAL DIRECTION',escHtml(String(d.initialDirection||'—')))
+    +tile('FINAL STATE',escHtml(String(d.finalSignal||c.signal)+' · '+String(c.state)))
+    +'</div>'
+    +'<div class="tiny faint" style="margin-top:8px">Per-timeframe readings (gate frames M1/M5/M15 by strength; H1 by the initial bias vote):</div>'
+    +'<table class="tech-diag-table" style="width:100%;border-collapse:collapse;font-size:11px;margin-top:4px"><thead><tr><th style="text-align:left">TF</th><th style="text-align:left">Reading</th><th style="text-align:left">EMA 9 / 21</th><th style="text-align:left">RSI</th><th style="text-align:left">MACD hist</th><th style="text-align:left">ATR</th></tr></thead><tbody>'
+    +frameRow('1m')+frameRow('5m')+frameRow('15m')+frameRow('h1')
+    +'</tbody></table>'
+    +'<div class="tiny faint" style="margin-top:10px"><b>Mandatory gates</b> — every gate, pass or fail:</div>'+gatesHtml
+    +(failed.length?'<p class="hint" style="margin-top:8px">Rejection reasons: '+escHtml(failed.map(g=>String(g.detail||g.code||g.gate)).join(' '))+'</p>':'<p class="hint" style="margin-top:8px">No gate rejection on this reading.</p>')
+    +'</div>';
+}
 function renderAnyMarketPanel(){
   const panel=document.getElementById('anyMarketPanel'); if(!panel||goldPick===GOLD_SYMBOL)return;
   const I=bySym[goldPick],t=techCardFor(goldPick); if(!I||!t)return;
@@ -2568,6 +2653,7 @@ function renderAnyMarketPanel(){
     +'<div class="tiny faint" style="margin-top:4px">Quote time: '+(q0.at?escHtml(new Date(q0.at).toLocaleTimeString())+' ('+escHtml(ageText(Math.round((age||0)/1000)))+' ago)':'—')+'</div></div></div>'
     +'<div class="az-tiles">'+tile('ENTRY GUIDE',lv?f(lv.entry):'—')+tile('STOP LOSS',lv?f(lv.stop):'—','down')+tile('TP 1',lv?f(lv.tp1):'—','up')+tile('TP 2',lv?f(lv.tp2):'—','up')+'</div>'
     +'<p class="hint">'+(lv?'Entry, stop and targets are the scan\'s reference levels for this '+escHtml(c.signal)+' reading — not an order and not placed anywhere.':c.state==='BUY'||c.state==='SELL'?'This reading carries no complete set of levels, so none are shown.':'No confirmed direction, so there is no entry, stop or target.')+' Confidence measures agreement of the evidence; it is not a probability of profit.</p>'
+    +techDiagnosticsHtml(c)
     +'</div>';
   const on=(id,fn)=>{const b=document.getElementById(id);if(b)b.onclick=fn;};
   on('anyMarketRefresh',async()=>{if(anyMarketBusy)return;anyMarketBusy=true;renderAnyMarketPanel();const sym=goldPick;try{const r=await localMarketScan(bySym[sym]);if(r&&(!r.error||signalState(r)))state.mktScan[sym]=r;}finally{anyMarketBusy=false;if(state.view==='gold')renderAnyMarketPanel();}});
@@ -2587,7 +2673,7 @@ setInterval(()=>{ try{
 }catch(_e){} },30000);
 /* ================================================================
    MARKET SCANNER (React + TypeScript, src/scanner)
-   The scanner shows the 12 agreed markets. It reads the existing scan
+   The scanner shows the agreed markets (src/scanner/model.ts SCANNER_UNIVERSE). It reads the existing scan
    (state.mktScan, from scanSignalsPreferred), the existing timeframe
    analysis (historyCandles + analyzeTimeframe + buildAnalysis) and the
    live price stream. It has no order, ticket or position path.
@@ -2646,9 +2732,12 @@ function ensureMarketScanner(){
       },
       reading:sym=>{const r=state.mktScan[sym];return r?currentFallbackReading(r,Date.now()):null;},
       signalCell:sym=>signalCellFor(bySym[sym]),
-      scanState:()=>({busy:mktScanBusy,lastAt:mktScanAt,failed:!!state.mktScanFailed,lastOkAt:mktScanOkAt,lastFailAt:mktScanFailAt}),
+      scanState:()=>({busy:mktScanBusy,lastAt:mktScanAt,failed:!!state.mktScanFailed,lastOkAt:mktScanOkAt,lastFailAt:mktScanFailAt,lastMs:mktScanMs||null}),
       scanNow:force=>{ if(force&&hostedScannerInstance)hostedScannerInstance.retryBrowser(); return mktScanRefresh(force); },
-      canAnalyze:sym=>{const I=bySym[sym];return !!I&&(!!I.deriv||state.broker?.type==='mt5');},
+      /* The same coverage rule as the Command Centre: stock indices read Yahoo DAILY candles (D1), every Deriv or
+         MT5 market reads all timeframes. The scanner used to refuse indices entirely, so their rows never had an
+         analysis, ATR or volatility class on any timeframe. */
+      canAnalyze:(sym,tf)=>commandCanAnalyze(sym,tf),
       analyze:sharedAnalysis,
       connection:scannerConnection,
       calendar:scannerCalendar,
@@ -2678,13 +2767,17 @@ function sharedAnalysisExpiry(tf,nowMs,ok){
   const g=(Number(SA_TIMEFRAMES[tf])||3600)*1000;
   return Math.min(nowMs+15*60000,Math.max(nowMs+30000,Math.floor(nowMs/g)*g+g+20000));
 }
-function sharedAnalysis(sym,tf){
+/* options.retry (the Command Centre's REFRESH): a cached FAILURE is read again at once instead of being
+   replayed for up to a minute; a cached success and a read in flight are still shared. */
+function sharedAnalysis(sym,tf,options){
   const key=sym+'|'+tf,now=Date.now(),hit=sharedAnalyses.get(key);
-  if(hit&&(hit.pending||now<hit.expires))return hit.promise;
-  const entry={pending:true,expires:0,promise:null};
+  /* A settled entry is reused only while unexpired — and a resolved entry with no expiry set yet
+     (pending just flipped false) is only in flight, never a read result. */
+  if(hit&&(hit.pending||(hit.expires>0&&now<hit.expires&&!(options&&options.retry&&hit.failed))))return hit.promise;
+  const entry={pending:true,failed:false,expires:0,promise:null};
   entry.promise=scannerAnalysis(sym,tf).then(
-    v=>{entry.pending=false;entry.expires=sharedAnalysisExpiry(tf,Date.now(),!!v&&v.status!=='UNAVAILABLE');return v;},
-    e=>{entry.pending=false;entry.expires=Date.now()+60000;throw e;});
+    v=>{const ok=!!v&&v.status!=='UNAVAILABLE';entry.pending=false;entry.failed=!ok;entry.expires=sharedAnalysisExpiry(tf,Date.now(),ok);return v;},
+    e=>{entry.pending=false;entry.failed=true;entry.expires=Date.now()+60000;throw e;});
   sharedAnalyses.set(key,entry);
   return entry.promise;
 }
@@ -2743,6 +2836,17 @@ async function commandProbe(path,options){
     return {ok:!!r.ok,status:r.status,body,ms:ms(),error:r.ok?'':(body&&(body.detail||body.error||body.code))?String(body.detail||body.error||body.code).slice(0,120):'HTTP '+r.status};
   }catch(e){ return {ok:false,status:0,body:null,ms:ms(),error:String((e&&e.message)||e).slice(0,120)}; }
 }
+/* Which timeframes the Command Centre can analyse for a market on this surface. Deriv markets (and every
+   market with an MT5 terminal attached): all. Stock indices without a Deriv market: D1 only — both the Worker and
+   the PC server answer /api/history/candles for them from Yahoo Finance DAILY bars and refuse intraday with 422,
+   so asking for H1 would only produce an error. Without tf: whether any timeframe can be analysed. */
+function commandCanAnalyze(sym,tf){
+  const I=bySym[sym];
+  if(!I)return false;
+  if(I.deriv||state.broker?.type==='mt5')return true;
+  const dailyOnly=!DERIV_CODE_MAP[sym]&&!!(PROVIDER_SYMBOLS[sym]&&PROVIDER_SYMBOLS[sym].yahoo);
+  return dailyOnly&&(tf===undefined||tf==='D1'||tf==='W1');
+}
 function ensureCommandCentre(){
   if(commandCentre)return commandCentre;
   const root=document.getElementById('commandCentreRoot');
@@ -2755,7 +2859,7 @@ function ensureCommandCentre(){
       signalCell:sym=>{const I=bySym[sym];return I?signalCellFor(I):null;},
       scanState:()=>({busy:mktScanBusy,lastAt:mktScanAt,failed:!!state.mktScanFailed,lastOkAt:mktScanOkAt,lastFailAt:mktScanFailAt}),
       scanNow:force=>{ if(force&&hostedScannerInstance)hostedScannerInstance.retryBrowser(); return mktScanRefresh(force); },
-      canAnalyze:sym=>{const I=bySym[sym];return !!I&&(!!I.deriv||state.broker?.type==='mt5');},
+      canAnalyze:commandCanAnalyze,
       analyze:sharedAnalysis,
       dailyCandles:sym=>{
         const browser=!(hostedScannerInstance&&hostedScannerInstance.browserPaused&&hostedScannerInstance.browserPaused());
@@ -3071,6 +3175,7 @@ function brokerAnalysis(name,tf){
    (src/sniperdesk/decision.ts on sharedAnalysis), several markets in parallel, DEMO orders only through the shared
    execution store (fresh preview + explicit confirmation per order). */
 let sniperScanner=null, sniperCommand=null;
+let sccStartTimer=null; /* pending dashboard auto-start of the Sniper Command Centre scanner */
 function ensureSniperCommand(){
   if(sniperCommand)return sniperCommand;
   const root=document.getElementById('sniperCommandRoot'); if(!root)return null;
@@ -3366,7 +3471,17 @@ function toggleAutoTrade(){
 }
 document.getElementById('autoTradeToggle')?.addEventListener('click',toggleAutoTrade);
 /* System Health (#/health): the Command Centre's own health facts in full, from the same store. */
+/* Multi-provider market data coverage (System Health) and canonical signals (Signal Analyzer): read-only panels
+   over /api/market/* and /api/signals (src/marketcoverage, src/services). Mounted once, on first view. */
+let coveragePanel=null, canonicalSignalsPanel=null;
+function ensureMarketDataPanels(view){
+  try{
+    if(view==='health'&&!coveragePanel){const root=document.getElementById('marketDataCoverageRoot');if(root)coveragePanel=mountCoveragePanel(root);}
+    if(view==='signals'&&!canonicalSignalsPanel){const root=document.getElementById('canonicalSignalsRoot');if(root)canonicalSignalsPanel=mountSignalsPanel(root);}
+  }catch(e){safeConsoleError('Market data panel failed to start',e);}
+}
 function renderSystemHealth(){
+  ensureMarketDataPanels('health');
   const cc=ensureCommandCentre(), root=document.getElementById('systemHealthRoot'); if(!cc||!root)return;
   cc.mountHealth(root);
   void platformWorkspace?.refresh();
@@ -3376,41 +3491,6 @@ function renderSystemHealth(){
 let analysisHistory=null, platformWorkspace=null;
 /** Build identity stamped into this page by the build; null on an unstamped development page. */
 function pageBuildId(){ const id=pageBuildMeta(document); return id&&id!=='dev'?id:null; }
-function chartGPTContext(){
-  const out={pageBuild:pageBuildId()};
-  try{
-    const clock=feed.feedClock();
-    out.feed={status:String(feed.feedStatus()||'idle'),lastTickAt:Number(feed.lastTickAt())||0,providerAt:clock?.epochMs||null,detail:String(feedStatusDetail||'').slice(0,160)};
-  }catch(_e){out.feed=null;}
-  try{
-    const desk=chartDesk?.store.getSnapshot().active;
-    const command=desk?.series&& !['IDLE','LOADING','QUEUED'].includes(desk.series.status)?null:commandCentre?.store().getSnapshot().chart;
-    Object.assign(out,chartContext(desk,command));
-  }catch(_e){out.chart=null;}
-  try{
-    const health=commandCentre?.store().getSnapshot().health||[];
-    const apiRow=health.find(h=>h.id==='api');
-    if(apiRow&&['OPERATIONAL','DOWN'].includes(apiRow.state)){
-      const status=/HTTP\s+(\d{3})/i.exec((apiRow.detail||'')+' '+(apiRow.lastError||''));
-      out.api={path:'/api/health',status:status?Number(status[1]):apiRow.state==='OPERATIONAL'?200:apiRow.lastError?0:null,at:apiRow.state==='OPERATIONAL'?apiRow.heartbeatAt||null:null,ok:apiRow.state==='OPERATIONAL'};
-    }
-    const seen=new Set();
-    const errors=[...frontendErrors(),...(controlRuntime?.clientErrors?.()||[])].filter(e=>{const m=safeText(e?.message||'').slice(0,160);if(!m||seen.has(m))return false;seen.add(m);return true;}).slice(-8).map(e=>({message:safeText(e.message).slice(0,160),at:Number(e.at)||null}));
-    out.frontend={errors,health:health.filter(h=>h&&['DOWN','DEGRADED'].includes(h.state)).slice(0,8).map(h=>({id:String(h.id).slice(0,64),state:h.state,detail:safeText(h.detail||h.lastError||'').slice(0,160)}))};
-  }catch(_e){out.frontend={errors:[...frontendErrors()],health:[]};}
-  return out;
-}
-function renderChartGPT(){
-  const root=document.getElementById('chartGPTRoot');if(!root)return;
-  if(!chartGPT){
-    let storage=null;try{storage=window.sessionStorage;}catch(_e){storage=null;}
-    try{
-      chartGPT=mountChartGPT(root,{request:(path,opts)=>localFetch(path,opts),storage,now:()=>Date.now(),context:chartGPTContext});
-      window.addEventListener('pagehide',()=>{chartGPT?.dispose();chartGPT=null;},{once:true});
-    }catch(e){safeConsoleError('ChartGPT failed to start',e);root.textContent='ChartGPT could not start. No trades or data changes were attempted.';return;}
-  }
-  chartGPT.start();
-}
 function renderAnalysisHistory(){
   const root=document.getElementById('analysisHistoryRoot'); if(!root)return;
   if(!analysisHistory){
@@ -5625,12 +5705,42 @@ function renderConnectionSummary(){
   const el=$('#connectionDetails'); if(el)el.textContent='Market feed: '+feedLabel+'. Broker proxy: '+proxy+'. Credentials are server-side and are not displayed. Manage connections in this existing Settings section.';
   const stamp=$('#marketStatusUpdated'); if(stamp)stamp.textContent='Status checked '+timeStr(Date.now());
 }
+let sccStripWired=false;
+function paintSniperCommandStrip(){
+  const countsEl=document.getElementById('sccStripCounts'),timesEl=document.getElementById('sccStripTimes'),stateEl=document.getElementById('sccStripState');
+  if(!countsEl)return;
+  if(!sniperCommand){countsEl.textContent='Scanner not started yet.';return;}
+  const sc=sniperCommand.store.getSnapshot().scanner,now=Date.now();
+  const tally={BUY:0,SELL:0,WAIT:0,'DATA UNAVAILABLE':0,'PROVIDER ERROR':0,UNSUPPORTED:0,STALE:0,SCANNING:0,QUEUED:0,EXPIRED:0};
+  for(const r of sc.rows){try{const s=sniperRowStatus(r,now);if(s in tally)tally[s]++;}catch(_e){}}
+  countsEl.textContent=sc.selected.length+' markets watched · BUY '+tally.BUY+' · SELL '+tally.SELL+' · WAIT '+tally.WAIT+' · Stale '+tally.STALE+' · Unavailable '+(tally['DATA UNAVAILABLE']+tally['PROVIDER ERROR']+tally.UNSUPPORTED);
+  if(stateEl)stateEl.textContent=sc.scanning?'scanning…':sc.paused?'paused':sc.running?'monitoring':'idle';
+  if(timesEl)timesEl.textContent='Last scan '+(sc.finishedAt?new Date(sc.finishedAt).toLocaleTimeString():'—')+(sc.nextAt?' · next check '+new Date(sc.nextAt).toLocaleTimeString():'');
+  /* Volume Intelligence strip (Volume Analysis Engine): declared-kind tally across the same rows —
+     no extra requests. Deriv rows read 'unavailable' honestly until a volume-bearing feed serves them. */
+  const volEl=document.getElementById('volStripCounts');
+  if(volEl){
+    const tally={exchange:0,tick:0,estimated:0,unavailable:0,none:0,stale:0};
+    for(const r of sc.rows){try{const v=r.decision?.volume;if(!v)tally.none++;else if(v.kind in tally)tally[v.kind]++;else tally.unavailable++;if(v?.stale)tally.stale++;}catch(_e){tally.none++;}}
+    volEl.textContent='Volume intelligence · exchange '+tally.exchange+' · tick '+tally.tick+' · estimated (tick-count) '+tally.estimated+' · unavailable '+tally.unavailable+(tally.none?' · no block '+tally.none:'')+(tally.stale?' · stale '+tally.stale:'');
+  }
+}
 function renderOverview(){
   const pv=$('#ovProvenance');if(pv)pv.textContent=mccProvenance();
   updatePortfolioLive();
   renderBestPick();
   renderConnectionSummary();
   refreshCommandCentre();
+  /* The Sniper Command Centre scanner starts with the dashboard (2026-12-30 repair): signals are
+     produced from first load, not only after visiting its page. The start is deferred a few seconds
+     until the dashboard has settled (and cancelled by goto() if the user leaves first) so boot-time
+     surfaces are not starved; once running it keeps scanning across views, and the strip mirrors it. */
+  try{const c=ensureSniperCommand();if(c){
+    if(c.store.getSnapshot().scanner.running){/* already scanning */}
+    else if(sccStartTimer===null){sccStartTimer=setTimeout(()=>{sccStartTimer=null;try{ensureSniperCommand()?.start();paintSniperCommandStrip();}catch(_e){}},4000);}
+    if(!sccStripWired){sccStripWired=true;c.store.subscribe(()=>paintSniperCommandStrip());}
+    paintSniperCommandStrip();
+  }}catch(_e){}
 }
 
 /* ================================================================
@@ -5765,7 +5875,7 @@ $('#botFile').onchange=e=>{
    SETTINGS (theme, defaults, AI keys, notifications, data)
    ================================================================ */
 $$('#themePick .theme-card').forEach(b=>b.onclick=()=>{
-  state.settings.theme=b.dataset.themePick; save(); applyTheme(); tv.refreshChartTheme();
+  state.settings.theme=b.dataset.themePick; save(); applyTheme(); tv.refreshChartTheme(); paintTvSecondOpinion();
 });
 $('#compactChk').onchange=e=>{
   state.settings.compact=e.target.checked;
@@ -6083,20 +6193,28 @@ function learnDrawdown(payload){
    read-only. Nothing is reused after the answer arrives: only the request is
    shared, never the age of the candles. */
 const historyInFlight=new Map();
+const HISTORY_TIMEOUT_MS=22000;
+/* When both routes fail, the reason names BOTH: this browser's own Deriv failure and the cloud's. Deriv refuses
+   Cloudflare Worker handshakes with HTTP 429, so on the hosted site the browser is the only Deriv route and its
+   failure is the one that explains an empty matrix; it used to be hidden behind the cloud's answer. */
 async function historyCandles(sym,granularity,count,{acrossClosures=false,browser=true}={}){
   const key=[sym,granularity,count,acrossClosures?'across':'plain',browser?'browser':'server'].join('|');
   const pending=historyInFlight.get(key);
   if(pending)return pending.then(j=>({...j})); /* the same series, already on its way */
   const read=(async()=>{
+    let browserFailure=''; /* this browser's own Deriv failure, named with the cloud's (see above) */
     if(browser&&DERIV_CODE_MAP[sym]&&await isCloudflareHostedApp()){
       try{
         const candles=await candleHistory.fetchCandles(sym,granularity,count,{acrossClosures});
         if(candles.length>=30)return {source:'Deriv public feed, read by this browser',instrument:sym,granularity,count:candles.length,fetched_at:new Date().toISOString(),candles};
-      }catch(_e){ /* this browser could not get it: ask the Shelricktech cloud */ }
+        browserFailure='Deriv returned only '+candles.length+' candles';
+      }catch(e){ browserFailure=String(e&&e.message||'browser read failed').slice(0,180); /* ask the Shelricktech cloud */ }
     }
-    const r=await api('/api/history/candles',{method:'POST',body:acrossClosures?{sym,granularity,count,across_closures:true}:{sym,granularity,count}});
+    const both=cloud=>browserFailure?'This browser could not read Deriv ('+browserFailure.replace(/\.$/,'')+'); the Shelricktech cloud also failed ('+String(cloud).replace(/\.$/,'').slice(0,180)+').':String(cloud);
+    /* Bounded: a history read that never answers ends here as an explicit failure (it used to wait forever). */
+    const r=await api('/api/history/candles',{method:'POST',body:acrossClosures?{sym,granularity,count,across_closures:true}:{sym,granularity,count},timeoutMs:HISTORY_TIMEOUT_MS}).catch(e=>{throw new Error(both(e&&e.message||'no answer'));});
     const j=await r.json().catch(()=>({}));
-    if(!r.ok)throw new Error(j.detail||j.error||'history unavailable');
+    if(!r.ok)throw new Error(both(j.detail||j.error||'history unavailable'));
     return j;
   })().finally(()=>historyInFlight.delete(key));
   historyInFlight.set(key,read);
@@ -7798,7 +7916,6 @@ function render(view){
     case 'overview': renderOverview(); break;
     case 'health': renderSystemHealth(); break;
     case 'records': renderAnalysisHistory(); break;
-    case 'chartgpt': renderChartGPT(); break;
     case 'markets': renderMarkets(); break;
     case 'trade': updateTradeHeader(); syncSide(); msInit({followChart:true}); refreshManualCentre(); break;
     case 'state': if(marketStateCentreMode()==='classic')msInit(); break;
@@ -7885,6 +8002,7 @@ function renderProScalper(){
     $('#psForecast').innerHTML=r.forecast?['up','sideways','down'].map(k=>`<div class="row between" style="padding:7px 0;border-bottom:1px solid var(--border-soft)"><span>${k==='up'?'Up':k==='down'?'Down':'Sideways'}</span><b>${(r.forecast[k]*100).toFixed(1)}%</b></div>`).join(''):'Unavailable until validation passes.';
     const i=r.indicators;
     $('#psIndicators').innerHTML=i?`<div class="grid c2"><div>EMA 200 <b>${fmtPx(i.ema200,5)}</b></div><div>Parabolic SAR <b>${fmtPx(i.parabolicSar,5)}</b></div><div>MACD histogram <b>${fmtPx(i.macd.histogram,5)}</b></div><div>RSI 14 <b>${fmtPx(i.rsi,1)}</b></div><div>ADX 14 <b>${fmtPx(i.adx.adx,1)} · +DI ${fmtPx(i.adx.plusDI,1)} / −DI ${fmtPx(i.adx.minusDI,1)}</b></div><div>ATR 14 <b>${fmtPx(i.atr,5)}</b></div><div>Bollinger bands <b>${fmtPx(i.bollinger.lower,5)} / ${fmtPx(i.bollinger.mid,5)} / ${fmtPx(i.bollinger.upper,5)}</b></div><div>Volume ratio <b>${fmtPx(i.volume.ratio,2)}×</b> <span class="faint">${escHtml(i.volume.source)}</span></div></div>`:'Indicator values withheld: input validation failed.';
+    {const vv=r.volume;if(vv){const imb=vv.imbalance,prof=vv.profile,fvg=vv.fvg;const el=$('#psIndicators');if(el)el.innerHTML+=`<div style="margin-top:8px"><b>Volume intelligence</b> <span class="faint">${escHtml(vv.kindLabel||'')}</span> — ${vv.available&&imb?`imbalance ${String(imb.imbalanceBias).toLowerCase()} · delta ${imb.deltaPct20>0?'+':''}${Number(imb.deltaPct20).toFixed(1)}% · strength ${Math.round(imb.imbalanceStrengthPct)}/100${prof?` · POC ${fmtPx(prof.poc,5)} · VAH ${fmtPx(prof.vah,5)} · VAL ${fmtPx(prof.val,5)}`:''}`:escHtml(vv.reason||'Volume unavailable.')} ${fvg?`· FVG ${fvg.unfilledBullish}↑ / ${fvg.unfilledBearish}↓ unfilled`:''}</div>`;}}
     $('#psLevels').innerHTML=r.support?.length?`Support: ${r.support.map(v=>fmtPx(v,5)).join(' · ')}<br>Resistance: ${r.resistance.map(v=>fmtPx(v,5)).join(' · ')}${psChart(candles)}`:'Levels withheld pending valid data.';
     const old=(()=>{try{return JSON.parse(localStorage.getItem('aurum-proscalper-audit-v1')||'[]')}catch(_e){return []}})();
     const paperLog=(()=>{try{return JSON.parse(localStorage.getItem('aurum-proscalper-paper-v1')||'[]')}catch(_e){return []}})();
@@ -9335,6 +9453,15 @@ function initNotificationCentreUi() {
   ['#notifFilterStatus', '#notifFilterBroker', '#notifUnreadOnlyChk', '#notifIncludeArchived'].forEach((sel) => {
     $(sel)?.addEventListener('change', renderNotificationDrawer);
   });
+  /* Quick chime toggle: persisted preference honored by playSignalChime on every
+     dispatch path; history recording is unaffected. */
+  const chimeQuick = $('#notifSoundQuickChk');
+  if (chimeQuick) {
+    chimeQuick.checked = chimeQuickEnabled();
+    chimeQuick.addEventListener('change', () => {
+      try { localStorage.setItem(CHIME_QUICK_KEY, chimeQuick.checked ? '1' : '0'); } catch {}
+    });
+  }
   $('#notifDrawerList')?.addEventListener('click', (ev) => {
     const card = ev.target.closest('[data-ntf-id]');
     if (!card) return;
@@ -9735,36 +9862,51 @@ function renderSniperSelectedMarketPicker() {
   updateSniperSelectedMarketPicker();
 }
 
+/* TradingView second opinion (Signal Analyzer): TradingView's own technical rating for the analyzer's
+   market and timeframe. Display only: cross-origin, never read by the app, never an analysis input. */
+function paintTvSecondOpinion(symbol,timeframe){
+  if(symbol)tvSecondOpinion.symbol=symbol; if(timeframe)tvSecondOpinion.timeframe=timeframe;
+  clearTimeout(tvSecondOpinion.timer);
+  tvSecondOpinion.timer=setTimeout(()=>{
+    try{
+      if(state.view!=='signals'||!tvSecondOpinion.symbol)return; /* mount only while the page is shown */
+      const host=document.getElementById('tvTechnicalAnalysis'); if(!host)return;
+      tv.mountTechnicalAnalysis(host,tvSecondOpinion.symbol,tvSecondOpinion.timeframe);
+      const link=document.getElementById('tvTechnicalsLink'), url=tv.technicalsUrl(tvSecondOpinion.symbol);
+      if(link){ link.hidden=!url; if(url)link.href=url; }
+    }catch(e){safeConsoleError('TradingView second opinion failed',e);}
+  },250);
+}
 function initSignalAnalyzer() {
+  ensureMarketDataPanels('signals');
+  paintTvSecondOpinion();
   if (signalAnalyzerController) { if (state.view === 'signals') void signalAnalyzerController.start(); return signalAnalyzerController; }
   const root = $('#signalAnalyzer');
   if (!root) return null;
+  try {
   signalAnalyzerController = mountSignalAnalyzer({
     root, instruments: INSTR,
     defaultSymbol: bySym[state.chart?.sym] ? state.chart.sym : 'EUR/USD',
     scan: symbols => Promise.resolve(scanSignalsPreferred(symbols)).then(rows => (Array.isArray(rows) ? rows : []).map(row => currentFallbackReading(row, Date.now()))),
-    candles: (symbol, granularity, count) => historyCandles(symbol, granularity, count, {acrossClosures:true}),
-    mtfCandles: async (symbol, timeframe, granularity, count) => {
-      if (!isCloudflareReadonlyMode() && state.broker?.type === 'mt5') {
-        const brokerSym = symbol.replace('/', '');
-        const reply = await bridge.bridgeHistory(brokerSym, timeframe, count);
-        if (reply && typeof reply === 'object' && reply.symbol && String(reply.symbol).toUpperCase().replace(/[^A-Z0-9]/g, '') !== brokerSym.toUpperCase().replace(/[^A-Z0-9]/g, '')
-          && !String(reply.symbol).toUpperCase().startsWith(brokerSym.toUpperCase())) {
-          throw new Error('MT5 history answered for a different instrument than ' + symbol + '.');
-        }
-        /* Map the verified broker symbol to the canonical instrument only after checking identity;
-           keep the broker symbol and provider timestamp for the analysis snapshot. */
-        return { ...reply, instrument: symbol, brokerSymbol: reply?.symbol || brokerSym, granularity,
-          fetched_at: Number.isFinite(Number(reply?.ts)) ? new Date(Number(reply.ts) * 1000).toISOString() : undefined };
+    /* One provider per analysis: with the Exness MT5 bridge connected, the single-timeframe chart reads MT5 like the
+       seven-timeframe engine and the Exness scan; if MT5 cannot answer, the whole single-timeframe analysis falls back
+       to the app's public history (labelled by its source) — two providers' candles are never mixed in one analysis. */
+    candles: async (symbol, granularity, count) => {
+      const timeframe = Object.keys(SA_TIMEFRAMES).find(tf => SA_TIMEFRAMES[tf] === granularity);
+      if (timeframe && !isCloudflareReadonlyMode() && state.broker?.type === 'mt5') {
+        try { return await analyzerHistory(symbol, timeframe, granularity, count); }
+        catch (_e) { /* MT5 could not answer for this market: the public history answers the whole analysis instead */ }
       }
       return historyCandles(symbol, granularity, count, {acrossClosures:true});
     },
+    mtfCandles: (symbol, timeframe, granularity, count) => analyzerHistory(symbol, timeframe, granularity, count),
     analyze: analyzeTimeframe,
     request: (path, options = {}) => api(path, options),
     user: () => state.user || '',
     quoteState: sym => quotes.get(sym).freshness,
     scannerScore: sym => (state.scannerScores && state.scannerScores[sym]) || null,
     isHosted: () => isCloudflareHostedApp(),
+    onSelection: (symbol, timeframe) => paintTvSecondOpinion(symbol, timeframe),
     /* Read-only account facts for the review panel's one-trade-at-a-time rule and 3-loss circuit breaker:
        open positions and the last two days of closed MT5 deals. No order path. Null when no MT5 account. */
     tradeContext: async () => {
@@ -9775,11 +9917,38 @@ function initSignalAnalyzer() {
       return { source: 'mt5', balance: Number.isFinite(state.balance) ? state.balance : null, openPositions: positions.list.length, deals: history.deals };
     }
   });
+  } catch (e) {
+    /* A mount failure is contained: the Signals page shows an explicit unavailable state and the
+       rest of the app keeps working, instead of navigation dying with the exception. */
+    safeConsoleError('Signal Analyzer failed to start', e);
+    root.innerHTML = '<div class="empty"><b>Signal Analyzer is unavailable</b><br>' + escHtml(String(e && e.message || e).slice(0, 160)) + '<br>Other pages are unaffected — reopen Signals to try again.</div>';
+    signalAnalyzerController = null;
+    return null;
+  }
   if (state.view === 'signals') void signalAnalyzerController.start();
   window.addEventListener('pagehide', () => { signalAnalyzerController?.dispose(); signalAnalyzerController = null; }, {once:true});
   return signalAnalyzerController;
 }
 
+/* Candle history for the Signal Analyzer: the Exness MT5 bridge (read-only `history` frame, bounded by the bridge's
+   own 8 s frame deadline) when it is connected in the PC app, otherwise the app's public history path. The broker's
+   symbol is checked against the requested instrument before anything is mapped. */
+async function analyzerHistory(symbol, timeframe, granularity, count) {
+  if (!isCloudflareReadonlyMode() && state.broker?.type === 'mt5') {
+    const brokerSym = symbol.replace('/', '');
+    const reply = await bridge.bridgeHistory(brokerSym, timeframe, count);
+    if (reply && typeof reply === 'object' && reply.symbol && String(reply.symbol).toUpperCase().replace(/[^A-Z0-9]/g, '') !== brokerSym.toUpperCase().replace(/[^A-Z0-9]/g, '')
+      && !String(reply.symbol).toUpperCase().startsWith(brokerSym.toUpperCase())) {
+      throw new Error('MT5 history answered for a different instrument than ' + symbol + '.');
+    }
+    if (!reply || !Array.isArray(reply.candles)) throw new Error('MT5 returned no ' + timeframe + ' candles for ' + symbol + '.');
+    /* Map the verified broker symbol to the canonical instrument only after checking identity;
+       keep the broker symbol and provider timestamp for the analysis snapshot. */
+    return { ...reply, instrument: symbol, brokerSymbol: reply?.symbol || brokerSym, granularity, source: 'Exness MT5 local candles',
+      fetched_at: Number.isFinite(Number(reply?.ts)) ? new Date(Number(reply.ts) * 1000).toISOString() : undefined };
+  }
+  return historyCandles(symbol, granularity, count, {acrossClosures:true});
+}
 function paintSniperSizingHelp() {
   const mode = $('#sniperSizingMode')?.value || sniperExecConfig.sizingMode;
   const usd = $('#sniperFixedUsd'), lots = $('#sniperFixedLots');
@@ -10925,6 +11094,51 @@ mountMt5IdentityInspector({
   fields:[document.getElementById('mt5AuthBridgeToken'),document.getElementById('mt5Token'),document.getElementById('mt5Url'),document.getElementById('exnessAccountMode')],
   timeoutMs:6000
 });
+
+/* ================================================================
+   COMMAND CENTRE HEADER (redesign): EAT clock, Refresh All, and the
+   overview strip's derived counters. Appended at end-of-file so the
+   rollback manifest's frozen woven adaptations stay byte-identical;
+   the strip wrapper only appends to the text the base painter wrote.
+   ================================================================ */
+function eatClockText(nowMs = Date.now()) {
+  try {
+    const d = new Date(nowMs);
+    const time = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Nairobi', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(d);
+    const date = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Nairobi', weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }).format(d);
+    return time + ' EAT \u00b7 ' + date;
+  } catch { return 'EAT \u2014'; }
+}
+let eatClockTimer=null;
+function paintEatClock(){try{const el=document.getElementById('eatClock');if(el)el.textContent=eatClockText(Date.now());}catch(_e){}}
+let mccRefreshing=false; /* Refresh All in-flight guard: one refresh cycle at a time */
+async function refreshAllSurfaces(){
+  if(mccRefreshing)return; mccRefreshing=true;
+  const btn=document.getElementById('mccRefreshAll'); if(btn){btn.disabled=true;btn.textContent='Refreshing\u2026';}
+  const done=[];
+  try{
+    const sc=ensureSniperCommand(); if(sc&&sc.refresh){sc.refresh();done.push('Sniper scanner');}
+    try{await mktScanRefresh(true);done.push('Market scan');}catch(_e){/* the scan state reports its own failure */}
+    refreshCommandCentre(); renderConnectionSummary(); paintSniperCommandStrip();
+    toast('Refresh All',done.length?('Refreshed: '+done.join(', ')+'.'):'Nothing could be refreshed yet.',done.length?'ok':'err');
+  }catch(e){toast('Refresh All failed',String(e&&e.message||e).slice(0,160),'err');}
+  finally{mccRefreshing=false;const b2=document.getElementById('mccRefreshAll');if(b2){b2.disabled=false;b2.textContent='Refresh All';}}
+}
+try{
+  const basePaintStrip=paintSniperCommandStrip;
+  paintSniperCommandStrip=function(){
+    basePaintStrip();
+    try{
+      const countsEl=document.getElementById('sccStripCounts');
+      if(!countsEl||!sniperCommand||countsEl.textContent.includes('Valid analysis'))return;
+      const sc=sniperCommand.store.getSnapshot().scanner,now=Date.now();
+      const t={BUY:0,SELL:0,WAIT:0,DELAYED:0};
+      for(const r of sc.rows){try{const st=sniperRowStatus(r,now);if(st in t)t[st]++;}catch(_e){}}
+      countsEl.textContent+=' \u00b7 Valid analysis '+(t.BUY+t.SELL+t.WAIT)+' \u00b7 Active opportunities '+(t.BUY+t.SELL)+' \u00b7 Delayed '+t.DELAYED;
+    }catch(_e){}
+  };
+}catch(_e){}
+try{paintEatClock();eatClockTimer=setInterval(paintEatClock,1000);const rb=document.getElementById('mccRefreshAll');if(rb)rb.addEventListener('click',()=>{void refreshAllSurfaces();});}catch(_e){}
 
 /* Startup marker for the guard script in index.html: reaching this line means
    the whole module evaluated without throwing. Keep it the LAST statement. */

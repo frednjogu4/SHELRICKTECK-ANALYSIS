@@ -2,6 +2,7 @@
 import { ema, rsi, macd, atr, bollingerBands, findLevels } from './indicators.js';
 import { adx } from './indicators.ext.js';
 import { maStrategy } from './mastrategy.js';
+import { analyzeVolume } from './volumeengine.js';
 
 export const PROSCALPER_VERSION = '1.0.0';
 const MIN_BARS = 220;
@@ -143,7 +144,10 @@ export function analyzeProScalper({ symbol, timeframe = '1m', candles, confirmat
   const confidence = signal === 'WAIT' ? 0 : Math.round(Math.min(85, 45 + agreement * 7 + (a.adx >= 25 ? 5 : 0) + (volumeRatio >= 1.2 ? 4 : 0)));
   const forecastBlocked = rejects2.some(reason => reason !== 'Two valid higher-timeframe confirmations are required.');
   const age = Math.max(0, now - (last.time < 1e12 ? last.time * 1000 : last.time));
-  return { version:PROSCALPER_VERSION, symbol, timeframe, signal, confidence, execution:'disabled', entryReference: signal === 'WAIT' ? null : last.close, invalidation, support:levels.support, resistance:levels.resistance, maStrategy: strategy,
+  /* Volume Analysis Engine block on the same closed rows (kind derived from the rows' own
+     provenance: Deriv tick-count proxy stays 'estimated', MT5 arrives as tick volume). */
+  const volume = analyzeVolume(rows, { timeframe, atr: volatility, source: typeof last.volumeSource === 'string' ? last.volumeSource : '' });
+  return { version:PROSCALPER_VERSION, symbol, timeframe, signal, confidence, execution:'disabled', entryReference: signal === 'WAIT' ? null : last.close, invalidation, support:levels.support, resistance:levels.resistance, maStrategy: strategy, volume,
     indicators:{ema200:e200, parabolicSar:sar, macd:m, rsi:r, adx:a, atr:volatility, bollinger:bb, volume:{last:last.volume, average:avgVol, ratio:volumeRatio, source:coverageIssue?'unavailable':last.volumeSource || 'MT5 tick volume'}},
     evidence:{trend:up?'above EMA 200':'below EMA 200', score, timeframeSignals:Object.fromEntries(Object.entries(confirmations).map(([k,v])=>[k,v?.signal||'unavailable']))},
     forecast:forecastBlocked ? null : {...candleForecast({score}), scope:'primary-timeframe scenarios; directional signal still requires multi-timeframe confirmation'}, dataFreshness:{status:'fresh', ageMs:age, lastCandleTime:last.time}, rejectionReasons:rejects2 };

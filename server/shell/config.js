@@ -7,7 +7,11 @@ export function shellConfig(env=process.env){
  if(!['staging','production'].includes(env.APP_ENVIRONMENT))reject('APP_ENVIRONMENT_REQUIRED');
  if(env.APP_ENVIRONMENT==='production'&&env.APP_PRODUCTION_APPROVED!=='NONTRADING_REVIEWED')reject('PRODUCTION_REVIEW_REQUIRED');
  if(!env.PORT)reject('RENDER_ASSIGNED_PORT_REQUIRED');
- const binding=listenAddress(env,{cloud:true});let origin,issuer,database;
+ // Cloud detection mirrors isHostedRuntime in server/lib/hostedguard.js (Render/Railway set
+ // these on every deployment); duplicated inline because the nontrading build graph admits
+ // only server/shell/*, src/shell/* and server/lib/listenaddress.js. Keep the key list in sync.
+ const cloud=['RAILWAY_ENVIRONMENT','RAILWAY_ENVIRONMENT_ID','RAILWAY_ENVIRONMENT_NAME','RAILWAY_PROJECT_ID','RAILWAY_SERVICE_ID'].some(k=>Boolean(env[k]))||String(env.RENDER||'').toLowerCase()==='true'||Boolean(env.RENDER_SERVICE_ID)||env.SHELRICKTECK_RUNTIME==='render-readonly';
+ const binding=listenAddress(env,{cloud});let origin,issuer,database;
  try{origin=new URL(env.APP_PUBLIC_ORIGIN);if(origin.protocol!=='https:'||origin.origin!==env.APP_PUBLIC_ORIGIN||origin.username||origin.password)throw Error();}catch{reject('APP_PUBLIC_ORIGIN_REQUIRED');}
  if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(env.APP_AUTH_URL||''))reject('APP_AUTH_URL_REQUIRED');issuer=env.APP_AUTH_URL;
  const publicKey=env.APP_AUTH_PUBLISHABLE_KEY||'';let validKey=/^sb_publishable_[A-Za-z0-9_-]{10,}$/.test(publicKey);

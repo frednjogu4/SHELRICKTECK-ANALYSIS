@@ -2,8 +2,6 @@ import {assertDerivPublicRequest} from '../server/lib/publicdatascope.js';
 import ENTRY_POLICY from '../bridge/entry_policy.json' with {type:'json'};
 import {platformStatus} from '../server/lib/platformcontract.js';
 import {deploymentSha} from './deployment.js';
-import { accessConfig, createAccessVerifier } from './chartgpt-access.js';
-import { createAuditSummary, createChartGPTService } from '../server/lib/chartgpt/service.js';
 import {projectBuildIdentity} from '../server/lib/buildidentitymodel.js';
 import { RELEASE_POLICY } from '../server/lib/releasepolicy.js';
 import { buildRegistry, CATEGORIES } from '../server/lib/intel/registry.js';
@@ -31,16 +29,21 @@ import { commandQuote, commandRisk, validateCommandCosts, validateCommandPaper }
 import { DERIV_CODE_MAP, INSTRUMENT_MAP, resolveSymbolInput } from '../server/lib/symbols.js';
 import { runDeterministicAnalysis, votesSummary, waitReason } from '../server/lib/analyzer.js';
 import { localDecision } from '../server/lib/localdecision.js';
+import { signalDiagnostics } from '../server/lib/gateddecision.js';
 import { validatePublicCandles } from '../server/lib/candlevalidation.js';
 import { closedCandleSets } from '../src/closedcandles.js';
 /* SCAN_MAX_SYMBOLS: markets per /api/signals/scan request (12 × 4 Deriv requests = 48 of 50 subrequests). Not exported
    from here: the Workers runtime accepts only handlers as named exports of this entry module. */
 import { GATE_CONTEXT_SEC, GATE_CONTEXT_CANDLES, SCAN_MAX_SYMBOLS } from '../src/closedcandles.js';
 import { marketStrength } from '../server/lib/strength.js';
-import { dailyBarInfo, dailyIndexMaStrategy, indexDailySignal, parseYahooChart } from '../server/lib/indices.js';
+import { dailyBarInfo, dailyIndexMaStrategy, indexDailySignal, parseYahooChart, dailyHistoryCandles } from '../server/lib/indices.js';
 import { rsi, sma } from '../server/lib/indicators.js';
 import { parseFfCalendar } from '../server/lib/news.js';
 import { createNewsIntelService } from '../server/lib/newsintel.js';
+import { createMarketDataService } from '../server/lib/marketdata/service.js';
+import { refreshMsForSeconds } from '../server/lib/marketdata/timeframes.js';
+import { createSignalService } from '../server/lib/marketdata/signals.js';
+import { routeMarketRequest, PROVIDER_BACKED } from '../server/lib/marketdata/api.js';
 import {
   CALENDAR_KEEP_MS, CALENDAR_LAST_GOOD_MS, CALENDAR_RETRY_MS, CALENDAR_SOURCE, CALENDAR_URL, HEADLINE_SOURCES, HEADLINES_KEEP_MS,
   HEADLINES_RETRY_MS, MAX_FEED_BYTES, NEWS_NOTE, calendarWeek, headlinesFrom, mergeHeadlines, readProviderText, sourceFailure
@@ -51,22 +54,29 @@ import {
 } from './platform.js';
 
 const DERIV_PUBLIC_URL = 'wss://api.derivws.com/trading/v1/options/ws/public';
+/* Public-endpoint candidates, tried in order on transport failures only
+   (provider answers are never retried). The second form carries Deriv's
+   public demo app id: accepted for public market data, not required and
+   not a credential. The legacy v3 hosts were retired upstream (HTTP 520)
+   and are deliberately not candidates. */
+const DERIV_PUBLIC_CANDIDATES = [
+  { label: 'primary', url: DERIV_PUBLIC_URL },
+  { label: 'secondary', url: DERIV_PUBLIC_URL + '?app_id=1089' }
+];
 const GRANULARITIES = new Set([60, 300, 900, 1800, 3600, 7200, 14400, 86400]);
 const SYMBOL_RE = /^[A-Z0-9/._ -]{1,24}$/;
 const CODE_RE = /^[A-Za-z0-9_]{2,32}$/;
 const INDEX_YAHOO = Object.freeze({
   US30: '^DJI', NAS100: '^NDX', US100: '^NDX', SPX500: '^GSPC',
-  GER40: '^GDAXI', UK100: '^FTSE'
+  GER40: '^GDAXI', UK100: '^FTSE',
+  /* Oil futures (continuous tickers, labelled as futures in the response source) */
+  USOIL: 'CL=F', UKOIL: 'BZ=F'
 });
 /* Every route this Worker implements, with the only methods it accepts.
    Anything else under /api is answered with 403 (blocked namespace), 405
    (known route, wrong method) or 501 (route not migrated). */
 const API_ROUTES = new Map([
   ['/api/health', ['GET']],
-  ['/api/chartgpt/health', ['GET', 'POST']],
-  ['/api/chartgpt/chat', ['POST']],
-  ['/api/chartgpt/diagnostics', ['GET', 'POST']],
-  ['/api/chartgpt/tools', ['GET']],
   ['/api/platform/status', ['GET']],
   ['/api/release-policy', ['GET']],
   ['/api/signals/usage', ['GET']],
@@ -93,7 +103,21 @@ const API_ROUTES = new Map([
   ['/api/signals/analyze', ['POST']],
   ['/api/markets/deriv/candles', ['POST']],
   ['/api/markets/deriv/tick', ['POST']],
-  ['/api/history/candles', ['POST']]
+  ['/api/history/candles', ['POST']],
+  /* Multi-provider market data + canonical signals (server/lib/marketdata/api.js, shared with the PC/Render server).
+     No secret bindings are read here (release policy): keyed providers report NOT_CONFIGURED; the keyless Yahoo
+     daily source is available; the Deriv socket adapter is not wired. State lives in the isolate only. */
+  ['/api/market/providers', ['GET']],
+  ['/api/market/providers/health', ['GET']],
+  ['/api/market/instruments', ['GET']],
+  ['/api/market/candles', ['GET']],
+  ['/api/market/quote', ['GET']],
+  ['/api/market/timeframes', ['GET']],
+  ['/api/market/data-quality', ['GET']],
+  ['/api/market/diagnostics', ['GET']],
+  ['/api/market/news', ['GET']],
+  ['/api/signals', ['GET']],
+  ['/api/signals/status', ['GET']]
 ]);
 /* Broker, account, order and risk namespaces. They are refused first, for
    every method, so no later route can ever be reached underneath them. */
@@ -150,54 +174,171 @@ function describeFeedFailure(error) {
   if (error && Number.isFinite(error.elapsedMs)) out.elapsed_ms = error.elapsedMs;
   if (error && Number.isFinite(error.closeCode)) out.close_code = error.closeCode;
   if (error && error.providerCode) out.provider_code = String(error.providerCode).slice(0, 40);
+  if (error && Number.isFinite(error.httpStatus)) out.http_status = error.httpStatus;
+  if (error && error.endpoint) out.endpoint = String(error.endpoint).slice(0, 80);
+  if (error && error.candidate) out.candidate = String(error.candidate).slice(0, 24);
+  if (error && Number.isFinite(error.pausedMs)) out.paused_ms = error.pausedMs;
   return out;
 }
 
-function makeDerivRequest(WebSocketImpl, url = DERIV_PUBLIC_URL) {
-  return (payload, timeoutMs = 9000) => new Promise((resolve, reject) => {
-    if (typeof WebSocketImpl !== 'function') return reject(feedError('no_websocket', 'Workers WebSocket client is unavailable'));
-    let socket;
+/* Endpoint label safe for errors and logs: host + path only, never a query
+   string (candidates differ only by the public demo app id, which is not a
+   credential, but labels stay query-free regardless). */
+function derivEndpointLabel(url) {
+  try { const u = new URL(url); return u.hostname + u.pathname; } catch (_) { return 'deriv-public-endpoint'; }
+}
+
+const DERIV_TRANSPORT_KINDS = new Set(['http_status', 'network', 'timeout', 'connect', 'closed', 'no_websocket']);
+
+/* Browser-facing texts are the established ones (see tests/platform/
+   worker-diagnostics.test.mjs: "the browser gets the same text as before").
+   The diagnosis travels in structured fields — kind, closeCode, httpStatus,
+   providerCode, endpoint, candidate, elapsedMs — which describeFeedFailure
+   writes to the log line, so an operator can tell a refused connection, a
+   closed one, an HTTP handshake failure and a timeout apart without the
+   page copy changing. */
+const DERIV_CONNECT_TEXT = 'Deriv public WebSocket connection failed';
+const DERIV_CLOSED_TEXT = 'Deriv public WebSocket closed before returning data';
+const DERIV_TIMEOUT_TEXT = 'Deriv public feed timed out';
+const DERIV_ERROR_GRACE_MS = 300;
+
+/* One attempt against one candidate endpoint, single-phase: the socket is
+   created and every listener registered in the same tick, then the request
+   is sent on open. (A socket that answers eagerly — open and message in the
+   same breath — must not lose its answer to a two-phase connect/request
+   split.) Event semantics: error before/after open waits a short grace for
+   the close event that real clients always send next, so the close code is
+   captured; close without a preceding error is kind 'closed'. The
+   fetch-upgrade path (production Workers) additionally surfaces the real
+   handshake HTTP status and provider error code as structured fields. */
+async function attemptDerivRequest(WebSocketImpl, candidate, payload, deadlineMs, { fetchImpl = null, preferFetchUpgrade = false } = {}) {
+  const endpoint = derivEndpointLabel(candidate.url);
+  const fail = (kind, message, extra = {}) => feedError(kind, message, { endpoint, candidate: candidate.label, ...extra });
+  let socket = null;
+  if (preferFetchUpgrade && typeof fetchImpl === 'function') {
+    const budget = Math.max(50, deadlineMs - Date.now());
+    let res;
+    try {
+      res = await fetchImpl(candidate.url.replace(/^wss:/, 'https:'), { headers: { Upgrade: 'websocket', Connection: 'Upgrade' }, signal: AbortSignal.timeout(budget) });
+    } catch (e) {
+      const name = String((e && e.name) || '');
+      throw fail(name === 'TimeoutError' || name === 'AbortError' ? 'timeout' : 'network', name === 'TimeoutError' || name === 'AbortError' ? DERIV_TIMEOUT_TEXT : DERIV_CONNECT_TEXT);
+    }
+    if (res && res.status === 101 && res.webSocket) {
+      try { res.webSocket.accept(); } catch (_) {}
+      socket = res.webSocket;
+    } else if (res) {
+      let detail = '';
+      try { detail = (await res.text()).replace(/\s+/g, ' ').slice(0, 200); } catch (_) {}
+      let providerCode = '';
+      try { const parsed = JSON.parse(detail); providerCode = String((parsed && parsed.errors && parsed.errors[0] && parsed.errors[0].code) || (parsed && parsed.error && parsed.error.code) || '').slice(0, 40); } catch (_) {}
+      throw fail('http_status', DERIV_CONNECT_TEXT, { httpStatus: res.status, providerCode: providerCode || undefined });
+    }
+  }
+  if (!socket) {
+    if (typeof WebSocketImpl !== 'function') throw fail('no_websocket', DERIV_CONNECT_TEXT);
+    socket = new WebSocketImpl(candidate.url);
+  }
+  const remaining = Math.max(50, deadlineMs - Date.now());
+  return new Promise((resolve, reject) => {
     let settled = false;
-    const startedAt = Date.now();
-    const finish = (ok, value) => {
+    let opened = false;
+    let sawError = false;
+    let sent = false;
+    let grace = null;
+    const finish = (fn, value) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      try { socket?.close(); } catch (_) {}
-      if (ok) { resolve(value); return; }
-      const error = value instanceof Error ? value : new Error(String(value));
-      if (!Number.isFinite(error.elapsedMs)) error.elapsedMs = Date.now() - startedAt;
-      reject(error);
+      if (grace) clearTimeout(grace);
+      try { socket.close(); } catch (_) {}
+      fn(value);
     };
-    const timer = setTimeout(() => finish(false, feedError('timeout', 'Deriv public feed timed out')), timeoutMs);
-    try {
-      assertDerivPublicRequest(payload);
-      socket = new WebSocketImpl(url);
-      socket.addEventListener('open', () => {
-        try { socket.send(JSON.stringify(payload)); }
-        catch (e) { finish(false, e); }
-      });
-      socket.addEventListener('message', (event) => {
-        try {
-          const raw = event.data;
-          const message = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw));
-          if (message.error) {
-            finish(false, feedError('provider', String(message.error.message || 'Deriv public feed error'), { providerCode: String(message.error.code || '').slice(0, 40) }));
-            return;
-          }
-          if (message.candles || message.history || message.tick || message.active_symbols) finish(true, message);
-        } catch (e) {
-          if (!(e instanceof SyntaxError)) finish(false, e);
+    const timer = setTimeout(() => finish(reject, fail('timeout', DERIV_TIMEOUT_TEXT)), remaining);
+    const sendOnce = () => {
+      if (sent || settled) return;
+      sent = true;
+      try { socket.send(JSON.stringify(payload)); } catch (e) { finish(reject, e); }
+    };
+    socket.addEventListener('open', () => {
+      opened = true;
+      if (grace) { clearTimeout(grace); grace = null; }
+      sendOnce();
+    });
+    socket.addEventListener('message', (event) => {
+      try {
+        const raw = event.data;
+        const message = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw));
+        if (message.error) {
+          finish(reject, fail('provider', String(message.error.message || 'Deriv public feed error'), { providerCode: String(message.error.code || '').slice(0, 40) || undefined }));
+          return;
         }
-      });
-      socket.addEventListener('error', () => finish(false, feedError('connect', 'Deriv public WebSocket connection failed')));
-      socket.addEventListener('close', (event) => {
-        if (!settled) finish(false, feedError('closed', 'Deriv public WebSocket closed before returning data', { closeCode: Number(event && event.code) }));
-      });
-    } catch (e) {
-      finish(false, e);
-    }
+        if (message.candles || message.history || message.tick || message.active_symbols) finish(resolve, message);
+      } catch (e) {
+        if (!(e instanceof SyntaxError)) finish(reject, e);
+      }
+    });
+    socket.addEventListener('error', () => {
+      if (sawError || settled) return;
+      sawError = true;
+      grace = setTimeout(() => finish(reject, fail('connect', DERIV_CONNECT_TEXT)), DERIV_ERROR_GRACE_MS);
+    });
+    socket.addEventListener('close', (event) => {
+      const code = Number(event && event.code);
+      const extra = Number.isFinite(code) ? { closeCode: code } : {};
+      finish(reject, sawError
+        ? fail('connect', DERIV_CONNECT_TEXT, extra)
+        : fail('closed', DERIV_CLOSED_TEXT, extra));
+    });
+    if (socket.readyState === 1) { opened = true; sendOnce(); }
   });
+}
+
+function makeDerivRequest(WebSocketImpl, url = DERIV_PUBLIC_URL, { fetchImpl = null, preferFetchUpgrade = false } = {}) {
+  const candidates = url === DERIV_PUBLIC_URL ? DERIV_PUBLIC_CANDIDATES : [{ label: 'custom', url }];
+  /* Handshake circuit breaker (per isolate). Deriv answers Cloudflare Worker handshakes with HTTP 429
+     RateLimit (observed on staging 30 Dec 2026, a single idle request included), so asking again on every
+     dashboard read only spends subrequests and time. After a 429 on every candidate, further requests fail
+     at once for 15 s, 30 s, 60 s ... capped at 5 min, with the same structured facts plus `paused_ms`; the
+     first success closes the breaker. Bounded: there is no retry loop here. */
+  let rejections = 0, pausedUntil = 0, lastRejection = null;
+  return async (payload, timeoutMs = 9000) => {
+    assertDerivPublicRequest(payload);
+    if (Date.now() < pausedUntil) {
+      throw feedError('http_status', DERIV_CONNECT_TEXT, { ...lastRejection, pausedMs: pausedUntil - Date.now(), elapsedMs: 0, breaker: 'open' });
+    }
+    try {
+      const out = await requestOnce(payload, timeoutMs);
+      rejections = 0; pausedUntil = 0; lastRejection = null;
+      return out;
+    } catch (e) {
+      if (e && e.httpStatus === 429) {
+        rejections += 1;
+        pausedUntil = Date.now() + Math.min(300000, 15000 * 2 ** Math.min(rejections - 1, 5));
+        lastRejection = { httpStatus: 429, providerCode: e.providerCode || 'RateLimit', endpoint: e.endpoint, candidate: e.candidate };
+      }
+      throw e;
+    }
+  };
+  async function requestOnce(payload, timeoutMs) {
+    const startedAt = Date.now();
+    const deadline = startedAt + timeoutMs;
+    const stamp = (error) => { if (error && !Number.isFinite(error.elapsedMs)) error.elapsedMs = Date.now() - startedAt; return error; };
+    let lastError = null;
+    for (const candidate of candidates) {
+      if (deadline - Date.now() <= 0) { lastError = lastError || feedError('timeout', DERIV_TIMEOUT_TEXT); break; }
+      try {
+        return await attemptDerivRequest(WebSocketImpl, candidate, payload, deadline, { fetchImpl, preferFetchUpgrade });
+      } catch (e) {
+        lastError = e;
+        /* A timeout means the whole budget is spent; a second handshake
+           would only time out too (and under mocked timers would never
+           settle). Provider answers likewise end the attempt. */
+        if (!(e && DERIV_TRANSPORT_KINDS.has(e.kind)) || e.kind === 'timeout') throw stamp(e);
+      }
+    }
+    throw stamp(lastError || feedError('connect', DERIV_CONNECT_TEXT));
+  }
 }
 
 function normalizeCandles(raw) { return validatePublicCandles(raw); }
@@ -238,35 +379,11 @@ function createReadOnlyWorker({
   now = () => Date.now(),
   log: logOutput = logEvent
 } = {}) {
-  const chartAudit = createAuditSummary({ now });
-  const chartProvider = { lastSuccessAt: null, lastFailureAt: null, lastFailureKind: null };
-  const log = (level, event, fields) => { if (['provider_feed_failed','unhandled_exception','rate_limiter_unavailable'].includes(event)) chartAudit.note(level, event); return logOutput(level, event, fields); };
-  const access = createAccessVerifier({ fetchImpl, now });
-  const chartGPT = createChartGPTService({
-    runtime: 'cloudflare-readonly',
-    config: (env) => ({ key: env.OPENAI_API_KEY, model: env.CHARTGPT_MODEL || env.OPENAI_MODEL, timeoutMs: env.CHARTGPT_TIMEOUT_MS }),
-    backend: async (env) => {
-      let release = projectBuildIdentity(null);
-      try { if (env.ASSETS?.fetch) { const r = await env.ASSETS.fetch(new Request('https://cloudflare-staging.frednjogu4.workers.dev/build.json')); if (r.ok) release = projectBuildIdentity(await r.json()); } } catch { /* missing build is reported, never inferred */ }
-      const latestFailure = chartProvider.lastFailureAt && (!chartProvider.lastSuccessAt || chartProvider.lastFailureAt > chartProvider.lastSuccessAt);
-      const state = latestFailure ? (['timeout','connect','no_websocket'].includes(chartProvider.lastFailureKind) ? 'unavailable' : 'error') : chartProvider.lastSuccessAt || activeSymbolsCache.at ? 'observed' : 'unobserved';
-      return { application: { ok: true }, provider: { state, source: 'worker observations', lastSuccessAt: chartProvider.lastSuccessAt || activeSymbolsCache.at || null, lastFailureAt: chartProvider.lastFailureAt, lastFailureKind: chartProvider.lastFailureKind, detail: 'No external provider probe is performed by ChartGPT; existing Worker observations only.' }, release, deploymentSha: deploymentSha(env), logs: { ...chartAudit.summary(), source: 'Worker isolate memory; not platform log history' } };
-    },
-    authorization: (env) => ({ required: true, configured: accessConfig(env).configured }),
-    authorize: (request, env) => request?.authorized === true || access.authorize(request, env),
-    externalLimiter: async (request, env) => {
-      const limiter = env.AURUM_SIGNAL_LIMITER;
-      if (!limiter || typeof limiter.limit !== 'function') return { allowed: false, code: 'rate_limiter_not_configured', status: 503, retryAfter: 30 };
-      try { const r = await limiter.limit({ key: 'aurum:cloudflare-staging:chartgpt:' + (request.identity || 'cloudflare') }); return { allowed: Boolean(r?.success), retryAfter: 60 }; }
-      catch { return { allowed: false, code: 'rate_limiter_unavailable', status: 503, retryAfter: 30 }; }
-    },
-    fetchImpl, now,
-    audit: (event) => { const level = event.status >= 500 ? 'error' : event.status >= 400 || event.event === 'tool_blocked' ? 'warn' : 'info'; chartAudit.note(level, event.event || 'chartgpt'); log(level, 'chartgpt', event); }
-  });
-  const requestProvider = requestImpl || makeDerivRequest(WebSocketImpl);
+  const log = logOutput;
+  const requestProvider = requestImpl || makeDerivRequest(WebSocketImpl, DERIV_PUBLIC_URL, { fetchImpl, preferFetchUpgrade: WebSocketImpl === globalThis.WebSocket });
   const derivRequest = (...args) => {
     assertDerivPublicRequest(args[0]);
-    return Promise.resolve().then(() => requestProvider(...args)).then((value) => { chartProvider.lastSuccessAt = now(); return value; }, (error) => { chartProvider.lastFailureAt = now(); chartProvider.lastFailureKind = ['timeout','connect','no_websocket','provider','rate-limit','empty','invalid'].includes(error?.kind) ? error.kind : 'unknown'; throw error; });
+    return Promise.resolve().then(() => requestProvider(...args));
   };
   const cache = createBoundedCache(CANDLE_CACHE_MAX_ENTRIES);
   const yahooCache = new Map();
@@ -294,6 +411,25 @@ function createReadOnlyWorker({
   /* The hosted Worker reads no secret bindings (release policy): it serves the free
      calendar and RSS sources only. The optional keyed provider runs on the Node server. */
   const newsIntelFor = (_env) => newsIntel || (newsIntel = createNewsIntelService({ fetchImpl, now, env: {}, log: (level, event, fields) => log(level, event, fields) }));
+  /* One market-data service per isolate (in memory; Workers keep no state between isolates).
+     Release policy: the hosted Worker reads no secret bindings, so the keyed providers (Twelve Data, Finnhub,
+     Alpha Vantage) report NOT_CONFIGURED here and run on the Node/Render server only. The keyless providers are
+     wired for real: Yahoo daily charts over fetch, and the Deriv public feed over this Worker's own socket
+     fetchers below (the same requestProvider the legacy /api/markets/deriv/* routes use, candidate fallback
+     and diagnostics included). No credential is involved in either. */
+  let workerMarketData = null;
+  const marketDataFor = (_env) => {
+    if (!workerMarketData) {
+      const derivFeed = {
+        fetchActiveSymbols,
+        fetchCandlesByCode: (code, granularitySeconds, count) => fetchCandlesByCode(code, granularitySeconds, count, true, true),
+        fetchTickByCode: (code) => fetchTick(code)
+      };
+      const marketData = createMarketDataService({ env: {}, fetchImpl, feed: derivFeed, now, environment: 'cloudflare-worker' });
+      workerMarketData = { marketData, signals: createSignalService({ marketData, now, environment: 'cloudflare-worker' }), state: { lastVerifyAt: 0 } };
+    }
+    return workerMarketData;
+  };
   let headlinesKept = null;
   let calendarKept = null;
   let calendarRead = null;
@@ -354,7 +490,7 @@ function createReadOnlyWorker({
   async function fetchCandlesByCode(code, granularity, count, acrossClosures = false, strict = true) {
     const key = 'c:' + code + ':' + granularity + ':' + count + (acrossClosures ? ':across' : '') + (strict ? ':strict' : '');
     const hit = cache.get(key);
-    if (hit && now() - hit.at < (granularity <= 60 ? 20000 : granularity <= 300 ? 60000 : 300000)) return hit.value;
+    if (hit && now() - hit.at < refreshMsForSeconds(granularity)) return hit.value;
     const message = await derivRequest(acrossClosures
       ? { ticks_history: code, adjust_start_time: 1, count, end: 'latest', start: 1, style: 'candles', granularity, req_id: 1 }
       : { ticks_history: code, count, end: 'latest', style: 'candles', granularity, req_id: 1 }, 10000);
@@ -456,7 +592,7 @@ function createReadOnlyWorker({
         confidence: decision.confidence,
         entry: decision.entry, stop_loss: decision.stop_loss, tp1: decision.tp1, tp2: decision.tp2,
         rrr: decision.rrr, atr_target_ratio: decision.atr_target_ratio, atr_unit: decision.atr_unit, rr_basis: decision.rr_basis,
-        structural_stop: decision.structural_stop, structural_target: decision.structural_target, gates: decision.gates,
+        structural_stop: decision.structural_stop, structural_target: decision.structural_target, gates: decision.gates, diagnostics: signalDiagnostics(det, decision),
         tf: 'MTF 1m/5m/1h', model: 'technical',
         source, data_source: source, latest_candle_time: Number(latest?.time || 0), candle_close: closed.close, candle_current: closed.current, ts: now(),
         /* MARKET STRENGTH for every instrument the scan reads (same shared engine as the Gold monitor). */
@@ -563,6 +699,22 @@ function createReadOnlyWorker({
       }
     }
 
+    if (url.pathname === '/api/signals' || url.pathname === '/api/signals/status' || url.pathname === '/api/market' || url.pathname.startsWith('/api/market/')) {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...COMMON_HEADERS, allow: 'GET' } });
+      if (request.method !== 'GET' && request.method !== 'HEAD') return responseJson({ error: 'method_not_allowed', detail: 'Use GET for this route.' }, 405, { allow: 'GET' });
+      const limited = await enforceRateLimit(env, request, PROVIDER_BACKED.has(url.pathname) ? 'AURUM_SIGNAL_LIMITER' : 'AURUM_MARKET_LIMITER', 'market-data');
+      if (limited) return limited;
+      const ctx = marketDataFor(env);
+      try {
+        const out = await routeMarketRequest(url.pathname, url.searchParams, { ...ctx, runtime: 'worker' });
+        if (!out) return responseJson({ error: 'cloudflare_route_not_migrated' }, 501);
+        return responseJson({ ...out.body, runtime: 'cloudflare-readonly', storage: 'isolate-memory' }, out.status);
+      } catch (e) {
+        log('error', 'market_data_failed', { path: url.pathname, ...describeError(e) });
+        return responseJson({ error: 'market_data_unavailable', detail: 'Market data failed; sensitive details suppressed.', mode: 'ANALYSIS_ONLY', executionAvailable: false }, 500);
+      }
+    }
+
     /* Durable continuous scanning needs the local Node service (SQLite store,
        worker lease, timers); an ephemeral Worker has none of these. Answer
        explicitly instead of a bare 404 so hosted clients can show the honest
@@ -581,25 +733,6 @@ function createReadOnlyWorker({
     const method = request.method === 'HEAD' && allowedMethods.includes('GET') ? 'GET' : request.method;
     if (!allowedMethods.includes(method)) {
       return responseJson({ error: 'method_not_allowed', detail: 'Use ' + allowedMethods.join(' or ') + ' for this route.' }, 405, { allow });
-    }
-
-    if (url.pathname.startsWith('/api/chartgpt/')) {
-      if (['cross-site','same-site'].includes(request.headers.get('sec-fetch-site'))) return responseJson({ error: 'cross_origin_not_allowed' }, 403);
-      const identity = request.headers.get('cf-connecting-ip') || 'cloudflare';
-      const chartRequest = { headers: request.headers, hasCredential: access.hasCredential(request), identity, authorized: false };
-      if (method === 'POST') {
-        if (accessConfig(env).configured && chartRequest.hasCredential) chartRequest.authorized = await access.authorize(chartRequest, env);
-        if (!accessConfig(env).configured || !chartRequest.authorized) {
-          const out = await chartGPT({ path: url.pathname, method, body: {}, env, request: chartRequest, contentType: request.headers.get('content-type') || '' });
-          return responseJson(out.body, out.status, out.headers);
-        }
-        const parsed = await readBody(request);
-        if (parsed.rejected) return parsed.rejected;
-        const out = await chartGPT({ path: url.pathname, method, body: parsed.body, env, request: chartRequest, contentType: request.headers.get('content-type') || '' });
-        return responseJson(out.body, out.status, out.headers);
-      }
-      const out = await chartGPT({ path: url.pathname, method, env, request: chartRequest });
-      return responseJson(out.body, out.status, out.headers);
     }
 
     if (url.pathname === '/api/release-policy' && method === 'GET') return responseJson(RELEASE_POLICY);
@@ -683,7 +816,12 @@ function createReadOnlyWorker({
     if (url.pathname === '/api/signals/usage' && method === 'GET') {
       return responseJson({ cost: 0, cap: 0, day: new Date(now()).toISOString().slice(0, 10), mode: 'technical-only' });
     }
-    if (url.pathname === '/api/signals/history' && method === 'GET') return responseJson({ signals: [] });
+    if (url.pathname === '/api/signals/history' && method === 'GET') {
+      if (url.searchParams.get('source') !== 'canonical') return responseJson({ signals: [] });
+      const lim = Number(url.searchParams.get('limit') || 50);
+      if (!Number.isInteger(lim) || lim < 1 || lim > 500) return responseJson({ error: 'invalid_limit' }, 400);
+      return responseJson({ source: 'canonical', storage: 'isolate-memory', signals: marketDataFor(env).signals.history({ limit: lim }), mode: 'ANALYSIS_ONLY', executionAvailable: false });
+    }
 
     if (url.pathname === '/api/signals/scan' && method === 'POST') {
       const limited = await enforceRateLimit(env, request, 'AURUM_SIGNAL_LIMITER', 'signals-scan');
@@ -737,7 +875,7 @@ function createReadOnlyWorker({
           mtf_signal: det.mtfSignal, votes: votesSummary(det.analyses),
           maStrategy: det.maStrategy, maStrategyTimeframe: det.maStrategyTimeframe, maStrategies: det.maStrategies,
           wait_reason: wr?.code || null, wait_detail: wr?.detail || null,
-          data_ok: det.ok, sentiment_score: 50, sentiment_source: 'derived',
+          data_ok: det.ok, diagnostics: signalDiagnostics(det, decision), sentiment_score: 50, sentiment_source: 'derived',
           news: { available: false, reason: 'technical_only' }, data_source: source,
           latest_candle_time: Number(latest?.time || 0),
           candle_close: closed.close,
@@ -798,9 +936,26 @@ function createReadOnlyWorker({
       if (rejected) return rejected;
       const startedAt = now();
       if (url.pathname === '/api/history/candles') {
-        const symbol = cleanSymbol(body.sym);
+        /* Oil futures (USOIL/UKOIL) are not in the browser INSTRUMENTS map, so cleanSymbol alone
+           would reject them before the Yahoo-daily branch below can serve them. */
+        const rawSymbol = String(body.sym || '').toUpperCase().trim();
+        const symbol = cleanSymbol(body.sym) || (Object.hasOwn(INDEX_YAHOO, rawSymbol) ? rawSymbol : '');
         const granularity = Number(body.granularity);
         const count = Math.max(50, Math.min(2000, Number(body.count) || 400));
+        if (symbol && !DERIV_CODE_MAP[symbol] && INDEX_YAHOO[symbol]) {
+          /* Stock indices: Yahoo Finance DAILY bars only (same source and cache as the index scan), labelled;
+             intraday is refused with an explicit reason. Same contract as the PC server. */
+          if (![60, 180, 300, 900, 1800, 3600, 7200, 14400, 86400].includes(granularity)) return responseJson({ error: 'bad_granularity' }, 400);
+          if (granularity !== 86400) return responseJson({ error: 'intraday_unavailable', detail: symbol + ' has no intraday candles from the free public sources this app uses; only D1 (Yahoo Finance daily) is available.' }, 422);
+          try {
+            const entry = await fetchYahooIndex(symbol);
+            const daily = dailyHistoryCandles(entry.candles, count);
+            return responseJson({ source: 'yahoo-public-daily', instrument: symbol, granularity: 86400, count: daily.length, fetched_at: new Date(entry.at).toISOString(), candles: daily });
+          } catch (e) {
+            logProviderFailure(url.pathname, e, startedAt, symbol);
+            return providerError(e?.message || e);
+          }
+        }
         if (!symbol || !DERIV_CODE_MAP[symbol]) return responseJson({ error: 'unknown_symbol' }, 400);
         if (![60, 180, 300, 900, 1800, 3600, 7200, 14400, 86400].includes(granularity)) return responseJson({ error: 'bad_granularity' }, 400);
         try {

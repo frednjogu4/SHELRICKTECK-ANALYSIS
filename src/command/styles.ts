@@ -173,6 +173,7 @@ export const COMMAND_CSS = String.raw`
 i.mcc-cell{width:12px;height:12px;cursor:default;vertical-align:-2px;margin-right:4px}
 .mcc-cell.bull{background:rgba(46,204,143,.18);border-color:rgba(46,204,143,.5);color:var(--mcc-bull)}
 .mcc-cell.bear{background:rgba(240,97,109,.18);border-color:rgba(240,97,109,.5);color:var(--mcc-bear)}
+.mcc-cell.stale{opacity:.55;border-style:dashed}
 .mcc-cell.neutral{background:rgba(139,149,167,.14);border-color:rgba(139,149,167,.4);color:var(--mcc-mute)}
 .mcc-cell.conflict{background:rgba(242,169,59,.16);border-color:rgba(242,169,59,.5);color:var(--mcc-amber)}
 .mcc-legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11px;color:var(--mcc-mute);margin-top:8px}

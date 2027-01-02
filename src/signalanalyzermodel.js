@@ -17,7 +17,9 @@ import { maStrategy, maStrategyText, readMaStrategy } from '../server/lib/mastra
 import { canonicalTimeframe, evidenceContract, invalidCandleReason } from '../server/lib/signalcontract.js';
 import { structureSnapshot } from '../server/lib/intel/pricestructure.js';
 import { indicatorSnapshot } from '../server/lib/intel/indicatorsuite.js';
-import { smaAligned, rsiAligned, macdAligned, bollingerAligned, stochasticAligned } from '../server/lib/indicatorseries.js';
+import { analyzeVolume, deriveVolumeKind } from '../server/lib/volumeengine.js';
+import { smaAligned, rsiAligned, macdAligned, bollingerAligned, stochasticAligned, atrAligned } from '../server/lib/indicatorseries.js';
+import { positionSize } from './signalreview.js';
 import {
   EXTENDED_ANALYSIS_TIMEFRAMES, ANALYSIS_TIMEFRAME_KEYS, EVIDENCE_CATEGORIES,
   evidenceCategory, validateIndicatorOutputs, validSymbol
@@ -47,16 +49,18 @@ export function gateFrameOf(candles, timeframe, stale = false) {
   const e = evaluateSingleTimeframe(Array.isArray(candles) ? candles.slice(-window) : [], key);
   const fib = e.indicators && e.indicators.fib;
   return {
-    key, window, available: e.available === true, stale: !!stale, direction: e.direction, score: num(e.score),
+    key, window, available: e.available === true, stale: !!stale, direction: e.direction, score: num(e.score), buyStrength: num(e.buyStrength), sellStrength: num(e.sellStrength),
     maStrategy: stale && e.maStrategy?.available ? maStrategy(candles.slice(-window).map(c => c.close), { stale: true }) : e.maStrategy,
     close: e.available ? num(e.close) : null,
     indicators: e.available ? {
-      fib: fib ? { swingHigh: num(fib.swingHigh), swingLow: num(fib.swingLow), structure: typeof fib.structure === 'string' ? fib.structure : null } : null,
+      fib: fib ? { swingHigh: num(fib.swingHigh), swingLow: num(fib.swingLow), structure: typeof fib.structure === 'string' ? fib.structure : null, lastPivotHigh: num(fib.lastPivotHigh), lastPivotLow: num(fib.lastPivotLow) } : null,
       atr: num(e.indicators.atr), ema200: num(e.indicators.ema200)
     } : null
   };
 }
 export const SA_REFRESH_MS = 60000;
+/* Bounded request deadlines (ms). A provider that never answers ends as an explicit failure, never a frozen page. */
+export const SA_DEADLINES = Object.freeze({ candles: 25000, scan: 30000, mtfFrame: 25000, health: 12000, retryBase: 5000 });
 export const SA_HISTORY_REFRESH_MS = 120000;
 export const SA_HISTORY_PAGE = 8;
 export const SA_DEVICE_HISTORY_MAX = 100;
@@ -141,7 +145,9 @@ export function indicatorSeries(candles) {
     sma200: smaSeries(closes, 200),
     bb: bollingerSeries(closes),
     rsi: rsiSeries(closes),
-    macd: macdSeries(closes)
+    macd: macdSeries(closes),
+    /* Wilder ATR (14), the same aligned series the command-centre chart uses (server/lib/indicatorseries.js). */
+    atr: atrAligned(candles.map(c => ({ high: c.high, low: c.low, close: c.close })), 14)
   };
 }
 
@@ -158,7 +164,8 @@ export function chartData(candles, points = SA_CHART_POINTS, series = null) {
       ema9: ind.ema9[i], ema20: ind.ema20[i], ema50: ind.ema50[i], ema200: ind.ema200[i],
       sma50: ind.sma50[i], sma200: ind.sma200[i],
       bbUpper: ind.bb.upper[i], bbMid: ind.bb.mid[i], bbLower: ind.bb.lower[i],
-      rsi: ind.rsi[i], macd: ind.macd.line[i], macdSignal: ind.macd.signal[i], macdHist: ind.macd.histogram[i]
+      rsi: ind.rsi[i], macd: ind.macd.line[i], macdSignal: ind.macd.signal[i], macdHist: ind.macd.histogram[i],
+      atr: ind.atr ? ind.atr[i] ?? null : null
     });
   }
   return out;
@@ -246,7 +253,17 @@ export function buildAnalysis({ symbol, timeframe, history, analyze, nowMs }) {
   const bias = ['BUY', 'SELL'].includes(result.signal) ? result.signal : 'WAIT';
   const canonical = canonicalTimeframe(timeframe);
   const structureEvidence = structureSnapshot(candles, { granularitySec: gran });
-  const canonicalIndicators = indicatorSnapshot(candles, { volumeKind: 'unavailable', stale });
+  /* Volume kind is DECLARED from the actual history envelope + candle evidence, never assumed:
+     Deriv candles (volume 0 wire) stay 'unavailable' and no volume analytics are fabricated for
+     them; Yahoo/exchange and MT5 tick paths now feed the real OBV/MFI/CMF/VWAP studies and the
+     Volume Analysis Engine block below. An estimated tick-count proxy maps to the intel suite's
+     'tick' studies but keeps its own honest 'estimated' label in the volume block. */
+  const volumeKindInfo = deriveVolumeKind(history, candles);
+  const canonicalIndicators = indicatorSnapshot(candles, { volumeKind: volumeKindInfo.kind === 'estimated' ? 'tick' : volumeKindInfo.kind, stale });
+  const volume = analyzeVolume(candles, {
+    volumeKind: volumeKindInfo.kind, kindLabel: volumeKindInfo.label,
+    source: String(history.source || snap.source || ''), timeframe, stale, atr: positive(atr),
+  });
   return {
     status: stale ? 'STALE' : 'AVAILABLE', classification: stale ? 'STALE' : bias,
     evidence: evidenceContract({ symbol, timeframe: canonical, source: snap.source, fetchedAt: snap.fetchedAtMs, lastClosedTime: last.time, candleCount: candles.length, trend: result.trend, indicators: canonicalIndicators, structure: structureEvidence, classification: stale ? 'STALE' : bias, reasons: stale ? ['DATA_STALE'] : [], quality: { gaps: snap.gaps, formingCount: snap.formingCount, closedCount: snap.closedCount }, limitations: ['A directional reading is not an order or a probability of profit.'], nowMs: Number(nowMs) }),
@@ -271,6 +288,8 @@ export function buildAnalysis({ symbol, timeframe, history, analyze, nowMs }) {
     biasScore: num(result.biasScore),
     maStrategy: maStrategy(candles.map(c => c.close), { stale }),
     ema9: positive(ind.ema9) ?? positive(ser.ema9[lastIdx]),
+    /* EMA 21 (the 9/21 pair the Market Scanner votes on): the same emaSeries as every other EMA; null during warm-up. */
+    ema21: positive(align(emaSeries(candles.map(c => c.close), 21), candles.length)[lastIdx]),
     ema20: positive(ind.ema20), ema50: positive(ind.ema50), ema200: positive(ind.ema200),
     ema100: canonicalIndicators.movingAverages?.ema?.[100] ?? null,
     sma20: canonicalIndicators.movingAverages?.sma?.[20] ?? null,
@@ -287,6 +306,7 @@ export function buildAnalysis({ symbol, timeframe, history, analyze, nowMs }) {
     structure: structureOf(candles), priceStructure: structureEvidence,
     support, resistance,
     chart: chartData(candles, SA_CHART_POINTS, ser),
+    volume,
     gateFrame: gateFrameOf(candles, timeframe, stale)
   };
 }
@@ -341,6 +361,24 @@ export function indicatorRows(a) {
   rows.push({ key: 'fib', name: 'Fibonacci & HH/HL', value: fib ? `38.2% ${fmt(fib.fib382)} · 61.8% ${fmt(fib.fib618)}` : 'Unavailable',
     detail: fib ? `${structure} · 50% ${fmt(fib.fib500)}` : 'Not enough closed candles',
     badge: fib?.structure === 'BULLISH_HH_HL' ? badge('Bullish HH/HL', 'good') : fib?.structure === 'BEARISH_LH_LL' ? badge('Bearish LH/LL', 'bad') : badge(fib ? 'Ranging' : 'Unavailable', 'muted') });
+  /* Volume Analysis Engine rows (declared kind; withheld honestly when the feed has none). */
+  const vvol = a.volume;
+  if (vvol && typeof vvol === 'object') {
+    const imb = vvol.imbalance, prof = vvol.profile;
+    rows.push({ key: 'volKind', name: 'Volume kind', value: vvol.kindLabel || 'Volume unavailable',
+      detail: vvol.available ? `${vvol.coveragePct}% of bars carry ${vvol.kind} volume` : (vvol.reason || 'Feed publishes no volume'),
+      badge: !vvol.available ? badge('Unavailable', 'muted') : vvol.stale ? badge('Stale', 'warn') : badge(vvol.kind === 'exchange' ? 'Exchange' : vvol.kind === 'estimated' ? 'Estimated' : 'Tick', 'gold') });
+    rows.push({ key: 'volImbalance', name: 'Volume imbalance (20)', value: imb ? `${imb.imbalanceBias} · delta ${imb.deltaPct20 > 0 ? '+' : ''}${Number(imb.deltaPct20).toFixed(1)}%` : 'Unavailable',
+      detail: imb ? `Strength ${Math.round(imb.imbalanceStrengthPct)}/100 · CVD ${String(imb.cvdSlope).toLowerCase()}${imb.divergence ? ` · OBV ${String(imb.divergence).toLowerCase()} divergence` : ''}` : 'Needs volume-bearing closed candles',
+      badge: !imb ? badge('Unavailable', 'muted') : imb.imbalanceBias === 'BULLISH' ? badge('Bullish', 'good') : imb.imbalanceBias === 'BEARISH' ? badge('Bearish', 'bad') : badge('Neutral', 'muted') });
+    rows.push({ key: 'volProfile', name: 'Volume profile POC', value: prof ? fmt(prof.poc) : 'Unavailable',
+      detail: prof ? `VAH ${fmt(prof.vah)} · VAL ${fmt(prof.val)} · ${prof.hvn.length} HVN / ${prof.lvn.length} LVN` : 'Needs 20+ bars with volume',
+      badge: !prof ? badge('Unavailable', 'muted') : p > prof.vah ? badge('Above value', 'good') : p < prof.val ? badge('Below value', 'bad') : badge('In value', 'gold') });
+    const fvg = vvol.fvg;
+    rows.push({ key: 'fvg', name: 'Fair Value Gaps', value: fvg ? `${fvg.unfilledBullish} bullish · ${fvg.unfilledBearish} bearish unfilled` : 'Unavailable',
+      detail: fvg ? `${fvg.nearestBullish ? `Bullish mid ${fmt(fvg.nearestBullish.midpoint)} · ` : ''}${fvg.nearestBearish ? `Bearish mid ${fmt(fvg.nearestBearish.midpoint)}` : 'No live bearish gap'}` : 'Price geometry needs 10+ closed candles',
+      badge: !fvg ? badge('Unavailable', 'muted') : badge('Geometry', 'muted') });
+  }
   return rows;
 }
 
@@ -366,10 +404,24 @@ export function confidenceClass(c) {
  * Status is ANALYSIS COMPLETE only when the scan has a complete, consistent
  * setup AND the selected timeframe does not contradict it.
  */
+/** An analysis that carries real indicator readings. UNAVAILABLE and INVALID_DATA analyses have no
+ * direction, trend or candle time: every consumer must treat both the same way (an INVALID_DATA analysis
+ * reaching the direction logic used to throw and leave the page stuck in "Analyzing…"). */
+export const usableAnalysis = a => Boolean(a && a.status !== 'UNAVAILABLE' && a.status !== 'INVALID_DATA');
+
+/** Provider family of a source label, so a confirmation never mixes two providers' candles. */
+export function providerFamily(source) {
+  const s = String(source || '');
+  if (/exness|mt5/i.test(s)) return 'Exness MT5';
+  if (/yahoo/i.test(s)) return 'Yahoo Finance';
+  if (/deriv/i.test(s)) return 'Deriv';
+  return null;
+}
+
 export function buildSignal(analysis, reading, nowMs) {
   const s = signalAnalysis(reading, nowMs);
   const out = { ...s, confirmation: 'Unavailable', confirmed: false };
-  if (!analysis || analysis.status === 'UNAVAILABLE') {
+  if (!usableAnalysis(analysis)) {
     return { ...out, status: 'DATA UNAVAILABLE', confidence: null, statusDetail: analysis?.detail || 'No verified market data for this instrument and timeframe.', confirmation: 'No verified candles — nothing confirmed' };
   }
   if (analysis.stale) {
@@ -379,7 +431,13 @@ export function buildSignal(analysis, reading, nowMs) {
     return { ...out, status: 'DATA UNAVAILABLE', confidence: null, statusDetail: `The validated scan answered for ${reading.symbol}, not ${analysis.symbol}. No cross-instrument signal is claimed.`, confirmation: 'Instrument mismatch — not confirmed' };
   }
   if (s.status === 'DATA UNAVAILABLE') return { ...out, confidence: null, confirmation: 'Validated scan unavailable — not confirmed' };
-  const tfDir = analysis.direction;
+  const tfDir = ['BULLISH', 'BEARISH', 'NEUTRAL'].includes(analysis.direction) ? analysis.direction : 'NEUTRAL';
+  const scanProvider = providerFamily(reading?.source || reading?.data_source), tfProvider = providerFamily(analysis.source);
+  if (s.side !== 'WAIT' && scanProvider && tfProvider && scanProvider !== tfProvider) {
+    /* Two providers' candle histories are never combined into one confirmation. */
+    return { ...out, status: 'WATCH', confirmed: false, confirmation: `Not confirmed — the validated scan read ${scanProvider} candles, this timeframe read ${tfProvider} candles`,
+      statusDetail: `The validated scan leans ${s.side} on ${scanProvider} data, but the ${analysis.timeframe} chart is ${tfProvider} data. Different providers are never combined into one confirmation.` };
+  }
   if (s.side === 'WAIT') return { ...out, confirmation: `${analysis.timeframe} reads ${tfDir.toLowerCase()}; the validated scan has no setup` };
   const agrees = (s.side === 'BUY' && tfDir === 'BULLISH') || (s.side === 'SELL' && tfDir === 'BEARISH');
   const contradicts = (s.side === 'BUY' && tfDir === 'BEARISH') || (s.side === 'SELL' && tfDir === 'BULLISH');
@@ -395,7 +453,7 @@ export function buildSignal(analysis, reading, nowMs) {
 }
 
 export function summaryCards(analysis, signal, nowMs) {
-  const a = analysis && analysis.status !== 'UNAVAILABLE' ? analysis : null;
+  const a = usableAnalysis(analysis) ? analysis : null;
   const status = signal?.status || 'DATA UNAVAILABLE';
   const conf = status === 'DATA UNAVAILABLE' ? null : num(signal?.confidence);
   return {
@@ -412,7 +470,7 @@ export function summaryCards(analysis, signal, nowMs) {
 
 /** Overall assessment sentence — descriptive only, never an instruction. */
 export function assessment(analysis, signal, rows) {
-  if (!analysis || analysis.status === 'UNAVAILABLE') return 'No assessment: verified market data is unavailable for this selection.';
+  if (!usableAnalysis(analysis)) return 'No assessment: verified market data is unavailable for this selection.';
   if (analysis.stale) return 'No current assessment: the last closed candle is stale. Values describe that candle only.';
   const c = confirmationCount(rows);
   const tf = analysis.timeframe;
@@ -424,11 +482,89 @@ export function assessment(analysis, signal, rows) {
   return base + ' The validated scan is unavailable, so no signal status is claimed.';
 }
 
+/* ---------- analytical decision ---------- */
+export const SA_DECISIONS = Object.freeze(['BUY', 'SELL', 'WAIT', 'INSUFFICIENT DATA', 'STALE', 'DATA UNAVAILABLE', 'ERROR']);
+const INSUFFICIENT_REASONS = new Set(['INSUFFICIENT_HISTORY', 'NO_CLOSED_CANDLE', 'INSUFFICIENT_DATA', 'TOO_FEW_CANDLES']);
+const ERROR_REASONS = new Set(['INVALID_INDICATORS', 'ANALYSIS_ERROR']);
+
+/**
+ * One explicit analytical state per instrument and timeframe, with the exact reason. Deterministic and
+ * derived only from the analysis and the validated-scan signal already built: it never upgrades a
+ * reading. BUY / SELL need a current analysis, a validated BUY / SELL scan that passed its gates
+ * (ANALYSIS COMPLETE) and agreement of this timeframe; everything short of that is WAIT with the
+ * failed condition named. The score is a quality score, never a probability of profit.
+ */
+export function analyticalDecision(analysis, signal) {
+  if (!analysis) return { state: 'DATA UNAVAILABLE', tone: 'muted', reason: 'No analysis has completed yet for this selection.' };
+  if (analysis.reason && ERROR_REASONS.has(analysis.reason)) return { state: 'ERROR', tone: 'bad', reason: analysis.detail || 'The analysis engine failed on this data.' };
+  if (analysis.status === 'INVALID_DATA') return { state: 'DATA UNAVAILABLE', tone: 'bad', reason: 'Provider candles failed validation: ' + (analysis.detail || 'invalid OHLC.') };
+  if (analysis.status === 'UNAVAILABLE') {
+    if (INSUFFICIENT_REASONS.has(analysis.reason) || analysis.evidenceCategory === 'INSUFFICIENT') return { state: 'INSUFFICIENT DATA', tone: 'warn', reason: analysis.detail || 'Not enough closed candles for the indicators.' };
+    if (analysis.engine === 'ERROR') return { state: 'ERROR', tone: 'bad', reason: analysis.detail || 'The analysis engine failed.' };
+    return { state: 'DATA UNAVAILABLE', tone: 'bad', reason: analysis.detail || 'No verified candles for this instrument and timeframe.' };
+  }
+  if (analysis.stale || analysis.status === 'STALE') return { state: 'STALE', tone: 'warn', reason: 'The newest closed candle is stale (market closed or feed paused). No current direction is claimed.' };
+  const lean = analysis.direction === 'BULLISH' ? 'bullish' : analysis.direction === 'BEARISH' ? 'bearish' : 'neutral';
+  if (!signal) return { state: 'WAIT', tone: 'muted', reason: `${analysis.timeframe} reads ${lean}; the validated scan has not answered, so nothing is confirmed.` };
+  if (signal.status === 'ANALYSIS COMPLETE' && signal.confirmed === true && (signal.side === 'BUY' || signal.side === 'SELL')) {
+    return { state: signal.side, tone: signal.side === 'BUY' ? 'good' : 'bad', reason: `Validated ${signal.side} scan passed its gates and the ${analysis.timeframe} timeframe agrees.` };
+  }
+  if (signal.status === 'DATA UNAVAILABLE') return { state: 'WAIT', tone: 'muted', reason: `${analysis.timeframe} reads ${lean}, but the validated scan is unavailable (${String(signal.statusDetail || signal.detail || 'no reading').slice(0, 160)}). A single timeframe alone is not a BUY or SELL.` };
+  if (signal.status === 'WATCH') return { state: 'WAIT', tone: 'warn', reason: String(signal.statusDetail || signal.confirmation || 'Direction without full confirmation.').slice(0, 260) };
+  return { state: 'WAIT', tone: 'muted', reason: `${analysis.timeframe} reads ${lean}; the validated scan finds no aligned setup.` + (signal.statusDetail ? ' ' + String(signal.statusDetail).slice(0, 160) : '') };
+}
+
+/** When the shown reading is re-evaluated (next candle close) and when it is withdrawn as STALE. */
+export function signalValidity(analysis) {
+  if (!usableAnalysis(analysis) || !Number.isFinite(analysis.analysedAt) || !Number.isFinite(analysis.granularity)) return null;
+  const period = analysis.granularity * 1000;
+  return { nextCloseAt: analysis.analysedAt + period, staleAt: analysis.analysedAt + period * 2 + 60000 };
+}
+
+/* ---------- ATR risk plan (reference only, never an order) ---------- */
+export const SA_ATR_MULTIPLIERS = Object.freeze([1, 1.5, 2, 2.5, 3]);
+export const SA_ATR_DEFAULT_MULTIPLIER = 1.5;
+export const SA_ATR_TARGET_R = 2;
+export const SA_ATR_NOTICE = 'ATR reference levels from the last closed candle — analysis only, not an order. Nothing is sent to a broker.';
+/**
+ * ATR (14) stop-loss plan for the shown market and timeframe.
+ *   stop distance = ATR (14) × multiplier, measured from the last closed candle's close (the entry reference)
+ *   planned risk  = balance × risk %            (the account currency of the balance entered)
+ *   position size = planned risk ÷ stop distance (positionSize from ./signalreview.js — the review ticket's own rule)
+ *   2R target     = entry ± 2 × stop distance
+ * side: 'BUY' or 'SELL' plans one side; anything else gives both sides as references.
+ * Returns { status: 'READY' | 'NEEDS_INPUT' | 'UNAVAILABLE', ... } — never invents a balance, a price or an ATR.
+ */
+export function atrRiskPlan({ analysis, side = null, multiplier = SA_ATR_DEFAULT_MULTIPLIER, balance = null, riskPct = null, contractSize = null } = {}) {
+  if (!usableAnalysis(analysis)) return { status: 'UNAVAILABLE', reason: 'No verified analysis for this market and timeframe, so no ATR levels are shown.' };
+  const pts = Array.isArray(analysis.chart) ? analysis.chart : [];
+  const last = pts[pts.length - 1];
+  const atr = positive(last?.atr) ?? positive(analysis.atr);
+  const entry = positive(last?.c);
+  if (atr === null || entry === null) return { status: 'UNAVAILABLE', reason: 'ATR (14) needs at least 14 verified closed candles.' };
+  if (analysis.stale) return { status: 'UNAVAILABLE', reason: 'The candles are stale, so ATR levels would describe an old market and are withheld.' };
+  const m = SA_ATR_MULTIPLIERS.includes(Number(multiplier)) ? Number(multiplier) : SA_ATR_DEFAULT_MULTIPLIER;
+  const distance = atr * m;
+  const sides = side === 'BUY' || side === 'SELL' ? [side] : ['BUY', 'SELL'];
+  const levels = sides.map(s => {
+    const dir = s === 'BUY' ? 1 : -1, stop = entry - dir * distance;
+    return { side: s, stop, target: entry + dir * distance * SA_ATR_TARGET_R, valid: stop > 0 };
+  }).filter(l => l.valid);
+  const base = { atr, atrPct: (atr / entry) * 100, entry, multiplier: m, stopDistance: distance, levels, sides,
+    planned: side === 'BUY' || side === 'SELL', digits: analysis.digits, candleTime: last.t, timeframe: analysis.timeframe, symbol: analysis.symbol };
+  const b = positive(balance), r = positive(riskPct);
+  if (b === null || r === null || r > 5) return { ...base, status: 'NEEDS_INPUT', size: null,
+    reason: r !== null && r > 5 ? 'Risk % must be between 0.01 and 5.' : 'Enter the account balance and risk % (Signal gates & review) to size the position.' };
+  const size = positionSize({ balance: b, riskPct: r, stopDistance: distance, contractSize: positive(contractSize) });
+  if (!size) return { ...base, status: 'NEEDS_INPUT', size: null, reason: 'The position could not be sized from these inputs.' };
+  return { ...base, status: 'READY', balance: b, riskPct: r, size };
+}
+
 /* ---------- evidence record ---------- */
 export const SA_CONFIDENCE_RULE = 'The displayed confidence is the validated scan\'s own quality score (0–100; WAIT capped at 45 by server/lib/gateddecision.js), shown only when this timeframe is current and does not contradict the scan. It is a quality score, not a probability of profit or a calibrated win rate.';
 /** LIVE needs current candles AND a live quote (≤ 15 s); current candles alone are DELAYED; a stale series is HISTORICAL. */
 export function analysisDataState(analysis, quote = null) {
-  if (!analysis || analysis.status === 'UNAVAILABLE') return 'UNAVAILABLE';
+  if (!usableAnalysis(analysis)) return 'UNAVAILABLE';
   if (/synthetic|simulat|sample|demo candles/i.test(analysis.source || '')) return 'SIMULATED';
   if (analysis.stale) return 'HISTORICAL';
   return analysis.feedLive === true && quote === 'LIVE' ? 'LIVE' : 'DELAYED';
@@ -438,7 +574,7 @@ export function analysisDataState(analysis, quote = null) {
  * what would invalidate it, and how the confidence is calculated. It explains the signal; it never changes it.
  */
 export function evidenceRecord(analysis, signal, rows, nowMs, quote = null) {
-  const a = analysis && analysis.status !== 'UNAVAILABLE' ? analysis : null;
+  const a = usableAnalysis(analysis) ? analysis : null;
   const current = signal && signal.status !== 'DATA UNAVAILABLE';
   const side = current && ['BUY', 'SELL'].includes(signal.side) ? signal.side : 'WAIT';
   const supporting = [], contradicting = [], bullish = [], bearish = [];
@@ -486,7 +622,7 @@ const normTf = tf => (typeof tf === 'string' ? (TF_ALIASES[tf.toLowerCase()] || 
 
 /** A device record of one completed analysis (stored locally, never sent anywhere). */
 export function deviceRecord(analysis, signal) {
-  if (!analysis || analysis.status === 'UNAVAILABLE' || !validSymbol(analysis.symbol) || !SA_TIMEFRAMES[analysis.timeframe]) return null;
+  if (!usableAnalysis(analysis) || !validSymbol(analysis.symbol) || !SA_TIMEFRAMES[analysis.timeframe] || !Number.isFinite(analysis.analysedAt)) return null;
   return {
     id: `device:${analysis.symbol}:${analysis.timeframe}:${analysis.analysedAt}`,
     at: analysis.analysedAt, symbol: analysis.symbol, timeframe: analysis.timeframe,

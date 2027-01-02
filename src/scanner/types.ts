@@ -23,7 +23,7 @@ export type Side = 'BUY' | 'SELL' | 'WAIT';
 export type Direction = 'BULLISH' | 'BEARISH' | 'NEUTRAL';
 export type Tone = 'good' | 'bad' | 'warn' | 'muted' | 'gold';
 
-/** One instrument of the scanner universe (the 12 agreed markets). */
+/** One instrument of the scanner universe (model.ts SCANNER_UNIVERSE). */
 export interface ScannerInstrument {
   /** App symbol used by every feed and engine call, e.g. "XAU/USD", "SPX500". */
   readonly symbol: string;
@@ -134,11 +134,28 @@ export interface TfAnalysis {
   readonly macd?: { readonly line: number | null; readonly signal: number | null; readonly histogram: number | null };
   readonly atr?: number | null;
   readonly bb?: { readonly upper: number | null; readonly mid: number | null; readonly lower: number | null };
-  readonly volatility?: { readonly label: string; readonly ratio: number | null; readonly detail?: string };
+  readonly volatility?: { readonly label: string; readonly ratio: number | null; readonly percentile?: number | null; readonly baseline?: number; readonly method?: string; readonly detail?: string };
+  readonly ema9?: number | null;
+  readonly ema21?: number | null;
+  readonly sma20?: number | null;
+  readonly sma50?: number | null;
+  readonly sma200?: number | null;
   readonly structure?: string;
   readonly support?: readonly number[];
   readonly resistance?: readonly number[];
   readonly chart?: readonly ChartPoint[];
+  /** Volume Analysis Engine summary (server/lib/volumeengine.js via buildAnalysis). */
+  readonly volume?: VolumeSummaryLike | null;
+}
+
+/** Declared-kind volume summary carried on an analysis (fields checked again before use). */
+export interface VolumeSummaryLike {
+  readonly available?: boolean;
+  readonly kind?: string;
+  readonly kindLabel?: string;
+  readonly stale?: boolean;
+  readonly imbalance?: { readonly deltaPct20?: number | null; readonly imbalanceBias?: string | null } | null;
+  readonly fvg?: { readonly unfilledBullish?: number; readonly unfilledBearish?: number } | null;
 }
 
 /** Live quote of one instrument as held by the page's price stream. */
