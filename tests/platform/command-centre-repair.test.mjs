@@ -223,6 +223,7 @@ test('scanner UI exposes sort control, reset filters, and one-off refresh while 
   assert.match(ui, /sortCommandRows\(/);
   assert.match(ui, /disabled=\{sc\.scanning\|\|!sc\.selected\.length\}/, 'Scan now no longer disabled by pause');
   assert.match(ui, /sessionLabel/);
+  assert.match(ui, /rowStatus\(r,snap\.now\)!=='UNSUPPORTED'/, 'compact overview table keeps unsupported instruments out (overview contract)');
   const scannerSrc = read('src/snipercommand/scanner.ts');
   assert.match(scannerSrc, /scan\(force=false\)/);
   assert.match(scannerSrc, /return this\.scan\(true\)/);
