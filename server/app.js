@@ -343,7 +343,7 @@ export function createApp({ store, config, feed, derivConn = null, patDeps = {},
     const available = !config.hosted && isTradingKilled() === false && operating?.configuration?.main === true && operating?.configuration?.demoExecution === true && operating?.demoExecution === 'ENABLED';
     return res.set('Cache-Control', 'no-store').json({ available, canonicalReleasePolicy: RELEASE_POLICY.mode,
       automaticEntries: available, automaticClosures: available && operating?.configuration?.exit === true && operating?.services?.automation?.status === 'STARTED',
-      realExecution: false, separateRealAuthorization: true, demoExecution: operating?.demoExecution || 'UNVERIFIED', newsFailOpen: false, newsFailClosed: true, openTrades: getAutomatedTrades() });
+      realExecution: false, separateRealAuthorization: true, demoExecution: operating?.demoExecution || 'UNVERIFIED', demoExecutionReason: operating?.demoExecutionReason ?? null, authorization: operating?.authorization || null, operatingState: operating?.operatingState || null, newsFailOpen: false, newsFailClosed: true, openTrades: getAutomatedTrades() });
   });
   /* MEGA PRO phase 2: the one risk policy (static policy facts; no account data, no order path). */
   app.get('/api/risk-policy', (_req, res) => res.set('Cache-Control', 'no-store').json({ ...riskPolicyView(), limitsValues: RISK_POLICY }));
