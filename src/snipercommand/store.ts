@@ -6,6 +6,7 @@ import { contractOf, quoteToUsd, scenarioMetrics } from '../paper/math.ts';
 import { historyView } from '../sniperdashboardmodel.js';
 import { commandQuote, commandRisk, validateCommandCosts, validateCommandPaper, type CommandCosts, type CommandRiskValue } from '../../server/lib/snipercommand.js';
 import { CommandScanner, type CommandScannerDeps, type CommandScannerSnapshot } from './scanner.ts';
+import type { CommandSort } from './workspaces.ts';
 
 /* Internal navigation: 8 sections (professional redesign). Existing module
  * ids are preserved; new ids render workspaces derived from the same
@@ -42,7 +43,7 @@ export interface CommandStoreDeps extends CommandScannerDeps {readonly hub:()=>P
 export interface CostDraft {spreadPips:string;slippagePips:string;commissionPerLot:string;otherCosts:string;acknowledged:boolean}
 export interface ManualDraft {symbol:string;tf:string;side:'BUY'|'SELL'|'WAIT';entry:string;stop:string;target:string;lots:string;targetMode:'price'|'rr'|'usd';rr:string;usd:string;entryMode:'MARKET'|'LEVEL';expiry:string}
 export interface HistoryRow {id:string;symbol:string;timeframe:string;side:string;at:number;entry:number|null;sl:number|null;tp1:number|null;tp2:number|null;status:string;outcome:readonly [string,string]}
-export interface CommandSnapshot {readonly scanner:CommandScannerSnapshot;readonly module:CommandModule;readonly selected:string;readonly detailTf:string;readonly filter:string;readonly search:string;readonly now:number;readonly account:BrokerInfo;readonly paper:Snapshot|null;readonly history:readonly HistoryRow[];readonly historyState:'IDLE'|'LOADING'|'READY'|'UNAVAILABLE';readonly historyError:string;readonly historyRejected:number;readonly nextBefore:number|null;readonly costs:Readonly<Record<string,CommandCosts>>;readonly riskPct:number;readonly manual:ManualDraft;readonly message:string;readonly messageTone:'good'|'bad'|'warn';readonly api:'CHECKING'|'AVAILABLE'|'UNAVAILABLE';readonly apiAt:number|null}
+export interface CommandSnapshot {readonly scanner:CommandScannerSnapshot;readonly module:CommandModule;readonly selected:string;readonly detailTf:string;readonly filter:string;readonly search:string;readonly sort:CommandSort;readonly now:number;readonly account:BrokerInfo;readonly paper:Snapshot|null;readonly history:readonly HistoryRow[];readonly historyState:'IDLE'|'LOADING'|'READY'|'UNAVAILABLE';readonly historyError:string;readonly historyRejected:number;readonly nextBefore:number|null;readonly costs:Readonly<Record<string,CommandCosts>>;readonly riskPct:number;readonly manual:ManualDraft;readonly message:string;readonly messageTone:'good'|'bad'|'warn';readonly api:'CHECKING'|'AVAILABLE'|'UNAVAILABLE';readonly apiAt:number|null}
 const blankManual=(symbol:string,tf:string):ManualDraft=>({symbol,tf,side:'BUY',entry:'',stop:'',target:'',lots:'0.01',targetMode:'price',rr:'2',usd:'5',entryMode:'MARKET',expiry:'72'});
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const finite=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v);
@@ -61,6 +62,7 @@ export class CommandStore {
   private detailTf='M15';
   private filter='ALL';
   private search='';
+  private sort:CommandSort='instrument';
   private history:HistoryRow[]=[];
   private historyState:CommandSnapshot['historyState']='IDLE';
   private historyError='';
@@ -89,7 +91,7 @@ export class CommandStore {
     this.offScanner=this.scanner.subscribe(()=>this.emit());
   }
   readonly subscribe=(fn:()=>void):()=>void=>{this.listeners.add(fn);return()=>{this.listeners.delete(fn);};};
-  readonly getSnapshot=():CommandSnapshot=>this.snapshot??(this.snapshot={scanner:this.scanner.getSnapshot(),module:this.module,selected:this.selected,detailTf:this.detailTf,filter:this.filter,search:this.search,now:this.deps.now(),account:this.deps.account(),paper:this.hub?.ledger.getSnapshot()??null,history:this.history,historyState:this.historyState,historyError:this.historyError,historyRejected:this.historyRejected,nextBefore:this.nextBefore,costs:this.costs,riskPct:this.riskPct,manual:this.manual,message:this.message,messageTone:this.messageTone,api:this.api,apiAt:this.apiAt});
+  readonly getSnapshot=():CommandSnapshot=>this.snapshot??(this.snapshot={scanner:this.scanner.getSnapshot(),module:this.module,selected:this.selected,detailTf:this.detailTf,filter:this.filter,search:this.search,sort:this.sort,now:this.deps.now(),account:this.deps.account(),paper:this.hub?.ledger.getSnapshot()??null,history:this.history,historyState:this.historyState,historyError:this.historyError,historyRejected:this.historyRejected,nextBefore:this.nextBefore,costs:this.costs,riskPct:this.riskPct,manual:this.manual,message:this.message,messageTone:this.messageTone,api:this.api,apiAt:this.apiAt});
   private emit():void {this.snapshot=null;for(const fn of this.listeners)fn();}
   start():void {if(this.running)return;this.running=true;this.scanner.start();this.loadHistory(false);this.health();if(this.timer===null)this.timer=this.deps.setInterval(()=>{if(this.disposed)return;this.hub?.tick();this.emit();},5_000);}
   private paperHub():PaperHub|null {if(!this.hub){this.hub=this.deps.hub();if(this.hub)this.offHub=this.hub.ledger.subscribe(()=>this.emit());}return this.hub;}
@@ -101,6 +103,9 @@ export class CommandStore {
   setDetailTf(tf:string):void {if(!['D1','H4','H2','H1','M30','M15','M5','M1'].includes(tf))return;this.detailTf=tf;this.emit();}
   setFilter(filter:string):void {this.filter=filter;this.emit();}
   setSearch(search:string):void {this.search=search.slice(0,40);this.emit();}
+  setSort(sort:string):void {if(sort==='instrument'||sort==='signal'||sort==='confidence'||sort==='rr'){this.sort=sort;this.emit();}}
+  /** Reset scanner view filters (status, search, sort). Market selection is kept. */
+  resetFilters():void {this.filter='ALL';this.search='';this.sort='instrument';this.emit();}
   setRisk(v:number):boolean {if(!finite(v)||v<=0||v>5)return false;this.riskPct=v;try{this.deps.storage?.setItem(RISK_KEY,JSON.stringify({riskPct:v}));}catch{this.flash('Risk setting could not be stored; it applies to this visit.','warn');}this.emit();return true;}
   setManual(p:Partial<ManualDraft>):void {this.manual={...this.manual,...p};this.emit();}
   useSignal(symbol:string):void {const r=this.scanner.getSnapshot().rows.find(x=>x.market.display===symbol);if(!r?.decision)return;const d=r.decision;this.manual={...this.manual,symbol,tf:d.tf,side:d.direction,entry:d.entry===null?'':String(d.entry),stop:d.sl===null?'':String(d.sl),target:d.tp===null?'':String(d.tp)};this.open('manual');}

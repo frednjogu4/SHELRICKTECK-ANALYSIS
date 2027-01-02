@@ -101,7 +101,7 @@ export class CommandScanner {
   pause():void {this.paused=true;this.emit();}
   resume():void {this.paused=false;this.emit();if(this.running&&!this.scanning)this.scan();}
   stop():void {this.running=false;this.paused=false;if(this.timer!==null)this.deps.clearInterval(this.timer);this.timer=null;this.generation++;this.scanning=false;this.emit();}
-  refresh():boolean {return this.scan();}
+  refresh():boolean {return this.scan(true);}
   tick():void {this.refreshQuotes();if(this.running&&!this.paused&&this.nextAt!==null&&this.deps.now()>=this.nextAt&&!this.scanning)this.scan();}
   private quote(m:CommandMarket):CommandQuote {
     const b=this.broker.get(m.display);const broker=commandQuote(b,this.deps.now());if(broker.state==='LIVE'&&broker.bid!==null&&broker.ask!==null)return {...broker,source:broker.source||'Broker quote (read-only)'};
@@ -143,8 +143,8 @@ export class CommandScanner {
     }catch(e){if(generation!==this.generation)return;const text=errorText(e);this.diagnostics.set(m.display,{display:m.display,error:text,at:this.deps.now()});this.rows.set(m.display,{market:m,state:'FAILED',decision:null,analysis:null,evidence:[],quote:this.quote(m),at:this.deps.now(),error:text,attempts:(prev?.attempts??0)+1});}
     finally{if(generation===this.generation)this.emit();}
   }
-  scan():boolean {
-    if(this.scanning||this.paused||!this.selected.length)return false;
+  scan(force=false):boolean {
+    if(this.scanning||!this.selected.length||(this.paused&&!force))return false;
     void this.refreshQuotes();
     this.scanning=true;this.startedAt=this.deps.now();this.finishedAt=null;const generation=++this.generation,tf=this.tf,list=[...this.selected];let i=0;this.emit();
     const worker=async()=>{while(i<list.length&&generation===this.generation){const d=list[i++];const m=d?this.market(d):null;if(m)await this.one(m,tf,generation);}};

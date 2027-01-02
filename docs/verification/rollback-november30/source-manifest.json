@@ -1373,6 +1373,12 @@
    "adaptations": [
     {
      "declaredAt": "2027-01-01",
+     "reason": "Market Command Centre repair (2027-01-01): notification drawer Chime quick toggle wired to a persisted preference honored by playSignalChime on every dispatch path (src/notify.js); drawer initialization/change wiring in src/main.js. No notification content, dedupe, or history behavior changed.",
+     "before": "  });\n  $('#notifDrawerList')?.addEventListener('click', (ev) => {\n",
+     "after": "  });\n  /* Quick chime toggle: persisted preference honored by playSignalChime on every\n     dispatch path; history recording is unaffected. */\n  const chimeQuick = $('#notifSoundQuickChk');\n  if (chimeQuick) {\n    chimeQuick.checked = chimeQuickEnabled();\n    chimeQuick.addEventListener('change', () => {\n      try { localStorage.setItem(CHIME_QUICK_KEY, chimeQuick.checked ? '1' : '0'); } catch {}\n    });\n  }\n  $('#notifDrawerList')?.addEventListener('click', (ev) => {\n"
+    },
+    {
+     "declaredAt": "2027-01-01",
      "reason": "Technical Signal repair (2027-01-01): side-correct 1m alignment exception, per-gate results on the gate record, signalDiagnostics payload on scan/analyze readings, INVALID_DATA wait state, EMA21 in the shared evaluator, browser gate frames carrying strengths and pullback pivots. No gate thresholds changed; no baseline rewritten.",
      "before": "import { localDecision } from '../server/lib/localdecision.js';\nimport { notify, initNotifications, enableNotifications, notifState, LEVEL_GUIDE } from './notify.js';\n",
      "after": "import { localDecision } from '../server/lib/localdecision.js';\nimport { signalDiagnostics } from '../server/lib/gateddecision.js';\nimport { notify, initNotifications, enableNotifications, notifState, LEVEL_GUIDE } from './notify.js';\n"
@@ -5215,7 +5221,20 @@
   {
    "path": "src/notify.js",
    "sourceSha256": "e20e44aa2d87ae7aeb2422cfa576d8b4522f9a0b4f38391e88cfcf1fb1ce35b4",
-   "adaptations": [],
+   "adaptations": [
+    {
+     "declaredAt": "2027-01-01",
+     "reason": "Market Command Centre repair (2027-01-01): notification drawer Chime quick toggle wired to a persisted preference honored by playSignalChime on every dispatch path (src/notify.js); drawer initialization/change wiring in src/main.js. No notification content, dedupe, or history behavior changed.",
+     "before": "let audioCtx = null;\nexport function playSignalChime(kind = 'buy') {\n",
+     "after": "let audioCtx = null;\n/* Notification drawer quick toggle (\"Chime\"): persisted preference, default on.\n   When off, no chime plays on any path; events are still recorded in history. */\nexport const CHIME_QUICK_KEY = 'aurum_notif_chime_quick';\nexport function chimeQuickEnabled() {\n  try { return localStorage.getItem(CHIME_QUICK_KEY) !== '0'; } catch { return true; }\n}\nexport function playSignalChime(kind = 'buy') {\n"
+    },
+    {
+     "declaredAt": "2027-01-01",
+     "reason": "Market Command Centre repair (2027-01-01): notification drawer Chime quick toggle wired to a persisted preference honored by playSignalChime on every dispatch path (src/notify.js); drawer initialization/change wiring in src/main.js. No notification content, dedupe, or history behavior changed.",
+     "before": "export function playSignalChime(kind = 'buy') {\n  try {\n",
+     "after": "export function playSignalChime(kind = 'buy') {\n  if (!chimeQuickEnabled()) return;\n  try {\n"
+    }
+   ],
    "previousSourceSha256s": [
     "03d9fc4fdbab381e8606a448d80fe9109cf30690932191f722bdf7ea21cf5501",
     "1c94b1e75e0f2a63093f98709b40d1a4f39381667b0f01669ba62ece6b34fb06",
