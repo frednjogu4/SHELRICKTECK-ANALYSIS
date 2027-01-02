@@ -139,8 +139,13 @@ test('request metadata is kept out of Cloudflare logs while the Worker\'s own er
     'invocation logs record request metadata; browsers may attach client-held x-ai-* keys to API requests');
 });
 
-test('wrangler refuses to run with an incomplete dist/', () => {
-  assert.equal(wrangler.build.command, 'node scripts/verify-dist.mjs');
+test('wrangler builds dist/ then refuses to run with an incomplete one', () => {
+  /* dist/ is generated, never committed (.gitignore): a fresh Cloudflare
+     Workers Builds checkout has no dist/ at all. The build command must
+     therefore PRODUCE dist/ (npm run build) and only then verify it —
+     verify-only passed while dist/ was tracked in git and failed every
+     hosted build once dist/ became untracked. */
+  assert.equal(wrangler.build.command, 'npm run build && node scripts/verify-dist.mjs');
   assert.ok(existsSync(join(root, 'scripts', 'verify-dist.mjs')));
 });
 

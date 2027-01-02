@@ -8,10 +8,14 @@
   "triggers": { "crons": ["* * * * *"] },
   "durable_objects": { "bindings": [{ "name": "SNIPER_MONITOR", "class_name": "SniperMonitor" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SniperMonitor"] }],
-  // Not a compiler step: this only checks that dist/ is a complete UI build
-  // (npm run build) and makes `wrangler dev` / `wrangler deploy` stop if it is not.
+  // dist/ is generated, never committed (see .gitignore): a fresh checkout —
+  // including Cloudflare Workers Builds — has no dist/ until it is built.
+  // This command therefore BUILDS the UI first and only then verifies it, so
+  // `wrangler dev` / `wrangler deploy` and CI builds always serve a complete
+  // assets directory. (It previously only verified, which passed while dist/
+  // was tracked in git and failed instantly once dist/ became untracked.)
   "build": {
-    "command": "node scripts/verify-dist.mjs",
+    "command": "npm run build && node scripts/verify-dist.mjs",
     "watch_dir": "dist"
   },
   // Keep the Worker's own structured error logs (console.error in
