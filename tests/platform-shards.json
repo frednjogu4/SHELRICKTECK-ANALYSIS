@@ -11,6 +11,7 @@
    "tests/platform/drive-backup.test.mjs",
    "tests/platform/exposurereconcile.test.mjs",
    "tests/platform/hosted-scan.test.mjs",
+   "tests/platform/mallah-unified.test.mjs",
    "tests/platform/indicator-reference.test.mjs",
    "tests/platform/intel-ui.test.mjs",
    "tests/platform/local-security-token-file.test.mjs",

@@ -965,7 +965,7 @@ test('order ticket and Signal Analyzer use the browser reading: no "levels unava
     await app.waitFor(() => sa('chartSymbol').textContent === 'USD/JPY' && /^Data source: Deriv public feed, read by this browser · \d+ validated closed H1 candles/.test(sa('chartSource').textContent), 'the USD/JPY analysis');
     assert.ok(sa('chart').querySelectorAll('[data-candle]').length > 0, 'candles drawn from the browser feed');
     assert.ok(['WAIT', 'WATCH', 'ANALYSIS COMPLETE'].includes(sa('cardStatus').textContent), sa('cardStatus').textContent);
-    assert.equal(sa('indRows').querySelectorAll('tr').length, 17, '13 classic indicators + 4 Volume Analysis Engine rows');
+    assert.equal(sa('indRows').querySelectorAll('tr').length, 20, '13 classic + 4 Volume + 3 Mallah Unified rows');
     assert.match(sa('indRows').textContent, /Parabolic SAR/);
     assert.match(sa('indRows').textContent, /EMA 20\/50 strategy/);
     await app.waitFor(() => sa('mtfGrid').querySelectorAll('button[data-mtf-tf]').length === 7 && /7\/7 feeds valid · VALID/.test(sa('mtfValidity').textContent), 'all seven browser-fed timeframe cards');

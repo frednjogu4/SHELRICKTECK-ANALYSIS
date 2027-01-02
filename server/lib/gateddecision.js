@@ -21,6 +21,7 @@ import { evaluateSingleTimeframe } from './tfevaluation.js';
 import { staleMaStrategy } from './mastrategy.js';
 import { evaluateSignalGates, GATE_RULES } from './signalgates.js';
 import { GATE_CONTEXT_KEY, GATE_CONTEXT_SEC, GATE_FRAME_CANDLES } from './closedcandles.js';
+import { evaluateMallahUnified, mallahUnavailable } from './mallah.js';
 
 /** WAIT readings never carry a higher model score than this (the localDecision cap). */
 export const WAIT_CONFIDENCE_CAP = 45;
@@ -51,6 +52,15 @@ export function gateFramesFromSets(sets) {
     const end = endOf(candles, sec);
     const stale = evaluated.available === true && (!(reference > 0) || reference - end > STALE_WIDTHS * sec);
     frames[key] = Object.assign({}, evaluated, { key, stale, maStrategy: stale ? staleMaStrategy(evaluated.maStrategy) : evaluated.maStrategy });
+  }
+  /* Mallah Unified confluence diagnostics (additive only; never gates). Computed
+     once per reading from the same finished sets and attached non-enumerably so
+     the frames object keeps its exact enumerable keys ['1m','5m','15m']. */
+  try {
+    const mallahUnified = evaluateMallahUnified({ m1: sets && sets.m1, m5: sets && sets.m5, m15: sets && sets[GATE_CONTEXT_KEY], h1: sets && sets.h1 });
+    Object.defineProperty(frames, 'mallahUnified', { value: mallahUnified, enumerable: false });
+  } catch {
+    Object.defineProperty(frames, 'mallahUnified', { value: mallahUnavailable('Mallah Unified evaluation failed on this reading.'), enumerable: false });
   }
   return frames;
 }
@@ -180,6 +190,7 @@ export function signalDiagnostics(det, dec) {
   const g = dec && dec.gates && typeof dec.gates === 'object' ? dec.gates : null;
   return {
     contract: TIMEFRAME_CONTRACT,
+    mallahUnified: gf.mallahUnified || mallahUnavailable('Candle sets were not carried on this surface (no M15 gate context).'),
     frames,
     initialDirection: g ? (g.confluence_verdict || null) : null,
     finalSignal: dec && typeof dec.signal === 'string' ? dec.signal : null,
