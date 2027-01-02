@@ -63,7 +63,14 @@ function saveStore() {
 }
 
 let audioCtx = null;
+/* Notification drawer quick toggle ("Chime"): persisted preference, default on.
+   When off, no chime plays on any path; events are still recorded in history. */
+export const CHIME_QUICK_KEY = 'aurum_notif_chime_quick';
+export function chimeQuickEnabled() {
+  try { return localStorage.getItem(CHIME_QUICK_KEY) !== '0'; } catch { return true; }
+}
 export function playSignalChime(kind = 'buy') {
+  if (!chimeQuickEnabled()) return;
   try {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return;

@@ -10,6 +10,7 @@
  * helpers and the UI share exactly one status derivation.
  */
 import type { CommandRow } from './scanner.ts';
+import { marketStatus } from '../../server/lib/markethours.js';
 
 export function rowStatus(r: CommandRow, now: number): string {
   if (r.state === 'SCANNING' || r.state === 'QUEUED') return r.state;
@@ -75,6 +76,49 @@ export interface MarketOverviewRow {
   readonly signal: string;
   readonly confidence: number | null;
   readonly dataStatus: string;
+  readonly sessionLabel: string;
+  readonly sessionDetail: string;
+}
+
+
+/* Command-market categories (manual store) -> markethours category codes.
+   Indices honestly report UNKNOWN (session not verified without a broker tick);
+   unmapped categories stay UNKNOWN too. */
+const SESSION_CODES: Readonly<Record<string, string>> = {
+  Forex: 'forex', Metals: 'commodities', Commodities: 'commodities', Indices: 'indices', Crypto: 'crypto',
+};
+
+export function sessionOf(category: string, now: number): { readonly label: string; readonly detail: string } {
+  const code = SESSION_CODES[category];
+  if (!code) return { label: 'UNKNOWN', detail: 'schedule unknown · verify with broker' };
+  const st = marketStatus({ c: code }, now);
+  return { label: st.label, detail: st.detail };
+}
+
+export type CommandSort = 'instrument' | 'signal' | 'confidence' | 'rr';
+
+const signalRank = (s: string): number => (s === 'BUY' ? 0 : s === 'SELL' ? 1 : s === 'WAIT' ? 2 : 3);
+const descNullsLast = (a: number | null | undefined, b: number | null | undefined): number =>
+  a == null && b == null ? 0 : a == null ? 1 : b == null ? -1 : b - a;
+
+/** Scanner row ordering. Pure; never mutates the input array; missing values sort last. */
+export function sortCommandRows(rows: readonly CommandRow[], now: number, sort: CommandSort): CommandRow[] {
+  const out = [...rows];
+  const byInstrument = (a: CommandRow, b: CommandRow): number => a.market.display.localeCompare(b.market.display);
+  switch (sort) {
+    case 'signal':
+      out.sort((a, b) => (signalRank(rowStatus(a, now)) - signalRank(rowStatus(b, now))) || byInstrument(a, b));
+      break;
+    case 'confidence':
+      out.sort((a, b) => descNullsLast(a.decision?.confidence ?? null, b.decision?.confidence ?? null) || byInstrument(a, b));
+      break;
+    case 'rr':
+      out.sort((a, b) => descNullsLast(a.decision?.rr ?? null, b.decision?.rr ?? null) || byInstrument(a, b));
+      break;
+    default:
+      out.sort(byInstrument);
+  }
+  return out;
 }
 
 /** One row of the Command Overview market table (§3 columns), from existing fields only. */
@@ -82,6 +126,7 @@ export function marketOverviewRows(rows: readonly CommandRow[], now: number): Ma
   return rows.map((r) => {
     const d = r.decision;
     const frame = d ? r.evidence.find((e) => String(e.tf) === String(d.tf)) : undefined;
+    const session = sessionOf(r.market.category, now);
     return {
       display: r.market.display,
       category: r.market.category,
@@ -94,6 +139,8 @@ export function marketOverviewRows(rows: readonly CommandRow[], now: number): Ma
       signal: rowStatus(r, now),
       confidence: d?.confidence ?? null,
       dataStatus: d ? (d.fresh ? 'FRESH' : 'STALE') : 'UNAVAILABLE',
+      sessionLabel: session.label,
+      sessionDetail: session.detail,
     };
   });
 }
